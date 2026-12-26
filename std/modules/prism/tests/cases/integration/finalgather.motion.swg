@@ -149,7 +149,7 @@ func motionLuminance(color: Color)->f32
 
 func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge, maxStopped: f32)
 {
-    let scene = expect Scene.load(testFixturePath(Format.toString("%.glb", name)))
+    let scene   = expect Scene.load(testFixturePath(Format.toString("%.glb", name)))
     var start: OrbitCamera
     let gallery = name == "pbr-material-gallery"
     if gallery
@@ -207,20 +207,20 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
 
     // Reproduce the benchmark's nine loading frames before the 64 warmup
     // and twelve still frames for the pin lights' near-field paths.
-    let pins = travel and name == "hall-pin"
+    let pins   = travel and name == "hall-pin"
     let warmup = pins ? 85 : 76
     for warmup
     {
         expect renderer.render(ref world, start, target, {})
     }
 
-    var camera: OrbitCamera
+    var camera:   OrbitCamera
     var pinViews: [2] Pixel.Image
 
     // Stop with the pillar or the unbroken wall just inside the left edge.
     var firstContrast: f32
     let shortTravel = name == "shade-cool" or name == "dye-dense"
-    let frames = (pillar or name == "periscope-black") ? 31 : (wall or shortTravel ? 24 : 32)
+    let frames      = (pillar or name == "periscope-black") ? 31 : (wall or shortTravel ? 24 : 32)
     for frame in frames
     {
         camera = start
@@ -272,7 +272,7 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
         // to reproduce the same history at the two affected poses.
         for frame, index in [6, 7, 14]
         {
-            camera = start
+            camera        = start
             camera.target += camera.axes().right * (0.006 * camera.distance * cast(f32, frame))
             for 64
             {
@@ -343,8 +343,8 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
         {
             for x in 550 until 660
             {
-                let px = cast(s32, x)
-                let py = cast(s32, y)
+                let px    = cast(s32, x)
+                let py    = cast(s32, y)
                 let delta = motionLuminance(moving.pixelColor(px, py)) - motionLuminance(settled.pixelColor(px, py))
                 trail += delta > 32 ? 1 : 0
             }
@@ -392,7 +392,7 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
         // Adjacent output columns alternate in weight just past the pillar.
         // Measure the ripple along the flat face without counting its edge.
         var columns: [13] f32
-        var ripple: f32
+        var ripple:  f32
         for x in columns.count
         {
             for y in 64
@@ -548,9 +548,9 @@ func wallContrast(moving: *const Image, name: string)->f32
                 let adjacent = columns[x - 32] - (columns[x - 16] + columns[x - 48]) * 0.5
                 let ripple   = Math.abs(contrast - adjacent) * 0.5
                 let slot     = (x - 48) % Width
-                sum += ripple - window[slot]
+                sum          += ripple - window[slot]
                 window[slot] = ripple
-                peak = Math.max(peak, sum / Width)
+                peak         = Math.max(peak, sum / Width)
             }
         }
     }

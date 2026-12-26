@@ -10,7 +10,7 @@ var g_Ended: Swag.AtomicValue!{u32}
 struct Low
 {
     #[Swag.Level("Cache")]
-    lock:  Swag.Mutex
+    lock: Swag.Mutex
     #[Swag.GuardedBy("lock")]
     count: u32
 }
@@ -47,7 +47,7 @@ impl Locker
 struct Named
 {
     using base: Plain
-    name: String
+    name:       String
 }
 
 func hides(low: *Low)->Own!{Plain}

@@ -55,12 +55,12 @@ impl Renderer
         }
 
         try .particlePipelines.preparePaneMasks(.device)
-        let graph   = ref .graph
-        let width   = (d.width + 7) / 8
-        let height  = (d.height + 7) / 8
-        let count   = cast(u32, draws.keys.count)
-        let tiles   = graph.createBuffer("particle pane tiles", {size: cast(u64, width) * height * 16, usage: .Storage})
-        let masks   = graph.createBuffer("particle pane masks", {size: cast(u64, count) * 4, usage: .Storage})
+        let graph  = ref .graph
+        let width  = (d.width + 7) / 8
+        let height = (d.height + 7) / 8
+        let count  = cast(u32, draws.keys.count)
+        let tiles  = graph.createBuffer("particle pane tiles", {size: cast(u64, width) * height * 16, usage: .Storage})
+        let masks  = graph.createBuffer("particle pane masks", {size: cast(u64, count) * 4, usage: .Storage})
 
         let reduce = graph.addPass("particle pane tiles", .Compute)
         graph.read(reduce, nearest)

@@ -84,7 +84,7 @@ private func validateCMapGroups!{sequential: bool}(subTable: [..] const u8, glyp
         }
 
         previousEndCode = endCode
-        record          += 12
+        record += 12
     }
 }
 

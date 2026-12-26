@@ -11,22 +11,22 @@ struct TessellatedTestTile
 
 func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTile
 {
-    const Quads = 2_u32
-    const Factor = 4_u32
-    const Dense = Quads * Factor
-    const Side = Dense + 1
-    const Vertices = Side * Side + 4 * (Quads + 1)
-    const Indices = 6 * (Dense * Dense + 4 * Quads)
+    const Quads       = 2_u32
+    const Factor      = 4_u32
+    const Dense       = Quads * Factor
+    const Side        = Dense + 1
+    const Vertices    = Side * Side + 4 * (Quads + 1)
+    const Indices     = 6 * (Dense * Dense + 4 * Quads)
     const VertexBytes = Vertices * #sizeof(Vertex)
-    const PaintBytes = Vertices * #sizeof(Vector4)
-    const IndexBytes = Indices * #sizeof(u32)
+    const PaintBytes  = Vertices * #sizeof(Vector4)
+    const IndexBytes  = Indices * #sizeof(u32)
 
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
-    let gpu: IDevice = device
+    let gpu:           IDevice = device
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 16, brdfTableSamples: 16})
-    var heightCache: BufferHandle
-    var heightEntry: Descriptor
+    var heightCache:   BufferHandle
+    var heightEntry:   Descriptor
     var materialTable: u32
     if materialHeight
     {
@@ -50,6 +50,7 @@ func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTi
         gpu.destroyDescriptor(heightEntry)
         gpu.destroyBuffer(heightCache)
     }
+
     var source: Array!{Vertex}
     var colors: Array!{Vector4}
     for z in Quads + 1
@@ -68,8 +69,8 @@ func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTi
         colors.add({1, 0, 0, 0})
     }
 
-    let packed = Swag.makeSlice(cast([*] const u8, source.storage()), source.count * #sizeof(Vertex))
-    let tint   = Swag.makeSlice(cast([*] const u8, colors.storage()), colors.count * #sizeof(Vector4))
+    let packed   = Swag.makeSlice(cast([*] const u8, source.storage()), source.count * #sizeof(Vertex))
+    let tint     = Swag.makeSlice(cast([*] const u8, colors.storage()), colors.count * #sizeof(Vector4))
     let input    = expect gpu.createBuffer({size: packed.count, usage: .Storage}, packed)
     let paint    = expect gpu.createBuffer({size: tint.count, usage: .Storage}, tint)
     let vertices = expect gpu.createBuffer({size: VertexBytes, usage: .Storage | .CopySource}, [])
@@ -84,8 +85,8 @@ func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTi
         }
     }
 
-    let inputEntry = expect gpu.createBufferDescriptor(input, 0, packed.count)
-    let paintEntry = expect gpu.createBufferDescriptor(paint, 0, tint.count)
+    let inputEntry  = expect gpu.createBufferDescriptor(input, 0, packed.count)
+    let paintEntry  = expect gpu.createBufferDescriptor(paint, 0, tint.count)
     let vertexEntry = expect gpu.createBufferDescriptor(vertices, 0, VertexBytes)
     let weightEntry = expect gpu.createBufferDescriptor(weights, 0, PaintBytes)
     let indexEntry  = expect gpu.createBufferDescriptor(indices, 0, IndexBytes)
@@ -106,9 +107,10 @@ func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTi
         detailPipeline = expect gpu.createComputePipeline({shaders: TerrainDetailShaders,
                                                            pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)})
     }
+
     defer gpu.destroyPipeline(detailPipeline)
     let push = Shading.TerrainTessellationPush{inputEntry.index, paintEntry.index, vertexEntry.index, weightEntry.index, indexEntry.index,
-                                              Quads, Factor, 131, 1, amount, 0.25, heightEntry.index, materialTable, 0}
+                                               Quads, Factor, 131, 1, amount, 0.25, heightEntry.index, materialTable, 0}
     var commands: CommandList
     for buffer in [vertices, weights, indices]
     {
@@ -149,7 +151,7 @@ func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTi
 // The same authored texture drives the generated heights.
 #test
 {
-    let base = tessellatedTestTile(0)
+    let base   = tessellatedTestTile(0)
     let raised = tessellatedTestTile(0.2, true)
     let center = 4 * 9 + 4
     Swag.require(Math.abs(raised.vertices[center].position.y - base.vertices[center].position.y - 0.2 * (128.0 / 255)) < 1e-4)
@@ -161,7 +163,7 @@ func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTi
 // diagonal. The detail changes no border, paint, indices or skirt during a morph.
 #test
 {
-    let base = tessellatedTestTile(0)
+    let base   = tessellatedTestTile(0)
     let lifted = tessellatedTestTile(0.15)
     Swag.require(base.indices.toSlice() == lifted.indices.toSlice())
     let first: [6] u32 = [0, 9, 1, 1, 9, 10]
@@ -209,25 +211,25 @@ func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTi
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 16, brdfTableSamples: 16})
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 16, brdfTableSamples: 16})
     renderer.settings = cpuRenderSettings()
-    renderer.settings.visibilityBuffer = true
-    renderer.settings.softwareRaster = true
+    renderer.settings.visibilityBuffer    = true
+    renderer.settings.softwareRaster      = true
     renderer.settings.screenSpace.enabled = false
-    renderer.settings.volumetricFog = {enabled: true, density: 0.001, maxDistance: 16}
-    renderer.settings.globalIllumination = {enabled: true, probeCounts: [3, 3, 3], probeSpacing: 4, cascades: 1, raysPerProbe: 16, rayBudget: 64}
+    renderer.settings.volumetricFog       = {enabled: true, density: 0.001, maxDistance: 16}
+    renderer.settings.globalIllumination  = {enabled: true, probeCounts: [3, 3, 3], probeSpacing: 4, cascades: 1, raysPerProbe: 16, rayBudget: 64}
     expect renderer.upload(ref scene)
     expect renderer.setVisibilityRasterCounting(true, 0)
     var world: RenderWorld
     world.extract(ref scene)
-    var terrain = expect TerrainStreaming.create(ref renderer, ref world, {0, 0}, 4, 0,
-                                                 {regionRadius: 0, maxTiles: 1,
-                                                  tessellation: {radius: 6, seconds: 0.1, subdivisions: 1, maxPatches: 1}})
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, {0, 0}, 4, 0, {regionRadius: 0, maxTiles: 1,
+                                                                                         tessellation: {radius: 6, seconds: 0.1, subdivisions: 1, maxPatches: 1}})
+
     // An unload can remove the last patch before its submission completes.
     // Once that ticket retires, new tiles must be allowed to submit again.
     let commands = CommandList{}
     let lists: [1] *const CommandList = [ref commands]
-    var retired = TerrainRefinement{ticket: expect gpu.submit({lists: lists})}
+    var retired  = TerrainRefinement{ticket: expect gpu.submit({lists: lists})}
     Swag.require(retired.ticket.isValid())
     retired.begin(ref terrain.cells, 0.12)
     Swag.require(not retired.ticket.isValid())
@@ -236,9 +238,9 @@ func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTi
     let target = expect gpu.createTarget({width: 9, height: 9})
     defer gpu.destroyTarget(target)
     var camera = OrbitCamera{target: {2, 1, 2}, distance: 1, pitch: Angle.fromDegrees(75), sceneRadius: 8}
-    let eager = renderer.meshStreamingStats().residentBytes
+    let eager  = renderer.meshStreamingStats().residentBytes
     var baseBytes: u64
-    var before: InstanceHandle
+    var before:    InstanceHandle
     Threading.waitUntil("the terrain patch becomes drawable", func|renderer = ref renderer, terrain = ref terrain,
                         world = ref world, camera = ref camera, baseBytes = ref baseBytes, before = ref before, eager, target|()->bool
     {
@@ -268,7 +270,9 @@ func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTi
     Swag.require(not (expect renderer.visibilityRasterStats()).computeTriangles)
     expect renderer.render(ref world, camera, target, {})
     let layerRaster = expect renderer.visibilityRasterStats()
-    Swag.require(not layerRaster.computeTriangles and not layerRaster.computeSamples and not layerRaster.hardwareTail)
+    Swag.require(not layerRaster.computeTriangles and
+                 not layerRaster.computeSamples and
+                 not layerRaster.hardwareTail)
     expect renderer.setVisibilityRasterCounting(true, 0)
     expect renderer.render(ref world, camera, target, {})
     Swag.require((expect renderer.visibilityRasterStats()).computeTriangles > 0)
@@ -289,7 +293,9 @@ func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTi
         expect renderer.render(world, deref camera, target, {})
         return renderer.meshStreamingStats().residentBytes == baseBytes
     })
-    Swag.require(renderer.meshStreamingStats().proxies == 1 and world.instanceCount() == 1 and world.contains(before))
+    Swag.require(renderer.meshStreamingStats().proxies == 1 and
+                 world.instanceCount() == 1 and
+                 world.contains(before))
     terrain.clear()
     Swag.require(renderer.meshStreamingStats().residentBytes == eager and world.instanceCount() == 0)
 }

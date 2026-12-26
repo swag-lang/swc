@@ -84,8 +84,8 @@ private func litPuff(shadow: bool, noise: f32, seed: f32, scale = 1.85_f32)->Arr
     let push = Shading.FogLightPush{size: Size | (Size << 16), slices: Slices | (1 << 24),
                                     far: Far, illuminance: [12, 8, 4], toward: toward,
                                     flags: Shading.FogParticleBins |
-                                           (shadow ? Shading.FogParticleShadows : 0) |
-                                           (noise > 0 ? Shading.FogParticleTwoSamples : 0)}
+                                    (shadow ? Shading.FogParticleShadows : 0) |
+                                    (noise > 0 ? Shading.FogParticleTwoSamples : 0)}
     trial.run!{Shading.FogLightPush}(fogShaders(FogCachedInjectPipeline), push, func(push, tables)
     {
         push.view        = tables[0]
@@ -108,7 +108,7 @@ private func litPuff(shadow: bool, noise: f32, seed: f32, scale = 1.85_f32)->Arr
     let firstNoise = litPuff(true, 1, 15)
     let otherNoise = litPuff(true, 1, 227)
     let fineNoise  = litPuff(true, 1, 15, 2.8)
-    var lit, dark: f32
+    var lit, dark:     f32
     var seeded, finer: bool
     for cell, index in open.toSlice()
     {

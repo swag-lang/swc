@@ -7,14 +7,14 @@ using Core
 struct Two
 {
     public one: String
-    two: String
+    two:        String
 }
 
 struct Node
 {
     value: String
     #[Swag.View]
-    next:  maybe *Node
+    next: maybe *Node
 }
 
 public func endsOther(left, right: *String)

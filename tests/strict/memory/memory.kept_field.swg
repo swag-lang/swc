@@ -12,18 +12,18 @@ struct Node
 struct Table
 {
     #[Swag.View]
-    first:  maybe *Node
+    first: maybe *Node
     #[Swag.View]
     second: maybe *Node
     items:  Array!{u64}
     #[Swag.View]
-    shown:  maybe [..] const u64
+    shown: maybe [..] const u64
 }
 
 struct Seat
 {
     #[Swag.View]
-    node:  maybe *Node
+    node: maybe *Node
     #[Swag.View]
     items: maybe [..] const u64
 }
@@ -83,7 +83,7 @@ struct Link
 {
     count: u64
     #[Swag.View]
-    next:  maybe *Link
+    next: maybe *Link
 }
 
 struct Hook

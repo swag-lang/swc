@@ -22,9 +22,9 @@ private enum FieldKind: u8
 // How a function names the object at the end of the chain.
 private enum WayKind: u8
 {
-    Path       // From field to field
-    Call       // By a call that gives this object
-    Half       // By a call that gives an object on the way to it
+    Path     // From field to field
+    Call     // By a call that gives this object
+    Half     // By a call that gives an object on the way to it
 }
 
 private struct WaysWriter
@@ -222,7 +222,9 @@ private impl WaysWriter
         for isWrong, i in writer.wrong where isWrong != isRefused[i]
         {
             // A value of more than 64 addresses is a whole: what ends a part of it ends it all. This is the last group of these.
-            if kind == .Inside and not isWrong and i >= writer.wrong.count - writer.wrong.count / (2 * MaxDepth)
+            if kind == .Inside and
+               not isWrong and
+               i >= writer.wrong.count - writer.wrong.count / (2 * MaxDepth)
             {
                 continue
             }

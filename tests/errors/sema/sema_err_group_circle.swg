@@ -14,13 +14,11 @@ func alone()
 
 #[Swag.EndsGroup]
 func one()
-    where ends two
-{}
+    where ends two {}
 
 #[Swag.EndsGroup]
 func two()
-    where ends three
-{}
+    where ends three {}
 
 #[Swag.EndsGroup]
 func three()

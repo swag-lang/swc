@@ -116,7 +116,7 @@ internal func swapsUnsaid(values: [..] Record)
 {
     let first = values[0]
     values[0] = values[1]     // swc-expected-error {{strict_err_missing_clause}}
-    values[1] = first     // swc-expected-error {{strict_err_missing_clause}}
+    values[1] = first         // swc-expected-error {{strict_err_missing_clause}}
 }
 
 // Right.

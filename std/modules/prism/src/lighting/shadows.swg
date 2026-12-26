@@ -411,31 +411,31 @@ internal impl CasterGeometry
 #[Swag.NoCopy]
 internal struct ShadowMaps
 {
-    atlas:            TextureHandle
-    atlasEntry:       Descriptor     // Entry of `atlas` in the texture table, for compute passes that read its depths.
-    atlasSize:        u32
-    allocator:        ShadowAtlas
-    views:            Array!{ShadowView}     // Views of the frame, then views kept for their storage.
-    viewCount:        u64
-    windActive:       bool     // Whether the views drew with an active wind.
-    windRevision:     u64      // Time and origin of the wind that the retained views drew.
-    meshWindRevision: u64      // Mesh responses that the retained views drew.
-    retainedViews:    u64      // Valid prefix of the previous layout, zero after the casters change.
-    retainsStaticWorld: bool   // Whether this logical view can reuse its previous atlas draws.
-    staticWorld:       ChangeCursor
-    staticDepth:       u64
-    staticMaterials:   u64
-    requests:         Array!{ShadowRequest}
-    cullViews:        Array!{u64}     // Views whose tiles need to be drawn again.
-    cullBatches:      Array!{Array!{DrawItem}}     // Casters kept by each parallel job.
-    cascadeEye:       Vector3
-    cascadeEyePlaced: bool
-    geometry:         Array!{CasterGeometry}     // What each streamed mesh drew with at the last plan.
-    changedCasters:   HashSet!{u32}              // Primitives whose streamed geometry improved since.
-    castersShort:     bool                       // Whether a cut read back a caster that lacked room for its clusters.
-    cutsOnGpu:        bool                       // How the last plan's casters were cut,
-    levelError:       f32                        // and the level error they had.
-    virtual:          VirtualShadowMaps          // The virtual shadow maps of the directional lights.
+    atlas:              TextureHandle
+    atlasEntry:         Descriptor     // Entry of `atlas` in the texture table, for compute passes that read its depths.
+    atlasSize:          u32
+    allocator:          ShadowAtlas
+    views:              Array!{ShadowView}     // Views of the frame, then views kept for their storage.
+    viewCount:          u64
+    windActive:         bool     // Whether the views drew with an active wind.
+    windRevision:       u64      // Time and origin of the wind that the retained views drew.
+    meshWindRevision:   u64      // Mesh responses that the retained views drew.
+    retainedViews:      u64      // Valid prefix of the previous layout, zero after the casters change.
+    retainsStaticWorld: bool     // Whether this logical view can reuse its previous atlas draws.
+    staticWorld:        ChangeCursor
+    staticDepth:        u64
+    staticMaterials:    u64
+    requests:           Array!{ShadowRequest}
+    cullViews:          Array!{u64}     // Views whose tiles need to be drawn again.
+    cullBatches:        Array!{Array!{DrawItem}}     // Casters kept by each parallel job.
+    cascadeEye:         Vector3
+    cascadeEyePlaced:   bool
+    geometry:           Array!{CasterGeometry}     // What each streamed mesh drew with at the last plan.
+    changedCasters:     HashSet!{u32}              // Primitives whose streamed geometry improved since.
+    castersShort:       bool                       // Whether a cut read back a caster that lacked room for its clusters.
+    cutsOnGpu:          bool                       // How the last plan's casters were cut,
+    levelError:         f32                        // and the level error they had.
+    virtual:            VirtualShadowMaps          // The virtual shadow maps of the directional lights.
 }
 
 internal impl ShadowMaps
@@ -485,8 +485,11 @@ internal impl ShadowMaps
     mtd retainStaticWorld(world: *const RenderWorld, eligible: bool)
     {
         let cursor = world.changeCursor()
-        if not eligible or not .retainsStaticWorld or cursor.origin != .staticWorld.origin or
-           cursor.serial != .staticWorld.serial or world.depthRevision != .staticDepth or
+        if not eligible or
+           not .retainsStaticWorld or
+           cursor.origin != .staticWorld.origin or
+           cursor.serial != .staticWorld.serial or
+           world.depthRevision != .staticDepth or
            world.materialRevision != .staticMaterials
         {
             .retainedViews = 0

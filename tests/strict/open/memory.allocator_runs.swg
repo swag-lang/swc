@@ -9,7 +9,7 @@ using Core
 struct Loud
 {
     #[Swag.View]
-    call:   maybe func||()
+    call: maybe func||()
     #[Swag.View]
     behind: maybe IAllocator
 }
@@ -35,7 +35,7 @@ func direct()
     var name = String.from("a")
     let text = name.toString()
     var loud: Loud
-    loud.call = func|ref name|() 
+    loud.call = func|ref name|()
     {
         name.clear()
     }
@@ -56,7 +56,7 @@ func outside()
     var name = String.from("a")
     let text = name.toString()
     var loud: Loud
-    loud.call = func|ref name|() 
+    loud.call = func|ref name|()
     {
         name.clear()
     }
@@ -97,7 +97,7 @@ func asked(request: *AllocatorRequest)
     var name = String.from("a")
     let text = name.toString()
     var loud: Loud
-    loud.call = func|ref name|() 
+    loud.call = func|ref name|()
     {
         name.clear()
     }

@@ -1170,26 +1170,31 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     {
         settings.shadows.atlasSize = options.shadowAtlasSize
     }
-    settings.contactShadows.enabled         = options.contactShadows
+
+    settings.contactShadows.enabled = options.contactShadows
     settings.contactShadows.refineIntersections = options.refineContactShadows
     if options.contactDistance >= 0
     {
         settings.contactShadows.maxDistance = options.contactDistance
     }
+
     if options.contactViewFraction >= 0
     {
         settings.contactShadows.viewFraction = options.contactViewFraction
     }
+
     if options.contactSamples != 0
     {
         settings.contactShadows.samples = options.contactSamples
     }
+
     if options.fullContactShadows
     {
         settings.contactShadows.resolution = .Full
     }
-    settings.shadows.traced                  = {enabled: options.tracedShadows, rays: options.tracedShadowRays, resolution: options.tracedShadowHalf ? .Half : .Full}
-    settings.volumetricFog.enabled           = options.fog
+
+    settings.shadows.traced        = {enabled: options.tracedShadows, rays: options.tracedShadowRays, resolution: options.tracedShadowHalf ? .Half : .Full}
+    settings.volumetricFog.enabled = options.fog
     if options.screenRoughness >= 0
     {
         settings.tracedReflections.screenRoughness = options.screenRoughness

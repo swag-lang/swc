@@ -97,7 +97,9 @@ using Core, Core.Math
     Swag.require(Shading.frameWeight(0.1, limit, 1) == 0.1)
 
     // Two hits as far as each other blend whole, and a missing distance does not restrict its neighbor.
-    Swag.require(Shading.hitAgreement(0, 0) == 1 and Shading.hitAgreement(0, 4) == 1 and Shading.hitAgreement(4, 4) == 1)
+    Swag.require(Shading.hitAgreement(0, 0) == 1 and
+                 Shading.hitAgreement(0, 4) == 1 and
+                 Shading.hitAgreement(4, 4) == 1)
     Swag.require(Shading.hitAgreement(1, 2) < 0.001)
 }
 

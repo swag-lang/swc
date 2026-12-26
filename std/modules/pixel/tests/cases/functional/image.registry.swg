@@ -221,10 +221,10 @@ internal impl Image
 // Threads can register decoders while others decode and list the formats.
 #test
 {
-    let before = Image.decodableFormats().count
+    let before  = Image.decodableFormats().count
     let encoded = expect Image.create(1, 1, .RGBA8).encode("image.png")
     let text    = encoded.toString()
-    let bytes: [..] const u8 = text
+    let bytes:   [..] const u8 = text
     var isWrong: AtomicFlag
     parallel for |bytes, ref isWrong| index in 64_u64
     {

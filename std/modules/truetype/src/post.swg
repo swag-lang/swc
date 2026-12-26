@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Swag, Core
 
 // Macintosh standard glyph order used by the TrueType `post` table. This is the

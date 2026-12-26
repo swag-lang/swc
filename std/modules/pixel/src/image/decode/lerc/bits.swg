@@ -182,8 +182,8 @@ private func unpackHighBits(source: [..] const u8, output: [..] u32, bits: u32)
         }
 
         deref value = cast(u32, window >> (64 - bits))
-        window    <<= bits
-        filled    -= bits
+        window      <<= bits
+        filled      -= bits
     }
 }
 

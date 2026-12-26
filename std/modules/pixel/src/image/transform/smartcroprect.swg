@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Core
 
 public impl Image

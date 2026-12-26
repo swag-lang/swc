@@ -267,11 +267,11 @@ func centersOf(primitive: *const Primitive, count: u64, sides: u64 = 8)->Array!{
     let material  = ref scene.materials[primitive.material]
     Swag.require(material.fiber.enabled and Math.abs(material.fiber.cuticleTilt.toDegrees() - 3) < 1e-5)
     Swag.require(material.fiber.usesReflectance)
-    let bytes = expect Usd.encode(scene, .Crate)
+    let bytes                    = expect Usd.encode(scene, .Crate)
     var importer: Usd.Importer
-    let reader: ISceneImporter = ref importer
-    let restored = expect reader.load(bytes.toSlice(), null, {})
-    let restoredMaterial = restored.meshes[0].primitives[0].material
+    let reader:   ISceneImporter = ref importer
+    let restored                 = expect reader.load(bytes.toSlice(), null, {})
+    let restoredMaterial         = restored.meshes[0].primitives[0].material
     Swag.require(restored.materials[restoredMaterial].fiber.usesReflectance)
     Swag.require(primitive.tangents.count == primitive.positions.count)
     for ref tangent in primitive.tangents

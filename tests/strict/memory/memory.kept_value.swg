@@ -36,7 +36,7 @@ public func endsTheText()->u64
 // Nothing says that the object itself is not kept, so the caller has to hold it too.
 public func endsTheObject()->u64
 {
-    var target: Record
+    var target:  Record
     var numbers: Array!{u64}
     numbers.add(1)
     if true

@@ -9,7 +9,7 @@ func splitsItAtTwoPlaces(pixels: [..] u32)
     let shifted = Swag.partsOf(pixels, 4, 1)
     parallel for |rows, shifted| index in rows.count()
     {
-        rows[index][0] = 1     // swc-expected-error {{strict_err_shared_write}}
+        rows[index][0]    = 1     // swc-expected-error {{strict_err_shared_write}}
         shifted[index][0] = 2     // swc-expected-error {{strict_err_shared_write}}
     }
 }

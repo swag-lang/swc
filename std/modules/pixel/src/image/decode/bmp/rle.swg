@@ -19,7 +19,7 @@ func decodeRle8(result: *Image, source, palette: [..] const u8, paletteEntrySize
     var rowEnd     = stride
     var offset: u64
     var y:      s32
-    var p: u64
+    var p:      u64
 
     while p < commandEnd and y < height
     {
@@ -139,7 +139,7 @@ func decodeRle4(result: *Image, source, palette: [..] const u8, paletteEntrySize
     var rowEnd     = stride
     var offset: u64
     var y:      s32
-    var p: u64
+    var p:      u64
 
     while p < commandEnd and y < height
     {

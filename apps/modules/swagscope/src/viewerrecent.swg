@@ -7,8 +7,8 @@ struct ViewerRecentFile
     opened: u64
 }
 
-const ViewerRecentLifetime          = 30 * Time.TicksPerDay
-private const RecentDateWidth       = 104.0_f32
+const ViewerRecentLifetime    = 30 * Time.TicksPerDay
+private const RecentDateWidth = 104.0_f32
 
 struct ViewerRecentPanel
 {

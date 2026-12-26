@@ -352,6 +352,7 @@ func requireCells(image: *const Pixel.Image, columns, rows: u32)
         for x in 16_u32
         {
             let cell = x / 4
+
             // The diagonal of a cell of 4 by 16 pixels goes from its top left to its bottom right. No
             // pixel center lies on it.
             let second = (2 * (x & 3) + 1) * 4 + 2 * y + 1 > 32

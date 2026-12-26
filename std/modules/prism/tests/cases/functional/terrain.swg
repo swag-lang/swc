@@ -39,10 +39,10 @@ func readTerrainTile(region: *const TerrainRegion, index: u64, bytes: [..] const
     let deferred = ref region.region.catalog.meshes[0].primitives[0].deferred
     Swag.require(region.region.catalog.meshes[0].primitives[0].positions.isEmpty())
     Swag.require(deferred.ranges[0].size < hlodSize(deferred.hlodFlags, deferred.vertexCount, deferred.indexCount))
-    let bytes = expect File.readAllBytes(path)
-    let root  = expect readTerrainTile(ref region, 0, bytes.toSlice())
-    let west  = expect readTerrainTile(ref region, 1, bytes.toSlice())
-    let east  = expect readTerrainTile(ref region, 2, bytes.toSlice())
+    let bytes    = expect File.readAllBytes(path)
+    let root     = expect readTerrainTile(ref region, 0, bytes.toSlice())
+    let west     = expect readTerrainTile(ref region, 1, bytes.toSlice())
+    let east     = expect readTerrainTile(ref region, 2, bytes.toSlice())
     let receiver = expect region.scatterSurface({origin.x + 1, origin.z})
     Swag.require(receiver.count == 32 and receiver[0].a == east.positions[0])
     Swag.require(receiver[0].b == east.positions[east.indices[1]] and receiver[0].c == east.positions[east.indices[2]])
@@ -72,11 +72,15 @@ func readTerrainTile(region: *const TerrainRegion, index: u64, bytes: [..] const
     scene.materials.add(Material{metallic: 0})
     scene.materials.add(Material{terrain: {layers: [0, 0, 0, 0]}})
     let options = TerrainCookOptions{cellSize: 4, quads: 4, material: 1}
-    expect scene.writeTerrain(path, {0, 0}, 1, func||(x, _) fail
-    {
-        let weight = Math.clamp(cast(f32, x / 8), 0, 1)
-        return TerrainSample{weights: {0, 0, 1 - weight, weight}}
-    }, options)
+    expect scene.writeTerrain(path,
+                              {0, 0},
+                              1,
+                              func||(x, _) fail
+                              {
+                                  let weight = Math.clamp(cast(f32, x / 8), 0, 1)
+                                  return TerrainSample{weights: {0, 0, 1 - weight, weight}}
+                              },
+                              options)
     let region = expect TerrainRegion.open(path, options.cellSize)
     let bytes  = expect File.readAllBytes(path)
     let parent = expect readTerrainTile(ref region, 0, bytes.toSlice())
@@ -154,8 +158,8 @@ func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
 // ready before the terrain swaps representations. Rebase and eviction keep budgets.
 #test
 {
-    var files = documentFiles()
-    let path  = Path.combine(files.directory, "ground.terrain")
+    var files        = documentFiles()
+    let path         = Path.combine(files.directory, "ground.terrain")
     let neighborPath = Path.combine(files.directory, "neighbor.terrain")
     files.names.add("ground.terrain")
     files.names.add("neighbor.terrain")
@@ -168,11 +172,10 @@ func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
     ground.setTexture(.BaseColor, {texture: 0})
     scene.materials.add(ground)
     let origin = WorldCell{-500_000, 500_000}
-    expect scene.writeTerrain(path, origin, 1, ref terrainFlat,
-                              {quads: 4, material: 1, displacement: func||(_, _, spacing) fail => spacing < 16 ? 12_f32 : 0})
+    expect scene.writeTerrain(path, origin, 1, ref terrainFlat, {quads: 4, material: 1, displacement: func||(_, _, spacing) fail => spacing < 16 ? 12_f32 : 0})
     expect scene.writeTerrain(neighborPath, {origin.x + 2, origin.z}, 1, ref terrainFlat, {quads: 4, material: 1})
-    var region = expect TerrainRegion.open(path, 32)
-    var neighbor = expect TerrainRegion.open(neighborPath, 32)
+    var region          = expect TerrainRegion.open(path, 32)
+    var neighbor        = expect TerrainRegion.open(neighborPath, 32)
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var world:  RenderWorld
@@ -181,8 +184,7 @@ func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     renderer.settings.emissiveLights = true
     expect renderer.upload(ref scene)
-    var terrain = expect TerrainStreaming.create(ref renderer, ref world, origin, 32, 1,
-                                                 {regionRadius: 0, maxTiles: 5, requestsPerFrame: 1, transitionSeconds: 4})
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, origin, 32, 1, {regionRadius: 0, maxTiles: 5, requestsPerFrame: 1, transitionSeconds: 4})
     expect terrain.reserveTiles(10)
     Swag.require(not expect terrain.mountStep(ref region, {2, 2, 0}))
     expect terrain.mount(ref neighbor)
@@ -259,10 +261,10 @@ func terrainPlateau(x: f64, z: f64)->TerrainSample fail
     files.names.add("single-region.terrain")
     var scene: Scene
     expect scene.writeTerrain(path, {0, 0}, 1, ref terrainFlat, {quads: 4})
-    var region = expect TerrainRegion.open(path, 32)
+    var region          = expect TerrainRegion.open(path, 32)
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

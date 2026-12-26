@@ -182,8 +182,8 @@ private const DataPerUse  = 32_u64
 
 // What separates the data of two interpreters that stand apart, in the last bits of their addresses, and the room for it.
 // No two bits that follow each other are the same in both, above those of the alignment.
-private const ApartRoom   = 0x40_0000_u64
-private const ApartBits   = 0x15_5555_u64
+private const ApartRoom = 0x40_0000_u64
+private const ApartBits = 0x15_5555_u64
 
 // Addresses below are never valid, as in a process.
 private const NullPageSize = 4096_u64

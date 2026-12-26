@@ -40,7 +40,5 @@ struct Owner
 impl Owner
 {
     mtd opDrop()     // swc-expected-error {{sema_err_function_condition_use}}
-        where .count != 0
-    {
-    }
+        where .count != 0 {}
 }

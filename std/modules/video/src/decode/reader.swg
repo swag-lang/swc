@@ -499,8 +499,8 @@ impl Reader
     // Returns the only registered decoder that recognizes the first bytes, or `null`.
     private func findMatch(bytes: [..] const u8, matches: func(*const DecoderDesc, [..] const u8)->bool)->maybe *const DecoderDesc
     {
-        let head = bytes[until Math.min(bytes.count, SignatureBytes)]
-        var found:   maybe *const DecoderDesc
+        let head  = bytes[until Math.min(bytes.count, SignatureBytes)]
+        var found: maybe *const DecoderDesc
         let count = BuiltinDecoders.count + decoders.count()
         for index in count
         {

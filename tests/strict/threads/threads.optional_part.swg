@@ -13,7 +13,7 @@ struct Planes
     #[Swag.View]
     pixels: [..] u8
     #[Swag.View]
-    mask: [..] u8
+    mask:  [..] u8
     first: u64
 }
 
@@ -21,14 +21,14 @@ struct Work
 {
     #[Swag.View]
     state: *const State
-    rows: u64
+    rows:  u64
 }
 
 struct Tally
 {
     #[Swag.View]
     state: *State
-    rows: u64
+    rows:  u64
 }
 
 impl Work
@@ -48,7 +48,7 @@ impl Tally
     mtd const draw(planes: *const Planes)
     {
         planes.pixels[0] = 1
-        .state.value    += 1
+        .state.value     += 1
     }
 }
 

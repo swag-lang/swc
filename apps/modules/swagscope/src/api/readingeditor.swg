@@ -28,12 +28,9 @@ func anchoredWindowOffset(editor: *RichEditCtrl, wrapping: bool, oldText: string
     var lines: s64
     switch
     {
-    case newStart >= oldStart and newStart < oldEnd:
-        lines = countLineBreaks(oldText, decodedTextOffset(oldText, newStart - oldStart, encoding))
-    case newStart < oldStart and oldStart < newEnd:
-        lines = -countLineBreaks(newText, decodedTextOffset(newText, oldStart - newStart, encoding))
-    default:
-        return false
+    case newStart >= oldStart and newStart < oldEnd: lines = countLineBreaks(oldText, decodedTextOffset(oldText, newStart - oldStart, encoding))
+    case newStart < oldStart and oldStart < newEnd:  lines = -countLineBreaks(newText, decodedTextOffset(newText, oldStart - newStart, encoding))
+    default: return false
     }
 
     var lineHeight = editor.xGlyphSize().y

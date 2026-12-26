@@ -15,9 +15,9 @@ struct WriteReader
         program:    maybe *const Program
         signatures: maybe *const StrictSignatures
         addresses:  AddressReader
-        error:      IrValue               // Parameter that shows where an error goes, or `NoValue`
-        target:     u32                   // The function in the module
-        captures:   IrValue               // Parameter that shows what a closure captured, or `NoValue`
+        error:      IrValue     // Parameter that shows where an error goes, or `NoValue`
+        target:     u32         // The function in the module
+        captures:   IrValue     // Parameter that shows what a closure captured, or `NoValue`
         states:     Array!{WriteState}     // For each value
         pending:    Array!{u32}
         fresh:      HashTable!{u64, u8}     // What is known of the variables, by their root and their index
@@ -44,8 +44,7 @@ func endsReceiver(program: *const Program, target: u32)->bool
     }
 
     let info = ref program.functions[program.owners[target]]
-    return info.kind == .Hook and info.hook == .Drop or
-           info.isMethod and info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "opDrop"
+    return info.kind == .Hook and info.hook == .Drop or info.isMethod and info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "opDrop"
 }
 
 // Returns whether a function takes over the value that its argument `index` shows: the one that it ends, or one that a caller gives with
@@ -66,7 +65,9 @@ func takesArgument(program: *const Program, target, index: u32)->bool
     for i in info.paramCount
     {
         let param = ref program.params[info.firstParam + i]
-        if param.isMove and TypeTable.isAggregate(program.types.storageKind(param.type)) and argumentOf(program, info, i) == index
+        if param.isMove and
+           TypeTable.isAggregate(program.types.storageKind(param.type)) and
+           argumentOf(program, info, i) == index
         {
             return true
         }
@@ -83,7 +84,9 @@ impl WriteReader
     // Tells for each instruction of the function `target` that stores something who can see it. The others stay unknown.
     mtd read(program: *const Program, signatures: *const StrictSignatures, target: u32, code: *IrFunction, seen: *Array!{WriteState})
     {
-        let isClosure = target < program.owners.count and program.functions[program.owners[target]].isClosure and code.paramCount != 0
+        let isClosure = target < program.owners.count and
+                        program.functions[program.owners[target]].isClosure and
+                        code.paramCount != 0
         .code       = code
         .program    = program
         .signatures = signatures
@@ -101,15 +104,12 @@ impl WriteReader
         {
             switch inst.op
             {
-            case .Store, .MemCopy, .MemZero, .Vector,
-                 .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+            case .Store, .MemCopy, .MemZero, .Vector, .AtomicStore, .AtomicAdd,
+                 .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
                 seen[i] = .stateOf(inst.a)
 
-            case .Call:
-                seen[i] = .stateOfTaken(inst, inst.a)
-
-            default:
-                break
+            case .Call: seen[i] = .stateOfTaken(inst, inst.a)
+            default:    break
             }
         }
     }

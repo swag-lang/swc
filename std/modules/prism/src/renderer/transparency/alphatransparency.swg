@@ -123,7 +123,7 @@ impl Renderer
             }
         }
 
-        let region = TransmissionRegion.projected(low, high, frame.width, frame.height)
+        let region   = TransmissionRegion.projected(low, high, frame.width, frame.height)
         let combined = region.united(stage.particles.region).united(stage.gpuParticles.region)
         return combined.isEmpty() ? full : combined
     }

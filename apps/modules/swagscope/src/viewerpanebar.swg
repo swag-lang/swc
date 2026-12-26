@@ -328,7 +328,8 @@ impl PaneBar
             icon       = window.fileNameIcon(name, size)
             icon.color = .theme().fileGlyph(path, false, size).color
         }
-        let key   = Format.toString("%\n%\n%", path, label, icon.color.argb)
+
+        let key = Format.toString("%\n%\n%", path, label, icon.color.argb)
         if .shown != key
         {
             .shown = key

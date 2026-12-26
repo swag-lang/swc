@@ -174,6 +174,6 @@ func storesAfterTheJoin(a, b: [..] u32)
     var group: Swag.TaskGroup
     group.spawn(func|const holder, b|() { b[0] = holder.values[0]; })
     catch group.join()
-    holder.values = b
+    holder.values    = b
     holder.values[0] = 1
 }

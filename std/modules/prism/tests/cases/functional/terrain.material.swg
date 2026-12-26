@@ -65,8 +65,7 @@ func layeredPlate(files: *DocumentFiles)->Scene
     return scene
 }
 
-func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool,
-                          camera: OrbitCamera = {distance: 3.2, sceneRadius: 2}, textures = 4_u32)->Pixel.Image
+func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool, camera: OrbitCamera = {distance: 3.2, sceneRadius: 2}, textures = 4_u32)->Pixel.Image
 {
     var renderer = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false, brdfTableSize: 16, brdfTableSamples: 16})
     renderer.settings = cpuRenderSettings()
@@ -187,7 +186,7 @@ func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool
         {
             let x = point.x
             let y = point.y
-            deref point = horizontal ? Vector3{x, 0, 1 - y} : Vector3{x, y + 1, 0}
+            deref point      = horizontal ? Vector3{x, 0, 1 - y} : Vector3{x, y + 1, 0}
             plate.normals[i] = horizontal ? Vector3.UnitY : Vector3.UnitZ
             if not horizontal
             {
@@ -196,7 +195,7 @@ func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool
         }
 
         let camera = horizontal ? OrbitCamera{target: {0, 0, 1}, pitch: Angle.fromDegrees(85), distance: 3.2, sceneRadius: 2} :
-                                  OrbitCamera{target: {0, 1, 0}, distance: 3.2, sceneRadius: 2}
+                     OrbitCamera{target: {0, 1, 0}, distance: 3.2, sceneRadius: 2}
         let device = expect openCpuGoldenDevice()
         defer closeCpuTestDevice(device)
         let image = renderTerrainPalette(device, ref scene, horizontal, camera, textures: 1)

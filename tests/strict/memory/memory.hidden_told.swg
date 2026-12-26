@@ -29,7 +29,7 @@ struct Pane
     animator: Animator
     names:    Array!{String}
     #[Swag.View]
-    parent:   maybe *Pane
+    parent: maybe *Pane
 }
 
 impl Pane

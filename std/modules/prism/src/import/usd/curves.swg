@@ -303,7 +303,7 @@ private impl CurveSet
         {
             let before = points[index + 1] - points[index]
             let after  = points[index + 2] - points[index + 1]
-            largest    = Math.max(largest, (after - before).lengthSquared())
+            largest = Math.max(largest, (after - before).lengthSquared())
         }
 
         let steps = Math.sqrt(Math.sqrt(largest) / (8 * tolerance))
@@ -926,9 +926,16 @@ impl SceneReader
 
         let texCoordNames = .texCoordNames(prim, bound)
         var tolerance: f32
-        if hasFibers and curves.basis == .BSpline and curves.wrap == .Open and detail.steps > 1 and
-           not normals.isPresent() and widths.isPresent() and widths.reach == .Constant and
-           bound.variants.isEmpty() and not bound.readsDisplayColor and texCoordNames.isEmpty()
+        if hasFibers and
+           curves.basis == .BSpline and
+           curves.wrap == .Open and
+           detail.steps > 1 and
+           not normals.isPresent() and
+           widths.isPresent() and
+           widths.reach == .Constant and
+           bound.variants.isEmpty() and
+           not bound.readsDisplayColor and
+           texCoordNames.isEmpty()
         {
             var isAnimated = (element.property("points")?.sampleCount() orelse 0) > 1
             for property in shaping

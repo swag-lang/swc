@@ -17,7 +17,7 @@ struct Messages
 struct Walker
 {
     #[Swag.View]
-    tokens:   *Tokens
+    tokens: *Tokens
     #[Swag.View]
     messages: *Messages
     count:    u32

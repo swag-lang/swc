@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Swag, Core
 
 const NAME_ID_COPYRIGHT          = 0_u16

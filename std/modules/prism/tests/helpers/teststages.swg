@@ -82,7 +82,7 @@ func readImage(device: *CpuDevice, image: Descriptor, width, height: u32, isInte
     let gpu:      IDevice = device
     let readback: ITargetTexelReadback = device
     let shown = expect gpu.createTarget({width: width, height: height, format: .Rgba32Float})
-    var list: CommandList
+    var list:     CommandList
     list.beginPass(shown, {})
     list.setPipeline(expect gpu.createPipeline({shaders: {CoverScreenSwag, ShowSwag, name: "test.show"},
                                                 cullMode: .None,

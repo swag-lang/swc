@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Most-significant-bit first reader for JPEG XR code streams.
 #global namespace Jxr
 

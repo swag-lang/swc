@@ -691,7 +691,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let stage = #run stageOver("probeBrushed", [SwagSurface, SwagSurfaceLight], """
+    let stage        = #run stageOver("probeBrushed", [SwagSurface, SwagSurfaceLight], """
         #[Swag.Shader(.Fragment)]
         func probeBrushed()->F32x4
         {
@@ -705,7 +705,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
         const DirectAlpha = 0.001_f32
 
         """)
-    let pipeline = expect gpu.createPipeline({shaders: {CoverScreenSwag, stage, name: "test.brushedLobe"}, cullMode: .None, depthTest: false})
+    let pipeline     = expect gpu.createPipeline({shaders: {CoverScreenSwag, stage, name: "test.brushedLobe"}, cullMode: .None, depthTest: false})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 5, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)

@@ -55,29 +55,29 @@ internal struct ViewDraw
     depthSlot:   maybe *StreamingDepthSlot          // The streaming depth the frame reduces, when it needs one.
     virtualSlot: u32 = VirtualShadowMaps.NoSlot     // The frame slot of the input of the virtual shadow maps, when the frame marks their pages.
 
-    sceneColorDesc:   TargetDesc                // Format and size of the scene color.
-    sceneColor:       GraphResource             // The scene color in the graph.
-    display:          GraphResource             // The display in the graph.
-    inputs:           Array!{GraphResource}     // The textures of other views that passes read.
-    wetnessInputs:    Array!{GraphResource}     // The local surface wetness layer resources.
-    atlas:            GraphResource             // The shadow atlas in the graph.
-    virtualPool:      GraphResource             // The pool of the virtual shadow maps in the graph.
-    shadowCulled:     GraphResource             // The casters of the shadow views culled on the GPU, in the graph.
-    shadowCut:        GraphResource             // The cut of the clusters of the shadow views, in the graph.
-    virtualMarks:     GraphResource             // The late marks of the frame's virtual shadow maps, which the passes that read pages after their allocation write.
-    filterPool:       GraphResource             // The filter pools of the virtual shadow maps in the graph.
-    secondPool:       GraphResource             // The second filter pool, for the casters past the nearest.
-    top:              GraphResource             // The traced scene in the graph.
-    probes:           ProbeResources            // The probe volume in the graph.
-    emissiveRadiance: GraphResource             // The emissive lighting in the graph.
-    culled:           GraphResource             // The instances culled on the GPU.
-    gbuffer:          GraphResource             // The G-buffer in the graph.
-    visibility:       GraphResource             // The visibility buffer in the graph.
-    raster:           VisibilityRasterFrame     // The visibility raster results.
-    tiles:            VisibilityTileFrame       // The visibility tile classification.
+    sceneColorDesc:    TargetDesc                // Format and size of the scene color.
+    sceneColor:        GraphResource             // The scene color in the graph.
+    display:           GraphResource             // The display in the graph.
+    inputs:            Array!{GraphResource}     // The textures of other views that passes read.
+    wetnessInputs:     Array!{GraphResource}     // The local surface wetness layer resources.
+    atlas:             GraphResource             // The shadow atlas in the graph.
+    virtualPool:       GraphResource             // The pool of the virtual shadow maps in the graph.
+    shadowCulled:      GraphResource             // The casters of the shadow views culled on the GPU, in the graph.
+    shadowCut:         GraphResource             // The cut of the clusters of the shadow views, in the graph.
+    virtualMarks:      GraphResource             // The late marks of the frame's virtual shadow maps, which the passes that read pages after their allocation write.
+    filterPool:        GraphResource             // The filter pools of the virtual shadow maps in the graph.
+    secondPool:        GraphResource             // The second filter pool, for the casters past the nearest.
+    top:               GraphResource             // The traced scene in the graph.
+    probes:            ProbeResources            // The probe volume in the graph.
+    emissiveRadiance:  GraphResource             // The emissive lighting in the graph.
+    culled:            GraphResource             // The instances culled on the GPU.
+    gbuffer:           GraphResource             // The G-buffer in the graph.
+    visibility:        GraphResource             // The visibility buffer in the graph.
+    raster:            VisibilityRasterFrame     // The visibility raster results.
+    tiles:             VisibilityTileFrame       // The visibility tile classification.
     gpuParticleRegion: TransmissionRegion        // Conservative screen extent of the GPU sprite system.
-    alphaStages:      [6] bool                  // Which transparent stages draw.
-    overlap:          TransmissionRegion        // The region where blended draws overlap panes.
+    alphaStages:       [6] bool                  // Which transparent stages draw.
+    overlap:           TransmissionRegion        // The region where blended draws overlap panes.
 }
 
 // Returns the frame record a shadow view starts from: the camera's, without its texture bias. The
@@ -181,7 +181,8 @@ internal impl Renderer
 
         .viewState.gpuParticleStatsAvailable = false
         d.gpuParticleRegion = gpuParticleRegion(d)
-        let particleGeometry = d.request.particles.count != 0 or d.request.particleTrails.count != 0 or
+        let particleGeometry = d.request.particles.count != 0 or
+                               d.request.particleTrails.count != 0 or
                                not d.gpuParticleRegion.isEmpty()
         if not d.neutral
         {
@@ -205,8 +206,10 @@ internal impl Renderer
             try .upscaler.prepareUpscale(.device, d.temporalUpscaling)
         }
 
-        if .settings.depthOfField.enabled and not d.neutral and
-           not d.camera.isOrthographic() and d.probeDebug == .None
+        if .settings.depthOfField.enabled and
+           not d.neutral and
+           not d.camera.isOrthographic() and
+           d.probeDebug == .None
         {
             let samples = d.cameraFrame.usesGBuffer() ? 1 : Math.max(.settings.samples, 1)
             if DepthOfField.supports(.device.features(), samples)
@@ -320,7 +323,7 @@ internal impl Renderer
         deref outputPass                  = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
         outputPass.background             = d.background
         outputPass.constants.toneAndGrain = packToneAndGrain(.settings.toneMapper, .settings.filmGrain, .frames.frameCount())
-        outputPass.constants.effects    = displayEffects(try .device.targetDesc(d.target).format, .settings.vignetteStops, .settings.chromaticAberration)
+        outputPass.constants.effects      = displayEffects(try .device.targetDesc(d.target).format, .settings.vignetteStops, .settings.chromaticAberration)
         if d.overlays.count
         {
             let range = d.camera.depthRange()
@@ -361,7 +364,8 @@ internal impl Renderer
                                                       .gpuCulling.occludes or
                                                       .meshOcclusionFor(d.cameraFrame.usesGBuffer())) and
                                                      not d.cameraFrame.usesGBuffer()) or
-                                                    d.virtualSlot != VirtualShadowMaps.NoSlot or waterDepth or
+                                                    d.virtualSlot != VirtualShadowMaps.NoSlot or
+                                                    waterDepth or
                                                     (d.defocus.x > 0 and not d.cameraFrame.usesGBuffer()),
                                       resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}
@@ -1737,14 +1741,15 @@ internal impl Renderer
         with let graph       = ref .graph
         {
             // Draw the blends wholly behind the glass before capturing the transmission source.
-            var particles = try me.prepareParticleDraws(d, ref passes.particleKeys)
-            let system = d.request.gpuParticles
+            var particles       = try me.prepareParticleDraws(d, ref passes.particleKeys)
+            let system          = d.request.gpuParticles
             let hasGpuParticles = not d.gpuParticleRegion.isEmpty()
-            let hasParticles = particles.keys.count != 0 or hasGpuParticles
+            let hasParticles    = particles.keys.count != 0 or hasGpuParticles
             if hasGpuParticles and not particles.depth.isValid()
             {
                 particles.depth = d.gbuffer
             }
+
             let transparent = me.transparentKeys.toSlice()
             deref behindGlass         = deref transparentPass
             behindGlass.keys          = transparent[0 until d.transmission.backgroundDraws]
@@ -1818,17 +1823,17 @@ internal impl Renderer
                     }
                 }
 
-                deref overlappingFront     = deref behindGlass
-                overlappingFront.keys      = blendKeys.toSlice()
-                overlappingFront.paneDepth = paneDepth
-                overlappingBack.keys       = overlappingFront.keys
-                overlappingBack.paneDepth  = paneDepth
-                overlappingBack.paneClip   = .AlphaBehind
-                overlappingBack.particles  = particles
-                overlappingFront.particles = particles
+                deref overlappingFront        = deref behindGlass
+                overlappingFront.keys         = blendKeys.toSlice()
+                overlappingFront.paneDepth    = paneDepth
+                overlappingBack.keys          = overlappingFront.keys
+                overlappingBack.paneDepth     = paneDepth
+                overlappingBack.paneClip      = .AlphaBehind
+                overlappingBack.particles     = particles
+                overlappingFront.particles    = particles
                 overlappingBack.gpuParticles  = gpuParticles
                 overlappingFront.gpuParticles = gpuParticles
-                transparentPass.keys       = paneKeySlice
+                transparentPass.keys          = paneKeySlice
             }
 
             if paneDepth.isValid() and layersPanes and (not splitsAlpha or d.alphaStages[1])
@@ -1880,7 +1885,7 @@ internal impl Renderer
                     // With no sampled pane depth, only the conservative prefix can enter
                     // the color copied behind every transmissive surface.
                     let cutoff = cast(u64, ~orderedBits(d.transmission.farthest))
-                    var rear = 0_u64
+                    var rear   = 0_u64
                     for key in particles.keys
                     {
                         if (key >> 32) >= cutoff
@@ -1891,13 +1896,13 @@ internal impl Renderer
                         rear += 1
                     }
 
-                    behindGlass.particles = particles
+                    behindGlass.particles      = particles
                     behindGlass.particles.keys = particles.keys[until rear]
-                    particles.first = cast(u32, rear)
-                    particles.keys  = particles.keys[rear until]
+                    particles.first            = cast(u32, rear)
+                    particles.keys             = particles.keys[rear until]
                 }
 
-                transparentPass.particles = particles
+                transparentPass.particles    = particles
                 transparentPass.gpuParticles = gpuParticles
             }
 
@@ -2227,8 +2232,15 @@ internal impl Renderer
             if d.blurMotion and me.temporal.outputValid
             {
                 let cut = d.screenSpace ? me.screenSpace.cut : GraphResource{}
-                lit = me.motionBlur.declare(graph, lit, d.gbuffer, cut, d.cameraFrame, me.settings.motionBlur.shutterAngle,
-                                            me.screenSpace.viewDescriptor.index, me.clampEntry.index, recorders)
+                lit = me.motionBlur.declare(graph,
+                                            lit,
+                                            d.gbuffer,
+                                            cut,
+                                            d.cameraFrame,
+                                            me.settings.motionBlur.shutterAngle,
+                                            me.screenSpace.viewDescriptor.index,
+                                            me.clampEntry.index,
+                                            recorders)
             }
 
             if d.defocus.x > 0
@@ -2263,7 +2275,10 @@ internal impl Renderer
             let output = .addPass("output")
             .read(output, lit)
             let lutStrength = me.settings.colorLutIntensity
-            if me.colorLutEntry.index != 0 and not d.neutral and Math.isFinite(lutStrength) and lutStrength > 0
+            if me.colorLutEntry.index != 0 and
+               not d.neutral and
+               Math.isFinite(lutStrength) and
+               lutStrength > 0
             {
                 let lut = .importTexture("color LUT", me.colorLutTexture, .ShaderRead)
                 .read(output, lut)
@@ -2377,12 +2392,12 @@ internal impl Renderer
         .recordedDraws         = .capturedDraws()
         .shadows.retainedViews = d.retainShadows ? d.shadowViews : 0
 
-        let passes      = unwrap d.passes
-        let recorders   = ref passes.recorders
-        let depthSlot   = d.depthSlot
-        let marks       = d.virtualSlot
+        let passes        = unwrap d.passes
+        let recorders     = ref passes.recorders
+        let depthSlot     = d.depthSlot
+        let marks         = d.virtualSlot
         let keepsTemporal = d.cameraFrame.usesGBuffer()
-        let tracing     = d.emissive or d.reflects or d.traces
+        let tracing       = d.emissive or d.reflects or d.traces
         if not job.current().isValid()
         {
             try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks)

@@ -99,9 +99,7 @@ impl HiddenPool
         .names.clear()
     }
 
-    mtd hit()
-    {
-    }
+    mtd hit() {}
 
     mtd resetWhileHeld()
     {

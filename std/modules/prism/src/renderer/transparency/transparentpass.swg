@@ -219,10 +219,10 @@ struct TransparentPass
     color:         GraphResource           // Scene color it draws into.
     particles:     ParticleDraws
     gpuParticles:  GpuParticleDraws
-    transmission:  GraphResource           // Copy of the opaque scene, when a draw refracts.
-    opaqueDepth:   GraphResource           // Depth for rejecting foreground samples when the G-buffer exists.
-    visibility:    GraphResource           // Near-field visibility of the foremost alpha-blended surfaces.
-    reflections:   GraphResource           // Reflections of the foremost transmitting surfaces.
+    transmission:  GraphResource     // Copy of the opaque scene, when a draw refracts.
+    opaqueDepth:   GraphResource     // Depth for rejecting foreground samples when the G-buffer exists.
+    visibility:    GraphResource     // Near-field visibility of the foremost alpha-blended surfaces.
+    reflections:   GraphResource     // Reflections of the foremost transmitting surfaces.
     filteredGlass: GlassReflectionFilter
     refraction:    GraphResource     // Sky radiance through the exit surface of a smooth volume.
     paneDepth:     GraphResource     // Nearest transmissive depth for clipping alpha or glass layers.
@@ -367,6 +367,7 @@ impl IRenderPass for TransparentPass
                 }
             }
         }
+
         if .gpuParticles.isValid()
         {
             var push = renderer.recordedDraws.constants

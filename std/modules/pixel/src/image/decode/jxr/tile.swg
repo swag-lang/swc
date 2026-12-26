@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! JPEG XR tile packet boundaries and quantizer inheritance.
 #global namespace Jxr
 

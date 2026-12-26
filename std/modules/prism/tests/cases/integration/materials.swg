@@ -555,7 +555,7 @@ func fold(flat: bool)->Prism.Scene
         return
     }
 
-    let stage = #run stageOver("traceNormals", [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface], """
+    let stage    = #run stageOver("traceNormals", [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface], """
         struct NormalPush
         {
             scene:  TraceScene
@@ -643,8 +643,8 @@ func fold(flat: bool)->Prism.Scene
         return
     }
 
-    let restir = #run swagFile("restir.swg", #include("../../../src/renderer/raytracing/shaders/restir.swg"))
-    let stage  = #run stageOver("compareLobes", [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, restir], """
+    let restir   = #run swagFile("restir.swg", #include("../../../src/renderer/raytracing/shaders/restir.swg"))
+    let stage    = #run stageOver("compareLobes", [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, restir], """
         // The first pass keeps the lobes of the hit and stores its surface, whose lobes the second one reads.
         #[Swag.Shader(.Compute), Swag.Workgroup(4)]
         func compareLobes(push: EmissivePush)

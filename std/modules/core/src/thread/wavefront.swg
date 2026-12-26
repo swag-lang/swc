@@ -29,8 +29,8 @@ struct Wavefront
     private
     {
         columns, rows: u32
-        next:          AtomicValue!{u32}             // Next row to take.
-        done:          Array!{AtomicValue!{u32}}     // Cells done in each row.
+        next: AtomicValue!{u32}             // Next row to take.
+        done: Array!{AtomicValue!{u32}}     // Cells done in each row.
     }
 }
 
@@ -67,7 +67,7 @@ struct WaveArea!{T}
     {
         values: [..] T     // From the first element to the last one, with what other cells have between the rows
         stride: u64
-        size:   u32        // Elements of a row
+        size:   u32     // Elements of a row
         rows:   u32
         left:   u32
         above:  u32
@@ -161,7 +161,7 @@ impl Wavefront
 private func waitFor(done: *const AtomicValue!{u32}, needed: u32)
 {
     const Spins = 4096_u32
-    var spins   = 0_u32
+    var spins = 0_u32
     while done.loadAcquire() < needed
     {
         spins += 1

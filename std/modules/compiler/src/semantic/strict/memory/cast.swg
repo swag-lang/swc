@@ -73,7 +73,9 @@ impl MemoryChecker
         let type  = .graph.regions[.graph.find(place.region)].type
         let goal  = .describedBy(at, args[3])
         var word  = NoValue
-        if place.first != AnyOffset and types.kindOf(type) == .Struct and types.structOf(type).isDynamic
+        if place.first != AnyOffset and
+           types.kindOf(type) == .Struct and
+           types.structOf(type).isDynamic
         {
             let start  = .graph.find(place.region)
             let offset = place.first + types.structOf(type).identity

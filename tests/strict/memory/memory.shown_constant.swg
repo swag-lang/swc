@@ -17,7 +17,7 @@ func use(value: u32)
 
 func first()
 {
-    var name  = String.from("ab")
+    var name = String.from("ab")
     var texts: [2] string = ["", ""]
     texts[0] = name.toString()
     name.clear()
@@ -110,7 +110,7 @@ func readBefore()
     var name  = String.from("ab")
     var plain = Plain{""}
     plain.text = name.toString()
-    let text   = plain.text
+    let text = plain.text
     plain.text = ""
     name.clear()
     use(text[0])     // swc-expected-error {{strict_err_ended_view}}
@@ -128,7 +128,7 @@ func copied()
 
 func swappedInLoop(count: u64)
 {
-    var name  = String.from("ab")
+    var name   = String.from("ab")
     var first  = ""
     var second = ""
     for count

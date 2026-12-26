@@ -6,7 +6,7 @@ const TerrainMorphShaders = ShaderSources{
     compute: #run kept(swagStage("morphTerrain", [SwagCommon, swagFile("terrainmorph.swg", #include("shaders/terrainmorph.swg"))])),
     name: "terrainmorph.comp"}
 
-private const MorphPaintStride = 4_u64 * #sizeof(f32)
+private const MorphPaintStride      = 4_u64 * #sizeof(f32)
 private const MaxTerrainMorphGroups = 8
 
 func terrainMorphWeight(share: f32)->f32 => share * share * (3 - 2 * share)
@@ -73,19 +73,19 @@ private impl TerrainMorphChild
 
 struct TerrainMorphGroup
 {
-    parent:      u64
-    children:    [4] u64
-    fine:        bool
-    published:   bool
-    share:       f32
-    drawn:       u32
-    pending:     f32
-    queued:      bool
-    bytes:       u64
-    quads:       u32
+    parent:       u64
+    children:     [4] u64
+    fine:         bool
+    published:    bool
+    share:        f32
+    drawn:        u32
+    pending:      f32
+    queued:       bool
+    bytes:        u64
+    quads:        u32
     parentBounds: Bounds
-    source:      TerrainMorphSource
-    targets:     [4] TerrainMorphChild
+    source:       TerrainMorphSource
+    targets:      [4] TerrainMorphChild
 }
 
 private impl TerrainMorphGroup
@@ -109,9 +109,9 @@ private impl TerrainMorphGroup
         {
             let output = ref target.outputs[slot]
             let entry  = ref target.entries[slot]
-            let push = Shading.TerrainMorphPush{.source.vertices.index, .source.paint.index,
-                target.source.vertices.index, target.source.paint.index, entry.vertices.index,
-                entry.paint.index, .quads, cast(u32, quadrant), share}
+            let push   = Shading.TerrainMorphPush{.source.vertices.index, .source.paint.index,
+                                                  target.source.vertices.index, target.source.paint.index, entry.vertices.index,
+                                                  entry.paint.index, .quads, cast(u32, quadrant), share}
 
             commands.barrier(Barrier.ofBuffer(output.vertices, .AnyRead, .ShaderWrite))
             commands.barrier(Barrier.ofBuffer(output.extras, .AnyRead, .ShaderWrite))
@@ -138,7 +138,7 @@ impl TerrainMorph
     func create(device: IDevice)->TerrainMorph fail
     {
         return {pipeline: try device.createComputePipeline({shaders: TerrainMorphShaders,
-                                                           pushConstantBytes: #sizeof(Shading.TerrainMorphPush)})}
+                                                            pushConstantBytes: #sizeof(Shading.TerrainMorphPush)})}
     }
 
     mtd const find(parent: u64)->u64
@@ -170,8 +170,7 @@ impl TerrainMorph
         return {entry.primitive, terrainGridQuads(file), file.bounds}
     }
 
-    mtd start(cells: *WorldStreaming, parent: u64, parentMesh: u32, childMeshes: [4] u32,
-              ids: [4] u64, fine: bool)->TerrainMorphAdmission fail
+    mtd start(cells: *WorldStreaming, parent: u64, parentMesh: u32, childMeshes: [4] u32, ids: [4] u64, fine: bool)->TerrainMorphAdmission fail
     {
         if not .pipeline.isValid()
         {
@@ -191,7 +190,7 @@ impl TerrainMorph
         }
 
         var group = TerrainMorphGroup{parent, ids, fine, share: fine ? 0 : 1,
-                                       quads: grid.quads, parentBounds: grid.bounds}
+                                      quads: grid.quads, parentBounds: grid.bounds}
         for mesh, quadrant in childMeshes
         {
             group.targets[quadrant].grid = gridOf(renderer, mesh)
@@ -201,15 +200,15 @@ impl TerrainMorph
             }
         }
 
-        let side      = grid.quads + 1
-        let count     = side * (side + 4)
-        let vertices  = cast(u64, count) * #sizeof(Vertex)
-        let paint     = cast(u64, count) * MorphPaintStride
-        group.bytes   = 2 * 4 * (vertices + paint)
-        let used      = renderer.meshResidentBytes()
-        let budget    = renderer.meshMemoryBudget
-        let device    = renderer.device
-        let limit     = device.features().maxStorageBufferBytes
+        let side     = grid.quads + 1
+        let count    = side * (side + 4)
+        let vertices = cast(u64, count) * #sizeof(Vertex)
+        let paint    = cast(u64, count) * MorphPaintStride
+        group.bytes = 2 * 4 * (vertices + paint)
+        let used   = renderer.meshResidentBytes()
+        let budget = renderer.meshMemoryBudget
+        let device = renderer.device
+        let limit  = device.features().maxStorageBufferBytes
         if vertices > limit or paint > limit or used >= budget or group.bytes > budget - used
         {
             return .Waiting
@@ -224,14 +223,14 @@ impl TerrainMorph
         for ref target in group.targets
         {
             let gpu = ref renderer.primitives[target.grid.primitive]
-            target.base = {vertices: gpu.vertices, extras: gpu.extras}
+            target.base         = {vertices: gpu.vertices, extras: gpu.extras}
             target.baseOccluder = gpu.occluder
-            target.source = try TerrainMorphSource.of(device, target.base, count)
+            target.source       = try TerrainMorphSource.of(device, target.base, count)
             for slot in 2
             {
                 let output = ref target.outputs[slot]
-                output.vertices = try device.createBuffer({size: vertices, usage}, [])
-                output.extras   = try device.createBuffer({size: paint, usage}, [])
+                output.vertices      = try device.createBuffer({size: vertices, usage}, [])
+                output.extras        = try device.createBuffer({size: paint, usage}, [])
                 target.entries[slot] = try TerrainMorphSource.of(device, deref output, count)
             }
         }
@@ -262,7 +261,7 @@ impl TerrainMorph
             group.queued    = false
             group.published = true
             group.share     = group.pending
-            group.drawn    ^= 1
+            group.drawn     ^= 1
             for ref target in group.targets
             {
                 let gpu = ref renderer.primitives[target.grid.primitive]
@@ -304,7 +303,7 @@ impl TerrainMorph
         let renderer = unwrap cells.renderer
         renderer.finishFrames()
         var commands: CommandList
-        let step = Math.min(elapsed / seconds, 0.25)
+        let step     = Math.min(elapsed / seconds, 0.25)
         var recorded = false
         defer #fail
         {
@@ -319,8 +318,8 @@ impl TerrainMorph
         {
             // Publish the exact parent-shaped cut before advancing the first split frame.
             let initial = group.fine and not group.published and group.share == 0
-            let ready = not group.fine or not cells.isVisible(group.parent)
-            let next  = Math.clamp(group.share + (group.fine ? step : -step), 0_f32, 1_f32)
+            let ready   = not group.fine or not cells.isVisible(group.parent)
+            let next    = Math.clamp(group.share + (group.fine ? step : -step), 0_f32, 1_f32)
             if initial or (ready and next != group.share)
             {
                 group.record(ref commands, initial ? 0 : next)

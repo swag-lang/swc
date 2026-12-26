@@ -7,16 +7,16 @@ struct ContactShadowPush
     view:         u32
     depth:        u32
     destination:  u32
-    viewFraction: f32     // Maximum share of the view height at the receiver, or zero for an unscaled ray.
-    size:        U32x2     // Texels of the mask.
-    scale:       u32       // Pixels per texel of the mask along each axis.
-    samples:     u32
-    directionX:  f32     // Toward the light, in the world.
-    directionY:  f32
-    directionZ:  f32
-    maxDistance: f32
-    thickness:   f32
-    strength:    f32
+    viewFraction: f32       // Maximum share of the view height at the receiver, or zero for an unscaled ray.
+    size:         U32x2     // Texels of the mask.
+    scale:        u32       // Pixels per texel of the mask along each axis.
+    samples:      u32
+    directionX:   f32     // Toward the light, in the world.
+    directionY:   f32
+    directionZ:   f32
+    maxDistance:  f32
+    thickness:    f32
+    strength:     f32
 }
 
 // Walks short screen-space depth rays, which approximate the near-field shadow that a shadow map can miss.
@@ -66,7 +66,7 @@ func traceContactShadow!{Refined: bool}(push: ContactShadowPush)
     let inverseTravel  = 1 / Swag.max(screenTravel, 1e-6)
     let count          = cast(f32, push.samples)
     let stepScale      = range / (count * count)
-    var visibility = 1.0_f32
+    var visibility     = 1.0_f32
     for step in push.samples
     {
         // Concentrate samples near the receiver. The march interval bounds the search for a nearer intersection.
@@ -103,8 +103,8 @@ func traceContactShadow!{Refined: bool}(push: ContactShadowPush)
         let surfaceDepth = view.linearDepth(sceneDepth)
         let separation   = rayDepth - surfaceDepth
         let depthSpan    = depthSlope * stepLength
-        var gap  = separation
-        var slab = 2 * tolerance + depthSpan
+        var gap          = separation
+        var slab         = 2 * tolerance + depthSpan
         if Refined
         {
             if separation <= -depthSpan or separation > 3 * tolerance + depthSpan
@@ -114,7 +114,7 @@ func traceContactShadow!{Refined: bool}(push: ContactShadowPush)
 
             // For an ambiguous hit, project the nearby depth crossing onto the screen and read its depth.
             // Limit the depth allowance from the march to one texel along the ray's dominant screen axis.
-            let texel  = spread * spread / Swag.max(screenTravel, 1e-6)
+            let texel = spread * spread / Swag.max(screenTravel, 1e-6)
             slab = 2 * tolerance + depthSlope * Swag.min(stepLength, texel)
             if gap <= tolerance or gap > slab
             {
@@ -122,12 +122,16 @@ func traceContactShadow!{Refined: bool}(push: ContactShadowPush)
                 {
                     continue
                 }
+
                 let offset = (gap - 2.0 * tolerance) * inverseSlope
                 let refinedDistance = distance + offset
-                if Swag.abs(offset) > stepLength + texel or refinedDistance <= 0 or refinedDistance > range
+                if Swag.abs(offset) > stepLength + texel or
+                   refinedDistance <= 0 or
+                   refinedDistance > range
                 {
                     continue
                 }
+
                 let refinedDepth = receiverDepth - towardLight.z * refinedDistance
                 if refinedDepth <= 0
                 {
@@ -157,10 +161,10 @@ func traceContactShadow!{Refined: bool}(push: ContactShadowPush)
                     {
                         continue
                     }
+
                     gap = refinedDepth - view.linearDepth(refinedBlocker)
                 }
             }
-
         }
         else
         {
@@ -168,6 +172,7 @@ func traceContactShadow!{Refined: bool}(push: ContactShadowPush)
             {
                 continue
             }
+
             // Keep the accepted thickness local even when a step covers several texels.
             let texel = spread * spread * inverseTravel
             slab = 2 * tolerance + depthSlope * Swag.min(stepLength, texel)

@@ -67,7 +67,7 @@ struct Waiting
 impl IAllocator for Waiting
 {
     mtd impl alloc(_: *AllocatorRequest) { .task.wait(); }     // swc-expected-error {{strict_err_lock_order}}
-    mtd impl realloc(_: *AllocatorRequest) { .told(); }     // swc-expected-error {{strict_err_lock_order}}
+    mtd impl realloc(_: *AllocatorRequest) { .told(); }        // swc-expected-error {{strict_err_lock_order}}
     mtd impl free(_: *AllocatorRequest) {}
 }
 
@@ -129,9 +129,9 @@ struct Under
 {
     parent: IAllocator
     #[Swag.Level("Swag")]
-    lock:   Swag.Mutex
+    lock: Swag.Mutex
     #[Swag.GuardedBy("lock")]
-    used:   u64
+    used: u64
 }
 
 impl IAllocator for Under

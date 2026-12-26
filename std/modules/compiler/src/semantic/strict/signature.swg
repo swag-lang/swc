@@ -36,20 +36,22 @@ struct StrictOrigin
 }
 
 func isSameOrigin(left, right: *const StrictOrigin)->bool =>
-    left.param == right.param and left.part.first == right.part.first and left.part.size == right.part.size
+    left.param == right.param and
+    left.part.first == right.part.first and
+    left.part.size == right.part.size
 
 // Holds something that a function does to its callers.
 struct StrictFact
 {
-    kind:   ClauseKind
-    place:  StrictPlace
-    source: StrictPlace     // What `Keeps` keeps
-    isView: bool            // The result only shows what the place does, and not the place
-    isMade: bool            // It is behind an object that the function made
-    isNew:  bool            // The result is an object that the function made, which the place can have now, for the check of the clauses
-    isBehind: bool          // `Keeps` is about the objects that the place shows, and not about the place
-    isFar: bool             // No clause can say what `Keeps` keeps: it is further than what a name leads to
-    origin: StrictOrigin    // The only parameter that leads to the class that `Ends` ends, for the check of the clauses
+    kind:     ClauseKind
+    place:    StrictPlace
+    source:   StrictPlace      // What `Keeps` keeps
+    isView:   bool             // The result only shows what the place does, and not the place
+    isMade:   bool             // It is behind an object that the function made
+    isNew:    bool             // The result is an object that the function made, which the place can have now, for the check of the clauses
+    isBehind: bool             // `Keeps` is about the objects that the place shows, and not about the place
+    isFar:    bool             // No clause can say what `Keeps` keeps: it is further than what a name leads to
+    origin:   StrictOrigin     // The only parameter that leads to the class that `Ends` ends, for the check of the clauses
 }
 
 // Tells where a variable of the module is in its data.
@@ -117,20 +119,20 @@ struct StrictSignatures
 {
     private
     {
-        items:   Array!{StrictSignature}     // By the number of the function in the program
-        clauses: Array!{Clause}              // The ones of the program, which adds others when it resolves a signature later
-        owners:  Array!{bool}                // Structs that end by themselves what they show, by their number
-        viewing: Array!{bool}                // Structs whose values can show something that they do not own
-        borrowing: Array!{bool}              // Structs whose fields, by their marks, show something that they do not own
-        targets: Array!{u32}                 // Function of the program of each one of the code, or `NoValue`
-        hosts:   Array!{u32}                 // The same for those of a library
-        globals: Array!{StrictGlobal}        // In the order of their places
-        closed:  HashTable!{u64, u32}        // By place of a constant closure without captures: its function of the program
-        methods: HashTable!{u32, u32}        // By function that implements a method of an interface: this method
-        ending:  Array!{u32}                 // Functions `opDrop` that end what their type only shows
-        through: Array!{u32}                 // Methods that do the same
-        starts:  Array!{HeldStart}           // Values that a function takes over in an owner that only knows their start
-        circles: CallCircles                 // Circles of calls of the module
+        items:     Array!{StrictSignature}     // By the number of the function in the program
+        clauses:   Array!{Clause}              // The ones of the program, which adds others when it resolves a signature later
+        owners:    Array!{bool}                // Structs that end by themselves what they show, by their number
+        viewing:   Array!{bool}                // Structs whose values can show something that they do not own
+        borrowing: Array!{bool}                // Structs whose fields, by their marks, show something that they do not own
+        targets:   Array!{u32}                 // Function of the program of each one of the code, or `NoValue`
+        hosts:     Array!{u32}                 // The same for those of a library
+        globals:   Array!{StrictGlobal}        // In the order of their places
+        closed:    HashTable!{u64, u32}        // By place of a constant closure without captures: its function of the program
+        methods:   HashTable!{u32, u32}        // By function that implements a method of an interface: this method
+        ending:    Array!{u32}                 // Functions `opDrop` that end what their type only shows
+        through:   Array!{u32}                 // Methods that do the same
+        starts:    Array!{HeldStart}           // Values that a function takes over in an owner that only knows their start
+        circles:   CallCircles                 // Circles of calls of the module
     }
 
     ownerOf: u32 = NoValue     // The function of the runtime that finds a whole struct from one of its parts
@@ -305,7 +307,9 @@ impl StrictSignatures
             item.isRuntime = info.symbol != 0 and
                              info.container == runtime and
                              Utf8.startsWith(program.names.get(program.symbols[info.symbol].name), "__")
-            if info.container == runtime and info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "ownerOf"
+            if info.container == runtime and
+               info.symbol != 0 and
+               program.names.get(program.symbols[info.symbol].name) == "ownerOf"
             {
                 .ownerOf = cast(u32, i)
             }
@@ -552,8 +556,12 @@ impl StrictSignatures
 
         switch types.kindOf(type)
         {
-        case .Struct, .Record: return .borrowing[types.structIndex(type)]
-        case .Closure:         return true
+        case .Struct, .Record:
+            return .borrowing[types.structIndex(type)]
+
+        case .Closure:
+            return true
+
         default:
             let use = .structs.useOf(index)
             return use != .None and use != .Owned

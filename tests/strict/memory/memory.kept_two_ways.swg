@@ -13,7 +13,7 @@ struct Item
 struct Box
 {
     #[Swag.View]
-    left:  maybe *Item
+    left: maybe *Item
     #[Swag.View]
     right: maybe *Item
 }
@@ -21,7 +21,7 @@ struct Box
 struct Desk
 {
     #[Swag.View]
-    box:  maybe *Box
+    box: maybe *Box
     #[Swag.View]
     last: maybe *Item
 }

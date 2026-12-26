@@ -53,7 +53,7 @@ struct OwnedLast
 struct Listed
 {
     #[Swag.View]
-    first:  *First
+    first: *First
     #[Swag.View]
     others: [2] *Other
 }

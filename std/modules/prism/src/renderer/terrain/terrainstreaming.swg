@@ -16,7 +16,7 @@ struct TerrainStreamingOptions
         pixelError:        f32 = 2        // Refinement threshold for a camera update, in pixels.
         pixelHysteresis:   f32 = 0.25     // Fraction below the pixel threshold required to coarsen.
         geomorphSeconds:   f32            // Geometric parent-child transition in seconds. Zero uses the original cut policy.
-        tessellation:      TerrainTessellationOptions   // Optional GPU detail on the finest resident tiles.
+        tessellation:      TerrainTessellationOptions     // Optional GPU detail on the finest resident tiles.
     }
 }
 
@@ -25,12 +25,12 @@ struct TerrainStreamingStats
 {
     public
     {
-        requested:   u32     // Active requests, including hidden fallbacks and pending loads.
-        newRequests: u32     // Tile requests issued in the last update.
-        refinedPatches: u32  // Published GPU patches with nonzero geometric detail.
-        morphingGroups: u32  // Sibling groups currently preparing or morphing.
-        morphedSplits:  u64  // Completed geometric refinements since creation or the last clear.
-        morphedMerges:  u64  // Completed geometric coarsenings since creation or the last clear.
+        requested:      u32     // Active requests, including hidden fallbacks and pending loads.
+        newRequests:    u32     // Tile requests issued in the last update.
+        refinedPatches: u32     // Published GPU patches with nonzero geometric detail.
+        morphingGroups: u32     // Sibling groups currently preparing or morphing.
+        morphedSplits:  u64     // Completed geometric refinements since creation or the last clear.
+        morphedMerges:  u64     // Completed geometric coarsenings since creation or the last clear.
     }
 }
 
@@ -44,11 +44,11 @@ private enum TerrainDetail
 
 private struct TerrainTree
 {
-    origin: WorldCell
-    first:  u64
+    origin:    WorldCell
+    first:     u64
     firstMesh: u32
-    meshes: Array!{u32} // Only needed when other mounts interleave with this region.
-    errors: Array!{TerrainTileError}
+    meshes:    Array!{u32}     // Only needed when other mounts interleave with this region.
+    errors:    Array!{TerrainTileError}
 }
 
 private impl TerrainTree
@@ -65,12 +65,12 @@ private struct TerrainLodView
 
 private struct TerrainLodCandidate
 {
-    region:   u64
-    index:    u64
-    origin:   WorldCell
-    level:    u8
-    nearEye:  bool
-    score:    f64
+    region:  u64
+    index:   u64
+    origin:  WorldCell
+    level:   u8
+    nearEye: bool
+    score:   f64
 }
 
 private func compareTerrainCandidates(a, b: *const TerrainLodCandidate)->s32
@@ -79,6 +79,7 @@ private func compareTerrainCandidates(a, b: *const TerrainLodCandidate)->s32
     {
         return a.nearEye ? -1 : 1
     }
+
     if a.score != b.score
     {
         return a.score > b.score ? -1 : 1
@@ -96,23 +97,23 @@ private func compareTerrainCandidates(a, b: *const TerrainLodCandidate)->s32
 #[Swag.NoCopy, Swag.Opaque]
 struct TerrainStreaming
 {
-    cells:      WorldStreaming
-    options:    TerrainStreamingOptions
-    cellSize:   u32
-    gridOrigin: WorldCell
-    rootLevel: u8
-    nextId:    u64 = 1
-    trees:     HashTable!{u64, TerrainTree}
-    requested: HashTable!{u64, TerrainDetail}
-    planned:   HashSet!{u64}
-    viewQueue: PriorityQueue!{TerrainLodCandidate}
-    wanted:    Array!{WorldCell}
-    active:    HashSet!{u64}
-    retiring:  Array!{u64}
+    cells:       WorldStreaming
+    options:     TerrainStreamingOptions
+    cellSize:    u32
+    gridOrigin:  WorldCell
+    rootLevel:   u8
+    nextId:      u64 = 1
+    trees:       HashTable!{u64, TerrainTree}
+    requested:   HashTable!{u64, TerrainDetail}
+    planned:     HashSet!{u64}
+    viewQueue:   PriorityQueue!{TerrainLodCandidate}
+    wanted:      Array!{WorldCell}
+    active:      HashSet!{u64}
+    retiring:    Array!{u64}
     rootReserve: u32
-    stats:      TerrainStreamingStats
-    refinement: TerrainRefinement
-    morph: TerrainMorph
+    stats:       TerrainStreamingStats
+    refinement:  TerrainRefinement
+    morph:       TerrainMorph
 }
 
 impl TerrainStreaming
@@ -208,14 +209,17 @@ impl TerrainStreaming
     // BadParameterError. The streamer keeps its current instances and residency.
     mtd const setScatterOrigin(stream: *WorldStreaming, cellSize: u32) fail
     {
-        if not cellSize or .cellSize % cellSize or stream.renderer != .cells.renderer or stream.world != .cells.world
+        if not cellSize or
+           .cellSize % cellSize or
+           stream.renderer != .cells.renderer or
+           stream.world != .cells.world
         {
             fail Errors.BadParameterError{"scatter needs a matching terrain world and aligned cells"}
         }
 
         let ratio = cast(s64, .cellSize / cellSize)
-        let x = cast(s64, .gridOrigin.x) * ratio
-        let z = cast(s64, .gridOrigin.z) * ratio
+        let x     = cast(s64, .gridOrigin.x) * ratio
+        let z     = cast(s64, .gridOrigin.z) * ratio
         if x < Swag.S32.Min or x > Swag.S32.Max or z < Swag.S32.Min or z > Swag.S32.Max
         {
             fail Errors.BadParameterError{"terrain origin is outside the scatter grid"}
@@ -233,10 +237,10 @@ impl TerrainStreaming
     // Pending requests and hidden fallbacks do not count as coverage.
     mtd const hasCoverage(cell: WorldCell, maxLevel: u8 = 0, maxError: f32 = Swag.F32.Max)->bool
     {
-        var level = .rootLevel
-        let mask = cast #bit (s32, ~((1_u32 << level) - 1))
+        var level  = .rootLevel
+        let mask   = cast #bit (s32, ~((1_u32 << level) - 1))
         let origin = WorldCell{cell.x & mask, cell.z & mask}
-        let found = .trees.tryFind(origin.id())
+        let found  = .trees.tryFind(origin.id())
         if not found or not .active.contains(origin.id())
         {
             return false
@@ -274,8 +278,8 @@ impl TerrainStreaming
                 }
 
                 let childError = level == 1 ? 0 : child < tree.errors.count ? tree.errors[child].meters : Swag.F32.Max
-                let weight = cast(f64, terrainMorphWeight(.morph.groups[morph].share))
-                let error = (1 - weight) * parentError + weight * childError
+                let weight     = cast(f64, terrainMorphWeight(.morph.groups[morph].share))
+                let error      = (1 - weight) * parentError + weight * childError
                 return level - 1 <= maxLevel and error <= maxError
             }
 
@@ -318,7 +322,7 @@ impl TerrainStreaming
         // Origins, children and placements of a complete terrain tree follow from its grid.
         // Keep only the mesh mapping and errors after the shared HLOD catalog has registered it.
         let first = nodes[0].placements[0].mesh
-        var tree = TerrainTree{origin: region.origin, first: .nextId, firstMesh: first, errors: #move region.errors}
+        var tree  = TerrainTree{origin: region.origin, first: .nextId, firstMesh: first, errors: #move region.errors}
         for ref node, index in nodes where node.placements[0].mesh != cast(u64, first) + index
         {
             tree.meshes.reserve(nodes.count)
@@ -329,6 +333,7 @@ impl TerrainStreaming
 
             break
         }
+
         .nextId += count
         discard .trees.add(key, #move tree)
         return true
@@ -491,7 +496,7 @@ impl TerrainStreaming
 
         try .morph.update(ref .cells, .options.geomorphSeconds, elapsedSeconds)
         .stats.morphingGroups = cast(u32, .morph.groups.count)
-        .stats.requested = cast(u32, .requested.count)
+        .stats.requested      = cast(u32, .requested.count)
         return .stats
     }
 
@@ -571,8 +576,7 @@ impl TerrainStreaming
         return cast(f64, Math.max(x, z)) < cast(f64, width) * (cast(f64, .options.refineDistance) + cast(f64, extra))
     }
 
-    private mtd enqueueView(tree: *const TerrainTree, index: u64, origin, focus: WorldCell,
-                                 level: u8, view: *const TerrainLodView)
+    private mtd enqueueView(tree: *const TerrainTree, index: u64, origin, focus: WorldCell, level: u8, view: *const TerrainLodView)
     {
         if not level
         {
@@ -580,14 +584,15 @@ impl TerrainStreaming
         }
 
         let current = .requested.tryFind(tree.first + index)
-        let detail = current and current.value != .Pending ? current.value : TerrainDetail.Coarse
-        let region = tree.origin.id()
+        let detail  = current and current.value != .Pending ? current.value : TerrainDetail.Coarse
+        let region  = tree.origin.id()
         if tree.errors.isEmpty()
         {
             if .wantsChildren(origin, level, focus, detail)
             {
                 .viewQueue.push({region, index, origin, level, false, 1})
             }
+
             return
         }
 
@@ -635,11 +640,10 @@ impl TerrainStreaming
             discard .planned.add(tree.value.first + item.index)
             tiles += 4
             let childLevel = item.level - 1
-            let stride = terrainTileCount(childLevel)
+            let stride     = terrainTileCount(childLevel)
             for quadrant in 4_u32
             {
-                .enqueueView(ref tree.value, item.index + 1 + quadrant * stride,
-                             terrainChildOrigin(item.origin, item.level, quadrant), focus, childLevel, view)
+                .enqueueView(ref tree.value, item.index + 1 + quadrant * stride, terrainChildOrigin(item.origin, item.level, quadrant), focus, childLevel, view)
             }
         }
     }
@@ -658,8 +662,7 @@ impl TerrainStreaming
                 let current = .requested.tryFind(id)
                 if current and current.value == .Coarse
                 {
-                    .refinement.consider(ref .cells, id, tree.meshAt(index), origin, .gridOrigin,
-                                         view!.eye, .cellSize, cast(f64, .cellSize) * (1_u32 << level), tessellation.radius)
+                    .refinement.consider(ref .cells, id, tree.meshAt(index), origin, .gridOrigin, view!.eye, .cellSize, cast(f64, .cellSize) * (1_u32 << level), tessellation.radius)
                 }
             }
         }
@@ -675,8 +678,8 @@ impl TerrainStreaming
             return true
         }
 
-        let detail = (unwrap .requested.tryFind(id)).value
-        let finer = refine and (view ? .planned.contains(id) : .wantsChildren(origin, level, focus, detail))
+        let detail   = (unwrap .requested.tryFind(id)).value
+        let finer    = refine and (view ? .planned.contains(id) : .wantsChildren(origin, level, focus, detail))
         let duration = view ? 0 : .options.transitionSeconds
         let stride   = terrainTileCount(level - 1)
         var children: [4] u64
@@ -860,7 +863,8 @@ impl TerrainStreaming
         }
 
         let childrenVisible = not .cells.isVisible(id)
-        if group.share > 0 or not .cells.terrainReady(id) or
+        if group.share > 0 or
+           not .cells.terrainReady(id) or
            not .cells.trySetDetail(id, children, false, .SecondaryTextureFallbacks)
         {
             return false

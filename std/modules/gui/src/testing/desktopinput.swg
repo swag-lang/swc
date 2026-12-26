@@ -106,6 +106,7 @@ impl DesktopInput
             input.surface.surfaceToScreen(ref screen)
             input.sendNativeMotion(screen)
             input.app.runFrame()
+
             // The point can land on what the target holds, such as the view inside a panel.
             var hit = input.surface.wnd.windowAt(point.x, point.y, false)
             while hit and hit != target

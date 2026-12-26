@@ -288,8 +288,9 @@ impl TransferHandle
     {
         #[Swag.Trusted("The transfer and the headers live until the call returns, and libcurl calls the functions only before")]
         {
-            let options = transfer.options
+            let options     = transfer.options
             let user: *void = transfer
+
             func setOne!{T}(handle: *TransferHandle, code: *s32, option: s32, value: T)
             {
                 if deref code == Curl.CURLE_OK
@@ -431,9 +432,9 @@ private struct Transfer
     requestBodyRemaining: u64
     failure:              TransferFailure
     #[Swag.View]
-    request:              *const TransferHandle
-    method:               Method
-    followsBySelf:        bool     // The caller follows redirects, and has no use for their bodies.
+    request:       *const TransferHandle
+    method:        Method
+    followsBySelf: bool     // The caller follows redirects, and has no use for their bodies.
 }
 
 #[Swag.Trusted("libcurl gives back the transfer of the running 'perform', and a place for 'length' bytes")]

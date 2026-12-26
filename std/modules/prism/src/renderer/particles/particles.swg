@@ -82,6 +82,7 @@ internal impl ParticleSpawn
         {
             fail Errors.BadParameterError{"a particle spawn needs a valid sprite, finite velocity, positive lifetime, and positive final radius"}
         }
+
         return finalRadius
     }
 }

@@ -41,15 +41,16 @@ impl ColorLut
         }
 
         var result: ColorLut
-        var count: u32
+        var count:  u32
         for line in Tokenize.splitLines(text)
         {
-            var rest = line[0 until Math.min(Utf8.indexOf(line, "#"), line.count)]
+            var rest  = line[0 until Math.min(Utf8.indexOf(line, "#"), line.count)]
             let first = word(ref rest)
             switch first
             {
             case "", "TITLE":
                 continue
+
             case "LUT_3D_SIZE":
                 let size = try StrConv.toU32(word(ref rest))
                 if result.size != 0 or size < 2 or size > 65
@@ -58,14 +59,16 @@ impl ColorLut
                 }
 
                 result.size = size
-                count = size * size * size
+                count       = size * size * size
+
             case "DOMAIN_MIN", "DOMAIN_MAX":
-                let domain = try triple(word(ref rest), ref rest)
+                let domain   = try triple(word(ref rest), ref rest)
                 let expected = first == "DOMAIN_MIN" ? Vector3{} : Vector3{1, 1, 1}
                 if domain != expected
                 {
                     fail Errors.InvalidFormatError{"a color LUT needs an input domain from 0 to 1"}
                 }
+
             case "LUT_3D_INPUT_RANGE":
                 let firstValue = try StrConv.toF32(word(ref rest))
                 let lastValue  = try StrConv.toF32(word(ref rest))
@@ -73,6 +76,7 @@ impl ColorLut
                 {
                     fail Errors.InvalidFormatError{"a color LUT needs an input domain from 0 to 1"}
                 }
+
             default:
                 if result.texels.count >= count
                 {
@@ -80,7 +84,9 @@ impl ColorLut
                 }
 
                 let rgb = try triple(first, ref rest)
-                if not Math.isFinite(rgb.x) or not Math.isFinite(rgb.y) or not Math.isFinite(rgb.z) or
+                if not Math.isFinite(rgb.x) or
+                   not Math.isFinite(rgb.y) or
+                   not Math.isFinite(rgb.z) or
                    Math.max(Math.abs(rgb.x), Math.max(Math.abs(rgb.y), Math.abs(rgb.z))) > 65504
                 {
                     fail Errors.InvalidFormatError{"a color LUT sample must fit a finite half float"}
@@ -127,7 +133,8 @@ impl Renderer
             let values = lut.texels.toSlice()
             let bytes  = Swag.makeSlice(cast([*] const u8, values.buffer), values.count * #sizeof([4] u16))
             texture = try .device.createTexture({width: side, height: side, depth: side, format: .Rgba16Float,
-                                                  dimension: .Texture3D, mipmaps: false}, bytes)
+                                                 dimension: .Texture3D, mipmaps: false},
+                                                bytes)
             defer #fail .device.destroyTexture(texture)
             entry = try .device.createTextureDescriptor(texture)
         }

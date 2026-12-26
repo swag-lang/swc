@@ -32,7 +32,7 @@ func makeWords(count: u32)->Words
 // Threads that ask at the same time have the same value.
 #test
 {
-    var once: Swag.Once!{Words}
+    var once:  Swag.Once!{Words}
     let start = g_Calls.load()
     var wrong: Swag.AtomicValue!{u32}
     parallel for |ref once, ref wrong| _ in 256_u64

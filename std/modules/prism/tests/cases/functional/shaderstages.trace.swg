@@ -7,13 +7,13 @@ using Core
 {
     for kind in 6_u32
     {
-        let isDiffuse                         = kind >= 2
-        let hasProbes                         = kind >= 4
-        let scale                             = 1 + kind % 2
-        let scene                             = ScreenScene.create(kind == 1 or kind == 5)
-        let probes                            = ProbeScene.create(false, isCentered: true)
-        let views:     [1] Shading.ScreenView = [scene.view]
-        let constants: [1] Shading.ProbeConstants     = [probes.constant]
+        let isDiffuse                             = kind >= 2
+        let hasProbes                             = kind >= 4
+        let scale                                 = 1 + kind % 2
+        let scene                                 = ScreenScene.create(kind == 1 or kind == 5)
+        let probes                                = ProbeScene.create(false, isCentered: true)
+        let views:     [1] Shading.ScreenView     = [scene.view]
+        let constants: [1] Shading.ProbeConstants = [probes.constant]
         var random:    Random.Generator
         var trial:     StageTrial
         trial.add(views)

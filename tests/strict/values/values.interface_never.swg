@@ -51,7 +51,7 @@ struct Worse
 
 impl IReader for Worse
 {
-    mtd impl size()->u64 
+    mtd impl size()->u64
     {
         discard allocateBytes(8)     // swc-expected-error {{strict_err_effect}}
         return 0

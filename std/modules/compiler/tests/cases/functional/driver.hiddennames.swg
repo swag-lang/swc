@@ -160,7 +160,7 @@ private const Taker =
 
 private func give(clause: string, isAlone: bool)->String
 {
-    var work = DriverWorkspace{root: rootOfSources()}
+    var work  = DriverWorkspace{root: rootOfSources()}
     let core  = "#import(\"core\", location: \"swag@std\")\n"
     let owner = isAlone ? "" : "Mm."
     work.add(isAlone ? "w/modules/use/src/m.swg" : "w/modules/mm/src/m.swg", Format.toString(Giver, clause))

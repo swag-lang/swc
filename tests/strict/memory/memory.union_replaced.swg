@@ -20,7 +20,7 @@ struct Plain
     public using value: union(Kind)
     {
         case .Name:   letter: u32
-        case .Number: count: u64
+        case .Number: count:  u64
     } = .None
 }
 

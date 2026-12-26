@@ -64,7 +64,7 @@ impl OwnReader
     mtd readNext()->u8
         where ends .bytes
     {
-        .bytes.add(1)     // swc-expected-error {{strict_err_ended_view}}
+        .bytes.add(1)        // swc-expected-error {{strict_err_ended_view}}
         return .input[0]     // swc-expected-error {{strict_err_ended_view}}
     }
 

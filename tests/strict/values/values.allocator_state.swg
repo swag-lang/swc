@@ -12,9 +12,9 @@ struct Arena
 
 impl IAllocator for Arena
 {
-    mtd impl alloc(request: *AllocatorRequest)   { discard request }
+    mtd impl alloc(request: *AllocatorRequest) { discard request }
     mtd impl realloc(request: *AllocatorRequest) { discard request }
-    mtd impl free(request: *AllocatorRequest)    { discard request }
+    mtd impl free(request: *AllocatorRequest) { discard request }
 }
 
 struct Holder

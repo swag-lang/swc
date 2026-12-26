@@ -273,7 +273,7 @@ internal func decodeFujifilmSensor(bytes: [..] const u8, options: DecodeOptions)
 private struct RafXTransRaster
 {
     #[Swag.View]
-    layout:       *const RafXTransLayout
+    layout: *const RafXTransLayout
     #[Swag.View]
     samples:      [..] const u16
     inverseRange: f32

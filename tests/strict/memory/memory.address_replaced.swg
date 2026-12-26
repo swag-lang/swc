@@ -107,7 +107,7 @@ struct Choice
 func inField(list: *Array!{u64})->u64
     where ends list.buffer
 {
-    let none = 1_u64
+    let none   = 1_u64
     var choice = Choice{ref none}
     list.add(5)
     if list.count != 0
@@ -122,7 +122,7 @@ func inField(list: *Array!{u64})->u64
 func inFieldBefore(list: *Array!{u64})->u64
     where ends list.buffer
 {
-    let none = 1_u64
+    let none   = 1_u64
     var choice = Choice{ref none}
     if list.count != 0
     {

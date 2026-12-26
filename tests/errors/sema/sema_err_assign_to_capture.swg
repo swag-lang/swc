@@ -34,7 +34,7 @@ struct Total
 #test
 {
     var total: Total
-    let bad: ClosureNullary = func|total|()->s32
+    let bad:   ClosureNullary = func|total|()->s32
     {
         total.value += 1     // swc-expected-error {{sema_err_assign_to_capture}}
         return total.value
@@ -46,9 +46,9 @@ struct Total
 {
     var values = [1, 2]
     var total: Total
-    let bad: ClosureNullary = func|values, total|()->s32
+    let bad:   ClosureNullary = func|values, total|()->s32
     {
-        values[0] = 3          // swc-expected-error {{sema_err_assign_to_capture}}
+        values[0]      = 3     // swc-expected-error {{sema_err_assign_to_capture}}
         total.items[1] = 3     // swc-expected-error {{sema_err_assign_to_capture}}
         return values[0] + total.items[1]
     }
@@ -58,7 +58,7 @@ struct Total
 #test
 {
     var total: Total
-    let bad: ClosureNullary = func|total|()->s32
+    let bad:   ClosureNullary = func|total|()->s32
     {
         with total
         {

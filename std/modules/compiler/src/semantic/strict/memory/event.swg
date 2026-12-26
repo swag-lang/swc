@@ -170,7 +170,7 @@ impl MemoryChecker
         {
             let goal = .graph.find(tie.place)
             .backLinks[next[goal]] = {kind: .Read, region: .graph.find(tie.region), size: WholeSize}
-            next[goal]             += 1
+            next[goal] += 1
         }
     }
 
@@ -2836,7 +2836,10 @@ impl MemoryChecker
                 continue
             }
 
-            if goal.flags & .Param and goal.index == root.index and root.shown != NoValue and not .bringsView(store, root.index)
+            if goal.flags & .Param and
+               goal.index == root.index and
+               root.shown != NoValue and
+               not .bringsView(store, root.index)
             {
                 continue
             }
@@ -2890,7 +2893,7 @@ impl MemoryChecker
                 }
             }
 
-            let text = .keptText(store, root)
+            let text   = .keptText(store, root)
             let isSelf = goal.flags & .Param and goal.index == root.index and goal.shown == NoValue
             if text.isEmpty() and not isSelf
             {
@@ -3687,6 +3690,7 @@ impl MemoryChecker
                 if word.use != .None
                 {
                     let isSeen = not .visits.add(target)
+
                     // What a list owns has no name of its own: the list stands for it.
                     ways.add({target, #move text, place, ways[k].isClosed or word.use == .Owned, isSeen, ways[k].isClosed and word.use != .Owned})
                 }

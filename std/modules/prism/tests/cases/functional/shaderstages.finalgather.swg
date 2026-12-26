@@ -57,9 +57,9 @@ impl GatherInputs
     {
         const Width  = ScreenScene.Width
         const Height = ScreenScene.Height
-        let views:     [1] Shading.ScreenView = [.gather.scene.view]
-        let constants: [1] Shading.ProbeConstants     = [.probes.constant]
-        let none:      [1] Shading.F32x4      = [[0, 0, 0, 0]]
+        let views:     [1] Shading.ScreenView     = [.gather.scene.view]
+        let constants: [1] Shading.ProbeConstants = [.probes.constant]
+        let none:      [1] Shading.F32x4          = [[0, 0, 0, 0]]
         var random:    Random.Generator
         trial.device = .traced.device
         trial.add(views)
@@ -149,7 +149,7 @@ private func countCells(bytes: [..] const u8)->CellCount
             trial.addImage(GatherScene.Width, GatherScene.Height, .Rgba32Float)
             trial.run!{Shading.GatherPush}(ScreenSpaceLighting.gatherShaders(false, false, hasTop), inputs.push(frame, flags), func(push, tables) => GatherInputs.fill(push, tables), [GatherScene.TilesX, GatherScene.TilesY, 1])
 
-            let words = cast([*] const u32, trial.results[3].toSlice().buffer)
+            let words  = cast([*] const u32, trial.results[3].toSlice().buffer)
             let claims = words[Shading.GatherCells * 4 + (flags >> 1)]
             Swag.require(claims > 60, Format.toString("% claims", claims))
             var lit: u32

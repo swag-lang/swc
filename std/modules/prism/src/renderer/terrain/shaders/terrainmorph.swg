@@ -32,9 +32,9 @@ func morphTerrain(push: TerrainMorphPush)
         return
     }
 
-    let child = bufferAt!{F32x4}(push.child)
-    var a = child[index * 3]
-    var b = child[index * 3 + 1]
+    let child   = bufferAt!{F32x4}(push.child)
+    var a       = child[index * 3]
+    var b       = child[index * 3 + 1]
     var tangent = child[index * 3 + 2]
     var paint   = bufferAt!{F32x4}(push.childPaint)[index]
     if index < grid
@@ -50,12 +50,12 @@ func morphTerrain(push: TerrainMorphPush)
 
         // Keep the child's local XZ and tile UV phase. The cooked skirts stay below
         // both surfaces and close edges while neighboring groups move independently.
-        a.y      = fromA.y * coarse + a.y * push.share
-        a.w      = fromA.w * coarse + a.w * push.share
-        b.x      = fromB.x * coarse + b.x * push.share
-        b.y      = fromB.y * coarse + b.y * push.share
-        tangent  = fromT * coarse + tangent * push.share
-        paint    = fromP * coarse + paint * push.share
+        a.y     = fromA.y * coarse + a.y * push.share
+        a.w     = fromA.w * coarse + a.w * push.share
+        b.x     = fromB.x * coarse + b.x * push.share
+        b.y     = fromB.y * coarse + b.y * push.share
+        tangent = fromT * coarse + tangent * push.share
+        paint   = fromP * coarse + paint * push.share
     }
 
     let target = writableAt!{F32x4}(push.vertices)

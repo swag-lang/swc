@@ -30,12 +30,12 @@ struct RenderViewState
     particleUploads:            Array!{ParticleUpload}
     gpuParticleArguments:       GpuParticleBuffer
     gpuParticleStatsAvailable:  bool
-    drawSlots:                  DrawSlotTable          // Instance of each position of the sorted draw lists, per frame slot.
-    gpuCulling:                 GpuCulling             // Buckets and lists of the instances culled on the GPU, per frame slot.
-    meshClusters:               MeshClusterTable       // Clusters drawn through the mesh stages, per frame slot.
-    shadowCulling:              ShadowCulling          // Buckets and lists of the shadow casters culled on the GPU, per frame slot.
-    shadowPipelines:            PipelineCache          // Shadow variants of a view with its own bias.
-    shadowBias:                 Vector2                // Constant and slope bias baked into shadow pipelines.
+    drawSlots:                  DrawSlotTable        // Instance of each position of the sorted draw lists, per frame slot.
+    gpuCulling:                 GpuCulling           // Buckets and lists of the instances culled on the GPU, per frame slot.
+    meshClusters:               MeshClusterTable     // Clusters drawn through the mesh stages, per frame slot.
+    shadowCulling:              ShadowCulling        // Buckets and lists of the shadow casters culled on the GPU, per frame slot.
+    shadowPipelines:            PipelineCache        // Shadow variants of a view with its own bias.
+    shadowBias:                 Vector2              // Constant and slope bias baked into shadow pipelines.
     shadowBiasValid:            bool
     shadows:                    ShadowMaps                 // Shadow views of the current frame and their atlas.
     globalIllumination:         GlobalIllumination         // Probe volume of the diffuse indirect light (std.prism.023).

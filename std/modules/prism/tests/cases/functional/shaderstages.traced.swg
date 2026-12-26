@@ -24,7 +24,7 @@ private const SceneHeight = ScreenScene.Height
             let height  = SceneHeight / scale
             let size    = width | (height << 16)
 
-            let open      = trial.run!{Shading.TracedOcclusionPush}(ScreenSpaceLighting.tracedOcclusionShaders(gpu), {scene: trial.trace, view: view, depth: depth, normals: normals, radius: 1.5, size: size, falloff: 0.6, rays: 2 | (scale << 8)}, func(push: *Shading.TracedOcclusionPush, image: u32)
+            let open = trial.run!{Shading.TracedOcclusionPush}(ScreenSpaceLighting.tracedOcclusionShaders(gpu), {scene: trial.trace, view: view, depth: depth, normals: normals, radius: 1.5, size: size, falloff: 0.6, rays: 2 | (scale << 8)}, func(push: *Shading.TracedOcclusionPush, image: u32)
             {
                 push.destination = image
             }, width, height)
@@ -72,7 +72,7 @@ private const SceneHeight = ScreenScene.Height
         probes.constant.params[2] = hasCache ? 1.0_f32 : 1.5_f32
         let constants: [1] Shading.ProbeConstants = [probes.constant]
         var trial:     StageTrial
-        trial.device    = device
+        trial.device = device
         trial.add(views)
         trial.add(parameters)
         trial.add(rays.toSlice())
@@ -138,14 +138,14 @@ private const SceneHeight = ScreenScene.Height
         let isDeep    = kind == 4
         let device    = TracedTrial.open(kind & 1 != 0)
         defer CpuDevice.close(device)
-        var traced                            = TracedTrial.create(device, isDeep ? .Deep : .Films)
-        let scene                             = ScreenScene.create(true)
-        let probes                            = ProbeScene.create(false, isCentered: true)
-        let views:     [1] Shading.ScreenView = [scene.view]
-        let constants: [1] Shading.ProbeConstants     = [probes.constant]
+        var traced                                = TracedTrial.create(device, isDeep ? .Deep : .Films)
+        let scene                                 = ScreenScene.create(true)
+        let probes                                = ProbeScene.create(false, isCentered: true)
+        let views:     [1] Shading.ScreenView     = [scene.view]
+        let constants: [1] Shading.ProbeConstants = [probes.constant]
         var random:    Random.Generator
         var trial:     StageTrial
-        trial.device    = device
+        trial.device = device
         trial.add(views)
         trial.add(constants)
         trial.add(probes.data.toSlice())

@@ -31,11 +31,11 @@ struct KeptMarks
     scopes:         [..] const u32           = []     // Scope around each one, which comes before it
     strict:         [..] const StrictMark    = []
     encoded:        [..] const IrValue       = []     // Addresses that the code turns into numbers
-    errorValue:     IrValue                           // Parameter that shows where an error goes, or `NoValue`
-    changes:        Semantic.KeptChanges              // What the source changes while views can show it
-    keepsViews:     bool                              // What the function returns is copied before its variables end
-    returnsAddress: bool                              // The result of the function is a pointer
-    isAnalyzed:     bool                              // The function was judged, and nothing is left to report
+    errorValue:     IrValue     // Parameter that shows where an error goes, or `NoValue`
+    changes:        Semantic.KeptChanges     // What the source changes while views can show it
+    keepsViews:     bool        // What the function returns is copied before its variables end
+    returnsAddress: bool        // The result of the function is a pointer
+    isAnalyzed:     bool        // The function was judged, and nothing is left to report
 }
 
 // Holds the marks of a function that is written.

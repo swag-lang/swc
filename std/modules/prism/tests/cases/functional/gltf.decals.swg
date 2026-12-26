@@ -16,7 +16,7 @@ using Core, Core.Math
         renderer.materials.add({})
     }
 
-    renderer.materials[0].castsNoShadow = true
+    renderer.materials[0].castsNoShadow   = true
     renderer.materials[1].frontFaceShadow = true
     var culling: ShadowCulling
     culling.refreshEligibility(ref renderer)
@@ -62,11 +62,11 @@ using Core, Core.Math
     var view: View
     view.wake.init()
     view.settings.autoExposure = {enabled: true, compensation: 0.5, colorGain: {2, 1, 1}}
-    view.sceneMetering = {enabled: true, minEv100: 2, maxEv100: 9, compensation: -1, colorGain: {0.5, 1, 2}}
+    view.sceneMetering         = {enabled: true, minEv100: 2, maxEv100: 9, compensation: -1, colorGain: {0.5, 1, 2}}
     for 2
     {
         let serial = view.request({}, 16, 16, {})
-        let auto = view.wanted.settings.autoExposure
+        let auto   = view.wanted.settings.autoExposure
         Swag.require(serial > 0 and auto.minEv100 == 2 and auto.maxEv100 == 9)
         Swag.require(auto.compensation == -0.5 and auto.colorGain == Vector3{1, 1, 2})
     }
@@ -135,7 +135,7 @@ using Core, Core.Math
     var scene = texturedSquares(1, {})
     scene.images.resize(1)
     scene.decals.add(Decal{boxToWorld: Matrix4x4.createIdentity(), material: 0})
-    var device: RecordingDevice
+    var device:    RecordingDevice
     var streaming: ImageStreaming
     var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
     streaming.images.add(StreamedImage{stage: .Header})
@@ -192,7 +192,7 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device, {quality: .Reference})
-    var scene: Scene
+    var scene:  Scene
     scene.materials.add(Material{})
     for distance in [-1000.0_f32, 1000.0_f32]
     {
@@ -253,8 +253,7 @@ using Core, Core.Math
         #raw """{"KHR_lights_punctual":{"lights":[{"type":"directional"}]},"PRISM_lighting":{"sourceRadii":[1]}}""",
         #raw """{"KHR_lights_punctual":{"lights":[{"type":"spot"}]},"PRISM_lighting":{"indirect":[-1]}}""",
         #raw """{"PRISM_lighting":{"rectangles":[{"light":0,"width":1,"height":1}]}}""",
-        #raw """{"KHR_lights_punctual":{"lights":[{"type":"point"}]},"PRISM_lighting":{"rectangles":[{"light":0,"width":0,"height":1}]}}"""
-    ]
+        #raw """{"KHR_lights_punctual":{"lights":[{"type":"point"}]},"PRISM_lighting":{"rectangles":[{"light":0,"width":0,"height":1}]}}"""]
     for entry in invalid
     {
         let json = Format.toString(#raw """{"asset":{"version":"2.0"},"materials":[{}],"extensions":%}""", entry)

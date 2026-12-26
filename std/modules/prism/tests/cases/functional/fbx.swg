@@ -461,6 +461,7 @@ func declaring(count: u32, content: [..] const u8)->Array!{u8} fail
     zeros.resize(1024 * 1024)
     requireInvalid((expect declaring(3, zeros.toSlice())).toSlice())
     requireInvalid((expect declaring(300_000, zeros.toSlice())).toSlice())
+
     // Without a caller budget the impossible compression ratio still rejects the declaration.
     let oversized = expect declaring(0xFFFF_FFFF, zeros.toSlice())
     requireInvalid(oversized.toSlice())

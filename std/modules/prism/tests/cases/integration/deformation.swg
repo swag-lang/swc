@@ -225,7 +225,7 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
         {
             let element = cast(u64, record.joints + joint * 3)
             let bind    = cast(u64, record.inverseBind + joint * 3)
-            let inverse: [3] Vector4               = [binds[bind], binds[bind + 1], binds[bind + 2]]
+            let inverse: [3] Vector4 = [binds[bind], binds[bind + 1], binds[bind + 2]]
             let first:   [3] Prism.Shading.F32x4 = [Prism.vectorOf(inverse[0]), Prism.vectorOf(inverse[1]), Prism.vectorOf(inverse[2])]
             for column in 3_u64
             {

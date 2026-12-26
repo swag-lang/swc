@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: FITS header and data units.
 //! Role: Validates HDU extents and identifies the layouts of supported image arrays.
 

@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: BasisLZ supercompression of KTX2 textures.
 //! Supported: ETC1S images of every level, layer and face, with or without an alpha slice.
 //! Not supported: 3D textures and video P-frames.

@@ -84,8 +84,8 @@ func readsTheSecond(a, b: *String)->u64
 
 func readsTheFirstSlot()->u64
 {
-    var a = Slot{Memory.new!{Item}()}
-    var b = Slot{Memory.new!{Item}()}
+    var a    = Slot{Memory.new!{Item}()}
+    var b    = Slot{Memory.new!{Item}()}
     let text = a.item.text.toString()
     changeSlot(ref a, ref b, true)
     return text.count     // swc-expected-error {{strict_err_ended_view}}
@@ -93,8 +93,8 @@ func readsTheFirstSlot()->u64
 
 func readsTheSecondSlot()->u64
 {
-    var a = Slot{Memory.new!{Item}()}
-    var b = Slot{Memory.new!{Item}()}
+    var a    = Slot{Memory.new!{Item}()}
+    var b    = Slot{Memory.new!{Item}()}
     let text = b.item.text.toString()
     changeSlot(ref a, ref b, false)
     return text.count     // swc-expected-error {{strict_err_ended_view}}

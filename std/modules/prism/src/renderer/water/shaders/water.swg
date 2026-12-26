@@ -85,13 +85,13 @@ private impl WaterConstants
         }
 
         // Interpolate the solver's front in the same offshore/span basis as the foam source.
-        let station = (lateral + 1) * 4
-        let index   = Swag.min(cast(s32, station), 7)
-        let blend   = smoothstep(0.0, 1.0, station - cast(f32, index))
-        let profile = mix(.breakerSections[index].xyz, .breakerSections[index + 1].xyz, blend)
-        let height  = .breaker.w * (1 + profile.y)
+        let station  = (lateral + 1) * 4
+        let index    = Swag.min(cast(s32, station), 7)
+        let blend    = smoothstep(0.0, 1.0, station - cast(f32, index))
+        let profile  = mix(.breakerSections[index].xyz, .breakerSections[index + 1].xyz, blend)
+        let height   = .breaker.w * (1 + profile.y)
         let halfSpan = Swag.max(0.94, 3.05 * height)
-        let u       = (travel + profile.x) / halfSpan + 0.15 * lateral * lateral
+        let u        = (travel + profile.x) / halfSpan + 0.15 * lateral * lateral
         if Swag.abs(u) >= 1
         {
             return [0, 0, 0, 0]
@@ -734,7 +734,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
             let separation = vertex.world.y - bottom.y
             verticalDepth = above ? Swag.max(separation, 0.0_f32) : Swag.abs(separation)
             solidDistance = Swag.vecLength(bottom - vertex.world)
-            path          = Swag.min(solidDistance, path)
+            path = Swag.min(solidDistance, path)
             if fresnel < 0.999 and verticalDepth > 0.018
             {
                 let travel    = Swag.min(0.9 * verticalDepth / Swag.max(Swag.abs(direction.y), 0.15), 4.0)
@@ -852,6 +852,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let flecks        = smoothstep(0.56, 0.91, cellular + 0.31 * density + (grain - 0.50) * (0.12 + 0.46 * detail))
         let closeCoverage = mix(0.58 * flecks, 0.23 + 0.57 * flecks, packed)
         let coverage      = envelope * mix(0.075 + 0.25 * packed, closeCoverage, detail)
+
         // Open small gaps in the lip where its air coverage is thin.
         let pores       = smoothstep(0.28, 0.72, cellular * 0.77 + grain * 0.23)
         let breaking    = vertex.surf * mix(0.58_f32, 0.24 + 0.72 * pores, detail)

@@ -18,7 +18,7 @@ private func channelBank(x, z: f32)->f32
 
 private func groundErosion(kind: Landscape, x, z: f32)->f32
 {
-    let bank = channelBank(x, z)
+    let bank     = channelBank(x, z)
     let cut: f32 = kind == .Alpine ? 0.33 : 0.61
     return -cut * (1 - ramp(0.7, 3.7, bank)) + 0.20 * (detail(x * 0.19, z * 0.25, 571) - 0.5)
 }
@@ -33,9 +33,9 @@ private impl GroundSite
 {
     mtd const sample(x, z: f64)->TerrainSample
     {
-        let macro     = .field.surface(x, z)
-        let localX    = cast(f32, x - cast(f64, .origin.x) * GroundCell)
-        let localZ    = cast(f32, z - cast(f64, .origin.z) * GroundCell)
+        let macro   = .field.surface(x, z)
+        let localX  = cast(f32, x - cast(f64, .origin.x) * GroundCell)
+        let localZ  = cast(f32, z - cast(f64, .origin.z) * GroundCell)
         let flecks  = detail(localX * 0.93, localZ * 0.93, 511)
         let patches = ramp(0.28, 0.68, detail(localX * 0.16, localZ * 0.21, 593))
         let bank    = ramp(0.7, 3.3, channelBank(localX, localZ))
@@ -187,7 +187,7 @@ func stoneMesh(seed: s32, gpu: IDevice, material = 1_u32)->Mesh fail
 {
     const Sides = 10_u32
     const Rings = 5_u32
-    var part             = Primitive{material: material}
+    var part = Primitive{material: material}
     part.texCoordSets.resize(1)
     let asymmetry        = 0.54 + 0.45 * lattice(seed, 1, 983)
     let height           = 0.53 + 0.34 * lattice(seed, 2, 997)
@@ -338,8 +338,10 @@ private func registerGravel(scene: *const Scene, site: *const GroundSite, stream
 
     let foreground: [5] ForegroundStone = [{60.8, 84.1, 0.56, 1}, {61.9, 83.3, 0.26, 2}, {64.6, 86.8, 0.18, 0},
                                            {67.3, 85.7, 0.62, 3}, {66.4, 84.9, 0.36, 2}]
-    for stone in foreground where stone.x >= startX and stone.x < startX + GroundCell and
-                                  stone.z >= startZ and stone.z < startZ + GroundCell
+    for stone in foreground where stone.x >= startX and
+                                  stone.x < startX + GroundCell and
+                                  stone.z >= startZ and
+                                  stone.z < startZ + GroundCell
     {
         var pose = Matrix4x4.createScale({stone.scale, stone.scale, stone.scale})
         pose.m[3, 0] = stone.x - startX

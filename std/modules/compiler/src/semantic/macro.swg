@@ -1148,7 +1148,7 @@ private func isInside(body: *const Body, function: u32)->bool
         let container = info.bindings != 0
                         ? program.generics[program.instances[info.bindings - 1].generic].parent
                         : info.container
-        let holder    = ref program.symbols[container]
+        let holder = ref program.symbols[container]
         if holder.kind != .Block
         {
             return false

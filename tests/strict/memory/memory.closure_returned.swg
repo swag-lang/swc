@@ -109,7 +109,7 @@ func behindAnInterface()
     var reader = Reader{func|ref name|()->u64 { name.clear(); return 0; }}
     let same   = asReader(ref reader)
     discard same.size()     // swc-expected-error {{strict_err_shared_argument}}
-    discard text.count     // swc-expected-error {{strict_err_ended_view}}
+    discard text.count      // swc-expected-error {{strict_err_ended_view}}
 }
 
 func submitted(button: *Button)

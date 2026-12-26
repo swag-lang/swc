@@ -46,7 +46,7 @@ impl ClusterGeometry
 private struct GridWeld
 {
     first:  u32
-    second: u32 // Zero when no pair welded.
+    second: u32     // Zero when no pair welded.
 }
 
 impl ClusterGrid
@@ -218,7 +218,7 @@ impl ClusterGrid
         }
 
         let triangles = view.indices.count / 3
-        let source = ref view
+        let source    = ref view
         if prefix == view.vertices.count
         {
             return checkTriangles(source, snapped, exponent, minimum, 0, triangles)
@@ -228,7 +228,7 @@ impl ClusterGrid
         if weld.second
         {
             let previous = view.vertices[weld.first].position
-            let point = view.vertices[weld.second].position
+            let point    = view.vertices[weld.second].position
             return separatePositions(previous, point, exponent, minimum)
         }
 
@@ -248,6 +248,7 @@ impl ClusterGrid
         {
             return next
         }
+
         return exponent
     }
 
@@ -258,6 +259,7 @@ impl ClusterGrid
         {
             next -= 1
         }
+
         return next
     }
 
@@ -291,7 +293,7 @@ impl ClusterGrid
                 let point = gridPosition(view.vertices[index].position, scale, step)
                 let hash  = Hash.hash32(point)
                 snapped[index] = point
-                keys[index] = hash
+                keys[index]    = hash
                 row[hash >> BucketShift] += 1
             }
         }
@@ -306,9 +308,10 @@ impl ClusterGrid
                 let offset = rows + run * Buckets + bucket
                 let size   = deref offset
                 deref offset = next
-                next += size
+                next         += size
             }
         }
+
         starts[Buckets] = next
 
         parallel for |count, keys, rows, output| run in runs
@@ -319,22 +322,23 @@ impl ClusterGrid
             {
                 let bucket = keys[index] >> BucketShift
                 output[row[bucket]] = cast(u32, index)
-                row[bucket] += 1
+                row[bucket]         += 1
             }
         }
 
         let bounds = ref starts
         var failures: [Buckets] GridWeld
-        let found = ref failures
+        let found  = ref failures
         parallel for |view, snapped, keys, output, bounds, found| bucket in Buckets
         {
-            let start = (deref bounds)[bucket]
-            let end   = (deref bounds)[bucket + 1]
+            let start    = (deref bounds)[bucket]
+            let end      = (deref bounds)[bucket + 1]
             var capacity = 1_u64
             while capacity < (end - start) * 2
             {
                 capacity *= 2
             }
+
             var slots: Array!{u32}
             slots.resize(capacity)
             let mask = capacity - 1
@@ -342,16 +346,18 @@ impl ClusterGrid
             {
                 let index = output[at]
                 let point = snapped[index]
-                var slot = cast(u64, keys[index]) & mask
+                var slot  = cast(u64, keys[index]) & mask
                 while slots[slot] and snapped[slots[slot] - 1] != point
                 {
                     slot = (slot + 1) & mask
                 }
+
                 if not slots[slot]
                 {
                     slots[slot] = index + 1
                     continue
                 }
+
                 let previous = slots[slot] - 1
                 if view.vertices[previous].position != view.vertices[index].position
                 {
@@ -366,6 +372,7 @@ impl ClusterGrid
         {
             earliest = pair
         }
+
         return earliest
     }
 
@@ -394,6 +401,7 @@ impl ClusterGrid
             {
                 next -= 1
             }
+
             return next
         }
 

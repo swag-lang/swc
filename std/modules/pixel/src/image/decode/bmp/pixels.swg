@@ -368,7 +368,7 @@ func decodeRegionRow(layout: *const Layout, region: ImageRegion, source: [..] co
 
     for column in width
     {
-        let x           = region.sampleX(column)
+        let x = region.sampleX(column)
         let destination = target[cast(u64, column) * bytes until cast(u64, column + 1) * bytes]
         if direct
         {

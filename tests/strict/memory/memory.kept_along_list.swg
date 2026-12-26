@@ -17,9 +17,9 @@ struct Walk
     #[Swag.View]
     first: maybe *Node
     #[Swag.View]
-    last:  maybe *Node
+    last: maybe *Node
     #[Swag.View]
-    value:  maybe *s32
+    value: maybe *s32
 }
 
 func reaches(walk: *Walk)
@@ -28,7 +28,7 @@ func reaches(walk: *Walk)
     while node
     {
         walk.last = node
-        node = node.next
+        node      = node.next
     }
 }
 
@@ -38,7 +38,7 @@ func reachesValue(walk: *Walk)
     while node
     {
         walk.value = ref node.value
-        node = node.next
+        node       = node.next
     }
 }
 

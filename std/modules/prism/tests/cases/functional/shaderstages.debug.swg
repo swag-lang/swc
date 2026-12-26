@@ -54,15 +54,15 @@ using Core, Core.Math
         var push   = Shading.CullPush{viewport: [640, 360, 0.1, 0], count: Blocks, first: 3, shapes: Shapes, placement: placement}
         push.viewProjection = columnsOf(matrix)
         trial.run(DebugDraw.CullRecorder.Shaders,
-                      push,
-                      func||(push, tables)
-                      {
-                          push.bounds = tables[0]
-                          push.ranges = tables[1]
-                          push.styles = tables[2]
-                          push.args   = tables[3]
-                      },
-                      [(Blocks + 63) / 64, 1, 1])
+                  push,
+                  func||(push, tables)
+                  {
+                      push.bounds = tables[0]
+                      push.ranges = tables[1]
+                      push.styles = tables[2]
+                      push.args   = tables[3]
+                  },
+                  [(Blocks + 63) / 64, 1, 1])
 
         // Some are drawn, and some are not.
         var drawn, hidden: u32

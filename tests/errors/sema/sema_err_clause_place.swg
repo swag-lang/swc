@@ -25,8 +25,7 @@ func six(values: *Array) where result from group     // swc-expected-error {{sem
 }
 
 #[Swag.EndsGroup]
-func group() where ends any Array
-{}
+func group() where ends any Array {}
 
 struct Array
 {

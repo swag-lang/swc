@@ -492,8 +492,8 @@ impl SceneLights
         let bias  = .shadowView(directional.y).texelSize
         for cascade in count
         {
-            let view  = .shadowView(directional.y + cascade)
-            let clip  = transform(view.toView, [place.x, place.y + bias * view.offset, place.z, 1])
+            let view = .shadowView(directional.y + cascade)
+            let clip = transform(view.toView, [place.x, place.y + bias * view.offset, place.z, 1])
             if clip.w <= 0 or clip.z < 0 or clip.z > clip.w
             {
                 continue

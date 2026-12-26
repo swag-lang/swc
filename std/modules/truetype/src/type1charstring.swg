@@ -158,7 +158,7 @@ private func execType1(state: *Type1State, code: [..] const u8, depth: u32) fail
 
     using CharstringOp
     let stack: [..] const f64 = state.stack
-    var pos   = 0_u64
+    var pos = 0_u64
     while pos < code.count
     {
         let b0 = peekU8(code, pos)

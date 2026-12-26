@@ -34,11 +34,7 @@ func checkFields(program: *const Program, facts: *const StructFacts, findings: *
             // A field of the type that a generic struct receives has what this type says. An address without a type shows nothing.
             let item = elementOf(types, field.type)
             let kind = types.kindOf(item)
-            if kind != .Pointer and kind != .BlockPointer or
-               types.plainOf(types.get(item).element) == Native.Void or
-               hasMark(program, field) or
-               staysAlways(types, item, facts.allocator) or
-               isInstance and not writesPointer(program, symbol.unit, field.token)
+            if kind != .Pointer and kind != .BlockPointer or types.plainOf(types.get(item).element) == Native.Void or hasMark(program, field) or staysAlways(types, item, facts.allocator) or isInstance and not writesPointer(program, symbol.unit, field.token)
             {
                 continue
             }
@@ -84,14 +80,9 @@ private func writesPointer(program: *const Program, unit: u32, token: TokenId)->
     {
         switch items[at].kind
         {
-        case .SymAsterisk:
-            return true
-
-        case .SymComma, .SymEqual, .SymRightCurly:
-            return false
-
-        default:
-            at += 1
+        case .SymAsterisk: return true
+        case .SymComma, .SymEqual, .SymRightCurly: return false
+        default: at += 1
         }
     }
 
@@ -113,7 +104,10 @@ impl StructFacts
 
         let layout = types.structOf(item)
         let symbol = ref program.symbols[layout.symbol]
-        if layout.symbol == 0 or symbol.kind != .Struct or symbol.index == 0 or Slice.contains(["Children", "Own"], program.names.get(symbol.name))
+        if layout.symbol == 0 or
+           symbol.kind != .Struct or
+           symbol.index == 0 or
+           Slice.contains(["Children", "Own"], program.names.get(symbol.name))
         {
             return Native.Invalid
         }
@@ -122,7 +116,9 @@ impl StructFacts
         for i in program.generics[instance.generic].paramCount
         {
             let given = program.genericArgs[instance.firstArg + i].type
-            if given != Native.Invalid and .hasUp(program, given) and .holdsItself(program, item, types.plainOf(given), 0)
+            if given != Native.Invalid and
+               .hasUp(program, given) and
+               .holdsItself(program, item, types.plainOf(given), 0)
             {
                 return given
             }

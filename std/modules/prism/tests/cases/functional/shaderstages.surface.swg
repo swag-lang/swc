@@ -188,12 +188,12 @@ impl SurfaceStand
         for ref draw, i in draws
         {
             let scale = i == 1 ? Vector3{-0.8, 0.9, 1} : i == 2 ? Vector3{0.9, 0.9, 0} : Vector3{1, 0.7, 1.2}
-            draw.model           = columnsOf(Matrix4x4.createScale(scale).multiplied(Matrix4x4.createTranslation({cast(f32, i) * 0.9 - 0.9, cast(f32, i) * 0.3 - 0.2, cast(f32, i) * -0.6})))
-            draw.deformation     = [cast(u32, i) * 20, 6, cast(u32, i) * 20 + 18, cast(u32, i) * 2 + 1]
-            draw.normals[0] = [i == 2 ? 0 : 1 / scale.x, 0, 0, i == 2 ? 0 : 1]
-            draw.normals[1] = [0, i == 2 ? 0 : 1 / scale.y, 0, i == 1 ? -1 : 1]
-            draw.normals[2] = [0, 0, i == 2 ? 1 : 1 / scale.z, 0]
-            previous[i]          = matrixOf(draw.model).multiplied(Matrix4x4.createTranslation({0.05, -0.02, 0.1}))
+            draw.model       = columnsOf(Matrix4x4.createScale(scale).multiplied(Matrix4x4.createTranslation({cast(f32, i) * 0.9 - 0.9, cast(f32, i) * 0.3 - 0.2, cast(f32, i) * -0.6})))
+            draw.deformation = [cast(u32, i) * 20, 6, cast(u32, i) * 20 + 18, cast(u32, i) * 2 + 1]
+            draw.normals[0]  = [i == 2 ? 0 : 1 / scale.x, 0, 0, i == 2 ? 0 : 1]
+            draw.normals[1]  = [0, i == 2 ? 0 : 1 / scale.y, 0, i == 1 ? -1 : 1]
+            draw.normals[2]  = [0, 0, i == 2 ? 1 : 1 / scale.z, 0]
+            previous[i]      = matrixOf(draw.model).multiplied(Matrix4x4.createTranslation({0.05, -0.02, 0.1}))
         }
 
         // A device needs a power of two for the levels.
@@ -302,7 +302,7 @@ func drawSurfaces(keys: [..] const u64, passes: [..] const ShadingPass)->Array!{
     let device = openStageDevice()
     defer CpuDevice.close(device)
     let gpu: IDevice = device
-    var stand = SurfaceStand.create(gpu)
+    var stand        = SurfaceStand.create(gpu)
     for pass in passes
     {
         for bits in keys
@@ -368,6 +368,7 @@ func drawSurfaces(keys: [..] const u64, passes: [..] const ShadingPass)->Array!{
             }
         }
     }
+
     return result
 }
 
@@ -383,21 +384,21 @@ const Transformed = cast(u64, MaterialFeatures.TextureTransform) << ShaderKey.Fe
     func ofSlot(slot: TextureSlot)->u64 => 1_u64 << cast(u64, slot)
     let core = ofSlot(.BaseColor) | ofSlot(.MetallicRoughness) | ofSlot(.Normal)
     discard drawSurfaces([0_u64, core, core | Mask | TwoSets | Transformed | ShaderKey.VertexColorBit, core | ShaderKey.LevelFadeBit | ShaderKey.FlatNormalBit,
-                     core |
-                     ofSlot(.Occlusion) |
-                     ShaderKey.SharedOcclusionRoughnessBit |
-                     ShaderKey.DielectricBit |
-                     ShaderKey.VisibilityBit, core | ShaderKey.SurfaceLayersBit,
-                     ofFeature(.Unlit), ofFeature(.Specular) | ofSlot(.Specular) | ofSlot(.SpecularColor),
-                     ofFeature(.Transmission) |
-                     ofFeature(.DiffuseTransmission) |
-                     ofSlot(.Transmission) |
-                     ofSlot(.DiffuseTransmission),
-                     ofSlot(.Emissive) |
-                     ofSlot(.BaseColor) |
-                     ofSlot(.Opacity) |
-                     ShaderKey.ViewTexturesBit],
-                    [ShadingPass.GBuffer])
+                          core |
+                          ofSlot(.Occlusion) |
+                          ShaderKey.SharedOcclusionRoughnessBit |
+                          ShaderKey.DielectricBit |
+                          ShaderKey.VisibilityBit, core | ShaderKey.SurfaceLayersBit,
+                          ofFeature(.Unlit), ofFeature(.Specular) | ofSlot(.Specular) | ofSlot(.SpecularColor),
+                          ofFeature(.Transmission) |
+                          ofFeature(.DiffuseTransmission) |
+                          ofSlot(.Transmission) |
+                          ofSlot(.DiffuseTransmission),
+                          ofSlot(.Emissive) |
+                          ofSlot(.BaseColor) |
+                          ofSlot(.Opacity) |
+                          ShaderKey.ViewTexturesBit],
+                         [ShadingPass.GBuffer])
 }
 
 // The passes that only decide the coverage, and the filter of the lamps.
@@ -405,7 +406,7 @@ const Transformed = cast(u64, MaterialFeatures.TextureTransform) << ShaderKey.Fe
 {
     let maps = 1_u64 | 1_u64 << cast(u64, TextureSlot.Opacity)
     discard drawSurfaces([0_u64, ShaderKey.LevelFadeBit, Mask | maps, Mask | maps | Transformed | TwoSets | ShaderKey.LevelFadeBit, Mask, Blend | maps],
-                    [ShadingPass.Depth, .Shadow, .Visibility, .Picking, .TransmissionDepth])
+                         [ShadingPass.Depth, .Shadow, .Visibility, .Picking, .TransmissionDepth])
     discard drawSurfaces([0_u64, Mask, Blend, cast(u64, MaterialFeatures.Transmission) << ShaderKey.FeatureShift], [ShadingPass.ShadowFilter])
 }
 

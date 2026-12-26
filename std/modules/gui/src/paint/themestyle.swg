@@ -183,7 +183,7 @@ impl ThemeStyle
 
         if refr.queue and not refr.queue.isClosed
         {
-            refr.next          = refr.queue.retired
+            refr.next = refr.queue.retired
             refr.queue.retired = refr
             return
         }

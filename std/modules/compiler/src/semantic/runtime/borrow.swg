@@ -493,13 +493,13 @@ private const DeepestForward = 64_u32
 private struct BorrowReview
 {
     program: *Program
-    missing: HashSet!{u32}    // Functions of the module whose code comes later, about which nothing is known
-    writes:  Array!{bool}     // For each function of the module, whether it can write what its caller sees
+    missing: HashSet!{u32}             // Functions of the module whose code comes later, about which nothing is known
+    writes:  Array!{bool}              // For each function of the module, whether it can write what its caller sees
     early:   HashTable!{u64, bool}     // What is known of the parameters, by function and by number
-    depth:   u32     // Number of functions being looked at
-    enter:   u32     // The function that tells the runtime that a call holds a value
-    guard:   u32     // The one that asks whether a write is free
-    leave:   u32     // The one that gives a value back
+    depth:   u32                       // Number of functions being looked at
+    enter:   u32                       // The function that tells the runtime that a call holds a value
+    guard:   u32                       // The one that asks whether a write is free
+    leave:   u32                       // The one that gives a value back
 }
 
 private impl BorrowReview
@@ -577,7 +577,9 @@ private impl BorrowReview
             return known.value
         }
 
-        if .program.keptParams.contains(key) or .program.latest.contains(target) or .missing.contains(target)
+        if .program.keptParams.contains(key) or
+           .program.latest.contains(target) or
+           .missing.contains(target)
         {
             return false
         }

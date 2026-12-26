@@ -210,21 +210,21 @@ struct StrictMark
 // Names an operation that nothing proves, which only trusted code makes in a strict source.
 enum RawKind: u8
 {
-    Index       // An element of a `[*] T`, which has no bound
-    Number      // An address made from a number
-    Type        // The address of something, taken for the one of something else
-    Const       // `#unconst`
-    Slice       // A slice or a text made from an address and a count
-    Foreign     // The call of a foreign function
-    Memory      // A copy, a clear or a comparison of bytes that no type or no count proves
-    Counted     // The call of a function of `Core.Memory` that does the same; the value is this function
-    Allocator   // The interface of an allocator, made from an object
-    Bare        // The call of a function of a source that is not strict, with an address without a type
-    Union       // A field of a union that has no tag, where another field can have been written
-    Code        // An address taken for a function
-    Address     // What the compiler does itself with an address of which it proves nothing
-    Object      // The end or the start of the life of objects, out of the order that the compiler follows
-    Danger      // The call of a function with `Swag.NeedsTrust`, or its address; the value is this function
+    Index         // An element of a `[*] T`, which has no bound
+    Number        // An address made from a number
+    Type          // The address of something, taken for the one of something else
+    Const         // `#unconst`
+    Slice         // A slice or a text made from an address and a count
+    Foreign       // The call of a foreign function
+    Memory        // A copy, a clear or a comparison of bytes that no type or no count proves
+    Counted       // The call of a function of `Core.Memory` that does the same; the value is this function
+    Allocator     // The interface of an allocator, made from an object
+    Bare          // The call of a function of a source that is not strict, with an address without a type
+    Union         // A field of a union that has no tag, where another field can have been written
+    Code          // An address taken for a function
+    Address       // What the compiler does itself with an address of which it proves nothing
+    Object        // The end or the start of the life of objects, out of the order that the compiler follows
+    Danger        // The call of a function with `Swag.NeedsTrust`, or its address; the value is this function
 }
 
 // Tells where a strict source has such an operation.

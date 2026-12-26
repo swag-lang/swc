@@ -698,7 +698,7 @@ private impl EffectReader
         if not isBack
         {
             .found[target].isOther = false
-            result                 &= ~Effects.Writes
+            result &= ~Effects.Writes
         }
 
         return result

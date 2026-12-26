@@ -52,7 +52,10 @@ impl ScreenContactShadows
         where ends graph
     {
         let pipeline = .pipelines[cast(u32, settings.refineIntersections)]
-        if not pipeline.isValid() or not settings.enabled or settings.strength <= 0 or settings.maxDistance <= 0
+        if not pipeline.isValid() or
+           not settings.enabled or
+           settings.strength <= 0 or
+           settings.maxDistance <= 0
         {
             return {}
         }

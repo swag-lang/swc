@@ -19,7 +19,7 @@ struct Few
 struct Top
 {
     #[Swag.View]
-    left:  *Few
+    left: *Few
     #[Swag.View]
     right: *Few
 }
@@ -38,9 +38,9 @@ func fewIn(top: *Outer)->*Few
 
 func storedAnywhere(at: u64)
 {
-    var leaf  = Leaf{}
-    var few   = Few{}
-    var top   = Top{ref few, ref few}
+    var leaf = Leaf{}
+    var few  = Few{}
+    var top  = Top{ref few, ref few}
     few.all[at] = ref leaf
     let view = (unwrap fewOf(ref top).all[2]).items.toSlice()
     leaf.items.clear()
@@ -49,9 +49,9 @@ func storedAnywhere(at: u64)
 
 func readAnywhere(at: u64)
 {
-    var leaf  = Leaf{}
-    var few   = Few{}
-    var top   = Top{ref few, ref few}
+    var leaf = Leaf{}
+    var few  = Few{}
+    var top  = Top{ref few, ref few}
     few.all[2] = ref leaf
     let view = (unwrap fewOf(ref top).all[at]).items.toSlice()
     leaf.items.clear()
@@ -80,9 +80,9 @@ func readAnywhereInAPart(at: u64)
 
 func storedAnywhereByACall(at: u64)
 {
-    var leaf  = Leaf{}
-    var few   = Few{}
-    var top   = Top{ref few, ref few}
+    var leaf = Leaf{}
+    var few  = Few{}
+    var top  = Top{ref few, ref few}
     fewOf(ref top).all[at] = ref leaf
     let view = (unwrap few.all[2]).items.toSlice()
     leaf.items.clear()
@@ -91,9 +91,9 @@ func storedAnywhereByACall(at: u64)
 
 func storedByACall(at: u64)
 {
-    var leaf  = Leaf{}
-    var few   = Few{}
-    var top   = Top{ref few, ref few}
+    var leaf = Leaf{}
+    var few  = Few{}
+    var top  = Top{ref few, ref few}
     fewOf(ref top).all[2] = ref leaf
     let view = (unwrap few.all[at]).items.toSlice()
     leaf.items.clear()

@@ -18,7 +18,7 @@ struct Inner
 struct Outer
 {
     #[Swag.View]
-    left:  *Inner
+    left: *Inner
     #[Swag.View]
     right: *Inner
 }

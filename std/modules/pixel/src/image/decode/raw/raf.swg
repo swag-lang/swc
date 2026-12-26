@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Fujifilm RAF still-image container.
 //! Supported: The header's JPEG preview and a JPEG thumbnail in its EXIF IFD1.
 //! Role: Selects a stored image range or a validated sensor fallback.

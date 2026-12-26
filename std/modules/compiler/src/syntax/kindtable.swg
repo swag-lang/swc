@@ -13,7 +13,10 @@ internal impl KindTable
     // Changes the value of `kind`.
     #[Swag.Inline]
     mtd set(kind: Kind, value: Value)
-        where .values keeps value { .values[cast(u64, kind)] = value }
+        where .values keeps value
+    {
+        .values[cast(u64, kind)] = value
+    }
 
     // Returns the value of `kind`.
     #[Swag.Inline]

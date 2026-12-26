@@ -57,7 +57,10 @@ impl MemoryFlags
         for ref block in code.blocks where block.count != 0
         {
             let last = ref code.code[block.first + block.count - 1]
-            if last.op == .Branch and writes[last.dst] > 1 and .numberOf[last.dst] == NoValue and count < MaxFlags
+            if last.op == .Branch and
+               writes[last.dst] > 1 and
+               .numberOf[last.dst] == NoValue and
+               count < MaxFlags
             {
                 .numberOf[last.dst] = count
                 count += 1
@@ -68,7 +71,10 @@ impl MemoryFlags
         var others: u64
         for ref inst in code.code where inst.op != .Branch and inst.dst < .numberOf.count and .numberOf[inst.dst] < MaxFlags
         {
-            if inst.op != .Copy or inst.a >= .numberOf.count or .numberOf[inst.a] == NoValue or .numberOf[inst.a] < MaxFlags
+            if inst.op != .Copy or
+               inst.a >= .numberOf.count or
+               .numberOf[inst.a] == NoValue or
+               .numberOf[inst.a] < MaxFlags
             {
                 others |= 1_u64 << .numberOf[inst.dst]
             }
@@ -97,7 +103,9 @@ impl MemoryFlags
             for i in block.first until block.first + block.count
             {
                 let inst = ref code.code[i]
-                if inst.op != .Copy or .numberOf[inst.dst] >= MaxFlags or others >> .numberOf[inst.dst] & 1 != 0
+                if inst.op != .Copy or
+                   .numberOf[inst.dst] >= MaxFlags or
+                   others >> .numberOf[inst.dst] & 1 != 0
                 {
                     continue
                 }

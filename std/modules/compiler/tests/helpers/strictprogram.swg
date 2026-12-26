@@ -960,8 +960,8 @@ impl StrictWriter
     // views shows, then reads one of the objects. Nothing says which part of the parameter each object has: the body does.
     private mtd several(number: u32)
     {
-        const Parts: [..] const string = ["left", "right", "other"]
-        const Lists: [..] const string = ["first", "second"]
+        const Parts:  [..] const string = ["left", "right", "other"]
+        const Lists:  [..] const string = ["first", "second"]
         const Fields: [..] const string = ["top", "down"]
         .indent = 0
         .line(Format.toString("private func fill%(board: *Board)", number))

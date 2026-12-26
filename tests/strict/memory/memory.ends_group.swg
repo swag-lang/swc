@@ -22,23 +22,20 @@ struct Timer
 
 #[Swag.EndsGroup]
 func stopped()
-    where ends any Timer
-{}
+    where ends any Timer {}
 
 #[Swag.EndsGroup]
 func released()
     where ends any Wnd.items
     where ends any Theme
-    where ends stopped
-{}
+    where ends stopped {}
 
 namespace Inner
 {
     // A group is found as any other name.
     #[Swag.EndsGroup]
     func closed()
-        where ends any Wnd
-    {}
+        where ends any Wnd {}
 }
 
 func runFrame()
@@ -61,7 +58,7 @@ func heldAcross(theme: *Theme, timer: *Timer)
 {
     runFrame()
     discard theme.colors.count     // swc-expected-error {{strict_err_ended_view}}
-    discard timer.count           // swc-expected-error {{strict_err_ended_view}}
+    discard timer.count            // swc-expected-error {{strict_err_ended_view}}
 }
 
 func fieldHeldAcross(window: *Wnd)

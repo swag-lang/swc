@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Swag, Core
 
 // Contains the active size and scaled face metrics.

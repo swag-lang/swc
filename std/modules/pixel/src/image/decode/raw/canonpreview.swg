@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Calibrated Canon CR2 Bayer previews when no rendered image is stored.
 
 #global namespace Raw

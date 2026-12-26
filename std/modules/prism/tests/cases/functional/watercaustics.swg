@@ -12,8 +12,8 @@ using Core, Core.Math
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
-                                                 brdfTableSize: 16, brdfTableSamples: 16})
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                    brdfTableSize: 16, brdfTableSamples: 16})
 
     var floor = primitiveOf(0)
     addQuad(ref floor, {-6, -0.95, -6}, {0, 0, 12}, {12, 0, 0})

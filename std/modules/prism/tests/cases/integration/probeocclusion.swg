@@ -307,9 +307,9 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     commands.barrier(Barrier.ofTexture(placements, .ShaderRead, .ShaderWrite))
     commands.setPipeline(pipeline)
     commands.setPushConstants(Shading.TransparentFilterPush{clipToPrevious: columnsOf(Matrix4x4.createIdentity()),
-                                                                   source: sourceEntry.index, destination: filteredEntry.index,
-                                                                   previous: priorEntry.index, previousPlacements: priorPlacementsEntry.index,
-                                                                   placements: placementsEntry.index, reach: 0.3})
+                                                            source: sourceEntry.index, destination: filteredEntry.index,
+                                                            previous: priorEntry.index, previousPlacements: priorPlacementsEntry.index,
+                                                            placements: placementsEntry.index, reach: 0.3})
     commands.dispatch(1)
     commands.barrier(Barrier.ofTexture(filtered, .ShaderWrite, .ShaderRead))
     discard expect submitList(gpu, ref commands)

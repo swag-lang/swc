@@ -8,14 +8,14 @@ using Core
 // Each value of each function has a number. The values that can be the same address share a group.
 private struct AddressFlow
 {
-    functions: Array!{u32}             // Functions of the module, the first one and those that it leads to
+    functions: Array!{u32}              // Functions of the module, the first one and those that it leads to
     places:    HashTable!{u32, u32}     // Place of each one
-    first:     Array!{u32}             // Number of the first value of each one. What it returns comes after the last one
-    parents:   Array!{u32}             // Another value of the same group, or itself
-    isChanged: Array!{bool}            // Something can write at the address, for the first value of each group
-    waiting:   Array!{u32}             // Groups that have just changed
-    links:     Array!{AddressLink}     // What each group changes in turn
-    lastLink:  Array!{u32}             // Last link of each value plus one, or zero
+    first:     Array!{u32}              // Number of the first value of each one. What it returns comes after the last one
+    parents:   Array!{u32}              // Another value of the same group, or itself
+    isChanged: Array!{bool}             // Something can write at the address, for the first value of each group
+    waiting:   Array!{u32}              // Groups that have just changed
+    links:     Array!{AddressLink}      // What each group changes in turn
+    lastLink:  Array!{u32}              // Last link of each value plus one, or zero
 }
 
 // Tells that what can write at one address can write at another one.
@@ -33,7 +33,7 @@ private impl AddressFlow
         while .parents[place] != place
         {
             .parents[place] = .parents[.parents[place]]
-            place           = .parents[place]
+            place = .parents[place]
         }
 
         return place
@@ -111,7 +111,8 @@ private impl AddressFlow
             case .Return where inst.type != .Void:
                 .join(first + cast(u32, code.values.count), first + inst.a)
 
-            default: break
+            default:
+                break
             }
         }
     }
@@ -131,7 +132,8 @@ private impl AddressFlow
             case .MemCopy, .MemZero, .Vector:
                 .change(first + inst.a)
 
-            case .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+            case .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr,
+                 .AtomicXor, .AtomicExchange, .AtomicCompare:
                 .change(first + inst.a)
                 .change(first + inst.b)
 
@@ -167,7 +169,8 @@ private impl AddressFlow
                     .link(first + inst.dst, .first[place] + cast(u32, callee.values.count))
                 }
 
-            default: break
+            default:
+                break
             }
         }
     }
@@ -187,7 +190,7 @@ private impl AddressFlow
             {
                 links.add({.links[link - 1].target, lastLink[group]})
                 lastLink[group] = cast(u32, links.count)
-                link            = .links[link - 1].previous
+                link = .links[link - 1].previous
             }
         }
 
@@ -222,14 +225,12 @@ private func addressesOf(code: *const IrFunction)->Array!{bool}
         {
             switch inst.op
             {
-            case .Copy, .BitCast:
-                result[inst.dst] = result[inst.a]
+            case .Copy, .BitCast: result[inst.dst] = result[inst.a]
+            case .Add, .Sub, .And, .Or, .Xor, .Select: result[inst.dst] = result[inst.a] or result[inst.b]
 
-            case .Add, .Sub, .And, .Or, .Xor, .Select:
-                result[inst.dst] = result[inst.a] or result[inst.b]
-
-            case .Load, .LoadThread, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress, .Packed, .Call, .CallHost, .CallIndirect,
-                 .AtomicLoad, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+            case .Load, .LoadThread, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress,
+                 .Packed, .Call, .CallHost, .CallIndirect, .AtomicLoad, .AtomicAdd,
+                 .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
                 result[inst.dst] = true
 
             default: break
@@ -267,7 +268,7 @@ func listChanged(program: *const Program, index: u32, places: *HashSet!{u64})
     for function, i in flow.functions
     {
         for ref inst in program.module.functions[function].code where inst.op == .GlobalAddress and
-                                                                       flow.isChanged[flow.find(flow.first[i] + inst.dst)]
+                                                                      flow.isChanged[flow.find(flow.first[i] + inst.dst)]
         {
             let place = variableAt(program, inst.imm)
             if place != Swag.U64.Max

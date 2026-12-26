@@ -29,7 +29,7 @@ using Swag, Core, Core.Errors
     // Tiles that meet, or that leave the sensor, are an error of the file, in one task or in several.
     let codes: [17] u32 = [0x05001E, 0x05001C, 0x04000C, 0x030004, 0x030002, 0x020000, 0x030003, 0x030005, 0x04000D,
                            0x05001D, 0x06003E, 0x07007E, 0x07007F, 0x0800FE, 0x0800FF, 0x0C0FFE, 0x0C0FFF]
-    let seeds: [4] u16 = [1, 2, 3, 4]
+    let seeds:  [4] u16 = [1, 2, 3, 4]
     var lookup: Raw.PanasonicC8Lookup
     expect Raw.buildPanasonicC8Lookup(ref lookup, ref codes)
     var bytes: [64] u8

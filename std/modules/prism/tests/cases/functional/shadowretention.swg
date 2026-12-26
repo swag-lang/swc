@@ -45,8 +45,8 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     var world: RenderWorld
     world.extract(ref scene)
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     expect renderer.upload(ref scene)
     Swag.require(not renderer.meshStreaming)
     renderer.shadows.virtual.serial = 1
@@ -76,12 +76,12 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     addSpotOver(ref world, {})
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     expect renderer.upload(ref scene)
     var settings = renderer.settings
-    settings.solarSky.enabled = false
-    settings.shadows.atlasSize = 128
+    settings.solarSky.enabled     = false
+    settings.shadows.atlasSize    = 128
     settings.shadows.localMinSize = 64
     settings.shadows.localMaxSize = 64
     let targetA = expect gpu.createTarget({width: 64, height: 64})
@@ -91,7 +91,7 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     var requests: [2] RenderView = [{view: renderer.createView(), camera: camera, target: targetA, settings: settings},
-                                     {view: renderer.createView(), camera: camera, target: targetB, settings: settings}]
+                                    {view: renderer.createView(), camera: camera, target: targetB, settings: settings}]
     let a = unwrap renderer.stateOf(requests[0].view)
     let b = unwrap renderer.stateOf(requests[1].view)
     expect renderer.renderViews(ref world, requests)

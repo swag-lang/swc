@@ -9,19 +9,17 @@ struct Window
 
 #[Swag.EndsGroup]
 func released()
-    where ends any Window
-{}
+    where ends any Window {}
 
 func works()
-    where ends released
-{}
+    where ends released {}
 
 func calls()
 {
-    released()                     // swc-expected-error {{sema_err_group_use}}
-    let one = released             // swc-expected-error {{sema_err_group_use}}
-    let two = ref released         // swc-expected-error {{sema_err_group_use}}
-    let run: func() = released     // swc-expected-error {{sema_err_group_use}}
+    released()     // swc-expected-error {{sema_err_group_use}}
+    let one         = released         // swc-expected-error {{sema_err_group_use}}
+    let two         = ref released     // swc-expected-error {{sema_err_group_use}}
+    let run: func() = released         // swc-expected-error {{sema_err_group_use}}
 }
 
 alias Other = released     // swc-expected-error {{sema_err_group_use}}

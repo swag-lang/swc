@@ -178,13 +178,13 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
     deref stage = "load"
     var watch: Time.Stopwatch
     watch.start()
-    var image = try view.render(place(0), width, height, Background)
-    let first = watch.elapsedMicroseconds()
-    var quiet = 0_u32
+    var image      = try view.render(place(0), width, height, Background)
+    let first      = watch.elapsedMicroseconds()
+    var quiet      = 0_u32
     var loadFrames = 1_u32
     while quiet < 8 and watch.elapsedMicroseconds() < 400_000_000
     {
-        image = try view.render(place(0), width, height, Background)
+        image      = try view.render(place(0), width, height, Background)
         loadFrames += 1
         let cooks  = view.cookStats()
         let memory = view.memoryReport()
@@ -242,8 +242,7 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
     if options.motionSequence
     {
         Console.println("motion {\"still\":", still, ",\"moving\":", moving, "}")
-        Console.println("ok first_frame_us=", first, " loaded_us=", loaded, " quiet=", quiet,
-                        " load_frames=", loadFrames)
+        Console.println("ok first_frame_us=", first, " loaded_us=", loaded, " quiet=", quiet, " load_frames=", loadFrames)
         return
     }
 
@@ -270,6 +269,5 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
     }
 
     Console.println("motion {\"still\":", still, ",\"moving\":", moving, "}")
-    Console.println("ok first_frame_us=", first, " loaded_us=", loaded, " quiet=", quiet,
-                    " load_frames=", loadFrames)
+    Console.println("ok first_frame_us=", first, " loaded_us=", loaded, " quiet=", quiet, " load_frames=", loadFrames)
 }

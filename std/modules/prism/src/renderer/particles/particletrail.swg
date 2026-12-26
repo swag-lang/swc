@@ -9,7 +9,7 @@ struct ParticleTrailPoint
     {
         position: Vector3                    // Center in render-world meters.
         radius:   f32     = 0.05             // Ribbon half-width in meters, positive.
-        color:    Vector4 = {1, 1, 1, 1}      // Linear RGB albedo and opacity, each in [0, 1].
+        color:    Vector4 = {1, 1, 1, 1}     // Linear RGB albedo and opacity, each in [0, 1].
     }
 }
 
@@ -26,15 +26,15 @@ struct ParticleTrailStrip
 {
     public
     {
-        points:       [..] const ParticleTrailPoint = []  // Points from the tail to the head, borrowed for the draw.
-        emission:     f32                                 // Emitted linear radiance as a multiplier of the albedo.
-        softDistance: f32                                 // Meters over which intersections with opaque surfaces fade.
+        points:       [..] const ParticleTrailPoint = []     // Points from the tail to the head, borrowed for the draw.
+        emission:     f32     // Emitted linear radiance as a multiplier of the albedo.
+        softDistance: f32     // Meters over which intersections with opaque surfaces fade.
     }
 }
 
 internal impl ParticleTrailStrip
 {
-    const MaxPoints = 1024_u32
+    const MaxPoints        = 1024_u32
     const MaxPointsPerView = 16384_u32
 
     func validateAll(strips: [..] const ParticleTrailStrip) fail
@@ -67,7 +67,10 @@ internal impl ParticleTrailStrip
 
     func validAppearance(emission, softDistance: f32)->bool
     {
-        return Math.isFinite(emission) and emission >= 0 and Math.isFinite(softDistance) and softDistance >= 0
+        return Math.isFinite(emission) and
+               emission >= 0 and
+               Math.isFinite(softDistance) and
+               softDistance >= 0
     }
 }
 
@@ -76,12 +79,12 @@ struct ParticleTrailSettings
 {
     public
     {
-        capacity:       u32 = 96     // Maximum number of points, from 2 to 1024.
-        lifetime:       f32 = 0.5    // Time for each point to fade out, in seconds, positive.
-        spacing:        f32 = 0.03   // Minimum distance between stored points, in meters, positive.
-        tailWidthScale: f32 = 0.15   // Width multiplier at the oldest age, from 0 to 1.
-        emission:       f32          // Emitted linear radiance as a multiplier of the albedo.
-        softDistance:   f32          // Meters over which intersections with opaque surfaces fade.
+        capacity:       u32 = 96       // Maximum number of points, from 2 to 1024.
+        lifetime:       f32 = 0.5      // Time for each point to fade out, in seconds, positive.
+        spacing:        f32 = 0.03     // Minimum distance between stored points, in meters, positive.
+        tailWidthScale: f32 = 0.15     // Width multiplier at the oldest age, from 0 to 1.
+        emission:       f32            // Emitted linear radiance as a multiplier of the albedo.
+        softDistance:   f32            // Meters over which intersections with opaque surfaces fade.
     }
 }
 
@@ -100,14 +103,14 @@ struct ParticleTrail
 {
     private
     {
-        settings:    ParticleTrailSettings
-        time:        f64
-        samples:     Array!{ParticleTrailSample}
-        first:       u32
-        count:       u32
-        pending:     ParticleTrailSample
-        hasPending:  bool
-        drawn:       Array!{ParticleTrailPoint}
+        settings:   ParticleTrailSettings
+        time:       f64
+        samples:    Array!{ParticleTrailSample}
+        first:      u32
+        count:      u32
+        pending:    ParticleTrailSample
+        hasPending: bool
+        drawn:      Array!{ParticleTrailPoint}
     }
 }
 
@@ -116,9 +119,12 @@ impl ParticleTrail
     // Creates an empty trail. Fails if any setting is outside its documented range.
     func create(settings: ParticleTrailSettings = {})->ParticleTrail fail
     {
-        if settings.capacity < 2 or settings.capacity > ParticleTrailStrip.MaxPoints or
-           not Math.isFinite(settings.lifetime) or settings.lifetime <= 0 or
-           not Math.isFinite(settings.spacing) or settings.spacing <= 0 or
+        if settings.capacity < 2 or
+           settings.capacity > ParticleTrailStrip.MaxPoints or
+           not Math.isFinite(settings.lifetime) or
+           settings.lifetime <= 0 or
+           not Math.isFinite(settings.spacing) or
+           settings.spacing <= 0 or
            not (settings.tailWidthScale >= 0 and settings.tailWidthScale <= 1) or
            not ParticleTrailStrip.validAppearance(settings.emission, settings.softDistance)
         {
@@ -198,7 +204,7 @@ impl ParticleTrail
         .hasPending = false
         if .count
         {
-            let last = (.first + .count - 1) % .settings.capacity
+            let last     = (.first + .count - 1) % .settings.capacity
             let distance = (point.position - .samples[last].point.position).length()
             if distance < .settings.spacing
             {
@@ -208,7 +214,7 @@ impl ParticleTrail
                 }
                 else
                 {
-                    .pending = sample
+                    .pending    = sample
                     .hasPending = true
                 }
 
@@ -237,6 +243,7 @@ impl ParticleTrail
         {
             point.radius = radius
         }
+
         return point
     }
 
@@ -246,9 +253,9 @@ impl ParticleTrail
     // Removes all points and retains the allocated history for reuse.
     mtd clear()
     {
-        .first = 0
-        .count = 0
-        .time  = 0
+        .first      = 0
+        .count      = 0
+        .time       = 0
         .hasPending = false
         .drawn.clear()
     }

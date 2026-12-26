@@ -1165,7 +1165,7 @@ func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
     expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: GiSize, height: GiSize})
     defer gpu.destroyTarget(target)
-    var camera        = giCamera({}, 2)
+    var camera = giCamera({}, 2)
     let grid: Shading.S32x3 = [-1, 3, 0]
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let index = renderer.globalIllumination.constants.indexAt(0, grid)
@@ -1243,7 +1243,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
 
     // The status on the grid of the frame, which the camera may have moved.
     var result = readSchedule(gpu, renderer)
-    let gi = ref renderer.globalIllumination
+    let gi     = ref renderer.globalIllumination
     result.status = scheduleStatus(words, ref gi.constants)
     let expected = expectedSchedule(ref gi.volume, result.status.toSlice(), cursors)
     result.batch.requireSame(ref expected)

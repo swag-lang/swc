@@ -42,7 +42,7 @@ public struct Outline
         points:   [..] Vector = []     // Borrowed points, none when empty.
         tags:     [..] u8     = []     // Borrowed tag of each point.
         contours: [..] s16    = []     // Borrowed inclusive end index of each closed contour.
-        flags:    s32                  // Reserved outline flags; currently zero.
+        flags:    s32     // Reserved outline flags; currently zero.
     }
 }
 

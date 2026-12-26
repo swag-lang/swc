@@ -64,7 +64,7 @@ using Swag
     defer Globalization.setCurrentCulture(deref previous)
 
     var isDone: Swag.AtomicFlag
-    let done   = ref isDone
+    let done = ref isDone
     var writer: Threading.Thread
     expect writer.init(func|done|(_: *const Threading.Thread)
     {

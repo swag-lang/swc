@@ -138,7 +138,7 @@ using Core
     grid.buildWithSun(ref world, gridView(), {}, onGpu: true)
     let clusters = grid.tilesX * grid.tilesY * LightGrid.Slices
     let list     = 16 + clusters * 2
-    var words:   Array!{u32}
+    var words: Array!{u32}
     words.resize(list + grid.indexCapacity)
     words.fill(0)
     words[8]  = grid.tilesX

@@ -23,7 +23,7 @@ struct RecordedDraw
     pipeline:   u32                        // Pipeline id.
     vertices:   u32                        // Vertex buffer id.
     stride:     u32                        // Bytes between two vertices.
-    constants:  Shading.ForwardPush           // Push constants of the draw.
+    constants:  Shading.ForwardPush        // Push constants of the draw.
     textures:   [TextureSlotCount] u32     // Texture id of each map of its material, zero for none; filled by `recordedDraws`.
     samplers:   [TextureSlotCount] u32     // Sampler id read with each texture.
     indexCount: u32                        // Indices drawn.

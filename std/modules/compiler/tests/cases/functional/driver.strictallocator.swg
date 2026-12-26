@@ -93,7 +93,7 @@ private func check(mark, level, command: string)->String
 
 private func holds(result, text: string)->bool => Utf8.contains(cast([..] const u8, result), text)
 
-private const Strict = "#global #[Swag.StrictSafety]"
+private const Strict  = "#global #[Swag.StrictSafety]"
 private const Refused = "error[strict_err_lock_order]: 'alloc' of an allocator can run under any lock"
 
 // The library alone, the program alone, then both together, whose verdict is the sum of the two.

@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Epson ERF maker notes.
 //! Supported: JPEG previews with a camera-specific start marker.
 //! Role: Resolves the JPEG range from the Epson TIFF maker note.

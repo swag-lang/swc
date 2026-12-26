@@ -67,7 +67,8 @@ func checkLostTests(program: *const Program, findings: *Array!{StrictFinding})
         let tree = program.treeOf(use.unit)
         let list = tree.childList(use.call, Slot.CallExpr.Arguments)
         if list.count != 2 or
-           tree.kindOf(list[1]) == .BoolLiteral and program.tokenText(use.unit, tree.node(list[1]).token) == "true" or
+           tree.kindOf(list[1]) == .BoolLiteral and
+           program.tokenText(use.unit, tree.node(list[1]).token) == "true" or
            isTrustedToo(program, use)
         {
             continue
@@ -138,6 +139,7 @@ private func rangeOf(program: *const Program, use: *const AttributeUse)->Trusted
             return {use.unit, tokens.items[first].start, tokens.items[last].start + 1}
 
         case .SymLeftCurly where nested == 0 and braces == 0 and tokens.items[at - 1].kind == .SymBang:
+
             // The generic parameters, or those of a type, and not the body.
             var depth = 1
             while depth != 0 and tokens.items[at + 1].kind != .EndOfFile

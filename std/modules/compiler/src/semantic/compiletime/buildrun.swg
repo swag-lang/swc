@@ -66,7 +66,7 @@ func checkSharedRuns(program: *Program)
         }
     }
 
-    var runs: Array!{u32}
+    var runs:  Array!{u32}
     var files: HashSet!{u32}
     for ref info, i in program.functions where info.kind == .Run and
                                                info.target != NoValue and
@@ -303,7 +303,7 @@ private func evaluateRuns(program: *Program, runs: *Array!{u32})
 func observeRuns(program: *Program, runs: *Array!{u32}, places: *HashSet!{u64})->bool
 {
     let hadErrors = program.errors
-    program.observed = places
+    program.observed   = places
     program.isObserved = false
     evaluateRuns(program, runs)
     program.observed = null

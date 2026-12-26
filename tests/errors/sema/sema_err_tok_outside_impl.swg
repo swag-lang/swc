@@ -2,7 +2,7 @@
 
 struct A {}
 
-func show(me) {}    // swc-expected-error {{sema_err_tok_outside_impl}}
+func show(me) {}     // swc-expected-error {{sema_err_tok_outside_impl}}
 
 interface I
 {

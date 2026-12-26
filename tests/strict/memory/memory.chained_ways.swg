@@ -13,7 +13,7 @@ struct Leaf
 struct Two
 {
     #[Swag.View]
-    left:  *Leaf
+    left: *Leaf
     #[Swag.View]
     right: *Leaf
 }
@@ -21,7 +21,7 @@ struct Two
 struct Four
 {
     #[Swag.View]
-    left:  *Two
+    left: *Two
     #[Swag.View]
     right: *Two
 }
@@ -29,7 +29,7 @@ struct Four
 struct Eight
 {
     #[Swag.View]
-    left:  *Four
+    left: *Four
     #[Swag.View]
     right: *Four
 }
@@ -75,7 +75,7 @@ func endedByACall()
     var two   = Two{ref leaf, ref leaf}
     var four  = Four{ref two, ref two}
     var eight = Eight{ref four, ref four}
-    let view = leaf.items.toSlice()
+    let view  = leaf.items.toSlice()
     twoOf(fourOf(ref eight)).right.items.clear()
     discard view.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -142,7 +142,7 @@ func leadsElsewhere()
     var two   = Two{ref leaf, ref leaf}
     var four  = Four{ref two, ref two}
     var eight = Eight{ref four, ref four}
-    let view = leafOf(twoOf(fourOf(ref eight))).items.toSlice()
+    let view  = leafOf(twoOf(fourOf(ref eight))).items.toSlice()
     other.items.clear()
     discard view.count
 }

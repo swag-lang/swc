@@ -13,7 +13,7 @@ struct Leaf
 struct Two
 {
     #[Swag.View]
-    left:  *Leaf
+    left: *Leaf
     #[Swag.View]
     right: *Leaf
 }
@@ -29,7 +29,7 @@ struct Unknown
 struct TopUnknown
 {
     #[Swag.View]
-    left:  *Unknown
+    left: *Unknown
     #[Swag.View]
     right: *Unknown
 }
@@ -46,8 +46,8 @@ func twoBehind(data: *void)->*Two
 
 func writtenBehindAnUntypedAddress()
 {
-    var leaf  = Leaf{}
-    var other = Leaf{}
+    var leaf    = Leaf{}
+    var other   = Leaf{}
     var two     = Two{ref leaf, ref leaf}
     var unknown = Unknown{ref two, ref two}
     var top     = TopUnknown{ref unknown, ref unknown}

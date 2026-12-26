@@ -30,7 +30,7 @@ func later(list: *List)->u32
     var sum = 0_u32
     for i in list.count
     {
-        sum += #wrap at(list, i)     // swc-expected-error {{strict_err_unproven_condition}}
+        sum        += #wrap at(list, i)     // swc-expected-error {{strict_err_unproven_condition}}
         list.count = 0
     }
 
@@ -166,7 +166,7 @@ func afterPrivate(index: u64)->u32
 func inAClosure(index: u64)->u32
 {
     var list = made(4)
-    let cut = func|ref list|() { list.count = 0; }
+    let cut  = func|ref list|() { list.count = 0; }
     if index < list.count
     {
         cut()

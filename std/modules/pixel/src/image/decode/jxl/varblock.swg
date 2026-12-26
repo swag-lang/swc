@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: JPEG XL variable-size transform blocks.
 //! Role: Describes every block shape and derives its coefficient orders.
 

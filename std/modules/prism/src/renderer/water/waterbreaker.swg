@@ -139,9 +139,9 @@ impl ShallowWater
 
         let fit    = sum / weight
         let height = Math.min(1.23, peak * (1.42 + 0.92 * fit.w)) * Math.smoothstep(0.018, 0.10, peak)
-        var crest = WaterBreaker{center: zone.center + offshore * fit.x, offshore: offshore,
-                                 halfWidth: zone.halfWidth, elevation: fit.y, height: height,
-                                 speed: fit.z, plunge: fit.w}
+        var crest  = WaterBreaker{center: zone.center + offshore * fit.x, offshore: offshore,
+                                  halfWidth: zone.halfWidth, elevation: fit.y, height: height,
+                                  speed: fit.z, plunge: fit.w}
         let tangent = Vector2{-offshore.y, offshore.x}
         let travel  = Math.clamp(2 * .desc.cellSize, 0.28, 0.78)
         for ref section, i in crest.sections
@@ -170,9 +170,9 @@ impl ShallowWater
             return
         }
 
-        let offshore = crest.offshore.normalized()
-        let across   = Vector2{-offshore.y, offshore.x}
-        let width    = .desc.width
+        let offshore         = crest.offshore.normalized()
+        let across           = Vector2{-offshore.y, offshore.x}
+        let width            = .desc.width
         var impact: [WaterBreakerSectionCount] Vector3
         var reachAcrossFront = 0.0_f32
         var maximumRate      = 0.0_f32
@@ -205,7 +205,7 @@ impl ShallowWater
             {
                 let p = .desc.origin + Vector2{cast(f32, x) + 0.5, cast(f32, z) + 0.5} * .desc.cellSize -
                         crest.center
-                let lateral = p.dot(across) / crest.halfWidth
+                let lateral  = p.dot(across) / crest.halfWidth
                 let sideways = Math.abs(lateral)
                 if sideways >= 1
                 {
@@ -234,10 +234,10 @@ impl ShallowWater
         var mass = 0.0_f32
         for i in 5
         {
-            let offset   = (cast(f32, i) * 0.5 - 1) * travel
-            let p        = point + offshore * offset
-            let rear     = .breakerSample(p + offshore * 0.42, offshore)
-            let front    = .breakerSample(p - offshore * 0.47, offshore)
+            let offset    = (cast(f32, i) * 0.5 - 1) * travel
+            let p         = point + offshore * offset
+            let rear      = .breakerSample(p + offshore * 0.42, offshore)
+            let front     = .breakerSample(p - offshore * 0.47, offshore)
             let shoreward = Math.max(rear.z, front.z)
             let rise      = Math.max(rear.x - front.x, 0)
             let wet       = Math.smoothstep(0.055, 0.24, front.y)
@@ -247,10 +247,11 @@ impl ShallowWater
             let bias      = 1 - 0.45 * Math.abs(offset) / travel
             let weight    = score * score * score * bias
             let speedBias = 0.22 * Math.clamp((shoreward - speed) / Math.max(1.0, speed), -0.8, 0.8)
+
             // Near-critical flow overtakes the front sooner in shallower water.
-            let froude   = shoreward / Math.sqrt(9.81 * Math.max(front.y, 0.045))
-            let overrun  = 0.25 * Math.smoothstep(0.54, 1.05, froude)
-            let plunge   = Math.smoothstep(0.13, 0.62, rise / Math.max(rear.y, 0.09)) + speedBias + overrun
+            let froude  = shoreward / Math.sqrt(9.81 * Math.max(front.y, 0.045))
+            let overrun = 0.25 * Math.smoothstep(0.54, 1.05, froude)
+            let plunge  = Math.smoothstep(0.13, 0.62, rise / Math.max(rear.y, 0.09)) + speedBias + overrun
             sum  += Vector3{offset, score, plunge} * weight
             mass += weight
         }
@@ -261,7 +262,7 @@ impl ShallowWater
             return {0, -0.71, rest}
         }
 
-        let fit       = sum / mass
+        let fit        = sum / mass
         let confidence = Math.smoothstep(0.008, 0.045, fit.y)
         let height     = Math.clamp(0.38 + 0.62 * fit.y / Math.max(peak, 0.03), 0.29, 1.30)
         let phaseShift = Math.clamp(fit.z - phase, -0.45, 0.45)

@@ -429,7 +429,7 @@ impl Scene
         }
 
         let macro = layered and .materials[options.material].terrain.macroVariation > 0
-        var cook = TerrainCook{options: options, sample: sample, layered: layered, macro: macro, rootLevel: level, spool: {destination: path, limit: 8 * 1024 * 1024}}
+        var cook  = TerrainCook{options: options, sample: sample, layered: layered, macro: macro, rootLevel: level, spool: {destination: path, limit: 8 * 1024 * 1024}}
         cook.nodes.reserve(count)
         cook.blocks.reserve(count)
         cook.errors.reserve(count)
@@ -532,8 +532,11 @@ impl TerrainRegion
     // mounting fails with BadParameterError. File and decode errors propagate.
     mtd const scatterSurface(cell: WorldCell, layers: u8 = 0)->Array!{Scatter.Triangle} fail
     {
-        if .region.nodes.isEmpty() or .region.owner or (layers & 0xF0) or
-           (cell.x >> .level) != (.origin.x >> .level) or (cell.z >> .level) != (.origin.z >> .level)
+        if .region.nodes.isEmpty() or
+           .region.owner or
+           (layers & 0xF0) or
+           (cell.x >> .level) != (.origin.x >> .level) or
+           (cell.z >> .level) != (.origin.z >> .level)
         {
             fail Errors.BadParameterError{"scatter surface needs a cell in an unmounted terrain region and a valid layer mask"}
         }
@@ -546,8 +549,8 @@ impl TerrainRegion
             level -= 1
         }
 
-        let mesh = .region.nodes[index].placements[0].mesh
-        let file = ref .region.catalog.meshes[mesh].primitives[0].deferred
+        let mesh  = .region.nodes[index].placements[0].mesh
+        let file  = ref .region.catalog.meshes[mesh].primitives[0].deferred
         let quads = terrainGridQuads(file)
         if not quads
         {
@@ -563,7 +566,7 @@ impl TerrainRegion
         func density(color: Vector4, mask: u8)->f32
         {
             let selected = Vector4{mask & 1 ? 1 : 0, mask & 2 ? 1 : 0, mask & 4 ? 1 : 0, mask & 8 ? 1 : 0}
-            let total = color.x + color.y + color.z + color.w
+            let total    = color.x + color.y + color.z + color.w
             return total > 1e-6 ? Math.clamp(color.dot(selected) / total, 0, 1) : selected.x
         }
 
@@ -572,9 +575,9 @@ impl TerrainRegion
         result.reserve(count)
         for triangle in count
         {
-            let a = primitive.indices[triangle * 3]
-            let b = primitive.indices[triangle * 3 + 1]
-            let c = primitive.indices[triangle * 3 + 2]
+            let a      = primitive.indices[triangle * 3]
+            let b      = primitive.indices[triangle * 3 + 1]
+            let c      = primitive.indices[triangle * 3 + 2]
             let weight = layers ? (density(primitive.colors[a], layers) + density(primitive.colors[b], layers) + density(primitive.colors[c], layers)) / 3 : 1_f32
             result.add({primitive.positions[a], primitive.positions[b], primitive.positions[c], weight})
         }

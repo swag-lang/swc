@@ -15,7 +15,7 @@ func next()->u32
 func add(c: u8)
 {
     g_Text[g_Size] = c
-    g_Size += 1
+    g_Size         += 1
 }
 
 func putNumber(number: u32)
@@ -26,8 +26,8 @@ func putNumber(number: u32)
     while true
     {
         digits[n] = cast(u8, '0' + x % 10)
-        n += 1
-        x /= 10
+        n         += 1
+        x         /= 10
         if x == 0
         {
             break
@@ -53,7 +53,7 @@ func field(from: *[*] const u8)->Field
     var f = Field{p, 0}
     if p[0] == '"'
     {
-        p += 1
+        p   += 1
         f.p = p
         while p[0] != '"'
         {
@@ -61,7 +61,7 @@ func field(from: *[*] const u8)->Field
         }
 
         f.size = cast(u64, p - f.p)
-        p += 1
+        p      += 1
     }
     else
     {
@@ -160,10 +160,10 @@ func real(f: Field)->f64
             }
 
             let n = whole(amount)
-            ids           += cast(u64, whole(id))
+            ids            += cast(u64, whole(id))
             total[h & 255] += n
             count[h & 255] += 1
-            price         += cast(f64, n) * real(cost)
+            price          += cast(f64, n) * real(cost)
         }
     }
 

@@ -314,8 +314,9 @@ impl ViewerWindow
             evt.argumentRequired = true
             name                 = text.scene_PaneForm
             icon                 = .theme().icon(.Options, size)
+
             // A lone listing has no tab yet: changing its form is what gives it one.
-            hidden               = not workspace.canSetLayout()
+            hidden = not workspace.canSetLayout()
 
         case PaneCommands.Add:
             evt.help             = text.help_PaneAdd

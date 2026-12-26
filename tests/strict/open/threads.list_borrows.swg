@@ -21,7 +21,7 @@ func byList() fail
 {
     var values: [4] u32
     var part = values[0 until 4]
-    var parts: Array!{[..] u32}
+    var parts:  Array!{[..] u32}
     parts.add(part)
     var group: Swag.TaskGroup
     group.spawn(func|#move parts|() { firstOf(ref parts); })

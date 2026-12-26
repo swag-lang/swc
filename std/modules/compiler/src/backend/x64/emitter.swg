@@ -2375,7 +2375,10 @@ private impl Emitter
                     .asm.shiftImm(Shift.Shl, wide, regOperand(target), cast(u8, shift))
                 }
             }
-            else if inst.form != .Checked and left.reg != NoReg and (left.reg != R10 or target != R10) and isNearPower(inst.imm)
+            else if inst.form != .Checked and
+                    left.reg != NoReg and
+                    (left.reg != R10 or target != R10) and
+                    isNearPower(inst.imm)
             {
                 // The factor is a power of two, plus or minus one.
                 let isAbove = Math.isPowerOf2(inst.imm - 1)

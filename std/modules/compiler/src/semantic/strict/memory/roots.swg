@@ -200,7 +200,7 @@ impl MemoryChecker
             {
                 let link   = .graph.links[at]
                 let holder = .graph.find(link.region)
-                at            = link.next
+                at = link.next
                 .graph.steps += 1
                 if link.kind != .Inside and link.kind != .Shown
                 {
@@ -209,8 +209,11 @@ impl MemoryChecker
 
                 // The word shows it itself, or by an object that the function made: another object in between was there before, and the callers know this one.
                 let isNear = way % 2 == 0 or not item.isMixed and .isMade(way / 2)
-                let isSame = link.kind == .Shown and isNear and holder == written and (link.first == first or meets(link.first, link.size, first, size))
-                let next   = 2 * holder + (link.kind == .Shown ? 1_u32 : way % 2)
+                let isSame = link.kind == .Shown and
+                             isNear and
+                             holder == written and
+                             (link.first == first or meets(link.first, link.size, first, size))
+                let next = 2 * holder + (link.kind == .Shown ? 1_u32 : way % 2)
                 if not isSame and .waysSeen.add(next)
                 {
                     .waysList.add(next)
@@ -316,6 +319,7 @@ impl MemoryChecker
             for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount) where written.root == .Param and written.index == index
             {
                 let known = placeOf(.program, info, written)
+
                 // A clause that names the parameter itself again is about all that it leads to.
                 let isWhole = known.count == 0 and goal.flags & .Param and goal.index == index
                 if .isKnownAt(store, goal, ref place, [.typedPlace(ref known)]) and (isWhole or .isWhatItNames(store, ref known, isShown))
@@ -374,7 +378,10 @@ impl MemoryChecker
         first = shifted(first, last.first)
         if target == region
         {
-            return place.count > 1 and first != AnyOffset and store.target.first >= first and store.target.first < first + last.size
+            return place.count > 1 and
+                   first != AnyOffset and
+                   store.target.first >= first and
+                   store.target.first < first + last.size
         }
 
         ways.clear()
@@ -451,7 +458,7 @@ impl MemoryChecker
         {
             let link = .graph.links[at]
             let next = .graph.find(link.region)
-            at           = link.next
+            at = link.next
             .graph.steps += 1
             if (.rootsOf[2 * next] | .rootsOf[2 * next + 1]) & bit == 0
             {
@@ -641,7 +648,9 @@ impl MemoryChecker
         else if place.count == 0 and TypeTable.isAggregate(kind)
         {
             var hasOne: bool
-            if known == Native.Invalid or not .listHeld(.graph.find(found.region), known, store.type, ref starts, ref holders, ref hasOne, 0) or not hasOne
+            if known == Native.Invalid or
+               not .listHeld(.graph.find(found.region), known, store.type, ref starts, ref holders, ref hasOne, 0) or
+               not hasOne
             {
                 return true
             }
@@ -686,7 +695,9 @@ impl MemoryChecker
         while at != NoValue
         {
             let word = .graph.words[at]
-            if word.use != .None and meets(word.offset, 8, found.first, size) and .behindSeen.add(.graph.find(word.target))
+            if word.use != .None and
+               meets(word.offset, 8, found.first, size) and
+               .behindSeen.add(.graph.find(word.target))
             {
                 behind.add(.graph.find(word.target))
             }
@@ -702,7 +713,7 @@ impl MemoryChecker
         var k = 0_u64
         while k < behind.count
         {
-            at  = .graph.regions[behind[k]].firstWord
+            at = .graph.regions[behind[k]].firstWord
             k  += 1
             while at != NoValue
             {
@@ -810,7 +821,9 @@ impl MemoryChecker
             // when a variable had the one or the other.
             let isStart = .startsSeen.contains(seen[k])
             isFound = isFound or isStart
-            if not isStart and .graph.regions[seen[k]].flags & .Param and .graph.regions[seen[k]].root == index
+            if not isStart and
+               .graph.regions[seen[k]].flags & .Param and
+               .graph.regions[seen[k]].root == index
             {
                 return false
             }

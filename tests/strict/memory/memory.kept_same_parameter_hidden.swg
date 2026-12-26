@@ -102,7 +102,7 @@ func readsOther()->s32
 // Right: the item lives as long as the read.
 func readsInTime()->s32
 {
-    var far: Far
+    var far:  Far
     var item: Item
     var ways = Ways{far: ref far, near: ref item}
     passes(ref ways)

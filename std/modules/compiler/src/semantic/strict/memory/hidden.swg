@@ -31,16 +31,16 @@ struct HiddenViews
 {
     private
     {
-        shown:    MarkTable                  // Those that a function shows, by type and place
-        silent:   MarkTable                  // What a function ends without saying it: a place with a field that hides it, or this field alone
+        shown:    MarkTable                              // Those that a function shows, by type and place
+        silent:   MarkTable                              // What a function ends without saying it: a place with a field that hides it, or this field alone
         places:   HashTable!{u64, Array!{SelfPlace}}     // By field that hides them: these places
         hiders:   HashTable!{u64, Array!{SelfPlace}}     // By place: the fields that hide it
         all:      Array!{SelfPlace}                      // All these fields
-        named:    HashTable!{NameId, bool}     // Names that the code of a generic, a macro or a mixin of the module has, which runs elsewhere
-        outer:    MarkTable                  // Names that the generics of the other modules have, which run with the types of this one
-        plain:    MarkTable                  // Structs with a method in a source that is not strict
-        hasPlain: bool                       // The module has such a source
-        hooks:    HashTable!{TypeId, Array!{u32}}     // By struct: its functions that a call of another module can run by itself
+        named:    HashTable!{NameId, bool}               // Names that the code of a generic, a macro or a mixin of the module has, which runs elsewhere
+        outer:    MarkTable                              // Names that the generics of the other modules have, which run with the types of this one
+        plain:    MarkTable                              // Structs with a method in a source that is not strict
+        hasPlain: bool                                   // The module has such a source
+        hooks:    HashTable!{TypeId, Array!{u32}}        // By struct: its functions that a call of another module can run by itself
     }
 }
 
@@ -114,7 +114,9 @@ impl HiddenViews
     {
         var known: HashTable!{NameId, Array!{NamedCode}}
         var ways:  Array!{NamedCode}
-        for ref symbol, i in program.symbols where symbol.node != 0 and not program.units[symbol.unit].isLazy and program.units[symbol.unit].isStrict
+        for ref symbol, i in program.symbols where symbol.node != 0 and
+                                                   not program.units[symbol.unit].isLazy and
+                                                   program.units[symbol.unit].isStrict
         {
             let isCode = symbol.kind == .Generic or symbol.kind == .Function and isExpanded(program, cast(u32, i))
             if not isCode and not (symbol.kind == .Function and symbol.isPrivate)
@@ -134,7 +136,7 @@ impl HiddenViews
             }
         }
 
-        var met:             MarkTable
+        var met: MarkTable
         var nodes, children: Array!{NodeId}
         while not ways.isEmpty()
         {
@@ -175,7 +177,7 @@ impl HiddenViews
     // instance too.
     private mtd readOuterNames(program: *const Program)
     {
-        var met:             MarkTable
+        var met: MarkTable
         var nodes, children: Array!{NodeId}
         for ref instance in program.instances where met.add(instance.generic, 1)
         {
@@ -570,7 +572,6 @@ impl MemoryChecker
             {
                 return false
             }
-
         }
         else if not .isUnseen(region, place.first, place.size)
         {
@@ -781,14 +782,16 @@ impl MemoryChecker
     // Returns whether what a call receives, or a variable of the program, leads to one of the objects that hide a place.
     private mtd canFindAny(at: u32, held: *const HeldPlace)->bool
     {
-        let callee  = .callees[at]
+        let callee = .callees[at]
         if callee == NoValue or .isEnd[at]
         {
             return true
         }
 
         // One that it cannot reach from its arguments can still be in a variable of the program, unless it is one of the function.
-        let isApart = not .isAllFound and not .foundBy.contains(held.place.region) and (.isOwnFound or .reachAtCall(held.place.region, at) == OnlyLocal)
+        let isApart = not .isAllFound and
+                      not .foundBy.contains(held.place.region) and
+                      (.isOwnFound or .reachAtCall(held.place.region, at) == OnlyLocal)
         if isApart and .reachAtCall(held.place.region, at) == OnlyLocal
         {
             return false
@@ -983,7 +986,10 @@ impl MemoryChecker
         }
 
         let isBody = info.kind != .Host and info.kind != .Foreign
-        if isBody and signature.isInferred and signature.isFound and (info.unit == .info!.unit or program.checksClauses)
+        if isBody and
+           signature.isInferred and
+           signature.isFound and
+           (info.unit == .info!.unit or program.checksClauses)
         {
             return signature.runsModule
         }
@@ -998,7 +1004,10 @@ impl MemoryChecker
         for i in info.paramCount
         {
             let type = program.params[info.firstParam + i].type
-            if place < args.count and .isAddress(args[place]) and .hasCode(type) and not .areQuiet(args[place], 0)
+            if place < args.count and
+               .isAddress(args[place]) and
+               .hasCode(type) and
+               not .areQuiet(args[place], 0)
             {
                 return true
             }
@@ -1045,7 +1054,9 @@ impl MemoryChecker
     private mtd const isQuiet(function: u32)->bool
     {
         let signature = .signatures!.of(function)
-        let isRead    = signature.isInferred and signature.isFound and .program!.functions[function].unit == .info!.unit
+        let isRead    = signature.isInferred and
+                        signature.isFound and
+                        .program!.functions[function].unit == .info!.unit
         return signature.never & .Writes != .Zero or isRead and not signature.runsModule
     }
 
@@ -1230,13 +1241,19 @@ impl MemoryChecker
     // Notes the hidden storage that a view of a store shows, once it leaves the function.
     private mtd showStored(store: *const MemoryStore, goal: *const MemoryRoot)
     {
-        let source = .graph.find(store.source)
+        let source   = .graph.find(store.source)
         let isResult = goal.flags == .Result and goal.index == 0
-        if isResult and .signatures!.of(.index).isInferred and not (.program!.checksClauses and isCalledOutside(.program, unwrap .info))
+        if isResult and
+           .signatures!.of(.index).isInferred and
+           not (.program!.checksClauses and isCalledOutside(.program, unwrap .info))
         {
             // The callers in the source know the place, unless the function does not.
             let item = ref .graph.regions[source]
-            if store.first != AnyOffset and not item.isLoose and not item.isMixed and not item.isLost and not item.isOutline
+            if store.first != AnyOffset and
+               not item.isLoose and
+               not item.isMixed and
+               not item.isLost and
+               not item.isOutline
             {
                 return
             }
@@ -1450,7 +1467,9 @@ impl MemoryChecker
             // Among several fields, only those that can have such a value.
             let field = ref types.fields[i]
             let width = types.sizeOf(field.type)
-            let isOne = step.offset >= field.offset and whole <= width and step.offset - field.offset <= width - whole
+            let isOne = step.offset >= field.offset and
+                        whole <= width and
+                        step.offset - field.offset <= width - whole
             if meets(field.offset, width, step.offset, whole) and (isOne or goal == Native.Invalid or .hasInside(field.type, goal))
             {
                 .showField(step.type, i)

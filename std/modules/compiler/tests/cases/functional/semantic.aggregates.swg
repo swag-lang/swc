@@ -1493,6 +1493,7 @@
         """, "[2] const u322 [2] u324")
     expectMessages("#main { let a: [?] const u32 = [1, 2]; a[0] = 3 }",
                    "1:40 sema_err_assign_to_const: cannot assign to read-only storage")
+
     // Only an array has a size to give.
     expectMessages("#main { let a: [?] u32 = 5; discard a }",
                    "1:26 sema_err_cannot_cast: 'a' needs '[?] u32', but its initial value has type 'integer'")

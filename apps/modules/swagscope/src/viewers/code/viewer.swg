@@ -137,6 +137,7 @@ private func writeLanguageOverride(fileName: string, language: SourceLanguage, s
     }
 
     catch Directory.create(languageOverrideDirectory(), recurse: true) { return; }
+
     // The choice is a convenience: a failure to keep it is not reported.
     catch File.writeAllTextAtomic(path.toString(),
                                   Format.toString("%\n%\n%\n", LanguageOverrideHeader, identity, languageOverrideName(language, swag)))
@@ -1371,6 +1372,7 @@ impl Panel
                     .bytesRead - .residentStart >= Viewer.ResidentWindowSize and
                     newPosition.y > oldPosition.y and
                     newPosition.y + viewport.height * Viewer.StreamLookAhead > residentEnd
+
         // Only a side that has more of the file can be left. The viewport is measured with the
         // margins of the editor, so at the end of the file it reaches past the last line.
         let outside = (.residentStart > .contentStart and newPosition.y < .residentOffsetY) or

@@ -13,7 +13,7 @@ struct Item
 struct Card
 {
     #[Swag.View]
-    top:  maybe *Item
+    top: maybe *Item
     #[Swag.View]
     down: maybe *Item
 }
@@ -21,9 +21,9 @@ struct Card
 struct Board
 {
     #[Swag.View]
-    left:   maybe *Item
+    left: maybe *Item
     #[Swag.View]
-    right:  maybe *Item
+    right: maybe *Item
     #[Swag.View]
     other:  maybe *Item
     first:  Array!{Card}
@@ -38,7 +38,7 @@ func fills(board: *Board)
 
 func readsFirst()->s32
 {
-    var kept:  Item
+    var kept: Item
     var board = Board{left: ref kept, other: ref kept}
     if true
     {
@@ -54,7 +54,7 @@ func readsFirst()->s32
 
 func readsSecond()->s32
 {
-    var kept:  Item
+    var kept: Item
     var board = Board{right: ref kept, other: ref kept}
     if true
     {

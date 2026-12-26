@@ -102,12 +102,12 @@ func sharesWhatTheElementsShow(pixels: [..] *u32)
 
 func sharesOneElement()
 {
-    var x: u32
+    var x:      u32
     var pixels: [4] *u32 = [ref x, ref x, ref x, ref x]
     var runs = Swag.tilesOf(pixels, 2, 1, 1).runs(2)
     let a    = runs.take()
     let b    = runs.take()
-    var group: Swag.TaskGroup
+    var group:  Swag.TaskGroup
     group.spawn(func|const a|() { fillsBelow(a); })
     group.spawn(func|const b|() { fillsBelow(b); })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()

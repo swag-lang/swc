@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Canon CRW still-image container based on CIFF.
 //! Supported: JPEG image and thumbnail records, with rotation from ImageInfo.
 //! Role: Reads the CIFF directory blocks and selects a stored JPEG range.

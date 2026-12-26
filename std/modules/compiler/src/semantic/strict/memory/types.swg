@@ -113,7 +113,9 @@ impl StructFacts
             for k in layout.firstField until layout.firstField + layout.fieldCount
             {
                 let base = types.plainOf(types.fields[k].type)
-                if not types.fields[k].isUsing or types.kindOf(base) != .Struct or not types.structOf(base).isDynamic
+                if not types.fields[k].isUsing or
+                   types.kindOf(base) != .Struct or
+                   not types.structOf(base).isDynamic
                 {
                     continue
                 }

@@ -10,7 +10,7 @@ struct Source
     values: [..] u32
     #[Swag.View]
     other: *Counter
-    size: u64
+    size:  u64
 }
 
 struct Counter
@@ -62,8 +62,8 @@ impl Source
 
     mtd const countThroughSink(output: [..] u32, notes: *Notes)
     {
-        output[0]   = 1
-        notes.notes = .other
+        output[0]         = 1
+        notes.notes       = .other
         notes.notes.count += 1
     }
 

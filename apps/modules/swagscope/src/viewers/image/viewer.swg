@@ -2325,7 +2325,7 @@ private impl Panel
                 return false
             }
 
-            .dockStyle = .Center
+            .dockStyle      = .Center
             .sigZoomChanged += func|view = me|(_)
             {
                 view.refreshZoom()

@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Basis Universal bit streams.
 //! Supported: The least-significant-bit-first reader and the canonical Huffman tables of BasisLZ.
 //! Role: This file reads the variable-length codes shared by the ETC1S codebooks and slices.

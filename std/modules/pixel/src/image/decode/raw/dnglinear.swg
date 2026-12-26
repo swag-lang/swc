@@ -406,7 +406,7 @@ private impl DngLinearPreview
             let endColumn   = firstColumn + cast(u32, output.width() / 3)
             let firstRow    = firstLinearAxisSample(yAxis, top)
             let endRow      = firstRow + cast(u32, output.count())
-            let range = .blocks.ranges[index]
+            let range       = .blocks.ranges[index]
             try decodeDngLosslessJpegRgbInto(samples, bytes[range.offset until range.offset + range.length], 12, tileWidth, tileHeight)
             for row in firstRow until endRow
             {

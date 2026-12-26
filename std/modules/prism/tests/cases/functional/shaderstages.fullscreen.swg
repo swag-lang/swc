@@ -75,14 +75,14 @@ private func scaled(factor: f32)->Array!{Vector4}
             var push = Shading.TonemapPush{background: [0.1, 0.4, 0.7, 1], toneAndGrain: tone}
             if isFull
             {
-                push.bloomLevels  = 3
-                push.localGrid    = [4, 4]
-                push.post         = [0.3, 8, 8, 0.2]
-                push.contrast     = packPair(0.4, 0)
-                push.spacing      = 2
-                push.shadowRange  = 0.2
-                push.effects      = displayEffects(.Rgba8, 1.5, 3.25)
-                push.grade        = [packPair(1.1, 0.9), packPair(1, 1), packPair(0.9, 1.1), packPair(1.2, 1), packPair(1, 1.1), packPair(1, 0.9), packPair(0, 0), packPair(0, 0)]
+                push.bloomLevels = 3
+                push.localGrid   = [4, 4]
+                push.post        = [0.3, 8, 8, 0.2]
+                push.contrast    = packPair(0.4, 0)
+                push.spacing     = 2
+                push.shadowRange = 0.2
+                push.effects     = displayEffects(.Rgba8, 1.5, 3.25)
+                push.grade       = [packPair(1.1, 0.9), packPair(1, 1), packPair(0.9, 1.1), packPair(1.2, 1), packPair(1, 1.1), packPair(1, 0.9), packPair(0, 0), packPair(0, 0)]
             }
 
             trial.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc()}, push, func(push, tables)
@@ -218,7 +218,7 @@ private func scaled(factor: f32)->Array!{Vector4}
     let plain  = drawGrain(radiance.toSlice(), 0, 7)
     let first  = drawGrain(radiance.toSlice(), 1, 7)
     let second = drawGrain(radiance.toSlice(), 1, 8)
-    var total, variation: f32
+    var total, variation:  f32
     var changed, midtones: u32
     for i in Width * Height
     {

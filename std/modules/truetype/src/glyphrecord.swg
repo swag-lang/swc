@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Swag, Core
 
 const TAG_GDEF = tableTag("GDEF")

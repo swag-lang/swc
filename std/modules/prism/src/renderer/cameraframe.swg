@@ -121,9 +121,10 @@ impl CameraFrame
         .screenSpace = not settings.neutralLighting and
                        (settings.screenSpace.enabled or settings.volumetricFog.enabled) and
                        ScreenSpaceLighting.supports(features)
-        .motionBlur  = not settings.neutralLighting and .probeDebug == .None and
-                       (not .screenSpace or settings.screenSpace.debugView == .None) and
-                       MotionBlur.requested(settings.motionBlur, features)
+        .motionBlur = not settings.neutralLighting and
+                      .probeDebug == .None and
+                      (not .screenSpace or settings.screenSpace.debugView == .None) and
+                      MotionBlur.requested(settings.motionBlur, features)
 
         // A dynamic view with temporal AA keeps the same reconstruction at full scale so
         // that reaching it does not switch to a different history.

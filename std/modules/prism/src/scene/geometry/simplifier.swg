@@ -493,7 +493,7 @@ internal func canonicalLargePagePositions(positions: [..] const Vector3)->Array!
     result.resizeUninitialized(positions.count)
     let output = result.storage()
     let sorted = keys.toSlice()
-    const Buckets = 32_u64
+    const Buckets     = 32_u64
     const BucketShift = 59
     parallel for |positions, sorted, output| bucket in Buckets
     {

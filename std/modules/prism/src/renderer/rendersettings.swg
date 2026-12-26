@@ -80,9 +80,9 @@ struct DepthOfFieldSettings
 {
     public
     {
-        enabled:       bool            // Whether the camera defocuses the image. Off by default.
-        aperture:      f32 = 2.8       // Aperture as a finite, positive f-number. Lower values give more blur.
-        focusDistance: f32 = 5         // Axial distance to the plane in focus, in meters. Must exceed the focal length.
+        enabled:       bool          // Whether the camera defocuses the image. Off by default.
+        aperture:      f32 = 2.8     // Aperture as a finite, positive f-number. Lower values give more blur.
+        focusDistance: f32 = 5       // Axial distance to the plane in focus, in meters. Must exceed the focal length.
     }
 }
 
@@ -96,8 +96,8 @@ struct MotionBlurSettings
 {
     public
     {
-        enabled:      bool            // Whether the camera records motion during its exposure. Off by default.
-        shutterAngle: f32 = 180       // Shutter angle in degrees, from zero to 360. Zero closes the interval.
+        enabled:      bool          // Whether the camera records motion during its exposure. Off by default.
+        shutterAngle: f32 = 180     // Shutter angle in degrees, from zero to 360. Zero closes the interval.
     }
 }
 
@@ -136,26 +136,26 @@ struct VolumetricFogSettings
 {
     public
     {
-        enabled:       bool               // Enables integration when the view has height fog, local fog or volumetric particles.
-        density:       f32                // Extinction per world unit at `baseHeight`; zero leaves the medium to the world's fog volumes.
-        baseHeight:    f32                // World-space height where the density is `density`.
-        heightFalloff: f32     = 0.08     // Density decay above `baseHeight`; zero keeps it uniform.
-        albedo:        f32     = 0.9      // Share of the extinction that scatters light rather than absorbing it, from 0 to 1.
-        anisotropy:    f32     = 0.65     // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
-        ambient:       f32     = 1        // Scale of the surrounding light the medium scatters, from the probes or the sky.
-        maxDistance:   f32     = 120      // Depth of the far end of the volume, in world units.
-        horizon:       f32     = 4000     // Distance to which the medium goes on past `maxDistance`, unshadowed and without noise; zero ends it there.
-        dimsSunlight:  bool               // Whether directional light reaching surfaces is dimmed by the height profile it crosses, as the medium's own light is.
-        tileSize:      u32     = 16       // Scene pixels per cell column along each axis, from 4 to 32.
-        slices:        u32     = 64       // Cells along the depth of each column, from 16 to 128.
-        temporalBlend: f32     = 0.08     // Minimum current-frame share after reprojection, from 0 to 1.
-        noiseStrength: f32     = 0.35     // Density variation from world-space detail noise, from 0 to 1; zero skips the noise.
-        wind:          Vector3 = {0.6, 0, 0.3}     // World units per second the noise drifts by.
-        localLights:   u32     = 8        // Most point, spot and area lights each cell scatters, up to 32; zero for none.
-        localShadows:  bool    = true     // Whether local lights read their shadow views in the medium.
-        particleLimit: u32     = 16       // Most visible volumetric particles per view, from 0 to 16.
-        particleSelfShadows: bool = true  // Attenuates the dominant direct light through visible particle media.
-        particleDepthSamples: u32 = 1      // Stable samples through the depth of an occupied cell, one or two.
+        enabled:              bool               // Enables integration when the view has height fog, local fog or volumetric particles.
+        density:              f32                // Extinction per world unit at `baseHeight`; zero leaves the medium to the world's fog volumes.
+        baseHeight:           f32                // World-space height where the density is `density`.
+        heightFalloff:        f32     = 0.08     // Density decay above `baseHeight`; zero keeps it uniform.
+        albedo:               f32     = 0.9      // Share of the extinction that scatters light rather than absorbing it, from 0 to 1.
+        anisotropy:           f32     = 0.65     // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
+        ambient:              f32     = 1        // Scale of the surrounding light the medium scatters, from the probes or the sky.
+        maxDistance:          f32     = 120      // Depth of the far end of the volume, in world units.
+        horizon:              f32     = 4000     // Distance to which the medium goes on past `maxDistance`, unshadowed and without noise; zero ends it there.
+        dimsSunlight:         bool               // Whether directional light reaching surfaces is dimmed by the height profile it crosses, as the medium's own light is.
+        tileSize:             u32     = 16       // Scene pixels per cell column along each axis, from 4 to 32.
+        slices:               u32     = 64       // Cells along the depth of each column, from 16 to 128.
+        temporalBlend:        f32     = 0.08     // Minimum current-frame share after reprojection, from 0 to 1.
+        noiseStrength:        f32     = 0.35     // Density variation from world-space detail noise, from 0 to 1; zero skips the noise.
+        wind:                 Vector3 = {0.6, 0, 0.3}     // World units per second the noise drifts by.
+        localLights:          u32     = 8        // Most point, spot and area lights each cell scatters, up to 32; zero for none.
+        localShadows:         bool    = true     // Whether local lights read their shadow views in the medium.
+        particleLimit:        u32     = 16       // Most visible volumetric particles per view, from 0 to 16.
+        particleSelfShadows:  bool    = true     // Attenuates the dominant direct light through visible particle media.
+        particleDepthSamples: u32     = 1        // Stable samples through the depth of an occupied cell, one or two.
     }
 }
 
@@ -345,14 +345,14 @@ struct RenderSettings
     public
     {
         #[Gui.Properties.Category("Camera")]
-        exposure:   Exposure           // Camera exposure applied to scene radiance.
-        toneMapper: ToneMapper = .PbrNeutral     // Curve from exposed radiance to display range.
-        samples:    u32        = 4     // Samples per pixel of the scene color, for anti-aliasing.
-        depthOfField: DepthOfFieldSettings     // Optional optical defocus using the camera's opaque depth.
-        motionBlur:   MotionBlurSettings       // Optional shutter blur of camera and surface motion.
-        vignetteStops: f32                      // Optical falloff at the sensor corners in stops, from 0 to 4. Zero disables it.
-        chromaticAberration: f32                // Red and blue displacement from green at each corner, in output pixels from 0 to 8. Zero disables it.
-        filmGrain:    f32                       // Strength of the animated monochrome grain on the tone-mapped scene, from 0 to 1. Zero disables it.
+        exposure:            Exposure                     // Camera exposure applied to scene radiance.
+        toneMapper:          ToneMapper = .PbrNeutral     // Curve from exposed radiance to display range.
+        samples:             u32        = 4               // Samples per pixel of the scene color, for anti-aliasing.
+        depthOfField:        DepthOfFieldSettings         // Optional optical defocus using the camera's opaque depth.
+        motionBlur:          MotionBlurSettings           // Optional shutter blur of camera and surface motion.
+        vignetteStops:       f32                          // Optical falloff at the sensor corners in stops, from 0 to 4. Zero disables it.
+        chromaticAberration: f32                          // Red and blue displacement from green at each corner, in output pixels from 0 to 8. Zero disables it.
+        filmGrain:           f32                          // Strength of the animated monochrome grain on the tone-mapped scene, from 0 to 1. Zero disables it.
         #[Gui.Properties.Category("Environment")]
         background:           BackgroundMode = .Color     // What shows where no surface is drawn.
         environmentIntensity: f32 = 1     // Scale of the environment's radiance, linear.
@@ -367,10 +367,10 @@ struct RenderSettings
         volumetricFog:      VolumetricFogSettings          // Height-shaped participating media in a camera-aligned volume, lit by the scene and its surroundings.
         tracedReflections:  TracedReflectionSettings       // Glossy reflections traced through the scene, beside the screen-space ones (std.prism.023).
         #[Gui.Properties.Category("Image")]
-        resolution:   ResolutionSettings     // Render size below the target's, and how the frame is upscaled to it.
-        bloom:        BloomSettings          // Glow around light brighter than the display.
-        autoExposure: AutoExposure           // Exposure metered from the frame, instead of `exposure`.
-        colorLutIntensity: f32 = 1            // Blend with the loaded SDR color LUT, from zero to one.
+        resolution:        ResolutionSettings     // Render size below the target's, and how the frame is upscaled to it.
+        bloom:             BloomSettings          // Glow around light brighter than the display.
+        autoExposure:      AutoExposure           // Exposure metered from the frame, instead of `exposure`.
+        colorLutIntensity: f32 = 1                // Blend with the loaded SDR color LUT, from zero to one.
         #[AppliesOnLoad, Gui.Properties.After("tracedReflections"), Gui.Properties.Description("Applies when a scene is next loaded.")]
         emissiveLights: bool     // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
         #[Gui.Properties.Category("Performance")]

@@ -12,7 +12,7 @@ struct Leaf
 struct Two
 {
     #[Swag.View]
-    left:  *Leaf
+    left: *Leaf
     #[Swag.View]
     right: *Leaf
 }
@@ -56,7 +56,7 @@ func endedBesideThePart()
     var leaf  = Leaf{}
     var third = Leaf{}
     var outer = Outer{{ref third, ref third}, {ref leaf, ref leaf}, {ref third, ref third}}
-    let view = middleOf(ref outer).left.items.toSlice()
+    let view  = middleOf(ref outer).left.items.toSlice()
     third.items.clear()
     discard view.count
 }
@@ -66,7 +66,7 @@ func endedAfterThePart()
     var leaf  = Leaf{}
     var third = Leaf{}
     var outer = Outer{{ref third, ref third}, {ref leaf, ref leaf}, {ref third, ref third}}
-    let view = middleOf(ref outer).left.items.toSlice()
+    let view  = middleOf(ref outer).left.items.toSlice()
     outer.after.left.items.clear()
     discard view.count
 }

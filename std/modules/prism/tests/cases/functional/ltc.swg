@@ -81,6 +81,7 @@ func lobeOver(view, center, a, b: Vector3, roughness: f32)->f32
 {
     let table = LtcTable.entries()
     let place = Shading.cosinePlace([LtcTable.Size, LtcTable.Size], view.z, roughness)
+
     func at(table: [..] const f32, texel: Shading.S32x2)->Shading.F32x4
     {
         let index = cast(u64, texel.y * cast(s32, LtcTable.Size) + texel.x) * 4
@@ -116,10 +117,10 @@ func laneOf(v: Vector3)->Shading.F32x3 => [v.x, v.y, v.z]
 
     for c in cases
     {
-        let alpha = c.roughness * c.roughness
-        let v     = Vector3{Math.sqrt(1 - c.cosTheta * c.cosTheta), 0, c.cosTheta}
-        let x     = Vector3{c.extent.x, 0, 0}
-        let y     = Vector3{0, c.extent.y, 0}
+        let alpha     = c.roughness * c.roughness
+        let v         = Vector3{Math.sqrt(1 - c.cosTheta * c.cosTheta), 0, c.cosTheta}
+        let x         = Vector3{c.extent.x, 0, 0}
+        let y         = Vector3{0, c.extent.y, 0}
         let share     = lobeOver(v, c.center, x, y, c.roughness)
         let ltc       = share * ggxAlbedo(v, alpha)
         let reference = ggxOverRect(v, alpha, c.center, c.extent)

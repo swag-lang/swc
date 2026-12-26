@@ -13,7 +13,7 @@ struct Base
 struct First
 {
     using base: Base
-    number: u32
+    number:     u32
 }
 
 struct Second

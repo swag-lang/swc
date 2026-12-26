@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Zstandard chunks of OpenEXR files.
 //! The samples of all half channels come first, then the samples of 32-bit channels. Each group
 //! stores the bytes of its samples in separate planes, optionally as differences along each row.

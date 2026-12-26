@@ -23,9 +23,9 @@ impl MemoryChecker
     // Adds what each call ends because it lets another task run.
     private mtd readShared()
     {
-        let code     = unwrap .code
-        let program  = unwrap .program
-        let effects  = unwrap .effects
+        let code    = unwrap .code
+        let program = unwrap .program
+        let effects = unwrap .effects
         var hasThread: bool
         for ref known in .globalList
         {

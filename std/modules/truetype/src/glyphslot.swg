@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Swag, Core
 
 // Identifies which representation is active in a [[TrueType.GlyphSlot]].
@@ -155,7 +156,7 @@ func computeOutlineBounds(outline: *const Outline)->{ minX: s32, minY: s32, maxX
 
     let points: [..] const Vector = outline.points
     let count = cast(u32, points.count)
-    var index: u32
+    var index:  u32
     if count >= 8
     {
         let coordinates  = coordinatesOf(points)

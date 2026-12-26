@@ -17,14 +17,14 @@ private const Elements = 40_u64     // Of the memory that a loop reads and of th
 // ```
 private func buildKept(seed: u64, lane: IrType)->IrModule
 {
-    var dice    = IrDice{seed}
-    let size    = sizeOf(lane)
+    var dice  = IrDice{seed}
+    let size  = sizeOf(lane)
     var module: IrModule
-    var b       = IrWriter.start(ref module, "f", .I64, [.I64, .I64, .I64])
-    let loop    = b.addBlock()
-    let write   = b.addBlock()
-    let latch   = b.addBlock()
-    let done    = b.addBlock()
+    var b     = IrWriter.start(ref module, "f", .I64, [.I64, .I64, .I64])
+    let loop  = b.addBlock()
+    let write = b.addBlock()
+    let latch = b.addBlock()
+    let done  = b.addBlock()
 
     var values: Array!{u32}
     let kept = 1 + dice.below(24)

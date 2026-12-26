@@ -4,20 +4,20 @@
 // The push constants of the output pass.
 struct TonemapPush
 {
-    background:                         F32x4     // Display color shown where nothing was drawn.
-    toneAndGrain:                       u32       // Tone curve in bits 0–7, grain strength in bits 8–15, frame phase above.
-    bloomLevels:                        s32       // Levels of the bloom chain the upsampled level zero adds up.
-    localGrid:                          S32x2     // Local exposure map size, or zero when it is off.
-    bloom, bloomTexel, exposure, local: u32       // Bloom chain, first texel of its upsampled level zero, exposure state and local map; zero for none.
-    post:                               F32x4     // Bloom intensity, width and height of the bloom and metering source, saturation minus one.
-    contrast:                           u32       // Two half floats for scene contrast, zero for standard local exposure.
-    lutTexture:                         u32       // Texture table entry of the sRGB color LUT, or zero when it is off.
-    lutControls:                        u32       // 24-bit normalized blend, then the LUT dimension in the high byte.
-    spacing:                            f32       // Texels between two cells of the local exposure map.
-    source, sampler:                    u32       // Table entries of the resolved scene color.
-    shadowRange:                        f32
-    grade:                              [8] u32     // Three gain and power pairs per range, then film controls, as pairs of half floats.
-    effects:                            u32         // Dither mode in bits 0–1, dispersion in bits 2–15, vignette coefficient as float16 above.
+    background:      F32x4     // Display color shown where nothing was drawn.
+    toneAndGrain:    u32       // Tone curve in bits 0–7, grain strength in bits 8–15, frame phase above.
+    bloomLevels:     s32       // Levels of the bloom chain the upsampled level zero adds up.
+    localGrid:       S32x2     // Local exposure map size, or zero when it is off.
+    bloom, bloomTexel, exposure, local: u32     // Bloom chain, first texel of its upsampled level zero, exposure state and local map; zero for none.
+    post:            F32x4     // Bloom intensity, width and height of the bloom and metering source, saturation minus one.
+    contrast:        u32       // Two half floats for scene contrast, zero for standard local exposure.
+    lutTexture:      u32       // Texture table entry of the sRGB color LUT, or zero when it is off.
+    lutControls:     u32       // 24-bit normalized blend, then the LUT dimension in the high byte.
+    spacing:         f32       // Texels between two cells of the local exposure map.
+    source, sampler: u32       // Table entries of the resolved scene color.
+    shadowRange:     f32
+    grade:           [8] u32     // Three gain and power pairs per range, then film controls, as pairs of half floats.
+    effects:         u32         // Dither mode in bits 0–1, dispersion in bits 2–15, vignette coefficient as float16 above.
 }
 
 private func saturate(x: F32x3)->F32x3 => clamp(x, splat3(0), splat3(1))
@@ -122,12 +122,12 @@ private func localLuminance(push: *const TonemapPush, fragment, outputSize: F32x
 {
     // A partial last cell samples the last texel instead of its nominal center.
     let metered = push.post.yz
-    let source = fragment * metered / outputSize
-    let first  = splat2(Swag.floor(push.spacing * 0.5) + 0.5)
-    let base   = cast(S32x2, Swag.floor((source - first) / push.spacing))
-    let lower  = first + cast(F32x2, base) * push.spacing
-    let upper  = Swag.min(lower + push.spacing, metered - 0.5)
-    let f      = clamp((source - lower) / Swag.max(upper - lower, splat2(1)), splat2(0), splat2(1))
+    let source  = fragment * metered / outputSize
+    let first   = splat2(Swag.floor(push.spacing * 0.5) + 0.5)
+    let base    = cast(S32x2, Swag.floor((source - first) / push.spacing))
+    let lower   = first + cast(F32x2, base) * push.spacing
+    let upper   = Swag.min(lower + push.spacing, metered - 0.5)
+    let f       = clamp((source - lower) / Swag.max(upper - lower, splat2(1)), splat2(0), splat2(1))
     var sum, total: f32
     for i in 4_s32
     {
@@ -165,7 +165,7 @@ private func filmResponse(rgb: F32x3, slope, toe, shoulder: f32)->F32x3
 private func toneMap(push: *const TonemapPush, linear: F32x3)->F32x3
 {
     let mapper = push.toneAndGrain & 255
-    var color = linear
+    var color  = linear
     if push.exposure != 0
     {
         let r = Swag.Gpu.unpackHalf2x16(push.grade[0])
@@ -297,10 +297,12 @@ func presentScene(given: TonemapPush)->F32x4
         let uv      = place / outputSize
         let texture = textureAt(push.source)
         let sampler = samplerAt(push.sampler)
+
         // Opposite magnification changes about the optical center give the red and blue positions.
         let shift = (uv * 2 - 1) * (cast(f32, dispersion) * (1.0 / 256.0) / Swag.sqrt(Swag.vecDot(outputSize, outputSize)))
         let red   = Swag.Gpu.sampleLevel(texture, sampler, uv - shift, 0)
         let blue  = Swag.Gpu.sampleLevel(texture, sampler, uv + shift, 0)
+
         // A shifted sample can see through the scene. Fill its uncovered portion with the native channel.
         color.x = Swag.max(0, red.x + color.x * (1 - clamp(red.w, 0.0_f32, 1.0_f32)))
         color.z = Swag.max(0, blue.z + color.z * (1 - clamp(blue.w, 0.0_f32, 1.0_f32)))
@@ -313,14 +315,15 @@ func presentScene(given: TonemapPush)->F32x4
     }
 
     // Edges blend with the background in display space, as the background is a display color.
-    var display     = encodeSrgb(saturate(toneMap(push, color * scale * localScale * transmission)))
+    var display = encodeSrgb(saturate(toneMap(push, color * scale * localScale * transmission)))
     if push.lutTexture != 0
     {
         let cube   = Swag.Gpu.texture3D(TableSet, TextureTable, push.lutTexture)
         let texel  = 1.0_f32 / cast(f32, push.lutControls >> 24)
         let weight = cast(f32, push.lutControls & 0xFFFFFF) * (1.0_f32 / 16777215.0)
+
         // The unit interval addresses the first and last texel centers.
-        let uvw = display * (1 - texel) + texel * 0.5
+        let uvw  = display * (1 - texel) + texel * 0.5
         let look = Swag.Gpu.sampleLevel(cube, samplerAt(push.sampler), uvw, 0).xyz
         display = mix(display, saturate(look), weight)
     }
@@ -336,8 +339,8 @@ func presentScene(given: TonemapPush)->F32x4
         display = saturate(display + triangularNoise(pixel, phase) * amplitude)
     }
 
-    let mode    = push.effects & 3
-    let dither  = mode == 1 ? 1.0_f32 / 255 : (mode == 2 ? 1.0_f32 / 1023 : 0)
-    let shown   = mix(behind, display, covered) + triangularNoise(pixel, 0) * dither
+    let mode   = push.effects & 3
+    let dither = mode == 1 ? 1.0_f32 / 255 : (mode == 2 ? 1.0_f32 / 1023 : 0)
+    let shown  = mix(behind, display, covered) + triangularNoise(pixel, 0) * dither
     return withAlpha(saturate(shown), mix(push.background.w, 1.0_f32, covered))
 }

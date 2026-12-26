@@ -41,9 +41,9 @@ func copiedStruct()
 
 func copiedInPlace()
 {
-    var name  = String.from("a")
-    let text  = name.toString()
-    let one   = Button{func|ref name|() { name.clear(); }}
+    var name = String.from("a")
+    let text = name.toString()
+    let one  = Button{func|ref name|() { name.clear(); }}
     var two: Button
     two = one
     let click = unwrap two.onClick

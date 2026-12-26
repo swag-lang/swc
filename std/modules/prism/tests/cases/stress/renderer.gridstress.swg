@@ -7,7 +7,7 @@ using Core, Core.Math
 #[Swag.TestTag("stress")]
 #test
 {
-    const Side = 1024_u32
+    const Side  = 1024_u32
     const Count = Side * Side
     var vertices: Array!{Vertex}
     vertices.resize(Count + 5)

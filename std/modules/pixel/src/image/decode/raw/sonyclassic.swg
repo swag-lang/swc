@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Column-predicted Sony ARW Bayer samples.
 //! Role: Expands the camera's fixed Huffman stream in sensor order.
 
@@ -148,8 +149,8 @@ private impl SonyClassicBits
 internal func unpackSonyClassic(bytes: [..] const u8, width, height: u32, target: [..] u16) fail
 {
     const GroupColumns = 32_u32
-    var stream = SonyClassicBits{bytes: bytes}
-    var pad: Array!{u16}
+    var stream  = SonyClassicBits{bytes: bytes}
+    var pad:    Array!{u16}
     let scratch = pad.emplaceSlice(cast(u64, Math.min(GroupColumns, width)) * height)
     var sample: s32
     var end     = width
@@ -178,7 +179,7 @@ internal func unpackSonyClassic(bytes: [..] const u8, width, height: u32, target
                     }
 
                     scratch[destination] = cast(u16, sample)
-                    destination          += columns * 2
+                    destination += columns * 2
                 }
             }
         }

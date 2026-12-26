@@ -21,7 +21,7 @@ struct Panel
 {
     button: Button
     #[Swag.View]
-    list:   [2] maybe func||(*Window)
+    list: [2] maybe func||(*Window)
 }
 
 struct Plain
@@ -57,9 +57,9 @@ tls var g_First:  maybe func||(*Window) = ref clearAll     // swc-expected-error
 tls var g_Quiet:  Button = {onClick: ref quiet}
 
 tls var g_Second: Button =
-{     // swc-expected-error {{strict_err_missing_clause}}
-    onClick: ref clearAll
-}
+    {     // swc-expected-error {{strict_err_missing_clause}}
+          onClick: ref clearAll
+          }
 
 internal func inAnElement(panel: *Panel)
 {

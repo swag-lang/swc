@@ -254,7 +254,7 @@ func exportRows(request: *const ExportRequest)->u64 fail
     }
 
     var staged = File.stage(request.path.toString())
-    let count = request.lineCount()
+    let count  = request.lineCount()
     scope
     {
         var stream = try File.open(staged.path.toString(), .CreateNew, .Write, .Zero)

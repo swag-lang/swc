@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Groups OpenEXR channels into images: the colors of each layer or view, luminance and chroma
 //! triplets, and every remaining channel by itself.
 //

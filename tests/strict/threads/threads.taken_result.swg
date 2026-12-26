@@ -33,7 +33,7 @@ func triesUnderALock(task: *Swag.Task!{Totals}, work: *Work) fail
 
 func usesBeforeTheEnd()->u64 fail
 {
-    var sum: u64
+    var sum:  u64
     var task: Swag.Task!{Totals}
     task.submit(func|ref sum|()->Totals { sum += 1; return {[sum, 0, 0, 0]}; })
     sum += 1     // swc-expected-error {{strict_err_lent_storage}}
@@ -44,7 +44,7 @@ func usesBeforeTheEnd()->u64 fail
 // Right: the task ended.
 func usesAfterTheEnd()->u64 fail
 {
-    var sum: u64
+    var sum:  u64
     var task: Swag.Task!{Totals}
     task.submit(func|ref sum|()->Totals { sum += 1; return {[sum, 0, 0, 0]}; })
     let totals = try task.take()

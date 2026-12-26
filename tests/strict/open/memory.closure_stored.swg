@@ -60,7 +60,7 @@ func insideAnother()
 
 struct Panel
 {
-    name:     String
+    name: String
     #[Swag.View]
     onChange: maybe func||()
 }

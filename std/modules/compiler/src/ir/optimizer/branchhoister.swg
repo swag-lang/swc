@@ -265,6 +265,7 @@ private impl BranchHoister
         }
 
         let kind = traitsOf(inst.op)
+
         // What is not a value counts too, such as the slot of an address.
         var a = WorkOperand{inst.a, false}
         var b = WorkOperand{inst.b, false}

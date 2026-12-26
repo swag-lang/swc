@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Swag, Core
 
 func assertRange(buffer: [..] const u8, offset, length: u64) fail
@@ -214,7 +215,7 @@ func validatePackedOffsets!{width: u8}(offsets: [..] const u8, count: u32)->u32 
         #static if width == 2
         {
             var previousValues = Math.Simd.splat(cast(u16, readPackedOffset(offsets, 0, width)))
-            var entry          = cast(u64, width)
+            var entry = cast(u64, width)
             while count - checked >= 8
             {
                 let following = Math.byteSwap(Slice.loadAt!{Math.Simd.U16x8}(offsets, entry))
@@ -236,7 +237,7 @@ func validatePackedOffsets!{width: u8}(offsets: [..] const u8, count: u32)->u32 
             // Three-byte offsets need six entries for a full 16-byte load.
             const LoadEntries = width == 3 ? 6 : 4
             var previousValues = Math.Simd.splat(readPackedOffset(offsets, 0, width))
-            var entry          = cast(u64, width)
+            var entry = cast(u64, width)
             while count - checked >= LoadEntries
             {
                 let packed = Slice.loadAt!{Math.Simd.U8x16}(offsets, entry)

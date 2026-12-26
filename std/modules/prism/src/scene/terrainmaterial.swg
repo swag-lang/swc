@@ -34,10 +34,18 @@ internal impl Scene
                 continue
             }
 
-            if material.alphaMode != .Opaque or material.transmission != 0 or material.diffuseTransmission.factor != 0 or
-               material.parallaxDepthUv != 0 or material.unlit or material.textureMask() or
-               not Math.isFinite(material.terrain.heightBlend) or material.terrain.heightBlend < 0 or material.terrain.heightBlend > 4 or
-               not Math.isFinite(material.terrain.macroVariation) or material.terrain.macroVariation < 0 or material.terrain.macroVariation > 0.5
+            if material.alphaMode != .Opaque or
+               material.transmission != 0 or
+               material.diffuseTransmission.factor != 0 or
+               material.parallaxDepthUv != 0 or
+               material.unlit or
+               material.textureMask() or
+               not Math.isFinite(material.terrain.heightBlend) or
+               material.terrain.heightBlend < 0 or
+               material.terrain.heightBlend > 4 or
+               not Math.isFinite(material.terrain.macroVariation) or
+               material.terrain.macroVariation < 0 or
+               material.terrain.macroVariation > 0.5
             {
                 fail Errors.BadParameterError{"invalid layered terrain material"}
             }

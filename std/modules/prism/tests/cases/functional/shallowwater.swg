@@ -96,7 +96,7 @@ using Core, Core.Math
     }
 
     let zone = WaterBreakerZone{center: {4.75, 3.125}, offshore: {1, 0}, halfWidth: 2.7,
-                                 searchRadius: 1.3}
+                                searchRadius: 1.3}
     let crest = expect simulation.breakingWave(zone)
     Swag.require(crest.height > 0.3)
     Swag.require(crest.sections[7].x - crest.sections[1].x > 0.18)
@@ -171,7 +171,8 @@ using Core, Core.Math
     }
 
     var water = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.22, drag: 0,
-                                           west: {open: true, inwardSpeed: Speed}, east: {open: true, transmissive: true}}, bed)
+                                            west: {open: true, inwardSpeed: Speed}, east: {open: true, transmissive: true}},
+                                           bed)
     for ref cell in water.cells
     {
         cell.y = Speed * cell.x
@@ -258,7 +259,8 @@ using Core, Core.Math
     }
 
     var water = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.22, drag: 0,
-                                           west: {open: true, inwardSpeed: Speed}, east: {open: true, transmissive: true}}, bed)
+                                            west: {open: true, inwardSpeed: Speed}, east: {open: true, transmissive: true}},
+                                           bed)
     for ref cell in water.cells
     {
         cell.y = Speed * cell.x
@@ -282,7 +284,7 @@ using Core, Core.Math
         {
             let cell = expect water.sample(cast(u32, x), cast(u32, z))
             wake += cell.foam
-            peak  = Math.max(peak, cell.foam)
+            peak = Math.max(peak, cell.foam)
         }
     }
 
@@ -294,10 +296,10 @@ using Core, Core.Math
 #test
 {
     let bed: [5] f32 = [-0.3, -0.3, 0.1, 0.3, 0.7]
-    var water = expect ShallowWater.create({width: 5, height: 1, dryingTime: 2}, bed)
-    let submerged = expect water.sample(0, 0)
-    let face      = expect water.sample(2, 0)
-    let far       = expect water.sample(4, 0)
+    var water        = expect ShallowWater.create({width: 5, height: 1, dryingTime: 2}, bed)
+    let submerged    = expect water.sample(0, 0)
+    let face         = expect water.sample(2, 0)
+    let far          = expect water.sample(4, 0)
     Swag.require(submerged.wetness == 1 and face.depth == 0 and face.wetness > 0.5 and far.wetness == 0)
 
     for ref cell in water.cells

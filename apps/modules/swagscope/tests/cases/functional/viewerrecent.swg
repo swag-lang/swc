@@ -103,10 +103,13 @@ using Core, Gui
     let frame  = pane.panel.surfaceRect()
     let anchor = button.surfaceRect()
     Swag.require(pane.panel.anchor == .None)
+
     // Centred under the window menu, unless the edge of the window holds it back.
     let edge = window.surfaceRect().right()
     Swag.require(Math.abs(frame.horzCenter() - anchor.horzCenter()) < 1 or
-                 frame.right() <= edge and frame.horzCenter() < anchor.horzCenter() and edge - frame.right() <= 16,
+                 frame.right() <= edge and
+                 frame.horzCenter() < anchor.horzCenter() and
+                 edge - frame.right() <= 16,
                  Format.toString("panel %, button %, window %", frame, anchor, edge))
     Swag.require(Math.abs(frame.y - anchor.bottom() - window.themeMetrics().menuPopup_AnchorGap) < 1)
 

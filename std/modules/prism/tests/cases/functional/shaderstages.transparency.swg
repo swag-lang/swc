@@ -30,7 +30,7 @@ private func isLightClose(left, right: f32, isReflected: bool)->bool
     for kind in 2_u32
     {
         var trial: StageTrial
-        trial.device  = device
+        trial.device = device
         trial.addImage(2 * Width, Height, .Rgba32Float)
         let push = Shading.TransparentVisibilityPush{scene: traced.trace, reach: 0.8, low: 1 | (2 << 16), high: Width | ((Height - 1) << 16), size: [Width, Height], frame: 7, flags: kind == 0 ? 0_u32 : 3}
         trial.run!{Shading.TransparentVisibilityPush}(TransparentVisibilityPass.pipelineDesc().shaders, push, func(push: *Shading.TransparentVisibilityPush, tables: [..] const u32)
@@ -44,8 +44,8 @@ private func isLightClose(left, right: f32, isReflected: bool)->bool
         {
             let a           = cells[i]
             let isReflected = a.x < 0
-            let isRear     = i % (2 * Width) >= Width
-            let visibility = isReflected ? -1 - a.x : a.x
+            let isRear      = i % (2 * Width) >= Width
+            let visibility  = isReflected ? -1 - a.x : a.x
             fronts  += a.y > 0 and not isRear ? 1 : 0
             rears   += a.y > 0 and isRear ? 1 : 0
             metals  += isReflected ? 1 : 0

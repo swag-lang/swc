@@ -55,7 +55,7 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
     host.setup(820, 520)
     let session = openTestViewer(Table.viewerPlugin(), ref host.root, file, commandParent: ref host.root)
     Swag.require(session.view != null)
-    let view           = assume cast(*Table.Panel, session.view)
+    let view = assume cast(*Table.Panel, session.view)
     view.resize(820, 520)
     var handlePreview  = unwrap view.hookOnEvent
     var sawOpeningRows = false

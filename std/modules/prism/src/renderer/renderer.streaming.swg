@@ -188,9 +188,12 @@ internal impl Renderer
         result.draws = jobs.device(func|renderer, profiler, world, request, frame, picking, prepared|(_) fail
         {
             prepared.opaqueSunOnly = false
-            if renderer.lighting and not request.settings.neutralLighting and
-               request.settings.shadows.enabled and not request.settings.shadows.virtual.enabled and
-               not request.settings.solarSky.enabled and world.lightCount() == 1
+            if renderer.lighting and
+               not request.settings.neutralLighting and
+               request.settings.shadows.enabled and
+               not request.settings.shadows.virtual.enabled and
+               not request.settings.solarSky.enabled and
+               world.lightCount() == 1
             {
                 for ref light in world.lights.records where light.live
                 {

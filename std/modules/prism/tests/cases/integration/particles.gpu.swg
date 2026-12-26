@@ -10,8 +10,10 @@ using Core, Core.Math
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
-    if not Prism.GpuParticleSystem.isSupported(gpu) or not gpu.features().sampledDepth or
-       not Prism.ScreenSpaceLighting.supports(gpu.features()) or not gpu.features().volumeTextures
+    if not Prism.GpuParticleSystem.isSupported(gpu) or
+       not gpu.features().sampledDepth or
+       not Prism.ScreenSpaceLighting.supports(gpu.features()) or
+       not gpu.features().volumeTextures
     {
         reportSkippedCase()
         return
@@ -49,18 +51,18 @@ using Core, Core.Math
     var cpu    = expect Prism.ParticleSystem.create(5)
     let spawns: [5] Prism.ParticleSpawn = [
         {sprite: {position: {-0.42, 0, -0.55}, radius: 0.20, emission: 3}, velocity: {0.25, 0.1, 0}, lifetime: 2, radiusScale: 1.4},
-        {sprite: {position: {0, 0, 0}, radius: 0.16, emission: 3},        velocity: {0.12, 0.1, 0}, lifetime: 2, radiusScale: 1.3},
-        {sprite: {position: {0.29, 0, 0.52}, radius: 0.13, emission: 3},   velocity: {0.08, 0.1, 0}, lifetime: 2, radiusScale: 1.2},
+        {sprite: {position: {0, 0, 0}, radius: 0.16, emission: 3}, velocity: {0.12, 0.1, 0}, lifetime: 2, radiusScale: 1.3},
+        {sprite: {position: {0.29, 0, 0.52}, radius: 0.13, emission: 3}, velocity: {0.08, 0.1, 0}, lifetime: 2, radiusScale: 1.2},
         {sprite: {position: {100, 0, 0}, radius: 0.15, emission: 3}, lifetime: 2},
         {sprite: {position: {-0.6, 0.4, 0.52}, radius: 0.15, emission: 3}, lifetime: 0.1}]
     let trail: [2] Prism.ParticleTrailPoint = [{position: {-0.67, -0.28, -0.7}, radius: 0.055},
-                                              {position: {0.69, -0.28, 0.68}, radius: 0.055}]
-    let trails: [1] Prism.ParticleTrailStrip = [{points: trail, emission: 1}]
-    var requests: [2] Prism.RenderView = [
+                                               {position: {0.69, -0.28, 0.68}, radius: 0.055}]
+    let trails:   [1] Prism.ParticleTrailStrip = [{points: trail, emission: 1}]
+    var requests: [2] Prism.RenderView         = [
         {view: viewA, target: targetA, camera: frontCamera(), settings: renderer.settings, particleTrails: trails},
         {view: viewB, target: targetB, camera: frontCamera(), settings: renderer.settings, particleTrails: trails}]
     requests[1].camera.target.x += 0.2
-    let wind = expect Prism.WindField{velocity: {0.1, -0.05, 0}, gustSpeed: 0.06}.prepareSample(0, 0, 0, 0.3)
+    let wind         = expect Prism.WindField{velocity: {0.1, -0.05, 0}, gustSpeed: 0.06}.prepareSample(0, 0, 0, 0.3)
     let acceleration = Vector3{0, -0.08, 0}
     for ref spawn in spawns
     {
@@ -85,7 +87,7 @@ using Core, Core.Math
     for ref request in requests
     {
         request.gpuParticles = null
-        request.particles = cpu.sprites()
+        request.particles    = cpu.sprites()
     }
 
     expect renderer.renderViews(ref world, requests)
@@ -102,7 +104,7 @@ using Core, Core.Math
 
     // With no new spawns, expiration produces an indirect draw with zero vertices.
     expect system.advance(2, wind, 0, {})
-    requests[0].particles = []
+    requests[0].particles    = []
     requests[0].gpuParticles = ref system
     expect renderer.renderViews(ref world, requests[0 until 1])
     let expired = expect gpu.readTarget(targetA)
@@ -132,7 +134,7 @@ using Core, Core.Math
     requests[0].gpuParticleCoveragePixels = Swag.U32.Max
     expect renderer.renderViews(ref world, requests[0 until 1])
     let boundedReference = expect gpu.readTarget(targetA)
-    let coverage = expect renderer.readGpuParticleStats(viewA)
+    let coverage         = expect renderer.readGpuParticleStats(viewA)
     Swag.require(coverage.visible == 3 and coverage.coveragePixels > 0)
 
     system.clear()
@@ -154,8 +156,8 @@ using Core, Core.Math
     let budgetBatch = [spawns[0], spawns[1], spawns[2],
                        Prism.ParticleSpawn{sprite: {position: {0, 0.56, 0.58}, radius: 0.39, emission: 4}}]
     expect system.advance(0, wind, 0, {}, budgetBatch)
-    requests[1].particles = []
-    requests[1].gpuParticles = ref system
+    requests[1].particles       = []
+    requests[1].gpuParticles    = ref system
     requests[1].gpuParticleCoveragePixels = coverage.coveragePixels
     requests[1].camera.target.x = 24
     expect renderer.renderViews(ref world, requests)
@@ -169,7 +171,10 @@ using Core, Core.Math
     }
 
     let accepted = expect renderer.readGpuParticleStats(viewA)
-    Swag.require(accepted.live == 4 and accepted.visible == 3 and accepted.rejected == 1 and accepted.budgetRejected == 1)
+    Swag.require(accepted.live == 4 and
+                 accepted.visible == 3 and
+                 accepted.rejected == 1 and
+                 accepted.budgetRejected == 1)
     Swag.require(accepted.coveragePixels == coverage.coveragePixels)
     let outside = expect renderer.readGpuParticleStats(viewB)
     Swag.require(outside.available and outside.live == 4 and outside.visible == 0 and outside.rejected == 4)
@@ -302,5 +307,4 @@ func changedParticlePixels(a, b: *const Pixel.Image, left, right: s32)->u32
     expect renderer.renderViews(ref world, [budgeted])
     let empty = expect renderer.readGpuParticleStats(view)
     Swag.require(empty.available and empty.live == 0 and empty.rejected == 0 and empty.coveragePixels == 0)
-
 }

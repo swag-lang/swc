@@ -188,7 +188,7 @@ func copiesViews()->u64
 func makesAListOfOwners()->u64
 {
     var lists: Pile!{List}
-    var list: List
+    var list:  List
     list.items.add(Memory.new!{Item}())
     lists.add(#move list)
     lists.add(List{})

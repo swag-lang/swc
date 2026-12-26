@@ -68,7 +68,7 @@ impl EmissiveInputs
     private mtd run(pass, frame: u32, hasGBuffer: bool)
     {
         var trial: StageTrial
-        trial.device    = .traced.device
+        trial.device = .traced.device
         for ref buffer in .buffers
         {
             trial.add(buffer.toSlice())

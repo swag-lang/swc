@@ -21,18 +21,18 @@ enum MemoryEventKind: u8
 // Holds a part of a region.
 struct MemoryPlace
 {
-    region: u32    = NoValue
-    first:  u64
-    size:   u64    = WholeSize
-    type:   TypeId = Native.Invalid     // Of what is there, or `Invalid`
-    base:   u32    = NoValue            // Value that led to it
-    isHeld: bool                        // Only what it shows matters: the place itself is a copy
-    isValue: bool                       // A clause names it for what its addresses show too, as [[Compiler.Semantic.isGenericValue]]
-    flags:  RegionFlags                 // Of the parameter or the variable of the module that a clause names, or `Zero`
-    root:   u32                         // Its number
-    holder: u32    = NoValue            // Region of the address that leads to it, when it is behind a field
-    from:   u64                         // Where this address is
-    bytes:  TypeId = Native.Invalid     // Of what a callee gives there as bytes, or `Invalid`
+    region:  u32    = NoValue
+    first:   u64
+    size:    u64    = WholeSize
+    type:    TypeId = Native.Invalid     // Of what is there, or `Invalid`
+    base:    u32    = NoValue            // Value that led to it
+    isHeld:  bool                        // Only what it shows matters: the place itself is a copy
+    isValue: bool                        // A clause names it for what its addresses show too, as [[Compiler.Semantic.isGenericValue]]
+    flags:   RegionFlags                 // Of the parameter or the variable of the module that a clause names, or `Zero`
+    root:    u32                         // Its number
+    holder:  u32    = NoValue            // Region of the address that leads to it, when it is behind a field
+    from:    u64                         // Where this address is
+    bytes:   TypeId = Native.Invalid     // Of what a callee gives there as bytes, or `Invalid`
 }
 
 // Holds something that ends a place.
@@ -50,12 +50,12 @@ struct MemoryEvent
     origin:      StrictOrigin           // Its only parameter that leads to the class that it ends, for the check of the clauses
     wayFirst:    u64    = AnyOffset     // Field of this parameter that shows the place, when it only shows it
     waySize:     u64
-    wayBase:     u32    = NoValue       // Value that has this field
+    wayBase:     u32    = NoValue     // Value that has this field
     wayRegion:   u32    = NoValue
     wayAt:       u64    = AnyOffset     // Where in this region
     given:       u32    = NoValue       // Parameter of the called function that receives the closure that does it
     closure:     u32    = NoValue       // Region that has the closure that does it
-    closureAt:   u64                    // Where in this region
+    closureAt:   u64     // Where in this region
     capture:     u64    = AnyOffset     // The capture that it ends a part of, as an offset in what the closure captured
     captureSize: u64
     isCase:      bool                        // An assignment gives a union another case
@@ -100,21 +100,21 @@ struct FoundPart
 // Holds a view that goes to a place.
 struct MemoryStore
 {
-    at:     u32
-    target: MemoryPlace     // Where it goes
-    source: u32             // Region that it shows
-    first:  u64             // Which part of it
-    size:   u64
-    callee: u32 = NoValue
-    base:   u32 = NoValue     // Value that led to what it shows
-    given:  u32 = NoValue     // Value of the only argument that the callee keeps, when a call does it
-    type:   TypeId            // What the address there says that it shows, when this is known
-    behind: BehindMade = .Nothing     // Whether the function made an object between the place and what it shows
-    maker:  TypeId            // Type of this object
-    named:  u64 = Swag.U64.Max     // Origin of the object that a callee keeps, when a clause names one and not something behind it
-    wordRegion: u32 = NoValue     // Region of the word that a callee writes, when the place is around it
-    wordFirst:  u64               // Where this word is
-    isOfGlobal: bool              // A callee keeps a view of a variable of the program there
+    at:         u32
+    target:     MemoryPlace     // Where it goes
+    source:     u32             // Region that it shows
+    first:      u64             // Which part of it
+    size:       u64
+    callee:     u32        = NoValue
+    base:       u32        = NoValue          // Value that led to what it shows
+    given:      u32        = NoValue          // Value of the only argument that the callee keeps, when a call does it
+    type:       TypeId                        // What the address there says that it shows, when this is known
+    behind:     BehindMade = .Nothing         // Whether the function made an object between the place and what it shows
+    maker:      TypeId                        // Type of this object
+    named:      u64        = Swag.U64.Max     // Origin of the object that a callee keeps, when a clause names one and not something behind it
+    wordRegion: u32        = NoValue          // Region of the word that a callee writes, when the place is around it
+    wordFirst:  u64                           // Where this word is
+    isOfGlobal: bool                          // A callee keeps a view of a variable of the program there
 }
 
 // Tells how an object that the function made is between a place and a view.
@@ -230,120 +230,120 @@ struct MemoryChecker
     types:      MemoryTypes
     graph:      RegionGraph
 
-    changedAt:    Array!{u32}     // By value: the last instruction that told more of what it leads to
-    regionOf:     Array!{u32}     // By value: what it leads to, or `NoValue` for a number
-    shiftOf:      Array!{u64}
-    baseOf:       Array!{u32}        // By value: the one that it was made from
-    pairOf:       Array!{u32}        // By value: the address that it is the count of, or `NoValue`
-    writes:       Array!{u32}        // By value: number of instructions that write it
-    constants:    Array!{u64}        // By value: its bits, or `AnyOffset`
-    indexFrom:    Array!{u64}        // By address that an index moved before the place of the array was added: where it starts, or `AnyOffset`
-    scales:       Array!{u64}        // By value: a number that it is a multiple of, or one
-    typeOf:       Array!{TypeId}     // By value: type of the variable in this register, or `Invalid`
-    nameOf:       Array!{NameId}     // By value: its variable, or zero
-    slotRegion:   Array!{u32}
-    slotName:     Array!{NameId}
-    paramPlace:   Array!{MemoryPlace}     // By number of the parameter
-    result:       u32     // Region of the result, or `NoValue`
-    error:        u32     // Region of the error, or `NoValue`
-    globals:      MarkTable
-    globalList:   Array!{KnownGlobal}     // The variables that `globals` has
-    loose:        MarkTable
-    givenItems:   Array!{GivenItem}
-    newObjects:   Array!{NewObject}     // In the order of the calls, then only those whose objects nothing else can be
-    many:         MarkTable     // By what a list of places is: the region that is any of them
-    events:       Array!{MemoryEvent}
-    stores:       Array!{MemoryStore}
-    items:         Array!{MemoryItem}
-    gives:         Array!{u32}     // Calls that give an object to their caller
-    origins:       Array!{u32}     // Those that a pointer comes from, and the reads of a field that owns its object
-    releasedItems: Array!{u32}     // Regions of the objects of a list that the event under study ends
-    judged:       MarkTable               // Stores already judged, by what they do
-    moved:        Array!{MemoryPlace}     // Places whose value went elsewhere
-    moveAts:      Array!{u32}             // Instruction that moves each one
-    movedPlain:   Array!{bool}            // Beside each one: nothing that it owned is lost with it
-    ownViews:     Array!{OwnView}
-    chain:        Array!{u32}           // Regions that have the one under judgment as a part, itself first
-    selfStores:   Array!{SelfStore}     // Of all the functions of the source
-    laterObjects: Array!{u32}           // Object of each end that a method can do later
-    laterGiven: RegionVisits     // Regions of the variables that a call takes, or copies in what it keeps or returns
-    heldTypes:    Array!{TypeId}        // Types of the objects that a region stands for
-    shownBy:      Array!{u64}           // Fields of an object that show the region under judgment
-    selfKnown:    MarkTable             // Stores that were looked at for them
-    selfAccepted: MarkTable             // Those that give an object a view of itself, in the source of its type
-    relied:       Array!{SelfPlace}     // Fields that the functions of the source take as showing nothing of their object
-    reliedKnown:  MarkTable             // These
-    selfTypes:    MarkTable             // By type: 1 when one of its objects can have a view of itself that a call gave it
-    selfFacts:    MarkTable             // By type and offset: what the address can show, once the function asked
-    sources:      RegionVisits          // The regions that are perhaps the one that a store writes, or a part of it
-    hiddenShown:  Array!{SelfPlace}     // Fields whose storage the functions of the source show to others
-    shownKnown:   MarkTable             // These
-    partsShown:   Array!{u32}           // By place of a list in `partHiders`: how many of its first fields are in these
-    hiddenRelied: Array!{SelfPlace}     // Fields that the functions of the source take as hidden
-    hiddenKnown:  MarkTable             // These
-    hiddenSilent: Array!{SilentEnd}     // Fields whose storage they end without saying it
-    hiders:       Array!{SelfPlace}     // Fields that hide what the event under judgment ends
-    hiddenWays:   Array!{HiddenWay}     // Parts that a search of the hidden fields still has to follow
-    hiddenVisits: RegionVisits          // Links or regions that this search met
-    near:         NearHiders            // Those around each region
-    heldAt:       MarkTable             // By part of an object: its place among the held ones
-    heldLinks:    Array!{HeldLink}      // Views in these parts
-    heldRegion:   u32                   // The view under judgment
-    heldLink:     u32                   // Its link, or `NoValue`
-    heldCases:    Array!{MemoryPlace}   // The parts that have a union, by event that ends them
-    foundBy:      RegionVisits          // Regions that the call under judgment can find
-    isAllFound:   bool                  // It can find any region
-    isOwnFound:   bool                  // It only finds what belongs to the function
-    partsNoted:   MarkTable             // Parts whose hidden fields were noted
-    partsKnown:   MarkTable             // By type and part: the fields that can hide what it owns, in the next list. Both stay
-    partHiders:   Array!{SelfPlace}
-    casts:        Array!{CastPlace}     // Those of an `any` whose place is not known when the call is read
-    wholes:       Array!{u32}     // Regions of the whole structs that a cast found from one of their parts
-    tolds:        Array!{MemoryPlace}   // Places given to the functions of the module that say what they do
-    toldAt:       MarkTable             // Their numbers
-    isTelling:    bool                  // The call that is read is to such a function
-    ownersFound:  MarkTable             // By type of an object: whether a call can reach one
-    shownFrom:    MarkTable             // Regions, with what owns each one, from which a search noted what the function shows
-    shownAround:  MarkTable             // By type of the view and owner: the walk that noted the objects around the regions, by its place in the next list
-    aroundSeen:   Array!{u64}           // Regions that each walk met, one bit for each
-    regionHides:  Array!{HiddenInside}  // By region
-    hiddenInside: Array!{HiddenInside}  // By type: whether one of its fields can hide something
-    fieldsShown:  MarkTable             // Parts of a type whose fields the source shows, by type of the view
-    hooksOfType:  MarkTable             // By type: its functions that another module can run, in the next list. This and the next ones stay
-    hooksFound:   Array!{u32}
-    codeOfType:   MarkTable             // By type: whether it can lead to code
-    goalsEnded:   MarkTable             // By hidden field and type of a view: whether a function ends from it what the view shows
-    typesGive:    MarkTable             // By type and type of an object: whether the first one leads to the second one
-    globalsGive:  MarkTable             // By type of an object: whether a variable of the program leads to one
-    typeWays:     Array!{TypeId}        // Types that a search still has to follow
-    typeVisits:   RegionVisits          // Types that this search met
-    silentKnown:  MarkTable             // These
-    hiddenHeld:   Array!{u64}           // The fields that can hide what they have a view of, in `partHiders`. They take them as ended by no function silently
-    silentFindings: Array!{SilentFinding}   // What the functions of the source owe if some fields are shown
-    silentHiders: Array!{SelfPlace}     // These fields
-    endHiders:    Array!{SelfPlace}     // Fields that can hide what an event ends
-    hidersMet:    MarkTable             // These, and the parts that have them
-    numbered:     Array!{u32}           // Hidden fields around a link, while they are found
-    heldCallees:  Array!{u32}           // What the calls run that can end them, or `NoValue` for code that nothing tells
-    heldParts:    Array!{HeldPart}      // Where these views are, when not every object around them is known
-    heldGoals:    Array!{TypeId}        // Types of what they show there, when no type tells the place
-    goalsNoted:   MarkTable             // The ones of this function
-    farAsked:     MarkTable             // By type or part: the types whose objects end it, in the next list plus one, or zero
-    farEnds:      Array!{NearRange}
-    farOwners:    Array!{TypeId}
-    quiet:        QuietCalls
-    codeSearch:   CodeSearch
-    calleesFind:  MarkTable             // By function and type: whether a call of this function can find such an object
-    isFar:        bool                  // The same, for the view under judgment
-    hasSilentEnd: bool                  // The function ends hidden storage itself, and says it to nobody
-    moduleCalls:  Array!{u32}           // Calls that can run a function of the module that no clause tells
-    leaves:       u64                   // Parameters whose objects can keep a view that ended, one bit for each
-    indexed:      Array!{IrValue}       // Addresses that a number moved, which no longer tell which element they show
-    ended:        Array!{u32}
-    foundParts:   Array!{FoundPart}
-    firstFound:   u32     // First of `foundParts` for the event that is read
-    isEnd:        Array!{bool}     // By instruction: it runs what a value does at its end
-    isTrusted:    Array!{bool}     // By instruction
+    changedAt:      Array!{u32}     // By value: the last instruction that told more of what it leads to
+    regionOf:       Array!{u32}     // By value: what it leads to, or `NoValue` for a number
+    shiftOf:        Array!{u64}
+    baseOf:         Array!{u32}        // By value: the one that it was made from
+    pairOf:         Array!{u32}        // By value: the address that it is the count of, or `NoValue`
+    writes:         Array!{u32}        // By value: number of instructions that write it
+    constants:      Array!{u64}        // By value: its bits, or `AnyOffset`
+    indexFrom:      Array!{u64}        // By address that an index moved before the place of the array was added: where it starts, or `AnyOffset`
+    scales:         Array!{u64}        // By value: a number that it is a multiple of, or one
+    typeOf:         Array!{TypeId}     // By value: type of the variable in this register, or `Invalid`
+    nameOf:         Array!{NameId}     // By value: its variable, or zero
+    slotRegion:     Array!{u32}
+    slotName:       Array!{NameId}
+    paramPlace:     Array!{MemoryPlace}     // By number of the parameter
+    result:         u32     // Region of the result, or `NoValue`
+    error:          u32     // Region of the error, or `NoValue`
+    globals:        MarkTable
+    globalList:     Array!{KnownGlobal}     // The variables that `globals` has
+    loose:          MarkTable
+    givenItems:     Array!{GivenItem}
+    newObjects:     Array!{NewObject}     // In the order of the calls, then only those whose objects nothing else can be
+    many:           MarkTable             // By what a list of places is: the region that is any of them
+    events:         Array!{MemoryEvent}
+    stores:         Array!{MemoryStore}
+    items:          Array!{MemoryItem}
+    gives:          Array!{u32}             // Calls that give an object to their caller
+    origins:        Array!{u32}             // Those that a pointer comes from, and the reads of a field that owns its object
+    releasedItems:  Array!{u32}             // Regions of the objects of a list that the event under study ends
+    judged:         MarkTable               // Stores already judged, by what they do
+    moved:          Array!{MemoryPlace}     // Places whose value went elsewhere
+    moveAts:        Array!{u32}             // Instruction that moves each one
+    movedPlain:     Array!{bool}            // Beside each one: nothing that it owned is lost with it
+    ownViews:       Array!{OwnView}
+    chain:          Array!{u32}             // Regions that have the one under judgment as a part, itself first
+    selfStores:     Array!{SelfStore}       // Of all the functions of the source
+    laterObjects:   Array!{u32}             // Object of each end that a method can do later
+    laterGiven:     RegionVisits            // Regions of the variables that a call takes, or copies in what it keeps or returns
+    heldTypes:      Array!{TypeId}          // Types of the objects that a region stands for
+    shownBy:        Array!{u64}             // Fields of an object that show the region under judgment
+    selfKnown:      MarkTable               // Stores that were looked at for them
+    selfAccepted:   MarkTable               // Those that give an object a view of itself, in the source of its type
+    relied:         Array!{SelfPlace}       // Fields that the functions of the source take as showing nothing of their object
+    reliedKnown:    MarkTable               // These
+    selfTypes:      MarkTable               // By type: 1 when one of its objects can have a view of itself that a call gave it
+    selfFacts:      MarkTable               // By type and offset: what the address can show, once the function asked
+    sources:        RegionVisits            // The regions that are perhaps the one that a store writes, or a part of it
+    hiddenShown:    Array!{SelfPlace}       // Fields whose storage the functions of the source show to others
+    shownKnown:     MarkTable               // These
+    partsShown:     Array!{u32}             // By place of a list in `partHiders`: how many of its first fields are in these
+    hiddenRelied:   Array!{SelfPlace}       // Fields that the functions of the source take as hidden
+    hiddenKnown:    MarkTable               // These
+    hiddenSilent:   Array!{SilentEnd}       // Fields whose storage they end without saying it
+    hiders:         Array!{SelfPlace}       // Fields that hide what the event under judgment ends
+    hiddenWays:     Array!{HiddenWay}       // Parts that a search of the hidden fields still has to follow
+    hiddenVisits:   RegionVisits            // Links or regions that this search met
+    near:           NearHiders              // Those around each region
+    heldAt:         MarkTable               // By part of an object: its place among the held ones
+    heldLinks:      Array!{HeldLink}        // Views in these parts
+    heldRegion:     u32                     // The view under judgment
+    heldLink:       u32                     // Its link, or `NoValue`
+    heldCases:      Array!{MemoryPlace}     // The parts that have a union, by event that ends them
+    foundBy:        RegionVisits            // Regions that the call under judgment can find
+    isAllFound:     bool                    // It can find any region
+    isOwnFound:     bool                    // It only finds what belongs to the function
+    partsNoted:     MarkTable               // Parts whose hidden fields were noted
+    partsKnown:     MarkTable               // By type and part: the fields that can hide what it owns, in the next list. Both stay
+    partHiders:     Array!{SelfPlace}
+    casts:          Array!{CastPlace}        // Those of an `any` whose place is not known when the call is read
+    wholes:         Array!{u32}              // Regions of the whole structs that a cast found from one of their parts
+    tolds:          Array!{MemoryPlace}      // Places given to the functions of the module that say what they do
+    toldAt:         MarkTable                // Their numbers
+    isTelling:      bool                     // The call that is read is to such a function
+    ownersFound:    MarkTable                // By type of an object: whether a call can reach one
+    shownFrom:      MarkTable                // Regions, with what owns each one, from which a search noted what the function shows
+    shownAround:    MarkTable                // By type of the view and owner: the walk that noted the objects around the regions, by its place in the next list
+    aroundSeen:     Array!{u64}              // Regions that each walk met, one bit for each
+    regionHides:    Array!{HiddenInside}     // By region
+    hiddenInside:   Array!{HiddenInside}     // By type: whether one of its fields can hide something
+    fieldsShown:    MarkTable                // Parts of a type whose fields the source shows, by type of the view
+    hooksOfType:    MarkTable                // By type: its functions that another module can run, in the next list. This and the next ones stay
+    hooksFound:     Array!{u32}
+    codeOfType:     MarkTable                 // By type: whether it can lead to code
+    goalsEnded:     MarkTable                 // By hidden field and type of a view: whether a function ends from it what the view shows
+    typesGive:      MarkTable                 // By type and type of an object: whether the first one leads to the second one
+    globalsGive:    MarkTable                 // By type of an object: whether a variable of the program leads to one
+    typeWays:       Array!{TypeId}            // Types that a search still has to follow
+    typeVisits:     RegionVisits              // Types that this search met
+    silentKnown:    MarkTable                 // These
+    hiddenHeld:     Array!{u64}               // The fields that can hide what they have a view of, in `partHiders`. They take them as ended by no function silently
+    silentFindings: Array!{SilentFinding}     // What the functions of the source owe if some fields are shown
+    silentHiders:   Array!{SelfPlace}         // These fields
+    endHiders:      Array!{SelfPlace}         // Fields that can hide what an event ends
+    hidersMet:      MarkTable                 // These, and the parts that have them
+    numbered:       Array!{u32}               // Hidden fields around a link, while they are found
+    heldCallees:    Array!{u32}               // What the calls run that can end them, or `NoValue` for code that nothing tells
+    heldParts:      Array!{HeldPart}          // Where these views are, when not every object around them is known
+    heldGoals:      Array!{TypeId}            // Types of what they show there, when no type tells the place
+    goalsNoted:     MarkTable                 // The ones of this function
+    farAsked:       MarkTable                 // By type or part: the types whose objects end it, in the next list plus one, or zero
+    farEnds:        Array!{NearRange}
+    farOwners:      Array!{TypeId}
+    quiet:          QuietCalls
+    codeSearch:     CodeSearch
+    calleesFind:    MarkTable           // By function and type: whether a call of this function can find such an object
+    isFar:          bool                // The same, for the view under judgment
+    hasSilentEnd:   bool                // The function ends hidden storage itself, and says it to nobody
+    moduleCalls:    Array!{u32}         // Calls that can run a function of the module that no clause tells
+    leaves:         u64                 // Parameters whose objects can keep a view that ended, one bit for each
+    indexed:        Array!{IrValue}     // Addresses that a number moved, which no longer tell which element they show
+    ended:          Array!{u32}
+    foundParts:     Array!{FoundPart}
+    firstFound:     u32     // First of `foundParts` for the event that is read
+    isEnd:          Array!{bool}     // By instruction: it runs what a value does at its end
+    isTrusted:      Array!{bool}     // By instruction
 
     // What the signature of the function lets it do.
     allowed:      Array!{MemoryPlace}
@@ -363,23 +363,23 @@ struct MemoryChecker
     firstFinding: u64             // Findings of the other functions
     firstSilent:  u64             // The same in `silentFindings`
     drops:        Array!{MemoryDrop}
-    shownTypes:   Array!{ShownType}         // For one call
-    keptOnce:     MarkTable                 // What `kept` has
+    shownTypes:   Array!{ShownType}     // For one call
+    keptOnce:     MarkTable             // What `kept` has
     steps:        Array!{ShownStep}
-    stepped:      RegionGoals               // The objects read by their own type
-    steppedParts: MarkTable                 // The others, by place, type, and what is looked for
-    found:        Array!{GoalPart}          // By the last search
+    stepped:      RegionGoals          // The objects read by their own type
+    steppedParts: MarkTable            // The others, by place, type, and what is looked for
+    found:        Array!{GoalPart}     // By the last search
     goals:        MemoryGoals
-    shownCall:    u32                       // Its number
+    shownCall:    u32           // Its number
     shownLists:   MarkTable     // By what a search asked: its place in `lists`
     lists:        Array!{ShownList}
     listed:       Array!{ShownPart}
     seen:         Array!{SeenRegion}     // What the searches of `lists` read without a type
     seenNow:      Array!{SeenRegion}     // The same, for the last one
-    unlisted:     u64              // Types for which the search read more than types, so that its answer can change
-    shared:       RegionVisits     // Outlines that another region took during the same search
-    far:          MarkTable        // By type: region of the objects that no name leads to
-    deep:         MarkTable        // By type: region of the objects of one value that are behind many addresses
+    unlisted:     u64                    // Types for which the search read more than types, so that its answer can change
+    shared:       RegionVisits           // Outlines that another region took during the same search
+    far:          MarkTable              // By type: region of the objects that no name leads to
+    deep:         MarkTable              // By type: region of the objects of one value that are behind many addresses
     visits:       RegionVisits
     climbs:       RegionVisits
     behindSeen:   RegionVisits     // Regions behind the place under judgment
@@ -387,9 +387,9 @@ struct MemoryChecker
     holdersSeen:  RegionVisits     // The places that have their addresses
     partsSeen:    RegionVisits     // The regions that the search met
     followed:     RegionVisits     // By region, twice, with one more behind a view: those whose links the search followed
-    keepsGlobal:  bool                  // What the clause names is a variable of the program
-    isNarrow:     bool     // Only what a clause names is looked for, and not what it leads to
-    isAtField:    bool     // The field that keeps shows the object that is named, and none that this one leads to
+    keepsGlobal:  bool             // What the clause names is a variable of the program
+    isNarrow:     bool             // Only what a clause names is looked for, and not what it leads to
+    isAtField:    bool             // The field that keeps shows the object that is named, and none that this one leads to
     climbGoal:    ClimbGoal
     nearest:      Array!{MemoryRoot}
     nearestSeen:  MarkTable
@@ -400,9 +400,9 @@ struct MemoryChecker
     named:        Array!{RegionLink}     // From an outline to the regions that a variable or a parameter names, `next` being the outline
     climbCount:   Array!{u32}            // By region: how many of its parts the search of where a place comes from has
     climbParts:   MarkTable              // These parts
-    climbWhole:   RegionVisits     // The same, for those that are whole: by region, twice, with one more behind something
-    waysSeen:     RegionVisits     // For [[bringsView]]: the regions met, twice, with one more behind something
-    waysList:     Array!{u32}      // The same, in order
+    climbWhole:   RegionVisits           // The same, for those that are whole: by region, twice, with one more behind something
+    waysSeen:     RegionVisits           // For [[bringsView]]: the regions met, twice, with one more behind something
+    waysList:     Array!{u32}            // The same, in order
     current:      u32                    // Instruction that the first walk reads
     effect:       u32 = NoValue          // Region of the value whose end is read, as in [[Compiler.Semantic.MemoryEvent]]
     given:        Array!{u32}            // By value: function of the program that it is the address of, or `NoValue`
@@ -411,55 +411,55 @@ struct MemoryChecker
     threads:      Array!{StrictMark}     // Addresses of the variables `tls`
 
     // Used by the search of what an event ends.
-    backStart:    Array!{u32}
-    backLinks:    Array!{RegionLink}
-    stamps:       Array!{u32}
-    stamp:        u32
-    queue:        Array!{u32}
-    roots:        Array!{MemoryRoot}
-    climbed:      Array!{MemoryRoot}
-    outside:      Array!{u8}      // By region, as [[Compiler.Semantic.OnlyLocal]] and the next ones tell
-    lentOut:      Array!{u32}     // Variables of the function that it writes where others can read
-    madeOut:      Array!{MadeOut}     // By region, who can reach it by an object that the function made and stored elsewhere; empty without one
-    storedLinks:  Array!{RegionLink}     // The ones that tell where the function stored such an object, `next` being the place
-    sharing:      Array!{u32}     // Calls that can find such an object and write its address elsewhere
-    leadingStart: Array!{u32}
-    hasLeading:   bool            // It is the one of the function
-    leading:      Array!{u32}
-    rootsOf:      Array!{u64}      // By region, twice, with one more behind a view: the parameters that it leads to, as bits
-    isQueued:     Array!{bool}     // The same: it waits in `queue`
-    tied:         TiedGraphs       // Regions of the functions that can be judged again
-    innerStores:  Array!{MemoryStore}      // What a call leaves in an object that a place shows, with the region of this one
-    lostFrom:     Array!{u32}              // Beside each type: the region that has it
-    lost:         Array!{TypeId}           // What the store being judged gives as bytes, as [[Compiler.Semantic.MemoryChecker.readLost]]
-    toldStores:   MarkTable        // By instruction, place and parameter: a store of this instruction was refused for it
-    farStores:    MarkTable        // By what a store gives and parameter: whether no clause can say it
-    hasRoots:     bool             // `rootsOf` is read
-    hasMade:      bool             // A call gave an object to the function
-    storeGoal:    MemoryRoot       // Where the last store that was judged goes, or a variable of the function when it does not go out
-    carriedTo:    MarkTable        // Objects that the function made, with the places that show them: these are judged
-    carried:      Array!{CarriedView}     // The views that go with these objects
-    walks:        Array!{CarriedWalk}     // The part of `carried` of each one
-    carries:      Array!{u64}             // By region of an object that the function made, as `rootsOf`: what goes with it
-    madeList:     Array!{u32}             // These objects
-    hasCarried:   bool                    // `carries` is read
-    levelOf:      Array!{u8}              // By region, during a walk: how far it is
-    madeOf:       u32              // Objects that the function called now can have made, or `NoValue`
-    namedCount:   u64              // The first places that a result shows, which the signature of the function called names
-    isOnlyNumbers: bool     // The signature of the function called names numbers alone for its result, and its body was judged
-    namedParts:   Array!{ShownPart}        // What the `result keeps` clauses of this function name
-    madeTypes:    MarkTable                // By type: what the objects that a new one owns have in their turn
-    madeCalls:    Array!{u32}              // Calls that made the objects that a result shows, in a function that says `result keeps`
-    madeType:     TypeId                   // Type of the view that is followed, or `Invalid`
-    showsNamed:   bool                     // The object that is judged can show what the clauses name
-    shownCalls:   Array!{u32}              // Those whose object a view of another one shows
-    madeValues:   Array!{u64}              // Values that were followed to find them
-    movedObjects: Array!{MovedObjects}     // Lists that went elsewhere, when the function says `result keeps`
-    writers:      Array!{u32}              // By value: the last instruction that writes it
-    hasWriters:   bool                     // `writers` is read
-    madeAt:       u32 = NoValue            // Store of the last result whose objects were all judged this way
-    keptTypes:    Array!{TypeId}          // What the views of the place that keeps can show
-    keptObjects:  Array!{ShownObject}     // The objects that they show
+    backStart:     Array!{u32}
+    backLinks:     Array!{RegionLink}
+    stamps:        Array!{u32}
+    stamp:         u32
+    queue:         Array!{u32}
+    roots:         Array!{MemoryRoot}
+    climbed:       Array!{MemoryRoot}
+    outside:       Array!{u8}             // By region, as [[Compiler.Semantic.OnlyLocal]] and the next ones tell
+    lentOut:       Array!{u32}            // Variables of the function that it writes where others can read
+    madeOut:       Array!{MadeOut}        // By region, who can reach it by an object that the function made and stored elsewhere; empty without one
+    storedLinks:   Array!{RegionLink}     // The ones that tell where the function stored such an object, `next` being the place
+    sharing:       Array!{u32}            // Calls that can find such an object and write its address elsewhere
+    leadingStart:  Array!{u32}
+    hasLeading:    bool     // It is the one of the function
+    leading:       Array!{u32}
+    rootsOf:       Array!{u64}              // By region, twice, with one more behind a view: the parameters that it leads to, as bits
+    isQueued:      Array!{bool}             // The same: it waits in `queue`
+    tied:          TiedGraphs               // Regions of the functions that can be judged again
+    innerStores:   Array!{MemoryStore}      // What a call leaves in an object that a place shows, with the region of this one
+    lostFrom:      Array!{u32}              // Beside each type: the region that has it
+    lost:          Array!{TypeId}           // What the store being judged gives as bytes, as [[Compiler.Semantic.MemoryChecker.readLost]]
+    toldStores:    MarkTable                // By instruction, place and parameter: a store of this instruction was refused for it
+    farStores:     MarkTable                // By what a store gives and parameter: whether no clause can say it
+    hasRoots:      bool                     // `rootsOf` is read
+    hasMade:       bool                     // A call gave an object to the function
+    storeGoal:     MemoryRoot               // Where the last store that was judged goes, or a variable of the function when it does not go out
+    carriedTo:     MarkTable                // Objects that the function made, with the places that show them: these are judged
+    carried:       Array!{CarriedView}      // The views that go with these objects
+    walks:         Array!{CarriedWalk}      // The part of `carried` of each one
+    carries:       Array!{u64}              // By region of an object that the function made, as `rootsOf`: what goes with it
+    madeList:      Array!{u32}              // These objects
+    hasCarried:    bool                     // `carries` is read
+    levelOf:       Array!{u8}               // By region, during a walk: how far it is
+    madeOf:        u32                      // Objects that the function called now can have made, or `NoValue`
+    namedCount:    u64                      // The first places that a result shows, which the signature of the function called names
+    isOnlyNumbers: bool                     // The signature of the function called names numbers alone for its result, and its body was judged
+    namedParts:    Array!{ShownPart}        // What the `result keeps` clauses of this function name
+    madeTypes:     MarkTable                // By type: what the objects that a new one owns have in their turn
+    madeCalls:     Array!{u32}              // Calls that made the objects that a result shows, in a function that says `result keeps`
+    madeType:      TypeId                   // Type of the view that is followed, or `Invalid`
+    showsNamed:    bool                     // The object that is judged can show what the clauses name
+    shownCalls:    Array!{u32}              // Those whose object a view of another one shows
+    madeValues:    Array!{u64}              // Values that were followed to find them
+    movedObjects:  Array!{MovedObjects}     // Lists that went elsewhere, when the function says `result keeps`
+    writers:       Array!{u32}              // By value: the last instruction that writes it
+    hasWriters:    bool                     // `writers` is read
+    madeAt:        u32 = NoValue            // Store of the last result whose objects were all judged this way
+    keptTypes:     Array!{TypeId}           // What the views of the place that keeps can show
+    keptObjects:   Array!{ShownObject}      // The objects that they show
 
     // Used by one function at a time, for the time of a walk.
     slotOf:  Array!{u32}     // By value: the variable that it is the address of, or `NoValue`
@@ -467,25 +467,25 @@ struct MemoryChecker
     firstOf: Array!{u32}     // First variable of each scope, `nextOf` having the next ones
     nextOf:  Array!{u32}     // By region: where its next link goes
     ways:    WayTable
-    cover:        WayCover
-    written:      WayWritten
+    cover:   WayCover
+    written: WayWritten
 
-    partSteps:   Array!{MemoryRoot}     // Places above the content that ends
-    partSeen:    RegionVisits           // Regions of these
-    partAsked:   RegionVisits           // By region, four times: the parts already judged for this event
-    reached:     Array!{u32}            // Regions that a search from a place found
-    reachedSeen: RegionVisits           // These
-    endedSeen:   RegionVisits           // Regions that the event under judgment ends
-    outlineSeen: MarkTable              // By outline and part of a place: its regions were already looked at
-    looseTypes:  MarkTable              // Types with a region that can be any part of something
-    wordTargets: MarkTable              // By region and offset: an address at this offset shows it
-    shownFirst:  MarkTable              // By type and offset: the first region that such an address shows
-    joined:      Array!{u64}            // Two regions to make one
-    outerCodes:  MarkTable              // Regions that others can reach and that have a closure of the function
-    staying:     Array!{u32}            // Closures that such a region can have
-    brought:     Array!{ClosureList}    // Closures that go to another place with the list that owns them
-    hidden:      Array!{HiddenCode}     // Closures that go to a field without a mark
-    unnamed:     u32                    // The closure among the parameters that no clause names, for the last of them
+    partSteps:   Array!{MemoryRoot}      // Places above the content that ends
+    partSeen:    RegionVisits            // Regions of these
+    partAsked:   RegionVisits            // By region, four times: the parts already judged for this event
+    reached:     Array!{u32}             // Regions that a search from a place found
+    reachedSeen: RegionVisits            // These
+    endedSeen:   RegionVisits            // Regions that the event under judgment ends
+    outlineSeen: MarkTable               // By outline and part of a place: its regions were already looked at
+    looseTypes:  MarkTable               // Types with a region that can be any part of something
+    wordTargets: MarkTable               // By region and offset: an address at this offset shows it
+    shownFirst:  MarkTable               // By type and offset: the first region that such an address shows
+    joined:      Array!{u64}             // Two regions to make one
+    outerCodes:  MarkTable               // Regions that others can reach and that have a closure of the function
+    staying:     Array!{u32}             // Closures that such a region can have
+    brought:     Array!{ClosureList}     // Closures that go to another place with the list that owns them
+    hidden:      Array!{HiddenCode}      // Closures that go to a field without a mark
+    unnamed:     u32                     // The closure among the parameters that no clause names, for the last of them
 
     flow:  MemoryFlow
     split: MemorySplit
@@ -613,9 +613,9 @@ impl MemoryChecker
     {
         if signature.isInferred
         {
-            signature.found   = .facts
-            signature.isFound = not .graph.isOver()
-            signature.leaves  = .leaves
+            signature.found      = .facts
+            signature.isFound    = not .graph.isOver()
+            signature.leaves     = .leaves
             signature.runsModule = .hasSilentEnd or not .moduleCalls.isEmpty()
         }
     }
@@ -1156,20 +1156,20 @@ private func textOfRaw(kind: RawKind)->string
 {
     switch kind
     {
-    case .Index:   return "the element of a block without a bound"
-    case .Number:  return "an address made from a number"
-    case .Type:    return "an address that another type is read through"
-    case .Const:   return "the write that '#unconst' opens"
-    case .Slice:   return "the count of this view"
-    case .Foreign: return "what a foreign function does"
-    case .Memory:  return "what these bytes are, or how many,"
-    case .Counted: return "how many bytes there are"
+    case .Index:     return "the element of a block without a bound"
+    case .Number:    return "an address made from a number"
+    case .Type:      return "an address that another type is read through"
+    case .Const:     return "the write that '#unconst' opens"
+    case .Slice:     return "the count of this view"
+    case .Foreign:   return "what a foreign function does"
+    case .Memory:    return "what these bytes are, or how many,"
+    case .Counted:   return "how many bytes there are"
     case .Allocator: return "how long this allocator keeps what it gives"
-    case .Union:   return "that this field of the union was written last"
-    case .Code:    return "that a function of this type is at the address"
-    case .Address: return "what is at this address, and how long,"
-    case .Object:  return "that each of these objects starts or ends its life once"
-    case .Danger:  return "what this function asks of its callers"
-    case .Bare:    return "what this function does with an address without a type"
+    case .Union:     return "that this field of the union was written last"
+    case .Code:      return "that a function of this type is at the address"
+    case .Address:   return "what is at this address, and how long,"
+    case .Object:    return "that each of these objects starts or ends its life once"
+    case .Danger:    return "what this function asks of its callers"
+    case .Bare:      return "what this function does with an address without a type"
     }
 }

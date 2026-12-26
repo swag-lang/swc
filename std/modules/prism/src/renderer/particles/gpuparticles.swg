@@ -38,7 +38,9 @@ impl GpuParticleSystem
     func isSupported(device: IDevice)->bool
     {
         let features = device.features()
-        return device is VulkanDevice and features.storageBuffers and features.indirect and
+        return device is VulkanDevice and
+               features.storageBuffers and
+               features.indirect and
                features.maxPushConstantBytes >= #sizeof(Shading.GpuParticleStep) and
                features.maxStorageBufferBytes >= #sizeof(Shading.GpuParticleState) and
                AlphaResources.supports(features, 1, 1)
@@ -72,8 +74,10 @@ impl GpuParticleSystem
         for ref list in result.lists
         {
             list.records = try GpuParticleBuffer.create(device, bytes, .Device)
-            list.counts  = try GpuParticleBuffer.create(device, Shading.GpuParticleControlWords * #sizeof(u32),
-                                                       .Device, .Storage | .Indirect)
+            list.counts  = try GpuParticleBuffer.create(device,
+                                                        Shading.GpuParticleControlWords * #sizeof(u32),
+                                                        .Device,
+                                                        .Storage | .Indirect)
         }
 
         result.reset    = try gpuParticlePipeline(device, GpuParticleResetSource, "particle-pool-reset", #sizeof(Shading.GpuParticleReset))
@@ -94,8 +98,7 @@ impl GpuParticleSystem
     // is in meters per second squared. Use the same render-world origin for the spawns and
     // the wind sample. Fails if the step or any spawn is invalid, the batch exceeds capacity,
     // the system is released, or recording or submission fails.
-    mtd advance(seconds: f32, wind: WindSample, drag: f32, acceleration: Vector3,
-                spawns: [..] const ParticleSpawn = []) fail
+    mtd advance(seconds: f32, wind: WindSample, drag: f32, acceleration: Vector3, spawns: [..] const ParticleSpawn = []) fail
     {
         if not .device or spawns.count > .capacity
         {
@@ -135,7 +138,7 @@ impl GpuParticleSystem
 
             let bytes   = try device.mapBuffer(staging.buffer)
             let records = cast([*] Shading.GpuParticleState, bytes.buffer)
-            var index = 0_u64
+            var index   = 0_u64
             for ref spawn in spawns where spawn.lifetime > seconds
             {
                 let sprite   = ref spawn.sprite
@@ -311,12 +314,12 @@ internal impl GpuParticleBuffer
 #assert(#sizeof(WindSample) == #sizeof(Shading.WindSample))
 #assert(#sizeof(Shading.GpuParticleState) == 64)
 
-internal const GpuParticleWindSource = #run swagFile("windfield.swg", #include("../shaders/windfield.swg"))
-internal const ParticleRecordSource  = #run swagFile("particlerecord.swg", #include("shaders/particlerecord.swg"))
-internal const GpuParticleSource     = #run swagFile("gpuparticles.swg", #include("shaders/gpuparticles.swg"))
+internal const GpuParticleWindSource     = #run swagFile("windfield.swg", #include("../shaders/windfield.swg"))
+internal const ParticleRecordSource      = #run swagFile("particlerecord.swg", #include("shaders/particlerecord.swg"))
+internal const GpuParticleSource         = #run swagFile("gpuparticles.swg", #include("shaders/gpuparticles.swg"))
 internal const GpuParticleDispatchOffset = cast(u64, Shading.GpuParticleDispatchWord) * #sizeof(u32)
-private const GpuParticleResetSource = #run kept(swagStage("resetGpuParticlePool", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
-private const GpuParticleStepSource  = #run kept(swagStage("stepGpuParticles", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
+private const GpuParticleResetSource     = #run kept(swagStage("resetGpuParticlePool", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
+private const GpuParticleStepSource      = #run kept(swagStage("stepGpuParticles", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
 
 internal func gpuParticlePipeline(device: IDevice, source, name: string, pushBytes: u32)->PipelineHandle fail
 {

@@ -155,7 +155,7 @@ using Core, Core.Math
     var trial    = LightTrial{device, ref renderer}
     let settings = openSettings()
 
-    var scene = layeredScene()
+    var scene    = layeredScene()
     var receiver = primitiveOf(1)
     addQuad(ref receiver, {-0.8, -0.8, 0}, {1.6, 0, 0}, {0, 1.6, 0})
     scene.meshes[0].primitives[1] = #move receiver

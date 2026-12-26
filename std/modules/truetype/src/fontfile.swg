@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Swag, Core
 
 // Larger fonts can contain megabytes of tables outside the selected face or instance.

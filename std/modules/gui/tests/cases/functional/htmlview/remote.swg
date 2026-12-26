@@ -18,7 +18,7 @@ func resolveWebReference(base: string, reference: string)->String
 
     let authority = Utf8.indexOf(base, "://") + 3
     let slash     = Utf8.indexOf(base, '/', authority)
-    var result = String.from(base[until reference[0] == '/' ? slash : Utf8.lastIndexOf(base, '/') + 1])
+    var result    = String.from(base[until reference[0] == '/' ? slash : Utf8.lastIndexOf(base, '/') + 1])
     result += reference
     return result
 }
@@ -118,6 +118,7 @@ func supplyText(view: *HtmlView, url: string, text: string)
     var host: Testing.HeadlessHost
     host.setup(200, 200)
     let view = HtmlView.createText(ref host.root, "")
+
     func text(view: *HtmlView, bytes: [..] const u8, charset: string)->String
     {
         Swag.require(view.setRemotePage(bytes, "http://site.test/", ref resolveWebReference, charset))
@@ -184,8 +185,8 @@ func supplyText(view: *HtmlView, url: string, text: string)
 // A link reaches the host as an absolute URL; a fragment of the page stays in the view.
 #test
 {
-    var host: Testing.HeadlessHost
-    var log:  RequestLog
+    var host:      Testing.HeadlessHost
+    var log:       RequestLog
     let view = openRemotePage(ref host, ref log, "<a href='other.html'>x</a><h1 id=end>end</h1>")
     var activated: String
     view.sigLinkActivated += func|activated = ref activated|(_, url)

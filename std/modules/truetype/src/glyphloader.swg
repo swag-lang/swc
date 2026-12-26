@@ -108,8 +108,8 @@ private func decodeGlyphAxis!{horizontal: bool}(data: [..] const u8, first: u64,
                 else
                 {
                     const MaskY = cast(Math.Simd.U32x4, [0_u32, 0xFFFF_FFFF, 0, 0xFFFF_FFFF])
-                    let low  = Math.Simd.interleaveLow(zero, scaled)
-                    let high = Math.Simd.interleaveHigh(zero, scaled)
+                    let low     = Math.Simd.interleaveLow(zero, scaled)
+                    let high    = Math.Simd.interleaveHigh(zero, scaled)
                     let oldLow  = Slice.loadAt!{Math.Simd.U32x4}(coordinates, target)
                     let oldHigh = Slice.loadAt!{Math.Simd.U32x4}(coordinates, target + 4)
                     Slice.storeAt(coordinates, target, Math.Simd.select(MaskY, low, oldLow))
@@ -131,7 +131,7 @@ private func decodeGlyphAxis!{horizontal: bool}(data: [..] const u8, first: u64,
         {
             let delta = cast(s32, data[offset])
             offset += 1
-            value += (flag & SameBit) != 0 ? delta : -delta
+            value  += (flag & SameBit) != 0 ? delta : -delta
         }
         else if (flag & SameBit) == 0
         {
@@ -328,9 +328,9 @@ private func translateGlyphPoints(points: [..] Vector, dx, dy: f64)
            dy >= Swag.S32.Min and
            dy <= Swag.S32.Max
         {
-            let x      = cast #bit(u32, cast(s32, dx))
-            let y      = cast #bit(u32, cast(s32, dy))
-            let offset = cast(Math.Simd.U32x4, [x, y, x, y])
+            let x           = cast #bit(u32, cast(s32, dx))
+            let y           = cast #bit(u32, cast(s32, dy))
+            let offset      = cast(Math.Simd.U32x4, [x, y, x, y])
             let coordinates = coordinatesOf(points)
             while count - index >= 2
             {

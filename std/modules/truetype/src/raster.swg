@@ -360,7 +360,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
             accumulateSpan(cells, width, xAtLo - leftF, elo, xAtHi - leftF, ehi, s)
         }
 
-        let row          = cast(u64, py) * cast(u64, width)
+        let row = cast(u64, py) * cast(u64, width)
         var running: f64 = 0.0
         for px in width
         {

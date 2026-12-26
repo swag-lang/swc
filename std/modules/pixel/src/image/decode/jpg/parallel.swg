@@ -147,7 +147,7 @@ impl Decoder
     private mtd renderCoefficients!{Rgb: bool}(pixels: [*] u8, keepGray: bool, lanes: u64, joined: maybe *const JoinedLanes = null) fail
     {
         let source: *const Decoder = me
-        let rows    = cast(u64, .mcusPerCol)
+        let rows = cast(u64, .mcusPerCol)
         const MaxBatches = ScanLanes * 4
         let batches = Math.min(rows, Math.min(lanes * 4, MaxBatches))
         let stride  = .strideOf(keepGray)

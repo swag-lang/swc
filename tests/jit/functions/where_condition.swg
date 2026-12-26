@@ -70,7 +70,7 @@ func next()->u32
 
 #test
 {
-    var sum = 0_u32
+    var sum  = 0_u32
     let list = List{[1, 2, 3, 4], 4}
     for i in list.count
     {

@@ -336,15 +336,15 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
             var toward = Vector3{-0.57, 0.51, 0.64}
             switch shot.name
             {
-            case "surf":  toward = {-0.91, 0.20, 0.32}
-            case "beach": toward = {-0.46, 0.74, 0.41}
+            case "surf":                                      toward = {-0.91, 0.20, 0.32}
+            case "beach":                                     toward = {-0.46, 0.74, 0.41}
             case "caustics", "caustic-shelf", "caustic-dive": toward = {-0.41, 0.88, 0.24}
-            case "grazing", "waterline", "waterline-split": toward = {-0.67, 0.41, -0.61}
-            case "breaker", "backwash": toward = {-0.78, 0.36, 0.51}
-            case "spray-detail": toward = {-0.62, 0.42, -0.65}
-            case "river", "river-contact": toward = {-0.49, 0.58, -0.65}
-            case "lake":  toward = {-0.64, 0.39, -0.66}
-            default:      break
+            case "grazing", "waterline", "waterline-split":   toward = {-0.67, 0.41, -0.61}
+            case "breaker", "backwash":                       toward = {-0.78, 0.36, 0.51}
+            case "spray-detail":                              toward = {-0.62, 0.42, -0.65}
+            case "river", "river-contact":                    toward = {-0.49, 0.58, -0.65}
+            case "lake":                                      toward = {-0.64, 0.39, -0.66}
+            default:                                          break
             }
 
             toward = toward.normalized()
@@ -436,7 +436,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                 {
                     let seconds = cast(f32, frame) / cast(f32, CaptureRate)
                     let descent = Math.smoothstep(0.35, 2.45, seconds)
-                    camera.pitch = Angle.fromDegrees(Math.lerp(shot.pitch, 10.0_f32, descent))
+                    camera.pitch    = Angle.fromDegrees(Math.lerp(shot.pitch, 10.0_f32, descent))
                     camera.nearClip = 0.06
                 }
                 else if shot.name == "waterline-split"

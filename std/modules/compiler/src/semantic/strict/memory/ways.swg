@@ -42,28 +42,28 @@ struct WayItem
 // Holds what [[Compiler.Semantic.MemoryChecker.tieWays]] has to look at.
 struct WayTable
 {
-    known:   MarkTable         // By the two regions of a tie: when it was made
-    own:     Array!{u32}       // Addresses of the region being looked at
-    reads:   u64               // Regions that the code reads
-    others:  Array!{u32}       // Those of the place that it can be
-    met:     MarkTable         // Regions of the list being made
-    ownedOf: MarkTable         // By a part of a place: the first type of what it owns, in `groups`
+    known:   MarkTable       // By the two regions of a tie: when it was made
+    own:     Array!{u32}     // Addresses of the region being looked at
+    reads:   u64             // Regions that the code reads
+    others:  Array!{u32}     // Those of the place that it can be
+    met:     MarkTable       // Regions of the list being made
+    ownedOf: MarkTable       // By a part of a place: the first type of what it owns, in `groups`
     groups:  Array!{WayGroup}
-    groupOf: MarkTable         // By type, for the place being read
+    groupOf: MarkTable     // By type, for the place being read
     items:   Array!{WayItem}
-    isRead:  Array!{bool}      // By region: the code has its address, or the one of something that it leads to
-    isNear:  Array!{bool}      // By region: it can be a part of a place that only the function reaches
-    ownerOf: Array!{u32}       // By region: the first that owns it, in `owners`
+    isRead:  Array!{bool}     // By region: the code has its address, or the one of something that it leads to
+    isNear:  Array!{bool}     // By region: it can be a part of a place that only the function reaches
+    ownerOf: Array!{u32}      // By region: the first that owns it, in `owners`
     owners:  Array!{WayOwner}
     queue:   Array!{u32}
-    isGiven: Array!{bool}      // By region: a call can read it by one of its arguments
-    given:   Array!{u32}       // Those whose addresses are still to be followed
+    isGiven: Array!{bool}     // By region: a call can read it by one of its arguments
+    given:   Array!{u32}      // Those whose addresses are still to be followed
 
-    nearOf:    MarkTable               // By region and its first link: its places in `nearLinks`
+    nearOf:    MarkTable     // By region and its first link: its places in `nearLinks`
     nearLinks: Array!{RegionLink}
-    nearFrom:  u64                     // Those of the region being looked at
+    nearFrom:  u64     // Those of the region being looked at
     nearUntil: u64
-    changes:   u64                     // Of the regions that are near
+    changes:   u64     // Of the regions that are near
 }
 
 impl MemoryChecker
@@ -180,7 +180,9 @@ impl MemoryChecker
             at = link.next
             .graph.steps += 1
             let place = .graph.find(link.region)
-            if link.kind == .Inside and ways.isNear[place] and (.graph.regions[place].isLoose or .hasOther(place))
+            if link.kind == .Inside and
+               ways.isNear[place] and
+               (.graph.regions[place].isLoose or .hasOther(place))
             {
                 ways.nearLinks.add(link)
             }
@@ -333,9 +335,9 @@ impl MemoryChecker
     {
         let ways  = ref .ways
         let found = .graph.find(region)
-        ways.changes += 1
-        ways.isNear[found] = isNear
-        ways.isRead[found] = isRead
+        ways.changes        += 1
+        ways.isNear[found]  = isNear
+        ways.isRead[found]  = isRead
         ways.isGiven[found] = ways.isGiven[found] or isGiven
         if not isRead
         {
@@ -475,8 +477,8 @@ impl MemoryChecker
 
     private mtd joinRegions(one, other: u32)
     {
-        let isNear = .ways.isNear[one] or .ways.isNear[other]
-        let isRead = .ways.isRead[one] and .ways.isRead[other]
+        let isNear  = .ways.isNear[one] or .ways.isNear[other]
+        let isRead  = .ways.isRead[one] and .ways.isRead[other]
         let isGiven = .ways.isGiven[one] or .ways.isGiven[other]
         .graph.unite(one, other)
         .joinMarks(one, isNear, isRead, isGiven)
@@ -488,8 +490,7 @@ impl MemoryChecker
         let other = .graph.find(second)
         .graph.steps += 1
         let isRead = .ways.isRead[first] or .ways.isRead[one]
-        if not isRead and not .ways.isGiven[first] and not .ways.isGiven[one] or
-           one == other or .graph.isFixed(one) or .graph.isFixed(other) or .isCode(one) or .isCode(other)
+        if not isRead and not .ways.isGiven[first] and not .ways.isGiven[one] or one == other or .graph.isFixed(one) or .graph.isFixed(other) or .isCode(one) or .isCode(other)
         {
             return
         }

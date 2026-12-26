@@ -94,7 +94,7 @@ private func requireSheets(trial: *StageTrial)
 
             let constants: [1] Shading.ProbeConstants = [probes.constant]
             var trial:     StageTrial
-            trial.device    = device
+            trial.device = device
             trial.add(constants)
             trial.add(probes.rays.toSlice())
             trial.add(probes.data.toSlice())

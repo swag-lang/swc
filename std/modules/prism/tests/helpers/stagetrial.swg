@@ -11,11 +11,11 @@ struct StageTrial
 {
     results:  Array!{Array!{u8}}     // What each buffer holds after the run, then each image
     contents: Array!{Array!{u8}}
-    textures:   Array!{TextureDesc}
-    images:     Array!{TextureDesc}     // Written
-    pixels:     Array!{Array!{u8}}
-    starts:     Array!{Array!{u8}}     // What each image holds before the run, or nothing
-    links:      Array!{ShaderLink}
+    textures: Array!{TextureDesc}
+    images:   Array!{TextureDesc}     // Written
+    pixels:   Array!{Array!{u8}}
+    starts:   Array!{Array!{u8}}     // What each image holds before the run, or nothing
+    links:    Array!{ShaderLink}
     device:   maybe *CpuDevice     // Runs the stage there, for one that reads what a renderer has prepared
 }
 

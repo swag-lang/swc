@@ -7,7 +7,7 @@ using Core
 struct Table
 {
     #[Swag.Level("Table")]
-    lock:  Swag.Mutex
+    lock: Swag.Mutex
     #[Swag.GuardedBy("lock")]
     count: u32
 }

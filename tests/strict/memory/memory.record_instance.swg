@@ -16,7 +16,7 @@ func reads!{T}(value: *const T)->u64
     let first = ref list[0]
     list.clear()
     let number = cast(u64, first)     // swc-expected-error {{strict_err_ended_view}}
-    return number + #sizeof(T)     // swc-expected-error {{strict_err_ended_view}}
+    return number + #sizeof(T)        // swc-expected-error {{strict_err_ended_view}}
 }
 
 func readsPair!{K, V}(key: K, value: V)->u64

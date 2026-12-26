@@ -284,10 +284,10 @@ impl Owner
 
     var owner = Owner{ref count, 10}
     let sum   = run(func|#move owner|()->s32
-        {
-            owner.value += 1
-            return owner.value
-        })
+    {
+        owner.value += 1
+        return owner.value
+    })
 
     Swag.require(sum == 11 + 12)
     Swag.require(count == 1)

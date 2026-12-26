@@ -387,7 +387,10 @@ func stops(body: func())->bool => Swag.catchPanic(body).raised
 #test
 {
     // Each one passes, then stops.
-    Swag.require(indexes([1, 2], 1) == 2 and indexesArray(2) == 3 and slices([1, 2, 3], 1, 3) == 2 and counts(3) == 3)
+    Swag.require(indexes([1, 2], 1) == 2 and
+                 indexesArray(2) == 3 and
+                 slices([1, 2, 3], 1, 3) == 2 and
+                 counts(3) == 3)
     Swag.require(stops(func() { discard indexes([1, 2], 2) }))
     Swag.require(stops(func() { discard indexesArray(3) }))
     Swag.require(stops(func() { discard slices([1, 2, 3], 1, 4) }))
@@ -396,7 +399,11 @@ func stops(body: func())->bool => Swag.catchPanic(body).raised
 
 #test
 {
-    Swag.require(adds(1, 2) == 3 and negates(1) == -1 and narrows(255) == 255 and rounds(2.0) == 2 and shifts(1, 3) == 8)
+    Swag.require(adds(1, 2) == 3 and
+                 negates(1) == -1 and
+                 narrows(255) == 255 and
+                 rounds(2.0) == 2 and
+                 shifts(1, 3) == 8)
     Swag.require(divides(6, 3) == 2 and roots(4.0) == 2.0)
     Swag.require(stops(func() { discard adds(Swag.S32.Max, 1) }))
     Swag.require(stops(func() { discard negates(Swag.S32.Min) }))
@@ -410,7 +417,11 @@ func stops(body: func())->bool => Swag.catchPanic(body).raised
 #test
 {
     let value = 7_s32
-    Swag.require(reads(value) == 7 and switches(.Round) == 1 and reaches(1) == 1 and unwraps(ref value) == 7 and asserts(1) == 1)
+    Swag.require(reads(value) == 7 and
+                 switches(.Round) == 1 and
+                 reaches(1) == 1 and
+                 unwraps(ref value) == 7 and
+                 asserts(1) == 1)
     Swag.require(chooses(true) == 1 and averages(1, 3) == 2 and moves(5) == 5)
     Swag.require(requires(1) == 1 and panics(1) == 1 and expects(1) == 1)
     Swag.require(stops(func() { discard reads("text") }))

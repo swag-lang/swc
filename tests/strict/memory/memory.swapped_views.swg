@@ -10,7 +10,7 @@ func swap!{T}(left, right: *T)
     where right keeps left
 {
     let value = deref left
-    deref left = deref right
+    deref left  = deref right
     deref right = value
 }
 

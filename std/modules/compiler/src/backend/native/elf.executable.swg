@@ -690,8 +690,12 @@ private impl ImageWriter
             var target: u64
             switch it.kind
             {
-            case .Constants:      target = .constants
-            case .Data:           target = .data
+            case .Constants:
+                target = .constants
+
+            case .Data:
+                target = .data
+
             case .FixedData:
                 Math.writeLittleEndian(bytes + .text + it.offset, cast(u32, cast(s64, .base + .data) + it.addend))
                 continue
@@ -700,12 +704,23 @@ private impl ImageWriter
                 Math.writeLittleEndian(bytes + .text + it.offset, cast(u32, cast(s64, .base + .text) + it.addend))
                 continue
 
-            case .Import:         target = .slots + it.target * 8_u64
-            case .Linked:         target = .linked[cast(u8, Native.LinkedPart.Data)] + it.target
-            case .Image:          target = 0
-            case .Loaded:         target = .loaded
-            case .Protected:      target = .protected
-            case .ProtectedLimit: target = .protectedLimit()
+            case .Import:
+                target = .slots + it.target * 8_u64
+
+            case .Linked:
+                target = .linked[cast(u8, Native.LinkedPart.Data)] + it.target
+
+            case .Image:
+                target = 0
+
+            case .Loaded:
+                target = .loaded
+
+            case .Protected:
+                target = .protected
+
+            case .ProtectedLimit:
+                target = .protectedLimit()
             }
 
             let place = .text + it.offset

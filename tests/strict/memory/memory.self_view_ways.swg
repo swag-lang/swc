@@ -74,7 +74,7 @@ func betweenTwoParts(two: *Two)
 func readsTheOtherPart(two: *Two)->u8
     where ends two.two.bytes
 {
-    two.two.bytes.add(1)     // swc-expected-error {{strict_err_ended_view}}
+    two.two.bytes.add(1)        // swc-expected-error {{strict_err_ended_view}}
     return two.one.input[0]     // swc-expected-error {{strict_err_ended_view}}
 }
 
@@ -97,7 +97,7 @@ func swap!{T}(left, right: *T)
 
 func swapsTheList()->u8
 {
-    var list = ownedBytes()
+    var list   = ownedBytes()
     var reader = LentReader{input: [], saved: [], bytes: Array!{u8}{}}
     reader.input = list.toSlice()
     swap(ref reader.bytes, ref list)
@@ -107,7 +107,7 @@ func swapsTheList()->u8
 func throughALocalPointer()->u8
 {
     var reader = LentReader{input: [], saved: [], bytes: ownedBytes()}
-    let list = ref reader.bytes
+    let list   = ref reader.bytes
     reader.input = list.toSlice()     // swc-expected-error {{strict_err_escaping_view}}
     return grows(ref reader)
 }
@@ -136,7 +136,7 @@ struct Stream
 {
     #[Swag.View]
     readBuffer: maybe [..] const u8
-    seek: u64
+    seek:       u64
 }
 
 impl Stream
@@ -160,7 +160,7 @@ struct Json
 {
     stream: Stream
     #[Swag.View]
-    input: maybe [..] const u8
+    input:  maybe [..] const u8
     values: Array!{u8}
 }
 

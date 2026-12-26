@@ -252,7 +252,10 @@ impl MemoryChecker
                 if source.region != NoValue and target.region != NoValue
                 {
                     // The clause names what is kept, and not what this leads to, unless it names the same parameter again.
-                    let isSelf = place.count == 0 and place.root == .Param and subject.root == .Param and place.index == subject.index
+                    let isSelf = place.count == 0 and
+                                 place.root == .Param and
+                                 subject.root == .Param and
+                                 place.index == subject.index
                     source.isValue = isGenericValue(program, info, ref place)
                     .isNarrow      = not isSelf and place.count == known.count
                     .keepsGlobal   = place.root == .Global
@@ -281,14 +284,14 @@ impl MemoryChecker
             if source.region != NoValue and target.region != NoValue
             {
                 .keepsGlobal = fact.source.root == .Global
-                .isAtField = program.checksClauses and
-                             fact.place.count != 0 and
-                             fact.source.count == 0 and
-                             program.types.storageKind(target.type) == .Pointer and
-                             not fact.isFar and
-                             not fact.isMade and
-                             not fact.isBehind and
-                             not info.isClosure
+                .isAtField   = program.checksClauses and
+                               fact.place.count != 0 and
+                               fact.source.count == 0 and
+                               program.types.storageKind(target.type) == .Pointer and
+                               not fact.isFar and
+                               not fact.isMade and
+                               not fact.isBehind and
+                               not info.isClosure
                 .keep(at, target, [source], callee, info.isClosure ? KeptAt.Any : fact.isBehind ? KeptAt.Object : fact.place.count != 0 ? KeptAt.Place : KeptAt.Any)
                 .isAtField   = false
                 .keepsGlobal = false
@@ -1079,9 +1082,9 @@ impl MemoryChecker
         let one   = ref found[first]
         var sources: Array!{MemoryPlace}
         for ref fact, i in found where fact.isBehind == one.isBehind and
-                                   fact.isMade == one.isMade and
-                                   .isInGroup(fact) and
-                                   samePlace(ref fact.place, ref one.place)
+                                       fact.isMade == one.isMade and
+                                       .isInGroup(fact) and
+                                       samePlace(ref fact.place, ref one.place)
         {
             if i < first
             {

@@ -275,7 +275,10 @@ private func isSameBlock(program: *const Program, info: *const FunctionInfo, pla
 func isMoveKnown(program: *const Program, types: *MemoryTypes, info: *const FunctionInfo, signature: *const StrictSignature, place, source: *const StrictPlace)->bool
     where ends types
 {
-    if place.root != .Param or source.root != .Param or place.index != source.index or place.index >= info.paramCount
+    if place.root != .Param or
+       source.root != .Param or
+       place.index != source.index or
+       place.index >= info.paramCount
     {
         return false
     }

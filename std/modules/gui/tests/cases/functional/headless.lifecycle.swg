@@ -171,7 +171,10 @@ using Swag, Core
     let child  = Wnd.create!{Wnd}(ref host.root)
     parent.destroy()
     let refused = Swag.catchPanic(func|parent, child|() { child.setParent(parent) })
-    Swag.require(refused.raised and refused.message() == "a window that is being destroyed takes no new child" and child.parent == ref host.root and parent.children.isEmpty())
+    Swag.require(refused.raised and
+                 refused.message() == "a window that is being destroyed takes no new child" and
+                 child.parent == ref host.root and
+                 parent.children.isEmpty())
     host.shutdown()
 }
 

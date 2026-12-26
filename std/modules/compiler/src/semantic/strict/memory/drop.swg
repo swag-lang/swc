@@ -33,7 +33,7 @@ impl MemoryChecker
             {
                 let index = word
                 let item  = .graph.words[word]
-                word = item.next
+                word         = item.next
                 .graph.steps += 1
                 if item.use == .None or k == 0 and not meets(item.offset, item.size, first, size != 0 ? size : WholeSize)
                 {
@@ -48,7 +48,9 @@ impl MemoryChecker
                         .flow.seen.add(next)
                     }
                 }
-                else if .flow.isSet(.flow.firstWord + index) and .readsAtEnd(.graph.regions[region].type, item.offset) and .flow.isNew(.flow.firstWord + index)
+                else if .flow.isSet(.flow.firstWord + index) and
+                        .readsAtEnd(.graph.regions[region].type, item.offset) and
+                        .flow.isNew(.flow.firstWord + index)
                 {
                     .reportEndRead(at, start, next, .nameOf[value])
                     return
@@ -79,7 +81,9 @@ impl MemoryChecker
         let place = .paramPlace[0]
         var words: Array!{AddressWord}
         .listWords(type, 0, ref words)
-        for ref word in words where word.use == .View and not .types.isOpaque(word.target) and .types.ownsInside(word.target, type)
+        for ref word in words where word.use == .View and
+                                    not .types.isOpaque(word.target) and
+                                    .types.ownsInside(word.target, type)
         {
             let index = .graph.wordAt(place.region, shifted(place.first, word.offset), ref .types)
             let shown = .graph.words[index].target
@@ -127,7 +131,9 @@ impl MemoryChecker
             }
 
             let kind = types.kindOf(types.plainOf(field.type))
-            if isOwner and .types.useOf(i) == .View and (kind != .Pointer and kind != .BlockPointer or hasMark(.program, field))
+            if isOwner and
+               .types.useOf(i) == .View and
+               (kind != .Pointer and kind != .BlockPointer or hasMark(.program, field))
             {
                 return true
             }

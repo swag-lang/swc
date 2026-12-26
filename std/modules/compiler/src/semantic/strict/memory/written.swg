@@ -22,10 +22,10 @@ private struct WrittenAt
 {
     region:   u32
     kind:     WrittenKind
-    what:     u64      // The type or the offset
-    set:      u64      // What is written there, by number
-    fresh:    u64      // What did not go further yet
-    given:    u64      // What came from another region
+    what:     u64     // The type or the offset
+    set:      u64     // What is written there, by number
+    fresh:    u64     // What did not go further yet
+    given:    u64     // What came from another region
     isQueued: bool
 }
 
@@ -38,9 +38,9 @@ private struct WrittenSource
 // Holds what goes to one word of a place.
 private struct WrittenWord
 {
-    word:   u32
-    place:  u32
-    set:    u64
+    word:  u32
+    place: u32
+    set:   u64
 }
 
 struct WayWritten
@@ -96,7 +96,7 @@ impl MemoryChecker
         written.sets.start(written.sources.count)
         for i in .stores.count + .innerStores.count where .isWrittenFurther(.storeOf(i))
         {
-            let store = .storeOf(i)
+            let store  = .storeOf(i)
             let isFree = store.target.first == AnyOffset
             let place  = .writtenAt(.graph.find(store.target.region), isFree ? .Free : .At, isFree ? 0_u64 : store.target.first)
             let item   = written.places[place]
@@ -276,7 +276,9 @@ impl MemoryChecker
             {
                 let word = .types.wordOf(k)
                 .graph.steps += 1
-                if word.use != .Owned and (isFree or word.target == shown) and meets(word.offset, 8, link.first, link.size)
+                if word.use != .Owned and
+                   (isFree or word.target == shown) and
+                   meets(word.offset, 8, link.first, link.size)
                 {
                     let isAny = word.offset == AnyOffset
                     .giveWritten(place, isAny ? .Free : .At, isAny ? 0_u64 : word.offset, fresh)
@@ -289,7 +291,9 @@ impl MemoryChecker
     {
         let written = ref .written
         .graph.steps += 1
-        if not .graph.regions[region].isLoose and kind == .At and .graph.wordOf(region, what) == NoValue
+        if not .graph.regions[region].isLoose and
+           kind == .At and
+           .graph.wordOf(region, what) == NoValue
         {
             return
         }
@@ -323,7 +327,9 @@ impl MemoryChecker
             {
                 let held   = .graph.regions[pair.place].type
                 let isMet  = isExact or meets(word.offset, 8, pair.first, pair.size)
-                let isKind = held == Native.Invalid or word.offset == AnyOffset or .types.wordAt(held, word.offset).target == what
+                let isKind = held == Native.Invalid or
+                             word.offset == AnyOffset or
+                             .types.wordAt(held, word.offset).target == what
                 isSame = isMet and isKind
             }
             else
@@ -350,7 +356,9 @@ impl MemoryChecker
         if kind == .At
         {
             let index = .graph.wordOf(place, what)
-            if index != NoValue and .graph.words[index].use != .Owned and .graph.words[index].use != .None
+            if index != NoValue and
+               .graph.words[index].use != .Owned and
+               .graph.words[index].use != .None
             {
                 .addWritten(index, place, set)
             }
@@ -398,7 +406,7 @@ impl MemoryChecker
             while bits != 0
             {
                 let source = written.sources[(i << 6) + Swag.trailingZeros(bits)]
-                bits &= bits - #wrap 1
+                bits         &= bits - #wrap 1
                 .graph.steps += 1
                 let target = .graph.find(word.target)
                 let from   = .graph.find(source.region)
@@ -411,7 +419,9 @@ impl MemoryChecker
                 let isRead = ways.isRead[target] and ways.isRead[from]
                 let links  = .graph.links.count
                 .joinWord(item.word, item.place, source.region, source.shift)
-                let isNew = .graph.links.count != links or .graph.find(target) != target or .graph.find(from) != from
+                let isNew = .graph.links.count != links or
+                            .graph.find(target) != target or
+                            .graph.find(from) != from
                 if isNew or isNear and not ways.isNear[target]
                 {
                     .joinMarks(word.target, isNear, isRead, .ways.isGiven[.graph.find(word.target)])

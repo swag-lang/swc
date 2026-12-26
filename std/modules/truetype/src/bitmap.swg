@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Swag, Core
 
 const EmptyBitmapRow: [1] u8 = [0]

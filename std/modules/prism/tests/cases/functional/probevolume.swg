@@ -550,7 +550,9 @@ func smallVolume()->ProbeVolume
         Swag.require(Swag.vecAll(back.gridOf(index) == start.gridOf(index)))
     }
 
-    Swag.require(back.isInCascade(0, [-2, 0, -6]) and not back.isInCascade(0, [-3, 0, -6]) and not back.isInCascade(0, [2, 0, -6]))
+    Swag.require(back.isInCascade(0, [-2, 0, -6]) and
+                 not back.isInCascade(0, [-3, 0, -6]) and
+                 not back.isInCascade(0, [2, 0, -6]))
 }
 
 // Every probe active and blended at its place, none changed: each takes its turn, once per round

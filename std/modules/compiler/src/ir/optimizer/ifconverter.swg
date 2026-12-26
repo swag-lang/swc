@@ -46,7 +46,7 @@ private struct Result
 }
 
 private const MaxComputed      = 4_u32
-private const MaxMasked        = 1_u32      // The same, when a float is chosen
+private const MaxMasked        = 1_u32     // The same, when a float is chosen
 private const MaxResults       = 3_u32
 private const MaxDeviceCost    = 14_u32     // Instead of the first two for a device, where each lane counts
 private const MaxDeviceResults = 8_u32      // Lanes that it chooses

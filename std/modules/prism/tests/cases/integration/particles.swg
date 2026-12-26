@@ -71,32 +71,32 @@ internal func particleRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
 
     // One segment crosses both panes. Its fragments must choose their own layer.
     let points: [2] Prism.ParticleTrailPoint = [{position: {-0.77, 0, -0.81}, radius: 0.12},
-                                               {position: {0.65, 0, 0.73}, radius: 0.12}]
-    let rearPoints: [2] Prism.ParticleTrailPoint = [{position: {-0.77, 0.30, -0.70}}, {position: {0.72, 0.30, -0.70}}]
-    let gapPoints: [2] Prism.ParticleTrailPoint = [{position: {-0.77, -0.31, 0}}, {position: {0.72, -0.31, 0}}]
+                                                {position: {0.65, 0, 0.73}, radius: 0.12}]
+    let rearPoints:  [2] Prism.ParticleTrailPoint = [{position: {-0.77, 0.30, -0.70}}, {position: {0.72, 0.30, -0.70}}]
+    let gapPoints:   [2] Prism.ParticleTrailPoint = [{position: {-0.77, -0.31, 0}}, {position: {0.72, -0.31, 0}}]
     let frontPoints: [2] Prism.ParticleTrailPoint = [{position: {-0.77, 0.47, 0.65}}, {position: {0.72, 0.47, 0.65}}]
-    let strips: [4] Prism.ParticleTrailStrip = [{points: points, emission: 1},
-                                               {points: rearPoints, emission: 1},
-                                               {points: gapPoints, emission: 1},
-                                               {points: frontPoints, emission: 1}]
+    let strips:      [4] Prism.ParticleTrailStrip = [{points: points, emission: 1},
+                                                     {points: rearPoints, emission: 1},
+                                                     {points: gapPoints, emission: 1},
+                                                     {points: frontPoints, emission: 1}]
     var ribbon = request
-    ribbon.particles = []
-    ribbon.particleTrails = strips
-    ribbon.settings.screenSpace.temporal.jitter = false
+    ribbon.particles                                 = []
+    ribbon.particleTrails                            = strips
+    ribbon.settings.screenSpace.temporal.jitter      = false
     ribbon.settings.screenSpace.antiAliasing.enabled = false
-    ribbon.settings.screenSpace.occlusion.enabled = false
-    ribbon.settings.screenSpace.reflections.enabled = false
+    ribbon.settings.screenSpace.occlusion.enabled    = false
+    ribbon.settings.screenSpace.reflections.enabled  = false
     expect renderer.renderViews(ref world, [ribbon])
-    let ribbonImage = expect gpu.readTarget(target)
-    let ribbonRear = ribbonImage.pixelColor(46, 64)
+    let ribbonImage  = expect gpu.readTarget(target)
+    let ribbonRear   = ribbonImage.pixelColor(46, 64)
     let ribbonMiddle = ribbonImage.pixelColor(64, 64)
-    let ribbonFront = ribbonImage.pixelColor(82, 64)
+    let ribbonFront  = ribbonImage.pixelColor(82, 64)
     Swag.require(cast(s32, ribbonRear.b) > cast(s32, ribbonRear.r) + 30 and cast(s32, ribbonRear.b) > cast(s32, ribbonRear.g) + 30)
     Swag.require(cast(s32, ribbonMiddle.r) > cast(s32, ribbonMiddle.g) + 30 and cast(s32, ribbonMiddle.b) > cast(s32, ribbonMiddle.g) + 30)
     Swag.require(ribbonFront.g > 120 and ribbonFront.r > 120 and ribbonFront.b > 120)
 
     // Hidden segments bring the view over the optimization threshold without changing its image.
-    let hidden: [2] Prism.ParticleTrailPoint = [{position: {-0.24, 0.05, -2.22}}, {position: {0.24, 0.05, -2.22}}]
+    let hidden:  [2] Prism.ParticleTrailPoint = [{position: {-0.24, 0.05, -2.22}}, {position: {0.24, 0.05, -2.22}}]
     var crowded: Array!{Prism.ParticleTrailStrip}
     crowded.add(strips)
     for Prism.ParticleDraws.MinPaneSegments

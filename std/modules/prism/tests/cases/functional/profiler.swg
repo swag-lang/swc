@@ -87,9 +87,9 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     var now:    u64
     var device: RecordingDevice
     device.featureSet.timestamps = false
-    let gpu: IDevice = ref device
+    let gpu:      IDevice = ref device
     var observed: Array!{u64}
-    var profiler     = FrameProfiler.create(func|ref now|()->u64 => now)
+    var profiler = FrameProfiler.create(func|ref now|()->u64 => now)
     defer profiler.release(gpu)
     profiler.setFrameObserver(func|ref observed|(stats: *const FrameStats)
     {

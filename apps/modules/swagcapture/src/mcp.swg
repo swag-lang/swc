@@ -138,7 +138,7 @@ private func captureMcp(arguments: string)->String fail
     let area      = try captureMcpArea(command)
     var staged    = File.stage(path.toString(), keepExtension: true)
     let temporary = staged.path.toString()
-    var result = CaptureResult{path: path, width: cast(u32, area.width), height: cast(u32, area.height)}
+    var result    = CaptureResult{path: path, width: cast(u32, area.width), height: cast(u32, area.height)}
     if extension == ".png"
     {
         var source = try ScreenFrameSource.create(command.cursor,

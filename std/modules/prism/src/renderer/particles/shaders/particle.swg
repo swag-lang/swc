@@ -14,7 +14,7 @@ struct ParticleVertex
 #[Swag.Shader(.Vertex)]
 func placeParticle(push: ForwardPush)->ParticleVertex
 {
-    let id = cast(u32, Swag.Gpu.vertexIndex())
+    let id     = cast(u32, Swag.Gpu.vertexIndex())
     let record = id / 6
     if push.visibilityDraw != 0 and (bufferAt!{u32}(push.visibilityDraw)[record] & push.draw) == 0
     {

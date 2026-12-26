@@ -9,7 +9,7 @@ func reads(items: *[4] const u64, index: u64)->u64
     where never panics
 {
     #[Swag.Safety(.BoundCheck, false)]     // swc-expected-error {{strict_err_untrusted_operation}}
-    return (deref items)[index]     // swc-expected-error {{strict_err_effect}}
+    return (deref items)[index]            // swc-expected-error {{strict_err_effect}}
 }
 
 func readsInside(items: *[4] const u64, index: u64)->u64

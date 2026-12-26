@@ -150,7 +150,7 @@ using Core, Core.Math, Core.Errors
     reduce.addTexture(Width, Height, .R32Float, nearest)
     reduce.addTexture(Width, Height, .R32Float, rear)
     reduce.run!{Shading.ParticlePaneTilesPush}(ParticlePipelines.paneShaders(true), {size: [Width, Height]},
-                                                  func(push, tables)
+                                               func(push, tables)
     {
         push.destination = tables[0]
         push.nearest     = tables[1]
@@ -163,10 +163,13 @@ using Core, Core.Math, Core.Errors
     for tile, i in tiles
     {
         let expected = expectedTiles[i % 3]
-        Swag.require(tile.x == expected.x and tile.y == expected.y and tile.z == expected.z and tile.w == expected.w)
+        Swag.require(tile.x == expected.x and
+                     tile.y == expected.y and
+                     tile.z == expected.z and
+                     tile.w == expected.w)
     }
 
-    const Count = 7_u32
+    const Count       = 7_u32
     const RibbonCount = Count - 1
     let inputs: [RibbonCount] Shading.F32x3 = [[-0.66, -0.75, -0.75], [-0.66, 0, 0], [-0.66, 0.75, 0.75],
                                                [-0.66, -0.75, 0.75], [0, 0.25, 0.25], [0.66, 0.75, 0.75]]
@@ -185,14 +188,14 @@ using Core, Core.Math, Core.Errors
     classify.add([0_u32, 0, 0, 0, 0, 0, 0])
     let projection: Shading.Columns4x4 = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
     classify.run!{Shading.ParticlePaneMaskPush}(ParticlePipelines.paneShaders(false),
-                                                   {projection: projection, size: [Width, Height], count: Count}, func(push, tables)
+                                                {projection: projection, size: [Width, Height], count: Count}, func(push, tables)
     {
         push.records     = tables[0]
         push.tiles       = tables[1]
         push.destination = tables[2]
     })
 
-    let masks = cast([*] const u32, classify.results[2].toSlice().buffer)
+    let masks    = cast([*] const u32, classify.results[2].toSlice().buffer)
     let expected = [1_u32, 16, 2, 19, 2, 1, 19]
     for mask, i in expected
     {

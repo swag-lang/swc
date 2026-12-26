@@ -93,8 +93,7 @@ impl Pool
 #[Swag.EndsGroup]
 func released()
     where ends any Pool.first
-    where ends any Counter
-{}
+    where ends any Counter {}
 
 struct Counter
 {

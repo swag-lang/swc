@@ -66,17 +66,17 @@ public struct PopupMenuItem
 
     submenuOpensLeft: bool     // Resolved opening side used by layout and painting.
     arguments:        Array!{String}
-    commandId:        String         // Owns a dynamically supplied identifier for as long as this item exists.
-    note:             bool           // Readable information in a popup, never chosen.
-    widget:           maybe *Wnd     // Interactive child placed in this popup row.
-    dismissOnClick:   bool           // Whether a click in the child dismisses the popup.
-    widgetFullWidth:  bool           // Whether the child spans the popup content instead of the text column.
-    columnBreak:      bool           // Whether the entry is the marker that opens the next column.
+    commandId:        String                   // Owns a dynamically supplied identifier for as long as this item exists.
+    note:             bool                     // Readable information in a popup, never chosen.
+    widget:           maybe *Wnd               // Interactive child placed in this popup row.
+    dismissOnClick:   bool                     // Whether a click in the child dismisses the popup.
+    widgetFullWidth:  bool                     // Whether the child spans the popup content instead of the text column.
+    columnBreak:      bool                     // Whether the entry is the marker that opens the next column.
     art:              maybe MenuArtPainter     // Picture drawn above the label of a column header.
-    artSize:          Math.Vector2   // Width and height of that picture.
-    column:           u32            // Column the layout pass put the entry in.
-    columnLeft:       f32            // Leading edge of that column, from the content edge.
-    columnWidth:      f32            // Width of that column.
+    artSize:          Math.Vector2             // Width and height of that picture.
+    column:           u32                      // Column the layout pass put the entry in.
+    columnLeft:       f32                      // Leading edge of that column, from the content edge.
+    columnWidth:      f32                      // Width of that column.
 }
 
 public impl PopupMenuItem
@@ -276,7 +276,7 @@ public impl IWnd for MenuCtrl
                 continue
             }
 
-            labelPos      = .itemRect(i)
+            labelPos = .itemRect(i)
             let spanRight = labelPos.right()
 
             lastIsSeparator = it.separator
@@ -378,7 +378,10 @@ public impl IWnd for MenuCtrl
                 let detailFont = theme.createDefaultFont(metrics.menuPopup_DetailSize)
                 var shaped     = Painter.shapeRun(it.detail.toString(), detailFont)
                 painter.pushClippingRect(detailPos)
-                painter.drawShapedRun(detailPos.x, detailFont.opticalLineTop(detailPos.vertCenter()), ref shaped, detailFont,
+                painter.drawShapedRun(detailPos.x,
+                                      detailFont.opticalLineTop(detailPos.vertCenter()),
+                                      ref shaped,
+                                      detailFont,
                                       Brush.createSolid(it.disabled ? colors.popupItem_DisabledText : (isHot ? colors.popupItem_HotRightText : colors.popupItem_RightText)))
                 painter.popClippingRect()
             }
@@ -1363,12 +1366,12 @@ impl MenuCtrl
             if it.columnBreak
             {
                 widths.add(rowWidth)
-                rowWidth        = 0
-                bottom          = Math.max(bottom, .position.height)
+                rowWidth         = 0
+                bottom           = Math.max(bottom, .position.height)
                 .position.height = clientRect.y
-                lastIsSeparator = true
-                firstInRun      = true
-                it.column       = cast(u32, widths.count)
+                lastIsSeparator  = true
+                firstInRun       = true
+                it.column        = cast(u32, widths.count)
                 continue
             }
 

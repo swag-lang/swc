@@ -41,13 +41,13 @@ impl IRenderPass for GpuParticleDrawPass
 
         var barrier = Barrier.ofBuffer(graph.buffer(.draws.arguments), .ShaderWrite, .ShaderWrite)
         barrier.beforeStages = .Compute
-        barrier.afterStages = .Compute
+        barrier.afterStages  = .Compute
         commands.barrier(barrier)
         push.records = graph.bufferDescriptor(.draws.records).index
         let counts = graph.buffer(.counts)
         if .scratch.isValid()
         {
-            push.scratch = graph.bufferDescriptor(.scratch).index
+            push.scratch   = graph.bufferDescriptor(.scratch).index
             barrier.buffer = graph.buffer(.scratch)
             commands.setPipeline(.measure)
             commands.setPushConstants(push)
@@ -80,7 +80,7 @@ func gpuParticleRegion(d: *const ViewDraw)->TransmissionRegion
         return full
     }
 
-    let box = WorldBox.from(system.bounds)
+    let box    = WorldBox.from(system.bounds)
     let matrix = d.frame.viewProjection
     if CullPlanes.from(matrixOf(matrix)).classify(box) == .Outside
     {
@@ -106,7 +106,7 @@ impl Renderer
     mtd declareGpuParticleDraws(d: *const ViewDraw, passes: *ViewPasses, system: *const GpuParticleSystem)->GpuParticleDraws fail
     {
         let visible = not d.gpuParticleRegion.isEmpty()
-        let budget = d.request.gpuParticleCoveragePixels
+        let budget  = d.request.gpuParticleCoveragePixels
         try .particlePipelines.prepareGpuDraws(.device)
         if visible and budget
         {
@@ -116,13 +116,15 @@ impl Renderer
         let stats = ref .viewState.gpuParticleArguments
         if not stats.buffer.isValid()
         {
-            deref stats = try GpuParticleBuffer.create(.device, Shading.GpuParticleDrawWords * #sizeof(u32),
-                                                       .Device, .Storage | .Indirect | .CopySource)
+            deref stats = try GpuParticleBuffer.create(.device,
+                                                       Shading.GpuParticleDrawWords * #sizeof(u32),
+                                                       .Device,
+                                                       .Storage | .Indirect | .CopySource)
         }
 
-        let graph = ref .graph
+        let graph     = ref .graph
         let arguments = graph.importBuffer("GPU particle draw arguments and counters", stats.buffer)
-        let list = ref system.lists[system.active]
+        let list      = ref system.lists[system.active]
         var counts, state, records, scratch: GraphResource
         if system.initialized
         {
@@ -137,7 +139,7 @@ impl Renderer
             if budget
             {
                 let groups = (capacity + Shading.GpuParticleGroup - 1) / Shading.GpuParticleGroup
-                let bytes = (2 * cast(u64, capacity) + groups) * #sizeof(u32)
+                let bytes  = (2 * cast(u64, capacity) + groups) * #sizeof(u32)
                 scratch = graph.createBuffer("GPU particle coverage prefixes", {size: bytes, usage: .Storage})
             }
         }

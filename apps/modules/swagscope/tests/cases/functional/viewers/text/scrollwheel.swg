@@ -86,7 +86,7 @@ func topSourceLine(window: *ViewerWindow, ed: *RichEditCtrl)->s64
     }
 
     var result: s64 = 0
-    var index  = found + 5
+    var index       = found + 5
     while index < text.count and text[index] >= '0' and text[index] <= '9'
     {
         result = result * 10 + cast(s64, text[index] - '0')
@@ -149,10 +149,10 @@ func wheelThroughFile(extension: string, lines: u32, wheel: s32)
 
     for pass in 2
     {
-        let down   = pass == 0
-        let delta  = down ? wheel : -wheel
-        var steady = 0
-        var count  = 0
+        let down     = pass == 0
+        let delta    = down ? wheel : -wheel
+        var steady   = 0
+        var count    = 0
         var lastY    = editor.scrollPosition().y
         var lastLine = topSourceLine(window, editor)
         while steady < 8 and count < 4000

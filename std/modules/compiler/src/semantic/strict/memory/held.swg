@@ -12,7 +12,7 @@ using Core
 struct HeldPlace
 {
     place:     MemoryPlace
-    owners:    u32               // The types of these objects, in [[NearHiders.ends]] plus one
+    owners:    u32     // The types of these objects, in [[NearHiders.ends]] plus one
     firstLink: u32 = NoValue     // The links that put a view there, in [[MemoryChecker.heldLinks]]
 }
 
@@ -42,15 +42,15 @@ struct NearHiders
     unknown: Array!{bool}          // By link: some of its fields are not known
     masks:   Array!{u64}           // By region, `width` numbers for each
     width:   u64
-    isFar:   Array!{bool}          // By region: some of the objects around it are not known
-    walk:    GroupWalk!{u32}       // Of the regions: its step is the next link to follow
-    set:     Array!{u64}           // The fields under judgment, one bit for each
-    sets:    MarkTable             // By content: the number of a set that was met
-    asked:   MarkTable             // By set and field, or type of a view: the types that end it, in the next list plus one, or zero
+    isFar:   Array!{bool}        // By region: some of the objects around it are not known
+    walk:    GroupWalk!{u32}     // Of the regions: its step is the next link to follow
+    set:     Array!{u64}         // The fields under judgment, one bit for each
+    sets:    MarkTable           // By content: the number of a set that was met
+    asked:   MarkTable           // By set and field, or type of a view: the types that end it, in the next list plus one, or zero
     ends:    Array!{NearRange}
     owners:  Array!{TypeId}
-    fits:    Array!{HeldFit}       // What a set ends in the parts of a type
-    fitsOf:  MarkTable             // By set, type and part: these
+    fits:    Array!{HeldFit}     // What a set ends in the parts of a type
+    fitsOf:  MarkTable           // By set, type and part: these
 }
 
 // Holds a part of the objects of a type that a function has a view of.
@@ -96,7 +96,6 @@ impl MemoryChecker
                 .moduleCalls.add(cast(u32, i))
             }
         }
-
     }
 
     // Returns whether the function has a call that can end a view that it has, as far as is known.
@@ -205,8 +204,8 @@ impl MemoryChecker
             {
                 let known = .heldLinks[next]
                 var back  = .graph.links[known.link]
-                back.region = known.region
-                next        = known.next
+                back.region  = known.region
+                next         = known.next
                 .graph.steps += 1
                 .pushPart(ref step, ref back, place.region, place.type, false)
             }
@@ -253,8 +252,8 @@ impl MemoryChecker
             let region = ways.popBack()
             let item   = ref .graph.regions[region]
             .graph.steps += 1
-            .isOwnFound = .isOwnFound and .reachAtCall(region, at) == OnlyLocal
-            .isAllFound = item.isVaried or item.type != Native.Invalid and .types.isOpaque(item.type)
+            .isOwnFound  = .isOwnFound and .reachAtCall(region, at) == OnlyLocal
+            .isAllFound  = item.isVaried or item.type != Native.Invalid and .types.isOpaque(item.type)
             var word = item.firstWord
             while word != NoValue
             {
@@ -718,7 +717,7 @@ impl MemoryChecker
             }
 
             let link = .graph.links[at]
-            visit.step = link.next
+            visit.step   = link.next
             .graph.steps += 1
             if link.kind != .Inside and link.kind != .Same
             {
@@ -819,10 +818,10 @@ impl MemoryChecker
     // Returns the types whose objects end silently what a field owns, from a field of the set under judgment.
     private mtd endersOfPlace(set: u32, place: *const SelfPlace)->u32
     {
-        let near   = ref .near
-        let types  = ref .program!.types
-        let key    = mixed(2 * cast(u64, set), keyOf(types, place))
-        let known  = near.asked.find(key)
+        let near  = ref .near
+        let types = ref .program!.types
+        let key   = mixed(2 * cast(u64, set), keyOf(types, place))
+        let known = near.asked.find(key)
         if known != Swag.U64.Max
         {
             return cast(u32, known)
@@ -1114,6 +1113,9 @@ impl MemoryChecker
         let types = ref .program!.types
         let place = .tolds[link.told - 1]
         let type  = .graph.regions[.graph.find(place.region)].type
-        return place.first == 0 and type != Native.Invalid and place.type != Native.Invalid and types.plainOf(place.type) == types.plainOf(type)
+        return place.first == 0 and
+               type != Native.Invalid and
+               place.type != Native.Invalid and
+               types.plainOf(place.type) == types.plainOf(type)
     }
 }

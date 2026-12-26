@@ -60,7 +60,7 @@ func createBox(surface: *Surface)->*MessageDlg
     var witness: Witness
     var host:    Testing.HeadlessHost
     host.setup(600, 400)
-    let opener = createWitness(ref host, ref witness)
+    let opener        = createWitness(ref host, ref witness)
     var answer: WndId = ""
     opener.hookOnEvent = func|ref host, ref answer|(wnd, evt)
     {
@@ -93,8 +93,8 @@ func createBox(surface: *Surface)->*MessageDlg
     {
         if evt is CommandEvent
         {
-            let box     = createBox(ref host.surface)
-            var frames  = 0_u32
+            let box    = createBox(ref host.surface)
+            var frames = 0_u32
             host.app.sigFrame += func|wnd, box, ref frames|(app)
             {
                 frames += 1
@@ -221,7 +221,7 @@ func createBox(surface: *Surface)->*MessageDlg
 {
     var host: Testing.HeadlessHost
     host.setup(600, 400)
-    let box = createBox(ref host.surface)
+    let box    = createBox(ref host.surface)
     var frames = 0_u32
     host.app.sigFrame += func|box, ref frames|(app)
     {

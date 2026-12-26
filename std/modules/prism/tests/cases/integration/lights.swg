@@ -753,27 +753,27 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
+    let gpu:    IDevice   = device
     let lights: [2] Light = [
         Light{kind: .Rect, intensity: 16, width: 0.5, height: 0.5},
         Light{kind: .Directional, intensity: 1}]
     let places: [2] Matrix4x4 = [
         Matrix4x4.createLookAt({0, 1.3, 0}, {0, 0, 0}, {0, 0, 1}).inverted(),
         Matrix4x4.createLookAt({0, 0, 0}, {2.7, -1, 0}, {0, 1, 0}).inverted()]
-    let camera = overhead({2, 0, 0})
+    let camera         = overhead({2, 0, 0})
     let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
-    let maps = ShadowSettings{softShadows: false}
-    let local = litGround(lights[0 until 1], places[0 until 1], occluder: true)
-    let sun   = litGround(lights[1 until 2], places[1 until 2], occluder: true)
-    let both  = litGround(lights, places, occluder: true)
-    let a = expect renderLinear(gpu, ref local, camera, maps: maps)
-    let b = expect renderLinear(gpu, ref sun, camera, maps: maps)
-    let c = expect renderLinear(gpu, ref both, camera, maps: maps)
+    let maps           = ShadowSettings{softShadows: false}
+    let local          = litGround(lights[0 until 1], places[0 until 1], occluder: true)
+    let sun            = litGround(lights[1 until 2], places[1 until 2], occluder: true)
+    let both           = litGround(lights, places, occluder: true)
+    let a              = expect renderLinear(gpu, ref local, camera, maps: maps)
+    let b              = expect renderLinear(gpu, ref sun, camera, maps: maps)
+    let c              = expect renderLinear(gpu, ref both, camera, maps: maps)
     for x, i in [0.9_f32, 2.7_f32, 3.8_f32]
     {
         let (px, py) = pixelOf(viewProjection, {x, 0, 0}, LitSize)
-        let rect = linearRed(a, px, py)
-        let sky  = linearRed(b, px, py)
+        let rect     = linearRed(a, px, py)
+        let sky      = linearRed(b, px, py)
         Swag.require((rect > 0.001) == (i != 0))
         Swag.require((sky > 0.01) == (i != 1))
         Swag.require(Math.abs(linearRed(c, px, py) - (rect + sky)) < 0.004)
@@ -787,16 +787,16 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
-    let lights: [1] Light = [Light{kind: .Rect, color: {0, 1, 0}, intensity: 0.1, width: 0.5, height: 0.5}]
+    let gpu:    IDevice       = device
+    let lights: [1] Light     = [Light{kind: .Rect, color: {0, 1, 0}, intensity: 0.1, width: 0.5, height: 0.5}]
     let places: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 1.3, 0}, {0, 0, 0}, {0, 0, 1}).inverted()]
-    let scene = litGround(lights, places, occluder: true)
-    let camera = overhead({1, 0, 0})
-    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
-    let lit    = expect renderLinear(gpu, ref scene, camera, shadows: false)
-    let shaded = expect renderLinear(gpu, ref scene, camera, maps: ShadowSettings{softShadows: false})
-    let (x, y) = pixelOf(viewProjection, {0.9, 0, 0}, LitSize)
-    let green = lit.pixelColor(x, y)
+    let scene                 = litGround(lights, places, occluder: true)
+    let camera                = overhead({1, 0, 0})
+    let viewProjection        = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let lit                   = expect renderLinear(gpu, ref scene, camera, shadows: false)
+    let shaded                = expect renderLinear(gpu, ref scene, camera, maps: ShadowSettings{softShadows: false})
+    let (x, y)                = pixelOf(viewProjection, {0.9, 0, 0}, LitSize)
+    let green                 = lit.pixelColor(x, y)
     Swag.require(green.r == 0 and green.b == 0 and green.g > 0)
     Swag.require(shaded.pixelColor(x, y).g == 0)
 }
@@ -1218,7 +1218,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         renderer.settings.contactShadows = {enabled: true, resolution: resolution, samples: 12, maxDistance: 0.1}
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let shortRay = expect gpu.readTarget(target)
-        renderer.settings.contactShadows.maxDistance = 0.5
+        renderer.settings.contactShadows.maxDistance  = 0.5
         renderer.settings.contactShadows.viewFraction = 0.01
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let scaledRay = expect gpu.readTarget(target)

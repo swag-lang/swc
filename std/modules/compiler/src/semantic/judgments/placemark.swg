@@ -146,7 +146,9 @@ func markRawCast(body: *Body, source, target: TypeId, isUnconst: bool, node: Nod
     let from   = deref types.get(types.plainOf(source))
     let into   = deref types.get(types.plainOf(target))
     let isView = into.kind == .Slice or into.kind == .CString
-    if (into.kind == .Function or into.kind == .Closure) and from.kind != into.kind and TypeTable.isAddress(from.kind)
+    if (into.kind == .Function or into.kind == .Closure) and
+       from.kind != into.kind and
+       TypeTable.isAddress(from.kind)
     {
         // What is there runs with the arguments of this type.
         markRaw(body, .Code, node)

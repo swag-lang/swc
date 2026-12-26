@@ -37,7 +37,7 @@ struct ThreadLevels
         locks:   HashTable!{u32, NameId}     // Lock that each use of `Swag.GuardedBy` names, by its number
         reached: Array!{bool}                // Whether a module imports another one, itself or through others
         shared:  NameId                      // `Swag`, the level of the locks of the runtime
-        count:   u32     // Number of modules
+        count:   u32                         // Number of modules
     }
 }
 

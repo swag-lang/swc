@@ -108,7 +108,7 @@ func decodeRgb16RowImpl!{REVERSE: bool, GREEN6: bool, RGBA: bool}(source: [..] c
         {
             lowPixels  = Slice.loadAt!{Simd.U16x8}(source, from)
             highPixels = Slice.loadAt!{Simd.U16x8}(source, from + 16)
-            from        += 32
+            from       += 32
         }
 
         let b = expand5(Simd.packUnsigned(cast #bit(Simd.S16x8, (lowPixels & 31_u16)),
@@ -150,10 +150,10 @@ func decodeRgb16RowImpl!{REVERSE: bool, GREEN6: bool, RGBA: bool}(source: [..] c
             from -= 2
         }
 
-        let pixel = cast(u32, Slice.loadAt!{u16}(source, from))
+        let pixel  = cast(u32, Slice.loadAt!{u16}(source, from))
         let pixels = destination[at until at + (RGBA ? 4 : 3)]
-        let blue  = cast(u8, (((pixel & 0x1F) * 255 + 15) / 31))
-        let red   = cast(u8, ((((pixel >> (GREEN6 ? 11 : 10)) & 0x1F) * 255 + 15) / 31))
+        let blue   = cast(u8, (((pixel & 0x1F) * 255 + 15) / 31))
+        let red    = cast(u8, ((((pixel >> (GREEN6 ? 11 : 10)) & 0x1F) * 255 + 15) / 31))
         #static if RGBA
         {
             pixels[0] = red
@@ -180,7 +180,7 @@ func decodeRgb16RowImpl!{REVERSE: bool, GREEN6: bool, RGBA: bool}(source: [..] c
             from += 2
         }
 
-        at   += RGBA ? 4 : 3
+        at    += RGBA ? 4 : 3
         count -= 1
     }
 }
@@ -302,21 +302,21 @@ func decodeBgrMasked16Row(source: [..] const u8,
         let g          = normalize16(lowPixels, highPixels, gParams)
         let r          = normalize16(lowPixels, highPixels, rParams)
         storeTriplets16(destination[at to], b, g, r)
-        from   += 32
-        at   += 48
+        from  += 32
+        at    += 48
         count -= 16
     }
 
     while count
     {
-        let pixel = Slice.loadAt!{u16}(source, from)
+        let pixel  = Slice.loadAt!{u16}(source, from)
         let pixels = destination[at until at + 3]
         pixels[0] = normalize16(pixel, bParams)
         pixels[1] = normalize16(pixel, gParams)
         pixels[2] = normalize16(pixel, rParams)
-        from    += 2
-        at    += 3
-        count  -= 1
+        from      += 2
+        at        += 3
+        count     -= 1
     }
 }
 
@@ -390,7 +390,7 @@ func decodeBgra5551RowImpl!{REVERSE: bool}(source: [..] const u8, destination: [
         {
             lowPixels  = Slice.loadAt!{Simd.U16x8}(source, from)
             highPixels = Slice.loadAt!{Simd.U16x8}(source, from + 16)
-            from        += 32
+            from       += 32
         }
 
         let b = expand5(Simd.packUnsigned(cast #bit(Simd.S16x8, (lowPixels & 31_u16)),
@@ -408,7 +408,7 @@ func decodeBgra5551RowImpl!{REVERSE: bool}(source: [..] const u8, destination: [
         }
 
         storeQuads16(destination[at to], b, g, r, a)
-        at   += 64
+        at    += 64
         count -= 16
     }
 
@@ -419,7 +419,7 @@ func decodeBgra5551RowImpl!{REVERSE: bool}(source: [..] const u8, destination: [
             from -= 2
         }
 
-        let pixel = cast(u32, Slice.loadAt!{u16}(source, from))
+        let pixel  = cast(u32, Slice.loadAt!{u16}(source, from))
         let pixels = destination[at until at + 4]
         pixels[0] = cast(u8, (((pixel & 0x1F) * 255 + 15) / 31))
         pixels[1] = cast(u8, ((((pixel >> 5) & 0x1F) * 255 + 15) / 31))
@@ -430,7 +430,7 @@ func decodeBgra5551RowImpl!{REVERSE: bool}(source: [..] const u8, destination: [
             from += 2
         }
 
-        at   += 4
+        at    += 4
         count -= 1
     }
 }

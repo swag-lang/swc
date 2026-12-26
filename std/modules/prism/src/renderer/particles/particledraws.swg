@@ -102,7 +102,7 @@ impl Renderer
         var ribbons: Array!{ParticleRibbonSegment}
         if trails.count
         {
-            let view = d.cameraFrame.view.m
+            let view  = d.cameraFrame.view.m
             let right = Vector3{view[0, 0], view[1, 0], view[2, 0]}
             for ref trail in trails where trail.points.count >= 2
             {
@@ -122,7 +122,7 @@ impl Renderer
             uploads.resize(d.slot + 1)
         }
 
-        let upload = ref uploads[d.slot]
+        let upload      = ref uploads[d.slot]
         let recordCount = keys.count + 2 * ribbons.count
         if upload.capacity < recordCount
         {
@@ -174,7 +174,7 @@ private func nextRibbonPoint(points: [..] const ParticleTrailPoint, index: u64)-
 
 private func ribbonSide(direction, toward, fallback: Vector3)->Vector3
 {
-    let side = toward.cross(direction)
+    let side   = toward.cross(direction)
     let square = side.lengthSquared()
     return square > 1e-12 and Math.isFinite(square) ? side / Math.sqrt(square) : fallback
 }
@@ -194,8 +194,7 @@ private func ribbonOffset(point: *const ParticleTrailPoint, incoming, outgoing: 
     return miter * (point.radius / Math.max(miter.dot(after), 0.5))
 }
 
-private func collectRibbon(strip: *const ParticleTrailStrip, d: *const ViewDraw, forward, right: Vector3, spriteCount: u64,
-                           ribbons: *Array!{ParticleRibbonSegment}, keys: *Array!{u64}, bounds: *Bounds)
+private func collectRibbon(strip: *const ParticleTrailStrip, d: *const ViewDraw, forward, right: Vector3, spriteCount: u64, ribbons: *Array!{ParticleRibbonSegment}, keys: *Array!{u64}, bounds: *Bounds)
     where ends ribbons
     where ends keys
     where ends bounds
@@ -208,15 +207,15 @@ private func collectRibbon(strip: *const ParticleTrailStrip, d: *const ViewDraw,
         return
     }
 
-    var incoming = points[next].position - points[first].position
+    var incoming  = points[next].position - points[first].position
     var startSide = ribbonOffset(ref points[first], incoming, incoming, d, forward, right)
     while next < points.count
     {
         let following = nextRibbonPoint(points, next)
         let outgoing  = following < points.count ? points[following].position - points[next].position : incoming
         let endSide   = ribbonOffset(ref points[next], incoming, outgoing, d, forward, right)
-        let start = ref points[first]
-        let end   = ref points[next]
+        let start     = ref points[first]
+        let end       = ref points[next]
         if start.color.w > 0 or end.color.w > 0
         {
             var segmentBounds: Bounds
@@ -227,7 +226,7 @@ private func collectRibbon(strip: *const ParticleTrailStrip, d: *const ViewDraw,
             let box = WorldBox.from(segmentBounds)
             if d.cameraFrame.planes.classify(box) != .Outside
             {
-                let center = start.position * 0.5 + end.position * 0.5
+                let center   = start.position * 0.5 + end.position * 0.5
                 let distance = (center - d.eye).dot(forward)
                 keys.add((cast(u64, ~orderedBits(distance)) << 32) | (spriteCount + ribbons.count))
                 ribbons.add({start: {[start.position.x, start.position.y, start.position.z, 0], vectorOf(start.color),

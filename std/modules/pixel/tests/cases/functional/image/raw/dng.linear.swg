@@ -245,7 +245,7 @@ func writeWideDng(side: u32)->String
     }
 
     // The fields are in the order of 'makeLinearDng'. The place and the size of a lone tile are in their fields.
-    let places: [2] u32 = tiles == 1 ? [first, size] : [tables, tables + tiles * 4]
+    let places: [2] u32     = tiles == 1 ? [first, size] : [tables, tables + tiles * 4]
     let values: [8] [3] u32 = [[1, 1, 1000], [2, 1, 1002], [8, 1, side], [9, 1, side], [10, tiles, places[0]], [11, tiles, places[1]], [6, 1, 1], [0, 1, 0]]
     for value in values
     {

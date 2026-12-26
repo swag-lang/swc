@@ -9,7 +9,7 @@ struct Counter
 #test
 {
     var number = 0
-    let bad = func|number|()
+    let bad    = func|number|()
     {
         let inner = func|ref number|() { number += 1; }     // swc-expected-error {{sema_err_capture_by_ref}}
         inner()

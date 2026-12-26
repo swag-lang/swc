@@ -33,17 +33,17 @@ struct GoalWay
 // Holds the types that the searches of a function look for, and the ways to them.
 struct MemoryGoals
 {
-    program:  maybe *const Program
-    types:    Array!{TypeId}         // Of all the groups
-    groups:   Array!{GoalGroup}
-    groupOf:  MarkTable              // By type: the group that has this type alone
-    listOf:   MarkTable              // By type of a value: its first group, in the high half, and how many it has
-    marks:    Array!{GoalMarks}
-    marksOf:  MarkTable              // By group and type that an address shows: its place in `marks`
-    ways:     Array!{GoalWay}
-    waysOf:   MarkTable              // By group and type of a value: where its ways start, in the high half, and how many it has
-    first:    u32                    // Groups of the call that is read
-    count:    u32
+    program: maybe *const Program
+    types:   Array!{TypeId}     // Of all the groups
+    groups:  Array!{GoalGroup}
+    groupOf: MarkTable     // By type: the group that has this type alone
+    listOf:  MarkTable     // By type of a value: its first group, in the high half, and how many it has
+    marks:   Array!{GoalMarks}
+    marksOf: MarkTable     // By group and type that an address shows: its place in `marks`
+    ways:    Array!{GoalWay}
+    waysOf:  MarkTable     // By group and type of a value: where its ways start, in the high half, and how many it has
+    first:   u32           // Groups of the call that is read
+    count:   u32
 }
 
 impl MemoryChecker

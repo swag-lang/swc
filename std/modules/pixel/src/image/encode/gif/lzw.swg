@@ -52,9 +52,9 @@ impl BitWriter
             }
 
             Slice.storeAt(.bytes.toSlice(), .used, cast #wrap(u32, .curBits))
-            .used += 4
-            .curBits     >>= 32
-            .bitCount    -= 32
+            .used     += 4
+            .curBits  >>= 32
+            .bitCount -= 32
         }
     }
 
@@ -76,9 +76,9 @@ impl BitWriter
         .bitCount += codeSize
         let count = .bitCount >> 3
         Slice.storeAt(.bytes.toSlice(), .used, cast #wrap(u32, .curBits))
-        .used        += count
-        .curBits     >>= count * 8
-        .bitCount    &= 7
+        .used     += count
+        .curBits  >>= count * 8
+        .bitCount &= 7
     }
 
     #[Inline]
@@ -272,8 +272,9 @@ impl Encoder
         }
 
         if sampleHasConsistentTransitions(indexes) and
-           sampleHasConsistentTransitions(indexes[indexes.count / 2 to]) and
-           sampleHasConsistentTransitions(indexes[indexes.count * 3 / 4 to])
+           sampleHasConsistentTransitions(indexes[indexes.count / 2 to
+           ]) and
+            sampleHasConsistentTransitions(indexes[indexes.count * 3 / 4 to])
         {
             return lzwCompressStream!{RemapLiterals, LzwTableMode.FirstTransition}(indexes, minCodeSize, literals)
         }
@@ -292,8 +293,9 @@ impl Encoder
         if minCodeSize == 8 and
            indexes.count >= 65_536 and
            sampleHasMostlyDistinctPairs(indexes) and
-           sampleHasMostlyDistinctPairs(indexes[indexes.count / 2 to]) and
-           sampleHasMostlyDistinctPairs(indexes[indexes.count * 3 / 4 to])
+           sampleHasMostlyDistinctPairs(indexes[indexes.count / 2 to
+           ]) and
+            sampleHasMostlyDistinctPairs(indexes[indexes.count * 3 / 4 to])
         {
             return lzwCompressStream!{RemapLiterals, LzwTableMode.LiteralPairs}(indexes, minCodeSize, literals)
         }

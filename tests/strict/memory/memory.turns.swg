@@ -76,7 +76,7 @@ func aroundALoop()->u64
     for 3
     {
         total += text.count     // swc-expected-error {{strict_err_ended_view}}
-        text = first.toString()
+        text  = first.toString()
         first.append("b")
     }
 
@@ -92,7 +92,7 @@ func inALoop()->u64
     for 3
     {
         first.append("b")
-        text   = first.toString()
+        text  = first.toString()
         total += text.count
     }
 
@@ -135,7 +135,7 @@ func pointers(isSecond: bool)
     second.add(2)
     var item = ref first[0]
     deref item = 3
-    item = ref second[0]
+    item       = ref second[0]
     first.add(4)
     deref item = 5
     second.add(isSecond ? 1 : 2)

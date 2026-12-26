@@ -4,11 +4,11 @@ using Core, Core.Math
 
 struct ParticlePipelines
 {
-    sorted:  [32] PipelineHandle
-    capture:   PipelineHandle
-    paneTiles: PipelineHandle
-    paneMasks: PipelineHandle
-    gpuReset:  PipelineHandle
+    sorted:     [32] PipelineHandle
+    capture:    PipelineHandle
+    paneTiles:  PipelineHandle
+    paneMasks:  PipelineHandle
+    gpuReset:   PipelineHandle
     gpuCompact: PipelineHandle
     gpuMeasure: PipelineHandle
     gpuPrefix:  PipelineHandle
@@ -75,7 +75,7 @@ impl ParticlePipelines
             return
         }
 
-        const Reset = #run kept(swagStage("resetGpuParticleDraw", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
+        const Reset   = #run kept(swagStage("resetGpuParticleDraw", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
         const Compact = #run kept(swagStage("compactGpuParticles", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
         let bytes = #sizeof(Shading.GpuParticleCull)
         let reset = try gpuParticlePipeline(device, Reset, "particle-draw-reset", bytes)
@@ -93,7 +93,7 @@ impl ParticlePipelines
 
         const Measure = #run kept(swagStage("measureGpuParticleCoverage", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
         const Prefix  = #run kept(swagStage("prefixGpuParticleCoverage", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
-        let bytes = #sizeof(Shading.GpuParticleCull)
+        let bytes   = #sizeof(Shading.GpuParticleCull)
         let measure = try gpuParticlePipeline(device, Measure, "particle-coverage-measure", bytes)
         defer #fail device.destroyPipeline(measure)
         .gpuPrefix  = try gpuParticlePipeline(device, Prefix, "particle-coverage-prefix", bytes)

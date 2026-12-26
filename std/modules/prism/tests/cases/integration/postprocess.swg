@@ -245,7 +245,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let gray = (expect gpu.readTarget(display)).pixelColor(10, 10)
     Swag.require(gray.r == gray.g and gray.g == gray.b and gray.r > 0)
     settings.autoExposure.saturation = 1
-    settings.autoExposure.colorGain = {1, 1, 1}
+    settings.autoExposure.colorGain  = {1, 1, 1}
 
     // Anchor a metered gray at the pivot of the film response, then exercise
     // a separate shadow grade without changing the meter or the camera.
@@ -255,8 +255,8 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
     let filmGray = (expect gpu.readTarget(display)).pixelColor(10, 10)
     Swag.require(Math.abs(cast(s32, filmGray.r) - srgbCode(0.18)) <= 2)
-    settings.autoExposure.shadowRange = 1
-    settings.autoExposure.shadowGain = {0.1, 1, 2}
+    settings.autoExposure.shadowRange   = 1
+    settings.autoExposure.shadowGain    = {0.1, 1, 2}
     settings.autoExposure.localContrast = {1, 1, 1}
     settings.autoExposure.localStrength = 1
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)

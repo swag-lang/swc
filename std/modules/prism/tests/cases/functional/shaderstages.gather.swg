@@ -38,6 +38,7 @@ using Core
 #test
 {
     const Entry = 11 * 4 * 4_u64
+
     // Keep the same previous probes and guides across phases. Random layouts
     // can leave too few matches to exercise history even with a valid cache.
     const Seed = 12345_u32
@@ -69,11 +70,11 @@ using Core
     for phase in 5_u32
     {
         // Without a history, with one that starts, with one that has settled, after a cut, and without a cache.
-        let scale                             = 1 + phase % 2
-        let probes                            = ProbeScene.create(false, isCentered: true, seed: Seed)
-        let views:     [1] Shading.ScreenView = [gather.scene.view]
-        let constants: [1] Shading.ProbeConstants     = [probes.constant]
-        let isCut:     [1] f32                = [phase == 3 ? 1.0_f32 : 0]
+        let scale                                 = 1 + phase % 2
+        let probes                                = ProbeScene.create(false, isCentered: true, seed: Seed)
+        let views:     [1] Shading.ScreenView     = [gather.scene.view]
+        let constants: [1] Shading.ProbeConstants = [probes.constant]
+        let isCut:     [1] f32                    = [phase == 3 ? 1.0_f32 : 0]
         var random:    Random.Generator
         var light:     Array!{Shading.F32x4}
         var lengths:   Array!{f32}

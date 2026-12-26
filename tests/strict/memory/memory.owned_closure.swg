@@ -105,9 +105,9 @@ func byAParameter()
     var root: Node
     let kid = root.create()
     runNow(func|ref root|()
-        {
-            root.clear()
-        })
+    {
+        root.clear()
+    })
     discard kid.name.length     // swc-expected-error {{strict_err_ended_view}}
 }
 
@@ -116,16 +116,16 @@ func byAPrivateParameter()
     var root: Node
     let kid = root.create()
     runHere(func|ref root|()
-        {
-            root.clear()
-        })
+    {
+        root.clear()
+    })
     discard kid.name.length     // swc-expected-error {{strict_err_ended_view}}
 }
 
 func byAClosureInAClosure()
 {
     var root: Node
-    let kid = root.create()
+    let kid   = root.create()
     let outer = func|ref root|()
     {
         let inner = func|ref root|()
@@ -158,7 +158,7 @@ func byAFieldOfTheCapture()
     var root: Node
     var holder = Holder{ref root}
     let kid    = root.create()
-    let end = func|ref holder|()
+    let end    = func|ref holder|()
     {
         holder.tree.clear()
     }
@@ -172,7 +172,7 @@ func byACopiedHolder()
     var root: Node
     let holder = Holder{ref root}
     let kid    = root.create()
-    let end = func|holder|()
+    let end    = func|holder|()
     {
         holder.tree.clear()
     }
@@ -185,7 +185,7 @@ func byACopiedHolder()
 func grows()
 {
     var root: Node
-    let kid = root.create()
+    let kid  = root.create()
     let more = func|ref root|()
     {
         discard root.create()
@@ -198,7 +198,7 @@ func grows()
 // Right: the closure empties another list.
 func clearsAnother()
 {
-    var root: Node
+    var root:  Node
     var other: Node
     let kid = root.create()
     let end = func|ref other|()

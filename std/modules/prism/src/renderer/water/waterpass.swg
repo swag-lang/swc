@@ -230,16 +230,16 @@ impl WaterPipelines
 
 struct WaterCapturePass
 {
-    pipeline:    PipelineHandle
-    source:      GraphResource
-    depth:       GraphResource
-    colorCopy:   GraphResource
-    depthCopy:   GraphResource
-    caustics:    GraphResource
-    samples:     u32
-    background:  Vector4
-    guide:       Vector4
-    sampler:     u32
+    pipeline:   PipelineHandle
+    source:     GraphResource
+    depth:      GraphResource
+    colorCopy:  GraphResource
+    depthCopy:  GraphResource
+    caustics:   GraphResource
+    samples:    u32
+    background: Vector4
+    guide:      Vector4
+    sampler:    u32
 }
 
 impl IRenderPass for WaterCapturePass
@@ -666,8 +666,8 @@ internal impl Renderer
         let samples     = depth.id == d.sceneColor.id ? d.sceneColorDesc.samples : 1
         let opaqueColor = graph.createTexture("water opaque radiance", {d.width, d.height, format: .Rgba16Float, mipmaps: false, renderable: true})
         let opaqueDepth = graph.createTexture("water opaque depth", {d.width, d.height, format: .R32Float, mipmaps: false, renderable: true})
-        let details   = graph.importTexture("water surface detail", .water.details.texture, .ShaderRead)
-        let FFT       = WaterSpectrum.supported(.device.features())
+        let details     = graph.importTexture("water surface detail", .water.details.texture, .ShaderRead)
+        let FFT         = WaterSpectrum.supported(.device.features())
         var grids:    [2] GraphResource
         var fields:   HashTable!{u64, [2] GraphResource}
         var immersed: maybe *WaterPass
@@ -718,10 +718,10 @@ internal impl Renderer
             caustics = try .declareWaterCaustics(d, depth, samples, water.toSlice(), sun, lightSlot)
         }
 
-        let copyPass    = ref passes.waterCapture
-        let copy        = try .water.prepareCapture(.device, samples > 1, caustics.isValid())
-        deref copyPass  = {pipeline: copy, source: d.sceneColor, depth: depth, colorCopy: opaqueColor,
-                           depthCopy: opaqueDepth, samples: samples, caustics: caustics, background: passes.copyPass.background}
+        let copyPass = ref passes.waterCapture
+        let copy     = try .water.prepareCapture(.device, samples > 1, caustics.isValid())
+        deref copyPass = {pipeline: copy, source: d.sceneColor, depth: depth, colorCopy: opaqueColor,
+                          depthCopy: opaqueDepth, samples: samples, caustics: caustics, background: passes.copyPass.background}
         let copied = graph.addPass("water scene capture")
         graph.read(copied, d.sceneColor)
         if depth.isValid()
@@ -835,8 +835,7 @@ internal impl Renderer
         }
     }
 
-    private mtd declareWaterCaustics(d: *const ViewDraw, depth: GraphResource, samples: u32,
-                                     water: [..] const WaterPass, sun: RenderLight, lightSlot: u32)->GraphResource fail
+    private mtd declareWaterCaustics(d: *const ViewDraw, depth: GraphResource, samples: u32, water: [..] const WaterPass, sun: RenderLight, lightSlot: u32)->GraphResource fail
     {
         let strength = Math.saturate(Math.max(sun.radiance.x, Math.max(sun.radiance.y, sun.radiance.z)) / 1.5)
         if strength <= 0
@@ -858,7 +857,7 @@ internal impl Renderer
         let graph  = ref .graph
         let passes = unwrap d.passes
         let output = graph.createTexture("water projected caustics", {(d.width + 1) / 2, (d.height + 1) / 2,
-                                                                     format: .Rg16Float, mipmaps: false, renderable: true})
+                                                                      format: .Rg16Float, mipmaps: false, renderable: true})
         let pass = ref passes.waterCaustics
         deref pass = {pipeline: try .water.prepareCaustics(.device, samples > 1), depth: depth,
                       output: output, extent: [d.width, d.height], samples: samples}

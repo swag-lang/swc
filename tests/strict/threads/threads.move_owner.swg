@@ -26,7 +26,7 @@ struct Holder
 {
     names: Array!{u32}
     #[Swag.View]
-    node:  maybe *const Counter
+    node: maybe *const Counter
 }
 
 // A `const` parameter that leads to something that can be written.

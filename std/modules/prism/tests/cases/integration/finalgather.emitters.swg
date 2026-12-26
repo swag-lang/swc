@@ -10,7 +10,9 @@ using Core, Core.Math, Pixel, Prism.Vulkan
     let device = openTestDevice({shaderFallbacks: false})
     defer VulkanDevice.close(device)
     let gpu: IDevice = device
-    if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu) or not Upscaler.supports(gpu.features())
+    if not gpu.features().rayQuery or
+       not GlobalIllumination.isSupported(gpu) or
+       not Upscaler.supports(gpu.features())
     {
         return
     }

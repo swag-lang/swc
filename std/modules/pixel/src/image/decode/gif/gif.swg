@@ -57,7 +57,7 @@ public impl Decoder
     {
         var reader = try ImageReader.decodeAnimationWith!{SetDecoder}(buffer, {})
         deref me = {}
-        .reader = #move reader
+        .reader  = #move reader
     }
 
     // Decodes the next composited frame into `image`.

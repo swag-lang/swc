@@ -104,10 +104,10 @@ private func decodeDngLosslessTileRun(run: Swag.TileRun!{u16}, bytes: [..] const
 // Decodes the blocks from `first` that `target` has. Each one has whole rows of the sensor.
 private func decodeDngLosslessStrips(target: [..] u16, bytes: [..] const u8, layout: *const DngSensorPreview, first: u64) fail
 {
-    let strips      = ref layout.blocks
-    let stripCount  = cast(u64, strips.rows) * layout.rawWidth
-    var index       = first
-    var rest        = target
+    let strips     = ref layout.blocks
+    let stripCount = cast(u64, strips.rows) * layout.rawWidth
+    var index      = first
+    var rest       = target
     while rest.count
     {
         let input   = strips.ranges[index]
@@ -127,7 +127,7 @@ private func decodeDngLosslessStrips(target: [..] u16, bytes: [..] const u8, lay
             try decodeDngLosslessJpegInto(rest[until count], encoded, layout.bits, layout.rawWidth)
         }
 
-        rest   = rest[count until rest.count]
+        rest  = rest[count until rest.count]
         index += 1
     }
 }
@@ -135,7 +135,9 @@ private func decodeDngLosslessStrips(target: [..] u16, bytes: [..] const u8, lay
 internal func decodeDngLosslessBlocks(bytes: [..] const u8, layout: *const DngSensorPreview, sampleCount: u64)->Array!{u16} fail
 {
     let blocks = ref layout.blocks
-    if blocks.ranges.count == 1 and blocks.tileWidth == layout.rawWidth and blocks.rows == layout.rawHeight
+    if blocks.ranges.count == 1 and
+       blocks.tileWidth == layout.rawWidth and
+       blocks.rows == layout.rawHeight
     {
         let input = blocks.ranges[0]
         return try decodeDngLosslessJpeg(bytes[input.offset until input.offset + input.length], sampleCount, layout.bits, layout.rawWidth)

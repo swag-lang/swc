@@ -194,7 +194,7 @@ func writeWorldPack(files: *DocumentFiles, name: string, side: u32, tint: u8, mi
         binary.add(0)
     }
 
-    let json      = Format.toString(#raw """
+    let json = Format.toString(#raw """
 
         {"asset":{"version":"2.0"},"buffers":[{"byteLength":%}],
         "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48},
@@ -209,7 +209,7 @@ func writeWorldPack(files: *DocumentFiles, name: string, side: u32, tint: u8, mi
         "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"indices":2,"material":0}]}]}
 
         """, binary.count, imageOffset, encoded.count)
-    let glb = binaryGlb(json, binary.toSlice(), minimumJsonBytes)
+    let glb  = binaryGlb(json, binary.toSlice(), minimumJsonBytes)
     let path = Path.combine(files.directory, name)
     expect Prism.WorldPack.write(path.toString(), glb.toSlice(), cells)
     return path

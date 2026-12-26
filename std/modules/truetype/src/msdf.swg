@@ -906,7 +906,7 @@ func msdfMedian(a, b, c: f64)->f64 => Math.max(Math.min(a, b), Math.min(Math.max
 struct MsdfRowCtx
 {
     #[Swag.View]
-    segs: [..] const MsdfSeg      // The whole outline, which decides inside from outside.
+    segs: [..] const MsdfSeg     // The whole outline, which decides inside from outside.
     #[Swag.View]
     edges: [..] const MsdfSeg     // Its boundary, which distances are measured to.
     width: s32

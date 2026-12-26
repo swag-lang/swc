@@ -16,7 +16,7 @@ struct Shared
 func inATask() fail
 {
     var shared: Shared
-    var group: Swag.TaskGroup
+    var group:  Swag.TaskGroup
     group.spawn(func|ref shared|()
     {
         Swag.scopedLock(ref shared.lock)

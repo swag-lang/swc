@@ -16,7 +16,7 @@ struct ShallowWaterFrame
     domain:             Vector4     // Minimum world XZ followed by reciprocal extent.
     cells:              Vector2     // Reciprocal grid dimensions.
     wetness:            SurfaceWetnessField
-    elevationTexels:    [..] const u16 = [] // Borrows the fixed-size CPU upload buffer.
+    elevationTexels:    [..] const u16 = []     // Borrows the fixed-size CPU upload buffer.
 }
 
 internal impl ShallowWaterFrame
@@ -36,8 +36,12 @@ internal impl ShallowWaterFrame
         let lower = at - reach
         let upper = at + reach
         let size  = Vector2{Math.round(1 / .cells.x), Math.round(1 / .cells.y)}
-        if lower.x < 2.2 or lower.y < 2.2 or upper.x > size.x - 2.2 or upper.y > size.y - 2.2 or
-           reach.x > 5 or reach.y > 5
+        if lower.x < 2.2 or
+           lower.y < 2.2 or
+           upper.x > size.x - 2.2 or
+           upper.y > size.y - 2.2 or
+           reach.x > 5 or
+           reach.y > 5
         {
             return {0, 0, false}
         }
@@ -192,10 +196,10 @@ impl ShallowWaterTexture
             .flow[at + 1]   = half(flow.y)
             .flow[at + 2]   = 0
             .flow[at + 3]   = 0
-            .texels[at]      = half(height)
-            .texels[at + 1]  = half(cell.x)
-            .texels[at + 2]  = half(cell.w / Math.max(cell.x, 0.00001))
-            .texels[at + 3]  = 0
+            .texels[at]     = half(height)
+            .texels[at + 1] = half(cell.x)
+            .texels[at + 2] = half(cell.w / Math.max(cell.x, 0.00001))
+            .texels[at + 3] = 0
         }
 
         .writeCurvature(simulation)
@@ -238,14 +242,14 @@ impl ShallowWaterTexture
                     continue
                 }
 
-                let twice     = 2 * (bed[at] + cells[at].x)
-                let across    = bed[at - 1] + cells[at - 1].x + bed[at + 1] + cells[at + 1].x
-                let along     = bed[at - width] + cells[at - width].x +
-                                bed[at + width] + cells[at + width].x
-                let diagonal  = bed[at - width - 1] + cells[at - width - 1].x +
-                                bed[at + width + 1] + cells[at + width + 1].x
-                let weight    = -Math.smoothstep(0.012, 0.08, wet)
-                let mixed     = 0.5 * (diagonal + twice - across - along) * inverseCell
+                let twice  = 2 * (bed[at] + cells[at].x)
+                let across = bed[at - 1] + cells[at - 1].x + bed[at + 1] + cells[at + 1].x
+                let along  = bed[at - width] + cells[at - width].x +
+                             bed[at + width] + cells[at + width].x
+                let diagonal = bed[at - width - 1] + cells[at - width - 1].x +
+                               bed[at + width + 1] + cells[at + width + 1].x
+                let weight = -Math.smoothstep(0.012, 0.08, wet)
+                let mixed  = 0.5 * (diagonal + twice - across - along) * inverseCell
                 .texels[at * 4 + 3] = half(Math.clamp((across - twice) * inverseCell, -2, 2) * weight)
                 .flow[at * 4 + 2]   = half(Math.clamp(mixed, -2, 2) * weight)
                 .flow[at * 4 + 3]   = half(Math.clamp((along - twice) * inverseCell, -2, 2) * weight)

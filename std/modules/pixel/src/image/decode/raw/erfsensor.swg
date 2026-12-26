@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Epson ERF sensor mosaics.
 //! Supported: CFA SubIFDs with twelve-bit samples in sixteen-byte groups.
 //! Role: Unpacks the native sample values and preserves their spatial layout.
@@ -226,7 +227,7 @@ internal func decodeEpsonSensor(bytes: [..] const u8, options: DecodeOptions)->E
 
     if options.decodePixels
     {
-        let area = cast(u64, width) * height
+        let area   = cast(u64, width) * height
         var target = result.samples.emplaceSlice(area)
         for index in count
         {

@@ -29,7 +29,7 @@ struct SharedList!{T}
     private
     {
         lock:   Mutex
-        total:  AtomicValue!{u64}                                          // Number of elements that a reader can see
+        total:  AtomicValue!{u64}     // Number of elements that a reader can see
         blocks: [SharedListBlocks] AtomicValue!{u64}     // Addresses: each block is twice as long as the one before
     }
 }

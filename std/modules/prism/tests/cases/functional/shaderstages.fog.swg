@@ -97,8 +97,8 @@ struct FogRun
         scene.view.samplers.z = cast #bit (u32, bounds[0])
         scene.view.samplers.w = cast #bit (u32, bounds[1])
         pages.addLocals(run.hasPages)
-        let constants: [1] Shading.ProbeConstants     = [probes.constant]
-        let views:     [1] Shading.ScreenView = [scene.view]
+        let constants: [1] Shading.ProbeConstants = [probes.constant]
+        let views:     [1] Shading.ScreenView     = [scene.view]
         let shapes = [Shading.FogShape{[1, 0, 0, 0.5], [0, 1, 0, -0.5], [0, 0, 1, 0], 0.4, 0.5, 0},
                       Shading.FogShape{[0.7, 0.2, 0, -0.5], [-0.2, 0.7, 0, 0], [0, 0, 0.8, 0.3], 0.8, 0.9, 1}]
 
@@ -214,7 +214,7 @@ struct FogRun
         }
 
         let depths = columnDepths(ref scene)
-        var trial:  StageTrial
+        var trial: StageTrial
         trial.add(views)
         trial.addVolume(Columns, Rows, Slices, .Rgba32Float, cells.toSlice())
         trial.addTexture(Columns, Rows, .R32Float, depths.toSlice())

@@ -23,11 +23,11 @@ struct DepthOfField
 
 impl DepthOfField
 {
-    private const Shader                    = #run swagFile("depthoffield.swg", #include("shaders/depthoffield.swg"))
-    private const PrefilterSwag             = #run kept(swagStage("prepareDefocus", [SwagCommon, Shader], [0_u64]))
+    private const Shader        = #run swagFile("depthoffield.swg", #include("shaders/depthoffield.swg"))
+    private const PrefilterSwag = #run kept(swagStage("prepareDefocus", [SwagCommon, Shader], [0_u64]))
     private const PrefilterMultisampledSwag = #run kept(swagStage("prepareDefocus", [SwagCommon, Shader], [1_u64]))
-    private const GatherSwag                = #run kept(swagStage("gatherDefocus", [SwagCommon, Shader]))
-    private const ComposeSwag               = #run kept(swagStage("composeDefocus", [SwagCommon, Shader]))
+    private const GatherSwag    = #run kept(swagStage("gatherDefocus", [SwagCommon, Shader]))
+    private const ComposeSwag   = #run kept(swagStage("composeDefocus", [SwagCommon, Shader]))
 
     // One optical radius for each unit of (1 - focus / object depth), in half-resolution pixels.
     func optics(settings: DepthOfFieldSettings, projection: Matrix4x4, outputHeight: u32)->Shading.F32x4

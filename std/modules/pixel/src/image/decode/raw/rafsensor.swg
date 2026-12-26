@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Fujifilm RAF sensor containers.
 //! Supported: Uncompressed 14-bit Bayer data of the XF10. X-Trans mosaics share the container fields.
 //! Role: Develops a half-resolution calibrated preview directly from the packed strip.

@@ -21,13 +21,13 @@ struct TracedTrial
 enum TracedLayers
 {
     None
-    Films      // Two unlit ones, which a glass shows in order, with a rough glass and lamps.
-    Deep       // A third one too, whose coverage is a sample.
-    Lit        // Others, whose coverage is a sample.
-    Stacks     // Two lit ones over a part of the floor, a third one over a corner of them, and a metal under a lamp.
-    Panels     // One before a half of the camera, under large panels that emit light.
-    Signs      // None, and only the image sees the light of the emitters. A sheet is partly a polished metal.
-    Terrain    // None, and layers of a terrain paint the floor and the balls along the axes, and a slope along its coordinates.
+    Films       // Two unlit ones, which a glass shows in order, with a rough glass and lamps.
+    Deep        // A third one too, whose coverage is a sample.
+    Lit         // Others, whose coverage is a sample.
+    Stacks      // Two lit ones over a part of the floor, a third one over a corner of them, and a metal under a lamp.
+    Panels      // One before a half of the camera, under large panels that emit light.
+    Signs       // None, and only the image sees the light of the emitters. A sheet is partly a polished metal.
+    Terrain     // None, and layers of a terrain paint the floor and the balls along the axes, and a slope along its coordinates.
 }
 
 impl TracedTrial

@@ -175,7 +175,8 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
                     mesh.proxies >= mesh.active and
                     images.active > 0 and
                     images.drawable == images.active and
-                    not terrainStats.newRequests and not terrainStats.morphingGroups
+                    not terrainStats.newRequests and
+                    not terrainStats.morphingGroups
         readyFrames = ready ? readyFrames + 1 : 0
         if readyFrames >= 6
         {
@@ -188,7 +189,7 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
         }
     }
 
-    let mesh = renderer.meshStreamingStats()
+    let mesh   = renderer.meshStreamingStats()
     let images = renderer.imageStreamingStats()
     Console.printf("terrain warmup: %/% meshes, % proxies, %/% textures\n", mesh.resident, mesh.active, mesh.proxies, images.drawable, images.active)
     fail Errors.BadParameterError{"terrain fixture did not settle"}
@@ -279,7 +280,8 @@ func run(args: [..] const string) fail
         args[1] != "canyon" and
         args[1] != "both" and
         args[1] != "ground" and
-        args[1] != "wide" and args[1] != "flight")
+        args[1] != "wide" and
+        args[1] != "flight")
     {
         fail Errors.BadParameterError{"usage: terrainviews OUTPUT [alpine|canyon|both|wide|ground|flight] [width] [flightFrames]"}
     }
@@ -297,7 +299,7 @@ func run(args: [..] const string) fail
     if mode == "flight" and Env.variable("SWAG_PRISM_TERRAIN_VULKAN") == "1"
     {
         let vulkan = try VulkanDevice.open({cacheDirectory: cache, shaderFallbacks: false,
-                                           validation: Env.variable("SWAG_PRISM_VALIDATION") == "1"})
+                                            validation: Env.variable("SWAG_PRISM_VALIDATION") == "1"})
         defer VulkanDevice.close(vulkan)
         let frames = args.count == 4 ? try StrConv.toU32(args[3]) : 96_u32
         try captureFlight(vulkan, output, width, frames)

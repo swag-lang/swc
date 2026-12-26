@@ -15,7 +15,7 @@ func finish(scene: *Prism.Scene)
     let device = openStageDevice()
     defer CpuDevice.close(device)
     var renderer = expect createLightingRenderer(device)
-    var trial = LightTrial{device, ref renderer}
+    var trial    = LightTrial{device, ref renderer}
 
     // The points alone, then every kind of light without a size.
     let lamp  = Light{kind: .Point, intensity: 12, color: {1, 0.7, 0.4}}
@@ -113,7 +113,7 @@ func finish(scene: *Prism.Scene)
     let device = openStageDevice()
     defer CpuDevice.close(device)
     var renderer = expect createLightingRenderer(device)
-    var trial = LightTrial{device, ref renderer}
+    var trial    = LightTrial{device, ref renderer}
 
     let sun      = Light{kind: .Directional, intensity: 1.8, angularDiameter: Angle.fromDegrees(5)}
     let lamp     = Light{kind: .Point, intensity: 3}
@@ -158,18 +158,18 @@ func finish(scene: *Prism.Scene)
 // pipeline active when that pipeline cannot shade all of the view's lights.
 #test
 {
-    let sun = Light{kind: .Directional, intensity: 3, angularDiameter: Angle.fromDegrees(0.52)}
+    let sun   = Light{kind: .Directional, intensity: 3, angularDiameter: Angle.fromDegrees(0.52)}
     let scene = lightingScene([sun], [lightAt({-2, 3, 2}, {})])
     var world: RenderWorld
     world.extract(ref scene)
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     expect renderer.upload(ref scene)
     renderer.settings = lightingSettings()
-    renderer.settings.solarSky.enabled = false
-    renderer.settings.shadows.enabled = true
+    renderer.settings.solarSky.enabled        = false
+    renderer.settings.shadows.enabled         = true
     renderer.settings.shadows.virtual.enabled = false
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)

@@ -6,7 +6,7 @@ using Core
 // Holds sets of small numbers, one after the other: a set goes into another one 64 numbers at a time.
 struct RegionSets
 {
-    width: u64          // Words of a set
+    width: u64     // Words of a set
     bits:  Array!{u64}
 }
 

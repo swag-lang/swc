@@ -80,7 +80,9 @@ impl MemoryChecker
 
         case .Return:
             let isDropper = .info!.symbol != 0 and .program!.names.get(.program.symbols[.info.symbol].name) == "opDrop"
-            return not (isDropper and .info.paramCount != 0 and .graph.find(.paramPlace[0].region) == word.region)
+            return not (isDropper and
+                        .info.paramCount != 0 and
+                        .graph.find(.paramPlace[0].region) == word.region)
 
         case .Call, .CallHost, .CallIndirect:
             if .callees[at] != NoValue and .signatures!.of(.callees[at]).isRuntime

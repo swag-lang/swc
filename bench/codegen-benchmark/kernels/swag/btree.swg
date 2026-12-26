@@ -24,7 +24,7 @@ func make(leaf: bool)->u32
 {
     let index = g_Made
     g_Nodes[index].leaf = leaf
-    g_Made              += 1
+    g_Made += 1
     return index
 }
 
@@ -76,13 +76,13 @@ func split(n: *Node, at: s32)
         n.keys[i]     = n.keys[i - 1]
         n.values[i]   = n.values[i - 1]
         n.kids[i + 1] = n.kids[i]
-        i -= 1
+        i             -= 1
     }
 
     n.keys[at]     = left.keys[Half]
     n.values[at]   = left.values[Half]
     n.kids[at + 1] = index
-    n.count += 1
+    n.count        += 1
 }
 
 func insert(root, key, value: u32)->u32
@@ -90,7 +90,7 @@ func insert(root, key, value: u32)->u32
     var top = root
     if g_Nodes[root].count == M
     {
-        top                  = make(false)
+        top = make(false)
         g_Nodes[top].kids[0] = root
         split(ref g_Nodes[top], 0)
     }
@@ -112,7 +112,7 @@ func insert(root, key, value: u32)->u32
             {
                 n.keys[i]   = n.keys[i - 1]
                 n.values[i] = n.values[i - 1]
-                i -= 1
+                i           -= 1
             }
 
             n.keys[at]   = key

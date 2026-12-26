@@ -334,13 +334,13 @@ private struct ShaderWords
     const Shadow: [..] const u8 = #include("../../fixtures/shaders/traceshadow.txt")
     const Opaque: [..] const u8 = #include("../../fixtures/shaders/shadeopaque.txt")
     const Stages: [8] Stage     = [
-        {"traceShadow", [5, 0]},
-        {"traceShadow", [4, 0]},
-        {"shadeOpaque", [427884548, 1089]},
-        {"shadeOpaque", [17592186044416, 2129]},
-        {"shadeOpaque", [577023736616583168, 65]},
-        {"shadeOpaque", [578167248036823055, 1345]},
-        {"shadeBlended", [8598323200, 7234]},
+        {"traceShadow",    [5, 0]},
+        {"traceShadow",    [4, 0]},
+        {"shadeOpaque",    [427884548, 1089]},
+        {"shadeOpaque",    [17592186044416, 2129]},
+        {"shadeOpaque",    [577023736616583168, 65]},
+        {"shadeOpaque",    [578167248036823055, 1345]},
+        {"shadeBlended",   [8598323200, 7234]},
         {"captureSurface", [1153484463150202880, 7368]}]
 
     var texts: [2] Driver.ShaderText
@@ -369,7 +369,6 @@ private struct ShaderWords
 
     let hash = Hash.xxHash64(Slice.asBytes!{u64}(hashes))
     let last = Versions[Versions.count - 1]
-    Swag.require(
-        last.version == Driver.ShaderVersion and last.hash == hash,
-        Format.toString("the words of the shaders are not those of the version %: raise 'ShaderVersion' of 'driver/shadertext.swg', and add '{%, %}' to 'Versions'", last.version, last.version + 1, hash))
+    Swag.require(last.version == Driver.ShaderVersion and last.hash == hash,
+                 Format.toString("the words of the shaders are not those of the version %: raise 'ShaderVersion' of 'driver/shadertext.swg', and add '{%, %}' to 'Versions'", last.version, last.version + 1, hash))
 }

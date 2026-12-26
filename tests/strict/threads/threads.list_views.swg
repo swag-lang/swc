@@ -41,7 +41,7 @@ func twoWays() fail
 {
     var values: [4] u32
     var part = values[0 until 4]
-    var parts: Views!{[..] u32}
+    var parts:  Views!{[..] u32}
     parts.put(part)
     var group: Swag.TaskGroup
     group.spawn(func|#move parts|() { firstOf(ref parts); })
@@ -65,8 +65,8 @@ func apart() fail
 // Right: the elements can only be read.
 func onlyReads() fail
 {
-    var values: [4] u32
-    let part: [..] const u32 = values[0 until 4]
+    var values:   [4] u32
+    let part:     [..] const u32 = values[0 until 4]
     var one, two: Views!{[..] const u32}
     one.put(part)
     two.put(part)

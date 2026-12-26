@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Sigma Foveon X3F still-image container.
 //! Supported: JPEG preview sections, EXIF IFD1 thumbnails, and Sigma version 3 maker note previews.
 //! Role: Selects a stored image range from the directory at the end of the file.

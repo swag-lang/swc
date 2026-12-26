@@ -39,15 +39,15 @@ func drawScatteredCut(gpu: IDevice, renderer: *Renderer, world: *const RenderWor
     var files     = documentFiles()
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
-    let path = writeWavesDocument(ref files, 96, 0.1, embedded: true)
-    let scene = expect Scene.load(path, {deferMeshBuffers: true})
+    let path                              = writeWavesDocument(ref files, 96, 0.1, embedded: true)
+    let scene                             = expect Scene.load(path, {deferMeshBuffers: true})
     let receiver:   [1] Scatter.Triangle  = [{{-2, 0, -2}, {-2, 0, 2}, {2, 0, -2}}]
     let prototypes: [1] Scatter.Prototype = [{mesh: 0, minScale: 0.27, maxScale: 0.34}]
-    let placed = expect Scatter.cellPlacements(ref scene, receiver, prototypes, {density: 3, seed: 51}, gpu)
+    let placed                            = expect Scatter.cellPlacements(ref scene, receiver, prototypes, {density: 3, seed: 51}, gpu)
     Swag.require(placed.count == 24)
-    let cell = WorldCell{0, 0}
+    let cell     = WorldCell{0, 0}
     let cells: [1] WorldPack.Cell = [{cell, placed.toSlice()}]
-    let glb = expect File.readAllBytes(path)
+    let glb      = expect File.readAllBytes(path)
     let packPath = Path.combine(directory, "scatter.swagpack")
     expect WorldPack.write(packPath.toString(), glb.toSlice(), cells)
     let pack = expect WorldPack.open(packPath.toString())
@@ -68,8 +68,8 @@ func drawScatteredCut(gpu: IDevice, renderer: *Renderer, world: *const RenderWor
     renderer.setMeshLevelError(0)
     renderer.setMeshLevelFade(0)
     renderer.viewState.gpuCulling.cut.cameraGates = false
-    var stream = expect WorldStreaming.create(ref renderer, ref world)
-    let mount = expect stream.mountPack(ref pack)
+    var stream     = expect WorldStreaming.create(ref renderer, ref world)
+    let mount      = expect stream.mountPack(ref pack)
     var placements = expect pack.loadCell(cell, mount.firstMesh)
     expect stream.prefetchCell(cell, #move placements)
     Swag.require(stream.setVisible(cell.id(), true))

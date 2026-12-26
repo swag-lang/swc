@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: ETC1S to BC7 transcoding.
 //! Supported: Opaque and alpha ETC1S slices, written as BC7 mode 5 blocks.
 //! Role: This file turns decoded ETC1S codebook indices directly into BC7 block bytes.

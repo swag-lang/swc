@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: JPEG XL asymmetric numeral system tables.
 //! Role: Reconstructs normalized histograms and advances a bounded 32-bit entropy state.
 
@@ -182,7 +183,7 @@ func makeAnsTable(counts: *const ([256] u32), alphabet: u32)->AnsTable fail
 {
     var result: AnsTable
     let table = result.slots.emplaceSlice(AnsRange)
-    var total: u32
+    var total:  u32
     for symbol in alphabet
     {
         let count = (deref counts)[symbol]

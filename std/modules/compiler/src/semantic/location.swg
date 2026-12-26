@@ -261,7 +261,7 @@ func textOnLine(program: *const Program, unit: u32, node: NodeId)->string
         {
         case .SymLeftParen, .SymLeftBracket, .SymLeftCurly:    open += 1
         case .SymRightParen, .SymRightBracket, .SymRightCurly: open -= 1
-        default:                                               break
+        default: break
         }
 
         end = Math.max(end, token.start + tokens.lengthOf(cast(u32, i)))

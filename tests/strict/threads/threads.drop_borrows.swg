@@ -7,7 +7,7 @@ using Core
 
 struct Table
 {
-    rows: Array!{u64}
+    rows:  Array!{u64}
     cells: [..] u32 = []
 }
 
@@ -82,7 +82,7 @@ func byStruct() fail
     var values: [4] u32
     var part  = values[0 until 4]
     var table = tableOf(part)
-    var group: Swag.TaskGroup
+    var group:  Swag.TaskGroup
     group.spawn(func|#move table|() { writes(ref table); })
     group.spawn(func|#move part|() { part[0] = 2; })     // swc-expected-error {{strict_err_shared_write}}
     try group.join()
@@ -92,7 +92,7 @@ func byOuter() fail
 {
     var values: [4] u32
     var part = values[0 until 4]
-    var outer: Outer
+    var outer:  Outer
     outer.table.cells = part
     var group: Swag.TaskGroup
     group.spawn(func|#move outer|() { writes(ref outer.table); })
@@ -122,7 +122,7 @@ func byMark() fail
 func ownsAll() fail
 {
     var one, two: Apart
-    var group: Swag.TaskGroup
+    var group:    Swag.TaskGroup
     group.spawn(func|#move one|() { one.rows.add(1); })
     group.spawn(func|#move two|() { two.rows.add(2); })
     one = Apart{}

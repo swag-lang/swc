@@ -58,11 +58,11 @@ impl ShaderKey
 
     const PunctualOnlyBit = 1_u64 << 51     // Only punctual lights, with zero environment intensity.
 
-    const ViewTexturesBit    = Shading.SurfaceKey.ViewTextures     // A color map reads the display-encoded output of a view.
-    const SamplesShift       = 53_u64     // Attachment sample count of a pipeline built off-thread, as one more than its base-two logarithm ([[samplesOf]]), or zero.
-    const SamplesMask        = 7_u64 << SamplesShift
-    const PagedBit           = 1_u64 << 56     // The draws read packed cluster pages from the page pool, without vertex inputs ([[ClusterPagePool]]).
-    const NeutralBit         = 1_u64 << 57     // Immediate coverage while a specialized material pipeline cooks.
+    const ViewTexturesBit = Shading.SurfaceKey.ViewTextures     // A color map reads the display-encoded output of a view.
+    const SamplesShift    = 53_u64     // Attachment sample count of a pipeline built off-thread, as one more than its base-two logarithm ([[samplesOf]]), or zero.
+    const SamplesMask     = 7_u64 << SamplesShift
+    const PagedBit        = 1_u64 << 56     // The draws read packed cluster pages from the page pool, without vertex inputs ([[ClusterPagePool]]).
+    const NeutralBit      = 1_u64 << 57     // Immediate coverage while a specialized material pipeline cooks.
     // This bit is interpreted by the pass that uses it.
     const GBufferNormalBit   = 1_u64 << 58     // The visibility resolve reads the normal and roughness captured with its IDs.
     const OpaqueSunOnlyBit   = 1_u64 << 58     // Opaque raster shading reads a single sun and its classic shadow maps.

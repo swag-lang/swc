@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: FITS tiled image compression metadata.
 //! Role: Identifies image rasters in binary tables and validates their tile geometry.
 

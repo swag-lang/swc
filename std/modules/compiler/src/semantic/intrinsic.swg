@@ -44,9 +44,9 @@ private func judgesAddresses(kind: IntrinsicKind)->bool
 {
     switch kind
     {
-    case .MakeSlice, .MakeString, .MakeAny, .MakeInterface,
-         .MemCpy, .MemMove, .MemSet, .MemCmp, .MulWide, .X64CpuId,
-         .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicXchg, .AtomicCmpXchg, .AtomicGet, .AtomicSet:
+    case .MakeSlice, .MakeString, .MakeAny, .MakeInterface, .MemCpy, .MemMove,
+         .MemSet, .MemCmp, .MulWide, .X64CpuId, .AtomicAdd, .AtomicAnd, .AtomicOr,
+         .AtomicXor, .AtomicXchg, .AtomicCmpXchg, .AtomicGet, .AtomicSet:
         return true
 
     // The processor drops an address that it cannot follow.

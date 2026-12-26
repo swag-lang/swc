@@ -1032,7 +1032,7 @@ private func report(program: *Program, all: #move Array!{StrictFinding})
         }
 
         // The error says for which types the body is wrong.
-        last             = item
+        last = item
         program.instance = item.body != NoValue ? instanceOf(program, program.functions[item.body].container) : 0_u32
         program.reportAt(item.unit, item.id, item.start, item.length, {item.args[0].name, item.args[0].value.toString()}, {item.args[1].name, item.args[1].value.toString()}, {item.args[2].name, item.args[2].value.toString()})
     }

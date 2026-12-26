@@ -60,9 +60,9 @@ internal func ofItems(leaf: *Leaf)->[..] const u8
     where result from leaf.items => cast([..] const u8, leaf.items.toSlice())     // swc-expected-error {{strict_err_untrusted_operation}}
 
 // The callers of a function without clause read which place its body gives.
-private func hiddenField(leaf: *Leaf)->*const u8 => cast(*const u8, ref leaf.count)
+private func hiddenField(leaf: *Leaf)->*const u8     => cast(*const u8, ref leaf.count)
 private func hiddenItems(leaf: *Leaf)->[..] const u8 => cast([..] const u8, leaf.items.toSlice())
-private func hiddenGrid(leaf: *Leaf)->[..] const u8 => cast([..] const u8, leaf.grid)
+private func hiddenGrid(leaf: *Leaf)->[..] const u8  => cast([..] const u8, leaf.grid)
 private func hiddenKeep(keeper: *Keeper, leaf: *Leaf)
 {
     keeper.bytes = cast([..] const u8, leaf.items.toSlice())
@@ -132,7 +132,7 @@ struct Tree
 }
 
 private func hiddenGridAgain(leaf: *Leaf)->[..] const u8 => hiddenGrid(leaf)
-private func hiddenBehind(tree: *Tree)->[..] const u8 => tree.leaves.count != 0 ? hiddenItems(ref tree.leaves[0]) : "a"
+private func hiddenBehind(tree: *Tree)->[..] const u8    => tree.leaves.count != 0 ? hiddenItems(ref tree.leaves[0]) : "a"
 
 func readGridAgain()->u8
 {

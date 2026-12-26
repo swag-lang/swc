@@ -18,12 +18,12 @@ private const FirstLargeSet = 32_u64
 // Holds the functions that one name reaches from one source, by the type of their first parameter.
 struct OverloadSet
 {
-    functions: Array!{u32}                         // The functions, in the order of their declarations
-    others:    Array!{u32}                         // Places of those that are looked at for every call
+    functions: Array!{u32}     // The functions, in the order of their declarations
+    others:    Array!{u32}     // Places of those that are looked at for every call
     nearest:   HashTable!{TypeId, Array!{u32}}     // Places of the rest, by the type that `keyOf` gives
-    open:      Array!{u32}                         // Those in `nearest` that take more than the address of one struct
-    inferred:  Array!{u32}                         // Functions whose return type was not known yet
-    last:      SymbolId                            // The last declaration, after which another one can still come
+    open:      Array!{u32}     // Those in `nearest` that take more than the address of one struct
+    inferred:  Array!{u32}     // Functions whose return type was not known yet
+    last:      SymbolId        // The last declaration, after which another one can still come
 }
 
 // Returns whether a name has enough functions for an [[OverloadSet]].

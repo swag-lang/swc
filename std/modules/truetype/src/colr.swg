@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Swag, Core
 
 // Two full validation vectors plus the leading glyph.
@@ -38,6 +39,7 @@ func readColorGlyphLayers(faceData: *const FaceImpl, baseGlyph: u32, paletteInde
         }
 
         var layer: ColorGlyphLayer
+
         // The last index stands for the color of the text rather than for a palette entry.
         if entry == 0xFFFF
         {

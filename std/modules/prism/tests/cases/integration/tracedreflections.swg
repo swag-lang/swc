@@ -32,10 +32,11 @@ using Core, Core.Math
         }
 
         """, files: [SwagScreenSpace, RayScene.SwagRays])
+
     // The ranges below are short, whatever the device can name.
     const RangeBytes = 256_u64
-    let stage        = RayVertexStorage.stageOf(Stage, RangeBytes)
-    let pipeline     = expect gpu.createComputePipeline({shaders: {compute: stage, name: "test.tracedreflections"},
+    let stage    = RayVertexStorage.stageOf(Stage, RangeBytes)
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: stage, name: "test.tracedreflections"},
                                                      pushConstantBytes: cast(u32, #sizeof(TestTracePush))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, storage: true}, [])
@@ -47,9 +48,9 @@ using Core, Core.Math
     {
         var constants: TestTracePush
         constants.scene.geometry.y = vertices.binding()
-        constants.scene.lights.w = vertices.pageShift
-        constants.tables.x  = destination.index
-        constants.tables.y  = cast(u32, upper)
+        constants.scene.lights.w   = vertices.pageShift
+        constants.tables.x         = destination.index
+        constants.tables.y         = cast(u32, upper)
 
         var commands: CommandList
         commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ShaderWrite))
@@ -412,6 +413,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     }
 
     let settled = expect gpu.readTarget(target)
+
     // The centroid measures lag without penalizing individual noisy rays.
     var movingLight, settledLight, movingMoment, settledMoment: f32
     for y in Height
@@ -420,8 +422,8 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
         {
             let px = cast(s32, x)
             let py = cast(s32, y)
-            let a = cast(f32, moving.pixelColor(px, py).r)
-            let b = cast(f32, settled.pixelColor(px, py).r)
+            let a  = cast(f32, moving.pixelColor(px, py).r)
+            let b  = cast(f32, settled.pixelColor(px, py).r)
             movingLight   += a
             settledLight  += b
             movingMoment  += a * cast(f32, x)
@@ -443,7 +445,9 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     let device = openTestDevice({shaderFallbacks: false})
     defer VulkanDevice.close(device)
     let gpu: Prism.IDevice = device
-    if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu) or not Upscaler.supports(gpu.features())
+    if not gpu.features().rayQuery or
+       not GlobalIllumination.isSupported(gpu) or
+       not Upscaler.supports(gpu.features())
     {
         return
     }
@@ -455,8 +459,8 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     addTracedBox(ref scene, {-0.16, 0.08, 0.34}, {0.16, 0.4, 0.66}, 1)
 
     var renderer = expect Prism.Renderer.create(gpu, {quality: .High})
-    renderer.settings.resolution.dynamic  = false
-    renderer.settings.resolution.maxScale = 0.5
+    renderer.settings.resolution.dynamic   = false
+    renderer.settings.resolution.maxScale  = 0.5
     renderer.settings.autoExposure.enabled = false
     renderer.settings.environmentIntensity = 0
     renderer.settings.exposure = {0.05}
@@ -488,7 +492,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     }
 
     let settled = expect gpu.readTarget(target)
-    let at = tracedPixelOf(camera, {0, 0, 0.86}, Width, Height)
+    let at      = tracedPixelOf(camera, {0, 0, 0.86}, Width, Height)
     var movingLight, settledLight: f32
     for y in 16
     {

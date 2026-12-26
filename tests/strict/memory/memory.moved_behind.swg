@@ -30,14 +30,14 @@ struct Seat
 
 func keep(seat: *Seat, entry: #move Entry)
 {
-    let row   = entry.row
+    let row = entry.row
     seat.node = row ? row.node : null
 }
 
 func keepWithClause(seat: *Seat, entry: #move Entry)
     where seat keeps entry
 {
-    let row   = entry.row
+    let row = entry.row
     seat.node = row ? row.node : null
 }
 
@@ -54,7 +54,7 @@ func moves()->u64
         row.node = null
     }
 
-    let node = seat.node             // swc-expected-error {{strict_err_ended_view}}
+    let node = seat.node     // swc-expected-error {{strict_err_ended_view}}
     return node ? node.count : 0
 }
 
@@ -71,6 +71,6 @@ func movesWithClause()->u64
         row.node = null
     }
 
-    let node = seat.node             // swc-expected-error {{strict_err_ended_view}}
+    let node = seat.node     // swc-expected-error {{strict_err_ended_view}}
     return node ? node.count : 0
 }

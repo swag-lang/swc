@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: ETC1S to ASTC 4x4 transcoding.
 //! Supported: Opaque ETC1S slices, and slices with an alpha slice as dual-plane blocks.
 //! Role: This file turns decoded ETC1S codebook indices directly into ASTC block bytes.

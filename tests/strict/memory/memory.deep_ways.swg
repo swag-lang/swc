@@ -123,7 +123,7 @@ func leafOf(top: *Level7)->maybe *Leaf
         return null
     }
 
-    let at1 = ref at2.below[0]
+    let at1  = ref at2.below[0]
     let leaf = at1.leaf
     if not leaf
     {
@@ -142,7 +142,7 @@ func returned()->Level7
 func readFromTheResult()->u64
 {
     var gone: Leaf
-    var top = build(ref gone)
+    var top  = build(ref gone)
     let leaf = leafOf(ref top)
     if not leaf
     {
@@ -189,7 +189,7 @@ func readByACall(gone: *Leaf)->u64
 func notEnded()->u64
 {
     var kept: Leaf
-    var top = build(ref kept)
+    var top  = build(ref kept)
     let leaf = leafOf(ref top)
     if not leaf
     {

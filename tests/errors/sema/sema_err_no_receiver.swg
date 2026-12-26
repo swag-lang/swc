@@ -8,7 +8,7 @@ impl List
     func empty()->s32 => 0
     mtd broken()
     {
-        .clearAll()                    // swc-expected-error {{sema_err_no_receiver}}
+        .clearAll()     // swc-expected-error {{sema_err_no_receiver}}
     }
 }
 
@@ -19,7 +19,7 @@ func make()->List => {}
 #test
 {
     var list: List
-    list.clearAll()                    // swc-expected-error {{sema_err_no_receiver}}
-    make().clearAll()                  // swc-expected-error {{sema_err_no_receiver}}
-    discard list.empty()               // swc-expected-error {{sema_err_no_receiver}}
+    list.clearAll()          // swc-expected-error {{sema_err_no_receiver}}
+    make().clearAll()        // swc-expected-error {{sema_err_no_receiver}}
+    discard list.empty()     // swc-expected-error {{sema_err_no_receiver}}
 }

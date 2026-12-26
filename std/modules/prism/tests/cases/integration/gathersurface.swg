@@ -5,11 +5,11 @@ using Core
 // Returns a stage that runs `body` with the push constants of the gather in `push`.
 func gatherStage(body: string)->string
 {
-    const Head   = "#[Swag.Shader(.Compute), Swag.Workgroup(1)]\nfunc checkGather(push: GatherPush)\n{\n"
-    let gather   = swagFile("gathersurface.swg", #include("../../../src/renderer/screenspace/shaders/gathersurface.swg"))
-    let points   = swagFile("gatherpoint.swg", #include("../../../src/renderer/screenspace/shaders/gatherpoint.swg"))
-    let probes   = swagFile("gatherprobe.swg", #include("../../../src/renderer/screenspace/shaders/gatherprobe.swg"))
-    let files    = [SwagCommon, SwagScreenSpace, SwagProbes, probes, points, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, gather]
+    const Head = "#[Swag.Shader(.Compute), Swag.Workgroup(1)]\nfunc checkGather(push: GatherPush)\n{\n"
+    let gather = swagFile("gathersurface.swg", #include("../../../src/renderer/screenspace/shaders/gathersurface.swg"))
+    let points = swagFile("gatherpoint.swg", #include("../../../src/renderer/screenspace/shaders/gatherpoint.swg"))
+    let probes = swagFile("gatherprobe.swg", #include("../../../src/renderer/screenspace/shaders/gatherprobe.swg"))
+    let files  = [SwagCommon, SwagScreenSpace, SwagProbes, probes, points, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, gather]
     return stageOver("checkGather", files, String.join(Head, body, "\n}\n"))
 }
 

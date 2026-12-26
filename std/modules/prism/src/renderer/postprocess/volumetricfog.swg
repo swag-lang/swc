@@ -316,6 +316,7 @@ impl ScreenSpaceLighting
             .fogDispatches[4].bind(#offsetof(Shading.FogLightPush.history), fog.density, .Storage)
             graph.write(marking, fog.density)
         }
+
         graph.read(marking, gbuffer)
         graph.use(marking, gbuffer, .DepthRead)
         graph.read(marking, fog.reach)
@@ -337,8 +338,9 @@ impl ScreenSpaceLighting
     {
         .fogFrame = {}
         let hasCandidates = settings.particleLimit > 0 and particles.count > 0
-        let hasSceneFog = settings.hasMedium(world.fogVolumeCount())
-        if not settings.enabled or (not hasSceneFog and not hasCandidates) or
+        let hasSceneFog   = settings.hasMedium(world.fogVolumeCount())
+        if not settings.enabled or
+           (not hasSceneFog and not hasCandidates) or
            not gbuffer.isValid() or
            not .fogComposePipeline.isValid()
         {
@@ -363,7 +365,7 @@ impl ScreenSpaceLighting
         let volume     = TextureDesc{width: columns, height: rows, depth: slices, dimension: .Texture3D,
                                      format: .Rgba16Float, mipmaps: false, storage: true}
 
-        let grid = ParticleFogGrid{columns, rows, slices, Math.max(nearPlane, far * 0.01), far}
+        let grid    = ParticleFogGrid{columns, rows, slices, Math.max(nearPlane, far * 0.01), far}
         let volumes = try .uploadFogVolumes(device, world, camera, grid, particles, settings.particleLimit)
         if not hasSceneFog and not volumes.particles
         {
@@ -486,10 +488,9 @@ impl ScreenSpaceLighting
 
     // Uploads the fog volumes of `world` that reach the cells of `camera`, in view and up to `far` in
     // front of it, the nearest first, at most [[Prism.MaxFogVolumes]], and returns how many.
-    private mtd uploadFogVolumes(device: IDevice, world: *const RenderWorld, camera: *const CameraFrame, grid: ParticleFogGrid,
-                                 particles: [..] const ParticleVolume, limit: u32)->{scenes, particles: u32, bins: bool} fail
+    private mtd uploadFogVolumes(device: IDevice, world: *const RenderWorld, camera: *const CameraFrame, grid: ParticleFogGrid, particles: [..] const ParticleVolume, limit: u32)->{scenes, particles: u32, bins: bool} fail
     {
-        let far = grid.far
+        let far     = grid.far
         let eye     = camera.view.inverted().transformPoint({0, 0, 0})
         let frustum = Frustum3.fromMatrix(camera.viewProjection)
         var sides   = [frustum.left, frustum.right, frustum.bottom, frustum.top, frustum.near]
@@ -551,7 +552,7 @@ impl ScreenSpaceLighting
         }
 
         let dynamic = .appendParticleFog(camera, grid, particles, limit)
-        let bytes = .fogVolumeTexels.count * #sizeof(Vector4)
+        let bytes   = .fogVolumeTexels.count * #sizeof(Vector4)
         if not bytes
         {
             return {0, 0, false}
@@ -561,7 +562,7 @@ impl ScreenSpaceLighting
         {
             let least    = cast(u64, MaxFogVolumes) * FogVolumeTexels * #sizeof(Vector4)
             let capacity = Math.max(bytes, Math.max(least, .fogVolumeCapacity * 2))
-            let buffer = try device.createBuffer(BufferDesc{size: capacity, usage: .Storage}, [])
+            let buffer   = try device.createBuffer(BufferDesc{size: capacity, usage: .Storage}, [])
             defer #fail device.destroyBuffer(buffer)
             let entry = try device.createBufferDescriptor(buffer, 0, capacity)
             device.destroyDescriptor(.fogVolumeEntry)

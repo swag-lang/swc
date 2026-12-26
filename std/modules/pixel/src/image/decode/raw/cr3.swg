@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Canon CR3 still-image container based on ISO BMFF.
 //! Supported: Canon PRVW and THMB JPEG previews and a full-size, one-sample CRAW/JPEG track.
 //! Excluded: CRX sensor data, movie samples, and RAW development.

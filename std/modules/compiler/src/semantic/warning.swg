@@ -392,7 +392,10 @@ private func findBreak(body: *Body, node: NodeId, name: NameId)->NodeId
     case .ScopedBreakStmt: return name != 0 and body.program.nameOf(body.unit, tree.child(node, Slot.ScopedBreakStmt.Name)) == name ? node : 0
 
     // Theirs do not leave this one.
-    case .InfiniteLoopStmt, .WhileStmt, .WhileVarDecl, .ForStmt, .ForCStyleStmt, .ForeachStmt, .SwitchStmt where name == 0: return 0
+    case .InfiniteLoopStmt, .WhileStmt, .WhileVarDecl,
+         .ForStmt, .ForCStyleStmt, .ForeachStmt, .SwitchStmt where name == 0:
+        return 0
+
     default: break
     }
 

@@ -37,21 +37,20 @@ func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     renderer.settings = cpuRenderSettings()
     expect renderer.upload(ref scene)
     let eager = renderer.meshStreamingStats().residentBytes
     var world: RenderWorld
     world.extract(ref scene)
-    var terrain = expect TerrainStreaming.create(ref renderer, ref world, {0, 0}, 4, 1,
-                                  {regionRadius: 0, maxTiles: 5, requestsPerFrame: 1, geomorphSeconds: 0.25})
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, {0, 0}, 4, 1, {regionRadius: 0, maxTiles: 5, requestsPerFrame: 1, geomorphSeconds: 0.25})
     expect terrain.mount(ref region)
-    let root = ref (unwrap terrain.trees.tryFind(WorldCell{0, 0}.id())).value
-    let mesh = renderer.streamedPrimitivesOf(root.firstMesh)[0]
+    let root      = ref (unwrap terrain.trees.tryFind(WorldCell{0, 0}.id())).value
+    let mesh      = renderer.streamedPrimitivesOf(root.firstMesh)[0]
     let primitive = renderer.meshStreaming!.meshes[mesh].primitive
-    let target = expect gpu.createTarget({width: 16, height: 16})
+    let target    = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
-    let far = OrbitCamera{target: {4, 0, 4}, distance: 45, halfHeight: 100, sceneRadius: 128, pitch: Angle.fromDegrees(89)}
+    let far  = OrbitCamera{target: {4, 0, 4}, distance: 45, halfHeight: 100, sceneRadius: 128, pitch: Angle.fromDegrees(89)}
     var near = far
     near.halfHeight = 5
     near.distance   = 20
@@ -65,8 +64,8 @@ func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector
     })
     let coarseVertices = morphTestVertices(device, renderer.primitives[primitive].vertices)
     let coarsePaint    = morphTestPaint(device, renderer.primitives[primitive].extras)
-    func drive(camera: OrbitCamera, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld,
-               target: TargetHandle, step = 0.0625_f32)->TerrainStreamingStats
+
+    func drive(camera: OrbitCamera, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, target: TargetHandle, step = 0.0625_f32)->TerrainStreamingStats
     {
         let cut = expect terrain.updateView(camera, 16, step)
         expect renderer.render(world, camera, target, {})
@@ -86,36 +85,36 @@ func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector
     let group = ref terrain.morph.groups[0]
     Swag.require(group.share == 0 and not terrain.hasCoverage({0, 0}))
     let first = group.targets[0].grid.primitive
-    let fine = morphTestVertices(device, group.targets[0].base.vertices)[MorphTestSide + 1].position.y
+    let fine  = morphTestVertices(device, group.targets[0].base.vertices)[MorphTestSide + 1].position.y
     let bound = renderer.meshStreamingStats().residentBytes - group.bytes
     for ref child, quadrant in group.targets
     {
-        let part = ref renderer.primitives[child.grid.primitive]
+        let part     = ref renderer.primitives[child.grid.primitive]
         let vertices = morphTestVertices(device, part.vertices)
-        let paint = morphTestPaint(device, part.extras)
+        let paint    = morphTestPaint(device, part.extras)
         let authored = morphTestVertices(device, child.base.vertices)
         for z in MorphTestSide
         {
             for x in MorphTestSide
             {
-                let px = cast(f32, (cast(u32, quadrant) & 1) * MorphTestQuads + x) / 2
-                let pz = cast(f32, (cast(u32, quadrant) >> 1) * MorphTestQuads + z) / 2
-                let ix = Math.min(cast(u32, px), MorphTestQuads - 1)
-                let iz = Math.min(cast(u32, pz), MorphTestQuads - 1)
-                let u  = px - cast(f32, ix)
-                let v  = pz - cast(f32, iz)
-                let a  = iz * MorphTestSide + ix
-                let b  = a + 1
-                let c  = a + MorphTestSide
-                let d  = c + 1
-                let i  = z * MorphTestSide + x
-                let corner = u + v <= 1 ? a : d
-                let w = Math.abs(1 - u - v)
-                let s = u + v <= 1 ? u : 1 - v
-                let t = u + v <= 1 ? v : 1 - u
-                let expectedY = w * coarseVertices[corner].position.y + s * coarseVertices[b].position.y + t * coarseVertices[c].position.y
+                let px             = cast(f32, (cast(u32, quadrant) & 1) * MorphTestQuads + x) / 2
+                let pz             = cast(f32, (cast(u32, quadrant) >> 1) * MorphTestQuads + z) / 2
+                let ix             = Math.min(cast(u32, px), MorphTestQuads - 1)
+                let iz             = Math.min(cast(u32, pz), MorphTestQuads - 1)
+                let u              = px - cast(f32, ix)
+                let v              = pz - cast(f32, iz)
+                let a              = iz * MorphTestSide + ix
+                let b              = a + 1
+                let c              = a + MorphTestSide
+                let d              = c + 1
+                let i              = z * MorphTestSide + x
+                let corner         = u + v <= 1 ? a : d
+                let w              = Math.abs(1 - u - v)
+                let s              = u + v <= 1 ? u : 1 - v
+                let t              = u + v <= 1 ? v : 1 - u
+                let expectedY      = w * coarseVertices[corner].position.y + s * coarseVertices[b].position.y + t * coarseVertices[c].position.y
                 let expectedNormal = coarseVertices[corner].normal * w + coarseVertices[b].normal * s + coarseVertices[c].normal * t
-                let expectedPaint = coarsePaint[corner] * w + coarsePaint[b] * s + coarsePaint[c] * t
+                let expectedPaint  = coarsePaint[corner] * w + coarsePaint[b] * s + coarsePaint[c] * t
                 Swag.require(Math.abs(vertices[i].position.y - expectedY) < 1e-5)
                 Swag.require((vertices[i].normal - expectedNormal).length() < 1e-5)
                 Swag.require((paint[i] - expectedPaint).length() < 1e-5)

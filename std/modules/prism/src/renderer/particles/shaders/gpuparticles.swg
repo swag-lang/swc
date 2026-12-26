@@ -9,11 +9,11 @@ const GpuParticleSpawnRejected = GpuParticleDispatchWord + 3
 const GpuParticleControlWords  = GpuParticleSpawnRejected + 1
 
 // The first four words are the indirect draw; the remaining words describe that draw.
-const GpuParticleDrawLive        = 4_u32
-const GpuParticleDrawSpawnReject = 5_u32
+const GpuParticleDrawLive         = 4_u32
+const GpuParticleDrawSpawnReject  = 5_u32
 const GpuParticleDrawBudgetReject = 6_u32
-const GpuParticleDrawCoverage    = 7_u32
-const GpuParticleDrawWords       = 8_u32
+const GpuParticleDrawCoverage     = 7_u32
+const GpuParticleDrawWords        = 8_u32
 
 // The first three vectors match the sprite draw record. In simulation, effect.zw
 // hold the final radius and remaining lifetime.
@@ -69,7 +69,7 @@ func resetGpuParticlePool(push: GpuParticleReset)
     let counts = writableAt!{u32}(push.counts)
     counts[GpuParticleSurvivors]        = 0
     counts[GpuParticleEmitted]          = 0
-    counts[GpuParticleDispatchWord]    = 0
+    counts[GpuParticleDispatchWord]     = 0
     counts[GpuParticleDispatchWord + 1] = 1
     counts[GpuParticleDispatchWord + 2] = 1
     counts[GpuParticleSpawnRejected]    = 0
@@ -78,10 +78,10 @@ func resetGpuParticlePool(push: GpuParticleReset)
 #[Swag.Shader(.Compute), Swag.Workgroup(GpuParticleGroup)]
 func stepGpuParticles(push: GpuParticleStep)
 {
-    let id = Swag.Gpu.globalInvocationId().x
+    let id       = Swag.Gpu.globalInvocationId().x
     let emitting = push.spawnCount != 0
     let counts   = writableAt!{u32}(push.outputCounts)
-    var base: u32
+    var base:  u32
     var limit: u32
     if emitting
     {
@@ -104,7 +104,7 @@ func stepGpuParticles(push: GpuParticleStep)
         return
     }
 
-    var particle = bufferAt!{GpuParticleState}(push.input)[id]
+    var particle  = bufferAt!{GpuParticleState}(push.input)[id]
     let remaining = particle.effect.w - push.seconds
     if remaining <= 0
     {
@@ -122,15 +122,18 @@ func stepGpuParticles(push: GpuParticleStep)
         let position = particle.sphere.xyz + velocity * push.seconds
         let ratio    = remaining / particle.effect.w
         let radius   = particle.sphere.w * ratio + particle.effect.z * (1 - ratio)
-        if not (Swag.abs(position.x) <= Swag.F32.Max and Swag.abs(position.y) <= Swag.F32.Max and
-                Swag.abs(position.z) <= Swag.F32.Max and radius > 0 and radius <= Swag.F32.Max)
+        if not (Swag.abs(position.x) <= Swag.F32.Max and
+                Swag.abs(position.y) <= Swag.F32.Max and
+                Swag.abs(position.z) <= Swag.F32.Max and
+                radius > 0 and
+                radius <= Swag.F32.Max)
         {
             return
         }
 
         particle.velocity = withAlpha(velocity, 0)
         particle.sphere   = withAlpha(position, radius)
-        particle.color.w *= ratio
+        particle.color.w  *= ratio
         particle.effect.w = remaining
     }
 
@@ -148,10 +151,10 @@ func stepGpuParticles(push: GpuParticleStep)
 func resetGpuParticleDraw(push: GpuParticleCull)
 {
     let args = writableAt!{u32}(push.arguments)
-    args[0] = 0
-    args[1] = 1
-    args[2] = 0
-    args[3] = 0
+    args[0]                           = 0
+    args[1]                           = 1
+    args[2]                           = 0
+    args[3]                           = 0
     args[GpuParticleDrawLive]         = 0
     args[GpuParticleDrawSpawnReject]  = 0
     args[GpuParticleDrawBudgetReject] = 0
@@ -182,20 +185,23 @@ private func visibleGpuParticle(particle: GpuParticleState, m: Columns4x4)->bool
     let y: F32x4 = [m[0].y, m[1].y, m[2].y, m[3].y]
     let z: F32x4 = [m[0].z, m[1].z, m[2].z, m[3].z]
     let w: F32x4 = [m[0].w, m[1].w, m[2].w, m[3].w]
-    return not (particleOutside(w + x, particle.sphere) or particleOutside(w - x, particle.sphere) or
-                particleOutside(w + y, particle.sphere) or particleOutside(w - y, particle.sphere) or
-                particleOutside(w + z, particle.sphere) or particleOutside(w - z, particle.sphere))
+    return not (particleOutside(w + x, particle.sphere) or
+                particleOutside(w - x, particle.sphere) or
+                particleOutside(w + y, particle.sphere) or
+                particleOutside(w - y, particle.sphere) or
+                particleOutside(w + z, particle.sphere) or
+                particleOutside(w - z, particle.sphere))
 }
 
 private func particlePixelCost(sphere: F32x4, view: Columns4x4, size: U32x2)->u32
 {
-    let right  = normalize([view[0].x, view[1].x, view[2].x])
-    let up     = normalize([view[0].y, view[1].y, view[2].y])
-    let center = transform(view, withAlpha(sphere.xyz, 1))
-    let x      = transform(view, withAlpha(right * sphere.w, 0))
-    let y      = transform(view, withAlpha(up * sphere.w, 0))
-    let corners = [center - x - y, center + x - y, center + x + y, center - x + y]
-    var low: F32x2  = [1, 1]
+    let right       = normalize([view[0].x, view[1].x, view[2].x])
+    let up          = normalize([view[0].y, view[1].y, view[2].y])
+    let center      = transform(view, withAlpha(sphere.xyz, 1))
+    let x           = transform(view, withAlpha(right * sphere.w, 0))
+    let y           = transform(view, withAlpha(up * sphere.w, 0))
+    let corners     = [center - x - y, center + x - y, center + x + y, center - x + y]
+    var low:  F32x2 = [1, 1]
     var high: F32x2 = [-1, -1]
     for corner in corners
     {
@@ -265,7 +271,7 @@ func prefixGpuParticleCoverage(push: GpuParticleCull)
 {
     let groups  = bufferAt!{u32}(push.counts)[GpuParticleDispatchWord]
     let scratch = writableAt!{u32}(push.scratch)
-    var sum = 0_u32
+    var sum     = 0_u32
     for group in groups
     {
         let index = 2 * push.capacity + group
@@ -285,7 +291,7 @@ func compactGpuParticles(push: GpuParticleCull)
     }
 
     let particle = bufferAt!{GpuParticleState}(push.state)[id]
-    let args = writableAt!{u32}(push.arguments)
+    let args     = writableAt!{u32}(push.arguments)
     if push.budget != 0
     {
         let costs = bufferAt!{u32}(push.scratch)
@@ -295,7 +301,7 @@ func compactGpuParticles(push: GpuParticleCull)
             return
         }
 
-        let local = costs[id * 2 + 1]
+        let local    = costs[id * 2 + 1]
         let previous = costs[2 * push.capacity + id / GpuParticleGroup]
         if cost > push.budget or local > push.budget - cost or previous > push.budget - cost - local
         {

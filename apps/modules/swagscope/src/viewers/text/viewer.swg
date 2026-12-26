@@ -1396,7 +1396,7 @@ impl Panel
             defer .repositioning = false
             let oldPosition = .editor.scrollPosition()
             var anchored: f32
-            var keeps = false
+            var keeps       = false
             if .read.replace
             {
                 keeps = .read.encoding == .displayedEncoding and
@@ -1968,6 +1968,7 @@ impl Panel
                     .bytesRead - .residentStart >= Viewer.ResidentWindowSize and
                     newPosition.y > oldPosition.y and
                     newPosition.y + viewport.height * Viewer.StreamLookAhead > residentEnd
+
         // Only a side that has more of the file can be left. The viewport is measured with the
         // margins of the editor, so at the end of the file it reaches past the last line.
         let outside = (.residentStart > .contentStart and newPosition.y < .residentOffsetY) or

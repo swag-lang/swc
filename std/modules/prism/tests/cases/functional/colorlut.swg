@@ -64,8 +64,8 @@ const Look = """
         Swag.require(Math.abs(corner.y - strength) < 1e-5)
         Swag.require(Math.abs(corner.z - (1 - strength)) < 1e-5)
         let interior = pixels[Side + 1]
-        let red   = 1.055_f32 * Math.pow(0.25_f32, 1.0 / 2.4) - 0.055
-        let green = 1.055_f32 * Math.pow(0.125_f32, 1.0 / 2.4) - 0.055
+        let red      = 1.055_f32 * Math.pow(0.25_f32, 1.0 / 2.4) - 0.055
+        let green    = 1.055_f32 * Math.pow(0.125_f32, 1.0 / 2.4) - 0.055
         Swag.require(Math.abs(interior.x - (red + (1 - red) * strength)) < 1e-4)
         Swag.require(Math.abs(interior.y - (green + (1 - 2 * green) * strength)) < 1e-4)
         Swag.require(Math.abs(interior.z - (1 + (red - 1) * strength)) < 1e-4)

@@ -404,6 +404,7 @@ private impl Renderer
             {
                 try system.validateDevice(.device)
             }
+
             try ParticleTrailStrip.validateAll(request.particleTrails)
             try ParticleVolume.validateAll(request.particleVolumes)
 
@@ -468,8 +469,11 @@ private impl Renderer
     {
         let eligible = request.settings.shadows.enabled and
                        not request.settings.shadows.virtual.enabled and
-                       not .imageStreaming and not .meshStreaming and not .meshLevels.count and
-                       not request.textures.count and not .thinShadows
+                       not .imageStreaming and
+                       not .meshStreaming and
+                       not .meshLevels.count and
+                       not request.textures.count and
+                       not .thinShadows
         .shadows.retainStaticWorld(world, eligible)
     }
 

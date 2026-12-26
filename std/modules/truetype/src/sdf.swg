@@ -184,7 +184,7 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
                 let distances = closestRowDistances(candidates, samples, sampleY)
                 for lane in 2
                 {
-                    winding   += windingChanges[px + lane]
+                    winding        += windingChanges[px + lane]
                     pixels[target] = distanceByte(winding ? distances[lane] : -distances[lane], scale)
                     target         += 1
                 }
@@ -196,7 +196,7 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
             {
                 let sampleX  = left + cast(f64, px) + 0.5
                 let distance = closestRowDistances(candidates, Math.Simd.splat(sampleX), sampleY)[0]
-                winding   += windingChanges[px]
+                winding        += windingChanges[px]
                 pixels[target] = distanceByte(winding ? distance : -distance, scale)
                 target         += 1
             }

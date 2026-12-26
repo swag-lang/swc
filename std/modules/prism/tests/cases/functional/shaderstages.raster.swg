@@ -308,8 +308,8 @@ private func rasterize(scene: *const RasterScene, kind, bucketDispatch, smallPix
     var tail, dispatch: Array!{u32}
     scene.startTail(ref tail, ref dispatch, bucketDispatch == 2, kind)
     var trial = rasterTrial(scene, tail.toSlice(), dispatch.toSlice())
-                    (1 << cast(u32, RasterBuffer.Tail)) |
-                    (1 << cast(u32, RasterBuffer.Counters))
+    (1 << cast(u32, RasterBuffer.Tail)) |
+    (1 << cast(u32, RasterBuffer.Counters))
 
     let index = kind == 0 ? 1_u32 : 3
     let count = bucketDispatch == 0 ? cast(u32, scene.chunks.count) : dispatch[kind * 4]
@@ -516,8 +516,8 @@ private func rasterize(scene: *const RasterScene, kind, bucketDispatch, smallPix
     Swag.require(count > 300 and count * 2 <= Capacity)
     for index in 2_u32
     {
-        var trial  = rasterTrial(ref scene, tail.toSlice(), dispatch.toSlice())
-        let push = Shading.VisibilityTailPush{culledIds: Draws, buckets: Buckets, bucketChunk: first, entries: 4 + 2 * scene.draws[Draws + 1].capacity, capacity: Capacity}
+        var trial = rasterTrial(ref scene, tail.toSlice(), dispatch.toSlice())
+        let push  = Shading.VisibilityTailPush{culledIds: Draws, buckets: Buckets, bucketChunk: first, entries: 4 + 2 * scene.draws[Draws + 1].capacity, capacity: Capacity}
         trial.draw!{Shading.VisibilityTailPush}({desc: VisibilityRaster.tailDesc(index), vertices: count * 3, width: Width, height: Height}, push, func(push: *Shading.VisibilityTailPush, tables: [..] const u32)
         {
             push.frame         = tables[cast(u32, RasterBuffer.Frame)]

@@ -40,7 +40,27 @@ func layeredPlate(files: *DocumentFiles)->Scene
     scene.materials.add(left)
     scene.materials.add(right)
     let plate = ref scene.meshes[0].primitives[0]
-    plate.colors.add([Vector4{1, 0, 0, 0}, {0, 0, 0, 1}, {0, 0, 0, 1}, {1, 0, 0, 0}])
+    plate.positions.clear()
+    plate.normals.clear()
+    plate.texCoordSets[0].clear()
+    plate.indices.clear()
+    let columns: [4] f32 = [-1, -0.46, 0.46, 1]
+    for x, column in columns
+    {
+        let u = (x + 1) * 0.5
+        let w = column < 2 ? Vector4{1, 0, 0, 0} : Vector4{0, 0, 0, 1}
+        plate.positions.add([Vector3{x, -1, 0}, {x, 1, 0}])
+        plate.normals.add([Vector3.UnitZ, Vector3.UnitZ])
+        plate.texCoordSets[0].add([Vector2{u, 1}, {u, 0}])
+        plate.colors.add([w, w])
+        if column < 3
+        {
+            let start = cast(u32, column * 2)
+            let indices: [6] u32 = [start, start + 2, start + 3, start, start + 3, start + 1]
+            plate.indices.add(indices)
+        }
+    }
+
     discard plate.generateTangents()
     return scene
 }

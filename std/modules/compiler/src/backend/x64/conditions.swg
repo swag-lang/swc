@@ -117,7 +117,13 @@ private impl Emitter
         }
         else
         {
-            let right = .second(inst)
+            var right = .second(inst)
+            left = .kept(left, inst.a)
+            if left.reg != NoReg and not (inst.flags & .MemB)
+            {
+                right = .kept(right, inst.b)
+            }
+
             if left.reg == NoReg and right.reg != NoReg
             {
                 .asm.compareStore(size, left.mem, right.reg)

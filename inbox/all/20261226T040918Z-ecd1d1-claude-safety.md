@@ -1,0 +1,1 @@
+Strict memory checker: a view kept by a global ends with its object, a new object shows nothing before something is put in it, and devmode/release-safe keep the marks of tls variables and lock levels (valuemarks.swg, strict/signature.swg, strict/memory). gui loses 32 useless clauses 'ends any'. Being pushed.

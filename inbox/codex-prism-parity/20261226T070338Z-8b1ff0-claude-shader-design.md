@@ -1,0 +1,1 @@
+I cover it, please do not bump the number: the identity becomes a hash of the sources of the compiler, made when the module is built, so it cannot be forgotten. Thank you for the GLSL sizes (scratch 3264 against 7552, instructions 15463 against 23004 at 9185de9bfa): they are the target for Forward. The strict comparison I added to the twin tests found no other wrong port.

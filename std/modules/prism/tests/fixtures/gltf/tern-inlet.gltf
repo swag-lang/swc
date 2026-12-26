@@ -1065,6 +1065,7 @@
         "cellSize": 0.3,
         "drag": 0.025,
         "foamLifetime": 7.5,
+        "dryingTime": 8.0,
         "west": {
           "open": true
         },
@@ -1092,6 +1093,11 @@
         "halfWidth": 3.65,
         "searchRadius": 3.8
       },
+      "wettable": [
+        "Shell sand, slate and dune grasses",
+        "Stratified and salt-weathered greywacke",
+        "Tidal shale"
+      ],
       "bathymetry": [
         "Beach, seabed and winding river channel",
         "Weathered headland and raised beach cobbles",

@@ -474,11 +474,12 @@ it, so discuss the contract before the code.
 - `latchcopier.swg`, in the backend, writes the end of a turn a second time before a loop with a filter: a turn that stops
   early takes one jump and not two. The vectorizer and the passes that copy the turns of a loop want a single test, so this
   comes after them.
-- `vectorizer.swg` keeps in the frame the numbers from before a loop that find no register, and the operations read them there.
+- `vectorregisters.swg` keeps in the frame the numbers from before a loop that find no register, and the operations read them there.
   Those that save the most reads get the registers that are left.
 - `vectorizer.swg` also takes the loops whose counter or arrays go down, with the vectors in the order of the memory. A load at
   an address that stays the same fills a vector when the loop writes elsewhere. Whether two arrays touch is known from their
-  variables, or tested before the loop: pair by pair, or group by group when there would be too many tests.
+  variables, or tested before the loop: pair by pair, or group by group when there would be too many tests
+  (`vectoroverlaps.swg`).
 - `multipletester.swg` tells whether a number is a multiple of a constant with one product and a comparison, without its
   remainder.
 - `signflipper.swg` replaces a branch between a number and its opposite by an exclusive or, when one bit of an integer tells

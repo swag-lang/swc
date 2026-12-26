@@ -1217,55 +1217,16 @@ private func skipSpaces(from: [*] const u8, flags: *TokenFlags)->[*] const u8
     }
 }
 
-// Counts the byte edits that turn `left` into the reserved word `right`.
-private func editDistance(left, right: string)->u32
-{
-    var previous, current: [KeywordTable.MaxLength + 1] u32
-    for i in right.count + 1
-    {
-        previous[i] = cast(u32, i)
-    }
-
-    for i in left.count
-    {
-        current[0] = cast(u32, i + 1)
-        for j in right.count
-        {
-            let replaced = previous[j] + (left[i] == right[j] ? 0_u32 : 1)
-            current[j + 1] = Math.min(Math.min(previous[j + 1] + 1, current[j] + 1), replaced)
-        }
-
-        swap(ref previous, ref current)
-    }
-
-    return previous[right.count]
-}
-
 // Returns the compiler word nearest to `word`, or an empty string when none is near enough.
 private func findClosestCompilerWord(word: string)->string
 {
-    // Compiler words are short: a loose suggestion is worse than none.
-    const MaxDistance = 3_u32
-    if word.count > KeywordTable.MaxLength + MaxDistance
-    {
-        return ""
-    }
-
-    var best         = ""
-    var bestDistance = Swag.U32.Max
+    var search = NameSearch{text: word}
     for kind in TokenKind where kind.isCompiler() and kind != .SharpIdentifier and not kind.isCompilerUniq()
     {
-        let distance = editDistance(word, kind.spelling())
-        if distance < bestDistance
-        {
-            bestDistance = distance
-            best         = kind.spelling()
-        }
+        search.add(kind.spelling())
     }
 
-    let length  = Math.max(word.count, best.count)
-    let allowed = length <= 5 ? 1_u32 : length <= 8 ? 2 : MaxDistance
-    return bestDistance <= allowed ? best : ""
+    return search.result()
 }
 
 // Tells what the condition of a `#global if` is worth before the source is parsed.

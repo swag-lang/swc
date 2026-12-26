@@ -1,6 +1,5 @@
 #global public
 #global namespace Threading
-#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // How long [[waitUntil]] lets a condition stay false before it reports a hang.
 //

@@ -88,7 +88,7 @@ private impl ConstantReader
                 return {.Bool, 1 - value.number}
             }
 
-            return value.kind == .Integer and sign == "-" ? Constant{.Integer, 0 - #wrap value.number} : {}
+            return value.kind == .Integer and sign == "-" ? exactly(widen(value.number).negated()) : {}
 
         case .LogicalExpr:
             let left  = .read(file, place, Semantic.child(tree, node, Slot.LogicalExpr.Left))
@@ -224,16 +224,16 @@ private impl ConstantReader
 
 private func readNumber(text: string)->Constant
 {
-    let digits = text.count > 2 and text[0] == '0' ? cut(text, 2) : text
-    let base   = digits.count == text.count ? 10_s64 : text[1] | 0x20 == 'x' ? 16 : 2
-    var value: s64
-    for c in digits where c != '_'
-    {
-        let digit = isDigit(c) ? c - '0' : (c | 0x20) - #wrap 'a' + #wrap 10
-        value = value * #wrap base + #wrap cast(s64, digit)
-    }
+    var value: Semantic.WideInteger
+    return Semantic.parseInteger(text, ref value) ? exactly(value) : {}
+}
 
-    return {.Integer, value}
+private func widen(number: s64)->Semantic.WideInteger => Semantic.WideInteger.fromBits(cast #bit(u64, number), true)
+
+// Returns a constant with this value, or nothing known when 64 bits do not hold it.
+private func exactly(value: Semantic.WideInteger)->Constant
+{
+    return value.fits(.S64) ? Constant{.Integer, cast #bit(s64, value.toBits())} : {}
 }
 
 private func compareConstants(sign: string, left, right: Constant)->Constant
@@ -263,18 +263,19 @@ private func combineConstants(sign: string, left, right: Constant)->Constant
         return {}
     }
 
-    let a = left.number
-    let b = right.number
+    let a    = left.number
+    let b    = right.number
+    var wide = widen(a)
     switch sign
     {
-    case "+":  return {.Integer, a + #wrap b}
-    case "-":  return {.Integer, a - #wrap b}
-    case "*":  return {.Integer, a * #wrap b}
+    case "+":  return wide.add(widen(b)) ? exactly(wide) : {}
+    case "-":  return wide.add(widen(b).negated()) ? exactly(wide) : {}
+    case "*":  return wide.multiply(widen(b)) ? exactly(wide) : {}
     case "/":  return b > 0 ? Constant{.Integer, a / b} : {}
     case "%":  return b > 0 ? Constant{.Integer, a % b} : {}
     case "|":  return {.Integer, a | b}
     case "&":  return {.Integer, a & b}
-    case "<<": return 0 <= b and b < 63 ? Constant{.Integer, cast #bit(s64, cast #bit(u64, a) << cast(u32, b))} : {}
+    case "<<": return 0 <= b and b < 63 and wide.shiftLeft(cast(u64, b)) ? exactly(wide) : {}
     case ">>": return 0 <= b and b < 63 ? Constant{.Integer, a >> cast(u32, b)} : {}
     default:   return {}
     }

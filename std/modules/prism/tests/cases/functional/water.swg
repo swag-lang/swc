@@ -1,0 +1,143 @@
+#global private
+
+using Core, Core.Math
+
+const WaterWidth  = 72_u32
+const WaterHeight = 48_u32
+
+func waterTestBeach()->Scene
+{
+    var floor = primitiveOf(0)
+    addQuad(ref floor, {-10, 0.6, -4}, {0, -2.4, 16}, {20, 0, 0})
+    var post = primitiveOf(1)
+    addQuad(ref post, {-0.42, -0.5, 2.7}, {0.84, 0, 0}, {0, 2.3, 0})
+    var parts: Array!{Primitive}
+    parts.add(#move floor)
+    parts.add(#move post)
+
+    var result: Scene
+    result.materials.add(Material{baseColor: {0.56, 0.38, 0.21, 1}, unlit: true})
+    result.materials.add(Material{baseColor: {0.92, 0.006, 0.004, 1}, unlit: true})
+    placeMesh(ref result, #move parts)
+    return result
+}
+
+func waterTestFrames(language: ShaderLanguage)->[4] Pixel.Image
+{
+    let device = expect openCpuTestDevice(language: language)
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 16, brdfTableSamples: 16})
+    var scene        = waterTestBeach()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let target = expect gpu.createTarget({width: WaterWidth, height: WaterHeight})
+    defer gpu.destroyTarget(target)
+    let camera   = OrbitCamera{target: {0, -0.3, 2.1}, pitch: Angle.fromDegrees(27), distance: 9, sceneRadius: 16}
+    let settings = cpuRenderSettings()
+    var views: [1] RenderView = [{view: renderer.createView(), camera: camera, target: target, settings: settings, background: {0.32, 0.48, 0.7, 1}}]
+
+    var result: #returntype
+    expect renderer.renderViews(ref world, views)
+    Swag.require(livePasses(ref renderer, "water scene capture") == 0)
+    Swag.require(livePasses(ref renderer, "water surface") == 0)
+    result[0] = expect gpu.readTarget(target)
+
+    var bodies: [1] WaterSurface = [{halfSize: {8, 8}, current: {1.5, 0.2}, waveHeight: 0.22, wavelength: 7,
+                                     shore: {slope: 0.15, offshore: {0, 1}, runup: 0.19}}]
+    views[0].waterBodies = bodies
+    expect renderer.renderViews(ref world, views)
+    Swag.require(livePasses(ref renderer, "water scene capture") == 1)
+    Swag.require(livePasses(ref renderer, "water surface") == 1)
+    result[1] = expect gpu.readTarget(target)
+
+    views[0].waterTime = 1.65
+    expect renderer.renderViews(ref world, views)
+    result[2] = expect gpu.readTarget(target)
+
+    bodies[0].geometry        = .Ocean
+    views[0].settings.samples = 4
+    expect renderer.renderViews(ref world, views)
+    Swag.require(renderer.water.capture[1].isValid())
+    Swag.require(livePasses(ref renderer, "water FFT rows") == 1 and livePasses(ref renderer, "water FFT columns") == 1)
+    Swag.require(livePasses(ref renderer, "water surface") == 1)
+    result[3] = expect gpu.readTarget(target)
+    return result
+}
+
+func waterPixelDelta(a, b: Pixel.Color)->s32
+{
+    return Math.max(Math.abs(cast(s32, a.r) - b.r),
+                    Math.max(Math.abs(cast(s32, a.g) - b.g), Math.abs(cast(s32, a.b) - b.b)))
+}
+
+#test
+{
+    let glsl       = waterTestFrames(.Glsl)
+    let swag       = waterTestFrames(.Swag)
+    var waterPixels, animatedPixels, retainedPost = 0_u32
+    var changedOcean, outsideTolerance = 0_u32
+    var totalDelta = 0_u64
+    for y in WaterHeight
+    {
+        for x in WaterWidth
+        {
+            let dry   = glsl[0].pixelColor(x, y)
+            let river = glsl[1].pixelColor(x, y)
+            let later = glsl[2].pixelColor(x, y)
+            let ocean = glsl[3].pixelColor(x, y)
+            waterPixels    += waterPixelDelta(dry, river) > 8 ? 1 : 0
+            animatedPixels += waterPixelDelta(river, later) > 6 ? 1 : 0
+            changedOcean   += waterPixelDelta(dry, ocean) > 8 ? 1 : 0
+            if dry.r > 150 and dry.g < 30 and dry.b < 30 and waterPixelDelta(dry, river) <= 1
+            {
+                retainedPost += 1
+            }
+
+            for frame in 1 until glsl.count
+            {
+                let delta = waterPixelDelta(glsl[frame].pixelColor(x, y), swag[frame].pixelColor(x, y))
+                totalDelta       += cast(u32, delta)
+                outsideTolerance += delta > 4 ? 1 : 0
+            }
+        }
+    }
+
+    Swag.require(waterPixels > 500 and animatedPixels > 55 and changedOcean > 500)
+    Swag.require(retainedPost > 30)
+    Swag.require(outsideTolerance < 64 and totalDelta < 3800)
+}
+
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene           = waterTestBeach()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var water: [1] WaterSurface = [{halfSize: {0, 8}}]
+    var views: [1] RenderView   = [{view: renderer.createView(), camera: camera, target: target, waterBodies: water}]
+    requireError(try renderer.renderViews(ref world, views), Errors.BadParameterError)
+    water[0].halfSize  = {4, 4}
+    views[0].waterTime = Swag.F64.Inf
+    requireError(try renderer.renderViews(ref world, views), Errors.BadParameterError)
+    Swag.require(renderer.frames.frameCount() == 0 and not renderer.water.indexBuffer.isValid())
+}
+
+// The inlet fixture has a sloping seabed and banks on both sides of the water plane.
+#test
+{
+    var coast  = expect Scene.load(testFixturePath("tern-inlet.gltf"))
+    let bounds = coast.bounds()
+    Swag.require(coast.triangleCount() > 70000 and coast.meshes.count >= 8)
+    Swag.require(bounds.min.y < -2 and bounds.max.y > 2 and bounds.min.z < -25 and bounds.max.z > 25)
+}

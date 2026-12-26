@@ -473,9 +473,10 @@ private func isBetter(body: *Body, site: *CallSite, index, best: u32)->bool
 
 private func commutes(program: *Program, index: u32, given: Operand)->bool
 {
-    let attributes = program.function(index).attributes
+    let attributes = ref program.function(index).attributes
+    let commutes   = program.rareOf(attributes).commutes
     return attributes.flags & .Commutative and
-           (attributes.commutes == 0 or attributes.commutes & (1_u32 << cast(u32, given.bits)) != 0)
+           (commutes == 0 or commutes & (1_u32 << cast(u32, given.bits)) != 0)
 }
 
 // Calls the function chosen for an operator, or reports that none accepts the arguments.

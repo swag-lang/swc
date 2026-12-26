@@ -293,7 +293,7 @@ func lowerFunction(program: *Program, index: u32)
         return
     }
 
-    if info.attributes.foreign != 0
+    if program.rareOf(ref info.attributes).foreign != 0
     {
         lowerImported(program, index)
         return

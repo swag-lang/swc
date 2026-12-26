@@ -203,7 +203,7 @@ func isNative(program: *const Program, index: u32)->bool
 {
     let info = ref program.functions[index]
     return info.kind == .Foreign
-           ? program.origins[info.attributes.foreign - 1].convention == .C
+           ? program.origins[program.rareOf(ref info.attributes).foreign - 1].convention == .C
            : info.attributes.flags & .Native != .Zero
 }
 
@@ -219,7 +219,7 @@ func conventionOf(program: *const Program, index: u32)->TypeFlags
 func checkForeignVectors(program: *Program, index: u32)
 {
     let info = deref program.function(index)
-    if info.kind != .Foreign or program.origins[info.attributes.foreign - 1].convention == .Swag
+    if info.kind != .Foreign or program.origins[program.rareOf(ref info.attributes).foreign - 1].convention == .Swag
     {
         return
     }
@@ -693,7 +693,7 @@ private func windowsHostFor(body: *Body, arguments: [..] const IrValue, type: Ir
 private func loadsLibrary(program: *const Program, function: u32)->bool
 {
     let info   = ref program.functions[function]
-    let symbol = program.origins[info.attributes.foreign - 1].symbol
+    let symbol = program.origins[program.rareOf(ref info.attributes).foreign - 1].symbol
     let name   = program.names.get(symbol != 0 ? symbol : program.symbols[info.symbol].name)
     return Slice.contains(["dlopen", "LoadLibraryA", "LoadLibraryW", "LoadLibraryExA", "LoadLibraryExW"], name)
 }
@@ -764,7 +764,7 @@ func addHost(program: *Program, function: u32, params: Array!{IrType}, type: IrT
     }
 
     let info   = deref program.function(function)
-    let origin = program.origins[info.attributes.foreign - 1]
+    let origin = program.origins[program.rareOf(ref info.attributes).foreign - 1]
     let symbol = origin.symbol != 0 ? origin.symbol : program.symbols[info.symbol].name
     let place  = cast(u32, program.module.hosts.count)
     var host   = IrHostFunction{

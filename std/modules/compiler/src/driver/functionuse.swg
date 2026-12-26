@@ -41,20 +41,8 @@ impl FunctionUse
             return
         }
 
-        const SumSize = 8_u64
-        if bytes.count < SumSize
-        {
-            return
-        }
-
-        let content = bytes.toSlice()[0 until bytes.count - SumSize]
-        if Hash.xxHash64(content) != deref cast(*const u64, bytes.storage() + content.count)
-        {
-            return
-        }
-
-        var reader = CacheReader{bytes: content}
-        if reader.text() != .key
+        var reader = CacheReader{}
+        if not reader.open(bytes.toSlice()) or reader.text() != .key
         {
             return
         }
@@ -131,8 +119,7 @@ impl FunctionUse
             writer.items(ref keys)
         }
 
-        writer.value(Hash.xxHash64(writer.bytes.toSlice()))
-        writeCached(.path, writer.bytes.toSlice())
+        writer.save(.path)
     }
 
     // Forgets the file, which leads to a program that does not work.

@@ -1,3 +1,3 @@
-updated: 20261226T065148Z
-doing: Speed of generated code: pixels at 32-bit indices, vectors carried by loops, then bitboards; benchmark report
-files: backend/x64/{body,packer}.swg, ir/optimizer/{indexsimplifier,lanepacker,dataplacer,datalinks}.swg, bench/codegen-benchmark
+updated: 20261226T071927Z
+doing: Speed of generated code: 2bb448baf pushed; next: conversions between integers and floats in packs (std.compiler.125)
+files: ir/optimizer/lanepacker.swg, ir/irvector, backend/x64/packed.swg

@@ -323,6 +323,7 @@ struct ReleaseAnalyzer
 {
     findings: Array!{ReleaseFinding}     // Mistakes of the last function
     summary:  ReleaseSummary             // What it does for its callers
+    asksUses: bool     // The analysis depends on what the whole module does with its variables
 
     private
     {
@@ -382,6 +383,7 @@ impl ReleaseAnalyzer
         .marks     = marks
         .summaries = summaries
         .lost      = lost
+        .asksUses  = false
         .prepare()
         for MaxVisits
         {
@@ -948,9 +950,13 @@ private impl ReleaseAnalyzer
         for ref word in .now.words where word.name == GlobalName and not word.value.isLoose
         {
             let known = word.value.name < NumberName + 1 ? null : .now.stateOf(word.value.name)
-            if known != null and
-               known.state == .Released and
-               (unwrap .uses).isLeftBy(unwrap .module, function, word.offset)
+            if known == null or known.state != .Released
+            {
+                continue
+            }
+
+            .asksUses = true
+            if (unwrap .uses).isLeftBy(unwrap .module, function, word.offset)
             {
                 kept.add(word)
             }

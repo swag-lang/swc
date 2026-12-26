@@ -26,23 +26,94 @@ impl BorrowAnalyzer
     // that it receives often decides the path: it is a constant, or the first word of the table of an interface.
     mtd viewedBy(target: u32)->PlaceSet
     {
-        const MaxBlocks = 32
-        let function = ref (unwrap .module).functions[target]
-        var values: Array!{ViewerValue}
-        values.resize(function.values.count)
-        if function.paramCount < 2 or .given.count < 2 or function.code.isEmpty()
+        if .given.count < 2
         {
             return NoPlace
         }
 
-        values[0] = {.Subject, 0}
-        let type = .descriptionAt(.given[1])
-        if type == Swag.U64.Max
+        let query = ViewQuery{target, .descriptionAt(.given[1])}
+        if .table.keepsRead
         {
-            return .viewedByAny(function, ref values)
+            .table.queries.add(query)
         }
 
-        values[1] = {.Data, type}
+        var offsets: Array!{u64}
+        if not query.answer(unwrap .module, unwrap .summaries, ref offsets)
+        {
+            return NoPlace
+        }
+
+        var result = NoPlace
+        for offset in offsets
+        {
+            result = .table.join(result, .table.moved(.given[0], offset))
+        }
+
+        return offsets.isEmpty() ? NullPlace : result
+    }
+
+    // Returns where the description of a type is in the data, or `Swag.U64.Max`.
+    private mtd descriptionAt(set: PlaceSet)->u64
+    {
+        let summaries = unwrap .summaries
+        let places    = .table.placesOf(set)
+        if places.count != 1 or places[0].stride != 0
+        {
+            return Swag.U64.Max
+        }
+
+        let region = ref .table.regions[places[0].region]
+        if region.kind == .Global
+        {
+            return .table.isVariable(places[0].offset) ? Swag.U64.Max : places[0].offset
+        }
+
+        let isConstant = region.kind == .Content and
+                         region.parent == GlobalRegion and
+                         region.stride == 0 and
+                         places[0].offset == 0 and
+                         not .table.isVariable(region.offset)
+        if not isConstant
+        {
+            return Swag.U64.Max
+        }
+
+        .table.noteRead(region.offset)
+        return summaries.targetAt(region.offset)
+    }
+}
+
+// Asks what a function that looks for a value of a type gives for one whose type is known, or not.
+struct ViewQuery
+{
+    viewer: u32
+    type:   u64     // Where the description of this type is in the data, or `Swag.U64.Max`
+}
+
+impl ViewQuery
+{
+    // Finds how far what the function returns can be from the value, nothing being for null.
+    //
+    // Returns false when its path is not a plain one.
+    mtd const answer(module: *const IrModule, summaries: *const BorrowSummaries, offsets: *Array!{u64})->bool
+    {
+        const MaxBlocks = 32
+        let function = ref module.functions[.viewer]
+        var values: Array!{ViewerValue}
+        values.resize(function.values.count)
+        if function.paramCount < 2 or function.code.isEmpty()
+        {
+            return false
+        }
+
+        values[0] = {.Subject, 0}
+        if .type == Swag.U64.Max
+        {
+            answerAny(function, ref values, offsets)
+            return not offsets.isEmpty()
+        }
+
+        values[1] = {.Data, .type}
         var block: u32
         for MaxBlocks
         {
@@ -52,11 +123,11 @@ impl BorrowAnalyzer
                 let inst = ref function.code[i]
                 if writesValue(inst)
                 {
-                    values[inst.dst] = inst.op == .Load ? .loadedBy(inst, values[inst.a]) : valueOf(inst, values.toSlice())
+                    values[inst.dst] = inst.op == .Load ? loadedBy(module, summaries, inst, values[inst.a]) : valueOf(inst, values.toSlice())
                 }
                 else if inst.op != .Nop
                 {
-                    return NoPlace
+                    return false
                 }
             }
 
@@ -71,95 +142,69 @@ impl BorrowAnalyzer
                 let test = values[last.dst]
                 if test.kind != .Number
                 {
-                    return NoPlace
+                    return false
                 }
 
                 block = test.number != 0 ? next.first : next.second
 
             case .Return:
                 let result = values[last.a]
-                return result.kind == .Subject
-                       ? .table.moved(.given[0], result.number)
-                       : result.kind == .Number and result.number == 0
-                       ? NullPlace
-                       : NoPlace
+                if result.kind == .Subject
+                {
+                    offsets.add(result.number)
+                }
+
+                return result.kind == .Subject or result.kind == .Number and result.number == 0
 
             default:
-                return NoPlace
+                return false
             }
         }
 
-        return NoPlace
+        return false
     }
+}
 
-    // Returns the parts of the value that the function can give when the type is not known. What the object of an
-    // interface holds is not among them.
-    private mtd viewedByAny(function: *const IrFunction, values: *Array!{ViewerValue})->PlaceSet
+// Lists the parts of the value that the function can give when the type is not known. What the object of an interface
+// holds is not among them.
+private func answerAny(function: *const IrFunction, values: *Array!{ViewerValue}, offsets: *Array!{u64})
+{
+    for ref inst in function.code
     {
-        var result = NoPlace
-        for ref inst in function.code
+        if inst.op == .Return and values[inst.a].kind == .Subject
         {
-            if inst.op == .Return and values[inst.a].kind == .Subject
-            {
-                result = .table.join(result, .table.moved(.given[0], values[inst.a].number))
-            }
-            else if writesValue(inst)
-            {
-                values[inst.dst] = valueOf(inst, values.toSlice())
-            }
+            offsets.add(values[inst.a].number)
         }
-
-        return result
+        else if writesValue(inst)
+        {
+            values[inst.dst] = valueOf(inst, values.toSlice())
+        }
     }
+}
 
-    // Returns a number that a load reads in the description of a type.
-    private mtd const loadedBy(inst: *const IrInst, address: ViewerValue)->ViewerValue
+// Returns a number that a load reads in the description of a type.
+private func loadedBy(module: *const IrModule, summaries: *const BorrowSummaries, inst: *const IrInst, address: ViewerValue)->ViewerValue
+{
+    let data   = ref module.data
+    let size   = cast(u64, sizeOf(inst.type))
+    let offset = address.number + #wrap inst.imm
+    if address.kind != .Data or
+       size > 4 or
+       offset >= data.count or
+       size > data.count - offset or
+       summaries.isVariable(offset)
     {
-        let data   = ref (unwrap .module).data
-        let size   = cast(u64, sizeOf(inst.type))
-        let offset = address.number + #wrap inst.imm
-        if address.kind != .Data or
-           size > 4 or
-           offset >= data.count or
-           size > data.count - offset or
-           (unwrap .summaries).isVariable(offset)
-        {
-            // An address takes eight bytes, and is not written in the data yet.
-            return {}
-        }
-
-        var number: u64
-        for i in size
-        {
-            number |= cast(u64, data[offset + i]) << cast(u32, i * 8)
-        }
-
-        return {.Number, number}
+        // An address takes eight bytes, and is not written in the data yet.
+        return {}
     }
 
-    // Returns where the description of a type is in the data, or `Swag.U64.Max`.
-    private mtd const descriptionAt(set: PlaceSet)->u64
+    var number: u64
+    for i in size
     {
-        let summaries = unwrap .summaries
-        let places    = .table.placesOf(set)
-        if places.count != 1 or places[0].stride != 0
-        {
-            return Swag.U64.Max
-        }
-
-        let region = ref .table.regions[places[0].region]
-        if region.kind == .Global
-        {
-            return summaries.isVariable(places[0].offset) ? Swag.U64.Max : places[0].offset
-        }
-
-        let isConstant = region.kind == .Content and
-                         region.parent == GlobalRegion and
-                         region.stride == 0 and
-                         places[0].offset == 0 and
-                         not summaries.isVariable(region.offset)
-        return isConstant ? summaries.targetAt(region.offset) : Swag.U64.Max
+        number |= cast(u64, data[offset + i]) << cast(u32, i * 8)
     }
+
+    return {.Number, number}
 }
 
 private func valueOf(inst: *const IrInst, values: [..] const ViewerValue)->ViewerValue

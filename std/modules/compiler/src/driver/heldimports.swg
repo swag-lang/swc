@@ -4,7 +4,7 @@
 using Core
 
 // Changes when what is kept has another form that the compiler itself does not tell.
-private const HeldVersion = 1_u32
+private const HeldVersion = 2_u32
 
 // Bytes that what is kept for every module can take together.
 private const HeldLimit = 0x1_8000_0000_u64
@@ -265,6 +265,11 @@ private impl HeldImports
             content.included.add({path, stampOfFile(path.toString())})
         }
 
+        if not options.skipsValues
+        {
+            Semantic.judgeImports(ref content.lowering.program, options.workers, previous)
+        }
+
         context.allocator = previous
         memory.close()
         .memory = memory
@@ -332,7 +337,7 @@ private impl HeldImports
         writer.value(.state)
         writer.value(.isBarred)
         writer.value(.names)
-        for list in [ref use.functions, ref use.symbols]
+        for list in [ref use.functions, ref use.symbols, ref use.drops, ref use.starts]
         {
             writer.value(list.count)
             for key in deref list
@@ -355,7 +360,7 @@ private impl HeldImports
 
         .isBarred = reader.value!{bool}()
         .names    = reader.value!{HeldNames}()
-        for list in [ref .use.functions, ref .use.symbols]
+        for list in [ref .use.functions, ref .use.symbols, ref .use.drops, ref .use.starts]
         {
             let count = reader.count()
             list.reserve(count)

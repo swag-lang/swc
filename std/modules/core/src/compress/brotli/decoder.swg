@@ -110,7 +110,7 @@ impl BitReader
         var word: u32
         if available >= 4
         {
-            word = Math.readLittleEndian!{u32}(.data.buffer + start)
+            word = Math.readLittleEndian!{u32}(.data, start)
         }
         else
         {
@@ -724,9 +724,13 @@ impl Decoder
 
             if count
             {
-                result.grow(result.count + count)
-                let bytes  = result.storage()
-                var at     = result.count
+                var at = result.count
+                #[Swag.Trusted("The loop writes these bytes in their order, and a failure gives up the whole output")]
+                {
+                    discard result.emplaceSlice(count)
+                }
+
+                let bytes  = result.toSlice()
                 var last   = at ? cast(u32, bytes[at - 1]) : 0
                 var before = at > 1 ? cast(u32, bytes[at - 2]) : 0
                 for count
@@ -740,7 +744,6 @@ impl Decoder
                     at        += 1
                 }
 
-                result.count = at
                 if at == target
                 {
                     break     // The last command may have no copy.
@@ -814,9 +817,7 @@ impl Decoder
             .recent = [distance, .recent[0], .recent[1], .recent[2]]
         }
 
-        result.grow(result.count + length)
-        copyLzMatch(result.storage() + result.count, distance, length)
-        result.count += length
+        appendLzMatch(result, distance, length)
     }
 }
 

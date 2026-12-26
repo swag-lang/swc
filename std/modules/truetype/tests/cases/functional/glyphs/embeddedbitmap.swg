@@ -98,7 +98,7 @@ func buildEmbeddedBitmapFont(indexFormat: u16, fixture = FixtureBitmap.Ink, glyp
 
 func checkBitmapGlyph(face: *Face)
 {
-    Swag.require(face.glyph.index == 3 and face.glyph.outline.pointCount == 0)
+    Swag.require(face.glyph.index == 3 and face.glyph.outline.points.count == 0)
     Swag.require(face.glyph.bitmapLeft == -2 and face.glyph.bitmapTop == 3)
     let bitmap = ref face.glyph.bitmap
     Swag.require(bitmap.width == 3 and bitmap.rows == 3 and bitmap.pitch == 3)
@@ -146,7 +146,7 @@ func checkBitmapGlyph(face: *Face)
     Swag.require(face.glyph.bitmap.width == 0)
     expect face.setPixelSize(11, 12)
     expect face.loadChar('A', .Render)
-    Swag.require(face.glyph.outline.pointCount > 0 and face.glyph.bitmap.width > 0)
+    Swag.require(face.glyph.outline.points.count > 0 and face.glyph.bitmap.width > 0)
     expect face.loadChar(' ', .Render)
     checkBitmapGlyph(face)
 }
@@ -190,7 +190,7 @@ func checkBitmapGlyph(face: *Face)
     expect face.loadChar('A', .Render)
     let bitmap    = ref face.glyph.bitmap
     let reference = ref baseline.glyph.bitmap
-    Swag.require(face.glyph.outline.pointCount > 0 and bitmap.width > 0)
+    Swag.require(face.glyph.outline.points.count > 0 and bitmap.width > 0)
     Swag.require(bitmap.width == reference.width and bitmap.rows == reference.rows)
     Swag.require(face.glyph.bitmapLeft == baseline.glyph.bitmapLeft and face.glyph.bitmapTop == baseline.glyph.bitmapTop)
     for row in bitmap.rows

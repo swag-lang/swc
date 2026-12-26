@@ -157,6 +157,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   kept step by step in the search (`MemoryRoot`), and in the fact (`StrictPlace.steps`). This is a debt, paid right after the instances of
   types that are not strict: `swagvault` comes under 5% of what it was, and `importOf`, `lexer.run()` in `tokenize`, and two setters of a painter in a
   row are right cases.
+- Bug: a call that changes a list can change the order of its elements, and needs no clause for it. A caller that has a slice of the list still tells
+  the elements apart by their constant places, so it does not see that a view changed place (`tests/strict/open/memory.block_order.swg`). To do: join
+  these places after such a call, right after this entry.
+- Next: `tools/clauses.txt` accepts 37 clauses that the check finds without reason, or that a wider clause says: a move inside one parameter whose
+  places it does not tell apart. They are `.tess keeps me` where `Painter` cuts polygons (`fillRect`, `fillRoundRect`, `fillCircle`, `fillEllipse`,
+  `fillPath`, `fillPolygon`, `drawTexture`, `drawMath`, `drawMathCenter`, and `BackdropEffect.draw`, `ImageCanvas.toImage`, `Svg.Drawing.paint`);
+  `font keeps font` where a text looks for a fallback font (`measureString`, `measureStringSnapped`, `elideString`, `elideStringMiddle`, `shapeRun`, `drawString`,
+  `drawStringCenter`, `drawStringWithColorGlyphs`, `drawMath`, `drawMathCenter`, `drawMathLatex`, `MathExpression.measure`); the three `Svg.Drawing.parse*`;
+  `HashTable.add` and `Slice.sort`. `Painter.fillShadow` has more places than the checker can follow. `pixel` cannot be strict before the check
+  is precise there, since the bodies ask the same clauses.
 - Next: `fix --clauses` reads a clause that names two parts of one parameter, and writes none: it takes what it writes from the analyses of the sources
   that are not strict.
 - Evidence: the bytes of numbers leave a function only when its signature names the view of the numbers (`lostBytes` of `memory/event.swg`,

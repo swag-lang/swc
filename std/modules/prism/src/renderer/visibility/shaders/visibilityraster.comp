@@ -65,6 +65,7 @@ PRISM_PUSH_CONSTANTS
     uint bucketDispatch; // Whether this dispatch rasterizes the chunks of the buckets' first lists (1) or second lists (2).
     uint materialTable; // Of the material records, whose alpha the masked draws test.
     uint counters;      // Of the counters of the rasterization (Prism.VisibilityRasterCounters), zero for none.
+    uint countedMaterial; // Material to count, or all materials when set to the maximum.
 } push;
 
 #define TEXELS prismBuffer(prismVisibilityTexels, push.texels).texels
@@ -261,10 +262,10 @@ vec2 maskCoordinates(vec4 clips[3], vec2 coordinates[3], ivec2 pixel, vec2 size)
 #endif
 
 // Adds `value` to counter `counter` of the chunks of this pipeline, when the frame counts.
-void count(uint counter, uint value)
+void countRaster(uint entry, uint counter, uint value)
 {
-    if (push.counters != 0u && value != 0u)
-        atomicAdd(WORDS(push.counters)[RasterKind * VisibilityRasterCounterKind + counter], value);
+    if (entry != 0u && value != 0u)
+        atomicAdd(WORDS(entry)[RasterKind * VisibilityRasterCounterKind + counter], value);
 }
 
 // Appends the triangle `triangle` of chunk `chunk` to the draw of its kind in the hardware tail.
@@ -452,7 +453,7 @@ RasterTriangle classify(VisibilityDraw draw, uint instance, uint firstIndex, uin
 // `triangle` of `draw` past its first index `firstIndex`, covers the minimum of its texel and the
 // triangle's depth over its payload, by a 64-bit atomic. A masked triangle covers the pixels
 // whose alpha passes the test of its material.
-void rasterize(RasterTriangle t, VisibilityDraw draw, uint firstIndex, uint triangle, uint chunk, uint local)
+void rasterize(RasterTriangle t, VisibilityDraw draw, uint firstIndex, uint triangle, uint chunk, uint local, uint counts)
 {
     // Wind the triangle so that its area and its edge functions are positive inside.
     ivec2 a    = t.snapped[0];
@@ -539,8 +540,8 @@ void rasterize(RasterTriangle t, VisibilityDraw draw, uint firstIndex, uint tria
         }
     }
 
-    count(VisibilityRasterComputeTriangles, 1u);
-    count(VisibilityRasterComputePixels, drawn);
+    countRaster(counts, VisibilityRasterComputeTriangles, 1u);
+    countRaster(counts, VisibilityRasterComputePixels, drawn);
 }
 
 // Appends cluster `index` of the bucket of clusters `draw` to the list of the mesh tail of the
@@ -634,6 +635,8 @@ void main()
         triangles  = draw.triangles;
     }
 
+    uint counts = push.countedMaterial == 0xffffffffu || draw.material == push.countedMaterial ? push.counters : 0u;
+
     // Measure the cluster: the triangles inside the view and the pixel centers of their boxes.
     RasterTriangle head = classify(draw, instance, firstIndex, triangle + local, triangles);
     for (uint part = 0u; part < chunkCount; ++part)
@@ -658,10 +661,10 @@ void main()
     bool meshed   = hardware && draw.meshTail != 0u && push.bucketDispatch != 0u;
     if (local == 0u && clusterTriangles != 0u)
     {
-        count(hardware ? VisibilityRasterHardwareClusters : VisibilityRasterComputeClusters, 1u);
+        countRaster(counts, hardware ? VisibilityRasterHardwareClusters : VisibilityRasterComputeClusters, 1u);
         if (meshed)
         {
-            count(VisibilityRasterMeshClusters, 1u);
+            countRaster(counts, VisibilityRasterMeshClusters, 1u);
             appendMeshTail(draw, index);
         }
     }
@@ -677,7 +680,7 @@ void main()
         if (t.kind == TriangleClipped)
         {
             appendTail(chunk + part, local);
-            count(VisibilityRasterClippedTriangles, 1u);
+            countRaster(counts, VisibilityRasterClippedTriangles, 1u);
         }
         else if (t.kind != TriangleInside)
         {
@@ -686,16 +689,16 @@ void main()
         else if (hardware)
         {
             appendTail(chunk + part, local);
-            count(VisibilityRasterClusterTriangles, 1u);
+            countRaster(counts, VisibilityRasterClusterTriangles, 1u);
         }
         else if (t.wide)
         {
             appendTail(chunk + part, local);
-            count(VisibilityRasterWideTriangles, 1u);
+            countRaster(counts, VisibilityRasterWideTriangles, 1u);
         }
         else
         {
-            rasterize(t, draw, firstIndex, at, chunk + part, local);
+            rasterize(t, draw, firstIndex, at, chunk + part, local, counts);
         }
     }
 }

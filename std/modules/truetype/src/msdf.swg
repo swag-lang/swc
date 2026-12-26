@@ -153,7 +153,7 @@ func msdfColorContour(elements: *Array!{MsdfElement}, first, count: u32, seed: *
     let crossThreshold = 0.05233595624294383_f64
 
     var corners: Array!{u32}
-    let ebuf = elements.storage()
+    let ebuf = elements.toSlice()
     var pdx  = ebuf[first + count - 1].edx1
     var pdy  = ebuf[first + count - 1].edy1
     for i in count
@@ -318,7 +318,7 @@ func buildMsdfSegments(outline: *const Outline, segs, edges: *Array!{MsdfSeg})
         return
     }
 
-    let sbuf = segs.storage()
+    let sbuf = segs.toSlice()
 
     // Propagate element colors down to their segments.
     for el in elements
@@ -905,15 +905,13 @@ func msdfMedian(a, b, c: f64)->f64 => Math.max(Math.min(a, b), Math.min(Math.max
 
 struct MsdfRowCtx
 {
-    segs:           *const Array!{MsdfSeg}     // The whole outline, which decides inside from outside.
-    edges:          *const Array!{MsdfSeg}     // Its boundary, which distances are measured to.
-    channels:       [*] f32
-    rowVotes:       [*] s64
-    crossings:      [*] MsdfCrossing     // Per-row scratch, one span of 'crossingStride' entries per row.
-    crossingStride: u64
-    width:          s32
-    left:           s32
-    top:            s32
+    #[Swag.View]
+    segs: [..] const MsdfSeg      // The whole outline, which decides inside from outside.
+    #[Swag.View]
+    edges: [..] const MsdfSeg     // Its boundary, which distances are measured to.
+    width: s32
+    left:  s32
+    top:   s32
 }
 
 // Collect the outline crossings of one sample row, sorted by ascending x.
@@ -921,7 +919,7 @@ struct MsdfRowCtx
 // A segment crosses the row when the row falls in its half-open vertical span. A horizontal
 // segment spans nothing and therefore never crosses, which is what keeps the winding well
 // defined on a sample that lands exactly on a vertex.
-func msdfRowCrossings(segs: [..] const MsdfSeg, out: [*] MsdfCrossing, sampleY: f64)->u32
+func msdfRowCrossings(segs: [..] const MsdfSeg, out: [..] MsdfCrossing, sampleY: f64)->u32
 {
     var count = 0_u32
     for ref s in segs where sampleY >= s.minY and sampleY < s.maxY
@@ -945,19 +943,18 @@ func msdfRowCrossings(segs: [..] const MsdfSeg, out: [*] MsdfCrossing, sampleY: 
     return count
 }
 
-// Fill one output row of the MSDF field and accumulate that row's sign vote.
-func msdfProcessRow(c: *MsdfRowCtx, py: u32)
+// Fills one output row of the MSDF field and returns the sign vote of that row.
+//
+// `crossings` is a scratch with a place for each segment.
+func msdfProcessRow(c: *const MsdfRowCtx, py: u32, channels: [..] f32, crossings: [..] MsdfCrossing)->s64
 {
-    let segsS   = c.segs.toSlice()
-    let edgesS  = c.edges.toSlice()
     let sampleY = cast(f64, c.top) - (cast(f64, py) + 0.5)
 
     // Inside/outside is a ray cast to the right, so a pixel is inside when the crossings
     // still ahead of it wind to something other than zero. That makes it a property of the
     // row: gathering the crossings once and sweeping them costs one pass over the outline
     // per row instead of one per pixel.
-    let crossings  = c.crossings + cast(u64, py) * c.crossingStride
-    let crossCount = msdfRowCrossings(segsS, crossings, sampleY)
+    let crossCount = msdfRowCrossings(c.segs, crossings, sampleY)
 
     var winding = 0_s32
     for i in crossCount
@@ -985,14 +982,10 @@ func msdfProcessRow(c: *MsdfRowCtx, py: u32)
         // The RGB median keeps sharp corners for the glyph face, but its sub-edge field has
         // corner-ray artifacts; the true SDF is smooth there, so outer effects (glow,
         // outline outer edge, soft shadow) sample it instead.
-        let {r, g, b, trueDist} = msdfChannelDistances(edgesS, sampleX, sampleY, ref seed)
+        let {r, g, b, trueDist} = msdfChannelDistances(c.edges, sampleX, sampleY, ref seed)
         let trueSd = inside ? trueDist : -trueDist
 
-        let idx = (cast(u64, py) * cast(u64, c.width) + cast(u64, px)) * 4
-        c.channels[idx + 0] = cast(f32, r)
-        c.channels[idx + 1] = cast(f32, g)
-        c.channels[idx + 2] = cast(f32, b)
-        c.channels[idx + 3] = cast(f32, trueSd)
+        Slice.storeAt(channels, cast(u64, px) * 4, [cast(f32, r), cast(f32, g), cast(f32, b), cast(f32, trueSd)])
 
         // Sparse sign sampling (every other pixel on both axes) is enough for a robust
         // global majority, and keeps the median off the hot path.
@@ -1003,7 +996,7 @@ func msdfProcessRow(c: *MsdfRowCtx, py: u32)
         }
     }
 
-    c.rowVotes[py] = localVote
+    return localVote
 }
 
 // Fork the per-row work across the job pool only above this many output samples;
@@ -1067,32 +1060,29 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
     var crossings: Array!{MsdfCrossing}
     crossings.resize(cast(u64, rows) * crossingStride)
 
-    let channelsBuffer = channels.storage()
-    let rowVotesBuffer = rowVotes.storage()
-
-    var ctx = MsdfRowCtx{
-        segs: ref segs,
-        edges: ref edges,
-        channels: channelsBuffer,
-        rowVotes: rowVotesBuffer,
-        crossings: crossings.storage(),
-        crossingStride: crossingStride,
+    let row = MsdfRowCtx{
+        segs: segs.toSlice(),
+        edges: edges.toSlice(),
         width: width,
         left: left,
         top: top}
+    let channelRows  = Swag.partsOf(channels.toSlice(), cast(u64, width) * 4)
+    let crossingRows = Swag.partsOf(crossings.toSlice(), crossingStride)
+    let votes        = rowVotes.toSlice()
+    let ctx          = ref row
 
     if rows >= 2 and samples >= MsdfParallelMinSamples and Swag.workerCount() > 1
     {
-        parallel for |ref ctx| py in rows
+        parallel for |ctx, const channelRows, const crossingRows, const votes| py in cast(u64, rows)
         {
-            msdfProcessRow(ref ctx, cast(u32, py))
+            votes[py] = msdfProcessRow(ctx, cast(u32, py), channelRows[py], crossingRows[py])
         }
     }
     else
     {
-        for py in rows
+        for py in cast(u64, rows)
         {
-            msdfProcessRow(ref ctx, cast(u32, py))
+            votes[py] = msdfProcessRow(ctx, cast(u32, py), channelRows[py], crossingRows[py])
         }
     }
 
@@ -1105,13 +1095,13 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
     let flip: f64 = vote < 0 ? -1 : 1
 
     faceData.bitmapPixels.resize(samples * 4)
-    var dst = faceData.bitmapPixels.storage()
+    let dst = faceData.bitmapPixels.toSlice()
     for i in samples
     {
         let src = i * 4
 
         // A: true signed distance (already signed by the per-pixel inside test).
-        let trueSd = cast(f64, channelsBuffer[src + 3])
+        let trueSd = cast(f64, channels[src + 3])
 
         // RGB: multi-channel field, corrected by the global sign vote. A texel whose median
         // still disagrees with the fill lies near a sliver thinner than the boundary cutting
@@ -1121,7 +1111,7 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
         var rgb: [3] f64
         for c in 3_u64
         {
-            rgb[c] = flip * cast(f64, channelsBuffer[src + c])
+            rgb[c] = flip * cast(f64, channels[src + c])
         }
 
         let median = msdfMedian(rgb[0], rgb[1], rgb[2])

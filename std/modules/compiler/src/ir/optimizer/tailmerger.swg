@@ -286,28 +286,26 @@ private impl TailMerger
     // Returns the place in `heads` of the parts that can end like `part`.
     mtd headOf(function: *const IrFunction, part: *const CodePart)->u32
     {
-        func mix(hash, value: u64)->u64 => (hash ^ value) * #wrap 0x9E37_79B9_7F4A_7C15
-
-        var hash = mix(17, part.jump)
+        var hash = mixHash(17, part.jump)
         var end  = part.first + part.count
         if part.jump == NoValue
         {
             end -= 1
             let last = ref function.code[end]
-            hash = mix(hash, cast(u64, last.op))
+            hash = mixHash(hash, cast(u64, last.op))
             if last.op == .Branch
             {
-                hash = mix(mix(hash, last.a), last.b)
+                hash = mixHash(mixHash(hash, last.a), last.b)
             }
         }
 
         if end > part.first
         {
             let inst = ref function.code[end - 1]
-            hash = mix(mix(hash, cast(u64, inst.op)), cast(u64, inst.type))
+            hash = mixHash(mixHash(hash, cast(u64, inst.op)), cast(u64, inst.type))
             if inst.op == .Call
             {
-                hash = mix(hash, inst.a)
+                hash = mixHash(hash, inst.a)
             }
         }
 

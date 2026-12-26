@@ -213,6 +213,7 @@ impl WaterPass
         }
 
         let constants = ref result.constants
+        let suspended = surface.turbidityTint * surface.turbidity
         constants.viewProjection        = columns(d.frame.viewProjection)
         constants.inverseViewProjection = columns(d.frame.inverseViewProjection)
         constants.environmentRotation   = columns(environment.rotation)
@@ -224,6 +225,7 @@ impl WaterPass
         constants.flow                  = [surface.current.x, surface.current.y, surface.roughness, surface.shore.runup]
         constants.absorption            = [surface.absorption.x, surface.absorption.y, surface.absorption.z, 80]
         constants.scattering            = [surface.scattering.x, surface.scattering.y, surface.scattering.z, surface.foam]
+        constants.suspended             = [suspended.x, suspended.y, suspended.z, surface.turbidity]
         constants.viewport              = [cast(f32, d.width), cast(f32, d.height), d.camera.isOrthographic() ? 1.0_f32 : 0.0, 0]
         constants.sky                   = cast(Shading.F32x4, [0.25, 0.37, 0.51, 0]) * exposure
         constants.sky.w                 = Math.max(environment.params.y - 1, 0)

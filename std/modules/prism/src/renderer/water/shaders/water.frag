@@ -76,13 +76,14 @@ vec3 reflectedLight(vec3 origin, vec3 direction, float roughness)
 float causticFocus(vec2 p, float depth, float footprint)
 {
     float altitude = max(body.sunDirection.y, 0.0) * body.sunDirection.w;
+    float cosWaterSun = sqrt(1.0 - AirToWater * AirToWater * (1.0 - altitude * altitude));
+    float incoming = (0.54 + body.suspended.w / cosWaterSun) * depth;
     float visibility = altitude * (1.0 - smoothstep(0.13, 0.62, footprint))
-                     * smoothstep(0.025, 0.32, depth) * exp(-0.54 * depth);
+                     * smoothstep(0.025, 0.32, depth) * exp(-incoming);
     if (visibility <= 0.004)
         return 0.0;
 
     // Project the focusing pattern from the bottom toward the refracted sun.
-    float cosWaterSun = sqrt(1.0 - AirToWater * AirToWater * (1.0 - altitude * altitude));
     vec2 q = p + body.sunDirection.xz * (depth * AirToWater / cosWaterSun);
     float t = body.eye.w;
     float warp = sin(dot(q, vec2(0.82, -0.57)) - 0.5 * t);
@@ -216,11 +217,11 @@ void main()
     if (simulated > 0.0 && above)
         verticalDepth = mix(verticalDepth, min(verticalDepth, field.y), simulated);
 
-    vec3 sigma = max(body.absorption.rgb + body.scattering.rgb, vec3(0.0001));
+    vec3 sigma = max(body.absorption.rgb + body.scattering.rgb + vec3(body.suspended.w), vec3(0.0001));
     float opticalLength = above ? path : min(length(body.eye.xyz - waterPosition), body.absorption.w);
     vec3 transmission = exp(-sigma * opticalLength);
     vec3 scattered = (body.sky.rgb * 0.68 + body.sunlight.rgb * (0.026 * max(body.sunDirection.y, 0.0)))
-                   * body.scattering.rgb / sigma;
+                   * (body.scattering.rgb + body.suspended.rgb) / sigma;
     vec3 refracted = scattered * (1.0 - transmission);
     if (fresnel < 0.999)
     {

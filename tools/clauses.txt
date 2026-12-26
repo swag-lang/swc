@@ -33,9 +33,3 @@ pixel | Pixel.Painter.measureString | font keeps font.fallbackFonts | only the h
 pixel | Pixel.Painter.measureStringSnapped | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.shapeRun | font keeps font | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Svg.Drawing.paint | painter.tess keeps painter | the tessellator only links its own triangles and edges
-pixel | Pixel.Svg.Drawing.parse | ends any LinePath.polygon.points | only the paths of the new drawing change
-pixel | Pixel.Svg.Drawing.parse | ends text | the function that loads the images only reads the document
-pixel | Pixel.Svg.Drawing.parseVector | ends any LinePath.polygon.points | only the paths of the new drawing change
-pixel | Pixel.Svg.Drawing.parseVector | ends text | the function that loads the images only reads the document
-pixel | Pixel.Svg.Drawing.parseWithRasterResolver | ends any LinePath.polygon.points | only the paths of the new drawing change
-pixel | Pixel.Svg.Drawing.parseWithRasterResolver | ends text | the function that loads the images only reads the document

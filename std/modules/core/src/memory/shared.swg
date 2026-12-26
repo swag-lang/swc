@@ -1,4 +1,3 @@
-#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 
 private struct SharedStorage!{T}

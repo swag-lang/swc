@@ -125,8 +125,6 @@ internal struct Decoder
         inChannels:       s32                    // Channels present in the source.
         outChannels:      s32                    // Channels written to the destination.
         dcmpBuf:          Array!{u8}             // Decompressed scanlines before defiltering.
-        dstPixels:        maybe [*] u8           // Destination pixel buffer.
-        dstPixelsSize:    u64                    // Size of the destination buffer, in bytes.
         chunkTRNS:        DecodeChunk            // Transparency chunk, when the stream carries one.
         palette:          [256] u32              // Palette entries of an indexed stream.
         paletteCount:     s32                    // Number of valid palette entries.
@@ -238,8 +236,6 @@ impl Decoder
     }
 
     mtd safeTRNSData()->[..] const u8 => cast([..] const u8, unwrap .chunkTRNS.datas)
-
-    mtd safeDstPixels()->[*] u8 => unwrap .dstPixels
 
     mtd readChunk(ch: ChunkHeader)->DecodeChunk fail
     {
@@ -1139,7 +1135,6 @@ impl Decoder
     }
 
     mtd renderPixels(result: *Image, compressed: [..] const u8, previewFactor: u32 = 1) fail
-        where ends .dstPixels
     {
         if previewFactor > 1
         {
@@ -1152,14 +1147,7 @@ impl Decoder
         // Native-depth rows can be defiltered in the final pixel buffer. For 16-bit samples,
         // swap byte order once the filters no longer need the encoded byte order.
         let bytesPerSample = .header.bitDepth == 16 ? 2_u64 : 1_u64
-        .dstPixelsSize = cast(u64, .header.width) * cast(u64, .header.height) * cast(u64, .inChannels) * bytesPerSample
-        var ownsDestination = false
-        defer if ownsDestination
-        {
-            Memory.free(.dstPixels, .dstPixelsSize)
-            .dstPixels = null
-        }
-
+        let samplesSize    = cast(u64, .header.width) * cast(u64, .header.height) * cast(u64, .inChannels) * bytesPerSample
         let nativeDepth    = .header.bitDepth >= 8
         let intoResult     = nativeDepth and .inChannels == .outChannels
         let expandInResult = nativeDepth and
@@ -1169,19 +1157,9 @@ impl Decoder
                             .header.colorType & .Paletted and
                             .header.interlaceMethod == .None and
                             .paletteCount == 2 and
-                            .dstPixelsSize >= 64 * 1024
-        if intoResult or oneBitPalette
-        {
-            result.allocPixels()
-        }
-        else if not expandInResult
-        {
-            .dstPixels      = Memory.alloc(.dstPixelsSize)
-            ownsDestination = true
-        }
-
+                            samplesSize >= 64 * 1024
         try .inflateScanlines(compressed, .getExpectedDecompressedSize())
-
+        result.allocPixels()
         if oneBitPalette
         {
             if not .convertOneBitPalette(result)
@@ -1192,35 +1170,17 @@ impl Decoder
             return
         }
 
-        if expandInResult
-        {
-            result.allocPixels()
-        }
-
-        // For a color key, reconstruct samples at the end of the final buffer. Forward
-        // expansion adds one sample per pixel without reaching any unread source samples.
-        let storage = intoResult or expandInResult ? result.pixels.storage() : .safeDstPixels()
-        let pixels  = storage + (expandInResult ? result.byteCount - .dstPixelsSize : 0)
-        if not .defilter(pixels)
-        {
-            fail InvalidFormatError{"invalid PNG row filter"}
-        }
-
-        // A complete palette covers every index representable by the source samples.
-        if .header.colorType & .Paletted and .paletteCount < (1 << .header.bitDepth)
-        {
-            let pixelCount = cast(u64, .header.width) * .header.height
-            if hasInvalidPaletteIndex(.safeDstPixels(), pixelCount, cast(u8, .paletteCount))
-            {
-                fail InvalidFormatError{"PNG pixel index exceeds the palette"}
-            }
-        }
-
         if intoResult
         {
+            let pixels = result.pixels.toSlice()[until samplesSize]
+            if not .defilterImage(pixels)
+            {
+                fail InvalidFormatError{"invalid PNG row filter"}
+            }
+
             if is16Bit
             {
-                convert16Samples(pixels, pixels, .dstPixelsSize / 2)
+                convert16Samples(pixels, pixels)
             }
 
             return
@@ -1228,6 +1188,14 @@ impl Decoder
 
         if expandInResult
         {
+            // For a color key, reconstruct samples at the end of the final buffer. Forward
+            // expansion adds one sample per pixel without reaching any unread source samples.
+            let pixels = result.pixels.toSlice()[result.byteCount - samplesSize until result.byteCount]
+            if not .defilterImage(pixels)
+            {
+                fail InvalidFormatError{"invalid PNG row filter"}
+            }
+
             if is16Bit
             {
                 .convert16(result, pixels)
@@ -1240,8 +1208,22 @@ impl Decoder
             return
         }
 
-        result.allocPixels()
-        .convert8(result, .safeDstPixels())
+        var samples: Array!{u8}
+        samples.resizeUninitialized(samplesSize)
+        if not .defilterImage(samples.toSlice())
+        {
+            fail InvalidFormatError{"invalid PNG row filter"}
+        }
+
+        // A complete palette covers every index representable by the source samples.
+        if .header.colorType & .Paletted and
+           .paletteCount < (1 << .header.bitDepth) and
+           hasInvalidPaletteIndex(samples.toSlice(), cast(u8, .paletteCount))
+        {
+            fail InvalidFormatError{"PNG pixel index exceeds the palette"}
+        }
+
+        .convert8(result, samples.toSlice())
     }
 
     mtd renderPreviewRows(result: *Image, compressed: [..] const u8, factor: u32) fail
@@ -1261,13 +1243,17 @@ impl Decoder
 
         let targetHeight = cast(u64, result.height)
         let targetStride = cast(u64, result.width) * cast(u64, .inChannels)
-        let target       = cast([*] u8, result.pixels.storage())
-        var input        = .dcmpBuf.storage()
-        var nextOutputY  = 0_u64
-        for sourceY in .header.height
+        let target       = result.pixels.toSlice()
+        let input        = .dcmpBuf.toSlice()
+        let channels     = cast(u64, .inChannels)
+        var prior: Array!{u8}
+        prior.resize(rowBytes)
+        var nextOutputY = 0_u64
+        for sourceY in cast(u64, .header.height)
         {
-            let prior = sourceY ? cast([*] const u8, input - rowBytes) : null
-            if not .defilterRows(1, input, current.storage(), rowBytes, cast(s64, rowBytes), prior)
+            let start  = sourceY * (rowBytes + 1)
+            let source = current.toSlice()
+            if not .defilterRows(input[start until start + rowBytes + 1], source, {0, cast(s64, rowBytes)}, 1, rowBytes, prior.toSlice())
             {
                 fail InvalidFormatError{"invalid PNG row filter"}
             }
@@ -1275,22 +1261,18 @@ impl Decoder
             let sampleY = nextOutputY * factor + factor / 2
             if nextOutputY < targetHeight and sourceY == Math.min(sampleY, .header.height - 1)
             {
-                let source    = current.storage()
                 let targetY   = targetHeight - nextOutputY - 1
-                let outputRow = target + targetY * targetStride
-                for x in result.width
+                let outputRow = target[targetY * targetStride until (targetY + 1) * targetStride]
+                for x in cast(u64, result.width)
                 {
-                    let sampleX = Math.min(cast(u64, x) * factor + factor / 2, cast(u64, .header.width - 1))
-                    Memory.copy(outputRow + cast(u64, x) * cast(u64, .inChannels),
-                                source + sampleX * cast(u64, .inChannels),
-                                cast(u64, .inChannels))
+                    let sampleX = Math.min(x * factor + factor / 2, cast(u64, .header.width - 1)) * channels
+                    Slice.copy(outputRow[x * channels until (x + 1) * channels], source[sampleX until sampleX + channels])
                 }
 
                 nextOutputY += 1
             }
 
-            Memory.copy(input + 1, current.storage(), rowBytes)
-            input += rowBytes + 1
+            Slice.copy(prior.toSlice(), source)
         }
     }
 }

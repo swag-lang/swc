@@ -7,6 +7,7 @@
 // @MODIFIED: Ported and modified for Swag.
 // @NOTICE: /THIRDPARTY.md#libspng
 
+#global #[Swag.StrictSafety]
 #global namespace Png
 
 using Core, Core.Errors
@@ -172,97 +173,72 @@ internal struct Encoder
 
     private
     {
-        stream:           maybe *ConcatBuffer     // Output buffer chunks are appended to.
-        stored:           ChunkBitfield           // Chunks already written, to keep their order legal.
-        ihdr:             Ihdr                    // Image header being written.
-        currentChunk:     Chunk                   // Chunk currently open.
-        tmpBuf:           [256] u8                // Scratch for small chunk payloads.
-        writePtr:         maybe [*] u8            // Write cursor inside 'tmpBuf'.
-        crc:              Hash.Crc32              // Running CRC of the chunk being written.
-        subimage:         [7] SubImage            // Geometry of the seven Adam7 passes.
-        widestPass:       s32                     // Widest pass, sizing the scanline buffers.
-        lastPass:         s32                     // Index of the last pass to write.
-        bytesPerPixel:    u32                     // Bytes per pixel of the output format.
-        scanlineBuf:      maybe [*] u8            // Storage for the current scanline.
-        prevScanlineBuf:  maybe [*] u8            // Storage for the previous scanline.
-        row_buf:          maybe [*] u8            // Source row converted to the output format.
-        scanline:         maybe [*] u8            // Current scanline, borrowed from the image or held in scratch.
-        prevScanline:     maybe [*] u8            // Previous scanline, for the filter predictors.
-        encodeFlags:      EncodeFlags             // Flags derived from the requested options.
-        rowInfo:          RowInfo                 // Geometry of the row being filtered.
-        pixelSize:        u32                     // Size of one source pixel, in bytes.
-        bufferToCompress: Array!{u8}              // Filtered image data handed to Deflate.
-        swapRB:           bool                    // Whether the source needs its red and blue swapped.
-        userOptions:      EncodeOptions           // Options the caller asked for.
-        indexed:          IndexedPixels           // Palette of an indexed image; without colors otherwise.
-        indexImage:       Image                   // Indexes of that image, one byte per pixel.
+        stored:           ChunkBitfield      // Chunks already written, to keep their order legal.
+        ihdr:             Ihdr               // Image header being written.
+        subimage:         [7] SubImage       // Geometry of the seven Adam7 passes.
+        widestPass:       s32                // Widest pass, sizing the scanline buffers.
+        lastPass:         s32                // Index of the last pass to write.
+        bytesPerPixel:    u32                // Bytes per pixel of the output format.
+        lines:            [2] Array!{u8}     // Two rows in the samples of the file, when the ones of the image are not.
+        encodeFlags:      EncodeFlags        // Flags derived from the requested options.
+        rowInfo:          RowInfo            // Geometry of the row being filtered.
+        pixelSize:        u32                // Size of one source pixel, in bytes.
+        bufferToCompress: Array!{u8}         // Filtered image data handed to Deflate.
+        swapRB:           bool               // Whether the source needs its red and blue swapped.
+        userOptions:      EncodeOptions      // Options the caller asked for.
+        indexed:          IndexedPixels      // Palette of an indexed image; without colors otherwise.
+        indexImage:       Image              // Indexes of that image, one byte per pixel.
     }
 }
 
 impl Encoder
 {
-    mtd writeData(buf: [*] const u8, bytes: u32)
+    // Appends the header of a chunk and returns its payload, which the caller writes. 'finishChunk' comes next.
+    func beginChunk(stream: *ConcatBuffer, type: [4] const u8, length: u64)->[..] u8 fail
+        where ends stream.firstBucket
     {
-        .stream!.addBytes(Swag.makeSlice(buf, bytes))
+        try validateChunkLength(length)
+        stream.grow(length + 12)
+        stream.addBigEndian(cast(u32, length))
+        stream.addBytes(type)
+        return stream.reserveInPlace(length)
     }
 
-    mtd writeU32(val: u32)
+    // Returns the checksum of a chunk, which covers its type and its payload.
+    func chunkCrc(type: [4] const u8, payload: [..] const u8)->u32
     {
-        var v = Math.nativeToBigEndian(val)
-        .stream!.addBytes(Swag.makeSlice(cast([*] const u8, ref v), 4))
+        var crc: Hash.Crc32
+        crc.update(type)
+        crc.update(payload)
+        return crc.value()
     }
 
-    mtd writeHeader(chunkType: [4] const u8, chunkLength: u64)->[*] u8 fail
+    func finishChunk(stream: *ConcatBuffer, crc: u32)
+        where ends stream.firstBucket
     {
-        try validateChunkLength(chunkLength)
-
-        let total  = chunkLength + 12
-        let stream = unwrap .stream
-        stream.grow(total)
-
-        .currentChunk.length = cast(u32, chunkLength)
-        .writeU32(.currentChunk.length)
-
-        Memory.copy(ref .currentChunk.type, chunkType, 4)
-        .writeData(.currentChunk.type, 4)
-
-        .crc.reset()
-        .crc.update(null)
-        .crc.update(chunkType)
-        .currentChunk.crc = .crc.value()
-
-        return stream.reserveInPlace(chunkLength).buffer
+        stream.addBigEndian(crc)
     }
 
-    mtd finishChunk()
+    func writeChunk(stream: *ConcatBuffer, type: [4] const u8, payload: [..] const u8) fail
+        where ends stream.firstBucket
     {
-        .crc.update(Swag.makeSlice(.writePtr, .currentChunk.length))
-        .currentChunk.crc = .crc.value()
-        .writeU32(.currentChunk.crc)
+        let target = try beginChunk(stream, type, payload.count)
+        Slice.copy(target, payload)
+        finishChunk(stream, chunkCrc(type, target))
     }
 
-    mtd writeChunk(chunkType: [4] const u8, buf: *const u8, length: u64) fail
+    mtd writeChunksBeforeIDat(stream: *ConcatBuffer) fail
+        where ends stream.firstBucket
     {
-        .writePtr = try .writeHeader(chunkType, length)
-        if length
-        {
-            Memory.copy(.writePtr, buf, length)
-        }
-
-        .finishChunk()
+        stream.addBytes(PngSignature)
+        var header: [13] u8
+        writeHeaderPayload(header, .ihdr)
+        try writeChunk(stream, TypeIHdr, header)
+        try .writePalette(stream)
     }
 
-    mtd writeChunksBeforeIDat() fail
-    {
-        .writeData(PngSignature, 8)
-
-        let dst = cast([*] u8, ref .tmpBuf[0])
-        writeHeaderPayload(dst, .ihdr)
-        try .writeChunk(TypeIHdr, dst, 13)
-        try .writePalette()
-    }
-
-    mtd writePalette() fail
+    mtd writePalette(stream: *ConcatBuffer) fail
+        where ends stream.firstBucket
     {
         const TypePLte: [4] u8 = ['P', 'L', 'T', 'E']
         const TypeTRns: [4] u8 = ['t', 'R', 'N', 'S']
@@ -272,33 +248,33 @@ impl Encoder
             return
         }
 
-        .writePtr = try .writeHeader(TypePLte, colors.count * 3)
+        let entries = try beginChunk(stream, TypePLte, colors.count * 3)
         for color, i in colors
         {
-            .writePtr[i * 3]     = cast(u8, color & 255)
-            .writePtr[i * 3 + 1] = cast(u8, (color >> 8) & 255)
-            .writePtr[i * 3 + 2] = cast(u8, (color >> 16) & 255)
+            entries[i * 3]     = cast(u8, color & 255)
+            entries[i * 3 + 1] = cast(u8, (color >> 8) & 255)
+            entries[i * 3 + 2] = cast(u8, (color >> 16) & 255)
         }
 
-        .finishChunk()
+        finishChunk(stream, chunkCrc(TypePLte, entries))
         if not .indexed.translucents
         {
             return
         }
 
-        .writePtr = try .writeHeader(TypeTRns, .indexed.translucents)
+        let alphas = try beginChunk(stream, TypeTRns, .indexed.translucents)
         for i in .indexed.translucents
         {
-            .writePtr[i] = cast(u8, colors[i] >> 24)
+            alphas[i] = cast(u8, colors[i] >> 24)
         }
 
-        .finishChunk()
+        finishChunk(stream, chunkCrc(TypeTRns, alphas))
     }
 
-    func writeHeaderPayload(dst: [*] u8, header: Ihdr)
+    func writeHeaderPayload(dst: [..] u8, header: Ihdr)
     {
-        Math.writeBigEndian!{u32}(dst, header.width)
-        Math.writeBigEndian!{u32}(dst + 4, header.height)
+        Math.writeBigEndian(dst, 0, header.width)
+        Math.writeBigEndian(dst, 4, header.height)
         dst[8]  = header.bitDepth
         dst[9]  = cast(u8, header.colorType)
         dst[10] = header.compressionMethod
@@ -306,41 +282,42 @@ impl Encoder
         dst[12] = header.interlaceMethod
     }
 
-    mtd writeRecordChunk(type: [4] const u8, payload: [..] const u8) fail
+    func writeRecordChunk(stream: *ConcatBuffer, type: [4] const u8, payload: [..] const u8) fail
+        where ends stream.firstBucket
     {
         if payload.count
         {
-            .writePtr = try .writeHeader(type, payload.count)
-            Memory.copy(.writePtr, payload.buffer, payload.count)
-            .finishChunk()
+            try writeChunk(stream, type, payload)
         }
     }
 
     // A JFIF header and a PNG record hold the same values. EXIF keeps its own.
-    mtd writeDensity(image: Image) fail
+    func writeDensity(stream: *ConcatBuffer, image: Image) fail
+        where ends stream.firstBucket
     {
         const TypePHys: [4] u8 = ['p', 'H', 'Y', 's']
         for ref md in image.metadata where Metadata.isDensityRecord(md)
         {
-            try .writeRecordChunk(TypePHys, md.toSlice())
+            try writeRecordChunk(stream, TypePHys, md.toSlice())
             return
         }
 
         for ref md in image.metadata where Metadata.isJfif(md)
         {
-            let density = Metadata.densityOf(Swag.makeSlice(md, 1))
+            let density = Metadata.densityOf(Slice.ofValue(md))
             if density.isKnown()
             {
-                try .writeRecordChunk(TypePHys, Metadata.densityRecord(density).toSlice())
+                try writeRecordChunk(stream, TypePHys, Metadata.densityRecord(density).toSlice())
             }
 
             return
         }
     }
 
-    mtd writeMetadata(image: Image) fail
+    func writeMetadata(stream: *ConcatBuffer, image: Image) fail
+        where ends stream.firstBucket
     {
-        try .writeDensity(image)
+        try writeDensity(stream, image)
         for ref md in image.metadata
         {
             if not md.tag.count or Metadata.isJfif(md) or Metadata.isDensityRecord(md)
@@ -351,20 +328,20 @@ impl Encoder
             if md.signature == 1 and md.isTag("Exif")
             {
                 const TypeEXIf: [4] u8 = ['e', 'X', 'I', 'f']
-                try .writeRecordChunk(TypeEXIf, Exif.blockOf(md))
+                try writeRecordChunk(stream, TypeEXIf, Exif.blockOf(md))
                 continue
             }
 
             if Metadata.isXmp(md)
             {
-                try .writeRecordChunk(TypeITxt, Metadata.internationalXmp(md.toSlice()).toSlice())
+                try writeRecordChunk(stream, TypeITxt, Metadata.internationalXmp(md.toSlice()).toSlice())
                 continue
             }
 
             // The payload of these chunks starts with a keyword that the decoder checked.
             if md.signature == 0 and (md.isTag("iTXt") or md.isTag("zTXt"))
             {
-                try .writeRecordChunk(md.isTag("iTXt") ? TypeITxt : TypeZTxt, md.toSlice())
+                try writeRecordChunk(stream, md.isTag("iTXt") ? TypeITxt : TypeZTxt, md.toSlice())
                 continue
             }
 
@@ -379,15 +356,11 @@ impl Encoder
             }
 
             let chunkLength = md.tag.count + 1 + md.value.count
-            .writePtr = try .writeHeader(TypeTEXt, chunkLength)
-            Memory.copy(.writePtr, md.tag.storage(), md.tag.count)
-            .writePtr[md.tag.count] = 0
-            if md.value.count
-            {
-                Memory.copy(.writePtr + md.tag.count + 1, md.value.storage(), md.value.count)
-            }
-
-            .finishChunk()
+            let text        = try beginChunk(stream, TypeTEXt, chunkLength)
+            Slice.copy(text[until md.tag.count], md.tag.toSlice())
+            text[md.tag.count] = 0
+            Slice.copy(text[md.tag.count + 1 to], md.value.toSlice())
+            finishChunk(stream, chunkCrc(TypeTEXt, text))
         }
     }
 }
@@ -396,6 +369,8 @@ impl Encoder
 {
     #[Swag.Inline]
     mtd encodeScanlines(image: Image, x: s32 = 0, y: s32 = 0) fail
+        where ends .bufferToCompress.buffer
+        where ends .lines
     {
         try .calculateSubImages()
 
@@ -407,19 +382,8 @@ impl Encoder
 
         .bufferToCompress.reserve(filteredBytes)
 
-        .bytesPerPixel = Math.max(.numChannels() * (.ihdr.bitDepth / 8), 1)
-        var scanlineBufSize = .subimage[.widestPass].scanlineWidth
-        scanlineBufSize += 32
-
-        .scanlineBuf     = Memory.alloc(cast(u64, scanlineBufSize))
-        .prevScanlineBuf = Memory.alloc(cast(u64, scanlineBufSize))
-        defer Memory.free(.scanlineBuf, cast(u64, scanlineBufSize))
-        defer Memory.free(.prevScanlineBuf, cast(u64, scanlineBufSize))
-
-        .scanline     = .scanlineBuf + 16
-        .prevScanline = .prevScanlineBuf + 16
-
-        .pixelSize = image.bytesPerPixel
+        .bytesPerPixel            = Math.max(.numChannels() * (.ihdr.bitDepth / 8), 1)
+        .pixelSize                = image.bytesPerPixel
         .encodeFlags.toBigEndian  = image.pixelFormat.bitDepth() == 16
         .encodeFlags.filterChoice = .Disabled
         if .userOptions.filtering and
@@ -429,21 +393,43 @@ impl Encoder
             .encodeFlags.filterChoice = .All
         }
 
-        let srcPixels    = cast([*] u8, image.pixels.storage())
+        let pixels       = image.pixels.toSlice()
+        let stride       = cast(u64, image.width) * image.bytesPerPixel
+        let top          = cast(u64, image.height - y - 1)
+        let left         = cast(u64, x) * image.bytesPerPixel
         let directRows   = not .ihdr.interlaceMethod and not .swapRB and .ihdr.bitDepth >= 8
         let native16Rows = directRows and .encodeFlags.toBigEndian
+        let lineBytes    = cast(u64, .subimage[.widestPass].scanlineWidth) - 1
+        .lines[0].resize(lineBytes)
+        if not directRows
+        {
+            .lines[1].resize(lineBytes)
+        }
+
         for
         {
-            let ioffset = ((image.height - y - .rowInfo.rowNum - 1) * image.width + x) * image.bytesPerPixel
-            let row     = srcPixels + ioffset
-
-            // Read non-interlaced native rows directly and convert their output byte order.
-            if directRows
+            let start = (top - .rowInfo.rowNum) * stride + left
+            if not directRows
             {
-                .scanline = row
+                if .encodeConvertedRow(pixels[start to])
+                {
+                    break
+                }
+
+                continue
             }
 
-            if try .encodeRow(row, native16Rows)
+            // Read non-interlaced native rows directly and convert their output byte order.
+            let row    = pixels[start until start + lineBytes]
+            let output = .bufferToCompress.emplaceSlice(lineBytes + 1)
+            if .rowInfo.rowNum
+            {
+                if .encodeDirectRow(output, row, pixels[start + stride until start + stride + lineBytes], native16Rows)
+                {
+                    break
+                }
+            }
+            else if .encodeDirectRow(output, row, .lines[0].toSlice(), native16Rows)
             {
                 break
             }
@@ -470,6 +456,9 @@ internal impl Encoder
 {
     // Writes the PNG image data of an eight-bit grayscale image without the still PNG envelope.
     func writeGrayscalePayload(sink: *ByteSink, image: Image, options: EncodeOptions) fail
+        where ends any ConcatBuffer.firstBucket
+        where ends sink.pending
+        where ends sink.stream
     {
         var encoder: Encoder
         encoder.userOptions = options
@@ -519,7 +508,7 @@ impl Encoder
 {
     // Selects a palette allowed by the options. The result is false when the image keeps its samples.
     mtd selectPalette(image: Image)->bool fail
-        where ends .indexed.colors
+        where ends .indexed
     {
         let options = ref .userOptions
         if options.palette == .None
@@ -542,7 +531,10 @@ impl Encoder
         // Eight-bit indexes with their table are larger than the gray samples they replace.
         let exactLimit = format == .Gray8 ? Math.min(options.paletteColors, 16) : options.paletteColors
         let source     = image.convertedTo(.RGBA8)
-        let pixels     = Swag.makeSlice(cast([*] const u32, source.pixels.storage()), source.pixels.count / 4)
+        var colors: Array!{u32}
+        colors.resizeUninitialized(source.pixels.count / 4)
+        Slice.copy(Slice.asMutableBytes(colors.toSlice()), source.pixels.toSlice())
+        let pixels = colors.toSlice()
         if buildExactPalette(ref .indexed, pixels, options.palette == .Exact ? exactLimit : options.paletteColors)
         {
             return true
@@ -559,24 +551,16 @@ impl Encoder
     }
 }
 
-internal impl IImageEncoder for Encoder
+impl Encoder
 {
-    mtd impl format()->ImageFormat => {"PNG - Portable Network Graphics", ".png"}
-
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+    // Writes a whole file with the options of 'userOptions'.
+    mtd encodeImage(result: *ConcatBuffer, image: Image) fail
+        where ends result.firstBucket
+        where ends .bufferToCompress.buffer
+        where ends .indexed
+        where ends .indexImage
+        where ends .lines
     {
-        var defaultOptions: EncodeOptions
-        .userOptions = defaultOptions
-        if options.buffer != null
-        {
-            if Swag.kindOf(options) != EncodeOptions
-            {
-                fail BadParameterError{"PNG encoder options must be Png.EncodeOptions"}
-            }
-
-            .userOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
-        }
-
         let supported = image.pixelFormat == .Gray8 or
                         image.pixelFormat == .GrayAlpha8 or
                         image.pixelFormat == .Gray16 or
@@ -604,8 +588,6 @@ internal impl IImageEncoder for Encoder
 
         .swapRB = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
 
-        .stream = result
-
         .stored.ihdr          = true
         .ihdr.width           = image.width
         .ihdr.height          = image.height
@@ -631,8 +613,8 @@ internal impl IImageEncoder for Encoder
         let deferHeader = image.metadata.isEmpty() and not result.count()
         if not deferHeader
         {
-            try .writeChunksBeforeIDat()
-            try .writeMetadata(image)
+            try .writeChunksBeforeIDat(result)
+            try writeMetadata(result, image)
         }
 
         if paletted
@@ -644,8 +626,30 @@ internal impl IImageEncoder for Encoder
             try .encodeScanlines(image)
         }
 
-        try .finishIDat(deferHeader)
-        discard try .writeHeader(TypeIEnd, 0)
-        .finishChunk()
+        try .finishIDat(result, deferHeader)
+        try writeChunk(result, TypeIEnd, [])
+    }
+}
+
+internal impl IImageEncoder for Encoder
+{
+    mtd impl format()->ImageFormat => {"PNG - Portable Network Graphics", ".png"}
+
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result.firstBucket
+    {
+        // The state of a file is not kept in the encoder, which can serve several of them.
+        var encoder: Encoder
+        if options.buffer != null
+        {
+            if Swag.kindOf(options) != EncodeOptions
+            {
+                fail BadParameterError{"PNG encoder options must be Png.EncodeOptions"}
+            }
+
+            encoder.userOptions = assume cast(EncodeOptions, options)
+        }
+
+        try encoder.encodeImage(result, image)
     }
 }

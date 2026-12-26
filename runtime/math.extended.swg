@@ -4,7 +4,7 @@
 // the steps of 'math.swg' and 'math.single.swg'. The compiler does not know them: they are ordinary functions of
 // 'Swag'.
 
-#global #[Swag.StrictFloat, Swag.Safety(.All, false)]
+#global #[Swag.StrictFloat, Swag.Safety(.Overflow | .Math | .NaN, false)]
 
 namespace __Math
 {

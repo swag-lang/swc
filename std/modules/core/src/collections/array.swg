@@ -469,12 +469,13 @@ impl Array
 
     // Sets the number of elements to `newCount`, without giving a value to the new ones.
     //
-    // `T` holds only numbers, so that any bytes are a valid value until the caller writes the elements. The first elements
+    // `T` is a number, or a struct or an array of numbers, so that any bytes are a valid value until the caller writes the
+    // elements: a boolean, a rune or an enumeration has bytes that are none of its values, and needs [[Core.Array.resize]]. The first elements
     // stay as they are, and a growth follows [[Core.Array.grow]]: reserve before to choose the capacity. A place that was
     // written through [[Core.Array.storage]] below the capacity keeps what was written there.
     #[Swag.Inline]
     mtd resizeUninitialized(newCount: u64)
-        where Slice.isPlainValue(T)
+        where Slice.isRecordValue(T)
         where ends .buffer
     {
         .grow(newCount)
@@ -630,10 +631,10 @@ impl Array
 
     // Appends `num` uninitialized elements and returns them.
     //
-    // `T` holds only numbers, so that any bytes are a valid value until the caller writes the elements.
+    // `T` is a number, or a struct or an array of numbers, so that any bytes are a valid value until the caller writes the elements.
     // A later change of the array can move them. Use [[Core.Array.emplaceInitAddress]] for other types.
     mtd emplaceSlice(num: u64)->[..] T
-        where Slice.isPlainValue(T)
+        where Slice.isRecordValue(T)
         where result from .buffer
         where ends .buffer
     {

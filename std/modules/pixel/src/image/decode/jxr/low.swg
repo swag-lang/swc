@@ -294,7 +294,7 @@ private func projectMacroblock!{Sample, Channels: u32, Bilevel: bool = false}(st
             {
                 while useVectors and
                       start + 4 <= right and
-                      projectFourRgb8(dest + start * 3, luma + start, first + start, second + start, stream.primary.scaled)
+                      projectFourRgb8(Swag.makeSlice(cast([*] u8, dest + start * 3), 12), Swag.makeSlice(luma + start, 4), Swag.makeSlice(first + start, 4), Swag.makeSlice(second + start, 4), stream.primary.scaled)
                 {
                     start += 4
                 }
@@ -333,7 +333,7 @@ private func projectGrayAlphaMacroblock!{Sample}(stream: *const StreamHeader, ta
         var start: u64
         while vector and
               start + 4 <= right and
-              projectFourGrayAlpha!{Sample}(cast([*]u8, dest + start * 4), (deref gray).buffer + first + start, (deref opacity).buffer + first + start, stream.primary.scaled, stream.alpha.scaled, bias)
+              projectFourGrayAlpha!{Sample}(Swag.makeSlice(cast([*] u8, dest + start * 4), 16 * #sizeof(Sample)), (deref gray)[first + start until first + start + 4], (deref opacity)[first + start until first + start + 4], stream.primary.scaled, stream.alpha.scaled, bias)
         {
             start += 4
         }

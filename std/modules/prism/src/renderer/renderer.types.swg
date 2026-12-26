@@ -211,6 +211,7 @@ internal struct ViewPreparation
     mipBias:         f32
     shadowViews:     u64     // Shadow views planned for the frame.
     streamingMeshes: bool
+    opaqueSunOnly:   bool     // One directional light and no virtual shadow maps.
     retainShadows:   bool     // Whether the frame's shadow views stay valid for the next frame.
     emissive:        bool
     traces:          bool

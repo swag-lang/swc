@@ -63,7 +63,9 @@ impl ShaderKey
     const SamplesMask        = 7_u64 << SamplesShift
     const PagedBit           = 1_u64 << 56     // The draws read packed cluster pages from the page pool, without vertex inputs ([[ClusterPagePool]]).
     const NeutralBit         = 1_u64 << 57     // Immediate coverage while a specialized material pipeline cooks.
+    // This bit is interpreted by the pass that uses it.
     const GBufferNormalBit   = 1_u64 << 58     // The visibility resolve reads the normal and roughness captured with its IDs.
+    const OpaqueSunOnlyBit   = 1_u64 << 58     // Opaque raster shading reads a single sun and its classic shadow maps.
     const SurfaceLayersBit   = Shading.SurfaceKey.SurfaceLayers     // Project local surface layers into this material.
     const FiberBit           = 1_u64 << 60     // Light scatters around the axis of a dielectric fiber.
     const NoShadowMapsBit    = 1_u64 << 61     // Shading with shadow maps disabled for the view.

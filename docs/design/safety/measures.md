@@ -512,3 +512,17 @@ the measure before, in millions of instructions:
 
 Time of three runs each, in ms, on a machine that did other work: `gui` 23,201, 19,186 and 16,924 before, 22,627, 17,169 and 15,797 after.
 `strictwatch` with 25 seeds accepts no fault, and refuses 4,546 of the right programs for 7,597 accepted, in 1 min 24 s.
+
+**The second step of the facts of a private function, and the facts about one object read together.** Same commands, same switches, on the same
+sources as the two measures before, in millions of instructions:
+
+| Module | Whole command | `checkStrict` alone |
+| --- | --- | --- |
+| `core` | 7,067 / 7,067 | 1,878 / 1,878 |
+| the compiler | 30,262 / 30,185 | 17,943 / 17,866 |
+| `swagvault` | 30,312 / 25,601 | 15,064 / 10,357 |
+
+Without any fact about two parts of the same parameter, `swagvault` takes 24,720 and 9,473: these facts cost 3.6% of the whole command. Time of three
+runs each, in ms: `gui` 16,072, 15,788 and 15,729 before, 14,501, 14,396 and 14,159 after. `strictwatch` with
+25 seeds accepts no fault, and refuses 4,505 of the right programs for 7,645 accepted, in 1 min 25 s. It also writes private functions that make several
+objects now, so these two numbers are not those of the same programs as before. With such functions only, 5 seeds give 1,435 wrong programs, all refused.

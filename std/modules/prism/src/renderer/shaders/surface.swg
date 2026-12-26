@@ -46,6 +46,7 @@ impl SurfaceOptions
     const Deformed    = 0x2000_u64     // The vertices have joints, which move them.
     const DoubleSided = 0x4000_u64     // The back faces of the clusters are drawn too.
     const Paged       = 0x8000_u64     // The clusters are packed pages.
+    const SunOnly     = 0x10000_u64    // A single directional light with classic shadow maps.
 
     mtd const pass()->SurfacePass => cast #bit (SurfacePass, cast(u32, .bits & 15))
     mtd const has(bit: u64)->bool => (.bits & bit) != 0

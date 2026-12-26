@@ -117,3 +117,23 @@ func givenAgainInLoop(s: *Pair)->Shown fail
 
     return result
 }
+
+// Right: a part of what a call that can fail gives, twice.
+func partOf(list: *Array!{u8}, other: *Array!{u8})->[..] u8 fail
+    where result from list
+    where ends list
+    where ends other
+{
+    try fill(list, other)
+    let place = list.toSlice()
+    return place[1 to]
+}
+
+func partOfPart(list: *Array!{u8}, other: *Array!{u8})->[..] u8 fail
+    where result from list
+    where ends list
+    where ends other
+{
+    let place = try partOf(list, other)
+    return place[1 to]
+}

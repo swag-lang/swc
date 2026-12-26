@@ -161,12 +161,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a view that goes from one part of a parameter to another one was not looked at, so that `way.far = way.near` was accepted without a clause
   and its callers missed the end of `near`. It is a `keeps` now, as between two parameters, and a private function says it by its body
   (`memory.kept_same_parameter.swg`, `memory.kept_same_list.swg`, `memory.kept_same_made.swg`). No strict source needed a clause.
-- Next: a fact of a private function names the first and the last step of a way only. `.program.added keeps .program.libraries` is read as all that
-  `.program` shows keeps `.program`, which joins the fields that have a text. This makes `swagvault` 18% slower with every source strict, and
-  refuses right code in sources that are not strict yet: some of the 29 more ended views in the compiler and of the 179 in `gui`. The way has to be
-  kept step by step in the search (`MemoryRoot`), and in the fact (`StrictPlace.steps`). This is a debt, paid right after the instances of
-  types that are not strict: `swagvault` comes under 5% of what it was, and `importOf`, `lexer.run()` in `tokenize`, and two setters of a painter in a
-  row are right cases.
+- Decided: a fact of a private function names its place and its source with their second step, when one view of the parameter leads there
+  (`memory.kept_two_ways.swg`, `memory.kept_along_list.swg`). `.program.added keeps .program.libraries` no longer reads as all that `.program` shows.
+  A caller reads together the facts about the objects that the callee made (`memory.kept_several_made.swg`): read one by one, they were most of
+  the time of `swagvault`. `lexer.run()` in a reduced form (`memory.kept_by_walker.swg`) is a right case now.
+- Open: `importOf` of `pe.linker.swg` stays refused. Its parameter can show a text that `.imports` drops, which `apart from` will say. It also reads
+  `library` again from `.program.libraries`, which no clause can keep apart from `.imports`: both are parts of the same parameter.
 - Evidence: what a view kept in one element of a block shows is known for all the elements together (`memory.element_places.swg`). An element with
   a constant place after the first one was read as if nothing had come there, so `s[1].text` was accepted after the end of what it showed, and so was
   an element that a call had moved. A value given to one element repairs none, unless the function names no other element.

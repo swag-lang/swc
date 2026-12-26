@@ -516,10 +516,10 @@ impl SceneLights
     // Returns the share of the light that reaches a surface past the casters, one for a light without a shadow. A directional light reads
     // its pages first, and the cascades where no drawn page holds the surface. `HasMarks` asks for the pages of a surface that no depth
     // marks, as a transparent one.
-    mtd const casterVisibility!{IsDirectional: bool, IsPunctual: bool, HasFilters: bool, HasMarks: bool}(light: *const LightRecord, surface: *const ShadowSurface)->F32x3
+    mtd const casterVisibility!{IsDirectional: bool, IsPunctual: bool, HasFilters: bool, HasMarks: bool, ClassicOnly: bool = false}(light: *const LightRecord, surface: *const ShadowSurface)->F32x3
     {
         let radius = IsPunctual ? 0.0_f32 : light.shadowRadius()
-        #static if IsDirectional
+        #static if IsDirectional and not ClassicOnly
         {
             let record = .header().directional[light.shadows.y].w
             if record != 0

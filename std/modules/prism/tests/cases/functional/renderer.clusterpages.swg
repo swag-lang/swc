@@ -53,7 +53,7 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
     let stride  = view.extras.count / view.vertices.count
     Swag.require(stride == 6 and split.pages.count > 4)
 
-    // The step is the largest power of two within the precision of the grid.
+    // The topology may require a finer step than the target precision.
     var box: Bounds
     for vertex in view.vertices
     {
@@ -61,7 +61,7 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
     }
 
     let precision = box.radius() * cast(f32, ClusterGrid.PositionPrecision)
-    Swag.require(step <= precision and step * 2 > precision)
+    Swag.require(step <= precision)
     let fine = ClusterGrid.of(view, 1e-4)
     Swag.require(Shading.powerOfTwo(fine.positionExponent) <= 0.5e-4)
 
@@ -153,6 +153,59 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
         Swag.require(color[channel] <= colorStep * 0.5)
         Swag.require(high == low or colorStep * 0.5 <= (high - low) / cast(f32, ClusterGrid.ColorSteps))
     }
+}
+
+// A common position grid must keep a short edge and a thin triangle, and retain exact positions
+// when the range of the primitive makes both requirements impossible in grid coordinates.
+#test
+{
+    let cases: [4] {points: [3] Vector3, exact: bool} = [
+        {points: [{0, 0, 0}, {0.000001, 0, 0}, {0, 1, 0}],                    exact: false},
+        {points: [{0, 0, 0}, {1, 0, 0}, {0.5, 0.000001, 0}],                  exact: false},
+        {points: [{-1024, 0, 0}, {1024, 0, 0}, {0, 0.0000006, 0}],            exact: true},
+        {points: [{0, 0, -0.5}, {0.000000001, 0, -0.5}, {-1000000, 1, -0.5}], exact: true}]
+    for shape in cases
+    {
+        var primitive: Primitive
+        primitive.positions.add(shape.points)
+        primitive.indices.add([0_u32, 1, 2])
+        let dag      = cookPages(ref primitive)
+        let bytes    = dag.parts[0].toSlice()
+        let geometry = expect ClusterPage.decode(bytes)
+        let a        = geometry.vertices[geometry.indices[0]].position
+        let b        = geometry.vertices[geometry.indices[1]].position
+        let c        = geometry.vertices[geometry.indices[2]].position
+        Swag.require((b - a).cross(c - a).z != 0, "position encoding lost a source triangle")
+        let page = ClusterPage.viewOf(bytes)
+        Swag.require((page.head().layout & Shading.ClusterPageView.HasExactPositions != 0) == shape.exact)
+        if shape.exact
+        {
+            Swag.require(a == shape.points[0] and b == shape.points[1] and c == shape.points[2])
+            let widened = ClusterPage.widened(bytes)
+            let copy    = ClusterPage.viewOf(widened.toSlice())
+            for corner in 3
+            {
+                let local    = copy.vertexOf(cast(u32, corner))
+                let point    = copy.positionOf(local).place
+                let original = shape.points[corner]
+                Swag.require(point.x == original.x and point.y == original.y and point.z == original.z)
+            }
+        }
+    }
+}
+
+// Distinct sheets must stay distinct even when neither triangle would lose area on the coarse grid.
+#test
+{
+    var primitive: Primitive
+    primitive.positions.add([Vector3{0, 0, 0}, Vector3{1, 0, 0}, Vector3{0, 1, 0},
+                             Vector3{0, 0, 0.000001}, Vector3{1, 0, 0.000001}, Vector3{0, 1, 0.000001}])
+    primitive.indices.add([0_u32, 1, 2, 3, 4, 5])
+    let dag      = cookPages(ref primitive)
+    let geometry = expect ClusterPage.decode(dag.parts[0].toSlice())
+    let a        = geometry.vertices[geometry.indices[0]].position
+    let b        = geometry.vertices[geometry.indices[3]].position
+    Swag.require(a.z != b.z, "position encoding welded two distinct sheets")
 }
 
 // A page takes at most half the bytes per triangle of the float vertices and 32-bit indices the

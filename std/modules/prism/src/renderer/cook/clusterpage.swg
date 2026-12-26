@@ -17,6 +17,7 @@ struct ClusterGrid
     texCoordExponent: s32
     setExponents:     [3] s32     // Coordinate sets after the first.
     colorExponents:   [4] s32     // Red, green, blue and alpha of the colors.
+    exactPositions:   bool        // Positions do not fit a common grid without changing topology.
 }
 
 // The vertices, second stream and indices a cluster page decodes to, which own their arrays.
@@ -64,8 +65,9 @@ impl ClusterGrid
     // Returns the grid of a primitive whose streams are `view` and whose finest simplification
     // error above zero is `finest`, zero for none. The step is a power of two at most the radius
     // of its box times `PositionPrecision`, and at most half `finest`, so that the quantization
-    // never moves a vertex as far as the finest level of detail strays; never below the box's
-    // radius times `FinestPrecision`, nor so small that a grid coordinate would leave 30 bits.
+    // never moves a vertex as far as the finest level of detail strays. Refine the preferred
+    // step further when it would weld distinct vertices or collapse a triangle. Exact positions
+    // are used if the grid needs more than 30 bits of magnitude to preserve the topology.
     // Every coordinate set has the step of the first, `2^TexCoordExponent`, and each channel of
     // the colors the smallest power of two above its range over `ColorSteps`, both coarser only
     // when a grid coordinate would leave 30 bits.
@@ -113,9 +115,21 @@ impl ClusterGrid
             precision = Math.min(precision, Math.max(cast(f64, finest) * 0.5, radius * FinestPrecision))
         }
 
-        precision = Math.max(precision, largest / cast(f64, MaxMagnitude))
+        // Keep both endpoints strictly inside the magnitude limit so their difference fits s32.
+        let minimumStep = largest / cast(f64, MaxMagnitude - 1)
+        let base        = exponentOf(minimumStep)
+        let minimum     = cast(f64, Shading.powerOfTwo(base)) < minimumStep ? base + 1 : base
         var result: #returntype
-        result.positionExponent = exponentOf(precision)
+        result.positionExponent = Math.max(minimum, exponentOf(precision))
+        if cast(f64, Shading.powerOfTwo(minimum)) >= minimumStep
+        {
+            result.preserveTopology(view, minimum)
+        }
+        else
+        {
+            result.exactPositions = true
+        }
+
         result.texCoordExponent = Math.max(TexCoordExponent, exponentOf(texCoord / cast(f64, MaxMagnitude)) + 1)
         for set in 3
         {
@@ -129,6 +143,114 @@ impl ClusterGrid
         }
 
         return result
+    }
+
+    private mtd preserveTopology(view: GeometryView, minimum: s32)
+    {
+        var capacity = 1_u64
+        while capacity < view.vertices.count * 2
+        {
+            capacity *= 2
+        }
+
+        var slots:   Array!{u32}
+        var snapped: Array!{Vector3}
+        slots.resize(capacity)
+        snapped.resizeUninitialized(view.vertices.count)
+        for
+        {
+            let next = nextTopologyGrid(view, .positionExponent, minimum, slots.toSlice(), snapped.toSlice())
+            if next == .positionExponent
+            {
+                return
+            }
+
+            if next < minimum
+            {
+                .exactPositions = true
+                return
+            }
+
+            .positionExponent = next
+            Memory.set(slots.storage(), 0, capacity * #sizeof(u32))
+        }
+    }
+
+    // Compare the decoded floats, since rounding to f32 can merge even distinct grid integers.
+    // On failure, skip any finer grid that still fails on the same pair or triangle.
+    private func nextTopologyGrid(view: GeometryView, exponent, minimum: s32, slots: [..] u32, snapped: [..] Vector3)->s32
+    {
+        let scale = cast(f64, Shading.powerOfTwo(-exponent))
+        let step  = Shading.powerOfTwo(exponent)
+        let mask  = slots.count - 1
+        for vertex, index in view.vertices
+        {
+            let point = gridPosition(vertex.position, scale, step)
+            snapped[index] = point
+            var slot = cast(u64, Hash.hash32(point)) & mask
+            while slots[slot] and snapped[slots[slot] - 1] != point
+            {
+                slot = (slot + 1) & mask
+            }
+
+            if not slots[slot]
+            {
+                slots[slot] = cast(u32, index + 1)
+                continue
+            }
+
+            let previous = view.vertices[slots[slot] - 1].position
+            if previous != vertex.position
+            {
+                var next = exponent - 1
+                while next >= minimum and onGridPosition(previous, next) == onGridPosition(vertex.position, next)
+                {
+                    next -= 1
+                }
+
+                return next
+            }
+        }
+
+        for triangle in view.indices.count / 3
+        {
+            let a = view.indices[triangle * 3]
+            let b = view.indices[triangle * 3 + 1]
+            let c = view.indices[triangle * 3 + 2]
+            if hasArea(snapped[a], snapped[b], snapped[c])
+            {
+                continue
+            }
+
+            let p = view.vertices[a].position
+            let q = view.vertices[b].position
+            let r = view.vertices[c].position
+            if not hasArea(p, q, r)
+            {
+                continue
+            }
+
+            var next = exponent - 1
+            while next >= minimum and not hasArea(onGridPosition(p, next), onGridPosition(q, next), onGridPosition(r, next))
+            {
+                next -= 1
+            }
+
+            return next
+        }
+
+        return exponent
+    }
+
+    private func hasArea(a, b, c: Vector3)->bool
+    {
+        let ux = cast(f64, b.x) - a.x
+        let uy = cast(f64, b.y) - a.y
+        let uz = cast(f64, b.z) - a.z
+        let vx = cast(f64, c.x) - a.x
+        let vy = cast(f64, c.y) - a.y
+        let vz = cast(f64, c.z) - a.z
+        return uy * vz != uz * vy or uz * vx != ux * vz or ux * vy != uy * vx
     }
 
     // Returns the exponent of the grid of field `field` of the second stream ([[ClusterPage.extraField]]).
@@ -168,8 +290,25 @@ impl ClusterGrid
     // Returns the position a page decodes `position` to.
     mtd const position(position: Vector3)->Vector3
     {
-        let scale = cast(f64, Shading.powerOfTwo(-.positionExponent))
-        let step  = Shading.powerOfTwo(.positionExponent)
+        if .exactPositions
+        {
+            return {position.x == 0 ? 0 : position.x, position.y == 0 ? 0 : position.y, position.z == 0 ? 0 : position.z}
+        }
+
+        return onGridPosition(position, .positionExponent)
+    }
+
+    // Returns the bound used to inflate a page's box for position quantization.
+    mtd const positionStep()->f32 => .exactPositions ? 0 : Shading.powerOfTwo(.positionExponent)
+
+    private func onGridPosition(position: Vector3, exponent: s32)->Vector3
+    {
+        let scale = cast(f64, Shading.powerOfTwo(-exponent))
+        return gridPosition(position, scale, Shading.powerOfTwo(exponent))
+    }
+
+    private func gridPosition(position: Vector3, scale: f64, step: f32)->Vector3
+    {
         return {cast(f32, snap(position.x * scale)) * step, cast(f32, snap(position.y * scale)) * step, cast(f32, snap(position.z * scale)) * step}
     }
 
@@ -230,15 +369,18 @@ impl ClusterGrid
 // as the first set does; a channel of the color within half its step, which is at most the
 // range of the channel over the primitive divided by [[ClusterGrid.ColorSteps]], `1.5e-5` for
 // colors across [0, 1].
+// Exact pages use three float words per position. They keep the lower bound in `positionMin`
+// and the upper bound in three words at `vertexStart` before the vertex fields.
 namespace ClusterPage
 {
     // Flags of `ClusterPageHead.layout`, above the five bits of each position axis and of each
     // texture coordinate.
-    const Tangents      = Shading.ClusterPageView.HasTangents        // The vertices have tangents.
-    const WideIndices   = Shading.ClusterPageView.HasWideIndices     // The indices take 16 bits.
-    const Colors        = Shading.ClusterPageView.HasColors          // The second stream holds a color after the coordinate sets.
-    const FlatNormals   = Shading.ClusterPageView.HasFlatNormals     // The primitive has no normals of its own ([[StreamedGeometry.flatNormals]]).
-    const ExtraSetShift = Shading.ClusterPageView.ExtraSetShift      // Coordinate sets after the first in the second stream, 2 bits.
+    const Tangents       = Shading.ClusterPageView.HasTangents        // The vertices have tangents.
+    const WideIndices    = Shading.ClusterPageView.HasWideIndices     // The indices take 16 bits.
+    const Colors         = Shading.ClusterPageView.HasColors          // The second stream holds a color after the coordinate sets.
+    const FlatNormals    = Shading.ClusterPageView.HasFlatNormals     // The primitive has no normals of its own ([[StreamedGeometry.flatNormals]]).
+    const ExtraSetShift  = Shading.ClusterPageView.ExtraSetShift      // Coordinate sets after the first in the second stream, 2 bits.
+    const ExactPositions = Shading.ClusterPageView.HasExactPositions
 
     const NormalBits  = 12_u32
     const TangentBits = 12_u32
@@ -270,7 +412,8 @@ namespace ClusterPage
     // Returns the bits of one vertex of a page of layout `layout`.
     func vertexBitsOf(layout: u32)->u32
     {
-        var result = fieldBits(layout, 0) + fieldBits(layout, 1) + fieldBits(layout, 2) + NormalBits * 2 + fieldBits(layout, 3) + fieldBits(layout, 4)
+        let position = layout & ExactPositions != 0 ? 96 : fieldBits(layout, 0) + fieldBits(layout, 1) + fieldBits(layout, 2)
+        var result   = position + NormalBits * 2 + fieldBits(layout, 3) + fieldBits(layout, 4)
         if layout & Tangents
         {
             result += TangentBits * 2 + 1
@@ -294,16 +437,33 @@ namespace ClusterPage
         let texCoordScale = cast(f64, Shading.powerOfTwo(-grid.texCoordExponent))
         var fields: Array!{s32}
         fields.resize(count * 5)
-        var low:  [5] s32 = [Swag.S32.Max, Swag.S32.Max, Swag.S32.Max, Swag.S32.Max, Swag.S32.Max]
-        var high: [5] s32 = [Swag.S32.Min, Swag.S32.Min, Swag.S32.Min, Swag.S32.Min, Swag.S32.Min]
-        var tangents      = false
+        var low:         [5] s32 = [Swag.S32.Max, Swag.S32.Max, Swag.S32.Max, Swag.S32.Max, Swag.S32.Max]
+        var high:        [5] s32 = [Swag.S32.Min, Swag.S32.Min, Swag.S32.Min, Swag.S32.Min, Swag.S32.Min]
+        var tangents = false
+        var exactBounds: Bounds
         for vertex, local in vertexOf
         {
             let source = ref view.vertices[vertex]
-            let values: [5] f64 = [source.position.x * positionScale, source.position.y * positionScale, source.position.z * positionScale,
-                                   source.texCoord.x * texCoordScale, source.texCoord.y * texCoordScale]
-            for value, field in values
+            if grid.exactPositions
             {
+                exactBounds.add(source.position)
+            }
+            else
+            {
+                let values = [source.position.x * positionScale, source.position.y * positionScale, source.position.z * positionScale]
+                for value, field in values
+                {
+                    let snapped = ClusterGrid.snap(value)
+                    fields[local * 5 + field] = snapped
+                    low[field]  = Math.min(low[field], snapped)
+                    high[field] = Math.max(high[field], snapped)
+                }
+            }
+
+            let coordinates = [source.texCoord.x * texCoordScale, source.texCoord.y * texCoordScale]
+            for value, axis in coordinates
+            {
+                let field   = axis + 3
                 let snapped = ClusterGrid.snap(value)
                 fields[local * 5 + field] = snapped
                 low[field]  = Math.min(low[field], snapped)
@@ -314,7 +474,8 @@ namespace ClusterPage
         }
 
         var layout = cast(u32, head.extraSets) << ExtraSetShift
-        for field in 5
+        let first  = grid.exactPositions ? 3_u64 : 0_u64
+        for field in first until 5
         {
             if count == 0
             {
@@ -324,6 +485,11 @@ namespace ClusterPage
 
             let range = cast(u32, high[field] - low[field])
             layout |= (32 - Math.leadingZeros(range)) << (field * 5)
+        }
+
+        if grid.exactPositions
+        {
+            layout |= ExactPositions
         }
 
         if tangents
@@ -363,13 +529,29 @@ namespace ClusterPage
         }
 
         let vertexStart = cast(u32, words.count)
-        var writer      = BitWriter{words: ref words}
+        if grid.exactPositions
+        {
+            let upper = count ? exactBounds.max : Vector3{}
+            words.add([cast #bit (u32, upper.x), cast #bit (u32, upper.y), cast #bit (u32, upper.z)])
+        }
+
+        var writer = BitWriter{words: ref words}
         for vertex, local in vertexOf
         {
             let source = ref view.vertices[vertex]
-            for field in 3
+            if grid.exactPositions
             {
-                writer.put(cast(u32, fields[local * 5 + field] - low[field]), fieldBits(layout, cast(u32, field)))
+                let position = grid.position(source.position)
+                writer.put(cast #bit (u32, position.x), 32)
+                writer.put(cast #bit (u32, position.y), 32)
+                writer.put(cast #bit (u32, position.z), 32)
+            }
+            else
+            {
+                for field in 3
+                {
+                    writer.put(cast(u32, fields[local * 5 + field] - low[field]), fieldBits(layout, cast(u32, field)))
+                }
             }
 
             let normal = octahedral(source.normal, NormalBits)
@@ -394,6 +576,14 @@ namespace ClusterPage
         if stride
         {
             encodeExtras(ref words, head.extraSets, view, vertexOf, grid)
+        }
+
+        if grid.exactPositions
+        {
+            let lower = count ? exactBounds.min : Vector3{}
+            low[0] = cast #bit (s32, lower.x)
+            low[1] = cast #bit (s32, lower.y)
+            low[2] = cast #bit (s32, lower.z)
         }
 
         let page = ClusterPageHead{counts: cast(u32, count) | (cast(u32, triangles) << 16),
@@ -495,33 +685,37 @@ namespace ClusterPage
         }
 
         Memory.copy(ref result, data.buffer, #sizeof(ClusterPageHead))
-        let count      = cast(u64, result.counts & 0xFFFF)
-        let triangles  = cast(u64, result.counts >> 16)
-        let wide       = (result.layout & WideIndices) != 0
-        let indexWords = (triangles * 3 * (wide ? 2 : 1) + 3) / 4
-        let bits       = vertexBitsOf(result.layout)
-        let exponent   = Shading.signedByte(result.exponents, 0)
-        let texCoords  = Shading.signedByte(result.exponents, 8)
+        let count       = cast(u64, result.counts & 0xFFFF)
+        let triangles   = cast(u64, result.counts >> 16)
+        let wide        = (result.layout & WideIndices) != 0
+        let exact       = result.layout & ExactPositions != 0
+        let boundsWords = exact ? 3_u64 : 0
+        let indexWords  = (triangles * 3 * (wide ? 2 : 1) + 3) / 4
+        let bits        = vertexBitsOf(result.layout)
+        let exponent    = Shading.signedByte(result.exponents, 0)
+        let texCoords   = Shading.signedByte(result.exponents, 8)
         if count > MaxVertices or
            (count > 256) != wide or
            result.words * 4 != data.count or
            result.indexStart != HeadWords or
            result.vertexStart != HeadWords + indexWords or
-           result.extraStart != result.vertexStart + (count * bits + 31) / 32 or
+           result.extraStart != result.vertexStart + boundsWords + (count * bits + 31) / 32 or
            result.words < result.extraStart or
            (result.vertexBits & 0xFFFF) != bits or
            (result.vertexBits >> 16) != (NormalBits | (TangentBits << 8)) or
            (result.exponents >> 16) != 0 or
            exponent < -126 or
            texCoords < -126 or
-           result.reserved != 0
+           result.reserved != 0 or
+           (exact and result.layout & 0x7FFF != 0)
         {
             fail Errors.InvalidFormatError{"a cluster page holds an invalid layout"}
         }
 
-        for field in 5
+        let first = exact ? 3_u64 : 0_u64
+        for field in first until 5
         {
-            let bits = fieldBits(result.layout, field)
+            let bits = fieldBits(result.layout, cast(u32, field))
             let base = field < 3 ? result.positionMin[field] : result.texCoordMin[field - 3]
             if bits > 31 or cast(s64, base) + (1_s64 << bits) - 1 > Swag.S32.Max
             {
@@ -530,6 +724,11 @@ namespace ClusterPage
         }
 
         let view = viewOf(data)
+        if exact
+        {
+            try checkExactPositions(view, count)
+        }
+
         try checkExtras(view, result)
         for corner in triangles * 3
         {
@@ -540,6 +739,34 @@ namespace ClusterPage
         }
 
         return result
+    }
+
+    private func checkExactPositions(view: Shading.ClusterPageView, count: u64) fail
+    {
+        let box = view.box()
+        for axis in 3
+        {
+            if not Math.isFinite(box.low[axis]) or
+               not Math.isFinite(box.high[axis]) or
+               box.low[axis] > box.high[axis]
+            {
+                fail Errors.InvalidFormatError{"a cluster page has invalid position bounds"}
+            }
+        }
+
+        for vertex in count
+        {
+            let position = view.positionOf(cast(u32, vertex)).place
+            for axis in 3
+            {
+                if not Math.isFinite(position[axis]) or
+                   position[axis] < box.low[axis] or
+                   position[axis] > box.high[axis]
+                {
+                    fail Errors.InvalidFormatError{"a cluster page holds a position outside its bounds"}
+                }
+            }
+        }
     }
 
     // Returns what the shaders read the page `data` with.

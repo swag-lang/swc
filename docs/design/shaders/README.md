@@ -306,7 +306,10 @@ architecture whether its registers have lanes and whether it is a device, so a n
 - Each `and` and `or` ends in one block that chooses by one truth value. As jumps, several of them reach the same block,
   which nested choices can only say with one more test: `taa.comp` had 12 of them, and 2.4 times the latency.
 - The reads of textures that do not wait for one another are put side by side. The driver does it only when that costs
-  no register: `taa.comp` loses 6% of latency to it on `navi31`, for 4% of inverse throughput.
+  no register: `taa.comp` loses 6% of latency to it on `navi31`, for 4% of inverse throughput. A group holds four
+  reads. With eight, the opaque variants that have shadows took 192 registers for 108 on `navi31`, and spilled more on Intel.
+- A loop is unrolled when its turns take 512 operations or less. Above that, the driver decides: it unrolls what its
+  registers allow. RADV finds the same code, and the compiler of Mesa for Intel spills 5,300 registers instead of 11,300.
 - A read of a texture never runs for a choice that does not need it.
 - The terms of a sum change their order: what is not a product comes first, then each product goes with one operation.
 - A product that is only added to something is written as `Fma` when the sum starts with something else than a product,

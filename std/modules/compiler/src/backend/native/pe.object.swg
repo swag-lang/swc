@@ -21,6 +21,7 @@ private enum ObjectFlags: u32
     Align4     = 0x0030_0000
     Align8     = 0x0040_0000
     Align16    = 0x0050_0000
+    Align64    = 0x0070_0000
     ManyFields = 0x0100_0000     // The first relocation holds their number
     Execute    = 0x2000_0000
     Read       = 0x4000_0000
@@ -135,7 +136,7 @@ private impl ObjectWriter
 
         .zeros(FileHeaderSize + (count + lists + (isShown ? 2_u64 : 0) + (notes.isEmpty() ? 0_u64 : 1)) * SectionEntrySize)
 
-        .add(".text", .Code | .Execute | .Read | .Align16, code.text.storage(), code.text.count)
+        .add(".text", .Code | .Execute | .Read | .Align64, code.text.storage(), code.text.count)
         .add(".rdata", .Data | .Read | .Align16, code.constants.storage(), code.constants.count * 8)
 
         // Powers of two are numbered from one, in these four bits.

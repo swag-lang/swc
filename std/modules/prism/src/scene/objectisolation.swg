@@ -59,9 +59,20 @@ impl ObjectIsolation
         isolation.nodes     = .create(source.nodes.count)
         isolation.materials = .create(source.materials.count)
         isolation.takeNodes()
-        isolation.takeMesh()
+        isolation.takeMesh(source.nodes[object].mesh)
         isolation.takeMaterials()
         isolation.takeAnimations()
+        return #move isolation.result
+    }
+
+    // Copies one mesh and its material dependencies, placing it at its original local origin.
+    internal func meshScene(source: *const Scene, mesh: u32)->Scene
+    {
+        var isolation = ObjectIsolation{source: source, materials: KeptElements.create(source.materials.count)}
+        isolation.takeMesh(mesh)
+        isolation.takeMaterials()
+        isolation.result.nodes.add({mesh: 0})
+        isolation.result.roots.add(0)
         return #move isolation.result
     }
 }
@@ -158,9 +169,9 @@ private impl ObjectIsolation
         return not variants.isEmpty()
     }
 
-    mtd takeMesh()
+    mtd takeMesh(index: u32)
     {
-        var mesh       = .source.meshes[.source.nodes[.object].mesh]
+        var mesh       = .source.meshes[index]
         var hasVariant = false
         for ref primitive in mesh.primitives
         {

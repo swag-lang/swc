@@ -21,6 +21,8 @@ private enum Access
     ReversedPair     // into[i] = from[i].y * 2 + from[i].x, on bytes
     First            // into[i] = from[i].x, on 32 bits, where `from` starts with the field
     Second           // into[i] = from[i].x ^ from[i].y, on 32 bits
+    Halved           // into[i] = from[i >> 1], on bytes
+    Parts            // into[i] = from[i].z * 3 + from[i].x, on bytes 1 and 5 of elements of eight
     GuardedLoad      // if i < limit { total += from[i] }
     GuardedStore     // if from[i] < 0 { into[i] = from[i] }
 }
@@ -69,6 +71,21 @@ private func buildAccess(module: *IrModule, access: Access)
         }
 
         b.store(.I32, b.op(.Add, .I64, 1, b.op(.Mul, .I64, index, b.integer(.I64, 4))), value)
+        b.jump(latch)
+        b.begin(yes)
+
+    case .Halved:
+        let value = b.op(.Load, .I8, b.op(.Add, .I64, 0, b.op(.ShrU, .I64, index, b.integer(.I64, 1))))
+        b.store(.I8, b.op(.Add, .I64, 1, index), value)
+        b.jump(latch)
+        b.begin(yes)
+
+    case .Parts:
+        let from  = b.op(.Add, .I64, 0, b.op(.Mul, .I64, index, b.integer(.I64, 8)))
+        let right = b.op(.ExtendU, .I32, b.op(.Load, .I8, from, imm: 5))
+        let left  = b.op(.ExtendU, .I32, b.op(.Load, .I8, from, imm: 1))
+        let sum   = b.op(.Add, .I32, b.op(.Mul, .I32, right, b.integer(.I32, 3)), left)
+        b.store(.I8, b.op(.Add, .I64, 1, index), b.op(.Truncate, .I8, sum))
         b.jump(latch)
         b.begin(yes)
 
@@ -137,6 +154,26 @@ private func compile(access: Access)->JitProgram
                     let x      = cast(u32, from[i * size])
                     let y      = cast(u32, from[i * size + 1])
                     let wanted = access == .Fields ? (x * 77 + y * 150 + cast(u32, from[i * size + 2]) * 29) >> 8 : x + y * 2
+                    Swag.require(into[i] == cast #wrap(u8, wanted), Format.toString("access % count % element %", access, count, i).toString())
+                }
+            }
+        }
+    }
+
+    // Half as many bytes as iterations, then elements of eight whose first byte and last two are not there.
+    for access in [Access.Halved, .Parts]
+    {
+        let program = compile(access)
+        for count in 1_u64 until 200
+        {
+            let size = access == .Halved ? (count + 1) / 2 : count * 8 - 3
+            for from in [page + PageBytes - size, page]
+            {
+                var into: [200] u8
+                discard cast(Loop, program.address(0))(access == .Halved ? from : from - 1, ref into, count, 0)
+                for i in count
+                {
+                    let wanted = access == .Halved ? cast(u32, from[i / 2]) : cast(u32, from[i * 8 + 4]) * 3 + from[i * 8]
                     Swag.require(into[i] == cast #wrap(u8, wanted), Format.toString("access % count % element %", access, count, i).toString())
                 }
             }

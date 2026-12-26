@@ -4,10 +4,10 @@
 // The push constants of the contact shadows.
 struct ContactShadowPush
 {
-    view:        u32
-    depth:       u32
-    destination: u32
-    pad:         u32
+    view:         u32
+    depth:        u32
+    destination:  u32
+    viewFraction: f32     // Maximum share of the view height at the receiver, or zero for an unscaled ray.
     size:        U32x2     // Texels of the mask.
     scale:       u32       // Pixels per texel of the mask along each axis.
     samples:     u32
@@ -55,25 +55,31 @@ func traceContactShadow(push: ContactShadowPush)
 
     // Rounding the ray to a depth texel costs about one pixel of precision. Limit both edges of the hit interval to that
     // scale: a fixed world-space back edge would turn a thin foreground leaf into a thick blocker in close views.
-    let footprint  = 2 * view.spread(receiverDepth) / (viewport.y * view.projection.y)
-    let tolerance  = Swag.min(push.thickness, footprint)
-    let count      = cast(f32, push.samples)
+    let receiverSpread = view.spread(receiverDepth)
+    let viewHeight     = 2 * receiverSpread / view.projection.y
+    let footprint      = viewHeight / viewport.y
+    let tolerance      = Swag.min(push.thickness, footprint)
+    let range          = push.viewFraction > 0 ? Swag.min(push.maxDistance, push.viewFraction * viewHeight) : push.maxDistance
+    let depthSlope     = Swag.abs(towardLight.z)
+    let inverseSlope   = depthSlope > 1e-5 ? 1 / towardLight.z : 0
+    let screenTravel   = Swag.max(Swag.abs(travel.x), Swag.abs(travel.y)) * receiverSpread
+    let count          = cast(f32, push.samples)
+    let stepScale      = range / (count * count)
     var visibility = 1.0_f32
     for step in push.samples
     {
-        // Concentrate samples near the receiver. The slab covers the depth travelled since the preceding sample, including the
-        // longer steps near the ray end.
-        let t          = (cast(f32, step) + 1) / count
-        let distance   = push.maxDistance * t * t
-        let stepLength = push.maxDistance * (2 * t - 1 / count) / count
-        let slab       = 2 * tolerance + Swag.abs(towardLight.z) * stepLength
+        // Concentrate samples near the receiver. The march interval bounds the search for a nearer intersection.
+        let sample     = cast(f32, step) + 1
+        let distance   = stepScale * sample * sample
+        let stepLength = stepScale * (2 * sample - 1)
         let rayDepth   = receiverDepth - towardLight.z * distance
         if rayDepth <= 0
         {
             break
         }
 
-        let pixel = center + travel * (distance / view.spread(rayDepth))
+        let spread = view.spread(rayDepth)
+        let pixel  = center + travel * (distance / spread)
         if Swag.vecAny(pixel < 0) or Swag.vecAny(pixel >= viewport)
         {
             break
@@ -92,10 +98,65 @@ func traceContactShadow(push: ContactShadowPush)
             continue
         }
 
-        // A visible foreground surface further ahead in depth cannot intersect this ray segment. Soften the two slab edges as the
-        // projected samples move over a blocker.
-        let separation = rayDepth - view.linearDepth(sceneDepth)
-        let hit        = smoothstep(tolerance, 2 * tolerance, separation) * (1 - smoothstep(slab, slab + tolerance, separation))
+        let surfaceDepth = view.linearDepth(sceneDepth)
+        let separation   = rayDepth - surfaceDepth
+        let depthSpan    = depthSlope * stepLength
+        if separation <= -depthSpan or separation > 3 * tolerance + depthSpan
+        {
+            continue
+        }
+
+        // For an ambiguous hit, project the nearby depth crossing onto the screen and read its depth.
+        // Limit the depth allowance from the march to one texel along the ray's dominant screen axis.
+        let texel  = spread * spread / Swag.max(screenTravel, 1e-6)
+        let slab   = 2 * tolerance + depthSlope * Swag.min(stepLength, texel)
+        var gap    = separation
+        if gap <= tolerance or gap > slab
+        {
+            if inverseSlope == 0 or Swag.abs(surfaceDepth - receiverDepth) <= tolerance
+            {
+                continue
+            }
+            let offset = (gap - 2.0 * tolerance) * inverseSlope
+            let refinedDistance = distance + offset
+            if Swag.abs(offset) > stepLength + texel or refinedDistance <= 0 or refinedDistance > range
+            {
+                continue
+            }
+            let refinedDepth = receiverDepth - towardLight.z * refinedDistance
+            if refinedDepth <= 0
+            {
+                continue
+            }
+
+            let refinedPixel = center + travel * (refinedDistance / view.spread(refinedDepth))
+            if Swag.vecAny(refinedPixel < 0) or Swag.vecAny(refinedPixel >= viewport)
+            {
+                continue
+            }
+
+            let refinedTexel = cast(S32x2, refinedPixel)
+            if Swag.vecAll(refinedTexel == p)
+            {
+                continue
+            }
+
+            if Swag.vecAll(refinedTexel == q)
+            {
+                gap = refinedDepth - surfaceDepth
+            }
+            else
+            {
+                let refinedBlocker = fetchTexel(push.depth, refinedTexel).x
+                if refinedBlocker >= 1
+                {
+                    continue
+                }
+                gap = refinedDepth - view.linearDepth(refinedBlocker)
+            }
+        }
+
+        let hit = smoothstep(tolerance, 2 * tolerance, gap) * (1 - smoothstep(slab, slab + tolerance, gap))
         visibility = Swag.min(visibility, 1 - hit * push.strength)
         if hit >= 1
         {

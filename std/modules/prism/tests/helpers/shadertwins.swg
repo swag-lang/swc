@@ -41,6 +41,8 @@ struct ShaderWork
 
 impl ShaderTwins
 {
+    private const Unbounded = 1e5_f32     // From that size, a float is not a measure of the scene.
+
     // Descriptor of the sampler, for the buffers that name it.
     const SamplerIndex = 1_u32
 
@@ -310,7 +312,9 @@ impl ShaderTwins
         var largest = 0.0_f32
         for i in count
         {
-            largest = Math.max(largest, Math.abs(floats[i]))
+            // The distance of a ray that meets nothing, or an integer, would hide every error of the others.
+            let size = Math.abs(floats[i])
+            largest = size < Unbounded ? Math.max(largest, size) : largest
         }
 
         // A small integer is a tiny float, and a negative one is none.
@@ -333,7 +337,8 @@ impl ShaderTwins
         for i in count where cast #bit (u32, floats[i]) != cast #bit (u32, others[i])
         {
             // The first one, and how many there are.
-            if not (Math.abs(floats[i] - others[i]) <= largest * .tolerance)
+            let size = Math.abs(floats[i])
+            if not (Math.abs(floats[i] - others[i]) <= (size < Unbounded ? largest : size) * .tolerance)
             {
                 wrong += 1
                 first = wrong == 1 ? i : first

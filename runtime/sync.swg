@@ -1,5 +1,4 @@
 #global namespace Swag
-#global #[Swag.StrictSafety]
 
 // Waits without a deadline.
 const InfiniteWait = 0xFFFF_FFFF_u32

@@ -1,5 +1,4 @@
 #global namespace Swag
-#global #[Swag.StrictSafety]
 
 // Sets the current thread's diagnostic name and reports whether the host accepted it.
 //

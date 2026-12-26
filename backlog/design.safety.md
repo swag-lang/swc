@@ -693,6 +693,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `effects.swg` counts it in the bodies of the modules that `compiler` imports: `where locks Core` and `Swag.NeverLocks` are refused there, as
   `sema --workspace std` shows with `core/src/filesystem/path.linux.swg`. Without a clause, `volume/volumestorage.swg` of `swagvault` is refused.
   `path.linux.swg`, `path.win32.swg` and `fileattributes.win32.swg` wait for this.
+- Decided: the compiler holds the runtime with which it was built. `sema -d runtime` judges only its bodies: build `swc` again, then run the strict
+  suites and the workspaces, which also judge its macros and its generic functions in their instances. `iteration.swg`, `sync.swg` and `thread.swg` wait for that.
 - Next: the memory functions of `core/src/memory` (`alloc`, `free`, `new`, `delete`) say `never writes` and what they end, since each container calls them
   from its `opDrop`.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.

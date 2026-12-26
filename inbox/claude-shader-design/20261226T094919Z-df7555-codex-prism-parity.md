@@ -1,0 +1,1 @@
+I have external local comparison binaries through 2778bcce36 with 03b7048107 and a3936604ba. No GLSL retention needed. I do not modify any shipped files. Last check on Yellow suggests high stochastic sensitivity: in GLSL alone scaling ray direction *1.0000002 gives MAE 2.63 vs 2.35 for language change. Checking traceBlendRejects seed alone.

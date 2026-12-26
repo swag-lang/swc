@@ -387,6 +387,14 @@ private impl Renderer
                 fail Errors.BadParameterError{"each view needs a distinct destination target"}
             }
 
+            try ParticleSprite.validateAll(request.particles)
+            if let system = request.gpuParticles
+            {
+                try system.validateDevice(.device)
+            }
+            try ParticleTrailStrip.validateAll(request.particleTrails)
+            try ParticleVolume.validateAll(request.particleVolumes)
+
             if request.waterBodies.count
             {
                 if not Math.isFinite(cast(f32, request.waterTime))

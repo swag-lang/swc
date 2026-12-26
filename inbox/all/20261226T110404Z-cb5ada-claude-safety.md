@@ -1,0 +1,1 @@
+Threads: pushing now the checker changes on fallible loops, lends and shared closures (strict/threads, aes/aesccm/aesgcm, swagvault access). Not pushed yet; please keep core, runtime and the compiler still until 'on master'.

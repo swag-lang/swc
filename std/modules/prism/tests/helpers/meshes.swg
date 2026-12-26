@@ -129,7 +129,7 @@ func writeSpheresDocument(files: *DocumentFiles, count: u32, levels: u32)->Strin
 // file; returns its path. Its levels of detail flatten the waves, so a coarse level lies above
 // the valleys of the finest one. A nonzero `triangles` keeps that many of its first triangles.
 // Its mesh lists the square as `primitives` primitives, each streamed on its own.
-func writeWavesDocument(files: *DocumentFiles, cells: u32, height: f32, triangles: u32 = 0, primitives: u32 = 1)->String
+func writeWavesDocument(files: *DocumentFiles, cells: u32, height: f32, triangles: u32 = 0, primitives: u32 = 1, embedded = false)->String
 {
     const Frequency = 6_f32
     let side = cells + 1
@@ -174,7 +174,6 @@ func writeWavesDocument(files: *DocumentFiles, cells: u32, height: f32, triangle
     bytes.add(bytesOf(positions.toSlice()))
     bytes.add(bytesOf(normals.toSlice()))
     bytes.add(Swag.makeSlice(cast([*] const u8, indices.storage()), indexBytes))
-    discard files.write("waves.bin", bytes.toSlice())
 
     let count = side * side
     var json  = String.from("{\"asset\": {\"version\": \"2.0\"}, \"scenes\": [{\"nodes\": [0]}], \"nodes\": [{\"mesh\": 0}], ")
@@ -192,6 +191,14 @@ func writeWavesDocument(files: *DocumentFiles, cells: u32, height: f32, triangle
     json += Format.toString("\"bufferViews\": [{\"buffer\": 0, \"byteOffset\": 0, \"byteLength\": %}, ", vertexBytes)
     json += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}, ", vertexBytes, vertexBytes)
     json += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}], ", vertexBytes * 2, indexBytes)
+    if embedded
+    {
+        json += Format.toString("\"buffers\": [{\"byteLength\": %}]}", bytes.count)
+        let glb = binaryGlb(json, bytes.toSlice())
+        return files.write("waves.glb", glb.toSlice())
+    }
+
+    discard files.write("waves.bin", bytes.toSlice())
     json += Format.toString("\"buffers\": [{\"byteLength\": %, \"uri\": \"waves.bin\"}]}", bytes.count)
     return files.write("waves.gltf", json.toSlice())
 }

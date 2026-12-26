@@ -101,7 +101,7 @@ impl Renderer
             break
         }
 
-        if .hasStreamingDemand() or .hasTracedStreamingWork() or cullPending
+        if .hasStreamingDemand() or .streamingNeedsService() or cullPending
         {
             discard try .advanceStreaming(profiler, true)
         }

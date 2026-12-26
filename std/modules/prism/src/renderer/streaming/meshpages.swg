@@ -890,7 +890,7 @@ private impl Renderer
             let cluster = ref mesh.clusters.clusters[load.cluster]
             load.load       = false
             cluster.planned = false
-            if not mesh.pack or mesh.clustersFailed or mesh.priority <= 0
+            if mesh.stage == .Dormant or not mesh.pack or mesh.clustersFailed or mesh.priority <= 0
             {
                 .dropMeshCluster(streaming, ref mesh.clusters, load.cluster)
                 continue
@@ -985,6 +985,46 @@ private impl Renderer
         streaming.previousDemand.clear()
     }
 
+    // Retires a dormant mesh's pages while retaining its hierarchy for a later activation.
+    internal mtd retireMeshClusters(streaming: *MeshStreaming, index: u32)
+    {
+        let dag = ref streaming.meshes[index].clusters
+        if dag.isEmpty()
+        {
+            return
+        }
+
+        for ref cluster, number in dag.clusters
+        {
+            cluster.wanted   = false
+            cluster.priority = 0
+            .dropMeshCluster(streaming, dag, cast(u32, number))
+        }
+
+        // Neither the old planner result nor an older GPU cut can renew these requests.
+        func forget!{T}(list: *Array!{T}, mesh: u32)
+        {
+            var kept = 0_u64
+            for entry, sourceIndex in deref list where entry.mesh != mesh
+            {
+                list[kept] = list[sourceIndex]
+                kept       += 1
+            }
+
+            list.resize(kept)
+        }
+
+        forget(ref streaming.clusterDemand, index)
+        forget(ref streaming.previousDemand, index)
+        forget(ref streaming.cutClusters, index)
+        forget(ref streaming.shadowClusters, index)
+        streaming.clusterActivity += 1
+        if let planner = streaming.planner
+        {
+            planner.clusters.running = false
+        }
+    }
+
     mtd dropMeshCluster(streaming: *MeshStreaming, dag: *MeshClusterDag, number: u32)
     {
         let cluster = ref dag.clusters[number]
@@ -1071,6 +1111,11 @@ private impl Renderer
     // Checks the page of a cluster that was read, then writes it to the page pool.
     mtd writeMeshCluster(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32) fail
     {
+        if mesh.stage == .Dormant
+        {
+            return
+        }
+
         let dag     = ref mesh.clusters
         let cluster = ref dag.clusters[number]
         if cluster.uploadSequence

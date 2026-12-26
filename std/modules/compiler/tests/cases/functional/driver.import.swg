@@ -97,6 +97,42 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     requireError("using Alpha\nfunc f() {}\n", "a.swg:1:7-12: error[sema_err_using_module_namespace]: 'using' cannot import the current module namespace 'Alpha'")
 }
 
+// An interface is implemented in its own module or in that of the struct, so that who knows both knows whether the struct has it.
+#test
+{
+    const Named = "#global public\ninterface INamed { mtd size()->s32; }\nstruct Far { v: s32 }\n"
+    const Error = "a.swg:1:1-5: error[sema_err_impl_outside_modules]: interface 'INamed' and struct 'P' both come from other modules"
+    const Use   = "func f(x: Delta.INamed)->s32 => x.size()\n#main { var p: % Swag.print(f(p) == 4 ? \"right\\n\" : \"wrong\\n\") }\n"
+    for text, index in ["impl Delta.INamed for Beta.P { mtd impl size()->s32 => 4 }\n",
+                        "struct Q { v: s32 }\nimpl Delta.INamed for Q { mtd impl size()->s32 => 4 }\n",
+                        "struct Q { using p: Beta.P }\nimpl Delta.INamed for Q { mtd impl size()->s32 => 4 }\n",
+                        "interface IOwn { mtd size()->s32; }\nimpl IOwn for Beta.P { mtd impl size()->s32 => 4 }\nfunc g(p: *Beta.P)->IOwn => p\n",
+                        "impl Delta.INamed for Delta.Far { mtd impl size()->s32 => 4 }\n"]
+    {
+        var work: DriverWorkspace
+        prepare(ref work, String.join(text, index == 1 or index == 2 ? Format.toString(Use, "Q;").toString() : "#main {}\n"))
+        work.add("w/modules/delta/src/n.swg", Named)
+        let actual = work.run("sema -w w -m alpha")
+        switch index
+        {
+        case 0:
+            Swag.require(Utf8.contains(cast([..] const u8, actual), Error), actual.toString())
+        case 4:
+            Swag.require(Utf8.contains(cast([..] const u8, actual), "error[sema_err_impl_outside_modules]: interface 'INamed' and struct 'Far'"), actual.toString())
+        default:
+            Swag.require(Utf8.contains(cast([..] const u8, actual), "workspace ok: w [alpha], 3 modules\n"), actual.toString())
+        }
+    }
+
+    // The module of the struct gives it the interface of another module, and a third one uses it.
+    var work: DriverWorkspace
+    prepare(ref work, Format.toString(Use, "Beta.P;"))
+    work.add("w/modules/delta/src/n.swg", Named)
+    work.add("w/modules/beta/src/c.swg", "impl Delta.INamed for P { mtd impl size()->s32 => 4 }\n")
+    let actual = work.run("run -w w -m alpha")
+    Swag.require(Utf8.contains(cast([..] const u8, actual), "right\n"), actual.toString())
+}
+
 // A module that is not needed is not there, whatever the others need.
 #test
 {

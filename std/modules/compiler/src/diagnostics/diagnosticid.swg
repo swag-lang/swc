@@ -436,6 +436,7 @@ enum DiagnosticId: u16
     SemaErrImplMethodSignatureMismatch
     SemaNoteInterfaceMethodDeclaredHere
     SemaErrInterfaceAlreadyImplemented
+    SemaErrImplOutsideModules
     SemaNoteOtherImplementation
     SemaErrImplNotInterface
     SemaErrMethodImplOutsideInterface
@@ -1149,6 +1150,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrImplMethodSignatureMismatch,          "sema_err_impl_method_signature_mismatch",           .Error,   "'{sym}' does not match the signature of interface method '{value}.{sym}'; [help] give it the same parameters and return type as the interface method"},
     {.SemaNoteInterfaceMethodDeclaredHere,         "sema_note_interface_method_declared_here",          .Note,    "interface method '{sym}' is declared here"},
     {.SemaErrInterfaceAlreadyImplemented,          "sema_err_interface_already_implemented",            .Error,   "interface '{sym}' is already implemented for struct '{what}'; [help] remove the duplicate implementation"},
+    {.SemaErrImplOutsideModules,                   "sema_err_impl_outside_modules",                     .Error,   "interface '{sym}' and struct '{what}' both come from other modules, where nobody would know this implementation; [help] move it to the module of the interface or of the struct, or implement '{sym}' for a struct of this module that has a '{what}'"},
     {.SemaNoteOtherImplementation,                 "sema_note_other_implementation",                    .Note,    "previous implementation is here"},
     {.SemaErrImplNotInterface,                     "sema_err_impl_not_interface",                       .Error,   "implementation block needs an interface, but '{sym}' is {a-sym-fam}; [help] name an interface in the implementation header"},
     {.SemaErrMethodImplOutsideInterface,           "sema_err_method_impl_outside_interface",            .Error,   "modifier 'impl' needs an interface implementation block; [help] move the method into 'impl <Interface> for <Type>', or remove 'impl' to declare an ordinary method"},

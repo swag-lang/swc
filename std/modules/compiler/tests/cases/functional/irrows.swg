@@ -51,17 +51,41 @@ impl MixWriter
             var next: u32
             switch kind
             {
-            case 0, 1: next = .dice.chance(50) ? .b.op(.Add, .I32, a, other) : .b.op(.Add, .I32, other, a)
-            case 2:    next = .b.op(.Xor, .I32, a, other)
-            case 3:    next = .b.op(.Sub, .I32, a, other)
-            case 4:    next = .turnBits(.b.op(.Xor, .I32, a, other), bits)
-            case 5:    next = .turnBits(other, bits)
-            case 6:    next = .b.op(.Add, .I32, a, .b.op(.And, .I32, other, fixed))
-            case 7:    next = .b.op(.Sub, .I32, fixed, .b.op(.Or, .I32, a, other))
-            case 8:    next = .b.op(.Xor, .I32, .b.op(.ShrS, .I32, a, .counts[bits]), other)
-            case 9:    next = .b.op(.Or, .I32, .b.op(.Shl, .I32, other, .counts[bits]), .b.op(isBoth ? .Shl : .ShrU, .I32, low, .counts[32 - shorter]))
-            case 10:   next = .b.op(.Add, .I32, .turnBits(other, bits), .b.op(.Shl, .I32, other, .counts[bits]))
-            default:   next = .b.op(.Add, .I32, .b.op(.Mul, .I32, a, fixed), .b.op(.Shl, .I32, other, .counts[bits]))
+            case 0, 1:
+                next = .dice.chance(50) ? .b.op(.Add, .I32, a, other) : .b.op(.Add, .I32, other, a)
+
+            case 2:
+                next = .b.op(.Xor, .I32, a, other)
+
+            case 3:
+                next = .b.op(.Sub, .I32, a, other)
+
+            case 4:
+                next = .turnBits(.b.op(.Xor, .I32, a, other), bits)
+
+            case 5:
+                next = .turnBits(other, bits)
+
+            case 6:
+                next = .b.op(.Add, .I32, a, .b.op(.And, .I32, other, fixed))
+
+            case 7:
+                next = .b.op(.Sub, .I32, fixed, .b.op(.Or, .I32, a, other))
+
+            case 8:
+                next = .b.op(.Xor, .I32, .b.op(.ShrS, .I32, a, .counts[bits]), other)
+
+            case 9:
+                next = .b.op(.Or, .I32, .b.op(.Shl, .I32, other, .counts[bits]), .b.op(isBoth ? .Shl : .ShrU, .I32, low, .counts[32 - shorter]))
+
+            case 10:
+
+                // The same shift is in the turn and next to it.
+                let left = .b.op(.Shl, .I32, other, .counts[bits])
+                next = .b.op(.Add, .I32, .b.op(.Or, .I32, left, .b.op(.ShrU, .I32, other, .counts[32 - bits])), left)
+
+            default:
+                next = .b.op(.Add, .I32, .b.op(.Mul, .I32, a, fixed), .b.op(.Shl, .I32, other, .counts[bits]))
             }
 
             if lane == odd
@@ -206,11 +230,25 @@ private func buildMix(seed: u64)->MixedModule
         b.jump(done)
     }
 
+    // Another loop reads the first rows that have just been written, on wider vectors.
     b.begin(done)
+    let copies = b.op(.SlotAddress, .I64, b.slot(64, 16))
+    let last   = b.addBlock()
+    let next   = b.addBlock()
+    let place  = b.value(.I64)
+    b.copy(place, b.integer(.I64, 0))
+    b.jump(next)
+    b.begin(next)
+    let offset = b.op(.Mul, .I64, place, b.integer(.I64, 4))
+    let word   = b.op(.Load, .I32, b.op(.Add, .I64, table, offset), imm: start)
+    b.store(.I32, b.op(.Add, .I64, copies, offset), b.op(.Add, .I32, word, w.fixed[1]))
+    b.copy(place, b.op(.Add, .I64, place, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, place, b.integer(.I64, 16)), next, last)
+    b.begin(last)
     var hash = b.op(.ExtendU, .I64, extra)
     for i in count + 24
     {
-        hash = b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.ExtendU, .I64, b.op(.Load, .I32, table, imm: i * 4)))
+        hash = b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.ExtendU, .I64, b.op(.Load, .I32, i < 16 ? copies : table, imm: i * 4)))
     }
 
     b.ret(hash)

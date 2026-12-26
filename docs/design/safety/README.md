@@ -809,6 +809,11 @@ The rule holds for each way to write them: an assignment, a literal, a mutable a
 can say the same of any other field with `readonly`, for all code. A structure that converts to another one with the same fields does not write
 what the other one keeps for itself.
 
+This holds for a structure that something in its module can believe: a source of the module that names the field with the address, or a source with
+trusted code, or without the rules of strict code, that names the structure and has a function with a body. Any other one, such as `iovec` in the module of the system, is a
+request that strict code fills, and the trusted block that gives it to a foreign function answers for it. The answer comes from the sources of
+the module of the structure alone, so it is the same for each program that uses it.
+
 A function that is dangerous to call for a reason that no clause says has `#[Swag.NeedsTrust("reason")]`. Strict code calls it, or takes its address, only in
 trusted code. A constant, a default value and the first value of a field or of a variable of the program cannot name it, since no code is around
 them. An operator cannot have the mark, and a method of an implementation has it only with the one of the interface.

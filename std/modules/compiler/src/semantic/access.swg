@@ -146,7 +146,9 @@ func findBlock(types: *const TypeTable, type: TypeId)->NameId
         }
 
         if types.kindOf(inner) == .BlockPointer or
-           (types.kindOf(inner) == .Struct or types.kindOf(inner) == .Record) and types.get(inner).flags & .Union and findBlock(types, inner) != 0
+           (types.kindOf(inner) == .Struct or types.kindOf(inner) == .Record) and
+           types.get(inner).flags & .Union and
+           findBlock(types, inner) != 0
         {
             return field.name
         }
@@ -171,10 +173,10 @@ private func isBelieved(program: *Program, type: TypeId)->bool
         return known.value
     }
 
-    let item     = program.symbols[symbol]
-    let block    = program.names.get(findBlock(ref program.types, type))
-    let owner    = program.names.get(item.name)
-    let module   = program.units[item.unit].module
+    let item   = program.symbols[symbol]
+    let block  = program.names.get(findBlock(ref program.types, type))
+    let owner  = program.names.get(item.name)
+    let module = program.units[item.unit].module
     var isFound: bool
     for ref source in program.units where source.module == module and not source.isSkipped
     {

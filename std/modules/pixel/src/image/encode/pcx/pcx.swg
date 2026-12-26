@@ -68,8 +68,8 @@ internal impl IImageEncoder for Encoder
         let header = result.reserveInPlace(HeaderBytes)
         writeHeader(header, width, height, planes, bits, stride)
         let granularity = result.granularity
-        result.granularity = Math.max(granularity, 64_u64 * 1024)
-        defer { result.granularity = granularity }
+        result.setBucketSize(Math.max(granularity, 64_u64 * 1024))
+        defer { result.setBucketSize(granularity) }
 
         let scanBytes = stride * planes
         var scratch: Array!{u8}

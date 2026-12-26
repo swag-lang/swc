@@ -820,6 +820,7 @@ internal impl Renderer
         }
 
         result.fragment += MaterialRecordSource
+        result.fragment += TerrainMacroSource
         result.fragment += MaterialSource
         result.fragment += FragmentShader
         return result

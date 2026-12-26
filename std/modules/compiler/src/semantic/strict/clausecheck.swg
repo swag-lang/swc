@@ -312,7 +312,7 @@ private impl ClauseCheck
             .addMethod(function, method, ref fact)
         }
 
-        for ref fact in signature.found where fact.kind == .Ends or fact.kind == .Keeps
+        for ref fact in signature.found where fact.kind == .Ends or fact.kind == .Keeps and not .isOfProgram(fact)
         {
             let known = .knownOf(info, fact)
             .addMethod(function, method, ref known)
@@ -358,19 +358,31 @@ private impl ClauseCheck
         {
             if isMe
             {
-                text = fact.kind == .Ends ? String.from("ends me") : Format.toString("me keeps %", .nameOf(info, fact.source.index))
+                text = fact.kind == .Ends ? String.from("ends me") : Format.toString("me keeps %", fact.source.root == .Global ? .program.names.get(.program.symbols[fact.source.index].name) : .nameOf(info, fact.source.index))
             }
 
             .add(function, method, text)
         }
     }
 
-    // Returns whether what a value keeps does not matter, because the function received this value for itself, or only to read it.
+    // Returns whether a place keeps a variable of the program that nothing ends, or what this one shows.
+    mtd const isOfProgram(fact: *const StrictFact)->bool
+    {
+        return fact.source.root == .Global and (fact.isView or not .ended.contains(symbolKey(.program, fact.source.index)))
+    }
+
+    // Returns whether what a value keeps does not matter, because the function received this value for itself, or only to read it, or because
+    // nothing ends the variable of the program that it shows.
     mtd const isHandedOver(info: *const FunctionInfo, fact: *const StrictFact)->bool
     {
         if fact.kind != .Keeps or fact.place.root != .Param or fact.place.index >= info.paramCount
         {
             return false
+        }
+
+        if .isOfProgram(fact)
+        {
+            return true
         }
 
         let param = ref .program.params[info.firstParam + fact.place.index]

@@ -2622,6 +2622,63 @@ impl MemoryChecker
             .report(.StrictErrMissingClause, store.at, {"value", .placeText(goal)}, {"what", Format.toString("% keeps %", .placeText(goal), text)})
             return
         }
+
+        if goal.flags & .Param and goal.index < info.paramCount
+        {
+            .judgeKeptGlobals(store, goal)
+        }
+    }
+
+    // Judges what a parameter keeps of the variables of the program: a caller has to know that a later call can end it.
+    private mtd judgeKeptGlobals(store: *const MemoryStore, goal: *const MemoryRoot)
+    {
+        let signature = .signatures!.of(.index)
+        for ref root in .climbed where root.flags == .Global and root.index != 0
+        {
+            let place = .factOf(goal, false)
+            if signature.isInferred
+            {
+                .addShown(StrictFact{kind: .Keeps, place: place, source: .givenBy(root), isView: root.shown != NoValue, isBehind: goal.shown != NoValue})
+                continue
+            }
+
+            if not .saysGlobal(goal, ref place, root.index)
+            {
+                let kept = String.from(.program!.names.get(.program.symbols[root.index].name))
+                .report(.StrictErrMissingClause, store.at, {"value", .placeText(goal)}, {"what", Format.toString("% keeps %", .placeText(goal), kept)})
+                return
+            }
+        }
+    }
+
+    // Returns whether the signature says that a place keeps what a variable of the program shows.
+    private mtd const saysGlobal(goal: *const MemoryRoot, place: *const StrictPlace, index: u32)->bool
+    {
+        let program = unwrap .program
+        let info    = unwrap .info
+        for ref clause in .signatures!.of(.index).clauses where clause.kind == .Keeps
+        {
+            let subject = placeOf(program, info, ref clause.subject)
+            if subject.root != .Param or
+               subject.index != goal.index or
+               subject.count > place.count or
+               not startsPlace(ref subject, place) or
+               goal.shown != NoValue and subject.count == 0
+            {
+                continue
+            }
+
+            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            {
+                let known = placeOf(program, info, written)
+                if known.root == .Global and known.index == index
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     // Returns the place of something that the function keeps or gives.

@@ -83,11 +83,14 @@ public struct Room
 tls var g_Room: maybe *Room = null
 
 internal func copyRoom(room: *Room)
+    where room keeps g_Room
+    where never locks
 {
     room.next = g_Room
 }
 
 internal func byACopy(holder: *Room)->u64
+    where holder keeps g_Room
     where ends any Room.items
 {
     let room = Memory.new!{Room}()
@@ -99,7 +102,7 @@ internal func byACopy(holder: *Room)->u64
     }
 
     let first = ref room.items[0]
-    let other = holder.next     // swc-expected-error {{strict_err_ended_view}}
+    let other = holder.next
     if other
     {
         other.items.clear()
@@ -108,7 +111,23 @@ internal func byACopy(holder: *Room)->u64
     return deref first     // swc-expected-error {{strict_err_ended_view}}
 }
 
+// This one can let another task of the thread run, which can end what the variable shows.
+internal func copyAndWait(room: *Room)
+    where room keeps g_Room
+{
+    room.next = g_Room
+}
+
+internal func afterAnotherTask()->u64
+{
+    var holder: Room
+    copyAndWait(ref holder)
+    let other = holder.next     // swc-expected-error {{strict_err_ended_view}}
+    return other ? other.items.count : 0
+}
+
 internal func inALoop(holder: *Room, count: u64)->u64
+    where holder keeps g_Room
     where ends any Room.items
 {
     let room = Memory.new!{Room}()
@@ -121,7 +140,7 @@ internal func inALoop(holder: *Room, count: u64)->u64
     var sum: u64
     for count
     {
-        let other = holder.next     // swc-expected-error {{strict_err_ended_view}}
+        let other = holder.next
         if other
         {
             other.items.clear()

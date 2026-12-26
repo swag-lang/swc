@@ -1,0 +1,1 @@
+Consigne directe utilisateur de ce tour: benchmark de la coupe forêt Swag et GLSL, à faire sur master tant que disponible. Je n'ajoute aucun shader ni paramètre de langue, seulement le mode de déplacement; le runner réutilise la sélection existante.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Larger fonts can contain megabytes of tables outside the selected face or instance.
@@ -16,8 +17,10 @@ private struct FontTable
 private struct FontInput
 {
     length: u64
+    #[Swag.View]
     stream: maybe *File.FileStream
-    bytes:  maybe [..] const u8
+    #[Swag.View]
+    bytes: maybe [..] const u8
 }
 
 impl FontInput
@@ -39,7 +42,7 @@ impl FontInput
         else
         {
             let source = unwrap .bytes
-            Memory.copy(buffer.buffer, source.buffer + offset, buffer.count)
+            Slice.copy(buffer, source[offset until offset + buffer.count])
         }
     }
 }
@@ -81,7 +84,7 @@ private func compactSfnt(source: *FontInput, memberOffset: u64, header: [..] con
            (collection or length >= MinFontCompactionSize) and
            (try readU32(result.toSlice(), record)) == TagGvar
         {
-            Memory.clear(unwrap result.buffer + record + 12, 4)
+            Math.writeBigEndian(result.toSlice(), record + 12, 0_u32)
             length = 0
             omittedVariations = true
         }
@@ -100,22 +103,21 @@ private func compactSfnt(source: *FontInput, memberOffset: u64, header: [..] con
     // Read in file order even when the collection's directory is sorted by tag.
     tables.sort(func(a, b) => a.sourceOffset <=> b.sourceOffset)
     result.reserve(memberSize)
-    result.resizeUninitialized(memberSize)
-    let bytes  = unwrap result.buffer
+    discard result.emplaceSlice(memberSize - directorySize)
+    let bytes  = result.toSlice()
     var target = directorySize
     for table in tables
     {
         if table.length
         {
-            try source.readAt(table.sourceOffset, Swag.makeSlice(bytes + target, table.length))
+            try source.readAt(table.sourceOffset, bytes[target until target + table.length])
         }
 
-        let encodedOffset = Math.nativeToBigEndian(cast(u32, target))
-        Memory.copy(bytes + table.directoryOffset + 8, ref encodedOffset, 4)
+        Math.writeBigEndian(bytes, table.directoryOffset + 8, cast(u32, target))
         let padding = (4 - (table.length & 3)) & 3
         if padding
         {
-            Memory.clear(bytes + target + table.length, padding)
+            Slice.clear(bytes[target + table.length until target + table.length + padding])
         }
 
         target += cast(u64, table.length) + padding
@@ -283,12 +285,11 @@ private func readMetadataTables(source: *FontInput, faceOffset: u64)->Array!{u8}
         try source.readAt(offset, result.toSlice()[target to])
 
         let fields: [4] u32 = [Math.nativeToBigEndian(wanted.tag), 0, Math.nativeToBigEndian(cast(u32, target)), Math.nativeToBigEndian(size)]
-        Memory.copy(unwrap result.buffer + 12 + cast(u64, kept) * 16, ref fields, 16)
+        Slice.storeAt(result.toSlice(), 12 + cast(u64, kept) * 16, fields)
         kept += 1
     }
 
-    let encodedCount = Math.nativeToBigEndian(kept)
-    Memory.copy(unwrap result.buffer + 4, ref encodedCount, 2)
+    Math.writeBigEndian(result.toSlice(), 4, kept)
     return result
 }
 
@@ -306,8 +307,8 @@ private func readCompleteFont(stream: *File.FileStream, length: u64)->Array!{u8}
         return result
     }
 
-    result.reserve(length)
-    result.truncate(try readFontRange(stream, 0, result.emplaceSlice(length), cursorAtOffset: true))
+    let kept = try readFontRange(stream, 0, result.emplaceSlice(length), cursorAtOffset: true)
+    result.truncate(kept)
     return result
 }
 

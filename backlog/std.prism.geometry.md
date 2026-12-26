@@ -483,9 +483,12 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   replace one canopy tile with its original placement cells while retaining its surroundings.
   Moving this boundary through the forest needs an intermediate representation with individual
   crown silhouettes and depth.
-- Next: cook directional impostors for separated crowns, and transition a moving view from local
-  placements through those impostors into regional canopy tiles using the existing HLOD fades.
-  Measure coverage, overdraw and shadow cost across moves and changes of view height.
+  The [impostor fixture](../bench/render-benchmark/jungle/README.md#bake-and-check-mesh-impostors)
+  bakes and streams two-triangle views for both a tree and a rock. Packs keep individual color
+  and coverage textures, and placements select the nearest view in mesh space.
+- Next: transition a moving view from local placements through those impostors into regional
+  canopy tiles. Measure coverage, overdraw and shadow cost across moves and changes of view
+  height. Store depth and normals for angular blending, relighting and distant shadows.
 - Done when: the horizon of a streamed world shows its distant cells with no visible hole or
   popping as the camera crosses cell boundaries, within a fixed memory and draw budget.
 - Related: std.prism.geometry.001, std.prism.streaming.001

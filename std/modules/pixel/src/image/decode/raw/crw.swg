@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Canon CRW still-image container based on CIFF.
 //! Supported: JPEG image and thumbnail records, with rotation from ImageInfo.
 //! Role: Reads the CIFF directory blocks and selects a stored JPEG range.
@@ -72,6 +73,7 @@ private impl CrwReader
     }
 
     mtd readBlock(start, length: u64, depth: u32) fail
+        where ends .candidate
     {
         if depth >= 16
         {
@@ -161,7 +163,7 @@ internal func hasCrwSignature(bytes: [..] const u8)->bool
     let order = bytes[0]
     return (order == 'I' or order == 'M') and
            order == bytes[1] and
-           Memory.compare(bytes.buffer + CrwSignatureOffset, CrwSignature.buffer, CrwSignature.count) == 0
+           Slice.equals(bytes[CrwSignatureOffset until CrwSignatureOffset + CrwSignature.count], CrwSignature)
 }
 
 internal func findCrwPreview(bytes: [..] const u8, preferredSide: u32)->Candidate fail

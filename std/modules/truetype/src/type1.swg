@@ -45,7 +45,7 @@ impl Type1Font
             return ""
         }
 
-        return Swag.makeSlice(.codeBytes.storage() + code.offset, code.length)
+        return .codeBytes.toSlice()[code.offset until code.offset + code.length]
     }
 
     mtd storeCode(data: [..] const u8, lenIV: s32)->Type1Code
@@ -58,15 +58,13 @@ impl Type1Font
 
         let length = data.count - skip
         let offset = .codeBytes.count
-        .codeBytes.reserve(offset + length)
-        let target = .codeBytes.emplaceSlice(length).buffer
         if lenIV < 0
         {
-            Memory.copy(target, data.buffer, length)
+            .codeBytes.add(data)
         }
         else
         {
-            eexecDecryptInto(target, data, EexecCharstringKey, skip)
+            eexecDecryptInto(.codeBytes.emplaceSlice(length), data, EexecCharstringKey, skip)
         }
 
         return {offset, length}
@@ -83,8 +81,7 @@ func eexecDecrypt(data: [..] const u8, key: u16, skip: u64)->Array!{u8}
     }
 
     let size = data.count - skip
-    result.reserve(size)
-    eexecDecryptInto(result.emplaceSlice(size).buffer, data, key, skip)
+    eexecDecryptInto(result.emplaceSlice(size), data, key, skip)
     return result
 }
 
@@ -127,7 +124,7 @@ private func decryptEexecLanes(cipher: Math.Simd.U16x8, state: *u32)->Math.Simd.
     return cast #bit(Math.Simd.S16x8, cipher ^ (prior >> 8))
 }
 
-private func eexecDecryptInto(output: [*] u8, data: [..] const u8, key: u16, skip: u64)
+private func eexecDecryptInto(output: [..] u8, data: [..] const u8, key: u16, skip: u64)
 {
     var state = cast(u32, key)
     for byte in data[until skip]
@@ -135,15 +132,15 @@ private func eexecDecryptInto(output: [*] u8, data: [..] const u8, key: u16, ski
         state = nextEexecState(state, byte)
     }
 
-    let input  = data.buffer + skip
-    let length = data.count - skip
+    let input  = data[skip to]
+    let length = input.count
     var done   = 0_u64
     while length - done >= 16
     {
-        let packed = Math.Simd.load(input + done)
+        let packed = Slice.loadAt!{Math.Simd.U8x16}(input, done)
         let lo     = decryptEexecLanes(Math.Simd.widenLow(packed), ref state)
         let hi     = decryptEexecLanes(Math.Simd.widenHigh(packed), ref state)
-        Math.Simd.store(output + done, Math.Simd.packUnsigned(lo, hi))
+        Slice.storeAt(output, done, Math.Simd.packUnsigned(lo, hi))
         done += 16
     }
 
@@ -277,7 +274,7 @@ func unwrapPfb(bytes: [..] const u8)->Array!{u8} fail
             try fault(.BrokenFile)
         }
 
-        let size = Math.readLittleEndian!{u32}(bytes.buffer + pos)
+        let size = Math.readLittleEndian!{u32}(bytes, pos)
         pos += 4
         if size > bytes.count - pos
         {
@@ -295,9 +292,9 @@ func unwrapPfb(bytes: [..] const u8)->Array!{u8} fail
 // The common PFA line contains adjacent hexadecimal digits. Whitespace and
 // unusual tails fall through to the scalar decoder.
 #[Swag.Inline]
-private func scanHexPairs(input: [*] const u8, output: *Math.Simd.U16x8)->bool
+private func scanHexPairs(input: [..] const u8, index: u64, output: *Math.Simd.U16x8)->bool
 {
-    let ascii = Math.Simd.load(input)
+    let ascii = Slice.loadAt!{Math.Simd.U8x16}(input, index)
     let lower = ascii | 0x20_u8
     let digit = (ascii >= Math.Simd.splat(0x30_u8)) & (ascii <= Math.Simd.splat(0x39_u8))
     let alpha = (lower >= Math.Simd.splat(0x61_u8)) & (lower <= Math.Simd.splat(0x66_u8))
@@ -347,8 +344,7 @@ private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: A
         return result
     }
 
-    result.bytes.reserve(data.count / 2)
-    let output = result.bytes.emplaceSlice(data.count / 2).buffer
+    let output = result.bytes.emplaceSlice(data.count / 2)
     var high   = 0_u8
     var have   = false
     var state  = cast(u32, EexecPrivateKey)
@@ -356,16 +352,15 @@ private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: A
     var count  = 0_u64
     var source = 0_u64
     var block: Math.Simd.U16x8
-    let input  = data.buffer
     while source < data.count
     {
         if not have and
            not skip and
            data.count - source >= 16 and
-           scanHexPairs(input + source, ref block)
+           scanHexPairs(data, source, ref block)
         {
             let plain = decryptEexecLanes(block, ref state)
-            Math.Simd.storeLow8(output + count, Math.Simd.packUnsigned(plain, plain))
+            Slice.storeAt(output, count, cast #bit(Math.Simd.U64x2, Math.Simd.packUnsigned(plain, plain))[0])
 
             source += 16
             count  += 8
@@ -373,14 +368,13 @@ private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: A
         }
 
         let index = source
-        let c     = input[source]
+        let c     = data[source]
         source += 1
         let value = Latin1.hexValue(c)
         if value == 0xFF
         {
             if index < trailer and not isPostScriptSpace(c)
             {
-                result.bytes.clear()
                 return result
             }
 

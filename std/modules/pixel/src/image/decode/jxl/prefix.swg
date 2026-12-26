@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: JPEG XL modular prefix tables and hybrid unsigned integers.
 //! Role: Builds bounded canonical lookup tables from the serialized code lengths.
 
@@ -21,7 +22,7 @@ impl PrefixTable
     internal mtd const read(input: *BitInput)->u32 fail
     {
         let at   = input.peek(.width)
-        let word = .lookup.storage()[at]
+        let word = .lookup[at]
         try input.skip(word >> 16)
         return word & 0xFFFF
     }
@@ -78,9 +79,7 @@ func makePrefix(lengths: [..] const u8)->PrefixTable fail
     }
 
     var result = PrefixTable{width: width}
-    result.lookup.reserve(entries)
-    result.lookup.resizeUninitialized(entries)
-    let table = result.lookup.storage()
+    let table = result.lookup.emplaceSlice(entries)
     for length, symbol in lengths where length
     {
         let first = cast(u32, Math.reverse(cast(u16, next[length]))) >> (16 - length)

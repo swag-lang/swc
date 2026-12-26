@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 public impl Image
@@ -15,11 +16,11 @@ public impl Image
             // Every pixel has the same bytes: one is encoded, then copied.
             let layout = .layout()
             let size   = cast(u64, layout.bytesPerPixel)
-            let first  = .pixels.storage()
-            writeLogicalPixelValue(first, layout.pixelFormat, layout.alphaMode, .sampleValue(color))
+            let row    = .pixels.toSlice()[until size * cast(u64, layout.width)]
+            writeLogicalPixelValue(row.buffer, layout.pixelFormat, layout.alphaMode, .sampleValue(color))
             for column in 1 until cast(u64, layout.width)
             {
-                Memory.copy(first + column * size, first, size)
+                Slice.copy(row[column * size until (column + 1) * size], row[until size])
             }
 
             .repeatFirstRow()
@@ -31,7 +32,7 @@ public impl Image
            color.g == color.b and
            (not .pixelFormat.hasAlpha() or color.a == color.r)
         {
-            Memory.set(.pixels.storage(), color.r, .byteCount)
+            Slice.fill(.pixels.toSlice()[until .byteCount], color.r)
             return
         }
 

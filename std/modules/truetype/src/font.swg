@@ -373,7 +373,7 @@ impl FaceImpl
         }
 
         let index = Math.min(glyphIndex, cast(u32, .numLongMetrics - 1))
-        return Math.readBigEndian!{u16}(.horizontalMetrics.buffer + cast(u64, index) * 4)
+        return Math.readBigEndian!{u16}(.horizontalMetrics, cast(u64, index) * 4)
     }
 
     // Reads a validated pair of offsets for a glyph whose index the caller has checked.
@@ -388,11 +388,11 @@ impl FaceImpl
 
         if .indexToLocFormat == 0
         {
-            let entry = cast([*] const u16, locations.buffer) + glyphIndex
+            let entry = Slice.loadAt!{[2] u16}(locations, cast(u64, glyphIndex) * 2)
             return {cast(u32, Math.bigEndianToNative(entry[0])) * 2, cast(u32, Math.bigEndianToNative(entry[1])) * 2}
         }
 
-        let entry = cast([*] const u32, locations.buffer) + glyphIndex
+        let entry = Slice.loadAt!{[2] u32}(locations, cast(u64, glyphIndex) * 4)
         return {Math.bigEndianToNative(entry[0]), Math.bigEndianToNative(entry[1])}
     }
 
@@ -478,15 +478,13 @@ func findTable(faceData: *const FaceImpl, tag: u32)->TableRecord
     if let directory = faceData.sfntDirectory
     {
         let target = Math.nativeToBigEndian(tag)
-        var entry  = cast([*] const u32, directory.buffer)
-        for directory.count / 16
+        for index in directory.count / 16
         {
+            let entry = Slice.loadAt!{[4] u32}(directory, index * 16)
             if entry[0] == target
             {
                 return {tag: tag, offset: Math.bigEndianToNative(entry[2]), length: Math.bigEndianToNative(entry[3])}
             }
-
-            entry += 4
         }
 
         return {}

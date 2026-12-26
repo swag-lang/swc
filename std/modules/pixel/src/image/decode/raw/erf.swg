@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Epson ERF maker notes.
 //! Supported: JPEG previews with a camera-specific start marker.
 //! Role: Resolves the JPEG range from the Epson TIFF maker note.
@@ -7,6 +8,7 @@
 using Core, Core.Errors
 
 internal func considerEpsonPreview(reader: *Reader, entry: u64, orientation: u32) fail
+    where ends reader.candidate
 {
     const Signature: [6] u8 = ['E', 'P', 'S', 'O', 'N', 0]
     const HeaderSize        = 8_u64
@@ -17,7 +19,7 @@ internal func considerEpsonPreview(reader: *Reader, entry: u64, orientation: u32
     }
 
     let field = try reader.entryData(entry, 1)
-    if field.count < Signature.count or Memory.compare(reader.bytes.buffer + field.offset, Signature.buffer, Signature.count)
+    if field.count < Signature.count or not Slice.equals(reader.bytes[field.offset until field.offset + Signature.count], Signature)
     {
         return
     }

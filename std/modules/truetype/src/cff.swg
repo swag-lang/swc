@@ -391,13 +391,13 @@ impl CffFont
     }
 
     #[Swag.Inline]
-    private mtd storeCidRun!{dense: bool}(target: [*] u16, first, count, glyph: u32)
+    private mtd storeCidRun!{dense: bool}(target: [..] u16, first, count, glyph: u32)
     {
         #static if dense
         {
             // Short ranges predominate in regional CID fonts. Long ranges
             // can store successive glyph indices a vector at a time.
-            let output = target + first
+            let output = target[first until first + count]
             var done   = 0_u32
             if count >= 8
             {
@@ -405,7 +405,7 @@ impl CffFont
                 var indices = Consecutive + cast(u16, glyph)
                 while count - done >= 8
                 {
-                    Math.Simd.store(output + done, indices)
+                    Slice.storeAt(output, done, indices)
                     indices += 8_u16
                     done    += 8
                 }
@@ -433,7 +433,7 @@ impl CffFont
             .denseCidToGid.resize(.largestCid + 1)
         }
 
-        let target     = .denseCidToGid.storage()
+        let target     = .denseCidToGid.toSlice()
         let glyphCount = .charStrings.count()
         var entry      = 0_u64
         if .cidFormat == 0
@@ -991,7 +991,7 @@ func readCidCharset(font: *CffFont, offset: u64, glyphCount: u32) fail
     font.cidIsIdentity = differences == 0
     if not font.cidIsIdentity
     {
-        font.cidCharset   = Swag.makeSlice(font.block.buffer + start, pos - start)
+        font.cidCharset   = font.block[start until pos]
         font.cidFormat    = format
         font.largestCid   = largest
         font.cidAllocator = Swag.getContext().allocator
@@ -1014,8 +1014,7 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
     }
 
     var charset: Array!{u32}
-    charset.reserve(glyphCount)
-    let sids = unwrap charset.buffer
+    let sids = charset.emplaceSlice(glyphCount)
     sids[0] = 0
 
     if offset == 0
@@ -1095,7 +1094,6 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
     }
 
     font.glyphNames.entries.reserve(glyphCount)
-    defer #fail font.glyphNames.entries.clear()
     for gid in glyphCount
     {
         font.glyphNames.entries.add(try font.stringOf(sids[gid]))

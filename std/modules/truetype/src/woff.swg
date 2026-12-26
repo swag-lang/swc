@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 private const LargeWoffTableBytes = 1024 * 1024
@@ -178,39 +179,47 @@ func readWoffDirectory(block: [..] const u8)->{ header: WoffHeader, tables: Arra
 }
 
 // The validated directory assigns every table its own destination range.
-private func inflateWoffTables(block: [..] const u8, tables: [..] const WoffTableRecord, destination: [*] u8) fail
+private func inflateWoffTables(block: [..] const u8, tables: [..] const WoffTableRecord, destination: [..] u8) fail
 {
     var errors: Array!{Swag.Error}
     errors.resize(tables.count)
-    parallel for |block, tables, destination, ref errors| index in tables.count
+
+    // The place of a table holds its padding too.
+    var places: Array!{Swag.Rect2}
+    places.reserve(tables.count)
+    for ref record in tables
+    {
+        places.add({left: cast(u32, record.sfntOffset), top: 0, width: (record.origLength + 3) & ~3_u32, height: 1})
+    }
+
+    let outputs = try Swag.rectsOf(destination, destination.count, places.toSlice())
+    parallel for |block, tables, const outputs, ref errors| index in tables.count
     {
         catch
         {
             let record = tables[index]
-            let output = destination + record.sfntOffset
+            if not record.origLength
+            {
+                continue
+            }
+
+            let output = outputs[index][0]
             let bytes  = try getSlice(block, record.offset, record.compLength)
             if record.compLength == record.origLength
             {
-                if bytes.count
-                {
-                    Memory.copy(output, bytes.buffer, bytes.count)
-                }
+                Slice.copy(output[until bytes.count], bytes)
             }
             else
             {
                 var zlib: Compress.ZLib
-                let decoded = try zlib.decompressInto(Swag.makeSlice(output, record.origLength), bytes)
+                let decoded = try zlib.decompressInto(output[until record.origLength], bytes)
                 if decoded != record.origLength
                 {
                     try fault(.BrokenTable)
                 }
             }
 
-            let padding = (4 - (record.origLength & 3)) & 3
-            if padding
-            {
-                Memory.clear(output + record.origLength, padding)
-            }
+            Slice.clear(output[record.origLength to])
         } into errors[index]
     }
 
@@ -232,27 +241,27 @@ func inflateWoff(block: [..] const u8)->Array!{u8} fail
 
     let searchPower = Math.roundDownToPowerOf2(cast(u32, header.numTables))
     let searchRange = searchPower * 16
-    let sfnt        = result.storage()
-    Math.writeBigEndian(sfnt, header.flavor)
-    Math.writeBigEndian(sfnt + 4, header.numTables)
-    Math.writeBigEndian(sfnt + 6, cast(u16, searchRange))
-    Math.writeBigEndian(sfnt + 8, cast(u16, Math.trailingZeros(searchPower)))
-    Math.writeBigEndian(sfnt + 10, cast(u16, cast(u32, header.numTables) * 16 - searchRange))
+    let sfnt        = result.toSlice()
+    Math.writeBigEndian(sfnt, 0, header.flavor)
+    Math.writeBigEndian(sfnt, 4, header.numTables)
+    Math.writeBigEndian(sfnt, 6, cast(u16, searchRange))
+    Math.writeBigEndian(sfnt, 8, cast(u16, Math.trailingZeros(searchPower)))
+    Math.writeBigEndian(sfnt, 10, cast(u16, cast(u32, header.numTables) * 16 - searchRange))
 
-    var entry = sfnt + 12
+    var entry = 12_u64
     for record in directory.tables
     {
-        Math.writeBigEndian(entry, record.tag)
-        Math.writeBigEndian(entry + 4, record.checksum)
-        Math.writeBigEndian(entry + 8, cast(u32, record.sfntOffset))
-        Math.writeBigEndian(entry + 12, record.origLength)
+        Math.writeBigEndian(sfnt, entry, record.tag)
+        Math.writeBigEndian(sfnt, entry + 4, record.checksum)
+        Math.writeBigEndian(sfnt, entry + 8, cast(u32, record.sfntOffset))
+        Math.writeBigEndian(sfnt, entry + 12, record.origLength)
         entry += 16
     }
 
     if directory.largeCompressedTables >= 2 and Swag.workerCount() > 1
     {
-        result.resizeUninitialized(header.totalSfntSize)
-        try inflateWoffTables(block, directory.tables.toSlice(), unwrap result.buffer)
+        result.count = header.totalSfntSize
+        try inflateWoffTables(block, directory.tables.toSlice(), result.toSlice())
         return result
     }
 

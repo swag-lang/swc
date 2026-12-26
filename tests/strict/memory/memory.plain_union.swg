@@ -139,7 +139,6 @@ func readsNumbers(r: *Numbers)->f32
 }
 
 func readsAddress(r: *Shown)->u64 => r.address
-func keepsWhole(r: Shown)->Shown  => r
 
 func readsKnown(value: *const s32)->s32
 {

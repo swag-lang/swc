@@ -795,6 +795,11 @@ The rule holds for each way to write them: an assignment, a literal, a mutable a
 can say the same of any other field with `readonly`, for all code. A structure that converts to another one with the same fields does not write
 what the other one keeps for itself.
 
+Nothing tells which field of a union without a tag was written last. Outside of trusted code, only a field that takes any bytes can be used: whole
+numbers and floats, and structures and arrays of them. Any other one could be an address that nobody made, a boolean that is neither true nor false,
+or a number that only its type can write. A tagged union has no such limit, since its case is proven. For the same reason, an address without a type
+is taken for a function in trusted code only.
+
 A function that is dangerous to call for a reason that no clause says has `#[Swag.NeedsTrust("reason")]`. Strict code calls it, or takes its address, only in
 trusted code. A constant, a default value and the first value of a field or of a variable of the program cannot name it, since no code is around
 them. An operator cannot have the mark, and a method of an implementation has it only with the one of the interface.

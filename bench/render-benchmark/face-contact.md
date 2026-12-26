@@ -123,9 +123,11 @@ The 6.2 mm block drives most of the gain. At 832 × 640 the 0.10 mm blocker
 recovers 55 of 113 shadow pixels after recovering zero at 416 × 320.
 Coverage of the 2.2 mm blocker falls from 169 to 114 pixels at the smaller
 size and from 623 to 482 at the larger size. The offscreen blocker remains
-unavailable to the depth ray. The native integration test also checks the
-16 mm gap and that a separate raised plate leaves the ground under it lit
-at both contact-mask resolutions.
+unavailable to the depth ray. Scaling the geometry and the camera distances by four at
+416 × 320 gives the same detection mask with the revised pass. The original
+pass changes from 258 to 1,489 detected pixels on that pair of views.
+The native integration test also checks the 16 mm gap and that a separate
+raised plate leaves the ground under it lit at both contact-mask resolutions.
 
 For the mounted eye, the directional rig uses the same lamp, sky, camera,
 and image masks in Prism and Mitsuba. With shadow maps enabled, the
@@ -134,6 +136,8 @@ and 0.207325 → 0.207236 at 30°. The limbus error stays at 0.05455 and
 0.05825. In the diagnostic without shadow maps, the lower-lid error rises
 from 0.24490 to 0.26758 from the front and from 0.25147 to 0.26543 at 30°.
 The shorter rays leave more of the lid gap lit in that comparison.
+The Swag and GLSL results in the diagnostic differ by at most one 8-bit
+RGB level, at 35 pixels from the front and 26 pixels at 30°.
 
 The pass timings are medians of three alternating 22-frame runs per
 version at 416 × 320 on Vulkan llvmpipe with two worker threads. The

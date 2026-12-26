@@ -970,14 +970,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: it resolves as the file system does, or the lexical rule is documented and tested.
 - Evidence: `absolutePath` collapses `..`, which `Path.absolute` avoids on Linux; not reproduced.
 
-### std.compiler.116 — One strongly connected component walk
-
-- Tags: #refactor #dedup #robustness #compiler
-- Next: write one helper over an edge iterator for the inliner, borrow summaries and strict value
-  cycles.
-- Done when: the three share it and keep their edge sets; recursion depth on long chains is bounded.
-- Evidence: Tarjan is written three times.
-
 ### std.compiler.117 — Share the dependency scheduler
 
 - Tags: #refactor #dedup #design #concurrency #compiler

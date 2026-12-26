@@ -59,6 +59,7 @@ impl MemoryChecker
         .findNamed()
         .hasLeading = false
         .lentOut.clear()
+        .madeOut.clear()
         if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty() and .graph.codes.isEmpty() and not .canEndHeld()
         {
             // Nothing ends, and nothing is written: only the reads of what the caller has are left, which ask none of this.
@@ -70,6 +71,7 @@ impl MemoryChecker
             .readBackLinks()
             .readOutside()
             .readLentOut()
+            .readMadeOut()
         }
 
         .foundParts.clear()
@@ -838,7 +840,7 @@ impl MemoryChecker
             .pushWords(region, place.first, place.size, event)
             let owned = .queue.count
             .pushParts(region, place.first, place.size, place.type)
-            .pushOthers(region, place.type, owned)
+            .pushOthers(region, place.type, owned, event)
         }
 
         .spreadDown(event)
@@ -1234,9 +1236,9 @@ impl MemoryChecker
     }
 
     // Adds what others can show of the content that ends.
-    private mtd pushOthers(region: u32, type: TypeId, owned: u64)
+    private mtd pushOthers(region: u32, type: TypeId, owned: u64, event: *const MemoryEvent)
     {
-        let kind = Slice.contains(.lentOut.toSlice(), region) ? OfOthers : .outside[region]
+        let kind = Slice.contains(.lentOut.toSlice(), region) ? OfOthers : .reachAt(region, event)
         if kind == OnlyLocal
         {
             .pushOwnViews(region)
@@ -1247,10 +1249,10 @@ impl MemoryChecker
         .graph.steps += .graph.regions.count / 4
         for i in .graph.regions.count where .graph.ups[i] == i and not .graph.regions[i].isShowing
         {
-            if .outside[i] + kind > 2 and
+            if .reachAt(cast(u32, i), event) + kind > 2 and
                .endsRegion(type, cast(u32, i), false) and
                (i != region or kind == OfOthers) and
-               not .isApart(cast(u32, i), 0) and
+               not .isApart(cast(u32, i), 0, event) and
                not .isBelow(cast(u32, i), owned, 0)
             {
                 .push(cast(u32, i))
@@ -1708,13 +1710,17 @@ impl MemoryChecker
     {
         .lost.clear()
         .lostFrom.clear()
-        if not isByte(store.type)
+        let source = .graph.find(store.source)
+
+        // What a call keeps has no type here: the region has the type of the numbers whose bytes the callee keeps.
+        let isTold = store.type == Native.Invalid and .graph.regions[source].isTold
+        if not isTold and not isByte(store.type)
         {
             return
         }
 
-        let source  = .graph.find(store.source)
-        var hasRest = .addLost(source, store.type)
+        let bytes   = isTold ? Native.U8 : store.type
+        var hasRest = .addLost(source, bytes, isTold)
 
         // What a field of an object shows is a region of its own, with the regions that the function stored there as its parts.
         var link = .graph.regions[source].firstLink
@@ -1724,7 +1730,7 @@ impl MemoryChecker
             link = part.next
             if part.kind == .Inside and part.from == StoredPart
             {
-                hasRest = .addLost(.graph.find(part.region), store.type) or hasRest
+                hasRest = .addLost(.graph.find(part.region), bytes, isTold) or hasRest
             }
         }
 
@@ -1735,14 +1741,15 @@ impl MemoryChecker
         }
     }
 
-    // Adds the types of a region where one that looks for bytes finds none. Returns whether it finds some with another type.
-    private mtd addLost(region: u32, bytes: TypeId)->bool
+    // Adds the types of a region where one that looks for bytes finds none, only the numbers when a callee told whose bytes they are.
+    // Returns whether it finds some with another type.
+    private mtd addLost(region: u32, bytes: TypeId, isTold: bool)->bool
     {
         // A region that receives several addresses has the type of each one.
         let item = ref .graph.regions[region]
         if not item.isVaried
         {
-            let isHidden = .hidesBytes(item.type, bytes)
+            let isHidden = .hidesBytes(item.type, bytes) and (not isTold or .areNumbers(item.type))
             if isHidden
             {
                 .lost.add(item.type)
@@ -1757,7 +1764,7 @@ impl MemoryChecker
         while at != NoValue
         {
             let known = .graph.regionTypes[at]
-            if .hidesBytes(known.type, bytes)
+            if .hidesBytes(known.type, bytes) and (not isTold or .areNumbers(known.type))
             {
                 .lost.add(known.type)
                 .lostFrom.add(region)

@@ -402,6 +402,9 @@ struct MemoryChecker
     climbed:      Array!{MemoryRoot}
     outside:      Array!{u8}      // By region, as [[Compiler.Semantic.OnlyLocal]] and the next ones tell
     lentOut:      Array!{u32}     // Variables of the function that it writes where others can read
+    madeOut:      Array!{MadeOut}     // By region, who can reach it by an object that the function made and stored elsewhere; empty without one
+    storedLinks:  Array!{RegionLink}     // The ones that tell where the function stored such an object, `next` being the place
+    sharing:      Array!{u32}     // Calls that can find such an object and write its address elsewhere
     leadingStart: Array!{u32}
     hasLeading:   bool            // It is the one of the function
     leading:      Array!{u32}

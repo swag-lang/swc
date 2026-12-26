@@ -1540,7 +1540,9 @@ impl MemoryChecker
 
         for ref source in sources where (type == Native.Invalid or isByte(type)) and source.bytes != Native.Invalid
         {
-            .graph.addType(.graph.find(region), source.bytes)
+            let shown = .graph.find(region)
+            .graph.addType(shown, source.bytes)
+            .graph.regions[shown].isTold = true
         }
 
         for part in parts where not .graph.isOver()
@@ -1556,7 +1558,6 @@ impl MemoryChecker
         return true
     }
 
-    // Lists the regions that an address of a type can show in a place, or through it.
     // Returns whether a type is a number, or a fixed array of them: a callee can give their bytes.
     private mtd const areNumbers(type: TypeId)->bool
     {
@@ -1658,6 +1659,7 @@ impl MemoryChecker
         return true
     }
 
+    // Lists the regions that an address of a type can show in a place, or through it.
     private mtd addParts(source: MemoryPlace, type: TypeId, parts: *Array!{ShownPart})
     {
         if source.bytes != Native.Invalid

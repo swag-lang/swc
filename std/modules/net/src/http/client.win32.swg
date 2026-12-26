@@ -10,7 +10,9 @@ private const TransferChunkBytes = 8192_u64
 // connections of a session handle.
 internal struct NativeSession
 {
-    mutex:  Swag.Mutex
+    #[Swag.Level("HttpSession")]
+    mutex: Swag.Mutex
+    #[Swag.GuardedBy("mutex")]
     handle: HINTERNET
 }
 
@@ -18,18 +20,15 @@ impl NativeSession
 {
     mtd opDrop()
     {
-        if .handle
-        {
-            discard WinHttpCloseHandle(.handle)
-            .handle = null
-        }
+        Sync.scopedLock(ref .mutex)
+        closeHandle(.handle)
+        .handle = null
     }
 
     // Returns the session handle, opening it for the first request.
     mtd open(agent: string)->HINTERNET fail
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         if not .handle
         {
             .handle = try openSession(agent)
@@ -39,10 +38,112 @@ impl NativeSession
     }
 }
 
+/*
+The calls of WinHTTP. A handle is a number for WinHTTP, which refuses one that is not open.
+*/
+
+private func lastError()->u32
+{
+    #[Swag.Trusted("The system receives nothing and gives a number")]
+    {
+        return GetLastError()
+    }
+}
+
+private func closeHandle(handle: HINTERNET)
+{
+    if handle
+    {
+        #[Swag.Trusted("The system receives a handle, which its owner closes once")]
+        {
+            discard WinHttpCloseHandle(handle)
+        }
+    }
+}
+
 private func openSession(agent: string)->HINTERNET fail
+    where result from nothing
 {
     let text = Utf16.toZeroTerminated(agent)
-    return try checkHandle(WinHttpOpen(text.buffer, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, null, null, 0))
+    #[Swag.Trusted("The system copies the text, which ends with a zero")]
+    {
+        return try checkHandle(WinHttpOpen(text.buffer, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, null, null, 0))
+    }
+}
+
+private func connect(session: HINTERNET, host: string, port: u16)->HINTERNET fail
+    where result from nothing
+{
+    let text = Utf16.toZeroTerminated(host)
+    #[Swag.Trusted("The system copies the text, which ends with a zero")]
+    {
+        return try checkHandle(WinHttpConnect(session, text.buffer, port, 0))
+    }
+}
+
+private func openRequest(connection: HINTERNET, method: Method, path: string, flags: u32)->HINTERNET fail
+    where result from nothing
+{
+    let verb = Utf16.toZeroTerminated(methodName(method))
+    let name = Utf16.toZeroTerminated(path)
+    #[Swag.Trusted("The system copies the two texts, which end with a zero")]
+    {
+        return try checkHandle(WinHttpOpenRequest(connection, verb.buffer, name.buffer, null, null, null, flags))
+    }
+}
+
+// Asks for `query` into `buffer`, or only for the size of the text when it is empty.
+//
+// `length` receives the number of bytes of the answer, with its final zero when it does not fit.
+private func queryHeaders(request: HINTERNET, query: u32, buffer: [..] u16, length: *u32)->BOOL
+{
+    deref length = cast(u32, buffer.count * #sizeof(u16))
+    #[Swag.Trusted("The system writes at most 'length' bytes, which is the size of the slice")]
+    {
+        return WinHttpQueryHeaders(request, query, null, buffer.count ? buffer.buffer : null, length, null)
+    }
+}
+
+private func queryStatus(request: HINTERNET, status: *u32)->BOOL
+{
+    var length = cast(u32, #sizeof(u32))
+    #[Swag.Trusted("The system writes at most 'length' bytes, which is the size of the number")]
+    {
+        return WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, null, status, ref length, null)
+    }
+}
+
+private func writeData(request: HINTERNET, bytes: [..] u8, written: *u32)->BOOL
+{
+    #[Swag.Trusted("The system reads the bytes of the slice")]
+    {
+        return WinHttpWriteData(request, bytes.buffer, cast(u32, bytes.count), written)
+    }
+}
+
+private func readData(request: HINTERNET, bytes: [..] u8, received: *u32)->BOOL
+{
+    #[Swag.Trusted("The system writes at most the bytes of the slice")]
+    {
+        return WinHttpReadData(request, bytes.buffer, cast(u32, bytes.count), received)
+    }
+}
+
+private func sendRequest(request: HINTERNET, headers: string, bodyLength: u32) fail
+{
+    let text = Utf16.toZeroTerminated(headers)
+    #[Swag.Trusted("The system reads the text up to its final zero, before the call returns")]
+    {
+        try checkWinHttp(WinHttpSendRequest(request, text.buffer, Swag.U32.Max, null, 0, bodyLength, 0))
+    }
+}
+
+private func receiveResponse(request: HINTERNET)->BOOL
+{
+    #[Swag.Trusted("The system receives a handle")]
+    {
+        return WinHttpReceiveResponse(request, null)
+    }
 }
 
 private func checkCancellation(options: RequestOptions) fail
@@ -57,15 +158,16 @@ private func checkWinHttp(result: BOOL) fail
 {
     if not result
     {
-        fail NetworkError{code: cast(s32, GetLastError())}
+        fail NetworkError{code: cast(s32, lastError())}
     }
 }
 
+// Fails when a call gave no handle, with its error.
 private func checkHandle(handle: HINTERNET)->HINTERNET fail
 {
     if not handle
     {
-        fail NetworkError{code: cast(s32, GetLastError())}
+        fail NetworkError{code: cast(s32, lastError())}
     }
 
     return handle
@@ -75,9 +177,9 @@ private func readResponseHeaders(request: HINTERNET, response: *Response) fail
 {
     // The first call only asks for the size of the text, in bytes, with its final zero.
     var length: u32
-    if not WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, null, null, ref length, null)
+    if not queryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, [], ref length)
     {
-        let code = GetLastError()
+        let code = lastError()
         if code != ERROR_INSUFFICIENT_BUFFER
         {
             fail NetworkError{code: cast(s32, code)}
@@ -91,7 +193,7 @@ private func readResponseHeaders(request: HINTERNET, response: *Response) fail
 
     var buffer: Array!{u16}
     buffer.resize(length / #sizeof(u16))
-    try checkWinHttp(WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, null, buffer.storage(), ref length, null))
+    try checkWinHttp(queryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, buffer.toSlice(), ref length))
 
     var characterCount = length / #sizeof(u16)
     while characterCount > 0 and buffer[characterCount - 1] == 0
@@ -138,7 +240,7 @@ private func writeRequestBody(request: HINTERNET, options: PostOptions) fail
         while offset < read
         {
             var written: u32
-            try checkWinHttp(WinHttpWriteData(request, ref chunk[offset], cast(u32, read - offset), ref written))
+            try checkWinHttp(writeData(request, chunk[offset until read], ref written))
             if written == 0
             {
                 fail NetworkError{"HTTP transport stopped accepting request bytes", code: 0}
@@ -159,7 +261,7 @@ private func readResponseBody(request: HINTERNET, options: GetOptions, response:
     {
         try checkCancellation(options)
         var received: u32
-        try checkWinHttp(WinHttpReadData(request, ref chunk[0], chunk.count, ref received))
+        try checkWinHttp(readData(request, chunk, ref received))
         if received == 0
         {
             return
@@ -186,13 +288,19 @@ private func readResponseBody(request: HINTERNET, options: GetOptions, response:
 private func setOption(request: HINTERNET, option, value: u32) fail
 {
     var storage = value
-    try checkWinHttp(WinHttpSetOption(request, option, ref storage, #sizeof(u32)))
+    #[Swag.Trusted("The system reads one number, which is there")]
+    {
+        try checkWinHttp(WinHttpSetOption(request, option, ref storage, #sizeof(u32)))
+    }
 }
 
 private func setTimeouts(handle: HINTERNET, timeoutMs: u32) fail
 {
     let timeout = cast(s32, timeoutMs)
-    try checkWinHttp(WinHttpSetTimeouts(handle, timeout, timeout, timeout, timeout))
+    #[Swag.Trusted("The system receives a handle and numbers")]
+    {
+        try checkWinHttp(WinHttpSetTimeouts(handle, timeout, timeout, timeout, timeout))
+    }
 }
 
 private func setRedirects(request: HINTERNET, maxRedirects: u32, secure: bool) fail
@@ -240,17 +348,12 @@ func requestNative(session: maybe *NativeSession,
         }
     }
 
-    let server        = Utf16.toZeroTerminated(authorityHost(host))
-    let objectName    = Utf16.toZeroTerminated(path)
-    let nativeHeaders = Utf16.toZeroTerminated(headers)
-    let verb          = Utf16.toZeroTerminated(methodName(method))
-
     let opened = session ? try session.open(options.userAgent) : try openSession(options.userAgent)
     defer
     {
         if not session
         {
-            discard WinHttpCloseHandle(opened)
+            closeHandle(opened)
         }
     }
 
@@ -259,12 +362,12 @@ func requestNative(session: maybe *NativeSession,
         try setTimeouts(opened, options.timeoutMs)
     }
 
-    let connection = try checkHandle(WinHttpConnect(opened, server.buffer, port, 0))
-    defer discard WinHttpCloseHandle(connection)
+    let connection = try connect(opened, authorityHost(host), port)
+    defer closeHandle(connection)
 
     let flags   = secure ? WINHTTP_FLAG_SECURE : 0
-    let request = try checkHandle(WinHttpOpenRequest(connection, verb.buffer, objectName.buffer, null, null, null, flags))
-    defer discard WinHttpCloseHandle(request)
+    let request = try openRequest(connection, method, path, flags)
+    defer closeHandle(request)
     try setTimeouts(request, options.timeoutMs)
     try setOption(request, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, options.timeoutMs)
     try setRedirects(request, options.maxRedirects, secure)
@@ -276,14 +379,13 @@ func requestNative(session: maybe *NativeSession,
     }
 
     let bodyLength = cast(u32, options.requestBodyLength)
-    try checkWinHttp(WinHttpSendRequest(request, nativeHeaders.buffer, Swag.U32.Max, null, 0, bodyLength, 0))
+    try sendRequest(request, headers, bodyLength)
     try writeRequestBody(request, options)
-    try checkWinHttp(WinHttpReceiveResponse(request, null))
+    try checkWinHttp(receiveResponse(request))
     try checkCancellation(options)
 
     var result: Response
-    var statusSize = cast(u32, #sizeof(u32))
-    try checkWinHttp(WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, null, ref result.status, ref statusSize, null))
+    try checkWinHttp(queryStatus(request, ref result.status))
     try readResponseHeaders(request, ref result)
     if not followsBySelf or not isFollowedRedirect(result.status, ref result, method, options.bodyReader != null)
     {

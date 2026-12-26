@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global internal
 #global namespace Curl
@@ -77,25 +78,32 @@ struct curl_slist
 {
     public
     {
+        #[Swag.View]
         data: [*]u8
+        #[Swag.View]
         next: maybe *curl_slist
     }
 }
 
-// The CURLVERSION_FIRST prefix; only this version's fields are read by the consumer.
+// The CURLVERSION_FIRST prefix; only this version's fields are read by the consumer. The library owns the texts.
 struct curl_version_info_data
 {
     public
     {
-        age:             s32
-        version:         [*] const u8
-        version_num:     u32
-        host:            [*] const u8
-        features:        s32
+        age: s32
+        #[Swag.View]
+        version:     [*] const u8
+        version_num: u32
+        #[Swag.View]
+        host:     [*] const u8
+        features: s32
+        #[Swag.View]
         ssl_version:     maybe [*] const u8
         ssl_version_num: s64
-        libz_version:    maybe [*] const u8
-        protocols:       [*] const maybe [*] const u8
+        #[Swag.View]
+        libz_version: maybe [*] const u8
+        #[Swag.View]
+        protocols: [*] const maybe [*] const u8
     }
 }
 

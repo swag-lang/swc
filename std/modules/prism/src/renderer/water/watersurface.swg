@@ -51,7 +51,7 @@ struct WaterSurface
         simulation:         ShallowWaterFrame                   // Borrowed simulated height, wet depth, foam and velocity on the renderer's device.
         shore:              WaterShore                          // Bathymetric slope and swash of an optional straight beach.
         rippleStrength:     f32     = 1                         // Scale of the capillary slopes, zero for a smooth surface.
-        breaker:            WaterBreaker                        // Optional plunging crest over the simulated surface.
+        breaker:            WaterBreaker                        // Optional plunging deformation of the simulated surface.
     }
 }
 

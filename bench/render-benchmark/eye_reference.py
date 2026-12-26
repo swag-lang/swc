@@ -17,23 +17,25 @@ from gireference import render_job, sensor
 from organic import MITSUBA_VERSION, display_image, tuple_text
 
 
-DISTANCE, SCENE_RADIUS, FOV = 0.058, 0.028, 31
+DISTANCE, SCENE_RADIUS, FOV = 0.055, 0.026, 31
 YAW = {"front": 0, "oblique": 30}
 SKY = (0.28, 0.30, 0.34)
-LAMP_POSITION = (-0.028, 0.034, 0.044)
-LAMP_RADIUS = 0.009
-LAMP_RADIANCE = 24
+LAMPS = {
+    "Key": ((-0.022, 0.029, 0.037), 0.0075, (27.0, 23.8, 20.5)),
+    "Fill": ((0.039, 0.011, 0.024), 0.010, (4.6, 5.2, 6.3)),
+}
 
 
 def usd_scene(meshes, planar):
-    lamp = f'''def SphereLight "Key" {{
-    float inputs:radius = {LAMP_RADIUS}
-    float inputs:intensity = {LAMP_RADIANCE}
-    double3 xformOp:translate = {tuple_text(LAMP_POSITION)}
+    lamps = [f'''def SphereLight "{name}" {{
+    float inputs:radius = {radius}
+    float inputs:intensity = {max(power)}
+    color3f inputs:color = {tuple_text(np.asarray(power) / max(power))}
+    double3 xformOp:translate = {tuple_text(position)}
     uniform token[] xformOpOrder = ["xformOp:translate"]
-}}'''
+}}''' for name, (position, radius, power) in LAMPS.items()]
     return '\n\n'.join(['#usda 1.0\n(metersPerUnit = 1\n upAxis = "Y")',
-                        *eye_materials(planar=planar), *eye_prims(0, (0, 0, 0), meshes), lamp]) + '\n'
+                        *eye_materials(planar=planar, detailed=True), *eye_prims(0, (0, 0, 0), meshes), *lamps]) + '\n'
 
 
 def rgb(color):
@@ -42,9 +44,10 @@ def rgb(color):
 
 def reference_scene(mi, meshes):
     scene = {"type": "scene", "integrator": {"type": "path", "max_depth": 12},
-             "sky": {"type": "constant", "radiance": rgb(SKY)},
-             "lamp": {"type": "sphere", "center": LAMP_POSITION, "radius": LAMP_RADIUS,
-                      "emitter": {"type": "area", "radiance": rgb((LAMP_RADIANCE,) * 3)}}}
+             "sky": {"type": "constant", "radiance": rgb(SKY)}}
+    for name, (position, radius, power) in LAMPS.items():
+        scene[name] = {"type": "sphere", "center": position, "radius": radius,
+                       "emitter": {"type": "area", "radiance": rgb(power)}}
     materials = {"Sclera": {"type": "diffuse", "reflectance": rgb(SCLERA_COLOR)},
                  "Pupil": {"type": "diffuse", "reflectance": rgb(PUPIL_COLOR)},
                  "Iris": {"type": "diffuse", "reflectance": {"type": "mesh_attribute", "name": "vertex_color"}},
@@ -72,7 +75,7 @@ def camera(yaw):
             "near": DISTANCE - 2 * SCENE_RADIUS, "far": DISTANCE + 2 * SCENE_RADIUS}
 
 
-def cornea_mask(yaw, size):
+def cornea_masks(yaw, size):
     cam = camera(yaw)
     at = np.asarray(cam["eye"])
     forward = -at / DISTANCE
@@ -85,7 +88,9 @@ def cornea_mask(yaw, size):
     along = ray @ delta
     square = along**2 - (delta @ delta - CORNEA_RADIUS**2)
     hit = at + (-along - np.sqrt(np.maximum(square, 0)))[:, :, None] * ray
-    return (square > 0) & (hit[:, :, 2] > IRIS_Z) & (np.linalg.norm(hit[:, :, :2], axis=-1) < 0.98 * LIMBUS_RADIUS)
+    radius = np.linalg.norm(hit[:, :, :2], axis=-1) / LIMBUS_RADIUS
+    cornea = (square > 0) & (hit[:, :, 2] > IRIS_Z) & (radius < 0.98)
+    return {"cornea": cornea, "limbus": cornea & (radius > 0.78)}
 
 
 def measure(args, folder):
@@ -94,7 +99,7 @@ def measure(args, folder):
         output = folder / f"{args.label}-{view}.pam"
         command = [str(args.driver), str(folder / f"eye-{args.mode}.usda"), str(output), str(args.size), str(args.size),
                    str(args.frames), "-target", "0", "0", "0", "-distance", str(DISTANCE), "-radius", str(SCENE_RADIUS),
-                   "-yaw", str(yaw), "-pitch", "0", "-fov", str(FOV), "-sky", *map(str, SKY), "-samples", "1",
+                   "-yaw", str(yaw), "-pitch", "0", "-fov", str(FOV), "-sky", *map(str, SKY), "-samples", str(args.samples),
                    "-shader-cache", str(folder / "shader-cache")]
         run = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         (folder / f"{args.label}-{view}.log").write_text(run.stdout, encoding="utf-8")
@@ -105,11 +110,16 @@ def measure(args, folder):
             raise RuntimeError(run.stdout)
         ref = read_png(folder / f"reference-{view}.png")
         actual = read_netpbm(output)[:, :, :3]
-        mask = cornea_mask(yaw, args.size)
+        masks = cornea_masks(yaw, args.size)
+        even, odd = (read_png(folder / f"reference-{view}-{part}.png") for part in ("even", "odd"))
+        error = np.abs(ref - actual)
+        noise = np.abs(even - odd)
         write_png(output.with_suffix(".png"), actual)
-        scores[view] = {"cornea_rgb_mae": float(np.abs(ref[mask] - actual[mask]).mean()),
-                        "image_ssim": ssim(ref, actual), "profile": profile}
-        print(view, f"cornea MAE {scores[view]['cornea_rgb_mae']:.5f}", f"SSIM {scores[view]['image_ssim']:.5f}", flush=True)
+        scores[view] = {"image_ssim": ssim(ref, actual), "profile": profile}
+        for name, mask in masks.items():
+            scores[view][f"{name}_rgb_mae"] = float(error[mask].mean())
+            scores[view][f"{name}_reference_halves_mae"] = float(noise[mask].mean())
+        print(view, {key: value for key, value in scores[view].items() if key != "profile"}, flush=True)
     (folder / f"{args.label}.json").write_text(json.dumps(scores, indent=2) + "\n", encoding="utf-8")
 
 
@@ -122,18 +132,22 @@ def main():
     parser.add_argument("--size", type=int, default=224)
     parser.add_argument("--spp", type=int, default=512)
     parser.add_argument("--frames", type=int, default=30)
+    parser.add_argument("--samples", type=int, choices=(1, 4), default=1)
     parser.add_argument("--threads", type=int, default=2)
     args = parser.parse_args()
-    if min(args.size, args.spp, args.frames, args.threads) < 1:
-        parser.error("size, samples, frames and threads must be positive")
+    if min(args.size, args.frames, args.threads) < 1 or args.spp < 64:
+        parser.error("size, frames and threads must be positive, and the reference needs at least 64 samples")
+    if Path(args.label).name != args.label or args.label in ("", ".", ".."):
+        parser.error("--label must be a plain file name")
     script = Path(__file__)
     revision = hashlib.sha256(script.read_bytes() + script.with_name("eyes.py").read_bytes()).hexdigest()[:10]
     folder = args.output.resolve() / f"{args.size}-{args.spp}spp-{revision}"
     folder.mkdir(parents=True, exist_ok=True)
-    meshes = list(eye_meshes())
+    meshes = list(eye_meshes(detailed=True))
     (folder / "eye-planar.usda").write_text(usd_scene(meshes, True), encoding="ascii")
     (folder / "eye-fixed.usda").write_text(usd_scene(meshes, False), encoding="ascii")
-    if any(not (folder / f"reference-{name}.png").exists() for name in YAW):
+    if not all((folder / f"reference-{name}{part}.png").exists()
+               for name in YAW for part in ("", "-even", "-odd")):
         import drjit as dr
         import mitsuba as mi
 
@@ -143,8 +157,9 @@ def main():
         dr.set_thread_count(args.threads)
         scene = reference_scene(mi, meshes)
         for view, yaw in YAW.items():
-            radiance, _, _ = render_job(mi, scene, sensor(mi, camera(yaw), args.size, args.size), args.spp, 32, 29)
-            write_png(folder / f"reference-{view}.png", display_image(radiance))
+            radiance, even, odd = render_job(mi, scene, sensor(mi, camera(yaw), args.size, args.size), args.spp, 32, 29)
+            for part, image in (("", radiance), ("-even", even), ("-odd", odd)):
+                write_png(folder / f"reference-{view}{part}.png", display_image(image))
             print(f"reference {view} {args.spp} spp", flush=True)
     if args.driver:
         args.driver = args.driver.resolve()

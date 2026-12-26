@@ -1,4 +1,5 @@
 #global namespace Hash
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Computes a CRC-32 checksum incrementally.
 public struct Crc32
@@ -17,8 +18,8 @@ private impl Crc32
             return previous
         }
 
-        let current = unwrap data.buffer
-        let cur     = ~previous
+        let bytes = unwrap data
+        let cur   = ~previous
 
         // Carry-less folding uses whole blocks and folds any partial final block
         // into the running vector. The slicing table handles shorter inputs.
@@ -28,31 +29,31 @@ private impl Crc32
             {
                 if length < 160
                 {
-                    return ~foldDirect(cur, current, length)
+                    return ~foldDirect(cur, bytes)
                 }
 
                 if length < 768
                 {
-                    return ~foldMediumClmul(cur, current, length)
+                    return ~foldMediumClmul(cur, bytes)
                 }
 
-                return ~foldClmul(cur, current, length)
+                return ~foldClmul(cur, bytes)
             }
         }
 
-        return updateCrc32Sliced!{0xEDB8_8320}(current, length, cur)
+        return updateCrc32Sliced!{0xEDB8_8320}(bytes, cur)
     }
 
     #[Swag.Inline]
-    func updateCrc32Sliced!{Polynomial: u32}(bytes: [*] const u8, size: u64, initial: u32)->u32
+    func updateCrc32Sliced!{Polynomial: u32}(bytes: [..] const u8, initial: u32)->u32
     {
         const LookupTable = #run buildCrc32Table!{Polynomial}()
-        var current = bytes
-        var length  = size
+        var current = 0_u64
+        var length  = bytes.count
         var cur     = initial
         while length >= 8
         {
-            let word  = Math.readLittleEndian!{u64}(current)
+            let word  = Math.readLittleEndian!{u64}(bytes, current)
             let mixed = word ^ cast(u64, cur)
             cur = LookupTable[7, mixed & 0xFF] ^
                   LookupTable[6, (mixed >> 8) & 0xFF] ^
@@ -73,7 +74,7 @@ private impl Crc32
 
         if length & 4
         {
-            let word  = Math.readLittleEndian!{u32}(current)
+            let word  = Math.readLittleEndian!{u32}(bytes, current)
             let mixed = cur ^ word
             cur = LookupTable[3, mixed & 0xFF] ^
                   LookupTable[2, (mixed >> 8) & 0xFF] ^
@@ -84,7 +85,7 @@ private impl Crc32
 
         if length & 2
         {
-            let word  = Math.readLittleEndian!{u16}(current)
+            let word  = Math.readLittleEndian!{u16}(bytes, current)
             let mixed = cur ^ cast(u32, word)
             cur     = (cur >> 16) ^ LookupTable[1, mixed & 0xFF] ^ LookupTable[0, (mixed >> 8) & 0xFF]
             current += 2
@@ -92,7 +93,7 @@ private impl Crc32
 
         if length & 1
         {
-            cur = (cur >> 8) ^ LookupTable[0, (cur & 0xFF) ^ current[0]]
+            cur = (cur >> 8) ^ LookupTable[0, (cur & 0xFF) ^ bytes[current]]
         }
 
         return ~cur
@@ -208,23 +209,22 @@ private
     }
 
     #[Swag.Inline]
-    func finishFold!{Polynomial: u32 = CrcPolynomial}(value: Math.Simd.U64x2, end: [*] const u8, tail: u64)->u32
+    func finishFold!{Polynomial: u32 = CrcPolynomial}(value: Math.Simd.U64x2, last: Math.Simd.U8x16, tail: u64)->u32
     {
         if tail == 0
         {
             return reduceFolded!{Polynomial}(value)
         }
 
-        // The last 16 bytes are already in bounds because at least one full
+        // `last` holds the last 16 bytes of the input, since at least one full
         // block preceded the tail. Keep only the still-unprocessed bytes.
-        let leftMask  = Math.Simd.load(ShiftMasks.buffer + tail)
-        let rightMask = Math.Simd.load(ShiftMasks.buffer + tail + 16)
+        let leftMask  = Slice.loadAt!{Math.Simd.U8x16}(ShiftMasks, tail)
+        let rightMask = Slice.loadAt!{Math.Simd.U8x16}(ShiftMasks, tail + 16)
         let bytes     = cast #bit(Math.Simd.U8x16, value)
         let left      = cast #bit(Math.Simd.U64x2, Math.Simd.shuffle(bytes, leftMask))
         let right     = Math.Simd.shuffle(bytes, rightMask)
-        let newBytes  = Math.Simd.load(end - 16)
         let selectNew = rightMask == Math.Simd.splat(128_u8)
-        let block     = cast #bit(Math.Simd.U64x2, Math.Simd.select(selectNew, newBytes, right))
+        let block     = cast #bit(Math.Simd.U64x2, Math.Simd.select(selectNew, last, right))
         return reduceFolded!{Polynomial}(advanceBlock!{128, Polynomial}(left) ^ block)
     }
 
@@ -249,21 +249,22 @@ private
     }
 
     #[Swag.NoInline]
-    func foldDirect!{Polynomial: u32 = CrcPolynomial}(crcReg: u32, buffer: [*] const u8, length: u64)->u32
+    func foldDirect!{Polynomial: u32 = CrcPolynomial}(crcReg: u32, bytes: [..] const u8)->u32
     {
         const Powers = #run buildDirectBlockPowers(Polynomial)
+        let length = bytes.count
         let seed   = cast(Math.Simd.U64x2, [cast(u64, crcReg), 0_u64])
-        let first  = Math.Simd.load(cast([*] const u64, buffer)) ^ seed
-        let second = Math.Simd.load(cast([*] const u64, buffer + 16))
+        let first  = Slice.loadAt!{Math.Simd.U64x2}(bytes, 0) ^ seed
+        let second = Slice.loadAt!{Math.Simd.U64x2}(bytes, 16)
         if length == 64
         {
-            let third  = Math.Simd.load(cast([*] const u64, buffer + 32))
-            let fourth = Math.Simd.load(cast([*] const u64, buffer + 48))
+            let third  = Slice.loadAt!{Math.Simd.U64x2}(bytes, 32)
+            let fourth = Slice.loadAt!{Math.Simd.U64x2}(bytes, 48)
             return reduceFolded!{Polynomial}(collapseFourBlocks!{Polynomial}(first, second, third, fourth))
         }
 
         var result   = foldBlock(first, Powers[length - 16], FoldZero)
-        var source   = buffer + 16
+        var source   = 16_u64
         var distance = length - 32
         var current  = second
         while distance >= 16
@@ -271,15 +272,15 @@ private
             result   = foldBlock(current, Powers[distance], result)
             source   += 16
             distance -= 16
-            current  = Math.Simd.load(cast([*] const u64, source))
+            current  = Slice.loadAt!{Math.Simd.U64x2}(bytes, source)
         }
 
         if distance
         {
             // The final load ends at the input boundary and its mask keeps only new bytes.
-            let selectNew = Math.Simd.load(ShiftMasks.buffer + distance + 16) == Math.Simd.splat(128_u8)
-            let bytes     = Math.Simd.load(source + distance) & selectNew
-            current = foldBlock(current, Powers[distance], cast #bit(Math.Simd.U64x2, bytes))
+            let selectNew = Slice.loadAt!{Math.Simd.U8x16}(ShiftMasks, distance + 16) == Math.Simd.splat(128_u8)
+            let tail      = Slice.loadAt!{Math.Simd.U8x16}(bytes, source + distance) & selectNew
+            current = foldBlock(current, Powers[distance], cast #bit(Math.Simd.U64x2, tail))
         }
 
         return reduceFolded!{Polynomial}(result ^ current)
@@ -297,15 +298,15 @@ private
     }
 
     #[Swag.Inline]
-    func collapseEightLanes!{Polynomial: u32 = CrcPolynomial}(words: [*] const u64)->Math.Simd.U64x2
+    func collapseEightLanes!{Polynomial: u32 = CrcPolynomial}(lanes: [..] const u8)->Math.Simd.U64x2
     {
         const NextLane = #run lanePowers(128, Polynomial)
         const NextPair = #run lanePowers(256, Polynomial)
         const NextFour = #run lanePowers(512, Polynomial)
-        let first  = foldBlock(Math.Simd.load(words), NextLane, Math.Simd.load(words + 2))
-        let second = foldBlock(Math.Simd.load(words + 4), NextLane, Math.Simd.load(words + 6))
-        let third  = foldBlock(Math.Simd.load(words + 8), NextLane, Math.Simd.load(words + 10))
-        let fourth = foldBlock(Math.Simd.load(words + 12), NextLane, Math.Simd.load(words + 14))
+        let first  = foldBlock(Slice.loadAt!{Math.Simd.U64x2}(lanes, 0), NextLane, Slice.loadAt!{Math.Simd.U64x2}(lanes, 16))
+        let second = foldBlock(Slice.loadAt!{Math.Simd.U64x2}(lanes, 32), NextLane, Slice.loadAt!{Math.Simd.U64x2}(lanes, 48))
+        let third  = foldBlock(Slice.loadAt!{Math.Simd.U64x2}(lanes, 64), NextLane, Slice.loadAt!{Math.Simd.U64x2}(lanes, 80))
+        let fourth = foldBlock(Slice.loadAt!{Math.Simd.U64x2}(lanes, 96), NextLane, Slice.loadAt!{Math.Simd.U64x2}(lanes, 112))
         let low    = foldBlock(first, NextPair, second)
         let high   = foldBlock(third, NextPair, fourth)
         return foldBlock(low, NextFour, high)
@@ -329,25 +330,23 @@ private
     }
 
     #[Swag.NoInline]
-    func foldCastagnoliDoubleClmul(bytes: [*] const u8, length: u64)->u32
-        => foldDoubleBlocks!{CastagnoliPolynomial}(Swag.U32.Max, bytes, length)
+    func foldCastagnoliDoubleClmul(bytes: [..] const u8)->u32
+        => foldDoubleBlocks!{CastagnoliPolynomial}(Swag.U32.Max, bytes)
 
     #[Swag.Inline]
-    func foldDoubleBlocks!{Polynomial: u32}(crcReg: u32, bytes: [*] const u8, length: u64)->u32
+    func foldDoubleBlocks!{Polynomial: u32}(crcReg: u32, bytes: [..] const u8)->u32
     {
         const Powers = #run buildWideLanePowers(64, 64, Polynomial)
         const Early  = #run buildWideLanePowers(48, 32, Polynomial)
         const Late   = #run buildWideLanePowers(16, 0, Polynomial)
-        let input  = cast([*] const Crc32Lanes, bytes)
         let seed   = cast(Crc32Lanes, [cast(u64, crcReg), 0_u64, 0, 0])
-        var first  = input[0] ^ seed
-        var second = input[1]
+        var first  = Slice.loadAt!{Crc32Lanes}(bytes, 0) ^ seed
+        var second = Slice.loadAt!{Crc32Lanes}(bytes, 32)
         var offset = 64_u64
-        while length - offset >= 64
+        while bytes.count - offset >= 64
         {
-            let next = cast([*] const Crc32Lanes, bytes + offset)
-            first  = scaleWideBlock(first, Powers) ^ next[0]
-            second = scaleWideBlock(second, Powers) ^ next[1]
+            first  = scaleWideBlock(first, Powers) ^ Slice.loadAt!{Crc32Lanes}(bytes, offset)
+            second = scaleWideBlock(second, Powers) ^ Slice.loadAt!{Crc32Lanes}(bytes, offset + 32)
             offset += 64
         }
 
@@ -358,31 +357,67 @@ private
         let tail   = Swag.vecShuffle2(cast #bit(Dwords, second), Zero, Index)
         let merged = scaleWideBlock(first, Early) ^ scaleWideBlock(second, Late) ^ cast #bit(Crc32Lanes, tail)
         let halves = cast #bit([2] Math.Simd.U64x2, merged)
-        return finishClmul!{Polynomial}(halves[0] ^ halves[1], bytes + offset, length - offset)
+        return finishClmul!{Polynomial}(halves[0] ^ halves[1], bytes, offset)
     }
 
-    func foldWideClmul!{Polynomial: u32 = CrcPolynomial}(crcReg: u32, bytes: [*] const u8, length: u64)->u32
+    func foldWideClmul!{Polynomial: u32 = CrcPolynomial}(crcReg: u32, bytes: [..] const u8)->u32
     {
         alias Pair = [4] u64
         const NextEight = #run lanePowers(1024, Polynomial)
         let powers = [NextEight[0], NextEight[1], NextEight[0], NextEight[1]]
-        var lanes: [4] Pair
-        Memory.copy(cast([*] void, ref lanes), cast([*] const void, bytes), #sizeof(lanes))
+        var lanes  = Slice.loadAt!{[4] Pair}(bytes)
         lanes[0][0] ^= cast(u64, crcReg)
 
         var offset = 128_u64
-        while length - offset >= 128
+        while bytes.count - offset >= 128
         {
-            let next = bytes + offset
-            Swag.vecCarrylessMul2XorPair(ref lanes[0], ref powers, cast(*const Pair, next), 0x00, 0x11)
-            Swag.vecCarrylessMul2XorPair(ref lanes[1], ref powers, cast(*const Pair, next + 32), 0x00, 0x11)
-            Swag.vecCarrylessMul2XorPair(ref lanes[2], ref powers, cast(*const Pair, next + 64), 0x00, 0x11)
-            Swag.vecCarrylessMul2XorPair(ref lanes[3], ref powers, cast(*const Pair, next + 96), 0x00, 0x11)
+            let next = bytes[offset until offset + 128]
+            Swag.vecCarrylessMul2XorPair(ref lanes[0], ref powers, Slice.viewAt!{Pair}(next), 0x00, 0x11)
+            Swag.vecCarrylessMul2XorPair(ref lanes[1], ref powers, Slice.viewAt!{Pair}(next, 32), 0x00, 0x11)
+            Swag.vecCarrylessMul2XorPair(ref lanes[2], ref powers, Slice.viewAt!{Pair}(next, 64), 0x00, 0x11)
+            Swag.vecCarrylessMul2XorPair(ref lanes[3], ref powers, Slice.viewAt!{Pair}(next, 96), 0x00, 0x11)
             offset += 128
         }
 
-        let value = collapseEightLanes!{Polynomial}(cast([*] const u64, ref lanes))
-        return finishClmul!{Polynomial}(value, bytes + offset, length - offset)
+        let value = collapseEightLanes!{Polynomial}(Slice.asBytes(lanes))
+        return finishClmul!{Polynomial}(value, bytes, offset)
+    }
+
+    // Returns the state that starts at the first aligned place of `scratch`, whose bytes are zero.
+    #[Swag.Inline]
+    internal func alignedFoldState!{State}(scratch: [..] u8)->*State
+        where Slice.isRecordValue(State)
+        where result from scratch
+    {
+        const Alignment = #alignof(State)
+        let skipped = (Alignment - (cast(u64, scratch.buffer) & (Alignment - 1))) & (Alignment - 1)
+        let place   = scratch[skipped until skipped + #sizeof(State)]
+        #[Swag.Trusted("The place has the size and the alignment of the state, which holds only numbers")]
+        {
+            return cast(*State, place.buffer)
+        }
+    }
+
+    // Puts the first 256 bytes of an input in the four lanes of a state.
+    #[Swag.Inline]
+    internal func loadFoldLanes(lanes: [..] FoldQuad, bytes: [..] const u8)
+    {
+        let target = lanes[until 4]
+        let source = bytes[until 256]
+        #[Swag.Trusted("Both slices hold the 256 bytes that are copied, and an input is never a state")]
+        {
+            Memory.copy(cast([*] void, target.buffer), cast([*] const void, source.buffer), 256)
+        }
+    }
+
+    // Folds the groups of 256 bytes of `input` across the four lanes of `state`, whose factors come after them.
+    #[Swag.Inline]
+    func foldQuadGroups(state: *FoldQuadState, input: [..] const u8)
+    {
+        #[Swag.Trusted("The state is five rows of eight words, and the input has the count of groups that is given")]
+        {
+            Swag.vecCarrylessMul2XorQuad(cast(*[5, 8] u64, state), input.buffer, input.count / 256)
+        }
     }
 
     alias FoldQuad = [8] u64
@@ -397,25 +432,22 @@ private
     // Treat the existing state as the first lane, followed by at least three
     // complete input blocks. Advance four lanes before collapsing them.
     #[Swag.NoInline]
-    func foldTailGroups!{Polynomial: u32 = CrcPolynomial}(block: Math.Simd.U64x2, bytes: [*] const u8, length: u64)->Math.Simd.U64x2
+    func foldTailGroups!{Polynomial: u32 = CrcPolynomial}(block: Math.Simd.U64x2, bytes: [..] const u8)->Math.Simd.U64x2
     {
         const Powers = cast(Math.Simd.U64x2, [(#run reflectedFoldPower(544, Polynomial)) >> 31,
                                               (#run reflectedFoldPower(480, Polynomial)) >> 31])
-        var input  = cast([*] const u64, bytes)
         var first  = block
-        var second = Math.Simd.load(input)
-        var third  = Math.Simd.load(input + 2)
-        var fourth = Math.Simd.load(input + 4)
-        input += 6
+        var second = Slice.loadAt!{Math.Simd.U64x2}(bytes, 0)
+        var third  = Slice.loadAt!{Math.Simd.U64x2}(bytes, 16)
+        var fourth = Slice.loadAt!{Math.Simd.U64x2}(bytes, 32)
 
         var offset = 48_u64
-        while offset < length
+        while offset < bytes.count
         {
-            first  = foldBlock(first, Powers, Math.Simd.load(input))
-            second = foldBlock(second, Powers, Math.Simd.load(input + 2))
-            third  = foldBlock(third, Powers, Math.Simd.load(input + 4))
-            fourth = foldBlock(fourth, Powers, Math.Simd.load(input + 6))
-            input  += 8
+            first  = foldBlock(first, Powers, Slice.loadAt!{Math.Simd.U64x2}(bytes, offset))
+            second = foldBlock(second, Powers, Slice.loadAt!{Math.Simd.U64x2}(bytes, offset + 16))
+            third  = foldBlock(third, Powers, Slice.loadAt!{Math.Simd.U64x2}(bytes, offset + 32))
+            fourth = foldBlock(fourth, Powers, Slice.loadAt!{Math.Simd.U64x2}(bytes, offset + 48))
             offset += 64
         }
 
@@ -423,80 +455,76 @@ private
     }
 
     #[Swag.NoInline]
-    func foldResidentQuadClmul!{Polynomial: u32 = CrcPolynomial}(crcReg: u32, bytes: [*] const u8, length: u64)->u32
+    func foldResidentQuadClmul!{Polynomial: u32 = CrcPolynomial}(crcReg: u32, bytes: [..] const u8)->u32
     {
         const LowPower  = (#run reflectedFoldPower(2080, Polynomial)) >> 31
         const HighPower = (#run reflectedFoldPower(2016, Polynomial)) >> 31
 
         // Use an aligned range for the folding state in an ordinary stack allocation.
-        const Alignment   = #alignof(FoldQuadState)
-        const ScratchSize = #sizeof(FoldQuadState) + Alignment - 1
-        var scratch: [ScratchSize] u8
-        let address = (cast(u64, scratch.buffer) + Alignment - 1) & ~(Alignment - 1)
-        let state   = cast(*FoldQuadState, address)
+        var scratch: [#sizeof(FoldQuadState) + #alignof(FoldQuadState) - 1] u8
+        let state = alignedFoldState!{FoldQuadState}(scratch)
         state.factors = [LowPower, HighPower, LowPower, HighPower, LowPower, HighPower, LowPower, HighPower]
-        Memory.copy(cast([*] void, ref state.lanes), cast([*] const void, bytes), #sizeof(state.lanes))
+        loadFoldLanes(state.lanes, bytes)
         state.lanes[0][0] ^= cast(u64, crcReg)
 
-        var offset = length & ~255_u64
-        Swag.vecCarrylessMul2XorQuad(cast(*[5, 8] u64, state), bytes + 256, offset / 256 - 1)
+        var offset = bytes.count & ~255_u64
+        foldQuadGroups(state, bytes[256 until offset])
 
         const NextEight = #run lanePowers(1024, Polynomial)
-        let words = cast([*] const u64, ref state.lanes)
-        let low   = collapseEightLanes!{Polynomial}(words)
-        let high  = collapseEightLanes!{Polynomial}(words + 16)
+        let lanes = Slice.asBytes(state.lanes)
+        let low   = collapseEightLanes!{Polynomial}(lanes[until 128])
+        let high  = collapseEightLanes!{Polynomial}(lanes[128 until])
         var value = foldBlock(low, NextEight, high)
-        if length - offset >= 48
+        if bytes.count - offset >= 48
         {
             // The first group already has the preceding 16-byte state.
-            let grouped = ((length - offset + 16) & ~63_u64) - 16
-            value  = foldTailGroups!{Polynomial}(value, bytes + offset, grouped)
+            let grouped = ((bytes.count - offset + 16) & ~63_u64) - 16
+            value  = foldTailGroups!{Polynomial}(value, bytes[offset until offset + grouped])
             offset += grouped
         }
 
-        return finishClmul!{Polynomial}(value, bytes + offset, length - offset)
+        return finishClmul!{Polynomial}(value, bytes, offset)
     }
 
     #[Swag.NoInline]
-    func advancePrefix(crcReg: u32, bytes: [*] const u8, length: u64)->u32
-        => ~Crc32.updateValue(Swag.makeSlice(bytes, length), ~crcReg)
+    func advancePrefix(crcReg: u32, bytes: [..] const u8)->u32
+        => ~Crc32.updateValue(bytes, ~crcReg)
 
     #[Swag.NoInline]
-    func foldClmul(crcReg: u32, buffer: [*] const u8, length: u64)->u32
+    func foldClmul(crcReg: u32, buffer: [..] const u8)->u32
     {
+        let length = buffer.count
         if length >= 1024
         {
             if Swag.hasCpuFeature(.CarrylessMultiply512)
             {
                 var initial = crcReg
                 var bytes   = buffer
-                var count   = length
-                if count >= 256 * 1024_u64
+                if length >= 256 * 1024_u64
                 {
-                    let residue = cast(u64, bytes) & 63
+                    let residue = cast(u64, bytes.buffer) & 63
                     if residue
                     {
                         let prefix = 64 - residue
-                        initial = advancePrefix(initial, bytes, prefix)
-                        bytes   += prefix
-                        count   -= prefix
+                        initial = advancePrefix(initial, bytes[until prefix])
+                        bytes   = bytes[prefix until]
                     }
                 }
 
-                return foldResidentQuadClmul(initial, bytes, count)
+                return foldResidentQuadClmul(initial, bytes)
             }
 
             if Swag.hasCpuFeature(.WideCarrylessMultiply)
             {
-                return foldWideClmul(crcReg, buffer, length)
+                return foldWideClmul(crcReg, buffer)
             }
         }
         else if length >= 768 and Swag.hasCpuFeature(.CarrylessMultiply512)
         {
-            return foldResidentQuadClmul(crcReg, buffer, length)
+            return foldResidentQuadClmul(crcReg, buffer)
         }
 
-        return foldClassicClmul(crcReg, buffer, length)
+        return foldClassicClmul(crcReg, buffer)
     }
 
     alias Crc32Lanes = #simd [4] u64
@@ -506,58 +534,53 @@ private
         => Swag.vecCarrylessMul(value, powers, 0x00) ^ Swag.vecCarrylessMul(value, powers, 0x11)
 
     #[Swag.NoInline]
-    func foldMediumClmul(crcReg: u32, buffer: [*] const u8, length: u64)->u32
+    func foldMediumClmul(crcReg: u32, buffer: [..] const u8)->u32
     {
-        if length >= 384 and Swag.hasCpuFeature(.WideCarrylessMultiply)
+        if buffer.count >= 384 and Swag.hasCpuFeature(.WideCarrylessMultiply)
         {
-            return foldDoubleBlocks!{CrcPolynomial}(crcReg, buffer, length)
+            return foldDoubleBlocks!{CrcPolynomial}(crcReg, buffer)
         }
 
-        return foldClassicClmul(crcReg, buffer, length)
+        return foldClassicClmul(crcReg, buffer)
     }
 
     #[Swag.Inline]
-    func foldClassicClmul(crcReg: u32, buffer: [*] const u8, length: u64)->u32
+    func foldClassicClmul(crcReg: u32, buffer: [..] const u8)->u32
     {
         let seed = cast(Math.Simd.U64x2, [cast(u64, crcReg), 0_u64])
 
-        var buf = cast([*] const u64, buffer)
-        var len = length
+        var x1     = Slice.loadAt!{Math.Simd.U64x2}(buffer, 0) ^ seed
+        var x2     = Slice.loadAt!{Math.Simd.U64x2}(buffer, 16)
+        var x3     = Slice.loadAt!{Math.Simd.U64x2}(buffer, 32)
+        var x4     = Slice.loadAt!{Math.Simd.U64x2}(buffer, 48)
+        var offset = 64_u64
 
-        var x1 = Math.Simd.load(buf) ^ seed
-        var x2 = Math.Simd.load(buf + 2)
-        var x3 = Math.Simd.load(buf + 4)
-        var x4 = Math.Simd.load(buf + 6)
-        buf += 8
-        len -= 64
-
-        while len >= 64
+        while buffer.count - offset >= 64
         {
-            x1  = foldBlock(x1, FoldK1K2, Math.Simd.load(buf))
-            x2  = foldBlock(x2, FoldK1K2, Math.Simd.load(buf + 2))
-            x3  = foldBlock(x3, FoldK1K2, Math.Simd.load(buf + 4))
-            x4  = foldBlock(x4, FoldK1K2, Math.Simd.load(buf + 6))
-            buf += 8
-            len -= 64
+            x1     = foldBlock(x1, FoldK1K2, Slice.loadAt!{Math.Simd.U64x2}(buffer, offset))
+            x2     = foldBlock(x2, FoldK1K2, Slice.loadAt!{Math.Simd.U64x2}(buffer, offset + 16))
+            x3     = foldBlock(x3, FoldK1K2, Slice.loadAt!{Math.Simd.U64x2}(buffer, offset + 32))
+            x4     = foldBlock(x4, FoldK1K2, Slice.loadAt!{Math.Simd.U64x2}(buffer, offset + 48))
+            offset += 64
         }
 
         let value = collapseFourBlocks(x1, x2, x3, x4)
-        return finishClmul(value, cast([*] const u8, buf), len)
+        return finishClmul(value, buffer, offset)
     }
 
     #[Swag.Inline]
-    func finishClmul!{Polynomial: u32 = CrcPolynomial}(block: Math.Simd.U64x2, buffer: [*] const u8, length: u64)->u32
+    func finishClmul!{Polynomial: u32 = CrcPolynomial}(block: Math.Simd.U64x2, bytes: [..] const u8, start: u64)->u32
     {
         const NextLane = #run lanePowers(128, Polynomial)
         var value  = block
-        var offset = 0_u64
-        while length - offset >= 16
+        var offset = start
+        while bytes.count - offset >= 16
         {
-            value  = foldBlock(value, NextLane, Math.Simd.load(cast([*] const u64, buffer + offset)))
+            value  = foldBlock(value, NextLane, Slice.loadAt!{Math.Simd.U64x2}(bytes, offset))
             offset += 16
         }
 
-        return finishFold!{Polynomial}(value, buffer + length, length - offset)
+        return finishFold!{Polynomial}(value, Slice.loadAt!{Math.Simd.U8x16}(bytes, bytes.count - 16), bytes.count - offset)
     }
 }
 
@@ -588,7 +611,6 @@ public impl Crc32
 // Computes a CRC-32C checksum using the Castagnoli polynomial.
 internal func crc32c(bytes: [..] const u8)->u32
 {
-    let data = bytes.buffer
     let size = bytes.count
     #static if not BIG_ENDIAN
     {
@@ -597,38 +619,38 @@ internal func crc32c(bytes: [..] const u8)->u32
             let hasWideLanes = Swag.hasCpuFeature(.WideCarrylessMultiply)
             if size < 65 or (size < 160 and not hasWideLanes)
             {
-                return ~foldDirect!{CastagnoliPolynomial}(Swag.U32.Max, data, size)
+                return ~foldDirect!{CastagnoliPolynomial}(Swag.U32.Max, bytes)
             }
 
             if size < 768 and hasWideLanes
             {
-                return ~foldCastagnoliDoubleClmul(data, size)
+                return ~foldCastagnoliDoubleClmul(bytes)
             }
 
             if size >= 768 and Swag.hasCpuFeature(.CarrylessMultiply512)
             {
-                return ~foldResidentQuadClmul!{CastagnoliPolynomial}(Swag.U32.Max, data, size)
+                return ~foldResidentQuadClmul!{CastagnoliPolynomial}(Swag.U32.Max, bytes)
             }
 
             if size >= 1024 and hasWideLanes
             {
-                return ~foldWideClmul!{CastagnoliPolynomial}(Swag.U32.Max, data, size)
+                return ~foldWideClmul!{CastagnoliPolynomial}(Swag.U32.Max, bytes)
             }
 
-            return crc32cVector(data, size)
+            return crc32cVector(bytes)
         }
     }
 
-    return Crc32.updateCrc32Sliced!{0x82F6_3B78}(data, size, Swag.U32.Max)
+    return Crc32.updateCrc32Sliced!{0x82F6_3B78}(bytes, Swag.U32.Max)
 }
 
 // The caller supplies at least four complete blocks on a CPU with carry-less multiplication.
 #[Swag.NoInline]
-private func crc32cVector(buffer: [*] const u8, size: u64)->u32
+private func crc32cVector(bytes: [..] const u8)->u32
 {
     let seed   = cast(Math.Simd.U64x2, [cast(u64, Swag.U32.Max), 0_u64])
-    let first  = Math.Simd.load(cast([*] const u64, buffer)) ^ seed
-    let offset = size & ~63_u64
-    let value  = foldTailGroups!{CastagnoliPolynomial}(first, buffer + 16, offset - 16)
-    return ~finishClmul!{CastagnoliPolynomial}(value, buffer + offset, size - offset)
+    let first  = Slice.loadAt!{Math.Simd.U64x2}(bytes, 0) ^ seed
+    let offset = bytes.count & ~63_u64
+    let value  = foldTailGroups!{CastagnoliPolynomial}(first, bytes[16 until offset])
+    return ~finishClmul!{CastagnoliPolynomial}(value, bytes, offset)
 }

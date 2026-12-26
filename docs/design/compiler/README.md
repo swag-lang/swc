@@ -356,7 +356,10 @@ it, so discuss the contract before the code.
 - What it leaves alone is stated by the sources: a product read twice, a total that a loop adds to unless it is a vector,
   whose turns would wait longer, and a function under `Swag.StrictFloat`. A loop of two to eight turns that starts a new
   total is short enough to be merged: other work waits for its end, not for each turn. Of `a * b - c * d`, the second product is the
-  one merged, but the first one in a loop, which then waits less for what it computes from itself. A golden image can
+  one merged, but the first one in a loop, which then waits less for what it computes from itself. An addition takes one or
+  two cycles less than a merged operation, so a sum whose products are ready before the rest stays an addition where
+  something waits for it: a square root or a quotient just after, as in the length of a vector, or the next turn of a
+  loop. Elsewhere, and in the shaders of a device, fewer operations are worth more. A golden image can
   change by one level when these rules do, and by more where a rounding decides the side of an edge.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
   gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the

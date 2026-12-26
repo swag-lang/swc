@@ -1,0 +1,473 @@
+// Optical defocus in half-resolution pixels. Positive CoCs are behind the focus plane.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    ivec4 size;   // Output and half-resolution sizes.
+    vec4 optics;  // Radius at infinity, inverse-depth scale, projection Z and W.
+    vec4 mapping; // Render size and jitter in UV.
+    uint color, depth, linearSampler, samples;
+    uint nearColor, farColor, circles, tiles;
+    uint nearBlur, farBlur, outputColor, fullCircles;
+    uint wideNearColor, wideNearGuide, wideFarColor, wideFarGuide;
+} pc;
+
+const float MaxRadius = 12.0;
+const int ApertureBlock = 8;
+const float WideStart = 8.0;
+const float WideFull = 10.0;
+const float MinApertureEdge = 1.25;
+const float MaxApertureEdge = 5.0;
+
+float wideAperture(float radius)
+{
+    return smoothstep(WideStart, WideFull, radius);
+}
+
+#ifdef DOF_PREFILTER
+float circleOfConfusion(ivec2 pixel)
+{
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(pc.size.xy) + pc.mapping.zw;
+    ivec2 at = clamp(ivec2(floor(uv * pc.mapping.xy)), ivec2(0), ivec2(pc.mapping.xy) - 1);
+#ifdef DOF_MSAA
+    float depth = 1.0;
+    for (uint i = 0u; i < pc.samples; ++i)
+        depth = min(depth, texelFetch(prismTexture2DMS(pc.depth), at, int(i)).x);
+#else
+    float depth = fetchTexel(pc.depth, at, 0).x;
+#endif
+    float inverseZ = depth < 1.0 ? (2.0 * depth - 1.0 + pc.optics.z) / pc.optics.w : 0.0;
+    return clamp(pc.optics.x - pc.optics.y * inverseZ, -MaxRadius, MaxRadius);
+}
+shared vec4 apertureNear[64];
+shared vec4 apertureFar[64];
+shared vec4 apertureGuides[64];
+
+struct ApertureFootprint
+{
+    vec4 color;
+    vec2 moment;
+    float luminanceSquared;
+    float secondMoment;
+    float radius;
+    float area;
+};
+
+shared ApertureFootprint nearRows[ApertureBlock];
+shared ApertureFootprint farRows[ApertureBlock];
+shared vec4 radiusRows[ApertureBlock];
+
+void addFootprint(inout ApertureFootprint footprint, vec4 color, vec2 at, float radius, float area)
+{
+    // The luminance moment locates a small light within the block. The coverage moment
+    // keeps the area and radius independent of how bright that light is.
+    float luminance = max(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.015);
+    float weight = luminance * luminance * area;
+    footprint.color += color * area;
+    footprint.moment += at * weight;
+    footprint.luminanceSquared += weight;
+    footprint.secondMoment += dot(at, at) * weight;
+    footprint.radius += radius * area;
+    footprint.area += area;
+}
+
+float storeFootprint(ivec2 cell, ApertureFootprint footprint, uint color, uint guide)
+{
+    float inverse = 1.0 / max(footprint.area, 0.0001);
+    float inverseLuminance = 1.0 / max(footprint.luminanceSquared, 1e-10);
+    vec2 center = footprint.moment * inverseLuminance;
+    imageStore(IMAGE_RGBA16F(color), cell, footprint.color * inverse);
+    imageStore(IMAGE_RGBA16F(guide), cell, vec4(footprint.radius * inverse, footprint.area, center));
+    // Extended emitters cover more of their block than highlights do. Their second
+    // moment integrates that footprint at the aperture edge, smoothing the block grid.
+    float variance = max(footprint.secondMoment * inverseLuminance - dot(center, center), 0.0);
+    return clamp(sqrt(variance) * 1.7, MinApertureEdge, MaxApertureEdge);
+}
+
+void sumApertureRow(int row)
+{
+    ApertureFootprint front = ApertureFootprint(vec4(0.0), vec2(0.0), 0.0, 0.0, 0.0, 0.0);
+    ApertureFootprint back = front;
+    vec4 ranges = vec4(0.0);
+    for (int x = 0; x < ApertureBlock; ++x)
+    {
+        int lane = row * ApertureBlock + x;
+        vec4 guide = apertureGuides[lane];
+        float nearArea = guide.z * wideAperture(guide.x);
+        float background = guide.w - guide.z;
+        float farArea = background * clamp(guide.y - (WideStart - 2.0), 0.0, 1.0);
+        if (nearArea > 0.0)
+            addFootprint(front, apertureNear[lane], vec2(x, row), guide.x, nearArea);
+        if (farArea > 0.0)
+            addFootprint(back, apertureFar[lane], vec2(x, row), guide.y, farArea);
+        ranges.x = max(ranges.x, guide.x < WideFull ? guide.x : 0.0);
+        ranges.y = max(ranges.y, guide.x > WideStart ? guide.x : 0.0);
+        ranges.z = max(ranges.z, background);
+        ranges.w = max(ranges.w, guide.y);
+    }
+
+    nearRows[row] = front;
+    farRows[row] = back;
+    radiusRows[row] = ranges;
+}
+
+void mergeFootprint(inout ApertureFootprint a, ApertureFootprint b)
+{
+    a.color += b.color;
+    a.moment += b.moment;
+    a.luminanceSquared += b.luminanceSquared;
+    a.secondMoment += b.secondMoment;
+    a.radius += b.radius;
+    a.area += b.area;
+}
+
+void storeAperture()
+{
+    ApertureFootprint front = nearRows[0], back = farRows[0];
+    vec4 ranges = radiusRows[0];
+    for (int i = 1; i < ApertureBlock; ++i)
+    {
+        mergeFootprint(front, nearRows[i]);
+        mergeFootprint(back, farRows[i]);
+        ranges = max(ranges, radiusRows[i]);
+    }
+
+    ivec2 tile = ivec2(gl_WorkGroupID.xy);
+    float nearEdge = storeFootprint(tile, front, pc.wideNearColor, pc.wideNearGuide);
+    float farEdge = storeFootprint(tile, back, pc.wideFarColor, pc.wideFarGuide);
+    // The sign marks tiles that need wide far gathering. Its magnitude is zero only
+    // when the tile has no background to uncover.
+    float farTile = ranges.z > 0.0 ? (ranges.w > WideStart ? farEdge : -farEdge) : 0.0;
+    imageStore(IMAGE_RGBA16F(pc.tiles), tile, vec4(ranges.xy, nearEdge, farTile));
+}
+
+void main()
+{
+    uint lane = gl_LocalInvocationIndex;
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    vec4 nearValue = vec4(0.0), farValue = vec4(0.0), tileGuide = vec4(0.0);
+    if (all(lessThan(cell, pc.size.zw)))
+    {
+        vec4 foreground = vec4(0.0), background = vec4(0.0);
+        vec4 fullRadius = vec4(0.0);
+        float coverage = 0.0, count = 0.0, nearRadius = 0.0, farRadius = 0.0;
+
+        // Separate the two layers before filtering. Keep each layer's premultiplied scene alpha.
+        for (int i = 0; i < 4; ++i)
+        {
+            ivec2 at = cell * 2 + ivec2(i & 1, i / 2);
+            if (any(greaterThanEqual(at, pc.size.xy)))
+                continue;
+            float radius = circleOfConfusion(at);
+            fullRadius[i] = radius;
+            float weight = smoothstep(0.35, 1.1, -radius);
+            vec4 source = min(fetchTexel(pc.color, at, 0), vec4(65504.0));
+            foreground += source * weight;
+            background += source * (1.0 - weight);
+            coverage += weight;
+            count += 1.0;
+            nearRadius = max(nearRadius, weight > 0.0 ? -radius : 0.0);
+            farRadius = max(farRadius, radius);
+        }
+
+        nearValue = foreground / max(coverage, 0.0001);
+        farValue = background / max(count - coverage, 0.0001);
+        tileGuide = vec4(nearRadius, farRadius, coverage * 0.25, count * 0.25);
+        imageStore(IMAGE_RGBA16F(pc.nearColor), cell, nearValue);
+        imageStore(IMAGE_RGBA16F(pc.farColor), cell, farValue);
+        imageStore(IMAGE_RGBA16F(pc.circles), cell, vec4(nearRadius, farRadius, coverage / count, 0.0));
+        imageStore(IMAGE_RGBA16F(pc.fullCircles), cell, fullRadius);
+    }
+
+    apertureNear[lane] = nearValue;
+    apertureFar[lane] = farValue;
+    apertureGuides[lane] = tileGuide;
+    barrier();
+    if (lane < uint(ApertureBlock))
+        sumApertureRow(int(lane));
+    barrier();
+    if (lane == 0u)
+        storeAperture();
+}
+#endif
+
+#ifdef DOF_GATHER
+// A fixed golden-angle disk avoids frame-to-frame noise. Subsets retain the disk's full extent.
+const vec2 Disk[24] = vec2[24](
+    vec2(0.1443376, 0.0000000),
+    vec2(-0.1843422, 0.1688726),
+    vec2(0.0282165, -0.3215128),
+    vec2(0.2323514, 0.3030613),
+    vec2(-0.4263934, -0.0754230),
+    vec2(0.4039171, -0.2569390),
+    vec2(-0.1351024, 0.5025741),
+    vec2(-0.2576549, -0.4960988),
+    vec2(0.5590080, 0.2041488),
+    vec2(-0.5815547, 0.2400573),
+    vec2(0.2803478, -0.5990869),
+    vec2(0.2071699, 0.6604902),
+    vec2(-0.6244124, -0.3618598),
+    vec2(0.7325068, -0.1610396),
+    vec2(-0.4470375, 0.6358649),
+    vec2(-0.1032760, -0.7969739),
+    vec2(0.6340135, 0.5343472),
+    vec2(-0.8531834, 0.0352818),
+    vec2(0.6223318, -0.6193032),
+    vec2(-0.0416364, 0.9004257),
+    vec2(-0.5921507, -0.7095944),
+    vec2(0.9380321, 0.1262109),
+    vec2(-0.7947927, 0.5529960),
+    vec2(0.2171831, -0.9654005));
+shared uint reachableNear;
+shared uint reachableWideNear;
+shared uint reachableBackground;
+shared uint needsBackground;
+shared uint needsWideFar;
+shared vec4 wideFrontGuides[25];
+shared vec4 wideFrontColors[25];
+shared vec4 wideBackGuides[25];
+shared vec4 wideBackColors[25];
+shared vec2 wideEdges[25];
+
+struct ApertureSum
+{
+    vec4 color;
+    float weight;
+};
+
+// Integrate coarse footprints over a disk. Every footprint has a continuous radial
+// response, so a small bright source fills its aperture rather than lighting just a few taps.
+ApertureSum gatherWide(ivec2 cell, float reach, float centerRadius, bool foreground)
+{
+    int pad = int(ceil(reach + MaxApertureEdge));
+    ivec2 tile = ivec2(gl_WorkGroupID.xy);
+    ivec2 first = max(max(cell - pad, ivec2(0)) / ApertureBlock, tile - 2);
+    ivec2 last = min(min(cell + pad, pc.size.zw - 1) / ApertureBlock, tile + 2);
+    ApertureSum sum = ApertureSum(vec4(0.0), 0.0);
+    for (int y = first.y; y <= last.y; ++y)
+    {
+        for (int x = first.x; x <= last.x; ++x)
+        {
+            ivec2 at = ivec2(x, y);
+            ivec2 relative = at - tile + 2;
+            int index = relative.y * 5 + relative.x;
+            vec4 guide = foreground ? wideFrontGuides[index] : wideBackGuides[index];
+            float order = clamp(guide.x - centerRadius + (foreground ? 1.0 : 2.0), 0.0, 1.0);
+            if (guide.y <= 0.0 || order <= 0.0)
+                continue;
+
+            float radius = foreground ? guide.x : min(centerRadius, guide.x);
+            vec2 edges = wideEdges[index];
+            float edge = min(foreground ? edges.x : edges.y, radius * 0.75);
+            vec2 offset = vec2(cell - at * ApertureBlock) - guide.zw;
+            float inner = radius - edge;
+            float outer = radius + edge;
+            float disk = 1.0 - smoothstep(inner * inner, outer * outer, dot(offset, offset));
+            float weight = guide.y * order * disk / (3.14159265 * (radius * radius + edge * edge));
+            if (weight > 0.0)
+            {
+                sum.color += (foreground ? wideFrontColors[index] : wideBackColors[index]) * weight;
+                sum.weight += weight;
+            }
+        }
+    }
+
+    return sum;
+}
+
+int diskStride(float radius)
+{
+    return radius < 3.0 ? 3 : radius < 6.0 ? 2 : 1;
+}
+
+ivec2 diskTexel(ivec2 cell, vec2 offset)
+{
+    return clamp(cell + ivec2(floor(offset + 0.5)), ivec2(0), pc.size.zw - 1);
+}
+
+void main()
+{
+    uint lane = gl_LocalInvocationIndex;
+    ivec2 tile = ivec2(gl_WorkGroupID.xy);
+    if (lane == 0u)
+    {
+        reachableNear = 0u;
+        reachableWideNear = 0u;
+        reachableBackground = 0u;
+        vec4 range = fetchTexel(pc.tiles, tile, 0);
+        needsBackground = max(range.x, range.y) > 0.0 ? 1u : 0u;
+        needsWideFar = range.w > 0.0 ? 1u : 0u;
+    }
+    barrier();
+
+    // Each workgroup visits only its neighboring tiles. A tile whose aperture cannot reach
+    // this group cannot contribute foreground bokeh to any of its pixels.
+    if (lane < 25u)
+    {
+        wideFrontGuides[lane] = vec4(0.0);
+        wideFrontColors[lane] = vec4(0.0);
+        wideBackGuides[lane] = vec4(0.0);
+        wideBackColors[lane] = vec4(0.0);
+        ivec2 offset = ivec2(int(lane % 5u), int(lane / 5u)) - 2;
+        ivec2 at = tile + offset;
+        if (all(greaterThanEqual(at, ivec2(0))) && all(lessThan(at, (pc.size.zw + 7) / 8)))
+        {
+            vec4 range = fetchTexel(pc.tiles, at, 0);
+            ivec2 separation = max(abs(offset) * 8 - 7, ivec2(0));
+            float distance = length(vec2(separation));
+            if (range.x + 1.0 >= distance)
+                atomicMax(reachableNear, floatBitsToUint(range.x));
+            // Share the coarse aperture samples across all 64 receivers of this workgroup.
+            if (range.y > 0.0 && range.y + range.z >= distance)
+            {
+                atomicMax(reachableWideNear, floatBitsToUint(range.y));
+                wideFrontGuides[lane] = fetchTexel(pc.wideNearGuide, at, 0);
+                wideFrontColors[lane] = fetchTexel(pc.wideNearColor, at, 0);
+            }
+            if (needsWideFar != 0u && range.w != 0.0)
+            {
+                wideBackGuides[lane] = fetchTexel(pc.wideFarGuide, at, 0);
+                wideBackColors[lane] = fetchTexel(pc.wideFarColor, at, 0);
+            }
+            wideEdges[lane] = vec2(range.z, abs(range.w));
+            if (needsBackground != 0u && range.w != 0.0 && MaxRadius + 1.0 >= distance)
+                atomicOr(reachableBackground, 1u);
+        }
+    }
+
+    barrier();
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, pc.size.zw)))
+        return;
+
+    vec3 center = fetchTexel(pc.circles, cell, 0).xyz;
+    float nearReach = uintBitsToFloat(reachableNear);
+    float wideNearReach = uintBitsToFloat(reachableWideNear);
+    bool behindForeground = center.z > 0.5;
+    float farReach = behindForeground ? max(center.x, center.y) : center.y;
+    ApertureSum nearSum = ApertureSum(vec4(0.0), 0.0);
+    vec4 farResult = vec4(0.0, 0.0, 0.0, -1.0);
+    if (nearReach >= 0.5)
+    {
+        int stride = diskStride(nearReach);
+        float areaPerTap = nearReach * nearReach / float(24 / stride);
+        vec4 foreground = vec4(0.0);
+        float nearWeight = 0.0;
+        for (int i = 0; i < 24; i += stride)
+        {
+            vec2 offset = Disk[i] * nearReach;
+            ivec2 at = diskTexel(cell, offset);
+            vec3 donor = fetchTexel(pc.circles, at, 0).xyz;
+
+            // Scatter-as-gather: a foreground sample contributes only inside its own aperture.
+            // Normalize by its disk area so wide blurs do not add energy or dark halos.
+            float nearDisk = clamp(donor.x - length(offset) + 0.5, 0.0, 1.0);
+            float nearOrder = clamp(donor.x - center.x + 1.0, 0.0, 1.0);
+            float front = nearDisk * nearOrder * donor.z * (1.0 - wideAperture(donor.x)) / max(donor.x * donor.x, 0.5);
+            if (front > 0.0)
+            {
+                foreground += fetchTexel(pc.nearColor, at, 0) * front;
+                nearWeight += front;
+            }
+        }
+
+        nearSum = ApertureSum(foreground * areaPerTap, nearWeight * areaPerTap);
+    }
+    if (wideNearReach > 0.0)
+    {
+        ApertureSum wide = gatherWide(cell, wideNearReach, center.x, true);
+        nearSum.color += wide.color;
+        nearSum.weight += wide.weight;
+    }
+
+    // Sample the far disk at its own radius even beside much wider foreground bokeh.
+    float useWideFar = behindForeground ? 0.0 : wideAperture(farReach);
+    if (farReach >= 0.5 && useWideFar < 1.0 && (!behindForeground || reachableBackground != 0u))
+    {
+        int stride = diskStride(farReach);
+        vec4 background = vec4(0.0);
+        float farWeight = 0.0;
+        for (int i = 0; i < 24; i += stride)
+        {
+            vec2 offset = Disk[i] * farReach;
+            ivec2 at = diskTexel(cell, offset);
+            vec3 donor = fetchTexel(pc.circles, at, 0).xyz;
+
+            // Focused donors cannot bleed into a defocused background. Under blurred foreground,
+            // gather visible background to fill in the part of its silhouette the lens uncovers.
+            float farDisk = clamp(min(center.y, donor.y) - length(offset) + 0.5, 0.0, 1.0);
+            float farOrder = clamp(donor.y - center.y + 1.0, 0.0, 1.0);
+            float back = (1.0 - donor.z) * (behindForeground ? 1.0 : farDisk * farOrder);
+            if (back > 0.0)
+            {
+                background += fetchTexel(pc.farColor, at, 0) * back;
+                farWeight += back;
+            }
+        }
+
+        if (farWeight > 0.0001)
+            farResult = background / farWeight;
+    }
+
+    if (useWideFar > 0.0)
+    {
+        ApertureSum wide = gatherWide(cell, farReach, center.y, false);
+        if (wide.weight > 0.0001)
+        {
+            vec4 value = wide.color / wide.weight;
+            farResult = farResult.a < 0.0 ? value : mix(farResult, value, useWideFar);
+        }
+    }
+
+    bool opaqueForeground = wideNearReach > 0.0 && center.z >= 0.99 && reachableBackground == 0u;
+    float normalization = max(nearSum.weight, opaqueForeground ? 0.0001 : 1.0);
+    imageStore(IMAGE_RGBA16F(pc.nearBlur), cell, nearSum.color / normalization);
+    imageStore(IMAGE_RGBA16F(pc.farBlur), cell, farResult);
+}
+#endif
+
+#ifdef DOF_COMPOSE
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, pc.size.xy)))
+        return;
+
+    vec4 base = min(fetchTexel(pc.color, cell, 0), vec4(65504.0));
+    vec4 fullRadius = fetchTexel(pc.fullCircles, cell / 2, 0);
+    float circle = fullRadius[(cell.x & 1) + (cell.y & 1) * 2];
+    vec2 halfAt = (vec2(cell) + 0.5) * 0.5;
+    vec4 foreground = textureLod(prismTexture2D(none, pc.nearBlur, pc.linearSampler), halfAt / vec2(pc.size.zw), 0.0);
+    float blur = smoothstep(0.35, 1.1, abs(circle));
+    if (blur > 0.0)
+    {
+        vec2 lower = floor(halfAt - 0.5);
+        vec2 fraction = halfAt - 0.5 - lower;
+        vec4 sum = vec4(0.0);
+        float total = 0.0;
+        for (int i = 0; i < 4; ++i)
+        {
+            ivec2 offset = ivec2(i & 1, i / 2);
+            ivec2 at = clamp(ivec2(lower) + offset, ivec2(0), pc.size.zw - 1);
+            vec4 tap = fetchTexel(pc.farBlur, at, 0);
+            if (tap.a < 0.0)
+                continue;
+            vec2 bilinear = mix(1.0 - fraction, fraction, vec2(offset));
+            float weight = bilinear.x * bilinear.y;
+            if (circle > 0.0)
+                weight *= clamp(fetchTexel(pc.circles, at, 0).y - circle + 1.0, 0.0, 1.0);
+            sum += tap * weight;
+            total += weight;
+        }
+
+        if (total > 0.0001)
+            base = mix(base, sum / total, blur);
+        else if (circle < -WideStart && foreground.a > 0.01)
+            // Hidden background cannot be restored here. Use the filtered foreground
+            // rather than leaking detail from the sharp sample beneath it.
+            base.rgb = mix(base.rgb, foreground.rgb * (base.a / foreground.a), blur * wideAperture(-circle));
+    }
+
+    imageStore(IMAGE_RGBA16F(pc.outputColor), cell, foreground + base * (1.0 - clamp(foreground.a, 0.0, 1.0)));
+}
+#endif

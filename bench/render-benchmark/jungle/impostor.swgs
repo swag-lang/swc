@@ -1,0 +1,286 @@
+// Compares a fixture mesh with a mounted impostor while the camera changes elevation and azimuth.
+#import("core", location: "swag@std")
+#import("pixel", location: "swag@std")
+#import("prism", location: "swag@std")
+
+using Core, Core.Math, Prism
+
+const Side = 256_u32
+
+struct Shot
+{
+    yaw, pitch: f32
+    scale:      f32 = 1
+}
+
+const Shots: [5] Shot = [{0, 0}, {90, 30}, {130, 23}, {0, 89}, {0, 0, 4}]
+
+func compare(device: IDevice, source, output: string, mesh: u32) fail
+{
+    var scene = try Scene.load(source)
+    if mesh >= scene.meshes.count
+    {
+        fail Errors.BadParameterError{"fixture mesh index is out of range"}
+    }
+
+    var triangles: u64
+    for ref primitive in scene.meshes[mesh].primitives
+    {
+        triangles += primitive.triangleCount()
+    }
+
+    let bounds   = scene.meshes[mesh].bounds()
+    let radius   = bounds.radius()
+    let packPath = Format.toString("%.swagpack", output)
+    try Impostor.bake(device, ref scene, mesh, packPath, {resolution: Side})
+    let impostor = try Impostor.open(packPath)
+    scene.roots.clear()
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = try device.createTarget({width: Side, height: Side})
+    defer device.destroyTarget(target)
+    var renderer = try Renderer.create(device, {quality: .Reference, streamOnUpload: false, pacing: .Fixed})
+    renderer.settings.samples              = 1
+    renderer.settings.toneMapper           = .Clamp
+    renderer.settings.solarSky             = {hour: 10.25, atmosphere: .Clear}
+    renderer.settings.environmentIntensity = 0.65
+    renderer.settings.shadows.enabled      = true
+    try renderer.upload(ref scene)
+    var stream   = try WorldStreaming.create(ref renderer, ref world)
+    let mount    = try impostor.mount(ref stream)
+    let identity = Matrix4x4.createIdentity()
+    var previous = Swag.U64.Max
+    Console.printf("mesh=% source_triangles=% impostor_triangles=2 views=%\n", mesh, triangles, impostor.viewCount())
+
+    for shot, index in Shots
+    {
+        let camera = OrbitCamera{target: bounds.center(), distance: radius * 3 * shot.scale, sceneRadius: radius,
+                                 halfHeight: radius * (1 + 4 / cast(f32, Side)) * shot.scale,
+                                 yaw: Angle.fromDegrees(shot.yaw), pitch: Angle.fromDegrees(shot.pitch)}
+        if previous != Swag.U64.Max
+        {
+            stream.setVisible(previous, false)
+        }
+
+        let instance = world.add(mesh, identity)
+        try renderer.render(ref world, camera, target, Vector4.Zero)
+        let reference = try device.readTarget(target)
+        world.remove(instance)
+        if previous != Swag.U64.Max
+        {
+            stream.setVisible(previous, true)
+        }
+
+        let view = impostor.select(camera.axes().back)
+        let id   = cast(u64, view)
+        let placements: [1] StreamCellPlacement = [{mount.firstMesh + view, identity}]
+        try stream.prefetch(id, placements)
+        var wait: Time.Stopwatch
+        wait.start()
+        var frames: u32
+        while not stream.isReady(id) and frames < 120
+        {
+            try renderer.render(ref world, camera, target, Vector4.Zero)
+            Threading.Thread.sleep(1_ms)
+            frames += 1
+        }
+
+        Swag.require(stream.isReady(id), "the impostor view did not become ready")
+        let readyUs = wait.elapsedMicroseconds()
+        if previous == Swag.U64.Max
+        {
+            stream.setVisible(id, true)
+        }
+        else if previous != id
+        {
+            let replacement: [1] u64 = [id]
+            var complete = false
+            for 6
+            {
+                complete = stream.advanceDetail(previous, replacement, true, FramePacing.FrameSeconds, 0.05, .Strict)
+                Swag.require(world.instanceCount() > 0, "the angular transition hid both views")
+                if complete
+                {
+                    break
+                }
+
+                try renderer.render(ref world, camera, target, Vector4.Zero)
+            }
+
+            Swag.require(complete and stream.remove(previous))
+        }
+
+        previous = id
+        try renderer.render(ref world, camera, target, Vector4.Zero)
+        let image = try device.readTarget(target)
+        let score = overlap(ref reference, ref image)
+        try reference.save(Format.toString("%-%-mesh.png", output, index))
+        try image.save(Format.toString("%-%-impostor.png", output, index))
+        let images = renderer.imageStreamingStats()
+        Console.printf("shot=% yaw=% pitch=% scale=% view=% ready_frames=% ready_us=% mask_iou=% image_bytes=%\n",
+                       index,
+                       shot.yaw,
+                       shot.pitch,
+                       shot.scale,
+                       view,
+                       frames,
+                       readyUs,
+                       score,
+                       images.resident)
+
+        // At an authored angle the crop and GLB must preserve the rendered silhouette.
+        // Between angles two different projections of the same volume can diverge.
+        if shot.scale == 1
+        {
+            let minimum = index == 2 ? 0.55 : 0.95
+            Swag.require(score >= minimum, "the streamed billboard lost its source silhouette")
+        }
+        else
+        {
+            Swag.require(score > 0, "the impostor has no coverage at the distant view")
+        }
+    }
+}
+
+func overlap(a, b: *const Pixel.Image)->f32
+{
+    var common, total: u32
+    for y in Side
+    {
+        for x in Side
+        {
+            let at       = (y * Side + x) * 4 + 3
+            let aCovered = a.pixels[at] >= 128
+            let bCovered = b.pixels[at] >= 128
+            if aCovered and bCovered
+            {
+                common += 1
+            }
+
+            if aCovered or bCovered
+            {
+                total += 1
+            }
+        }
+    }
+
+    return total ? cast(f32, common) / cast(f32, total) : 0
+}
+
+func runGrid(device: IDevice, first, second, output: string, side: u32) fail
+{
+    if side < 32 or side > 512 or side & (side - 1) != 0
+    {
+        fail Errors.BadParameterError{"the impostor grid side needs a power of two from 32 to 512"}
+    }
+
+    let cellSide  = Math.min(64_u32, side / 4)
+    let gridCells = side / cellSide
+    let cellCount = gridCells * gridCells
+    let extent    = cast(f32, side) * 4
+    let scale     = cast(f32, side) / 128
+    let primary   = try Impostor.open(first)
+    let secondary = try Impostor.open(second)
+    let scene     = Scene{}
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = try device.createTarget({width: 768, height: 432})
+    defer device.destroyTarget(target)
+    var renderer = try Renderer.create(device, {quality: .Reference, streamOnUpload: false, pacing: .Fixed})
+    renderer.settings.samples         = 1
+    renderer.settings.gpuCulling      = true
+    renderer.settings.solarSky        = {hour: 10.25, atmosphere: .Clear}
+    renderer.settings.shadows.enabled = true
+    try renderer.upload(ref scene)
+    var stream      = try WorldStreaming.create(ref renderer, ref world)
+    let firstMount  = try primary.mount(ref stream)
+    let secondMount = try secondary.mount(ref stream)
+
+    for heading in 2
+    {
+        let start = heading * cellCount
+        let shot  = OrbitCamera{target: {extent, 0, extent}, sceneRadius: 740 * scale, distance: 1900 * scale, halfHeight: 580 * scale,
+                                pitch: Angle.fromDegrees(30), yaw: Angle.fromDegrees(cast(f32, heading) * 90)}
+        let firstMesh  = firstMount.firstMesh + primary.select(shot.axes().back)
+        let secondMesh = secondMount.firstMesh + secondary.select(shot.axes().back)
+        for group in cellCount
+        {
+            var placements: Array!{StreamCellPlacement}
+            for object in cellSide * cellSide
+            {
+                let x         = cast(f32, (group % gridCells) * cellSide + object % cellSide) * 8
+                let z         = cast(f32, (group / gridCells) * cellSide + object / cellSide) * 8
+                let transform = Matrix4x4.createTranslation({x, 0, z})
+                let mesh      = ((object + object / cellSide + group) % 2) ? firstMesh : secondMesh
+                placements.add({mesh, transform})
+            }
+
+            try stream.prefetch(start + group, placements.toSlice())
+        }
+
+        var frames: u32
+        while not stream.isReady(start) and frames < 120
+        {
+            try renderer.render(ref world, shot, target, Vector4{0.12, 0.18, 0.23, 1})
+            Threading.Thread.sleep(1_ms)
+            frames += 1
+        }
+
+        for group in cellCount
+        {
+            Swag.require(stream.isReady(start + group))
+            stream.setVisible(start + group, true)
+            if heading
+            {
+                Swag.require(stream.remove(group))
+            }
+        }
+
+        Swag.require(world.instanceCount() == side * side)
+        for 4
+        {
+            try renderer.render(ref world, shot, target, Vector4{0.12, 0.18, 0.23, 1})
+        }
+
+        let image = try device.readTarget(target)
+        try image.save(Format.toString("%-grid-%.png", output, heading))
+        let meshes = renderer.meshStreamingStats()
+        let images = renderer.imageStreamingStats()
+        Swag.require(meshes.active == 2 and images.active == 2 and images.visibleMissing == 0,
+                     "the impostor grid needs only the two selected views")
+        Console.printf("shot=% instances=% cells=% drawable_images=% image_bytes=% ready_frames=% triangles=% shadow_triangles=%\n",
+                       heading,
+                       world.instanceCount(),
+                       cellCount,
+                       images.drawable,
+                       images.resident,
+                       frames,
+                       meshes.drawnTriangles,
+                       meshes.shadowTriangles)
+    }
+}
+
+#main
+{
+    let args = Env.arguments()
+    let grid = (args.count == 5 or args.count == 6) and args[1] == "grid"
+    if not grid and args.count != 4
+    {
+        Console.println("usage impostor SOURCE MESH OUTPUT_PREFIX or impostor grid FIRST_PACK SECOND_PACK OUTPUT_PREFIX [SIDE]")
+        Env.exit(2)
+    }
+
+    let vulkan = expect VulkanDevice.open({shaderFallbacks: false})
+    defer VulkanDevice.close(vulkan)
+    let device: IDevice = vulkan
+    Console.printf("device % shader_request=%\n", device.features().identity, Env.variable("SWAG_PRISM_LANGUAGE"))
+    if grid
+    {
+        let side = args.count == 6 ? (expect StrConv.toU32(args[5])) : 128_u32
+        expect runGrid(device, args[2], args[3], args[4], side)
+    }
+    else
+    {
+        expect compare(device, args[1], args[3], expect StrConv.toU32(args[2]))
+    }
+}

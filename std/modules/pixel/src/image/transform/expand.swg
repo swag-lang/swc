@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 impl Image
@@ -35,12 +36,14 @@ impl Image
         let sourceStride = cast(u64, .rowStride)
         let targetStride = cast(u64, dstImage.rowStride)
         let copyBytes    = cast(u64, retainedWidth) * pixelBytes
-        let source       = .pixels.storage() + cast(u64, srcY) * sourceStride + cast(u64, srcX) * pixelBytes
-        let target       = dstImage.pixels.storage() + cast(u64, dstY) * targetStride + cast(u64, dstX) * pixelBytes
+        let source       = cast(u64, srcY) * sourceStride + cast(u64, srcX) * pixelBytes
+        let target       = cast(u64, dstY) * targetStride + cast(u64, dstX) * pixelBytes
 
         for row in cast(u64, retainedHeight)
         {
-            Memory.copy(target + row * targetStride, source + row * sourceStride, copyBytes)
+            let from = source + row * sourceStride
+            let into = target + row * targetStride
+            Slice.copy(dstImage.pixels.toSlice()[into until into + copyBytes], .pixels.toSlice()[from until from + copyBytes])
         }
     }
 

@@ -315,6 +315,11 @@ impl Commands.IAdoptSettings for ViewOptions
                 fail Errors.BadParameterError{"Depth of field needs a finite, positive focus distance"}
             }
 
+            if not Math.isFinite(next.motionBlur.shutterAngle) or next.motionBlur.shutterAngle < 0 or next.motionBlur.shutterAngle > 360
+            {
+                fail Errors.BadParameterError{"Motion blur accepts a shutter angle from 0 to 360 degrees"}
+            }
+
             var adopted = deref next
             if adopted.quality != .options.quality
             {

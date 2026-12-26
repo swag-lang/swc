@@ -86,8 +86,6 @@ impl Renderer
     // the level-of-detail dither, and the crop preserves the full-size projection's depth.
     internal mtd pickPixel(world: *const RenderWorld, camera: OrbitCamera, width, height, x, y: u32)->PickingHit fail
     {
-        .finishFrames()
-
         let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, width) / height))
         const TileSize = 8_u32
         let row    = height - y - 1
@@ -97,9 +95,30 @@ impl Renderer
         crop.m[3, 0] = (cast(f32, width) - 2 * cast(f32, left)) / TileSize - 1
         crop.m[3, 1] = (cast(f32, height) - 2 * cast(f32, bottom)) / TileSize - 1
         let tileProjection = projection.multiplied(crop)
+        let texels         = try .readSurfacePixels(world, camera, tileProjection, TileSize, TileSize, width, height)
+        if texels.isEmpty()
+        {
+            return {}
+        }
+
+        let index = ((row - bottom) * TileSize + x - left) * 4
+        let pixel = cast([*] const f32, texels.storage()) + index
+        return decodePickingHit(pixel, x, y, width, height, world.generations.toSlice(), projection.inverted())
+    }
+
+    // Reads depth, shading normal and albedo without applying the view's lighting or tone mapping.
+    internal mtd captureImpostorPixels(world: *const RenderWorld, camera: OrbitCamera, size: u32)->Array!{u8} fail
+    {
+        let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+        return try .readSurfacePixels(world, camera, projection, size, size, size, size, capture: true)
+    }
+
+    private mtd readSurfacePixels(world: *const RenderWorld, camera: OrbitCamera, projection: Matrix4x4, targetWidth, targetHeight, viewWidth, viewHeight: u32, capture = false)->Array!{u8} fail
+    {
+        .finishFrames()
         .drawItems.clear()
-        world.cull(CullPlanes.from(tileProjection), 0, world.slotCount(), ref .drawItems)
-        .marks.cull(world, CullPlanes.from(tileProjection), ref .pickingMarks)
+        world.cull(CullPlanes.from(projection), 0, world.slotCount(), ref .drawItems)
+        .marks.cull(world, CullPlanes.from(projection), ref .pickingMarks)
         if .drawItems.isEmpty() and .pickingMarks.isEmpty()
         {
             return {}
@@ -108,18 +127,18 @@ impl Renderer
         let eye = camera.position()
         .lodEye    = eye
         .lodDepth  = cameraLodDepth(projection)
-        .lodPixels = viewPixels(camera, height)
+        .lodPixels = viewPixels(camera, viewHeight)
         .applyWorldMaterials(world)
         try .prepareDraws(world,
                           eye,
                           (camera.target - eye).normalized(),
                           projection,
-                          TileSize,
-                          TileSize,
+                          targetWidth,
+                          targetHeight,
                           picking: true,
                           screenSpace: false,
                           advanceLevels: false)
-        try .preparePickingTarget(TileSize, TileSize)
+        try .preparePickingTarget(targetWidth, targetHeight)
         try .uploadDrawTable(world)
 
         // The pick takes the array no frame reads, then gives the pair of the last frame back, from
@@ -135,14 +154,14 @@ impl Renderer
         try .deformation.uploadFrame(.device, world, inFlight: true)
         try .uploadMaterialTable()
 
-        let frame = FrameRecord{viewProjection: tileProjection, cameraPosition: {eye.x, eye.y, eye.z, 1},
-                                viewport: {width, height, 0, 0}, wind: world.windSample()}
+        let frame = FrameRecord{viewProjection: projection, cameraPosition: {eye.x, eye.y, eye.z, capture ? Shading.ImpostorCaptureFlag : 1_f32},
+                                viewport: {viewWidth, viewHeight, 0, 0}, wind: world.windSample()}
         var pass = PickingPass{renderer: me, world: world, frame: frame}
         if not .pickingMarks.isEmpty()
         {
             try .marks.preparePickingPipeline(.device)
             pass.marks    = .pickingMarks.toSlice()
-            pass.markView = MarkView.from(tileProjection, eye, TileSize, TileSize)
+            pass.markView = MarkView.from(projection, eye, targetWidth, targetHeight)
         }
 
         .recordedDraws = .capturedDraws()
@@ -173,10 +192,7 @@ impl Renderer
         discard try .device.submit(SubmitDesc{lists: lists})
         if .device is ITargetTexelReadback as readback
         {
-            let texels = try readback.readTargetTexels(.pickingTarget)
-            let index  = ((row - bottom) * TileSize + x - left) * 4
-            let pixel  = cast([*] const f32, texels.storage()) + index
-            return decodePickingHit(pixel, x, y, width, height, world.generations.toSlice(), projection.inverted())
+            return try readback.readTargetTexels(.pickingTarget)
         }
 
         fail Errors.BadParameterError{"picking needs a device with target texel readback"}

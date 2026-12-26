@@ -52,16 +52,25 @@ func windRed(image: Pixel.Image, projection: Matrix4x4, point: Vector3)->u32
 }
 
 // A still camera sees the leaf and its shadow cross the center when the field reverses.
-#[Swag.TestTag("integration.renderer.vulkan")]
-#test
+func verifyLeafShadow(relight: bool)
 {
-    let scene      = windLeafScene()
+    var scene      = windLeafScene()
     let camera     = OrbitCamera{target: {0, 0, -0.25}, distance: 7, pitch: Angle.fromDegrees(89), sceneRadius: 8}
     let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
-    let device = openTestDevice({shaderFallbacks: false})
+    let device     = openTestDevice({shaderFallbacks: false})
     defer closeTestDevice(device)
-    let gpu: IDevice = device
-    var renderer     = expect Renderer.create(gpu, {quality: .Reference})
+    let gpu:      IDevice = device
+    var files = documentFiles()
+    var impostor: Impostor
+    if relight
+    {
+        let path = files.write("wind-leaf.swagpack", [])
+        expect Impostor.bake(gpu, ref scene, 1, path.toString(), {resolution: 40, azimuths: 4, elevations: 3, relight: true})
+        impostor = expect Impostor.open(path.toString())
+        scene.nodes[1].mesh = NoMesh
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: not relight})
     renderer.settings.toneMapper              = .Clamp
     renderer.settings.environmentIntensity    = 0
     renderer.settings.solarSky.enabled        = false
@@ -76,6 +85,19 @@ func windRed(image: Pixel.Image, projection: Matrix4x4, point: Vector3)->u32
     expect world.setWind({velocity: {1, 0, 0}, gustSpeed: 10, gustPeriod: 4, gustWavelength: 200})
     let target = expect gpu.createTarget({width: WindImageSize, height: WindImageSize})
     defer gpu.destroyTarget(target)
+    var stream: WorldStreaming
+    if relight
+    {
+        stream = expect WorldStreaming.create(ref renderer, ref world)
+        let mount = expect impostor.mount(ref stream)
+        let view  = impostor.select(camera.position() - impostor.center())
+        let placement: [1] StreamCellPlacement = [{mount.firstMesh + view, Matrix4x4.createIdentity()}]
+        expect stream.prefetch(42, placement)
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool =>
+                      r.imageStreamingStats().drawable == 2 and r.meshStreamingStats().resident == 1)
+        Swag.require(stream.isReady(42) and stream.setVisible(42, true))
+    }
+
     for virtual in [false, true]
     {
         renderer.settings.shadows.virtual.enabled  = virtual
@@ -110,4 +132,16 @@ func windRed(image: Pixel.Image, projection: Matrix4x4, point: Vector3)->u32
             }
         }
     }
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    verifyLeafShadow(false)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan.long")]
+#test
+{
+    verifyLeafShadow(true)
 }

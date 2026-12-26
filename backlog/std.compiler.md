@@ -587,6 +587,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   from nothing takes the same time but for the noise, which is about 1 s.
 - Evidence: changes made at random in the sources of the program, `core`, `gui`, `pixel` and the runtime, 1 to 12 at once,
   were built with what is kept and from nothing. The 35 pairs of files are the same but for the date.
+- Evidence: `KeptPieces` keeps the machine code since 2026-12-26. On Linux with four threads, an edit of `swagscope` in
+  release takes 4.3 to 4.6 s in place of 5.5 to 5.7, with a third less of processor time. A build from nothing takes the
+  same time and memory. 48 random edits of `swagvault`, `gui`, `pixel` and `core`, release and devmode, gave the file of
+  a build from nothing but for the date. Not measured on Windows.
+- Evidence: the functions of a module reach 70 to 88% of the instructions of its imports, so analyzing only the views of what
+  the module reaches would save little.
 - Evidence: two facts keep the summaries of the imports from being used as they are. A function reached only through a
   constant is unknown when its group comes later in the order, and `VariableUses` looks at which functions of the whole
   program write a variable. What depends on them has to be judged again.
@@ -594,8 +600,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   starts from nothing.
 - Next, in this order, each step being useful alone:
   3. Keep the summaries of the views with the imports.
-  4. Keep the machine code of each function too. `mergeTails`, `mergeFunctions`, `splitEntries` and `shareSlots` come between
-     it and the optimized code, and what a function saves depends on the registers of those that it calls.
   5. Keep the module itself in the memory of `HeldImports`. When only bodies changed, check these again, with what ran
      them, copied them or inferred a type from them. Any other change goes back to the imports alone. Each source then needs
      room of its own for its positions.

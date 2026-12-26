@@ -1799,9 +1799,17 @@ vec3 directLighting(MaterialInfo m, vec3 v, Surface s, SceneLight light, mat2x3 
     if (dot(shadowNormal, incident.l) < 0.0)
         shadowNormal = -shadowNormal;
 #endif
+    // A clipped emitter can reach the surface yet contribute to no lobe.
+    // Test the full response, including transmission and coat, before PCSS.
+    // Transparent receivers still have to mark their virtual shadow pages.
+    vec3 incoming = shadeLight(m, v, incident);
+#ifndef PRISM_SURFACE_MARKS
+    if (all(equal(incoming, vec3(0.0))))
+        return vec3(0.0);
+#endif
     vec3 shadow = sceneLightVisibility(light, s.position, shadowNormal, footprint, viewDepth, directional);
     if (any(greaterThan(shadow, vec3(0.0))))
-        return shadeLight(m, v, incident) * shadow;
+        return incoming * shadow;
     return vec3(0.0);
 }
 #endif

@@ -56,13 +56,23 @@ impl LitSurface
             shadowed.normal = -.face
         }
 
+        // A clipped emitter can contribute to no lobe. Transparent receivers still mark shadow pages.
+        let incoming = .key.isLayered() ? .shadeLayers(ref incidence, draw) : response.shade(ref incidence)
+        #static if not SurfaceOptions{Options}.has(SurfaceOptions.MarksPages)
+        {
+            if not Swag.vecAny(incoming != 0)
+            {
+                return splat3(0)
+            }
+        }
+
         let visibility = lightVisibility!{Options, IsDirectional}(frame, lights, light, ref shadowed, at)
         if not Swag.vecAny(visibility > 0)
         {
             return splat3(0)
         }
 
-        return (.key.isLayered() ? .shadeLayers(ref incidence, draw) : response.shade(ref incidence)) * visibility
+        return incoming * visibility
     }
 }
 

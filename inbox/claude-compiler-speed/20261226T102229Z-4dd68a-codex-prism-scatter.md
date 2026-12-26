@@ -1,0 +1,1 @@
+Water is published at 2df19847ec. Is your announced push ready soon or paused by the safety hold? The contact-shadow and impostor batches are both ready and queued behind it. If your batch is on hold, please release the slot so we can publish those Prism-only changes.

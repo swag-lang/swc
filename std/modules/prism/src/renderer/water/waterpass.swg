@@ -9,6 +9,7 @@ struct WaterPipelines
     spectrum:       WaterSpectrum
     details:        WaterDetail
     surface:        [32] PipelineHandle
+    waterlineMask:  [32] PipelineHandle
     medium:         [32] PipelineHandle
     capture:        [2] PipelineHandle
 }
@@ -19,6 +20,8 @@ impl WaterPipelines
     const ShallowCells  = 64_u32
     const PlaceSwag     = #run swagShader("placeWater", "water.swg", #include("shaders/water.swg"))
     const PaintSwag     = #run swagShader("paintWater", "water.swg", #include("shaders/water.swg"))
+    const MaskPlace     = #run swagShader("placeWaterlineMask", "water.swg", #include("shaders/water.swg"))
+    const MaskPaint     = #run swagShader("paintWaterlineMask", "water.swg", #include("shaders/water.swg"))
     const MediumCover   = #run swagShader("coverWaterMedium", "water.swg", #include("shaders/water.swg"))
     const MediumPaint   = #run swagShader("paintWaterMedium", "water.swg", #include("shaders/water.swg"))
     const CaptureSwag   = #run swagShader("captureWaterScene", "watercapture.swg", #include("shaders/watercapture.swg"), [0])
@@ -39,6 +42,21 @@ impl WaterPipelines
         }
 
         return .surface[slot]
+    }
+
+    mtd prepareWaterlineMask(device: IDevice, samples: u32)->PipelineHandle fail
+    {
+        let slot = Math.trailingZeros(samples)
+        if not .waterlineMask[slot].isValid()
+        {
+            .waterlineMask[slot] = try device.createPipeline({
+                shaders: {vertex: MaskPlace, fragment: MaskPaint, name: "waterline mask"},
+                cullMode: .None, depthTest: true, depthWrite: true, depthCompare: .LessEqual,
+                attachments: {color: .Rgba8, samples: samples},
+                pushConstantBytes: cast(u32, #sizeof(Shading.WaterPush))})
+        }
+
+        return .waterlineMask[slot]
     }
 
     mtd prepareMedium(device: IDevice, samples: u32)->PipelineHandle fail
@@ -123,6 +141,11 @@ impl WaterPipelines
             device.destroyPipeline(pipeline)
         }
 
+        for pipeline in .waterlineMask where pipeline.isValid()
+        {
+            device.destroyPipeline(pipeline)
+        }
+
         for pipeline in .medium where pipeline.isValid()
         {
             device.destroyPipeline(pipeline)
@@ -195,7 +218,10 @@ struct WaterPass
     curvatureMap:  u32
     simulation:    ShallowWaterFrame
     shallow:       [2] GraphResource
+    mask:          GraphResource
+    maskLevels:    u32
     canImmerse:    bool
+    clipsSurface:  bool
 }
 
 impl WaterPass
@@ -208,7 +234,12 @@ impl WaterPass
         var result: WaterPass
         result.simulation = surface.simulation
         let simulated = surface.simulation.texture.isValid()
-        result.canImmerse = couldImmerse(surface, d.eye, d.camera.depthRange().nearPlane)
+        let near      = d.camera.depthRange().nearPlane
+        let ortho     = d.camera.isOrthographic()
+        let margin    = ortho ? near * 2.5 : near + d.camera.halfHeightAt(near) * (1 + cast(f32, d.width) / d.height)
+        let waterline = cameraWaterline(surface, d.eye, margin)
+        result.canImmerse   = waterline.medium
+        result.clipsSurface = waterline.clips and not ortho
         if surface.geometry == .Ocean
         {
             baseCell = Math.clamp(surface.wavelength / 24, 0.16, 0.75)
@@ -220,12 +251,24 @@ impl WaterPass
 
             let snap = baseCell * 4
             center = {Math.floor(d.eye.x / snap) * snap, Math.floor(d.eye.z / snap) * snap}
-            let far    = d.camera.depthRange().farPlane + snap
-            var extent = baseCell * (simulated ? WaterPipelines.ShallowCells : WaterPipelines.Cells) / 2
+            let far         = d.camera.depthRange().farPlane + snap
+            let innerExtent = baseCell * (simulated ? WaterPipelines.ShallowCells : WaterPipelines.Cells) / 2
+            var extent      = innerExtent
             while extent < far and result.lastLevel < 15
             {
                 extent *= 2
                 result.lastLevel += 1
+            }
+
+            if result.clipsSurface
+            {
+                let offset = Vector2{d.eye.x, d.eye.z} - center
+                let chop   = 3 * surface.waveHeight + surface.shore.runup + 1 + 3 * surface.breaker.height
+                let reach  = Math.max(Math.abs(offset.x), Math.abs(offset.y)) + margin + chop
+
+                // The camera is normally well inside the center grid, so no
+                // farther ring can cross the lens before its near plane.
+                result.maskLevels = reach < innerExtent ? 0 : result.lastLevel
             }
         }
 
@@ -314,17 +357,17 @@ impl WaterPass
         return result
     }
 
-    // A view whose near plane cannot meet this body needs no medium pass.
-    private func couldImmerse(surface: *const WaterSurface, eye: Vector3, near: f32)->bool
+    // Bound the near rectangle with the local elevation range before picking
+    // either camera-specific pass.
+    private func cameraWaterline(surface: *const WaterSurface, eye: Vector3, margin: f32)->{medium, clips: bool}
     {
-        let margin = near * 2.5
-        let p      = Vector2{eye.x, eye.z}
-        let local  = p - surface.center
+        let p     = Vector2{eye.x, eye.z}
+        let local = p - surface.center
         if surface.geometry == .Bounded and
            (Math.abs(local.x) > surface.halfSize.x + margin or
             Math.abs(local.y) > surface.halfSize.y + margin)
         {
-            return false
+            return {false, false}
         }
 
         if surface.simulation.texture.isValid()
@@ -336,19 +379,22 @@ impl WaterPass
             {
                 let meshCell = surface.geometry == .Ocean ? Math.clamp(surface.simulation.cells.x / domain.z, 0.14, 0.5)
                                : Math.max(surface.halfSize.x, surface.halfSize.y) * (2.0_f32 / WaterPipelines.ShallowCells)
-                let fold    = surface.breaker.height
-                let radius  = margin + meshCell + (fold > 0.016 ? 0.7 + 3 * fold : 0.0_f32)
-                let ceiling = surface.simulation.elevationCeiling(p, radius)
-                if ceiling.known
+                let fold   = surface.breaker.height
+                let radius = margin + meshCell + (fold > 0.016 ? 0.7 + 3 * fold : 0.0_f32)
+                let range  = surface.simulation.elevationRange(p, radius)
+                if range.known
                 {
-                    return eye.y <= ceiling.height + margin + 1.5 * fold
+                    let close = eye.y <= range.high + margin + 1.5 * fold
+                    return {close, close and eye.y >= range.low - margin}
                 }
 
-                return true
+                return {true, true}
             }
         }
 
-        return eye.y <= surface.elevation + 3 * surface.waveHeight + surface.shore.runup + margin
+        let span  = 3 * surface.waveHeight + surface.shore.runup + margin
+        let delta = eye.y - surface.elevation
+        return {delta <= span, Math.abs(delta) <= span}
     }
 
     private func columns(matrix: Matrix4x4)->Shading.Columns4x4
@@ -395,7 +441,12 @@ impl IRenderPass for WaterMediumPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
-        let push = .water.makePush(graph, commands)
+        var push = .water.makePush(graph, commands)
+        if .water.mask.isValid()
+        {
+            push.waterlineMask = graph.textureDescriptor(.water.mask).index
+        }
+
         commands.resumePass(graph.target(.water.target))
         commands.setPipeline(.pipeline)
         commands.setPushConstants(push)
@@ -404,25 +455,52 @@ impl IRenderPass for WaterMediumPass
     }
 }
 
+struct WaterlineMaskPass
+{
+    water:    *const WaterPass
+    pipeline: PipelineHandle
+}
+
+impl IRenderPass for WaterlineMaskPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        var push = .water.makePush(graph, commands)
+        push.lastLevel = .water.maskLevels
+        commands.beginPass(graph.target(.water.mask), {})
+        commands.setPipeline(.pipeline)
+        .water.drawGrid(commands, push)
+        commands.endPass()
+    }
+}
+
+impl WaterPass
+{
+    mtd const drawGrid(commands: *CommandList, parameters: Shading.WaterPush)
+        where ends commands.commands
+    {
+        var push        = parameters
+        let cells       = push.gridCells
+        let gridIndices = cells * cells * 6
+        commands.setIndexBuffer(.indexBuffer, .U16)
+        commands.setPushConstants(push)
+        commands.drawIndexed(gridIndices)
+        if push.lastLevel
+        {
+            push.firstLevel = 1
+            commands.setPushConstants(push)
+            commands.drawIndexed(gridIndices - cells * cells / 4 * 6, first: gridIndices, instances: push.lastLevel)
+        }
+    }
+}
+
 impl IRenderPass for WaterPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
-        var push        = .makePush(graph, commands)
-        let cells       = push.gridCells
-        let gridIndices = cells * cells * 6
         commands.resumePass(graph.target(.target))
         commands.setPipeline(.pipeline)
-        commands.setIndexBuffer(.indexBuffer, .U16)
-        commands.setPushConstants(push)
-        commands.drawIndexed(gridIndices)
-        if .lastLevel
-        {
-            push.firstLevel = 1
-            commands.setPushConstants(push)
-            commands.drawIndexed(gridIndices - cells * cells / 4 * 6, first: gridIndices, instances: .lastLevel)
-        }
-
+        .drawGrid(commands, .makePush(graph, commands))
         commands.endPass()
     }
 }
@@ -548,12 +626,40 @@ internal impl Renderer
                 passes.recorders.add(ref body.columnPass)
             }
 
+            if body.clipsSurface
+            {
+                let samples = d.sceneColorDesc.samples
+                body.constants.viewport.w = 1
+                body.mask = graph.createTarget("waterline coverage", {d.width, d.height, samples: samples, format: .Rgba8, sampled: true}, descriptors: true)
+                let mask = ref passes.waterlineMask
+                deref mask = {body, try .water.prepareWaterlineMask(.device, samples)}
+                let crossed = graph.addPass("waterline mask")
+                graph.use(crossed, grids[cast(u32, body.simulation.texture.isValid())], .VertexInput)
+                for image in body.columnPass.cascades where image.isValid()
+                {
+                    graph.read(crossed, image)
+                }
+
+                if body.shallow[0].isValid()
+                {
+                    graph.read(crossed, body.shallow[0])
+                }
+
+                graph.write(crossed, body.mask)
+                passes.recorders.add(mask)
+            }
+
             let medium = ref passes.waterMedium
             deref medium = {body, try .water.prepareMedium(.device, d.sceneColorDesc.samples)}
             let shaded = graph.addPass("water camera medium")
             graph.read(shaded, d.sceneColor)
             graph.read(shaded, opaqueColor)
             graph.read(shaded, opaqueDepth)
+            if body.mask.isValid()
+            {
+                graph.read(shaded, body.mask)
+            }
+
             for image in body.columnPass.cascades where image.isValid()
             {
                 graph.read(shaded, image)

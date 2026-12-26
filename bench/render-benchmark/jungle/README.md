@@ -183,6 +183,17 @@ gives source triangle counts, silhouette intersection over union, time to cell r
 and resident streamed image bytes. Select GLSL with the same environment variable on builds
 that provide both shader languages.
 
+For a load check, pass two previously baked packs to the grid scenario. It places 16,384
+billboards in 16 groups and switches all of them between two camera headings. The previous
+views stay present until the new views are ready. Each completed cut requests two images,
+regardless of the number of placements. The log records camera and shadow triangles, image
+residency and frames to readiness.
+
+```sh
+SWAG_PRISM_LANGUAGE=swag swc run -f bench/render-benchmark/jungle/impostor.swgs -bc release \
+  --run-arg grid --run-arg /tmp/tree.swagpack --run-arg /tmp/rock.swagpack --run-arg /tmp/impostors
+```
+
 To place an impostor, mount it with `Impostor.mount`. Use the placement's inverse transform
 to express the eye in mesh space, subtract the capture center and pass the direction to
 `Impostor.select`. Use the chosen index relative to the mount's first mesh and keep the

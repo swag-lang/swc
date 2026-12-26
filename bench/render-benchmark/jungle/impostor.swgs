@@ -167,12 +167,101 @@ func overlap(a, b: *const Pixel.Image)->f32
     return total ? cast(f32, common) / cast(f32, total) : 0
 }
 
+const Grid      = 128_u32
+const CellSide  = 32_u32
+const GridCells = Grid / CellSide
+const CellCount = GridCells * GridCells
+
+func runGrid(device: IDevice, first, second, output: string) fail
+{
+    let primary   = try Impostor.open(first)
+    let secondary = try Impostor.open(second)
+    let scene     = Scene{}
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = try device.createTarget({width: 768, height: 432})
+    defer device.destroyTarget(target)
+    var renderer = try Renderer.create(device, {quality: .Reference, streamOnUpload: false, pacing: .Fixed})
+    renderer.settings.samples         = 1
+    renderer.settings.gpuCulling      = true
+    renderer.settings.solarSky        = {hour: 10.25, atmosphere: .Clear}
+    renderer.settings.shadows.enabled = true
+    try renderer.upload(ref scene)
+    var stream      = try WorldStreaming.create(ref renderer, ref world)
+    let firstMount  = try primary.mount(ref stream)
+    let secondMount = try secondary.mount(ref stream)
+
+    for heading in 2
+    {
+        let start = heading * CellCount
+        let shot  = OrbitCamera{target: {512, 0, 512}, sceneRadius: 740, distance: 1900, halfHeight: 580,
+                                pitch: Angle.fromDegrees(30), yaw: Angle.fromDegrees(cast(f32, heading) * 90)}
+        let firstMesh  = firstMount.firstMesh + primary.select(shot.axes().back)
+        let secondMesh = secondMount.firstMesh + secondary.select(shot.axes().back)
+        for group in CellCount
+        {
+            var placements: Array!{StreamCellPlacement}
+            for object in CellSide * CellSide
+            {
+                let x         = cast(f32, (group % GridCells) * CellSide + object % CellSide) * 8
+                let z         = cast(f32, (group / GridCells) * CellSide + object / CellSide) * 8
+                let transform = Matrix4x4.createTranslation({x, 0, z})
+                let mesh      = ((object + object / CellSide + group) % 2) ? firstMesh : secondMesh
+                placements.add({mesh, transform})
+            }
+
+            try stream.prefetch(start + group, placements.toSlice())
+        }
+
+        var frames: u32
+        while not stream.isReady(start) and frames < 120
+        {
+            try renderer.render(ref world, shot, target, Vector4{0.12, 0.18, 0.23, 1})
+            Threading.Thread.sleep(1_ms)
+            frames += 1
+        }
+
+        for group in CellCount
+        {
+            Swag.require(stream.isReady(start + group))
+            stream.setVisible(start + group, true)
+            if heading
+            {
+                Swag.require(stream.remove(group))
+            }
+        }
+
+        Swag.require(world.instanceCount() == Grid * Grid)
+        for 4
+        {
+            try renderer.render(ref world, shot, target, Vector4{0.12, 0.18, 0.23, 1})
+        }
+
+        let image = try device.readTarget(target)
+        try image.save(Format.toString("%-grid-%.png", output, heading))
+        let meshes = renderer.meshStreamingStats()
+        let images = renderer.imageStreamingStats()
+        Swag.require(meshes.active == 2 and images.active == 2 and images.visibleMissing == 0,
+                     "the impostor grid needs only the two selected views")
+        Console.printf("shot=% instances=% cells=% drawable_images=% image_bytes=% ready_frames=% triangles=% shadow_triangles=%\n",
+                       heading,
+                       world.instanceCount(),
+                       CellCount,
+                       images.drawable,
+                       images.resident,
+                       frames,
+                       meshes.drawnTriangles,
+                       meshes.shadowTriangles)
+    }
+}
+
 #main
 {
     let args = Env.arguments()
-    if args.count != 4
+    let grid = args.count == 5 and args[1] == "grid"
+    if not grid and args.count != 4
     {
-        Console.println("usage impostor SOURCE MESH OUTPUT_PREFIX")
+        Console.println("usage impostor SOURCE MESH OUTPUT_PREFIX or impostor grid FIRST_PACK SECOND_PACK OUTPUT_PREFIX")
         Env.exit(2)
     }
 
@@ -180,5 +269,12 @@ func overlap(a, b: *const Pixel.Image)->f32
     defer VulkanDevice.close(vulkan)
     let device: IDevice = vulkan
     Console.printf("device % shader_request=%\n", device.features().identity, Env.variable("SWAG_PRISM_LANGUAGE"))
-    expect compare(device, args[1], args[3], expect StrConv.toU32(args[2]))
+    if grid
+    {
+        expect runGrid(device, args[2], args[3], args[4])
+    }
+    else
+    {
+        expect compare(device, args[1], args[3], expect StrConv.toU32(args[2]))
+    }
 }

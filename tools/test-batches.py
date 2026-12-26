@@ -48,6 +48,8 @@ EVENT = re.compile(r'\[swag\.test\] event=(start|pass|fail) .*?name=(\S+)')
 TALLY = re.compile(r'\[swag\.test\] executed=\d+ failed=\d+')
 MESSAGE = re.compile(r'^message: (.*)$', re.MULTILINE)
 GOLDEN = re.compile(r'Swag\.TestTag\(\s*"golden"\s*\)')
+# A file that only the other host compiles: a batch holding only such files would start no test.
+HOST_GUARD = re.compile(r'^#global if #os == Swag\.TargetOs\.(\w+)[ \t]*$', re.MULTILINE)
 
 
 def windows_memory():
@@ -112,6 +114,8 @@ def test_files(module, *, windows, tag=None):
         if source.name.endswith(foreign) or set(hosted).intersection(relative.parts[:-1]) or relative.parts[0].startswith('.'):
             continue
         text = source.read_text(encoding='utf-8-sig', errors='replace')
+        if any(host != ('Windows' if windows else 'Linux') for host in HOST_GUARD.findall(text)):
+            continue
         tests = len(re.findall(r'^\s*#test\b', text, re.MULTILINE))
         if not tests or (tagged and not tagged.search(text)):
             continue

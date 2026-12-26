@@ -84,7 +84,9 @@ impl MaterialReader
             let sine = clamp(Swag.vecDot(result.fiberAxis, view), -1.0_f32, 1.0_f32)
             result.fiberView      = [sine, Swag.sqrt(Swag.max(1 - sine * sine, 0))]
             result.fiberViewAngle = Swag.asin(sine)
-            result.fiberWidth     = 0.055 + 0.45 * (core.roughness * core.roughness)
+
+            // Convert the longitudinal deviation to the half-angle used by shadeFiber.
+            result.fiberWidth = Swag.max(0.363 * core.roughness + 0.406 * core.roughness * core.roughness, 0.045)
             let index = clamp(.material.dielectric.x, 1.01_f32, 2.5_f32)
             let ratio = (index - 1) / (index + 1)
             result.fiberF0 = ratio * ratio

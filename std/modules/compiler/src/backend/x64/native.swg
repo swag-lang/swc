@@ -33,7 +33,7 @@ struct ProcessStart
 //
 // At most `workers` threads take part, or one per processor when it is zero. The result does not depend
 // on their number.
-func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe *const ProcessStart, systemCalls: [..] const u32, workers = 0_u32, fault = NoValue)->Native.Code fail
+func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe *const ProcessStart, systemCalls: [..] const u32, workers = 0_u32, fault = NoValue, kept: maybe *KeptPieces = null)->Native.Code fail
 {
     var emitter = Emitter{module: module, abi: abi, isNative: true, hasPlaces: true, trap: trap}
     var result: #returntype
@@ -41,7 +41,7 @@ func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe
     emitter.begin()
     result.trap     = Native.Range{0, emitter.byteRoutines}
     result.routines = Native.Range{emitter.byteRoutines, emitter.asm.size() - emitter.byteRoutines}
-    emitFunctions(ref emitter, workers)
+    emitFunctions(ref emitter, workers, kept)
     result.functions.reserve(module.functions.count)
     for i in module.functions.count
     {
@@ -417,7 +417,7 @@ private func resolveFixups(emitter: *Emitter, systemCalls: [..] const Native.Sys
             deref field = 0
             relocations.add(Native.Relocation{fixup.at, fixup.target, addend, .Import})
 
-        case .None, .Context, .Site, .CodeSize:
+        case .None, .Context, .Site, .Caller, .CodeSize:
             unreachable
         }
     }

@@ -1,0 +1,1 @@
+Both jungle software Vulkan replays completed on pack 5abe765d: 56/56 frame timestamps each with wind, 27 cell requests and 30 removals, no shader fallbacks or residual mesh/image residency. This 320x180 smoke disabled shadows and waited on visible cells for 13 frames in each mode. The separate 800x450 stills used shadows in both languages. The hardware benchmark is pending.

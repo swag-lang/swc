@@ -404,6 +404,7 @@ impl MemoryChecker
         }
 
         .findCases()
+        .keepNewObjects()
         flow.isOuter.clear()
         flow.isLeft.clear()
         for i in .moved.count
@@ -469,6 +470,51 @@ impl MemoryChecker
         }
     }
 
+    // Keeps the calls that run once, and whose new objects have a region of their own.
+    private mtd keepNewObjects()
+    {
+        if .newObjects.isEmpty()
+        {
+            return
+        }
+
+        .readLoops()
+        var kept = 0_u64
+        for i in .newObjects.count
+        {
+            let made   = .newObjects[i]
+            let region = .graph.find(made.region)
+            var isOnly = .graph.regions[region].flags == .Zero and .codeSearch.loops[made.at] <= made.at
+            for k in .graph.regions.count where isOnly and k != made.region
+            {
+                isOnly = .graph.find(cast(u32, k)) != region
+            }
+
+            .graph.steps += .graph.regions.count / 4
+            if isOnly
+            {
+                .newObjects[kept] = {region, made.at}
+                kept += 1
+            }
+        }
+
+        .newObjects.resize(kept)
+    }
+
+    // The objects that a call made are new: what the call ended is nothing that they show.
+    private mtd renewNew(at: u32)
+    {
+        for made in .newObjects where made.at == at
+        {
+            var word = .graph.regions[made.region].firstWord
+            while word != NoValue
+            {
+                .flow.clear(.flow.firstWord + word)
+                word = .graph.words[word].next
+            }
+        }
+    }
+
     // Follows one instruction, and reports what it should not read.
     private mtd follow(at: u32, isLast: bool)
     {
@@ -523,6 +569,8 @@ impl MemoryChecker
                     .renew(at, code.arguments[inst.b], 0, .program.types.sizeOf(type))
                 }
             }
+
+            .renewNew(at)
 
         default:
             break
@@ -949,7 +997,9 @@ impl MemoryChecker
             let link   = .graph.links[next]
             let holder = .graph.find(link.region)
             next = link.next
-            if link.kind != .Inside and link.kind != .Same or link.size == WholeSize or not .flow.readParts.add(mixed(mixed(holder, link.first), link.size), 1)
+            // The object can be one that a call made, whose views have no place.
+            let isPart = link.size != WholeSize or .graph.regions[holder].isMade and .graph.regions[holder].isVaried
+            if link.kind != .Inside and link.kind != .Same or not isPart or not .flow.readParts.add(mixed(mixed(holder, link.first), link.size), 1)
             {
                 continue
             }

@@ -243,6 +243,8 @@ struct MemoryChecker
     globals:      MarkTable
     globalList:   Array!{KnownGlobal}     // The variables that `globals` has
     loose:        MarkTable
+    givenItems:   Array!{GivenItem}
+    newObjects:   Array!{NewObject}     // In the order of the calls, then only those whose objects nothing else can be
     many:         MarkTable     // By what a list of places is: the region that is any of them
     events:       Array!{MemoryEvent}
     stores:       Array!{MemoryStore}
@@ -597,6 +599,8 @@ impl MemoryChecker
         .globals.clear()
         .globalList.clear()
         .loose.clear()
+        .givenItems.clear()
+        .newObjects.clear()
         .many.clear()
         .far.clear()
         .hasMade = false

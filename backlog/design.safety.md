@@ -196,9 +196,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Hole: `tests/strict/open/memory.kept_far.swg` stays. A value given to a call leads to objects behind its views, and the caller only ties the
   first ones. Following them all costs 9% in `gui`, joins objects that have nothing in common, and refuses ten more right functions there. It
   waits for the far objects told apart for each value.
-- Hole: a call finds an element of a list, then a private function puts a new object in this element, and the caller reads the object by the
-  element that it has (`tests/strict/open/memory.found_row.swg`). It is in the family of `tests/strict/open/memory.found_element.swg`:
-  the list and the call give the same element under two names. The trial that closes the second one does not close this one yet.
 - Evidence: an object that the function makes shows nothing before something is put in it, so that an earlier change of what it shows later ends
   nothing there. `followMade` of `memory/fresh.swg` knows it for the objects, and the storage of lists, that only the function has
   (`memory.made_after.swg`). With every source strict, this removes 11 false errors of `core`, the compiler and `gui`, and shows 5 right ones

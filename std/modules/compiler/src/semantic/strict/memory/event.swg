@@ -100,6 +100,7 @@ impl MemoryChecker
         }
 
         let steps = .graph.steps
+        .joinGiven()
         .joinLoose()
         .tieWays()
         .graph.trim()

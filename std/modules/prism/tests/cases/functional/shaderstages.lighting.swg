@@ -153,3 +153,40 @@ func finish(scene: *Prism.Scene)
     material.alphaMode   = .Blend
     discard trial.render(ref scene, settings)
 }
+
+// A view can add or remove a local light without leaving its sun-only opaque
+// pipeline active when that pipeline cannot shade all of the view's lights.
+#test
+{
+    let sun = Light{kind: .Directional, intensity: 3, angularDiameter: Angle.fromDegrees(0.52)}
+    let scene = lightingScene([sun], [lightAt({-2, 3, 2}, {})])
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    renderer.settings = lightingSettings()
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.shadows.enabled = true
+    renderer.settings.shadows.virtual.enabled = false
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    let camera = lightingCamera()
+
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.viewPreparation.opaqueSunOnly)
+
+    let lamp = world.addLight({kind: .Point, intensity: 12}, Matrix4x4.createTranslation({1, 2, 0}))
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not renderer.viewPreparation.opaqueSunOnly)
+
+    world.removeLight(lamp)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.viewPreparation.opaqueSunOnly)
+
+    renderer.settings.shadows.virtual.enabled = true
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not renderer.viewPreparation.opaqueSunOnly)
+}

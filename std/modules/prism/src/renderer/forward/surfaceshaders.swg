@@ -168,8 +168,14 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
         options |= Shading.SurfaceOptions.Lights
     }
 
+    let sunOnly = pass == .Opaque and key.has(ShaderKey.OpaqueSunOnlyBit)
+    if sunOnly
+    {
+        options |= Shading.SurfaceOptions.SunOnly
+    }
+
     // The keys that share a code share its text, and so its compilation.
-    let bits       = key.bits & ~StateMask
+    let bits       = key.bits & ~(StateMask | (sunOnly ? ShaderKey.OpaqueSunOnlyBit : 0_u64))
     let visibility = pass == .Visibility or (pass == .GBuffer and key.has(ShaderKey.VisibilityBit)) ? ShaderKey.VisibilityBit : 0
     let vertexBits = bits & (ShaderKey.PrimitiveMask | (3_u64 << ShaderKey.AlphaShift)) | visibility
     if pass == .VisibilityResolve

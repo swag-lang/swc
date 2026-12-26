@@ -258,6 +258,10 @@ the second judgment would take the regions that each call can reach, which the f
 **One name for an element that a call gives, and the ends in a chain of objects**, in M instructions of the whole `sema`, every source strict:
 3,758 to 3,761 in `core`, 11,873 to 11,927 in the compiler, 12,317 to 12,320 in `swagvault` and 39,141 to 39,146 in `gui`.
 
+**What a call reads behind the views that it receives** (`memory.kept_far.swg`), in the same count: 3,698 to 3,701 in `core`, 15,524 to 15,829 in the
+compiler and 12,156 to 12,547 in `swagvault`. In `gui` it was 39,152 to 40,495 before what an argument leads to was found only once; the count of the
+last form was not made there. Without this, the compiler took 53% more.
+
 **One change was measured in milliseconds**, before and after it: least of three runs, on one thread and a loaded machine.
 
 | Date | Change | `core` | `compiler` | `gui` | `swagvault` |

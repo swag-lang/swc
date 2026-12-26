@@ -970,14 +970,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: it resolves as the file system does, or the lexical rule is documented and tested.
 - Evidence: `absolutePath` collapses `..`, which `Path.absolute` avoids on Linux; not reproduced.
 
-### std.compiler.116 — One strongly connected component walk
-
-- Tags: #refactor #dedup #robustness #compiler
-- Next: write one helper over an edge iterator for the inliner, borrow summaries and strict value
-  cycles.
-- Done when: the three share it and keep their edge sets; recursion depth on long chains is bounded.
-- Evidence: Tarjan is written three times.
-
 ### std.compiler.117 — Share the dependency scheduler
 
 - Tags: #refactor #dedup #design #concurrency #compiler
@@ -1045,3 +1037,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: find which handler takes the signals (`/proc/<pid>/status` shows them caught) and what it does with them
   while the program of the script runs.
 - Done when: Ctrl+C and `SIGTERM` end a running script with a window.
+
+### std.compiler.124 — Keep `const` on the elements of an array of `const any`
+
+- Tags: #bug #language #compiler
+- Evidence: with `let values: [2] const any = [10_s32, 20_s32]`, the test `values[0] is s32` holds, but
+  `if values[0] is s32 as number` does not: it asks for a view that can be written, which a literal refuses. The same
+  value in `let one: const any = values[0]` is found. Seen on 2026-12-26, in `devmode`.
+- Next: compare the type of `values[0]` with the one of `one` in `testDynamic` of `semantic/failure.swg`.
+- Done when: the three forms agree, and a test holds them.

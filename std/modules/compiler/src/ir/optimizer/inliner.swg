@@ -18,23 +18,13 @@ struct CallOrder
         callers:   Array!{u32}      // Number of calls to each function, before any is replaced
         firstCall: Array!{u32}      // Where the calls of each function start in `calls`
         calls:     Array!{u32}
-        number:    Array!{u32}     // Order of the visit of each function, or `NoValue`
-        low:       Array!{u32}     // Earliest function each one reaches
-        isOpen:    Array!{bool}
-        open:      Array!{u32}
-        visits:    Array!{Visit}
+        walk:      GroupWalk!{u32}     // Its step is the next link to follow
     }
-}
-
-private struct Visit
-{
-    function: u32
-    link:     u32     // Next link to follow
 }
 
 impl CallOrder
 {
-    // Reads the direct calls of `module`, and orders its functions as Tarjan does.
+    // Reads the direct calls of `module`, and orders its functions.
     //
     // No caller holds the code of a function with [[Compiler.IrFunction.isKept]], so a call to it makes no
     // cycle. These functions come first, but one can follow another one that calls it.
@@ -67,25 +57,19 @@ impl CallOrder
         .order.clear()
         .cycles.clear()
         .cycles.add(0)
-        .open.clear()
-        .visits.clear()
         reset(ref .cycleOf, count, 0)
         reset(ref .isRecursive, count, false)
         reset(ref .isLate, count, false)
         reset(ref .callsItself, count, false)
-        reset(ref .number, count, NoValue)
-        reset(ref .low, count, 0)
-        reset(ref .isOpen, count, false)
-
-        var clock = 0_u32
+        .walk.start(count)
         for isKept in [true, false]
         {
-            for i in cast(u32, count) where .number[i] == NoValue and (.isKept[i] or not isKept)
+            for i in cast(u32, count) where not .walk.isMet(i) and (.isKept[i] or not isKept)
             {
-                .enter(i, ref clock)
-                while .visits.count != 0
+                .walk.enter(i, .firstCall[i])
+                while not .walk.isOver()
                 {
-                    .advance(hasAddresses, ref clock)
+                    .advance(hasAddresses)
                 }
             }
         }
@@ -101,36 +85,26 @@ impl CallOrder
 
 private impl CallOrder
 {
-    mtd enter(function: u32, clock: *u32)
-    {
-        .number[function] = deref clock
-        .low[function]    = deref clock
-        .isOpen[function] = true
-        deref clock       += 1
-        .open.add(function)
-        .visits.add(Visit{function, .firstCall[function]})
-    }
-
     // Follows one link of the function being visited, or ends its visit.
-    mtd advance(hasAddresses: bool, clock: *u32)
+    mtd advance(hasAddresses: bool)
     {
-        let visit    = .visits.backPtr()
-        let function = visit.function
-        if visit.link != .firstCall[function + 1]
+        let visit    = .walk.current()
+        let function = visit.item
+        if visit.step != .firstCall[function + 1]
         {
-            let callee = .calls[visit.link]
-            visit.link += 1
+            let callee = .calls[visit.step]
+            visit.step += 1
             if callee != function and .isKept[callee] and not hasAddresses
             {
-                .isLate[callee] = .isLate[callee] or .number[callee] == NoValue or .isOpen[callee]
+                .isLate[callee] = .isLate[callee] or not .walk.isMet(callee) or .walk.isOpen(callee)
             }
-            else if .number[callee] == NoValue
+            else if not .walk.isMet(callee)
             {
-                .enter(callee, clock)
+                .walk.enter(callee, .firstCall[callee])
             }
-            else if .isOpen[callee]
+            else
             {
-                .low[function] = Swag.min(.low[function], .number[callee])
+                .walk.meet(callee)
                 if callee == function
                 {
                     .isRecursive[function] = true
@@ -141,38 +115,19 @@ private impl CallOrder
             return
         }
 
-        discard .visits.popBack()
-        if .visits.count != 0
+        let count = .walk.leave()
+        for count
         {
-            let caller = .visits.back().function
-            .low[caller] = Swag.min(.low[caller], .low[function])
-        }
-
-        if .low[function] != .number[function]
-        {
-            return
-        }
-
-        // Everything opened since is in the same cycle.
-        let isCycle = .open.back() != function
-        for
-        {
-            let member = .open.popBack()
-            .isOpen[member] = false
+            let member = .walk.takeMember()
             .order.add(member)
-            .cycleOf[member] = cast(u32, .cycles.count - 1)
-            if isCycle
-            {
-                .isRecursive[member] = true
-            }
-
-            if member == function
-            {
-                break
-            }
+            .cycleOf[member]     = cast(u32, .cycles.count - 1)
+            .isRecursive[member] = .isRecursive[member] or count > 1
         }
 
-        .cycles.add(cast(u32, .order.count))
+        if count != 0
+        {
+            .cycles.add(cast(u32, .order.count))
+        }
     }
 }
 

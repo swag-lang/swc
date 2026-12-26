@@ -50,10 +50,19 @@ private func lowerAlone(body: *Body, node: NodeId)
         lowerIf(body, node)
 
     case .IfVarDecl:
-        lowerIfVariable(body, node)
+        let tree = body.tree()
+        lowerBinding(
+            body,
+            tree.child(node, Slot.IfVarDecl.Var),
+            tree.child(node, Slot.IfVarDecl.Where),
+            tree.child(node, Slot.IfVarDecl.Then),
+            tree.child(node, Slot.IfVarDecl.Else))
 
     case .WhileStmt:
         lowerWhile(body, node)
+
+    case .WhileVarDecl:
+        lowerWhileVariable(body, node)
 
     case .InfiniteLoopStmt:
         lowerForever(body, node)
@@ -726,16 +735,16 @@ func declareBinding(body: *Body, decl: NodeId, isGuarded: bool, no: u32)->Operan
     return local
 }
 
-private func lowerIfVariable(body: *Body, node: NodeId)
+// Declares a name for what it guards: `inner` when its value is not null and meets `constraint`, or zero for none, and
+// `other` in the other case. With `isLoop`, this other case leaves the innermost loop.
+func lowerBinding(body: *Body, decl, constraint, inner, other: NodeId, isLoop = false)
 {
-    let tree       = body.tree()
-    let builder    = ref body.builder
-    let decl       = tree.child(node, Slot.IfVarDecl.Var)
-    let constraint = tree.child(node, Slot.IfVarDecl.Where)
-    let mark       = openScope(body)
-    let yes        = builder.addBlock()
-    let no         = builder.addBlock()
-    let init       = tree.child(decl, Slot.SingleVarDecl.Init)
+    let tree    = body.tree()
+    let builder = ref body.builder
+    let mark    = openScope(body)
+    let yes     = builder.addBlock()
+    let no      = builder.addBlock()
+    let init    = tree.child(decl, Slot.SingleVarDecl.Init)
     if tree.kindOf(decl) != .SingleVarDecl or init == 0
     {
         discard body.unsupported(decl, "this conditional binding")
@@ -768,7 +777,7 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     builder.begin(yes)
 
     let after = builder.addBlock()
-    lowerStatement(body, tree.child(node, Slot.IfVarDecl.Then))
+    lowerStatement(body, inner)
     let isThenDead = builder.isDead
     let thenFacts  = saveFacts(body)
     builder.jump(after)
@@ -791,7 +800,14 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         forgetPath(body, addPath(body, 0, cast(u32, first + 1)))
     }
 
-    lowerStatement(body, tree.child(node, Slot.IfVarDecl.Else))
+    lowerStatement(body, other)
+    if isLoop
+    {
+        let loop = body.jumps.back()
+        runDefers(body, loop.defers, false)
+        builder.jump(loop.onBreak)
+    }
+
     if builder.isDead
     {
         restoreFacts(body, ref thenFacts)

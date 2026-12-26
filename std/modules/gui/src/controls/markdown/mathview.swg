@@ -13,7 +13,8 @@ internal struct MathView
 internal impl MathView
 {
     func create(owner: *View, parent: *Wnd, source: string)->maybe *MathView
-        where result from nothing
+        where result keeps owner
+        where result keeps parent
         where ends parent.children
     {
         let expression = catch MathExpression.parse(source) { return null }

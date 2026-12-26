@@ -40,7 +40,7 @@ public impl EditDlg
     // [[Gui.EditDlg.text]].
     #[Swag.Discardable]
     func createSingleLine(from: *Surface, options: EditDlgOptions = {})->*EditDlg
-        where result from nothing
+        where result keeps from
         where ends from
     {
         Swag.assert(from != null)

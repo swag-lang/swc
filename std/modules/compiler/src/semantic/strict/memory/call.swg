@@ -202,6 +202,10 @@ impl MemoryChecker
         for ref fact in signature.found where fact.kind == .Ends
         {
             .addEnd(at, callee, ref fact.place, params.toSlice(), isDropping)
+            if fact.origin.param
+            {
+                .events.backPtr().origin = fact.origin
+            }
         }
 
         // A function of the module that says what it does shows by itself what is hidden in the places that it receives.

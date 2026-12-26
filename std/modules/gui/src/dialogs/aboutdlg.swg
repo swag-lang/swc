@@ -72,7 +72,7 @@ public impl AboutDlg
     // opens it from the second link; the first link opens the Swag website.
     #[Swag.Discardable]
     func createApplication(from: *Surface, params: ApplicationAboutDlgParams)->*AboutDlg
-        where result from nothing
+        where result keeps from
     {
         let texts = strings()
 

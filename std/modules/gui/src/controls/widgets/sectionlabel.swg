@@ -62,7 +62,7 @@ impl SectionLabel
     // Creates a section label naming `text` in `parent`.
     #[Swag.Discardable]
     func create(parent: *Wnd, text: string, position: Math.Rectangle = {}, id: maybe WndId = null)->*SectionLabel
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         with let result = Wnd.create!{SectionLabel}(parent, null, position, id)

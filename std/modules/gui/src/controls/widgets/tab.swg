@@ -904,7 +904,7 @@ impl Tab
     // Creates an empty, keyboard-focusable tab control.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*Tab
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         Swag.assert(parent != null)

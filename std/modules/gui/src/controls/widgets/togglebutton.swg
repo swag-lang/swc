@@ -83,7 +83,7 @@ impl ToggleButton
     // Creates a toggle button with an optional command identifier.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ToggleButton
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         Swag.assert(parent != null)

@@ -1931,7 +1931,8 @@ public impl MenuCtrl
     // root surface window. `owner`, or `parent` when omitted, routes its commands.
     #[Swag.Discardable]
     func createPopup(parent: *Wnd, id: maybe WndId = null, owner: maybe *Wnd = null)->*MenuCtrl
-        where result from nothing
+        where result keeps owner
+        where result keeps parent
         where ends any SurfaceWnd.children
         where ends any Wnd.children
     {

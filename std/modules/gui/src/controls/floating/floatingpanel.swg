@@ -66,7 +66,7 @@ impl FloatingPanel
     // Creates a visible panel over `parent` at `position`, padded by [[Gui.ThemeMetrics.miniBar_Padding]].
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*FloatingPanel
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         let pad         = parent.themeMetrics().miniBar_Padding

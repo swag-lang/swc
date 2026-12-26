@@ -1012,7 +1012,8 @@ impl IconButton
     // Creates an icon button with optional command identifier and interaction flags.
     #[Swag.Discardable]
     func create(parent: *Wnd, icon: Icon, position: Math.Rectangle = {}, id: maybe WndId = null, flags = IconButtonFlags.None)->*IconButton
-        where result from nothing
+        where result keeps icon.imageList
+        where result keeps parent
         where ends parent.children
     {
         Swag.assert(parent != null)
@@ -1048,7 +1049,7 @@ impl IconButton
     // its words with [[Gui.IconButton.setQuietText]], which fits the control to them.
     #[Swag.Discardable]
     func createQuiet(parent: *Wnd, id: maybe WndId = null, menu = true, heading = false)->*IconButton
-        where result from nothing
+        where result keeps parent
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches
         where ends parent.children

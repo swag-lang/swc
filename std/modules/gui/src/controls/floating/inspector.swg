@@ -217,7 +217,7 @@ impl Inspector
     // Creates an empty inspector floating over `parent`, unfolded.
     #[Swag.Discardable]
     func create(parent: *Wnd, id: maybe WndId = null)->*Inspector
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         with let result = Wnd.create!{Inspector}(parent, null, {}, id)

@@ -28,6 +28,67 @@ struct MovedObjects
 
 impl MemoryChecker
 {
+    // Finds the last instruction that writes each value, once for the function.
+    private mtd findWriters()
+    {
+        if .hasWriters
+        {
+            return
+        }
+
+        .hasWriters = true
+        let code = unwrap .code
+        reset(ref .writers, code.values.count, NoValue)
+        for ref inst, i in code.code where inst.op != .Branch and inst.dst != NoValue
+        {
+            .writers[inst.dst] = cast(u32, i)
+        }
+    }
+
+    // Returns whether a value only leads to an object that the function made, for the check of the clauses. No caller had a view of it,
+    // even when it is one of the objects of a list that the function received.
+    private mtd isNewObject(value: IrValue)->bool
+    {
+        if not .program!.checksClauses or value == NoValue or not .isAddress(value)
+        {
+            return false
+        }
+
+        .findWriters()
+        return .isInNew(value, 0)
+    }
+
+    // Returns whether a clause `result keeps` says all of an address that the result has, for the check of the clauses. It is judged as in a
+    // strict source: what the callers find by the place that it names has no clause.
+    private mtd isMadeAsSaid(store: *const MemoryStore)->bool
+    {
+        let known  = .findings!.count
+        let isOpen = .followsResult(store)
+        if .findings.count == known
+        {
+            if isOpen
+            {
+                return false
+            }
+
+            // The callers read what the function does, and not its clauses.
+            var places: Array!{MemoryPlace}
+            var said:   Array!{StrictPlace}
+            .addResultPlaces(ref places, ref said, true)
+            for place in said
+            {
+                .addShown(StrictFact{kind: .Result, place: place, isMade: true})
+            }
+
+            return true
+        }
+
+        // What is missing is found by the regions.
+        .findings.resize(known)
+        .madeAt = NoValue
+        return false
+    }
+
     // Judges an address that the result has, in a function that says `result keeps`. Returns whether its regions are still to be judged.
     private mtd followsResult(store: *const MemoryStore)->bool
     {
@@ -42,13 +103,7 @@ impl MemoryChecker
             return true
         }
 
-        let code = unwrap .code
-        reset(ref .writers, code.values.count, NoValue)
-        for ref inst, i in code.code where inst.op != .Branch and inst.dst != NoValue
-        {
-            .writers[inst.dst] = cast(u32, i)
-        }
-
+        .findWriters()
         .madeCalls.clear()
         .madeValues.clear()
         .shownCalls.clear()
@@ -72,7 +127,7 @@ impl MemoryChecker
         .addResultPlaces(ref places, ref said, false)
         .addResultPlaces(ref places, ref said, true)
         .climbResult(store.source, store.first, store.size, places.toSlice(), #move said)
-        if not .judgeClimbed(store.at)
+        if not .judgeClimbed(store.at, false)
         {
             return false
         }
@@ -354,7 +409,7 @@ impl MemoryChecker
         let inst = ref code.code[at]
         if inst.op == .Call
         {
-            return .isMaker(at) and not .isAlsoOld(.callees[at])
+            return .isMaker(at) and not .isAlsoOld(.callees[at]) or .program!.checksClauses and .onlyMakes(.callees[at])
         }
 
         if inst.op != .Load or not .isAddress(inst.a)
@@ -582,19 +637,62 @@ impl MemoryChecker
         }
 
         .climbResult(region, first, size, places.toSlice(), #move said, base)
-        return .judgeClimbed(at)
+        return .judgeClimbed(at, isResult)
     }
 
-    // Reports the first place that the last search found. Returns whether there is none.
-    private mtd judgeClimbed(at: u32)->bool
+    // Reports the first place that the last search found. Returns whether there is none. The check of the clauses adds each of them to
+    // what the function does instead. `isResult` tells that it can be the result itself, and not only what a new object shows.
+    private mtd judgeClimbed(at: u32, isResult: bool)->bool
     {
+        // What the function just stored in a new object is also behind the other objects that this one is in: a name that starts from a
+        // parameter without clause is the one that is missing.
+        var hasOther: bool
+        if .isInferred()
+        {
+            for ref root in .climbed where root.flags & .Param and not .isResultParam(.givenBy(root))
+            {
+                hasOther = true
+                break
+            }
+        }
+
         for ref root in .climbed where root.flags & .Param and not (root.flags & .Given and root.shown == NoValue) or root.flags == .Global and root.index != 0
         {
+            if .isInferred()
+            {
+                if hasOther and root.flags & .Param and .isResultParam(.givenBy(root))
+                {
+                    continue
+                }
+
+                .addShown(StrictFact{kind: .Result, place: .givenBy(root), isView: root.shown != NoValue, isMade: not isResult})
+                continue
+            }
+
             .report(.StrictErrWrongResult, at, {"value", .shownText(root)})
             return false
         }
 
         return true
+    }
+
+    // Returns whether a clause about the result names something of the parameter that a place starts from.
+    private mtd isResultParam(place: StrictPlace)->bool
+    {
+        let program = unwrap .program
+        for ref clause in .signatures!.of(.index).clauses where clause.kind == .Result
+        {
+            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            {
+                let known = placeOf(program, unwrap .info, written)
+                if known.root == .Param and place.root == .Param and known.index == place.index
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     // Names what a clause has to say: what a value shows has the name of the value.
@@ -824,6 +922,29 @@ impl MemoryChecker
         }
 
         return signature.result == 0 and not .isAlsoOld(callee) and .gives.contains(at)
+    }
+
+    // Returns whether a private function without clause gives nothing else than an object that it made.
+    private mtd onlyMakes(callee: u32)->bool
+    {
+        var isMade: bool
+        let signatures = unwrap .signatures
+        if callee == NoValue or not signatures.of(callee).isInferred
+        {
+            return false
+        }
+
+        for ref fact in signatures.of(callee).found where fact.kind == .Result
+        {
+            if not fact.isMade and not fact.isNew
+            {
+                return false
+            }
+
+            isMade = true
+        }
+
+        return isMade
     }
 
     // Returns whether the clauses of a function say that its result can be something that was there before.

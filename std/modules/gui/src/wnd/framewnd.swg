@@ -127,6 +127,8 @@ impl FrameWnd
     // Creates and attaches a typed child as this frame's view.
     #[Swag.Discardable]
     mtd createView!{T}(hook: maybe HookEvent = null)->*T
+        where result keeps hook
+        where result keeps me
         where ends .children
         where ends me
     {

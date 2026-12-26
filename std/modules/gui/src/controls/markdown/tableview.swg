@@ -282,7 +282,8 @@ impl TableView
         where ends .rowHeights => .layout(width)
 
     func create(owner: *View, parent: *Wnd, source: string)->*TableView
-        where result from nothing
+        where result keeps owner
+        where result keeps parent
         where ends owner
         where ends parent
     {

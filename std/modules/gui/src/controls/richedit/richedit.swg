@@ -357,7 +357,7 @@ impl RichEditCtrl
     // Creates a rich-text editor as a child of the requested window.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*RichEditCtrl
-        where result from nothing
+        where result keeps parent
         where ends parent
     {
         var pos = position

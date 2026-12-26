@@ -49,7 +49,7 @@ func describeLinks(program: *Program, result: *LoweredProgram)
                                                info.generic == 0 and
                                                info.bindings == 0 and
                                                info.shared == 0 and
-                                               info.attributes.foreign == 0 and
+                                               program.rareOf(ref info.attributes).foreign == 0 and
                                                not info.isLambda and
                                                not program.units[info.unit].isOwn and
                                                isAtTop(program, info.symbol)

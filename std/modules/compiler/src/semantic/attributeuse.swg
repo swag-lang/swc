@@ -450,7 +450,7 @@ func resolveUse(program: *Program, index: u32)
         return
     }
 
-    let usage = program.symbols[symbol].attributes.usage
+    let usage = program.rareOf(ref program.symbols[symbol].attributes).usage
     if use.known == 0 and
        usage != .Zero and
        use.target & ~(AttributeTarget.List | .Block | .Other) != .Zero and

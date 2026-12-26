@@ -1,6 +1,5 @@
 #global if #command == Swag.CompilerCommand.Test
 #global namespace Swag
-#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // The conversions behind 'Swag.print' and the panic messages use names reserved to the runtime.
 // These seams let a test read the text they write.

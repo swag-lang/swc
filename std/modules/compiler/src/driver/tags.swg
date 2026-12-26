@@ -129,9 +129,20 @@ private impl TagReader
 
     mtd readFloat(value: string)
     {
+        let bytes = cast([..] const u8, value)
         var digits: String
-        for c in cast([..] const u8, value) where c != '_'
+        for c, i in bytes
         {
+            // As in a source, a separator stands between two digits.
+            if c == '_' and
+               i != 0 and
+               i + 1 < bytes.count and
+               Latin1.isDigit(bytes[i - 1]) and
+               Latin1.isDigit(bytes[i + 1])
+            {
+                continue
+            }
+
             digits.append(c)
         }
 
@@ -167,8 +178,14 @@ private impl TagReader
 
         var number:   u64
         var hasDigit: bool
-        for c in cast([..] const u8, digits) where c != '_'
+        for c, i in cast([..] const u8, digits)
         {
+            // As in a source, a separator comes before a digit, and does not start a number in base ten.
+            if c == '_' and i + 1 < digits.count and digits[i + 1] != '_' and (hasDigit or base != 10)
+            {
+                continue
+            }
+
             let letter = c | 0x20
             let digit  = c >= '0' and c <= '9'
                          ? cast(u64, c - '0')

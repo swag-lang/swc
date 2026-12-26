@@ -16,6 +16,8 @@ private struct SharedStorage!{T}
 #[Swag.Opaque]
 struct Shared!{T}
 {
+    // Each owner has it, and the last one that ends deletes it.
+    #[Swag.Owns]
     private storage: maybe *SharedStorage!{T}
 }
 
@@ -43,6 +45,8 @@ impl Shared
     }
 
     mtd opDrop()
+        where ends .storage
+        where drops SharedStorage!{T}
     {
         let storage = .storage
         .storage = null

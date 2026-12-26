@@ -33,12 +33,12 @@ struct Symbol
     isPrivate:  bool             // Visible from its own source only
     isPublic:   bool             // Visible from the modules that need its own
     hasUsing:   bool             // Another scope lends it its names
+    isMixed:    bool             // A declaration of the same name is no function, for the first one alone
     attributes: Attributes       // What its attributes change
     name:       NameId           // Name
     parent:     SymbolId         // Scope that holds it
     next:       SymbolId         // Next declaration of the same name in the same scope
     last:       SymbolId         // Last one of these, for the first one alone
-    isMixed:    bool             // One of these is no function, for the first one alone
     unit:       u32              // Source that declares it
     node:       NodeId           // Declaration, or zero
     token:      TokenId          // Name in the source
@@ -123,6 +123,8 @@ struct FunctionInfo
     hasConditions:  bool              // A part of it depends on the arguments, and each call tests it. Known once `verdict` is
     isRightShape:   bool              // An operator was told what it is
     verdict:        ResolveState      // Whether its constraints were checked, and accept it. For a group, whether its clauses were read
+    hook:           LifetimeFlags     // Part of a lifetime it runs
+    never:          Effects           // What it says that it never does
     symbol:         SymbolId          // Name, or zero
     container:      SymbolId          // Scope its body looks names up in
     unit:           u32               // Source that holds it
@@ -130,7 +132,6 @@ struct FunctionInfo
     before:         NodeId            // Node that precedes all of its own
     receiver:       TypeId            // Type whose `impl` holds it, or `Invalid`
     slot:           u32               // Place in the methods of its interface plus one, or zero
-    hook:           LifetimeFlags     // Part of a lifetime it runs
     firstParam:     u32               // First parameter in [[Compiler.Semantic.Program.params]]
     paramCount:     u32               // Number of parameters
     returnType:     TypeId            // Type of its result
@@ -143,7 +144,6 @@ struct FunctionInfo
     bindings:       u32               // Generic instance plus one, or zero
     firstClause:    u32               // First of its clauses in [[Compiler.Semantic.Program.clauses]]
     clauseCount:    u32               // Number of these
-    never:          Effects           // What it says that it never does
     attributes:     Attributes        // What its attributes change
     written:        u64               // What was known when it was last written, for one that looks for a type in all the others
     version:        u64               // What was known when it was written with the code that it has, for the same one

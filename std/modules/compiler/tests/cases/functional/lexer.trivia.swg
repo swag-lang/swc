@@ -180,6 +180,7 @@ private func isSkipped(text: string, options: LexOptions = {})->bool
 {
     requireDiagnostic("#glob", .ParserErrInvalidCompiler, 0, 5, "unknown compiler instruction: '#glob'; [help] use '#global' instead")
     requireDiagnostic("a #assrt", .ParserErrInvalidCompiler, 2, 6, "unknown compiler instruction: '#assrt'; [help] use '#assert' instead")
+    requireDiagnostic("#golbal", .ParserErrInvalidCompiler, 0, 7, "unknown compiler instruction: '#golbal'; [help] use '#global' instead")
     for word in ["#", "#zzzzzz", "#callerlocations_of", "#a_name_that_is_longer_than_every_compiler_word"]
     {
         let text = Format.toString("unknown compiler instruction: '%'; [help] check the spelling of the instruction name", word)

@@ -341,26 +341,14 @@ private impl HeldImports
             }
         }
 
-        writer.value(Hash.xxHash64(writer.bytes.toSlice()))
-        writeCached(.file("use"), writer.bytes.toSlice())
+        writer.save(.file("use"))
     }
 
     mtd readUse()
     {
-        let bytes = catch File.readAllBytes(.file("use")) { return; }
-        if bytes.count < 8
-        {
-            return
-        }
-
-        let content = bytes.toSlice()[0 until bytes.count - 8]
-        if deref cast(*const u64, bytes.storage() + content.count) != Hash.xxHash64(content)
-        {
-            return
-        }
-
-        var reader = CacheReader{bytes: content}
-        if reader.value!{u64}() != .state
+        let bytes  = catch File.readAllBytes(.file("use")) { return; }
+        var reader = CacheReader{}
+        if not reader.open(bytes.toSlice()) or reader.value!{u64}() != .state
         {
             return
         }
@@ -378,7 +366,7 @@ private impl HeldImports
         }
 
         .isSeen = not reader.isWrong
-        .useKey = Hash.xxHash64(content)
+        .useKey = Hash.xxHash64(reader.bytes)
     }
 
     // Deletes what stopped builds left, and the oldest files when all of them take too much room.
@@ -389,7 +377,7 @@ private impl HeldImports
         latest.addHours(-UnfinishedHours)
         deleteUnfinished(directory, latest.toDateTime())
         var entries = catch Directory.enumerate(directory, {wantDirectories: false}) { return; }
-        var total     = 0_u64
+        var total   = 0_u64
         for ref entry in entries
         {
             total += entry.size

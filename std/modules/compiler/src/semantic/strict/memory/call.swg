@@ -232,7 +232,10 @@ impl MemoryChecker
                     // The clause names what is kept, and not what this leads to.
                     source.isValue = isGenericValue(program, info, ref place)
                     .isNarrow      = true
-                    .isAtField     = program.checksClauses and subject.count != 0 and place.count == 0 and program.types.storageKind(target.type) == .Pointer
+                    .isAtField     = program.checksClauses and
+                                     subject.count != 0 and
+                                     place.count == 0 and
+                                     program.types.storageKind(target.type) == .Pointer
                     .keep(at, target, [source], callee, subject.count != 0 ? KeptAt.Both : KeptAt.Any)
                     .isNarrow  = false
                     .isAtField = false
@@ -280,6 +283,12 @@ impl MemoryChecker
         {
             .nameNew(at, inst, info)
             return
+        }
+
+        let given = TypeTable.isAddress(program.types.storageKind(info.returnType)) ? .types.targetOf(info.returnType) : info.returnType
+        if .types.hidesClosure(given) or .isMovedClosure(given)
+        {
+            .noteGiven(at, shown.toSlice(), callee, {region: NoValue}, false)
         }
 
         .namedCount = named
@@ -1024,6 +1033,16 @@ impl MemoryChecker
             words.add({AnyOffset, 8, Native.Invalid, Native.Invalid, .Unknown})
         }
 
+        let holder = .graph.regions[.graph.find(target.region)].type
+        if .types.hidesClosure(holder) or not hasClosureWord(words.toSlice()) and .types.leadsToHidden(target.type)
+        {
+            .noteGiven(at, sources, callee, target, false)
+        }
+        else if not hasClosureWord(words.toSlice())
+        {
+            .noteGiven(at, sources, callee, target, true)
+        }
+
         .startShown(target.type)
         .keptTypes.clear()
         .keptObjects.clear()
@@ -1755,6 +1774,7 @@ impl MemoryChecker
                              source.type == (type == TextBytes ? Native.U8 : type) and
                              source.size == WholeSize and
                              not .types.ownsInside(source.type, type)
+
                 // A clause names the object itself: another one of its type that it owns or shows has its own name.
                 let isNamed = .isAtField and
                               source.type != Native.Invalid and

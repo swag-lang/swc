@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 const NAME_ID_COPYRIGHT          = 0_u16
@@ -84,12 +85,10 @@ func decodeNameRecord(nameTable: [..] const u8, stringOffset, recordOffset: u64)
 
         var chars: Array!{u16}
         let count = cast(u32, raw.count / 2)
-        let words = chars.emplaceAddress(count)
-        var entry = raw.buffer
-        for index in count
+        let words = chars.emplaceSlice(count)
+        for ref word, index in words
         {
-            words[index] = Math.make16(entry[0], entry[1])
-            entry        += 2
+            deref word = Math.readBigEndian!{u16}(raw, cast(u64, index) * 2)
         }
 
         return Utf8.fromUtf16(chars.toSlice())
@@ -123,15 +122,15 @@ func decodeBestName(nameTable: [..] const u8, nameID: u16)->String fail
     for index in count
     {
         let base  = 6_u64 + cast(u64, index) * 12
-        let entry = nameTable.buffer + base
-        if Math.make16(entry[6], entry[7]) != nameID
+        let entry = nameTable[base until base + 8]
+        if Math.readBigEndian!{u16}(entry, 6) != nameID
         {
             continue
         }
 
-        let platformID = Math.make16(entry[0], entry[1])
-        let encodingID = Math.make16(entry[2], entry[3])
-        let languageID = Math.make16(entry[4], entry[5])
+        let platformID = Math.readBigEndian!{u16}(entry, 0)
+        let encodingID = Math.readBigEndian!{u16}(entry, 2)
+        let languageID = Math.readBigEndian!{u16}(entry, 4)
         let score      = scoreNameRecord(platformID, encodingID, languageID)
         if score <= bestScore
         {

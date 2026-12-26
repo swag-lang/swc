@@ -26,7 +26,7 @@ private func updatePadded(mac: *Poly1305, data: [..] const u8)
 private func finishLengths(mac: *Poly1305, associatedData, ciphertext: [..] const u8)->Poly1305Tag
 {
     let lengths = [Math.nativeToLittleEndian(associatedData.count), Math.nativeToLittleEndian(ciphertext.count)]
-    mac.update(Swag.makeSlice(cast([*] const u8, lengths.buffer), #sizeof(lengths)))
+    mac.update(Slice.asBytes(lengths))
     return mac.finalize()
 }
 
@@ -43,17 +43,9 @@ private func authenticatePolyKey(authKey, associatedData, ciphertext: [..] const
         let lengthOffset     = ciphertextOffset + ((ciphertext.count + BlockMask) & ~cast(u64, BlockMask))
         var frame: [ShortAadLimit + ShortCiphertextLimit + #sizeof(lengths)] u8
         defer secureClear(frame)
-        if associatedData.count
-        {
-            Swag.memcpy(frame.buffer, associatedData.buffer, associatedData.count)
-        }
-
-        if ciphertext.count
-        {
-            Swag.memcpy(frame.buffer + ciphertextOffset, ciphertext.buffer, ciphertext.count)
-        }
-
-        Swag.memcpy(frame.buffer + lengthOffset, lengths.buffer, #sizeof(lengths))
+        Slice.copy(frame[until associatedData.count], associatedData)
+        Slice.copy(frame[ciphertextOffset until ciphertextOffset + ciphertext.count], ciphertext)
+        Slice.storeAt(frame, lengthOffset, lengths)
         return try Poly1305.compute(authKey, frame[until lengthOffset + #sizeof(lengths)])
     }
 
@@ -114,10 +106,10 @@ private func chacha20SealTiled(key, nonce, plaintext, associatedData: [..] const
     var mac = try Poly1305.create(stream[until Poly1305KeySize])
     updatePadded(ref mac, associatedData)
 
-    let inputs = ChaCha20SealTiles{key.buffer, nonce.buffer, plaintext.buffer}
-    mac.absorbSealedTiles(ref inputs, ciphertext, tileCount)
-
+    let inputs    = ChaCha20SealTiles{key, nonce, plaintext}
     let fullBytes = tileCount * Poly1305TileSize
+    mac.absorbSealedTiles(ref inputs, ciphertext[until fullBytes])
+
     if fullBytes < plaintext.count
     {
         // A successor counter is needed only for a nonempty tail.
@@ -195,7 +187,7 @@ public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] con
         computed = try chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext)
     }
 
-    Swag.memcpy(tag.buffer, computed.buffer, ChaCha20Poly1305TagSize)
+    Slice.copy(tag, computed)
     secureClear(computed)
 }
 
@@ -238,7 +230,7 @@ public func chacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [.
             return false
         }
 
-        Swag.memcpy(plaintext.buffer, recovered.buffer, ciphertext.count)
+        Slice.copy(plaintext, recovered[until ciphertext.count])
         return true
     }
 

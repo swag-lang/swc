@@ -53,10 +53,10 @@ func validateGlyphEnd(locations: [..] const u8, glyphCount: u32, longFormat: boo
 {
     if longFormat
     {
-        return cast(u64, try validatePackedOffsets!{4}(locations.buffer, glyphCount))
+        return cast(u64, try validatePackedOffsets!{4}(locations, glyphCount))
     }
 
-    return cast(u64, try validatePackedOffsets!{2}(locations.buffer, glyphCount)) * 2
+    return cast(u64, try validatePackedOffsets!{2}(locations, glyphCount)) * 2
 }
 
 func buildGlyphLocations(faceData: *FaceImpl) fail

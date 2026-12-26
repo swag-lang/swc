@@ -5,7 +5,7 @@ using Swag, Core
 private func countMsdfSignMismatches(bitmap: *const Bitmap)->u32
 {
     var result: u32
-    let buf = unwrap bitmap.buffer
+    let buf = bitmap.buffer
     for i in cast(u64, bitmap.width) * bitmap.rows
     {
         let p      = i * 4
@@ -56,7 +56,7 @@ private func renderSquares(face: *Face, squares: [..] const ([4] s32), x, y: f64
     faceData.outlinePoints   = #move points
     faceData.outlineTags     = #move tags
     faceData.outlineContours = #move contours
-    face.glyph.outline.setView(faceData.outlinePoints.buffer, faceData.outlineTags.buffer, faceData.outlineContours.buffer, cast(s16, faceData.outlinePoints.count), cast(s16, faceData.outlineContours.count))
+    face.glyph.outline.setView(faceData.outlinePoints.toSlice(), faceData.outlineTags.toSlice(), faceData.outlineContours.toSlice())
     discard expect face.renderGlyphMsdf(8)
 
     let bitmap = ref face.glyph.bitmap
@@ -64,7 +64,7 @@ private func renderSquares(face: *Face, squares: [..] const ([4] s32), x, y: f64
 
     let col = cast(u64, (x - face.glyph.bitmapLeft))
     let row = cast(u64, (face.glyph.bitmapTop - y))
-    let buf = unwrap bitmap.buffer
+    let buf = bitmap.buffer
     let p   = (row * bitmap.width + col) * 4
 
     var result: #returntype
@@ -136,7 +136,7 @@ private func renderSquares(face: *Face, squares: [..] const ([4] s32), x, y: f64
     {
         discard expect face.loadChar(cast(rune, c))
         let measured = expect face.measureGlyphMsdf(8)
-        Swag.require(face.glyph.bitmap.buffer == null)
+        Swag.require(face.glyph.bitmap.buffer.count == 0)
         discard expect face.renderGlyphMsdf(8)
 
         let bitmap = ref face.glyph.bitmap
@@ -154,7 +154,7 @@ private func renderSquares(face: *Face, squares: [..] const ([4] s32), x, y: f64
 
     var contours: [2] s16 = [3, 7]
     discard expect face.loadChar('A')
-    face.glyph.outline.setView(ref points[0], ref tags[0], ref contours[0], 8, 2)
+    face.glyph.outline.setView(points, tags, contours)
     let measured = expect face.measureGlyphMsdf(8)
     Swag.require(measured.width == 0 and measured.rows == 0)
     discard expect face.renderGlyphMsdf(8)

@@ -32,6 +32,11 @@ internal struct Options
     forestFrames:   u32  = 24
     forestDensity:  f32  = 1
     forestProxies:  bool = true
+    crownPath:      String
+    horizon:        bool
+    horizonFine:    bool
+    horizonError:   f32  = 2
+    horizonDetail:  String
     meshBudgetMiB:  u32  = 128
     imageBudgetMiB: u32  = 16
     cook:           bool
@@ -431,7 +436,7 @@ func run(packPath, output: string, options: *const Options) fail
     var stream = WorldStreaming.create(ref renderer, ref world)
     let mount  = stream.mountPack(ref pack)
     stream.setGridOrigin({0, 0}, CellSize)
-    if options.wind
+    if options.wind and not options.horizon
     {
         world.setWind({velocity: {3, 0, 1.65}, gustSpeed: 2.6, gustPeriod: 2.8, gustWavelength: 23})
         for mesh in mount.meshCount
@@ -464,6 +469,12 @@ func run(packPath, output: string, options: *const Options) fail
                 world.setMeshWind(index, response)
             }
         }
+    }
+
+    if options.horizon
+    {
+        runHorizon(vulkan, ref renderer, ref world, target, ref stream, mount, packPath, output, options)
+        return
     }
 
     if options.forestSide
@@ -626,9 +637,14 @@ internal func reportFinish(vulkan: *VulkanDevice, renderer: *Renderer, motion: u
     Swag.require(args.count == 2, "Give the catalog and pack paths to cook, or the pack and image prefix to render")
     if options.cook
     {
-        if options.forestSide
+        if options.horizon
         {
-            expect cookForest(args[0], args[1], options.forestSide, options.forestDensity)
+            let glb = expect File.readAllBytes(args[0])
+            expect WorldPack.write(args[1], glb.toSlice())
+        }
+        else if options.forestSide
+        {
+            expect cookForest(args[0], args[1], options.forestSide, options.forestDensity, options.crownPath.toString())
         }
         else
         {

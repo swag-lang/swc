@@ -39,27 +39,23 @@ public struct Outline
 
     public readonly
     {
-        contourCount: s16                  // Number of closed contours.
-        pointCount:   s16                  // Total number of outline points.
-        points:       maybe [*] Vector     // Borrowed point array, or null when empty.
-        tags:         maybe [*] u8         // Borrowed point-tag array, or null when empty.
-        contours:     maybe [*] s16        // Borrowed inclusive contour-end indices.
-        flags:        s32                  // Reserved outline flags; currently zero.
+        points:   [..] Vector = []     // Borrowed points, none when empty.
+        tags:     [..] u8     = []     // Borrowed tag of each point.
+        contours: [..] s16    = []     // Borrowed inclusive end index of each closed contour.
+        flags:    s32                  // Reserved outline flags; currently zero.
     }
 }
 
 public impl Outline
 {
-    internal func borrowed(points: maybe [*] Vector, tags: maybe [*] u8, contours: maybe [*] s16, pointCount, contourCount: s16)->Outline
+    internal func borrowed(points: [..] Vector, tags: [..] u8, contours: [..] s16)->Outline
         where result from points or tags or contours
     {
         with var result: #returntype
         {
-            .points       = points
-            .tags         = tags
-            .contours     = contours
-            .pointCount   = pointCount
-            .contourCount = contourCount
+            .points   = points
+            .tags     = tags
+            .contours = contours
         }
 
         return result
@@ -67,20 +63,18 @@ public impl Outline
 
     internal mtd reset()
     {
-        Swag.init(me, 1)
+        .setView([], [], [])
     }
 
-    internal mtd setView(points: maybe [*] Vector, tags: maybe [*] u8, contours: maybe [*] s16, pointCount, contourCount: s16)
+    internal mtd setView(points: [..] Vector, tags: [..] u8, contours: [..] s16)
         where .contours keeps contours
         where .points keeps points
         where .tags keeps tags
     {
-        .points       = points
-        .tags         = tags
-        .contours     = contours
-        .pointCount   = pointCount
-        .contourCount = contourCount
-        .flags        = 0
+        .points   = points
+        .tags     = tags
+        .contours = contours
+        .flags    = 0
     }
 
     // Returns the control box of the outline's stored points.
@@ -104,16 +98,10 @@ public impl Outline
     // Translates every point by a 26.6 fixed-point offset.
     mtd translate(xOffset, yOffset: s32)
     {
-        if .pointCount <= 0
+        for ref point in .points
         {
-            return
-        }
-
-        let points = unwrap .points
-        for index in cast(u32, .pointCount)
-        {
-            points[index].x += xOffset
-            points[index].y += yOffset
+            point.x += xOffset
+            point.y += yOffset
         }
     }
 
@@ -123,17 +111,11 @@ public impl Outline
     // [[TrueType.Outline.translate]] separately when required.
     mtd transform(matrix: Matrix)
     {
-        if .pointCount <= 0
+        for ref point in .points
         {
-            return
-        }
-
-        let points = unwrap .points
-        for index in cast(u32, .pointCount)
-        {
-            let pt = points[index]
-            points[index].x = roundDiv(cast(s64, pt.x) * matrix.xx + cast(s64, pt.y) * matrix.xy, 65536)
-            points[index].y = roundDiv(cast(s64, pt.x) * matrix.yx + cast(s64, pt.y) * matrix.yy, 65536)
+            let pt = deref point
+            point.x = roundDiv(cast(s64, pt.x) * matrix.xx + cast(s64, pt.y) * matrix.xy, 65536)
+            point.y = roundDiv(cast(s64, pt.x) * matrix.yx + cast(s64, pt.y) * matrix.yy, 65536)
         }
     }
 
@@ -143,7 +125,7 @@ public impl Outline
     // counters; load the glyph again to recover its original shape.
     mtd embolden(strength: s32) fail
     {
-        if .pointCount <= 0 or .contourCount <= 0 or not strength
+        if not .points.count or not .contours.count or not strength
         {
             return
         }
@@ -161,15 +143,12 @@ public impl Outline
         // double the visual weight for the same nominal value.
         let perSide = cast(f64, strength) * 0.5
 
-        var start    = 0_u32
-        let points   = unwrap .points
-        let contours = unwrap .contours
-        for index in cast(u32, .contourCount)
+        var start = 0_u32
+        for contour in .contours
         {
-            let endIdx = cast(u32, contours[index])
-            let slice  = Swag.makeSlice(points + start, endIdx - start + 1)
-            applyEmboldenToContour(slice, perSide, ccw)
-            start = endIdx + 1
+            let stop = cast(u32, contour) + 1
+            applyEmboldenToContour(.points[start until stop], perSide, ccw)
+            start = stop
         }
     }
 
@@ -178,6 +157,27 @@ public impl Outline
     // Quadratic TrueType segments become `ConicTo` commands. The returned array
     // remains valid independently of the face's reusable glyph slot.
     mtd const decompose()->Array!{OutlineCommand} => buildOutlineCommands(me)
+}
+
+// Returns the coordinates of the points, `x` then `y`, for a loop that works on several of them at once.
+#[Swag.Inline]
+func coordinatesOf(points: [..] Vector)->[..] s32
+    where result from points
+{
+    #[Swag.Trusted("A Vector is two s32 without padding, and any bits are valid for both")]
+    {
+        return Swag.makeSlice(cast([*] s32, points.buffer), points.count * 2)
+    }
+}
+
+#[Swag.Inline]
+func coordinatesOf(points: [..] const Vector)->[..] const s32
+    where result from points
+{
+    #[Swag.Trusted("A Vector is two s32 without padding")]
+    {
+        return Swag.makeSlice(cast([*] const s32, points.buffer), points.count * 2)
+    }
 }
 
 func midpoint(a, b: Vector)->Vector
@@ -198,18 +198,17 @@ func buildOutlineCommandsInto(outline: *const Outline, commands: *Array!{Outline
     where ends commands
 {
     commands.clear()
-    if outline.contourCount <= 0 or outline.pointCount <= 0
+    if not outline.contours.count or not outline.points.count
     {
         return
     }
 
     var contourStart = 0_u32
-    let points       = cast([*] const Vector, unwrap outline.points)
-    let tags         = cast([*] const u8, unwrap outline.tags)
-    let contours     = cast([*] const s16, unwrap outline.contours)
-    for index in cast(u32, outline.contourCount)
+    let points: [..] const Vector = outline.points
+    let tags:   [..] const u8     = outline.tags
+    for contour in outline.contours
     {
-        let contourEnd = cast(u32, contours[index])
+        let contourEnd = cast(u32, contour)
         let first      = points[contourStart]
         let last       = points[contourEnd]
         let firstOn    = isOnCurve(tags[contourStart])
@@ -410,21 +409,18 @@ func contourSignedArea(points: [..] const Vector)->f64
 // the net filled area (outer minus holes).
 func totalOutlineSignedArea(outline: *const Outline)->f64
 {
-    if outline.pointCount <= 0 or outline.contourCount <= 0
+    if not outline.points.count
     {
         return 0
     }
 
-    var total    = 0.0_f64
-    var start    = 0_u32
-    let points   = cast([*] const Vector, unwrap outline.points)
-    let contours = cast([*] const s16, unwrap outline.contours)
-    for index in cast(u32, outline.contourCount)
+    var total = 0.0_f64
+    var start = 0_u32
+    for contour in outline.contours
     {
-        let endIdx = cast(u32, contours[index])
-        let slice  = Swag.makeSlice(points + start, endIdx - start + 1)
-        total += contourSignedArea(slice)
-        start = endIdx + 1
+        let stop = cast(u32, contour) + 1
+        total += contourSignedArea(outline.points[start until stop])
+        start = stop
     }
 
     return total

@@ -21,17 +21,16 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
         let slot    = ref face.glyph
         let outline = ref slot.outline
         Swag.require(slot.advance.x == cast(s32, reference.advance) * 64)
-        Swag.require(outline.pointCount == reference.points and outline.contourCount == reference.contours)
+        Swag.require(outline.points.count == cast(u64, reference.points) and outline.contours.count == cast(u64, reference.contours))
         if not reference.points
         {
             continue
         }
 
-        let count = cast(u64, outline.pointCount)
         var checksum: Hash.Crc32
-        checksum.update(Swag.makeSlice(cast([*] const u8, unwrap outline.points), count * #sizeof(Vector)))
-        checksum.update(Swag.makeSlice(unwrap outline.tags, count))
-        checksum.update(Swag.makeSlice(cast([*] const u8, unwrap outline.contours), cast(u64, outline.contourCount) * #sizeof(s16)))
+        checksum.update(Slice.asBytes(coordinatesOf(outline.points)))
+        checksum.update(outline.tags)
+        checksum.update(Slice.asBytes(outline.contours))
         Swag.require(checksum.value() == reference.checksum)
     }
 }

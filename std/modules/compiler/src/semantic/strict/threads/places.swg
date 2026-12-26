@@ -100,7 +100,17 @@ impl ThreadPlaces
         .firsts.resize(code.slots.count)
         for ref inst, i in code.code where inst.dst != NoValue and inst.op != .Branch
         {
+            // A condition that gives a structure names the same variable in both its branches.
             let known = .defined.opIndexPtr(inst.dst)
+            if inst.op == .SlotAddress and deref known != 0 and deref known != Many
+            {
+                let other = ref code.code[deref known - 1]
+                if other.op == .SlotAddress and other.a == inst.a and other.imm == inst.imm
+                {
+                    continue
+                }
+            }
+
             deref known = deref known != 0 or inst.dst < code.paramCount ? Many : cast(u32, i) + 1
         }
 

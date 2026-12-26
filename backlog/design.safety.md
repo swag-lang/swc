@@ -426,6 +426,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: causes 1 and 2 are one question, since a list that grows ends its block and not the objects that its elements own. Compare a word for
   it, `ends` for the block only, and nothing written, on the same dialogs and tab. A new word is a decision of the owner of the language.
 - Related: design.safety.003, design.safety.007
+- Problem: a function can give an address that it received to an allocator, by a request, and say nothing: `tests/strict/open/memory.raw_release.swg`.
 
 ### design.safety.005 — Check tasks, locks and waits in strict sources
 
@@ -449,8 +450,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   type does not say what it writes.
 - Evidence: an atomic field stays usable while a task has its object, unless the task writes something in the object without an
   atomic operation: the checker does not know then which field.
-- Evidence: the end of an `Own!{T}` counts for the locks that the end of a `T` takes. The rest of an object that only starts with a `T`
-  is not seen.
+- Evidence: the end of an `Own!{T}` counts for the locks that the end of a `T` takes. An object that only starts with a `T`, and whose end takes a
+  lock or waits when the one of `T` does not, is refused where the owner takes it (`threads.drops_hidden.swg`).
+- Evidence: `never locks` beside `drops T` leaves out the end of `T` (`threads.drops_lock.swg`). Limit: no clause says that a function copies a
+  `T`. A container that `never locks` is so refused in the instance of a type whose `opPostCopy` takes a lock. Question: a clause
+  `copies T`, or nothing until such a type exists?
+- Evidence: a task that has a list of views uses what they show, as the elements of `Array!{[..] u32}` (`threads.list_views.swg`). The list of
+  `tests/strict/support/core.swg` does not say that `add` keeps its value, as the one of `core` does, so that `tests/strict/open/threads.list_borrows.swg`
+  still passes. With this clause, three right cases of the memory are refused: `memory.made_after.swg`, `memory.own_view.swg` and `memory.self_view.swg`.
 - Evidence: `Mutex.waitUntil(condition, milliseconds)` is in the runtime. The condition is written in the call, and only reads what the
   lock guards. The limit is a number: only the constant `Swag.InfiniteWait` is refused for `Condition.waitFor`.
 - Evidence: `waitUntil` looks again after 1 to 8 milliseconds, and nothing wakes it. 100 threads that wait for 10 seconds take 0.7 seconds of
@@ -592,18 +599,74 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a turn can put its part of several slices in a structure and give it to a function (`threads.parts_in_struct.swg`).
 - Decided: the segments of `jpg` (`sequentialsegments`) copy an encoder to give it another output, and would need to say that a function
   writes nothing behind one of its parameters. There is no word for one loop: it stays refused.
-- Limit: 14 loops of `rendercpu.swg` give the renderer to all the bands, and each band keeps its rows with numbers. The renderer has to be
-  cut in what a band reads and a target for each band, which is a change of the whole file.
+- Decided: `rendercpu.swg` is cut in what a band reads and one target for each band, and one loop, `TargetPlanes.drawParts`, runs all the
+  bands. The checker accepts this loop. The call that gives it the planes of the target stays refused, since fields of one structure count
+  as the same storage: it needs a trusted block when this source becomes strict, in step 5.
+- Evidence: `tiles.runs(count)` cuts tiles in ranges, for a turn or a task that keeps a scratch from one tile to the next
+  (`threads.tile_runs.swg`). The compressed tiles of the DNG and Sony sensors use it. The blocks of TIFF use it with the fifth argument of
+  `Swag.tilesOf`: their rows are stored from the bottom, so that the first row of tiles is the shorter one. The checksums of the 419 cases of
+  `pixel` are the same, and so are the instructions, but for 370 more in each TIFF.
+- Evidence: a structure that holds a lane, and is given to a function while a task has another lane, was refused, because the test of
+  borrows that some configurations add receives its address. `threads.lanes.swg` has the case.
+- Evidence: `Swag.rectsOf(values, stride, rects)` gives rectangles from a table that comes from a file (`threads.rects.swg`). It copies the
+  table, and fails with `Swag.PartsMeet` when a rectangle leaves the rows or meets another one, as `Swag.Partition.from` does now when an
+  index comes twice. One sweep finds it, in n log n, with sums that cannot wrap. The tiles of Panasonic C8 and of the DNG previews, and
+  the restart intervals and the rows of JPEG, use it: a damaged file gives the error of its format. The three form one type, and not one
+  for the grids with uneven steps and one for the rows of uneven height.
+- Limit: `rectsOf` was read against these loops, and does not fit them. `exr` 1805 cuts its chunks in batches with uneven ends, by their
+  packed size. `exr/channels` 379 and `jxr/low` 878 write several planes for each chunk or tile, so a number of splitters that is not known.
+  `exr/deep` 582 has pixels with any number of samples. The code blocks of `jp2` are rectangles, but a lane takes the next one when it is
+  free: more runs than lanes could do the same, to be measured.
+- Evidence: a turn could take a tile of a run, or a row of a tile, that another turn has, and give it to a function: the write was not seen
+  (`threads.tile_runs.swg`, `threads.tiles.swg`).
+- Evidence: a structure that a condition gives, as `isFirst ? tiles[0] : tiles[index]`, was not followed, and two turns could write one
+  tile (`threads.tiles.swg`). The same variable is named in both branches, and a pointer that can lead to several variables is followed now.
+- Evidence: the first argument of a call that returns a structure is the place of the result. `Task.take` and `Channel.receive` were followed by
+  this place, so that a wait under a lock was accepted, and what the task had was refused after its end (`threads.taken_result.swg`).
+- For design.safety.004: a structure with an `opDrop` was trusted to own all that it shows (`isView` of `signature.swg`). When it also borrows a
+  slice, two tasks could write this slice, one through the structure and one through the slice. `Swag.Rects` keeps its table in a type of
+  its own, and is a view.
+- Evidence: `Threading.Wavefront` of `core` runs the cells of a grid, each one after its left neighbor and after the one above its right
+  neighbor, and gives each cell its area of a buffer, which goes over the cells before it. The loop filter of `vp9` uses it: the 30 streams of
+  the tests give the same pictures with 1 and 4 workers, for 0.05% more instructions on the whole decoding. A test marks each area
+  while others run, with random delays: a wait that is one cell too short makes it fail. Next: the same filter of `h264`, and the slabs
+  of `lossless.rows` of `webp`.
+- Question for the owner: how does a signature say that a function calls a closure from several tasks at the same time?
+  - Today: `where lends work` says that a task runs the closure, and not that several do. `sum += 1` in the closure is right with one task and a
+    race with two. `Wavefront.run(lanes, work: func||(*const WaveCell)) where lends work` is the real case: the caller gives one closure, and each lane
+    calls it for its own cells.
+  - What a strict caller sees until then: a function that is not strict and says `lends` of a closure is taken for one that runs it in several tasks.
+    A closure that writes something captured is refused outside of a trusted block, and one that only reads is accepted
+    (`threads.many_tasks.swg`). Two limits stay: right calls of a function with one task are refused too, and a function that is not strict and has no
+    clause at all is believed, as for every other clause.
+  - Spelling 1: `where lends work to many`. It continues the clause that is there, and stands with the others. It is the proposal.
+  - Spelling 2: `work: shared func||(...)`, on the parameter. It is seen first, but it is a new kind of mark in the type of a parameter.
+  - Spelling 3: `#[Swag.ManyTasks] work: func||(...)`. It needs no syntax, but the promises on tasks are clauses everywhere else.
+  - With any of them the closure is checked as the body of a `parallel for`: it writes only atomic or guarded values, or its own part. A number that it
+    receives is not a part, since nothing proves that two calls get two numbers. A type that only its module makes, as `WaveCell`, can be one.
+    A strict function can then share the closure between its tasks, which is refused today.
+  - Who would write it in `std`: four functions, `Wavefront.run`, `forEachIndex` and `forEachGroup` of the compiler, and `runPieces` of
+    `fbx/numbers.swg`. The last three have no clause yet, and need one before a strict source calls them.
+  - A private function needs no clause: `runDeepBatches` of `exr/deep.swg` and `runPieces` of `mikktspace.swg`. The checker already follows a closure
+    parameter through the bodies of a file, and can note that a task or a turn of a loop calls it.
+  - The area of a cell of `Wavefront` can also be kept after its cell, which nothing says yet.
+- Decided: no queue of elements in the runtime. Only `encodeTiles` of `jp2writer.swg` could use one, and a `parallel for` over a batch gives
+  its turns one by one already. It does so now: the bytes are the same, and the peak memory of a picture of 6,000 by 4,100 pixels is
+  the same or lower with 8 tiles at the same time instead of 4 (between 469 and 535 MB before and after). `jp2.swg` takes jobs that it only reads, and its problem is the rectangles that they write.
 - Limit: these loops get their places from the bytes of the file, so that only a test of the program knows that they are apart: the
-  chunks of `exr` (3), and the restart rows of `jpg/parallel.swg`.
+  chunks of `exr` (3).
 - Decided: what is left in `av1/decoder`, `vp9/decoder`, `jpg/scans` and `hevc/stream` (the lanes of pictures) becomes trusted when these
   sources become strict, in step 5: one function for each, with its reason.
-- Limit: these tasks write rectangles in many ranges, and need decoders that write a `Swag.Tile` row by row: `fits/tiles`, `tiff`,
-  `dnglinear`, `dnglosslessblocks`, `sonysensor`, `panasonicc8` and `jxr/low` (2).
+- Limit: `fits/tiles` and `jxr/low` (2) write rectangles in many ranges, and need decoders that write a `Swag.Tile` row by row.
 - Limit: these tasks take their work from an atomic counter, or wait for the row above: `jpg/scans`, `lossless.rows` of `webp`,
-  `jp2writer`, the tiles of `av1` and `vp9`, the loop filters of `h264`, `hevc` and `vp9`, and the lanes of pictures of `hevc/stream`.
+  the tiles of `av1` and `vp9`, the loop filters of `h264` and `vp9`, and the lanes of pictures of `hevc/stream`.
+- Limit: the edge filters of `hevc` (`filterEdges`) and of `av1` (`deblockEdges`) read a state that leads to the picture that they write, so
+  that parts of this picture are refused. Views taken from two fields are apart once the pointers of these structures say who
+  owns what they show, so this waits for the marks of `video`, in step 5. The parts are known: in `hevc`, horizontal edges are 8 rows apart and
+  change 4 rows above, so that parts of rows start 4 rows higher. In `av1`, edges 4 rows apart cross any cut between rows, so that the edges
+  between rows need parts of columns.
 - Limit: these write several storages or both ends of one: `jxl/filter`, `nikonhe`, `webp/lossless` and `textureblocks` (decode).
-- Limit: these tasks share one object and keep to their rows with numbers: the filters of `av1` (3) and the two passes of the lossy encoder
+- Limit: these tasks share one object and keep to their rows with numbers: the two passes of the lossy encoder
   of `h264`, whose slices also read each other's rows, the bands of `svg/scanfill` (2), and the tiles of `svg/parse` (2).
 - Limit: the slices of the exact encoder of `h264` have their scratch in the encoder that they all read.
 - Limit: `HdrPlanar.convertToPlanes` has public raw pointers without lengths.
@@ -619,6 +682,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   structs, the code and the data.
 - Next: `resolveEnds` (`strict/values/end.swg`) and `endOf` still resolve the end of types that nothing ends, which adds at most 20 types
   to `gui` and 2 to `clock.swgs`. Once they only read what is known, the assert also takes the types and their fields.
+- Decided: an allocator only takes locks of the level "Swag", the one of the runtime, and nothing is taken under such a lock
+  (`threads.allocator_lock.swg`, `driver.strictallocator.swg`). A request had the level of the locks of each allocator of the program. So a
+  function of `core` that never locks was refused as soon as the workspace had `heldmemory.swg` of the compiler, and accepted alone.
+- Limit: an allocator of a source that is not strict answers for itself. `swc audit` lists them.
+- For step 3: these locks of the runtime do not fit, because something else runs under them. `TaskGroup.failureLock` and `ParallelFailure.mutex` cover
+  the copy of an error, which allocates and runs its `opPostCopy`: the copy can be made before the lock. `Once.lock` covers the closure
+  that makes the value, and has its own level for that. `waitUntilWork` calls its condition under the lock of the scheduler.
+- For step 3: these locks of the runtime are taken one under the other, and need an order of levels there: the diagnostic lock of the allocator, then the
+  one of its segments or of its lists of blocks, then the one of the arenas. The one of the scheduler comes before those of its lists of
+  tasks. The one of the debug symbols comes before the one of their files on Linux.
 - Limit: `Condition.wait` without a limit in `thread.linux.swg`, `process.reaper` and `taskgraph.swg` is trusted code of step 3.
 - Next: `wait`, `waitFor`, `join` and `run` of `Core.TaskGraph` get `where waits` in step 3. The compiler that `swc-base.json` starts from
   refuses this clause alone, and `core` has to be read by it. Their bodies tell it to a strict caller meanwhile.

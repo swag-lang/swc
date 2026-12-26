@@ -1166,7 +1166,7 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     let image    = Image.create(3, 2, .BGRA8, Samples)
     let x        = cast(Math.Simd.F32x4, [-0.5_f32, 0.375, 1.5, 2.5])
     let y        = cast(Math.Simd.F32x4, [0.25_f32, 0.875, 0.0, 1.5])
-    let actual   = cast #bit(Math.Simd.U32x4, RenderCpu.sampleBilinearTexels4(ref image, x, y))
+    let actual   = cast #bit(Math.Simd.U32x4, RasterState.sampleBilinearTexels4(ref image, x, y))
     let expected = cast(Math.Simd.U32x4, [0x2E201008, 0x2E311F26, 0xB63A4985, 0xCD6D4EDC])
     Swag.require(Math.Simd.allTrue(actual == expected))
 }

@@ -101,6 +101,7 @@ struct MaterialRecord
     maps:                [TextureSlotCount] MaterialMap     // Set by the renderer from the textures it uploaded.
     terrainLayers:       [4] u32                            // Material indices plus one. Zero terminates the palette.
     terrainParameters:   Vector4                            // Height blending strength in X.
+    iris:                Vector4                            // Inverse radius, axial center and limbus in radii, caustic weight.
 }
 
 #assert(#sizeof(MaterialRecord) % 16 == 0)
@@ -148,6 +149,17 @@ impl MaterialRecord
             // The shader reads an infinite distance as zero: no attenuation.
             let distance = .volume.attenuationDistance
             result.volume = {.volume.thickness, distance < Swag.F32.Inf ? distance : 0, .dispersion, .volume.refractionPlane ? 1 : 0}
+
+            // The forward specular permutation also hosts the matte receiver behind a cornea.
+            // Its other lobes belong to the separate cornea mesh.
+            let iris = .iris
+            if iris.isPresent() and .alphaMode == .Opaque and .metallic == 0 and .specular.factor == 0 and
+               .transmission == 0 and .clearcoat.factor == 0 and .sheen.color == Vector3.Zero and
+               .diffuseTransmission.factor == 0 and .subsurface.factor == 0 and .iridescence.factor == 0 and not .fiber.enabled
+            {
+                let inverse = 1 / iris.corneaRadius
+                result.iris = {inverse, iris.corneaCenterZ * inverse, iris.apertureRadius * inverse, Math.saturate(iris.caustic)}
+            }
         }
 
         for reference, slot in material.textures

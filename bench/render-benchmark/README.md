@@ -587,6 +587,12 @@ Without a GPU, Prism's Vulkan runs on lavapipe and WebGL on SwiftShader: such ti
 on the same machine and say nothing about real hardware. Each frame time includes reading the
 image back to the CPU.
 
+## Terrain fixtures
+
+The [terrain fixtures](terrain/README.md) render a streamed alpine basin and an incised plateau
+from wide and close cameras. The driver cooks the four regions of each landscape locally and
+checks terrain, texture and traced-proxy residency before capture.
+
 ## Global-illumination fixtures
 
 The Sample Viewer lights with an environment map and nothing else: it has no shadows of the sky and

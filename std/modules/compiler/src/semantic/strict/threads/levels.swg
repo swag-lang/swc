@@ -36,6 +36,7 @@ struct ThreadLevels
         ofUse:   HashTable!{u32, u32}        // Level that each use of `Swag.Level` gives, by its number
         locks:   HashTable!{u32, NameId}     // Lock that each use of `Swag.GuardedBy` names, by its number
         reached: Array!{bool}                // Whether a module imports another one, itself or through others
+        shared:  NameId                      // `Swag`, the level of the locks of the runtime
         count:   u32     // Number of modules
     }
 }
@@ -56,6 +57,7 @@ impl ThreadLevels
 
         .items.add({module: NoModule})
         .items.add({module: RuntimeModule})
+        .shared = program.names.intern("Swag")
         let level = program.names.intern("Level")
         let order = program.names.intern("LevelOrder")
         let guard = program.names.intern("GuardedBy")
@@ -106,6 +108,15 @@ impl ThreadLevels
         return NoLevel
     }
 
+    // Returns the level that some attributes give to a channel or to an executor, or `NoLevel`.
+    //
+    // It is not the one of the runtime: only a lock always ends without anything else.
+    mtd const statedForWait(program: *const Program, uses: u32)->u32
+    {
+        let level = .statedIn(program, uses)
+        return level == .bottomOf(RuntimeModule) ? NoLevel : level
+    }
+
     // Returns the name of the lock that guards a variable with these attributes, or zero.
     mtd const guardOf(program: *const Program, uses: u32)->NameId
     {
@@ -152,6 +163,11 @@ impl ThreadLevels
     // It is one of the module, else one of what it imports, else the name of a module, for all of its locks.
     mtd const find(program: *const Program, module: u32, name: NameId)->u32
     {
+        if name == .shared
+        {
+            return .bottomOf(RuntimeModule)
+        }
+
         var result = NoLevel
         for ref item, i in .items where item.name == name and item.module == module
         {
@@ -306,6 +322,12 @@ impl ThreadLevels
                 continue
             }
 
+            if name == .shared
+            {
+                program.report(use.unit, .StrictErrLockOrder, use.item, {"left", program.names.get(name)})
+                continue
+            }
+
             let level = .items.opIndexPtr(.numberOf(module, name) - FirstLevel)
             if level.rank != 0
             {
@@ -317,8 +339,15 @@ impl ThreadLevels
     }
 
     // Returns the number of a level, which is added the first time.
+    //
+    // A lock can have the level of the runtime, above all the others: nothing can be taken under it, not even memory.
     private mtd numberOf(module: u32, name: NameId)->u32
     {
+        if name == .shared
+        {
+            return .bottomOf(RuntimeModule)
+        }
+
         for ref item, i in .items where item.module == module and item.name == name
         {
             return FirstLevel + cast(u32, i)

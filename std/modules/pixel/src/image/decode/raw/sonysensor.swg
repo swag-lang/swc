@@ -370,17 +370,14 @@ private func unpackSonyRow(source: [*] const u8, target: [*] u16, width: u64, cu
     }
 }
 
-private func unpackSonyTileRange(bytes: [..] const u8, layout: *const SonySensorLayout, target: [*] u16, first, last: u32) fail
+private func unpackSonyTileRun(bytes: [..] const u8, layout: *const SonySensorLayout, run: Swag.TileRun!{u16}) fail
 {
     let tiles = ref layout.tiles
-    for index in first until last
+    for index in run.count()
     {
-        let range    = tiles.ranges[index]
-        let row      = index / tiles.tilesAcross * tiles.rows
-        let col      = index % tiles.tilesAcross * tiles.tileWidth
-        let source   = bytes[range.offset until range.offset + range.length]
-        let position = cast(u64, row) * layout.width + col
-        try decodeSonyLosslessTile(target + position, source, layout.width, layout.bits, tiles.tileWidth, tiles.rows)
+        let range  = tiles.ranges[run.first() + index]
+        let source = bytes[range.offset until range.offset + range.length]
+        try decodeSonyLosslessTile(run[index][0].buffer, source, layout.width, layout.bits, tiles.tileWidth, tiles.rows)
     }
 }
 
@@ -391,21 +388,22 @@ private func unpackSonyTiles(bytes: [..] const u8, layout: *const SonySensorLayo
     let count   = cast(u32, layout.tiles.ranges.count)
     let samples = cast(u64, layout.width) * layout.height
     let workers = Math.min(count, Math.min(MaxWorkers, Swag.workerCount()))
+    let tiles   = Swag.tilesOf(Swag.makeSlice(target, samples), layout.width, layout.tiles.tileWidth, layout.tiles.rows)
     if workers < 2 or samples < MinParallelSamples
     {
-        try unpackSonyTileRange(bytes, layout, target, 0, count)
+        try unpackSonyTileRun(bytes, layout, tiles.runs(1)[0])
         return
     }
 
     // Each tile resets JPEG prediction and writes a disjoint region of the output mosaic.
+    var runs = tiles.runs(workers)
     var tasks: Swag.TaskGroup
-    for lane in workers
+    for runs.count()
     {
-        let first = lane * count / workers
-        let last  = (lane + 1) * count / workers
-        tasks.spawn(func|bytes, layout, target, first, last|() fail
+        let run = runs.take()
+        tasks.spawn(func|const bytes, layout, run|() fail
         {
-            try unpackSonyTileRange(bytes, layout, target, first, last)
+            try unpackSonyTileRun(bytes, layout, run)
         })
     }
 

@@ -11,7 +11,7 @@ func writesTheParts(pixels: [..] u32)
 
 func writesThePartition(order: [..] const u64)
 {
-    var parts = Swag.Partition.from(order)
+    var parts = expect Swag.Partition.from(order)
     parts.count = 100     // swc-expected-error {{sema_err_not_value_expr}}
 }
 

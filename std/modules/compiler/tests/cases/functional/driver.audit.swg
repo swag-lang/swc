@@ -18,6 +18,7 @@ using Core
             name:   string
             pair:   struct { left: *Node; right: u32 }
         }
+        impl Swag.IAllocator for Both { }
         impl Node { mtd clear() where ends .next where never allocates { .next = null } }
 
         """)
@@ -29,6 +30,9 @@ using Core
             #[Trusted("Short name")] { }
             #[Swag.Safety(.All, false)] { let local: maybe *u8 = null; discard local }
         }
+        struct Pool { }
+        impl Swag.IAllocator for Pool { }
+        impl IWriter for Pool { }
 
         """)
     work.require("audit -f a.swg -f b.swg",
@@ -36,6 +40,7 @@ using Core
                      syntax ok: 2 files
                      trusted block: b.swg:1:3: "Nothing else has it"
                      trusted block: b.swg:5:7: "Short name"
+                     unchecked allocator: b.swg:9:1: Pool
                      audit ok: 2 files, 1 strict, 2 trusted blocks, 2 clauses, 2 marked fields, 4 unmarked pointer fields
                      command ok: audit 2 files
                      exit 0

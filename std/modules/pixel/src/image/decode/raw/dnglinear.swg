@@ -358,37 +358,61 @@ private impl DngLinearPreview
         return .toSrgb.apply(rgb[0], rgb[1], rgb[2])
     }
 
-    mtd const renderTiles(bytes: [..] const u8, image: *Image, xAxis, yAxis: [..] const DngLinearAxisSample, start, end: u32) fail
+    // Returns the bytes of the image that each tile fills. The picture is stored from the bottom, and a reduced one can skip a tile.
+    mtd const tilePlaces(axes: *const DngLinearAxes)->Array!{Swag.Rect2}
     {
+        let tileWidth  = .blocks.tileWidth
+        let tileHeight = .blocks.rows
+        let height     = cast(u32, axes.y.count)
+        var result: #returntype
+        result.reserve(.blocks.ranges.count)
+        for index in cast(u32, .blocks.ranges.count)
+        {
+            let left        = index % .blocks.tilesAcross * tileWidth
+            let top         = index / .blocks.tilesAcross * tileHeight
+            let firstColumn = firstLinearAxisSample(axes.x, left)
+            let endColumn   = firstLinearAxisSample(axes.x, left + tileWidth)
+            let firstRow    = firstLinearAxisSample(axes.y, top)
+            let endRow      = firstLinearAxisSample(axes.y, top + tileHeight)
+            result.add({firstColumn * 3, height - endRow, (endColumn - firstColumn) * 3, endRow - firstRow})
+        }
+
+        return #move result
+    }
+
+    mtd const renderTiles(bytes: [..] const u8, run: Swag.RectRun!{u8}, axes: *const DngLinearAxes) fail
+    {
+        let xAxis       = axes.x
+        let yAxis       = axes.y
         let tileWidth   = .blocks.tileWidth
         let tileHeight  = .blocks.rows
-        let stride      = cast(u64, image.rowStride)
-        let pixels      = image.pixels.storage()
         let tileSamples = cast(u64, tileWidth) * tileHeight * 3
         var tile: Array!{u16}
         tile.reserve(tileSamples)
         tile.count = tileSamples
         let samples = tile.toSlice()
-        for index in start until end
+        for turn in run.count()
         {
-            let left        = index % .blocks.tilesAcross * tileWidth
-            let top         = index / .blocks.tilesAcross * tileHeight
-            let firstColumn = firstLinearAxisSample(xAxis, left)
-            let endColumn   = firstLinearAxisSample(xAxis, left + tileWidth)
-            let firstRow    = firstLinearAxisSample(yAxis, top)
-            let endRow      = firstLinearAxisSample(yAxis, top + tileHeight)
-            if firstColumn == endColumn or firstRow == endRow
+            let output = run[turn]
+            if not output.count()
             {
                 continue
             }
 
+            let index       = cast(u32, run.first() + turn)
+            let left        = index % .blocks.tilesAcross * tileWidth
+            let top         = index / .blocks.tilesAcross * tileHeight
+            let firstColumn = firstLinearAxisSample(xAxis, left)
+            let endColumn   = firstColumn + cast(u32, output.width() / 3)
+            let firstRow    = firstLinearAxisSample(yAxis, top)
+            let endRow      = firstRow + cast(u32, output.count())
             let range = .blocks.ranges[index]
             try decodeDngLosslessJpegRgbInto(samples, bytes[range.offset until range.offset + range.length], 12, tileWidth, tileHeight)
             for row in firstRow until endRow
             {
                 try Jpg.checkDecodeCancellation()
                 let y      = ref yAxis[row]
-                var target = pixels + (yAxis.count - 1 - row) * stride + cast(u64, firstColumn) * 3
+                var target = output[endRow - 1 - row].buffer
                 let source = samples.buffer + cast(u64, y.pixel - top) * tileWidth * 3
                 for column in firstColumn until endColumn
                 {
@@ -434,7 +458,6 @@ internal func decodeDngLinearPreview(bytes: [..] const u8, candidate: *const Dng
     }
 
     result.allocPixels()
-    let image   = ref result
     let gain    = ref candidate.gain
     let columns = prepareLinearAxis(candidate.width, cast(u32, width), step, gain.columns, gain.entries, gain.stepX, gain.originX)
     let rows    = prepareLinearAxis(candidate.height, cast(u32, height), step, gain.rows, gain.entries * gain.columns, gain.stepY, gain.originY)
@@ -446,19 +469,28 @@ internal func decodeDngLinearPreview(bytes: [..] const u8, candidate: *const Dng
         lanes = Math.max(1_u32, Math.min(count, Swag.workerCount(), 4_u32, cast(u32, scratch / tileBytes)))
     }
 
-    var group: Swag.TaskGroup
-    for lane in 1 until lanes
+    let places = candidate.tilePlaces(ref axes)
+    let rects  = try placeRects(result.pixels.toSlice(), cast(u64, result.rowStride), places.toSlice(), "DNG LinearRaw tiles exceed the image or meet")
+
+    if not rects.count()
     {
-        let start = count * lane / lanes
-        let end   = count * (lane + 1) / lanes
-        group.spawn(func|candidate, bytes, image, ref axes, start, end|() fail
+        return result
+    }
+
+    var runs = rects.runs(lanes)
+    let own  = runs.take()
+    var group: Swag.TaskGroup
+    for 1 until runs.count()
+    {
+        let run = runs.take()
+        group.spawn(func|candidate, const bytes, run, ref axes|() fail
         {
-            try candidate.renderTiles(bytes, image, axes.x, axes.y, start, end)
+            try candidate.renderTiles(bytes, run, ref axes)
         })
     }
 
     var renderError: Swag.Error
-    catch { try candidate.renderTiles(bytes, image, axes.x, axes.y, 0, count / lanes) } into renderError
+    catch { try candidate.renderTiles(bytes, own, ref axes) } into renderError
     {
         group.cancel()
         try renderError.raise()

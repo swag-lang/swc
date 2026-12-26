@@ -32,11 +32,15 @@ struct TweakFile
 {
     public
     {
-        folders:  Array!{Folder}     // Registered struct instances, in registration order
-        assigned: Array!{*void}      // Address of every value a parsed line assigned, once each, `$` copies included
+        folders:  Array!{Folder}      // Registered struct instances, in registration order
+        assigned: HashSet!{*void}     // Address of every value a parsed line assigned, `$` copies included
     }
 
-    private texts: ConcatBuffer     // Storage of the text that `string` fields view.
+    private
+    {
+        texts:    ConcatBuffer     // Storage of the text that `string` fields view.
+        expected: u64     // Index of the field after the last one found: most texts keep the order of the struct.
+    }
 }
 
 // One value of a folder, located by name.
@@ -73,8 +77,32 @@ impl TweakFile
         return str[until count]
     }
 
+    // Finds a field of a folder, from the one after the last found.
+    private mtd findField(type: typeinfo, name: string)->maybe *const TypeField
+    {
+        let fields = (assume cast(*const TypeInfoStruct, type)).fields
+        if fields == null
+        {
+            return null
+        }
+
+        if .expected >= fields.count or not fields[.expected].hasName(name)
+        {
+            let field = Reflection.findField(type, name)
+            if field == null
+            {
+                return null
+            }
+
+            .expected = (cast(u64, field) - cast(u64, ref fields[0])) / #sizeof(TypeField)
+        }
+
+        .expected += 1
+        return ref fields[.expected - 1]
+    }
+
     // Resolves `name` against `type`, one segment per '.'.
-    private func resolveName(type: typeinfo, name: string)->FieldPath
+    private mtd resolveName(type: typeinfo, name: string)->FieldPath
     {
         var result: #returntype
         var current = type
@@ -84,7 +112,7 @@ impl TweakFile
         {
             let dot     = Slice.findLinear(rest, '.'_u8)
             let segment = dot == Swag.U64.Max ? rest.count : dot
-            let field   = Reflection.findField(current, rest[until segment])
+            let field   = current == type ? .findField(type, rest[until segment]) : Reflection.findField(current, rest[until segment])
             if not field
             {
                 return {}
@@ -270,7 +298,7 @@ impl TweakFile
         where references keeps folder
     {
         let name = catch parseName(text) { fail SyntaxError{"invalid value name", line: line} }
-        let path = resolveName(folder.type, name)
+        let path = .resolveName(folder.type, name)
         if not path.type
         {
             let message = Format.toString("value [[%]] not found in folder [[%]]", name, folder.type.name)
@@ -288,7 +316,7 @@ impl TweakFile
         if value[0] == '$'
         {
             let sourceName = catch parseName(value[1 to]) { fail SyntaxError{"invalid reference name", line: line} }
-            let source     = resolveName(folder.type, sourceName)
+            let source     = .resolveName(folder.type, sourceName)
             if not source.type
             {
                 let message = Format.toString("reference [[%]] not found in folder [[%]]", sourceName, folder.type.name)
@@ -302,12 +330,12 @@ impl TweakFile
             }
 
             references.add({folder, source, path})
-            .assigned.addOnce(destination)
+            .assigned.add(destination)
             remaining = value[1 + sourceName.count to]
         }
         else
         {
-            .assigned.addOnce(destination)
+            .assigned.add(destination)
 
             // A text owns the rest of its line, so it is read apart from the value grammar,
             // where '#' starts a comment.

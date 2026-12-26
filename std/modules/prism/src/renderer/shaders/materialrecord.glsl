@@ -20,6 +20,7 @@ struct MaterialRecord
     uvec2 maps[20];               // Texture and sampler table entries of each texture slot.
     uvec4 terrainLayers;
     vec4  terrainParameters;
+    vec4  iris;                   // Inverse radius, axial center and limbus in radii, caustic weight.
 };
 
 PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANCE(prismMaterialTables);

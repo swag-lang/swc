@@ -49,7 +49,8 @@ def terrain_height(x, z):
 
 
 class Surface:
-    def __init__(self):
+    def __init__(self, distant=False):
+        self.distant = distant
         self.positions = []
         self.normals = []
         self.uv = []
@@ -88,6 +89,9 @@ class Surface:
             shade = 0.76 + 0.16 * flute
             return point, normal, (u * 2, t * 3), (shade, shade, shade)
 
+        if self.distant:
+            slender = radius < 0.10
+            rows, sides = min(rows, 2 if slender else 5), min(sides, 5 if slender else 8)
         self.patch(rows, sides, sample, back=True)
 
     def blade(self, origin, direction, length, width, lift, tint, rows=7, ribs=4):
@@ -109,11 +113,12 @@ class Surface:
             bent = unit(add(add(normal, mul(forward, -slope)), mul(side, signed * 0.27)))
             return point, bent, (u, t), tint
 
-        self.patch(rows, ribs, sample)
+        # Keep each leaf and its UVs. Distant silhouettes still need the widest section and tip.
+        self.patch(2 if self.distant else rows, 1 if self.distant else ribs, sample)
 
 
-def broadleaf(rng, variant):
-    wood, leaves = Surface(), Surface()
+def broadleaf(rng, variant, distant=False):
+    wood, leaves = Surface(distant), Surface(distant)
     height = (10.4, 12.6, 9.5)[variant]
     crown = (4.3, 5.2, 4.7)[variant]
     top = (0.6, height, -0.3)
@@ -148,8 +153,8 @@ def broadleaf(rng, variant):
     return wood, leaves
 
 
-def pinnate(rng, variant, palm):
-    stem, leaves = Surface(), Surface()
+def pinnate(rng, variant, palm, distant=False):
+    stem, leaves = Surface(distant), Surface(distant)
     height = (5.5 + variant * 0.65) if palm else 0.06
     spread = (3.3 + variant * 0.15) if palm else (1.04 + variant * 0.19)
     heart = (0.52, height, -0.17) if palm else (0, height, 0)
@@ -165,11 +170,17 @@ def pinnate(rng, variant, palm):
         def spine(t):
             return add(add(heart, mul(side, outward * t)), (0, lift * (2.65 * t - 2.53 * t * t), 0))
 
+        if distant:
+            for segment in range(6):
+                t = segment / 6
+                stem.tube(spine(t), spine((segment + 1) / 6),
+                          (0.031 if palm else 0.010) * (1.05 - t), 0.002, 1, 3, a)
         last = heart
         for pair in range(count):
             t = (pair + 1) / count
             p = spine(t)
-            stem.tube(last, p, (0.031 if palm else 0.010) * (1.05 - t), 0.002, 2, 5, a)
+            if not distant:
+                stem.tube(last, p, (0.031 if palm else 0.010) * (1.05 - t), 0.002, 2, 5, a)
             last = p
             for sign in (-1, 1):
                 angle = a + sign * (1.24 - 0.65 * t)
@@ -181,9 +192,9 @@ def pinnate(rng, variant, palm):
     return stem, leaves
 
 
-def understory():
+def understory(distant=False):
     """Low waxy leaves form a broad silhouette beneath the divided palm fronds."""
-    mesh = Surface()
+    mesh = Surface(distant)
     rng = random.Random(47817)
     for index in range(17):
         angle = index * 2.39996
@@ -205,7 +216,7 @@ def deadfall():
     return mesh
 
 
-def rock(variant):
+def rock(variant, distant=False):
     stone = Surface()
 
     def sample(t, u):
@@ -223,7 +234,7 @@ def rock(variant):
         color = (shade * (1 - 0.53 * moss), shade * (1 - 0.12 * moss), shade * (1 - 0.58 * moss))
         return (radius * 1.35 * x, 0.41 + radius * 0.61 * y, radius * z), normal, (u * 3, t * 2), color
 
-    stone.patch(64, 90, sample, back=True)
+    stone.patch(12 if distant else 64, 16 if distant else 90, sample, back=True)
     return stone
 
 
@@ -518,9 +529,10 @@ class Catalog:
             stream.write(self.data)
 
 
-def generate(output, *, forest=False):
+def generate(output, *, forest=False, forest_lods=False):
     catalog = Catalog()
     ground_materials = []
+    distant = []
     for variant, name in enumerate(('Emerald', 'Lime', 'Wetland')):
         rng = random.Random(73691 + variant * 1291)
         bark = catalog.material(f'{name} bark', 'bark', (0.24, 0.20, 0.143), variant)
@@ -531,13 +543,25 @@ def generate(output, *, forest=False):
         fern_leaf = catalog.material(f'{name} fern leaves', 'leaf', (0.19, 0.32, 0.082), variant + 6, transmission=0.50, roughness=0.58)
         stone = catalog.material(f'{name} stone', 'rock', (0.29, 0.287, 0.24), variant)
         ground_materials.append(catalog.material(f'{name} litter', 'soil', (0.32, 0.275, 0.211), variant))
+        def remember(species, factory, materials, wind, **options):
+            if forest_lods:
+                distant_rng = random.Random()
+                distant_rng.setstate(rng.getstate())
+                geometry = factory(distant_rng, variant, distant=True, **options)
+                distant.append((f'{name} {species}', list(zip(geometry, materials)), wind))
+
+        remember('broadleaf', broadleaf, (bark, canopy), (0.52, 0.035))
         wood, leaves = broadleaf(rng, variant)
         catalog.mesh(f'{name} broadleaf', [(wood, bark), (leaves, canopy)], wind=(0.52, 0.035))
+        remember('pinnate palm', pinnate, (palm_bark, palm_leaf), (0.37, 0.042), palm=True)
         stem, leaves = pinnate(rng, variant, palm=True)
         catalog.mesh(f'{name} palm', [(stem, palm_bark), (leaves, palm_leaf)], wind=(0.37, 0.042))
+        remember('pinnate', pinnate, (fern_leaf, fern_leaf), (0.16, 0.026), palm=False)
         stem, leaves = pinnate(rng, variant, palm=False)
         catalog.mesh(f'{name} fern', [(stem, fern_leaf), (leaves, fern_leaf)], wind=(0.16, 0.026))
         catalog.mesh(f'{name} mossy rock', [(rock(variant), stone)])
+        if forest_lods:
+            distant.append((f'{name} mossy rock', [(rock(variant, distant=True), stone)], None))
     limestone = catalog.material('Layered limestone', 'rock', (0.49, 0.465, 0.405), 21, roughness=0.91)
     ivy = catalog.material('Limestone creepers', 'leaf', (0.115, 0.245, 0.067), 22,
                            transmission=0.46, roughness=0.54)
@@ -553,6 +577,10 @@ def generate(output, *, forest=False):
         for column in range(4):
             for row in range(4):
                 catalog.mesh(f'Forest floor {column},{row}', [(forest_ground(column, row), ground_materials[0])])
+        if forest_lods:
+            distant.append(('Broad understory rosette', [(understory(distant=True), waxy)], (0.18, 0.034)))
+            for name, surfaces, wind in distant:
+                catalog.mesh(f'{name} distant geometry', surfaces, wind)
     else:
         for column in range(COLUMNS):
             for row in ROWS:

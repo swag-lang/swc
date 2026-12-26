@@ -20,7 +20,7 @@ enum AlphaMode
 enum TextureSlot: u32
 {
     BaseColor                    // sRGB base color in RGB, opacity in A.
-    MetallicRoughness            // Roughness in G, metalness in B.
+    MetallicRoughness            // Roughness in G, metalness in B, optional parallax height in R.
     Normal                       // Tangent-space normal in RGB.
     Occlusion                    // Ambient occlusion in R.
     Emissive                     // sRGB emitted color in RGB.
@@ -282,6 +282,7 @@ struct Material
         baseColor:           Vector4   = {1, 1, 1, 1}          // Linear base color and opacity.
         metallic:            f32       = 1                     // Metalness, from 0 (dielectric) to 1 (metal).
         roughness:           f32       = 1                     // Perceptual roughness, from 0 (mirror) to 1.
+        parallaxDepthUv:     f32                               // Maximum apparent relief in UV0 units, from zero to 0.25, on opaque surfaces. Uses metallic-roughness R as height.
         normalScale:         f32       = 1                     // Scale of the X and Y components of the sampled normals.
         occlusionStrength:   f32       = 1                     // Share of the occlusion applied, from 0 (none) to 1 (all).
         emissive:            Vector3                           // Linear emitted color.

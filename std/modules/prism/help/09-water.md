@@ -53,3 +53,37 @@ swc run -f tools/std/prism/water-preview.swgs -bc release \
   --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
   --run-arg path/to/captures --run-arg glsl
 ```
+
+## Simulate breaking waves and river foam
+
+Use [[Prism.ShallowWater]] with a bed sampled at the centers of an XZ grid. Set its boundary
+levels, incoming waves and river flow in [[Prism.ShallowWaterDesc]]. Advance the simulation in
+seconds before drawing. The solver wets and drains cells as waves pass over the bed. The same
+water flux carries the foam, and `foamLifetime` controls how long its coverage persists.
+
+```swag
+var simulation = try Prism.ShallowWater.create(grid, bed)
+var field      = try Prism.ShallowWaterTexture.create(gpu, ref simulation)
+var body       = Prism.WaterSurface{geometry: .Ocean, simulation: field.surface()}
+
+// Before each draw that uses body, while field remains alive on the same device.
+try simulation.advance(deltaSeconds)
+try field.update(ref simulation)
+```
+
+The simulated region uses its own elevation, wet depth and foam. A transition at the grid
+edge blends back into the open-water spectrum. An ocean keeps a denser mesh near the camera
+when it draws a simulated patch. Keep the numerical grid around the coast and river to limit
+simulation work. The solver models surf bores and runoff as a depth-averaged flow. Rendering a
+curling lip, air pockets or thrown spray would require a separate representation.
+
+Tern Inlet's `extras.prismShallows` names the world-space meshes used for its bed and holds the
+grid and boundary forcing. To capture a five-second sequence at 24 frames per second, pass
+`surf`, `beach` or `estuary` and a frame count to the preview tool. The example uses Swag shaders.
+
+```sh
+swc run -f tools/std/prism/water-preview.swgs -bc release \
+  --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
+  --run-arg path/to/captures --run-arg swag --run-arg surf \
+  --run-arg 1280 --run-arg 0 --run-arg 120
+```

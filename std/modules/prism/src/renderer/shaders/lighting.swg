@@ -275,11 +275,11 @@ func diffusedCosine(facing: f32, width: F32x3)->F32x3
 }
 
 // A normalized longitudinal Gaussian widened by the apparent size of the emitter.
-private func fiberLobe(angle, width, variance, azimuth: f32)->f32
+private func fiberLobe(angle, width, variance, logAzimuth: f32)->f32
 {
     let inverse = 1 / Swag.sqrt(width * width + variance)
     let offset  = angle * inverse
-    return 0.19947114 * inverse * Swag.exp(azimuth - 0.5 * offset * offset)
+    return 0.19947114 * inverse * Swag.exp(logAzimuth - 0.5 * offset * offset)
 }
 
 impl LitSurface
@@ -305,14 +305,21 @@ impl LitSurface
         let fresnel     = f0 + (1 - f0) * schlickWeight(towardHalf)
         let inside      = f0 + (1 - f0) * schlickWeight(Swag.sqrt(innerSquare))
 
-        let tilt        = layers.fiberTilt - 1
-        let width       = layers.fiberWidth
-        let variance    = 0.25 * light.radius * light.radius
-        let tint        = clamp(.core.baseColor, splat3(0), splat3(1))
-        let pass        = 0.97 * (1 - inside) * (1 - inside)
-        let reflected   = fresnel * fiberLobe(longitudinal + 2 * tilt, width, variance, 0) * (0.25 * Swag.sqrt(0.5 + 0.5 * cosAzimuth))
-        let transmitted = pass * fiberLobe(longitudinal - tilt, 0.5 * width, variance, -3.65 * cosAzimuth - 3.98)
-        let bounced     = pass * inside * fiberLobe(longitudinal - 4 * tilt, 2 * width, variance, 17 * cosAzimuth - 16.78)
+        let tilt      = layers.fiberTilt - 1
+        let width     = layers.fiberWidth
+        let variance  = 0.25 * light.radius * light.radius
+        let tint      = clamp(.core.baseColor, splat3(0), splat3(1))
+        let pass      = 0.97 * (1 - inside) * (1 - inside)
+        let reflected = fresnel * fiberLobe(longitudinal + 2 * tilt, width, variance, 0) * (0.25 * Swag.sqrt(0.5 + 0.5 * cosAzimuth))
+
+        // Broaden the azimuth lobes as well as the longitudinal ones for an extended light.
+        // Project the light onto the fiber cross section and scale the peak by the
+        // inverse width to approximate the same integrated lobe energy.
+        let azimuthVariance = layers.fiberSpread + variance / Swag.max(cosLight * cosLight, 0.25)
+        let ttSpread        = 1 / (1 + 3.65 * azimuthVariance)
+        let trtSpread       = 1 / (1 + 17 * azimuthVariance)
+        let transmitted     = pass * Swag.sqrt(ttSpread) * fiberLobe(longitudinal - tilt, 0.5 * width, variance, -3.65 * ttSpread * (1 + cosAzimuth) - 0.33)
+        let bounced         = pass * inside * Swag.sqrt(trtSpread) * fiberLobe(longitudinal - 4 * tilt, 2 * width, variance, -17 * trtSpread * (1 - cosAzimuth) + 0.22)
 
         // Convert from longitudinal angle to projected solid angle. A finite fiber footprint bounds
         // the concentration near its axis, and a share of the light spreads over the groom.

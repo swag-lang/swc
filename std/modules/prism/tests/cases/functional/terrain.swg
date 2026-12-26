@@ -89,6 +89,35 @@ func terrainRavine(x: f64, _: f64)->TerrainSample fail
     Swag.require(fine.positions[3].y == 0 and fine.positions[28].y == -40)
 }
 
+func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
+{
+    if spacing < 2
+    {
+        return x <= 0 ? -0.5 : 0.125
+    }
+
+    return spacing == 2 ? -1.5 : 0
+}
+
+// A displaced edge can pass below the finest terrain at an intermediate cascade.
+// The coarsest skirt must cover it, including coincident lattice endpoints.
+#test
+{
+    var files = documentFiles()
+    let path  = Path.combine(files.directory, "displaced.terrain")
+    files.names.add("displaced.terrain")
+    var scene: Scene
+    expect scene.writeTerrain(path, {0, 0}, 2, ref terrainFlat, {cellSize: 4, quads: 4, skirtDepth: 0, displacement: ref terrainOffset})
+    let region = expect TerrainRegion.open(path, 4)
+    let bytes  = expect File.readAllBytes(path)
+    let coarse = expect readTerrainTile(ref region, 0, bytes.toSlice())
+    let middle = expect readTerrainTile(ref region, 1, bytes.toSlice())
+    let fine   = expect readTerrainTile(ref region, 2, bytes.toSlice())
+    Swag.require(coarse.positions[0].y == 2 and middle.positions[0].y == 0.5 and fine.positions[0].y == 1.5)
+    Swag.require(coarse.positions[25].y == 0.5 and fine.positions[25].y == 0.5)
+    Swag.require(fine.normals[0].x < 0 and coarse.normals[0].y == 1)
+}
+
 // Coarse coverage appears first. The traced proxies of all four children are
 // ready before the terrain swaps representations. Rebase and eviction keep budgets.
 #test

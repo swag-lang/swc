@@ -29,7 +29,7 @@ func periodicNoise(x, z: f32, period, seed: s32)->f32
     return blend(a, b, tz)
 }
 
-func grain(x, z: f32)->f32
+internal func grain(x, z: f32)->f32
 {
     return 0.62 * periodicNoise(x / 8, z / 8, 16, 271) +
            0.28 * periodicNoise(x / 4, z / 4, 32, 293) +
@@ -82,7 +82,7 @@ func sceneWithMaterial(path: string)->Scene fail
     return result
 }
 
-func renderSettings(kind: Landscape)->RenderSettings
+internal func renderSettings(kind: Landscape)->RenderSettings
 {
     var result: RenderSettings
     result.setQuality(.Reference)
@@ -119,15 +119,13 @@ func cameraFor(field: *const HeightField, shot: Shot, focus: WorldCell)->OrbitCa
 
 func sampleRegion(dir: string, field: *const HeightField, scene: *const Scene, terrain: *TerrainStreaming, x, z: s32) fail
 {
-    let path = Path.combine(dir, Format.toString("region-%-%.terrain", x, z))
+    let path = Path.combine(dir, Format.toString("relief-%-%.terrain", x, z))
     if not File.exists(path)
     {
         let tile = WorldCell{Origin.x + x * RegionCells, Origin.z + z * RegionCells}
-        try scene.writeTerrain(path,
-                               tile,
-                               RootLevel,
-                               func|field|(wx, wz) fail => field.surface(wx, wz),
-                               {cellSize: FinestCellMeters, quads: 32, material: 0, texturePeriod: 48})
+        let kind = field.kind
+        try scene.writeTerrain(path, tile, RootLevel, func|field|(wx, wz) fail => field.surface(wx, wz), {cellSize: FinestCellMeters, quads: 32, material: 0, texturePeriod: 16,
+                                                                                                          displacement: func|kind|(wx, wz, spacing) fail => landscapeRelief(kind, wx, wz, spacing)})
         Console.printf("cooked %\n", path)
     }
 
@@ -141,16 +139,18 @@ func focusFor(shot: Shot)->WorldCell
             Origin.z + cast(s32, Math.floor(shot.eye.y / FinestCellMeters))}
 }
 
-func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, focus: WorldCell) fail
+internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, focus: WorldCell) fail
 {
     let target = try gpu.createTarget({width: 80, height: 45})
     defer gpu.destroyTarget(target)
+    let shadows = renderer.settings.shadows.enabled
+    let fog     = renderer.settings.volumetricFog.enabled
     renderer.settings.shadows.enabled       = false
     renderer.settings.volumetricFog.enabled = false
     defer
     {
-        renderer.settings.shadows.enabled       = true
-        renderer.settings.volumetricFog.enabled = true
+        renderer.settings.shadows.enabled       = shadows
+        renderer.settings.volumetricFog.enabled = fog
     }
 
     var readyFrames = 0_u32
@@ -170,10 +170,11 @@ func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, w
             fail Errors.BadParameterError{"terrain fixture exceeded its streaming budget or failed to load"}
         }
 
-        let ready = world.instanceCount() > 4 and
+        let ready = terrainStats.requested > 4 and
                     mesh.resident == mesh.active and
                     mesh.proxies >= mesh.active and
-                    images.drawable == 1 and
+                    images.active > 0 and
+                    images.drawable == images.active and
                     not terrainStats.newRequests
         readyFrames = ready ? readyFrames + 1 : 0
         if readyFrames >= 6
@@ -264,13 +265,18 @@ func runLandscape(gpu: IDevice, output: string, kind: Landscape, width: u32) fai
 func run(args: [..] const string) fail
 {
     if args.count < 1 or
-       args.count > 3 or
-       (args.count > 1 and args[1] != "alpine" and args[1] != "canyon" and args[1] != "both")
+       args.count > 4 or
+       (args.count > 1 and
+        args[1] != "alpine" and
+        args[1] != "canyon" and
+        args[1] != "both" and
+        args[1] != "ground" and
+        args[1] != "wide")
     {
-        fail Errors.BadParameterError{"usage: terrainviews OUTPUT [alpine|canyon|both] [width]"}
+        fail Errors.BadParameterError{"usage: terrainviews OUTPUT [alpine|canyon|both|wide|ground] [width] [swag|glsl]"}
     }
 
-    let width = args.count == 3 ? try StrConv.toU32(args[2]) : 720_u32
+    let width = args.count >= 3 ? try StrConv.toU32(args[2]) : 720_u32
     if width < 160 or width > 1920
     {
         fail Errors.BadParameterError{"capture width must be between 160 and 1920 pixels"}
@@ -278,18 +284,36 @@ func run(args: [..] const string) fail
 
     let output = try Path.absolute(args[0])
     try Directory.create(output, recurse: true)
-    let cache = Path.combine(output, "cache")
-    let cpu   = try CpuDevice.open({cacheDirectory: cache, shaderLanguage: .Swag})
+    let languageName = args.count == 4 ? args[3] : "swag"
+    if languageName != "swag" and languageName != "glsl"
+    {
+        fail Errors.BadParameterError{"shader language must be swag or glsl"}
+    }
+
+    let cache    = Path.combine(output, "cache")
+    let language = languageName == "glsl" ? ShaderLanguage.Glsl : ShaderLanguage.Swag
+    let cpu      = try CpuDevice.open({cacheDirectory: cache, shaderLanguage: language})
     defer CpuDevice.close(cpu)
     let gpu: IDevice = cpu
-    if args.count == 1 or args[1] != "canyon"
+    let mode         = args.count == 1 ? "both" : args[1]
+    if mode == "alpine" or mode == "both" or mode == "wide"
     {
         try runLandscape(gpu, output, .Alpine, width)
     }
 
-    if args.count == 1 or args[1] != "alpine"
+    if mode == "canyon" or mode == "both" or mode == "wide"
     {
         try runLandscape(gpu, output, .Canyon, width)
+    }
+
+    if mode == "alpine" or mode == "both" or mode == "ground"
+    {
+        try captureGround(gpu, output, .Alpine, width)
+    }
+
+    if mode == "canyon" or mode == "both" or mode == "ground"
+    {
+        try captureGround(gpu, output, .Canyon, width)
     }
 }
 

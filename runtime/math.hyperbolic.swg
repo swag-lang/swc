@@ -4,7 +4,7 @@
 // compiler does not know them: they are ordinary functions of 'Swag'.
 
 #global namespace Swag
-#global #[Swag.StrictFloat, Swag.Safety(.All, false)]
+#global #[Swag.StrictFloat, Swag.Safety(.Overflow | .Math | .NaN, false)]
 
 // Returns the inverse hyperbolic sine of `x`.
 #[Swag.ConstExpr, Swag.NoInline]

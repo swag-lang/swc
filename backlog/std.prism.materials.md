@@ -1053,13 +1053,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.009 — Render dense vegetation that moves in the wind
 
 - Tags: #feature #optim #gpu #rendering #3d
-- Evidence: streamed placements can use an analytic world wind and per-mesh instance sway, with
-  updated world bounds, moving casters and temporal transforms. The field is independent of the
-  animation consumer and supports double-precision absolute positions across grid rebases.
-  Instance sway does not express branch flex, leaf flutter or strand drag.
-- Next: reuse the field for authored vertex and joint weights in the shared forward and cluster
-  paths. Carry current and previous positions through motion vectors, then measure caster and
-  traced proxy updates under a fixed frame budget.
+- Evidence: authored mesh profiles add root-anchored branch bend and leaf flutter on the GPU.
+  Swag and GLSL evaluate the same deformation on classic and streamed meshes, including the
+  visibility resolve, motion vectors and raster shadow passes. Wind samples are prepared in
+  double precision for shared sampling in groom and cloth shaders.
+- Next: author independent vertex and joint weights for stiffer trunks and finer branch
+  attachment, connect strand drag, and measure animated shadow and traced proxy costs on hardware.
 - Done when: a forest scene with dense ground cover moves in the wind without temporal smearing,
   shadows and indirect light follow the motion, and the GPU work scales with the visible cut.
 - Related: std.prism.geometry.001, std.prism.025, std.prism.geometry.002

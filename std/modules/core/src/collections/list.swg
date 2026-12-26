@@ -325,6 +325,8 @@ impl List
     // The value is copied; pass it with `#move` to move it instead.
     #[Discardable]
     mtd addFront(value: #fwd T)->*ListEntry
+        where .head keeps value
+        where .tail keeps value
     {
         let n = .createNode(#fwd value)
         .count += 1
@@ -347,6 +349,8 @@ impl List
     // The value is copied; pass it with `#move` to move it instead.
     #[Discardable]
     mtd addBack(value: #fwd T)->*ListEntry
+        where .head keeps value
+        where .tail keeps value
     {
         let n = .createNode(#fwd value)
         .count += 1
@@ -369,6 +373,10 @@ impl List
     // `node` must belong to this list. The value is copied; pass it with `#move` to move it instead.
     #[Discardable]
     mtd insertBefore(node: *ListEntry, value: #fwd T)->*ListEntry
+        where result keeps node
+        where result keeps node.prev
+        where .head keeps value
+        where node.prev keeps value
     {
         let n = .createNode(#fwd value)
         .count += 1
@@ -393,6 +401,10 @@ impl List
     // `node` must belong to this list. The value is copied; pass it with `#move` to move it instead.
     #[Discardable]
     mtd insertAfter(node: *ListEntry, value: #fwd T)->*ListEntry
+        where result keeps node
+        where result keeps node.next
+        where .tail keeps value
+        where node.next keeps value
     {
         let n = .createNode(#fwd value)
         .count += 1

@@ -686,3 +686,94 @@ const Missing = [
 
     Swag.require(Utf8.contains(cast([..] const u8, result), "sema m, 3 errors"), result.toString())
 }
+
+// A private function receives a value to put it in a new object. The check reads there where the value went, so that the other parameters of this
+// function, its receiver as one of them, do not show it too.
+#test
+{
+    const Forwarded = """
+        #global public
+        using Core
+
+        #[Swag.NoCopy]
+        struct Entry!{T}
+        {
+            public prev:  maybe *Entry
+            public value: T
+        }
+
+        #[Swag.NoCopy]
+        struct Chain!{T}
+        {
+            #[Swag.Owns]
+            public head: maybe *Entry
+            public tail: maybe *Entry
+        }
+
+        impl Chain
+        {
+            mtd opDrop()
+            {
+                .head = null
+            }
+
+            mtd insert(node: *Entry, value: #fwd T)->*Entry
+                where result keeps node.prev
+                where .head keeps value
+                where node.prev keeps value
+            {
+                let n = .createEntry(#fwd value)
+                n.prev = node.prev
+                if not n.prev
+                {
+                    .head = n
+                }
+
+                node.prev = n
+                return n
+            }
+
+            mtd insertUnsaid(node: *Entry, value: #fwd T)->*Entry
+                where result keeps node.prev
+                where .head keeps value
+            {
+                let n = .createEntry(#fwd value)
+                n.prev = node.prev
+                if not n.prev
+                {
+                    .head = n
+                }
+
+                node.prev = n
+                return n
+            }
+
+            private mtd createEntry(value: #fwd T)->*Entry
+            {
+                var entry = Entry!{T}{prev: null, value: #fwd value}
+                let node  = cast(*Entry!{T}, Memory.alloc(#sizeof(Entry!{T}), alignment: #alignof(Entry!{T})))
+                deref node = #relocate entry
+                Swag.postMove(node, 1)
+                return node
+            }
+        }
+
+        func insertAll(chain: *Chain!{maybe string}, node: *Entry!{maybe string}, value: string)
+        {
+            discard chain.insert(node, value)
+            discard chain.insertUnsaid(node, value)
+        }
+        """
+
+    var work: DriverWorkspace
+    work.root = rootOfSources()
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Forwarded)
+    let result = work.run("sema --module m --check-clauses")
+    for text in ["'Chain.insertUnsaid' does not say 'node.prev keeps value', which",
+                 "'M.insertAll' does not say 'chain.head keeps value' and 'node.prev keeps value', which",
+                 "sema m, 2 errors"]
+    {
+        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+    }
+}

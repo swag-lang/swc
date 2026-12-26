@@ -453,7 +453,10 @@ impl MemoryChecker
 
             if .types.hasView(param.type)
             {
-                for k in info.paramCount where k != i
+                // What the check found in the body tells where the value went.
+                let signature = .signatures!.of(callee)
+                let isTold    = .program.checksClauses and signature.isInferred and signature.isFound
+                for k in info.paramCount where k != i and not isTold
                 {
                     let other = ref .program.params[info.firstParam + k]
                     let kind  = types.kindOf(types.plainOf(other.type))

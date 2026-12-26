@@ -317,11 +317,12 @@ impl FileStream
 
     // Reads one native value and returns whether all of its bytes were available.
     //
-    // `T` holds only numbers, whatever the structs and the arrays that they are in.
+    // `T` is a number, an array or a struct of them without a private field: a file can hold any bytes, which
+    // would make no valid `bool`, enum or private state.
     mtd readValue!{T}(value: *T)->bool fail
-        where Slice.isPlainValue(T)
+        where Slice.isRecordValue(T)
     {
-        #[Swag.Trusted("The value has the bytes of its type, which holds only numbers")]
+        #[Swag.Trusted("The value has the bytes of its type, and any bytes make a valid one")]
         {
             return try .readExact(Swag.makeSlice(cast([*] u8, value), #sizeof(T)))
         }

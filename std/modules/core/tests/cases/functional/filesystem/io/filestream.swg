@@ -91,3 +91,20 @@ using Swag, Core.Errors
     Swag.require(expect stream.readExact(recovered))
     Swag.require(Slice.equals(recovered, original))
 }
+
+// A value is read from any bytes, so its type holds only numbers: 2 is no `bool` and no case of an enum, and chosen bytes would break
+// what a private field promises.
+#test
+{
+    enum Kind: u8 { First, Second }
+    struct Numbers { a: u32, b: [2] f32 }
+    struct Flagged { a: u32, flag: bool }
+    struct Counted { private count: u32 }
+
+    #assert(Slice.isRecordValue(Numbers))
+    #assert(not Slice.isRecordValue(bool))
+    #assert(not Slice.isRecordValue(rune))
+    #assert(not Slice.isRecordValue(Kind))
+    #assert(not Slice.isRecordValue(Flagged))
+    #assert(not Slice.isRecordValue(Counted))
+}

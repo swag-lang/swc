@@ -725,21 +725,6 @@ impl Array
         }
     }
 
-    // Appends `num` elements, each one made by `make` from its index in the array.
-    //
-    // The room is made once, before the first call.
-    #[Swag.Inline]
-    mtd addEach(num: u64, make: func||(u64)->T)
-        where ends .buffer
-        where drops T
-    {
-        .grow(.count + num)
-        for num
-        {
-            .add(make(.count))
-        }
-    }
-
     // Inserts `value` at `index`, shifting the following elements to the right.
     //
     // The value is copied; pass it with `#move` to move it instead. Use [[Core.Array.insertBorrowedAt]]

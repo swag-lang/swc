@@ -60,8 +60,8 @@ as they were lowered. An evaluation that passes the last limit in this way gets 
 the decoded code must give the same result.
 
 An evaluation starts with the functions that its code names, without those that only its data leads to, such as the
-methods of an interface. One that calls such a function starts again with it. After a few turns, or when the evaluation
-is long, it gets every function that its data leads to.
+methods of an interface. One that calls such a function starts again with it and with the others of the same table. A
+long one also gets those of every table and type that its code names, then every function that its data leads to.
 
 The interpreter cannot give the system one of its functions, nor run on a thread that the system starts. An
 evaluation that calls a function of a shared library starts again as machine code, with the JIT, under the same

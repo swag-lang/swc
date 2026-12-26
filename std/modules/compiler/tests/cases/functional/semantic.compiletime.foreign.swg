@@ -103,3 +103,39 @@ func messageOf(source: string)->String
         Swag.require(Utf8.contains(cast([..] const u8, message), item[1]), message)
     }
 }
+
+// Machine code does not have the functions that only the data leads to: one that calls them starts again with all of
+// them, and one that keeps their address gives the one of the program.
+#test
+{
+    expectOutput(withForeign("""
+        interface IShape { mtd area()->s32; mtd double()->s32; }
+        struct Square { side: s32 }
+        impl IShape for Square { mtd impl area()->s32 => .side * .side
+        mtd impl double()->s32 => .area() * 2 }
+        func three()->s32 => 3
+        func four()->s32 => 4
+        #[Swag.CallingConvention(.C)]
+        func upwards(a, b: *const void)->s32 => deref cast(*const s32, a) - deref cast(*const s32, b)
+        struct Pick { get: func()->s32
+        order: Compare }
+        const Picks: [2] Pick = [{ref three, ref backwards}, {ref four, ref upwards}]
+        func area(shape: IShape)->s32 { discard pid(); return shape.area() + shape.double() }
+        func pick(i: u64)->Pick { discard pid(); return Picks[i] }
+        func call(i: u64)->s32 { discard pid(); return Picks[i].get() }
+        func sortedBy(i: u64)->[3] s32
+        {
+        var values: [3] s32 = [2, 3, 1]
+        qsort(ref values[0], 3, 4, Picks[i].order)
+        return values
+        }
+        const Area = #run { var a = Square{3}; return area(a) }
+        const Kept = #run pick(1)
+        const Called = #run call(1) + call(0)
+        const Down = #run sortedBy(0)
+        const Up = #run sortedBy(1)
+        #main { Swag.print(Area, " ", Kept.get(), " ", Called, " ", Down[0], Down[1], Down[2], " ", Up[0], Up[1], Up[2]) }
+        """),
+                 "27 4 7 321 123",
+                 callsAddresses: true)
+}

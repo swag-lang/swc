@@ -270,13 +270,13 @@ void main()
         float density = 1.0 - exp(-field.z * body.scattering.w);
         float cellular = mix(micro.b, strands.b, streamed * 0.78);
         float grain = mix(rough.a, strands.a, streamed);
-        // The texture redistributes foam inside the transported envelope.
-        float sparse = smoothstep(0.035, 0.46, density);
-        float clumps = (grain - 0.50) * (0.22 + 0.62 * detail);
-        float sheet = sparse * smoothstep(0.35, 0.78, density + clumps);
-        float threads = smoothstep(0.48, 0.86, cellular + 0.32 * density + clumps);
-        float openCells = sheet * (0.25 + 0.55 * threads) + (1.0 - sheet) * (0.62 * sparse * threads);
-        float coverage = mix(sparse * (0.15 + 0.21 * sheet), openCells, detail);
+        // Loose bubbles leave most of the water visible. Only a higher
+        // transported concentration can form a continuous sheet.
+        float envelope = smoothstep(0.055, 0.60, density);
+        float packed = smoothstep(0.48, 0.86, density);
+        float flecks = smoothstep(0.56, 0.91, cellular + 0.31 * density + (grain - 0.50) * (0.12 + 0.46 * detail));
+        float closeCoverage = mix(0.58 * flecks, 0.23 + 0.57 * flecks, packed);
+        float coverage = envelope * mix(0.075 + 0.25 * packed, closeCoverage, detail);
         float breaking = waterSurf * mix(0.50, 0.98, cellular);
         float transported = max(coverage, breaking) * smoothstep(0.01, 0.050, field.y);
         float contactFoam = 0.48 * contact * max(crest, smoothstep(0.45, 1.8, authoredSpeed));

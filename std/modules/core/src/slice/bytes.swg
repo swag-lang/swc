@@ -88,6 +88,23 @@ func asMutableBytes!{T}(values: [..] T)->[..] u8
     }
 }
 
+// Returns the place of a value of type `V`, a number, a vector or a struct of numbers, that starts at the element `index` of `values`.
+//
+// The place needs no particular alignment, so it is only for an intrinsic that accepts one without. Use [[loadAt]] for the value.
+#[Swag.Inline]
+internal func viewAt!{V, T}(values: [..] const T, index: u64 = 0)->*const V
+    where isRecordValue(V) and isNumberValue(T)
+    where result from values
+    where never writes
+{
+    const Count = (#sizeof(V) + #sizeof(T) - 1) / #sizeof(T)
+    let source = values[index until index + Count].buffer
+    #[Swag.Trusted("The slice above has the bytes of the value, and any bytes make a valid one")]
+    {
+        return cast(*const V, source)
+    }
+}
+
 // Reads a value of type `V`, a number, a vector or a struct of numbers, that starts at the element `index` of `values`, which must hold all of it.
 //
 // The place needs no particular alignment, and the bytes keep the order of the target. Use

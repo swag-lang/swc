@@ -1,5 +1,6 @@
 #global internal
 #global namespace Hash
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // BLAKE2b and BLAKE2s differ in their word and round count, and buffer, finish and write a digest the
 // same way. `T` is one of the two sequences.
@@ -25,19 +26,19 @@ func computeBlake2!{T}(hash: *T, data: [..] const u8, destination: [..] u8)
             return
         }
 
-        hash.compress(hash.buffer.buffer, blockSize, false)
+        hash.compress(hash.buffer, blockSize, false)
     }
 
     if data.count == blockSize
     {
-        hash.compress(data.buffer, blockSize, true)
+        hash.compress(data, blockSize, true)
         writeBlake2Digest(hash, destination)
         return
     }
 
     if data.count
     {
-        Swag.memcpy(hash.buffer.buffer, data.buffer, data.count)
+        Slice.copy(hash.buffer[until data.count], data)
     }
 
     hash.bufferCount = data.count
@@ -49,8 +50,8 @@ func computeBlake2!{T}(hash: *T, data: [..] const u8, destination: [..] u8)
 func finishBlake2!{T}(hash: *T, destination: [..] u8)
 {
     // A sequence that ends on a block boundary leaves the buffer full.
-    Swag.memset(hash.buffer.buffer + hash.bufferCount, 0, hash.buffer.count - hash.bufferCount)
-    hash.compress(hash.buffer.buffer, hash.bufferCount, true)
+    Slice.clear(hash.buffer[hash.bufferCount until])
+    hash.compress(hash.buffer, hash.bufferCount, true)
     writeBlake2Digest(hash, destination)
 }
 
@@ -65,6 +66,6 @@ func writeBlake2Digest!{T}(hash: *T, destination: [..] u8)
         }
     }
 
-    Swag.memcpy(destination.buffer, hash.state.buffer, hash.digestSize)
+    Slice.copy(destination, Slice.asBytes(hash.state[until hash.state.count])[until hash.digestSize])
     hash.clear()
 }

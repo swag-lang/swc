@@ -55,7 +55,7 @@ private func deriveHkdf!{Hmac, Digest}(salt, inputKeyMaterial, info: [..] const 
 
         let offset = (block - 1) * #sizeof(Digest)
         let count  = Math.min(destination.count - offset, #sizeof(Digest))
-        Swag.memcpy(destination.buffer + offset, previous.buffer, count)
+        Slice.copy(destination[offset until offset + count], previous[until count])
     }
 }
 

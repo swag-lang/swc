@@ -1,5 +1,6 @@
 #global public
 #global namespace Crypto
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Minimum KMAC128 key size in bytes.
 public const Kmac128KeyMinSize = 16
@@ -8,7 +9,7 @@ public const Kmac128KeyMinSize = 16
 public const Kmac256KeyMinSize = 32
 
 // Writes `value` as a big-endian integer without leading zero bytes, and returns its byte count.
-private func kmacWriteInteger(value: u64, destination: [*] u8)->u64
+private func kmacWriteInteger(value: u64, destination: [..] u8)->u64
 {
     let byteCount = 8 - cast(u64, Math.leadingZeros(value | 1)) / 8
     for index in byteCount
@@ -19,16 +20,16 @@ private func kmacWriteInteger(value: u64, destination: [*] u8)->u64
     return byteCount
 }
 
-private func kmacEncodeLeft(value: u64, destination: [*] u8)->u64
+private func kmacEncodeLeft(value: u64, destination: [..] u8)->u64
 {
-    let byteCount = kmacWriteInteger(value, destination + 1)
+    let byteCount = kmacWriteInteger(value, destination[1 until])
     destination[0] = cast(u8, byteCount)
     return byteCount + 1
 }
 
 private func kmacEncodeRight(value: u64, destination: *[9] u8)->u64
 {
-    let byteCount = kmacWriteInteger(value, (deref destination).buffer)
+    let byteCount = kmacWriteInteger(value, deref destination)
     (deref destination)[byteCount] = cast(u8, byteCount)
     return byteCount + 1
 }
@@ -43,7 +44,7 @@ private func kmacBytepadString(state: *[25] u64, rate: u64, value: [..] const u8
     var prefix: [11] u8
     prefix[0] = 1
     prefix[1] = cast(u8, rate)
-    let length = 2 + kmacEncodeLeft(value.count * 8, prefix.buffer + 2)
+    let length = 2 + kmacEncodeLeft(value.count * 8, prefix[2 until])
     Hash.absorbKmacBytepad(state, rate, prefix[until length], value)
 }
 
@@ -63,7 +64,7 @@ private func kmacBytepadPrefix(state: *[25] u64, rate: u64, customization: [..] 
     prefix[5] = 'M'
     prefix[6] = 'A'
     prefix[7] = 'C'
-    let length = 8 + kmacEncodeLeft(customization.count * 8, prefix.buffer + 8)
+    let length = 8 + kmacEncodeLeft(customization.count * 8, prefix[8 until])
     Hash.absorbKmacBytepad(state, rate, prefix[until length], customization)
 }
 

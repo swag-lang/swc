@@ -80,10 +80,10 @@ func assertSha1(buffer: [..] const u8, e0, e1, e2, e3, e4: u32)
     {
         hardware.reset()
         software.reset()
-        hardware.transformShaExtensions(data.buffer + 1, blocks)
+        hardware.transformShaExtensions(data[1 until 1 + blocks * 64])
         for block in blocks
         {
-            software.transformPortable(data.buffer + 1 + block * 64)
+            software.transformPortable(data[1 + block * 64 until 1 + (block + 1) * 64])
         }
 
         for index in hardware.state.count

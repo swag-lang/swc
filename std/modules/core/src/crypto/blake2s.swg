@@ -1,5 +1,6 @@
 #global namespace Hash
 #global #[Swag.Safety(.Overflow, false)]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Size in bytes of one BLAKE2s input block.
 public const Blake2sBlockSize = 64
@@ -55,7 +56,7 @@ private const Blake2sSchedule: [40] Blake2sVector = [
     cast(Blake2sVector, [13, 15, 9, 3]),
     cast(Blake2sVector, [0, 11, 14, 12])]
 
-private func blake2sRounds!{Packed: bool}(message: [*] const u32, state: *[4] Blake2sVector)
+private func blake2sRounds!{Packed: bool}(block: [..] const u8, state: *[4] Blake2sVector)
 {
     var a = (deref state)[0]
     var b = (deref state)[1]
@@ -92,23 +93,24 @@ private func blake2sRounds!{Packed: bool}(message: [*] const u32, state: *[4] Bl
     const Across = cast(Blake2sVector, [2, 3, 0, 1])
     const Right  = cast(Blake2sVector, [3, 0, 1, 2])
 
-    #[Swag.Inline]
-    func gatherWords(message: [*] const s32, indexes: Blake2sVector)->Blake2sVector
+    // Returns the four words of `block` that a vector of the schedule names.
+    #[Swag.Inline, Swag.Trusted("The slice has the 16 words of a block, and the schedule names only the words 0 to 15")]
+    func gatherWords(block: [..] const u8, indexes: Blake2sVector)->Blake2sVector
     {
-        return cast #bit(Blake2sVector, Math.Simd.gather(message, indexes))
+        let words = cast([*] const s32, block[until Blake2sBlockSize].buffer)
+        return cast #bit(Blake2sVector, Math.Simd.gather(words, indexes))
     }
 
-    let words = cast([*] const s32, message)
     for round in 10
     {
-        let schedule = Blake2sSchedule.buffer + round * 4
-        mix(gatherWords(words, schedule[0]), gatherWords(words, schedule[1]))
+        let schedule = Blake2sSchedule[round * 4 until round * 4 + 4]
+        mix(gatherWords(block, schedule[0]), gatherWords(block, schedule[1]))
 
         // Rotate the diagonal lane order so the preceding mix's last result stays in place.
         a = Swag.vecShuffle(a, Right)
         c = Swag.vecShuffle(c, Left)
         d = Swag.vecShuffle(d, Across)
-        mix(gatherWords(words, schedule[2]), gatherWords(words, schedule[3]))
+        mix(gatherWords(block, schedule[2]), gatherWords(block, schedule[3]))
         a = Swag.vecShuffle(a, Left)
         c = Swag.vecShuffle(c, Right)
         d = Swag.vecShuffle(d, Across)
@@ -168,7 +170,7 @@ public impl Blake2s
         if key.count
         {
             // resetState erased the pending block before staging its key bytes.
-            Swag.memmove(.buffer.buffer, key.buffer, key.count)
+            Slice.copyOverlapping(.buffer[until key.count], key)
             .bufferCount = Blake2sBlockSize
         }
     }
@@ -214,19 +216,19 @@ public impl Blake2s
         {
             if .bufferCount == Blake2sBlockSize
             {
-                .compressBlock!{Packed}(ref .buffer[0], .bufferCount, false)
+                .compressBlock!{Packed}(.buffer, .bufferCount, false)
                 .bufferCount = 0
             }
 
             if .bufferCount == 0 and data.count - offset > Blake2sBlockSize
             {
-                .compressBlock!{Packed}(data.buffer + offset, Blake2sBlockSize, false)
+                .compressBlock!{Packed}(data[offset until offset + Blake2sBlockSize], Blake2sBlockSize, false)
                 offset += Blake2sBlockSize
                 continue
             }
 
             let count = Math.min(data.count - offset, Blake2sBlockSize - .bufferCount)
-            Swag.memcpy(ref .buffer[.bufferCount], data.buffer + offset, count)
+            Slice.copy(.buffer[.bufferCount until .bufferCount + count], data[offset until offset + count])
             .bufferCount += count
             offset       += count
         }
@@ -279,33 +281,32 @@ public impl Blake2s
     }
 
     #[Swag.Inline]
-    internal mtd compress(input: [*] const u8, count: u64, last: bool)
+    internal mtd compress(input: [..] const u8, count: u64, last: bool)
     {
         .compressBlock!{false}(input, count, last)
     }
 
-    private mtd compressBlock!{Packed: bool}(input: [*] const u8, count: u64, last: bool)
+    private mtd compressBlock!{Packed: bool}(input: [..] const u8, count: u64, last: bool)
     {
-        let words = cast([*] const u32, input)
         #static if BIG_ENDIAN
         {
             var converted: [16] u32
             for index in 16
             {
-                converted[index] = Math.littleEndianToNative(words[index])
+                converted[index] = Math.readLittleEndian!{u32}(input, index * #sizeof(u32))
             }
 
-            .compressWords!{Packed}(converted.buffer, count, last)
+            .compressWords!{Packed}(Slice.asBytes(converted[until converted.count]), count, last)
             Crypto.secureClear(converted)
         }
         else
         {
-            .compressWords!{Packed}(words, count, last)
+            .compressWords!{Packed}(input, count, last)
         }
     }
 
     #[Swag.Inline]
-    private mtd compressWords!{Packed: bool}(message: [*] const u32, count: u64, last: bool)
+    private mtd compressWords!{Packed: bool}(block: [..] const u8, count: u64, last: bool)
     {
         using Math
 
@@ -313,14 +314,14 @@ public impl Blake2s
         let lastFlag = last ? Swag.U32.Max : 0
         let flags    = cast(Blake2sVector, [cast(u32, .counter), cast(u32, .counter >> 32), lastFlag, 0])
         var work     = [
-            Simd.load(.state.buffer),
-            Simd.load(.state.buffer + 4),
-            Simd.load(Sha256InitialState.buffer),
-            Simd.load(Sha256InitialState.buffer + 4) ^ flags]
+            Slice.loadAt!{Blake2sVector}(.state, 0),
+            Slice.loadAt!{Blake2sVector}(.state, 4),
+            Slice.loadAt!{Blake2sVector}(Sha256InitialState, 0),
+            Slice.loadAt!{Blake2sVector}(Sha256InitialState, 4) ^ flags]
 
-        blake2sRounds!{Packed}(message, ref work)
-        Simd.store(.state.buffer, Simd.load(.state.buffer) ^ work[0] ^ work[2])
-        Simd.store(.state.buffer + 4, Simd.load(.state.buffer + 4) ^ work[1] ^ work[3])
+        blake2sRounds!{Packed}(block, ref work)
+        Slice.storeAt(.state, 0, Slice.loadAt!{Blake2sVector}(.state, 0) ^ work[0] ^ work[2])
+        Slice.storeAt(.state, 4, Slice.loadAt!{Blake2sVector}(.state, 4) ^ work[1] ^ work[3])
         Crypto.secureClear(work)
     }
 

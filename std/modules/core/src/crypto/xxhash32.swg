@@ -1,4 +1,5 @@
 #global namespace Hash
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 
@@ -26,8 +27,7 @@ private
 public func xxHash32(buffer: [..] const u8, seed: u32 = 0)->u32
 {
     let length = buffer.count
-    let end    = buffer.buffer + length
-    var cursor = buffer.buffer
+    var cursor = 0_u64
     var result: u32
 
     if length >= 16
@@ -37,12 +37,12 @@ public func xxHash32(buffer: [..] const u8, seed: u32 = 0)->u32
         var v3 = seed
         var v4 = seed - XxHash32Prime1
 
-        while end - cursor >= 16
+        while length - cursor >= 16
         {
-            v1     = xxHash32Round(v1, Math.readLittleEndian!{u32}(cursor))
-            v2     = xxHash32Round(v2, Math.readLittleEndian!{u32}(cursor + 4))
-            v3     = xxHash32Round(v3, Math.readLittleEndian!{u32}(cursor + 8))
-            v4     = xxHash32Round(v4, Math.readLittleEndian!{u32}(cursor + 12))
+            v1     = xxHash32Round(v1, Math.readLittleEndian!{u32}(buffer, cursor))
+            v2     = xxHash32Round(v2, Math.readLittleEndian!{u32}(buffer, cursor + 4))
+            v3     = xxHash32Round(v3, Math.readLittleEndian!{u32}(buffer, cursor + 8))
+            v4     = xxHash32Round(v4, Math.readLittleEndian!{u32}(buffer, cursor + 12))
             cursor += 16
         }
 
@@ -54,15 +54,15 @@ public func xxHash32(buffer: [..] const u8, seed: u32 = 0)->u32
     }
 
     result += cast(u32, length)
-    while end - cursor >= 4
+    while length - cursor >= 4
     {
-        result = Swag.rol(result + Math.readLittleEndian!{u32}(cursor) * XxHash32Prime3, 17) * XxHash32Prime4
+        result = Swag.rol(result + Math.readLittleEndian!{u32}(buffer, cursor) * XxHash32Prime3, 17) * XxHash32Prime4
         cursor += 4
     }
 
-    while cursor < end
+    while cursor < length
     {
-        result = Swag.rol(result + cast(u32, cursor[0]) * XxHash32Prime5, 11) * XxHash32Prime1
+        result = Swag.rol(result + cast(u32, buffer[cursor]) * XxHash32Prime5, 11) * XxHash32Prime1
         cursor += 1
     }
 

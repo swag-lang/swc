@@ -1,4 +1,5 @@
 #global namespace Hash
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 
@@ -32,8 +33,7 @@ private
 public func xxHash64(buffer: [..] const u8, seed: u64 = 0)->u64
 {
     let length = buffer.count
-    let end    = buffer.buffer + length
-    var cursor = buffer.buffer
+    var cursor = 0_u64
     var result: u64
 
     if length >= 32
@@ -43,12 +43,12 @@ public func xxHash64(buffer: [..] const u8, seed: u64 = 0)->u64
         var v3 = seed
         var v4 = seed - XxHash64Prime1
 
-        while end - cursor >= 32
+        while length - cursor >= 32
         {
-            v1     = xxHash64Round(v1, Math.readLittleEndian!{u64}(cursor))
-            v2     = xxHash64Round(v2, Math.readLittleEndian!{u64}(cursor + 8))
-            v3     = xxHash64Round(v3, Math.readLittleEndian!{u64}(cursor + 16))
-            v4     = xxHash64Round(v4, Math.readLittleEndian!{u64}(cursor + 24))
+            v1     = xxHash64Round(v1, Math.readLittleEndian!{u64}(buffer, cursor))
+            v2     = xxHash64Round(v2, Math.readLittleEndian!{u64}(buffer, cursor + 8))
+            v3     = xxHash64Round(v3, Math.readLittleEndian!{u64}(buffer, cursor + 16))
+            v4     = xxHash64Round(v4, Math.readLittleEndian!{u64}(buffer, cursor + 24))
             cursor += 32
         }
 
@@ -64,23 +64,23 @@ public func xxHash64(buffer: [..] const u8, seed: u64 = 0)->u64
     }
 
     result += length
-    while end - cursor >= 8
+    while length - cursor >= 8
     {
-        let lane = xxHash64Round(0, Math.readLittleEndian!{u64}(cursor))
+        let lane = xxHash64Round(0, Math.readLittleEndian!{u64}(buffer, cursor))
         result = Swag.rol(result ^ lane, 27) * XxHash64Prime1 + XxHash64Prime4
         cursor += 8
     }
 
-    if end - cursor >= 4
+    if length - cursor >= 4
     {
-        let lane = cast(u64, Math.readLittleEndian!{u32}(cursor)) * XxHash64Prime1
+        let lane = cast(u64, Math.readLittleEndian!{u32}(buffer, cursor)) * XxHash64Prime1
         result = Swag.rol(result ^ lane, 23) * XxHash64Prime2 + XxHash64Prime3
         cursor += 4
     }
 
-    while cursor < end
+    while cursor < length
     {
-        result = Swag.rol(result ^ (cast(u64, cursor[0]) * XxHash64Prime5), 11) * XxHash64Prime1
+        result = Swag.rol(result ^ (cast(u64, buffer[cursor]) * XxHash64Prime5), 11) * XxHash64Prime1
         cursor += 1
     }
 

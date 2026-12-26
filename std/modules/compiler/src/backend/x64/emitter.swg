@@ -2827,7 +2827,9 @@ private impl Emitter
         .load(Rdx, isTurned ? inst.b : inst.a)
         let target = .intTarget(inst.dst)
         var low    = target
-        if at + 1 < .body.insts.count
+
+        // The place of an instruction is not known in the copy of a block.
+        if not .isCopying and at + 1 < .body.insts.count
         {
             let next      = ref .body.insts[at + 1]
             let isProduct = next.op == .Mul and
@@ -5066,20 +5068,7 @@ private impl Emitter
             asm.clearHighVectors()
         }
 
-        // The branch that comes next reads the flags.
-        var next = at + 1
-        while .body.insts[next].op == .Nop and .body.insts[next].flags == .Zero
-        {
-            next += 1
-        }
-
-        let last = ref .body.insts[next]
-        let isNext = last.op == .Branch and
-                     not (last.flags & .Fused) and
-                     last.form == .None and
-                     last.a != last.b and
-                     last.c == inst.dst
-        if isNext and (.allocator.transfers.isEmpty() or .allocator.transferOf[.block] == NoValue)
+        if .isTestedNext(inst, at)
         {
             .equalValue = inst.dst
             if .body.values[inst.dst].uses == 1
@@ -5092,6 +5081,29 @@ private impl Emitter
         asm.setcc(.Equal, target)
         asm.extend(false, 0, false, target, regOperand(target))
         .storePlace(inst.dst, target)
+    }
+
+    // Returns whether the branch that ends the block can read the flags that `inst`, at `at`, leaves.
+    mtd const isTestedNext(inst: *const Inst, at: u32)->bool
+    {
+        // The place of an instruction is not known in the copy of a block.
+        if .isCopying or not .allocator.transfers.isEmpty() and .allocator.transferOf[.block] != NoValue
+        {
+            return false
+        }
+
+        var next = at + 1
+        while .body.insts[next].op == .Nop and .body.insts[next].flags == .Zero
+        {
+            next += 1
+        }
+
+        let last = ref .body.insts[next]
+        return last.op == .Branch and
+               not (last.flags & .Fused) and
+               last.form == .None and
+               last.a != last.b and
+               last.c == inst.dst
     }
 
     // Compares `Rcx` bytes at `Rsi` and `Rdi`, and tells by the zero flag whether they are the same.

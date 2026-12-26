@@ -476,8 +476,14 @@ struct DiffuseTransmissionEntry
     diffuseTransmissionColorTexture: TextureInfo
 }
 
+struct PrismDiffuseTransmissionEntry
+{
+    directionality: f32
+}
+
 struct MaterialExtensions
 {
+    PRISM_diffuse_transmission:          PrismDiffuseTransmissionEntry
     KHR_materials_emissive_strength:     EmissiveStrengthEntry
     KHR_materials_ior:                   IorEntry
     KHR_materials_specular:              SpecularEntry

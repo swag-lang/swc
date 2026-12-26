@@ -70,11 +70,12 @@ impl Body
            selectorOf(detail) == 1 and
            not isWideVector(detail)
         {
-            // The high lane is written: the low one needs no copy there.
+            // The high lane is written: the low one needs no copy there. An integer is not in a register of vectors.
             let start = .onlyDef(inst.a)
             if start and
                start.op == .Packed and
                vectorOpOf(cast(u32, start.imm)) == .Splat and
+               packedLane(cast(u32, start.imm)) == .F64 and
                start.a != NoValue and
                .onlyDef(start.a)
             {
@@ -375,6 +376,9 @@ impl Emitter
         .storePlace(inst.dst, target)
     }
 
+    // Tells whether an instruction can read `value` in its own register.
+    private mtd isInRegister(value: u32)->bool => .regOf(value) != NoReg and not .body.values[value].remat
+
     // `dst = c * a + b`, in the form that writes the operand `dst` already holds.
     private mtd emitVectorMulAdd(inst: *const Inst, form: PackedForm, isWide: bool)
     {
@@ -398,16 +402,24 @@ impl Emitter
         }
         else if inPlace
         {
-            let first = .vectorIn(inst.c, scratch)
-            .asm.vex(isWide, form.prefix, form.map, opcode + 0x10, target, first, .source(inst.a, NoReg), w: form.w)
+            // One of the factors can stay in memory.
+            let isTurned = .isInRegister(inst.a) and not .isInRegister(inst.c)
+            let first    = .vectorIn(isTurned ? inst.a : inst.c, scratch)
+            .asm.vex(isWide, form.prefix, form.map, opcode + 0x10, target, first, .source(isTurned ? inst.c : inst.a, NoReg), w: form.w)
         }
         else
         {
             let isFirst = target != scratch and target == .regOf(inst.a) and not .body.values[inst.a].remat
-            let first   = .vectorIn(isFirst ? inst.c : inst.a, scratch + 1)
+
+            // The other factor is copied, or loaded, over the target.
+            let isTurned = not isFirst and
+                           .isInRegister(inst.c) and
+                           target != .regOf(inst.c) and
+                           not .isInRegister(inst.a)
+            let first = .vectorIn(isFirst or isTurned ? inst.c : inst.a, scratch + 1)
             if not isFirst
             {
-                .load(target, inst.c)
+                .load(target, isTurned ? inst.a : inst.c)
             }
 
             .asm.vex(isWide, form.prefix, form.map, opcode, target, first, .source(inst.b, NoReg), w: form.w)

@@ -6,34 +6,36 @@
 // The layers of a material at a point. Those that it has not keep a zero weight.
 struct SurfaceLayers
 {
-    coatNormal:      F32x3
-    coat:            f32     // Weight of the coat, then with its Fresnel term.
-    coatRoughness:   f32
-    sheenAlbedo:     f32     // What the cloth takes of the light, seen from the viewer.
-    sheenRadius:     f32     // Its perceptual roughness.
-    film:            f32     // Weight of the interferences of the thin film.
-    sheen:           F32x3
-    filmMetal:       F32x3     // What the film reflects over the metal and over the rest.
-    filmInsulator:   F32x3
-    tangent:         F32x3     // Along the fibers.
-    fibers:          f32       // Strength of the anisotropy.
-    transmission:    f32       // Share of the light that crosses the surface.
-    ior:             f32
-    thickness:       f32     // Of the volume behind it.
-    dispersion:      f32
-    medium:          F32x3     // White light after `reach` in the volume.
-    reach:           f32       // Zero for a clear volume.
-    scatter:         f32       // Share of the light that spreads through the sheet.
-    scatterColor:    F32x3
-    subsurface:      f32
-    subsurfaceWidth: F32x3
-    subsurfaceColor: F32x3
-    fiberTilt:       f32     // Cuticle inclination plus one, or zero when there is no fiber axis.
-    fiberAxis:       F32x3
-    fiberView:       F32x2     // View sine and cosine relative to the cross section.
-    fiberViewAngle:  f32
-    fiberWidth:      f32
-    fiberF0:         f32
+    coatNormal:            F32x3
+    coat:                  f32     // Weight of the coat, then with its Fresnel term.
+    coatRoughness:         f32
+    sheenAlbedo:           f32     // What the cloth takes of the light, seen from the viewer.
+    sheenRadius:           f32     // Its perceptual roughness.
+    film:                  f32     // Weight of the interferences of the thin film.
+    sheen:                 F32x3
+    filmMetal:             F32x3     // What the film reflects over the metal and over the rest.
+    filmInsulator:         F32x3
+    tangent:               F32x3     // Along the fibers.
+    fibers:                f32       // Strength of the anisotropy.
+    transmission:          f32       // Share of the light that crosses the surface.
+    ior:                   f32
+    thickness:             f32     // Of the volume behind it.
+    dispersion:            f32
+    medium:                F32x3     // White light after `reach` in the volume.
+    reach:                 f32       // Zero for a clear volume.
+    scatter:               f32       // Share of the light that spreads through the sheet.
+    scatterDirectionality: f32
+    scatterColor:          F32x3
+    subsurface:            f32
+    subsurfaceWidth:       F32x3
+    subsurfaceColor:       F32x3
+    fiberTilt:             f32     // Cuticle inclination plus one, or zero when there is no fiber axis.
+    fiberAxis:             F32x3
+    fiberView:             F32x2     // View sine and cosine relative to the cross section.
+    fiberViewAngle:        f32
+    fiberWidth:            f32
+    fiberSpread:           f32     // Azimuthal variance beyond the fitted lobes.
+    fiberF0:               f32
 }
 
 impl SurfaceKey
@@ -86,7 +88,13 @@ impl MaterialReader
             result.fiberViewAngle = Swag.asin(sine)
 
             // Convert the longitudinal deviation to the half-angle used by shadeFiber.
-            result.fiberWidth = Swag.max(0.363 * core.roughness + 0.406 * core.roughness * core.roughness, 0.045)
+            let roughness = core.roughness
+            result.fiberWidth = Swag.max(0.363 * roughness + 0.406 * roughness * roughness, 0.045)
+
+            // The Chiang azimuthal logistic has variance Pi * Pi * scale * scale / 3. Subtract the
+            // variance the fitted lobes already cover at roughness 0.5.
+            let scale = roughness * (0.166 + 0.748 * roughness)
+            result.fiberSpread = Swag.max((Pi * Pi / 3) * scale * scale - 0.24, 0)
             let index = clamp(.material.dielectric.x, 1.01_f32, 2.5_f32)
             let ratio = (index - 1) / (index + 1)
             result.fiberF0 = ratio * ratio
@@ -113,6 +121,7 @@ impl MaterialReader
         if .key.has(SurfaceKey.DiffuseTransmission)
         {
             result.scatter      = .diffuseTransmission()
+            result.scatterDirectionality = .material.clearcoat.w
             result.scatterColor = .material.diffuseTransmission.xyz
             if .key.hasMap(.DiffuseTransmissionColor)
             {

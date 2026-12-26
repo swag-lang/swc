@@ -29,33 +29,6 @@ struct TransparentVisibilityPass
 
 impl TransparentVisibilityPass
 {
-    private const Source       = #run shaderText(#include("shaders/transparentvisibility.comp"))
-    const RaySource            = #run shaderText(#include("shaders/transparentvisibility.rays.glsl"))
-    const EmissionSource       = #run shaderText(#include("shaders/transparentemission.glsl"))
-    private const ScreenSource = #run shaderText(#include("../screenspace/shaders/screenspace.glsl"))
-    private const FilterSource = #run shaderText(#include("shaders/transparentvisibility.filter.comp"))
-
-    // Returns the compute stage of the visibility trace.
-    func traceSource()->String
-    {
-        var result = String.from("#version 450\n")
-        result += RayScene.ShaderSource
-        result += ScreenSource
-        result += RaySource
-        result += EmissionSource
-        result += Source
-        return result
-    }
-
-    // Returns the compute stage of the visibility filter.
-    func filterSource()->String
-    {
-        var result = String.from("#version 450\n")
-        result += EmissionSource
-        result += FilterSource
-        return result
-    }
-
     private func traceSwag()->string
     {
         let files = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, SwagTransparentEmission, swagFile("transparentvisibility.swg", #include("shaders/transparentvisibility.swg"))]
@@ -67,17 +40,17 @@ impl TransparentVisibilityPass
         return kept(swagStage("filterTransparentVisibility", [SwagCommon, SwagTransparentEmission, swagFile("transparentvisibility.filter.swg", #include("shaders/transparentvisibility.filter.swg"))]))
     }
 
-    func pipelineDesc(source: string)->ComputePipelineDesc
+    func pipelineDesc()->ComputePipelineDesc
     {
         const Swag = #run traceSwag()
-        return {shaders: {glslCompute: source, swagCompute: Swag, name: "transparentvisibility.comp"},
+        return {shaders: {compute: Swag, name: "transparentvisibility.comp"},
                 pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
     }
 
-    func filterDesc(source: string)->ComputePipelineDesc
+    func filterDesc()->ComputePipelineDesc
     {
         const Swag = #run filterSwag()
-        return {shaders: {glslCompute: source, swagCompute: Swag, name: "transparentvisibility.filter.comp"},
+        return {shaders: {compute: Swag, name: "transparentvisibility.filter.comp"},
                 pushConstantBytes: ScreenDispatch.PushConstantBytes}
     }
 

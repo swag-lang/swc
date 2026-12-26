@@ -41,7 +41,7 @@ const SwagVisibilityDraws     = #run swagFile("visibilitydraws.swg", #include(".
 
 private func frameFiles()->string
 {
-    var result = String.from(swagFile("windfield.swg", WindSample.shaderSource(.Swag)))
+    var result = String.from(swagFile("windfield.swg", WindSample.shaderSource()))
     result += swagFile("frame.swg", #include("../renderer/shaders/frame.swg"))
     return kept(result)
 }

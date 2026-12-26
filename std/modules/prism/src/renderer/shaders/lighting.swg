@@ -107,7 +107,11 @@ impl LitSurface
     {
         let isFiber = .key.has(SurfaceKey.Fiber) and .layers.fiberTilt > 0
         let isIris  = .iris.x > 0
-        if largestOf(illuminance) <= 0 or (not isFiber and not isIris and not .key.isLitBehind() and Swag.vecDot(.core.normal, toLight) <= 0)
+        if largestOf(illuminance) <= 0 or
+           (not isFiber and
+            not isIris and
+            not .key.isLitBehind() and
+            Swag.vecDot(.core.normal, toLight) <= 0)
         {
             return false
         }
@@ -340,14 +344,14 @@ impl LitSurface
             return
         }
 
-        let origin = .place - draw.model[3].xyz
+        let origin       = .place - draw.model[3].xyz
         let local: F32x3 = [Swag.vecDot(draw.normals[0].xyz, origin), Swag.vecDot(draw.normals[1].xyz, origin), Swag.vecDot(draw.normals[2].xyz, origin)]
-        let pupil = local * optics.x - cast(F32x3, [0, 0, optics.y])
+        let pupil        = local * optics.x - cast(F32x3, [0, 0, optics.y])
         if Swag.vecDot(pupil, pupil) < 1
         {
-            .iris = optics
+            .iris      = optics
             .irisPoint = pupil
-            .irisEta = 1 / clamp(ior, 1.0_f32, 2.5_f32)
+            .irisEta   = 1 / clamp(ior, 1.0_f32, 2.5_f32)
         }
     }
 
@@ -365,16 +369,17 @@ impl LitSurface
     // A lens over the diffuse receiver. The reflection belongs to a separate cornea surface.
     mtd const shadeIris(light: *const Incidence, draw: *const DrawConstants)->F32x3
     {
-        let pupil  = .irisPoint
-        let inside = Swag.max(1 - Swag.vecDot(pupil, pupil), 0)
-        let tint   = light.intensity * .core.baseColor / Pi
-        let toward = light.toward
-        let air: F32x3 = [Swag.vecDot(draw.normals[0].xyz, toward), Swag.vecDot(draw.normals[1].xyz, toward), Swag.vecDot(draw.normals[2].xyz, toward)]
+        let pupil   = .irisPoint
+        let inside  = Swag.max(1 - Swag.vecDot(pupil, pupil), 0)
+        let tint    = light.intensity * .core.baseColor / Pi
+        let toward  = light.toward
+        let air:         F32x3 = [Swag.vecDot(draw.normals[0].xyz, toward), Swag.vecDot(draw.normals[1].xyz, toward), Swag.vecDot(draw.normals[2].xyz, toward)]
         let outside = normalize(air)
         let eta     = .irisEta
         var ray     = outside
         var axial, path: f32
-        var entry: F32x3
+        var entry:       F32x3
+
         // Trace backwards to the cap, then refine the entry with the bent ray.
         for 2
         {

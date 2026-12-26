@@ -15,7 +15,7 @@ struct TerrainStreamingOptions
         requestsPerFrame:  u32 = 16       // Maximum new tile requests in a frame.
         pixelError:        f32 = 2        // Refinement threshold for a camera update, in pixels.
         pixelHysteresis:   f32 = 0.25     // Fraction below the pixel threshold required to coarsen.
-        tessellation:      TerrainTessellationOptions   // Optional GPU detail on the finest resident tiles.
+        tessellation:      TerrainTessellationOptions     // Optional GPU detail on the finest resident tiles.
     }
 }
 
@@ -24,9 +24,9 @@ struct TerrainStreamingStats
 {
     public
     {
-        requested:   u32     // Active requests, including hidden fallbacks and pending loads.
-        newRequests: u32     // Tile requests issued in the last update.
-        refinedPatches: u32  // Published GPU patches with nonzero geometric detail.
+        requested:      u32     // Active requests, including hidden fallbacks and pending loads.
+        newRequests:    u32     // Tile requests issued in the last update.
+        refinedPatches: u32     // Published GPU patches with nonzero geometric detail.
     }
 }
 
@@ -62,17 +62,17 @@ private struct TerrainLodView
 #[Swag.NoCopy, Swag.Opaque]
 struct TerrainStreaming
 {
-    cells:     WorldStreaming
-    options:   TerrainStreamingOptions
-    cellSize:  u32
+    cells:      WorldStreaming
+    options:    TerrainStreamingOptions
+    cellSize:   u32
     gridOrigin: WorldCell
-    rootLevel: u8
-    nextId:    u64 = 1
-    trees:     HashTable!{u64, TerrainTree}
-    requested: HashTable!{u64, TerrainDetail}
-    wanted:    Array!{WorldCell}
-    active:    HashSet!{u64}
-    retiring:  Array!{u64}
+    rootLevel:  u8
+    nextId:     u64 = 1
+    trees:      HashTable!{u64, TerrainTree}
+    requested:  HashTable!{u64, TerrainDetail}
+    wanted:     Array!{WorldCell}
+    active:     HashSet!{u64}
+    retiring:   Array!{u64}
     stats:      TerrainStreamingStats
     refinement: TerrainRefinement
 }
@@ -88,7 +88,7 @@ impl TerrainStreaming
     func create(renderer: *Renderer, world: *RenderWorld, origin: WorldCell, cellSize: u32, rootLevel: u8, options: TerrainStreamingOptions = {})->TerrainStreaming fail
         where ends renderer
     {
-        let side = 2_u32 * options.regionRadius + 1
+        let side         = 2_u32 * options.regionRadius + 1
         let tessellation = options.tessellation
         if not cellSize or
            rootLevel > 30 or
@@ -103,18 +103,23 @@ impl TerrainStreaming
            not Math.isFinite(options.pixelError) or
            options.pixelError <= 0 or
            not Math.isFinite(options.pixelHysteresis) or
-           options.pixelHysteresis < 0 or options.pixelHysteresis >= 1 or
-           not Math.isFinite(tessellation.radius) or tessellation.radius <= 0 or
-           not Math.isFinite(tessellation.relief) or tessellation.relief < 0 or
-           not Math.isFinite(tessellation.seconds) or tessellation.seconds <= 0 or
-           tessellation.subdivisions < 1 or tessellation.subdivisions > 2
+           options.pixelHysteresis < 0 or
+           options.pixelHysteresis >= 1 or
+           not Math.isFinite(tessellation.radius) or
+           tessellation.radius <= 0 or
+           not Math.isFinite(tessellation.relief) or
+           tessellation.relief < 0 or
+           not Math.isFinite(tessellation.seconds) or
+           tessellation.seconds <= 0 or
+           tessellation.subdivisions < 1 or
+           tessellation.subdivisions > 2
         {
             fail Errors.BadParameterError{"invalid terrain streaming grid or budgets"}
         }
 
         var cells = try WorldStreaming.create(renderer, world)
         try cells.setGridOrigin(origin, cellSize)
-        var policy = options
+        var policy   = options
         let features = renderer.device.features()
         if not features.compute or not features.storageBuffers or not tessellation.relief
         {
@@ -207,7 +212,10 @@ impl TerrainStreaming
         let orthographic = camera.isOrthographic()
         let halfHeight   = camera.halfHeightAt(1)
         let fov          = camera.verticalFov.radians
-        if not viewportHeight or not eye.isFinite() or not Math.isFinite(halfHeight) or halfHeight <= 0 or
+        if not viewportHeight or
+           not eye.isFinite() or
+           not Math.isFinite(halfHeight) or
+           halfHeight <= 0 or
            (not orthographic and not (fov > 0 and fov < ConstF32.Pi))
         {
             fail Errors.BadParameterError{"invalid terrain view"}
@@ -400,8 +408,9 @@ impl TerrainStreaming
         let z     = cast(f64, cast(s64, origin.z) - .gridOrigin.z) * size - view.eye.z
         let dx    = Math.max(0, Math.max(x, -x - width))
         let dz    = Math.max(0, Math.max(z, -z - width))
-        let dy    = Math.max(0, Math.max(cast(f64, tile.minY) - tile.meters - view.eye.y,
-                                        cast(f64, view.eye.y) - tile.maxY - tile.meters))
+        let dy    = Math.max(0,
+                             Math.max(cast(f64, tile.minY) - tile.meters - view.eye.y,
+                                      cast(f64, view.eye.y) - tile.maxY - tile.meters))
         let distance  = Math.sqrt(dx * dx + dy * dy + dz * dz)
         let retention = detail == .Coarse ? 1_f64 : 1 - cast(f64, .options.pixelHysteresis)
 
@@ -419,9 +428,9 @@ impl TerrainStreaming
     // before replacing a whole sibling group so every pass retains a complete cut.
     private mtd advance(tree: *const TerrainTree, index: u64, origin: WorldCell, level: u8, focus: WorldCell, elapsed: f32, refine: bool, view: maybe *const TerrainLodView)->bool fail
     {
-        let id = tree.first + index
+        let id           = tree.first + index
         let tessellation = .options.tessellation
-        var keepPatch = refine and view and tessellation.maxPatches
+        var keepPatch    = refine and view and tessellation.maxPatches
         defer
         {
             if keepPatch
@@ -429,8 +438,15 @@ impl TerrainStreaming
                 let current = .requested.tryFind(id)
                 if current and current.value == .Coarse
                 {
-                    .refinement.consider(ref .cells, id, tree.nodes[index].placements[0].mesh, origin, .gridOrigin,
-                                         view!.eye, .cellSize, cast(f64, .cellSize) * (1_u32 << level), tessellation.radius)
+                    .refinement.consider(ref .cells,
+                                         id,
+                                         tree.nodes[index].placements[0].mesh,
+                                         origin,
+                                         .gridOrigin,
+                                         view!.eye,
+                                         .cellSize,
+                                         cast(f64, .cellSize) * (1_u32 << level),
+                                         tessellation.radius)
                 }
             }
         }
@@ -447,11 +463,11 @@ impl TerrainStreaming
         }
 
         let detail = (unwrap .requested.tryFind(id)).value
-        let finer = refine and
-                    (view and tree.errors.count ? .wantsViewChildren(tree.errors[index], origin, level, detail, view) :
-                                                  .wantsChildren(origin, level, focus, detail))
+        let finer  = refine and
+                     (view and tree.errors.count ? .wantsViewChildren(tree.errors[index], origin, level, detail, view) :
+                      .wantsChildren(origin, level, focus, detail))
         let duration = view ? 0 : .options.transitionSeconds
-        let stride = terrainTileCount(level - 1)
+        let stride   = terrainTileCount(level - 1)
         var children: [4] u64
         for quadrant in 4
         {

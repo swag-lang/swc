@@ -313,8 +313,7 @@ impl Renderer
         {
             for pass in cast(u32, EmissiveLighting.PassCount)
             {
-                let source = EmissiveLighting.source(pass)
-                device.prepareComputePipeline(EmissiveLighting.pipelineDesc(device, pass, source))
+                device.prepareComputePipeline(EmissiveLighting.pipelineDesc(device, pass))
             }
         }
 
@@ -627,8 +626,8 @@ internal impl Renderer
         .wetnessLayout.clear()
         .wetnessScratch.clear()
         .wetnessReceivers = false
-        .streamTrim  = false
-        .thinShadows = false
+        .streamTrim       = false
+        .thinShadows      = false
         .marks.clear(.device)
         .cullPrimitives.clear()
         .cullMeshes.clear()
@@ -841,7 +840,7 @@ private impl Renderer
         record.terrainParameters.x = material.terrain.heightBlend
         let period = material.terrain.triplanarPeriod
         record.terrainParameters.y = period != 0 ? 1.0 / cast(f32, period) : 0
-        record.wetnessResponse = Math.isFinite(material.wetnessResponse) ? Math.saturate(material.wetnessResponse) : 0
+        record.wetnessResponse     = Math.isFinite(material.wetnessResponse) ? Math.saturate(material.wetnessResponse) : 0
         if record.terrainLayers[0]
         {
             gpu.key &= ~ShaderKey.DielectricBit

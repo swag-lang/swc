@@ -2,42 +2,14 @@
 
 using Core
 
-internal impl ShaderSources
-{
-    // Returns the text of a stage in the language of a device.
-    //
-    // The stages of a pipeline are all in one language, since they give each other values.
-    mtd const text(stage: Vulkan.Shader.Stage, language: ShaderLanguage)->string
-    {
-        let glsl   = [.glslVertex, .glslFragment, .glslCompute, .glslTask, .glslMesh]
-        let swags  = [.swagVertex, .swagFragment, .swagCompute, .swagTask, .swagMesh]
-        var isSwag = language == .Swag
-        for source, i in glsl
-        {
-            isSwag = isSwag and (source.count == 0 or swags[i].count != 0)
-        }
+// Names the compiler and the code it generates, for the keys of the cooked shaders.
+func stageCompilerIdentity()->String => Compiler.Driver.ShaderText.identity()
 
-        let texts = isSwag ? swags : glsl
-        switch stage
-        {
-        case .Vertex:   return texts[0]
-        case .Fragment: return texts[1]
-        case .Compute:  return texts[2]
-        case .Task:     return texts[3]
-        case .Mesh:     return texts[4]
-        default:        return ""
-        }
-    }
-}
-
-// Names the compiler of Swag, for the keys of the cooked shaders.
-func swagShaderIdentity()->String => Compiler.Driver.ShaderText.identity()
-
-// Compiles a text made by [[swagStage]] to SPIR-V, whose entry point is named `entryPoint`.
+// Compiles a text made by [[swagStage]] to SPIR-V, whose entry point is named `main`.
 //
 // It keeps nothing from one call to the next and shares nothing with the other threads, so that the pipeline lanes compile
 // together.
-func compileSwagStage(text, entryPoint: string)->Array!{u32} fail
+func compileStage(text: string)->Array!{u32} fail
 {
     let lineEnd = Utf8.indexOf(text, "\n")
     if not isSwagStage(text) or lineEnd == Swag.U64.Max
@@ -66,7 +38,7 @@ func compileSwagStage(text, entryPoint: string)->Array!{u32} fail
 
     var sources: Compiler.Driver.ShaderText
     sources.load(pieces.toSlice())
-    var made = sources.compile(words[0], arguments.toSlice(), entryPoint: entryPoint)
+    var made = sources.compile(words[0], arguments.toSlice(), entryPoint: "main")
     if not made.failure.isEmpty()
     {
         fail Vulkan.Shader.CompileError{Errors.mkString(made.failure)}

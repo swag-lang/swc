@@ -194,10 +194,10 @@ impl TraceScene
     private mtd const terrainHit(surface: *TraceSurface, material: *const TraceMaterial, paint: F32x4, at: *const TraceCoordinates, normal, area: F32x3)->F32x3
     {
         // One loop for both cases, which keeps one copy of the palette.
-        let scale        = material.terrainParameters.y
-        let isFlat       = scale <= 0
-        let point: F32x3 = [at.uv.x, surface.position.y * scale, at.uv.y]
-        let weights      = Swag.vecSelect(splat3(scale) <= 0, cast(F32x3, [0, 1, 0]), terrainAxes(normal))
+        let scale         = material.terrainParameters.y
+        let isFlat        = scale <= 0
+        let point:  F32x3 = [at.uv.x, surface.position.y * scale, at.uv.y]
+        let weights       = Swag.vecSelect(splat3(scale) <= 0, cast(F32x3, [0, 1, 0]), terrainAxes(normal))
         var mapped: F32x3
         surface.baseColor = splat3(0)
         surface.roughness = 0
@@ -217,7 +217,7 @@ impl TraceScene
             surface.baseColor += shaded.baseColor * weight
             surface.roughness += shaded.roughness * shaded.roughness * weight
             surface.metallic  += shaded.metallic * weight
-            mapped            += isFlat ? local : terrainProjectedNormal(local, normal, axis) * weight
+            mapped += isFlat ? local : terrainProjectedNormal(local, normal, axis) * weight
         }
 
         surface.roughness = Swag.sqrt(surface.roughness)
@@ -234,7 +234,7 @@ impl TraceScene
         let layers = material.terrainLayers
         let mask   = terrainPaint(paint, layers)
         var parameters: [4] F32x4
-        var heights: F32x4
+        var heights:    F32x4
         for i in 4 where layers[i] != 0 and mask[i] > 0
         {
             let index = layers[i] - 1
@@ -264,13 +264,12 @@ impl TraceScene
         }
 
         surface.baseColor *= material.base.xyz
-        surface.roughness  = Swag.sqrt(surface.roughness)
+        surface.roughness = Swag.sqrt(surface.roughness)
         return mixed
     }
 
     // Returns the normal of a point for `mapped`, a normal in the tangent frame of its triangle.
-    private mtd const mapHitNormal(normal: F32x3, rows: U32x3, at: *const TraceCoordinates, toWorld: *const TraceRows,
-                                  isMirrored: bool, mapped: F32x3)->F32x3
+    private mtd const mapHitNormal(normal: F32x3, rows: U32x3, at: *const TraceCoordinates, toWorld: *const TraceRows, isMirrored: bool, mapped: F32x3)->F32x3
     {
         let w     = at.weights
         let local = .vertexRow(rows.x + 2) * w.x + .vertexRow(rows.y + 2) * w.y + .vertexRow(rows.z + 2) * w.z
@@ -285,8 +284,8 @@ impl TraceScene
         // A reflection reverses the orientation of the frame of the tangent.
         let side      = (local.w < 0) != isMirrored ? -1.0_f32 : 1.0_f32
         let bitangent = Swag.vecCross(normal, tangent) * side
-        let tilted = tangent * mapped.x + bitangent * mapped.y + normal * mapped.z
-        let square = Swag.vecDot(tilted, tilted)
+        let tilted    = tangent * mapped.x + bitangent * mapped.y + normal * mapped.z
+        let square    = Swag.vecDot(tilted, tilted)
         return square > 1e-12 ? tilted * (1 / Swag.sqrt(square)) : normal
     }
 

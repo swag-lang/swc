@@ -605,7 +605,7 @@ internal impl MeshStreaming
         for index in firstStream until .meshes.count
         {
             let streamed = ref .meshes[index]
-            let terrain = streamed.file?.terrain orelse false
+            let terrain  = streamed.file?.terrain orelse false
             streamed.cook.enabled = .cache != null and not terrain and (not streamed.backing or streamed.cook.paged)
             .byPrimitive[streamed.primitive] = cast(u32, index)
             if not active
@@ -644,10 +644,7 @@ internal impl MeshStreaming
         let source: Streaming.ISource = streamed.backing orelse .source
         let resource = streamed.backing ? WorldPack.Resource : ""
         let recipe   = MeshCook.recipe(unwrap streamed.file, streamed.cook.paged)
-        streamed.head = (unwrap .cache).requestLookup(ref .loader, source, recipe,
-                                                      streamed.requested, streamed.profileName, .Mesh,
-                                                      includeDigests: true, stamps: stamps,
-                                                      packedResource: resource)
+        streamed.head = (unwrap .cache).requestLookup(ref .loader, source, recipe, streamed.requested, streamed.profileName, .Mesh, includeDigests: true, stamps: stamps, packedResource: resource)
         .owners.add(streamed.head.id(), index)
     }
 

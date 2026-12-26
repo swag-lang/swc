@@ -11,8 +11,8 @@ struct TerrainMaterial
 {
     public
     {
-        layers:      [4] u32 = [NoMaterial, NoMaterial, NoMaterial, NoMaterial]     // Material indices in the same scene, followed by unused entries.
-        heightBlend:     f32 = 1         // Height influence in [0, 4], with zero for paint weights alone.
+        layers:          [4] u32 = [NoMaterial, NoMaterial, NoMaterial, NoMaterial]     // Material indices in the same scene, followed by unused entries.
+        heightBlend:     f32     = 1     // Height influence in [0, 4], with zero for paint weights alone.
         triplanarPeriod: u32             // World meters in a triplanar repeat, equal to the terrain cook period. Zero uses UV0 alone.
     }
 }
@@ -33,9 +33,15 @@ internal impl Scene
                 continue
             }
 
-            if material.alphaMode != .Opaque or material.transmission != 0 or material.diffuseTransmission.factor != 0 or
-               material.parallaxDepthUv != 0 or material.unlit or material.textureMask() or
-               not Math.isFinite(material.terrain.heightBlend) or material.terrain.heightBlend < 0 or material.terrain.heightBlend > 4
+            if material.alphaMode != .Opaque or
+               material.transmission != 0 or
+               material.diffuseTransmission.factor != 0 or
+               material.parallaxDepthUv != 0 or
+               material.unlit or
+               material.textureMask() or
+               not Math.isFinite(material.terrain.heightBlend) or
+               material.terrain.heightBlend < 0 or
+               material.terrain.heightBlend > 4
             {
                 fail Errors.BadParameterError{"invalid layered terrain material"}
             }
@@ -55,8 +61,12 @@ internal impl Scene
                 }
 
                 let source = ref .materials[layer]
-                if source.terrain.layers[0] != NoMaterial or source.alphaMode != .Opaque or source.unlit or
-                   source.transmission != 0 or source.diffuseTransmission.factor != 0 or source.parallaxDepthUv != 0
+                if source.terrain.layers[0] != NoMaterial or
+                   source.alphaMode != .Opaque or
+                   source.unlit or
+                   source.transmission != 0 or
+                   source.diffuseTransmission.factor != 0 or
+                   source.parallaxDepthUv != 0
                 {
                     fail Errors.BadParameterError{"terrain layers must be opaque PBR materials"}
                 }

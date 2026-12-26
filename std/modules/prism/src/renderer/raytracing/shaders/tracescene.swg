@@ -127,17 +127,17 @@ impl TraceScene
 
 struct TraceMaterial
 {
-    base:             F32x4          // Color and opacity.
-    emission:         F32x4          // Emitted radiance, then the bits of the flags.
-    surface:          F32x4          // Metallic, roughness, normal scale, specular factor.
-    textures:         U32x4          // Base color, metallic and roughness, normal and emission,
-    samplers:         U32x4          // then their samplers.
-    coverage:         F32x4          // Cutoff, bits of the opacity map and of its sampler, index of refraction.
-    transmission:     F32x4          // Diffuse tint and factor, or the color of a shell and its thickness over the distance of the attenuation.
-    transmissionMaps: U32x4          // Factor and its sampler, color and its sampler.
-    mappings:         [14] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W.
-    absorption:       F32x4
-    terrainLayers:    U32x4
+    base:              F32x4          // Color and opacity.
+    emission:          F32x4          // Emitted radiance, then the bits of the flags.
+    surface:           F32x4          // Metallic, roughness, normal scale, specular factor.
+    textures:          U32x4          // Base color, metallic and roughness, normal and emission,
+    samplers:          U32x4          // then their samplers.
+    coverage:          F32x4          // Cutoff, bits of the opacity map and of its sampler, index of refraction.
+    transmission:      F32x4          // Diffuse tint and factor, or the color of a shell and its thickness over the distance of the attenuation.
+    transmissionMaps:  U32x4          // Factor and its sampler, color and its sampler.
+    mappings:          [14] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W.
+    absorption:        F32x4
+    terrainLayers:     U32x4
     terrainParameters: F32x4
 }
 

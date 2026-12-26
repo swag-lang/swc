@@ -250,7 +250,7 @@ struct CulledDraws
 // what it draws first, as Nanite does (std.prism.012). The culling pass keeps only the instances
 // the view found visible in the frame before, from one visibility word per slot that persists in
 // the view's state. The depth prepass, or the G-buffer pass, draws them; a compute pass reduces
-// their depth to a pyramid ([[HzbLayout]], `shaders/hzb.comp`) of the farthest depth over each
+// their depth to a pyramid ([[HzbLayout]], `shaders/hzb.swg`) of the farthest depth over each
 // square of pixels; then a second culling pass ([[GpuCulling.secondPass]]) tests every instance in the
 // frustum against the pyramid, writes the visibility words, and lists the instances it finds
 // visible that the first phase did not draw, which a second prepass draws before the shading.
@@ -488,7 +488,7 @@ impl GpuCulling
     }
 
     // Returns the word of the first node of the tree among the visibility words of `slots` slots:
-    // their count rounded up, as `shaders/instancecull.comp` computes it.
+    // their count rounded up, as `shaders/instancecull.swg` computes it.
     func nodeVisibility(slots: u64)->u64 => (slots + 1023) / 1024 * 1024
 
     mtd releaseVisibility(device: IDevice)
@@ -1070,11 +1070,10 @@ impl Renderer
     const SwagLod        = #run swagFile("lod.swg", #include("shaders/lod.swg"))
     const SwagCutRecords = #run swagFile("cutrecords.swg", #include("shaders/cutrecords.swg"))
 
-    private const InstanceCullSource            = #run shaderText(#include("shaders/instancecull.comp"))
-    private const OcclusionPyramidSource        = #run shaderText(#include("shaders/hzb.comp"))
-    const OcclusionPyramidSwag                  = #run screenShader("reduceDepth", "hzb.swg", #include("shaders/hzb.swg"), [1])
-    private const InstanceCullModes: [2] string = ["INSTANCE_CULL_RESET", "INSTANCE_CULL_TEST"]
-    private const InstanceCullSwag:  [2] string = #run [instanceCullSwag("resetInstances"), instanceCullSwag("cullInstances")]
+    const OcclusionPyramidShaders = ShaderSources{compute: #run screenShader("reduceDepth", "hzb.swg", #include("shaders/hzb.swg"), [1]), name: "hzb.comp"}
+
+    private const InstanceCullModes = 2     // The reset, then the culling.
+    private const InstanceCullSwag: [InstanceCullModes] string = #run [instanceCullSwag("resetInstances"), instanceCullSwag("cullInstances")]
 
     func supportsInstanceCulling(features: DeviceFeatures)->bool
     {
@@ -1084,31 +1083,16 @@ impl Renderer
                features.maxPushConstantBytes >= #sizeof(Shading.InstanceCullPush)
     }
 
-    func instanceCullSource(mode: string)->String
-    {
-        var source = String.from("#version 450\n#define ")
-        source += mode
-        source += "\n"
-        source += #run shaderText(#include("shaders/lod.glsl"))
-        source += InstanceCullSource
-        return source
-    }
-
-    // Returns an entry point of the culling in Swag.
+    // Returns the text of a stage of the culling.
     private func instanceCullSwag(entry: string)->string
     {
         return kept(swagStage(entry, [SwagCommon, SwagLod, SwagCutRecords, swagFile("instancecull.swg", #include("shaders/instancecull.swg"))]))
     }
 
-    // Returns the stage of the reset or of the culling, whose GLSL is `glsl`.
-    func instanceCullShaders(glsl: string, mode: u64)->ShaderSources
+    // Returns the stage of the reset or of the culling.
+    func instanceCullShaders(mode: u64)->ShaderSources
     {
-        return {glslCompute: glsl, swagCompute: InstanceCullSwag[mode], name: "instancecull.comp"}
-    }
-
-    func occlusionPyramidSource()->String
-    {
-        return ScreenSpaceLighting.source(OcclusionPyramidSource, "#define HZB_OCCLUSION\n")
+        return {compute: InstanceCullSwag[mode], name: "instancecull.comp"}
     }
 
     func prepareVisibilityPipelines(device: *VulkanDevice)
@@ -1122,16 +1106,14 @@ impl Renderer
         }
 
         ClusterCutTables.queuePipelines(device)
-        for mode, index in InstanceCullModes
+        for index in InstanceCullModes
         {
-            let source = instanceCullSource(mode)
-            device.prepareComputePipeline({shaders: instanceCullShaders(source, index), pushConstantBytes: cast(u32, #sizeof(Shading.InstanceCullPush))})
+            device.prepareComputePipeline({shaders: instanceCullShaders(index), pushConstantBytes: cast(u32, #sizeof(Shading.InstanceCullPush))})
         }
 
         if features.storageTextures and features.sampledDepth
         {
-            let source = occlusionPyramidSource()
-            device.prepareComputePipeline({shaders: {glslCompute: source, swagCompute: OcclusionPyramidSwag, name: "hzb.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            device.prepareComputePipeline({shaders: OcclusionPyramidShaders, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
     }
 
@@ -1559,10 +1541,9 @@ impl Renderer
     // A view whose cull is still cooking keeps the CPU instance list.
     mtd adoptInstanceCullPipelines(device: *VulkanDevice)
     {
-        for mode, index in InstanceCullModes where not .instanceCullPipelines[index].isValid()
+        for index in InstanceCullModes where not .instanceCullPipelines[index].isValid()
         {
-            let source = instanceCullSource(mode)
-            .instanceCullPipelines[index] = device.adoptCompute({shaders: instanceCullShaders(source, index),
+            .instanceCullPipelines[index] = device.adoptCompute({shaders: instanceCullShaders(index),
                                                                  pushConstantBytes: cast(u32, #sizeof(Shading.InstanceCullPush))})
             if not .instanceCullPipelines[index].isValid()
             {
@@ -1583,8 +1564,7 @@ impl Renderer
            device.caps.sampledDepth and
            not .occlusionPyramidPipeline.isValid()
         {
-            let source = occlusionPyramidSource()
-            .occlusionPyramidPipeline = device.adoptCompute({shaders: {glslCompute: source, swagCompute: OcclusionPyramidSwag, name: "hzb.comp"},
+            .occlusionPyramidPipeline = device.adoptCompute({shaders: OcclusionPyramidShaders,
                                                              pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
     }
@@ -1612,10 +1592,9 @@ impl Renderer
             }
         }
 
-        for mode, index in InstanceCullModes where not .instanceCullPipelines[index].isValid()
+        for index in InstanceCullModes where not .instanceCullPipelines[index].isValid()
         {
-            let source = instanceCullSource(mode)
-            .instanceCullPipelines[index] = try .device.createComputePipeline({shaders: instanceCullShaders(source, index), pushConstantBytes: cast(u32, #sizeof(Shading.InstanceCullPush))})
+            .instanceCullPipelines[index] = try .device.createComputePipeline({shaders: instanceCullShaders(index), pushConstantBytes: cast(u32, #sizeof(Shading.InstanceCullPush))})
         }
     }
 
@@ -1678,8 +1657,7 @@ impl Renderer
     {
         if not .occlusionPyramidPipeline.isValid()
         {
-            let source = occlusionPyramidSource()
-            .occlusionPyramidPipeline = try .device.createComputePipeline({shaders: {glslCompute: source, swagCompute: OcclusionPyramidSwag, name: "hzb.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            .occlusionPyramidPipeline = try .device.createComputePipeline({shaders: OcclusionPyramidShaders, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
     }
 

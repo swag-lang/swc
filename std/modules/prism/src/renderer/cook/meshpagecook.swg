@@ -878,7 +878,7 @@ namespace MeshPageCook
         => canonicalMeshPositions!{true}(primitive.positions.toSlice())
 
     // Returns the normal cone of the triangles `indices` over `source`, which the task stage tests
-    // against the eye to skip a cluster whose triangles all face away (`shaders/forward.task`):
+    // against the eye to skip a cluster whose triangles all face away (`shaders/forward.swg`):
     // the unit axis, the mean of the unit normals rounded to single precision, then the sine of
     // the largest angle between it and the normal of a triangle, rounded up. The normals are those
     // of the triangles' planes, of counterclockwise winding, in double precision; a triangle

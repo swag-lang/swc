@@ -36,21 +36,10 @@ impl GlassRefractionPass
         return cast(u64, groupsX) * groupsY * 64
     }
 
-    // Returns the compute stage of the pass.
-    func source()->String
+    // Returns the pipeline of the pass.
+    func pipelineDesc(hasTop: bool)->ComputePipelineDesc
     {
-        var result = String.from("#version 450\n#define TRACE_GLASS_REFRACTION\n")
-        result.appendFormat("#define GLASS_REFRACTION_ROUGHNESS %\n", cast #bit (u32, MaxRoughness))
-        result += #run shaderText(#include("../shaders/depthguide.glsl"))
-        result += RayScene.ShaderSource
-        result += #run shaderText(#include("shaders/glassrefraction.comp"))
-        return result
-    }
-
-    // Returns the pipeline of the pass, of which `source` is the whole GLSL.
-    func pipelineDesc(source: string, hasTop: bool)->ComputePipelineDesc
-    {
-        return {shaders: {glslCompute: source, swagCompute: SwagSources[hasTop ? 1 : 0], name: "glassrefraction.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
+        return {shaders: {compute: SwagSources[hasTop ? 1 : 0], name: "glassrefraction.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
     }
 
     mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32)

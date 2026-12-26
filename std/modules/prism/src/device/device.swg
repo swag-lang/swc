@@ -501,70 +501,33 @@ struct VertexAttribute
     }
 }
 
-// Carries the shader stages of a pipeline as GLSL for Vulkan, compiled to SPIR-V by the device.
+// Carries the shader stages of a pipeline in Swag, compiled to SPIR-V by the device.
 //
-// A stage is GLSL 4.50 with the Prism prelude (see the device contract) inserted after its
-// `#version` line; the device replaces that line with its own, `#version 460` on a device with
-// [[Prism.DeviceFeatures.rayQuery]]. The prelude defines `PRISM_STORAGE_TEXTURES` and
-// `PRISM_RAY_QUERY` when the device has those features, with the macros that reach their tables.
-// The entry point is `main`. A stage whose SPIR-V a cook tier holds, such as the baked set a
-// program ships, loads without the compiler.
+// The text of a stage names a function with `Swag.Shader` and the bits of its generic arguments, then
+// holds the files that declare it (see the device contract). A stage whose SPIR-V a cook tier holds,
+// such as the baked set a program ships, loads without the compiler.
 //
 // A graphics pipeline draws either from a vertex stage or, on a device with
-// [[Prism.DeviceFeatures.meshShaders]], from a mesh stage and an optional task stage before it;
-// the device adds `#extension GL_EXT_mesh_shader : require` to those two stages. A mesh pipeline
-// reads no vertex attribute and draws with [[Prism.CommandList.drawMeshTasks]] and its indirect
-// forms.
-//
-// The same stages can be there in Swag too, for a device whose [[Prism.ShaderLanguage]] is Swag. Such a
-// text names a function with `Swag.Shader` and holds the files that declare it. It has no prelude.
+// [[Prism.DeviceFeatures.meshShaders]], from a mesh stage and an optional task stage before it.
+// A mesh pipeline reads no vertex attribute and draws with [[Prism.CommandList.drawMeshTasks]] and
+// its indirect forms.
 //
 // `name` names the pipeline's shaders for the tools that read the names of graphics objects: a
 // debugger shows it, and the Khronos validation layer instruments only the shaders whose name
 // matches its `gpuav_shaders_to_instrument` patterns when `gpuav_select_instrumented_shaders` is
 // on, which keeps GPU-assisted validation fast enough to reach a failing frame. Prism names its
-// pipelines after their main shader file, such as `visibilityclassify.comp`.
+// pipelines after their main shader file, such as `visibilityclassify.swg`.
 struct ShaderSources
 {
     public
     {
-        glslVertex:   string = ""     // Vertex stage.
-        glslFragment: string = ""     // Fragment stage.
-        glslCompute:  string = ""     // Compute stage of a compute pipeline.
-        glslTask:     string = ""     // Task stage of a mesh pipeline, empty for none.
-        glslMesh:     string = ""     // Mesh stage of a mesh pipeline, which then has no vertex stage.
-        name:         string = ""     // Name given to every stage of the pipeline, for debuggers and validation. Required when creating a pipeline.
-        swagVertex:   string = ""     // The same stages in Swag, for a device whose [[Prism.ShaderLanguage]] is Swag. Empty when there is none yet.
-        swagFragment: string = ""
-        swagCompute:  string = ""
-        swagTask:     string = ""
-        swagMesh:     string = ""
+        vertex:   string = ""     // Vertex stage.
+        fragment: string = ""     // Fragment stage.
+        compute:  string = ""     // Compute stage of a compute pipeline.
+        task:     string = ""     // Task stage of a mesh pipeline, empty for none.
+        mesh:     string = ""     // Mesh stage of a mesh pipeline, which then has no vertex stage.
+        name:     string = ""     // Name given to every stage of the pipeline, for debuggers and validation. Required when creating a pipeline.
     }
-}
-
-// The language of the shaders that a device compiles.
-enum ShaderLanguage
-{
-    Default     // The one that the `SWAG_PRISM_LANGUAGE` variable names, `glsl` or `swag`, else GLSL.
-    Glsl
-    Swag     // Swag for the pipelines that have all their stages in it, and GLSL for the others.
-}
-
-internal impl ShaderLanguage
-{
-    // Returns the language that an option asks for.
-    func chosen(option: ShaderLanguage)->ShaderLanguage
-    {
-        if option != .Default
-        {
-            return option
-        }
-
-        return Env.variable("SWAG_PRISM_LANGUAGE") == "swag" ? .Swag : .Glsl
-    }
-
-    // Returns what the prelude of the stages in GLSL defines on a device of this language, which other passes can draw with in Swag.
-    mtd const defines()->string => me == .Swag ? "#define PRISM_BESIDE_SWAG 1\n" : ""
 }
 
 internal impl ShaderSources

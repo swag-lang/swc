@@ -154,8 +154,8 @@ impl ShallowWaterTexture
             let at = i * 4
             .wet[at]     = half((mark.x + shift) * mark.y)
             .wet[at + 1] = half(mark.y)
-            .wet[at + 2] = .texels[at]       // Current elevation, with the same filtering as the water.
-            .wet[at + 3] = .texels[at + 1]   // Current wet depth.
+            .wet[at + 2] = .texels[at]         // Current elevation, with the same filtering as the water.
+            .wet[at + 3] = .texels[at + 1]     // Current wet depth.
         }
     }
 

@@ -16,11 +16,10 @@ struct VulkanBc7Encoder
 
 impl VulkanBc7Encoder
 {
-    private const Source        = #run shaderText(#include("shaders/texturecook.bc7.comp"))
-    private const SwagSource    = #run swagShader("fitBlock", "texturecook.bc7.swg", #include("shaders/texturecook.bc7.swg"))
+    private const Source        = #run swagShader("fitBlock", "texturecook.bc7.swg", #include("shaders/texturecook.bc7.swg"))
     private const WorkgroupSize = 8_u32
 
-    const Shaders = ShaderSources{glslCompute: Source, swagCompute: SwagSource, name: "texturecook.bc7.comp"}
+    const Shaders = ShaderSources{compute: Source, name: "texturecook.bc7.comp"}
 
     // Separates experimental packs when the shader changes.
     func identity()->u64 => Hash.xxHash64(Source)

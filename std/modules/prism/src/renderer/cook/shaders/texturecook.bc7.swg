@@ -59,23 +59,23 @@ private impl BlockWriter
 #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
 func fitBlock(push: CookPush)
 {
-    let at = Swag.Gpu.globalInvocationId().xy
+    let at          = Swag.Gpu.globalInvocationId().xy
     let size: U32x2 = [push.width, push.height]
-    let grid = (size + 3) / 4
+    let grid        = (size + 3) / 4
     if Swag.vecAny(at >= grid)
     {
         return
     }
 
-    let pixels  = bufferAt!{u32}(push.source)
+    let pixels         = bufferAt!{u32}(push.source)
     var texels:  [16] S32x4
-    var minimum: S32x4      = [255, 255, 255, 255]
-    var maximum: S32x4      = [0, 0, 0, 0]
+    var minimum: S32x4 = [255, 255, 255, 255]
+    var maximum: S32x4 = [0, 0, 0, 0]
     for i in 16_u32
     {
         let corner: U32x2 = [i % 4, i / 4]
-        let point = Swag.min(at * 4 + corner, size - 1)
-        let pixel = pixels[(push.height - 1 - point.y) * push.width + point.x]
+        let point         = Swag.min(at * 4 + corner, size - 1)
+        let pixel         = pixels[(push.height - 1 - point.y) * push.width + point.x]
         texels[i] = cast(S32x4, [cast(s32, pixel & 255), cast(s32, (pixel >> 8) & 255), cast(s32, (pixel >> 16) & 255), cast(s32, pixel >> 24)])
         minimum   = Swag.min(minimum, texels[i])
         maximum   = Swag.max(maximum, texels[i])

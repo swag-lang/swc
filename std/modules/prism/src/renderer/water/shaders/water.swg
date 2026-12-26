@@ -369,21 +369,21 @@ private func waterCaustic(body: *const WaterConstants, p: F32x2, depth, footprin
     let altitude    = Swag.max(body.sunDirection.y, 0.0) * body.sunDirection.w
     let cosWaterSun = Swag.sqrt(1 - AirToWater * AirToWater * (1 - altitude * altitude))
     let incoming    = (0.54 + body.suspended.w / cosWaterSun) * depth
-    let visibility = altitude * (1 - smoothstep(0.13, 0.62, footprint)) *
-                     smoothstep(0.025, 0.32, depth) * Swag.exp(-incoming)
+    let visibility  = altitude * (1 - smoothstep(0.13, 0.62, footprint)) *
+                      smoothstep(0.025, 0.32, depth) * Swag.exp(-incoming)
     if visibility <= 0.004
     {
         return 0
     }
 
     // Project the focusing pattern from the bottom toward the refracted sun.
-    let q           = p + body.sunDirection.xz * (depth * AirToWater / cosWaterSun)
-    let t           = body.eye.w
-    let warp        = Swag.sin(Swag.vecDot(q, cast(F32x2, [0.82, -0.57])) - 0.5 * t)
-    let a           = Swag.vecDot(q, cast(F32x2, [3.21, 1.86])) + 1.4 * t + 0.76 * warp
-    let b           = Swag.vecDot(q, cast(F32x2, [-1.27, 3.74])) - 1.13 * t - 0.68 * warp
-    let c           = Swag.vecDot(q, cast(F32x2, [2.42, -4.11])) + 0.83 * t
-    let folds       = Swag.min(Swag.abs(Swag.sin(a + 0.65 * Swag.sin(b))), Swag.abs(Swag.sin(b + 0.62 * Swag.cos(c))))
+    let q     = p + body.sunDirection.xz * (depth * AirToWater / cosWaterSun)
+    let t     = body.eye.w
+    let warp  = Swag.sin(Swag.vecDot(q, cast(F32x2, [0.82, -0.57])) - 0.5 * t)
+    let a     = Swag.vecDot(q, cast(F32x2, [3.21, 1.86])) + 1.4 * t + 0.76 * warp
+    let b     = Swag.vecDot(q, cast(F32x2, [-1.27, 3.74])) - 1.13 * t - 0.68 * warp
+    let c     = Swag.vecDot(q, cast(F32x2, [2.42, -4.11])) + 0.83 * t
+    let folds = Swag.min(Swag.abs(Swag.sin(a + 0.65 * Swag.sin(b))), Swag.abs(Swag.sin(b + 0.62 * Swag.cos(c))))
     return (0.50 * Swag.exp(-15 * folds) - 0.065) * visibility
 }
 
@@ -531,8 +531,8 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     let opticalLength = above ? path : Swag.min(Swag.vecLength(body.eye.xyz - vertex.world), body.absorption.w)
     let transmission  = Swag.exp(-sigma * opticalLength)
     let scattered     = (body.sky.xyz * 0.68 + body.sunlight.xyz * (0.026 * Swag.max(body.sunDirection.y, 0.0))) *
-                         (body.scattering.xyz + body.suspended.xyz) / sigma
-    var refracted     = scattered * (1 - transmission)
+                        (body.scattering.xyz + body.suspended.xyz) / sigma
+    var refracted = scattered * (1 - transmission)
     if fresnel < 0.999
     {
         let focus = above ? waterCaustic(body, causticPoint, verticalDepth, footprint) : 0.0_f32
@@ -561,9 +561,9 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 
     if above and body.scattering.w > 0
     {
-        let crest         = smoothstep(0.14, 0.44, vertex.compression)
-        let contact       = smoothstep(0.008, 0.048, verticalDepth) * (1 - smoothstep(0.065, 0.24, verticalDepth)) *
-                            (1 - smoothstep(0.18, 0.65, solidDistance))
+        let crest   = smoothstep(0.14, 0.44, vertex.compression)
+        let contact = smoothstep(0.008, 0.048, verticalDepth) * (1 - smoothstep(0.065, 0.24, verticalDepth)) *
+                      (1 - smoothstep(0.18, 0.65, solidDistance))
         let authoredSpeed = Swag.vecLength(body.flow.xy)
         let downstream    = body.flow.xy / Swag.max(authoredSpeed, 0.01)
         let lateral       = cast(F32x2, [-downstream.y, downstream.x])
@@ -572,13 +572,14 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let current       = smoothstep(0.45, 2.4, authoredSpeed) * smoothstep(0.22, 0.58, streaks.w) *
                             (0.16 + 0.40 * contact) * (1 - smoothstep(0.14, 0.75, footprint))
 
-        let bubbles     = smoothstep(0.14, 0.86, micro.z)
-        let holes       = smoothstep(0.26, 0.60, rough.w)
-        let lace        = mix(0.33 + 0.31 * bubbles + 0.36 * holes, 0.58, 1 - detail)
-        let front       = vertex.surf * mix(0.55_f32, 1.65_f32, holes)
-        let density     = 1 - Swag.exp(-field.z * body.scattering.w)
-        let cellular    = mix(micro.z, strands.z, streamed * 0.78)
-        let grain       = mix(rough.w, strands.w, streamed)
+        let bubbles  = smoothstep(0.14, 0.86, micro.z)
+        let holes    = smoothstep(0.26, 0.60, rough.w)
+        let lace     = mix(0.33 + 0.31 * bubbles + 0.36 * holes, 0.58, 1 - detail)
+        let front    = vertex.surf * mix(0.55_f32, 1.65_f32, holes)
+        let density  = 1 - Swag.exp(-field.z * body.scattering.w)
+        let cellular = mix(micro.z, strands.z, streamed * 0.78)
+        let grain    = mix(rough.w, strands.w, streamed)
+
         // Loose bubbles leave most of the water visible. Only a higher
         // transported concentration can form a continuous sheet.
         let envelope      = smoothstep(0.055, 0.60, density)
@@ -586,13 +587,13 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let flecks        = smoothstep(0.56, 0.91, cellular + 0.31 * density + (grain - 0.50) * (0.12 + 0.46 * detail))
         let closeCoverage = mix(0.58 * flecks, 0.23 + 0.57 * flecks, packed)
         let coverage      = envelope * mix(0.075 + 0.25 * packed, closeCoverage, detail)
-        let breaking    = vertex.surf * mix(0.50_f32, 0.98_f32, cellular)
-        let transported = Swag.max(coverage, breaking) * smoothstep(0.01, 0.050, field.y)
-        let contactFoam = 0.48 * contact * Swag.max(crest, smoothstep(0.45, 1.8, authoredSpeed))
-        let fallback    = clamp((crest + contactFoam + front + current) * lace * body.scattering.w, 0.0, 1.0)
-        let foam        = mix(fallback, transported, simulated)
-        let light       = body.sky.xyz * 0.9 + body.sunlight.xyz * (0.24 * Swag.max(body.sunDirection.y, 0.0))
-        let foamLight   = light * mix(0.76_f32, 0.98 + 0.16 * cellular, simulated)
+        let breaking      = vertex.surf * mix(0.50_f32, 0.98_f32, cellular)
+        let transported   = Swag.max(coverage, breaking) * smoothstep(0.01, 0.050, field.y)
+        let contactFoam   = 0.48 * contact * Swag.max(crest, smoothstep(0.45, 1.8, authoredSpeed))
+        let fallback      = clamp((crest + contactFoam + front + current) * lace * body.scattering.w, 0.0, 1.0)
+        let foam          = mix(fallback, transported, simulated)
+        let light         = body.sky.xyz * 0.9 + body.sunlight.xyz * (0.24 * Swag.max(body.sunDirection.y, 0.0))
+        let foamLight     = light * mix(0.76_f32, 0.98 + 0.16 * cellular, simulated)
         lit = mix(lit, foamLight, foam)
     }
 

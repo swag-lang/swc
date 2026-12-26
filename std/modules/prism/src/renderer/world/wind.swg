@@ -51,12 +51,9 @@ impl WindSample
                                  Vector3{-.direction.z, 0, .direction.x} * eddy)
     }
 
-    // Returns the shader declaration and sampler supported by the selected shader language.
-    //
-    // In GLSL the entry is `sampleWind(WindSample, vec3)`. In Swag it is
-    // `Shading.sampleWind(Shading.WindSample, #simd [3] f32)`.
-    func shaderSource(language: ShaderLanguage)->[..] const u8
-        => language == .Swag ? #include("../shaders/windfield.swg") : #include("../shaders/windfield.glsl")
+    // Returns the text of the shader file that samples the same air, with `Shading.WindSample` and
+    // `Shading.sampleWind(wind: Shading.WindSample, position: #simd [3] f32)`.
+    func shaderSource()->[..] const u8 => #include("../shaders/windfield.swg")
 }
 
 impl WindField

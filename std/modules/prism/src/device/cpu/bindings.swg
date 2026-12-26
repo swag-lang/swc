@@ -2,10 +2,10 @@
 
 using Core
 
-// Set of the bindless tables in the SPIR-V of the Prism prelude.
+// Set of the bindless tables in the SPIR-V of the shaders.
 const CpuTableSet = 0_u32
 
-// Binding of each bindless table in the SPIR-V of the Prism prelude.
+// Binding of each bindless table in the SPIR-V of the shaders.
 const CpuTextureBinding        = 0_u32
 const CpuSamplerBinding        = 1_u32
 const CpuBufferBinding         = 2_u32

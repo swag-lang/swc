@@ -7,7 +7,7 @@ struct TerrainSample
 {
     public
     {
-        height: f32     // Elevation in meters along +Y.
+        height:  f32     // Elevation in meters along +Y.
         tint:    Vector3 = {1, 1, 1}        // Linear RGB multiplier when the material has no layer palette.
         weights: Vector4 = {1, 0, 0, 0}     // RGBA paint weights for the terrain material's palette.
     }
@@ -87,9 +87,15 @@ private impl TerrainCook
             fail Errors.BadParameterError{"terrain samples must be finite"}
         }
 
-        if .layered and (not Math.isFinite(point.weights.x) or not Math.isFinite(point.weights.y) or
-                         not Math.isFinite(point.weights.z) or not Math.isFinite(point.weights.w) or
-                         point.weights.x < 0 or point.weights.y < 0 or point.weights.z < 0 or point.weights.w < 0)
+        if .layered and
+           (not Math.isFinite(point.weights.x) or
+            not Math.isFinite(point.weights.y) or
+            not Math.isFinite(point.weights.z) or
+            not Math.isFinite(point.weights.w) or
+            point.weights.x < 0 or
+            point.weights.y < 0 or
+            point.weights.z < 0 or
+            point.weights.w < 0)
         {
             fail Errors.BadParameterError{"terrain layer weights must be finite and nonnegative"}
         }
@@ -283,13 +289,13 @@ private impl TerrainCook
             let z = baseZ + row
             for column in side
             {
-                let x = baseX + column
-                let a = (z >> 1) * side + (x >> 1)
-                let dx = x & 1
-                let dz = z & 1
-                let b = a + dx + dz * side
-                let lo = dx and dz ? a + 1 : a
-                let hi = dx and dz ? a + side : b
+                let x      = baseX + column
+                let a      = (z >> 1) * side + (x >> 1)
+                let dx     = x & 1
+                let dz     = z & 1
+                let b      = a + dx + dz * side
+                let lo     = dx and dz ? a + 1 : a
+                let hi     = dx and dz ? a + side : b
                 let height = (cast(f64, parent[lo].y) + parent[hi].y) * 0.5
                 error = Math.max(error, Math.abs(height - cast(f64, child[row * side + column].y)))
             }

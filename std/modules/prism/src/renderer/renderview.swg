@@ -26,16 +26,16 @@ struct RenderView
 {
     public
     {
-        view:       RenderViewHandle                   // Persistent history created by the renderer.
-        camera:     OrbitCamera                        // Camera for this draw.
-        target:     TargetHandle                       // Destination on the renderer's device.
-        settings:   RenderSettings                     // Rendering settings for this draw.
-        background: Vector4                            // Display color under uncovered pixels.
-        overlays:   [..] const IRenderOverlay = []     // Overlays borrowed for this draw.
-        textures:    [..] const ViewTexture    = []     // Sampled targets bound to raster materials in this draw.
-        waterBodies: [..] const WaterSurface   = []     // Water surfaces borrowed for this draw in declaration order.
-        waterTime:   f64                               // Animation time in seconds, shared by its water bodies and finite at shader precision.
-        wetnessFields: [..] const SurfaceWetnessField = []  // Extra wetness fields borrowed for this draw on the renderer's device.
+        view:          RenderViewHandle                        // Persistent history created by the renderer.
+        camera:        OrbitCamera                             // Camera for this draw.
+        target:        TargetHandle                            // Destination on the renderer's device.
+        settings:      RenderSettings                          // Rendering settings for this draw.
+        background:    Vector4                                 // Display color under uncovered pixels.
+        overlays:      [..] const IRenderOverlay      = []     // Overlays borrowed for this draw.
+        textures:      [..] const ViewTexture         = []     // Sampled targets bound to raster materials in this draw.
+        waterBodies:   [..] const WaterSurface        = []     // Water surfaces borrowed for this draw in declaration order.
+        waterTime:     f64                                     // Animation time in seconds, shared by its water bodies and finite at shader precision.
+        wetnessFields: [..] const SurfaceWetnessField = []     // Extra wetness fields borrowed for this draw on the renderer's device.
     }
 }
 

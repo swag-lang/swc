@@ -14,16 +14,12 @@ struct WaterPipelines
 
 impl WaterPipelines
 {
-    const Cells          = 32_u32
-    const ShallowCells   = 64_u32
-    const VertexSource   = #run shaderText(#include("shaders/water.vert"))
-    const FragmentSource = #run shaderText(#include("shaders/water.frag"))
-    const CommonSource   = #run shaderText(#include("shaders/water.glsl"))
-    const CaptureSource  = #run shaderText(#include("shaders/watercapture.frag"))
-    const PlaceSwag      = #run swagShader("placeWater", "water.swg", #include("shaders/water.swg"))
-    const PaintSwag      = #run swagShader("paintWater", "water.swg", #include("shaders/water.swg"))
-    const CaptureSwag    = #run swagShader("captureWaterScene", "watercapture.swg", #include("shaders/watercapture.swg"), [0])
-    const CaptureMsSwag  = #run swagShader("captureWaterScene", "watercapture.swg", #include("shaders/watercapture.swg"), [1])
+    const Cells         = 32_u32
+    const ShallowCells  = 64_u32
+    const PlaceSwag     = #run swagShader("placeWater", "water.swg", #include("shaders/water.swg"))
+    const PaintSwag     = #run swagShader("paintWater", "water.swg", #include("shaders/water.swg"))
+    const CaptureSwag   = #run swagShader("captureWaterScene", "watercapture.swg", #include("shaders/watercapture.swg"), [0])
+    const CaptureMsSwag = #run swagShader("captureWaterScene", "watercapture.swg", #include("shaders/watercapture.swg"), [1])
 
     mtd prepareSurface(device: IDevice, samples: u32)->PipelineHandle fail
     {
@@ -32,12 +28,8 @@ impl WaterPipelines
         let slot = Math.trailingZeros(samples)
         if not .surface[slot].isValid()
         {
-            var vertex = String.from(CommonSource)
-            vertex += VertexSource
-            var fragment = String.from(CommonSource)
-            fragment       += FragmentSource
             .surface[slot] = try device.createPipeline({
-                shaders: {vertex.toString(), fragment.toString(), swagVertex: PlaceSwag, swagFragment: PaintSwag, name: "water"},
+                shaders: {vertex: PlaceSwag, fragment: PaintSwag, name: "water"},
                 cullMode: .None, depthTest: true, depthWrite: true, depthCompare: .LessEqual,
                 attachments: {color: .Rgba16Float, samples: samples},
                 pushConstantBytes: cast(u32, #sizeof(Shading.WaterPush))})
@@ -95,11 +87,9 @@ impl WaterPipelines
         let slot = cast(u32, multisampled)
         if not .capture[slot].isValid()
         {
-            var fragment = String.from(multisampled ? "#define WATER_MULTISAMPLED_DEPTH\n" : "")
-            fragment       += CaptureSource
             .capture[slot] = try device.createPipeline({
-                shaders: {Renderer.FullScreenShader, fragment.toString(), swagVertex: CoverScreenSwag,
-                          swagFragment: multisampled ? CaptureMsSwag : CaptureSwag, name: "watercapture"},
+                shaders: {vertex: CoverScreenSwag,
+                          fragment: multisampled ? CaptureMsSwag : CaptureSwag, name: "watercapture"},
                 cullMode: .None, depthTest: false, depthWrite: false,
                 attachments: {color: .Rgba16Float, samples: 1, depth: false, colorCount: 2, extraColors: [.R32Float, .Rgba8, .Rgba8]},
                 pushConstantBytes: cast(u32, #sizeof(Shading.WaterCapturePush))})

@@ -31,10 +31,10 @@ internal const ResidentBonus = 1_f32
 // One streamed image a material reads.
 internal struct ImageUse
 {
-    image:    u32     // Index of the image.
-    slot:     u32     // Material slot that reads it.
-    texCoord: u32     // Coordinate set it reads.
-    scale:    f32     // Scale of its texture transform: texture units per coordinate unit.
+    image:      u32      // Index of the image.
+    slot:       u32      // Material slot that reads it.
+    texCoord:   u32      // Coordinate set it reads.
+    scale:      f32      // Scale of its texture transform: texture units per coordinate unit.
     indirect:   bool     // A terrain layer owns the binding. This usage contributes demand only.
     projection: f32      // Minimum local density of triplanar coordinates, in texture units per meter.
 }
@@ -863,7 +863,7 @@ internal func coordinateScale(primitive: *const Primitive, set: u32)->f32
     return area > 0 and mapped > 0 ? cast(f32, Math.sqrt(mapped / area)) : 0
 }
 
-// Bounds affine stretch by the Gram row sums as in visibility/shaders/lod.glsl.
+// Bounds affine stretch by the Gram row sums as in visibility/shaders/lod.swg.
 // Normalize before squaring so both tiny and very large axes stay representable.
 internal func largestScale(transform: Matrix4x4)->f32
 {
@@ -969,15 +969,15 @@ internal impl Renderer
                 continue
             }
 
-            let offset = box.center() - eye
-            let extent = box.size() * 0.5
+            let offset   = box.center() - eye
+            let extent   = box.size() * 0.5
             let distance = Math.max(lodDistance(offset, extent, depth), 0.0001)
-            let radius = extent.length()
-            let span = pixels * radius / Math.max(offset.length(), radius)
+            let radius   = extent.length()
+            let span     = pixels * radius / Math.max(offset.length(), radius)
             let coverage = Math.min(Math.ConstF32.Pi * span * span / screenArea, 1)
-            let width = projection.boxToWorld.transformDirection({0, 0, 2}).length()
-            let height = projection.boxToWorld.transformDirection({0, 2, 0}).length()
-            let scale = pixels * Math.max(width, height) / distance
+            let width    = projection.boxToWorld.transformDirection({0, 0, 2}).length()
+            let height   = projection.boxToWorld.transformDirection({0, 2, 0}).length()
+            let scale    = pixels * Math.max(width, height) / distance
             .addMaterialDemand(streaming, projection.material, [1, 1], scale, coverage * weight)
         }
     }

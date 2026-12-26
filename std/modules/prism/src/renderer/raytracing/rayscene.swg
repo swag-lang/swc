@@ -82,21 +82,21 @@ struct TracedPrimitive
 // One material as the shaders read it: eight four-word texels, texture mappings and volume attenuation.
 struct TracedMaterial
 {
-    baseColor:        Vector4     // Linear base color and opacity.
-    emission:         Vector3     // Emitted radiance, the emissive strength applied.
-    flags:            u32         // Alpha, sidedness, lighting and transmission flags.
-    surface:          Vector4     // Metallic, roughness, normal scale, specular factor.
-    textures:         [4] u32     // Texture entries of the base color, metallic-roughness, normal and emissive maps.
-    samplers:         [4] u32     // Their sampler entries.
-    alphaCutoff:      f32
-    opacityTexture:   u32
-    opacitySampler:   u32
-    ior:              f32         // Index of refraction of the dielectric.
-    transmission:     Vector4     // Diffuse tint and factor, or the shell attenuation color and thickness over attenuation distance.
-    transmissionMaps: [4] u32     // Factor texture and sampler, then color texture and sampler.
-    mappings:         [7] TextureMapping
-    volumeAbsorption: Vector4     // Attenuation color and distance in world units, zero distance for none.
-    terrainLayers:    [4] u32
+    baseColor:         Vector4     // Linear base color and opacity.
+    emission:          Vector3     // Emitted radiance, the emissive strength applied.
+    flags:             u32         // Alpha, sidedness, lighting and transmission flags.
+    surface:           Vector4     // Metallic, roughness, normal scale, specular factor.
+    textures:          [4] u32     // Texture entries of the base color, metallic-roughness, normal and emissive maps.
+    samplers:          [4] u32     // Their sampler entries.
+    alphaCutoff:       f32
+    opacityTexture:    u32
+    opacitySampler:    u32
+    ior:               f32         // Index of refraction of the dielectric.
+    transmission:      Vector4     // Diffuse tint and factor, or the shell attenuation color and thickness over attenuation distance.
+    transmissionMaps:  [4] u32     // Factor texture and sampler, then color texture and sampler.
+    mappings:          [7] TextureMapping
+    volumeAbsorption:  Vector4     // Attenuation color and distance in world units, zero distance for none.
+    terrainLayers:     [4] u32
     terrainParameters: Vector4
 }
 
@@ -358,7 +358,7 @@ struct TraceFrameData
 
 impl TraceFrameData
 {
-    // Flags of `counts`, with the values of `raytrace.glsl`.
+    // Flags of `counts`, with the values of `tracescene.swg`.
     const EmittersLitFlag    = 2_u32      // The emissive pass lights the surfaces of the image, and the probes leave this light out.
     const PanoramaFlag       = 8_u32      // The frame uses an explicit sky panorama.
     const SparseEmittersFlag = 4_u32      // Cosine rays seldom find the emitting surfaces.
@@ -367,7 +367,7 @@ impl TraceFrameData
     mtd const hasTop()->bool => .topAddress[0] != 0 or .topAddress[1] != 0
 }
 
-// Push constants of the traced compute passes: the tables of `shaders/raytrace.glsl`.
+// Push constants of the traced compute passes: the tables of `shaders/tracescene.swg`.
 struct TraceConstants
 {
     sceneTables: [4] u32     // Primitive nodes, vertices, triangles, primitives.
@@ -608,7 +608,7 @@ func elementsOf!{T}(values: [..] const T)->[..] const Vector4
 // the rays hit, and sample its lights.
 //
 // The shaders traverse two levels of bounding volume hierarchies in software
-// (`shaders/raytrace.glsl`): one per primitive over its triangles in object space, built on the
+// (`shaders/tracescene.swg`): one per primitive over its triangles in object space, built on the
 // CPU once at upload with the surface area heuristic, and one over the instances of the world,
 // rebuilt when the instance records or world boxes change. The same split, a bottom
 // level per primitive and a top level of instances with a per-instance table, is the one ray
@@ -632,7 +632,7 @@ func elementsOf!{T}(values: [..] const T)->[..] const Vector4
 // leaves at the next update, and the arrays are compacted once departed proxies hold as many
 // triangles as the live ones. Each instance carries the error of its proxy in world units:
 // probes push their hits back by it, and a ray leaving a drawn surface skips the stand-in of that
-// surface within it (`shaders/raytrace.glsl`).
+// surface within it (`shaders/tracescene.swg`).
 struct RayScene
 {
     // Built at upload, then extended by the proxies of streamed primitives.
@@ -739,14 +739,7 @@ struct RayScene
 
 impl RayScene
 {
-    const ShaderSource = #run shaderText(#include("shaders/raytrace.glsl"))
-
-    // Returns the definition that keeps one traversal in a shader that traces through
-    // [[RayScene.ShaderSource]]: the ray queries with `hardware`, else the software hierarchy. A shader
-    // with both holds each of its rays twice, and the driver compiles both.
-    internal func traversalDefine(hardware: bool)->string => hardware ? "#define TRACE_HARDWARE_ONLY\n" : "#undef PRISM_RAY_QUERY\n"
-
-    // The files that a shader written in Swag needs to trace rays, then to know the surfaces that they hit.
+    // The files that a shader needs to trace rays, then to know the surfaces that they hit.
     internal const SwagRays    = #run kept(String.join(swagFile("tracescene.swg", #include("shaders/tracescene.swg")), swagFile("tracefilms.swg", #include("shaders/tracefilms.swg")), swagFile("tracerays.swg", #include("shaders/tracerays.swg"))))
     internal const SwagSurface = #run swagFile("tracesurface.swg", #include("shaders/tracesurface.swg"))
 
@@ -1125,7 +1118,7 @@ impl RayScene
         return false
     }
 
-    // Returns the tables of `shaders/raytrace.glsl` for this frame.
+    // Returns the tables of `shaders/tracescene.swg` for this frame.
     mtd const constants()->TraceConstants
     {
         var result: #returntype
@@ -2091,7 +2084,9 @@ private impl RayScene
         {
             for layer in material.terrainLayers where layer != 0
             {
-                .advancedProbeSurfaces = .advancedProbeSurfaces or .materials[layer - 1].surface.x != 0 or .animated[layer - 1]
+                .advancedProbeSurfaces = .advancedProbeSurfaces or
+                                         .materials[layer - 1].surface.x != 0 or
+                                         .animated[layer - 1]
             }
         }
     }
@@ -2221,8 +2216,8 @@ private impl RayScene
 
         let record = ref renderer.materialTable[index]
         result.mappings[2].row1.w = record.textures[cast(u32, TextureSlot.Normal)].row1.w
-        result.terrainLayers     = record.terrainLayers
-        result.terrainParameters = {record.terrainParameters.x, record.terrainParameters.y, 0, 0}
+        result.terrainLayers      = record.terrainLayers
+        result.terrainParameters  = {record.terrainParameters.x, record.terrainParameters.y, 0, 0}
 
         return result
     }

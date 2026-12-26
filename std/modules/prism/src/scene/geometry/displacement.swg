@@ -95,8 +95,7 @@ private func displacementSubdivide(mesh: *Primitive)
 }
 
 private const DisplacementShaders = ShaderSources{
-    glslCompute: #run shaderText(#include("shaders/displace.comp")),
-    swagCompute: #run swagShader("displaceVertices", "displace.swg", #include("shaders/displace.swg")),
+    compute: #run swagShader("displaceVertices", "displace.swg", #include("shaders/displace.swg")),
     name: "displace.comp"}
 
 private func displacementOnDevice(mesh: *Primitive, values: [..] const f32, width, height: u32, options: DisplacementOptions, device: IDevice) fail

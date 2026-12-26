@@ -12,20 +12,7 @@ struct ScreenContactShadows
 
 impl ScreenContactShadows
 {
-    private const CommonSource = #run shaderText(#include("shaders/screenspace.glsl"))
-    private const ShadowSource = #run shaderText(#include("shaders/contactshadow.comp"))
-
     const ShadowSwag = #run screenShader("traceContactShadow", "contactshadow.swg", #include("shaders/contactshadow.swg"))
-
-    // Returns the compute stage of the pass.
-    func source()->String
-    {
-        var result = String.from("#version 450\n")
-        result += #run shaderText(#include("../shaders/depthguide.glsl"))
-        result += CommonSource
-        result += ShadowSource
-        return result
-    }
 
     // Creates the compute pipeline once, on a device that supports the screen-space passes.
     mtd prepare(device: IDevice) fail
@@ -35,8 +22,7 @@ impl ScreenContactShadows
             return
         }
 
-        let source = ScreenContactShadows.source()
-        .pipeline = try device.createComputePipeline({shaders: {glslCompute: source, swagCompute: ShadowSwag, name: "contactshadow.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        .pipeline = try device.createComputePipeline({shaders: {compute: ShadowSwag, name: "contactshadow.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         .prepared = true
     }
 

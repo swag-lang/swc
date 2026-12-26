@@ -188,7 +188,7 @@ internal impl Renderer
                        .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if d.screenSpace
         {
-            try .screenSpace.prepareEffects(.device, FullScreenShader, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .rayScene.frame.hasTop() or .awaitsTopLevel(), .deferredPipelines)
+            try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .rayScene.frame.hasTop() or .awaitsTopLevel(), .deferredPipelines)
         }
 
         // Sharpening and output overlays run at the resolved size.
@@ -321,10 +321,11 @@ internal impl Renderer
         d.depthSlot = try .prepareStreamingDepth(d.world, d.cameraFrame, d.camera)
 
         // Every reader of the scene color reads its samples resolved with tone-mapped weights,
-        // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.frag).
-        let samples = Math.max(.settings.samples, 1)
-        let features = .device.features()
-        let waterDepth = d.request.waterBodies.count and features.sampledDepth and
+        // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.swg).
+        let samples    = Math.max(.settings.samples, 1)
+        let features   = .device.features()
+        let waterDepth = d.request.waterBodies.count and
+                         features.sampledDepth and
                          (samples == 1 or (features.sampledDepthSamples & samples) != 0)
         d.sceneColorDesc = TargetDesc{width: d.width,
                                       height: d.height,
@@ -335,7 +336,8 @@ internal impl Renderer
                                                       .gpuCulling.occludes or
                                                       .meshOcclusionFor(d.screenSpace)) and
                                                      not d.screenSpace) or
-                                                    d.virtualSlot != VirtualShadowMaps.NoSlot or waterDepth,
+                                                    d.virtualSlot != VirtualShadowMaps.NoSlot or
+                                                    waterDepth,
                                       resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}
 
@@ -606,12 +608,12 @@ internal impl Renderer
             {
                 if not me.transparentVisibilityPipeline.isValid()
                 {
-                    me.transparentVisibilityPipeline = try me.optionalCompute(TransparentVisibilityPass.pipelineDesc(TransparentVisibilityPass.traceSource()))
+                    me.transparentVisibilityPipeline = try me.optionalCompute(TransparentVisibilityPass.pipelineDesc())
                 }
 
                 if not me.transparentVisibilityFilterPipeline.isValid()
                 {
-                    me.transparentVisibilityFilterPipeline = try me.optionalCompute(TransparentVisibilityPass.filterDesc(TransparentVisibilityPass.filterSource()))
+                    me.transparentVisibilityFilterPipeline = try me.optionalCompute(TransparentVisibilityPass.filterDesc())
                 }
             }
 
@@ -1236,7 +1238,7 @@ internal impl Renderer
             }
             else if d.visibility.isValid()
             {
-                try me.screenSpace.prepareDepthCopy(me.device, FullScreenShader)
+                try me.screenSpace.prepareDepthCopy(me.device)
                 recorders.add(me.screenSpace.declareDepthCopy(graph, d.visibility, d.sceneColor))
             }
             else
@@ -1835,7 +1837,7 @@ internal impl Renderer
                 let region = volume.region
                 if not region.isEmpty() and not me.glassRefractionPipeline.isValid()
                 {
-                    me.glassRefractionPipeline = try me.optionalCompute(GlassRefractionPass.pipelineDesc(GlassRefractionPass.source(), me.device.features().rayQuery))
+                    me.glassRefractionPipeline = try me.optionalCompute(GlassRefractionPass.pipelineDesc(me.device.features().rayQuery))
                 }
 
                 if not region.isEmpty() and me.glassRefractionPipeline.isValid()
@@ -2113,7 +2115,7 @@ internal impl Renderer
             // draws the frame into the output color, where output overlays draw over it.
             if d.sharpness > 0 or me.overlayOutput.draws.count
             {
-                try me.upscaler.prepareSharpen(me.device, FullScreenShader)
+                try me.upscaler.prepareSharpen(me.device)
                 lit = me.upscaler.declareSharpen(graph, lit, d.outputWidth, d.outputHeight, d.sharpness, me.clampEntry.index)
                 recorders.add(ref me.upscaler.sharpen)
                 me.overlayOutput.declare(graph, lit, recorders)

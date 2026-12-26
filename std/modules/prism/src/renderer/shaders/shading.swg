@@ -152,6 +152,7 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     {
         surface.setIris(reader.material.iris, reader.material.dielectric.x, draw)
     }
+
     if key.isLayered()
     {
         surface.layers = reader.layers(ref shape, ref core, input.tangent.xyz, surface.view)
@@ -194,6 +195,7 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     {
         color *= surface.irisAmbient()
     }
+
     let response = surface.response()
     var incidence: Incidence
     if surface.pointIncidence(frame.lightDirection.xyz, frame.lightColor.xyz, ref incidence)

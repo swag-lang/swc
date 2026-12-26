@@ -54,9 +54,9 @@ private func terrainGridVertex(push: TerrainTessellationPush, x, z, dense: u32)-
     // A vertex is laid out as [position.xyz, normal.x], [normal.yz, uv],
     // and tangent. Interpolate the same triangle and diagonal as the cook.
     let source = bufferAt!{F32x4}(push.source)
-    var a = source[first * 3] * aMix + source[b * 3] * bMix + source[c * 3] * cMix
-    var d = source[first * 3 + 1] * aMix + source[b * 3 + 1] * bMix + source[c * 3 + 1] * cMix
-    let t = source[first * 3 + 2] * aMix + source[b * 3 + 2] * bMix + source[c * 3 + 2] * cMix
+    var a      = source[first * 3] * aMix + source[b * 3] * bMix + source[c * 3] * cMix
+    var d      = source[first * 3 + 1] * aMix + source[b * 3 + 1] * bMix + source[c * 3 + 1] * cMix
+    let t      = source[first * 3 + 2] * aMix + source[b * 3 + 2] * bMix + source[c * 3 + 2] * cMix
 
     if push.amount > 0 and x > 0 and z > 0 and x < dense and z < dense
     {
@@ -79,9 +79,9 @@ private func terrainGridVertex(push: TerrainTessellationPush, x, z, dense: u32)-
 
 private func terrainGridIndices(push: TerrainTessellationPush, index, dense: u32)
 {
-    let grid     = dense * dense
-    let skirt    = index >= grid
-    let side     = dense + 1
+    let grid  = dense * dense
+    let skirt = index >= grid
+    let side  = dense + 1
     var a, b, c, d: u32
     if skirt
     {
@@ -94,12 +94,15 @@ private func terrainGridIndices(push: TerrainTessellationPush, index, dense: u32
         case 0:
             a = step
             b = step + push.factor
+
         case 1:
             a = step * side + dense
             b = a + push.factor * side
+
         case 2:
             a = last + dense - step
             b = a - push.factor
+
         default:
             a = last - step * side
             b = a - push.factor * side
@@ -145,7 +148,7 @@ func tessellateTerrain(push: TerrainTessellationPush)
         {
             let from   = base * base + index - grid
             let source = bufferAt!{F32x4}(push.source)
-            elements   = [source[from * 3], source[from * 3 + 1], source[from * 3 + 2]]
+            elements = [source[from * 3], source[from * 3 + 1], source[from * 3 + 2]]
             if push.topology != 0
             {
                 writableAt!{F32x4}(push.weights)[index] = bufferAt!{F32x4}(push.paint)[from]

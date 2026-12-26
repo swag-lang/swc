@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// One cluster drawn through the mesh stages, as `renderer/shaders/meshclusters.glsl` reads it, at the
+// One cluster drawn through the mesh stages, as `renderer/shaders/meshlets.swg` reads it, at the
 // position of its draw in the frame's opaque draws.
 struct MeshClusterRecord
 {
@@ -384,7 +384,7 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
 
 // Draws the clusters the GPU cut appended to `bucket` through the bound mesh pipeline: one task
 // workgroup per 32 of them, from the mesh task arguments the cut wrote for the bucket
-// (`shaders/clustercut.comp`), skipped when the bucket drew nothing on a device with indirect
+// (`shaders/clustercut.swg`), skipped when the bucket drew nothing on a device with indirect
 // counts.
 //
 // The task stage reads the count of the bucket's draws, then the triangles and first index of each

@@ -11,14 +11,14 @@ private const GltfPbrId         = "ND_gltf_pbr_surfaceshader"
 
 // Custom attributes of a material that hold what OpenPBR has no input for. The exporter writes them
 // beside its OpenPBR network, constant or connected to a texture like the inputs of a shader.
-const ThicknessAttribute        = "prism:thickness"              // Thickness of the volume, in the units of the prim.
-const RefractionPlaneAttribute  = "prism:refractionPlane"        // Stops the projected transmission ray at local Z = 0.
-const AttenuationColorAttribute = "prism:attenuationColor"       // Color of the volume alone, when the base color tints it too.
-const AnisotropyAttribute       = "prism:anisotropy"             // Direction and strength of the highlights, as glTF stores them.
-const IrisCorneaRadiusAttribute  = "prism:irisCorneaRadius"
-const IrisCorneaCenterAttribute  = "prism:irisCorneaCenterZ"
-const IrisApertureAttribute      = "prism:irisApertureRadius"
-const IrisCausticAttribute       = "prism:irisCaustic"
+const ThicknessAttribute        = "prism:thickness"            // Thickness of the volume, in the units of the prim.
+const RefractionPlaneAttribute  = "prism:refractionPlane"      // Stops the projected transmission ray at local Z = 0.
+const AttenuationColorAttribute = "prism:attenuationColor"     // Color of the volume alone, when the base color tints it too.
+const AnisotropyAttribute       = "prism:anisotropy"           // Direction and strength of the highlights, as glTF stores them.
+const IrisCorneaRadiusAttribute = "prism:irisCorneaRadius"
+const IrisCorneaCenterAttribute = "prism:irisCorneaCenterZ"
+const IrisApertureAttribute     = "prism:irisApertureRadius"
+const IrisCausticAttribute      = "prism:irisCaustic"
 const FiberCuticleAttribute     = "prism:fiberCuticleTilt"       // Inclination in degrees, present for the fiber model.
 const SubsurfaceBaseAttribute   = "prism:subsurfaceUsesBase"     // The diffused light takes the sampled base color.
 
@@ -277,7 +277,7 @@ impl Surface
         let tint        = graph.colorInput(prim, "transmission_color", {1, 1, 1})
         let absorption  = graph.evaluate(material, AttenuationColorAttribute, 0)
         let isAbsorbing = not isThin and depth > 0
-        result.transmission = graph.scalarInput(prim, "transmission_weight", 0)
+        result.transmission    = graph.scalarInput(prim, "transmission_weight", 0)
         result.thickness       = graph.evaluate(material, ThicknessAttribute, 0).component(0)
         result.refractionPlane = graph.builder.stage.prims[material].numberAt(RefractionPlaneAttribute, graph.code, 0) != 0
         if result.transmission.isTextured() or

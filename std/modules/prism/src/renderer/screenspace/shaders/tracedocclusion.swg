@@ -1,7 +1,7 @@
 #global internal
 #global namespace Shading
 
-// Ambient occlusion traced through the scene, in place of the horizon search of `gtao.comp`.
+// Ambient occlusion traced through the scene, in place of the horizon search of `gtao.swg`.
 
 // The push constants of [[traceOcclusion]].
 struct TracedOcclusionPush

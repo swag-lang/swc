@@ -621,8 +621,7 @@ internal impl Renderer
             {
                 for ref pipeline, pass in .emissiveLighting.pipelines where not pipeline.isValid()
                 {
-                    let source = EmissiveLighting.source(cast(u32, pass))
-                    deref pipeline = device.adoptCompute(EmissiveLighting.pipelineDesc(device, cast(u32, pass), source))
+                    deref pipeline = device.adoptCompute(EmissiveLighting.pipelineDesc(device, cast(u32, pass)))
                 }
 
                 if not .emissiveLighting.isCreated()

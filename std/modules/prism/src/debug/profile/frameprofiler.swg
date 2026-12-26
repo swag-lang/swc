@@ -56,10 +56,10 @@ struct FrameProfiler
     passNames:   Array!{string}             // Timed passes of the open frame, borrowed until it ends.
     passQueues:  Array!{QueueKind}          // Queue of each timed pass.
     slots:       [FrameRing.MaxFramesInFlight] ProfileSlot
-    slot:        u32  = Swag.U32.Max       // Slot timing the open frame, `Swag.U32.Max` for none.
-    building:    FrameStats                // Statistics of a frame without GPU timing.
-    latest:      FrameStats                // Last frame published.
-    published:   bool                      // Whether a frame was published.
+    slot:        u32  = Swag.U32.Max     // Slot timing the open frame, `Swag.U32.Max` for none.
+    building:    FrameStats     // Statistics of a frame without GPU timing.
+    latest:      FrameStats     // Last frame published.
+    published:   bool           // Whether a frame was published.
     observer:    maybe func||(*const FrameStats)
     names:       Array!{*String}           // Every job and pass name seen, stable for the profiler's life.
     series:      Array!{ProfileSeries}     // Recent values of each measure.

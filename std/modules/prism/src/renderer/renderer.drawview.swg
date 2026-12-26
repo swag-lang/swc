@@ -183,7 +183,7 @@ internal impl Renderer
 
         d.transmits  = d.transmission.needed
         d.opaqueCopy = (d.antiAliasing or d.temporalUpscaling) and
-                       .transparentKeys.count and
+                       (.transparentKeys.count or d.request.waterBodies.count) and
                        .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if d.screenSpace
         {
@@ -322,6 +322,9 @@ internal impl Renderer
         // Every reader of the scene color reads its samples resolved with tone-mapped weights,
         // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.frag).
         let samples = Math.max(.settings.samples, 1)
+        let features = .device.features()
+        let waterDepth = d.request.waterBodies.count and features.sampledDepth and
+                         (samples == 1 or (features.sampledDepthSamples & samples) != 0)
         d.sceneColorDesc = TargetDesc{width: d.width,
                                       height: d.height,
                                       samples: samples,
@@ -331,7 +334,7 @@ internal impl Renderer
                                                       .gpuCulling.occludes or
                                                       .meshOcclusionFor(d.screenSpace)) and
                                                      not d.screenSpace) or
-                                                    d.virtualSlot != VirtualShadowMaps.NoSlot,
+                                                    d.virtualSlot != VirtualShadowMaps.NoSlot or waterDepth,
                                       resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}
 
@@ -2211,6 +2214,7 @@ internal impl Renderer
 
         let overlays = profiler.beginJob("Declare overlays", d.declaring)
         try .declareViewOverlays(ref d)
+        try .declareViewWater(ref d)
         profiler.endJob(overlays)
 
         let transparency = profiler.beginJob("Declare transparency passes", d.declaring)

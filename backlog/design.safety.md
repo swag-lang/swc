@@ -344,6 +344,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   says it. The way through the owner is not followed as a part of the new object.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
+- Tried and left out: which part of its object a field shows. `Wnd.id` shows what `Wnd.idStorage` has, so the end of the storage of another
+  field could leave it alone. Every strict case passes with this rule, of 200 lines. With every source of `gui` strict it takes away 2,066
+  errors of 76,013, but only 4 of the 8,015 places that have one, because most of these places have another cause too. It takes away 91 errors
+  of 25,480 in `compiler`, 140 of 26,963 in `pixel`, and none in `core` and `swagvault`. The time is the same. On top of the three rules that
+  are still to be decided (a window that only its group ends, an interface that only its implementations end, a closure that only its group
+  ends), it takes away 71 places of 7,302. Without any field that shows its own object, 104 would go: no better rule of this kind can do more.
 - Related: design.safety.003, design.safety.007
 
 ### design.safety.005 — Check tasks, locks and waits in strict sources

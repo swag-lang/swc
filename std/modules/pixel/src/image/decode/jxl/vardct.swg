@@ -744,7 +744,7 @@ func reconstructBlock(blocks: *const VarBlocks, frame: *const FrameHeader, area:
         let column = x >> columnShift
         let row    = y >> rowShift
         let block  = samples[channel * size until (channel + 1) * size]
-        placeLowFrequencies(place.kind, low.row(((area.top + y) >> rowShift))[(area.left + x) >> columnShift to], low.stride, block)
+        placeLowFrequencies(place.kind, low.samples.toSlice()[cast(u64, (area.top + y) >> rowShift) * low.stride + ((area.left + x) >> columnShift) to], low.stride, block)
         invertBlock(place.kind, block, output, width, work)
         placeBlock(targets[channel], column * 8, row * 8, output, width, height)
     }

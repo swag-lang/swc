@@ -1,0 +1,1 @@
+The split of vectorizer, emitter, expression, call and declaration is merged with master and passes its last tests now: I push it in about 3 minutes, with evaluations at compile time that take fewer functions. Please leave master free of compiler changes until then.

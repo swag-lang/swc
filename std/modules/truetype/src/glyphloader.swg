@@ -302,7 +302,8 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPp
         faceData.pointScaleKey = scaleKey
     }
 
-    let points  = faceData.outlinePoints.emplaceAddress(pointCount)
+    let points = faceData.outlinePoints.emplaceAddress(pointCount)
+    try checkPointCount(faceData)
     let yOffset = try decodeGlyphAxis!{true}(glyphData, offset, flags, points, pointCount, ref faceData.pointScaleX)
     discard try decodeGlyphAxis!{false}(glyphData, yOffset, flags, points, pointCount, ref faceData.pointScaleY)
 

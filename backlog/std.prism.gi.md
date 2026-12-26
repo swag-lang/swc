@@ -3332,3 +3332,14 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next: measure the white box with a longer path depth and a finer surface cache separately, to
   tell a lost bounce from coarse cached light.
 - Done when: the white box is within 3 % of Cycles with no leak through the thin divider fixture.
+
+### std.prism.gi.155 — The camera-motion test sees a stripe over its bound on uplink-gold
+
+- Tags: #bug #rendering #3d
+- Evidence: release 0.1.1202 (base `f4f42ef77a`, Windows, RTX 4050), `tool.py tests integrations -bc release --test-file finalgather.motion.swg`:
+  `uplink-gold wall has a local stripe of` 1.057, 1.072 and 1.095 levels in three runs, for a bound of 1. One of them also read
+  `duo-amber corner changes by 4.04 levels in the turn`. The release was published with this failure, at the owner's word; the
+  test is unchanged.
+- Next: find the change that took the stripe past the bound, starting from the gather sampling of `bc3763a152` and `3c8504a532`.
+- Done when: the test passes on this GPU in ten runs, with the same bounds.
+- Related: std.prism.gi.150

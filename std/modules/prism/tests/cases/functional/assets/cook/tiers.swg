@@ -176,18 +176,21 @@ func bakerKey(seed: u64)->Cook.Key
     let localPath = directory.file("local")
     let nasPath   = directory.file("nas")
     let tiers: [2] Cook.Tier = [{path: localPath}, {path: nasPath, shared: true}]
-    var cache: Cook.Cache
-    cache.open({tiers: tiers, sharedTimeout: PatientTimeout, localBudget: size * 7 / 2})
+    let budget = size * 7 / 2
+    var cache, reader: Cook.Cache
+    cache.open({tiers: tiers, sharedTimeout: PatientTimeout, localBudget: budget})
+    reader.open({tiers: [{path: localPath}], localBudget: budget})
     for i in 3
     {
         cache.publish(Baker, keys[i], packs[i].toSlice())
         waitForFileClock()
     }
 
-    // The first is used again without writing its recent timestamp. The second is now the least recently used.
+    // Another cache reads the first result without writing its timestamp. That read still
+    // makes the second result the least recently used for the writer.
     let firstPath = Path.combine(localPath, Cook.Cache.fileName(Baker, keys[0]))
     let before    = expect File.info(firstPath)
-    Swag.require(cache.lookup(Baker, keys[0], null, coalesceTouch: true).tier == 0)
+    Swag.require(reader.lookup(Baker, keys[0], null, coalesceTouch: true).tier == 0)
     let after = expect File.info(firstPath)
     Swag.require(before.lastWriteTime == after.lastWriteTime)
     waitForFileClock()

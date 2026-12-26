@@ -228,9 +228,7 @@ struct CacheTier
     path:       String
     access:     TierAccess
     shared:     bool
-    used:       u64     // Bytes of the results of a local tier, as last counted.
-    localWrite: Mutex   // Serializes local writers, copies, eviction and removal within this cache.
-    recentHits: HashTable!{String, Time.DateTime}     // Exact lookup order in this cache, under Cache.mutex.
+    local:      maybe *LocalCacheDirectory
 
     // A shared tier runs its I/O on a thread of its own, so that a slow volume holds no worker.
     executor:     Executor
@@ -242,6 +240,56 @@ struct CacheTier
     offlineUntil: u64     // Ticks of the monotonic clock until which the tier is skipped.
     queuedWrites: u64     // Streaming writes charged to this tier, including its current write.
     queuedBytes:  u64
+}
+
+// Renderers may open separate caches on the same local directory. Its writers must
+// see one byte count, and its readers contribute to one eviction order.
+#[Swag.NoCopy]
+private struct LocalCacheDirectory
+{
+    owners:     u64
+    writer:     Mutex
+    used:       u64                         // Pack and manifest bytes, guarded by `writer`.
+    hits:       Mutex
+    recentHits: HashTable!{String, Time.DateTime}
+}
+
+private var localDirectoriesLock: Mutex
+private var localDirectories: HashTable!{String, *LocalCacheDirectory}
+
+private func retainLocalDirectory(path: String)->*LocalCacheDirectory
+{
+    Sync.scopedLock(ref localDirectoriesLock)
+    if let found = localDirectories.tryFind(path)
+    {
+        found.value.owners += 1
+        return found.value
+    }
+
+    let result     = Memory.new!{LocalCacheDirectory}()
+    result.owners = 1
+    localDirectories.add(path, result)
+    return result
+}
+
+private func releaseLocalDirectory(path: String, local: *LocalCacheDirectory)
+{
+    Sync.scopedLock(ref localDirectoriesLock)
+    local.owners -= 1
+    if not local.owners
+    {
+        localDirectories.remove(path)
+        Memory.delete(local)
+    }
+}
+
+private impl LocalCacheDirectory
+{
+    mtd forgetHit(name: string)
+    {
+        Sync.scopedLock(ref .hits)
+        .recentHits.remove(name)
+    }
 }
 
 #[Swag.NoDoc]
@@ -295,16 +343,20 @@ impl Cache
         for tier in options.tiers
         {
             let entry = Memory.new!{CacheTier}()
-            entry.path   = tier.path
+            entry.path   = tier.shared ? String.from(tier.path) : (catch Path.absolute(tier.path) orelse String.from(tier.path))
             entry.access = tier.access
             entry.shared = tier.shared
             if tier.shared
             {
                 entry.executor.start("Prism Cook", .Background)
             }
-            else if tier.access != .Read and indexPath.isEmpty()
+            else if tier.access != .Read
             {
-                indexPath = Path.combine(tier.path, SourceIndexName)
+                entry.local = retainLocalDirectory(entry.path)
+                if indexPath.isEmpty()
+                {
+                    indexPath = Path.combine(entry.path, SourceIndexName)
+                }
             }
 
             .tiers.add(entry)
@@ -328,6 +380,10 @@ impl Cache
                 Memory.delete(job)
             }
 
+            if let local = tier.local
+            {
+                releaseLocalDirectory(tier.path, local)
+            }
             Memory.delete(tier)
         }
 
@@ -555,7 +611,8 @@ impl Cache
         let name = fileName(cooker, key)
         for tier in .tiers where not tier.shared and tier.access != .Read
         {
-            Sync.scopedLock(ref tier.localWrite)
+            let local = unwrap tier.local
+            Sync.scopedLock(ref local.writer)
             let path = Path.combine(tier.path, name)
             let size = (catch File.info(path) orelse File.FileInfo{}).size
             catch File.delete(path)
@@ -564,9 +621,8 @@ impl Cache
             }
 
             Streaming.retireCookFile(path)
-            Sync.scopedLock(ref .mutex)
-            tier.recentHits.remove(name)
-            tier.used -= Math.min(tier.used, size)
+            local.forgetHit(name)
+            local.used -= Math.min(local.used, size)
         }
 
         .mutex.lock()
@@ -655,8 +711,9 @@ impl Cache
     {
         for tier in .tiers where not tier.shared and tier.access != .Read
         {
-            Sync.scopedLock(ref tier.localWrite)
-            discard .evictTier(tier)
+            let local = unwrap tier.local
+            Sync.scopedLock(ref local.writer)
+            discard .evictTier(tier, local)
         }
     }
 
@@ -912,7 +969,7 @@ internal impl Cache
                 if not coalesceTouch or
                    not .options.localBudget or
                    tier.access == .Read or
-                   .markLocalHit(tier, name, info.lastWriteTime, profile)
+                   markLocalHit(unwrap tier.local, name, info.lastWriteTime, profile)
                 {
                     let touching = profile?.now() orelse 0
                     catch File.touch(path)
@@ -999,7 +1056,7 @@ internal impl Cache
 
     // Records every hit for this tier's eviction order. Persisting recency in coarse intervals
     // keeps warm cache hits from opening every pack a second time just to write its timestamp.
-    mtd markLocalHit(tier: *CacheTier, name: string, modified: Time.DateTime, profile: maybe *StreamingPhases)->bool
+    func markLocalHit(local: *LocalCacheDirectory, name: string, modified: Time.DateTime, profile: maybe *StreamingPhases)->bool
         where ends profile.entries
     {
         let now   = Time.DateTime.utcNow()
@@ -1007,8 +1064,8 @@ internal impl Cache
         scope
         {
             let key = String.from(name)
-            Sync.scopedLock(ref .mutex)
-            let hit = tier.recentHits.findOrAdd(key)
+            Sync.scopedLock(ref local.hits)
+            let hit = local.recentHits.findOrAdd(key)
             if now > hit.value
             {
                 hit.value = now
@@ -1056,7 +1113,8 @@ internal impl Cache
     // destination intact if room cannot be made or the write fails.
     mtd writeLocal(tier: *CacheTier, name: string, bytes: [..] const u8)->PublicationState
     {
-        Sync.scopedLock(ref tier.localWrite)
+        let local = unwrap tier.local
+        Sync.scopedLock(ref local.writer)
         let budget = .options.localBudget
         if budget and bytes.count > budget
         {
@@ -1066,9 +1124,9 @@ internal impl Cache
 
         let volume  = catch Directory.volumeSpace(tier.path) orelse Directory.VolumeSpace{available: Swag.U64.Max}
         let reclaim = bytes.count - Math.min(bytes.count, volume.available)
-        if reclaim or (budget and tier.used > budget - bytes.count)
+        if reclaim or (budget and local.used > budget - bytes.count)
         {
-            if not .evictTier(tier, bytes.count, name, reclaim) or
+            if not .evictTier(tier, local, bytes.count, name, reclaim) or
                (reclaim and not waitForReclaimedSpace(tier.path, bytes.count))
             {
                 .noteWriteFailure(.CacheFull)
@@ -1105,7 +1163,7 @@ internal impl Cache
             return .Failed
         }
 
-        tier.used = tier.used - Math.min(tier.used, old.size) + bytes.count
+        local.used = local.used - Math.min(local.used, old.size) + bytes.count
         if old.size
         {
             // The staged rename can leave the replaced inode open in a reader.
@@ -1165,7 +1223,7 @@ internal impl Cache
 
     // Evicts the least recently used results of a local tier beyond the budget, down to nine
     // tenths of it, and the temporary files of interrupted writes.
-    mtd evictTier(tier: *CacheTier, incoming: u64 = 0, protect: string = "", reclaim: u64 = 0)->bool
+    mtd evictTier(tier: *CacheTier, local: *LocalCacheDirectory, incoming: u64 = 0, protect: string = "", reclaim: u64 = 0)->bool
     {
         var files = catch Directory.enumerateFiles(tier.path) orelse Array!{File.FileInfo}{}
         let now   = Time.Timestamp.utcNow()
@@ -1198,7 +1256,7 @@ internal impl Cache
         let room       = Math.min(memoryRoom, diskRoom)
         if reclaim > used
         {
-            tier.used = used
+            local.used = used
             return false
         }
         if used > room
@@ -1206,17 +1264,17 @@ internal impl Cache
             // Optional detail uses spare space. Rescan first in case another process freed room.
             if isTextureMip0(protect)
             {
-                tier.used = used
+                local.used = used
                 return false
             }
 
             scope
             {
-                Sync.scopedLock(ref .mutex)
+                Sync.scopedLock(ref local.hits)
                 for ref file in kept
                 {
                     let name = String.from(Path.fileName(file.fullName) orelse "")
-                    if let hit = tier.recentHits.tryFind(name) where hit.value > file.lastWriteTime
+                    if let hit = local.recentHits.tryFind(name) where hit.value > file.lastWriteTime
                     {
                         file.lastWriteTime = hit.value
                     }
@@ -1257,16 +1315,15 @@ internal impl Cache
 
                 let name = Path.fileName(file.fullName) orelse ""
                 Streaming.retireCookFile(Path.combine(tier.path, name))
+                local.forgetHit(name)
                 used -= file.size
-                .mutex.lock()
+                Sync.scopedLock(ref .mutex)
                 .counters.evicted      += 1
                 .counters.evictedBytes += file.size
-                tier.recentHits.remove(name)
-                .mutex.unlock()
             }
         }
 
-        tier.used = used
+        local.used = used
         return used <= room
     }
 

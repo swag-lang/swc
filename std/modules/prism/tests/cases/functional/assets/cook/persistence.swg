@@ -124,3 +124,30 @@ using Core
     b = {}
     Swag.require(first.reserveCookMemory(10).hasValue())
 }
+
+// Caches opened before any publication share the directory's byte count. Optional detail
+// cannot use apparent space left over in the new cache object's original snapshot.
+#test
+{
+    const Size = 16 * 1024_u64
+    let directory = CookDirectory.create("shared-local-quota")
+    let tiers: [1] Cook.Tier = [{path: directory.path.toString()}]
+    let options = Cook.CacheOptions{tiers: tiers, localBudget: Size + Size / 2}
+    var first, second, third: Cook.Cache
+    first.open(options)
+    second.open(options)
+    third.open(options)
+
+    const Older = "prism-mesh-old.swagpack"
+    const Current = "prism-mesh-current.swagpack"
+    const Optional = "prism-texture-mip0-detail.swagpack"
+    var bytes: Array!{u8}
+    bytes.resize(Size)
+    let a = first.putLocal(Older, bytes.toSlice())
+    let b = second.putLocal(Current, bytes.toSlice())
+    let c = third.putLocal(Optional, bytes.toSlice())
+    Swag.require(a == .Committed and b == .Committed and c == .CacheFull)
+    Swag.require(second.stats().evictedBytes == Size and third.stats().localCacheFull == 1)
+    Swag.require(not File.exists(directory.file(Older)) and File.exists(directory.file(Current)))
+    Swag.require(countCookFiles(directory.path, Cook.Cache.PackExtension) == 1)
+}

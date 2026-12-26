@@ -19,12 +19,15 @@ struct SafetyAudit
 impl SafetyAudit
 {
     // Writes a line for each trusted block of the sources, and adds everything to the counts.
+    //
+    // An allocator of a source that is not strict has a line too: nothing checks that it takes only locks above all the others.
     mtd read(set: *SourceSet, writer: *RecordWriter)
     {
         for ref unit, i in set.units
         {
             .files += 1
             var isStrict = false
+            var allocators: Array!{NodeId}
             for ref node, number in unit.tree.nodes
             {
                 switch node.kind
@@ -44,6 +47,10 @@ impl SafetyAudit
                 case .AnonymousUnionDecl:
                     .readFields(ref set.files[i], unit, unit.tree.slot(cast(u32, number), cast(u32, Slot.AnonymousUnionDecl.Body)))
 
+                case .Impl where unit.tree.slot(cast(u32, number), cast(u32, Slot.Impl.For)) != 0 and
+                                 nameAt(ref set.files[i], unit, unit.tree.slot(cast(u32, number), cast(u32, Slot.Impl.Name))) == "IAllocator":
+                    allocators.add(cast(u32, number))
+
                 case .Attribute:
                     let name = nameOfAttribute(ref set.files[i], unit, cast(u32, number))
                     isStrict = isStrict or name == "StrictSafety"
@@ -59,6 +66,10 @@ impl SafetyAudit
             }
 
             .strict += isStrict ? 1 : 0
+            for node in allocators where not isStrict
+            {
+                writeAllocator(ref set.files[i], unit, node, writer)
+            }
         }
     }
 
@@ -136,7 +147,14 @@ private func nameOfAttribute(file: *const SourceFile, unit: *const SyntaxUnit, n
 {
     let tree = ref unit.tree
     let call = callOfAttribute(tree, node)
-    var name = call != 0 ? tree.slot(call, cast(u32, Slot.CallExpr.Callee)) : tree.kindOf(node) == .Attribute ? tree.slot(node, 0) : node
+    return nameAt(file, unit, call != 0 ? tree.slot(call, cast(u32, Slot.CallExpr.Callee)) : tree.kindOf(node) == .Attribute ? tree.slot(node, 0) : node)
+}
+
+// Returns the last name of a path, without the namespace before it.
+private func nameAt(file: *const SourceFile, unit: *const SyntaxUnit, node: NodeId)->string
+{
+    let tree = ref unit.tree
+    var name = node
     if tree.kindOf(name) == .MemberAccessExpr
     {
         name = tree.slot(name, cast(u32, Slot.MemberAccessExpr.Name))
@@ -144,6 +162,17 @@ private func nameOfAttribute(file: *const SourceFile, unit: *const SyntaxUnit, n
 
     let token = tree.node(name).token
     return token == NoToken ? "" : file.slice(unit.tokens.items[token].start, unit.tokens.lengthOf(token))
+}
+
+private func writeAllocator(file: *SourceFile, unit: *const SyntaxUnit, node: NodeId, writer: *RecordWriter)
+{
+    let tree  = ref unit.tree
+    let token = tree.node(node).token
+    let place = file.locationOf(unit.tokens.items[token].start)
+    var text  = Format.toString("unchecked allocator: %:%:%: ", displayPath(writer.root.toString(), file.path), place.line, place.column)
+    appendAscii(ref text, nameAt(file, unit, tree.slot(node, cast(u32, Slot.Impl.For))))
+    text.append("\n")
+    writer.write(text)
 }
 
 private func writeTrusted(file: *SourceFile, unit: *const SyntaxUnit, node: NodeId, writer: *RecordWriter)

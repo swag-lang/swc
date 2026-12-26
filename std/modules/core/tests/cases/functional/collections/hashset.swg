@@ -427,3 +427,16 @@ func assertReverseIntSetIteration(values: HashSet!{s32})->bool
 
     Swag.require(s.count == 101 and s.contains("a key long enough to live outside the inline storage"))
 }
+
+// An address is a key like another one, which stands for its place and not for what is there.
+#test
+{
+    let numbers: [3] s32 = [7, 7, 7]
+    var places:  HashSet!{*const s32}
+    discard places.add(ref numbers[0])
+    discard places.add(ref numbers[2])
+    discard places.add(ref numbers[0])
+    Swag.require(places.count == 2)
+    Swag.require(places.contains(ref numbers[2]))
+    Swag.require(not places.contains(ref numbers[1]))
+}

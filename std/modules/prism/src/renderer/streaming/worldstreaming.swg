@@ -423,6 +423,13 @@ impl WorldStreaming
         try .registerCell(coordinate.id(), placements.toSlice(), true, coordinate, ref placements)
     }
 
+    // Prefetches another representation at the same grid coordinate under a caller-supplied
+    // cell ID. Use distinct IDs to keep proxy and detail ready for a switch or crossfade.
+    mtd prefetchCell(id: u64, coordinate: WorldCell, placements: #move Array!{StreamCellPlacement}) fail
+    {
+        try .registerCell(id, placements.toSlice(), true, coordinate, ref placements)
+    }
+
     // Registers `id`, copies its placements and requests their file-backed resources.
     //
     // Fails with `BadParameterError` when `id` is registered or a placement names an unknown

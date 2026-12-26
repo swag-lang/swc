@@ -225,3 +225,19 @@ struct TweakTexts
         Swag.require(texts.title == "Title")
     }
 }
+
+// The fields come in any order, more than once, and from several folders.
+#test
+{
+    var alpha: TweakAlpha
+    var beta:  TweakBeta
+    var tweak: File.TweakFile
+    tweak.registerFolder(ref alpha)
+    tweak.registerFolder(ref beta)
+    discard expect tweak.parse("/TweakAlpha\nbar 1\nfoo 2\nfoo 3\nbar 4\n/TweakBeta\nfoo 5\n/TweakAlpha\nfoo 6\n/TweakBeta\nbar 7\n")
+    Swag.require(alpha.foo == 6 and alpha.bar == 4)
+    Swag.require(beta.foo == 5 and beta.bar == 7)
+    Swag.require(tweak.assigned.count == 4)
+
+    requireError(try tweak.parse("/TweakAlpha\nfoo 1\nfooo 2\n"), Errors.SyntaxError)
+}

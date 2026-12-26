@@ -421,6 +421,10 @@ internal struct ShadowMaps
     windRevision:     u64      // Time and origin of the wind that the retained views drew.
     meshWindRevision: u64      // Mesh responses that the retained views drew.
     retainedViews:    u64      // Valid prefix of the previous layout, zero after the casters change.
+    retainsStaticWorld: bool   // Whether this logical view can reuse its previous atlas draws.
+    staticWorld:       ChangeCursor
+    staticDepth:       u64
+    staticMaterials:   u64
     requests:         Array!{ShadowRequest}
     cullViews:        Array!{u64}     // Views whose tiles need to be drawn again.
     cullBatches:      Array!{Array!{DrawItem}}     // Casters kept by each parallel job.
@@ -474,6 +478,24 @@ internal impl ShadowMaps
     {
         .cascadeEyePlaced = false
         .retainedViews    = 0
+    }
+
+    // A logical view owns its atlas. Keep its exact tiles only while the world
+    // and its caster inputs match. Planning still checks each tile's projection.
+    mtd retainStaticWorld(world: *const RenderWorld, eligible: bool)
+    {
+        let cursor = world.changeCursor()
+        if not eligible or not .retainsStaticWorld or cursor.origin != .staticWorld.origin or
+           cursor.serial != .staticWorld.serial or world.depthRevision != .staticDepth or
+           world.materialRevision != .staticMaterials
+        {
+            .retainedViews = 0
+        }
+
+        .retainsStaticWorld = eligible
+        .staticWorld        = cursor
+        .staticDepth        = world.depthRevision
+        .staticMaterials    = world.materialRevision
     }
 
     // Creates the atlas of `settings` on `device`, again when its size changed.

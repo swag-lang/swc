@@ -352,7 +352,7 @@ internal impl Renderer
         // casters the streaming changed are drawn again ([[retainSettledShadows]]).
         prepared.mipBias         = cameraFrame.temporalUpscaling ? Math.log2(cast(f32, cameraFrame.width) / cameraFrame.outputWidth) : 0
         prepared.streamingMeshes = .meshStreaming and .meshStreaming.active.items.count != 0
-        prepared.retainShadows   = .retainShadowAtlas and not .activeView.isValid()
+        prepared.retainShadows   = .activeView.isValid() ? .shadows.retainsStaticWorld : .retainShadowAtlas
         if not prepared.retainShadows
         {
             .shadows.retainedViews = 0

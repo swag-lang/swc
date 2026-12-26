@@ -66,6 +66,51 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     Swag.require(not renderer.shadows.virtual.streamedParts.count)
 }
 
+// Logical views have separate atlases. A still caster can reuse both tiles,
+// but moving it or changing one view's depth bias invalidates its old depth.
+#test
+{
+    let scene = expect Scene.load(testFixturePath("cube.glb"))
+    var world: RenderWorld
+    world.extract(ref scene)
+    addSpotOver(ref world, {})
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    var settings = renderer.settings
+    settings.solarSky.enabled = false
+    settings.shadows.atlasSize = 128
+    settings.shadows.localMinSize = 64
+    settings.shadows.localMaxSize = 64
+    let targetA = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(targetA)
+    let targetB = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(targetB)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var requests: [2] RenderView = [{view: renderer.createView(), camera: camera, target: targetA, settings: settings},
+                                     {view: renderer.createView(), camera: camera, target: targetB, settings: settings}]
+    let a = unwrap renderer.stateOf(requests[0].view)
+    let b = unwrap renderer.stateOf(requests[1].view)
+    expect renderer.renderViews(ref world, requests)
+    Swag.require(a.shadows.viewCount == 1 and b.shadows.viewCount == 1)
+    Swag.require(not a.shadows.views[0].retained and not b.shadows.views[0].retained)
+
+    requests[1].camera.yaw = Angle.fromDegrees(13)
+    expect renderer.renderViews(ref world, requests)
+    Swag.require(a.shadows.views[0].retained and b.shadows.views[0].retained)
+
+    world.setTransform(world.instancesOf(0)[0], Matrix4x4.createTranslation({0.2, 0, 0}))
+    expect renderer.renderViews(ref world, requests)
+    Swag.require(not a.shadows.views[0].retained and not b.shadows.views[0].retained)
+
+    requests[0].settings.shadows.depthBias += 1
+    expect renderer.renderViews(ref world, requests)
+    Swag.require(not a.shadows.views[0].retained and b.shadows.views[0].retained)
+}
+
 // A streamed scene at rest retains its shadow views although its streaming stays active. The
 // casters keep asking for their levels while no view draws them: none leaves over several times
 // the plans an unused level stays. A change of the geometry of one caster draws again only the

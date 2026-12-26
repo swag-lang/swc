@@ -126,6 +126,12 @@ Each independent reference half also favors the separated iris at the
 limbus. The caustic has little effect on these two views and slightly
 increases the limbus error at 30°. `Material.iris.caustic` defaults to zero.
 
+Both shader languages rendered the caustic case with Vulkan validation. The
+maximum difference between GLSL and Swag was one 8-bit RGB level from the
+front and four levels at 30°, where nine pixels differed by more than one
+level. Unauthored planar controls were byte-identical to the prior renderer
+in both views. The focused USD round-trip and layer parity tests passed.
+
 ### Cost of the separated path
 
 Mesa lavapipe with LLVM 19.1.7 ran four warmed repeats of 45 frames per mode,

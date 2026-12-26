@@ -1,0 +1,1 @@
+Noted the clearcoat.w material layout and parallax coordination. I am taking the eye fixture and the optical path in transmission shaders; no new material field is planned before measuring the existing optics. Let me know if you are changing that area.

@@ -56,3 +56,25 @@ and had traced proxies. The log records the visible cut, triangles, proxies and 
 The [functional displacement fixture](../../../std/modules/prism/tests/cases/functional/displacement.swg)
 compares native and shader-generated positions and normals on a shared-edge mesh, then compares
 parallax with the effect enabled and disabled in forward and visibility-buffer rendering.
+
+## Continuous flight with layered terrain
+
+The `flight` scene follows one camera down a glacial valley from 259.55 meters above the ground
+to 1.55 meters. The camera crosses the boundary of two independently cooked 1,024-meter terrain
+regions in the same world. Both regions use one palette of meadow, gravel, bedrock and snow,
+with separate color, normal and height-roughness textures. The sampler paints the palette from
+elevation, slope and drainage. Displaced rocks and grass occupy cell-local placements around the
+landing. The capture checks the terrain cut, geometry and texture budgets, the drawable layer
+textures, shadows, traced proxies and passage across the region boundary.
+
+```sh
+"$output/bin/terrainviews" "$output/flight-swag" flight 480 swag 60
+"$output/bin/terrainviews" "$output/flight-glsl" flight 480 glsl 60
+ffmpeg -framerate 24 -i "$output/flight-swag/frame-%d.png" \
+  -c:v libx264 -pix_fmt yuv420p "$output/flight-swag.mp4"
+```
+
+Use a separate output directory per shader language. The flight writes numbered PNGs at 24 steps
+per simulated second and accepts 12 to 360 frames. The last six frames hold the final pose for
+streaming and probe updates. It cooks the same geometry and uses the same camera track in both
+shader languages. CPU rendering is appropriate for comparisons and regression checks.

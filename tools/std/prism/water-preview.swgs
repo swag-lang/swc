@@ -29,7 +29,7 @@ const Shots: [8] Shot = [
     {"breakers-later", {-5.6, -0.10, 0.8},  13.4, -26, 13,  4.25, 15.0},
     {"river-later",    {3.75, -0.25, -8.7}, 11.4, 163, 31,  1.61, 13.5}]
 
-const CaptureShots: [9] Shot = [
+const CaptureShots: [10] Shot = [
     {"surf", {-15.4, 0.02, 4.5}, 14.0, 75, 4.8, 0, 15.0},
     {"beach", {10.9, -0.1, 0.98}, 14.3, 108, 16, 0, 15.0},
     {"caustics", {13.2, -0.5, 6.9}, 6.8, 107, 47, 0.18, 15.0},
@@ -38,7 +38,8 @@ const CaptureShots: [9] Shot = [
     {"river-contact", {-1.32, -0.04, -2.05}, 4.7, 18, 20, 0, 15.0},
     {"lake", {1.3, -0.22, -2.0}, 14.4, 35, 10, 0, 15.0},
     {"breaker", {16.7, 0.20, 4.1}, 5.3, 83, 5.2, -0.43, 15.0, true},
-    {"backwash", {15.2, 0.10, 1.8}, 6.5, 108, 16, 0.15, 15.0, true}]
+    {"backwash", {15.2, 0.10, 1.8}, 6.5, 108, 16, 0.15, 15.0, true},
+    {"grazing", {14.3, 0.12, 3.8}, 7.4, 101, 2.4, 0.15, 15.0}]
 
 const CaptureRate = 24.0_f64
 
@@ -311,6 +312,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
             case "surf":  toward = {-0.91, 0.20, 0.32}
             case "beach": toward = {-0.46, 0.74, 0.41}
             case "caustics": toward = {-0.41, 0.88, 0.24}
+            case "grazing": toward = {-0.67, 0.41, -0.61}
             case "breaker", "backwash": toward = {-0.78, 0.36, 0.51}
             case "river", "river-contact": toward = {-0.49, 0.58, -0.65}
             case "lake":  toward = {-0.64, 0.39, -0.66}
@@ -332,6 +334,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
             let impulseFrame = cast(u32, Math.max(Math.round(impulse.time * CaptureRate), 1))
             for frame in frames
             {
+                var updateUs = 0_u64
                 if frame > 0
                 {
                     var clock: Time.Stopwatch
@@ -353,14 +356,16 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     }
 
                     try texture.update(ref simulation)
+                    updateUs = clock.elapsedMicroseconds()
 
                     if frame % 24 == 0
                     {
-                        Console.println(Format.toString("simulation and upload % us", clock.elapsedMicroseconds()))
+                        Console.println(Format.toString("simulation and upload % us", updateUs))
                     }
                 }
 
-                camera.yaw           = Angle.fromDegrees(shot.yaw + cast(f32, frame) * 0.030)
+                let turn             = shot.name == "grazing" ? 0.16_f32 : 0.030_f32
+                camera.yaw           = Angle.fromDegrees(shot.yaw + cast(f32, frame) * turn)
                 request[0].camera    = camera
                 request[0].waterTime = simulation.time()
                 try renderer.renderViews(ref world, request)
@@ -370,6 +375,14 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                 if frame % 24 == 0
                 {
                     Console.println(Format.toString("saved %", path))
+                }
+                if repeats and not showCrest
+                {
+                    if let stats = renderer.frameStats(view) where stats.gpuTimed
+                    {
+                        Console.println(Format.toString("capture water_ms % % % %", frame, updateUs,
+                                                        stats.passMs("water surface"), stats.gpuMs))
+                    }
                 }
             }
 
@@ -509,7 +522,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
 
         if not valid
         {
-            Console.println("water-preview capture needs a surf, beach, caustics, estuary, river, river-contact, lake, breaker or backwash shot")
+            Console.println("water-preview capture needs a surf, beach, caustics, estuary, river, river-contact, lake, breaker, backwash or grazing shot")
             Env.exit(2)
         }
     }

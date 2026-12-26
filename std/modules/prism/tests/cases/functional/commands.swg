@@ -206,9 +206,10 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     Swag.require(listed)
 
     expect catalog.run("main", "prism.view.render.set", ["render.toneMapper:", "Aces", "render.bloom.intensity:", "0.1",
-                                                       "render.depthOfField.enabled:", "true", "render.depthOfField.aperture:", "1.4",
-                                                       "render.depthOfField.focusDistance:", "2.5",
-                                                       "render.motionBlur.enabled:", "true", "render.motionBlur.shutterAngle:", "270"])
+                                                         "render.depthOfField.enabled:", "true", "render.depthOfField.aperture:", "1.4",
+                                                         "render.depthOfField.focusDistance:", "2.5",
+                                                         "render.motionBlur.enabled:", "true", "render.motionBlur.shutterAngle:", "270",
+                                                         "render.vignetteStops:", "1.5"])
     Swag.require(options.options.render.toneMapper == .Aces and
                  options.options.render.bloom.intensity == 0.1 and
                  options.options.render.depthOfField.enabled and
@@ -216,17 +217,21 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
                  options.options.render.depthOfField.focusDistance == 2.5 and
                  options.options.render.motionBlur.enabled and
                  options.options.render.motionBlur.shutterAngle == 270 and
+                 options.options.render.vignetteStops == 1.5 and
                  changes == 1)
 
     var read: String
     expect catalog.run("main", "prism.view.render.get", [], func|ref read|(value) fail { read = Format.toString("%", value) })
     Swag.require(Utf8.contains(read.toString(), "Aces"))
     Swag.require(Utf8.contains(read.toString(), "focusDistance"))
+    Swag.require(Utf8.contains(read.toString(), "vignetteStops"))
 
     requireError(try catalog.run("main", "prism.view.render.set", ["render.volumetricFog.density:", "-1"]))
     requireError(try catalog.run("main", "prism.view.render.set", ["render.depthOfField.aperture:", "0"]))
     requireError(try catalog.run("main", "prism.view.render.set", ["render.depthOfField.focusDistance:", "-1"]))
     requireError(try catalog.run("main", "prism.view.render.set", ["render.motionBlur.shutterAngle:", "361"]))
+    requireError(try catalog.run("main", "prism.view.render.set", ["render.vignetteStops:", "-1"]))
+    requireError(try catalog.run("main", "prism.view.render.set", ["render.vignetteStops:", "4.1"]))
     Swag.require(changes == 1)
 
     requireError(try catalog.run("main", "prism.view.render.set", ["quality:", "Reference", "render.toneMapper:", "Clamp"]))

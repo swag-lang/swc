@@ -27,48 +27,81 @@ vec3 reflectedLight(vec3 origin, vec3 direction, float roughness)
     if (water.environment != 0u)
         incoming = textureLod(prismTextureCube(none, water.environment, water.environmentSampler), mat3(body.environmentRotation) * direction, roughness * body.sky.w).rgb * body.sunlight.w;
 
+    const float Start = 0.12;
     float reach = body.ground.w;
-    if (water.depth == 0u || reach <= 0.0 || roughness >= 0.32 || direction.y <= 0.015)
+    float horizon = smoothstep(-0.025, 0.065, direction.y);
+    if (water.depth == 0u || reach <= Start || roughness >= 0.32 || horizon <= 0.0)
         return incoming;
 
-    // A fixed budget, spent only on smooth water, with a far-probe fallback.
-    float distance = 0.24;
-    float previous = 0.0;
-    for (int step = 0; step < 8 && distance < reach; ++step)
-    {
-        vec4 clip = body.viewProjection * vec4(origin + direction * distance, 1.0);
-        if (clip.w <= 0.0)
-            break;
-        vec3 p = toScreen(clip);
-        if (!insideWaterView(p))
-            break;
+    // Project the ray once. NDC depth is affine along the projected segment.
+    // Clip the segment before allocating samples so a ray near a border spends
+    // its search on the visible part of the ray.
+    vec4 delta = body.viewProjection * vec4(direction, 0.0);
+    vec4 start = body.viewProjection * vec4(origin, 1.0) + delta * Start;
+    if (start.w <= 0.0)
+        return incoming;
 
-        float floorDepth = depthAt(p.xy);
-        if (floorDepth < p.z)
+    float end = reach;
+    if (delta.w < 0.0)
+        end = min(end, Start + (start.w - max(start.w * 0.02, 0.001)) / -delta.w);
+    if (end <= Start)
+        return incoming;
+
+    vec3 first = toScreen(start);
+    if (!insideWaterView(first))
+        return incoming;
+    vec3 span = toScreen(start + delta * (end - Start)) - first;
+    vec3 border = mix(first, 1.0 - first, greaterThanEqual(span, vec3(0.0))) / max(abs(span), vec3(0.00001));
+    float last = min(1.0, min(border.x, min(border.y, border.z)));
+    span *= last;
+    vec2 pixels = span.xy * body.viewport.xy;
+    if (dot(pixels, pixels) < 1.0)
+        return incoming;
+
+    float previous = 0.0;
+    bool front = depthAt(first.xy) >= first.z;
+    for (int step = 1; step <= 8; ++step)
+    {
+        float fraction = float(step) * 0.125;
+        float t = fraction * fraction;
+        vec3 p = first + span * t;
+        float depth = depthAt(p.xy);
+        bool crossed = depth < p.z;
+        if (front && crossed)
         {
-            // Trace in world distance, then resolve the crossing instead of sampling on the far side.
-            float high = distance;
+            // Refine only a bracketed crossing, and keep its last opaque sample.
+            float high = t;
             for (int refine = 0; refine < 3; ++refine)
             {
                 float middle = (previous + high) * 0.5;
-                vec3 candidate = toScreen(body.viewProjection * vec4(origin + direction * middle, 1.0));
-                if (depthAt(candidate.xy) < candidate.z)
+                vec3 candidate = first + span * middle;
+                float sampleDepth = depthAt(candidate.xy);
+                if (sampleDepth < candidate.z)
+                {
                     high = middle;
+                    depth = sampleDepth;
+                }
                 else
                     previous = middle;
             }
 
-            vec3 hit = toScreen(body.viewProjection * vec4(origin + direction * high, 1.0));
-            vec3 surface = toWorld(hit.xy, depthAt(hit.xy));
-            float separation = length(surface - (origin + direction * high));
+            vec2 hit = (first + span * high).xy;
+            vec3 relative = toWorld(hit, depth) - origin;
+            float distance = dot(relative, direction);
+            float error = length(relative - direction * distance);
+            float thickness = 0.11 + 0.020 * max(distance, 0.0);
             float edge = min(min(hit.x, hit.y), 1.0 - max(hit.x, hit.y));
-            float confidence = smoothstep(0.0, 0.08, edge)
-                             * (1.0 - smoothstep(0.24, 0.9 + high * 0.035, separation))
-                             * (1.0 - smoothstep(0.15, 0.32, roughness)) * smoothstep(0.015, 0.085, direction.y);
-            return mix(incoming, waterScene(hit.xy), confidence);
+            // A depth jump can mimic a crossing in the image. Reject it in world space.
+            float confidence = (1.0 - smoothstep(thickness * 0.36, thickness, error))
+                             * smoothstep(0.012, 0.11, edge)
+                             * smoothstep(0.08, 0.25, distance)
+                             * (1.0 - smoothstep(0.78, 1.0, distance / reach))
+                             * smoothstep(-0.19, 0.0, relative.y)
+                             * (1.0 - smoothstep(0.15, 0.32, roughness)) * horizon;
+            return mix(incoming, waterScene(hit), confidence);
         }
-        previous = distance;
-        distance = distance * 1.75 + 0.35;
+        front = !crossed;
+        previous = t;
     }
     return incoming;
 }
@@ -97,45 +130,23 @@ float causticFocus(vec2 receiver, float depth, vec2 rippleUv, vec2 surface, floa
         float weight = shallowWeight(uv);
         if (weight > 0.0)
         {
-            vec2 texel = body.shallowTexel.xy;
-            vec2 dx = vec2(texel.x, 0.0);
-            vec2 dz = vec2(0.0, texel.y);
             vec4 center = shallowState(uv);
             visibility *= mix(1.0, smoothstep(0.008, 0.07, center.y), weight);
             if (visibility <= 0.004)
                 return 0.0;
 
-            vec4 east = shallowState(uv + dx);
-            vec4 west = shallowState(uv - dx);
-            vec4 north = shallowState(uv + dz);
-            vec4 south = shallowState(uv - dz);
-            vec4 northeast = shallowState(uv + texel);
-            vec4 southwest = shallowState(uv - texel);
-            float wet = min(min(min(east.y, west.y), min(north.y, south.y)), min(northeast.y, southwest.y));
-            // Dry cells store a continuation of the surface for rasterization.
-            // Exclude their curvature from the optical patch.
-            weight *= smoothstep(0.012, 0.08, wet);
-            vec2 inverseCell = body.shallowDomain.zw / texel;
-            vec2 sides = vec2(east.x + west.x, north.x + south.x);
-            vec2 diagonal = (sides - 2.0 * center.x) * inverseCell * inverseCell;
-            float crossSlope = 0.5 * (northeast.x + southwest.x + 2.0 * center.x - sides.x - sides.y)
-                             * inverseCell.x * inverseCell.y;
-            slopeX = -clamp(vec2(diagonal.x, crossSlope), -2.0, 2.0) * weight;
-            slopeZ = -clamp(vec2(crossSlope, diagonal.y), -2.0, 2.0) * weight;
+            vec2 curvature = textureLod(prismTexture2D(none, water.velocity, water.samplerIndex), uv, 0.0).zw;
+            slopeX = vec2(center.w, curvature.x) * weight;
+            slopeZ = curvature * weight;
         }
     }
 
-    // Estimate the projected area of a small patch using the same capillary
-    // normal band as the visible surface. A compressed ray bundle brightens the bed.
-    float spacing = max(footprint, 0.045);
+    // Use the prefiltered slope derivatives of the same capillary detail band.
     vec2 uv = rippleUv + (source - surface) / 3.2;
-    float offset = spacing / 3.2;
-    float amplitude = 0.21 * body.wind.w;
-    vec2 ripple = textureLod(prismTexture2D(none, water.detailMap, water.repeatSampler), uv, lod).rg;
-    vec2 east = textureLod(prismTexture2D(none, water.detailMap, water.repeatSampler), uv + vec2(offset, 0.0), lod).rg;
-    vec2 north = textureLod(prismTexture2D(none, water.detailMap, water.repeatSampler), uv + vec2(0.0, offset), lod).rg;
-    slopeX += (east - ripple) * (2.0 * amplitude / spacing);
-    slopeZ += (north - ripple) * (2.0 * amplitude / spacing);
+    vec4 stored = textureLod(prismTexture2D(none, water.curvatureMap, water.repeatSampler), uv, lod);
+    vec4 capillary = (stored * 255.0 - 128.0) * (128.0 * 0.21 / (255.0 * 3.2) * body.wind.w);
+    slopeX += capillary.xy;
+    slopeZ += capillary.zw;
 
     // Linearize Snell's law about level water. An oblique sun stretches the
     // sensitivity along its projected direction.

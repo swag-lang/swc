@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Metafile
 
@@ -134,6 +135,8 @@ impl Outline
     mtd const isEmpty()->bool => .points.isEmpty()
 
     mtd clear()
+        where ends .points
+        where ends .verbs
     {
         .verbs.clear()
         .points.clear()

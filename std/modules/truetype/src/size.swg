@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Contains the active size and scaled face metrics.
@@ -52,6 +53,7 @@ public struct Size
 {
     public readonly
     {
+        #[Swag.View]
         late face: *Face           // Borrowed pointer to the owning face.
         metrics:   SizeMetrics     // Metrics established by [[TrueType.Face.setPixelSize]].
     }

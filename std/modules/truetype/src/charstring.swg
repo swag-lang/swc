@@ -201,9 +201,9 @@ private impl Type2State
 
     // Draws the curve that six consecutive arguments describe.
     #[Swag.Inline]
-    mtd drawCurveArguments!{cff2: bool}(stack: [*] const f64, first: u32) fail
+    mtd drawCurveArguments!{cff2: bool}(stack: [..] const f64, first: u32) fail
     {
-        let d = stack + first
+        let d = stack[first until first + 6]
         try .drawCurveBy!{cff2}(d[0], d[1], d[2], d[3], d[4], d[5])
     }
 }
@@ -227,7 +227,7 @@ private func isCff2PathArity(op: u8, count: u32)->bool
 }
 
 #[Swag.Inline]
-private func pushType2Operand!{cff2: bool}(state: *Type2State, stack: [*] f64, value: f64) fail
+private func pushType2Operand!{cff2: bool}(state: *Type2State, stack: [..] f64, value: f64) fail
 {
     #static if cff2
     {
@@ -255,7 +255,7 @@ private func execType2!{cff2: bool}(state: *Type2State, code: [..] const u8, dep
 
     using CharstringOp
     const StackLimit = cff2 ? MaxCff2CharstringStack : MaxCharstringStack
-    let stack = cff2 ? cast([*] f64, ref variations!.stack[0]) : cast([*] f64, ref state.stack[0])
+    let stack = cff2 ? cast([..] f64, variations!.stack) : cast([..] f64, state.stack)
     #static if cff2
     {
         if code.count > variations!.bytesLeft
@@ -266,11 +266,10 @@ private func execType2!{cff2: bool}(state: *Type2State, code: [..] const u8, dep
         variations!.bytesLeft -= code.count
     }
 
-    let bytes = code.buffer
-    var pos   = 0_u64
+    var pos = 0_u64
     while pos < code.count
     {
-        let b0 = bytes[pos]
+        let b0 = code[pos]
         pos += 1
 
         // Most coordinate operands occupy one byte. Keep the stack cursor local
@@ -294,7 +293,7 @@ private func execType2!{cff2: bool}(state: *Type2State, code: [..] const u8, dep
                     break
                 }
 
-                operand = bytes[pos]
+                operand = code[pos]
                 if operand < 32 or operand > 246
                 {
                     break
@@ -621,7 +620,7 @@ private func execType2!{cff2: bool}(state: *Type2State, code: [..] const u8, dep
             #static if cff2
             {
                 let cursor = unwrap variations
-                let values = Swag.makeSlice(stack, state.depth)
+                let values = stack[0 until state.depth]
                 state.depth     = cast(u32, try blendCff2Operands(ref state.font.variations, cursor.vsIndex, values))
                 cursor.sawBlend = true
             }
@@ -668,7 +667,7 @@ func execType2Escape(state: *Type2State, op: u8) fail
 private func execType2EscapeImpl!{cff2: bool}(state: *Type2State, op: u8) fail
 {
     using Type2Escape
-    let stack = cast([*] f64, ref state.stack[0])
+    let stack: [..] f64 = state.stack
     let depth = state.depth
     switch op
     {
@@ -815,9 +814,9 @@ private func execType2EscapeImpl!{cff2: bool}(state: *Type2State, op: u8) fail
             if requestedCount > 1 and cast(u32, requestedCount) <= state.depth
             {
                 let count = cast(u32, requestedCount)
-                let base  = stack + (state.depth - count)
+                let base  = stack[state.depth - count until state.depth]
                 var values: [MaxCharstringStack] f64
-                Memory.copy(ref values[0], base, count * #sizeof(f64))
+                Slice.copy(values[0 until count], base)
 
                 let shift = rotation % requestedCount
                 let first = cast(u32, shift < 0 ? shift + requestedCount : shift)
@@ -850,7 +849,7 @@ private func execType2EscapeImpl!{cff2: bool}(state: *Type2State, op: u8) fail
     case IfElse:
         if depth >= 4
         {
-            let values = stack + (depth - 4)
+            let values = stack[depth - 4 until depth]
             values[0]   = values[2] <= values[3] ? values[0] : values[1]
             state.depth -= 3
         }
@@ -895,11 +894,10 @@ private func resolveType2Width(code: [..] const u8, localSubrs, globalSubrs: *co
     }
 
     using CharstringOp
-    let bytes = code.buffer
-    var pos   = 0_u64
+    var pos = 0_u64
     while pos < code.count
     {
-        let first = bytes[pos]
+        let first = code[pos]
         pos += 1
         if first >= 32 or first == ShortInt
         {
@@ -916,7 +914,7 @@ private func resolveType2Width(code: [..] const u8, localSubrs, globalSubrs: *co
                     return .Interpret
                 }
 
-                value = cast(f64, shortCffInteger(first, first > 246 ? bytes[pos] : 0))
+                value = cast(f64, shortCffInteger(first, first > 246 ? code[pos] : 0))
                 pos   += first > 246 ? 1 : 0
             }
             else
@@ -927,8 +925,8 @@ private func resolveType2Width(code: [..] const u8, localSubrs, globalSubrs: *co
                     return .Interpret
                 }
 
-                value = first == ShortInt ? cast(f64, Math.readBigEndian!{s16}(bytes + pos)) :
-                        cast(f64, Math.readBigEndian!{s32}(bytes + pos)) / 65536.0
+                value = first == ShortInt ? cast(f64, Math.readBigEndian!{s16}(code, pos)) :
+                        cast(f64, Math.readBigEndian!{s32}(code, pos)) / 65536.0
                 pos += length
             }
 

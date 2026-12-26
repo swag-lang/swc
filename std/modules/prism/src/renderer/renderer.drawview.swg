@@ -316,7 +316,7 @@ internal impl Renderer
         deref outputPass                = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
         outputPass.background           = d.background
         outputPass.constants.toneMapper = cast(s32, .settings.toneMapper)
-        outputPass.constants.dither     = displayStep(try .device.targetDesc(d.target).format)
+        outputPass.constants.effects    = displayEffects(try .device.targetDesc(d.target).format, .settings.vignetteStops)
         if d.overlays.count
         {
             let range = d.camera.depthRange()

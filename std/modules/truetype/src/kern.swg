@@ -4,7 +4,7 @@ private func keepOrderedKernPairs(faceData: *FaceImpl, pairs: [..] const u8)->bo
 {
     var previous = -1_s64
     var values   = 0_u16
-    var pair     = pairs.buffer
+    var pair     = 0_u64
     let count    = pairs.count / 6
     var checked  = 0_u64
 
@@ -18,8 +18,8 @@ private func keepOrderedKernPairs(faceData: *FaceImpl, pairs: [..] const u8)->bo
         // Both loads stay inside five complete records and cover the first four.
         while count - checked >= 5
         {
-            let first  = Math.Simd.load(pair)
-            let second = Math.Simd.load(pair + 12)
+            let first  = Slice.loadAt!{Math.Simd.U8x16}(pairs, pair)
+            let second = Slice.loadAt!{Math.Simd.U8x16}(pairs, pair + 12)
             let low    = cast #bit(Math.Simd.U64x2, Math.Simd.shuffle(first, Keys))
             let high   = cast #bit(Math.Simd.U64x2, Math.Simd.shuffle(second, Keys))
             let keys   = cast #bit(Math.Simd.U32x4, Swag.vecInterleaveLo(low, high))
@@ -43,14 +43,14 @@ private func keepOrderedKernPairs(faceData: *FaceImpl, pairs: [..] const u8)->bo
 
     for checked until count
     {
-        let key = cast(s64, Math.readBigEndian!{u32}(pair))
+        let key = cast(s64, Math.readBigEndian!{u32}(pairs, pair))
         if key <= previous
         {
             return false
         }
 
         previous = key
-        values   |= Math.readBigEndian!{u16}(pair + 4)
+        values   |= Math.readBigEndian!{u16}(pairs, pair + 4)
         pair     += 6
     }
 
@@ -66,13 +66,13 @@ private func addKernPairs(faceData: *FaceImpl, pairs: [..] const u8)
 {
     let count = pairs.count / 6
     faceData.kernPairs.reserve((faceData.kernPairs.count + count) * 2)
-    var pair = pairs.buffer
+    var pair = 0_u64
     for count
     {
-        let value = Math.readBigEndian!{s16}(pair + 4)
+        let value = Math.readBigEndian!{s16}(pairs, pair + 4)
         if value
         {
-            let key = Math.readBigEndian!{u32}(pair)
+            let key = Math.readBigEndian!{u32}(pairs, pair)
             faceData.kernPairs.add(key, value)
         }
 
@@ -153,11 +153,11 @@ func lookupLegacyKerning(faceData: *const FaceImpl, key: u32)->s16
         while first < end
         {
             let middle = first + (end - first) / 2
-            let pair   = pairs.buffer + middle * 6
-            let value  = Math.readBigEndian!{u32}(pair)
+            let pair   = middle * 6
+            let value  = Math.readBigEndian!{u32}(pairs, pair)
             if key == value
             {
-                return Math.readBigEndian!{s16}(pair + 4)
+                return Math.readBigEndian!{s16}(pairs, pair + 4)
             }
 
             if key < value

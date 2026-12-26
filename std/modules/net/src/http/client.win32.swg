@@ -1,4 +1,3 @@
-#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Windows
 #global internal
 #global namespace Http

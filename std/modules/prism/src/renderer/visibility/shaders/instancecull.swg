@@ -295,7 +295,7 @@ private impl InstanceCullPush
         {
             let shadow = recordAt!{CutShadow}(cut, frame.shadows + (view - 1) * cast(u32, #sizeof(CutShadow) / 4))
             let model  = bufferAt!{F32x4}(.drawTable)
-            let scale  = lodStretch(model[slot * 8].xyz, model[slot * 8 + 1].xyz, model[slot * 8 + 2].xyz)
+            let scale  = lodStretch(model[slot * 9].xyz, model[slot * 9 + 1].xyz, model[slot * 9 + 2].xyz)
             bucket = shadow.classic + gate.classic
 
             // A level of a virtual shadow map is orthographic. Even here, use its usual tolerance: it then needs no draw of the finest
@@ -389,12 +389,16 @@ private impl InstanceCullPush
         let isShadow  = .phase == .ShadowViews
         let blocks    = .blocks()
         let lists     = blocks * 5
-        var model: Columns4x4
+        var model:     Columns4x4
+        var windReach: f32
         if hasTests or hasDemand
         {
+            let draws    = bufferAt!{F32x4}(.drawTable)
+            let response = draws[slot * 9 + 8]
+            windReach = response.z + response.w
             for i in 4_u32
             {
-                model[i] = bufferAt!{F32x4}(.drawTable)[slot * 8 + i]
+                model[i] = draws[slot * 9 + i]
             }
         }
 
@@ -411,7 +415,8 @@ private impl InstanceCullPush
                 var box = LodBox{bufferAt!{F32x4}(.boxes)[primitive * 2].xyz, bufferAt!{F32x4}(.boxes)[primitive * 2 + 1].xyz}
                 if box.extent.x >= 0
                 {
-                    box = placeBox(box, model)
+                    box.extent += windReach
+                    box        = placeBox(box, model)
                 }
 
                 if hasTests and .classify(view, box.center, box.extent) == .Outside

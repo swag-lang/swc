@@ -2,12 +2,39 @@
 #global public
 #global namespace Directory
 
+// Creates the directory `path`, and gives the native result.
+private func makeDirectory(path: *const String, permissions: u32)->s32
+{
+    #[Swag.Trusted("The path of a String ends with a zero")]
+    {
+        return Linux.mkdirat(Linux.AT_FDCWD, path.storage(), permissions)
+    }
+}
+
+// Makes `path` the current directory of the process, and gives the native result.
+private func changeCurrentPath(path: *const String)->s32
+{
+    #[Swag.Trusted("The path of a String ends with a zero")]
+    {
+        return Linux.chdir(path.storage())
+    }
+}
+
+// Reads the space of the file system of `descriptor` in `space`, and gives the native result.
+private func readVolumeSpace(descriptor: s32, space: *Linux.statvfs)->s32
+{
+    #[Swag.Trusted("The system writes one state")]
+    {
+        return Linux.fstatvfs(descriptor, space)
+    }
+}
+
 internal func createNative(dirName: string) fail
 {
     let native = try Path.nativePath(dirName)
 
     // The process umask removes permissions from the usual directory creation mode.
-    try Errors.callLinux(dirName, Linux.mkdirat(Linux.AT_FDCWD, native.storage(), 0x1FF))
+    try Errors.callLinux(dirName, makeDirectory(ref native, 0x1FF))
 }
 
 internal func deleteEmptyNative(dirName: string) fail
@@ -15,7 +42,7 @@ internal func deleteEmptyNative(dirName: string) fail
     let native = try Path.nativePath(dirName)
     for
     {
-        if Linux.unlinkat(Linux.AT_FDCWD, native.storage(), Linux.AT_REMOVEDIR) == 0
+        if File.unlinkPath(ref native, Linux.AT_REMOVEDIR) == 0
         {
             return
         }
@@ -56,9 +83,12 @@ func currentPath()->String fail
     buffer.reserve(256)
     for
     {
-        if Linux.getcwd(buffer.storage(), buffer.capacity)
+        #[Swag.Trusted("The system writes no more than the capacity, with a zero at the end when it succeeds")]
         {
-            return String.from(cast(string, cast(cstring, buffer.storage())))
+            if Linux.getcwd(buffer.storage(), buffer.capacity)
+            {
+                return String.from(cast(string, cast(cstring, buffer.storage())))
+            }
         }
 
         let error = Linux.errno()
@@ -85,18 +115,58 @@ func currentPath()->String fail
 func setCurrentPath(dirName: string) fail
 {
     let native = try Path.nativePath(dirName)
-    try Errors.callLinux(dirName, Linux.chdir(native.storage()))
+    try Errors.callLinux(dirName, changeCurrentPath(ref native))
 }
 
-private func openDir(dirName: string)->*void fail
+// Shows the entries of one directory of the system, one after the other, and closes it at its end.
+#[Swag.NoCopy]
+private struct EntryReader
+{
+    opened: maybe *void
+}
+
+private impl EntryReader
+{
+    #[Swag.Trusted("Only 'openDir' gives the address, and nothing uses it after this end")]
+    mtd opDrop()
+    {
+        if .opened
+        {
+            discard Linux.closedir(.opened)
+        }
+    }
+
+    // Reads one entry, or null at the end and after a failure.
+    #[Swag.Trusted("'openDir' gives the address of an open directory. An entry stays in place until the next read, which changes this reader")]
+    mtd read()->maybe *const Linux.dirent
+        where result from me
+        where ends me
+    {
+        return Linux.readdir(unwrap .opened)
+    }
+
+    // Gives the native descriptor, which the end of this reader closes.
+    #[Swag.Trusted("'openDir' gives the address of an open directory")]
+    mtd const descriptor()->s32
+    {
+        return Linux.dirfd(unwrap .opened)
+    }
+}
+
+private func openDir(dirName: string)->EntryReader fail
 {
     let native = try Path.nativePath(dirName)
+    var result: #returntype
     for
     {
-        let opened = Linux.opendir(native.storage())
-        if opened
+        #[Swag.Trusted("The path of a String ends with a zero")]
         {
-            return opened
+            result.opened = Linux.opendir(native.storage())
+        }
+
+        if result.opened
+        {
+            return result
         }
 
         let error = Linux.errno()
@@ -107,9 +177,9 @@ private func openDir(dirName: string)->*void fail
     }
 }
 
-private func dirDescriptor(opened: *void, dirName: string)->s32 fail
+private func dirDescriptor(opened: *const EntryReader, dirName: string)->s32 fail
 {
-    let descriptor = Linux.dirfd(opened)
+    let descriptor = opened.descriptor()
     if descriptor < 0
     {
         try Errors.failLinuxError(Linux.errno(), dirName)
@@ -120,13 +190,15 @@ private func dirDescriptor(opened: *void, dirName: string)->s32 fail
 
 // Returns the next entry, or null at the end of the directory.
 #[Swag.Inline]
-private func readDirEntry(opened: *void, dirName: string)->maybe *Linux.dirent fail
+private func readDirEntry(opened: *EntryReader, dirName: string)->maybe *const Linux.dirent fail
+    where result from opened
+    where ends opened
 {
     for
     {
         // `readdir` reports the end and a failure alike; only a failure sets `errno`.
         Linux.errno(0)
-        let entry = Linux.readdir(opened)
+        let entry = opened.read()
         let error = Linux.errno()
         if entry or error == 0
         {
@@ -140,21 +212,29 @@ private func readDirEntry(opened: *void, dirName: string)->maybe *Linux.dirent f
     }
 }
 
+// Gives the name of an entry.
+private func entryName(entry: *const Linux.dirent)->string
+{
+    #[Swag.Trusted("The system ends each name with a zero")]
+    {
+        return cast(string, cast(const cstring, ref entry.d_name[0]))
+    }
+}
+
 internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
 {
-    let opened = try openDir(dirName)
-    defer discard Linux.closedir(opened)
-    let descriptor = try dirDescriptor(opened, dirName)
+    var opened     = try openDir(dirName)
+    let descriptor = try dirDescriptor(ref opened, dirName)
     var result: #returntype
     for
     {
-        let entry = try readDirEntry(opened, dirName)
+        let entry = try readDirEntry(ref opened, dirName)
         if not entry
         {
             return result
         }
 
-        let name     = cast(string, cast(cstring, ref entry.d_name[0]))
+        let name     = entryName(entry)
         let fullName = Path.combine(dirName, name)
         var info     = try File.nativeInfoAt(descriptor, name, fullName)
         result.add(#move info)
@@ -163,9 +243,8 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
 
 internal func enumerateFilePathsNative(dirName: string)->Array!{String} fail
 {
-    let opened = try openDir(dirName)
-    defer discard Linux.closedir(opened)
-    let descriptor = try dirDescriptor(opened, dirName)
+    var opened     = try openDir(dirName)
+    let descriptor = try dirDescriptor(ref opened, dirName)
     var prefix     = String.from(dirName)
     if not Path.isDirectorySeparator(prefix.back())
     {
@@ -175,7 +254,7 @@ internal func enumerateFilePathsNative(dirName: string)->Array!{String} fail
     var result: #returntype
     for
     {
-        let entry = try readDirEntry(opened, dirName)
+        let entry = try readDirEntry(ref opened, dirName)
         if not entry
         {
             return result
@@ -186,7 +265,7 @@ internal func enumerateFilePathsNative(dirName: string)->Array!{String} fail
             continue
         }
 
-        let name = cast(string, cast(cstring, ref entry.d_name[0]))
+        let name = entryName(entry)
         if name == "." or name == ".."
         {
             continue
@@ -296,7 +375,7 @@ func isRemote(path: string)->bool
     var descriptor: s32 = -1
     for
     {
-        descriptor = Linux.openat(Linux.AT_FDCWD, candidate.storage(), Linux.O_PATH | Linux.O_CLOEXEC)
+        descriptor = Posix.open(Linux.AT_FDCWD, ref candidate, Linux.O_PATH | Linux.O_CLOEXEC)
         if descriptor >= 0
         {
             break
@@ -322,7 +401,7 @@ func isRemote(path: string)->bool
         candidate = String.from(parent)
     }
 
-    defer discard Linux.close(descriptor)
+    defer Posix.close(descriptor)
     let infoPath = Format.toString("/proc/self/fdinfo/%", descriptor)
     let info     = catch File.readAllText(infoPath) { return false }
     var mountId  = 0_u64
@@ -430,11 +509,11 @@ func volumeLabel(root: string)->String fail
 private func nativeVolumeSpace(dirName: string)->Linux.statvfs fail
 {
     let native     = try Path.nativePath(dirName)
-    let descriptor = cast(s32, try Errors.callLinux(dirName, Linux.openat(Linux.AT_FDCWD, native.storage(), Linux.O_PATH | Linux.O_DIRECTORY | Linux.O_CLOEXEC)))
+    let descriptor = cast(s32, try Errors.callLinux(dirName, Posix.open(Linux.AT_FDCWD, ref native, Linux.O_PATH | Linux.O_DIRECTORY | Linux.O_CLOEXEC)))
 
-    defer discard Linux.close(descriptor)
+    defer Posix.close(descriptor)
     var space: Linux.statvfs
-    try Errors.callLinux(dirName, Linux.fstatvfs(descriptor, ref space))
+    try Errors.callLinux(dirName, readVolumeSpace(descriptor, ref space))
 
     if space.f_frsize == 0
     {

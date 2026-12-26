@@ -126,12 +126,7 @@ impl ByteSource
     // Returns the bytes of a memory source. A stream of no bytes can have no storage at all.
     private mtd const borrowedBytes()->[..] const u8
     {
-        if let bytes = .memory
-        {
-            return bytes
-        }
-
-        return Swag.makeSlice(cast([*] const u8, ref .length), 0)
+        return .memory orelse []
     }
 
     private mtd present(layout: maybe const IByteLayout)
@@ -173,6 +168,7 @@ impl ByteSource
     // Memory and closed sources, and sources with a layout, fail with
     // [[Core.Errors.BadParameterError]].
     mtd mapFile()->File.MappedRegion fail
+        where result from nothing
     {
         if not .isFile or .layout
         {
@@ -234,7 +230,7 @@ impl ByteSource
 
         if not .isWindowed()
         {
-            Memory.copy(buffer.buffer, unwrap .memory.buffer + .cursor, wanted)
+            Slice.copy(buffer[until wanted], .borrowedBytes()[.cursor until .cursor + wanted])
             .cursor += wanted
             return wanted
         }
@@ -246,7 +242,8 @@ impl ByteSource
             if .hasWindowBytes(1)
             {
                 let available = Math.min(missing, .windowStart + .windowCount - .cursor)
-                Memory.copy(buffer.buffer + done, .window.storage() + (.cursor - .windowStart), available)
+                let offset    = .cursor - .windowStart
+                Slice.copy(buffer[done until done + available], .window.toSlice()[offset until offset + available])
                 done    += available
                 .cursor += available
                 continue
@@ -291,37 +288,39 @@ impl ByteSource
     // This is the read for a binary layout declared as a struct, or for an integer whose byte
     // order is the host's. Use [[Core.ByteSource.readLittleEndian]] or
     // [[Core.ByteSource.readBigEndian]] for a persisted or transmitted integer.
+    // Fails with [[Core.Errors.BadParameterError]] for any other type than a number or a struct of
+    // numbers: chosen bytes would make an address, or a value that the type does not have.
     // If the value cannot be read, the logical position stays at its start.
     mtd readNative!{T}()->T fail
         where ends .window
     {
-        #static if not Reflection.isPod(T)
+        #static if not Slice.isRecordValue(T)
         {
-            fail BadParameterError{"byte source native reads require a POD type"}
+            fail BadParameterError{"byte source native reads require a number or a struct of numbers"}
         }
-
-        var result: T
-        #static if #sizeof(T)
+        else if not #sizeof(T)
+        {
+            return {}
+        }
+        else
         {
             let cached = try .readCached(#sizeof(T))
             if cached
             {
-                Memory.copy(ref result, cached, #sizeof(T))
+                return Slice.loadAt!{T}(cached)
             }
-            else
-            {
-                let start = .cursor
-                defer #fail .cursor = start
-                try .readExact(Swag.makeSlice(cast([*] u8, ref result), #sizeof(T)))
-            }
-        }
 
-        return result
+            let start = .cursor
+            defer #fail .cursor = start
+            var bytes: [#sizeof(T)] u8
+            try .readExact(bytes)
+            return Slice.loadAt!{T}(bytes)
+        }
     }
 
     // Consumes a contiguous value already in memory, or leaves the cursor for the slow path.
     #[Swag.Inline]
-    private mtd readCached(count: u64)->maybe [*] const u8 fail
+    private mtd readCached(count: u64)->maybe [..] const u8 fail
     {
         if count > .remaining()
         {
@@ -333,13 +332,13 @@ impl ByteSource
         if not .isWindowed()
         {
             .cursor = end
-            return unwrap .memory.buffer + start
+            return .borrowedBytes()[start until end]
         }
 
         if .hasWindowBytes(count)
         {
             .cursor = end
-            return .window.storage() + (start - .windowStart)
+            return .window.toSlice()[start - .windowStart until end - .windowStart]
         }
 
         return null
@@ -372,7 +371,7 @@ impl ByteSource
             let newline = Slice.findLinear(bytes[until span], '\n'_u8)
             if newline != Swag.U64.Max
             {
-                result.append(Swag.makeString(bytes.buffer, newline))
+                result.append(cast(string, bytes[until newline]))
                 .cursor += newline + 1
                 if not result.isEmpty() and result.back() == '\r'
                 {
@@ -388,7 +387,7 @@ impl ByteSource
                 fail InvalidFormatError{"byte source line exceeds its maximum length"}
             }
 
-            result.append(Swag.makeString(bytes.buffer, span))
+            result.append(cast(string, bytes[until span]))
             consumed += span
         }
     }
@@ -414,12 +413,12 @@ impl ByteSource
 
         if .isAtEnd()
         {
-            return Swag.makeSlice(.window.buffer, 0)
+            return []
         }
 
         if not .isWindowed()
         {
-            return Swag.makeSlice(unwrap .memory.buffer + .cursor, .remaining())
+            return .borrowedBytes()[.cursor until .length]
         }
 
         let needed = Math.max(1_u64, count)
@@ -429,7 +428,7 @@ impl ByteSource
         }
 
         let offset = .cursor - .windowStart
-        return Swag.makeSlice(.window.storage() + offset, .windowCount - offset)
+        return .window.toSlice()[offset until .windowCount]
     }
 
     // The requested count is already bounded by the bytes remaining in the source.
@@ -441,11 +440,13 @@ impl ByteSource
 
     // Refills the window from the read position, with at least `wanted` bytes when they remain.
     private mtd fillWindow(wanted: u64) fail
+        where ends .window
     {
         let count = Math.min(Math.max(WindowSize, wanted), .remaining())
         .window.reserve(count)
+        .window.clear()
         .windowCount = 0
-        try .fetch(Swag.makeSlice(.window.storage(), count))
+        try .fetch(.window.emplaceSlice(count))
         .windowStart = .cursor
         .windowCount = count
     }
@@ -464,7 +465,7 @@ impl ByteSource
                 fail InvalidFormatError{"byte source ends before the requested bytes"}
             }
 
-            Memory.copy(buffer.buffer, bytes.buffer + offset, buffer.count)
+            Slice.copy(buffer, bytes[offset until offset + buffer.count])
             return
         }
 

@@ -142,6 +142,22 @@ impl Primitive
     }
 }
 
+// Peak offsets of the two bands of mesh wind, in mesh units before instance scaling.
+struct MeshWind
+{
+    public
+    {
+        branchBend:  f32     // Maximum bend at the crown.
+        leafFlutter: f32     // Maximum additional flutter, fading in from the canopy base.
+    }
+}
+
+internal impl MeshWind
+{
+    mtd const isValid()->bool
+        => Math.isFinite((.branchBend + .leafFlutter) * 2) and .branchBend >= 0 and .leafFlutter >= 0
+}
+
 // A named group of primitives that one or more nodes place in the scene.
 //
 // `primitives` holds its triangles, and `marks` the points and the lines drawn with them.
@@ -152,6 +168,7 @@ struct Mesh
         name:       String                // Name given by the source file, possibly empty.
         primitives: Array!{Primitive}     // Parts of the mesh, one per material.
         weights:    Array!{f32}           // Default morph target weights, one per target, or empty for zeros.
+        wind:       MeshWind              // Peak offsets of its GPU vertex wind, zero for rigid geometry.
         marks:      Array!{MarkSet}       // Points and line segments of the mesh, or empty.
     }
 }

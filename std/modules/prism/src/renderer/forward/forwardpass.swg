@@ -37,6 +37,8 @@ struct FrameRecord
     fogAmbient:               Vector4
     fogLights:                [4] u32
     lens:                     Vector4     // Near plane and depth range of an orthographic camera, then those of the previous frame; zero ranges in perspective.
+    wind:                     WindSample
+    previousWind:             WindSample
 }
 
 #assert(#sizeof(FrameRecord) <= GraphRecords.RecordBytes)
@@ -163,11 +165,12 @@ struct DrawRecord
     model:        Matrix4x4
     normalMatrix: [3] Vector4     // Normal columns. Their first two W components hold invertibility and tangent handedness.
     deformation:  [4] u32         // First joint element, joint count, first weight element, weight count.
+    wind:         Vector4         // Base Y, inverse height, branch bend, leaf flutter.
 }
 
 #assert(#offsetof(DrawRecord.normalMatrix) == 64)
 #assert(#offsetof(DrawRecord.deformation) == 112)
-#assert(#sizeof(DrawRecord) == 128)
+#assert(#sizeof(DrawRecord) == 144)
 
 impl DrawRecord
 {
@@ -177,7 +180,9 @@ impl DrawRecord
         let model = ref world.transforms[slot]
         let range = world.deformationOf(slot)
         let deformation: [4] u32 = [range.joints, world.jointCounts[slot], range.weights, world.weightCounts[slot]]
+        let wind  = world.windOf(world.meshes[slot])
         if uploaded and
+           Memory.bytesEqual(ref .wind, ref wind) and
            Memory.bytesEqual(ref .model, model) and
            Memory.bytesEqual(ref .deformation, ref deformation)
         {
@@ -186,6 +191,7 @@ impl DrawRecord
 
         .model       = deref model
         .deformation = deformation
+        .wind        = wind
         Memory.copy(ref .normalMatrix, ref world.normalMatrices[slot], 3 * #sizeof(Vector4))
         .normalMatrix[0].w = world.singular[slot] ? 0 : 1
         .normalMatrix[1].w = world.mirrored[slot] ? -1 : 1

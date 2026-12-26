@@ -50,6 +50,14 @@ internal struct WorldChanges
     lightGenerations:  Array!{u32}
     lightCount:        u64
     fogVolumes:        WorldFogVolumes
+    windField:         WindField
+    windSeconds:       f64
+    windOriginX:       f64
+    windOriginZ:       f64
+    windRevision:      u64
+    meshWind:          Array!{Vector4}
+    meshWindRevision:  u64
+    windMeshes:        u32
     materials:         Array!{WorldMaterial}
     materialRevision:  u64
     placementRevision: u64     // Revisions of the source once the packet is applied.
@@ -103,8 +111,20 @@ internal impl WorldChanges
         .lights.add(source.lights.records.toSlice())
         .lightGenerations.clear()
         .lightGenerations.add(source.lights.generations.toSlice())
-        .lightCount = source.lights.liveCount
-        .fogVolumes = source.fogVolumes
+        .lightCount   = source.lights.liveCount
+        .fogVolumes   = source.fogVolumes
+        .windField    = source.windField
+        .windSeconds  = source.windSeconds
+        .windOriginX  = source.windOriginX
+        .windOriginZ  = source.windOriginZ
+        .windRevision = source.windRevision
+        if .meshWindRevision != source.meshWindRevision or .full
+        {
+            .meshWind         = source.meshWind
+            .meshWindRevision = source.meshWindRevision
+            .windMeshes       = source.windMeshes
+        }
+
         if .materialRevision != source.materialRevision
         {
             .materials.clear()
@@ -148,6 +168,18 @@ internal impl WorldChanges
         target.lights.generations.add(.lightGenerations.toSlice())
         target.lights.liveCount = .lightCount
         target.fogVolumes       = .fogVolumes
+        target.windField        = .windField
+        target.windSeconds      = .windSeconds
+        target.windOriginX      = .windOriginX
+        target.windOriginZ      = .windOriginZ
+        target.windRevision     = .windRevision
+        if target.meshWindRevision != .meshWindRevision
+        {
+            target.meshWind         = .meshWind
+            target.meshWindRevision = .meshWindRevision
+            target.windMeshes       = .windMeshes
+        }
+
         if target.materialRevision != .materialRevision
         {
             target.materials.clear()
@@ -307,6 +339,7 @@ struct WorldHandoff
     revision:         u64               // Placement revision of the source at the last publish.
     lightingRevision: u64               // Light and fog state of the source at the last publish.
     materialRevision: u64               // Animated materials of the source at the last publish.
+    windRevision:     u64               // Field, origin and time of the source at the last publish.
     cursor:           ChangeCursor      // Where the writer read the source's change log up to.
     captured:         HashSet!{u32}     // Slots already recorded in the packet being filled.
 }
@@ -326,7 +359,8 @@ impl WorldHandoff
            cursor.serial == .cursor.serial and
            source.placementRevision == .revision and
            source.lightingRevision == .lightingRevision and
-           source.materialRevision == .materialRevision
+           source.materialRevision == .materialRevision and
+           source.windRevision == .windRevision
         {
             return true
         }
@@ -372,6 +406,7 @@ impl WorldHandoff
         .revision         = source.placementRevision
         .lightingRevision = source.lightingRevision
         .materialRevision = source.materialRevision
+        .windRevision     = source.windRevision
         packet.serial     = .published
         .published        += 1
         Swag.atomicStore(ref .states[.writer], PacketReady)

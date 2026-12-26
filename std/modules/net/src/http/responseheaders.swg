@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Http
 
@@ -103,6 +104,7 @@ impl ResponseHeaderParser
 
 // Publishes the first Location header once all headers are known.
 func resolveLocation(response: *Response) fail
+    where ends response.location
 {
     for header in response.headers where isSameName(header.name.toString(), "location")
     {

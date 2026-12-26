@@ -196,27 +196,6 @@ void main()
 #else
 PRISM_BUFFER(VisibilityAtomics) { uint64_t texels[]; } PRISM_BUFFER_INSTANCE(prismVisibilityAtomics);
 
-// The frame record (prelude.glsl), up to the level bias of the material maps in the W of `viewport`.
-PRISM_BUFFER(VisibilityFrames)
-{
-    mat4 viewProjection;
-    mat4 inverseViewProjection;
-    vec4 cameraPosition;
-    vec4 lightDirection;
-    vec4 lightColor;
-    vec4 exposure;
-    vec4 viewport;
-} PRISM_BUFFER_INSTANCE(prismVisibilityFrames);
-
-struct DrawRecord
-{
-    mat4 model;
-    mat3 normalMatrix;
-    uvec4 deformation;
-};
-
-PRISM_BUFFER(DrawRecords) { DrawRecord records[]; } PRISM_BUFFER_INSTANCE(prismDrawTables);
-
 // The chunks this pipeline rasterizes: the opaque ones, or the masked ones, which take the second
 // draw of the tail, the second dispatch of the buckets and the second half of the counters.
 #ifdef VISIBILITY_RASTER_MASKED
@@ -383,15 +362,17 @@ RasterTriangle classify(VisibilityDraw draw, uint instance, uint firstIndex, uin
         return result;
 
     vec2 size           = vec2(float(push.width), float(push.height));
-    mat4 model          = prismBuffer(prismDrawTables, push.drawTable).records[instance].model;
-    mat4 viewProjection = prismBuffer(prismVisibilityFrames, push.frameRecord).viewProjection;
+    DrawRecord record = prismBuffer(prismDrawTables, push.drawTable).records[instance];
+    WindSample wind = prismBuffer(prismFrameRecords, push.frameRecord).frameRecord.wind;
+    mat4 viewProjection = prismBuffer(prismFrameRecords, push.frameRecord).frameRecord.viewProjection;
     vec3 positions[3];
     for (uint i = 0u; i < 3u; ++i)
     {
         vec3 vertex = visibilityCornerPosition(draw, firstIndex, triangle * 3u + i);
 
         // As forward.vert, whose depth must be the same.
-        vec4 world = visibilityTransform(model, vec4(vertex, 1.0));
+        WindBend bend = windBend(wind, record.wind, record.model, vertex);
+        vec4 world = visibilityTransform(record.model, vec4(vertex + bend.offset, 1.0));
         vec4 clip  = visibilityTransform(viewProjection, world);
         positions[i]    = world.xyz;
         result.clips[i] = clip;
@@ -501,7 +482,7 @@ void rasterize(RasterTriangle t, VisibilityDraw draw, uint firstIndex, uint tria
     for (uint i = 0u; i < 3u; ++i)
         coordinates[i] = visibilityCornerTexCoord(draw, firstIndex, triangle * 3u + i);
 
-    float levelBias = prismBuffer(prismVisibilityFrames, push.frameRecord).viewport.w;
+    float levelBias = prismBuffer(prismFrameRecords, push.frameRecord).frameRecord.viewport.w;
 #endif
 
     uint  payload = visibilityPayload(chunk, local, t.front);

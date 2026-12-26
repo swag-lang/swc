@@ -322,6 +322,7 @@ struct VirtualShadowMaps
 
     // The world as the last update saw it.
     cursor:           ChangeCursor
+    windRevision:     u64
     boxes:            Array!{WorldBox}
     moving:           Array!{bool}                    // Per instance slot, whether its casters were drawn apart from the still ones.
     placed:           Array!{VirtualPlacement}        // Per instance slot, its box in its own space and its transform.
@@ -1576,6 +1577,25 @@ private impl VirtualShadowMaps
         .deferred.resize(kept)
     }
 
+    // The poses change with the wind clock, independently of the placement log.
+    internal mtd const changedCasters(world: *const RenderWorld, changes: *Array!{u32})->bool
+    {
+        if not .cursor.origin or not world.changedSlots(.cursor, changes)
+        {
+            return false
+        }
+
+        if .windRevision != world.windRevision and world.hasWind()
+        {
+            for mesh, slot in world.meshes where mesh != NoMesh and world.windReach(slot) > 0
+            {
+                changes.add(cast(u32, slot))
+            }
+        }
+
+        return true
+    }
+
     // Invalidates the drawn pages the boxes of the instances `world` changed since the last
     // update touched, before or after the change; every page when the world's log no longer
     // answers for them. `filtering` names, in the order of that log, the changed instances with a
@@ -1583,27 +1603,26 @@ private impl VirtualShadowMaps
     mtd invalidateChanges(world: *const RenderWorld, filtering: [..] const u32)
     {
         .changes.clear()
-        let known = .cursor.origin != 0 and world.changedSlots(.cursor, ref .changes)
-        .cursor = world.changeCursor()
+        let known = .changedCasters(world, ref .changes)
+        .cursor       = world.changeCursor()
+        .windRevision = world.windRevision
         if not known
         {
             .movingCount = 0
-            for moving in world.moving where moving
-            {
-                .movingCount += 1
-            }
-
-            .layered  = .movingCount != 0
-            .staleAll = true
+            .staleAll    = true
             .boxes.clear()
             .boxes.add(world.boxes.toSlice())
-            .moving.clear()
-            .moving.add(world.moving.toSlice())
+            .moving.resize(world.boxes.count)
             .placed.resize(world.boxes.count)
             for slot in world.boxes.count
             {
-                .placed[slot] = {world.localBoxes[slot], world.transforms[slot]}
+                let moving = world.isMoving(slot)
+                .moving[slot] = moving
+                .movingCount  += moving ? 1 : 0
+                .placed[slot] = {world.windBox(world.localBoxes[slot], slot), world.transforms[slot]}
             }
+
+            .layered = .movingCount != 0
 
             return
         }
@@ -1643,7 +1662,7 @@ private impl VirtualShadowMaps
             let alone     = moving and wasMoving
             let live      = slot < world.boxes.count
             let box       = live ? world.boxes[slot] : WorldBox{{}, {-1, -1, -1}}
-            let placed    = live ? VirtualPlacement{world.localBoxes[slot], world.transforms[slot]} : VirtualPlacement{{{}, {-1, -1, -1}}, {}}
+            let placed    = live ? VirtualPlacement{world.windBox(world.localBoxes[slot], slot), world.transforms[slot]} : VirtualPlacement{{{}, {-1, -1, -1}}, {}}
             if alone
             {
                 .invalidatePieces(.placed[slot], not filters)

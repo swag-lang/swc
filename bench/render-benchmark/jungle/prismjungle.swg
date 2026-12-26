@@ -387,19 +387,32 @@ func run(packPath, output: string, options: *const Options) fail
         world.setWind({velocity: {3, 0, 1.65}, gustSpeed: 2.6, gustPeriod: 2.8, gustWavelength: 23})
         for mesh in mount.meshCount
         {
-            var sway = 0_f32
-            if mesh < KarstMesh and mesh % 4 < 3
+            let index    = mount.firstMesh + cast(u32, mesh)
+            let authored = world.meshWindResponse(index)
+            if authored.branchBend > 0 or authored.leafFlutter > 0
             {
-                sway = mesh % 4 == 0 ? 0.006 : 0.019
+                continue
+            }
+
+            // Packs cooked before mesh wind use the same responses as the current catalog.
+            var response: MeshWind
+            if mesh < KarstMesh
+            {
+                switch mesh % 4
+                {
+                case 0: response = {0.52, 0.035}
+                case 1: response = {0.37, 0.042}
+                case 2: response = {0.16, 0.026}
+                }
             }
             else if mesh == UnderstoryMesh
             {
-                sway = 0.026
+                response = {0.18, 0.034}
             }
 
-            if sway > 0
+            if response.branchBend > 0
             {
-                stream.setMeshWindSway(mount.firstMesh + cast(u32, mesh), sway)
+                world.setMeshWind(index, response)
             }
         }
     }
@@ -480,7 +493,7 @@ func run(packPath, output: string, options: *const Options) fail
             let cells = travel.update(x, (outward or turning) ? 1 : -1, cast(s32, frame))
             if options.wind
             {
-                stream.advanceWind(cast(f64, frame) * FramePacing.FrameSeconds, lastCamera.position(), 34)
+                world.setWindTime(cast(f64, frame) * FramePacing.FrameSeconds)
             }
 
             let update = watch.elapsedMicroseconds()

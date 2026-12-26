@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Scc
 
@@ -500,7 +501,7 @@ private func tagBinDecodeGuid(value: *const Value)->Guid128 fail
     }
 
     var result: #returntype
-    Memory.copy(ref result, unwrap bytes.buffer, #sizeof(Guid128))
+    Slice.copy(result.bytes, bytes.toSlice())
     return result
 }
 
@@ -827,7 +828,7 @@ private func applyPatch(block: [..] u8, blockOffset: u64, patch: [..] const u8, 
     let end   = Math.min(blockOffset + block.count, patchOffset + patch.count)
     if start < end
     {
-        Memory.copy(block.buffer + start - blockOffset, patch.buffer + start - patchOffset, end - start)
+        Slice.copy(block[start - blockOffset until end - blockOffset], patch[start - patchOffset until end - patchOffset])
     }
 }
 
@@ -948,7 +949,8 @@ impl Writer
     mtd const id()->Guid128 => .header.containerId
 
     // Returns mutable header metadata to populate before saving.
-    mtd manifest()->*Manifest => ref .header.manifest
+    mtd manifest()->*Manifest
+        where result from .header => ref .header.manifest
 
     // Replaces the persistent identity and generation when rewriting an existing container.
     mtd setIdentity(id: Guid128, generation: u64)
@@ -1033,6 +1035,7 @@ impl Writer
     // Adds an independently addressable payload and returns its stable chunk identifier.
     mtd addChunk(source: [..] const u8, options: ChunkOptions)->Guid128 fail
         where ends .chunks
+        where ends .chunkIndices
     {
         func encodePayload(codecs: Array!{ICodec}, codecId: Guid128, source: [..] const u8)->Array!{u8} fail
         {
@@ -1471,7 +1474,7 @@ impl Writer
         var checksum: Hash.Crc32
         for bucket in header where bucket.count
         {
-            checksum.update(Swag.makeSlice(unwrap bucket.data, bucket.count))
+            checksum.update(File.bucketBytes(bucket))
         }
 
         // Only a mutable chunk needs a reader that knows the current minor version.
@@ -1483,11 +1486,11 @@ impl Writer
         }
 
         var result: #returntype
-        Memory.copy(result.buffer, Magic.buffer, Magic.count)
-        Math.writeLittleEndian!{u16}(result.buffer + 8, FormatMajor)
-        Math.writeLittleEndian!{u16}(result.buffer + 10, minor)
-        Math.writeLittleEndian!{u64}(result.buffer + 16, header.count())
-        Math.writeLittleEndian!{u32}(result.buffer + 24, checksum.value())
+        Slice.copy(result[until Magic.count], Magic)
+        Math.writeLittleEndian!{u16}(result, 8, FormatMajor)
+        Math.writeLittleEndian!{u16}(result, 10, minor)
+        Math.writeLittleEndian!{u64}(result, 16, header.count())
+        Math.writeLittleEndian!{u32}(result, 24, checksum.value())
         return result
     }
 
@@ -1689,6 +1692,7 @@ impl Reader
 
     // Releases the underlying file when the reader leaves scope.
     mtd opDrop()
+        where ends .stream
     {
         .close()
     }
@@ -1711,13 +1715,16 @@ impl Reader
     mtd const generation()->u64 => .header.generation
 
     // Returns borrowed metadata valid until the next successful initialization or destruction.
-    mtd const manifest()->*const Manifest => ref .header.manifest
+    mtd const manifest()->*const Manifest
+        where result from .header => ref .header.manifest
 
     // Returns borrowed chunk entries valid until the next successful initialization or destruction.
-    mtd const chunks()->[..] const ChunkInfo => .header.chunks.toSlice()
+    mtd const chunks()->[..] const ChunkInfo
+        where result from .header => .header.chunks.toSlice()
 
     // Finds a chunk by identifier, or returns `null` when it is absent.
     mtd const findChunk(id: Guid128)->maybe *const ChunkInfo
+        where result from .header
     {
         let found = .chunkIndices.tryFind(id)
         if not found
@@ -1725,10 +1732,11 @@ impl Reader
             return null
         }
 
-        return .header.chunks.storage() + found.value
+        return ref .header.chunks[found.value]
     }
 
     private mtd const requireChunk(id: Guid128)->*const ChunkInfo fail
+        where result from .header
     {
         let info = .findChunk(id)
         if not info
@@ -1741,6 +1749,7 @@ impl Reader
 
     // Finds the first chunk carrying `roleId`, or returns `null` when it is absent.
     mtd const findRole(roleId: Guid128)->maybe *const ChunkInfo
+        where result from .header
     {
         for chunk in .header.chunks where chunk.roleId == roleId
         {
@@ -1939,5 +1948,5 @@ func hasSignature(fileName: string)->bool fail
         return false
     }
 
-    return Swag.memcmp(ref magic[0], Magic.buffer, Magic.count) == 0
+    return Slice.equals(magic, Magic)
 }

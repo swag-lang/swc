@@ -15,14 +15,23 @@ private func readVolumePath(buffer: [..] const u16)->String
     return length < buffer.count ? Utf8.fromUtf16(buffer[until length]) : String{}
 }
 
+// Reads the mount point that `path` is on into `buffer`, with a zero after it. Returns false for one that the system does not know, or that is remote.
+private func readMountPoint(path: *const Array!{u16}, buffer: [..] u16)->bool
+{
+    #[Swag.Trusted("The path ends with a zero, and the system writes no more than the count of the slice, with a zero after the text")]
+    {
+        return GetVolumePathNameW(path.buffer, buffer.buffer, cast(DWORD, buffer.count)) != 0 and
+               GetDriveTypeW(buffer.buffer) != DRIVE_REMOTE
+    }
+}
+
 private func volumeMountPath(path: string)->String
 {
     let absolute = catch Path.absolute(path) { return {} }
     let name     = Utf16.toZeroTerminated(absolute)
     var buffer: Array!{u16}
     buffer.resize(32768)
-    if not GetVolumePathNameW(name.buffer, buffer.buffer, cast(DWORD, buffer.count)) or
-       GetDriveTypeW(buffer.buffer) == DRIVE_REMOTE
+    if not readMountPoint(ref name, buffer.toSlice())
     {
         return {}
     }
@@ -39,9 +48,12 @@ private func volumeDevice(mount: string)->String
 
     var device: [MAX_PATH] u16
     let name = Utf16.toZeroTerminated(mount)
-    if not GetVolumeNameForVolumeMountPointW(name.buffer, device, MAX_PATH)
+    #[Swag.Trusted("The path ends with a zero, and the system writes no more than the count of the array")]
     {
-        return {}
+        if not GetVolumeNameForVolumeMountPointW(name.buffer, device, MAX_PATH)
+        {
+            return {}
+        }
     }
 
     return readVolumePath(device)
@@ -118,8 +130,15 @@ private func isNtfs(mount: string)->bool
 {
     let name = Utf16.toZeroTerminated(mount)
     var fs: [32] u16
-    return GetVolumeInformationW(name.buffer, null, 0, null, null, null, fs, 32) != 0 and
-           readVolumePath(fs) == "NTFS"
+    #[Swag.Trusted("The path ends with a zero, and the system writes no more than the count of the array")]
+    {
+        if not GetVolumeInformationW(name.buffer, null, 0, null, null, null, fs, 32)
+        {
+            return false
+        }
+    }
+
+    return readVolumePath(fs) == "NTFS"
 }
 
 private func openJournalVolume(mount: string, unnamed: *bool)->HANDLE
@@ -138,11 +157,35 @@ private func openJournalVolume(mount: string, unnamed: *bool)->HANDLE
     return openVolume(mount, access: FILE_TRAVERSE)
 }
 
+// Sends `operation` with `input` to the volume `handle`, and gets the count of bytes that the system wrote in `output`.
+private func controlVolume!{T}(handle: HANDLE, operation: DWORD, input: *T, output: [..] u8, returned: *DWORD)->bool
+{
+    #[Swag.Trusted("The system reads one structure, and writes no more than the count of the slice")]
+    {
+        return DeviceIoControl(handle, operation, cast(LPVOID, input), #sizeof(T), output.buffer, cast(DWORD, output.count), returned, null) != 0
+    }
+}
+
+// Reads one kind of information about what `handle` has open into `result`.
+private func readEntryInformation!{T}(handle: HANDLE, kind: FILE_INFO_BY_HANDLE_CLASS, result: *T) fail
+{
+    #[Swag.Trusted("The system writes no more than the structure, whose type each caller gives with its kind")]
+    {
+        try GetFileInformationByHandleEx(handle, kind, cast(LPVOID, result), #sizeof(T))
+    }
+}
+
 private func readJournal(handle: HANDLE)->USN_JOURNAL_DATA_V0
 {
     var data:     USN_JOURNAL_DATA_V0
     var returned: DWORD
-    if not DeviceIoControl(handle, FSCTL_QUERY_USN_JOURNAL, null, 0, cast(LPVOID, ref data), #sizeof(data), ref returned, null) or
+    var isRead:   bool
+    #[Swag.Trusted("The system writes no more than the structure")]
+    {
+        isRead = DeviceIoControl(handle, FSCTL_QUERY_USN_JOURNAL, null, 0, cast(LPVOID, ref data), #sizeof(data), ref returned, null) != 0
+    }
+
+    if not isRead or
        returned < #sizeof(data) or
        not data.UsnJournalID
     {
@@ -166,7 +209,7 @@ func journalNative(root: string)->JournalStamp
         return {}
     }
 
-    defer CloseHandle(handle)
+    defer WinApi.closeHandle(handle)
     let data = readJournal(handle)
     return {id: data.UsnJournalID, next: data.NextUsn, unnamed: unnamed}
 }
@@ -178,12 +221,7 @@ private func journalContains(data: USN_JOURNAL_DATA_V0, stamp: JournalStamp)->bo
 
 // Reads a scalar from an already bounds-checked Windows USN record.
 #[Swag.Inline]
-private func usnValue!{T}(bytes: [..] const u8, offset: u64)->T
-{
-    var value: T
-    Memory.copy(ref value, bytes.buffer + offset, #sizeof(T))
-    return value
-}
+private func usnValue!{T}(bytes: [..] const u8, offset: u64)->T => Slice.loadAt!{T}(bytes, offset)
 
 func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *JournalStamp, checkpoint: maybe Checkpoint, progressPath: string, denied: maybe *bool)->bool
     where ends records
@@ -211,7 +249,7 @@ func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *Journ
         return false
     }
 
-    defer CloseHandle(handle)
+    defer WinApi.closeHandle(handle)
     let data    = readJournal(handle)
     let journal = JournalStamp{data.UsnJournalID, data.NextUsn}
     if not journal.id
@@ -252,9 +290,9 @@ func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *Journ
     while checkIndexWork(checkpoint)
     {
         var returned: DWORD
-        if not DeviceIoControl(handle, FSCTL_ENUM_USN_DATA, cast(LPVOID, ref input), #sizeof(input), buffer.buffer, cast(DWORD, buffer.count), ref returned, null)
+        if not controlVolume(handle, FSCTL_ENUM_USN_DATA, ref input, buffer.toSlice(), ref returned)
         {
-            let error = GetLastError()
+            let error = WinApi.lastError()
             if error != ERROR_HANDLE_EOF
             {
                 if denied and error == ERROR_ACCESS_DENIED
@@ -302,16 +340,38 @@ private const UsnNamespaceReasons = UsnNameReasons | UsnRenameOld | UsnHardLinkC
 func directoryReferenceNative(path: string)->u64
 {
     let handle = catch File.openMetadataHandleNative(path) { return 0 }
-    defer CloseHandle(handle)
+    defer WinApi.closeHandle(handle)
     var identity: FILE_ID_INFO
-    catch GetFileInformationByHandleEx(handle, .FileIdInfo, cast(LPVOID, ref identity), #sizeof(identity))
+    catch readEntryInformation(handle, .FileIdInfo, ref identity)
     {
         return 0
     }
 
-    var reference: u64
-    Memory.copy(ref reference, identity.FileId.Identifier.buffer, #sizeof(reference))
-    return reference
+    return Slice.loadAt!{u64}(identity.FileId.Identifier)
+}
+
+// Opens the entry `id` of `volume` for its state only.
+private func openEntryById(volume: HANDLE, id: *FILE_ID_DESCRIPTOR)->HANDLE fail
+    where result from nothing
+{
+    #[Swag.Trusted("The system reads one descriptor")]
+    {
+        return try OpenFileById(volume,
+                                id,
+                                FILE_READ_ATTRIBUTES,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                null,
+                                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+    }
+}
+
+// Reads the path of `file` without its volume into `buffer`, and returns its length, or a size that `buffer` does not have.
+private func readEntryPath(file: HANDLE, buffer: [..] u16)->u32
+{
+    #[Swag.Trusted("The system writes no more than the count of the slice")]
+    {
+        return GetFinalPathNameByHandleW(file, buffer.buffer, cast(u32, buffer.count), VOLUME_NAME_NONE)
+    }
 }
 
 func journalPathNative(root: string, reference: u64)->String
@@ -328,22 +388,14 @@ func journalPathNative(root: string, reference: u64)->String
         return {}
     }
 
-    defer CloseHandle(volume)
+    defer WinApi.closeHandle(volume)
     var id = FILE_ID_DESCRIPTOR{dwSize: cast(DWORD, #sizeof(FILE_ID_DESCRIPTOR)), Type: .FileIdType}
     id.FileId = cast #bit (s64, reference)
-    let file = catch OpenFileById(volume,
-                                  ref id,
-                                  FILE_READ_ATTRIBUTES,
-                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                  null,
-                                  FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-    {
-        return {}
-    }
+    let file = catch openEntryById(volume, ref id) { return {} }
 
-    defer CloseHandle(file)
+    defer WinApi.closeHandle(file)
     var status: FILE_STANDARD_INFO
-    catch GetFileInformationByHandleEx(file, .FileStandardInfo, cast(LPVOID, ref status), #sizeof(status))
+    catch readEntryInformation(file, .FileStandardInfo, ref status)
     {
         return {}
     }
@@ -355,11 +407,11 @@ func journalPathNative(root: string, reference: u64)->String
 
     var buffer: Array!{u16}
     buffer.resize(512)
-    var count = GetFinalPathNameByHandleW(file, buffer.storage(), cast(u32, buffer.count), VOLUME_NAME_NONE)
+    var count = readEntryPath(file, buffer.toSlice())
     if count >= buffer.count and count <= 32768
     {
         buffer.resize(count + 1)
-        count = GetFinalPathNameByHandleW(file, buffer.storage(), cast(u32, buffer.count), VOLUME_NAME_NONE)
+        count = readEntryPath(file, buffer.toSlice())
     }
 
     if not count or count >= buffer.count or (buffer[0] != 92 and buffer[0] != 47)
@@ -393,7 +445,7 @@ func journalChangesNative(root: string, stamp: *JournalStamp, changes: *Array!{J
         return .Unavailable
     }
 
-    defer CloseHandle(handle)
+    defer WinApi.closeHandle(handle)
 
     let fence = readJournal(handle)
     if not fence.UsnJournalID
@@ -431,6 +483,7 @@ func journalChangesNative(root: string, stamp: *JournalStamp, changes: *Array!{J
 }
 
 func volumeChangesNative(root: string, stamp: *JournalStamp, changes: *VolumeChanges, checkpoint: maybe Checkpoint)->bool
+    where ends changes
 {
     if not stamp.id or not checkIndexWork(checkpoint)
     {
@@ -443,7 +496,7 @@ func volumeChangesNative(root: string, stamp: *JournalStamp, changes: *VolumeCha
         return false
     }
 
-    defer CloseHandle(handle)
+    defer WinApi.closeHandle(handle)
     var buffer: Array!{u8}
     buffer.resize(128 * 1024)
     return readNameChanges(handle, stamp, changes, buffer.toSlice(), checkpoint)
@@ -479,14 +532,7 @@ private func readNameChanges(handle: HANDLE, stamp: *JournalStamp, changes: *Vol
 private func readJournalPacket(handle: HANDLE, input: *READ_USN_JOURNAL_DATA_V0, buffer: [..] u8, operation = FSCTL_READ_USN_JOURNAL)->[..] const u8
 {
     var returned: DWORD
-    if not DeviceIoControl(handle,
-                           operation,
-                           cast(LPVOID, input),
-                           #sizeof(READ_USN_JOURNAL_DATA_V0),
-                           buffer.buffer,
-                           cast(DWORD, buffer.count),
-                           ref returned,
-                           null) or
+    if not controlVolume(handle, operation, input, buffer, ref returned) or
        returned < 8 or
        returned > buffer.count
     {
@@ -662,6 +708,15 @@ private func volumeRecordLength(bytes: [..] const u8, offset: u64)->u32
     return length >= 60 and length <= bytes.count - offset and major == 2 ? length : 0
 }
 
+// Returns the units of a UTF-16 text that `bytes` has.
+private func utf16Units(bytes: [..] const u8)->[..] const u16
+{
+    #[Swag.Trusted("The slice has all the bytes, and the system aligns the names of its records")]
+    {
+        return Swag.makeSlice(cast([*] const u16, bytes.buffer), bytes.count / 2)
+    }
+}
+
 private func readVolumeName(bytes: [..] const u8, name: *VolumeName)->bool
 {
     let nameLength = usnValue!{u16}(bytes, 56)
@@ -675,8 +730,7 @@ private func readVolumeName(bytes: [..] const u8, name: *VolumeName)->bool
         return false
     }
 
-    let text     = Swag.makeSlice(cast([*] const u16, bytes.buffer + nameOffset), nameLength / 2)
-    let fileName = Utf8.fromUtf16(text)
+    let fileName = Utf8.fromUtf16(utf16Units(bytes[nameOffset until nameOffset + nameLength]))
     if not fileName.count or
        fileName == "." or
        fileName == ".." or
@@ -694,6 +748,25 @@ private func readVolumeName(bytes: [..] const u8, name: *VolumeName)->bool
     return true
 }
 
+// Closes the list of names `handle`.
+private func closeNames(handle: HANDLE)
+{
+    #[Swag.Trusted("A handle is a number that the system checks")]
+    {
+        discard catch FindClose(handle)
+    }
+}
+
+// Reads the next name of the list `handle` into `buffer`. Returns false after the last one.
+private func readNextName(handle: HANDLE, buffer: [..] u16)->bool fail
+{
+    var length = cast(DWORD, buffer.count)
+    #[Swag.Trusted("The system writes no more than the count of the slice")]
+    {
+        return try FindNextFileNameW(handle, ref length, buffer.buffer) != 0
+    }
+}
+
 // Enumerates volume-relative names of a hard-linked file.
 func volumeLinksNative(path: string, names: *Array!{String})->bool
     where ends names
@@ -703,7 +776,7 @@ func volumeLinksNative(path: string, names: *Array!{String})->bool
     buffer.resize(32768)
     var length = cast(DWORD, buffer.count)
     let handle = catch FindFirstFileNameW(name.buffer, 0, ref length, buffer.buffer) { return false }
-    defer discard catch FindClose(handle)
+    defer closeNames(handle)
     names.clear()
     while true
     {
@@ -719,8 +792,7 @@ func volumeLinksNative(path: string, names: *Array!{String})->bool
         }
 
         names.add(Utf8.fromUtf16(buffer.toSlice()[until count]))
-        length = cast(DWORD, buffer.count)
-        let more = catch FindNextFileNameW(handle, ref length, buffer.buffer) { return false }
+        let more = catch readNextName(handle, buffer.toSlice()) { return false }
         if not more
         {
             return true

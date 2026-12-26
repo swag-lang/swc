@@ -32,12 +32,19 @@ const CoverFarPlaneSwag = #run kept(swagStage("coverFarPlane", [SwagCommon, Swag
 const SwagBrdf                = #run swagFile("brdf.swg", #include("../lighting/shaders/brdf.swg"))
 const SwagIbl                 = #run swagFile("ibl.swg", #include("../lighting/shaders/ibl.swg"))
 const SwagLightShadows        = #run lightShadowFiles()
-const SwagFrame               = #run swagFile("frame.swg", #include("../renderer/shaders/frame.swg"))
+const SwagFrame               = #run frameFiles()
 const SwagDepthCopy           = #run swagFile("depthcopy.swg", #include("../renderer/screenspace/shaders/depthcopy.swg"))
 const SwagFogTail             = #run swagFile("fogtail.swg", #include("../renderer/postprocess/shaders/fogtail.swg"))
 const SwagAlphaLayers         = #run swagFile("alphalayers.swg", #include("../renderer/shaders/alphalayers.swg"))
 const SwagTransparentEmission = #run swagFile("transparentemission.swg", #include("../renderer/transparency/shaders/transparentemission.swg"))
 const SwagVisibilityDraws     = #run swagFile("visibilitydraws.swg", #include("../renderer/visibility/shaders/visibilitydraws.swg"))
+
+private func frameFiles()->string
+{
+    var result = String.from(swagFile("windfield.swg", WindSample.shaderSource(.Swag)))
+    result += swagFile("frame.swg", #include("../renderer/shaders/frame.swg"))
+    return kept(result)
+}
 
 // The lights of a [[LightGrid]] and their shadows.
 private func lightShadowFiles()->string

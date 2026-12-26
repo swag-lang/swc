@@ -1,23 +1,16 @@
 {
-    "tag": "swc-0.1.1201",
-    "build": 1201,
-    "step": [
-        "c29c8e7ec1aab17145e564fe049050d61087cd15",
-        "238aba7f5793bccf1fc7f9743379a482bad4f51c",
-        "ce14c96a12275a3e919a1f1a2ff5877fe8c87530",
-        "aa8faad179b3e26994691179413d95445345f96a",
-        "417800be42ec899e9d0ffcf3ee71444fb4c04198"
-    ],
+    "tag": "swc-0.1.1202",
+    "build": 1202,
     "assets": {
         "windows": {
-            "url": "https://github.com/swag-lang/swc/releases/download/swc-0.1.1201/swag-0.1.1201-windows-x86_64.zip",
-            "program": "swag-0.1.1201-windows-x86_64/swc.exe",
-            "sha256": "dee5a024a2545aa644e231a05c18dbafa456b0ab4e34d1962fcf3b7a654193c0"
+            "url": "https://github.com/swag-lang/swc/releases/download/swc-0.1.1202/swag-0.1.1202-windows-x86_64.zip",
+            "program": "swag-0.1.1202-windows-x86_64/swc.exe",
+            "sha256": "7d93428436a0e40691a3ffed8eddc5eadaedf30305c8e657c9e633f2cfd79d71"
         },
         "linux": {
-            "url": "https://github.com/swag-lang/swc/releases/download/swc-0.1.1201/swag-0.1.1201-linux-x86_64.tar.gz",
-            "program": "swag-0.1.1201-linux-x86_64/swc",
-            "sha256": "6da8557de32b2929d5682987d5148f598e85f8dc07f1304c300de2facd36d5f4"
+            "url": "https://github.com/swag-lang/swc/releases/download/swc-0.1.1202/swag-0.1.1202-linux-x86_64.tar.gz",
+            "program": "swag-0.1.1202-linux-x86_64/swc",
+            "sha256": "f559564fa9c41b94cc8c69a3eccd77548a6879b44c99495538bdd7fa8c8dec2e"
         }
     }
 }

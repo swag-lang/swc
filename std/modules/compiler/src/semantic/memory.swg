@@ -225,6 +225,20 @@ private func showsNumbers(body: *Body, address: Operand)->bool
            isNumber(body.program, types.kindOf(item) == .Array ? types.leafOf(item) : item)
 }
 
+// Tells the checkers that the compiler works itself with an address, unless this one shows an object with `size` bytes of numbers. Zero asks for the
+// type of the address alone.
+func markAddress(body: *Body, address: Operand, size: u64, given, node: NodeId)
+{
+    let types   = ref body.program.types
+    let isKnown = size == 0
+                  ? types.storageKind(address.type) == .Pointer
+                  : hasBytes(body, address, Operand.constant(Native.U64, size), given) and showsNumbers(body, address)
+    if not isKnown
+    {
+        markRaw(body, .Address, node)
+    }
+}
+
 // Returns whether an address shows a value that has at least `size` bytes, a constant. The address of a block says nothing of its length, except
 // `ref` before a fixed array.
 private func hasBytes(body: *Body, address, size: Operand, node: NodeId)->bool

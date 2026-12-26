@@ -24,6 +24,7 @@ func lowerCpu(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u
         return leaf.isError() or subleaf.isError() ? Operand.error() : rejectArgument(body, values[0], node)
     }
 
+    markAddress(body, values[0], 16, list[0], node)
     let place = body.scalar(values[0])
     builder.store(.I32, place, 0, body.scalar(leaf))
     builder.store(.I32, place, 4, body.scalar(subleaf))
@@ -380,6 +381,7 @@ private func lowerGather(body: *Body, node: NodeId, list: [..] const u32)->Opera
     }
 
     body.locate(node)
+    markAddress(body, base, 0, list[0], node)
     let shape  = shapeOf(body, indices.type)
     let result = body.addStorage(vectorOf(body, Native.S32, shape.count).type)
     let start  = body.scalar(base)
@@ -1206,6 +1208,9 @@ private const VectorText =
 
         """
 
+// More bytes than any object has.
+private const NoBytes = 0xFFFFFFFFFFFFFFFF_u64
+
 // Lowers an intrinsic that reads and writes ranges of memory instead of vectors.
 private func lowerRange(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32)->Operand
 {
@@ -1238,6 +1243,13 @@ private func lowerRange(body: *Body, kind: IntrinsicKind, node: NodeId, list: [.
     }
 
     body.locate(node)
+    for value, i in values where i < 3
+    {
+        // A number of groups or of bytes says nothing of what is there.
+        let bytes = kind == .VecClmul2XorPair ? 32_u64 : isShort ? 64_u64 : kind != .VecCarrylessProductSum16 ? NoBytes : i == 0 ? 32_u64 : 256_u64
+        markAddress(body, value, bytes, list[i], node)
+    }
+
     if isShort
     {
         return foldLanes(body, kind == .VecClmul2XorQuad ? 4 : 2, ref values)

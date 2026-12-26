@@ -19,6 +19,7 @@ func lowerAtomic(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
         return rejectArgument(body, address, node)
     }
 
+    markAddress(body, address, 0, list[0], node)
     var numbers: [2] Operand
     for i in values.count - 1
     {

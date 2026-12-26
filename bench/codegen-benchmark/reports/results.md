@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| `swc` | 0.1.1202 in development, commit `8acf23955` for `chacha` and `yuv`, the last rows measured, best of 11 to 29 runs, `4f9b78da2` for the other rows from `varint` on, `998fadcc8` for `cloth` and `bvh`, `7e36f10d4` for `filter`, `5cd30b274` for the other rows measured last, which the text below names, `f09fc45e6` for those before them, `c564274c2` for `radix` and `median`, `5bdd56973` for `knapsack`, `dct`, `vm` and `regex`, `2a3f23dda` for `sudoku` and `raster`, `ef3caa12d` for the rest, not a published release |
+| `swc` | 0.1.1202 in development, commit `a04c64311` for `sparse`, `digits`, `coder`, `vm`, `regex` and `reversi`, the last rows measured, best of 12 to 28 runs, `8acf23955` for `chacha` and `yuv`, `4f9b78da2` for the other rows from `varint` on, `998fadcc8` for `cloth` and `bvh`, `7e36f10d4` for `filter`, `5cd30b274` for the other rows measured last, which the text below names, `f09fc45e6` for those before them, `c564274c2` for `radix` and `median`, `5bdd56973` for `knapsack`, `dct`, `vm` and `regex`, `2a3f23dda` for `sudoku` and `raster`, `ef3caa12d` for the rest, not a published release |
 | Date | December 2026 |
 | Host | Intel Xeon at 2.3 GHz, 4 virtual cores, 15 GB, Linux x86-64 |
 | Reference compilers | gcc 13.3.0, clang 18.1.3, rustc 1.97.0, Go 1.27.5 |
@@ -78,7 +78,7 @@ that much.
 | `hashmap` | 216 | **212** | 216 | 219 | 219 | 221 | 268 |
 | `rays` | **155** | 175 | 159 | 185 | 168 | 182 | 174 |
 | `sha256` | 208 | 219 | **206** | 239 | 225 | 224 | 267 |
-| `vm` | 535 | 611 | 635 | 546 | 519 | **511** | 629 |
+| `vm` | 466 | 636 | 606 | 517 | 485 | **450** | 622 |
 | `paths` | **177** | 334 | 325 | 323 | 319 | 337 | 359 |
 | `words` | **300** | 311 | 308 | 301 | **300** | 337 | 388 |
 | `blur` | **27** | 294 | 83 | 105 | 79 | 102 | 376 |
@@ -94,7 +94,7 @@ that much.
 | `sudoku` | **150** | 285 | 169 | 289 | 196 | 285 | 317 |
 | `raster` | **84** | 203 | 174 | 201 | 128 | 207 | 266 |
 | `kmeans` | 215 | 279 | **209** | 250 | 218 | 218 | 603 |
-| `regex` | 205 | 203 | **193** | 200 | 194 | 268 | 296 |
+| `regex` | 201 | 223 | 202 | 219 | **196** | 302 | 343 |
 | `noise` | **55** | 117 | 96 | 87 | 74 | 96 | 127 |
 | `utf8` | 76 | 83 | **74** | 76 | 76 | 94 | 103 |
 | `dct` | **52** | 173 | 87 | 109 | 53 | 110 | 282 |
@@ -115,25 +115,26 @@ that much.
 | `hull` | **156** | 194 | 189 | 167 | 196 | 192 | 203 |
 | `suffix` | **124** | 136 | 135 | **124** | 127 | 133 | 180 |
 | `trie` | **168** | 181 | 176 | 185 | 175 | 171 | 221 |
-| `reversi` | 119 | 188 | 140 | 119 | **112** | 121 | 213 |
+| `reversi` | 124 | 230 | 127 | 143 | **122** | 147 | 249 |
 | `cloth` | **296** | 352 | 394 | 315 | 322 | 359 | 320 |
 | `resize` | **45** | 122 | 106 | 104 | 65 | 86 | 117 |
 | `skin` | **54** | 69 | 79 | 143 | 104 | 98 | 124 |
 | `filter` | **86** | 152 | 115 | 149 | 89 | 116 | 150 |
 | `poker` | **189** | 308 | 195 | 224 | 196 | 345 | 384 |
-| `coder` | 124 | 136 | **118** | 139 | 130 | 140 | 242 |
+| `coder` | **104** | 117 | 125 | 126 | 108 | 123 | 194 |
 | `wrap` | 90 | 94 | 96 | 97 | **89** | 90 | 118 |
 | `chacha` | **113** | 275 | 132 | 133 | **113** | 127 | 160 |
 | `varint` | **331** | 350 | 338 | 361 | 362 | 370 | 476 |
-| `sparse` | 184 | 172 | 164 | **158** | 167 | 188 | 304 |
+| `sparse` | 165 | 184 | 161 | **152** | 175 | 199 | 322 |
 | `merge` | 442 | 449 | **438** | 515 | 516 | 447 | 483 |
 | `label` | **141** | 181 | 170 | 172 | 178 | 177 | 381 |
-| `digits` | 261 | **210** | 265 | 270 | 264 | 254 | 316 |
+| `digits` | **198** | 218 | 224 | 213 | 241 | 199 | 299 |
 | `yuv` | **67** | 257 | 186 | 215 | 99 | 253 | 333 |
 
-Of these 75 rows, Swag has the best time of 54, equal ones included, and is within 3 percent on 15 more. It trails
-most on `digits` and `sparse`, which are among the seven new programs, from `chacha` to `yuv`, and depend on the place
-of their code, as told below. Two of the seven made the compiler better, and their first times were, for Swag and the best
+Of these 75 rows, Swag has the best time of 56, equal ones included, and is within 3 percent on 17 more. It trails
+most on `sparse`, whose time was 184 before the short loops started where one line of the cache holds them. `digits` had 261,
+before the comparison of a quotient became one of the number that is divided. Two of the seven new programs, from `chacha`
+to `yuv`, made the compiler better, and their first times were, for Swag and the best
 of the others: `yuv` 242 and 117, and `chacha` 155 and 112. The programs from `reversi` to `wrap` are the ones before. Three of them made the
 compiler better, and their first times were, for Swag and the best of the others: `filter` 132 and 104, `resize` 96 and 60, `poker`
 297 and 171.
@@ -157,15 +158,15 @@ The place of the code moves some programs more than the compiler does. The same 
 gives these times, in milliseconds, against the best other build of the same pass. So the last places of these rows are not
 told by one build:
 
-| Row | Swag, 4 or 5 places | Best other |
+| Row | Swag, 4 to 6 places | Best other |
 |---|---:|---:|
 | `vm` | 464 to 556 | 488, rustc `-O` |
 | `regex` | 203 to 237 | 224, gcc `-O3` v3 |
 | `coder` | 106 to 120 | 105, clang `-O3` v3 |
 | `reversi` | 111 to 114 | 113, gcc `-O3` v3 |
 | `filter` | 85 to 100 | 105, clang `-O3` v3 |
-| `sparse` | 156 to 185 | 156, clang `-O2` |
-| `digits` | 210 to 261 | 208, gcc `-O2` |
+| `sparse` | 160 to 171 | 159, clang `-O2` |
+| `digits` | 211 to 245 | 228, rustc `-O` |
 
 `cloth` and `bvh` have two speeds, with every compiler measured, so their medians say more: 378 for `cloth`, against 398 with rustc
 `-O`, and 268 for `bvh`, against 261 with clang `-O2`. They keep an addition, not a fused multiplication, in the sums
@@ -176,7 +177,7 @@ As a geometric mean, Swag takes this part of the time of the other compilers:
 | Rows | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
 |---|---:|---:|---:|---:|---:|---:|
 | 18 kernels | 0.61 | 0.56 | 0.61 | 0.64 | 0.60 | 0.29 |
-| 57 programs | 0.64 | 0.78 | 0.73 | 0.81 | 0.72 | 0.52 |
+| 57 programs | 0.63 | 0.77 | 0.73 | 0.80 | 0.71 | 0.52 |
 
 ### Distance to the best of the others
 
@@ -217,12 +218,13 @@ At least 5 percent ahead, 30 rows:
 | `hull` | 156 | 167, clang `-O2` | -7% |
 | `cloth` | 296 | 315, clang `-O2` | -6% |
 
-From 5 percent ahead to 4 percent behind, 39 rows, where the order can change from one pass to the next:
+From 5 percent ahead to 4 percent behind, 44 rows, where the order can change from one pass to the next:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
 | `aes` | 248 | 259, gcc `-O3` v3 | -4% |
 | `edit` | 212 | 221, clang `-O3` v3 | -4% |
+| `coder` | 104 | 108, clang `-O3` v3 | -4% |
 | `filter` | 86 | 89, clang `-O3` v3 | -3% |
 | `poker` | 189 | 195, gcc `-O3` v3 | -3% |
 | Sieve of Eratosthenes, 100M | 657 | 676, rustc `-O` | -3% |
@@ -238,6 +240,7 @@ From 5 percent ahead to 4 percent behind, 39 rows, where the order can change fr
 | `fft` | 99 | 100, rustc `-O` | -1% |
 | `stencil` | 371 | 374, gcc `-O3` v3 | -1% |
 | `json` | 253 | 255, clang `-O2` | -1% |
+| `digits` | 198 | 199, rustc `-O` | -1% |
 | Quicksort | 764 | 765, gcc `-O2` | 0% |
 | `words` | 300 | 300, clang `-O3` v3 | 0% |
 | `lu` | 98 | 98, gcc `-O3` v3 | 0% |
@@ -254,23 +257,21 @@ From 5 percent ahead to 4 percent behind, 39 rows, where the order can change fr
 | `sha256` | 208 | 206, gcc `-O3` v3 | +1% |
 | `wrap` | 90 | 89, clang `-O3` v3 | +1% |
 | `fannkuch` | 153 | 151, rustc `-O` | +1% |
+| `reversi` | 124 | 122, clang `-O3` v3 | +2% |
 | `hashmap` | 216 | 212, gcc `-O2` | +2% |
 | `lz` | 315 | 309, clang `-O3` v3 | +2% |
 | `lexer` | 210 | 205, rustc `-O` | +2% |
+| `regex` | 201 | 196, clang `-O3` v3 | +3% |
 | `utf8` | 76 | 74, gcc `-O3` v3 | +3% |
 | `kmeans` | 215 | 209, gcc `-O3` v3 | +3% |
 | `treap` | 282 | 274, gcc `-O3` v3 | +3% |
+| `vm` | 466 | 450, rustc `-O` | +4% |
 
-Behind, 6 rows:
+Behind, 1 row:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
-| `vm` | 535 | 511, rustc `-O` | +5% |
-| `coder` | 124 | 118, gcc `-O3` v3 | +5% |
-| `regex` | 205 | 193, gcc `-O3` v3 | +6% |
-| `reversi` | 119 | 112, clang `-O3` v3 | +6% |
-| `sparse` | 184 | 158, clang `-O2` | +16% |
-| `digits` | 261 | 210, gcc `-O2` | +24% |
+| `sparse` | 165 | 152, clang `-O2` | +9% |
 
 A program that the compiler was not worked on with says more than one that it was. The five programs from
 `base64` to `regex` were written for that, and measured once before any change, on the host of the time and against the usual builds: Swag was the

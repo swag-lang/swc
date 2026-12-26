@@ -496,3 +496,66 @@ private func readsSign(module: *const IrModule)->bool
         Swag.require(readsSign(ref module) == not isIndex)
     }
 }
+
+// Writes a loop that goes around the 32 bits, and mixes `extension(x + distance)` for numbers `x` made of multiples.
+// Tells whether a power of two greater than the distance divides `x`.
+private func buildMultiples(seed: u64, distance: s64, isMultiple: *bool)->IrModule
+{
+    var dice  = IrDice{seed}
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "multiples", .I64, [.I64, .I64, .I64, .I64])
+    let sum   = b.value(.I64)
+    let turn  = b.value(.I32)
+    let place = b.value(.I32)
+
+    // Both the first place and the step can have less zeros than the other.
+    let shift = 1 + dice.below(4)
+    let step  = (cast(s64, dice.below(5)) - 2) << cast(s64, shift)
+    let first = -(cast(s64, 1 + dice.below(8)) << cast(s64, dice.chance(70) ? shift : dice.below(4)))
+    b.copy(sum, b.integer(.I64, 7))
+    b.copy(turn, b.integer(.I32, 0))
+    b.copy(place, b.integer(.I32, first))
+    let loop = b.addBlock()
+    let done = b.addBlock()
+    b.jump(loop)
+    b.begin(loop)
+    let count = dice.below(5)
+    let whole = b.op(.Truncate, .I32, b.op(.Add, .I64, dice.below(4), b.op(.ExtendU, .I64, turn)))
+    let part  = dice.chance(50) ? b.op(.Shl, .I32, whole, b.integer(.I32, count)) : b.op(.Mul, .I32, whole, b.integer(.I32, 3_s64 << cast(s64, count)))
+    let x     = dice.chance(30) ? part : dice.chance(40) ? place : b.op(dice.chance(70) ? IrOp.Add : .Sub, .I32, place, part)
+    let index = b.op(.Add, .I32, x, b.integer(.I32, distance))
+    let from  = b.op(dice.chance(70) ? IrOp.ExtendU : .ExtendS, .I64, index)
+    b.copy(sum, b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 31)), from))
+    b.copy(place, b.op(.Add, .I32, place, b.integer(.I32, step)))
+    b.copy(turn, b.op(.Add, .I32, turn, b.integer(.I32, 1)))
+    b.branch(b.op(.LtU, .I32, turn, b.integer(.I32, 40)), loop, done)
+    b.begin(done)
+    b.ret(sum)
+    deref isMultiple = x == part and 1_u32 << count > cast(u32, distance)
+    return module
+}
+
+// A sum that wraps on 32 bits is not one on 64 bits, but the low bits that a multiple does not have can be set there.
+#test
+{
+    for seed in seedCount(1200)
+    {
+        var isMultiple: bool
+        let distance = 1 + cast(s64, seed % 9)
+        let source   = buildMultiples(seed, distance, ref isMultiple)
+        let place    = Format.toString("seed %", seed)
+        let check    = verifyModule(ref source)
+        Swag.require(check.isValid(), check.message.toString())
+        var module = source
+        var graph: FlowGraph
+        graph.build(ref module.functions[0])
+        graph.findLoops()
+        var simplifier: IndexSimplifier
+        let isChanged = simplifier.run(ref module.functions[0], ref graph)
+        Swag.require(isChanged or not isMultiple, place.toString())
+        Swag.require(verifyModule(ref module).isValid(), place.toString())
+        Swag.require(checkModule(ref module, ref source), place.toString())
+        optimizeModule(ref module, .Full)
+        Swag.require(checkModule(ref module, ref source), place.toString())
+    }
+}

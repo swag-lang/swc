@@ -71,3 +71,35 @@ struct KeptBlock
     data:  [*] u8
     count: u64
 }
+
+struct KeptSpan
+{
+    count: u64
+    size:  u64
+}
+
+// The numbers that go with the block are one level deeper.
+struct KeptParts
+{
+    #[Swag.View]
+    data:       [*] u8
+    span:       KeptSpan
+    sizes:      [2] u64
+    ratio:      f64
+    using lent: KeptSpan
+}
+
+union KeptRaw
+{
+    #[Swag.View]
+    data: [*] u8
+    half: [2] u32
+    real: f64
+}
+
+struct KeptOver
+{
+    using raw: KeptRaw
+    count:     u64
+    name:      string
+}

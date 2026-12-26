@@ -57,3 +57,17 @@ func setsInTrustedClosure(b: *KeptBag)
 
 func changesList(l: *Array!{u8})->u64
     where ends l { l.clear(); l.add(1); return l.count + l.capacity }
+
+// The numbers of a structure, of an array or of a lent field go with the block too, and each field of a union has the bytes of the address.
+func setsPart(p: *KeptParts) { p.span.count = 9 }                 // swc-expected-error {{sema_err_assign_to_const}}
+func setsWholePart(p: *KeptParts) { p.span = KeptSpan{9, 9} }     // swc-expected-error {{strict_err_untrusted_operation}}
+func setsInArray(p: *KeptParts) { p.sizes[0] = 9 }                // swc-expected-error {{sema_err_assign_to_const}}
+func setsLent(p: *KeptParts) { p.count = 9 }                      // swc-expected-error {{sema_err_assign_to_const}}
+func setsBesideUnion(p: *KeptOver) { p.count = 9 }                // swc-expected-error {{strict_err_untrusted_operation}}
+func setsHalfOfAddress(p: *KeptOver) { p.half[0] = 9 }            // swc-expected-error {{sema_err_assign_to_const}}
+func setsAddressAsFloat(p: *KeptRaw) { p.real = 9 }               // swc-expected-error {{strict_err_untrusted_operation}}
+
+func setsRatio(p: *KeptParts) { p.ratio = 9 }
+func setsName(p: *KeptOver) { p.name = "a" }
+func setsSpan(p: *KeptSpan) { p.count = 9 }
+func readsParts(p: *KeptParts)->u64 => p.span.count + p.sizes[1] + p.size

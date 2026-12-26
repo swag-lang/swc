@@ -790,7 +790,8 @@ of what it was given.
 
 Trusted code believes the fields of its type: `Array` reads as many elements as its `count` says. In a structure with a field `[*] T`, strict code
 therefore writes this field, a field that holds a whole number, and an interface, which can say who releases the block, only in the source of the
-type or in trusted code. The rule holds for each way to write them: an assignment, a literal, a mutable address, a loop, a capture. The type
+type or in trusted code. A whole number in a structure or an array that the field holds counts too, and each field of a union that has the address.
+The rule holds for each way to write them: an assignment, a literal, a mutable address, a loop, a capture, a lent field. The type
 can say the same of any other field with `readonly`, for all code. A structure that converts to another one with the same fields does not write
 what the other one keeps for itself.
 

@@ -362,6 +362,13 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             var part = readLate(body, placeOfField(body, subject, ref field), 0)
             part = subject.path == 0 ? part : withPath(body, part, findPath(body, subject.path, field.name))
 
+            // Strict code leaves the numbers beside a block to the functions of the type, lent or not.
+            if body.builder.isStrict and isOfBlock(body, subject.type, ref field) and not reachesHidden(body, subject.type)
+            {
+                part.flags &= ~OperandFlags.Mutable
+                part.flags |= .Guarded
+            }
+
             // What is borrowed through a pointer that can be null asks for no proof.
             part.flags |= .Checked
             let inner = followPointer(body, part, node)

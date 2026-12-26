@@ -76,21 +76,16 @@ func canWrite(body: *Body, type: TypeId, field: *const Field)->bool
 }
 
 // Returns whether strict code leaves a field to the functions of its type: the address of a block without a bound, a number beside it, which can
-// tell how much is there, or the interface that can release it. The trusted code of the type believes them.
+// tell how much is there, or the interface that can release it. The trusted code of the type believes them. In a union, each field has the bytes
+// of the address.
 func isOfBlock(body: *Body, type: TypeId, field: *const Field)->bool
 {
-    let types = ref body.program.types
-    let kind  = types.storageKind(field.type)
-    if body.isTrusted or
-       not body.program.units[body.unit].asksStrict or
-       kind != .BlockPointer and
-       kind != .Interface and
-       not TypeTable.isInteger(kind)
-    {
-        return false
-    }
-
-    return findBlock(types, type) != 0
+    let program = body.program
+    let types   = ref program.types
+    return not body.isTrusted and
+           program.units[body.unit].asksStrict and
+           findBlock(types, type) != 0 and
+           (types.get(type).flags & .Union or holdsNumber(types, field.type))
 }
 
 // Refuses the write of a field that the code of `body` cannot write, with `id` when its declaration says so.
@@ -137,16 +132,59 @@ func acceptsFields(body: *Body, source, target: TypeId, node: NodeId)->bool
     return true
 }
 
-// Returns the name of the first field of a struct that shows a block without a bound, or zero.
+// Returns the name of the first field of a struct that shows a block without a bound, or zero. A union among its fields is a part of it.
 func findBlock(types: *const TypeTable, type: TypeId)->NameId
 {
     let layout = types.structOf(type)
-    for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount) where types.storageKind(field.type) == .BlockPointer
+    for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount)
     {
-        return field.name
+        var inner = types.plainOf(field.type)
+        while types.kindOf(inner) == .Array
+        {
+            inner = types.plainOf(types.get(inner).element)
+        }
+
+        if types.kindOf(inner) == .BlockPointer or
+           types.kindOf(inner) == .Struct and types.get(inner).flags & .Union and findBlock(types, inner) != 0
+        {
+            return field.name
+        }
     }
 
     return 0
+}
+
+// Returns whether strict code can choose a number, an address of a block or an interface in a value of the type `type`. A struct answers for what it
+// hides, and for the numbers beside its own block.
+func holdsNumber(types: *const TypeTable, type: TypeId)->bool
+{
+    let plain = types.plainOf(type)
+    let kind  = types.storageKind(plain)
+    if kind == .Array
+    {
+        return holdsNumber(types, types.get(plain).element)
+    }
+
+    if kind != .Struct
+    {
+        return kind == .BlockPointer or kind == .Interface or TypeTable.isInteger(kind)
+    }
+
+    if findBlock(types, plain) != 0
+    {
+        return false
+    }
+
+    let layout = types.structOf(plain)
+    for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount) where not field.isPrivate and not field.isReadOnly
+    {
+        if holdsNumber(types, field.type)
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // ------------------------------------------------------------------------------------------------

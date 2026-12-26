@@ -91,6 +91,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   can release at once all that it gave (`memory.installed_allocator.swg`).
 - Decided: in a structure with a field `[*] T`, strict code writes this field, whole numbers and interfaces only in the source of the type or
   in trusted code (`memory.block_fields.swg`), and it calls a function with `Swag.NeedsTrust` only in trusted code (`memory.needs_trust.swg`).
+- Open: `readonly using value: union` does not hold for the fields that it lends, in any code: `Uuid` (`core/src/system/guid128.swg`) says it, and
+  `filestore.swg` (5), `filestorecatalog.swg`, `scc.swg` and `tagbin/wire.swg` write its `bytes` from outside. Making it hold refuses these 8 places and none
+  in the other modules, the applications and the examples. `Uuid` has to give a function that takes the 16 bytes first.
 - Open: a structure without `[*] T` whose trusted functions believe a public field, such as a count beside a slice or an index into a table, has
   the same hole. No rule sees it. The question for the reader of trusted blocks is: a trusted block believes no field that strict code can write.
 - Next, at the start of step 3: `Arena` in `core`, the allocator of this kind that strict code can install without such a block. What a call in

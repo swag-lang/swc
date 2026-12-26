@@ -1229,7 +1229,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     defer gpu.destroyTarget(target)
     for resolution in [ScreenSpaceResolution.Half, .Full]
     {
-        renderer.settings.contactShadows = {resolution: resolution, samples: 12, maxDistance: 0.1}
+        renderer.settings.contactShadows = {enabled: true, resolution: resolution, samples: 12, maxDistance: 0.1}
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let shortRay = expect gpu.readTarget(target)
         renderer.settings.contactShadows.maxDistance = 0.5
@@ -1259,7 +1259,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     let unblocked = linearRed(reference, gapX, gapY)
     for resolution in [ScreenSpaceResolution.Half, .Full]
     {
-        renderer.settings.contactShadows = {resolution: resolution}
+        renderer.settings.contactShadows = {enabled: true, resolution: resolution, viewFraction: 0.4, refineIntersections: true}
         expect renderer.render(ref world, closeView, target, {0, 0, 0, 1})
         let image  = expect gpu.readTarget(target)
         let shaded = linearRed(image, nearX, nearY)

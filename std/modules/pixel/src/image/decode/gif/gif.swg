@@ -8,6 +8,7 @@
 // @MODIFIED: Ported and modified for Swag.
 // @NOTICE: /THIRDPARTY.md#gifdec
 
+#global #[Swag.StrictSafety]
 #global namespace Gif
 
 using Swag, Core, Core.Errors
@@ -16,8 +17,10 @@ private
 {
     struct Palette
     {
-        size:   s32
-        colors: maybe [*] const u8
+        size: s32
+
+        #[Swag.View]
+        colors: [..] const u8 = []     // Three bytes per color.
     }
 
     struct Gce
@@ -37,43 +40,10 @@ private
 #[Swag.Opaque]
 public struct Decoder
 {
-    // Decoding state: the logical screen, the frame being assembled, and the input cursor.
-    // Drive the decoder through its methods; every field below is one step of that work.
-
     private
     {
-        width:     u16            // Width of the logical screen.
-        height:    u16            // Height of the logical screen.
-        loopCount: u16            // Loop count from the animation extension, zero for endless.
-        gce:       Gce            // Graphic control extension attached to the next frame.
-        gct:       Palette        // Global color table of the stream.
-        hasImage:  bool           // At least one image descriptor was read.
-        bgIndex:   u8             // Background color index of the logical screen.
-        frame:     Array!{u8}     // Palette indices of the frame in encoded row order.
-
-        #[Swag.View]
-        stream:           [..] const u8 = []     // The bytes not read yet.
-        hasLoopExtension: bool
-        reader:           ImageReader
-        nextIndex:        u32
-    }
-}
-
-impl Decoder
-{
-    // Takes the next `len` bytes.
-    #[Swag.Inline]
-    mtd takeBytes(len: u64)->[..] const u8 fail
-        where result from .stream
-    {
-        if len > .stream.count
-        {
-            fail InvalidFormatError{"read error"}
-        }
-
-        let result = .stream[until len]
-        .stream = .stream[len to]
-        return result
+        reader:    ImageReader
+        nextIndex: u32     // Frame that the next call gives.
     }
 }
 
@@ -83,58 +53,12 @@ public impl Decoder
     //
     // The decoder owns a copy of `buffer`; the caller may release its input after this call.
     mtd open(buffer: [..] const u8) fail
-        where .reader keeps buffer
         where ends me
     {
         var reader = try ImageReader.decodeAnimationWith!{SetDecoder}(buffer, {})
         Swag.drop(me, 1)
         Swag.init(me, 1)
         .reader = #move reader
-    }
-
-    #[Swag.Propagate]
-    internal mtd init(buffer: [..] const u8) fail
-        where .gct.colors keeps buffer
-        where .stream keeps buffer
-        where ends .frame
-    {
-        Swag.drop(me, 1)
-        Swag.init(me, 1)
-
-        .stream = buffer
-
-        // Header
-        if not Slice.equals(.takeBytes(3), "GIF")
-        {
-            fail InvalidFormatError{"invalid signature"}
-        }
-
-        // Version
-        let version = .takeBytes(3)
-        if not Slice.equals(version, "89a") and not Slice.equals(version, "87a")
-        {
-            fail InvalidFormatError{"invalid version"}
-        }
-
-        // Width x Height
-        .width  = .readU16()
-        .height = .readU16()
-
-        // FDSZ
-        let fdsz = .readU8()
-
-        // Ignore sort flag
-        // GCT Size
-        .gct.size = fdsz & 0x80 ? 1 << ((fdsz & 0x07) + 1) : 0
-
-        // Background color index
-        .bgIndex = .readU8()
-
-        // Aspect ratio
-        discard .readU8()
-
-        .gct.colors = .stream.buffer
-        .seek(3_u64 * cast(u64, .gct.size))
     }
 
     // Decodes the next composited frame into `image`.
@@ -175,6 +99,7 @@ public impl IImageDecoder for Decoder
     mtd impl format()->ImageFormat => {"GIF - Graphics Interchange Format", ".gif"}
 
     mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
+        where ends .reader
     {
         var reader = try ImageReader.decodeAnimationWith!{SetDecoder}(buffer, options)
         let frame  = reader.info.frames[0]
@@ -206,7 +131,7 @@ enum LzwMode
 
 struct IndexedFrame
 {
-    data:         maybe [*] const u8
+    data:         [..] const u8 = []     // The first sub-block of the indices, and all that follows it.
     palette:      Palette
     control:      Gce
     x:            u16
@@ -222,6 +147,8 @@ struct IndexedFrame
 
 impl IndexedFrame
 {
+    // Count of the indices that the stream stores.
+    mtd const storedSize()->u64 => cast(u64, .storedWidth) * .storedHeight
     mtd const isClipped()->bool => .width != .storedWidth or .height != .storedHeight
 
     // The indices of a clipped frame are decoded at the stored size.
@@ -234,32 +161,128 @@ impl IndexedFrame
     }
 }
 
+// Reads the blocks of a stream: the logical screen, then one frame after the other.
+struct Parser
+{
+    width:     u16         // Width of the logical screen.
+    height:    u16         // Height of the logical screen.
+    loopCount: u16         // Loop count from the animation extension, zero for endless.
+    gce:       Gce         // Graphic control extension attached to the next frame.
+    gct:       Palette     // Global color table of the stream.
+    hasImage:  bool        // At least one image descriptor was read.
+    bgIndex:   u8          // Background color index of the logical screen.
+
+    #[Swag.View]
+    stream: [..] const u8 = []     // The bytes not read yet.
+    hasLoopExtension: bool
+}
+
+impl Parser
+{
+    // Takes the next `len` bytes.
+    #[Swag.Inline]
+    mtd takeBytes(len: u64)->[..] const u8 fail
+        where result from .stream
+    {
+        if len > .stream.count
+        {
+            fail InvalidFormatError{"read error"}
+        }
+
+        let result = .stream[until len]
+        .stream = .stream[len to]
+        return result
+    }
+
+    #[Swag.Propagate]
+    mtd init(buffer: [..] const u8) fail
+        where .gct.colors keeps buffer
+        where .stream keeps buffer
+    {
+        Swag.drop(me, 1)
+        Swag.init(me, 1)
+
+        .stream = buffer
+
+        // Header
+        if not Slice.equals(.takeBytes(3), "GIF")
+        {
+            fail InvalidFormatError{"invalid signature"}
+        }
+
+        // Version
+        let version = .takeBytes(3)
+        if not Slice.equals(version, "89a") and not Slice.equals(version, "87a")
+        {
+            fail InvalidFormatError{"invalid version"}
+        }
+
+        // Width x Height
+        .width  = .readU16()
+        .height = .readU16()
+
+        // FDSZ
+        let fdsz = .readU8()
+
+        // Ignore sort flag
+        // GCT Size
+        .gct.size = fdsz & 0x80 ? 1 << ((fdsz & 0x07) + 1) : 0
+
+        // Background color index
+        .bgIndex = .readU8()
+
+        // Aspect ratio
+        discard .readU8()
+
+        let start = buffer.count - .stream.count
+        let size  = 3_u64 * cast(u64, .gct.size)
+        .seek(size)
+        .gct.colors = buffer[start until start + size]
+    }
+
+    #[Swag.Inline]
+    mtd openCanvas(buffer: [..] const u8, options: DecodeOptions)->Color fail
+        where .stream keeps buffer
+        where .gct.colors keeps buffer
+    {
+        try .init(buffer)
+        try options.checkImage(.width, .height, .RGBA8)
+        if .bgIndex < .gct.size
+        {
+            let color = .gct.colors[cast(u64, .bgIndex) * 3 to]
+            return {r: color[0], g: color[1], b: color[2], a: 255}
+        }
+
+        return {a: 0}
+    }
+}
+
 struct SetDecoder
 {
-    decoder: Decoder
+    parser:  Parser
     frames:  Array!{IndexedFrame}
+    indices: Array!{u8}     // Palette indices of the last decoded frame, in encoded row order.
     validatedThrough: s32 = -1
 }
 
 private func clearTransparentMargins(canvas: *Image, frame: *const IndexedFrame)
 {
-    let pixels = canvas.pixels.storage()
+    let pixels = canvas.pixels.toSlice()
     let stride = cast(u64, canvas.rowStride)
     let below  = cast(u64, (canvas.height - frame.y - frame.height))
-    let start  = pixels + below * stride
-    Memory.clear(pixels, below * stride)
-    Memory.clear(start + frame.height * stride, frame.y * stride)
+    let start  = pixels[below * stride until (below + frame.height) * stride]
+    Slice.clear(pixels[0 until below * stride])
+    Slice.clear(pixels[(below + frame.height) * stride until (below + frame.height + frame.y) * stride])
 
-    let left  = cast(u64, frame.x) * 4
-    let end   = left + cast(u64, frame.width) * 4
-    let right = stride - end
-    if left or right
+    let left = cast(u64, frame.x) * 4
+    let end  = left + cast(u64, frame.width) * 4
+    if left or end != stride
     {
         for y in frame.height
         {
-            let row = start + y * stride
-            Memory.clear(row, left)
-            Memory.clear(row + end, right)
+            let row = start[y * stride until (y + 1) * stride]
+            Slice.clear(row[0 until left])
+            Slice.clear(row[end until stride])
         }
     }
 }
@@ -270,41 +293,51 @@ impl IImageDecoder for SetDecoder
 
     mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
-        let background = try .openCanvas(buffer, options)
+        // The parser shows the buffer, which this decoder must not keep.
+        var set:   SetDecoder
+        let background = try set.parser.openCanvas(buffer, options)
         var first: IndexedFrame
         while not first.width
         {
-            if not (try .decoder.getFrame(ref first))
+            let next = try set.parser.getFrame()
+            if not next.valid
             {
                 fail InvalidFormatError{"image container has no representative image"}
             }
 
+            first = next.frame
             try first.check(options)
         }
 
         // Later frame descriptors still participate in container validation and limits.
         var count = 1_u64
         try options.checkFrameCount(count)
-        var skipped: IndexedFrame
-        while try .decoder.getFrame(ref skipped)
+        while true
         {
-            try skipped.check(options)
-            count += skipped.width ? 1 : 0
+            let skipped = try set.parser.getFrame()
+            if not skipped.valid
+            {
+                break
+            }
+
+            try skipped.frame.check(options)
+            count += skipped.frame.width ? 1 : 0
             try options.checkFrameCount(count)
         }
 
         let indexed = ref first
         let format: PixelFormat = options.decodePixels and not indexed.control.transparency ? .RGB8 : .RGBA8
         var result: #returntype
-        result.init(.decoder.width, .decoder.height, format)
+        result.init(set.parser.width, set.parser.height, format)
         if not options.decodePixels
         {
             return result
         }
 
-        try .decoder.decodeIndices(indexed)
+        set.frames.add(first)
+        try set.decodeFrame(0)
         result.allocPixels()
-        if indexed.width != .decoder.width or indexed.height != .decoder.height
+        if indexed.width != set.parser.width or indexed.height != set.parser.height
         {
             // The first transparent frame starts on a transparent black canvas.
             if result.pixelFormat == .RGBA8
@@ -319,8 +352,8 @@ impl IImageDecoder for SetDecoder
 
         // The decoded rectangle can be expanded directly into the final, bottom-up canvas.
         let bottom = result.height - indexed.y - indexed.height
-        let target = result.pixels.storage() + cast(u64, bottom) * cast(u64, result.rowStride) + cast(u64, indexed.x) * result.bytesPerPixel
-        try .decoder.writePixels(indexed, target, result.rowStride, result.pixelFormat == .RGBA8, clearTransparent: true)
+        let target = result.pixels[cast(u64, bottom) * cast(u64, result.rowStride) + cast(u64, indexed.x) * result.bytesPerPixel to]
+        try IndexedFrame.writePixels(set.indices.toSlice(), indexed, target, result.rowStride, result.pixelFormat == .RGBA8, clearTransparent: true)
         return result
     }
 }
@@ -328,16 +361,27 @@ impl IImageDecoder for SetDecoder
 impl IImageSetDecoder for SetDecoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where ends .frames
+        where .frames keeps buffer
+        where .parser.stream keeps buffer
+        where .parser.gct.colors keeps buffer
     {
         .validatedThrough = -1
+        var frames: Array!{IndexedFrame}
         var result: #returntype
-        result.background   = try .openCanvas(buffer, options)
-        result.canvasWidth  = .decoder.width
-        result.canvasHeight = .decoder.height
+        result.background   = try .parser.openCanvas(buffer, options)
+        result.canvasWidth  = .parser.width
+        result.canvasHeight = .parser.height
 
-        var indexed: IndexedFrame
-        while try .decoder.getFrame(ref indexed)
+        while true
         {
+            let next = try .parser.getFrame()
+            if not next.valid
+            {
+                break
+            }
+
+            let indexed = next.frame
             let control = indexed.control
             if not indexed.width
             {
@@ -351,8 +395,8 @@ impl IImageSetDecoder for SetDecoder
             }
 
             try indexed.check(options)
-            try options.checkFrameCount(.frames.count + 1)
-            .frames.add(indexed)
+            try options.checkFrameCount(frames.count + 1)
+            frames.add(indexed)
             var disposal: ImageDisposal
             if control.disposal == 3
             {
@@ -384,11 +428,13 @@ impl IImageSetDecoder for SetDecoder
             }
         }
 
-        result.loopCount = .decoder.hasLoopExtension ? (.decoder.loopCount ? cast(u32, .decoder.loopCount) + 1 : 0) : 1
+        .frames = #move frames
+        result.loopCount = .parser.hasLoopExtension ? (.parser.loopCount ? cast(u32, .parser.loopCount) + 1 : 0) : 1
         return result
     }
 
     mtd impl readFrame(index: u32, options: DecodeOptions)->Image fail
+        where ends .indices
     {
         if index >= .frames.count
         {
@@ -400,9 +446,9 @@ impl IImageSetDecoder for SetDecoder
         result.init(indexed.width, indexed.height, indexed.control.transparency ? .RGBA8 : .RGB8)
         if options.decodePixels
         {
-            try .decoder.decodeIndices(indexed)
+            try .decodeFrame(index)
             result.allocPixels()
-            try .decoder.writePixels(indexed, result.pixels.storage(), result.rowStride, result.pixelFormat == .RGBA8, clearTransparent: false)
+            try IndexedFrame.writePixels(.indices.toSlice(), indexed, result.pixels.toSlice(), result.rowStride, result.pixelFormat == .RGBA8, clearTransparent: false)
         }
 
         return result
@@ -411,59 +457,60 @@ impl IImageSetDecoder for SetDecoder
 
 impl SetDecoder
 {
-    #[Swag.Inline]
-    private mtd openCanvas(buffer: [..] const u8, options: DecodeOptions)->Color fail
+    // Reads the indices of the part of a frame that lies on the canvas.
+    private mtd decodeFrame(index: u32) fail
+        where ends .indices
     {
-        .frames.clear()
-        try .decoder.init(buffer)
-        try options.checkImage(.decoder.width, .decoder.height, .RGBA8)
-        if .decoder.bgIndex < .decoder.gct.size
+        .indices.resizeUninitialized(.frames[index].storedSize() + 3)
+        try IndexedFrame.decodeIndices(.indices.toSlice(), ref .frames[index])
+        if .frames[index].isClipped()
         {
-            let color = cast([*] const u8, unwrap .decoder.gct.colors) + cast(u32, .decoder.bgIndex) * 3
-            return {r: color[0], g: color[1], b: color[2], a: 255}
+            .indices = IndexedFrame.clipIndices(.indices.toSlice(), ref .frames[index])
         }
-
-        return {a: 0}
+        else
+        {
+            .indices.truncate(.frames[index].storedSize())
+        }
     }
 }
 
 #[Swag.Inline]
-private func writeGatheredColors!{HAS_ALPHA: bool}(target: [*] u8, table: [*] const s32, keys: Math.Simd.U32x4)
+private func writeGatheredColors!{HAS_ALPHA: bool}(target: [..] u8, offset: u64, table: [..] const u32, keys: Math.Simd.U32x4)
 {
-    let pixels = cast #bit(Math.Simd.U8x16, Math.Simd.gather(table, keys))
+    let pixels = cast #bit(Math.Simd.U8x16, Slice.gather(table, keys))
     #static if HAS_ALPHA
     {
-        Math.Simd.store(target, pixels)
+        Slice.storeAt(target, offset, pixels)
     }
     else
     {
-        Image.storeLow12(Swag.makeSlice(target, 12), Math.Simd.shuffle(pixels, PackedPixel.PaletteDropAlpha))
+        Image.storeLow12(target[offset until offset + 12], Math.Simd.shuffle(pixels, PackedPixel.PaletteDropAlpha))
     }
 }
 
-impl Decoder
+impl IndexedFrame
 {
     #[Swag.NoInline]
-    private mtd compactPaletteSize!{ALLOW_32: bool}(indexed: *const IndexedFrame)->s32
+    private func compactPaletteSize!{ALLOW_32: bool}(indices: [..] const u8, indexed: *const IndexedFrame)->s32
     {
         let paletteSize = indexed.palette.size
-        let count       = .frame.count
+        let count       = indices.count
         if paletteSize <= 16 or indexed.lzwMode != .CopyPrefixes or indexed.width < 64 or count < 8192
         {
             return paletteSize
         }
 
         // Highly compressed frames can use just the first colors of a larger padded palette.
-        let indices = .frame.storage()
-        let zero    = Math.Simd.splat(0_u8)
+        let zero = Math.Simd.splat(0_u8)
         const Limit = ALLOW_32 ? 32 : 16
         let high     = Math.Simd.splat(ALLOW_32 ? 0xE0_u8 : 0xF0_u8)
         var combined = zero
         var offset: u64
         while count - offset >= 64
         {
-            let group = Math.Simd.load(indices + offset) | Math.Simd.load(indices + offset + 16) |
-                        Math.Simd.load(indices + offset + 32) | Math.Simd.load(indices + offset + 48)
+            let block = indices[offset until offset + 64]
+            let group = Slice.loadAt!{Math.Simd.U8x16}(block, 0) | Slice.loadAt!{Math.Simd.U8x16}(block, 16) |
+                        Slice.loadAt!{Math.Simd.U8x16}(block, 32) | Slice.loadAt!{Math.Simd.U8x16}(block, 48)
             if Math.Simd.anyTrue((group & high) != zero)
             {
                 return paletteSize
@@ -495,16 +542,16 @@ impl Decoder
         }
     }
 
-    mtd writePixels(indexed: *const IndexedFrame, pixels: [*] u8, stride: s32, hasAlpha, clearTransparent: bool) fail
+    func writePixels(indices: [..] const u8, indexed: *const IndexedFrame, pixels: [..] u8, stride: s32, hasAlpha, clearTransparent: bool) fail
     {
         let palette     = ref indexed.palette
-        let paletteSize = .compactPaletteSize!{true}(indexed)
-        let colors      = cast([*] const u8, unwrap palette.colors)
+        let paletteSize = IndexedFrame.compactPaletteSize!{true}(indices, indexed)
+        let colors      = palette.colors
         let alphaMask   = hasAlpha ? 0xFF000000_u32 : 0
         var packed: [256] u32
         for paletteIndex in paletteSize
         {
-            let color = colors + paletteIndex * 3
+            let color = colors[cast(u64, paletteIndex) * 3 until cast(u64, paletteIndex) * 3 + 3]
             packed[paletteIndex] = cast(u32, color[0]) | (cast(u32, color[1]) << 8) |
                                    (cast(u32, color[2]) << 16) | alphaMask
         }
@@ -520,21 +567,21 @@ impl Decoder
         {
             var reduced = deref indexed
             reduced.palette.size = paletteSize
-            try .writeSmallPalettePixels(ref reduced, pixels, stride, hasAlpha, cast([*] const u32, ref packed[0]))
+            try IndexedFrame.writeSmallPalettePixels(indices, ref reduced, pixels, stride, hasAlpha, packed)
             return
         }
 
         // A full palette covers every possible index and needs no separate range scan.
         if paletteSize == 256 and width >= 64
         {
-            let table = cast([*] const u32, ref packed[0])
+            let table = packed[0 to]
             if hasAlpha
             {
-                .writeFullPalettePixels!{true}(indexed, pixels, stride, table)
+                IndexedFrame.writeFullPalettePixels!{true}(indices, indexed, pixels, stride, table)
             }
             else
             {
-                .writeFullPalettePixels!{false}(indexed, pixels, stride, table)
+                IndexedFrame.writeFullPalettePixels!{false}(indices, indexed, pixels, stride, table)
             }
 
             return
@@ -542,33 +589,32 @@ impl Decoder
 
         if paletteSize == 32 and width >= 64 and cast(u64, width) * cast(u64, height) >= 256
         {
-            let table = cast([*] const u32, ref packed[0])
+            let table = packed[0 to]
             if hasAlpha
             {
-                try .writeBankedPalettePixels!{true}(indexed, pixels, stride, table)
+                try IndexedFrame.writeBankedPalettePixels!{true}(indices, indexed, pixels, stride, table)
             }
             else
             {
-                try .writeBankedPalettePixels!{false}(indexed, pixels, stride, table)
+                try IndexedFrame.writeBankedPalettePixels!{false}(indices, indexed, pixels, stride, table)
             }
 
             return
         }
 
-        let indices         = .frame.storage()
         var combinedIndices = 0_u8
         for y in height
         {
-            let source = indices + cast(u64, y) * cast(u64, width)
-            let row    = indexed.interlaced and not indexed.isClipped() ? Decoder.interlacedLineIndex(height, y) : y
-            let target = pixels + cast(u64, (height - row - 1)) * cast(u64, stride)
+            let source = indices[cast(u64, y) * cast(u64, width) until cast(u64, y + 1) * cast(u64, width)]
+            let row    = indexed.interlaced and not indexed.isClipped() ? IndexedFrame.interlacedLineIndex(height, y) : y
+            let first  = cast(u64, height - row - 1) * cast(u64, stride)
+            let target = pixels[first until first + cast(u64, width) * (hasAlpha ? 4_u64 : 3_u64)]
             if hasAlpha
             {
-                let words = cast([*] u32, target)
                 for x in width
                 {
                     let paletteIndex = source[x]
-                    words[x]        = packed[paletteIndex]
+                    Slice.storeAt(target, cast(u64, x) * 4, packed[paletteIndex])
                     combinedIndices |= paletteIndex
                 }
             }
@@ -579,16 +625,16 @@ impl Decoder
                 for x in lastX
                 {
                     let paletteIndex = source[x]
-                    cast([*] u32, (target + x * 3))[0] = packed[paletteIndex]
+                    Slice.storeAt(target, cast(u64, x) * 3, packed[paletteIndex])
                     combinedIndices |= paletteIndex
                 }
 
                 let paletteIndex = source[lastX]
                 let color        = packed[paletteIndex]
-                let last         = target + lastX * 3
-                cast([*] u16, last)[0] = cast(u16, (color & 0xFFFF))
-                last[2]                = cast(u8, (color >> 16))
-                combinedIndices        |= paletteIndex
+                let last         = target[cast(u64, lastX) * 3 until cast(u64, lastX) * 3 + 3]
+                Slice.storeAt(last, 0, cast(u16, color & 0xFFFF))
+                last[2]         = cast(u8, (color >> 16))
+                combinedIndices |= paletteIndex
             }
         }
 
@@ -600,36 +646,36 @@ impl Decoder
     }
 
     #[Swag.NoInline]
-    private mtd writeSmallPalettePixels(indexed: *const IndexedFrame, pixels: [*] u8, stride: s32, hasAlpha: bool, packed: [*] const u32) fail
+    private func writeSmallPalettePixels(indices: [..] const u8, indexed: *const IndexedFrame, pixels: [..] u8, stride: s32, hasAlpha: bool, packed: [..] const u32) fail
     {
         let paletteSize = indexed.palette.size
         let width       = cast(s32, indexed.width)
         let height      = cast(s32, indexed.height)
-        let indices     = .frame.storage()
-        let step        = hasAlpha ? 4 : 3
+        let step        = hasAlpha ? 4_u64 : 3_u64
 
-        var tables = PackedPixel.smallPaletteTables(Swag.makeSlice(packed, cast(u64, paletteSize)))
+        var tables = PackedPixel.smallPaletteTables(packed[0 until cast(u64, paletteSize)])
         var combinedIndices = 0_u8
         var combinedVectors = Math.Simd.splat(0_u8)
         for y in height
         {
-            let source = indices + cast(u64, y) * cast(u64, width)
-            let row    = indexed.interlaced and not indexed.isClipped() ? Decoder.interlacedLineIndex(height, y) : y
-            let target = pixels + cast(u64, (height - row - 1)) * cast(u64, stride)
-            let start  = hasAlpha ? PackedPixel.writeSmallPaletteRow!{true}(Swag.makeSlice(source, cast(u64, width)), Swag.makeSlice(target, cast(u64, width) * 4), width, tables, ref combinedVectors) :
-                         PackedPixel.writeSmallPaletteRow!{false}(Swag.makeSlice(source, cast(u64, width)), Swag.makeSlice(target, cast(u64, width) * 3), width, tables, ref combinedVectors)
+            let source = indices[cast(u64, y) * cast(u64, width) until cast(u64, y + 1) * cast(u64, width)]
+            let row    = indexed.interlaced and not indexed.isClipped() ? IndexedFrame.interlacedLineIndex(height, y) : y
+            let first  = cast(u64, height - row - 1) * cast(u64, stride)
+            let target = pixels[first until first + cast(u64, width) * step]
+            let start  = hasAlpha ? PackedPixel.writeSmallPaletteRow!{true}(source, target, width, tables, ref combinedVectors) :
+                         PackedPixel.writeSmallPaletteRow!{false}(source, target, width, tables, ref combinedVectors)
             for x in start until width
             {
                 let paletteIndex = source[x]
                 let color        = packed[paletteIndex]
-                let destination  = target + x * step
+                let destination  = target[cast(u64, x) * step until (cast(u64, x) + 1) * step]
                 if hasAlpha
                 {
-                    cast([*] u32, destination)[0] = color
+                    Slice.storeAt(destination, 0, color)
                 }
                 else
                 {
-                    cast([*] u16, destination)[0] = cast(u16, (color & 0xFFFF))
+                    Slice.storeAt(destination, 0, cast(u16, color & 0xFFFF))
                     destination[2] = cast(u8, (color >> 16))
                 }
 
@@ -645,43 +691,42 @@ impl Decoder
     }
 
     #[Swag.NoInline]
-    private mtd writeFullPalettePixels!{HAS_ALPHA: bool}(indexed: *const IndexedFrame, pixels: [*] u8, stride: s32, packed: [*] const u32)
+    private func writeFullPalettePixels!{HAS_ALPHA: bool}(indices: [..] const u8, indexed: *const IndexedFrame, pixels: [..] u8, stride: s32, packed: [..] const u32)
     {
-        const Step = HAS_ALPHA ? 4 : 3
-        let width   = cast(s32, indexed.width)
-        let height  = cast(s32, indexed.height)
-        let indices = .frame.storage()
-        let table   = cast([*] const s32, packed)
+        const Step = HAS_ALPHA ? 4_u64 : 3_u64
+        let width  = cast(s32, indexed.width)
+        let height = cast(s32, indexed.height)
         for y in height
         {
-            let source = indices + cast(u64, y) * cast(u64, width)
-            let row    = indexed.interlaced and not indexed.isClipped() ? Decoder.interlacedLineIndex(height, y) : y
-            let target = pixels + cast(u64, (height - row - 1)) * cast(u64, stride)
+            let source = indices[cast(u64, y) * cast(u64, width) until cast(u64, y + 1) * cast(u64, width)]
+            let row    = indexed.interlaced and not indexed.isClipped() ? IndexedFrame.interlacedLineIndex(height, y) : y
+            let first  = cast(u64, height - row - 1) * cast(u64, stride)
+            let target = pixels[first until first + cast(u64, width) * Step]
             var x      = 0
             while width - x >= 16
             {
-                let keys        = Math.Simd.load(source + x)
+                let keys        = Slice.loadAt!{Math.Simd.U8x16}(source, x)
                 let lo          = Math.Simd.widenLow(keys)
                 let hi          = Math.Simd.widenHigh(keys)
-                let destination = target + x * Step
-                writeGatheredColors!{HAS_ALPHA}(destination, table, Math.Simd.widenLow(lo))
-                writeGatheredColors!{HAS_ALPHA}(destination + 4 * Step, table, Math.Simd.widenHigh(lo))
-                writeGatheredColors!{HAS_ALPHA}(destination + 8 * Step, table, Math.Simd.widenLow(hi))
-                writeGatheredColors!{HAS_ALPHA}(destination + 12 * Step, table, Math.Simd.widenHigh(hi))
+                let destination = target[cast(u64, x) * Step until (cast(u64, x) + 16) * Step]
+                writeGatheredColors!{HAS_ALPHA}(destination, 0, packed, Math.Simd.widenLow(lo))
+                writeGatheredColors!{HAS_ALPHA}(destination, 4 * Step, packed, Math.Simd.widenHigh(lo))
+                writeGatheredColors!{HAS_ALPHA}(destination, 8 * Step, packed, Math.Simd.widenLow(hi))
+                writeGatheredColors!{HAS_ALPHA}(destination, 12 * Step, packed, Math.Simd.widenHigh(hi))
                 x += 16
             }
 
             for i in x until width
             {
                 let color       = packed[source[i]]
-                let destination = target + i * Step
+                let destination = target[cast(u64, i) * Step until (cast(u64, i) + 1) * Step]
                 #static if HAS_ALPHA
                 {
-                    cast([*] u32, destination)[0] = color
+                    Slice.storeAt(destination, 0, color)
                 }
                 else
                 {
-                    cast([*] u16, destination)[0] = cast(u16, (color & 0xFFFF))
+                    Slice.storeAt(destination, 0, cast(u16, color & 0xFFFF))
                     destination[2] = cast(u8, (color >> 16))
                 }
             }
@@ -691,30 +736,29 @@ impl Decoder
 
 impl SetDecoder
 {
-    // Expand directly on the animation canvas. GIF alpha either replaces or retains a pixel.
-    mtd compositeFrame(index: u32, canvas: *Image) fail
+    private func compositeIndices(indices: [..] const u8, frame: IndexedFrame, canvas: *Image) fail
     {
         Swag.assert(canvas.pixelFormat == .RGBA8)
-        let indexed = ref .frames[index]
-        try .decoder.decodeIndices(indexed)
-        let bottom    = canvas.height - indexed.y - indexed.height
-        let target    = canvas.pixels.storage() + cast(u64, bottom) * cast(u64, canvas.rowStride) + cast(u64, indexed.x) * 4
-        var rectangle = indexed
-        var reduced: IndexedFrame
+        var indexed = frame
+        let bottom  = canvas.height - indexed.y - indexed.height
+        let target  = canvas.pixels[cast(u64, bottom) * cast(u64, canvas.rowStride) + cast(u64, indexed.x) * 4 to]
         if not indexed.control.transparency and
            indexed.lzwMode == .CopyPrefixes and
            indexed.palette.size > 16
         {
-            let paletteSize = .decoder.compactPaletteSize!{false}(indexed)
-            if paletteSize < indexed.palette.size
-            {
-                reduced   = deref indexed
-                reduced.palette.size = paletteSize
-                rectangle = ref reduced
-            }
+            // Fewer colors are enough when every index is small.
+            indexed.palette.size = IndexedFrame.compactPaletteSize!{false}(indices, ref indexed)
         }
 
-        try .decoder.compositeCanvasPixels(rectangle, target, canvas.rowStride)
+        try IndexedFrame.compositeCanvasPixels(indices, ref indexed, target, canvas.rowStride)
+    }
+
+    // Expand directly on the animation canvas. GIF alpha either replaces or retains a pixel.
+    mtd compositeFrame(index: u32, canvas: *Image) fail
+        where ends .indices
+    {
+        try .decodeFrame(index)
+        try SetDecoder.compositeIndices(.indices.toSlice(), .frames[index], canvas)
         .validatedThrough = Math.max(.validatedThrough, cast(s32, index))
     }
 
@@ -728,8 +772,8 @@ impl SetDecoder
             let frame = ref .frames[candidate]
             if not frame.control.transparency and
                frame.control.disposal != 3 and
-               frame.width == .decoder.width and
-               frame.height == .decoder.height
+               frame.width == .parser.width and
+               frame.height == .parser.height
             {
                 return candidate
             }
@@ -742,60 +786,59 @@ impl SetDecoder
 }
 
 #[Swag.Inline]
-private func compositeGatheredColors(target: [*] u32, table: [*] const s32, keys: Math.Simd.U32x4)
+private func compositeGatheredColors(target: [..] u8, offset: u64, table: [..] const u32, keys: Math.Simd.U32x4)
 {
-    let colors = cast #bit(Math.Simd.U32x4, Math.Simd.gather(table, keys))
+    let colors = cast #bit(Math.Simd.U32x4, Slice.gather(table, keys))
     let opaque = (colors >> 24) == Math.Simd.splat(255_u32)
     if Math.Simd.allTrue(opaque)
     {
-        Math.Simd.store(target, colors)
+        Slice.storeAt(target, offset, colors)
     }
     else
     {
-        let previous = Math.Simd.load(target)
+        let previous = Slice.loadAt!{Math.Simd.U32x4}(target, offset)
         let visible  = (previous >> 24) != Math.Simd.splat(0_u32)
-        Math.Simd.store(target, (colors & opaque) | (previous & visible & ~opaque))
+        Slice.storeAt(target, offset, (colors & opaque) | (previous & visible & ~opaque))
     }
 }
 
-impl Decoder
+impl IndexedFrame
 {
     #[Swag.NoInline]
-    private mtd hasMostlyTransparentBlocks(indexed: *const IndexedFrame)->bool
+    private func hasMostlyTransparentBlocks(indices: [..] const u8, indexed: *const IndexedFrame)->bool
     {
-        if not indexed.control.transparency or indexed.width < 64 or .frame.count < 8192
+        if not indexed.control.transparency or indexed.width < 64 or indices.count < 8192
         {
             return false
         }
 
-        let indices     = .frame.storage()
         let transparent = Math.Simd.splat(indexed.control.tindex)
-        let sampleStep  = .frame.count / 8
+        let sampleStep  = indices.count / 8
         var empty       = 0_u32
         for probe in 8
         {
             let offset = sampleStep * probe + sampleStep / 2
-            empty += cast(u32, Math.Simd.allTrue(Math.Simd.load(indices + offset) == transparent))
+            empty += cast(u32, Math.Simd.allTrue(Slice.loadAt!{Math.Simd.U8x16}(indices, offset) == transparent))
         }
 
         return empty >= 6
     }
 
-    mtd compositeCanvasPixels(indexed: *const IndexedFrame, pixels: [*] u8, stride: s32) fail
+    func compositeCanvasPixels(indices: [..] const u8, indexed: *const IndexedFrame, pixels: [..] u8, stride: s32) fail
     {
         let palette = ref indexed.palette
-        let colors  = cast([*] const u8, unwrap palette.colors)
+        let colors  = palette.colors
         var packed: [256] u32
         for paletteIndex in palette.size
         {
-            let color = colors + paletteIndex * 3
+            let color = colors[cast(u64, paletteIndex) * 3 until cast(u64, paletteIndex) * 3 + 3]
             packed[paletteIndex] = cast(u32, color[0]) | (cast(u32, color[1]) << 8) |
                                    (cast(u32, color[2]) << 16) | 0xFF000000
         }
 
         let width  = cast(s32, indexed.width)
         let height = cast(s32, indexed.height)
-        let table  = cast([*] const u32, ref packed[0])
+        let table  = packed[0 to]
         if indexed.control.transparency
         {
             packed[indexed.control.tindex] = 0
@@ -804,26 +847,26 @@ impl Decoder
         {
             if palette.size <= 16 and width >= 32 and cast(u64, width) * cast(u64, height) >= 256
             {
-                try .writeSmallPalettePixels(indexed, pixels, stride, true, table)
+                try IndexedFrame.writeSmallPalettePixels(indices, indexed, pixels, stride, true, table)
                 return
             }
 
             if palette.size == 256 and width >= 64
             {
-                .writeFullPalettePixels!{true}(indexed, pixels, stride, table)
+                IndexedFrame.writeFullPalettePixels!{true}(indices, indexed, pixels, stride, table)
                 return
             }
         }
 
-        if .hasMostlyTransparentBlocks(indexed)
+        if IndexedFrame.hasMostlyTransparentBlocks(indices, indexed)
         {
             if palette.size == 256
             {
-                try .compositePalettePixels!{false, true}(indexed, pixels, stride, table)
+                try IndexedFrame.compositePalettePixels!{false, true}(indices, indexed, pixels, stride, table)
             }
             else
             {
-                try .compositePalettePixels!{true, true}(indexed, pixels, stride, table)
+                try IndexedFrame.compositePalettePixels!{true, true}(indices, indexed, pixels, stride, table)
             }
 
             return
@@ -831,33 +874,32 @@ impl Decoder
 
         if palette.size == 256
         {
-            try .compositePalettePixels!{false, false}(indexed, pixels, stride, table)
+            try IndexedFrame.compositePalettePixels!{false, false}(indices, indexed, pixels, stride, table)
         }
         else
         {
-            try .compositePalettePixels!{true, false}(indexed, pixels, stride, table)
+            try IndexedFrame.compositePalettePixels!{true, false}(indices, indexed, pixels, stride, table)
         }
     }
 
     #[Swag.NoInline]
-    private mtd compositePalettePixels!{CHECK_BOUNDS: bool, SKIP_TRANSPARENT: bool}(indexed: *const IndexedFrame, pixels: [*] u8, stride: s32, packed: [*] const u32) fail
+    private func compositePalettePixels!{CHECK_BOUNDS: bool, SKIP_TRANSPARENT: bool}(indices: [..] const u8, indexed: *const IndexedFrame, pixels: [..] u8, stride: s32, packed: [..] const u32) fail
     {
         let width           = cast(s32, indexed.width)
         let height          = cast(s32, indexed.height)
-        let indices         = .frame.storage()
-        let table           = cast([*] const s32, packed)
         let transparent     = Math.Simd.splat(indexed.control.tindex)
         var combinedVectors = Math.Simd.splat(0_u8)
         var combinedTail: u8
         for y in height
         {
-            let source = indices + cast(u64, y) * cast(u64, width)
-            let row    = indexed.interlaced and not indexed.isClipped() ? Decoder.interlacedLineIndex(height, y) : y
-            let target = cast([*] u32, pixels + cast(u64, (height - row - 1)) * cast(u64, stride))
+            let source = indices[cast(u64, y) * cast(u64, width) until cast(u64, y + 1) * cast(u64, width)]
+            let row    = indexed.interlaced and not indexed.isClipped() ? IndexedFrame.interlacedLineIndex(height, y) : y
+            let first  = cast(u64, height - row - 1) * cast(u64, stride)
+            let target = pixels[first until first + cast(u64, width) * 4]
             var x      = 0
             while width >= 64 and width - x >= 16
             {
-                let keys = Math.Simd.load(source + x)
+                let keys = Slice.loadAt!{Math.Simd.U8x16}(source, x)
                 #static if CHECK_BOUNDS
                 {
                     combinedVectors |= keys
@@ -873,12 +915,13 @@ impl Decoder
                     }
                 }
 
-                let lo = Math.Simd.widenLow(keys)
-                let hi = Math.Simd.widenHigh(keys)
-                compositeGatheredColors(target + x, table, Math.Simd.widenLow(lo))
-                compositeGatheredColors(target + x + 4, table, Math.Simd.widenHigh(lo))
-                compositeGatheredColors(target + x + 8, table, Math.Simd.widenLow(hi))
-                compositeGatheredColors(target + x + 12, table, Math.Simd.widenHigh(hi))
+                let lo    = Math.Simd.widenLow(keys)
+                let hi    = Math.Simd.widenHigh(keys)
+                let block = target[cast(u64, x) * 4 until cast(u64, x) * 4 + 64]
+                compositeGatheredColors(block, 0, packed, Math.Simd.widenLow(lo))
+                compositeGatheredColors(block, 16, packed, Math.Simd.widenHigh(lo))
+                compositeGatheredColors(block, 32, packed, Math.Simd.widenLow(hi))
+                compositeGatheredColors(block, 48, packed, Math.Simd.widenHigh(hi))
                 x += 16
             }
 
@@ -893,11 +936,11 @@ impl Decoder
                 let color = packed[key]
                 if color >> 24
                 {
-                    target[i] = color
+                    Slice.storeAt(target, cast(u64, i) * 4, color)
                 }
-                else if target[i] >> 24 == 0
+                else if target[cast(u64, i) * 4 + 3] == 0
                 {
-                    target[i] = 0
+                    Slice.storeAt(target, cast(u64, i) * 4, 0_u32)
                 }
             }
         }
@@ -914,17 +957,16 @@ impl Decoder
     }
 }
 
-impl Decoder
+impl IndexedFrame
 {
     #[Swag.NoInline]
-    private mtd writeBankedPalettePixels!{HAS_ALPHA: bool}(indexed: *const IndexedFrame, pixels: [*] u8, stride: s32, packed: [*] const u32) fail
+    private func writeBankedPalettePixels!{HAS_ALPHA: bool}(indices: [..] const u8, indexed: *const IndexedFrame, pixels: [..] u8, stride: s32, packed: [..] const u32) fail
     {
-        const Step = HAS_ALPHA ? 4 : 3
+        const Step = HAS_ALPHA ? 4_u64 : 3_u64
         let width       = cast(s32, indexed.width)
         let height      = cast(s32, indexed.height)
-        let indices     = .frame.storage()
-        let low         = PackedPixel.smallPaletteTables(Swag.makeSlice(packed, 16))
-        let high        = PackedPixel.smallPaletteTables(Swag.makeSlice(packed + 16, 16))
+        let low         = PackedPixel.smallPaletteTables(packed[0 until 16])
+        let high        = PackedPixel.smallPaletteTables(packed[16 until 32])
         let transparent = Math.Simd.splat(indexed.control.tindex)
         let allOpaque   = Math.Simd.splat(indexed.control.transparency ? 0_u8 : 255_u8)
         let highBit     = Math.Simd.splat(128_u8)
@@ -933,13 +975,14 @@ impl Decoder
         var combinedTail: u8
         for y in height
         {
-            let source = indices + cast(u64, y) * cast(u64, width)
-            let row    = indexed.interlaced and not indexed.isClipped() ? Decoder.interlacedLineIndex(height, y) : y
-            let target = pixels + cast(u64, (height - row - 1)) * cast(u64, stride)
+            let source = indices[cast(u64, y) * cast(u64, width) until cast(u64, y + 1) * cast(u64, width)]
+            let row    = indexed.interlaced and not indexed.isClipped() ? IndexedFrame.interlacedLineIndex(height, y) : y
+            let first  = cast(u64, height - row - 1) * cast(u64, stride)
+            let target = pixels[first until first + cast(u64, width) * Step]
             var x      = 0
             while width - x >= 16
             {
-                let keys = Math.Simd.load(source + x)
+                let keys = Slice.loadAt!{Math.Simd.U8x16}(source, x)
                 combined |= keys
 
                 // The shuffle zeroes positions with bit 7 set and looks up the low nibble.
@@ -950,9 +993,9 @@ impl Decoder
                 let green    = Math.Simd.shuffle(low[1], lo) | Math.Simd.shuffle(high[1], hi)
                 let blue     = Math.Simd.shuffle(low[2], lo) | Math.Simd.shuffle(high[2], hi)
                 let alpha    = HAS_ALPHA ? ((keys != transparent) | allOpaque) : zero
-                let output   = target + x * Step
-                PackedPixel.writeSmallPaletteHalf!{HAS_ALPHA}(Swag.makeSlice(output, 8 * Step), Math.Simd.interleaveLow(red, green), Math.Simd.interleaveLow(blue, alpha))
-                PackedPixel.writeSmallPaletteHalf!{HAS_ALPHA}(Swag.makeSlice(output + 8 * Step, 8 * Step), Math.Simd.interleaveHigh(red, green), Math.Simd.interleaveHigh(blue, alpha))
+                let output   = target[cast(u64, x) * Step until (cast(u64, x) + 16) * Step]
+                PackedPixel.writeSmallPaletteHalf!{HAS_ALPHA}(output[0 until 8 * Step], Math.Simd.interleaveLow(red, green), Math.Simd.interleaveLow(blue, alpha))
+                PackedPixel.writeSmallPaletteHalf!{HAS_ALPHA}(output[8 * Step until 16 * Step], Math.Simd.interleaveHigh(red, green), Math.Simd.interleaveHigh(blue, alpha))
                 x += 16
             }
 
@@ -960,14 +1003,14 @@ impl Decoder
             {
                 let key    = source[tail]
                 let color  = packed[key]
-                let output = target + tail * Step
+                let output = target[cast(u64, tail) * Step until (cast(u64, tail) + 1) * Step]
                 #static if HAS_ALPHA
                 {
-                    cast([*] u32, output)[0] = color
+                    Slice.storeAt(output, 0, color)
                 }
                 else
                 {
-                    cast([*] u16, output)[0] = cast(u16, color & 0xFFFF)
+                    Slice.storeAt(output, 0, cast(u16, color & 0xFFFF))
                     output[2] = cast(u8, color >> 16)
                 }
 

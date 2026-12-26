@@ -54,7 +54,7 @@ public impl Xml
             fail .getError("malformed tag, missing closing [[>]]")
         }
 
-        let rawTag = Swag.makeString(bytes.buffer + 1, end - 1)
+        let rawTag = cast(string, bytes[1 until end])
         let tag    = Latin1.trim(rawTag)
         if rawTag != tag
         {
@@ -219,18 +219,18 @@ public impl Xml
 
     internal mtd getError(val: string)->SyntaxError
     {
-        return textSyntaxError(val, .stream.data(), .stream.position())
+        return textSyntaxError(val, .stream.bytes(), .stream.position())
     }
 
     internal mtd zapBlanks()
     {
         // XML 1.0 S contains only space, tab, line feed and carriage return. Latin1.isSpace
         // also accepts NEL and non-breaking space, which are valid text but not separators.
-        let bytes = .stream.remainingBytes()
-        let next  = skipAsciiBlanks(bytes.buffer, bytes.buffer + bytes.count)
-        if next != bytes.buffer
+        let start = .stream.position()
+        let next  = skipAsciiBlanks(.stream.bytes(), start)
+        if next != start
         {
-            .stream.advance(cast(u64, next - bytes.buffer))
+            .stream.setPosition(next)
         }
     }
 
@@ -399,135 +399,86 @@ public impl Xml
         mtd endValue() fail {}
     }
 
-    // Reads a decimal prefix in bulk. The scalar path handles all other accepted spellings.
-    private mtd readDecimalSequence!{NT}(values: *Array!{NT}, length: u64)
+    // Reads decimal integers in bulk up to `closing`. The scalar path handles all other accepted spellings.
+    private mtd readDecimalSequence!{NT}(values: *Array!{NT}, closing: u64)
+        where ends values
     {
-        let start = .stream.remainingBytes().buffer
-        let end   = start + length
-        var next  = skipAsciiBlanks(start, end)
-        while next < end
+        let bytes = .stream.bytes()[until closing]
+        var next  = skipAsciiBlanks(bytes, .stream.position())
+        while next < bytes.count
         {
-            let token  = scanTypedInteger!{NT}(next, end, false)
-            let suffix = token.end
-            if not suffix or (suffix < end and not isAsciiBlank(deref suffix))
+            let token = scanTypedInteger!{NT}(bytes, next, false)
+            if not token.end or (token.end < bytes.count and not isAsciiBlank(bytes[token.end]))
             {
                 break
             }
 
             values.add(token.value)
-            next = skipAsciiBlanks(suffix, end)
+            next = skipAsciiBlanks(bytes, token.end)
         }
 
-        .stream.advance(cast(u64, next - start))
+        .stream.setPosition(next)
     }
 
-    private mtd readBooleanSequence(values: *Array!{bool}, length: u64) fail
+    private mtd readBooleanSequence(values: *Array!{bool}, closing: u64) fail
+        where ends values
     {
-        let origin = .stream.position()
-        let start  = .stream.remainingBytes().buffer
-        let end    = start + length
-        var next   = skipAsciiBlanks(start, end)
-        while next < end
+        let bytes = .stream.bytes()[until closing]
+        var next  = skipAsciiBlanks(bytes, .stream.position())
+        while next < bytes.count
         {
-            let width = StrConv.booleanLiteralWidth(Swag.makeSlice(next, cast(u64, end - next)), legacy: true)
-
+            let width  = StrConv.booleanLiteralWidth(bytes[next until], legacy: true)
             let suffix = next + width
-            if width and (suffix == end or isAsciiBlank(deref suffix))
+            if width and (suffix == bytes.count or isAsciiBlank(bytes[suffix]))
             {
-                values.add(width == 4 or (width == 1 and deref next == '1'))
+                values.add(width == 4 or (width == 1 and bytes[next] == '1'))
                 next = suffix
             }
             else
             {
                 // The scalar parser retains the legacy spellings and exact malformed-token errors.
-                .stream.setPosition(origin + cast(u64, next - start))
+                .stream.setPosition(next)
                 values.add(try .readNative!{bool}())
-                next = start + (.stream.position() - origin)
+                next = .stream.position()
             }
 
-            next = skipAsciiBlanks(next, end)
+            next = skipAsciiBlanks(bytes, next)
         }
 
-        .stream.setPosition(origin + length)
+        .stream.setPosition(closing)
     }
 
-    private mtd readFloatingSequence!{NT}(values: *Array!{NT}, length: u64) fail
+    private mtd readFloatingSequence!{NT}(values: *Array!{NT}, closing: u64) fail
+        where ends values
     {
-        let origin = .stream.position()
-        let start  = .stream.remainingBytes().buffer
-        let end    = start + length
-        var next   = skipAsciiBlanks(start, end)
-        while next < end
+        let bytes = .stream.bytes()[until closing]
+        var next  = skipAsciiBlanks(bytes, .stream.position())
+        while next < bytes.count
         {
-            let token  = scanDecimalFloat(next, end)
-            let suffix = token.end
-            if not suffix or (suffix < end and not isAsciiBlank(deref suffix))
+            let token = scanDecimalFloat(bytes, next)
+            .stream.setPosition(next)
+            if not token.end or (token.end < bytes.count and not isAsciiBlank(bytes[token.end]))
             {
                 // Preserve the scalar parser's additional spellings and its error position.
-                .stream.setPosition(origin + cast(u64, next - start))
                 values.add(try .readFloatingValue!{NT}())
-                next = start + (.stream.position() - origin)
+                next = .stream.position()
             }
             else
             {
-                .stream.setPosition(origin + cast(u64, next - start))
-                values.add(try .narrowDecimal!{NT}(token.value, next, cast(u32, suffix - next)))
-                next = suffix
+                values.add(try .narrowDecimal!{NT}(token.value, next, token.end))
+                next = token.end
             }
 
-            next = skipAsciiBlanks(next, end)
+            next = skipAsciiBlanks(bytes, next)
         }
 
-        .stream.setPosition(origin + length)
+        .stream.setPosition(closing)
     }
 
-    private mtd readFixedNativeSequence!{NT}(data: *u8, count: u64) fail
+    // Reads all the values of the current element, up to its closing tag.
+    internal mtd readElementValues!{NT}(values: *Array!{NT}, capacity: u64) fail
+        where ends values
     {
-        if not count
-        {
-            return
-        }
-
-        // Every native value consumes at least one byte. Bound the scratch space even on short input.
-        const InlineCount = 32
-        let capacity = Math.min(count, .stream.remainingBytes().count)
-        let size     = capacity * #sizeof(NT)
-        var local: [InlineCount] NT
-        var heap:  maybe [*] void
-        var staged   = cast([*] NT, ref local[0])
-        if capacity > InlineCount
-        {
-            heap   = Memory.alloc(size, alignment: #alignof(NT))
-            staged = cast([*] NT, unwrap heap)
-        }
-
-        defer if heap
-        {
-            Memory.free(heap, size)
-        }
-
-        for index in capacity
-        {
-            staged[index] = try .readNative!{NT}()
-        }
-
-        if capacity != count
-        {
-            fail .getError("XML sequence has fewer values than its destination")
-        }
-
-        Memory.copy(data, staged, size)
-    }
-
-    private mtd readNativeSequence!{NT}(data: *u8, count: *u64, dynamic: bool) fail
-    {
-        if not dynamic
-        {
-            // Fixed arrays can share their enclosing element with adjacent arrays or raw values.
-            try .readFixedNativeSequence!{NT}(data, deref count)
-            return
-        }
-
         let start  = .stream.position()
         let offset = Utf8.indexOf(.stream.remainingBytes(), "<")
         if offset == Swag.U64.Max
@@ -546,92 +497,49 @@ public impl Xml
 
         .stream.setPosition(start)
         defer #fail .stream.setPosition(closing)
-        let destination = cast(*Array!{NT}, data)
-        var values: Array!{NT}
-        values.allocator = destination.allocator
-        values.reserve(Math.min(destination.count, offset / 2 + 1))
+        values.reserve(Math.min(capacity, offset / 2 + 1))
         #static if NT == bool
         {
-            try .readBooleanSequence(ref values, offset)
+            try .readBooleanSequence(values, closing)
         }
         else if Reflection.isFloat(NT)
         {
-            try .readFloatingSequence(ref values, offset)
+            try .readFloatingSequence(values, closing)
         }
         else
         {
             #static if Reflection.isInteger(NT)
             {
-                .readDecimalSequence(ref values, offset)
+                .readDecimalSequence(values, closing)
             }
 
-            while .toNextSequenceElement(count)
+            var index: u64
+            while .toNextSequenceElement(ref index)
             {
                 values.add(try .readNative!{NT}())
             }
         }
-
-        deref count = values.count
-        replaceArray(destination, ref values)
-    }
-
-    // Begins a sequence and returns whether it read a complete native array.
-    mtd beginSequence(type: maybe typeinfo, data: maybe *u8, count: *u64)->bool fail
-        where ends data
-    {
-        let dynamicType = Reflection.dynamicArrayElementType(type)
-        let elementType = dynamicType orelse type
-        if not elementType or not data or .stackTags.isEmpty()
-        {
-            return false
-        }
-
-        let resolved = Reflection.resolveAliases(elementType)
-        if not Reflection.isNative(resolved)
-        {
-            return false
-        }
-
-        let nativeType = assume cast(*const TypeInfoNative, resolved)
-        let dynamic    = dynamicType != null
-        switch nativeType.nativeKind
-        {
-        case .Bool:       try .readNativeSequence!{bool}(data, count, dynamic)
-        case .S8:         try .readNativeSequence!{s8}(data, count, dynamic)
-        case .S16:        try .readNativeSequence!{s16}(data, count, dynamic)
-        case .S32:        try .readNativeSequence!{s32}(data, count, dynamic)
-        case .S64:        try .readNativeSequence!{s64}(data, count, dynamic)
-        case .U8:         try .readNativeSequence!{u8}(data, count, dynamic)
-        case .U16:        try .readNativeSequence!{u16}(data, count, dynamic)
-        case .U32, .Rune: try .readNativeSequence!{u32}(data, count, dynamic)
-        case .U64:        try .readNativeSequence!{u64}(data, count, dynamic)
-        case .F32:        try .readNativeSequence!{f32}(data, count, dynamic)
-        case .F64:        try .readNativeSequence!{f64}(data, count, dynamic)
-        default:          return false
-        }
-
-        return true
     }
 
     #[Swag.Inline]
-    private func isValueDelimiter(next, end: [*] const u8)->bool
-        => next == end or deref next == '<' or isAsciiBlank(deref next)
+    private func isValueDelimiter(bytes: [..] const u8, next: u64)->bool
+        => next == bytes.count or bytes[next] == '<' or isAsciiBlank(bytes[next])
 
     #[Swag.Inline]
-    private func scanSignedDecimal(start, end: [*] const u8)->DecimalIntegerSpan
+    private func scanSignedDecimal(bytes: [..] const u8, start: u64)->DecimalIntegerSpan
     {
-        let negative = start < end and deref start == '-'
+        let negative = start < bytes.count and bytes[start] == '-'
         let digits   = negative ? start + 1 : start
         var next     = digits
         var value    = 0_u64
         for 3
         {
-            if next == end or not Latin1.isDigit(deref next)
+            if next == bytes.count or not Latin1.isDigit(bytes[next])
             {
                 break
             }
 
-            value = value * 10 + deref next - '0'_u8
+            value = value * 10 + bytes[next] - '0'_u8
             next  += 1
         }
 
@@ -640,18 +548,18 @@ public impl Xml
             return {}
         }
 
-        if isValueDelimiter(next, end)
+        if isValueDelimiter(bytes, next)
         {
             return {end: next, value, negative}
         }
 
-        if not Latin1.isDigit(deref next)
+        if not Latin1.isDigit(bytes[next])
         {
             return {}
         }
 
-        let parsed = scanDecimalInteger(start, end, cast(u64, Swag.S64.Max), 1_u64 << 63, false)
-        return parsed.end and isValueDelimiter(parsed.end, end) ? parsed : {}
+        let parsed = scanDecimalInteger(bytes, start, cast(u64, Swag.S64.Max), 1_u64 << 63, false)
+        return parsed.end and isValueDelimiter(bytes, parsed.end) ? parsed : {}
     }
 
     // Implementation entry point for the published generic native reader.
@@ -659,16 +567,13 @@ public impl Xml
     mtd readSignedInteger(minimum, maximum: s64)->s64 fail
     {
         .zapBlanks()
-        let bytes   = .stream.remainingBytes()
-        let end     = bytes.buffer + bytes.count
-        let decimal = scanSignedDecimal(bytes.buffer, end)
-        let suffix  = decimal.end
-        if suffix
+        let decimal = scanSignedDecimal(.stream.bytes(), .stream.position())
+        if decimal.end
         {
             let value = signedDecimalValue(decimal.value, decimal.negative)
             if value >= minimum and value <= maximum
             {
-                .stream.advance(cast(u64, suffix - bytes.buffer))
+                .stream.setPosition(decimal.end)
                 return value
             }
         }
@@ -683,14 +588,14 @@ public impl Xml
         return parsed.value
     }
 
-    // Converts `value`, scanned from the `length` bytes at `source`, to `NT`.
+    // Converts `value`, scanned from the digits between `start` and `end`, to `NT`.
     #[Swag.Inline]
-    private mtd narrowDecimal!{NT}(value: f64, source: [*] const u8, length: u32)->NT fail
+    private mtd narrowDecimal!{NT}(value: f64, start, end: u64)->NT fail
     {
         #static if NT == f32
         {
             var overflow: bool
-            let result = try StrConv.Atod.roundF32WithOverflow(value, Swag.makeSlice(source, length), length, ref overflow)
+            let result = try StrConv.Atod.roundF32WithOverflow(value, .stream.bytes()[start until end], cast(u32, end - start), ref overflow)
             if overflow
             {
                 fail .getError("XML number is outside the range of its type")
@@ -707,30 +612,29 @@ public impl Xml
     private mtd readFloatingValue!{NT}()->NT fail
     {
         .zapBlanks()
-        let bytes   = .stream.remainingBytes()
-        let end     = bytes.buffer + bytes.count
-        let decimal = scanDecimalFloat(bytes.buffer, end)
-        if decimal.end and isValueDelimiter(unwrap decimal.end, end)
+        let bytes   = .stream.bytes()
+        let start   = .stream.position()
+        let decimal = scanDecimalFloat(bytes, start)
+        if decimal.end and isValueDelimiter(bytes, decimal.end)
         {
-            let length = cast(u32, decimal.end - bytes.buffer)
-            let value  = try .narrowDecimal!{NT}(decimal.value, bytes.buffer, length)
-            .stream.advance(length)
+            let value = try .narrowDecimal!{NT}(decimal.value, start, decimal.end)
+            .stream.setPosition(decimal.end)
             return value
         }
 
-        var next = bytes.buffer
-        while not isValueDelimiter(next, end)
+        var next = start
+        while not isValueDelimiter(bytes, next)
         {
             next += 1
         }
 
-        let parsed = try StrConv.parseF64Invariant(Swag.makeString(bytes.buffer, cast(u64, next - bytes.buffer)))
+        let parsed = try StrConv.parseF64Invariant(cast(string, bytes[start until next]))
         if parsed.ovf
         {
             fail .getError("XML number is outside the range of its type")
         }
 
-        let value = try .narrowDecimal!{NT}(parsed.value, bytes.buffer, parsed.eat)
+        let value = try .narrowDecimal!{NT}(parsed.value, start, start + parsed.eat)
         .stream.advance(parsed.eat)
         return value
     }
@@ -752,7 +656,7 @@ public impl Xml
         while next < bytes.count
         {
             let special = Math.min(bytes.count, Utf8.indexOfAny(bytes, "<&\r]", next))
-            result.append(Swag.makeString(bytes.buffer + next, special - next))
+            result.append(cast(string, bytes[next until special]))
             next = special
             if next == bytes.count or bytes[next] == '<'
             {

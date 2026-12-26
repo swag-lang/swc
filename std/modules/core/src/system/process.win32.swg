@@ -830,11 +830,11 @@ impl Process
             return {}
         }
 
-        #[Swag.Trusted("The names end with a zero, the address is the one of this function, and its text ends with a zero and stays whole until this gives it back")]
+        #[Swag.Trusted("The names end with a zero, the type is the one of this function, and its text ends with a zero and stays whole until this gives it back")]
         {
-            let module  = GetModuleHandleA(("kernelbase.dll").buffer)
-            let address = module ? GetProcAddress(module, ("GetThreadDescription").buffer) : null
-            if not address
+            let module         = GetModuleHandleA(("kernelbase.dll").buffer)
+            let getDescription = module ? NativeLibrary.loadFrom!{func(HANDLE, *LPWSTR)->s32}(module, "GetThreadDescription") : null
+            if not getDescription
             {
                 return {}
             }
@@ -851,7 +851,6 @@ impl Process
                 return {}
             }
 
-            let getDescription = cast(func(HANDLE, *LPWSTR)->s32, address)
             var buffer: LPWSTR
             if getDescription(thread, ref buffer) < 0 or not buffer
             {

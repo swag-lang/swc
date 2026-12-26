@@ -106,6 +106,8 @@ struct Options
     bakedShaders:         String                             // Baked shader set of the device in a loading measure; empty for its default.
     compileShaders:       bool             = true            // Whether the device of a loading measure compiles the shaders no tier holds.
     motion:               MotionPath       = .None           // Camera path of a motion measure, after the steady frames. See [[measureMotion]].
+    motionSequence:       bool                               // Save every moving frame and skip the settled reference captures.
+    motionFps:            u32              = 30              // Clip sampling rate, in poses per second.
     motionFrames:         u32              = 48              // Frames of the path, one pose each.
     motionYaw:            f32              = 0.6             // Degrees the camera turns per frame of a turn.
     motionTravel:         f32              = 0.02            // Share of the distance to its target the camera moves sideways per frame of a travel.

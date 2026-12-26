@@ -101,6 +101,14 @@ private struct Details
 // First words of the clauses of a signature. `keeps` comes after the place that keeps.
 private const ClauseWords: [..] const string = ["result", "ends", "drops", "lends", "holds", "locks", "waits", "on", "never"]
 
+// Holds what an `if` or a `while` tests.
+private struct FlowTest
+{
+    node:       NodeId     // The condition, or the declaration
+    constraint: NodeId     // What follows `where`, or zero
+    isBinding:  bool
+}
+
 private struct SyntaxParser
 {
     source:      *const SourceFile
@@ -1602,7 +1610,7 @@ private impl SyntaxParser
         return .add(.ParenExpr, open, first)
     }
 
-    // `as name` binds only right after the type test of an `if` or a `case`: anywhere else the name
+    // `as name` binds only right after the type test of an `if`, a `while` or a `case`: anywhere else the name
     // would outlive the test.
     mtd skipMisplacedBinding()
     {
@@ -4300,9 +4308,7 @@ private impl SyntaxParser
             return .parseFor()
 
         case .KwdWhile:
-            let token = .consume()
-            let test  = .parseHeader()
-            return .add(.WhileStmt, token, test, .parseControlBlock())
+            return .parseWhile()
 
         case .KwdSwitch:
             return .parseSwitch()
@@ -4552,39 +4558,51 @@ private impl SyntaxParser
 
         defer .nesting -= 1
         let token = .consume()
-        var decl, constraint: NodeId
+        let test  = .parseTest()
+        let yes   = .parseControlBlock()
+        return test.isBinding
+               ? .tree.addWide(.IfVarDecl, token, 0, 0, test.node, test.constraint, yes, .parseElse())
+               : .tree.addWide(.IfStmt, token, 0, 0, test.node, yes, .parseElse())
+    }
+
+    mtd parseWhile()->NodeId
+    {
+        let token = .consume()
+        let test  = .parseTest()
+        let inner = .parseControlBlock()
+        return test.isBinding ? .tree.addWide(.WhileVarDecl, token, 0, 0, test.node, test.constraint, inner) : .add(.WhileStmt, token, test.node, inner)
+    }
+
+    // Reads what an `if` or a `while` tests: a condition, or the declaration of a name.
+    mtd parseTest()->FlowTest
+    {
         if .kind == .KwdVar or .kind == .KwdLet or .kind == .KwdConst
         {
             let header = .headerDepth
             .headerDepth = .depth
-            decl         = .parseVar(false)
-            constraint   = .accept(.KwdWhere) ? .parseExpression() : 0_u32
+            let decl       = .parseVar(false)
+            let constraint = .accept(.KwdWhere) ? .parseExpression() : 0_u32
             .headerDepth = header
+            return {decl, constraint, true}
         }
-        else
+
+        let test = .parseHeader()
+        if test == 0
         {
-            let test = .parseHeader()
-            if test == 0
-            {
-                discard .skipTo(false, .SymLeftCurly)
-            }
-
-            if test == 0 or .tree.nodes[test].kind != .IsTypeExpr or not .accept(.KwdAs)
-            {
-                .skipMisplacedBinding()
-                let yes = .parseControlBlock()
-                return .tree.addWide(.IfStmt, token, 0, 0, test, yes, .parseElse())
-            }
-
-            // `if value is T as name` declares the name.
-            .tree.nodes[test].flags |= NodeFlag.IsBinding
-            let name = .expectToken(.Identifier, .ParserErrExpectedTokenFam)
-            decl       = .tree.addWide(.SingleVarDecl, .tree.nodes[test].token, NodeFlag.VarLet, 0, name, 0, test)
-            constraint = .accept(.KwdWhere) ? .parseHeader() : 0_u32
+            discard .skipTo(false, .SymLeftCurly)
         }
 
-        let yes = .parseControlBlock()
-        return .tree.addWide(.IfVarDecl, token, 0, 0, decl, constraint, yes, .parseElse())
+        if test == 0 or .tree.nodes[test].kind != .IsTypeExpr or not .accept(.KwdAs)
+        {
+            .skipMisplacedBinding()
+            return {test, 0, false}
+        }
+
+        // `value is T as name` declares the name.
+        .tree.nodes[test].flags |= NodeFlag.IsBinding
+        let name = .expectToken(.Identifier, .ParserErrExpectedTokenFam)
+        let decl = .tree.addWide(.SingleVarDecl, .tree.nodes[test].token, NodeFlag.VarLet, 0, name, 0, test)
+        return {decl, .accept(.KwdWhere) ? .parseHeader() : 0_u32, true}
     }
 
     mtd parseWith()->NodeId

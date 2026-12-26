@@ -744,6 +744,9 @@ private impl Classifier
         case .WhileStmt:
             .visitLoop(span, .childOf(node, Slot.WhileStmt.Body))
 
+        case .WhileVarDecl:
+            .visitLoop(span, .childOf(node, Slot.WhileVarDecl.Body))
+
         case .ForeachStmt:
             .visitLoop(span, .childOf(node, Slot.ForeachStmt.Body))
 

@@ -62,3 +62,11 @@ func implicitConstantCase()
         discard count
     }
 }
+
+func implicitWhile(value: s32)
+{
+    while let count = value     // swc-expected-error {{sema_err_conditional_binding_requires_where}}
+    {
+        discard count
+    }
+}

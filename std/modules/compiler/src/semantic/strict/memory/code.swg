@@ -708,7 +708,7 @@ impl MemoryChecker
             return
         }
 
-        .stores.add(MemoryStore{at: at, target: target, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee, type: type})
+        .stores.add(MemoryStore{at: at, target: target, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee, type: type, wordRegion: target.region, wordFirst: .graph.words[into].offset})
         .joinWord(into, target.region, shown, .graph.words[from].shift, isExact and .graph.words[from].shift == 0)
     }
 
@@ -759,7 +759,7 @@ impl MemoryChecker
                 // The object of a list goes with it.
                 if not .graph.words[into].isItem or not .graph.words[from].isItem
                 {
-                    .stores.add(MemoryStore{at: at, target: place, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee, type: word.target})
+                    .stores.add(MemoryStore{at: at, target: place, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee, type: word.target, wordRegion: target, wordFirst: word.offset})
                 }
                 else if .signatures!.of(.index).makesResult
                 {

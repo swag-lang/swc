@@ -286,9 +286,14 @@ compiler on both sides, before the clause: `core` 6,798 to 6,801 million instruc
 `pixel`, the compiler, `swagvault` and `gui`.
 
 Strict code keeps the tests that the memory depends on, and the clauses of foreign functions with a calling convention are read. Whole command, one
-thread, every source strict: `core` 6,720 to 6,728 million instructions, `swagvault` 22,234 to 22,242, the compiler 30,286 to 30,334. `checkStrict`
-alone and `gui` were not measured: the whole difference is 0.2% at most. Eight sources of `core` and of the runtime no longer name a test that they need, and
+thread, every source strict: `core` 6,720 to 6,728 million instructions, `swagvault` 22,234 to 22,242, the compiler 30,286 to 30,334, and `gui` 106,723
+to 106,782. `checkStrict` alone: 1,757 to 1,758, 8,528 to 8,531, 18,307 to 18,319 and 84,798 to 84,841. Eight sources of `core` and of the runtime no longer name a test that they need, and
 their functions give the same bits in the three configurations.
+
+A view that goes from one part of a parameter to another one is a `keeps`: `core` 6,685 to 6,752, `swagvault` 22,302 to 26,398. This is 1% and 18%. The
+entry design.safety.004 says where the 18% come from, and how it is paid back. The first version took 43,494: the facts of one place are read as
+one, the search passes over the regions that it has, and the parts of what an event ends are judged once each. `gui` takes 4,369 MB for 4,039, and
+14.3 s for 13.5. These versions were built before the last corrections, which were not measured.
 
 The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
 `clock.swgs`, and leave 2,160 functions out of its program. With the second, `strictwatch` with 25 seeds accepts no fault, and refuses

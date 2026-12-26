@@ -99,6 +99,11 @@ impl MotionTimings
 // Prints a line `motion` with the timings of each part, then the `ok` line of the measure.
 func measureMotion(path, output: string, width, height, frames: u32, options: Options, stage: *string) fail
 {
+    if options.motion == .Clip and (options.motionFps == 0 or options.motionFrames == 0)
+    {
+        fail Errors.BadParameterError{"-motion-fps and -motion-frames must be positive for a clip"}
+    }
+
     const StillImages   = 12_u32
     const SettledFrames = 64_u32
     const Pairs         = 4_u32
@@ -134,7 +139,7 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
         var camera = deref start
         if options.clip >= 0
         {
-            let seconds = options.clipTime + (options.motion == .Clip ? index / 30.0_f32 : 0)
+            let seconds = options.clipTime + (options.motion == .Clip ? cast(f32, index) / cast(f32, options.motionFps) : 0)
             let player  = Prism.AnimationPlayer{clip: cast(u32, options.clip), time: seconds, paused: true}
             view.setAnimation([player])
             pose.players.clear()
@@ -201,10 +206,13 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
         timings.add(ref stats)
     }
 
-    for index in StillImages
+    if not options.motionSequence
     {
-        image = try view.render(place(0), width, height, Background)
-        try save(ref image, "still", index)
+        for index in StillImages
+        {
+            image = try view.render(place(0), width, height, Background)
+            try save(ref image, "still", index)
+        }
     }
 
     let still = timings.toJson()
@@ -219,7 +227,11 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
         stats = view.frameStats()
         timings.add(ref stats)
         let step = Math.max(1, options.motionFrames / Pairs)
-        if index % step + 2 >= step
+        if options.motionSequence
+        {
+            try save(ref image, "frame", index)
+        }
+        else if index % step + 2 >= step
         {
             try save(ref image, "move", index)
             saved.add(index)
@@ -227,6 +239,14 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
     }
 
     let moving = timings.toJson()
+    if options.motionSequence
+    {
+        Console.println("motion {\"still\":", still, ",\"moving\":", moving, "}")
+        Console.println("ok first_frame_us=", first, " loaded_us=", loaded, " quiet=", quiet,
+                        " load_frames=", loadFrames)
+        return
+    }
+
     deref stage = "stop"
     let final = options.motionFrames - 1
     for frame in 1 to 80

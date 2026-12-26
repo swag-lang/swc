@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 // @LICENCE: BSD-3-Clause
 // @ORIGIN: Go standard library, https://github.com/golang/go
 // @MODIFIED: Ported and modified for Swag.
@@ -182,10 +184,10 @@ impl Decimal
 
     mtd assign(mant: u64)
     {
-        let end   = cast([*] u8, ref .d[0]) + 24
-        let start = writeAsciiDecimal(end, mant, false)
-        .nd = end - start
-        Memory.copyOverlapping(ref .d[0], start, cast(u64, .nd))
+        var digits: [24] u8
+        let text = writeAsciiDecimal(digits, mant, false)
+        Slice.copy(.d[until text.count], text)
+        .nd = cast(s64, text.count)
         .dp = .nd
         .trim()
     }
@@ -295,7 +297,7 @@ impl Decimal
     mtd leftShift(k: u32)
     {
         var delta = LeftCheats[k].delta
-        if prefixIsLessThan(Swag.makeSlice(ref .d[0], .nd), LeftCheats[k].cutoff)
+        if prefixIsLessThan(.d[until .nd], LeftCheats[k].cutoff)
         {
             delta -= 1
         }

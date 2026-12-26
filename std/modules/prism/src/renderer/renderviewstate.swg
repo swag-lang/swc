@@ -27,6 +27,7 @@ struct RenderViewState
     culling:                    ViewCulling            // Slot-ordered camera visibility for the current frame.
     occlusion:                  StreamingOcclusion     // GPU depth feedback for streaming priority.
     drawItems:                  Array!{DrawItem}       // Camera draws followed by the casters of each shadow view.
+    particleUploads:            Array!{ParticleUpload}
     drawSlots:                  DrawSlotTable          // Instance of each position of the sorted draw lists, per frame slot.
     gpuCulling:                 GpuCulling             // Buckets and lists of the instances culled on the GPU, per frame slot.
     meshClusters:               MeshClusterTable       // Clusters drawn through the mesh stages, per frame slot.
@@ -115,6 +116,12 @@ impl RenderViewState
     {
         .frameProfiler.release(device)
         .occlusion.release(device)
+        for ref upload in .particleUploads
+        {
+            upload.release(device)
+        }
+
+        .particleUploads.clear()
         .histories.release(device)
         .screenSpace.release(device)
         .upscaler.release(device)

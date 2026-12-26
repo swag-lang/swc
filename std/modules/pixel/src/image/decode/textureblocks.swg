@@ -524,7 +524,7 @@ private func decodeBlockRange!{FMT: Format}(image: *Image, source: [*] const u8,
 {
     #static if FMT == .BC6HUnsigned or FMT == .BC6HSigned
     {
-        decodeBc6hRange!{FMT == .BC6HSigned}(image, source, columns, first, end, sourceTopDown)
+        decodeBc6hRange!{FMT == .BC6HSigned}(image, Swag.makeSlice(source, end * columns * 16), columns, first, end, sourceTopDown)
     }
     else if FMT == .ASTC or FMT == .AstcHdr
     {

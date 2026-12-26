@@ -307,6 +307,8 @@ impl Decoder
 {
     // Indexes the layers of the document. `section` holds the layer and mask information.
     mtd indexDocument(section: [..] const u8, options: DecodeOptions) fail
+        where .layers keeps section
+        where ends .layers
     {
         let sizeBytes = .header.sizeBytes()
         if section.count < sizeBytes
@@ -383,9 +385,9 @@ impl Decoder
             }
 
             // The record names the blend mode, then stores the opacity, the clipping and the flags.
-            let record = buffer.buffer + offset + 4
+            let record = buffer[offset + 4 to]
             let state  = ref layer.info.layerState
-            state.blend     = readBlend(cast(string, Swag.makeSlice(record, 4)))
+            state.blend     = readBlend(cast(string, record[until 4]))
             state.opacity   = cast(f32, record[4]) / 255
             state.isClipped = record[5] != 0
             state.isHidden  = (record[6] & 2) != 0

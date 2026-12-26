@@ -295,3 +295,18 @@ impl Swag.IAllocator for SelectedAllocator
     b.add(6)
     Swag.require(b[0] == 6 and probe.allocationCount == 1)
 }
+
+// Each new element is made from its own index, with the room made once.
+#test
+{
+    var a: Array!{u32}
+    a.add(100)
+    a.addEach(3, func(index) => cast(u32, index * index))
+    Swag.require(a.count == 4 and a[0] == 100 and a[1] == 1 and a[2] == 4 and a[3] == 9)
+    a.addEach(0, func(index) => cast(u32, index))
+    Swag.require(a.count == 4)
+
+    var names: Array!{String}
+    names.addEach(20, func(index) => Format.toString("name %", index))
+    Swag.require(names.count == 20 and names[0] == "name 0" and names[19] == "name 19")
+}

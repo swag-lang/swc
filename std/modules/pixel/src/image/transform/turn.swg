@@ -39,7 +39,7 @@ impl Image
         using Math.Simd
         #static if ColorBytes == 3
         {
-            storeLow12(target, shuffle(cast #bit(U8x16, value), TurnPack))
+            storeLow12(Swag.makeSlice(target, 12), shuffle(cast #bit(U8x16, value), TurnPack))
         }
         else
         {
@@ -202,11 +202,11 @@ impl Image
     {
         #static if ColorBytes == 3
         {
-            PackedPixel.reverseBgr24Row(source, target, count)
+            PackedPixel.reverseBgr24Row(Swag.makeSlice(source, count * 3), Swag.makeSlice(target, count * 3))
         }
         else
         {
-            PackedPixel.reverseBgra32Row(source, target, count)
+            PackedPixel.reverseBgra32Row(Swag.makeSlice(source, count * 4), Swag.makeSlice(target, count * 4))
         }
     }
 

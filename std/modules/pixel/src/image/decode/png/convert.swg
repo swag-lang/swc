@@ -178,11 +178,11 @@ func reduce16Samples(source: [*] const u8, destination: [*] u8, sampleCount: u64
 #[Swag.NoInline]
 private func convertSmallPalette!{HAS_ALPHA: bool}(source: [*] const u8, destination: [*] u8, count: u64, palette: [*] const u32, paletteSize: s32)->u64
 {
-    var tables   = PackedPixel.smallPaletteTables(palette, cast(u64, paletteSize))
+    var tables   = PackedPixel.smallPaletteTables(Swag.makeSlice(palette, cast(u64, paletteSize)))
     var combined = Math.Simd.splat(0_u8)
 
     // The 2 GiB output limit keeps the signed pixel and byte offsets in range.
-    return cast(u64, PackedPixel.writeSmallPaletteRow!{HAS_ALPHA}(source, destination, cast(s32, count), ref tables[0], ref combined))
+    return cast(u64, PackedPixel.writeSmallPaletteRow!{HAS_ALPHA}(Swag.makeSlice(source, count), Swag.makeSlice(destination, count * (HAS_ALPHA ? 4 : 3)), cast(s32, count), tables, ref combined))
 }
 
 impl Decoder

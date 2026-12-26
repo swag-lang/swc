@@ -3,6 +3,7 @@
 //! Not supported: Transparency and interlaced output.
 //! Role: This file owns the public animated GIF writer.
 //
+#global #[Swag.StrictSafety]
 #global namespace Gif
 
 using Swag, Core, Core.Errors
@@ -78,6 +79,11 @@ public impl AnimationWriter
     // alpha, with a complete pixel buffer. Durations that overflow the animation's microsecond
     // clock are rejected before the frame is accepted.
     mtd addFrame(image: Image, duration: u64) fail
+        where ends .globalColorMap
+        where ends .previous
+        where ends .globalTable
+        where ends .sink
+        where ends any ConcatBuffer.firstBucket
     {
         Swag.assert(not .isEnded)
         if not image.isValid() or image.pixels.count != image.byteCount
@@ -135,6 +141,10 @@ public impl AnimationWriter
 
     // Writes the last frame and the trailer, and closes the file.
     mtd end() fail
+        where ends .globalColorMap
+        where ends .sink
+        where ends .globalTable
+        where ends any ConcatBuffer.firstBucket
     {
         if .isEnded
         {
@@ -189,7 +199,7 @@ private impl AnimationWriter
         }
         else
         {
-            Memory.copy(.previous.pixels.storage(), image.pixels.storage(), image.byteCount)
+            Slice.copy(.previous.pixels.toSlice(), image.pixels.toSlice()[until image.byteCount])
         }
     }
 
@@ -241,10 +251,10 @@ private impl AnimationWriter
 
         // Image descriptor, with a local colour table only when the global one lacks a colour.
         block.addNative(0x2C_u8)
-        Encoder.writeU16(ref block, cast(u16, .pendingX))
-        Encoder.writeU16(ref block, cast(u16, .pendingY))
-        Encoder.writeU16(ref block, cast(u16, .pendingWidth))
-        Encoder.writeU16(ref block, cast(u16, .pendingHeight))
+        block.addLittleEndian(cast(u16, .pendingX))
+        block.addLittleEndian(cast(u16, .pendingY))
+        block.addLittleEndian(cast(u16, .pendingWidth))
+        block.addLittleEndian(cast(u16, .pendingHeight))
         block.addNative(useGlobal ? 0_u8 : 0x80_u8 | (palette.tableBits - 1))
         if not useGlobal
         {
@@ -279,7 +289,7 @@ private impl AnimationWriter
     }
 
     #[Inline]
-    func channelsDiffer(first, second: [*] const u8, swap: bool)->bool
+    func channelsDiffer(first, second: [..] const u8, swap: bool)->bool
     {
         let red  = swap ? 2 : 0
         let blue = 2 - red
@@ -287,7 +297,7 @@ private impl AnimationWriter
     }
 
     // Compares packed RGB channels with different pixel strides or channel orders.
-    func changedMixedRow(first, second: [*] const u8, width: s32, firstStep, secondStep: u8, swap: bool)->{ left, right: s32 }
+    func changedMixedRow(first, second: [..] const u8, width: s32, firstStep, secondStep: u8, swap: bool)->{ left, right: s32 }
     {
         const CopyRGB = cast(Math.Simd.U8x16, [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 128, 128, 128, 128])
         const SwapRGB = cast(Math.Simd.U8x16, [2_u8, 1, 0, 5, 4, 3, 8, 7, 6, 11, 10, 9, 128, 128, 128, 128])
@@ -299,8 +309,8 @@ private impl AnimationWriter
         var x           = 0
         while width - x >= 6
         {
-            let a       = Math.Simd.shuffle(Math.Simd.load(first + x * firstStep), firstOrder)
-            let b       = Math.Simd.shuffle(Math.Simd.load(second + x * secondStep), secondOrder)
+            let a       = Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(first, cast(u64, x) * firstStep), firstOrder)
+            let b       = Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(second, cast(u64, x) * secondStep), secondOrder)
             let changes = ~Math.Simd.bitmask(a == b) & 0xFFF
             if changes
             {
@@ -317,8 +327,8 @@ private impl AnimationWriter
 
         for tail in x until width
         {
-            let a = first + tail * firstStep
-            let b = second + tail * secondStep
+            let a = first[cast(u64, tail) * firstStep to]
+            let b = second[cast(u64, tail) * secondStep to]
             if not channelsDiffer(a, b, swap)
             {
                 continue
@@ -338,8 +348,8 @@ private impl AnimationWriter
     // Returns the smallest rectangle holding every pixel whose colour differs, alpha ignored.
     func changedArea(before, after: Image)->{ x: s32, y: s32, width: s32, height: s32 }
     {
-        let first      = before.pixels.storage()
-        let second     = after.pixels.storage()
+        let first      = before.pixels.toSlice()
+        let second     = after.pixels.toSlice()
         let sameFormat = before.pixelFormat == after.pixelFormat
         let beforeBgr  = before.pixelFormat == .BGR8 or before.pixelFormat == .BGRA8
         let afterBgr   = after.pixelFormat == .BGR8 or after.pixelFormat == .BGRA8
@@ -347,11 +357,11 @@ private impl AnimationWriter
 
         // Opposite changed corners already establish every side of the bounding rectangle.
         let topRow = cast(u64, after.height - 1)
-        if channelsDiffer(first + topRow * cast(u64, before.rowStride), second + topRow * cast(u64, after.rowStride), swap)
+        if channelsDiffer(first[topRow * cast(u64, before.rowStride) to], second[topRow * cast(u64, after.rowStride) to], swap)
         {
             let rightColumn = cast(u64, after.width - 1)
-            if channelsDiffer(first + rightColumn * before.bytesPerPixel,
-                              second + rightColumn * after.bytesPerPixel,
+            if channelsDiffer(first[rightColumn * before.bytesPerPixel to],
+                              second[rightColumn * after.bytesPerPixel to],
                               swap)
             {
                 return {0, 0, after.width, after.height}
@@ -365,8 +375,8 @@ private impl AnimationWriter
         for y in after.height
         {
             let row       = after.height - 1 - y
-            let firstRow  = first + cast(u64, row) * cast(u64, before.rowStride)
-            let secondRow = second + cast(u64, row) * cast(u64, after.rowStride)
+            let firstRow  = first[cast(u64, row) * cast(u64, before.rowStride) to]
+            let secondRow = second[cast(u64, row) * cast(u64, after.rowStride) to]
             var rowLeft   = after.width
             var rowRight  = -1
             if sameFormat

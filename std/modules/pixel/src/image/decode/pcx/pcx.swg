@@ -3,6 +3,7 @@
 //! Not supported: DCX containers or legacy CGA palette controls.
 //! Role: Validates the header, reconstructs bounded scanlines, and expands their color planes.
 //
+#global #[Swag.StrictSafety]
 #global namespace Pcx
 
 using Core, Core.Errors, Core.Math
@@ -20,9 +21,9 @@ private struct Header
     compressed:    bool
 }
 
-private func readU16(source: [*] const u8)->s32
+private func readU16(source: [..] const u8, offset: u64)->s32
 {
-    return cast(s32, source[0]) | (cast(s32, source[1]) << 8)
+    return Math.readLittleEndian!{u16}(source, offset)
 }
 
 private impl Header
@@ -34,7 +35,7 @@ private impl Header
             fail InvalidFormatError{"PCX data is shorter than its header"}
         }
 
-        let source = buffer.buffer
+        let source = buffer
         if source[0] != 10
         {
             fail InvalidFormatError{"PCX signature is invalid"}
@@ -52,8 +53,8 @@ private impl Header
             fail UnsupportedFormatError{"unsupported PCX encoding"}
         }
 
-        let width  = readU16(source + 8) - readU16(source + 4) + 1
-        let height = readU16(source + 10) - readU16(source + 6) + 1
+        let width  = readU16(source, 8) - readU16(source, 4) + 1
+        let height = readU16(source, 10) - readU16(source, 6) + 1
         if width <= 0 or height <= 0
         {
             fail InvalidFormatError{"PCX image window is inverted"}
@@ -68,7 +69,7 @@ private impl Header
             fail UnsupportedFormatError{"unsupported PCX plane layout"}
         }
 
-        let planeBytes = cast(u64, readU16(source + 66))
+        let planeBytes = cast(u64, readU16(source, 66))
         if planeBytes < (cast(u64, width) * bits + 7) / 8
         {
             fail InvalidFormatError{"PCX scanline stride is shorter than its image window"}
@@ -80,8 +81,8 @@ private impl Header
 
 private func readRleRow(input: [..] const u8, offset: *u64, output: [..] u8) fail
 {
-    let source = input.buffer
-    let target = output.buffer
+    let source = input
+    let target = output
     var read   = deref offset
     var write  = 0_u64
     while write < output.count
@@ -97,13 +98,13 @@ private func readRleRow(input: [..] const u8, offset: *u64, output: [..] u8) fai
         {
             if input.count - read >= 7 and output.count - write >= 8
             {
-                let word  = cast([*] const u64, source + read - 1)[0]
+                let word  = Slice.loadAt!{u64}(source, read - 1)
                 let bytes = Math.littleEndianToNative(word)
 
                 // A marker has both high bits set. The first byte is already known to be literal.
                 let markers  = bytes & (bytes << 1) & 0x8080_8080_8080_8080_u64
                 let literals = Math.trailingZeros(markers) >> 3
-                cast([*] u64, target + write)[0] = word
+                Slice.storeAt(target, write, word)
                 read  += literals - 1
                 write += literals
             }
@@ -130,7 +131,7 @@ private func readRleRow(input: [..] const u8, offset: *u64, output: [..] u8) fai
         }
         else
         {
-            Memory.set(target + write, source[read], count)
+            Slice.fill(target[write until write + count], source[read])
         }
 
         read  += 1
@@ -140,30 +141,30 @@ private func readRleRow(input: [..] const u8, offset: *u64, output: [..] u8) fai
     deref offset = read
 }
 
-private func writeColor(target: [*] u8, palette: [*] const u8, index: u8)
+private func writeColor(target: [..] u8, at: u64, palette: [..] const u8, index: u8)
 {
     let start = cast(u64, index) * 3
-    target[0] = palette[start]
-    target[1] = palette[start + 1]
-    target[2] = palette[start + 2]
+    target[at]     = palette[start]
+    target[at + 1] = palette[start + 1]
+    target[at + 2] = palette[start + 2]
 }
 
 private impl Header
 {
-    mtd const writeRow(source: [*] const u8, target: [*] u8, palette: [*] const u8, format: PixelFormat)
+    mtd const writeRow(source: [..] const u8, target: [..] u8, palette: [..] const u8, format: PixelFormat)
     {
         if .bits == 8 and .planes == 3
         {
-            let green = source + .planeBytes
-            let blue  = green + .planeBytes
+            let green = source[.planeBytes to]
+            let blue  = green[.planeBytes to]
             let width = cast(u64, .width)
             var x: u64
             while width - x >= 16
             {
-                PackedPixel.storeTriplets16(target + x * 3,
-                                            Simd.load(source + x),
-                                            Simd.load(green + x),
-                                            Simd.load(blue + x))
+                PackedPixel.storeTriplets16(target[x * 3 until x * 3 + 48],
+                                            Slice.loadAt!{Simd.U8x16}(source, x),
+                                            Slice.loadAt!{Simd.U8x16}(green, x),
+                                            Slice.loadAt!{Simd.U8x16}(blue, x))
                 x += 16
             }
 
@@ -178,13 +179,13 @@ private impl Header
         {
             if format == .Gray8
             {
-                Memory.copy(target, source, cast(u64, .width))
+                Slice.copy(target[0 until .width], source[0 until .width])
                 return
             }
 
             for x in .width
             {
-                writeColor(target + x * 3, palette, source[x])
+                writeColor(target, cast(u64, x) * 3, palette, source[x])
             }
         }
         else if .planes == 1
@@ -200,7 +201,7 @@ private impl Header
                 }
                 else
                 {
-                    writeColor(target + x * 3, palette, index)
+                    writeColor(target, cast(u64, x) * 3, palette, index)
                 }
             }
         }
@@ -217,7 +218,7 @@ private impl Header
                     index |= bit << plane
                 }
 
-                writeColor(target + x * 3, palette, index)
+                writeColor(target, cast(u64, x) * 3, palette, index)
             }
         }
     }
@@ -231,16 +232,16 @@ internal impl IImageDecoder for Decoder
     {
         let header  = try Header.read(buffer)
         var format: PixelFormat = header.bits == 1 and header.planes == 1 ? .Gray8 : .RGB8
-        var palette = buffer.buffer + 16
+        var palette = buffer[16 to]
         var end     = buffer.count
         if header.bits == 8 and header.planes == 1
         {
             if end >= HeaderSize + PaletteSize + 1 and buffer[end - PaletteSize - 1] == 12
             {
-                palette = buffer.buffer + end - PaletteSize
+                palette = buffer[end - PaletteSize to]
                 end     -= PaletteSize + 1
             }
-            else if readU16(buffer.buffer + 68) == 2
+            else if readU16(buffer, 68) == 2
             {
                 format = .Gray8
             }
@@ -276,15 +277,15 @@ internal impl IImageDecoder for Decoder
         var offset = 0_u64
         for y in header.height
         {
-            let target = result.pixels.storage() + cast(u64, header.height - 1 - y) * cast(u64, result.rowStride)
+            let target = result.pixels[cast(u64, header.height - 1 - y) * cast(u64, result.rowStride) until cast(u64, header.height - y) * cast(u64, result.rowStride)]
             if header.compressed
             {
                 try readRleRow(raster, ref offset, row.toSlice())
-                header.writeRow(row.storage(), target, palette, format)
+                header.writeRow(row.toSlice(), target, palette, format)
             }
             else
             {
-                header.writeRow(raster.buffer + offset, target, palette, format)
+                header.writeRow(raster[offset until offset + rowBytes], target, palette, format)
                 offset += rowBytes
             }
         }

@@ -1,5 +1,6 @@
 #global public
 #global namespace File
+#global #[Swag.StrictSafety]
 
 // Owns a process-local name for immutable bytes. Readers using the Core file APIs can open,
 // seek, and map that name. It has no filesystem entry, and cannot be passed to another process.
@@ -87,6 +88,7 @@ internal func memoryRootPath()->String fail
 }
 
 internal func memoryFileData(name: string)->MemoryFileData
+    where locks Core
 {
     if not Utf8.contains(name, MemoryComponent)
     {
@@ -105,6 +107,7 @@ internal func memoryFileData(name: string)->MemoryFileData
 }
 
 internal func memoryFileInfo(name: string, result: *FileInfo)->bool
+    where locks Core
     where ends result
 {
     let memory = memoryFileData(name)
@@ -118,6 +121,7 @@ internal func memoryFileInfo(name: string, result: *FileInfo)->bool
 }
 
 internal func openMemoryStream(name: string, data: *const MemoryFileData)->FileStream
+    where locks Core
     where result from nothing
 {
     var result: #returntype

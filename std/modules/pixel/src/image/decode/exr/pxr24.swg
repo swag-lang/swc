@@ -6,22 +6,22 @@ using Core, Core.Errors, Core.Math
 
 const Pxr24Compression = 5_u8
 
-func restorePxr24Half(planes: [*] const u8, output: [*] u8, width: u64)
+func restorePxr24Half(planes: [..] const u8, output: [..] u8, width: u64)
 {
-    let low = planes + width
+    let low = planes[width to]
     var value: u16
     for column in width
     {
         let delta = (cast(u16, planes[column]) << 8) | low[column]
         value = cast #wrap(u16, cast(u32, value) + delta)
-        cast([*] u16, output)[column] = Math.nativeToLittleEndian(value)
+        Math.writeLittleEndian(output, column * 2, value)
     }
 }
 
-func restorePxr24Float(planes: [*] const u8, output: [*] u8, width: u64)
+func restorePxr24Float(planes: [..] const u8, output: [..] u8, width: u64)
 {
-    let middle = planes + width
-    let low    = middle + width
+    let middle = planes[width to]
+    let low    = middle[width to]
     var value: u32
     for column in width
     {
@@ -30,12 +30,11 @@ func restorePxr24Float(planes: [*] const u8, output: [*] u8, width: u64)
                     (cast(u32, middle[column]) << 16) |
                     (cast(u32, low[column]) << 8)
         value = cast #wrap(u32, cast(u64, value) + delta)
-        let sample = Math.nativeToLittleEndian(value)
-        Memory.copy(output + column * 4, ref sample, 4)
+        Math.writeLittleEndian(output, column * 4, value)
     }
 }
 
-func restorePxr24Integer(planes: [*] const u8, output: [*] u8, width: u64)
+func restorePxr24Integer(planes: [..] const u8, output: [..] u8, width: u64)
 {
     var value: u32
     for column in width
@@ -47,13 +46,14 @@ func restorePxr24Integer(planes: [*] const u8, output: [*] u8, width: u64)
         }
 
         value = cast #wrap(u32, cast(u64, value) + delta)
-        let sample = Math.nativeToLittleEndian(value)
-        Memory.copy(output + column * 4, ref sample, 4)
+        Math.writeLittleEndian(output, column * 4, value)
     }
 }
 
 func decodePxr24(packed: [..] const u8, expected, firstRow, rows: u64, planes: [..] const ChunkPlane, scratch: *ScanlineScratch) fail
     where scratch.zlib keeps packed
+    where ends scratch.reordered
+    where ends scratch.unpacked
 {
     // Only FLOAT samples drop their lowest byte.
     var encodedBytes = expected
@@ -69,28 +69,28 @@ func decodePxr24(packed: [..] const u8, expected, firstRow, rows: u64, planes: [
         fail InvalidFormatError{"OpenEXR PXR24 chunk has an invalid decoded size"}
     }
 
-    scratch.reordered.grow(expected)
-    scratch.reordered.count = expected
-    var source = scratch.unpacked.storage()
+    scratch.reordered.clear()
+    let reordered = scratch.reordered.emplaceSlice(expected)
+    var source    = scratch.unpacked.toSlice()
     for row in firstRow until firstRow + rows
     {
         for ref plane in planes where row % plane.ySampling == 0
         {
             // Prediction restarts in each row and channel.
-            let output = scratch.reordered.storage() + plane.offset + (row / plane.ySampling - plane.firstRow) * plane.stride
+            let output = reordered[plane.offset + (row / plane.ySampling - plane.firstRow) * plane.stride to]
             switch plane.pixelType
             {
             case HalfSamples:
                 restorePxr24Half(source, output, plane.width)
-                source += plane.width * 2
+                source = source[plane.width * 2 to]
 
             case FloatSamples:
                 restorePxr24Float(source, output, plane.width)
-                source += plane.width * 3
+                source = source[plane.width * 3 to]
 
             default:
                 restorePxr24Integer(source, output, plane.width)
-                source += plane.width * 4
+                source = source[plane.width * 4 to]
             }
         }
     }

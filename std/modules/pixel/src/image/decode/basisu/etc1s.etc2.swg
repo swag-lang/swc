@@ -8,6 +8,7 @@
 // pair of alpha endpoint and set of used levels gets the EAC table, multiplier and base that
 // keep those levels closest, searched once.
 
+#global #[Swag.StrictSafety]
 #global namespace Basisu
 
 using Core
@@ -130,13 +131,13 @@ impl Etc1sCodebook
 {
     // Writes one ETC2 block per ETC1S block: 8-byte RGB blocks, or with an alpha slice in
     // `alpha` 16-byte RGBA blocks of EAC alpha then color.
-    #[Swag.Safety(.Overflow | .BoundCheck, false)]
+    #[Swag.Safety(.Overflow, false)]
     mtd transcodeEtc2(color, alpha: [..] const Etc1sBlock)->Array!{u8}
     {
         let size = alpha.count ? 16_u64 : 8
         var result: #returntype
         result.resize(color.count * size)
-        let target = result.storage()
+        let target = result.toSlice()
 
         // Selector bytes are shared by every block that uses their entry.
         var selectorBytes: Array!{u32}
@@ -155,7 +156,7 @@ impl Etc1sCodebook
 
         for block, index in color
         {
-            let out = target + index * size
+            let out = target[index * size until (index + 1) * size]
             if alpha.count
             {
                 .writeEac(ref fits, alpha[index], out)
@@ -163,7 +164,7 @@ impl Etc1sCodebook
 
             // Differential mode with a zero delta: both halves take the base color and table.
             let endpoint = .endpoints[block.endpoint]
-            let etc1     = out + size - 8
+            let etc1     = out[size - 8 to]
             etc1[0] = endpoint.color5[0] << 3
             etc1[1] = endpoint.color5[1] << 3
             etc1[2] = endpoint.color5[2] << 3
@@ -179,8 +180,8 @@ impl Etc1sCodebook
     }
 
     // Writes the EAC block of one alpha slice block, whose alpha is the green of its palette.
-    #[Swag.Safety(.Overflow | .BoundCheck, false)]
-    private mtd writeEac(fits: *Array!{EacFit}, block: Etc1sBlock, target: [*] u8)
+    #[Swag.Safety(.Overflow, false)]
+    private mtd writeEac(fits: *Array!{EacFit}, block: Etc1sBlock, target: [..] u8)
     {
         let selector = .selectors[block.selector]
         var used     = 0_u32

@@ -608,7 +608,7 @@ private func defilterRowsInto(height: u64, input: [*] const u8, output: [*] u8, 
             Memory.copy(dest, src, rowBytes)
 
         case 1:
-            PackedPixel.restoreHorizontalDeltas(src, dest, rowBytes, filterOffset)
+            PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(src, rowBytes), Swag.makeSlice(dest, rowBytes), filterOffset)
 
         case 2:
             defilterUpRow(src, up, dest, rowBytes)

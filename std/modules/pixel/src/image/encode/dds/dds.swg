@@ -12,7 +12,7 @@ internal struct Encoder {}
 func writeHeader(result: *ConcatBuffer, image: Image, pitch, dxgi, flags, bits, redMask, greenMask, blueMask, alphaMask: u32)
 {
     let size   = dxgi ? HeaderSize + 20 : HeaderSize
-    let header = cast([*] u32, result.reserveInPlace(size))
+    let header = cast([*] u32, result.reserveInPlace(size).buffer)
     Memory.clear(header, size)
     header[0] = Magic
     header[1] = 124
@@ -143,7 +143,7 @@ internal impl IImageEncoder for Encoder
         let byteCount = stride * cast(u64, image.height)
         result.grow((dxgi ? HeaderSize + 20 : HeaderSize) + byteCount)
         writeHeader(result, image, cast(u32, stride), dxgi, flags, bits, redMask, greenMask, blueMask, alphaMask)
-        let target       = result.reserveInPlace(byteCount)
+        let target       = result.reserveInPlace(byteCount).buffer
         let pixels       = image.pixels.storage()
         let sourceStride = cast(u64, image.rowStride)
         if sourceStride == stride

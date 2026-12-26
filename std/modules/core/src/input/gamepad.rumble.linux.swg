@@ -90,7 +90,7 @@ public impl Gamepad
         }
 
         var capabilities: [16] u8
-        discard try evdevIoctl(device.descriptor, Linux.EVIOCGBIT(Linux.EV_FF, capabilities.count), ref capabilities)
+        discard try evdevRead(device.descriptor, Linux.EVIOCGBIT(Linux.EV_FF, capabilities.count), capabilities)
         if not evdevHasBit(capabilities, Linux.FF_RUMBLE)
         {
             try Errors.failLinuxError(Linux.ENOTSUP)
@@ -143,7 +143,7 @@ public impl Gamepad
             }
 
             g_RumbleEffects[slot] = EvdevRumble{active: true, index: padIndex, descriptor: device.descriptor, effect: -1, device: identity.st_dev, inode: identity.st_ino, specialDevice: identity.st_rdev}
-            adopted               = true
+            adopted = true
         }
 
         let active = ref g_RumbleEffects[slot]
@@ -155,7 +155,7 @@ public impl Gamepad
         let rumble = cast(*Linux.ff_rumble_effect, cast(*void, ref effect.u))
         rumble.strong_magnitude = strong
         rumble.weak_magnitude   = weak
-        discard try evdevIoctl(active.descriptor, Linux.EVIOCSFF, ref effect)
+        discard try Errors.callLinux(null, Linux.ioctl(active.descriptor, Linux.EVIOCSFF, ref effect))
         if effect.id < 0
         {
             try Errors.failLinuxError(Linux.EIO)

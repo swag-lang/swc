@@ -183,7 +183,7 @@ internal func writeIcc(output: *BitOutput, profile: [..] const u8) fail
 {
     if profile.count < 132 or
        profile.count > MaxProfileBytes - 16 or
-       boxWord(profile.buffer + 36) != 0x61637370
+       boxWord(profile[36 to ]) != 0x61637370
     {
         fail UnsupportedFormatError{"JPEG XL output requires a bounded ICC profile header"}
     }

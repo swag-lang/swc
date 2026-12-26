@@ -285,8 +285,7 @@ private impl BlockJob
             // Rows follow the offset table, and each one starts with its number and size.
             let firstRow = block * .blockRows
             let rows     = Math.min(.blockRows, .height - firstRow)
-            scratch.block.grow(rows * .rowBytes)
-            scratch.block.count = rows * .rowBytes
+            scratch.block.resizeUninitialized(rows * .rowBytes)
             for row in rows
             {
                 let input = .stored.buffer + .height * 8 + (firstRow + row) * (.rowBytes + 8) + 8
@@ -483,14 +482,13 @@ internal impl IImageEncoder for Encoder
         let fileOffset = result.count()
         if userOptions.compression == .None
         {
-            writeStoredScanlines(result.reserveInPlace(scanlineBytes), source, fileOffset, fullFloat)
+            writeStoredScanlines(result.reserveInPlace(scanlineBytes).buffer, source, fileOffset, fullFloat)
             return
         }
 
         // Compressed blocks start from the same rows, which are laid out in a temporary buffer.
         var stored: Array!{u8}
-        stored.grow(scanlineBytes)
-        stored.count = scanlineBytes
+        stored.resizeUninitialized(scanlineBytes)
         writeStoredScanlines(stored.storage(), source, 0, fullFloat)
         try writeCompressedBlocks(result, stored.toSlice(), rowBytes, cast(u64, source.height), names, pixelType, userOptions)
     }

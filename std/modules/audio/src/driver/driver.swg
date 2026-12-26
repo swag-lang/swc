@@ -87,7 +87,7 @@ internal func updateThreadProc(th: *const Threading.Thread)
         driver.mutexVoicesToUpdate.lock()
         let copyVoices = #move driver.voicesToUpdate
         driver.voicesToUpdate.clear()
-        driver.voicesToUpdate.allocator = copyVoices.allocator
+        driver.voicesToUpdate.setAllocator(copyVoices.allocator)
         driver.mutexVoicesToUpdate.unlock()
 
         // Update
@@ -231,11 +231,11 @@ impl Driver
 
         // Every driver-owned collection can be mutated on one thread and released
         // on another, so all of them use the engine's stable allocator.
-        .voicesToUpdate.allocator       = .allocationAllocator
-        .activeVoices.allocator         = .allocationAllocator
-        .pendingRecycleVoices.allocator = .allocationAllocator
-        .toRecycleVoices.allocator      = .allocationAllocator
-        .buses.allocator                = .allocationAllocator
+        .voicesToUpdate.setAllocator(.allocationAllocator)
+        .activeVoices.setAllocator(.allocationAllocator)
+        .pendingRecycleVoices.setAllocator(.allocationAllocator)
+        .toRecycleVoices.setAllocator(.allocationAllocator)
+        .buses.allocator = .allocationAllocator
 
         defer #fail .rollbackCreate()
         try .createBackend(kind)
@@ -411,13 +411,13 @@ impl Driver
         else
         {
             back = Memory.new!{Voice}(.allocationAllocator)
-            back.allocationAllocator     = .allocationAllocator
-            back.streamBuffer.allocator  = .allocationAllocator
-            back.packetBuffer.allocator  = .allocationAllocator
-            back.packetScratch.allocator = .allocationAllocator
+            back.allocationAllocator = .allocationAllocator
+            back.streamBuffer.setAllocator(.allocationAllocator)
+            back.packetBuffer.setAllocator(.allocationAllocator)
+            back.packetScratch.setAllocator(.allocationAllocator)
             for ref buffer in back.decodedBuffers
             {
-                buffer.allocator = .allocationAllocator
+                buffer.setAllocator(.allocationAllocator)
             }
         }
 

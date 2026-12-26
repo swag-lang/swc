@@ -170,9 +170,14 @@ public interface IImageSetDecoder
 {
     // Indexes all images without decoding their pixels, borrowing `buffer` until the next open or destruction.
     mtd open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where me keeps buffer
+        where ends me
+        where waits
 
     // Decodes an indexed image rectangle, without animation compositing; any valid index may be requested.
     mtd readFrame(index: u32, options: DecodeOptions)->Image fail
+        where ends me
+        where waits
 }
 
 struct ImageRegion
@@ -207,6 +212,7 @@ interface IImagePreviewDecoder
     // Returns false without changing `target` when native preview decoding is unavailable.
     mtd decodePreview(target: *Image, buffer: [..] const u8, index: u32, sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
         where target keeps me
+        where ends target
 }
 
 internal func decodedPixelByteCount(width, height: s32, format: PixelFormat)->u64 fail
@@ -448,8 +454,7 @@ impl ImageReader
                 try .checkAdditionalRetainedBytes(bytes - .previous.capacity)
             }
 
-            .previous.grow(bytes)
-            .previous.count = bytes
+            .previous.resizeUninitialized(bytes)
             try .checkAdditionalRetainedBytes(0)
         }
 

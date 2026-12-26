@@ -61,8 +61,7 @@ func decodeJ2k(packed: [..] const u8, expected: u64, compression: u8, width, row
         fail InvalidFormatError{"OpenEXR JPEG 2000 chunk has an invalid channel table"}
     }
 
-    reordered.grow(expected)
-    reordered.count = expected
+    reordered.resizeUninitialized(expected)
     var targets: Array!{Jp2.PlaneTarget}
     var seen:    Array!{bool}
     seen.resize(count)

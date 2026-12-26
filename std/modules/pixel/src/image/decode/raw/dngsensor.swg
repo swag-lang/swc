@@ -759,7 +759,7 @@ private impl DngRaster
             sample = cast(u32, source[0]) << 8 | cast(u32, source[1])
 
         case .RafWord14:
-            sample = readRafPacked!{14}(.bytes.buffer, index)
+            sample = readRafPacked!{14}(.bytes, index)
 
         case .PanasonicC7:
             sample = readPanasonicC7Sample(.bytes.buffer, index)
@@ -976,8 +976,8 @@ private impl DngRaster
                 else if Storage == .RafWord14 and Reduced and not Linearize
                 {
                     const Mask = 0x3FFF_u32
-                    let redPair  = readRafPacked!{28}(.bytes.buffer, cell + redOffset - (redPhase & 1) * 14)
-                    let bluePair = readRafPacked!{28}(.bytes.buffer, cell + blueOffset - (bluePhase & 1) * 14)
+                    let redPair  = readRafPacked!{28}(.bytes, cell + redOffset - (redPhase & 1) * 14)
+                    let bluePair = readRafPacked!{28}(.bytes, cell + blueOffset - (bluePhase & 1) * 14)
                     let red      = Math.saturate((cast(f32, (redPair >> redShift) & Mask) - redBlack) * inverse)
                     let green1   = Math.saturate((cast(f32, (redPair >> (redShift ^ 14)) & Mask) - greenBlack1) * inverse)
                     let green2   = Math.saturate((cast(f32, (bluePair >> (blueShift ^ 14)) & Mask) - greenBlack2) * inverse)

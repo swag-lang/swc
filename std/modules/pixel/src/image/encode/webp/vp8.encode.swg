@@ -1096,7 +1096,7 @@ func encodeLossyVp8AdaptivePrediction!{FastPath: bool}(result: *ConcatBuffer, im
 
     let selected = candidate.count() > 0 and candidate.count() < baseline.count() ? ref candidate : ref baseline
     let bytes    = unwrap selected.toSlice()
-    Memory.copy(result.reserveInPlace(bytes.count), bytes.buffer, bytes.count)
+    Slice.copy(result.reserveInPlace(bytes.count), bytes)
 }
 
 func encodeLossyVp8AdaptiveCompact!{FastPath: bool}(result: *ConcatBuffer, image: *const Image, quality: u8) fail
@@ -1148,7 +1148,7 @@ func encodeLossyVp8AdaptiveCompact!{FastPath: bool}(result: *ConcatBuffer, image
 
     let selected = candidate.count() > 0 and candidate.count() < baseline.count() ? ref candidate : baseline
     let bytes    = unwrap selected.toSlice()
-    Memory.copy(result.reserveInPlace(bytes.count), bytes.buffer, bytes.count)
+    Slice.copy(result.reserveInPlace(bytes.count), bytes)
 }
 
 func encodeLossyVp8Compact!{FastPath: bool, AdaptivePrediction: bool}(result: *ConcatBuffer, image: *const Image, quality: u8) fail
@@ -1210,5 +1210,5 @@ func encodeLossyVp8Compact!{FastPath: bool, AdaptivePrediction: bool}(result: *C
 
     let selected = hasCandidate and candidate.count() < baseline.count() ? ref candidate : ref baseline
     let bytes    = unwrap selected.toSlice()
-    Memory.copy(result.reserveInPlace(bytes.count), bytes.buffer, bytes.count)
+    Slice.copy(result.reserveInPlace(bytes.count), bytes)
 }

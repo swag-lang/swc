@@ -4,7 +4,7 @@
 using Swag
 
 alias ATOM           = u16
-alias HANDLE         = maybe [*] const void
+alias HANDLE         = maybe *const void
 alias HGLOBAL        = HANDLE
 alias HLOCAL         = HANDLE
 alias HINSTANCE      = HANDLE
@@ -738,7 +738,9 @@ const FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY = 4
 #[Foreign("kernel32", callconv: Swag.CallConv.C)]
 {
     func LoadLibraryW(lpLibFileName: LPCWSTR)->HMODULE
+        where result from nothing
     func LoadLibraryExW(lpLibFileName: LPCWSTR, hFile: HANDLE, dwFlags: DWORD)->HMODULE
+        where result from nothing
     func FreeLibrary(hLibModule: HMODULE)->BOOL
     func OpenProcess(dwDesiredAccess: DWORD, bInheritHandle: BOOL, dwProcessId: DWORD)->HANDLE
     func QueryFullProcessImageNameW(hProcess: HANDLE, dwFlags: DWORD, lpExeName: LPWSTR, lpdwSize: LPDWORD)->BOOL
@@ -777,6 +779,7 @@ const FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY = 4
     func SetEnvironmentVariableW(lpName: LPCWSTR, lpValue: maybe LPCWSTR)->BOOL
 
     func GetProcAddress(hModule: HMODULE, lpProcName: LPCSTR)->maybe *const void
+        where result from hModule
     func GetCurrentProcess()->HANDLE
     func GetCurrentProcessId()->DWORD
     func GetModuleFileNameW(hModule: HMODULE, lpFilename: LPWSTR, nSize: DWORD)->DWORD

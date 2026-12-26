@@ -108,3 +108,61 @@ using Swag, Core.Errors
     #assert(not Slice.isRecordValue(Flagged))
     #assert(not Slice.isRecordValue(Counted))
 }
+
+// An appending read keeps what the output had, and only the bytes that were read after it.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_filestream_append.tmp")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllText(fileName, "abcdefgh")
+
+    var stream = expect File.openRead(fileName)
+    var bytes: Array!{u8}
+    bytes.add('>')
+    Swag.require((expect stream.appendTo(ref bytes, 3)) == 3)
+    Swag.require(Slice.equals(bytes.toSlice(), cast([..] const u8, ">abc")))
+    Swag.require((expect stream.appendTo(ref bytes, 0)) == 0)
+    Swag.require(expect stream.appendExactTo(ref bytes, 2))
+    Swag.require(Slice.equals(bytes.toSlice(), cast([..] const u8, ">abcde")))
+
+    // Four bytes are asked, and three are left: none of them stays.
+    Swag.require(not (expect stream.appendExactTo(ref bytes, 4)))
+    Swag.require(Slice.equals(bytes.toSlice(), cast([..] const u8, ">abcde")))
+
+    expect stream.seek(.Begin, 5)
+    Swag.require((expect stream.appendTo(ref bytes, 100)) == 3)
+    Swag.require(Slice.equals(bytes.toSlice(), cast([..] const u8, ">abcdefgh")))
+    Swag.require((expect stream.appendTo(ref bytes, 100)) == 0 and bytes.count == 9)
+
+    expect stream.seek(.Begin, 0)
+    var text = String.from("> ")
+    Swag.require((expect stream.appendTo(ref text, 100)) == 8)
+    Swag.require(text == "> abcdefgh" and text.storage()[text.count] == 0)
+}
+
+// A read that fails leaves the output as it was.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_filestream_append_failure.tmp")
+    expect File.writeAllText(fileName, "abcdefgh")
+    var stream = expect File.openReadLive(fileName)
+    var bytes: Array!{u8}
+    Swag.require((expect stream.appendTo(ref bytes, 2)) == 2)
+    var text = String.from("kept")
+    expect File.delete(fileName)
+
+    let count = catch stream.appendTo(ref bytes, 4)
+    {
+        Swag.require(Slice.equals(bytes.toSlice(), cast([..] const u8, "ab")))
+        let length = catch stream.appendTo(ref text, 4)
+        {
+            Swag.require(text == "kept" and text.storage()[4] == 0)
+            return
+        }
+
+        Swag.require(length == Swag.U64.Max, "the read of a deleted file fails")
+        return
+    }
+
+    Swag.require(count == Swag.U64.Max, "the read of a deleted file fails")
+}

@@ -308,6 +308,15 @@ const StrictHeader = """
     discard g_Sum.add(value)
     }
 
+    func trip(value: u64) fail
+    where never locks
+    {
+    if value > 1000
+    {
+    fail "the loop is too long"
+    }
+    }
+
     func flips()->bool
     where never locks => (g_Dice.add(0x9E37_79B1) >> 15) & 1 == 0
 
@@ -402,6 +411,20 @@ impl StrictWriter
             else
             {
                 .shown(number)
+            }
+
+            return
+        }
+
+        if .dice.chance(10)
+        {
+            if .dice.chance(50)
+            {
+                .leaves(number)
+            }
+            else
+            {
+                .many(number)
             }
 
             return
@@ -761,6 +784,100 @@ impl StrictWriter
             .close()
         }
 
+        .close()
+        .text.append("\n")
+    }
+
+    // Writes a function that gives two numbers to a task, in a group of its caller, and this caller. What the signature says of them can be
+    // false, or be about one of them only.
+    private mtd leaves(number: u32)
+    {
+        const Said = ["",
+                      "    where lends one",
+                      "    where lends one to group",
+                      "    where lends one to other",
+                      "    where lends two to group",
+                      "    where lends one to group\n    where lends two to group",
+                      "    where lends one\n    where lends two"]
+        let said     = Said[.dice.below(cast(u32, Said.count))]
+        let isJoined = .dice.chance(25)
+        let isLate   = .dice.chance(40)
+        let used     = .dice.chance(50) ? "one" : "two"
+        .indent = 0
+        .line(Format.toString("%func leave%(group, other: *Swag.TaskGroup, one, two: *u32) fail", .dice.chance(50) ? "private " : "", number))
+        if said.count != 0
+        {
+            .line(said)
+        }
+
+        .open()
+        .line("other.spawn(func||() { use(1); })")
+        .line("group.spawn(func|one, two|() { deref one += #wrap 1; deref two += #wrap 1; })")
+        if isJoined
+        {
+            .line("try group.join()")
+        }
+
+        .close()
+        .line(Format.toString("func work%(seed: u32) fail", number))
+        .open()
+        .line("g_Dice.store(seed)")
+        .line("var one, two = 1_u32")
+        .line("var group, other: Swag.TaskGroup")
+        .line(Format.toString("try leave%(ref group, ref other, ref one, ref two)", number))
+        if isLate
+        {
+            .line("try group.join()")
+        }
+
+        .line(Format.toString(.dice.chance(50) ? "% += #wrap 1" : "use(%)", used))
+        .line("try group.join()")
+        .line("try other.join()")
+        .close()
+        .text.append("\n")
+    }
+
+    // Writes a function that runs the closure of its caller, in several tasks or in one, and this caller. What the signature says of it can be false.
+    private mtd many(number: u32)
+    {
+        const Said = ["", "    where lends work", "    where lends work", "    where lends work", "    where lends work to group"]
+        const Runs = ["let shown = ref work\ngroup.spawn(func|shown|() { (deref shown)(); })\ngroup.spawn(func|shown|() { (deref shown)(); })",
+                      "let shown = ref work\ngroup.spawn(func|shown|() { (deref shown)(); })\n(deref shown)()",
+                      "let shown = ref work\nparallel for |shown| at in 2_u64 { use(cast(u32, at)); (deref shown)(); }",
+                      "group.spawn(work)\ngroup.spawn(work)",
+                      "group.spawn(work)"]
+        const Bodies = ["ref one|() { one += #wrap 1; }",
+                        "ref one|() { use(one); }",
+                        "ref all|() { discard all.add(1); }",
+                        "var one|() { one += #wrap 1; }"]
+        let said = Said[.dice.below(cast(u32, Said.count))]
+        let isIn = .dice.chance(50)
+        .indent = 0
+        .line(Format.toString("%func many%(%work: func||()) fail", .dice.chance(50) ? "private " : "", number, isIn ? "" : "group: *Swag.TaskGroup, "))
+        if said.count != 0 and not (isIn and Utf8.endsWith(said, "group"))
+        {
+            .line(said)
+        }
+
+        .open()
+        .line(isIn ? "var group: Swag.TaskGroup" : "group.spawn(func||() { use(1); })")
+
+        .line(Runs[.dice.below(cast(u32, Runs.count))])
+        if isIn or .dice.chance(40)
+        {
+            .line("try group.join()")
+        }
+
+        .close()
+        .line(Format.toString("func work%(seed: u32) fail", number))
+        .open()
+        .line("g_Dice.store(seed)")
+        .line("var one = 1_u32")
+        .line("var all: Swag.AtomicValue!{u32}")
+        .line("var group: Swag.TaskGroup")
+        .line(Format.toString("try many%(%func|%)", number, isIn ? "" : "ref group, ", Bodies[.dice.below(cast(u32, Bodies.count))]))
+        .line("try group.join()")
+        .line("use(one + #wrap all.load())")
         .close()
         .text.append("\n")
     }
@@ -1546,6 +1663,12 @@ impl StrictWriter
             return
         }
 
+        if .held.isEmpty() and .dice.chance(25)
+        {
+            .turns()
+            return
+        }
+
         if .group.isEmpty()
         {
             .group = .newName()
@@ -1601,5 +1724,57 @@ impl StrictWriter
         .line("})")
         .isTask = false
         .places = held
+    }
+
+    // Writes a parallel loop over numbers of its own. Its turns meet or not, and its body can fail or not.
+    private mtd turns()
+    {
+        let name = .newName()
+        let form = .dice.below(8)
+        let way  = .dice.below(4)
+        let isIn = form >= 6
+        .line(Format.toString("var %: [8] u32", name))
+        if isIn
+        {
+            // The other side of a cut comes from the same run of it, or from the one before.
+            .line(Format.toString("var %k: [..] u32 = []", name))
+            .line("for turn in 1_u64 to 2")
+            .open()
+        }
+
+        var captured = Format.toString("ref %", name)
+        var body     = Format.toString(form == 0 ? "%[at] += 1" : form == 1 ? "%[at / 2] += 1" : "%[at] = %[3 - at]", name, name)
+        if form >= 3
+        {
+            // What is read is on the other side of the cut, or not.
+            .line(Format.toString("let %c = Swag.splitAt(%, %)", name, name, isIn ? "8 - turn * 4" : "4"))
+            .line(Format.toString("let %p = Swag.partsOf(%c.%, 1)", name, name, form == 4 ? "before" : "after"))
+            .line(Format.toString(form == 7 ? "let %r = %k" : "let %r = %c.before", name, name))
+            captured = Format.toString("%r, const %p", name, name)
+            body     = Format.toString("let own = %p[at]; own[0] = %r.count > 3 ? %r[3 - at] : 1", name, name, name)
+        }
+
+        .line(Format.toString("%parallel for |%| at in 4_u64", way == 0 or way == 1 ? "" : way == 2 ? "try " : "catch ", captured))
+        .open()
+        if way >= 2
+        {
+            .line("try trip(at)")
+        }
+
+        .line(body)
+        .close()
+        if way == 3
+        {
+            .line("as e { discard e; }")
+        }
+
+        if isIn
+        {
+            .line(Format.toString("%k = %c.before", name, name))
+            .line(Format.toString("use(cast(u32, %k.count))", name))
+            .close()
+        }
+
+        .line(Format.toString("use(%[0])", name))
     }
 }

@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: FITS RICE_1 tile packets.
 //! Role: Expands Rice-coded modular sample differences in FITS sample byte order.
 
@@ -59,7 +60,7 @@ private func decodeRiceWords!{Sample, UnsignedWords: bool}(output: [..] u8, pack
     let selectorBits = bytesPerCode == 1 ? 3_u32 : bytesPerCode == 2 ? 4_u32 : 5_u32
     let directCode   = bytesPerCode == 1 ? 7_u32 : bytesPerCode == 2 ? 15_u32 : 26_u32
     let codeMask     = U32.Max >> (32 - codeWidth)
-    var bits         = TileBits{packet.buffer, packet.buffer + packet.count}
+    var bits         = TileBits{packet}
     var previous     = try bits.read(codeWidth)
     let count        = output.count / #sizeof(Sample)
     var cursor: u64

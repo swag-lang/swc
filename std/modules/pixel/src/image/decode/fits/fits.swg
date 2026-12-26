@@ -117,7 +117,7 @@ private func decodeImage(buffer: [..] const u8, layout: *const Layout, options: 
             try decodeTiles(pixels, table, layout, nativeWords, doubleTiles)
             if nativeFloats and not BIG_ENDIAN
             {
-                Dpx.swapSampleBytes!{32}(pixels, pixels, layout.samples)
+                Dpx.swapSampleBytes!{32}(Swag.makeSlice(pixels, layout.samples * 4), Swag.makeSlice(pixels, layout.samples * 4), layout.samples)
             }
         }
         else
@@ -169,7 +169,7 @@ private func decodeNativeFloats(output: [*] u8, input: [*] const u8, count, plan
         }
         else
         {
-            Dpx.swapSampleBytes!{32}(input, output, count)
+            Dpx.swapSampleBytes!{32}(Swag.makeSlice(input, count * 4), Swag.makeSlice(output, count * 4), count)
         }
 
         return
@@ -185,7 +185,7 @@ private func decodeNativeFloats(output: [*] u8, input: [*] const u8, count, plan
         let redWords   = load(input + pixel * 4)
         let greenWords = load(green + pixel * 4)
         let blueWords  = load(blue + pixel * 4)
-        PackedPixel.storeTriplets!{4}(output + pixel * 12,
+        PackedPixel.storeTriplets!{4}(Swag.makeSlice(output + pixel * 12, 48),
                                       BIG_ENDIAN ? redWords : shuffle(redWords, Order),
                                       BIG_ENDIAN ? greenWords : shuffle(greenWords, Order),
                                       BIG_ENDIAN ? blueWords : shuffle(blueWords, Order))
@@ -220,7 +220,7 @@ private func decodeRaster(result: *Image, source: [*] const u8, layout: *const L
         var pixel = 0_u64
         while count - pixel >= 16
         {
-            PackedPixel.storeTriplets16(target + pixel * 3,
+            PackedPixel.storeTriplets16(Swag.makeSlice(target + pixel * 3, 48),
                                         Simd.load(source + pixel),
                                         Simd.load(green + pixel),
                                         Simd.load(blue + pixel))
@@ -352,6 +352,8 @@ impl IImageDecoder for Decoder
 impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where .bytes keeps buffer
+        where ends .images
     {
         var result: #returntype
         var images: Array!{Layout}

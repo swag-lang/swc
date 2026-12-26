@@ -132,7 +132,7 @@ func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: may
                 expected[3 + i] = cast(u8, (value & 0xFF))
             }
 
-            PackedPixel.restoreHorizontalDeltas(ref source[1], ref actual[3], count, bytesPerPixel)
+            PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(ref source[1], count), Swag.makeSlice(ref actual[3], count), bytesPerPixel)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])

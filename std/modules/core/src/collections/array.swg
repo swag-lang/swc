@@ -20,9 +20,10 @@ struct Array!{T}
     public
     {
         allocator: maybe IAllocator     // The allocator used for memory operations.
-        buffer:    maybe [*] T          // Pointer to the contiguous memory block holding the elements.
-        count:     u64                  // The number of valid elements currently in the array.
-        capacity:  u64                  // The total number of elements that can be stored in the allocated buffer.
+        #[Swag.Owns]
+        buffer:   maybe [*] T     // Pointer to the contiguous memory block holding the elements.
+        count:    u64             // The number of valid elements currently in the array.
+        capacity: u64             // The total number of elements that can be stored in the allocated buffer.
     }
 }
 
@@ -41,12 +42,13 @@ impl Array
     // Many arrays end without one, and only the others are worth a call.
     #[Inline]
     mtd opDrop()
+        where ends .buffer
         where drops T
         where never writes
     {
         if .buffer
         {
-            .free()
+            .releaseStorage()
         }
     }
 
@@ -69,26 +71,20 @@ impl Array
                 return
             }
 
-            let oldBuffer = .buffer
-            .buffer = null
-            .realloc(.count)
             if not .count
             {
+                .buffer   = null
+                .capacity = 0
                 return
             }
 
-            #static if Reflection.hasPostCopy(T) or Reflection.hasDynamicStorage(T)
+            let copied = .toSlice()
+            .buffer   = null
+            .capacity = 0
+            #[Swag.Trusted("The elements belong to the array that was copied, and this one has no buffer yet that 'realloc' could end")]
             {
-                .initNewSlots(0, .count)
-                let buffer = unwrap .buffer
-                for index in .count
-                {
-                    buffer[index] = #nodrop oldBuffer[index]
-                }
-            }
-            else
-            {
-                Memory.copy(unwrap .buffer, oldBuffer, #sizeof(T) * .count)
+                .realloc(copied.count)
+                Slice.copyElements(.slots(), copied)
             }
         }
     }
@@ -110,7 +106,7 @@ impl Array
         Debug.safetyBoundCheck(lower <= upper, "lower bound greater than upper bound")
         Debug.safetyBoundCheck(lower < .count, "lower bound out of range")
         Debug.safetyBoundCheck(upper < .count, "upper bound out of range")
-        return Swag.makeSlice(unwrap .buffer + lower, (upper + 1) - lower)
+        return .toSlice()[lower to upper]
     }
 
     // Returns a read-only slice over the same inclusive range.
@@ -120,7 +116,7 @@ impl Array
         Debug.safetyBoundCheck(lower <= upper, "lower bound greater than upper bound")
         Debug.safetyBoundCheck(lower < .count, "lower bound out of range")
         Debug.safetyBoundCheck(upper < .count, "upper bound out of range")
-        return Swag.makeSlice(unwrap .buffer + lower, (upper + 1) - lower)
+        return .toSlice()[lower to upper]
     }
 
     // Returns the address of the element at `index`.
@@ -130,7 +126,7 @@ impl Array
         where never writes
     {
         Debug.safetyBoundCheck(cast(u64, index) < .count, "index out of range")
-        return unwrap .buffer + index
+        return ref .toSlice()[index]
     }
 
     // Returns the mutable address of the element at `index`.
@@ -140,7 +136,7 @@ impl Array
         where never writes
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
-        return unwrap .buffer + index
+        return ref .toSlice()[index]
     }
 
     // Assigns a copy of `value` to the element at `index`.
@@ -151,7 +147,7 @@ impl Array
         where drops T
     {
         Debug.safetyBoundCheck(cast(u64, index) < .count, "index out of range")
-        .buffer![index] = value
+        .toSlice()[index] = value
     }
 
     // Replaces the content of the array with copies of the elements of `arr`.
@@ -161,6 +157,7 @@ impl Array
         where Reflection.canCopy(T)
         where .buffer keeps arr
         where ends .buffer
+        where drops T
     {
         // Preserve an aliased source before clearing the destination.
         if .holds(arr)
@@ -252,7 +249,7 @@ impl Array
     mtd ptr1(x: u64)->*T
     {
         Debug.safetyBoundCheck(x < .count, "index out of range")
-        return unwrap .buffer + x
+        return ref .toSlice()[x]
     }
 
     // Returns the mutable address of the element at column `x` and row `y` of a grid `w` elements wide.
@@ -263,22 +260,81 @@ impl Array
     {
         // Inside the check, so a build without bound checks never runs the division.
         Debug.safetyBoundCheck(x < w and x < .count and y <= (.count - x - 1) / w, "index out of range")
-        return unwrap .buffer + x + y * w
+        return ref .toSlice()[x + y * w]
     }
 
-    // Reallocates the buffer to `newCapacity` elements, relocating the existing ones.
-    private mtd realloc(newCapacity: u64)
+    // Selects the allocator of the storage, for an array that has no buffer yet.
+    //
+    // With null, the first allocation takes the allocator of the current context.
+    #[Swag.Inline]
+    mtd setAllocator(allocator: maybe IAllocator)
+        where .allocator keeps allocator
     {
-        if newCapacity > Swag.U64.Max / #sizeof(T)
+        Swag.assert(.buffer == null, "the array already has a buffer")
+        me.allocator = allocator
+    }
+
+    // Makes an array that takes over a block of `allocator` with room for `capacity` elements, whose `count` first ones are elements.
+    #[Swag.Trusted("The caller gives the whole block and what it holds, and keeps nothing of it")]
+    internal func fromStorage(allocator: IAllocator, buffer: [*] T, count, capacity: u64)->Array!{T}
+        where result from allocator
+        where ends buffer
+    {
+        return {allocator: allocator, buffer: buffer, count: count, capacity: capacity}
+    }
+
+    // Replaces the storage of an array that is seen as bytes, because the type of its elements is only known at run time.
+    //
+    // `buffer` is a block of `allocator` with room for `capacity` elements, and holds the elements of the array already.
+    internal mtd setRuntimeStorage(allocator: maybe IAllocator, buffer: maybe [*] T, capacity: u64)
+        where T == u8
+        where .allocator keeps allocator
+        where .buffer keeps buffer
+        where ends .buffer
+    {
+        me.allocator = allocator
+        me.buffer    = buffer
+        me.capacity  = capacity
+    }
+
+    // Returns all the places of the buffer: the elements, and after them the ones that hold no value.
+    #[Inline]
+    private mtd slots()->[..] T
+        where result from .buffer
+        where never writes
+    {
+        #[Swag.Trusted("The buffer always has 'capacity' places: only 'realloc' and 'opPostCopy' set both, together")]
+        {
+            return Swag.makeSlice(.buffer, .capacity)
+        }
+    }
+
+    // Returns the size in bytes of `capacity` elements.
+    private func byteCount(capacity: u64)->u64
+    {
+        if capacity > Swag.U64.Max / #sizeof(T)
         {
             Swag.panic("Array capacity exceeds addressable memory", #curlocation)
         }
 
+        return capacity * #sizeof(T)
+    }
+
+    // Gives the array the allocator of the context when it has none.
+    private mtd ensureAllocator()
+    {
         if not .allocator
         {
             .allocator = Swag.getContext().allocator
         }
+    }
 
+    // Reallocates the buffer to `newCapacity` elements, relocating the existing ones.
+    private mtd realloc(newCapacity: u64)
+        where ends .buffer
+    {
+        let newSize = byteCount(newCapacity)
+        .ensureAllocator()
         if newCapacity == 0
         {
             Memory.free(.buffer, .capacity * #sizeof(T), .allocator)
@@ -287,24 +343,19 @@ impl Array
             return
         }
 
-        let newBuffer = cast([*] T,
-                             Memory.realloc(.buffer,
-                                            newCapacity * #sizeof(T),
-                                            .capacity * #sizeof(T),
-                                            .allocator,
-                                            #alignof(T)))
+        let isMoving = .buffer != null
+        let address  = cast(u64, .buffer)
+        .buffer   = cast([*] T, Memory.realloc(.buffer, newSize, .capacity * #sizeof(T), .allocator, #alignof(T)))
+        .capacity = newCapacity
 
         // Elements that moved to a new block must be told so through 'opPostMove'.
         #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
         {
-            if .buffer and newBuffer != .buffer
+            if isMoving and cast(u64, .buffer) != address
             {
-                Swag.postMove(newBuffer, .count)
+                Swag.postMove(.buffer, .count)
             }
         }
-
-        .buffer   = newBuffer
-        .capacity = newCapacity
     }
 
     // Drops every element, releases the buffer, and leaves the array empty.
@@ -312,20 +363,26 @@ impl Array
         where ends .buffer
         where drops T
     {
-        if not .buffer
+        if .buffer
         {
-            return
+            .releaseStorage()
+            .buffer = null
+            .count, .capacity = 0
         }
+    }
 
-        // Drop every element before its storage goes away.
+    // Drops every element and releases the buffer, whose address stays in the array.
+    private mtd releaseStorage()
+        where ends .buffer
+        where drops T
+        where never writes
+    {
         #static if Reflection.hasDrop(T)
         {
             Swag.drop(.buffer, .count)
         }
 
         Memory.free(.buffer, .capacity * #sizeof(T), .allocator)
-        .buffer = null
-        .count, .capacity = 0
     }
 
     // Creates a byte array holding `size` zero bytes.
@@ -341,10 +398,26 @@ impl Array
     mtd const isEmpty() => .count == 0
 
     // Returns a mutable slice containing all elements of the array.
-    mtd toSlice()->[..] T => Swag.makeSlice(.buffer, .count)
+    mtd toSlice()->[..] T
+        where result from .buffer
+        where never writes
+    {
+        #[Swag.Trusted("The 'count' first places of the buffer hold the elements")]
+        {
+            return Swag.makeSlice(.buffer, .count)
+        }
+    }
 
     // Returns an immutable slice containing all elements of the array.
-    mtd const toSlice()->[..] const T => Swag.makeSlice(.buffer, .count)
+    mtd const toSlice()->[..] const T
+        where result from .buffer
+        where never writes
+    {
+        #[Swag.Trusted("The 'count' first places of the buffer hold the elements")]
+        {
+            return Swag.makeSlice(.buffer, .count)
+        }
+    }
 
     // Returns the contiguous storage as a pointer the caller walks itself.
     //
@@ -358,34 +431,6 @@ impl Array
     mtd const storage()->[*] T
         where never writes => .buffer orelse cast([*] T, cast(u64, #alignof(T)))
 
-    #[Inline]
-    private mtd initNewSlots(index, num: u64)
-    {
-        if not num
-        {
-            return
-        }
-
-        #static if Reflection.hasDrop(T) or
-                   Reflection.hasPostCopy(T) or
-                   Reflection.hasPostMove(T) or
-                   Reflection.hasDynamicStorage(T)
-        {
-            Swag.init(.buffer + index, num)
-        }
-    }
-
-    // Selects the allocator of the storage, for an array that has no buffer yet.
-    //
-    // With null, the first allocation takes the allocator of the current context.
-    #[Swag.Inline]
-    mtd setAllocator(allocator: maybe IAllocator)
-        where .allocator keeps allocator
-    {
-        Swag.assert(.buffer == null, "the array already has a buffer")
-        me.allocator = allocator
-    }
-
     // Ensures the capacity can hold at least `newCount` elements, at least doubling it when it grows.
     //
     // The element count is unchanged. A caller that adds a known number of elements several times over
@@ -395,13 +440,10 @@ impl Array
         where ends .buffer
         where drops T
     {
-        if newCount <= .capacity
+        if newCount > .capacity
         {
-            return
+            .reserve(Math.max(.capacity * 2, newCount))
         }
-
-        let newCapacity = Math.max(.capacity * 2, newCount)
-        .reserve(newCapacity)
     }
 
     // Sets the capacity to at least `newCapacity`, keeping the elements already stored.
@@ -432,6 +474,8 @@ impl Array
     //
     // An array that already holds `newCount` elements or more is unchanged.
     mtd growResize(newCount: u64)
+        where ends .buffer
+        where drops T
     {
         if newCount <= .count
         {
@@ -457,13 +501,14 @@ impl Array
         if newCount > .count
         {
             .grow(newCount)
-            Swag.init(.buffer + .count, newCount - .count)
+            Swag.init(.slots()[.count until newCount].buffer, newCount - .count)
             .count = newCount
         }
         else
         {
-            Swag.drop(.buffer + newCount, .count - newCount)
+            let removed = .toSlice()[newCount to]
             .count = newCount
+            Swag.drop(removed.buffer, removed.count)
         }
     }
 
@@ -491,7 +536,8 @@ impl Array
         Debug.safetyBoundCheck(newCount <= .count, "index out of range")
         #static if Reflection.hasDrop(T)
         {
-            Swag.drop(.buffer + newCount, .count - newCount)
+            let removed = .toSlice()[newCount to]
+            Swag.drop(removed.buffer, removed.count)
         }
 
         .count = newCount
@@ -504,9 +550,9 @@ impl Array
     {
         #static if Reflection.hasDrop(T)
         {
-            for index in .count
+            for ref value in .toSlice()
             {
-                Swag.drop(.buffer + index)
+                Swag.drop(value)
             }
         }
 
@@ -518,15 +564,9 @@ impl Array
         where .buffer keeps value
         where drops T
     {
-        if not .count
+        for ref place in .toSlice()
         {
-            return
-        }
-
-        let buffer = unwrap .buffer
-        for i in .count
-        {
-            buffer[i] = value
+            deref place = value
         }
     }
 
@@ -537,6 +577,7 @@ impl Array
     mtd addOnce(value: #fwd T)
         where .buffer keeps value
         where ends .buffer
+        where drops T
     {
         if .contains(value)
         {
@@ -551,6 +592,7 @@ impl Array
         where Reflection.canCopy(T)
         where .buffer keeps value
         where ends .buffer
+        where drops T
     {
         if .contains(deref value)
         {
@@ -578,9 +620,9 @@ impl Array
             return
         }
 
-        .initNewSlots(.count, 1)
-        let buffer = unwrap .buffer
-        buffer[.count] = #nodrop #fwd value
+        let places = .slots()
+        Slice.initSlot(ref places[.count])
+        places[.count] = #nodrop #fwd value
         .count         += 1
     }
 
@@ -591,6 +633,7 @@ impl Array
         where Reflection.canCopy(T)
         where .buffer keeps value
         where ends .buffer
+        where drops T
     {
         if .count == .capacity
         {
@@ -600,16 +643,22 @@ impl Array
             return
         }
 
-        .initNewSlots(.count, 1)
-        .buffer![.count] = #nodrop deref value
-        .count += 1
+        let places = .slots()
+        Slice.initSlot(ref places[.count])
+        places[.count] = #nodrop deref value
+        .count         += 1
     }
 
+    // Returns the place after the last element, once there is room for it.
     private mtd appendSlot()->*T
+        where result from .buffer
+        where ends .buffer
+        where drops T
     {
         .grow(.count + 1)
-        .initNewSlots(.count, 1)
-        return ref .buffer![.count]
+        let place = ref .slots()[.count]
+        Slice.initSlot(place)
+        return place
     }
 
     // Appends `num` uninitialized elements and returns the address of the first one.
@@ -626,7 +675,7 @@ impl Array
 
         .grow(.count + num)
         .count += num
-        return unwrap .buffer + .count - num
+        return .toSlice()[.count - num to].buffer
     }
 
     // Appends `num` uninitialized elements and returns them.
@@ -656,9 +705,24 @@ impl Array
 
         .grow(.count + num)
         .count += num
-        let res = unwrap .buffer + .count - num
-        Swag.init(res, num)
-        return res
+        let added = .toSlice()[.count - num to].buffer
+        Swag.init(added, num)
+        return added
+    }
+
+    // Appends `num` elements, each one made by `make` from its index in the array.
+    //
+    // The room is made once, before the first call.
+    #[Swag.Inline]
+    mtd addEach(num: u64, make: func||(u64)->T)
+        where ends .buffer
+        where drops T
+    {
+        .grow(.count + num)
+        for num
+        {
+            .add(make(.count))
+        }
     }
 
     // Inserts `value` at `index`, shifting the following elements to the right.
@@ -688,6 +752,7 @@ impl Array
         where Reflection.canCopy(T)
         where .buffer keeps value
         where ends .buffer
+        where drops T
     {
         Debug.safetyBoundCheck(index <= .count, "index out of range")
         if index == .count
@@ -700,27 +765,30 @@ impl Array
     }
 
     // Shifts the elements from `index` to the right and returns the `num` slots opened before them.
-    private mtd openGap(index, num: u64)->[*] T
+    private mtd openGap(index, num: u64)->[..] T
+        where result from .buffer
+        where ends .buffer
+        where drops T
     {
-        let shiftCount = .count - index
-        .grow(.count + num)
-        .initNewSlots(.count, num)
+        let oldCount = .count
+        .grow(oldCount + num)
+        Slice.initSlots(.slots()[oldCount until oldCount + num])
         .count += num
-        let gap = unwrap .buffer + index
+        let values = .toSlice()
 
         #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
         {
-            for offset in reversed(shiftCount)
+            for from in reversed(oldCount - index)
             {
-                gap[num + offset] = #relocate gap[offset]
+                values[index + num + from] = #relocate values[index + from]
             }
         }
         else
         {
-            Memory.copyOverlapping(gap + num, gap, #sizeof(T) * shiftCount)
+            Slice.moveBytes(values, index + num, index, oldCount - index)
         }
 
-        return gap
+        return values[index until index + num]
     }
 
     // Returns whether `values` borrows from this array, whose storage any insertion can rewrite.
@@ -731,7 +799,9 @@ impl Array
             return false
         }
 
-        return values.buffer >= .buffer and values.buffer < .buffer + .count
+        let address = cast(u64, values!.buffer)
+        let start   = cast(u64, .buffer)
+        return address >= start and address < start + .count * #sizeof(T)
     }
 
     // Inserts copies of the elements of `values` at `index`, shifting the following elements to the right.
@@ -741,6 +811,7 @@ impl Array
         where Reflection.canCopy(T)
         where .buffer keeps values
         where ends .buffer
+        where drops T
     {
         let sourceCount = values.count
         if not sourceCount
@@ -756,19 +827,7 @@ impl Array
         }
 
         Debug.safetyBoundCheck(index <= .count, "index out of range")
-        let destination = .openGap(index, sourceCount)
-
-        #static if Reflection.hasPostCopy(T) or Reflection.hasDynamicStorage(T)
-        {
-            for idx in sourceCount
-            {
-                destination[idx] = #nodrop values[idx]
-            }
-        }
-        else
-        {
-            Memory.copy(destination, values.buffer, #sizeof(T) * sourceCount)
-        }
+        Slice.copyElements(.openGap(index, sourceCount), values)
     }
 
     // Moves the elements of `values` to `index`, shifting the following elements to the right.
@@ -777,6 +836,7 @@ impl Array
         where .buffer keeps values
         where ends .buffer
         where ends values
+        where drops T
     {
         let sourceCount = values.count
         if not sourceCount
@@ -803,7 +863,10 @@ impl Array
         }
         else
         {
-            Memory.copy(destination, values.buffer, #sizeof(T) * sourceCount)
+            #[Swag.Trusted("The gap has this count of places, and a value of 'T' has nothing to do when it moves")]
+            {
+                Memory.copy(destination.buffer, values.buffer, #sizeof(T) * sourceCount)
+            }
 
             // A bitwise move leaves the source holding the same resources: reset it so that its
             // own drop releases nothing.
@@ -836,26 +899,10 @@ impl Array
             return .add(copy.toSlice())
         }
 
-        .grow(.count + sourceCount)
         let oldCount = .count
+        .grow(oldCount + sourceCount)
+        Slice.copyElements(.slots()[oldCount until oldCount + sourceCount], unwrap values)
         .count += sourceCount
-        .initNewSlots(oldCount, sourceCount)
-        let buffer = unwrap .buffer
-
-        #static if Reflection.hasPostCopy(T) or Reflection.hasDynamicStorage(T)
-        {
-            let vals    = unwrap values
-            var destPtr = buffer + oldCount
-            for index in sourceCount
-            {
-                deref destPtr = #nodrop vals[index]
-                destPtr       += 1
-            }
-        }
-        else
-        {
-            Memory.copy(buffer + oldCount, values!.buffer, sourceCount * #sizeof(T))
-        }
     }
 
     // Appends the integer `value` to a byte array in little-endian byte order.
@@ -886,7 +933,7 @@ impl Array
 
         Debug.safetyBoundCheck(idx0 < .count, "index out of range")
         Debug.safetyBoundCheck(idx1 < .count, "index out of range")
-        swap(unwrap (.buffer + idx0), unwrap (.buffer + idx1))
+        swap(ref .toSlice()[idx0], ref .toSlice()[idx1])
     }
 
     // Removes `num` elements starting at `index`, shifting the following elements to the left.
@@ -895,6 +942,7 @@ impl Array
     #[Inline]
     mtd remove(index, num: u64)
         where ends .buffer
+        where drops T
     {
         .removeAtOrdered(index, num)
     }
@@ -904,6 +952,7 @@ impl Array
     // The order of the remaining elements is not preserved. Does nothing when `value` is absent.
     mtd remove!{V}(value: V)
         where ends .buffer
+        where drops T
     {
         let idx = Slice.findLinear(.toSlice(), value)
         if idx == Swag.U64.Max
@@ -922,16 +971,12 @@ impl Array
         where drops T
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
+        let values = .toSlice()
         .count -= 1
-        if index == .count
+        Swag.drop(ref values[index])
+        if index != .count
         {
-            Swag.drop(.buffer + .count)
-        }
-        else
-        {
-            Swag.drop(.buffer + index)
-            let buffer = unwrap .buffer
-            buffer[index] = #relocate buffer[.count]
+            values[index] = #relocate values[.count]
         }
     }
 
@@ -948,11 +993,12 @@ impl Array
         }
 
         Debug.safetyBoundCheck(isRangeInBounds(.count, index, numValues), "index out of range")
+        let values = .toSlice()
         .count -= numValues
 
         #static if Reflection.hasDrop(T)
         {
-            Swag.drop(.buffer + index, numValues)
+            Swag.drop(values[index until index + numValues].buffer, numValues)
         }
 
         if index >= .count
@@ -962,17 +1008,14 @@ impl Array
 
         #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
         {
-            let buffer = unwrap .buffer
             for idx in index until .count
             {
-                buffer[idx] = #relocate buffer[idx + numValues]
+                values[idx] = #relocate values[idx + numValues]
             }
         }
         else
         {
-            Memory.copyOverlapping(unwrap .buffer + index,
-                                   .buffer + index + numValues,
-                                   #sizeof(T) * (.count - index))
+            Slice.moveBytes(values, index, index + numValues, .count - index)
         }
     }
 
@@ -981,6 +1024,7 @@ impl Array
     // Does nothing when `value` is absent.
     mtd removeOrdered!{V}(value: V)
         where ends .buffer
+        where drops T
     {
         let idx = Slice.findLinear(.toSlice(), value)
         if idx == Swag.U64.Max
@@ -1029,7 +1073,7 @@ impl Array
     mtd const front()->T
     {
         Swag.assert(.count > 0, "array is empty")
-        let result: #returntype = .buffer![0]
+        let result: #returntype = .toSlice()[0]
         return result
     }
 
@@ -1039,7 +1083,7 @@ impl Array
     mtd frontPtr()->*T
     {
         Swag.assert(.count > 0, "array is empty")
-        return unwrap .buffer
+        return ref .toSlice()[0]
     }
 
     // Borrows the first element for reading without copying it.
@@ -1058,7 +1102,7 @@ impl Array
     mtd const back()->T
     {
         Swag.assert(.count > 0, "array is empty")
-        let result: #returntype = .buffer![.count - 1]
+        let result: #returntype = .toSlice()[.count - 1]
         return result
     }
 
@@ -1068,7 +1112,7 @@ impl Array
     mtd backPtr()->*T
     {
         Swag.assert(.count > 0, "array is empty")
-        return unwrap .buffer + .count - 1
+        return ref .toSlice()[.count - 1]
     }
 
     // Borrows the last element for reading without copying it.
@@ -1090,7 +1134,7 @@ impl Array
     {
         Swag.assert(.count > 0, "array is empty")
         var result: #returntype
-        result = #relocate .buffer![.count - 1]
+        result = #relocate .toSlice()[.count - 1]
         .count -= 1
         return result
     }
@@ -1103,8 +1147,9 @@ impl Array
         where drops T
     {
         Swag.assert(.count > 0, "array is empty")
-        Swag.drop(.buffer + .count - 1)
+        let last = ref .toSlice()[.count - 1]
         .count -= 1
+        Swag.drop(last)
     }
 }
 
@@ -1114,18 +1159,14 @@ impl StrConv.IConvert for Array
         where ends buf.firstBucket
     {
         buf.addBytes("[")
-        if .count
+        for ref value, i in .toSlice()
         {
-            let buffer = unwrap .buffer
-            for i in .count
+            if i
             {
-                if i
-                {
-                    buf.addBytes(", ")
-                }
-
-                StrConv.convert!{T}(buf, buffer[i], convFmt, strFormat)
+                buf.addBytes(", ")
             }
+
+            StrConv.convert!{T}(buf, deref value, convFmt, strFormat)
         }
 
         buf.addBytes("]")

@@ -36,6 +36,10 @@ private func bitWordCount(bitCount: u64)->u64
     return ((bitCount - 1) >> BitWordShift) + 1
 }
 
+// Loads the vector of words that starts at `index`.
+#[Inline]
+private func vectorAt(words: [..] const u32, index: u64)->Simd.U32x4 => Slice.loadAt!{Simd.U32x4}(words, index)
+
 #[Inline]
 private func maskForBit(index: u64)->u32 => 1_u32 << cast(u32, index & BitIndexMask)
 
@@ -43,12 +47,39 @@ private impl BitArray
 {
     mtd const wordCount()->u64 => bitWordCount(.count)
 
-    mtd dataPtr()->[*] u32 => unwrap .buffer
+    // Returns the words that hold the bits.
+    #[Inline]
+    mtd words()->[..] u32
+        where result from .buffer => .slots()[until .wordCount()]
 
-    mtd const constDataPtr()->[*] const u32 => cast([*] const u32, unwrap .buffer)
+    #[Inline]
+    mtd const words()->[..] const u32
+        where result from .buffer => .slots()[until .wordCount()]
+
+    // Returns all the words of the storage, which can be more than the bits need.
+    #[Inline]
+    mtd slots()->[..] u32
+        where result from .buffer
+    {
+        #[Swag.Trusted("The two fields are private, and only 'realloc', 'release' and 'opPostCopy' write them, both each time")]
+        {
+            return Swag.makeSlice(.buffer, .capacityBytes / #sizeof(u32))
+        }
+    }
+
+    #[Inline]
+    mtd const slots()->[..] const u32
+        where result from .buffer
+    {
+        #[Swag.Trusted("The two fields are private, and only 'realloc', 'release' and 'opPostCopy' write them, both each time")]
+        {
+            return Swag.makeSlice(cast(maybe [*] const u32, .buffer), .capacityBytes / #sizeof(u32))
+        }
+    }
 
     // Releases the storage and leaves the array empty; does nothing when nothing is allocated.
     mtd release()
+        where ends .buffer
     {
         if not .buffer
         {
@@ -63,6 +94,7 @@ private impl BitArray
 
     // Reallocates the storage to `newCapacityBytes` bytes.
     mtd realloc(newCapacityBytes: u64)
+        where ends .buffer
     {
         if not .allocator
         {
@@ -83,7 +115,7 @@ private impl BitArray
 
         let lastWord = .wordCount() - 1
         let mask     = (1_u32 << cast(u32, usedBits)) - 1
-        .dataPtr()[lastWord] &= mask
+        .words()[lastWord] &= mask
     }
 }
 
@@ -100,11 +132,10 @@ public impl BitArray
             return 0
         }
 
-        let buffer = .constDataPtr()
         var result = 0_u64
-        for index in .wordCount()
+        for word in .words()
         {
-            result += Math.countOnes(buffer[index])
+            result += Math.countOnes(word)
         }
 
         return result
@@ -112,25 +143,35 @@ public impl BitArray
 
     // Releases the storage.
     mtd opDrop()
+        where ends .buffer
         where never writes
     {
-        .release()
+        if .buffer
+        {
+            Memory.free(.buffer, .capacityBytes, .allocator)
+        }
     }
 
     // Gives a copied array its own storage holding the same bits.
     mtd opPostCopy()
+        where ends .buffer
     {
-        if let sourceBuffer = .buffer
+        if .buffer
         {
+            let source    = .slots()
             let bitCount  = .count
             let byteCount = .capacityBytes
             .buffer        = null
             .count         = 0
             .capacityBytes = 0
 
-            .realloc(byteCount)
+            #[Swag.Trusted("The words belong to the array that was copied, and this one has no storage yet that 'realloc' could end")]
+            {
+                .realloc(byteCount)
+                Slice.copy(.slots(), source)
+            }
+
             .count = bitCount
-            Memory.copy(.dataPtr(), sourceBuffer, byteCount)
         }
     }
 
@@ -167,18 +208,16 @@ public impl BitArray
             return true
         }
 
-        let buffer      = .constDataPtr()
-        let otherBuffer = other.constDataPtr()
-        let wordCount   = .wordCount()
-        var offset      = 0_u64
+        let left      = .words()
+        let right     = other.words()
+        let wordCount = left.count
+        var offset    = 0_u64
         while wordCount - offset >= 4 * WordsPerVector
         {
-            let left  = buffer + offset
-            let right = otherBuffer + offset
-            if not Simd.allTrue(Simd.load(left) == Simd.load(right)) or
-               not Simd.allTrue(Simd.load(left + WordsPerVector) == Simd.load(right + WordsPerVector)) or
-               not Simd.allTrue(Simd.load(left + 2 * WordsPerVector) == Simd.load(right + 2 * WordsPerVector)) or
-               not Simd.allTrue(Simd.load(left + 3 * WordsPerVector) == Simd.load(right + 3 * WordsPerVector))
+            if not Simd.allTrue(vectorAt(left, offset) == vectorAt(right, offset)) or
+               not Simd.allTrue(vectorAt(left, offset + WordsPerVector) == vectorAt(right, offset + WordsPerVector)) or
+               not Simd.allTrue(vectorAt(left, offset + 2 * WordsPerVector) == vectorAt(right, offset + 2 * WordsPerVector)) or
+               not Simd.allTrue(vectorAt(left, offset + 3 * WordsPerVector) == vectorAt(right, offset + 3 * WordsPerVector))
             {
                 return false
             }
@@ -188,7 +227,7 @@ public impl BitArray
 
         while wordCount - offset >= WordsPerVector
         {
-            if not Simd.allTrue(Simd.load(buffer + offset) == Simd.load(otherBuffer + offset))
+            if not Simd.allTrue(vectorAt(left, offset) == vectorAt(right, offset))
             {
                 return false
             }
@@ -198,7 +237,7 @@ public impl BitArray
 
         while offset < wordCount
         {
-            if buffer[offset] != otherBuffer[offset]
+            if left[offset] != right[offset]
             {
                 return false
             }
@@ -223,7 +262,7 @@ public impl BitArray
 
         let totalWords = .wordCount()
         var countBits  = 0_u64
-        let buffer     = unwrap .buffer
+        let words      = .words()
 
         scope(Up)
         for idx in totalWords
@@ -234,7 +273,7 @@ public impl BitArray
                 scope(Down)
                 {
                     #inject(stmt,
-                            item = cast(bool, (buffer[idx] & (1_u32 << cast(u32, bitIndex)))),
+                            item = cast(bool, (words[idx] & (1_u32 << cast(u32, bitIndex)))),
                             index = countBits,
                             break = break to Up,
                             continue = break to Down)
@@ -265,7 +304,7 @@ public impl BitArray
         }
 
         .count = bitCount
-        Memory.set(.dataPtr(), initialValue ? 0xFF : 0x00, .capacityBytes)
+        Slice.fill(.slots(), initialValue ? Swag.U32.Max : 0_u32)
         .clearUnusedBits()
     }
 
@@ -277,7 +316,7 @@ public impl BitArray
             return
         }
 
-        Memory.set(.dataPtr(), value ? 0xFF : 0x00, .capacityBytes)
+        Slice.fill(.slots(), value ? Swag.U32.Max : 0_u32)
         .clearUnusedBits()
     }
 
@@ -287,14 +326,14 @@ public impl BitArray
         Swag.assert(index < .count)
         let wordIndex = index >> BitWordShift
         let mask      = maskForBit(index)
-        let buffer    = .dataPtr()
+        let words     = .words()
         if value
         {
-            buffer[wordIndex] |= mask
+            words[wordIndex] |= mask
         }
         else
         {
-            buffer[wordIndex] &= ~mask
+            words[wordIndex] &= ~mask
         }
     }
 
@@ -304,7 +343,7 @@ public impl BitArray
         Swag.assert(index < .count)
         let wordIndex = index >> BitWordShift
         let mask      = maskForBit(index)
-        return cast(bool, (.constDataPtr()[wordIndex] & mask))
+        return cast(bool, (.words()[wordIndex] & mask))
     }
 
     // Inverts the bit at `index`.
@@ -313,8 +352,8 @@ public impl BitArray
         Swag.assert(index < .count)
         let wordIndex = index >> BitWordShift
         let mask      = maskForBit(index)
-        let buffer    = .dataPtr()
-        buffer[wordIndex] ^= mask
+        let words     = .words()
+        words[wordIndex] ^= mask
     }
 
     // Inverts every bit.
@@ -325,19 +364,18 @@ public impl BitArray
             return
         }
 
-        let buffer = .dataPtr()
-        let words  = .wordCount()
-        var index  = 0_u64
-        while words - index >= WordsPerVector
+        let words = .words()
+        var index = 0_u64
+        while words.count - index >= WordsPerVector
         {
-            Simd.store(buffer + index, ~Simd.load(buffer + index))
+            Slice.storeAt(words, index, ~vectorAt(words, index))
             index += WordsPerVector
         }
 
-        while index < words
+        while index < words.count
         {
-            buffer[index] = ~buffer[index]
-            index         += 1
+            words[index] = ~words[index]
+            index        += 1
         }
 
         .clearUnusedBits()
@@ -354,20 +392,19 @@ public impl BitArray
             return
         }
 
-        let buffer      = .dataPtr()
-        let otherBuffer = other.constDataPtr()
-        let words       = .wordCount()
-        var index       = 0_u64
-        while words - index >= WordsPerVector
+        let words      = .words()
+        let otherWords = other.words()
+        var index      = 0_u64
+        while words.count - index >= WordsPerVector
         {
-            Simd.store(buffer + index, Simd.load(buffer + index) & Simd.load(otherBuffer + index))
+            Slice.storeAt(words, index, vectorAt(words, index) & vectorAt(otherWords, index))
             index += WordsPerVector
         }
 
-        while index < words
+        while index < words.count
         {
-            buffer[index] &= otherBuffer[index]
-            index         += 1
+            words[index] &= otherWords[index]
+            index        += 1
         }
 
         .clearUnusedBits()
@@ -384,20 +421,19 @@ public impl BitArray
             return
         }
 
-        let buffer      = .dataPtr()
-        let otherBuffer = other.constDataPtr()
-        let words       = .wordCount()
-        var index       = 0_u64
-        while words - index >= WordsPerVector
+        let words      = .words()
+        let otherWords = other.words()
+        var index      = 0_u64
+        while words.count - index >= WordsPerVector
         {
-            Simd.store(buffer + index, Simd.load(buffer + index) | Simd.load(otherBuffer + index))
+            Slice.storeAt(words, index, vectorAt(words, index) | vectorAt(otherWords, index))
             index += WordsPerVector
         }
 
-        while index < words
+        while index < words.count
         {
-            buffer[index] |= otherBuffer[index]
-            index         += 1
+            words[index] |= otherWords[index]
+            index        += 1
         }
 
         .clearUnusedBits()
@@ -414,20 +450,19 @@ public impl BitArray
             return
         }
 
-        let buffer      = .dataPtr()
-        let otherBuffer = other.constDataPtr()
-        let words       = .wordCount()
-        var index       = 0_u64
-        while words - index >= WordsPerVector
+        let words      = .words()
+        let otherWords = other.words()
+        var index      = 0_u64
+        while words.count - index >= WordsPerVector
         {
-            Simd.store(buffer + index, Simd.load(buffer + index) ^ Simd.load(otherBuffer + index))
+            Slice.storeAt(words, index, vectorAt(words, index) ^ vectorAt(otherWords, index))
             index += WordsPerVector
         }
 
-        while index < words
+        while index < words.count
         {
-            buffer[index] ^= otherBuffer[index]
-            index         += 1
+            words[index] ^= otherWords[index]
+            index        += 1
         }
 
         .clearUnusedBits()

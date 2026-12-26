@@ -1941,7 +1941,7 @@ struct OlderScene
     defer host.shutdown()
     setTreeDrives(workspace.primary, root, [outer, root])
     let tree = openTree(ref host, workspace.primary, work)
-    Swag.require(not treeFolder(tree, outer)!.expanded and treeFolder(tree, root)!.expanded)
+    Swag.require(not treeFolder(tree, outer)!.expanded and treeFolder(tree, root)!.expanded, Format.toString("outer expanded % root expanded % pending %", treeFolder(tree, outer)!.expanded, treeFolder(tree, root)!.expanded, tree.hasPendingWork()))
 }
 
 // The tree lists the files of a branch after its folders. A pane listing folders makes it hide them

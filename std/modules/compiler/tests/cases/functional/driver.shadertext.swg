@@ -308,3 +308,68 @@ private const Variants = """
         Swag.require(countOf(made, FAdd) == (key == 2 ? 1 : 0))
     }
 }
+
+// The words of the reference shaders for each version of the code of shaders, the last one at the end.
+//
+// A change that fails this test gives other words to the shaders of the programs, whose caches would keep the old ones.
+// Raise `Driver.ShaderVersion`, then add the entry that the message gives.
+private const Versions: [1] ShaderWords = [{2, 14432053884712658998}]
+
+private struct ShaderWords
+{
+    version: u32
+    hash:    u64     // Of the words of the shaders
+}
+
+// Stages of Prism, in texts that are kept as they were: they do not follow its sources, so that only the compiler changes
+// their words. Their arguments choose variants that use every feature between them.
+#test
+{
+    struct Stage
+    {
+        name:      string
+        arguments: [2] u64
+    }
+
+    const Shadow: [..] const u8 = #include("../../fixtures/shaders/traceshadow.txt")
+    const Opaque: [..] const u8 = #include("../../fixtures/shaders/shadeopaque.txt")
+    const Stages: [8] Stage     = [
+        {"traceShadow", [5, 0]},
+        {"traceShadow", [4, 0]},
+        {"shadeOpaque", [427884548, 1089]},
+        {"shadeOpaque", [17592186044416, 2129]},
+        {"shadeOpaque", [577023736616583168, 65]},
+        {"shadeOpaque", [578167248036823055, 1345]},
+        {"shadeBlended", [8598323200, 7234]},
+        {"captureSurface", [1153484463150202880, 7368]}]
+
+    var texts: [2] Driver.ShaderText
+    for bytes, i in [Shadow, Opaque]
+    {
+        var source = String.from(cast(string, bytes))
+        source.replace("\r\n", "\n")
+        var pieces: Array!{Driver.ShaderPiece}
+        for part in Tokenize.split(source, "//@file ") where part.count != 0
+        {
+            let lineEnd = Utf8.indexOf(part, "\n")
+            pieces.add({part[until lineEnd], part[lineEnd + 1 until part.count]})
+        }
+
+        texts[i].load(pieces.toSlice())
+    }
+
+    var hashes: [Stages.count] u64
+    Driver.forEachIndex(Stages.count, 4, func|ref texts, ref hashes|(i: u64)
+    {
+        let stage  = Stages[i]
+        let shader = i < 2 ? texts[0].compile(stage.name, stage.arguments[until 1]) : texts[1].compile(stage.name, stage.arguments)
+        Swag.require(shader.failure.isEmpty(), shader.failure.toString())
+        hashes[i] = Hash.xxHash64(Slice.asBytes(shader.words.toSlice()))
+    })
+
+    let hash = Hash.xxHash64(Slice.asBytes!{u64}(hashes))
+    let last = Versions[Versions.count - 1]
+    Swag.require(
+        last.version == Driver.ShaderVersion and last.hash == hash,
+        Format.toString("the words of the shaders are not those of the version %: raise 'ShaderVersion' of 'driver/shadertext.swg', and add '{%, %}' to 'Versions'", last.version, last.version + 1, hash))
+}

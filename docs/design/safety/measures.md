@@ -278,6 +278,7 @@ the second judgment would take the regions that each call can reach, which the f
 | 2026-12-26 | Memory: what a global keeps, and what a new object shows | 6,756, 6,761 | 22,813, 22,834 | 22,544, 22,537 | 73,527, 73,774 |
 | 2026-12-26 | Memory: the address of a variable, objects given to a call, results that name numbers | 6,761, 6,792 | 22,834, 22,870 | 22,537, 22,556 | 73,774, 74,077 |
 | 2026-12-26 | Memory: objects that a call can find once they are stored, bytes behind two private calls, and `keeps` of a variable of the program | 3,754, 3,759 | 11,752, 11,873 | 12,456, 12,465 | 38,877, 39,141 |
+| 2026-12-26 | Memory: a stored closure captures only what outlives it | 3,933, 3,940 | 13,565, 13,600 | 12,133, 12,141 | 53,817, 53,912 |
 
 A structure with an `opDrop` is a view when one of its fields borrows (`isView` in `signature.swg`), and the clause `apart from` is read. Same
 compiler on both sides, before the clause: `core` 6,798 to 6,801 million instructions, the compiler 23,129 to 23,137, `swagvault` 22,820 to 22,827,

@@ -63,6 +63,33 @@ struct CodeSearch
     loops:     Array!{u32}     // By instruction: the end of the loops that it is in, or 0
 }
 
+// Tells that what a value owned goes to another one, with its closures.
+struct ClosureList
+{
+    into: u32
+    from: u32
+}
+
+// Tells that a closure goes where the types do not say that something is shown.
+struct HiddenCode
+{
+    at:    u32
+    place: MemoryPlace     // Where it comes from
+    goal:  MemoryPlace     // Where it goes, when this is known
+    isAny: bool            // Any place is meant, and it matters only when others can reach it
+}
+
+// Returns whether addresses are the ones of a value that has a closure.
+func hasClosureWord(words: [..] const AddressWord)->bool
+{
+    for word in words where word.use == .View and word.type == Native.Invalid
+    {
+        return true
+    }
+
+    return false
+}
+
 impl MemoryChecker
 {
     // Lists the closures that a part of a region has, or leads to.

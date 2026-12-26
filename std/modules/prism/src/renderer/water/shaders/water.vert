@@ -6,8 +6,8 @@ layout(location = 4) out float waterSurf;
 
 void main()
 {
-    const int Cells = 32;
-    const int Half = Cells / 2;
+    int Cells = int(water.gridCells);
+    int Half = Cells / 2;
     ivec2 grid = ivec2(gl_VertexIndex % (Cells + 1), gl_VertexIndex / (Cells + 1)) - Half;
     uint level = water.firstLevel + uint(gl_InstanceIndex);
     float spacing = body.origin.w * float(1u << level);
@@ -36,6 +36,9 @@ void main()
         shoal = smoothstep(-0.15, 0.55, depth) * (1.0 + 0.45 * shoreWeight);
     }
 
+    vec2 simulationUV = (p + body.origin.xz - body.shallowDomain.xy) * body.shallowDomain.zw;
+    float simulated = water.simulation != 0u ? shallowWeight(simulationUV) : 0.0;
+    float analyticWeight = 1.0 - simulated;
     vec3 displaced = vec3(p.x, 0.0, p.y);
     vec3 dx = vec3(1.0, 0.0, 0.0);
     vec3 dz = vec3(0.0, 0.0, 1.0);
@@ -46,14 +49,14 @@ void main()
     float pixel = body.origin.w > 0.0 ? max(body.origin.w, radius / 8.0) : spacing;
     bool spectral = water.displacement.x != 0u;
     float spectralCompression = 0.0;
-    if (spectral)
+    if (spectral && analyticWeight > 0.0)
     {
         vec2 coordinate = p + body.origin.xz;
         for (int band = 0; band < 3; ++band)
         {
             float domain = body.cascadeLengths[band];
             float spacing = domain / 64.0;
-            float weight = (1.0 - shoreWeight) * (1.0 - smoothstep(0.055, 0.13, pixel / domain));
+            float weight = analyticWeight * (1.0 - shoreWeight) * (1.0 - smoothstep(0.055, 0.13, pixel / domain));
             if (weight <= 0.0)
                 continue;
 
@@ -69,7 +72,7 @@ void main()
         }
     }
 
-    float analytic = spectral ? shoreWeight : 1.0;
+    float analytic = (spectral ? shoreWeight : 1.0) * analyticWeight;
     for (int i = 0; i != 6 && analytic > 0.0; ++i)
     {
         vec4 wave = body.waves[i];
@@ -90,7 +93,7 @@ void main()
     }
 
     waterSurf = 0.0;
-    if (body.shore.w > 0.0 && shoreWeight > 0.0)
+    if (body.shore.w > 0.0 && shoreWeight > 0.0 && analyticWeight > 0.0)
     {
         float phase = shorePhase(p);
         float depth = shoreDepth(p);
@@ -100,7 +103,7 @@ void main()
         float resolved = 1.0 - smoothstep(1.0, 2.9, pixel * phaseSlope);
         float potential = body.flow.w * (0.74 + 0.26 * shoreWeight);
         float surge = min(potential, 0.14 + max(depth, 0.0) * 0.39) * shoreWeight
-                    * smoothstep(-0.15, 0.12, depth) * resolved;
+                    * smoothstep(-0.15, 0.12, depth) * resolved * analyticWeight;
         vec3 packet = surfWavelet(along, phase);
         displaced.y += surge * packet.x;
         vec2 slope = surge * packet.y * (phaseSlope * body.shore.xy + 0.10 * lateralAxis);
@@ -110,6 +113,18 @@ void main()
         float breaking = smoothstep(0.14, 0.49, potential / max(depth, 0.12));
         float wet = smoothstep(-0.10, 0.13, depth + surge * packet.x);
         waterSurf = packet.z * breaking * wet * resolved * (1.0 - smoothstep(0.45, 2.9, depth));
+    }
+
+    if (simulated > 0.0)
+    {
+        vec4 field = shallowState(simulationUV);
+        vec2 texel = body.shallowTexel.xy;
+        float east = shallowState(simulationUV + vec2(texel.x, 0.0)).x;
+        float north = shallowState(simulationUV + vec2(0.0, texel.y)).x;
+        vec2 slope = clamp((vec2(east, north) - field.x) * body.shallowDomain.zw / texel, vec2(-2.0), vec2(2.0));
+        displaced.y += (field.x - body.origin.y) * simulated;
+        dx.y += slope.x * simulated;
+        dz.y += slope.y * simulated;
     }
 
     waterPosition = displaced + body.origin.xyz;

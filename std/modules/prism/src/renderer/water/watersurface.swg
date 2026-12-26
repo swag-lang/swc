@@ -48,6 +48,7 @@ struct WaterSurface
         roughness:          f32     = 0.072                     // Perceptual surface roughness in [0, 1].
         foam:               f32     = 1                         // Coverage multiplier for bubbles, crest foam and swash, nonnegative.
         reflectionDistance: f32     = 32                        // Maximum screen reflection distance, in meters, zero for environment only.
+        simulation:         ShallowWaterFrame                   // Borrowed simulated height, wet depth and foam on the renderer's device.
         shore:              WaterShore                          // Bathymetric slope and swash of an optional straight beach.
     }
 }

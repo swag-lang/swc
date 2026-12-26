@@ -15,6 +15,7 @@ enum TraceMode: u32
     Rigid   = 0x40      // Rays ignore the placements that a pose moves: a light that several frames keep would leave their ghosts.
     Sheets  = 0x80      // Rays to a light go through the diffuse sheets, and remember the nearest.
     Plain   = 0x100     // No material changes how the rays go.
+    Behind  = 0x200     // The nearest surface of a ray is behind the blended ones. They still stop the light.
 }
 
 // A ray that goes on past this cosine between its surface and a face takes the face for that surface.
@@ -191,6 +192,11 @@ impl Tracer
     // product of the uncovered fractions along the ray.
     private mtd isUncovered!{IsAny: bool}(ray: *const TraceRay, info, primitive: U32x4, flags: u32, triangle: U32x4, weights: F32x2)->bool
     {
+        if (Mode & .Behind) != .None and not IsAny and (flags & MaterialBlended) != 0
+        {
+            return true
+        }
+
         let coverage = .scene.coverage(primitive.z, primitive.w, flags, triangle.xyz, weights)
         if (flags & MaterialMasked) != 0
         {

@@ -189,7 +189,7 @@ private func countCells(bytes: [..] const u8)->CellCount
         let stage     = ScreenSpaceLighting.gatherStage(false, hasTop, inputs.traced.renderer.rayScene.traceMaterials)
         let widest    = ScreenSpaceLighting.gatherShaders(false, false, hasTop)
         var images: [2] Array!{u8}
-        Swag.require(stage.text != widest.compute)
+        Swag.require(stage.text != widest.compute.text)
         for i in 2
         {
             var trial: StageTrial

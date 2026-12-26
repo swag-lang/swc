@@ -23,7 +23,7 @@ using Core
 // The text of a stage only differs by its arguments, so that a pipeline of each variant has its own code in the caches.
 #test
 {
-    let widest = TracedReflections.traceShaders(true).compute
+    let widest = TracedReflections.traceShaders(true).compute.text
     let panes  = TracedReflections.traceStage(true, .Panes)
     let cutout = TracedReflections.traceStage(true, .Cutout)
     let plain  = TracedReflections.traceStage(true, .Plain)

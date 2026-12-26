@@ -2063,7 +2063,7 @@ internal impl HtmlView
     // clipboard, with the same shortcuts the keyboard already binds.
     mtd showContextMenu(surfacePos: Math.Point)
         where ends any SurfaceWnd.children
-        where ends any Wnd
+        where ends any Wnd.children
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         menu.addItem(strings().edit_Copy, CtxCopy, shortcut: "Ctrl C", disabled: not .hasSelection())

@@ -758,6 +758,27 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     }
 }
 
+// A light that contributes on only one channel must still cast a shadow.
+// Keep the green emitter faint enough to catch thresholds on the response.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let lights: [1] Light = [Light{kind: .Rect, color: {0, 1, 0}, intensity: 0.1, width: 0.5, height: 0.5}]
+    let places: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 1.3, 0}, {0, 0, 0}, {0, 0, 1}).inverted()]
+    let scene = litGround(lights, places, occluder: true)
+    let camera = overhead({1, 0, 0})
+    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let lit    = expect renderLinear(gpu, ref scene, camera, shadows: false)
+    let shaded = expect renderLinear(gpu, ref scene, camera, maps: ShadowSettings{softShadows: false})
+    let (x, y) = pixelOf(viewProjection, {0.9, 0, 0}, LitSize)
+    let green = lit.pixelColor(x, y)
+    Swag.require(green.r == 0 and green.b == 0 and green.g > 0)
+    Swag.require(shaded.pixelColor(x, y).g == 0)
+}
+
 // Measures the shadow edge of a long roof across the boundaries of the sun's cascades. The roof,
 // one meter above a ground of 240 meters, spans X from -3 to -1 along the view; a sun at 45
 // degrees along +X casts its edge on the ground at X = 0, a line along the view that the cascades

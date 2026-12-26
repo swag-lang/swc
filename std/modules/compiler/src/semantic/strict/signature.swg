@@ -37,6 +37,7 @@ struct StrictFact
     isView: bool            // The result only shows what the place does, and not the place
     isMade: bool            // It is behind an object that the function made
     isBehind: bool          // `Keeps` is about the objects that the place shows, and not about the place
+    isFar: bool             // No clause can say what `Keeps` keeps: it is further than what a name leads to
 }
 
 // Tells where a variable of the module is in its data.
@@ -83,6 +84,9 @@ func tellsSame(left, right: *const StrictSignature)->bool
         let other = ref right.found[i]
         if fact.kind != other.kind or
            fact.isView != other.isView or
+           fact.isMade != other.isMade or
+           fact.isBehind != other.isBehind or
+           fact.isFar != other.isFar or
            not samePlace(ref fact.place, ref other.place) or
            not samePlace(ref fact.source, ref other.source)
         {

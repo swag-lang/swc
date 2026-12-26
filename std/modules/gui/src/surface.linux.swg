@@ -26,7 +26,7 @@ internal struct NativeSurface
 }
 
 internal func postLinuxSurfaceCommand(surface: *Surface, kind: SysCommandEvent.Kind)
-    where ends any Surface
+    where ends any Application.postedEvents
 {
     if surface.wnd.isPendingDestroy
     {
@@ -554,28 +554,28 @@ impl Surface
 
     // Requests closure through the surface's ordinary deferred close command.
     mtd requestClose()
-        where ends any Surface
+        where ends any Application.postedEvents
     {
         postLinuxSurfaceCommand(me, .Close)
     }
 
     // Requests minimization through the surface's ordinary system-command route.
     mtd requestMinimize()
-        where ends any Surface
+        where ends any Application.postedEvents
     {
         postLinuxSurfaceCommand(me, .Minimize)
     }
 
     // Requests maximization through the surface's ordinary system-command route.
     mtd requestMaximize()
-        where ends any Surface
+        where ends any Application.postedEvents
     {
         postLinuxSurfaceCommand(me, .Maximize)
     }
 
     // Requests restoration through the surface's ordinary system-command route.
     mtd requestRestore()
-        where ends any Surface
+        where ends any Application.postedEvents
     {
         postLinuxSurfaceCommand(me, .Restore)
     }

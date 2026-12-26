@@ -10831,6 +10831,7 @@ private impl Drawing
 // Missing, nonpositive, or unrepresentable natural dimensions fail. Child elements and their
 // resources are deliberately not validated; use [[Pixel.Svg.Drawing.parse]] to prepare the complete drawing.
 func parseImageSize(text: string)->Vector2 fail
+    where ends any LinePath.elements
     where ends any LinePath.polygon.points
 {
     var drawing: Drawing
@@ -10938,6 +10939,7 @@ impl Drawing
     // `options` confines external image references and selects the typefaces for text;
     // see [[Pixel.Svg.ParseOptions]]. Unknown elements and attributes are ignored.
     func parse(text: string, options: ParseOptions = {})->Drawing fail
+        where ends any LinePath.elements
         where ends any LinePath.polygon.points =>
         try parseDrawing(text, options, func(parser: *Parser, href: string)->u64 fail => try parser.loadRaster(href))
 
@@ -10946,12 +10948,14 @@ impl Drawing
     // Uses the same geometry and paint rules as [[Pixel.Svg.Drawing.parse]]. A visible raster
     // image reference fails without loading it. Use this for vector assets such as icon sheets.
     func parseVector(text: string, options: ParseOptions = {})->Drawing fail
+        where ends any LinePath.elements
         where ends any LinePath.polygon.points =>
         try parseDrawing(text, options, null)
 
     // Parses the drawing with raster references resolved exclusively by the given caller.
     // Repeated references to the same authored href reuse its image.
     func parseWithRasterResolver(text: string, resolver: RasterResolver, options: ParseOptions = {})->Drawing fail
+        where ends any LinePath.elements
         where ends any LinePath.polygon.points =>
         try parseDrawing(text, options, func(parser: *Parser, href: string)->u64 fail => try parser.loadResolvedRaster(href), resolver)
 

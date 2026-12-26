@@ -108,6 +108,7 @@ impl TaskChecker
         .origins.read(function.code, function.info, function.effects.testCalls())
         .readLoans(function.effects, function.signatures)
         .walk()
+        .requireReadOnly()
         if function.effects.isTurn(function.index)
         {
             .turns.check(function, ref .loans, findings)
@@ -224,6 +225,35 @@ private impl TaskChecker
     {
         let function = unwrap .function
         addFinding(unwrap .findings, function, id, positionShown(function, at, function.code.code[at].position), args)
+    }
+
+    // Checks the closures given to a source that is not strict and that says `lends` of them, as `Wavefront.run` of `core`.
+    //
+    // Several tasks can run them at the same time, and no clause says it yet. A strict function cannot do it. So such a closure
+    // writes nothing that it captured, unless somebody read the call.
+    mtd requireReadOnly()
+    {
+        let function = unwrap .function
+        let program  = function.program
+        for ref inst, i in function.code.code where inst.op == .Call
+        {
+            let callee = program.owners[inst.a]
+            let info   = ref program.functions[callee]
+            for ref lend in function.effects.lendsOf(callee) where not program.units[info.unit].isStrict
+            {
+                if not isClosureParam(program, program.params[info.firstParam + lend.param].type)
+                {
+                    continue
+                }
+
+                let place = .origins.places.placeOf(.origins.places.argumentOf(inst, argumentOf(program, info, lend.param)))
+                let body  = function.effects.closureAt(program, ref .origins.places, place)
+                if body == NoValue or function.effects.canWriteAt(body, 0, Swag.U64.Max)
+                {
+                    .report(.StrictErrUntrustedOperation, cast(u32, i), {"func", nameOfCallee(program, callee)})
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------------------------------------

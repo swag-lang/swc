@@ -560,10 +560,21 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   tile (`threads.tiles.swg`). The same variable is named in both branches, and a pointer that can lead to several variables is followed now.
 - Evidence: the first argument of a call that returns a structure is the place of the result. `Task.take` and `Channel.receive` were followed by
   this place, so that a wait under a lock was accepted, and what the task had was refused after its end (`threads.taken_result.swg`).
-- Question: a structure with an `opDrop` is trusted to own all that it shows (`isView` of `signature.swg`). When it also borrows a slice, two
-  tasks can write this slice, one through the structure and one through the slice, and the checker accepts it. Proposal: when a
-  function that gives such a structure says `where result from` a parameter, the type counts as a view, since its own signature says that
-  it borrows. `Swag.Rects` keeps its table in a type of its own, and is a view.
+- For design.safety.004: a structure with an `opDrop` was trusted to own all that it shows (`isView` of `signature.swg`). When it also borrows a
+  slice, two tasks could write this slice, one through the structure and one through the slice. `Swag.Rects` keeps its table in a type of
+  its own, and is a view.
+- Evidence: `Threading.Wavefront` of `core` runs the cells of a grid, each one after its left neighbor and after the one above its right
+  neighbor, and gives each cell its area of a buffer, which goes over the cells before it. The loop filter of `vp9` uses it: the 30 streams of
+  the tests give the same pictures with 1 and 4 workers, for 0.05% more instructions on the whole decoding. A test marks each area
+  while others run, with random delays: a wait that is one cell too short makes it fail. Next: the same filter of `h264`, and the slabs
+  of `lossless.rows` of `webp`.
+- Question: nothing says that a function calls a closure from several tasks at the same time. Strict code cannot write such a function, but trusted
+  code can, as `Wavefront.run`, and `lends work` only says that a task runs the closure. So a closure that adds to a captured variable is
+  accepted. Proposal: `lends work to many`, or an attribute of the runtime and `core` only, after which the closure is checked as the body
+  of a `parallel for`, and the cell that it receives gives the area of one turn, as an index gives a part. Until then, a strict
+  source cannot give such a closure outside of a trusted block when it writes something captured (`threads.many_tasks.swg`): the checker takes each
+  function that is not strict and that says `lends` of a closure for one that runs it in several tasks. The area of a cell can
+  also be kept after its cell, which nothing says yet.
 - Decided: no queue of elements in the runtime. Only `encodeTiles` of `jp2writer.swg` could use one, and a `parallel for` over a batch gives
   its turns one by one already. It does so now: the bytes are the same, and the peak memory of a picture of 6,000 by 4,100 pixels is
   the same or lower with 8 tiles at the same time instead of 4 (between 469 and 535 MB before and after). `jp2.swg` takes jobs that it only reads, and its problem is the rectangles that they write.

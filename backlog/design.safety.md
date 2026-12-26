@@ -148,6 +148,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a call that receives an object also reads each region that a call found in it, and a call that receives such a region reads the part of
   the object that it is (`readReachable` of `memory/flow.swg`, `memory.stored_in_owned.swg`). Nothing is tied for it, and it costs nothing in `gui`. With
   every source strict, five more functions are refused in the compiler, `pixel` and `gui`, and none is accepted that was not.
+- Evidence: a view that goes from one part of a parameter to another one was not looked at, so that `way.far = way.near` was accepted without a clause
+  and its callers missed the end of `near`. It is a `keeps` now, as between two parameters, and a private function says it by its body
+  (`memory.kept_same_parameter.swg`, `memory.kept_same_list.swg`, `memory.kept_same_made.swg`). No strict source needed a clause.
+- Next: a fact of a private function names the first and the last step of a way only. `.program.added keeps .program.libraries` is read as all that
+  `.program` shows keeps `.program`, which joins the fields that have a text. This makes `swagvault` 18% slower with every source strict, and
+  refuses right code in sources that are not strict yet: some of the 29 more ended views in the compiler and of the 179 in `gui`. The way has to be
+  kept step by step in the search (`MemoryRoot`), and in the fact (`StrictPlace.steps`). This is a debt, paid right after the instances of
+  types that are not strict: `swagvault` comes under 5% of what it was, and `importOf`, `lexer.run()` in `tokenize`, and two setters of a painter in a
+  row are right cases.
+- Next: `fix --clauses` reads a clause that names two parts of one parameter, and writes none: it takes what it writes from the analyses of the sources
+  that are not strict.
 - Evidence: the bytes of numbers leave a function only when its signature names the view of the numbers (`lostBytes` of `memory/event.swg`,
   `memory.result_bytes.swg`, `memory.copied_bytes.swg`). A region keeps the type of each address that it received, so a copy hides nothing.
   A number read from a union is no view, whatever another case has at its place (`memory.union_element.swg`).
@@ -198,12 +209,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   address brought (`memory.made_elsewhere.swg`), a clause that names a global (`memory.global_behind.swg`), a store one step too far, a
   chain made in a loop, a clause for one of two places (`memory.kept_distance.swg`, `memory.kept_ways.swg`), the bytes of numbers in an object
   (`memory.bytes_in_object.swg`). A moved value that a global keeps was accepted too (`memory.moved_kept.swg`).
-- Hole: `tests/strict/open/memory.kept_far.swg` stays. A value given to a call leads to objects behind its views, and the caller only ties the
-  first ones. Following them all costs 9% in `gui`, joins objects that have nothing in common, and refuses ten more right functions there. It
-  waits for the far objects told apart for each value.
-- Hole: a call finds an element of a list, then a private function puts a new object in this element, and the caller reads the object by the
-  element that it has (`tests/strict/open/memory.found_row.swg`). It is in the family of `tests/strict/open/memory.found_element.swg`:
-  the list and the call give the same element under two names. The trial that closes the second one does not close this one yet.
+- Refused though right: two locals that show each other by a call that says `keeps`, in a scope that runs again
+  (`tests/strict/open/memory.tied_locals.swg`). This is the price of `memory.kept_far.swg`: a call now reads what is behind the views of what it
+  receives, and the checker does not forget what the locals of the turn before showed. The smallest rewrite gives the turn a function. No
+  function of `core`, `pixel`, the compiler, `swagvault` and `gui` is newly refused for this shape, with every source strict. A cure: forget what
+  ended with a scope, once all its locals have left and all its drops have run, in the regions that can only be the inline storage of its
+  locals. What a local owned, or a local that was moved, can live longer and is left out.
+- Refused though right: with every source strict, the same reading refuses five functions more, which only read such objects:
+  - `readJpegLevels` of `oldjpeg.swg` in `pixel`: `me`, after the end of a `header` that only read a stream;
+  - `found` of `borrowtable.swg` in the compiler: `me`, after `.only` ended lists of numbers of the same object;
+  - `dropUnused` of `nativeprogram.swg` in the compiler: `exports`, whose names no call before it ends;
+  - `serve` of `clipboard.linux.swg` in `gui`: a local list of numbers, in the loop that adds to it;
+  - `create` of `themestyle.swg` in `gui`: a new theme, after a copy of another one replaced its content.
 - Evidence: an object that the function makes shows nothing before something is put in it, so that an earlier change of what it shows later ends
   nothing there. `followMade` of `memory/fresh.swg` knows it for the objects, and the storage of lists, that only the function has
   (`memory.made_after.swg`). With every source strict, this removes 11 false errors of `core`, the compiler and `gui`, and shows 5 right ones

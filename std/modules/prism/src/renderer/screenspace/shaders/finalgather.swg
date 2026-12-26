@@ -9,6 +9,9 @@ private const NoTarget   = 8_u32      // Every sector is as likely.
 private const RowLanes   = 32_u32     // Of each of the three packets.
 private const FirstCount = 8_u32      // Rays of a receiver in a packet.
 
+// The cells keep the light of several frames.
+private const GatherParts = SurfaceParts.Transmission | SurfaceParts.SharedEmission
+
 // A ray of a receiver, with the light that it brings.
 private struct GatherRay
 {
@@ -286,7 +289,7 @@ impl Gatherer
                 }
                 else
                 {
-                    s = .tracer.scene.surface!{.Transmission}(hit, direction, 0.02 * hit.distance)
+                    s = .tracer.scene.surface!{GatherParts}(hit, direction, 0.02 * hit.distance)
                 }
 
                 if isEnded or leg != 0
@@ -417,14 +420,17 @@ private func gatherLane(lane: u32)->GatherLane
 impl Gatherer
 {
     // Returns the light that the surface at a hit scatters, without its emission where another pass adds it.
-    private mtd scattered(s: *TraceSurface, at: *const GatherLane, frame, index, stream: u32, point: *const GatherPoint)->F32x3
+    private mtd scattered(surface: *const TraceSurface, at: *const GatherLane, frame, index, stream: u32, point: *const GatherPoint)->F32x3
     {
+        // The light can come from the other side of a sheet. The caller keeps its own.
+        var s = deref surface
+
         // The stream is that of the lane before the tiles are grouped.
         let lane     = at.slot * 8 + Swag.Gpu.localInvocationId().x % 8
         var random   = TraceRandom.of(cast(U32x2, at.tile), frame, lane * 64 + index * 2 + stream)
         let emission = .hasEmitters ? splat3(0) : s.emission * .intensity
         let scatter  = s.scatter(ref random)
-        return scatter * .incident(s, point, ref random) / Pi + emission
+        return scatter * .incident(ref s, point, ref random) / Pi + emission
     }
 
     // Follows a ray of a receiver to the first surface, through the thin panes on its way.
@@ -491,7 +497,7 @@ impl Gatherer
 
                 if isMet
                 {
-                    s = .tracer.scene.surface!{.Transmission}(hit, segment, Swag.max(bounce == 0 ? point.footprint : 0.0_f32, 0.02 * hit.distance))
+                    s = .tracer.scene.surface!{GatherParts}(hit, segment, Swag.max(bounce == 0 ? point.footprint : 0.0_f32, 0.02 * hit.distance))
                 }
                 else
                 {

@@ -101,6 +101,9 @@ struct Interpreter
     // The host function without a body that ended the last call with [[Compiler.InterpreterStatus.HostMissing]].
     public missing: u32 = NoValue
 
+    // The address that ended the last call with [[Compiler.InterpreterStatus.BadCall]] when it is not that of a function, or zero.
+    public refused: u64
+
     private
     {
         options: InterpreterOptions
@@ -1537,6 +1540,7 @@ private impl Interpreter
                 }
                 else
                 {
+                    .refused = registers[inst.a]
                     return .stop(.BadCall, inst, function)
                 }
 

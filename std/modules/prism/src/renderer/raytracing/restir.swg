@@ -92,8 +92,10 @@ impl EmissiveLighting
     // Reports whether `create` made the pass.
     mtd const isCreated()->bool => .pipelines[0].isValid() and .pipelines[1].isValid() and .pipelines[2].isValid()
 
+    // The rays of the camera look for the opaque surfaces behind the layers of the image.
+    //
     // Each pass has its pipeline: the filter needs a quarter of the registers of the others, and then runs with more threads.
-    private const DrawSwag:   [2] string = [#run passShader("drawEmissive", .None), #run passShader("drawEmissive", .Top)]
+    private const DrawSwag:   [2] string = [#run passShader("drawEmissive", .Behind), #run passShader("drawEmissive", .Top | .Behind)]
     private const ShadeSwag:  [2] string = [#run passShader("shadeEmissive", .None), #run passShader("shadeEmissive", .Top)]
     private const FilterSwag: string     = #run kept(swagStage("filterEmissive", shaderFiles()))
 

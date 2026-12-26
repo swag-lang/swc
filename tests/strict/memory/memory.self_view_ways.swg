@@ -168,6 +168,7 @@ impl Json
 {
     mtd startRead(input: [..] const u8)
         where .input keeps input
+        where .input keeps .stream
         where .stream keeps input
         where ends me
     {

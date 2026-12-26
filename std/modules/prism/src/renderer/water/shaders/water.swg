@@ -576,13 +576,13 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let density     = 1 - Swag.exp(-field.z * body.scattering.w)
         let cellular    = mix(micro.z, strands.z, streamed * 0.78)
         let grain       = mix(rough.w, strands.w, streamed)
-        // The texture redistributes foam inside the transported envelope.
-        let sparse      = smoothstep(0.035, 0.46, density)
-        let clumps      = (grain - 0.50) * (0.22 + 0.62 * detail)
-        let sheet       = sparse * smoothstep(0.35, 0.78, density + clumps)
-        let threads     = smoothstep(0.48, 0.86, cellular + 0.32 * density + clumps)
-        let openCells   = sheet * (0.25 + 0.55 * threads) + (1 - sheet) * (0.62 * sparse * threads)
-        let coverage    = mix(sparse * (0.15 + 0.21 * sheet), openCells, detail)
+        // Loose bubbles leave most of the water visible. Only a higher
+        // transported concentration can form a continuous sheet.
+        let envelope      = smoothstep(0.055, 0.60, density)
+        let packed        = smoothstep(0.48, 0.86, density)
+        let flecks        = smoothstep(0.56, 0.91, cellular + 0.31 * density + (grain - 0.50) * (0.12 + 0.46 * detail))
+        let closeCoverage = mix(0.58 * flecks, 0.23 + 0.57 * flecks, packed)
+        let coverage      = envelope * mix(0.075 + 0.25 * packed, closeCoverage, detail)
         let breaking    = vertex.surf * mix(0.50_f32, 0.98_f32, cellular)
         let transported = Swag.max(coverage, breaking) * smoothstep(0.01, 0.050, field.y)
         let contactFoam = 0.48 * contact * Swag.max(crest, smoothstep(0.45, 1.8, authoredSpeed))

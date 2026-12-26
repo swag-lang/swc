@@ -140,7 +140,7 @@ func addsMadeOrOld(leaf: *const Leaf, old: *Note)->u64
 func addsKept(leaf: *const Leaf)->u64
 {
     var pile, other: Pile
-    pile.notes.add(makeIn(ref other, leaf))     // swc-expected-error {{strict_err_escaping_view}}
+    pile.notes.add(makeIn(ref other, leaf))     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_ended_view}}
     return pile.notes.count
 }
 

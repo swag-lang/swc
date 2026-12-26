@@ -60,7 +60,11 @@ impl MemoryChecker
         .hasLeading = false
         .lentOut.clear()
         .madeOut.clear()
-        if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty() and .graph.codes.isEmpty() and not .canEndHeld()
+        if .events.isEmpty() and
+           .stores.isEmpty() and
+           .items.isEmpty() and
+           .graph.codes.isEmpty() and
+           not .canEndHeld()
         {
             // Nothing ends, and nothing is written: only the reads of what the caller has are left, which ask none of this.
             reset(ref .outside, .graph.regions.count, OnlyLocal)
@@ -100,6 +104,7 @@ impl MemoryChecker
         }
 
         let steps = .graph.steps
+        .joinGiven()
         .joinLoose()
         .tieWays()
         .graph.trim()
@@ -129,6 +134,11 @@ impl MemoryChecker
             }
         }
 
+        for tie in .graph.readTies
+        {
+            .backStart[.graph.find(tie.place) + 1] += 1
+        }
+
         for i in count
         {
             .backStart[i + 1] += .backStart[i]
@@ -154,6 +164,13 @@ impl MemoryChecker
 
                 at = link.next
             }
+        }
+
+        for tie in .graph.readTies
+        {
+            let goal = .graph.find(tie.place)
+            .backLinks[next[goal]] = {kind: .Read, region: .graph.find(tie.region), size: WholeSize}
+            next[goal]             += 1
         }
     }
 
@@ -483,20 +500,29 @@ impl MemoryChecker
             var link = isFollowed ? NoValue : item.firstLink
             while link != NoValue
             {
-                let part = .graph.links[link]
+                let part = ref .graph.links[link]
                 if part.kind == .Shown and .climbGoal == .Own
                 {
                     link = part.next
                     continue
                 }
 
-                if part.kind != .Same and .isStatedWay(ref step, ref part, allowed)
+                // The search has all of this region: most links lead to one.
+                let isView = step.shown != NoValue or part.kind == .Shown
+                if (isView or part.kind != .Inside or not .isJudging) and .climbWhole.contains(2 * .graph.find(part.region) + (isView ? 1_u32 : 0))
+                {
+                    .graph.steps += 1
+                    link         = part.next
+                    continue
+                }
+
+                if part.kind != .Same and .isStatedWay(ref step, part, allowed)
                 {
                     link = part.next
                     continue
                 }
 
-                var next = .stepTo(ref step, ref part)
+                var next = .stepTo(ref step, part)
                 .graph.steps += 1
                 if .addPlace(ref next)
                 {
@@ -820,6 +846,12 @@ impl MemoryChecker
                 // What hangs from a variable of the function without such an object ends with this variable only.
                 if event.isStorage and not .canBeIn(cast(u32, i), held, 0)
                 {
+                    // Nobody releases a variable of the function, but the call can end what such an object owns there.
+                    if .graph.regions[i].flags & .Local and .types.holds(type, held)
+                    {
+                        .pushWords(cast(u32, i), 0, WholeSize, event)
+                    }
+
                     continue
                 }
 
@@ -1058,6 +1090,7 @@ impl MemoryChecker
         .partSeen.start(.graph.regions.count)
         discard .partSeen.add(region)
         .outlineSeen.clear()
+        .partAsked.start(4 * .graph.regions.count)
         .visits.start(.graph.regions.count)
         var isLoose: bool
         var at = 0_u64
@@ -1118,7 +1151,13 @@ impl MemoryChecker
             return
         }
 
+        // Many links lead to the same part, and the answer is the same for each.
         let part = back.region
+        if not .partAsked.add(4 * part + (isLoose ? 1_u32 : 0) + (part == step.region ? 2_u32 : 0))
+        {
+            return
+        }
+
         if part == step.region and .graph.regions[part].isLoose
         {
             // It stands for what a call found inside it too.
@@ -1216,7 +1255,7 @@ impl MemoryChecker
         {
             let link   = .graph.links[at]
             let holder = .graph.find(link.region)
-            at            = link.next
+            at = link.next
             .graph.steps += 1
             if link.kind == .Shown
             {
@@ -1346,6 +1385,7 @@ impl MemoryChecker
                     if not isFound or isHeld or not isFirstHeld and root.hops == 0
                     {
                         var place = .factOf(root, true)
+
                         // The callers find by themselves what a union of their own object shows.
                         let isKnown = place.root == .Param and place.count == 2 and place.type == Native.Invalid
                         if .program!.checksClauses and not isKnown and .isVague(root)
@@ -1385,7 +1425,179 @@ impl MemoryChecker
 
                 break
             }
+
+            if isFound
+            {
+                .addFurther(ref event)
+            }
         }
+    }
+
+    // Tells what an event ends in the objects of a chain: the function follows it, and its callers only know the first one by its place.
+    private mtd addFurther(event: *const MemoryEvent)
+    {
+        let base    = event.place.base
+        let isFirst = base != NoValue and .paramOf(.sourceOf(base), 0) != NoValue
+        if isFirst or event.place.region == NoValue or not .isInCircle(.graph.find(event.place.region))
+        {
+            return
+        }
+
+        var place: StrictPlace
+        .nameEnded(event, MemoryRoot{shown: event.place.region}, ref place)
+        if place.root == .Class and place.type != Native.Invalid and not .addSecond(event, place.type)
+        {
+            .addFound(StrictFact{kind: .Ends, place: place})
+        }
+    }
+
+    // Tells what an event ends in the object that a field of a parameter shows, or in a parameter that this field received, and returns whether
+    // it can be nothing else.
+    private mtd addSecond(event: *const MemoryEvent, type: TypeId)->bool
+    {
+        const MaxStores = 8_u64
+        let isCalled = event.wayFirst != AnyOffset
+        let way      = isCalled ? MemoryPlace{region: event.wayRegion, first: event.wayAt, size: 8, base: event.wayBase} : .wayOf(event.place.base, 0)
+        if way.base == NoValue or
+           way.first == AnyOffset or
+           event.place.first == AnyOffset or
+           event.place.size == WholeSize or
+           .isShared(way.region, way.first, way.size)
+        {
+            return false
+        }
+
+        // An object that the function made only shows what it received.
+        let owner = .paramOf(.sourceOf(way.base), 0)
+        if owner == NoValue and not .isNewObject(way.base)
+        {
+            return false
+        }
+
+        let region = .graph.find(way.region)
+        var given: Array!{u32}
+        for ref store in .stores where .graph.find(store.target.region) == region and
+                                       meets(store.target.first, store.target.size, way.first, way.size)
+        {
+            var origin = NoSource
+            if store.callee != NoValue
+            {
+                origin = store.named
+            }
+            else if store.base != NoValue and store.first == 0
+            {
+                origin = .sourceOf(store.base)
+            }
+
+            let param = origin != NoSource ? .paramOf(origin, 0) : NoValue
+            if param == NoValue or given.count == MaxStores
+            {
+                return false
+            }
+
+            given.add(param)
+        }
+
+        let part = StrictStep{event.place.first, event.place.size}
+        for param in given
+        {
+            var place = StrictPlace{root: .Param, index: param, type: type, count: 1}
+            place.steps[0] = part
+            .addFound(StrictFact{kind: .Ends, place: place})
+        }
+
+        if owner != NoValue
+        {
+            var place = StrictPlace{root: .Param, index: owner, type: type, count: 2}
+            place.steps[0] = {way.first, way.size}
+            place.steps[1] = part
+            .addFound(StrictFact{kind: .Ends, place: place})
+        }
+
+        return true
+    }
+
+    // Returns the field of a parameter that a value was read from, directly or by a variable that receives one value, or a place without a base.
+    private mtd wayOf(value: u32, depth: u32)->MemoryPlace
+    {
+        const MaxDepth = 4_u32
+        if value == NoValue or depth > MaxDepth or not .isAddress(value)
+        {
+            return {}
+        }
+
+        .findWriters()
+        let base = .sourceValue(value)
+        let at   = .writers[base]
+        if .writes[base] != 1 or at == NoValue
+        {
+            return {}
+        }
+
+        let inst = ref .code!.code[at]
+        if inst.op != .Load or .shiftOf[base] != 0 or not .isAddress(inst.a)
+        {
+            return {}
+        }
+
+        let place = .placeAt(inst.a, inst.imm, 8)
+        if place.base != NoValue and .paramOf(.sourceOf(place.base), 0) != NoValue
+        {
+            return place
+        }
+
+        let owner = .graph.find(place.region)
+        if .graph.regions[owner].flags != .Local or not .graph.isOne(owner) or place.first == AnyOffset
+        {
+            return {}
+        }
+
+        var from = NoValue
+        for ref store in .stores where .graph.find(store.target.region) == owner and meets(store.target.first, store.target.size, place.first, 8)
+        {
+            if from != NoValue or store.base == NoValue or store.callee != NoValue
+            {
+                return {}
+            }
+
+            from = store.base
+        }
+
+        return .wayOf(from, depth + 1)
+    }
+
+    // Returns whether the addresses of an object lead to another one of the same region.
+    private mtd isInCircle(region: u32)->bool
+    {
+        const MaxRegions = 32_u64
+        .stamp += 1
+        .queue.clear()
+        .queue.add(region)
+        var at = 0_u64
+        while at < .queue.count and at < MaxRegions
+        {
+            var word = .graph.regions[.queue[at]].firstWord
+            at += 1
+            while word != NoValue
+            {
+                let item = .graph.words[word]
+                word         = item.next
+                .graph.steps += 1
+                if item.use == .None or item.use == .Owned
+                {
+                    continue
+                }
+
+                if .graph.find(item.target) == region
+                {
+                    return true
+                }
+
+                .push(item.target)
+            }
+        }
+
+        return false
     }
 
     // Returns whether the parameter or the global that a place was found from owns this place, rather than shows it.
@@ -1507,7 +1719,7 @@ impl MemoryChecker
         }
 
         var result: StrictOrigin
-        let part = event.origin.part
+        let part  = event.origin.part
         let isAll = part.first == AnyOffset or part.size == WholeSize
         .climb(.regionOf[value], isAll ? .shiftOf[value] : shifted(.shiftOf[value], part.first), part.size, [], value)
         for ref root in .climbed
@@ -1573,7 +1785,7 @@ impl MemoryChecker
         let part  = event.origin.part
         let start = origin != NoValue and part.size != WholeSize ? shifted(.shiftOf[origin], part.first) : AnyOffset
         var isHeld: bool
-        var at = 0_u64
+        var at    = 0_u64
         while at < .queue.count
         {
             let region  = .queue[at]
@@ -1796,12 +2008,50 @@ impl MemoryChecker
             return type
         }
 
-        for type, i in .lost where type != Native.Invalid and not .isNamedView(.lostFrom[i])
+        for type, i in .lost where type != Native.Invalid and not .isPartNamed(.lostFrom[i], 0)
         {
             return type
         }
 
         return Native.Invalid
+    }
+
+    // Returns whether the signature names an address that shows a region of numbers, or each region that it is a part of. What a call gives is a part of
+    // what its clause names.
+    private mtd isPartNamed(region, depth: u32)->bool
+    {
+        const MaxDepth = 8_u32
+        if .isNamedView(region)
+        {
+            return true
+        }
+
+        let item = ref .graph.regions[region]
+        if not item.isLoose or item.flags != .Zero or depth == MaxDepth
+        {
+            return false
+        }
+
+        var result: bool
+        var link = item.firstLink
+        while link != NoValue
+        {
+            let part = .graph.links[link]
+            link = part.next
+            if part.kind != .Inside
+            {
+                continue
+            }
+
+            if not .isPartNamed(.graph.find(part.region), depth + 1)
+            {
+                return false
+            }
+
+            result = true
+        }
+
+        return result
     }
 
     // Returns whether the signature names an address that shows a region of numbers, for the result or for a place.
@@ -2189,11 +2439,6 @@ impl MemoryChecker
         one.behind = .Several
         for index in LastParam where (plain | shown) & 1_u64 << index != 0
         {
-            if goal.flags & .Param and goal.index == index and plain & 1_u64 << index == 0
-            {
-                continue
-            }
-
             if not .toldStores.contains(keyOfAnswer(ref one, ref goal, index, .answerOf(ref one, ref goal, index, plain & 1_u64 << index == 0)))
             {
                 return false
@@ -2557,6 +2802,14 @@ impl MemoryChecker
         return result
     }
 
+    // Returns the name of a parameter.
+    private mtd const argumentText(index: u32)->String
+    {
+        let program = unwrap .program
+        let param   = ref program.params[.info!.firstParam + index]
+        return String.from(param.isMe ? "me" : program.names.get(param.name))
+    }
+
     private mtd judgeKeeps(store: *const MemoryStore, goal: *const MemoryRoot)
     {
         let signature = .signatures!.of(.index)
@@ -2573,6 +2826,11 @@ impl MemoryChecker
                     .addShown(StrictFact{kind: .Keeps, place: .behindOf(goal), source: .behindOf(root)})
                 }
 
+                continue
+            }
+
+            if goal.flags & .Param and goal.index == root.index and root.shown != NoValue and not .bringsView(store, root.index)
+            {
                 continue
             }
 
@@ -2612,14 +2870,16 @@ impl MemoryChecker
             }
 
             let text = .keptText(store, root)
-            if text.isEmpty()
+            let isSelf = goal.flags & .Param and goal.index == root.index and goal.shown == NoValue
+            if text.isEmpty() and not isSelf
             {
                 let name = .program!.names.get(.program.params[info.firstParam + root.index].name)
                 .report(.StrictErrMissingClause, store.at, {"value", .placeText(goal)}, {"param", String.from(name)})
                 return
             }
 
-            .reportKept(store.at, goal, text)
+            let kept = text.isEmpty() ? .argumentText(root.index) : text
+            .reportKept(store.at, goal, kept)
             return
         }
 
@@ -2677,7 +2937,8 @@ impl MemoryChecker
                subject.index != goal.index or
                subject.count > place.count or
                not startsPlace(ref subject, place) or
-               goal.shown != NoValue and subject.count == 0
+               goal.shown != NoValue and
+               subject.count == 0
             {
                 continue
             }
@@ -3011,7 +3272,8 @@ impl MemoryChecker
         let types   = ref .program!.types
         let isParam = root.flags & .Param and root.index < .info!.paramCount
         return (root.shown != NoValue ? root.length == WholeSize : root.size == WholeSize) or
-               isParam and types.kindOf(types.plainOf(.program.params[.info!.firstParam + root.index].type)) == .Interface
+               isParam and
+               types.kindOf(types.plainOf(.program.params[.info!.firstParam + root.index].type)) == .Interface
     }
 
     // Names what an event ends by the type that has it, when the way to it is only known by an object further up: the result of a
@@ -3331,6 +3593,8 @@ impl MemoryChecker
         }
 
         var ways: Array!{KeptWay}
+        .visits.start(.graph.regions.count)
+        discard .visits.add(.graph.find(.paramPlace[root.index].region))
         ways.add({.graph.find(.paramPlace[root.index].region), String.from(param.isMe ? "" : .program.names.get(param.name)), whole})
         var k = 0_u64
         while k < ways.count
@@ -3371,14 +3635,9 @@ impl MemoryChecker
                     place.count += 1
                 }
 
-                var isSeen: bool
-                for ref way in ways
-                {
-                    isSeen = isSeen or way.region == target
-                }
-
                 if word.use != .None
                 {
+                    let isSeen = not .visits.add(target)
                     // What a list owns has no name of its own: the list stands for it.
                     ways.add({target, #move text, place, ways[k].isClosed or word.use == .Owned, isSeen, ways[k].isClosed and word.use != .Owned})
                 }
@@ -3389,6 +3648,8 @@ impl MemoryChecker
 
         // What a call gave is a part of something that has a name.
         var above: Array!{u32}
+        .visits.start(.graph.regions.count)
+        discard .visits.add(.graph.find(store.source))
         above.add(.graph.find(store.source))
         k = 0
         while k < above.count and k < MaxNamed
@@ -3405,7 +3666,7 @@ impl MemoryChecker
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
                 at = link.next
-                if link.kind == .Inside and not above.contains(next)
+                if link.kind == .Inside and .visits.add(next)
                 {
                     above.add(next)
                 }

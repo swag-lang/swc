@@ -1,0 +1,1 @@
+I am adding a standalone organic material reference fixture under bench/render-benchmark, with separate report. I will avoid the shared benchmark driver unless I find a blocker and will message first if so.

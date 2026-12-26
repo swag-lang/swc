@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 const EmptyBitmapRow: [1] u8 = [0]
@@ -55,15 +56,16 @@ public impl Bitmap
 
         if rowBytes
         {
-            if not .buffer
+            let start = cast(u64, y) * cast(u64, .pitch)
+            if start > .buffer.count or rowBytes > .buffer.count - start
             {
                 try fault(.InvalidArgument)
             }
 
-            return Swag.makeSlice(cast([*] const u8, unwrap .buffer) + cast(u64, y) * cast(u64, .pitch), rowBytes)
+            return .buffer[start until start + rowBytes]
         }
 
-        return Swag.makeSlice(ref EmptyBitmapRow[0], 0)
+        return EmptyBitmapRow[0 until 0]
     }
 }
 
@@ -74,12 +76,12 @@ impl Bitmap
         .rows      = 0
         .width     = 0
         .pitch     = 0
-        .buffer    = null
+        .buffer    = []
         .pixelMode = .Gray
         .grayCount = 256
     }
 
-    mtd set(rows, width: u32, pitch: s32, buffer: maybe [*] u8, pixelMode: PixelMode)
+    mtd set(rows, width: u32, pitch: s32, buffer: [..] u8, pixelMode: PixelMode)
         where .buffer keeps buffer
     {
         .rows      = rows
@@ -107,7 +109,7 @@ public struct Bitmap
         rows:      u32              // Number of pixel rows.
         width:     u32              // Number of pixels in each row.
         pitch:     s32              // Byte distance between consecutive rows.
-        buffer:    maybe [*] u8     // Borrowed address of the first pixel, or null when empty.
+        buffer:    [..] u8 = []     // Borrowed bytes of all the rows, padding included, or none when the bitmap is empty.
         grayCount: u16              // Number of representable coverage levels.
         pixelMode: PixelMode        // Encoding used by `buffer`.
     }

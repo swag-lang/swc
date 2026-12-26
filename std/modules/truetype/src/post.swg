@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Macintosh standard glyph order used by the TrueType `post` table. This is the
@@ -41,21 +42,20 @@ private const MacStandardGlyphNames: [258] string = [
 func packedPostGlyphName(names: *const GlyphNames, indices: [..] const u8, glyphIndex: u32)->maybe string
     where result from names
 {
-    let entry     = indices.buffer + cast(u64, glyphIndex) * 2
-    let nameIndex = Math.make16(entry[0], entry[1])
+    let nameIndex = Math.readBigEndian!{u16}(indices, cast(u64, glyphIndex) * 2)
     if nameIndex < MacStandardGlyphNames.count
     {
         return MacStandardGlyphNames[nameIndex]
     }
 
     let offset = names.postOffsets[nameIndex - MacStandardGlyphNames.count]
-    let length = names.postStrings.buffer[offset]
+    let length = names.postStrings[offset]
     if not length
     {
         return null
     }
 
-    return cast(maybe string, Swag.makeSlice(names.postStrings.buffer + offset + 1, length))
+    return cast(maybe string, names.postStrings[offset + 1 until offset + 1 + length])
 }
 
 func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] const u8, format: u32) fail
@@ -71,7 +71,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
             try fault(.InvalidPost)
         }
 
-        names.entries.add(Swag.makeSlice(ref MacStandardGlyphNames[0], glyphCount))
+        names.entries.add(MacStandardGlyphNames[until glyphCount])
         return
     }
 
@@ -90,7 +90,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
         }
 
         var maxCustomIndex = 257_u16
-        var entry          = indices.buffer
+        var entry          = 0_u64
         var checked        = 0_u32
         #static if Math.nativeToBigEndian(1_u16) != 1
         {
@@ -99,7 +99,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
             var largest = Math.Simd.splat(maxCustomIndex)
             for blocks
             {
-                let words = cast #bit(Math.Simd.U16x8, Math.Simd.permute(Math.Simd.load(entry), SwapWords))
+                let words = cast #bit(Math.Simd.U16x8, Math.Simd.permute(Slice.loadAt!{Math.Simd.U8x16}(indices, entry), SwapWords))
                 largest = Math.Simd.select(words > largest, words, largest)
                 entry   += 16
             }
@@ -110,7 +110,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
 
         for checked until count
         {
-            maxCustomIndex = Math.max(maxCustomIndex, Math.make16(entry[0], entry[1]))
+            maxCustomIndex = Math.max(maxCustomIndex, Math.readBigEndian!{u16}(indices, entry))
             entry += 2
         }
 
@@ -121,13 +121,12 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
             try fault(.InvalidPost)
         }
 
-        names.postOffsets.setAllocator(Swag.getContext().allocator)
+        names.postOffsets.allocator = Swag.getContext().allocator
         if customCount
         {
             names.postOffsets.reserve(customCount)
             defer #fail names.postOffsets.clear()
-            let offsets = names.postOffsets.emplaceSlice(customCount).buffer
-            let bytes   = postTable.buffer
+            let offsets = names.postOffsets.emplaceSlice(customCount)
             var offset  = customOffset
             var checked = 0_u64
 
@@ -139,11 +138,11 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
             {
                 // Eight short names of the same length can be indexed without a chain
                 // of dependent length reads. The remaining-byte check above bounds both paths.
-                let length = bytes[offset]
+                let length = postTable[offset]
                 if batchEqualLengths and length <= 7 and customCount - checked >= 8
                 {
                     let stride     = cast(u32, length) + 1
-                    let next       = bytes + offset
+                    let next       = postTable[offset until offset + stride * 8]
                     let difference = (next[stride] ^ length) |
                                      (next[stride * 2] ^ length) |
                                      (next[stride * 3] ^ length) |
@@ -154,8 +153,8 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
                     if not difference
                     {
                         let positions = Consecutive * stride + cast(u32, offset)
-                        Math.Simd.store(offsets + checked, positions)
-                        Math.Simd.store(offsets + checked + 4, positions + stride * 4)
+                        Slice.storeAt(offsets, checked, positions)
+                        Slice.storeAt(offsets, checked + 4, positions + stride * 4)
                         offset  += stride * 8
                         checked += 8
                         continue
@@ -165,7 +164,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
                 for lane in 4
                 {
                     offsets[checked + lane] = cast(u32, offset)
-                    offset += cast(u64, bytes[offset]) + 1
+                    offset += cast(u64, postTable[offset]) + 1
                 }
 
                 checked += 4
@@ -178,7 +177,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
                     try fault(.BrokenFile)
                 }
 
-                let length = postTable.buffer[offset]
+                let length = postTable[offset]
                 if length >= postTable.count - offset
                 {
                     try fault(.BrokenFile)
@@ -187,6 +186,8 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
                 offsets[index] = cast(u32, offset)
                 offset         += cast(u32, length) + 1
             }
+
+            names.postOffsets.count = customCount
         }
 
         names.postStrings = postTable

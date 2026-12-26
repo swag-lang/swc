@@ -28,11 +28,10 @@ func contentChecksum(bytes: [..] const u8)->u32
         var lane3 = 0_u64 - #wrap Prime1
         while bytes.count - offset >= 32
         {
-            let input = bytes.buffer + offset
-            lane0  = hashRound(lane0, Math.readLittleEndian!{u64}(input))
-            lane1  = hashRound(lane1, Math.readLittleEndian!{u64}(input + 8))
-            lane2  = hashRound(lane2, Math.readLittleEndian!{u64}(input + 16))
-            lane3  = hashRound(lane3, Math.readLittleEndian!{u64}(input + 24))
+            lane0  = hashRound(lane0, Math.readLittleEndian!{u64}(bytes, offset))
+            lane1  = hashRound(lane1, Math.readLittleEndian!{u64}(bytes, offset + 8))
+            lane2  = hashRound(lane2, Math.readLittleEndian!{u64}(bytes, offset + 16))
+            lane3  = hashRound(lane3, Math.readLittleEndian!{u64}(bytes, offset + 24))
             offset += 32
         }
 
@@ -46,14 +45,14 @@ func contentChecksum(bytes: [..] const u8)->u32
     hash += bytes.count
     while bytes.count - offset >= 8
     {
-        let lane = hashRound(0, Math.readLittleEndian!{u64}(bytes.buffer + offset))
+        let lane = hashRound(0, Math.readLittleEndian!{u64}(bytes, offset))
         hash   = Swag.rol(hash ^ lane, 27) * Prime1 + Prime4
         offset += 8
     }
 
     if bytes.count - offset >= 4
     {
-        let word = cast(u64, Math.readLittleEndian!{u32}(bytes.buffer + offset))
+        let word = cast(u64, Math.readLittleEndian!{u32}(bytes, offset))
         hash   = Swag.rol(hash ^ (word * Prime1), 23) * Prime2 + Prime3
         offset += 4
     }

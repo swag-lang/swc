@@ -834,18 +834,18 @@ func checkPackedOffsetBoundaries!{width: u8}()
         bytes[offset * width + width - 1] = cast(u8, offset)
     }
 
-    Swag.require(expect validatePackedOffsets!{width}(ref bytes[0], OffsetCount - 1) == OffsetCount - 1)
+    Swag.require(expect validatePackedOffsets!{width}(bytes, OffsetCount - 1) == OffsetCount - 1)
 
     // The first two SIMD blocks each ascend internally. The pair between them descends.
     const VectorPairs = width == 2 ? 8 : 4
     let next = (VectorPairs + 1) * width + width - 1
     bytes[next] = VectorPairs - 1
-    requireError(try validatePackedOffsets!{width}(ref bytes[0], OffsetCount - 1))
+    requireError(try validatePackedOffsets!{width}(bytes, OffsetCount - 1))
 
     // A descending last offset must also be caught after the SIMD loop.
     bytes[next] = VectorPairs + 1
     bytes[OffsetCount * width - 1] = 0
-    requireError(try validatePackedOffsets!{width}(ref bytes[0], OffsetCount - 1))
+    requireError(try validatePackedOffsets!{width}(bytes, OffsetCount - 1))
 }
 
 #test

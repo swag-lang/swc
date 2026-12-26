@@ -268,21 +268,23 @@ impl Decoder
             fail InvalidFormatError{"invalid chunk"}
         }
 
-        let payload = unwrap .stream.currentPointer()
-        result.datas = Swag.makeSlice(payload, ch.length)
+        result.datas = .stream.remaining()[until ch.length]
         .stream.advanceBytes(ch.length)
 
-        // The four bytes immediately before the payload are its type in wire order.
-        let crc = Hash.Crc32.compute(Swag.makeSlice(payload - 4, cast(u64, ch.length) + 4))
+        // The checksum covers the four bytes of the type, as they were read, then the payload.
+        var type = ch.type
+        var crc: Hash.Crc32
+        crc.update(Swag.makeSlice(cast([*] const u8, ref type), #sizeof(type)))
+        crc.update(result.datas)
 
         var vcrc: u32
-        .stream.read32Be(cast([*] u8, ref vcrc))
+        .stream.read32Be(Swag.makeSlice(cast([*] u8, ref vcrc), 4))
         if .stream.isEof()
         {
             fail InvalidFormatError{"PNG data ends before the chunk checksum"}
         }
 
-        deref isIntact = vcrc == crc
+        deref isIntact = vcrc == crc.value()
         return result
     }
 
@@ -513,7 +515,7 @@ impl Decoder
         #static if Signature
         {
             var signature: u64
-            .stream.readBytes(#sizeof(signature), cast([*] u8, ref signature))
+            .stream.readBytes(Swag.makeSlice(cast([*] u8, ref signature), #sizeof(signature)))
             if signature != 0x0A1A0A0D474E5089
             {
                 fail InvalidFormatError{"not a png"}
@@ -544,8 +546,8 @@ impl Decoder
             // Peek a chunk header only if it's not already done
             if not chIsHere
             {
-                .stream.read32Be(cast([*] u8, ref ch.length))
-                .stream.read32(cast([*] u8, ref ch.type))
+                .stream.read32Be(Swag.makeSlice(cast([*] u8, ref ch.length), 4))
+                .stream.read32(Swag.makeSlice(cast([*] u8, ref ch.type), 4))
             }
 
             chIsHere = false
@@ -774,8 +776,8 @@ impl Decoder
                         state.frameHasData = true
                     }
 
-                    .stream.read32Be(cast([*] u8, ref ch.length))
-                    .stream.read32(cast([*] u8, ref ch.type))
+                    .stream.read32Be(Swag.makeSlice(cast([*] u8, ref ch.length), 4))
+                    .stream.read32(Swag.makeSlice(cast([*] u8, ref ch.type), 4))
                     if .stream.isEof()
                     {
                         fail InvalidFormatError{"invalid chunk"}

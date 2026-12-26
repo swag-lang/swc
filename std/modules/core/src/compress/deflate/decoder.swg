@@ -69,7 +69,7 @@ internal
     const FixedDist = #run
     {
         var result: [32] u8
-        Memory.set(ref result[0], 5, #sizeof(result))
+        Slice.fill(result, 5)
         return result
     }
 
@@ -269,7 +269,7 @@ impl Inflate
             {
                 if cursor < fastLimit
                 {
-                    let next = Math.littleEndianToNative(cast([*] const u64, source.buffer + cursor)[0])
+                    let next = Math.readLittleEndian!{u64}(source, cursor)
                     buffer |= next << #wrap bits
                     cursor += cast(u64, ((63 - bits) >> 3))
                     bits   |= 56
@@ -338,7 +338,7 @@ impl Inflate
             }
 
             let fill = code == 16 ? lengths[written - 1] : 0
-            Memory.set(lengths.buffer + written, fill, run)
+            Slice.fill(lengths[written until written + run], fill)
             written += run
             buffer  >>= totalBits
             bits    -= totalBits
@@ -355,9 +355,9 @@ impl Inflate
     // screen grab of a photograph runs it fifteen million times for seventeen
     // megabytes — so both cursors live in locals for the whole block. Reaching
     // through 'me' for the bit cursor and through 'dest' for the output cursor on
-    // every symbol is what the loop cannot afford; 'me' and 'dest' are resynced
-    // whenever anything else has to see them.
-    mtd parseBlock!{LiteralBits: u32, Streamed: bool}(repeatHt: *const HuffmanTable!{LiteralBits}, repeatZ: *const DistanceDecodeTable, dest: *Array!{u8}, pump: maybe *InflatePump) fail
+    // every symbol is what the loop cannot afford. 'dest' takes all its room for the
+    // time of the block, so that the loop writes in one slice.
+    mtd parseBlock!{LiteralBits: u32, Streamed: bool, Output}(repeatHt: *const HuffmanTable!{LiteralBits}, repeatZ: *const DistanceDecodeTable, dest: *Output, pump: maybe *InflatePump) fail
         where .stream.stream keeps pump
         where ends dest
     {
@@ -368,12 +368,11 @@ impl Inflate
         var nb  = cast(u32, .stream.numBits)
         var cur = .stream.curByte
 
-        var src  = (.stream.stream).buffer
-        let srcN = (.stream.stream).count
+        var src = unwrap .stream.stream
 
         // Highest cursor from which an eight-byte load stays in bounds, expressed as
         // an exclusive bound so a source shorter than eight bytes simply has none.
-        var fastLimit = srcN >= 8 ? srcN - 7 : 0
+        var fastLimit = src.count >= 8 ? src.count - 7 : 0
 
         // Use absolute bounds so a literal needs one comparison for capacity and output budget.
         let windowSize   = cast(u64, .windowSize)
@@ -385,18 +384,20 @@ impl Inflate
             outputEnd = (unwrap pump).outputEnd(.outputLimit)
         }
 
+        // A block that fails keeps what 'dest' had when it last changed, or all that is decoded for a prefix.
         var count = dest.count
+        var kept  = count
+        defer dest.truncate(kept)
         defer #fail
         {
             if .keepPrefix
             {
-                dest.count = count
+                kept = count
             }
         }
 
-        var buf        = dest.buffer
-        var cap        = dest.capacity
-        var literalEnd = Math.min(cap, outputEnd)
+        var output     = takeRoom(dest, count, count)
+        var literalEnd = Math.min(output.count, outputEnd)
 
         // The refill below assumes at most 63 buffered bits: with 64 its byte advance
         // would underflow. Hand the top byte back to the source to get there.
@@ -418,7 +419,7 @@ impl Inflate
             // and the next refill overlays that same byte.
             if cur < fastLimit
             {
-                let chunk = Math.littleEndianToNative(cast([*] const u64, unwrap src + cur)[0])
+                let chunk = Math.readLittleEndian!{u64}(src, cur)
                 cb  |= chunk << #wrap nb
                 cur += cast(u64, ((63 - nb) >> 3))
                 nb  |= 56
@@ -444,9 +445,8 @@ impl Inflate
                 #static if Streamed
                 {
                     try .refillStreamed(unwrap pump, 56)
-                    src = (.stream.stream).buffer
-                    let available = .stream.size()
-                    fastLimit = available >= 8 ? available - 7 : 0
+                    src       = unwrap .stream.stream
+                    fastLimit = src.count >= 8 ? src.count - 7 : 0
                 }
                 else
                 {
@@ -494,25 +494,25 @@ impl Inflate
                         fail UnsupportedFormatError{"inflate output exceeds the configured limit"}
                     }
 
-                    dest.count = count
+                    kept = count
                     #static if Streamed
                     {
+                        dest.truncate(count)
                         try (unwrap pump).emit(dest)
                         count     = dest.count
+                        kept      = count
                         outputEnd = (unwrap pump).outputEnd(.outputLimit)
+                        output    = takeRoom(dest, count, count)
                     }
                     else
                     {
-                        dest.grow(count + 1)
-                        buf = dest.buffer
-                        cap = dest.capacity
+                        output = takeRoom(dest, count, count + 1)
                     }
 
-                    literalEnd = Math.min(cap, outputEnd)
+                    literalEnd = Math.min(output.count, outputEnd)
                 }
 
-                let obuf = unwrap buf
-                obuf[count] = cast(u8, value)
+                output[count] = cast(u8, value)
                 count       += 1
 
                 #static if LiteralBits == WideLiteralBits
@@ -529,7 +529,7 @@ impl Inflate
                             }
 
                             let length = cast(u32, (next >> SymbolBits))
-                            obuf[count] = cast(u8, (next & 255))
+                            output[count] = cast(u8, (next & 255))
                             count       += 1
                             cb          >>= length
                             nb          -= #wrap length
@@ -547,7 +547,7 @@ impl Inflate
                     if next and (next & SymbolMask) < 256
                     {
                         let length = cast(u32, (next >> SymbolBits))
-                        obuf[count] = cast(u8, (next & 255))
+                        output[count] = cast(u8, (next & 255))
                         count       += 1
                         cb          >>= length
                         nb          -= #wrap length
@@ -572,11 +572,11 @@ impl Inflate
                 .stream.codeBuffer = cb
                 .stream.numBits    = cast(u8, nb)
                 .stream.curByte    = cur
-                dest.count         = count
+                kept               = count
 
                 if .computeAdler
                 {
-                    .adler.update(Swag.makeSlice(dest.buffer + startBufCount, count - startBufCount))
+                    .adler.update(output[startBufCount until count])
                 }
 
                 return
@@ -664,52 +664,76 @@ impl Inflate
             // One vector of slack past the match lets the copy below run in whole
             // blocks and overshoot the last one; the overshoot is inside the buffer
             // and the next symbol overwrites it.
-            let writable = cap - count
+            let writable = output.count - count
             if length + #sizeof(Math.Simd.U8x16) > writable
             {
                 if length <= writable
                 {
                     // The last match can fit exactly in a caller's output slice.
                     // Copy forward without touching bytes outside that slice.
-                    let obuf = unwrap buf
                     let from = count - distance
                     for index in length
                     {
-                        obuf[count + index] = obuf[from + index]
+                        output[count + index] = output[from + index]
                     }
 
                     count += length
                     continue
                 }
 
-                dest.count = count
+                kept = count
                 #static if Streamed
                 {
+                    dest.truncate(count)
                     try (unwrap pump).emit(dest)
                     count     = dest.count
+                    kept      = count
                     outputEnd = (unwrap pump).outputEnd(.outputLimit)
+                    output    = takeRoom(dest, count, count)
                 }
                 else
                 {
-                    dest.grow(count + length + #sizeof(Math.Simd.U8x16))
-                    buf = dest.buffer
-                    cap = dest.capacity
+                    output = takeRoom(dest, count, count + length + #sizeof(Math.Simd.U8x16))
                 }
 
-                literalEnd = Math.min(cap, outputEnd)
+                literalEnd = Math.min(output.count, outputEnd)
             }
 
-            copyMatchWithSlack(unwrap buf + count, distance, length, count)
+            copyMatchWithSlack(output, count, distance, length)
             count += length
         }
     }
 
-    // Copies a match whose output has room for one more vector, in whole blocks that can
-    // overshoot its end. `written` counts the output bytes before it.
-    #[Swag.Inline]
-    private func copyMatchWithSlack(output: [*] u8, distance, length, written: u64)
+    // Gives `dest` room for `size` bytes, keeps its first `count` ones, and returns all the storage that it has.
+    private func takeRoom!{Output}(dest: *Output, count, size: u64)->[..] u8
+        where result from dest
+        where ends dest
     {
-        let source = output - distance
+        dest.truncate(count)
+        dest.grow(size)
+        #static if Output == Array!{u8}
+        {
+            let room = dest.capacity
+        }
+        else
+        {
+            let room = dest.bytes.count
+        }
+
+        #[Swag.Trusted("The block writes these bytes in their order, and cuts the rest at its end")]
+        {
+            discard dest.emplaceSlice(room - count)
+        }
+
+        return dest.toSlice()
+    }
+
+    // Copies a match to `written`, where the output has room for one more vector than its length,
+    // in whole blocks that can overshoot its end.
+    #[Swag.Inline]
+    private func copyMatchWithSlack(output: [..] u8, written, distance, length: u64)
+    {
+        let from = written - distance
         if distance >= #sizeof(Math.Simd.U8x16)
         {
             // A distance of at least one vector makes each unaligned load
@@ -717,7 +741,7 @@ impl Inflate
             var copied = 0_u64
             while copied < length
             {
-                Math.Simd.store(output + copied, Math.Simd.load(source + copied))
+                Slice.storeAt(output, written + copied, Slice.loadAt!{Math.Simd.U8x16}(output, from + copied))
                 copied += #sizeof(Math.Simd.U8x16)
             }
         }
@@ -728,23 +752,23 @@ impl Inflate
             var copied = 0_u64
             while copied < length
             {
-                cast([*] u64, output + copied)[0] = cast([*] const u64, source + copied)[0]
+                Slice.storeAt(output, written + copied, Slice.loadAt!{u64}(output, from + copied))
                 copied += 8
             }
         }
         else if distance == 1
         {
-            Memory.set(output, source[0], length)
+            Slice.fill(output[written until written + length], output[from])
         }
         else if written >= 8
         {
-            let seed    = cast([*] const u64, output - 8)[0]
+            let seed    = Slice.loadAt!{u64}(output, written - 8)
             let window  = cast #bit(Math.Simd.U8x16, Math.Simd.splat(seed))
             let pattern = Math.Simd.shuffle(window, ShortMatchMasks[distance - 2])
             var copied  = 0_u64
             for
             {
-                Math.Simd.store(output + copied, pattern)
+                Slice.storeAt(output, written + copied, pattern)
                 if length - copied <= #sizeof(Math.Simd.U8x16)
                 {
                     break
@@ -759,7 +783,7 @@ impl Inflate
             // output the loop has already written.
             for index in length
             {
-                output[index] = source[index]
+                output[written + index] = output[from + index]
             }
         }
     }
@@ -767,7 +791,9 @@ impl Inflate
     // Dynamic blocks own their tables. Stored and fixed blocks can use the small
     // main decoder frame without initializing dynamic lookup storage.
     #[Swag.NoInline]
-    private mtd parseDynamicBlock!{LiteralBits: u32, Streamed: bool}(result: *Array!{u8}, pump: maybe *InflatePump) fail
+    private mtd parseDynamicBlock!{LiteralBits: u32, Streamed: bool, Output}(result: *Output, pump: maybe *InflatePump) fail
+        where .stream.stream keeps pump
+        where ends result
     {
         var repeatHt:        HuffmanTable!{LiteralBits}
         var repeatZ:         DistanceDecodeTable
@@ -841,7 +867,7 @@ impl Inflate
         return prefix
     }
 
-    internal mtd decompressBlocks(result: *Array!{u8}, buf: [..] const u8, winSize: u32, maxOutputSize: u64, computeAdler: bool, history: u64 = 0) fail
+    internal mtd decompressBlocks!{Output}(result: *Output, buf: [..] const u8, winSize: u32, maxOutputSize: u64, computeAdler: bool, history: u64 = 0) fail
         where .stream.stream keeps buf
         where ends result
     {
@@ -864,7 +890,9 @@ impl Inflate
         try .readBlocks!{false}(result, buf.count, null)
     }
 
-    private mtd readBlocks!{Streamed: bool}(result: *Array!{u8}, inputSize: u64, pump: maybe *InflatePump) fail
+    private mtd readBlocks!{Streamed: bool, Output}(result: *Output, inputSize: u64, pump: maybe *InflatePump) fail
+        where .stream.stream keeps pump
+        where ends result
     {
         for
         {
@@ -899,7 +927,7 @@ impl Inflate
                         let take      = Math.min(available, .outputLimit - result.count)
                         if take < uncompressedLen
                         {
-                            result.add(Swag.makeSlice(.stream.currentPointer(), take))
+                            result.add(.stream.remaining()[until take])
                             return
                         }
                     }
@@ -915,7 +943,7 @@ impl Inflate
                         fail UnsupportedFormatError{"inflate output exceeds the configured limit"}
                     }
 
-                    let newSlice = Swag.makeSlice(.stream.currentPointer(), uncompressedLen)
+                    let newSlice = .stream.remaining()[until uncompressedLen]
                     if .computeAdler
                     {
                         .adler.update(newSlice)

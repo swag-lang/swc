@@ -27,9 +27,10 @@ impl BitStream
         .stream = buffer
     }
 
-    // Returns a borrowed pointer to the next source byte not yet loaded into the bit buffer.
+    // Returns the source bytes not yet loaded into the bit buffer, which the stream borrows.
     #[Swag.Inline]
-    mtd currentPointer() => (.stream).buffer + .curByte
+    mtd const remaining()->[..] const u8
+        where result from .stream => (unwrap .stream)[.curByte until]
 
     // Returns the source size in bytes.
     #[Swag.Inline]
@@ -63,10 +64,7 @@ impl BitStream
         // This avoids the per-byte loop for the bulk of the stream.
         if .numBits <= 56 and .curByte <= (.stream).count and (.stream).count - .curByte >= 8
         {
-            var chunk: u64
-            Memory.copy(cast([*] void, ref chunk), cast([*] const void, unwrap .currentPointer()), #sizeof(chunk))
-            chunk       = Math.littleEndianToNative(chunk)
-            .codeBuffer |= chunk << #wrap .numBits
+            .codeBuffer |= Math.readLittleEndian!{u64}(unwrap .stream, .curByte) << #wrap .numBits
             let nbytes = (64 - cast(u64, .numBits)) >> 3
             .curByte += nbytes
             .numBits += cast(u8, (nbytes << 3))
@@ -173,7 +171,7 @@ impl BitStream
     // Gives the whole bytes held in the bit buffer back to the source.
     //
     // The buffer must hold a whole number of bytes. Reading then resumes at the first byte
-    // not yet consumed, which [[Core.Compress.BitStream.currentPointer]] addresses.
+    // not yet consumed, which [[Core.Compress.BitStream.remaining]] starts with.
     mtd revert()
     {
         Swag.assert(not (.numBits & 7))     // Must be aligned
@@ -182,21 +180,26 @@ impl BitStream
         .codeBuffer = 0
     }
 
-    // Reads and consumes the next `count` bytes into `dest`.
-    mtd readBytes(count: u8, dest: [*] u8)
+    // Fills `dest` with the next bytes, which it consumes.
+    mtd readBytes(dest: [..] u8)
     {
-        for i in count
+        for i in dest.count
         {
             dest[i] = cast(u8, .readBits(8))
         }
     }
 
-    // Reads and consumes the next four bytes into `dest`, in stream order.
-    mtd read32(dest: [*] u8) => .readBytes(4, dest)
-
-    // Reads and consumes the next four bytes as a big-endian 32-bit value stored at `dest` in native byte order.
-    mtd read32Be(dest: [*] u8)
+    // Reads and consumes the next four bytes into `dest`, which has four bytes, in stream order.
+    mtd read32(dest: [..] u8)
     {
+        Swag.assert(dest.count == 4)
+        .readBytes(dest)
+    }
+
+    // Reads and consumes the next four bytes as a big-endian 32-bit value stored in `dest`, which has four bytes, in native byte order.
+    mtd read32Be(dest: [..] u8)
+    {
+        Swag.assert(dest.count == 4)
         for i in 4
         {
             dest[BIG_ENDIAN ? i : 3 - i] = cast(u8, .readBits(8))

@@ -1,4 +1,5 @@
 #global namespace Compress.Bzip2
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 
@@ -305,7 +306,7 @@ private impl Block
     mtd readEntries(reader: *BitReader) fail
     {
         var recent: [256] u8 = .symbols
-        Memory.clear(ref .counts[0], #sizeof(.counts))
+        Slice.clear(.counts)
         .entries.resize(.capacity)
         let endOfBlock = .used + 1
         var length     = 0_u32

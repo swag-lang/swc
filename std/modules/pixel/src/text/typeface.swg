@@ -333,12 +333,13 @@ public impl TypeFace
         }
 
         var result = Image.create(cast(s32, bitmap.width), cast(s32, bitmap.rows), bitmap.pixelMode == .Gray ? .Gray8 : .RGBA8)
-        var source = cast([*] const u8, unwrap bitmap.buffer)
-        for y in result.height
+        let pixels = result.pixels.toSlice()
+        let bytes  = cast(u64, result.rowStride)
+        for y in cast(u64, result.height)
         {
-            let target = result.pixels.storage() + (result.height - 1 - y) * result.rowStride
-            Memory.copy(target, source, cast(u64, result.rowStride))
-            source += bitmap.pitch
+            let source = y * cast(u64, bitmap.pitch)
+            let target = (cast(u64, result.height) - 1 - y) * bytes
+            Slice.copy(pixels[target until target + bytes], bitmap.buffer[source until source + bytes])
         }
 
         return result

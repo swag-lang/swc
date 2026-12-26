@@ -1,5 +1,6 @@
 #global public
 #global namespace Tokenize
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Returns `str` without its surrounding double quotes, or `str` itself when it is not quoted.
 func eatQuotes(str: string)->string

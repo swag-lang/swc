@@ -56,7 +56,7 @@ struct EnvironmentUniforms
     }
 }
 
-// What the code of [[Prism.Environment.glslSource]] reads of an environment, as
+// What the shaders read of an environment, as
 // [[Prism.EnvironmentBaker.record]] returns it: its constants, then the table entries of its maps.
 //
 // A shader declares its fields as `environmentRotation`, `environmentParams`,
@@ -85,7 +85,7 @@ struct EnvironmentRecord
 //   one per texel of a row, in an RGBA32 float texture.
 //
 // [[Prism.EnvironmentBaker.record]] supplies the environment and BRDF table entries read by
-// [[Prism.Environment.glslSource]]. The environment borrows the device, which must outlive it,
+// the shaders. The environment borrows the device, which must outlive it,
 // and releases its textures when dropped.
 #[Swag.NoCopy]
 struct Environment
@@ -111,26 +111,6 @@ struct Environment
 
 impl Environment
 {
-    private const IblSource = #run shaderText(#include("shaders/ibl.glsl"))
-
-    // Returns the GLSL 4.50 functions that light a surface from an environment.
-    //
-    // The source reads the fields of an [[Prism.EnvironmentRecord]], which the stage declares
-    // before it as `environmentRotation`, `environmentParams`, `environmentMaps` and
-    // `environmentSamplers`, and follows the formulas of the Khronos glTF
-    // Sample Viewer:
-    // - `iblDiffuseLight(n)` is the radiance a white Lambertian surface of normal `n` reflects;
-    // - `iblSpecularLight(n, v, roughness)` is the prefiltered radiance reflected toward `v`;
-    // - `iblSheenLight(n, v, sheenRoughness)` is the radiance a white sheen layer reflects, and
-    //   `iblSheenAlbedo(nv, sheenRoughness)` the share of light that layer takes from the ones under it;
-    // - `iblGgxFresnel(n, v, roughness, f0, specularWeight)` is the split-sum reflectance with
-    //   multiple-scattering energy compensation;
-    // - `iblMetallicRoughness(n, v, baseColor, metallic, roughness, f0Dielectric, specularWeight)`
-    //   composes them for the glTF metallic-roughness material, before occlusion.
-    //
-    // Insert it after the `#version` line of a fragment stage and those declarations.
-    func glslSource()->string => IblSource
-
     // Returns the orientation and the intensity of the environment.
     mtd const uniforms()->EnvironmentUniforms
     {
@@ -268,16 +248,6 @@ struct EnvironmentBaker
 
 impl EnvironmentBaker
 {
-    private const VertexShader     = #run shaderText(#include("shaders/fullscreen.vert"))
-    private const BrdfSource       = #run shaderText(#include("shaders/brdf.glsl"))
-    private const SheenShader      = #run shaderText(#include("shaders/charlie.frag"))
-    private const FilterSource     = #run shaderText(#include("shaders/filter.glsl"))
-    private const EquirectShader   = #run shaderText(#include("shaders/equirect.frag"))
-    private const SpecularShader   = #run shaderText(#include("shaders/specular.frag"))
-    private const IrradianceShader = #run shaderText(#include("shaders/irradiance.frag"))
-    private const BrdfShader       = #run shaderText(#include("shaders/brdf.frag"))
-
-    // The same passes in Swag.
     private const SwagFilter     = #run swagFile("environmentfilter.swg", #include("shaders/environmentfilter.swg"))
     private const EquirectSwag   = #run filterSwag("projectPanorama")
     private const SpecularSwag   = #run filterSwag("filterSpecular")
@@ -300,21 +270,18 @@ impl EnvironmentBaker
         where ends device
     {
         const names: [5] string = ["equirect.frag", "specular.frag", "irradiance.frag", "charlie.frag", "brdf.frag"]
-        let passes: [5] string = [EquirectShader, SpecularShader, IrradianceShader, SheenShader, BrdfShader]
-        let swag:   [5] string = [EquirectSwag, SpecularSwag, IrradianceSwag, SheenSwag, BrdfSwag]
-        for index in passes.count
+        let swag: [5] string = [EquirectSwag, SpecularSwag, IrradianceSwag, SheenSwag, BrdfSwag]
+        for source, index in swag
         {
-            let withIbl = index == 2
-            let source  = passSource(passes[index], withIbl)
-            device.preparePipeline(passDesc(source, swag[index], names[index]))
+            device.preparePipeline(passDesc(source, names[index]))
         }
     }
 
-    // Returns the description of a filter pass of fragment stage `source`, `swag` in Swag.
-    func passDesc(source, swag: string, name: string = "environment")->PipelineDesc
-        where result from source or swag or name
+    // Returns the description of a filter pass of fragment stage `source`.
+    func passDesc(source: string, name: string = "environment")->PipelineDesc
+        where result from source or name
     {
-        return {shaders: {VertexShader, source, swagVertex: CoverScreenSwag, swagFragment: swag, name: name},
+        return {shaders: {vertex: CoverScreenSwag, fragment: source, name: name},
                 cullMode: .None,
                 depthTest: false,
                 pushConstantBytes: cast(u32, #sizeof(Shading.FilterPush))}
@@ -331,29 +298,26 @@ impl EnvironmentBaker
         }
 
         // What is cached depends on the device and its driver, and on the shaders that computed it.
-        let features = device.features()
-        let identity = features.identity.count ? features.identity : features.name
-        let filterSources: [12] string = [VertexShader, BrdfSource, FilterSource, Environment.glslSource(),
-                                          EquirectShader, SpecularShader, IrradianceShader, SheenShader,
-                                          EquirectSwag, SpecularSwag, IrradianceSwag, SheenSwag]
-        let tableSources: [5] string = [VertexShader, BrdfSource, FilterSource, BrdfShader, BrdfSwag]
+        let features                  = device.features()
+        let identity                  = features.identity.count ? features.identity : features.name
+        let filterSources: [4] string = [EquirectSwag, SpecularSwag, IrradianceSwag, SheenSwag]
+        let tableSources:  [1] string = [BrdfSwag]
 
         var result = EnvironmentBaker{device: device}
         result.cache.cook      = options.cache
         result.environmentSeed = sourcesHash(identity, filterSources)
 
-        result.equirectPipeline   = try result.createPass(EquirectShader, EquirectSwag, withIbl: false, name: "equirect.frag")
-        result.specularPipeline   = try result.createPass(SpecularShader, SpecularSwag, withIbl: false, name: "specular.frag")
-        result.irradiancePipeline = try result.createPass(IrradianceShader, IrradianceSwag, withIbl: true, name: "irradiance.frag")
+        result.equirectPipeline   = try result.createPass(EquirectSwag, name: "equirect.frag")
+        result.specularPipeline   = try result.createPass(SpecularSwag, name: "specular.frag")
+        result.irradiancePipeline = try result.createPass(IrradianceSwag, name: "irradiance.frag")
 
         // Preserve the scalar summation order of CPU reference images.
         if device is VulkanDevice and features.compute and features.storageTextures
         {
-            let projection = projectionSource()
-            result.projection = try device.createComputePipeline(projectionDesc(projection))
+            result.projection = try device.createComputePipeline(projectionDesc())
         }
 
-        result.sheenPipeline = try result.createPass(SheenShader, SheenSwag, withIbl: false, name: "charlie.frag")
+        result.sheenPipeline = try result.createPass(SheenSwag, name: "charlie.frag")
 
         result.equirectSampler = try device.createSampler({addressV: .ClampToEdge, mipFilter: .None})
         result.cubeSampler     = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge})
@@ -496,7 +460,7 @@ internal impl EnvironmentBaker
 
 impl EnvironmentBaker
 {
-    // Returns what the code of [[Prism.Environment.glslSource]] reads of `environment`: its
+    // Returns what the shaders read of `environment`: its
     // orientation and intensity, then the table entries of its maps and of the samplers of this
     // baker, which outlive neither of them.
     mtd const record(environment: *const Environment)->EnvironmentRecord
@@ -780,7 +744,7 @@ internal impl EnvironmentBaker
         }
 
         .brdfTable = try .device.createTexture(desc, [])
-        let pipeline = try .createPass(BrdfShader, BrdfSwag, withIbl: false, name: "brdf.frag")
+        let pipeline = try .createPass(BrdfSwag, name: "brdf.frag")
         defer .device.destroyPipeline(pipeline)
         .commands.clear()
         drawInto(ref .commands, .brdfTable)
@@ -909,41 +873,15 @@ private impl EnvironmentBaker
         commands.barrier(Barrier.ofTexture(texture, state, .ShaderRead))
     }
 
-    // Returns the fragment stage of a filter pass: the BRDF and filter code, the environment
-    // functions that need no environment with `withIbl`, then `fragment`.
-    func passSource(fragment: string, withIbl: bool, project = false)->String
+    // Returns the description of the projection of a cube in compute.
+    internal func projectionDesc()->ComputePipelineDesc
     {
-        var result = String.from("#version 450\n")
-        if project
-        {
-            result += "#define PRISM_PROJECT_CUBE\n"
-        }
-
-        result += BrdfSource
-        result += FilterSource
-        if withIbl
-        {
-            result += "#define PRISM_IBL_REFLECTANCE_ONLY\n"
-            result += Environment.glslSource()
-        }
-
-        result += fragment
-        return result
-    }
-
-    // Returns the source of the projection of a cube in compute.
-    internal func projectionSource()->String => passSource(IrradianceShader, true, true)
-
-    // Returns the description of the projection of a cube in compute, whose `text` [[projectionSource]] returned.
-    internal func projectionDesc(text: string)->ComputePipelineDesc
-    {
-        return {shaders: {glslCompute: text, swagCompute: ProjectionSwag, name: "irradiance.comp"}, pushConstantBytes: cast(u32, #sizeof(Shading.FilterPush))}
+        return {shaders: {compute: ProjectionSwag, name: "irradiance.comp"}, pushConstantBytes: cast(u32, #sizeof(Shading.FilterPush))}
     }
 
     // Compiles a filter pass drawn by one triangle over its target, reading unit zero.
-    mtd createPass(fragment, swag: string, withIbl: bool, name: string = "environment")->PipelineHandle fail
+    mtd createPass(source: string, name: string = "environment")->PipelineHandle fail
     {
-        let source = passSource(fragment, withIbl)
-        return try .device.createPipeline(passDesc(source, swag, name))
+        return try .device.createPipeline(passDesc(source, name))
     }
 }

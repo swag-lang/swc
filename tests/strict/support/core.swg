@@ -78,6 +78,19 @@ impl Array
         where result from .buffer
         where never writes => Swag.makeSlice(watchView(.buffer), .count)
 
+    mtd swap(idx0, idx1: u64)
+        where drops T
+    {
+        Swag.assert(idx0 < .count and idx1 < .count, "index out of range")
+        if idx0 != idx1
+        {
+            let buffer = unwrap .buffer
+            let first  = #relocate buffer[idx0]
+            buffer[idx0] = #relocate buffer[idx1]
+            buffer[idx1] = #relocate first
+        }
+    }
+
     mtd const opIndexPtr(index: u64)->*const T
         where result from .buffer
         where never writes

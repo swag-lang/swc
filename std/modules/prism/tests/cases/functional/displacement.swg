@@ -24,19 +24,16 @@ using Core, Core.Math
     requireError(try source.displaced(heights, 2, 2, options))
     requireError(try source.displaced(heights, 3, 2, {texCoord: 3}))
 
-    for language in [ShaderLanguage.Glsl, .Swag]
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    let actual       = expect source.displaced(heights, 3, 2, options, gpu)
+    Swag.require(device.stats().dispatches == 1)
+    Swag.require(actual.indices.toSlice() == native.indices.toSlice())
+    for p, index in actual.positions
     {
-        let device = expect openCpuTestDevice(language: language)
-        defer closeCpuTestDevice(device)
-        let gpu: IDevice = device
-        let actual       = expect source.displaced(heights, 3, 2, options, gpu)
-        Swag.require(device.stats().dispatches == 1)
-        Swag.require(actual.indices.toSlice() == native.indices.toSlice())
-        for p, index in actual.positions
-        {
-            Swag.require((p - native.positions[index]).length() < 1e-6)
-            Swag.require((actual.normals[index] - native.normals[index]).length() < 1e-6)
-        }
+        Swag.require((p - native.positions[index]).length() < 1e-6)
+        Swag.require((actual.normals[index] - native.normals[index]).length() < 1e-6)
     }
 }
 
@@ -90,32 +87,25 @@ func renderParallax(gpu: IDevice, depth: f32, yaw: f32, visibility: bool)->Pixel
     return expect gpu.readTarget(target)
 }
 
-// Both surface shaders march the same material at a grazing angle and keep the normal-incidence
+// The surface shader marches the same material at a grazing angle and keeps the normal-incidence
 // image unchanged. Also exercise the visibility resolve, where gradients come from the triangle.
 #test
 {
     const Depth = 0.12_f32
     for visibility in [false, true]
     {
-        var outputs: Array!{Pixel.Image}
-        for language in [ShaderLanguage.Glsl, .Swag]
-        {
-            let device = expect openCpuGoldenDevice(language: language)
-            defer closeCpuTestDevice(device)
-            let gpu: IDevice = device
-            let flat         = renderParallax(gpu, 0, 56, visibility)
-            let relief       = renderParallax(gpu, Depth, 56, visibility)
-            let headOn       = renderParallax(gpu, Depth, 0, visibility)
-            let flatHeadOn   = renderParallax(gpu, 0, 0, visibility)
-            Swag.require(countDifferent(flat, relief, 10) > 250)
+        let device = expect openCpuGoldenDevice()
+        defer closeCpuTestDevice(device)
+        let gpu: IDevice = device
+        let flat         = renderParallax(gpu, 0, 56, visibility)
+        let relief       = renderParallax(gpu, Depth, 56, visibility)
+        let headOn       = renderParallax(gpu, Depth, 0, visibility)
+        let flatHeadOn   = renderParallax(gpu, 0, 0, visibility)
+        Swag.require(countDifferent(flat, relief, 10) > 250)
 
-            // The perspective eye is head-on only at the center; small offsets elsewhere are valid.
-            let a = headOn.pixelColor(40, 32)
-            let b = flatHeadOn.pixelColor(40, 32)
-            Swag.require(Math.abs(cast(s32, a.r) - b.r) <= 6)
-            outputs.add(relief)
-        }
-
-        Swag.require(countDifferent(outputs[0], outputs[1], 8) <= 30)
+        // The perspective eye is head-on only at the center; small offsets elsewhere are valid.
+        let a = headOn.pixelColor(40, 32)
+        let b = flatHeadOn.pixelColor(40, 32)
+        Swag.require(Math.abs(cast(s32, a.r) - b.r) <= 6)
     }
 }

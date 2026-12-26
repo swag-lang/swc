@@ -334,6 +334,16 @@ impl Commands.IAdoptSettings for ViewOptions
                 fail Errors.BadParameterError{"Chromatic aberration accepts a corner displacement from 0 to 8 pixels"}
             }
 
+            if not Math.isFinite(next.filmGrain) or next.filmGrain < 0 or next.filmGrain > 1
+            {
+                fail Errors.BadParameterError{"Film grain strength must be from 0 to 1"}
+            }
+
+            if not Math.isFinite(next.colorLutIntensity) or next.colorLutIntensity < 0 or next.colorLutIntensity > 1
+            {
+                fail Errors.BadParameterError{"Color LUT intensity must be from 0 to 1"}
+            }
+
             var adopted = deref next
             if adopted.quality != .options.quality
             {

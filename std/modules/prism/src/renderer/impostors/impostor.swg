@@ -12,6 +12,8 @@ struct ImpostorSettings
         elevations: u32 = 5         // Elevation rings including the horizon, 3, 5 or 7. Two polar views are added.
         sunHour:    f32 = 10.25     // Local solar time for the clear-sky capture, from 6 to 18.
         environmentIntensity: f32 = 0.65     // Linear intensity of the ambient sky, finite and nonnegative.
+        atlas:      bool            // Shares one padded texture across the views of this mesh.
+        relight:    bool            // Bakes depth and normals for runtime light, with mip-streamed atlases.
     }
 }
 
@@ -87,9 +89,11 @@ impl Impostor
     // Bakes one mesh in local space and writes a world pack to path. Geometry, materials and
     // textures used by the mesh must already be loaded. Supports opaque and masked triangles.
     //
-    // Uses a fixed sun and sky and captures no scene nodes, animation or environment. The
-    // billboards store lit color and binary coverage, and display that color independently of
-    // runtime lighting. Run on a thread that owns the device, outside an active frame.
+    // The default pack stores lit color from a fixed sun and sky. With `relight`, the pack
+    // stores albedo, shading normals, and a depth mesh. Lighting, shadows and the mesh wind
+    // response are evaluated at runtime. This mode requires [[Prism.ITargetTexelReadback]].
+    // Both modes capture the source at rest.
+    // Run on a thread that owns the device, outside an active frame.
     // Fails for unsupported geometry or materials, invalid settings, or rendering and write errors.
     func bake(device: IDevice, source: *const Scene, mesh: u32, path: string, settings: ImpostorSettings = {}) fail
     {
@@ -103,6 +107,11 @@ impl Impostor
            settings.environmentIntensity < 0
         {
             fail Errors.BadParameterError{"invalid impostor mesh or capture settings"}
+        }
+
+        if settings.relight and not (device is ITargetTexelReadback)
+        {
+            fail Errors.BadParameterError{"relightable impostors need target texel readback"}
         }
 
         let geometry = ref source.meshes[mesh]
@@ -158,11 +167,24 @@ impl Impostor
         renderer.settings.environmentIntensity = settings.environmentIntensity
         renderer.settings.shadows.enabled      = true
         try renderer.upload(ref scene)
+        layout.center = bounds.center()
+        if settings.relight
+        {
+            layout.version = 2
+            try bakeRelitImpostor(ref renderer, ref world, path, layout, bounds, settings.resolution, geometry.wind)
+            return
+        }
+
         let target = try device.createTarget({width: settings.resolution, height: settings.resolution})
         defer device.destroyTarget(target)
-        layout.center = bounds.center()
         var writer: ImpostorWriter
         writer.begin()
+        var atlas: ImpostorAtlas
+        if settings.atlas
+        {
+            atlas = .create(settings.resolution, layout.count())
+        }
+
         for view in layout.count()
         {
             var camera = layout.camera(cast(u32, view))
@@ -173,11 +195,27 @@ impl Impostor
             var image = try device.readTarget(target)
             let quad  = cropImpostor(ref image, camera)
             padImpostorColor(ref image)
-            let png = try image.encodeToBytes("view.png")
-            writer.add(quad, png.toSlice())
+            if settings.atlas
+            {
+                let uv = atlas.place(cast(u32, view), ref image)
+                writer.add(quad, Swag.makeSlice(cast([*] const u8, uv), #sizeof(uv)), true)
+            }
+            else
+            {
+                let png = try image.encodeToBytes("view.png")
+                writer.add(quad, png.toSlice())
+            }
         }
 
-        try writer.save(path, layout)
+        if settings.atlas
+        {
+            let texture = atlas.encode()
+            try writer.save(path, layout, texture.toSlice())
+        }
+        else
+        {
+            try writer.save(path, layout)
+        }
     }
 
     // Reads the directional layout and world catalog. Image and geometry payloads stay on disk.
@@ -194,10 +232,11 @@ impl Impostor
         }
 
         Memory.copy(ref layout, descriptor.buffer, descriptor.count)
-        if layout.version != 1 or
+        if (layout.version != 1 and layout.version != 2) or
            not layout.isValid() or
            not layout.center.isFinite() or
-           layout.count() != pack.scene.meshes.count
+           layout.count() != pack.scene.meshes.count or
+           (layout.version == 2 and pack.scene.images.count != 2)
         {
             fail Errors.InvalidFormatError{"invalid impostor layout"}
         }

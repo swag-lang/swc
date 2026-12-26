@@ -36,12 +36,11 @@ compiler="$PWD/tools/compiler/swc/.output/release/swc"
 "$compiler" build --directory "$PWD/bench/render-benchmark/terrain" \
   --module-file "$PWD/bench/render-benchmark/module.swg" --artifact-name terrainviews \
   -bc release --out-dir "$output/bin"
-"$output/bin/terrainviews" "$output/swag" both 720 swag
+"$output/bin/terrainviews" "$output/views" both 720
 ```
 
 Select `alpine` or `canyon` for all views of one landscape, `wide` for the four aerial views, or
-`ground` for the two eye-height views. The third argument sets the width of the 16:9 images. The
-fourth selects the shader language for both rendering and the stone displacement compute pass.
+`ground` for the two eye-height views. The third argument sets the width of the 16:9 images.
 The references use the Linux CPU device, a procedural sky, cascaded sun shadows and three diffuse
 GI cascades. The aerial views also use distance haze.
 
@@ -69,9 +68,9 @@ The capture checks the terrain cut, geometry and texture budgets, the drawable l
 textures, shadows, traced proxies and passage across the region boundary.
 
 ```sh
-"$output/bin/terrainviews" "$output/flight-swag" flight 400 swag 30
-ffmpeg -framerate 24 -i "$output/flight-swag/frame-%d.png" \
-  -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -pix_fmt yuv420p "$output/flight-swag.mp4"
+"$output/bin/terrainviews" "$output/flight" flight 320 48
+ffmpeg -framerate 24 -i "$output/flight/frame-%d.png" \
+  -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -pix_fmt yuv420p "$output/flight.mp4"
 ```
 
 The flight writes numbered PNGs at 24 steps per simulated second and accepts 12 to 360 frames.
@@ -85,6 +84,12 @@ patch starts on the original terrain and blends in up to 14 cm of relief from th
 height maps. The camera and shadows share the refined mesh. GI retains the streamed terrain
 proxies.
 
+The Swag flight uses a 0.16-second parent-child geomorph. Children enter on the parent's
+triangles and animate their positions, normals and paint together. The reverse order restores
+the parent. Both stages use the same cuts for the camera, depth and shadows, with cooked proxies
+available for GI. Each log reports active groups and completed splits and merges.
+Set `SWAG_PRISM_TERRAIN_GEOMORPH=0` to reproduce the earlier immediate cut.
+
 Scatter cells prefetch detail meshes and streamable, directional impostors from four local packs.
 Both representations share the same cell-local placements. A coarse terrain cut can show the
 impostors within its vertical error budget. Detail meshes wait for a closer cut. The shared
@@ -96,21 +101,29 @@ frames. Use `SWAG_PRISM_TERRAIN_HEIGHT=pebbles`, `SWAG_PRISM_TERRAIN_MACRO=0`,
 `SWAG_PRISM_TERRAIN_IMPOSTORS=0` or `SWAG_PRISM_TERRAIN_SHADOWS=0` to isolate the material height,
 surface variation, scatter LOD or shadow contributions.
 
-The 30-frame Swag CPU compute run at 400 × 225 used shadows and GI. It peaked at six
-refined patches, 25.37 MiB of geometry and 1.31 MiB of textures. At step 25, it showed
-3,327 detailed instances, 1,944 impostors, 153 traced proxies and about 2.6 million
-shadow triangles.
+Both flights below used Swag compute on the CPU with shadows and GI enabled. The split and
+merge counts exclude the warm-up at the first pose.
 
-A separate 42-frame Swag CPU round trip at 192 × 108 used `SWAG_PRISM_TERRAIN_SHADOWS=0`
-to isolate the transition. It showed up to 3,333 detailed instances and 4,063 impostor
-placements, then released both representations by step 33 on return to the panorama.
-The counters track the two representations independently, including during handoff.
+| Flight | Resolution | Frames | Splits | Merges | Peak geometry | Peak textures |
+| --- | --- | --- | --- | --- | --- | --- |
+| Descent | 320 × 180 | 48 | 11 | 13 | 26.56 MiB | 1.31 MiB |
+| Round trip | 224 × 126 | 72 | 25 | 25 | 27.76 MiB | 1.32 MiB |
+
+The descent ended with 3,327 detailed instances, 2,510 impostors and 153 traced proxies.
+The round trip reached 3,327 detailed instances and 4,399 impostors at their respective
+peaks and returned both to zero at the panorama. Both flights cleared their terrain
+geometry on teardown. The budgets were 28 MiB for geometry and 8 MiB for textures.
+
+A separate 60-frame round trip at 192 × 108 exercised Vulkan on Mesa lavapipe with Khronos
+validation and `SWAG_PRISM_TERRAIN_HEIGHT=pebbles`. It completed 17 splits and 19 merges
+during the flight, returned both scatter representations to zero, and emitted no validation
+messages.
 
 | View | Swag CPU compute |
 | --- | --- |
 | Panorama | [Frame 0](reference/flight-panorama-swag.png) |
-| Descent | [Frame 10](reference/flight-descent-swag.png) |
-| Ground | [Frame 25](reference/flight-ground-swag.png) |
+| Descent | [Frame 20](reference/flight-descent-swag.png) |
+| Ground | [Frame 47](reference/flight-ground-swag.png) |
 
 ### Compare visibility rasterizers
 
@@ -120,7 +133,7 @@ run both modes in separate output directories:
 ```sh
 for mode in hardware compute; do
   SWAG_PRISM_TERRAIN_VULKAN=1 SWAG_PRISM_TERRAIN_RASTER="$mode" \
-    "$output/bin/terrainviews" "$output/flight-$mode" flight 400 swag 30
+    "$output/bin/terrainviews" "$output/flight-$mode" flight 400 30
 done
 ```
 

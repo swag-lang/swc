@@ -447,6 +447,40 @@ func partsOf!{T}(values: [..] T, size: u64, first = 0_u64)->Parts!{T}
     return {total: count, values: values, size: size}
 }
 
+// Holds the two sides of a slice that [[Swag.splitAt]] cut. They have no element in common.
+struct Cut!{T}
+{
+    before: [..] T     // The elements before the position
+    after:  [..] T     // The element at the position, and those after it
+}
+
+// Cuts `values` in two at `position`: the elements before it, and the others. A position after the last element panics, and the number of
+// elements is a position too: nothing is after it.
+//
+// In a source with [[Swag.StrictSafety]], the two sides are apart: a task can write one while something else uses the other. A side can be
+// cut again.
+//
+// ```swag
+// var values: [6] u32 = [1, 2, 3, 0, 0, 0]
+// let cut = Swag.splitAt(values, 3)
+// let before = cut.before
+// let parts = Swag.partsOf(cut.after, 1)
+// parallel for |before, parts| index in parts.count()
+// {
+//     let part = parts[index]
+//     part[0] = before[index] * 2
+// }
+// ```
+func splitAt!{T}(values: [..] T, position: u64)->Cut!{T}
+{
+    if position > values.count
+    {
+        Swag.panic("a slice is cut at one of its elements, or at its end", #curlocation)
+    }
+
+    return {Swag.makeSlice(values.buffer, position), Swag.makeSlice(values.buffer + position, values.count - position)}
+}
+
 // Splits a slice into lanes: ranges of whole rows whose numbers of rows differ by one at most. See [[Swag.lanesOf]].
 //
 // A turn of a `parallel for` has the lane of its index. The tasks of a group take theirs one by one: [[Swag.Lanes.take]] never gives the
@@ -1088,7 +1122,7 @@ private func areApart(allocator: IAllocator, rects: [..] const Rect2)->bool
     sortIndices(ends)
 
     var isApart = true
-    var ended:  u64
+    var ended: u64
     for start in starts
     {
         // A rectangle whose last row is above this one started before.

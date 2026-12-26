@@ -125,7 +125,7 @@ impl IRenderPass for FillPass
 
         // Use exact display codes so the check does not depend on how the GPU rounds 127.5.
         output.background = {64.0 / 255.0, 128.0 / 255.0, 191.0 / 255.0, 1}
-        output.constants.toneMapper = cast(s32, mapper)
+        output.constants.toneAndGrain = packToneAndGrain(mapper)
         graph.write(graph.addPass("fill"), scene)
         let mapped = graph.addPass("output")
         graph.read(mapped, scene)
@@ -230,7 +230,7 @@ impl IRenderPass for FillPass
             var fill   = FillPass{scene, {coverage, coverage, coverage, coverage}}
             var output = ToneMapPass{pipeline: renderer.toneMapPipeline, sceneColor: scene, display: shown, sampler: renderer.clampEntry.index}
             output.background = background
-            output.constants.toneMapper = cast(s32, ToneMapper.Clamp)
+            output.constants.toneAndGrain = packToneAndGrain(.Clamp)
             graph.write(graph.addPass("fill"), scene)
             let mapped = graph.addPass("output")
             graph.read(mapped, scene)

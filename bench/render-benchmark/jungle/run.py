@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cook and replay the official Prism jungle fixture with both shader languages."""
+"""Cook and replay the official Prism jungle fixture."""
 
 import argparse
 import collections
@@ -93,7 +93,6 @@ def profile(log, software_allowed, expected_frames, *, require_pages=True, requi
     return {
         'device': device,
         'software': run['software'] == 'true',
-        'language': run['language'].split('.')[-1],
         'shader_compiles': int(end['shader_compiles']),
         'frames': expected_frames,
         'gpu_timed_frames': len(gpu),
@@ -123,7 +122,7 @@ def main():
     parser.add_argument('--driver', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--pack', type=Path, help='Reuse this cooked fixture instead of regenerating it')
-    parser.add_argument('--still', action='store_true', help='Render the backlit portrait in both shader languages')
+    parser.add_argument('--still', action='store_true', help='Render the backlit portrait')
     parser.add_argument('--prepare-only', action='store_true', help='Generate the GLB and cook its cells')
     parser.add_argument('--width', type=int, default=1280)
     parser.add_argument('--height', type=int, default=720)
@@ -136,7 +135,7 @@ def main():
     parser.add_argument('--validation', action='store_true')
     parser.add_argument('--no-shadows', action='store_true')
     parser.add_argument('--wind', action='store_true', help='Animate nearby vegetation during the motion replay')
-    parser.add_argument('--capture-every', type=int, default=0, help='Save every Nth frame in a separate GLSL replay')
+    parser.add_argument('--capture-every', type=int, default=0, help='Save every Nth frame in a separate replay')
     args = parser.parse_args()
     if min(args.width, args.height, args.warm_frames, args.repeats) < 1 or min(args.leg_frames, args.turn_frames) < 2 or args.capture_every < 0:
         parser.error('give positive dimensions, at least two frames per path segment and at least one repeat')
@@ -170,16 +169,12 @@ def main():
               '-turn-frames', args.turn_frames, '-warm-frames', args.warm_frames,
               '-allow-software', bool_text(args.allow_software), '-validation', bool_text(args.validation),
               '-shadows', bool_text(not args.no_shadows), '-wind', bool_text(args.wind)]
-    def cache_options(language):
-        cache = output / 'cache' / language.lower()
-        return ('-shader-cache', cache / 'shaders', '-mesh-cache', cache / 'geometry')
+    cache = output / 'cache'
+    cache_options = ('-shader-cache', cache / 'shaders', '-mesh-cache', cache / 'geometry')
 
     if args.still:
-        for language in ('Glsl', 'Swag'):
-            name = f'{language.lower()}-still'
-            print(f'Rendering the {language} portrait', flush=True)
-            execute(driver, (pack, output / name, '-still', 'true', '-language', language, *common,
-                             *cache_options(language)), output / f'{name}.log')
+        print('Rendering the portrait', flush=True)
+        execute(driver, (pack, output / 'still', '-still', 'true', *common, *cache_options), output / 'still.log')
         return
 
     frame_count = args.leg_frames * 2 + args.turn_frames
@@ -188,33 +183,28 @@ def main():
                'shadows': not args.no_shadows, 'wind': args.wind, 'mesh_error_pixels': args.mesh_error, 'validation': args.validation, 'runs': []}
     report = output / 'report.json'
     for repeat in range(args.repeats):
-        order = ('Glsl', 'Swag') if repeat % 2 == 0 else ('Swag', 'Glsl')
-        for language in order:
-            name = f'{language.lower()}-{repeat + 1}'
-            print(f'Rendering {language}, replay {repeat + 1}', flush=True)
-            cache = cache_options(language)
-            warm_shader_cache = cache[1].exists() and any(cache[1].iterdir())
-            warm_geometry_cache = cache[3].exists() and any(cache[3].glob('prism-mesh-*.swagpack'))
-            log = execute(driver, (pack, output / name, '-language', language, *common, *cache),
-                          output / f'{name}.log')
-            result = profile(log, args.allow_software, frame_count)
-            if result['language'] != language:
-                raise ValueError(f'The driver selected {result["language"]}, expected {language}')
-            if results['runs'] and result['device'] != results['runs'][0]['device']:
-                raise ValueError('A paired replay selected a different Vulkan device')
-            result['repeat'] = repeat + 1
-            result['warm_shader_cache'] = warm_shader_cache
-            result['warm_geometry_cache'] = warm_geometry_cache
-            result['log'] = f'{name}.log'
-            result['image'] = f'{name}.png'
-            results['runs'].append(result)
-            report.write_text(json.dumps(results, indent=2) + '\n', encoding='utf-8')
-            gpu = result['render']['gpu_frame_ms']
-            subject = 'software Vulkan' if result['software'] else 'GPU'
-            print(f'{name} {subject} median {gpu["p50"]:.2f} ms, P95 {gpu["p95"]:.2f} ms', flush=True)
+        name = f'replay-{repeat + 1}'
+        print(f'Rendering replay {repeat + 1}', flush=True)
+        warm_shader_cache = (cache / 'shaders').exists() and any((cache / 'shaders').iterdir())
+        warm_geometry_cache = (cache / 'geometry').exists() and any((cache / 'geometry').glob('prism-mesh-*.swagpack'))
+        log = execute(driver, (pack, output / name, *common, *cache_options),
+                      output / f'{name}.log')
+        result = profile(log, args.allow_software, frame_count)
+        if results['runs'] and result['device'] != results['runs'][0]['device']:
+            raise ValueError('A replay selected a different Vulkan device')
+        result['repeat'] = repeat + 1
+        result['warm_shader_cache'] = warm_shader_cache
+        result['warm_geometry_cache'] = warm_geometry_cache
+        result['log'] = f'{name}.log'
+        result['image'] = f'{name}.png'
+        results['runs'].append(result)
+        report.write_text(json.dumps(results, indent=2) + '\n', encoding='utf-8')
+        gpu = result['render']['gpu_frame_ms']
+        subject = 'software Vulkan' if result['software'] else 'GPU'
+        print(f'{name} {subject} median {gpu["p50"]:.2f} ms, P95 {gpu["p95"]:.2f} ms', flush=True)
     if args.capture_every:
-        print('Capturing a separate GLSL replay', flush=True)
-        execute(driver, (pack, output / 'jungle', '-language', 'Glsl', '-capture-every', args.capture_every, *common, *cache_options('Glsl')),
+        print('Capturing a separate replay', flush=True)
+        execute(driver, (pack, output / 'jungle', '-capture-every', args.capture_every, *common, *cache_options),
                 output / 'capture.log')
     print(report)
 

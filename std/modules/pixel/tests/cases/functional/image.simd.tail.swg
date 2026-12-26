@@ -275,3 +275,31 @@ private func simdTailCheckConversion(srcPf, dstPf: PixelFormat, width: s32)
         simdTailCheckConversion(.RGBA8, .BGRA8, actualWidth)
     }
 }
+
+// The exchange of red and blue also works in place, whatever the count of pixels.
+#test
+{
+    for pixelCount in 1_u64 until 70
+    {
+        var pixels: Array!{u8}
+        for i in pixelCount * 3
+        {
+            pixels.add(cast(u8, (i * 37 + 11) & 255))
+        }
+
+        let original = pixels
+        PackedPixel.swapRedBlue24(pixels.toSlice(), pixels.toSlice())
+        for i in pixelCount * 3
+        {
+            Swag.require(pixels[i] == original[i / 3 * 3 + 2 - i % 3])
+        }
+
+        let whole = pixelCount * 3 / 4 * 4
+        pixels = original
+        PackedPixel.swapRedBlue32(pixels[0 until whole], pixels[0 until whole])
+        for i in whole
+        {
+            Swag.require(pixels[i] == original[i % 4 == 3 ? i : i / 4 * 4 + 2 - i % 4])
+        }
+    }
+}

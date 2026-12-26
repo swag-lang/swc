@@ -13,7 +13,7 @@ using Core, Core.Math
 // the lobe and its Fresnel split come from the split-sum table of [[Prism.Environment]], the same
 // integral.
 //
-// The shaders of [[Prism.LightGrid.glslSource]] read the table from the texture
+// The shaders of `shaders/lights.swg` read the table from the texture
 // [[Prism.LtcTable.createTexture]] makes, with four fetches and a bilinear blend of their own, so
 // that no device needs to filter 32-bit floats. The functions here are their reference on the
 // CPU: they give the same form factors from the same table.

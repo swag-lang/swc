@@ -1344,9 +1344,16 @@ impl MemoryChecker
             }
 
             .climb(event.place.region, event.place.first, event.place.size, .allowed.toSlice(), event.place.base)
+            let isWhole = .isInWhole(event.place.region)
             var isFound, isFirstHeld: bool
             for ref root in .climbed
             {
+                if isWhole and root.shown == NoValue and root.flags & .Param and .climbed.count > 1
+                {
+                    // The part has nothing of the whole struct, which its type names.
+                    continue
+                }
+
                 let isOwn = root.flags == .Local or
                             root.flags == .Fixed or
                             root.flags == .Result or

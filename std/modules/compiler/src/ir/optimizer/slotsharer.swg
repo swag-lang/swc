@@ -33,9 +33,10 @@ func shareSlots(module: *IrModule, workers = 0_u32)
 // Where a value points.
 private struct SharedPlace
 {
-    slot:    u32 = NoValue     // Index of the slot, or `NoValue`
     offset:  u64
+    slot:    u32 = NoValue     // Index of the slot, or `NoValue`
     isKnown: bool     // `offset` is the only one
+    isRead:  bool     // An instruction that was already looked at reads the value
 }
 
 private struct SharedSlot
@@ -59,13 +60,20 @@ private struct SlotSharer
     places:      Array!{SharedPlace}
     slots:       Array!{SharedSlot}
     accesses:    Array!{SlotAccess}
-    firstAccess: Array!{u32}     // Accesses of each block
-    needed:      Array!{u64}     // Parts of each slot that are read after the start of each block, before they are written
-    touched:     Array!{u64}     // Bits of the slots that can hold something at the start of each block
-    after:       Array!{u64}     // The same at its end
-    rows:        Array!{u64}     // Bits of the slots that hold something at the same time as each one
-    state:       Array!{u64}
+    firstAccess: Array!{u32}         // Accesses of each block
+    next:        Array!{[2] u32}     // The blocks after each one, or `NoValue`
+    needed:      Array!{u64}         // Parts of each slot that are read after the start of each block, before they are written
+    wanted:      Array!{u64}         // Bits of the slots whose parts are in `needed`, for each block. Nothing is written for the others
+    state:       Array!{u64}         // The parts at one place
+    held:        Array!{u64}         // Bits of the slots that can have some in `state`
+    exposed:     Array!{u64}         // Bits of the slots that anything can read, which are in none of these
+    touched:     Array!{u64}         // Bits of the slots that can hold something at the start of each block
+    after:       Array!{u64}         // The same at its end
+    rows:        Array!{u64}         // Bits of the slots that hold something at the same time as each one
     live:        Array!{u64}
+    isStart:     Array!{bool}     // A later block jumps back to this one
+    changedAt:   Array!{u64}      // Last place, in the turns over the blocks, where each block needed more
+    earliest:    Array!{u32}      // First access to each slot, in the block that is looked at
     order:       Array!{u32}
     frames:      Array!{u32}     // The slots that others become, whose rows hold the conflicts of all of them
     target:      Array!{u32}
@@ -92,9 +100,8 @@ private impl SlotSharer
 
         .findPlaces(function)
 
-        // The first turn tells which slots are exposed.
         .findAccesses(function, uses)
-        .findAccesses(function, uses)
+        .dropAddresses(function)
         .words = (count + 63) / 64
         .findNeeded(function)
         .findTouched(function)
@@ -118,7 +125,8 @@ private impl SlotSharer
             .slots.add({shift: shift, all: parts >= 64 ? Swag.U64.Max : (1_u64 << parts) - 1})
         }
 
-        // A value that is written several times can point to more than one place.
+        // A value that is written several times can point to more than one place. Another turn only matters when one was read
+        // before it was known.
         var changed = true
         while changed
         {
@@ -134,22 +142,23 @@ private impl SlotSharer
 
                 if known.slot == NoValue
                 {
-                    deref known = place
-                    changed     = true
+                    changed       = changed or known.isRead
+                    known.slot    = place.slot
+                    known.offset  = place.offset
+                    known.isKnown = place.isKnown
                 }
                 else if known.slot != place.slot
                 {
                     // Both are exposed, so it does not matter which one is there.
-                    changed                      = changed or not .slots[known.slot].isExposed or not .slots[place.slot].isExposed
                     .slots[known.slot].isExposed = true
                     .slots[place.slot].isExposed = true
-                    changed                      = changed or known.isKnown
+                    changed                      = changed or known.isKnown and known.isRead
                     known.isKnown                = false
                 }
                 else if known.isKnown and (not place.isKnown or place.offset != known.offset)
                 {
                     known.isKnown = false
-                    changed       = true
+                    changed       = changed or known.isRead
                 }
             }
         }
@@ -161,7 +170,7 @@ private impl SlotSharer
         let traits = traitsOf(inst.op)
         if inst.op == .SlotAddress
         {
-            return {inst.a, inst.imm, true}
+            return {slot: inst.a, offset: inst.imm, isKnown: true}
         }
 
         if traits & .Compares
@@ -171,8 +180,14 @@ private impl SlotSharer
 
         var result: SharedPlace
         let operands = [traits & .ReadsA ? inst.a : NoValue, traits & .ReadsB ? inst.b : NoValue, traits & .ReadsImm ? cast #wrap(u32, inst.imm) : NoValue]
-        for value in operands where value != NoValue and .places[value].slot != NoValue
+        for value in operands where value != NoValue
         {
+            .places[value].isRead = true
+            if .places[value].slot == NoValue
+            {
+                continue
+            }
+
             if result.slot == NoValue
             {
                 result         = .places[value]
@@ -192,6 +207,7 @@ private impl SlotSharer
     {
         .accesses.clear()
         .firstAccess.clear()
+        .next.clear()
         for ref block in function.blocks
         {
             .firstAccess.add(cast(u32, .accesses.count))
@@ -199,9 +215,37 @@ private impl SlotSharer
             {
                 .findAccess(function, uses, at)
             }
+
+            let next = successorsOf(ref function.code[block.first + block.count - 1])
+            .next.add([next.first, next.count == 2 ? next.second : NoValue])
         }
 
         .firstAccess.add(cast(u32, .accesses.count))
+    }
+
+    // Removes the accesses that only take the address of a slot, for the slots that are not exposed.
+    mtd dropAddresses(function: *const IrFunction)
+    {
+        var count = 0_u32
+        var from  = 0_u32
+        for block in function.blocks.count
+        {
+            let end = .firstAccess[block + 1]
+            for at in from until end
+            {
+                let access = .accesses[at]
+                if .slots[access.slot].isExposed or function.code[access.inst].op != .SlotAddress
+                {
+                    .accesses[count] = access
+                    count += 1
+                }
+            }
+
+            from = end
+            .firstAccess[block + 1] = count
+        }
+
+        .accesses.truncate(count)
     }
 
     mtd findAccess(function: *IrFunction, uses: *const ParameterUses, at: u32)
@@ -213,10 +257,7 @@ private impl SlotSharer
         switch inst.op
         {
         case .SlotAddress:
-            if .slots[inst.a].isExposed
-            {
-                .accesses.add({inst: at, slot: inst.a})
-            }
+            .accesses.add({inst: at, slot: inst.a})
 
         case .Load:
             .access(at, a, inst.imm, sizeOf(inst.type), true, false)
@@ -329,45 +370,134 @@ private impl SlotSharer
     // Finds what each block still needs of the slots, from the last block to the first one.
     mtd findNeeded(function: *IrFunction)
     {
+        // Another turn only matters when a block that a later one jumps back to needs more.
         let count = function.slots.count
-        reset(ref .needed, function.blocks.count * count, 0)
+        .findStarts(function)
+        .needed.resizeUninitialized(function.blocks.count * count)
+        reset(ref .wanted, function.blocks.count * .words, 0)
+        reset(ref .state, count, 0)
+        reset(ref .held, .words, 0)
+        reset(ref .changedAt, function.blocks.count, 0)
         var changed = true
+        var turn    = 0_u64
         while changed
         {
             changed = false
+            turn    += function.blocks.count
             for i in function.blocks.count
             {
+                // Nothing is new for a block when those after it did not change since the last turn.
                 let block = cast(u32, function.blocks.count - 1 - i)
-                .takeEnd(function, block)
+                if turn > function.blocks.count and not .hasNews(block, turn + i - function.blocks.count)
+                {
+                    continue
+                }
+
+                .takeEnd(block)
                 let first = .firstAccess[block]
                 let end   = .firstAccess[block + 1]
                 for k in end - first
                 {
                     let access = ref .accesses[end - 1 - k]
-                    .state[access.slot] = .state[access.slot] & ~access.written | access.read
+                    if not .slots[access.slot].isExposed
+                    {
+                        .state[access.slot] &= ~access.written
+                        .need(access)
+                    }
                 }
 
-                for slot in count where .state[slot] != .needed[block * count + slot]
+                for word in .words
                 {
-                    .needed[block * count + slot] = .state[slot]
-                    changed = true
+                    let known = .wanted[block * .words + word]
+                    var found = 0_u64
+                    var rest  = .held[word]
+                    while rest
+                    {
+                        let bit   = Swag.trailingZeros(rest)
+                        let slot  = word * 64 + bit
+                        let parts = .state[slot]
+                        let it    = ref .needed[block * count + slot]
+                        rest &= rest - 1
+                        if parts and (known >> bit & 1 == 0 or deref it != parts)
+                        {
+                            deref it = parts
+                            changed  = changed or .isStart[block]
+                            .changedAt[block] = turn + i
+                        }
+
+                        found |= parts ? 1_u64 << bit : 0
+                    }
+
+                    .wanted[block * .words + word] = found
+                }
+            }
+        }
+    }
+
+    // Tells whether a block after `block` changed at `place` or later.
+    mtd const hasNews(block: u32, place: u64)->bool
+    {
+        for successor in .next[block] where successor != NoValue and .changedAt[successor] >= place
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Adds to `state` what an access reads.
+    mtd need(access: *const SlotAccess)
+    {
+        if access.read
+        {
+            .state[access.slot]     |= access.read
+            .held[access.slot / 64] |= 1_u64 << (access.slot & 63)
+        }
+    }
+
+    // Finds the blocks that a later one jumps back to.
+    mtd findStarts(function: *IrFunction)
+    {
+        reset(ref .isStart, function.blocks.count, false)
+        for block in cast(u32, function.blocks.count)
+        {
+            for successor in .next[block] where successor != NoValue
+            {
+                if successor <= block
+                {
+                    .isStart[successor] = true
                 }
             }
         }
     }
 
     // Puts in `state` what the blocks after `block` need.
-    mtd takeEnd(function: *IrFunction, block: u32)
+    mtd takeEnd(block: u32)
     {
-        let count = function.slots.count
-        reset(ref .state, count, 0)
-        let next = successorsOf(function.terminatorOf(block))
-        for i in next.count
+        let count = .slots.count
+        for word in .words
         {
-            let successor = i == 0 ? next.first : next.second
-            for slot in count
+            var rest = .held[word]
+            .held[word] = 0
+            while rest
             {
-                .state[slot] |= .needed[successor * count + slot]
+                .state[word * 64 + Swag.trailingZeros(rest)] = 0
+                rest &= rest - 1
+            }
+        }
+
+        for successor in .next[block] where successor != NoValue
+        {
+            for word in .words
+            {
+                var rest = .wanted[successor * .words + word]
+                .held[word] |= rest
+                while rest
+                {
+                    let slot = word * 64 + Swag.trailingZeros(rest)
+                    .state[slot] |= .needed[successor * count + slot]
+                    rest         &= rest - 1
+                }
             }
         }
     }
@@ -395,17 +525,16 @@ private impl SlotSharer
                     .live[slot / 64] |= 1_u64 << (slot & 63)
                 }
 
-                let next = successorsOf(function.terminatorOf(block))
                 for word in .words
                 {
                     .after[block * .words + word] = .live[word]
-                    for i in next.count
+                    for successor in .next[block] where successor != NoValue
                     {
-                        let before = ref .touched[(i == 0 ? next.first : next.second) * .words + word]
+                        let before = ref .touched[successor * .words + word]
                         if .live[word] & ~(deref before)
                         {
                             deref before |= .live[word]
-                            changed      = true
+                            changed      = changed or successor <= block
                         }
                     }
                 }
@@ -418,6 +547,13 @@ private impl SlotSharer
     {
         let count = function.slots.count
         reset(ref .rows, count * .words, 0)
+        reset(ref .earliest, count, 0)
+        reset(ref .exposed, .words, 0)
+        for slot in count where .slots[slot].isExposed
+        {
+            .exposed[slot / 64] |= 1_u64 << (slot & 63)
+        }
+
         for block in cast(u32, function.blocks.count)
         {
             let first = .firstAccess[block]
@@ -427,11 +563,15 @@ private impl SlotSharer
                 continue
             }
 
-            .takeEnd(function, block)
-            reset(ref .live, .words, 0)
-            for slot in count where .hasBit(ref .after, block, slot) and (.slots[slot].isExposed or .state[slot] != 0)
+            .takeEnd(block)
+            for word in .words
             {
-                .live[slot / 64] |= 1_u64 << (slot & 63)
+                .live[word] = .after[block * .words + word] & (.exposed[word] | .held[word])
+            }
+
+            for i in reversed(end - first)
+            {
+                .earliest[.accesses[first + i].slot] = first + i
             }
 
             var at = end
@@ -462,16 +602,16 @@ private impl SlotSharer
                     .state[.accesses[i].slot] &= ~.accesses[i].written
                 }
 
-                for i in start until at
+                for i in start until at where not .slots[.accesses[i].slot].isExposed
                 {
-                    .state[.accesses[i].slot] |= .accesses[i].read
+                    .need(ref .accesses[i])
                 }
 
                 for i in start until at
                 {
                     // Before the first access, a slot only holds what another block left there.
                     let slot   = .accesses[i].slot
-                    let isHeld = .hasBit(ref .touched, block, slot) or .isBefore(slot, first, start)
+                    let isHeld = .hasBit(ref .touched, block, slot) or .earliest[slot] < start
                     if not isHeld or .state[slot] == 0 and not .slots[slot].isExposed
                     {
                         .live[slot / 64] &= ~(1_u64 << (slot & 63))
@@ -489,17 +629,6 @@ private impl SlotSharer
                 .rows[other * .words + slot / 64] |= 1_u64 << (slot & 63)
             }
         }
-    }
-
-    // Tells whether an access from `first` up to `end` is to `slot`.
-    mtd isBefore(slot, first, end: u32)->bool
-    {
-        for i in first until end where .accesses[i].slot == slot
-        {
-            return true
-        }
-
-        return false
     }
 
     #[Swag.Inline]

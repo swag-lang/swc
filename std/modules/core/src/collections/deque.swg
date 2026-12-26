@@ -145,6 +145,8 @@ impl Deque
     private mtd ensureFrontSegment()
         where ends .frontItems
         where ends .backItems
+        where .frontItems keeps .backItems.buffer
+        where .backItems keeps .backItems.buffer
         where drops T
     {
         if .frontItems.count or not .backItems.count
@@ -177,6 +179,8 @@ impl Deque
     private mtd ensureBackSegment()
         where ends .frontItems
         where ends .backItems
+        where .frontItems keeps .frontItems.buffer
+        where .backItems keeps .frontItems.buffer
         where drops T
     {
         if .backItems.count or not .frontItems.count

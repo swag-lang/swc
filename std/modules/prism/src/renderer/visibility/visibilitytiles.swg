@@ -47,7 +47,7 @@ impl VisibilityTileFrame
 // its tile alone, and decoded once.
 struct VisibilityTiles
 {
-    pipelines:    [3] PipelineHandle     // `shaders/visibilityclassify.comp`: clear, classify and list.
+    pipelines:    [3] PipelineHandle     // `shaders/visibilityclassify.swg`: clear, classify and list.
     counting:     bool                   // Whether the frames count the pixels they classify into `counters`.
     counters:     BufferHandle           // The counters of the last frame, in memory the CPU reads.
     counterEntry: Descriptor
@@ -78,35 +78,21 @@ impl VisibilityTiles
     // Invocations of a group of the clear and the list.
     const GroupSize = 64_u32
 
-    // Vertex stage of the resolves.
-    const VertexSource = #run shaderText(#include("shaders/visibilitytiles.vert"))
-
-    // The same stage in Swag, whose file has the push constants of both stages.
+    // Vertex stage of the resolves, whose file has the push constants of both stages.
     const SwagFile      = #run swagFile("visibilitytiles.swg", #include("shaders/visibilitytiles.swg"))
     const PlaceTileSwag = #run kept(swagStage("placeVisibilityTile", [SwagCommon, SwagFrame, SwagFile]))
 
-    private const ClassifySource = #run shaderText(#include("shaders/visibilityclassify.comp"))
-
-    // The same three passes in Swag.
+    // The clear, the classification, then the lists.
     private const SwagClassify = #run swagFile("visibilityclassify.swg", #include("shaders/visibilityclassify.swg"))
     private const ClearSwag    = #run kept(swagStage("clearVisibilityTiles", [SwagCommon, SwagVisibilityDraws, SwagClassify]))
     private const ClassifySwag = #run kept(swagStage("classifyVisibilityTile", [SwagCommon, SwagVisibilityDraws, SwagClassify]))
     private const ListSwag     = #run kept(swagStage("listVisibilityTiles", [SwagCommon, SwagVisibilityDraws, SwagClassify]))
 
-    // Returns the source of pipeline `index`: the clear, the classification, then the lists.
-    func source(index: u32)->String
-    {
-        let modes: [3] string = ["#define VISIBILITY_TILES_CLEAR\n",
-                                 "#define VISIBILITY_TILES_CLASSIFY\n",
-                                 "#define VISIBILITY_TILES_LIST\n"]
-        return VisibilityRaster.source(ClassifySource, modes[index])
-    }
-
-    // Returns pipeline `index`, whose `text` [[VisibilityTiles.source]] returned.
-    func desc(text: string, index: u32)->ComputePipelineDesc
+    // Returns pipeline `index`: the clear, the classification, then the lists.
+    func desc(index: u32)->ComputePipelineDesc
     {
         let swag: [3] string = [ClearSwag, ClassifySwag, ListSwag]
-        return {shaders: {glslCompute: text, swagCompute: swag[index], name: "visibilityclassify.comp"}, pushConstantBytes: cast(u32, #sizeof(Shading.VisibilityTilePush))}
+        return {shaders: {compute: swag[index], name: "visibilityclassify.comp"}, pushConstantBytes: cast(u32, #sizeof(Shading.VisibilityTilePush))}
     }
 
     // Starts building the pipelines on the shared task pool of `device`, when it can draw through
@@ -123,8 +109,7 @@ impl VisibilityTiles
 
         for index in 3
         {
-            let text = source(cast(u32, index))
-            device.prepareComputePipeline(desc(text, cast(u32, index)))
+            device.prepareComputePipeline(desc(cast(u32, index)))
         }
     }
 
@@ -132,8 +117,7 @@ impl VisibilityTiles
     {
         for index in 3 where not .pipelines[index].isValid()
         {
-            let text = source(cast(u32, index))
-            .pipelines[index] = device.adoptCompute(desc(text, cast(u32, index)))
+            .pipelines[index] = device.adoptCompute(desc(cast(u32, index)))
             if not .pipelines[index].isValid()
             {
                 return
@@ -154,8 +138,7 @@ impl VisibilityTiles
         defer #fail .release(device)
         for index in 3
         {
-            let text = source(cast(u32, index))
-            .pipelines[index] = try device.createComputePipeline(desc(text, cast(u32, index)))
+            .pipelines[index] = try device.createComputePipeline(desc(cast(u32, index)))
         }
     }
 

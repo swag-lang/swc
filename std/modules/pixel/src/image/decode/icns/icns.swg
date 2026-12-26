@@ -4,6 +4,7 @@
 //! Not supported: Tables of contents, names and nested icon families, which are skipped.
 //! Role: Finds the icons of a container and decodes them as sizes of one image.
 //
+#global #[Swag.StrictSafety]
 #global namespace Icns
 
 using Core, Core.Errors
@@ -90,11 +91,11 @@ internal struct Decoder
     monoMasks: Array!{Element}     // The last element of each kind that ends with a one-bit mask.
 }
 
-private func findKind(name: [*] const u8)->u32
+private func findKind(name: [..] const u8)->u32
 {
     for kind, index in Kinds
     {
-        if Memory.compare(kind.name.buffer, name, 4) == 0
+        if Slice.equals(kind.name, name)
         {
             return cast(u32, index)
         }
@@ -141,8 +142,8 @@ private func checkSize(bytes: [..] const u8, count: u64) fail
 private func isJpeg2000(bytes: [..] const u8)->bool
 {
     // A file starts with its signature box and a bare codestream with its first two markers.
-    return (bytes.count >= 12 and Math.readBigEndian!{u64}(bytes.buffer) == 0x0000000C6A502020) or
-           (bytes.count >= 4 and Math.readBigEndian!{u32}(bytes.buffer) == 0xFF4FFF51)
+    return (bytes.count >= 12 and Math.readBigEndian!{u64}(bytes, 0) == 0x0000000C6A502020) or
+           (bytes.count >= 4 and Math.readBigEndian!{u32}(bytes, 0) == 0xFF4FFF51)
 }
 
 // Returns whether 'bytes' starts with samples in runs, after which 'planes' holds them.
@@ -152,7 +153,7 @@ private func isJpeg2000(bytes: [..] const u8)->bool
 private func readRuns(bytes: [..] const u8, planes: *Array!{u8}, planeCount, size: u64)->{ valid: bool, consumed: u64 }
 {
     planes.resize(planeCount * size)
-    let target   = planes.storage()
+    let target   = planes.toSlice()
     var position = 0_u64
     for plane in planeCount
     {
@@ -173,15 +174,15 @@ private func readRuns(bytes: [..] const u8, planes: *Array!{u8}, planeCount, siz
                 return {false, position}
             }
 
-            let output = target + plane * size + filled
+            let output = target[plane * size + filled until plane * size + filled + count]
             if repeats
             {
-                Memory.set(output, bytes[position], count)
+                Slice.fill(output, bytes[position])
                 position += 1
             }
             else
             {
-                Memory.copy(output, bytes.buffer + position, count)
+                Slice.copy(output, bytes[position until position + count])
                 position += count
             }
 
@@ -196,13 +197,19 @@ impl Decoder
 {
     // Reads the elements in file order. Unknown types carry no icon and are skipped.
     private mtd readElements(buffer: [..] const u8) fail
+        where ends .icons
+        where ends .masks
+        where ends .monoMasks
+        where .icons keeps buffer
+        where .masks keeps buffer
+        where .monoMasks keeps buffer
     {
-        if buffer.count < HeaderSize or Memory.compare(buffer.buffer, "icns".buffer, 4) != 0
+        if buffer.count < HeaderSize or not Slice.equals(buffer[0 until 4], "icns")
         {
             fail InvalidFormatError{"not an ICNS file"}
         }
 
-        let length = cast(u64, Math.readBigEndian!{u32}(buffer.buffer + 4))
+        let length = cast(u64, Math.readBigEndian!{u32}(buffer, 4))
         if length < HeaderSize or length > buffer.count
         {
             fail InvalidFormatError{"ICNS file is truncated"}
@@ -219,14 +226,14 @@ impl Decoder
                 fail InvalidFormatError{"ICNS element is truncated"}
             }
 
-            let header = buffer.buffer + position
-            let size   = cast(u64, Math.readBigEndian!{u32}(header + 4))
+            let header = buffer[position until position + HeaderSize]
+            let size   = cast(u64, Math.readBigEndian!{u32}(header, 4))
             if size < HeaderSize or size > length - position
             {
                 fail InvalidFormatError{"ICNS element exceeds the file"}
             }
 
-            let kind = findKind(header)
+            let kind = findKind(header[0 until 4])
             if kind != Swag.U32.Max
             {
                 let element = Element{buffer[position + HeaderSize until position + size], kind}
@@ -280,7 +287,7 @@ impl Decoder
         let bytes = icon.bytes
         if kind.storage == .Coded
         {
-            if Ico.isPngSignature(bytes.buffer, bytes.count)
+            if Ico.isPngSignature(bytes)
             {
                 var decoder: Png.Decoder
                 return try Swag.makeInterface(ref decoder, #typeof(Png.Decoder), IImageDecoder).decode(bytes, options)
@@ -298,7 +305,7 @@ impl Decoder
         try options.checkImage(kind.width, kind.height, .RGBA8)
         if kind.storage == .Coded
         {
-            if bytes.count >= 4 and Memory.compare(bytes.buffer, "ARGB".buffer, 4) == 0
+            if bytes.count >= 4 and Slice.equals(bytes[0 until 4], "ARGB")
             {
                 if options.decodePixels
                 {
@@ -332,7 +339,7 @@ impl Decoder
             if kind.name == "it32"
             {
                 try checkSize(bytes, 4)
-                if Memory.compare(bytes.buffer, "\0\0\0\0".buffer, 4) != 0
+                if Slice.loadAt!{u32}(bytes, 0) != 0
                 {
                     fail InvalidFormatError{"ICNS 128-pixel icon has an unknown header"}
                 }
@@ -354,13 +361,13 @@ impl Decoder
         try checkSize(bytes, kind.storage == .MonoMask ? 2 * size : size)
         for y in kind.height
         {
-            let source = bytes.buffer + cast(u64, y) * row
-            let target = result.pixels.storage() + cast(u64, kind.height - 1 - y) * cast(u64, result.rowStride)
+            let source = bytes[cast(u64, y) * row to]
+            let target = result.pixels[cast(u64, kind.height - 1 - y) * cast(u64, result.rowStride) until cast(u64, kind.height - y) * cast(u64, result.rowStride)]
             for x in kind.width
             {
-                let index = PackedPixel.indexAt(Swag.makeSlice(source, cast(u64, x) + 1), bits, x)
+                let index = PackedPixel.indexAt(source, bits, x)
                 let color = bits == 8 ? systemColor(index) : bits == 4 ? StandardColors[index] : index ? 0_u32 : 0xFFFFFF_u32
-                let pixel = target + 4 * cast(u64, x)
+                let pixel = target[4 * cast(u64, x) until 4 * cast(u64, x) + 4]
                 pixel[0] = cast(u8, color >> 16)
                 pixel[1] = cast(u8, (color >> 8) & 255)
                 pixel[2] = cast(u8, color & 255)
@@ -372,6 +379,29 @@ impl Decoder
         if kind.storage != .Mono and not (try .applyMonoMask(result, kind))
         {
             discard try .applyMask(result, kind)
+        }
+    }
+
+    // Writes the colors of 'source', one plane after the other or, for three planes, interleaved.
+    private func writePlanes(result: *Image, source: [..] const u8, kind: Kind, planeCount: u64, interleaved: bool)
+    {
+        let size  = cast(u64, kind.width) * cast(u64, kind.height)
+        let step  = interleaved ? 3_u64 : 1_u64
+        let plane = interleaved ? 1_u64 : size
+        let first = planeCount == 4 ? size : 0_u64
+        for y in cast(u64, kind.height)
+        {
+            let target = result.pixels[(cast(u64, kind.height) - 1 - y) * cast(u64, result.rowStride) until (cast(u64, kind.height) - y) * cast(u64, result.rowStride)]
+            for x in cast(u64, kind.width)
+            {
+                let at    = y * cast(u64, kind.width) + x
+                let color = first + at * step
+                let pixel = target[4 * x until 4 * x + 4]
+                pixel[0] = source[color]
+                pixel[1] = source[color + plane]
+                pixel[2] = source[color + 2 * plane]
+                pixel[3] = planeCount == 4 ? source[at] : 255_u8
+            }
         }
     }
 
@@ -390,23 +420,13 @@ impl Decoder
             fail InvalidFormatError{"ICNS icon has damaged runs"}
         }
 
-        let source = raw ? bytes.buffer : planes.storage()
-        let step   = raw ? 3_u64 : 1_u64
-        let plane  = raw ? 1_u64 : size
-        let first  = planeCount == 4 ? size : 0_u64
-        for y in cast(u64, kind.height)
+        if raw
         {
-            let target = result.pixels.storage() + (cast(u64, kind.height) - 1 - y) * cast(u64, result.rowStride)
-            for x in cast(u64, kind.width)
-            {
-                let at    = y * cast(u64, kind.width) + x
-                let color = source + first + at * step
-                let pixel = target + 4 * x
-                pixel[0] = color[0]
-                pixel[1] = color[plane]
-                pixel[2] = color[2 * plane]
-                pixel[3] = planeCount == 4 ? source[at] : 255_u8
-            }
+            Decoder.writePlanes(result, bytes, kind, planeCount, true)
+        }
+        else
+        {
+            Decoder.writePlanes(result, planes.toSlice(), kind, planeCount, false)
         }
 
         if planeCount == 3 and not (try .applyMask(result, kind))
@@ -428,8 +448,8 @@ impl Decoder
         try checkSize(mask.bytes, width * cast(u64, kind.height))
         for y in cast(u64, kind.height)
         {
-            let source = mask.bytes.buffer + y * width
-            let target = result.pixels.storage() + (cast(u64, kind.height) - 1 - y) * cast(u64, result.rowStride)
+            let source = mask.bytes[y * width until (y + 1) * width]
+            let target = result.pixels[(cast(u64, kind.height) - 1 - y) * cast(u64, result.rowStride) until (cast(u64, kind.height) - y) * cast(u64, result.rowStride)]
             for x in width
             {
                 target[4 * x + 3] = source[x]
@@ -453,11 +473,11 @@ impl Decoder
         try checkSize(mask.bytes, 2 * size)
         for y in kind.height
         {
-            let source = mask.bytes.buffer + size + cast(u64, y) * row
-            let target = result.pixels.storage() + cast(u64, kind.height - 1 - y) * cast(u64, result.rowStride)
+            let source = mask.bytes[size + cast(u64, y) * row to]
+            let target = result.pixels[cast(u64, kind.height - 1 - y) * cast(u64, result.rowStride) until cast(u64, kind.height - y) * cast(u64, result.rowStride)]
             for x in kind.width
             {
-                target[4 * cast(u64, x) + 3] = PackedPixel.indexAt(Swag.makeSlice(source, cast(u64, x) + 1), 1, x) ? 255_u8 : 0_u8
+                target[4 * cast(u64, x) + 3] = PackedPixel.indexAt(source, 1, x) ? 255_u8 : 0_u8
             }
         }
 
@@ -502,14 +522,22 @@ impl IImageDecoder for Decoder
 
     mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
-        try .readElements(buffer)
-        return try .decodeIcon(ref .icons[.representative()], options)
+        // The elements show the buffer, which this decoder must not keep.
+        var reader: Decoder
+        try reader.readElements(buffer)
+        return try reader.decodeIcon(ref reader.icons[reader.representative()], options)
     }
 }
 
 impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where ends .icons
+        where ends .masks
+        where ends .monoMasks
+        where .icons keeps buffer
+        where .masks keeps buffer
+        where .monoMasks keeps buffer
     {
         try .readElements(buffer)
         try options.checkFrameCount(.icons.count)

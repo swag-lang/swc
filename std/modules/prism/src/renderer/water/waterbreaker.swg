@@ -2,6 +2,8 @@
 
 using Core, Core.Math
 
+internal const WaterBreakerSectionCount = 9
+
 // A beach reach searched for a landward-moving front by [[Prism.ShallowWater.breakingWave]].
 struct WaterBreakerZone
 {
@@ -30,10 +32,27 @@ struct WaterBreaker
         speed:     f32         // Landward speed of the crest, in meters per second.
         plunge:    f32         // Progress from standing crest to plunging lip, in [0, 1].
     }
+
+    internal
+    {
+        // Offshore offset in meters, relative height change and plunge offset.
+        sections: [WaterBreakerSectionCount] Vector3
+    }
+}
+
+private struct WaterBreakerImpact
+{
+    offset, height, plunge: f32
 }
 
 internal impl WaterBreaker
 {
+    private mtd const impact(section: Vector3)->WaterBreakerImpact
+    {
+        let height = .height * (1 + section.y)
+        return {section.x - height * 0.76, height, Math.smoothstep(0.28, 0.71, .plunge + section.z)}
+    }
+
     mtd const validate() fail
     {
         for value in [.center.x, .center.y, .offshore.x, .offshore.y, .halfWidth, .elevation, .height, .speed, .plunge] where not Math.isFinite(value)
@@ -120,7 +139,19 @@ impl ShallowWater
 
         let fit    = sum / weight
         let height = Math.min(1.23, peak * (1.42 + 0.92 * fit.w)) * Math.smoothstep(0.018, 0.10, peak)
-        return {zone.center + offshore * fit.x, offshore, zone.halfWidth, fit.y, height, fit.z, fit.w}
+        var crest = WaterBreaker{center: zone.center + offshore * fit.x, offshore: offshore,
+                                 halfWidth: zone.halfWidth, elevation: fit.y, height: height,
+                                 speed: fit.z, plunge: fit.w}
+        let tangent = Vector2{-offshore.y, offshore.x}
+        let travel  = Math.clamp(2 * .desc.cellSize, 0.28, 0.78)
+        for ref section, i in crest.sections
+        {
+            let lateral = 2 * cast(f32, i) / (WaterBreakerSectionCount - 1) - 1
+            let point   = crest.center + tangent * (lateral * crest.halfWidth)
+            deref section = .fitBreakerSection(point, offshore, travel, crest.speed, crest.plunge, peak)
+        }
+
+        return crest
     }
 
     // Entrains air where a plunging sheet meets the surface. The resulting foam
@@ -134,8 +165,7 @@ impl ShallowWater
             fail Errors.BadParameterError{"breaker foam needs an initialized grid and a finite nonnegative duration"}
         }
 
-        let plunge = Math.smoothstep(0.28, 0.71, crest.plunge)
-        if crest.height <= 0.016 or plunge <= 0 or seconds == 0
+        if crest.height <= 0.016 or seconds == 0
         {
             return
         }
@@ -143,30 +173,100 @@ impl ShallowWater
         let offshore = crest.offshore.normalized()
         let across   = Vector2{-offshore.y, offshore.x}
         let width    = .desc.width
-        let radius   = Math.max(.desc.cellSize * 1.1, crest.height * 1.17)
-        let impact   = crest.center - offshore * (crest.height * 0.76)
-        let reach    = Vector2{Math.abs(across.x), Math.abs(across.y)} * crest.halfWidth +
-                       Vector2{Math.abs(offshore.x), Math.abs(offshore.y)} * radius
-        let lower       = (impact - reach - .desc.origin) / .desc.cellSize
-        let upper       = (impact + reach - .desc.origin) / .desc.cellSize
-        let x0          = cast(u64, Math.clamp(Math.floor(lower.x), 0, cast(f32, width)))
-        let x1          = cast(u64, Math.clamp(Math.ceil(upper.x), 0, cast(f32, width)))
-        let z0          = cast(u64, Math.clamp(Math.floor(lower.y), 0, cast(f32, .desc.height)))
-        let z1          = cast(u64, Math.clamp(Math.ceil(upper.y), 0, cast(f32, .desc.height)))
-        let entrainment = 1 - Math.exp(-seconds * (9 * plunge))
+        var impact: [WaterBreakerSectionCount] Vector3
+        var reachAcrossFront = 0.0_f32
+        var maximumRate      = 0.0_f32
+        for section, i in crest.sections
+        {
+            let local  = crest.impact(section)
+            let radius = Math.max(.desc.cellSize * 1.1, local.height * 1.17)
+            let rate   = 1 - Math.exp(-seconds * (9 * local.plunge))
+            impact[i]        = {local.offset, radius, rate}
+            maximumRate      = Math.max(maximumRate, rate)
+            reachAcrossFront = Math.max(reachAcrossFront, Math.abs(local.offset) + radius)
+        }
+
+        if maximumRate <= 0
+        {
+            return
+        }
+
+        let reach = Vector2{Math.abs(across.x), Math.abs(across.y)} * crest.halfWidth +
+                    Vector2{Math.abs(offshore.x), Math.abs(offshore.y)} * reachAcrossFront
+        let lower = (crest.center - reach - .desc.origin) / .desc.cellSize
+        let upper = (crest.center + reach - .desc.origin) / .desc.cellSize
+        let x0    = cast(u64, Math.clamp(Math.floor(lower.x), 0, cast(f32, width)))
+        let x1    = cast(u64, Math.clamp(Math.ceil(upper.x), 0, cast(f32, width)))
+        let z0    = cast(u64, Math.clamp(Math.floor(lower.y), 0, cast(f32, .desc.height)))
+        let z1    = cast(u64, Math.clamp(Math.ceil(upper.y), 0, cast(f32, .desc.height)))
         for z in z0 until z1
         {
             for x in x0 until x1
             {
-                let p           = .desc.origin + Vector2{cast(f32, x) + 0.5, cast(f32, z) + 0.5} * .desc.cellSize - impact
-                let sideways    = Math.abs(p.dot(across)) / crest.halfWidth
-                let acrossFront = Math.abs(p.dot(offshore)) / radius
-                let mask        = (1 - Math.smoothstep(0.35, 1.0, sideways)) * (1 - Math.smoothstep(0.1, 1.0, acrossFront))
-                let cell        = ref .cells[z * width + x]
-                let wet         = Math.smoothstep(0.018, 0.10, cell.x)
-                cell.w += (cell.x - cell.w) * (entrainment * mask * wet)
+                let p = .desc.origin + Vector2{cast(f32, x) + 0.5, cast(f32, z) + 0.5} * .desc.cellSize -
+                        crest.center
+                let lateral = p.dot(across) / crest.halfWidth
+                let sideways = Math.abs(lateral)
+                if sideways >= 1
+                {
+                    continue
+                }
+
+                let at       = (lateral + 1) * (0.5 * (WaterBreakerSectionCount - 1))
+                let section  = Math.min(cast(u64, at), WaterBreakerSectionCount - 2)
+                let fraction = Math.smoothstep(0.0, 1.0, at - cast(f32, section))
+                let local    = Vector3.lerp(impact[section], impact[section + 1], fraction)
+                let front    = Math.abs(p.dot(offshore) - local.x) / local.y
+                let mask     = (1 - Math.smoothstep(0.35, 1.0, sideways)) *
+                               (1 - Math.smoothstep(0.1, 1.0, front))
+                let cell = ref .cells[z * width + x]
+                let wet  = Math.smoothstep(0.018, 0.10, cell.x)
+                cell.w += (cell.x - cell.w) * (local.z * mask * wet)
             }
         }
+    }
+
+    // Refine each point of the span near the fitted front. Averaging the
+    // candidates keeps the lip on the measured crest as it crosses grid cells.
+    private mtd const fitBreakerSection(point, offshore: Vector2, travel, speed, phase, peak: f32)->Vector3
+    {
+        var sum: Vector3
+        var mass = 0.0_f32
+        for i in 5
+        {
+            let offset   = (cast(f32, i) * 0.5 - 1) * travel
+            let p        = point + offshore * offset
+            let rear     = .breakerSample(p + offshore * 0.42, offshore)
+            let front    = .breakerSample(p - offshore * 0.47, offshore)
+            let shoreward = Math.max(rear.z, front.z)
+            let rise      = Math.max(rear.x - front.x, 0)
+            let wet       = Math.smoothstep(0.055, 0.24, front.y)
+            let shallow   = 1 - Math.smoothstep(1.05, 2.2, rear.y)
+            let active    = wet * shallow * Math.smoothstep(0.18, 0.95, shoreward)
+            let score     = rise * active
+            let bias      = 1 - 0.45 * Math.abs(offset) / travel
+            let weight    = score * score * score * bias
+            let speedBias = 0.22 * Math.clamp((shoreward - speed) / Math.max(1.0, speed), -0.8, 0.8)
+            // Near-critical flow overtakes the front sooner in shallower water.
+            let froude   = shoreward / Math.sqrt(9.81 * Math.max(front.y, 0.045))
+            let overrun  = 0.25 * Math.smoothstep(0.54, 1.05, froude)
+            let plunge   = Math.smoothstep(0.13, 0.62, rise / Math.max(rear.y, 0.09)) + speedBias + overrun
+            sum  += Vector3{offset, score, plunge} * weight
+            mass += weight
+        }
+
+        let rest = Math.max(-phase, -0.45)
+        if mass <= 1e-8
+        {
+            return {0, -0.71, rest}
+        }
+
+        let fit       = sum / mass
+        let confidence = Math.smoothstep(0.008, 0.045, fit.y)
+        let height     = Math.clamp(0.38 + 0.62 * fit.y / Math.max(peak, 0.03), 0.29, 1.30)
+        let phaseShift = Math.clamp(fit.z - phase, -0.45, 0.45)
+        return {fit.x * confidence, Math.lerp(0.29, height, confidence) - 1,
+                Math.lerp(rest, phaseShift, confidence)}
     }
 
     private mtd const breakerSection(p, across, offshore: Vector2)->Vector3
@@ -207,5 +307,122 @@ impl ShallowWater
         let cell  = .cells[i]
         let speed = -Vector2{cell.y, cell.z}.dot(offshore) / Math.max(cell.x, 0.018)
         return {.bed[i] + cell.x, cell.x, speed}
+    }
+}
+
+// Samples airborne spray where a breaking wave hits the underlying water.
+//
+// Keep one emitter per reach and call it once per simulation step. The output
+// can feed either [[Prism.ParticleSystem]] or [[Prism.GpuParticleSystem]].
+#[Swag.Opaque]
+struct WaterSprayEmitter
+{
+    rng:       Random.Generator
+    remainder: f64
+}
+
+impl WaterSprayEmitter
+{
+    // Creates a deterministic emitter for the given seed.
+    func create(seed: u32)->WaterSprayEmitter
+    {
+        var emitter: WaterSprayEmitter
+        emitter.rng.seedU32(seed)
+        return emitter
+    }
+
+    // Writes airborne droplets into caller-owned storage and returns the filled prefix.
+    //
+    // Pass the latest crest and the elapsed simulation time in seconds. Emission beyond
+    // storage capacity is dropped. Fails for an uninitialized grid, an invalid crest or
+    // a nonfinite or negative duration.
+    mtd spawn(water: *const ShallowWater, crest: WaterBreaker, seconds: f32, storage: [..] ParticleSpawn)->[..] const ParticleSpawn fail
+    {
+        try crest.validate()
+        if not (seconds >= 0 and Math.isFinite(seconds)) or water.cells.isEmpty()
+        {
+            fail Errors.BadParameterError{"breaker spray needs an initialized grid and a finite nonnegative duration"}
+        }
+
+        if crest.height <= 0.016 or seconds == 0 or not storage.count
+        {
+            return []
+        }
+
+        const Sections = WaterBreakerSectionCount
+        const Gravity  = 9.80665_f32
+        let offshore = crest.offshore.normalized()
+        let across   = Vector2{-offshore.y, offshore.x}
+        let spacing  = (2.0_f32 / (Sections - 1)) * crest.halfWidth
+        var cumulative: [Sections] f64
+        var total    = 0.0_f64
+        for section, i in crest.sections
+        {
+            let local   = crest.impact(section)
+            let lateral = 2.0_f32 * cast(f32, i) / (Sections - 1) - 1
+            let point   = crest.center + across * (lateral * crest.halfWidth) + offshore * local.offset
+            let depth   = water.breakerSample(point, offshore).y
+            let taper   = 1 - Math.smoothstep(0.35, 1.0, Math.abs(lateral))
+            let wet     = Math.smoothstep(0.018, 0.10, depth)
+
+            // Weight by impact intensity and integrate along the length of the wet crest.
+            total         += cast(f64, taper * wet * local.plunge) * local.height * local.height
+            cumulative[i] = total
+        }
+
+        if total <= 0
+        {
+            return []
+        }
+
+        let rate       = Math.min(2800.0_f64, 2800.0_f64 * total * spacing * (0.25 + 0.60 * crest.speed))
+        let integrated = .remainder + rate * seconds
+        let whole      = Math.floor(integrated)
+        .remainder = integrated - whole
+        let count   = cast(u64, Math.min(whole, cast(f64, storage.count)))
+        var written = 0_u64
+        for count
+        {
+            let choice  = cast(f64, .rng.nextF32()) * total
+            var section = 0_u64
+            while choice >= cumulative[section]
+            {
+                section += 1
+            }
+
+            // Follow the curved impact line between fit samples. The end samples have zero weight.
+            let at       = cast(f32, section) + (.rng.nextF32() - 0.5)
+            let first    = cast(u64, Math.floor(at))
+            let fraction = Math.smoothstep(0.0, 1.0, at - cast(f32, first))
+            let local    = crest.impact(Vector3.lerp(crest.sections[first], crest.sections[first + 1], fraction))
+            let lateral  = at * (2.0_f32 / (Sections - 1)) - 1
+            let splash   = local.height * 0.32 * (.rng.nextF32() - 0.5)
+            let point    = crest.center + across * (lateral * crest.halfWidth) + offshore * (local.offset + splash)
+            let surface  = water.breakerSample(point, offshore)
+            if surface.y <= 0.018 or local.plunge <= 0
+            {
+                continue
+            }
+
+            let fall    = Math.sqrt(Gravity * local.height)
+            let up      = fall * (0.56 + 1.60 * .rng.nextF32())
+            let forward = Math.max(surface.z, 0) * 0.42 + fall * (0.15 + 0.65 * .rng.nextF32())
+            let motion  = -offshore * forward + across * (fall * (.rng.nextF32() - 0.5))
+
+            // A few low-opacity sprites represent clusters of unresolved droplets.
+            // Keep the larger ballistic drops distinct as the spray disperses.
+            let aerosol  = .rng.nextF32() < 0.22
+            let grain    = .rng.nextF32()
+            let radius   = aerosol ? 0.020 + 0.016 * grain : 0.003 + 0.014 * grain * grain
+            let opacity  = aerosol ? 0.07 + 0.10 * grain : 0.55 + 0.31 * grain
+            let lifetime = Math.clamp(2 * up / Gravity + 0.04, 0.12, aerosol ? 0.36 : 0.64)
+            storage[written] = {
+                sprite: {position: {point.x, surface.x + radius + 0.016, point.y}, radius: radius,
+                         color: {0.83, 0.90, 0.96, opacity}, softDistance: 0.02 + radius * 2},
+                velocity: {motion.x, up, motion.y}, lifetime: lifetime, radiusScale: aerosol ? 1.7 : 1.07}
+            written += 1
+        }
+
+        return storage[0 until written]
     }
 }

@@ -117,6 +117,9 @@ struct Interpreter
         // One block: an address for each function, the module data, then the stack.
         memory:     maybe [*] u8
         memorySize: u64
+        blockSize:  u64     // Size of the block that has `memory`
+        shift:      u64     // Offset of `memory` in this block
+        other:      u64     // Address of the data of the interpreter given to `standApart`, or zero
         dataStart:  u64     // Offset of the module data in `memory`
         dataSize:   u64
 
@@ -177,6 +180,11 @@ private const DataPageSize = 256_u64
 private const MinDataUses = 16 * 1024_u64
 private const DataPerUse  = 32_u64
 
+// What separates the data of two interpreters that stand apart, in the last bits of their addresses, and the room for it.
+// No two bits that follow each other are the same in both, above those of the alignment.
+private const ApartRoom   = 0x40_0000_u64
+private const ApartBits   = 0x15_5555_u64
+
 // Addresses below are never valid, as in a process.
 private const NullPageSize = 4096_u64
 
@@ -203,7 +211,7 @@ impl Interpreter
     {
         if .memory
         {
-            Memory.free(.memory, .memorySize + MemoryTail)
+            Memory.free(.memory - .shift, .blockSize)
         }
 
         if .registers
@@ -234,6 +242,12 @@ impl Interpreter
         let check = verifyModule(module)
         return check.isValid() ? .loadWith(module, module.data.count, null, options) : check
     }
+
+    // Tells that the next module to load runs in `other` too, with as much data, and that the numbers made from the addresses
+    // must be different here, whatever their part that is kept.
+    //
+    // Two blocks of the allocator are often at the same place of two parts of the memory, and then many digits are the same.
+    internal mtd standApart(other: *const Interpreter) { .other = other.addressAt(other.dataStart) }
 
     // Loads a valid module whose `dataSize` bytes of data come from `fill`, when the program uses them. Without it,
     // the module has them.
@@ -488,7 +502,11 @@ private impl Interpreter
         .stackTop   = Memory.align(.dataStart + .dataSize, 16)
         .memorySize = .stackTop + Memory.align(.options.stackSize, 16)
 
-        let memory = cast([*] u8, Memory.alloc(.memorySize + MemoryTail, alignment: alignment))
+        .blockSize = .memorySize + MemoryTail + (.other ? ApartRoom : 0_u64)
+        let block  = cast([*] u8, Memory.alloc(.blockSize, alignment: alignment))
+        let wanted = .other + #wrap (ApartBits & ~cast(u64, alignment - 1))
+        .shift = .other ? (wanted - #wrap (cast(u64, block) + .dataStart)) % ApartRoom : 0
+        let memory = block + .shift
         .memory    = memory
         .registers = cast([*] u64, Memory.alloc(.options.registerCount * 8, alignment: 16))
         .frames    = cast([*] Frame, Memory.alloc(.options.maxDepth * #sizeof(Frame), alignment: 16))

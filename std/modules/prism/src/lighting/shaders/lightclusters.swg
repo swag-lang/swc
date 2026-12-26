@@ -89,7 +89,10 @@ private func testCluster!{IsList: bool}(push: *const LightClusterPush)
     for pair in firstPair until firstPair + pairCount
     {
         let rect = words[pairsWord + pair * PairWords + 1]
-        if x < (rect & 0xFF) or x > ((rect >> 8) & 0xFF) or y < ((rect >> 16) & 0xFF) or y > (rect >> 24)
+        if x < (rect & 0xFF) or
+           x > ((rect >> 8) & 0xFF) or
+           y < ((rect >> 16) & 0xFF) or
+           y > (rect >> 24)
         {
             continue
         }
@@ -120,11 +123,11 @@ private func reachesBox(words: [*] const u32, bound: u32, low, high: F32x3)->boo
 {
     // The distance from the center of the sphere to the box.
     let center: F32x3 = [floatAt(words, bound), floatAt(words, bound + 1), floatAt(words, bound + 2)]
-    let radius = floatAt(words, bound + 3)
+    let radius        = floatAt(words, bound + 3)
 
     // The plane is read with the sphere, which costs less than to wait a second time.
     let plane: F32x4 = [floatAt(words, bound + 4), floatAt(words, bound + 5), floatAt(words, bound + 6), floatAt(words, bound + 7)]
-    let away =  Swag.max(Swag.max(low - center, center - high), 0.0_f32)
+    let away         = Swag.max(Swag.max(low - center, center - high), 0.0_f32)
     if away.x * away.x + away.y * away.y + away.z * away.z > radius * radius
     {
         return false

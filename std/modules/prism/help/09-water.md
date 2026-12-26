@@ -62,18 +62,17 @@ zero to use the environment alone.
 Prism captures the opaque HDR scene once per view that draws water. Every body reads that
 capture, so water-to-water and transparent-object refraction are outside this model.
 The GPU timings of the capture, FFT axes and surface are visible in
-[[Prism.FrameStats]]. Use the same camera, time and scenes on devices that set
-`shaderLanguage` to `.Glsl` or `.Swag` to compare them.
+[[Prism.FrameStats]].
 
 The test fixture `tern-inlet.gltf` contains a tidal sand shelf, offshore skerries, a lighthouse,
 a timber pier and a winding river channel. Its `extras.prismWater` object records the intended ocean and river settings.
 
-From the repository root, render the fixture's camera views in either shader language.
+From the repository root, render the fixture's camera views.
 
 ```sh
 swc run -f tools/std/prism/water-preview.swgs -bc release \
   --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
-  --run-arg path/to/captures --run-arg glsl
+  --run-arg path/to/captures
 ```
 
 ## Simulate breaking waves and river foam
@@ -111,7 +110,7 @@ time to advance and upload the field alongside these captures. The example uses 
 ```sh
 swc run -f tools/std/prism/water-preview.swgs -bc release \
   --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
-  --run-arg path/to/captures --run-arg swag --run-arg surf \
+  --run-arg path/to/captures --run-arg surf \
   --run-arg 1280 --run-arg 0 --run-arg 120
 ```
 
@@ -164,14 +163,18 @@ automatically. Tern Inlet uses an eight-second drying time. Its preview applies 
 Set up a [[Prism.WaterBreakerZone]] over the beach. After advancing the solver, use
 [[Prism.ShallowWater.breakingWave]] to find the approaching crest and pass the result in
 [[Prism.WaterSurface.breaker]]. Call [[Prism.ShallowWater.entrainBreakerFoam]] before uploading
-that frame. The impact deposits foam into the same field that the water carries back down
-the beach. The renderer folds the existing water mesh around the active front, using the
-crest's phase to control its horizontal overturn. The crest shares the water's material,
+that frame. The solver samples the front along its span, using the local rise, depth and
+shoreward speed to fit the position, height and turning phase of each section. The renderer
+folds the water mesh along that profile and the impact deposits foam along the same sections.
+The water flux carries that foam in the retreating flow. The crest shares the water material,
 depth and silhouette. A calm reach leaves the deformation inactive.
 
-The crest provides a world-space location, direction and velocity at impact. These describe
-where a particle emitter can source spray. Persistent airborne droplets belong in the
-scene's particle simulation, with lighting, depth fading and collision shared by emitters.
+For airborne droplets, keep one [[Prism.WaterSprayEmitter]] per breaking reach. Call
+[[Prism.WaterSprayEmitter.spawn]] after a simulation step with the same crest used for foam.
+The emitter samples the wet impact line and writes into a caller-owned buffer. Feed that
+prefix to [[Prism.ParticleSystem.emit]] or [[Prism.GpuParticleSystem.advance]] once per step.
+Step the particles with gravity and world wind. The renderer lights the droplets with the
+scene and fades them near opaque geometry. This setup estimates the flight time at emission.
 
 Use the Tern Inlet fixture and the `breaker` or `backwash` shot in the preview tool to
 record the crest or isolate its foam on the beach. A positive timed-frame count
@@ -182,6 +185,13 @@ the local deformation with the same camera and target.
 ```sh
 swc run -f tools/std/prism/water-preview.swgs -bc release \
   --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
-  --run-arg path/to/captures --run-arg swag --run-arg breaker \
+  --run-arg path/to/captures --run-arg breaker \
   --run-arg 1280 --run-arg 32 --run-arg 1
 ```
+
+To capture airborne droplets, add `--run-arg --spray` after the capture frame count.
+Choose `spray-detail` for a beach-side view of the impact and the ensuing backwash.
+For a matched movie, use the same arguments without the flag. A positive timed-frame
+count writes `capture-spray` rows for these views. Each row gives the frame index, live
+sprite count, CPU spray update in microseconds, and milliseconds for the water pass,
+sorted transparency pass and full GPU frame. Use 72 capture frames to include the reflux.

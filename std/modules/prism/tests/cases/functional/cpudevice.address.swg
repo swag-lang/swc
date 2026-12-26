@@ -3,7 +3,7 @@
 using Core
 
 // A compute shader reads and writes buffers of the CPU device by the addresses that the device gives them. The
-// GLSL compiler of Prism refuses buffer references, so the pipeline takes the SPIR-V of `device-address.comp`.
+// pipeline takes the SPIR-V of `device-address.comp`.
 #test
 {
     let device = expect openCpuTestDevice()

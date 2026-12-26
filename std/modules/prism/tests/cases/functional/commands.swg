@@ -185,8 +185,9 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     var camera:  Prism.OrbitCamera
     var changes: u32
     var options: Prism.ViewOptions
+    var view:    Prism.View
     options.sigChanged.add(func|ref changes|(_) { changes += 1 })
-    let provider = Prism.ViewCommands{camera: ref camera, cameraChanged: func()->Prism.CameraChange => Prism.CameraChange{}, options: ref options}
+    let provider = Prism.ViewCommands{view: ref view, camera: ref camera, cameraChanged: func()->Prism.CameraChange => Prism.CameraChange{}, options: ref options}
     var catalog: Commands.Catalog
     expect provider.register(ref catalog, "main", "View")
     var names: Array!{String}
@@ -209,7 +210,8 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
                                                          "render.depthOfField.enabled:", "true", "render.depthOfField.aperture:", "1.4",
                                                          "render.depthOfField.focusDistance:", "2.5",
                                                          "render.motionBlur.enabled:", "true", "render.motionBlur.shutterAngle:", "270",
-                                                         "render.vignetteStops:", "1.5", "render.chromaticAberration:", "3.25"])
+                                                         "render.vignetteStops:", "1.5", "render.chromaticAberration:", "3.25",
+                                                         "render.filmGrain:", "0.65", "render.colorLutIntensity:", "0.35"])
     Swag.require(options.options.render.toneMapper == .Aces and
                  options.options.render.bloom.intensity == 0.1 and
                  options.options.render.depthOfField.enabled and
@@ -219,6 +221,8 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
                  options.options.render.motionBlur.shutterAngle == 270 and
                  options.options.render.vignetteStops == 1.5 and
                  options.options.render.chromaticAberration == 3.25 and
+                 options.options.render.filmGrain == 0.65 and
+                 options.options.render.colorLutIntensity == 0.35 and
                  changes == 1)
 
     var read: String
@@ -227,6 +231,8 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     Swag.require(Utf8.contains(read.toString(), "focusDistance"))
     Swag.require(Utf8.contains(read.toString(), "vignetteStops"))
     Swag.require(Utf8.contains(read.toString(), "chromaticAberration"))
+    Swag.require(Utf8.contains(read.toString(), "filmGrain"))
+    Swag.require(Utf8.contains(read.toString(), "colorLutIntensity"))
 
     requireError(try catalog.run("main", "prism.view.render.set", ["render.volumetricFog.density:", "-1"]))
     requireError(try catalog.run("main", "prism.view.render.set", ["render.depthOfField.aperture:", "0"]))
@@ -236,7 +242,13 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     requireError(try catalog.run("main", "prism.view.render.set", ["render.vignetteStops:", "4.1"]))
     requireError(try catalog.run("main", "prism.view.render.set", ["render.chromaticAberration:", "-1"]))
     requireError(try catalog.run("main", "prism.view.render.set", ["render.chromaticAberration:", "8.1"]))
+    requireError(try catalog.run("main", "prism.view.render.set", ["render.filmGrain:", "-0.1"]))
+    requireError(try catalog.run("main", "prism.view.render.set", ["render.filmGrain:", "1.1"]))
+    requireError(try catalog.run("main", "prism.view.render.set", ["render.colorLutIntensity:", "1.1"]))
     Swag.require(changes == 1)
+
+    expect catalog.run("main", "prism.view.colorLut.set", ["path:", ""])
+    Swag.require(view.colorLutSet and view.colorLut.size == 0)
 
     requireError(try catalog.run("main", "prism.view.render.set", ["quality:", "Reference", "render.toneMapper:", "Clamp"]))
     Swag.require(options.options.render.toneMapper == .Aces and changes == 1)

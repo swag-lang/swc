@@ -1276,6 +1276,15 @@ private impl Emitter
         return place < 32 ? regOperand(cast(u8, place)) : memOperand(.homeOf(place))
     }
 
+    // Returns `operand`, where `value` is, or the scratch register that still holds it when it just went to the stack.
+    //
+    // Reading it back would wait for the memory. No instruction may come between this call and the use of the result.
+    mtd const kept(operand: Operand, value: u32)->Operand
+    {
+        let isKept = operand.reg == NoReg and .heldEnd == .asm.size() and .heldValue == value
+        return isKept ? regOperand(.heldReg) : operand
+    }
+
     // Puts a recomputed value in `dst`, leaving the flags alone.
     mtd recompute(dst: Reg, value: u32)
     {
@@ -2226,7 +2235,7 @@ private impl Emitter
 
         if dst != NoReg and right.reg == dst and what != .Sub and not same
         {
-            .asm.alu(what, wide, dst, .source(inst.a, R11))
+            .asm.alu(what, wide, dst, .kept(.source(inst.a, R11), inst.a))
             .noteZeroFlag(dst, wide)
             return
         }
@@ -2246,8 +2255,20 @@ private impl Emitter
         }
 
         let target = dst != NoReg and (same or not reads(right, dst)) ? dst : R10
+        let held   = inst.flags & .MemB ? right : .kept(right, inst.b)
+        let isHeld = held.reg == R10 and right.reg == NoReg and (same or left != NoReg)
+        if isHeld and target == R10 and left != NoReg and what != .Sub
+        {
+            // The second operand is already there.
+            .asm.alu(what, wide, R10, regOperand(left))
+            .noteZeroFlag(R10, wide)
+            .storePlace(inst.dst, R10)
+            return
+        }
+
         .load(target, inst.a)
-        .asm.alu(what, wide, target, right)
+        let isDouble = right.reg == NoReg and inst.a == inst.b and not (inst.flags & .MemB)
+        .asm.alu(what, wide, target, isDouble ? regOperand(target) : isHeld and target != R10 ? held : right)
         .noteZeroFlag(target, wide)
         .storePlace(inst.dst, target)
     }
@@ -2331,7 +2352,7 @@ private impl Emitter
         {
             let imm    = cast(s32, cast #bit(s64, inst.imm))
             let target = .intTarget(inst.dst)
-            let left   = .source(inst.a, R11)
+            let left   = .kept(.source(inst.a, R11), inst.a)
             var shift: u32
             let small  = inst.form == .Checked or left.reg == NoReg ? 0_u64 : splitFactor(inst.imm, ref shift)
             if small != 0
@@ -2343,7 +2364,7 @@ private impl Emitter
                     .asm.shiftImm(Shift.Shl, wide, regOperand(target), cast(u8, shift))
                 }
             }
-            else if inst.form != .Checked and left.reg != NoReg and isNearPower(inst.imm)
+            else if inst.form != .Checked and left.reg != NoReg and (left.reg != R10 or target != R10) and isNearPower(inst.imm)
             {
                 // The factor is a power of two, plus or minus one.
                 let isAbove = Math.isPowerOf2(inst.imm - 1)
@@ -2365,14 +2386,25 @@ private impl Emitter
         let right = .second(inst)
         if dst != NoReg and right.reg == dst
         {
-            .asm.imul(wide, dst, .source(inst.a, R11))
+            .asm.imul(wide, dst, .kept(.source(inst.a, R11), inst.a))
             return
         }
 
-        let same   = dst != NoReg and .regOf(inst.a) == dst
+        let left   = .regOf(inst.a)
+        let same   = dst != NoReg and left == dst
         let target = dst != NoReg and (same or not reads(right, dst)) ? dst : R10
+        let held   = inst.flags & .MemB ? right : .kept(right, inst.b)
+        let isHeld = held.reg == R10 and right.reg == NoReg and left != NoReg
+        if isHeld and target == R10
+        {
+            .asm.imul(wide, R10, regOperand(left))
+            .storePlace(inst.dst, R10)
+            return
+        }
+
         .load(target, inst.a)
-        .asm.imul(wide, target, right)
+        let isSquare = right.reg == NoReg and inst.a == inst.b and not (inst.flags & .MemB)
+        .asm.imul(wide, target, isSquare ? regOperand(target) : isHeld ? held : right)
         .storePlace(inst.dst, target)
     }
 
@@ -2442,7 +2474,7 @@ private impl Emitter
             return
         }
 
-        let source = .source(inst.a, target)
+        let source = .kept(.source(inst.a, target), inst.a)
         let amount = cast(u8, inst.imm)
         if source.reg == target
         {
@@ -2723,7 +2755,12 @@ private impl Emitter
         let dst     = .regOf(inst.dst)
         var factor  = (inst.flags & .MemB) ? memOperand(.addressOf(inst.c)) : .source(inst.c, scratch + 1)
         var a       = .source(inst.a, scratch + 1)
-        let b       = .source(inst.b, scratch)
+        var b       = .source(inst.b, scratch)
+        if .heldReg == scratch
+        {
+            b = .kept(b, inst.b)
+        }
+
         if a.reg == NoReg and factor.reg != NoReg
         {
             // The instruction can read the second factor in memory.
@@ -2733,6 +2770,11 @@ private impl Emitter
         if dst != NoReg and a.reg == dst and b.reg != NoReg
         {
             // dst = dst * factor + b
+            if not (inst.flags & .MemB)
+            {
+                factor = .kept(factor, inst.c)
+            }
+
             .asm.vex(false, .P66, .Op0F38, opcode - 0x10, dst, b.reg, factor, w: double)
             return
         }
@@ -2787,8 +2829,13 @@ private impl Emitter
         let double  = inst.type == .F64
         let scratch = .abi.floatScratch
         let target  = .floatTarget(inst.dst)
-        let right   = .second(inst)
-        var left    = .source(inst.a, scratch)
+        var right   = .second(inst)
+        var left    = .kept(.source(inst.a, scratch), inst.a)
+        if left.reg != NoReg and not (inst.flags & .MemB)
+        {
+            right = .kept(right, inst.b)
+        }
+
         if left.reg == NoReg and right.reg != NoReg and (traits(inst.op) & .Commutes)
         {
             .asm.scalar(double, opcode, target, right.reg, left)

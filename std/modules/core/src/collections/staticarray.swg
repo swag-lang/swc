@@ -568,6 +568,7 @@ impl StaticArray
     //
     // The order of the remaining elements is not preserved. Does nothing when `value` is absent.
     mtd remove!{V}(value: V)
+        where me keeps me
         where ends me
         where drops T
     {
@@ -584,6 +585,7 @@ impl StaticArray
     //
     // This takes constant time, but does not preserve the order of the remaining elements.
     mtd removeAt(index: u64)
+        where me keeps me
         where ends me
         where drops T
     {

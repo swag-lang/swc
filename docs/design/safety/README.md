@@ -906,6 +906,14 @@ other way from the same parameter or global. Without this condition, a region th
 - The bytes of numbers that leave the function in an object are refused as when they leave alone: the types of all that the function stored in
   a field are looked at, and not only the type of the field.
 
+**Moves inside one parameter.** Two places of one parameter can be two objects, so that a view that goes from one to the other needs its clause
+(`far.item keeps near`). The check of the clauses and the one of the bodies ask it by the same rule, `isMoveKnown` of `memory/self.swg`. Two moves need none,
+because the callers assume them:
+
+- Both places are elements of the block that one field `[*] T` has, as in `Array.swap` and `HashTable.remove`. A call that can write a list can give
+  its elements another order. A clause `.buffer keeps .buffer` would say nothing more. The elements of a slice still need theirs, as `values keeps values`.
+- Both places are in hidden fields, and no strict code of the module calls the function. For another module, a hidden field is the whole object.
+
 A generic function is checked for each of its instances, as today. The calls of a function with an erased parameter
 (`T is Bound`) share one body, which reads the parameter as its bound: this body is checked once, with the clauses and the
 fields of the bound, and each call is judged with its own arguments. A `#run` block whose value is known leaves no code in
@@ -1061,6 +1069,10 @@ On 2026-12-25, by the owner:
     the reason, as the size of a buffer that the caller answers for. The mark says nothing of the body, which is judged as any other. It is for
     what no clause can say: a call of the system, or an array that is given with numbers that nothing wrote. The other choice was to trust
     these functions as a whole, and then a strict caller could give a false size without an error.
+22. **`where lends work`, for a closure, says that several tasks can run it before the call returns.** The closure that a strict caller gives is
+    then checked as the body of a `parallel for`. `where lends work to group` says that one task of this group runs it. One closure that adds to
+    a variable is right with one task and a race with two, so the clause that says nothing has the careful meaning. A function that gives a
+    closure to one task and waits for it, without a group, cannot say so; no function of the libraries or of the applications does it.
 
 On the same day, by the lead of the work, from the questions of the agents:
 

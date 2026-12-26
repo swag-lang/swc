@@ -6,6 +6,7 @@ private const FlightCell = 32_u32
 private const FlightRoot = 5_u8
 private const FlightOrigin = WorldCell{-8_000_000, 8_000_000}
 private const FlightTiles = 120_u32
+private const FlightTerrainMaterial = 4_u32
 private const FlightGeometry = 28_u64 * 1024 * 1024
 private const FlightTextures = 8_u64 * 1024 * 1024
 
@@ -215,6 +216,12 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         fail Errors.BadParameterError{"flight requires 12 to 360 frames"}
     }
 
+    let rasterMode = Env.variable("SWAG_PRISM_TERRAIN_RASTER")
+    if rasterMode != "" and rasterMode != "forward" and rasterMode != "hardware" and rasterMode != "compute"
+    {
+        fail Errors.BadParameterError{"flight raster mode must be forward, hardware or compute"}
+    }
+
     var scene: Scene
     for i in 4_s32
     {
@@ -232,6 +239,18 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     scene.meshes.add(grassMesh(6))
     var renderer = try Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 32, brdfTableSamples: 64})
     renderer.settings = renderSettings(.Alpine)
+    let features   = gpu.features()
+    let visibility = rasterMode != "forward" and features.primitiveIds and features.storageBuffers
+    let canCompute = visibility and features.compute and features.indirect and features.fragmentInt64Atomics
+    let compute    = canCompute and (rasterMode == "" or rasterMode == "compute")
+    if (rasterMode == "compute" and not canCompute) or (rasterMode == "hardware" and not visibility)
+    {
+        fail Errors.BadParameterError{"the device cannot use the requested flight raster mode"}
+    }
+
+    renderer.settings.visibilityBuffer = visibility
+    renderer.settings.softwareRaster   = compute
+    Console.printf("flight raster=%\n", compute ? "compute" : visibility ? "hardware" : "forward")
     renderer.settings.solarSky.hour                   = 11.35
     renderer.settings.shadows.atlasSize               = 1024
     renderer.settings.shadows.cascadeSize             = 256
@@ -247,6 +266,11 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     renderer.setMeshMemoryBudget(FlightGeometry)
     renderer.setImageMemoryBudget(FlightTextures)
     try renderer.upload(ref scene)
+    if compute
+    {
+        try renderer.setVisibilityRasterCounting(true, FlightTerrainMaterial)
+    }
+
     let eagerGeometry = renderer.meshStreamingStats().residentBytes
     var world: RenderWorld
     world.extract(ref scene)
@@ -260,7 +284,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         let path = Path.combine(output, Format.toString("flight-projected-%.terrain", i))
         if not File.exists(path)
         {
-            try scene.writeTerrain(path, origin, FlightRoot, ref flightSample, {cellSize: FlightCell, quads: 32, material: 4,
+            try scene.writeTerrain(path, origin, FlightRoot, ref flightSample, {cellSize: FlightCell, quads: 32, material: FlightTerrainMaterial,
                                    texturePeriod: 8, skirtDepth: 0.08, displacement: ref flightDisplacement})
         }
 
@@ -282,6 +306,8 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     let start   = flightFocus(initial)
     var worstMesh, worstTexture: u64
     var refined: u32
+    var terrainRaster: VisibilityRasterStats
+    var peakRaster: u64
     for i in frames
     {
         let t      = Math.clamp(cast(f32, i) / cast(f32, frames - 7), 0, 1)
@@ -310,12 +336,19 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         }
 
         let image = try gpu.readTarget(target)
+        if compute
+        {
+            terrainRaster = try renderer.visibilityRasterStats()
+            peakRaster = Math.max(peakRaster, terrainRaster.computeTriangles)
+        }
+
         try image.save(Path.combine(output, Format.toString("frame-%.png", i)))
         if i % 8 == 0 or i + 1 == frames
         {
-            Console.printf("flight %/% cell=%/% tiles=% patches=% triangles=% shadow_triangles=% proxies=%\n", i + 1, frames,
-                           focus.x - start.x, focus.z - start.z, cut.requested, cut.refinedPatches,
-                           meshes.drawnTriangles, meshes.shadowTriangles, meshes.proxies)
+            Console.printf("flight %/% cell=%/% tiles=% patches=% triangles=% shadow_triangles=% proxies=% terrain_compute=% terrain_samples=% terrain_tail=%\n",
+                           i + 1, frames, focus.x - start.x, focus.z - start.z, cut.requested, cut.refinedPatches,
+                           meshes.drawnTriangles, meshes.shadowTriangles, meshes.proxies,
+                           terrainRaster.computeTriangles, terrainRaster.computeSamples, terrainRaster.hardwareTail)
         }
     }
 
@@ -329,11 +362,17 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         fail Errors.BadParameterError{"flight did not publish near-field terrain patches"}
     }
 
+    if compute and (not terrainRaster.computeTriangles or not terrainRaster.computeSamples)
+    {
+        fail Errors.BadParameterError{"the flight's landing did not rasterize terrain samples in compute"}
+    }
+
     terrain.clear()
     if renderer.meshStreamingStats().residentBytes != eagerGeometry
     {
         fail Errors.BadParameterError{"flight retained terrain geometry after clearing the cut"}
     }
 
-    Console.printf("flight frames=% peak_geometry_bytes=% peak_texture_bytes=% peak_patches=%\n", frames, worstMesh, worstTexture, refined)
+    Console.printf("flight frames=% peak_geometry_bytes=% peak_texture_bytes=% peak_patches=% peak_terrain_compute=%\n",
+                   frames, worstMesh, worstTexture, refined, peakRaster)
 }

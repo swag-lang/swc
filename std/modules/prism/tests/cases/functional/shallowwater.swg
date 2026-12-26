@@ -193,6 +193,27 @@ using Core, Core.Math
 
 #test
 {
+    let bed: [5] f32 = [-0.3, -0.3, 0.1, 0.3, 0.7]
+    var water = expect ShallowWater.create({width: 5, height: 1, dryingTime: 2}, bed)
+    let submerged = expect water.sample(0, 0)
+    let face      = expect water.sample(2, 0)
+    let far       = expect water.sample(4, 0)
+    Swag.require(submerged.wetness == 1 and face.depth == 0 and face.wetness > 0.5 and far.wetness == 0)
+
+    for ref cell in water.cells
+    {
+        deref cell = {}
+    }
+
+    expect water.advance(2)
+    let receded = expect water.sample(0, 0)
+    let damp    = expect water.sample(2, 0)
+    Swag.require(receded.depth == 0 and Math.abs(receded.wetness - Math.exp(-1.0_f32)) < 0.0002)
+    Swag.require(Math.abs(damp.wetness - face.wetness * receded.wetness) < 0.0002)
+}
+
+#test
+{
     const Side = 36_u32
     var bed: [Side * Side] f32
     for ref cell in bed

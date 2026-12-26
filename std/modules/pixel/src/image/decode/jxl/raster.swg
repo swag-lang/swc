@@ -1,12 +1,15 @@
 //! Format: JPEG XL floating-point planes.
 //! Role: Stores reconstructed components and serves mirrored rows to the neighborhood filters.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 #global #[Swag.Safety(.NaN, false)]
 
 using Core.Math.Simd
 using Swag, Core
+
+internal alias ColorPlanes = [3] FloatPlane
 
 internal struct FloatPlane
 {
@@ -18,14 +21,17 @@ internal struct FloatPlane
 impl FloatPlane
 {
     #[Swag.Inline]
-    internal mtd const row(y: u32)->[*] f32 => .samples.storage() + cast(u64, y) * .stride
+    internal mtd row(y: u32)->[..] f32 => .samples.toSlice()[cast(u64, y) * .stride until (cast(u64, y) + 1) * .stride]
+
+    #[Swag.Inline]
+    internal mtd const row(y: u32)->[..] const f32 => .samples.toSlice()[cast(u64, y) * .stride until (cast(u64, y) + 1) * .stride]
+
+    // Returns the rows that hold visible samples.
+    internal mtd visible()->[..] f32 => .samples.toSlice()[until cast(u64, .stride) * .height]
 
     internal mtd clear()
     {
-        if .samples.count
-        {
-            Memory.clear(.samples.storage(), .samples.count * #sizeof(f32))
-        }
+        Slice.clear(.samples.toSlice())
     }
 
     internal mtd const clone()->FloatPlane
@@ -33,7 +39,7 @@ impl FloatPlane
         var result = makePlane(.width, .height)
         for y in .height
         {
-            Memory.copy(result.row(y), .row(y), cast(u64, .width) * #sizeof(f32))
+            Slice.copy(result.row(y)[until .width], .row(y)[until .width])
         }
 
         return #move result
@@ -47,9 +53,77 @@ internal func makePlane(width, height: u32, paddedWidth = 0_u32, paddedHeight = 
     let rows   = Math.max(height, paddedHeight)
     var result = FloatPlane{width: width, height: height, stride: stride, rows: rows}
     let area   = cast(u64, stride) * rows
-    result.samples.reserve(area)
     result.samples.resizeUninitialized(area)
     return #move result
+}
+
+// Holds the rows of one lane in the three color planes. The rows keep the numbers that they have in the planes.
+internal struct ColorRows
+{
+    #[Swag.View]
+    first: [..] f32 = []
+    #[Swag.View]
+    second: [..] f32 = []
+    #[Swag.View]
+    third:   [..] f32 = []
+    strides: [3] u32
+    width:   u32
+    lane:    u32
+
+    // First row of the lane, and the one after its last row.
+    start, end: u32
+}
+
+impl ColorRows
+{
+    // Returns a row of one of the planes.
+    #[Swag.Inline]
+    internal mtd const row(channel, y: u32)->[..] f32
+        where result from .first
+        where result from .second
+        where result from .third
+    {
+        let from = cast(u64, y - .start) * .strides[channel]
+        let end  = from + .strides[channel]
+        switch channel
+        {
+        case 0:  return .first[from until end]
+        case 1:  return .second[from until end]
+        default: return .third[from until end]
+        }
+    }
+}
+
+// Returns the rows of each lane, for a plane that at most `lanes` of them share.
+internal func rowsByLane(height, lanes: u32)->u32 => Math.max((height + lanes - 1) / lanes, 1)
+
+// Runs `work.runLane` with the rows of each lane of the three planes, which have the same size.
+internal func runColorLanes!{T}(work: *const T, colors: *ColorPlanes, lanes: u32)
+    where lends work
+    where lends colors
+{
+    func run(work: *const T, red, green, blue: *FloatPlane, lanes: u32)
+        where lends work
+        where lends red
+        where lends green
+        where lends blue
+    {
+        let width   = red.width
+        let height  = red.height
+        let rows    = rowsByLane(height, lanes)
+        let strides = [red.stride, green.stride, blue.stride]
+        let first   = Swag.partsOf(red.visible(), cast(u64, rows) * strides[0])
+        let second  = Swag.partsOf(green.visible(), cast(u64, rows) * strides[1])
+        let third   = Swag.partsOf(blue.visible(), cast(u64, rows) * strides[2])
+        parallel for |const first, const second, const third, work, const strides, width, height, rows| lane in first.count()
+        {
+            let start = cast(u32, lane) * rows
+            let part  = ColorRows{first[lane], second[lane], third[lane], strides, width, cast(u32, lane), start, Math.min(start + rows, height)}
+            work.runLane(ref part)
+        }
+    }
+
+    run(work, ref (deref colors)[0], ref (deref colors)[1], ref (deref colors)[2], lanes)
 }
 
 // Converts any integer. Each half stays within the range that the exponent trick represents exactly.
@@ -74,13 +148,14 @@ internal func mirror(position: s32, size: u32)->u32
     return cast(u32, result)
 }
 
-const RingPadding = 4_u32
+internal const RingPadding = 4_u32
 
 // A rolling copy of the unfiltered rows around the current one, so that a filter can work in place.
 internal struct RowRing
 {
     border, slots, stride: u32
     width, height:         u32
+    pitch, start:          u32     // Samples from one row to the next one, and first row that the ring serves.
     next:                  u32     // First row not copied yet.
     end:                   u32     // Rows from here on were copied to the tail beforehand.
     rows, tail:            Array!{f32}
@@ -88,53 +163,30 @@ internal struct RowRing
 
 impl RowRing
 {
-    // Copies the rows owned by the neighbors of the strip before any strip changes them.
-    internal mtd open(plane: *const FloatPlane, start, end, border: u32)
-        where ends .rows
-        where ends .tail
+    // Returns a copied row, whose sample 0 comes after `RingPadding` mirrored ones.
+    #[Swag.Inline]
+    mtd slot(y: u32)->[..] f32
     {
-        .border = border
-        .slots  = 2 * border + 1
-        .stride = ((plane.width + 7) & ~7_u32) + 2 * RingPadding
-        .width  = plane.width
-        .height = plane.height
-        .end    = end
-        .rows.reserve(cast(u64, .slots) * .stride)
-        .next = start - Math.min(start, border)
-        while .next < start
-        {
-            copyMirrored(plane.row(.next), .slot(.next), .width)
-            .next += 1
-        }
-
-        let after = Math.min(plane.height - end, border)
-        if after
-        {
-            .tail.reserve(cast(u64, after) * .stride)
-            for i in after
-            {
-                copyMirrored(plane.row(end + i), .tail.storage() + i * .stride + RingPadding, .width)
-            }
-        }
+        let first = cast(u64, y % .slots) * .stride
+        return .rows.toSlice()[first until first + .stride]
     }
 
-    #[Swag.Inline]
-    mtd slot(y: u32)->[*] f32 => .rows.storage() + cast(u64, y % .slots) * .stride + RingPadding
-
     // Makes every row within the border of `y` available. Rows are requested in increasing order.
-    internal mtd advance(plane: *const FloatPlane, y: u32)
+    //
+    // `lines` starts with the first row of the strip.
+    internal mtd advance(lines: [..] const f32, y: u32)
     {
         let limit = Math.min(y + .border + 1, .height)
         while .next < limit
         {
             if .next < .end
             {
-                copyMirrored(plane.row(.next), .slot(.next), .width)
+                copyMirrored(lines[cast(u64, .next - .start) * .pitch to], .slot(.next), .width)
             }
             else
             {
-                let source = .tail.storage() + (.next - .end) * .stride
-                Memory.copy(.slot(.next) - RingPadding, source, cast(u64, .stride) * #sizeof(f32))
+                let source = cast(u64, .next - .end) * .stride
+                Slice.copy(.slot(.next), .tail.toSlice()[source until source + .stride])
             }
 
             .next += 1
@@ -142,10 +194,10 @@ impl RowRing
     }
 
     #[Swag.Inline]
-    internal mtd at(y, delta: s32)->[*] const f32 => .slot(mirror(y + delta, .height))
+    internal mtd at(y, delta: s32)->[..] const f32 => .slot(mirror(y + delta, .height))
 
     // Returns the rows around `y` from top to bottom. Entries beyond the window repeat its last row.
-    internal mtd window(y: u32)->[7] [*] const f32
+    internal mtd window(y: u32)->[7] [..] const f32
     {
         let center = cast(s32, y)
         let border = cast(s32, .border)
@@ -159,13 +211,49 @@ impl RowRing
     }
 }
 
-func copyMirrored(source: [*] const f32, target: [*] f32, width: u32)
+// Returns a ring that holds the rows owned by the neighbors of the strip, before any strip changes them.
+//
+// `lines` starts with the first row of the plane.
+internal func openRing(lines: [..] const f32, pitch, width, height, start, end, border: u32)->RowRing
+    where result from nothing
 {
-    Memory.copy(target, source, cast(u64, width) * #sizeof(f32))
+    var ring: RowRing
+    ring.border = border
+    ring.slots  = 2 * border + 1
+    ring.stride = ((width + 7) & ~7_u32) + 2 * RingPadding
+    ring.width  = width
+    ring.height = height
+    ring.pitch  = pitch
+    ring.start  = start
+    ring.end    = end
+    ring.rows.resizeUninitialized(cast(u64, ring.slots) * ring.stride)
+    ring.next = start - Math.min(start, border)
+    while ring.next < start
+    {
+        copyMirrored(lines[cast(u64, ring.next) * pitch to], ring.slot(ring.next), width)
+        ring.next += 1
+    }
+
+    let after = Math.min(height - end, border)
+    if after
+    {
+        ring.tail.resizeUninitialized(cast(u64, after) * ring.stride)
+        for i in after
+        {
+            copyMirrored(lines[cast(u64, end + i) * pitch to], ring.tail.toSlice()[cast(u64, i) * ring.stride until (cast(u64, i) + 1) * ring.stride], width)
+        }
+    }
+
+    return #move ring
+}
+
+func copyMirrored(source: [..] const f32, target: [..] f32, width: u32)
+{
+    Slice.copy(target[RingPadding until RingPadding + width], source[until width])
     for i in RingPadding
     {
         let distance = cast(s32, i)
-        (target - 1 - i)[0] = source[mirror(-1 - distance, width)]
-        target[width + i]   = source[mirror(cast(s32, width) + distance, width)]
+        target[RingPadding - 1 - i]     = source[mirror(-1 - distance, width)]
+        target[RingPadding + width + i] = source[mirror(cast(s32, width) + distance, width)]
     }
 }

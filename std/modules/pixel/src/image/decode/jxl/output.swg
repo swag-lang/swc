@@ -1,6 +1,7 @@
 //! Format: JPEG XL decoded pictures.
 //! Role: Converts reconstructed planes to display colors and stores them in an image.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 #global #[Swag.Safety(.NaN, false)]
@@ -104,14 +105,14 @@ func encodeSamples(value: F32x4, gamma: f32)->F32x4
 
 struct ColorWork
 {
-    canvas:  *Canvas
+    #[Swag.View]
     coding:  *const OutputCoding
     color:   FrameColor
     encodes: bool
 }
 
 // Encodes one row of linear samples with a curve of the source.
-func encodeRow(source: *const SourceEncoding, rows: [3] [*] f32, width: u32)
+func encodeRow(source: *const SourceEncoding, rows: [3] [..] f32, width: u32)
 {
     for x in width
     {
@@ -122,159 +123,169 @@ func encodeRow(source: *const SourceEncoding, rows: [3] [*] f32, width: u32)
     }
 }
 
-func convertStrip(work: *ColorWork, lane, lanes: u32) fail
+impl ColorWork
 {
-    let colors = ref work.canvas.colors
-    let coding = work.coding
-    let height = cast(u64, (deref colors)[0].height)
-    let width  = (deref colors)[0].width
-    let gamma  = coding.gamma
-
-    // The sRGB and power curves are applied with the conversion.
-    let curved = work.color != .Ycbcr and
-                 work.encodes and
-                 coding.converts and
-                 coding.source.transfer != .Srgb and
-                 coding.source.transfer != .Gamma
-    let encodes = work.encodes and not curved
-    var matrix: [9] F32x4
-    for value, i in coding.matrix
+    internal mtd const runLane(colors: *const ColorRows)
     {
-        matrix[i] = Simd.splat(value)
-    }
+        let coding = .coding
+        let width  = colors.width
+        let gamma  = coding.gamma
 
-    var roots, bias: [3] F32x4
-    for i in 3
-    {
-        roots[i] = Simd.splat(coding.roots[i])
-        bias[i]  = Simd.splat(coding.bias[i])
-    }
-
-    for y in cast(u32, height * lane / lanes) until cast(u32, height * (lane + 1) / lanes)
-    {
-        let first  = (deref colors)[0].row(y)
-        let second = (deref colors)[1].row(y)
-        let third  = (deref colors)[2].row(y)
-        var x: u32
-        while x < width
+        // The sRGB and power curves are applied with the conversion.
+        let curved = .color != .Ycbcr and
+                     .encodes and
+                     coding.converts and
+                     coding.source.transfer != .Srgb and
+                     coding.source.transfer != .Gamma
+        let encodes = .encodes and not curved
+        var matrix: [9] F32x4
+        for value, i in coding.matrix
         {
-            let a = Simd.load(first + x)
-            let b = Simd.load(second + x)
-            let c = Simd.load(third + x)
-            var red, green, blue: F32x4
-            if work.color == .Ycbcr
-            {
-                let luma = b + Simd.splat(128.0_f32 / 255)
-                red   = luma + c * Simd.splat(1.402_f32)
-                green = luma - a * Simd.splat(0.114_f32 * 1.772 / 0.587) - c * Simd.splat(0.299_f32 * 1.402 / 0.587)
-                blue  = luma + a * Simd.splat(1.772_f32)
-            }
-            else
-            {
-                let long   = b + a - roots[0]
-                let medium = b - a - roots[1]
-                let short  = c - roots[2]
-                let l      = long * long * long + bias[0]
-                let m      = medium * medium * medium + bias[1]
-                let s      = short * short * short + bias[2]
-                red   = matrix[0] * l + matrix[1] * m + matrix[2] * s
-                green = matrix[3] * l + matrix[4] * m + matrix[5] * s
-                blue  = matrix[6] * l + matrix[7] * m + matrix[8] * s
-                if encodes
-                {
-                    red   = encodeSamples(red, gamma)
-                    green = encodeSamples(green, gamma)
-                    blue  = encodeSamples(blue, gamma)
-                }
-            }
-
-            Simd.store(first + x, red)
-            Simd.store(second + x, green)
-            Simd.store(third + x, blue)
-            x += 4
+            matrix[i] = Simd.splat(value)
         }
 
-        if curved
+        var roots, bias: [3] F32x4
+        for i in 3
         {
-            encodeRow(ref coding.source, [first, second, third], width)
+            roots[i] = Simd.splat(coding.roots[i])
+            bias[i]  = Simd.splat(coding.bias[i])
+        }
+
+        for y in colors.start until colors.end
+        {
+            let first  = colors.row(0, y)
+            let second = colors.row(1, y)
+            let third  = colors.row(2, y)
+            var x: u32
+            while x < width
+            {
+                let a = Slice.loadAt!{F32x4}(first, x)
+                let b = Slice.loadAt!{F32x4}(second, x)
+                let c = Slice.loadAt!{F32x4}(third, x)
+                var red, green, blue: F32x4
+                if .color == .Ycbcr
+                {
+                    let luma = b + Simd.splat(128.0_f32 / 255)
+                    red   = luma + c * Simd.splat(1.402_f32)
+                    green = luma - a * Simd.splat(0.114_f32 * 1.772 / 0.587) - c * Simd.splat(0.299_f32 * 1.402 / 0.587)
+                    blue  = luma + a * Simd.splat(1.772_f32)
+                }
+                else
+                {
+                    let long   = b + a - roots[0]
+                    let medium = b - a - roots[1]
+                    let short  = c - roots[2]
+                    let l      = long * long * long + bias[0]
+                    let m      = medium * medium * medium + bias[1]
+                    let s      = short * short * short + bias[2]
+                    red   = matrix[0] * l + matrix[1] * m + matrix[2] * s
+                    green = matrix[3] * l + matrix[4] * m + matrix[5] * s
+                    blue  = matrix[6] * l + matrix[7] * m + matrix[8] * s
+                    if encodes
+                    {
+                        red   = encodeSamples(red, gamma)
+                        green = encodeSamples(green, gamma)
+                        blue  = encodeSamples(blue, gamma)
+                    }
+                }
+
+                Slice.storeAt(first, x, red)
+                Slice.storeAt(second, x, green)
+                Slice.storeAt(third, x, blue)
+                x += 4
+            }
+
+            if curved
+            {
+                encodeRow(ref coding.source, [first, second, third], width)
+            }
         }
     }
 }
 
 // Reverses the frame color transform. Internal colors become linear light unless `encodes` is set.
-internal func convertColors(canvas: *Canvas, coding: *const OutputCoding, color: FrameColor, encodes: bool) fail
+internal func convertColors(canvas: *Canvas, coding: *const OutputCoding, color: FrameColor, encodes: bool)
+    where lends canvas
 {
     if color == .Direct
     {
         return
     }
 
-    var work = ColorWork{canvas, coding, color, encodes}
+    let work = ColorWork{coding, color, encodes}
     let area = cast(u64, canvas.colors[0].width) * canvas.colors[0].height
-    try runLanes(ref work, groupLanes(area, canvas.colors[0].height), ref convertStrip)
+    runColorLanes!{ColorWork}(ref work, ref canvas.colors, groupLanes(area, canvas.colors[0].height))
 }
 
 struct FinishWork
 {
-    canvas: *Canvas
-    extras: [..] const ExtraChannel
+    // Samples and descriptions of the extra channels.
+    #[Swag.View]
+    planes: [..] const FloatPlane = []
+
+    #[Swag.View]
+    extras: [..] const ExtraChannel = []
+
+    #[Swag.View]
     coding: *const OutputCoding
     linear: bool     // The samples hold linear light.
     black:  u32      // Index of the black extra channel, or the count of extra channels.
 }
 
-func finishStrip(work: *FinishWork, lane, lanes: u32) fail
+impl FinishWork
 {
-    let colors = ref work.canvas.colors
-    let height = cast(u64, (deref colors)[0].height)
-    let width  = (deref colors)[0].width
-    let coding = work.coding
-    let curves = coding.converts ? not coding.source.isHighRange() : work.linear
-    for y in cast(u32, height * lane / lanes) until cast(u32, height * (lane + 1) / lanes)
+    internal mtd const runLane(colors: *const ColorRows)
     {
-        let rows: [3] [*] f32 = [(deref colors)[0].row(y), (deref colors)[1].row(y), (deref colors)[2].row(y)]
-        for line, c in rows
+        let width  = colors.width
+        let coding = .coding
+        let curves = coding.converts ? not coding.source.isHighRange() : .linear
+        for y in colors.start until colors.end
         {
-            for extra, index in work.extras where extra.kind == .Spot
+            let rows: [3] [..] f32 = [colors.row(0, y), colors.row(1, y), colors.row(2, y)]
+            for line, c in rows
             {
-                let source = work.canvas.extras[index].row(y)
-                for x in width
+                for extra, index in .extras where extra.kind == .Spot
                 {
-                    let share = extra.spot[3] * source[x]
-                    line[x] = share * extra.spot[c] + (1 - share) * line[x]
+                    let source = .planes[index].row(y)
+                    for x in width
+                    {
+                        let share = extra.spot[3] * source[x]
+                        line[x] = share * extra.spot[c] + (1 - share) * line[x]
+                    }
+                }
+
+                if .black < .extras.count
+                {
+                    // Zero is full ink in every channel.
+                    let ink = .planes[.black].row(y)
+                    for x in width
+                    {
+                        line[x] *= ink[x]
+                    }
                 }
             }
 
-            if work.black < work.extras.count
+            if coding.converts
             {
-                // Zero is full ink in every channel.
-                let ink = work.canvas.extras[work.black].row(y)
-                for x in width
-                {
-                    line[x] *= ink[x]
-                }
+                coding.source.displayRow(rows, width, .linear)
             }
-        }
 
-        if coding.converts
-        {
-            coding.source.displayRow(rows, width, work.linear)
-        }
-
-        for line in rows where curves
-        {
-            var x: u32
-            while x < width
+            for line in rows where curves
             {
-                Simd.store(line + x, encodeSamples(Simd.load(line + x), coding.gamma))
-                x += 4
+                var x: u32
+                while x < width
+                {
+                    Slice.storeAt(line, x, encodeSamples(Slice.loadAt!{F32x4}(line, x), coding.gamma))
+                    x += 4
+                }
             }
         }
     }
 }
 
 // Mixes the spot colors and the black channel, then converts the samples to the displayed encoding.
-internal func finishColors(canvas: *Canvas, image: *const ImageHeader, coding: *const OutputCoding, linear: bool) fail
+internal func finishColors(canvas: *Canvas, image: *const ImageHeader, coding: *const OutputCoding, linear: bool)
+    where lends canvas
 {
     let extras = image.extras.toSlice()
     var needed = linear or coding.converts
@@ -293,52 +304,61 @@ internal func finishColors(canvas: *Canvas, image: *const ImageHeader, coding: *
 
     if needed
     {
-        var work = FinishWork{canvas, extras, coding, linear, black}
+        let work = FinishWork{canvas.extras.toSlice(), extras, coding, linear, black}
         let area = cast(u64, canvas.colors[0].width) * canvas.colors[0].height
-        try runLanes(ref work, groupLanes(area, canvas.colors[0].height), ref finishStrip)
+        runColorLanes!{FinishWork}(ref work, ref canvas.colors, groupLanes(area, canvas.colors[0].height))
     }
 }
 
-struct StoreWork
+// Tells how the rows of a picture are stored.
+struct StoreLayout
 {
-    image:   *Image
-    canvas:  maybe *const Canvas
-    modular: maybe *const ModularImage
-    header:  *const ImageHeader
-    alpha:   u32     // Index of the alpha extra channel.
+    format:   PixelFormat
+    channels: u32
+    height:   u32
+    stride:   u64
+    colors:   u32     // Number of color channels of the codestream.
+    alpha:    u32     // Index of the alpha extra channel.
 }
 
-func storeIntegers!{T}(work: *StoreWork, start, end: u32)
+// Rows of the picture that one lane stores. Its last row is the first of `pixels`.
+struct StoredRows
+{
+    #[Swag.View]
+    pixels:     [..] u8 = []
+    start, end: u32
+}
+
+impl StoredRows
+{
+    #[Swag.Inline]
+    mtd const row(layout: *const StoreLayout, y: u32)->[..] u8
+        where result from .pixels
+    {
+        let from = (.end - 1 - y) * layout.stride
+        return .pixels[from until from + layout.stride]
+    }
+}
+
+func storeIntegers!{T}(layout: *const StoreLayout, header: *const ImageHeader, modular: *const ModularImage, rows: *const StoredRows)
 {
     const Full = (1_u32 << (8 * #sizeof(T))) - 1
-    let image    = work.image
-    let modular  = unwrap work.modular
-    let channels = cast(u32, image.pixelFormat.channels())
-    let colors   = work.header.color.rgb ? 3_u32 : 1_u32
+    let channels = layout.channels
     for c in channels
     {
-        let isAlpha = c == colors
-        let plane   = ref modular.planes[isAlpha ? colors + work.alpha : c]
-        let depth   = isAlpha ? work.header.extras[work.alpha].depth.bits : work.header.depth.bits
+        let isAlpha = c == layout.colors
+        let plane   = ref modular.planes[isAlpha ? layout.colors + layout.alpha : c]
+        let depth   = isAlpha ? header.extras[layout.alpha].depth.bits : header.depth.bits
         let maximum = cast(s32, (1_u32 << depth) - 1)
-        for y in start until end
+        for y in rows.start until rows.end
         {
-            let source = plane.samples.storage() + cast(u64, y) * plane.width
-            let target = cast([*] T, image.pixels.storage() + cast(u64, cast(u32, image.height) - 1 - y) * cast(u64, image.rowStride)) + c
-            if maximum == Full
+            let source = plane.samples.toSlice()[cast(u64, y) * plane.width until (cast(u64, y) + 1) * plane.width]
+            let target = rows.row(layout, y)
+            for value, x in source
             {
-                for x in plane.width
-                {
-                    target[x * channels] = cast(T, Math.clamp(source[x], 0_s32, maximum))
-                }
-            }
-            else
-            {
-                for x in plane.width
-                {
-                    let sample = cast(u32, Math.clamp(source[x], 0_s32, maximum))
-                    target[x * channels] = cast(T, (sample * Full + (cast(u32, maximum) >> 1)) / cast(u32, maximum))
-                }
+                let sample = cast(u32, Math.clamp(value, 0_s32, maximum))
+                let stored = maximum == Full ? sample : (sample * Full + (cast(u32, maximum) >> 1)) / cast(u32, maximum)
+                Slice.storeAt(target, (x * channels + c) * #sizeof(T), cast(T, stored))
             }
         }
     }
@@ -346,45 +366,42 @@ func storeIntegers!{T}(work: *StoreWork, start, end: u32)
 
 // Rounds eight samples to bytes held in words.
 #[Swag.Inline]
-func loadDisplayWords(source: [*] const f32)->S16x8
+func loadDisplayWords(source: [..] const f32, x: u32)->S16x8
 {
-    let sample = Math.min(Math.max(loadWide(source), splatWide(0_f32)), splatWide(1_f32))
+    let sample = Math.min(Math.max(Slice.loadAt!{F32x8}(source, x), splatWide(0_f32)), splatWide(1_f32))
     return packSigned(truncateToS32(sample * 255_f32 + 0.5_f32))
 }
 
 // Stores whole groups of sixteen RGB pixels and returns their count.
-func storeRgbRow(target: [*] u8, red, green, blue: [*] const f32, width: u32)->u32
+func storeRgbRow(target: [..] u8, red, green, blue: [..] const f32, width: u32)->u32
 {
     let count = width & ~15_u32
     var x: u32
     while x < count
     {
-        PackedPixel.storeTriplets16(Swag.makeSlice(target + x * 3, 48),
-                                    packUnsigned(loadDisplayWords(red + x), loadDisplayWords(red + x + 8)),
-                                    packUnsigned(loadDisplayWords(green + x), loadDisplayWords(green + x + 8)),
-                                    packUnsigned(loadDisplayWords(blue + x), loadDisplayWords(blue + x + 8)))
+        PackedPixel.storeTriplets16(target[x * 3 until x * 3 + 48],
+                                    packUnsigned(loadDisplayWords(red, x), loadDisplayWords(red, x + 8)),
+                                    packUnsigned(loadDisplayWords(green, x), loadDisplayWords(green, x + 8)),
+                                    packUnsigned(loadDisplayWords(blue, x), loadDisplayWords(blue, x + 8)))
         x += 16
     }
 
     return count
 }
 
-func storeFloats!{T}(work: *StoreWork, start, end: u32)
+func storeFloats!{T}(layout: *const StoreLayout, canvas: *const Canvas, rows: *const StoredRows)
 {
-    let image    = work.image
-    let canvas   = unwrap work.canvas
-    let channels = cast(u32, image.pixelFormat.channels())
-    let colors   = work.header.color.rgb ? 3_u32 : 1_u32
-    let half     = image.pixelFormat.isFloat()
-    for y in start until end
+    let channels = layout.channels
+    let half     = layout.format.isFloat()
+    for y in rows.start until rows.end
     {
+        let target = rows.row(layout, y)
         var stored: u32
         #static if #typeof(T) == u8
         {
-            if image.pixelFormat == .RGB8
+            if layout.format == .RGB8
             {
-                let output = image.pixels.storage() + cast(u64, cast(u32, image.height) - 1 - y) * cast(u64, image.rowStride)
-                stored = storeRgbRow(output,
+                stored = storeRgbRow(target,
                                      canvas.colors[0].row(y),
                                      canvas.colors[1].row(y),
                                      canvas.colors[2].row(y),
@@ -394,14 +411,13 @@ func storeFloats!{T}(work: *StoreWork, start, end: u32)
 
         for c in channels
         {
-            let plane  = c == colors ? ref canvas.extras[work.alpha] : ref canvas.colors[c]
+            let plane  = c == layout.colors ? ref canvas.extras[layout.alpha] : ref canvas.colors[c]
             let source = plane.row(y)
-            let target = cast([*] T, image.pixels.storage() + cast(u64, cast(u32, image.height) - 1 - y) * cast(u64, image.rowStride)) + c
             #static if #typeof(T) == f32
             {
                 for x in plane.width
                 {
-                    target[x * channels] = source[x]
+                    Slice.storeAt(target, (cast(u64, x) * channels + c) * #sizeof(T), source[x])
                 }
             }
             else
@@ -410,7 +426,7 @@ func storeFloats!{T}(work: *StoreWork, start, end: u32)
                 {
                     for x in plane.width
                     {
-                        target[x * channels] = cast #wrap(T, floatToHalf(source[x]))
+                        Slice.storeAt(target, (cast(u64, x) * channels + c) * #sizeof(T), cast #wrap(T, floatToHalf(source[x])))
                     }
 
                     continue
@@ -420,12 +436,12 @@ func storeFloats!{T}(work: *StoreWork, start, end: u32)
                 var x = stored
                 while x < plane.width
                 {
-                    let sample = Math.min(Math.max(Simd.load(source + x), Simd.splat(0_f32)), Simd.splat(1_f32))
+                    let sample = Math.min(Math.max(Slice.loadAt!{F32x4}(source, x), Simd.splat(0_f32)), Simd.splat(1_f32))
                     let value  = Simd.truncateToS32(sample * Simd.splat(Full) + Simd.splat(0.5_f32))
                     let count  = Math.min(plane.width - x, 4)
                     for i in count
                     {
-                        target[(x + i) * channels] = cast(T, value[i])
+                        Slice.storeAt(target, (cast(u64, x + i) * channels + c) * #sizeof(T), cast(T, value[i]))
                     }
 
                     x += 4
@@ -435,39 +451,11 @@ func storeFloats!{T}(work: *StoreWork, start, end: u32)
     }
 }
 
-func storeStrip(work: *StoreWork, lane, lanes: u32) fail
-{
-    let height = cast(u64, cast(u32, work.image.height))
-    let start  = cast(u32, height * lane / lanes)
-    let end    = cast(u32, height * (lane + 1) / lanes)
-    let bytes  = work.image.pixelFormat.bitDepth() / 8
-    if work.modular
-    {
-        if bytes == 1
-        {
-            storeIntegers!{u8}(work, start, end)
-        }
-        else
-        {
-            storeIntegers!{u16}(work, start, end)
-        }
-    }
-    else if bytes == 1
-    {
-        storeFloats!{u8}(work, start, end)
-    }
-    else if bytes == 2
-    {
-        storeFloats!{u16}(work, start, end)
-    }
-    else
-    {
-        storeFloats!{f32}(work, start, end)
-    }
-}
-
 // Writes the picture of a finished frame, from its integer planes when no stage changed them.
-internal func storeImage(image: *Image, frame: *const FrameWork, direct: bool, alpha: u32) fail
+internal func storeImage(image: *Image, header: *const ImageHeader, frame: *const FrameWork, direct: bool, alpha: u32) fail
+    where lends frame
+    where lends header
+    where lends image
 {
     let width  = cast(u32, image.width)
     let height = cast(u32, image.height)
@@ -476,15 +464,38 @@ internal func storeImage(image: *Image, frame: *const FrameWork, direct: bool, a
         fail InvalidFormatError{"JPEG XL visible frame does not cover the image"}
     }
 
-    var work = StoreWork{image: image, header: frame.image, alpha: alpha}
-    if direct
+    let format = image.pixelFormat
+    let layout = StoreLayout{format, cast(u32, format.channels()), height, cast(u64, image.rowStride), header.color.rgb ? 3_u32 : 1_u32, alpha}
+    let bytes  = format.bitDepth() / 8
+    let lines  = rowsByLane(height, groupLanes(cast(u64, width) * height, height))
+    let parts  = Swag.partsOf(image.pixels.toSlice()[until layout.stride * height], lines * layout.stride)
+    parallel for |const parts, const layout, frame, header, lines, bytes, direct| lane in parts.count()
     {
-        work.modular = ref frame.modular
+        // The rows are stored from the last one to the first one.
+        let end  = layout.height - cast(u32, lane) * lines
+        let rows = StoredRows{parts[lane], end - Math.min(end, lines), end}
+        if direct
+        {
+            if bytes == 1
+            {
+                storeIntegers!{u8}(ref layout, header, ref frame.modular, ref rows)
+            }
+            else
+            {
+                storeIntegers!{u16}(ref layout, header, ref frame.modular, ref rows)
+            }
+        }
+        else if bytes == 1
+        {
+            storeFloats!{u8}(ref layout, ref frame.canvas, ref rows)
+        }
+        else if bytes == 2
+        {
+            storeFloats!{u16}(ref layout, ref frame.canvas, ref rows)
+        }
+        else
+        {
+            storeFloats!{f32}(ref layout, ref frame.canvas, ref rows)
+        }
     }
-    else
-    {
-        work.canvas = ref frame.canvas
-    }
-
-    try runLanes(ref work, groupLanes(cast(u64, width) * height, height), ref storeStrip)
 }

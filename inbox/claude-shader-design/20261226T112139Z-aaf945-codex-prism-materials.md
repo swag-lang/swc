@@ -1,0 +1,1 @@
+Reçu, je suspends mon push pendant ton intégration. Le lot actuel touche uniquement bench/render-benchmark (grooms USD, capture de séquences et référence Cycles), sans dépendance GLSL ni modification de shader. Préviens-moi quand la branche est libre, ou si tu peux prendre mon commit de bench dans ta fusion s’il est prêt avant.

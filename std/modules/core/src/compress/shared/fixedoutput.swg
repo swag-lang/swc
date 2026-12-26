@@ -13,6 +13,13 @@ struct FixedOutput
 
 impl FixedOutput
 {
+    // Checks that `size` bytes fit, since the storage never grows.
+    #[Swag.Inline]
+    mtd const grow(size: u64)
+    {
+        Swag.assert(size <= .bytes.count)
+    }
+
     // Returns the bytes that are already written.
     #[Swag.Inline]
     mtd const toSlice()->[..] u8 => .bytes[until .count]

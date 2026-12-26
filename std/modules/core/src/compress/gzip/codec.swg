@@ -124,9 +124,18 @@ impl Gzip
     mtd decompressInto(output: [..] u8, buffer: [..] const u8)->u64 fail
         where .decoder.stream.stream keeps buffer
     {
-        var result = Array!{u8}{buffer: output.buffer, capacity: output.count}
-        defer result.buffer = null
-        try .decompress(ref result, buffer, maxOutputSize: output.count)
+        if lzBuffersOverlap(output, buffer)
+        {
+            fail BadParameterError{}
+        }
+
+        if not buffer.count
+        {
+            fail InvalidFormatError{"missing gzip member"}
+        }
+
+        var result = FixedOutput{bytes: output}
+        try .readMembers(ref result, buffer, output.count)
         return result.count
     }
 
@@ -155,12 +164,20 @@ impl Gzip
             fail UnsupportedFormatError{"gzip output exceeds the configured limit"}
         }
 
-        defer #fail result.count = start
+        defer #fail result.truncate(start)
         if hintSize
         {
             result.grow(start + hintSize)
         }
 
+        try .readMembers(result, buffer, maxOutputSize)
+    }
+
+    private mtd readMembers!{Output}(result: *Output, buffer: [..] const u8, maxOutputSize: u64) fail
+        where .decoder.stream.stream keeps buffer
+        where ends result
+    {
+        let start = result.count
         var offset: u64
         while offset < buffer.count
         {
@@ -203,13 +220,15 @@ impl Gzip
         return try .readMember(result, buffer, maxOutputSize, maxHeaderSize)
     }
 
-    private mtd readMember(result: *Array!{u8}, buffer: [..] const u8, maxOutputSize, maxHeaderSize: u64)->GzipMember fail
+    private mtd readMember!{Output}(result: *Output, buffer: [..] const u8, maxOutputSize, maxHeaderSize: u64)->GzipMember fail
+        where .decoder.stream.stream keeps buffer
+        where ends result
     {
         var member: GzipMember
         let headerSize = try readGzipHeader(buffer[until Math.min(buffer.count, maxHeaderSize)], ref member)
         let start      = result.count
-        defer #fail result.count = start
-        try .decoder.decompress(result, buffer[headerSize to], maxOutputSize: maxOutputSize)
+        defer #fail result.truncate(start)
+        try .decoder.decompressBlocks(result, buffer[headerSize to], Inflate.MaxDistance, maxOutputSize, computeAdler: false)
 
         // Inflate may have prefetched bytes of the trailer or the next member.
         .decoder.stream.discardToNextByte()
@@ -220,14 +239,13 @@ impl Gzip
             fail InvalidFormatError{"truncated gzip trailer"}
         }
 
-        let fields  = buffer.buffer + trailer
         let decoded = result.toSlice()[start to]
-        if Math.readLittleEndian!{u32}(fields + 4) != cast #wrap (u32, decoded.count)
+        if Math.readLittleEndian!{u32}(buffer, trailer + 4) != cast #wrap (u32, decoded.count)
         {
             fail InvalidFormatError{"gzip size does not match the trailer"}
         }
 
-        let crc = Math.readLittleEndian!{u32}(fields)
+        let crc = Math.readLittleEndian!{u32}(buffer, trailer)
         if crc != Hash.Crc32.compute(decoded)
         {
             fail InvalidFormatError{"gzip CRC-32 does not match the trailer"}
@@ -243,9 +261,10 @@ impl Gzip
 
 private func appendGzipTrailer(result: *Array!{u8}, buffer: [..] const u8)
 {
-    let trailer = cast([*] u32, result.emplaceAddress(8))
-    trailer[0] = Math.nativeToLittleEndian(Hash.Crc32.compute(buffer))
-    trailer[1] = Math.nativeToLittleEndian(cast(u32, buffer.count))
+    var trailer: [8] u8
+    Math.writeLittleEndian!{u32}(trailer, 0, Hash.Crc32.compute(buffer))
+    Math.writeLittleEndian!{u32}(trailer, 4, cast(u32, buffer.count))
+    result.add(trailer)
 }
 
 private func readGzipHeader(buffer: [..] const u8, member: *GzipMember)->u64 fail
@@ -321,7 +340,7 @@ private func readGzipU16(buffer: [..] const u8, offset: *u64, truncated: string)
         fail InvalidFormatError{truncated}
     }
 
-    let value = Math.littleEndianToNative(cast([*] const u16, buffer.buffer + deref offset)[0])
+    let value = Math.readLittleEndian!{u16}(buffer, deref offset)
     deref offset += 2
     return value
 }

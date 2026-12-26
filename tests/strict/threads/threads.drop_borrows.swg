@@ -129,3 +129,34 @@ func ownsAll() fail
     one.rows.add(3)
     try group.join()
 }
+
+// Right: the part inside says that it owns its bytes, and the struct around it ends them.
+struct Part
+{
+    #[Swag.Owns]
+    bytes: maybe *Array!{u8}
+    count: u64
+}
+
+struct Whole
+{
+    first: Part
+    rows:  Array!{u64}
+}
+
+impl Whole
+{
+    mtd opDrop()
+    {
+        .rows.clear()
+    }
+}
+
+func partOwns() fail
+{
+    var one, two: Whole
+    var group: Swag.TaskGroup
+    group.spawn(func|#move one|() { one.rows.add(1); })
+    group.spawn(func|#move two|() { two.rows.add(2); })
+    try group.join()
+}

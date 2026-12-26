@@ -79,3 +79,9 @@ The absorption fit follows Chiang et al., *A Practical and Controllable Hair
 and Fur Model for Production Path Tracing*, with two radii as the transmission
 distance for a crossing. Strand color in existing Prism materials represents
 transmittance by default.
+
+At 384 × 384 with four MSAA samples on lavapipe, three pairs of twelve warm
+frames put the frame-time change between −2.75% and +0.85%. The forward pass
+ranged from −2.04% to +2.25%. These timings characterize this software device.
+The existing organic fixture produced an identical front image when rendered
+with its original transmittance color.

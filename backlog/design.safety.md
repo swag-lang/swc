@@ -462,9 +462,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   atomic operation: the checker does not know then which field.
 - Evidence: the end of an `Own!{T}` counts for the locks that the end of a `T` takes. An object that only starts with a `T`, and whose end takes a
   lock or waits when the one of `T` does not, is refused where the owner takes it (`threads.drops_hidden.swg`).
-- Evidence: `never locks` beside `drops T` leaves out the end of `T` (`threads.drops_lock.swg`). Limit: no clause says that a function copies a
-  `T`. A container that `never locks` is so refused in the instance of a type whose `opPostCopy` takes a lock. Question: a clause
-  `copies T`, or nothing until such a type exists?
+- Evidence: `never locks` beside `drops T` leaves out the end of `T` (`threads.drops_lock.swg`). A container
+  says `never locks` for its copies too, and needs no new word: an instance whose `T` takes a lock in its copy is refused. On 2026-12-26, no
+  copy in `std` and `apps` took a lock of its own. Of 3,901 types, 201 count as if they did, since they hold an `Error`, a `Task` or a
+  `TaskGroup`, and three of them are in an `Array`: `CompressedBlock`, `ViewerSession` and `VulkanPipeline`. The copies made with a lock held
+  are in 54 places. Proposal: keep this form. A clause `copies T` is only needed by a container of values whose copy locks.
+- Evidence: a `parallel for` whose body can fail was not judged until 2026-12-26 (`threads.fallible_loop.swg`): the checker did not know the
+  function of the runtime that it calls. The random programs of `strictwatch` have loops since, which find it.
+- Evidence: `Swag.splitAt(values, position)` gives two sides that are apart (`threads.split_at.swg`), which two slices with bounds that are not
+  constants are not. When the cut runs again in a loop, both sides have to come from its last run, by variables that are written once. The
+  tasks of a group can only have the sides of a cut that runs once.
 - Evidence: a task that has a list of views uses what they show, as the elements of `Array!{[..] u32}` (`threads.list_views.swg`). The list of
   `tests/strict/support/core.swg` does not say that `add` keeps its value, as the one of `core` does, so that `tests/strict/open/threads.list_borrows.swg`
   still passes. With this clause, three right cases of the memory are refused: `memory.made_after.swg`, `memory.own_view.swg` and `memory.self_view.swg`.
@@ -641,25 +648,35 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the tests give the same pictures with 1 and 4 workers, for 0.05% more instructions on the whole decoding. A test marks each area
   while others run, with random delays: a wait that is one cell too short makes it fail. Next: the same filter of `h264`, and the slabs
   of `lossless.rows` of `webp`.
-- Question for the owner: how does a signature say that a function calls a closure from several tasks at the same time?
-  - Today: `where lends work` says that a task runs the closure, and not that several do. `sum += 1` in the closure is right with one task and a
-    race with two. `Wavefront.run(lanes, work: func||(*const WaveCell)) where lends work` is the real case: the caller gives one closure, and each lane
-    calls it for its own cells.
-  - What a strict caller sees until then: a function that is not strict and says `lends` of a closure is taken for one that runs it in several tasks.
-    A closure that writes something captured is refused outside of a trusted block, and one that only reads is accepted
-    (`threads.many_tasks.swg`). Two limits stay: right calls of a function with one task are refused too, and a function that is not strict and has no
-    clause at all is believed, as for every other clause.
-  - Spelling 1: `where lends work to many`. It continues the clause that is there, and stands with the others. It is the proposal.
-  - Spelling 2: `work: shared func||(...)`, on the parameter. It is seen first, but it is a new kind of mark in the type of a parameter.
-  - Spelling 3: `#[Swag.ManyTasks] work: func||(...)`. It needs no syntax, but the promises on tasks are clauses everywhere else.
-  - With any of them the closure is checked as the body of a `parallel for`: it writes only atomic or guarded values, or its own part. A number that it
-    receives is not a part, since nothing proves that two calls get two numbers. A type that only its module makes, as `WaveCell`, can be one.
-    A strict function can then share the closure between its tasks, which is refused today.
-  - Who would write it in `std`: four functions, `Wavefront.run`, `forEachIndex` and `forEachGroup` of the compiler, and `runPieces` of
-    `fbx/numbers.swg`. The last three have no clause yet, and need one before a strict source calls them.
-  - A private function needs no clause: `runDeepBatches` of `exr/deep.swg` and `runPieces` of `mikktspace.swg`. The checker already follows a closure
-    parameter through the bodies of a file, and can note that a task or a turn of a loop calls it.
+- Done: `where lends work` alone, for a closure, says that several tasks can run it, and `where lends work to group` that one task does (decision 22 of the
+  design). The cases are in `threads.lends_many.swg` for a strict callee, and in `threads.many_tasks.swg` for one that is not.
+  - The closure is judged as the body of a loop, but its first number is no index: `[index] = 1` is refused. The error has the identifier of an operation that is
+    not proven, so that a trusted block can say why the writes are apart. A race in a `parallel for` has no such way out.
+  - A private function needs the clause too: `runPieces` of `mikktspace.swg` and `runDeepBatches` of `exr/deep.swg` will write it.
+  - Limit: a closure does not fit in another one (72 bytes for 64), so `lends work to group` only serves `group.spawn(work)`. A task that captures the address of the
+    closure is refused, since the caller can end it first.
+  - Limit: a closure that a condition chooses, or that a structure holds, has no known body, and is refused outside of a trusted block.
+  - For step 5: the 60 closures of `forEachIndex` and `forEachGroup` of the compiler (45), of `runPieces` of `fbx/numbers.swg` (8) and of `mikktspace.swg` (5), and
+    of `runDeepBatches` (2) write something that they captured. These calls become loops over `Swag.partsOf`, or get trusted blocks. A type that only its
+    module makes, as `WaveCell`, could be a part.
   - The area of a cell of `Wavefront` can also be kept after its cell, which nothing says yet.
+- Evidence: `where lends total` alone, which says that the task ends before the call returns, was believed when the body gives `total` to a group of the
+  caller. A private function with one clause `lends` also hid from its callers what its body lends of the other parameters
+  (`threads.lends_said.swg`). The random programs write both now: without the correction, 194 races of 25 seeds are accepted. The same shapes
+  for `locks`, `never locks`, `waits`, `never waits` and `holds`, false or silent, private or public, were all refused already.
+- Evidence: the allocators that are not strict, read by hand on 2026-12-26. The checker believes that a request has the level "Swag", and `swc audit`
+  lists them. There are five.
+  - `Allocator` of the runtime: takes its locks in one order, `mutex`, then `segmentMutex`, then those of the headers. Under `segmentMutex` or a header
+    lock it calls the system and itself, and never the code of the program. It waits for no task. With the diagnostic modes, a check that
+    fails calls `panic`, so the hook of the program, with `mutex` held: a hook that allocates from the same allocator waits forever, and
+    `Swag.catchPanic` leaves the lock held (runtime.allocator.022).
+  - `ScratchAllocator` of the runtime: has no lock, and belongs to one thread. It gives what does not fit to its `allocator`, any `IAllocator`. Its
+    `releaseHook`, which only the runtime sets, runs when it is released and not in a request.
+  - `HeldMemory` of the compiler: its lock `turn` has no level. It only covers its own lists and a request for pages to the system. It gives a request to
+    the allocator of the process without this lock.
+  - `__Heap`, of the code that the compiler runs: has no lock, and one thread runs it.
+  - `AllocationPanicBufferAllocator` of `core`: gives nothing, and has no lock.
+  - Believed without a proof: the order of the three locks of `Allocator`, and that the hook of a panic does not allocate from it.
 - Decided: no queue of elements in the runtime. Only `encodeTiles` of `jp2writer.swg` could use one, and a `parallel for` over a batch gives
   its turns one by one already. It does so now: the bytes are the same, and the peak memory of a picture of 6,000 by 4,100 pixels is
   the same or lower with 8 tiles at the same time instead of 4 (between 469 and 535 MB before and after). `jp2.swg` takes jobs that it only reads, and its problem is the rectangles that they write.

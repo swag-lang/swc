@@ -499,7 +499,19 @@ lent only when nobody else can reach it:
 - Only a local that owns its storage can be lent, or a parameter whose function says `lends`. What is reached through
   a global, a `Handle`, an `Up`, a lock or an executor is moved out first, or guarded.
 - `where lends d to g` is written even when the function joins before its end. At the call, no other argument may
-  reach the lent place, and the place then stays lent until the caller joins `g`.
+  reach the lent place, and the place then stays lent until the caller joins `g`. Another field of the same variable, a range with other
+  constant bounds and the other side of a `Swag.splitAt` are apart from it.
+- `where lends d` alone says that the task ends before the call returns, and the body is checked against it: `d` cannot go to a group of the
+  caller.
+- `where lends work`, for a closure, says that several tasks can run it before the call returns. The closure that the caller gives is checked
+  as the body of a `parallel for`, with no number that stands for its turn: two calls can receive the same one. So it reads what it
+  captured, or uses atomics, and writes only its own variables. Its own copy of a `var` capture is shared too. The function that says so can
+  share the closure between its tasks.
+- A trusted block can say why the writes of such a closure are apart, and it cannot for the turns of a `parallel for`. A loop has a form that is proven
+  for each case: its index, and the splitters. The closure has none, since only the code of the callee tells which numbers its calls
+  receive, as the cells of a wavefront. The reason in the block says what this code promises.
+- `where lends work to group` says that one task of `group` runs the closure. This task has a copy of it, since the caller can end its own
+  as soon as the call returns.
 - What a captured value shows is lent with it, not only the variable.
 - The type of a closure says that it captures by `ref`. Such a closure is moved, and starts one task.
 - The storage outlives the group, which joins its children before it ends, also after an error. A `Task` that outlives
@@ -518,7 +530,9 @@ A partition writes only what no other one can reach:
   A fifth argument of `Swag.tilesOf` does the same with the first row of tiles.
   `rows.fromEnd(index)` counts the parts from the last one, for rows that are stored in the other order.
   `tiles.runs(count)` cuts these tiles in `count` ranges, and a turn writes the tiles `run[i]` of its own.
-  `Swag.lanesOf(pixels, width, count)` gives `count` ranges of whole rows, for work that is cut by the number of workers;
+  `Swag.lanesOf(pixels, width, count)` gives `count` ranges of whole rows, for work that is cut by the number of workers.
+  `Swag.splitAt(values, position)` cuts a slice in two sides, `before` and `after`, which are apart: the turns write parts of one and read
+  the other. A side can be cut again. When the cut is in a loop, both sides come from its last run;
 - its own part of a reduction, joined at the end: `reduce sum with +`. The variable is an integer and the operator is `+`, `&`, `|` or
   `^`, so that the order of the parts changes nothing. The body only adds to its part, and never reads it;
 - atomic and guarded storage.

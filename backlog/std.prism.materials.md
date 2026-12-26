@@ -1009,17 +1009,17 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   median alpha work from 472 to 358 ms on llvmpipe including their compute cost. Hardware
   timings are pending.
   The GPU sprite pool retains simulation state and compacts a visible indirect draw per view.
-  It shares lighting, probes, fog and pane depth with the CPU path. It requires ordered alpha,
-  visits the reserved slots, replaces them in circular order, and counts the reserved capacity
-  toward the second pane's geometry budget.
+  It reclaims expired slots before admitting spawns. Simulation and view culling dispatch from
+  GPU live counts. It requires ordered alpha and counts the reserved capacity toward the
+  second pane's geometry budget.
   CPU puffs inject extinction and emission into the fog grid with a 16-volume limit, filtered
   multiband noise and a dominant-light self-shadow approximation.
 - Next: capture active passes and fallback reasons while replaying 0 to 512 ribbons at two widths
   with one and two views. Cover 720p, native 1080p and dynamic resolution. Collect warmed GPU pass
   timings, CPU preparation and upload costs, and transient memory before setting the 1080p pane
   budget. Hardware profiling is deferred.
-  - Reclaim live slots, add effect bounds, counts and coverage budgets, and cover views that use
-    sorted transparency. Compare CPU and GPU crossover at controlled emitter and camera counts.
+  - Add effect bounds, counters for live, visible and dropped sprites, and coverage budgets.
+    Add a path for views that use sorted transparency. Compare CPU and GPU crossover at controlled emitter and camera counts.
     Keep shader variants per output and material family.
   - Add reusable emitter assets with curves, bursts, seeds, exposed parameters and preview.
     Extend the outputs with textured sprites, flipbooks, meshes, ribbon UVs and particle motion
@@ -1233,12 +1233,13 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.018 — Resolve the crest and foam of a plunging breaker
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: the Tern Inlet solver transports foam with the water flux and tracks the
-  front. A folded surface gives the lip a regular silhouette, and dense coverage can
-  look like a sheet in the backwash.
-- Next: use front speed and turning phase to vary the lip's thickness and breakup along
-  its span. Preserve entrained foam in the reflux. Compare the same close-up with
-  and without the change before designing localized spray and bubble emission.
+- Evidence: the Tern Inlet solve fits the position, height and turning phase along
+  the crest. The folded surface and the impact use the same local sections. Impact
+  foam follows the water flux into the backwash. The depth-averaged surface has no
+  representation for detached droplets or bubbles under the surface.
+- Next: drive a localized particle source from the impact sections and measure
+  visible spray lifetimes and cost in the breaker shot. Use river contact to detect
+  aeration outside rapids and obstacles.
 - Done when: a beach sequence shows an irregular plunging lip, separable spray and
   advected foam in the retreating water, and the river contact shot keeps aeration
   confined to rapids and obstacles.

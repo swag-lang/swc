@@ -365,7 +365,9 @@ void main()
         float flecks = smoothstep(0.56, 0.91, cellular + 0.31 * density + (grain - 0.50) * (0.12 + 0.46 * detail));
         float closeCoverage = mix(0.58 * flecks, 0.23 + 0.57 * flecks, packed);
         float coverage = envelope * mix(0.075 + 0.25 * packed, closeCoverage, detail);
-        float breaking = waterSurf * mix(0.50, 0.98, cellular);
+        // Open small gaps in the lip where its air coverage is thin.
+        float pores = smoothstep(0.28, 0.72, cellular * 0.77 + grain * 0.23);
+        float breaking = waterSurf * mix(0.58, 0.24 + 0.72 * pores, detail);
         float transported = max(coverage, breaking) * smoothstep(0.01, 0.050, field.y);
         float contactFoam = 0.48 * contact * max(crest, smoothstep(0.45, 1.8, authoredSpeed));
         float fallback = clamp((crest + contactFoam + front + current) * lace * body.scattering.w, 0.0, 1.0);

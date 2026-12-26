@@ -45,14 +45,16 @@ request.gpuParticles = ref sparks
 try renderer.renderViews(ref world, [request])
 ```
 
-The pool takes slots in circular order. Set the capacity from the expected overlap of bursts
-and lifetimes. Each step and each view visit the reserved slots. Clear and re-emit in the new
-coordinates if the render-world origin moves. Lighting, diffuse probes, fog, depth fade, and
-glass composition use the same particle draw as CPU sprites and ribbons.
+Each step reclaims expired sprites, then takes the first spawns that fit. Set the capacity
+from the expected overlap of bursts and lifetimes. Subsequent steps and view culling dispatch
+against the live count on the device. Clear and re-emit in the new coordinates if the
+render-world origin moves. Lighting, diffuse probes, fog, depth fade, and glass composition
+use the same particle draw as CPU sprites and ribbons.
 
-The pool keeps 64 bytes of simulation state per slot and reserves 48 bytes of draw records
-per slot per view. Spawn uploads reuse two staging slots sized to the batches they receive.
-Culling happens on the device, so the alpha clear covers the full view.
+The pool allocates two simulation lists of 64 bytes per slot, alternating source and destination,
+and reserves 48 bytes of draw records per slot per view. Spawn uploads reuse two staging slots
+sized to the batches they receive. Culling happens on the device, so the alpha clear covers the
+full view.
 
 Check [[Prism.GpuParticleSystem.isSupported]] for device capability. The view must use ordered
 alpha capture at one sample and fit its storage budget at the internal resolution. Glass also

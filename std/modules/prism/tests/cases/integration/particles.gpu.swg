@@ -153,3 +153,64 @@ func changedParticlePixels(a, b: *const Pixel.Image, left, right: s32)->u32
 
     return changed
 }
+
+// A burst overflows a full pool just as one resident expires. The surviving sprites
+// include a sprite emitted from the second workgroup. The first eligible spawn takes the space.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.GpuParticleSystem.isSupported(gpu)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect particleRenderer(gpu)
+    renderer.settings.screenSpace.temporal.jitter      = false
+    renderer.settings.screenSpace.antiAliasing.enabled = false
+    renderer.settings.screenSpace.occlusion.enabled    = false
+    renderer.settings.screenSpace.reflections.enabled  = false
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
+    addSquare(ref scene, 4, -2, 0)
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+
+    let target = expect gpu.createTarget({width: 129, height: 129})
+    defer gpu.destroyTarget(target)
+    let view = renderer.createView()
+    defer renderer.destroyView(view)
+    const Capacity = 65_u32
+    var system = expect Prism.GpuParticleSystem.create(gpu, Capacity)
+    var fill: [Capacity] Prism.ParticleSpawn
+    for ref spawn in fill
+    {
+        spawn.sprite.position.x = 100
+    }
+
+    fill[0] = {sprite: {position: {0, 0, 0}, radius: 0.13, color: {0, 1, 0, 1}, emission: 4}, lifetime: 0.1}
+    fill[Capacity - 1] = {sprite: {position: {-0.42, 0, -0.5}, radius: 0.15, color: {1, 0, 0, 1}, emission: 4}}
+    expect system.advance(0, {}, 0, {}, fill)
+
+    let request = Prism.RenderView{view: view, target: target, camera: frontCamera(), settings: renderer.settings,
+                                   gpuParticles: ref system}
+    expect renderer.renderViews(ref world, [request])
+    let filled = expect gpu.readTarget(target)
+    Swag.require(filled.pixelColor(46, 64).r > 140 and filled.pixelColor(64, 64).g > 140)
+
+    let burst: [3] Prism.ParticleSpawn = [
+        {sprite: {position: {0, 0, 0}, radius: 0.13, color: {0, 1, 0, 1}, emission: 4}, lifetime: 0.1},
+        {sprite: {position: {0, 0, 0}, radius: 0.13, color: {0, 0, 1, 1}, emission: 4}},
+        {sprite: {position: {0.29, 0, 0.52}, radius: 0.14, color: {0, 1, 0, 1}, emission: 4}}]
+    expect system.advance(0.2, {}, 0, {}, burst)
+    expect renderer.renderViews(ref world, [request])
+    let recycled = expect gpu.readTarget(target)
+    let center   = recycled.pixelColor(64, 64)
+    Swag.require(recycled.pixelColor(46, 64).r > 140, "the overflow must preserve resident sprites")
+    Swag.require(center.b > 140 and center.g < 30, "the first eligible spawn must replace the expired sprite")
+    Swag.require(recycled.pixelColor(82, 64).g < 30, "the excess spawn must be dropped")
+}

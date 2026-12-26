@@ -293,12 +293,29 @@ private impl CurveSet
 
     mtd const isClosed()->bool => .wrap == .Periodic and .basis != .Nurbs
 
+    // For an open uniform cubic B-spline, the second derivative varies linearly between consecutive
+    // second differences of the control points. A chord over a parameter interval of length h has
+    // positional error at most h*h/8 times the maximum norm of that derivative.
+    func splineSteps(points: [..] const Vector3, limit: u32, tolerance: f32)->u32
+    {
+        var largest: f32
+        for index in points.count - 2
+        {
+            let before = points[index + 1] - points[index]
+            let after  = points[index + 2] - points[index + 1]
+            largest    = Math.max(largest, (after - before).lengthSquared())
+        }
+
+        let steps = Math.sqrt(Math.sqrt(largest) / (8 * tolerance))
+        return cast(u32, Math.clamp(Math.ceil(steps), 1.0_f32, cast(f32, limit)))
+    }
+
     // Cuts each segment into `steps` lines, for one curve of `stride`.
-    mtd const sample(pointCount: u64, steps: u32, stride: u64)->CurveSamples
+    mtd const sample(positions: [..] const Vector3, steps: u32, stride: u64, tolerance: f32 = 0)->CurveSamples
     {
         var result: #returntype
         let rowCount = (.segmentCount / stride) * steps
-        result.points   = Stencils.create(pointCount, rowCount)
+        result.points   = Stencils.create(positions.count, rowCount)
         result.varyings = Stencils.create(.varyingCount, rowCount)
         result.isClosed = .isClosed()
         result.isLinear = .isHermite
@@ -314,10 +331,11 @@ private impl CurveSet
                 let isClosed = result.isClosed and segments > 1
                 result.starts.add(cast(u32, result.points.rowCount()))
                 result.curves.add(cast(u32, curve))
-                for step in segments * steps + (isClosed ? 0 : 1)
+                let divisions = tolerance > 0 and Math.isFinite(tolerance) ? splineSteps(positions[firstPoint until firstPoint + count], steps, tolerance) : steps
+                for step in segments * divisions + (isClosed ? 0 : 1)
                 {
-                    let segment = Math.min(step / steps, segments - 1)
-                    let t       = cast(f32, step - segment * steps) / cast(f32, steps)
+                    let segment = Math.min(step / divisions, segments - 1)
+                    let t       = cast(f32, step - segment * divisions) / cast(f32, divisions)
                     .addSample(ref result.points, curve, firstPoint, firstKnot, segment, t)
                     let next = result.isClosed ? (segment + 1) % .varyingsOf(curve) : segment + 1
                     result.varyings.add(firstVarying + segment, 1 - t)
@@ -898,10 +916,6 @@ impl SceneReader
             builder.ignore("UsdGeomBasisCurves density")
         }
 
-        let samples = curves.sample(points.count, detail.steps, stride)
-        let count   = samples.points.rowCount()
-        let ends    = samples.isClosed ? 0 : cast(u64, samples.curves.count)
-        try .checkBudget(prim, count * detail.sides, (count - ends) * detail.sides * 6)
         let materials = ref builder.scene.materials
         var hasFibers = bound.material != NoMaterial and materials[bound.material].fiber.enabled
         for variant in bound.variants where variant.material != NoMaterial and materials[variant.material].fiber.enabled
@@ -910,6 +924,30 @@ impl SceneReader
             break
         }
 
+        let texCoordNames = .texCoordNames(prim, bound)
+        var tolerance: f32
+        if hasFibers and curves.basis == .BSpline and curves.wrap == .Open and detail.steps > 1 and
+           not normals.isPresent() and widths.isPresent() and widths.reach == .Constant and
+           bound.variants.isEmpty() and not bound.readsDisplayColor and texCoordNames.isEmpty()
+        {
+            var isAnimated = (element.property("points")?.sampleCount() orelse 0) > 1
+            for property in shaping
+            {
+                isAnimated = isAnimated or property.varies()
+            }
+
+            // Keep the centerline within one eighth of the authored fiber radius. Animated
+            // shapes and varying vertex inputs keep their original, fixed-rate sampling.
+            if not isAnimated
+            {
+                tolerance = Math.abs(widths.item(0)[0]) / 16
+            }
+        }
+
+        let samples = curves.sample(points.toSlice(), detail.steps, stride, tolerance)
+        let count   = samples.points.rowCount()
+        let ends    = samples.isClosed ? 0 : cast(u64, samples.curves.count)
+        try .checkBudget(prim, count * detail.sides, (count - ends) * detail.sides * 6)
         var mesh = CurveMesh{positions: samples.points.applyVectors(points.toSlice()), hasFibers: hasFibers}
         try checkSamples(mesh.positions.toSlice(), path)
 
@@ -965,7 +1003,7 @@ impl SceneReader
             }
         }
 
-        for name in .texCoordNames(prim, bound)
+        for name in texCoordNames
         {
             let set = builder.primvar(name.toString(), 2, domain)
             mesh.texCoords.add(set.isPresent() ? samples.evaluate(set) : Array!{f32}{})

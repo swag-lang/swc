@@ -80,7 +80,8 @@ For broad albedo variation across repeated microtextures, set
 [[Prism.TerrainMaterial.macroVariation]] before cooking. Two bands at eight and 32 base-texture
 repeats modulate the same linear albedo in raster and traced lighting. Terrain cooking stores
 the horizontal phase in UV0 modulo 256 repeats, across independently cooked regions and grid
-rebases. Recook existing packs when enabling the variation. Use repeat transforms whose scale
+rebases. A smooth warp also varies the coordinates of the layer maps and height samples to break
+up short repeats. Recook existing packs when enabling the variation. Use repeat transforms whose scale
 and rotation preserve the phase at that boundary.
 
 ## Cook geometric displacement at several scales
@@ -169,7 +170,9 @@ The cook measures each tile's elevation error against its descendants, including
 The controller estimates that error in pixels using the projection, viewport and distance to the
 tile's bounds. A nearby range keeps finer paint samples even on flat ground. Tune the threshold
 with [[Prism.TerrainStreamingOptions.pixelError]]. The coarsening threshold is lower to keep a
-stable choice while the camera hovers near a boundary. Existing packs without error data still
+stable choice while the camera hovers near a boundary. The cut gives the tiles near the eye first
+claim on the budget, then ranks candidates by projected error across the mounted regions.
+Existing packs without error data still
 open and use cell distance. Recook them to use camera-dependent selection.
 
 Prism keeps a parent visible until a complete group of children is drawable and its traced proxies

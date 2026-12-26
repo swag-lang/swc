@@ -1,8 +1,10 @@
+#global #[Swag.StrictSafety]
 #global namespace Memory
 
 using Swag
 
 internal func concreteRuntimeType(type: typeinfo)->typeinfo
+    where never locks
 {
     var result = type
     while result.kind == TypeInfoKind.Alias
@@ -17,10 +19,15 @@ internal func concreteRuntimeType(type: typeinfo)->typeinfo
 // Assignments retain the destination's identity, including identities nested in
 // ordinary fields and arrays. Lifecycle hooks surround this storage copy.
 internal func copyValueStorage(dst: *void, src: *const void, type: typeinfo)
+    where never locks
 {
     if not (type.flags & .HasDynamicStorage)
     {
-        copy(dst, src, type.sizeof)
+        #[Trusted("The caller gives two values of this type")]
+        {
+            copy(dst, src, type.sizeof)
+        }
+
         return
     }
 
@@ -56,11 +63,14 @@ private func resetDynamicSlots(dst: *void, type: *const TypeInfoStruct, index: u
     }
 
     // Keep each descriptor in the call frame; resetting needs no allocation.
-    let address  = cast([*] u8, dst) + type.dynamicSlots![index].offset
-    let slot     = cast(**const DynamicStructInfo, cast(*void, address))
-    let identity = deref slot
-    resetDynamicSlots(dst, type, index + 1)
-    deref slot = identity
+    let address = cast([*] u8, dst) + type.dynamicSlots![index].offset
+    #[Trusted("The type has the address of a descriptor there: its bytes come back as they were")]
+    {
+        let slot     = cast(*u64, cast(*void, address))
+        let identity = deref slot
+        resetDynamicSlots(dst, type, index + 1)
+        deref slot = identity
+    }
 }
 
 internal func resetValueStorage(dst: *void, type: typeinfo)
@@ -95,6 +105,7 @@ internal func resetValueStorage(dst: *void, type: typeinfo)
 }
 
 internal func canDefaultInit(type: typeinfo)->bool
+    where never locks
 {
     let concreteType = concreteRuntimeType(type)
     if concreteType.kind == TypeInfoKind.Array
@@ -201,7 +212,10 @@ internal func defaultInit(dst: maybe *void, type: typeinfo)
         return
     }
 
-    clear(data, cast(u64, concreteType.sizeof))
+    #[Trusted("The caller gives the storage of a value of this type")]
+    {
+        clear(data, cast(u64, concreteType.sizeof))
+    }
 }
 
 // The step of a value's lifecycle a type can take part in.

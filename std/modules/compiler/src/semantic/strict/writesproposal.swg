@@ -17,9 +17,9 @@ struct WritesProposal
     {
         signatures: StrictSignatures
         reader:     EffectReader
-        quiet:      Array!{bool}              // Functions of the module that write nothing once the clauses are there
+        quiet:      Array!{bool}     // Functions of the module that write nothing once the clauses are there
         lacking:    HashTable!{u64, bool}     // Declarations that can receive the clause, and whether they keep it
-        isVisited:  Array!{bool}              // Functions of the module whose calls were looked at
+        isVisited:  Array!{bool}     // Functions of the module whose calls were looked at
     }
 
     needed: Array!{u32}     // Functions of the program to write the clause for, which can be instances of one declaration
@@ -55,7 +55,7 @@ private impl WritesProposal
         let program = .program
         let info    = ref program.functions[index]
         return info.bodyState == .Done and
-               info.attributes.foreign == 0 and
+               program.rareOf(ref info.attributes).foreign == 0 and
                info.node != 0 and
                info.target < program.owners.count and
                program.owners[info.target] == index and

@@ -128,6 +128,16 @@ impl TreeWriter
     }
 }
 
+// Runs the packer alone.
+private func packLanes(module: *IrModule)->bool
+{
+    var graph: FlowGraph
+    graph.build(ref module.functions[0])
+    graph.findLoops()
+    var packer: LanePacker
+    return packer.run(ref module.functions[0], [], ref graph)
+}
+
 // Writes the four trees, with some code that reads a result before the next tree or that writes the memory.
 private func buildLanes(seed: u64)->IrModule
 {
@@ -313,8 +323,7 @@ private func buildPairs(seed: u64)->IrModule
         let check  = verifyModule(ref source)
         Swag.require(check.isValid(), check.message.toString())
         var module = source
-        var packer: LanePacker
-        if packer.run(ref module.functions[0])
+        if packLanes(ref module)
         {
             packed[seed % 2] += 1
             let other = verifyModule(ref module)
@@ -551,8 +560,7 @@ private func buildBoxes()->IrModule
     let source = buildBoxes()
     Swag.require(verifyModule(ref source).isValid(), verifyModule(ref source).message)
     var module = source
-    var packer: LanePacker
-    Swag.require(packer.run(ref module.functions[0]))
+    Swag.require(packLanes(ref module))
     Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
     var choices = 0_u32
     for ref inst in module.functions[0].code where inst.op == .Packed

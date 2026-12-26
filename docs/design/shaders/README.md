@@ -863,17 +863,17 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `forward`, picking | 700 for 703 | 44 for 44 | Yes |
 | `forward`, G-buffer with three maps | 1887 for 2051 | 250 for 250 | Yes. One rare set of features is 11 % over in latency, 2032 for 1831 |
 | `forward`, light through a pane in a shadow map | 2209 for 2474 | 183 for 184 | Yes |
-| `forward`, opaque, point lights | 4969 for 5010 | 647 for 748 | Yes |
-| `forward`, opaque, lights without a size | 9171 for 10388 | 1081 for 1268 | With 60 registers for 48: to time on a GPU first |
-| `forward`, opaque, every light, shadow maps | 83016 for 95930 | 27672 for 31977 | With 348 reads for 310, written out: to time on a GPU first |
-| `forward`, opaque, a coat | 9256 for 11093 | 1230 for 1379 | Yes, with 64 registers for 56 on `navi21` |
-| `forward`, opaque, a volume that transmits | 11755 for 13229 | 1456 for 1648 | Yes |
-| `forward`, opaque, every layer | 12452 for 13995 | 1947 for 2140 | With 108 registers for 96: to time on a GPU first |
-| `forward`, blended | 3765 for 4393 | 385 for 549 | With 1823 instructions for 1111: RADV writes the loop of the lights out four times |
-| `forward`, pane | 7230 for 6567 | 1025 for 1040 | 10 % over in latency by the estimate, with 2122 instructions for 2242, as many reads and other branches: to time on a GPU first |
-| `forward`, capture of the alpha layers | 4206 for 8804 | 484 for 854 | Yes, with 33 reads for 65 |
-| `forward`, resolve of the visibility buffer | 14928 for 23437 | 1380 for 2344 | Yes, with 88 reads for 98 |
-| `forward`, resolve with three maps | 24161 for 51236 | 2685 for 7319 | With 142 reads for 101: the loop of the three corners is written out |
+| `forward`, opaque, point lights | 5006 for 5019 | 675 for 760 | Yes |
+| `forward`, opaque, lights without a size | 10426 for 12716 | 1294 for 1503 | With 60 registers for 48: to time on a GPU first |
+| `forward`, opaque, every light, shadow maps | 41369 for 53774 | 10342 for 17925 | Yes, with 192 registers for 252 and 266 reads for 264 |
+| `forward`, opaque, a coat | 9809 for 10797 | 1300 for 1456 | Yes. Fibers, a sheen and a film are 2 to 4 % over in latency on `navi21`, with a better throughput |
+| `forward`, opaque, a volume that transmits | 14031 for 14763 | 1733 for 1926 | Yes. A dispersion reads the memory 51 times for 41, and is 3 % over in latency |
+| `forward`, opaque, every layer | 14599 for 15492 | 2428 for 2593 | Yes, with 96 registers for 96 |
+| `forward`, blended | 4704 for 6356 | 520 for 778 | With 1824 instructions for 1273: RADV writes a loop of the lights out |
+| `forward`, pane | 9471 for 10639 | 1359 for 1515 | With 60 registers for 48: to time on a GPU first |
+| `forward`, capture of the alpha layers | 5166 for 10528 | 619 for 1087 | Yes, with 13 reads for 65 |
+| `forward`, resolve of the visibility buffer | 15637 for 24711 | 1461 for 2570 | Yes, with 88 reads for 98 |
+| `forward`, resolve with three maps | 24905 for 52494 | 2767 for 7499 | With 142 reads for 101: the loop of the three corners is written out |
 | tiles of the resolve, vertex | 386 for 395 | 56 for 64 | Yes |
 | `visibilitydepth` | 389 for 389 | 24 for 24 | Yes |
 | `volumetricfog`, composition | 2655 for 2714 | 248 for 266 | Yes |
@@ -899,6 +899,10 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `forward.mesh`, shadows | 7873 for 10646 | 984 for 1331 | Yes, with 2 % less throughput on `navi21` |
 | `forward.mesh` of packed pages, opaque pass | 37582 for 41053 | 4698 for 5132 | Yes |
 | `forward.mesh` of packed pages, shadows | 18434 for 21223 | 2304 for 2653 | Yes, with 4 % less throughput on `navi21` |
+
+The lit rows compare with the GLSL that has a loop for the directional lights and one for those of the cluster, as the Swag
+versions do. With shadow maps, most of the gain comes from the search of a virtual page: only this search is in a loop, and the
+filter comes after it, once for neighbors that find their pages on different levels.
 
 These are estimates of the driver, which counts a loop that it keeps for a fixed number of turns, whatever the real one. `bloom` has fewer such loops, so its
 real gain is smaller.

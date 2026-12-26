@@ -153,17 +153,17 @@ impl LitSurface
     }
 
     // Finds what a light of the scene brings. Returns whether it reaches the surface. `onlyPoints` tells that no light has a size.
-    mtd const incidence(lights: SceneLights, light: *const LightRecord, onlyPoints: bool, result: *Incidence)->bool
+    mtd const incidence(lights: SceneLights, light: *const LightRecord, isDirectional, onlyPoints: bool, result: *Incidence)->bool
     {
-        let toLight = light.toward(.place)
-        if onlyPoints or not light.isSized()
+        if isDirectional
         {
-            return .pointIncidence(toLight, light.illuminance(toLight), result)
+            return onlyPoints or light.axisX.w <= 0 ? .pointIncidence(-light.direction, light.intensity, result) : .sunIncidence(light, result)
         }
 
-        if light.isDirectional()
+        let toLight = light.position.xyz - .place
+        if onlyPoints or not light.isSized()
         {
-            return .sunIncidence(light, result)
+            return .pointIncidence(toLight, light.localIlluminance(toLight), result)
         }
 
         let distance = Swag.sqrt(Swag.vecDot(toLight, toLight))

@@ -8,21 +8,21 @@
 func storedLight(color: F32x3)->F32x3 => Swag.min(color, splat3(65504))
 
 // Returns the share of a light that reaches a surface seen at the pixel `at`.
-private func lightVisibility!{Options: u64}(frame: *const FrameConstants, lights: SceneLights, light: *const LightRecord, surface: *const ShadowSurface, at: F32x4)->F32x3
+private func lightVisibility!{Options: u64, IsDirectional: bool}(frame: *const FrameConstants, lights: SceneLights, light: *const LightRecord, surface: *const ShadowSurface, at: F32x4)->F32x3
 {
     var share = 1.0_f32
-    #static if not SurfaceOptions{Options}.isBlended()
+    #static if IsDirectional
     {
-        if light.isDirectional()
+        share = lights.mediumTransmittance(surface.place, -light.direction)
+        #static if not SurfaceOptions{Options}.isBlended()
         {
             let traced = frame.contactShadows
-            let medium = lights.mediumTransmittance(surface.place, -light.direction)
             if traced.z != 0 and light.shadows.y == traced.y
             {
-                return splat3(tracedVisibility(traced.x, at, surface.depth) * medium)
+                return splat3(tracedVisibility(traced.x, at, surface.depth) * share)
             }
 
-            share = contactVisibility(frame, light, at, surface.depth) * medium
+            share *= contactVisibility(frame, light, at, surface.depth)
         }
     }
 
@@ -31,11 +31,38 @@ private func lightVisibility!{Options: u64}(frame: *const FrameConstants, lights
         const IsPunctual = SurfaceOptions{Options}.has(SurfaceOptions.PunctualOnly)
         const HasFilters = SurfaceOptions{Options}.has(SurfaceOptions.FilteredShadows)
         const HasMarks   = SurfaceOptions{Options}.has(SurfaceOptions.MarksPages)
-        return share > 0 ? lights.casterVisibility!{IsPunctual, HasFilters, HasMarks}(light, surface) * share : splat3(0)
+        return share > 0 ? lights.casterVisibility!{IsDirectional, IsPunctual, HasFilters, HasMarks}(light, surface) * share : splat3(0)
     }
     else
     {
         return splat3(share)
+    }
+}
+
+impl LitSurface
+{
+    // Returns the light of a light of the scene that the surface sends to the viewer.
+    private mtd const directLight!{Options: u64, IsDirectional: bool}(response: *const LobeResponse, lights: SceneLights, light: *const LightRecord, receiver: *const ShadowSurface, frame: *const FrameConstants, draw: *const DrawConstants, at: F32x4)->F32x3
+    {
+        var incidence: Incidence
+        if not .incidence(lights, light, IsDirectional, SurfaceOptions{Options}.has(SurfaceOptions.PunctualOnly), ref incidence)
+        {
+            return splat3(0)
+        }
+
+        var shadowed = deref receiver
+        if .key.has(SurfaceKey.DiffuseTransmission) and Swag.vecDot(.face, incidence.toward) < 0
+        {
+            shadowed.normal = -.face
+        }
+
+        let visibility = lightVisibility!{Options, IsDirectional}(frame, lights, light, ref shadowed, at)
+        if not Swag.vecAny(visibility > 0)
+        {
+            return splat3(0)
+        }
+
+        return (.key.isLayered() ? .shadeLayers(ref incidence, draw) : response.shade(ref incidence)) * visibility
     }
 }
 
@@ -145,25 +172,19 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         let lights   = SceneLights{push.lightData, options.has(SurfaceOptions.PointsOnly)}
         let list     = lights.listAt(input.place, at.xy)
         let {dx, dy} = reader.placeSteps(input.place)
-        var receiver = ShadowSurface{input.place, surface.face, dx, dy, list.depth}
-        for i in list.directional + list.count
+        let receiver = ShadowSurface{input.place, surface.face, dx, dy, list.depth}
+
+        // A loop for each kind: a local light keeps nothing of the cascades, the pages nor the contact shadows.
+        for i in list.directional
         {
-            let light = lights.light(ref list, i)
-            if not surface.incidence(lights, ref light, options.has(SurfaceOptions.PunctualOnly), ref incidence)
-            {
-                continue
-            }
+            let light = lights.directionalLight(ref list, i)
+            color += surface.directLight!{Options, true}(ref response, lights, ref light, ref receiver, frame, draw, at)
+        }
 
-            if key.has(SurfaceKey.DiffuseTransmission)
-            {
-                receiver.normal = Swag.vecDot(surface.face, incidence.toward) < 0 ? -surface.face : surface.face
-            }
-
-            let visibility = lightVisibility!{Options}(frame, lights, ref light, ref receiver, at)
-            if Swag.vecAny(visibility > 0)
-            {
-                color += (key.isLayered() ? surface.shadeLayers(ref incidence, draw) : response.shade(ref incidence)) * visibility
-            }
+        for i in list.count
+        {
+            let light = lights.localLight(ref list, i)
+            color += surface.directLight!{Options, false}(ref response, lights, ref light, ref receiver, frame, draw, at)
         }
     }
 

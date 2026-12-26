@@ -144,19 +144,14 @@ impl ShadowPages
                 [cast(F32x4, [x.x, y.x, z.x, 0]), [x.y, y.y, z.y, 0], [x.z, y.z, z.z, 0], [x.w, y.w, z.w, 1]], place.texel, shadow.toDistance, false}
     }
 
-    // Finds the light that passes the casters of one level, for a light whose radius is `radius`. Returns false when its page is not
-    // drawn.
+    // Returns the light that passes the casters of one level, from the page `found` that it has at the surface, for a light whose radius
+    // is `given`.
     //
     // A penumbra wider than the border of a page is filtered from a coarser level, where it covers fewer texels. The casters around the
     // point on the coarsest one tell how wide it is.
-    private mtd const levelVisibility!{IsPunctual: bool, HasFilters: bool}(level: s32, surface: *const ShadowSurface, given: f32, lit: *F32x3)->bool
+    private mtd const levelVisibility!{IsPunctual: bool, HasFilters: bool}(level: s32, found: *const PagePlace, surface: *const ShadowSurface, given: f32)->F32x3
     {
-        var place: PagePlace
-        if not .find(level, surface.place, surface.normal, ref place)
-        {
-            return false
-        }
-
+        var place    = deref found
         let shadow   = .shadow()
         let textures = bufferAt!{LightDataHeader}(.data)[0].textures
         var map      = ShadowMap{shadow.pool, textures.z, textures.w, shadow.limits}
@@ -179,8 +174,7 @@ impl ShadowPages
                     // or with a penumbra narrower than the fixed filter, this one is enough, and a second search would find nothing more.
                     if casters.y >= Umbra and texels * place.texel >= 0.5 * SoftTexels * wide.texel
                     {
-                        deref lit = splat3(0)
-                        return true
+                        return splat3(0)
                     }
 
                     if texels <= 0.5
@@ -212,8 +206,7 @@ impl ShadowPages
             }
         }
 
-        deref lit = result
-        return true
+        return result
     }
 
     // Finds the light that passes the casters for a surface, from the level of the footprint of a pixel. Returns false when no drawn page
@@ -228,29 +221,35 @@ impl ShadowPages
         let levels     = shadow.levels
         let continuous = shadow.levelAt(surface.place)
         let own        = cast(s32, Swag.floor(continuous))
-        var level      = Swag.max(own, 0)
-        while level < levels
+
+        // Only the search of the page is in the loop: neighbors that find theirs on different levels then filter it together.
+        var level = Swag.max(own, 0)
+        var place: PagePlace
+        while level < levels and not .find(level, surface.place, surface.normal, ref place)
         {
-            if .levelVisibility!{IsPunctual, HasFilters}(level, surface, radius, lit)
-            {
-                let toward = (continuous - cast(f32, level) - 1 + blend) / Swag.max(blend, 1e-6)
-                var next: F32x3
-                if level == own and
-                   blend > 0 and
-                   toward > 0 and
-                   level + 1 < levels and
-                   .levelVisibility!{IsPunctual, HasFilters}(level + 1, surface, radius, ref next)
-                {
-                    deref lit = mix(deref lit, next, Swag.min(toward, 1))
-                }
-
-                return true
-            }
-
             level += 1
         }
 
-        return false
+        if level >= levels
+        {
+            return false
+        }
+
+        var visibility = .levelVisibility!{IsPunctual, HasFilters}(level, ref place, surface, radius)
+        let toward     = (continuous - cast(f32, level) - 1 + blend) / Swag.max(blend, 1e-6)
+        var next: PagePlace
+        if level == own and
+           blend > 0 and
+           toward > 0 and
+           level + 1 < levels and
+           .find(level + 1, surface.place, surface.normal, ref next)
+        {
+            let coarser = .levelVisibility!{IsPunctual, HasFilters}(level + 1, ref next, surface, radius)
+            visibility = mix(visibility, coarser, Swag.min(toward, 1))
+        }
+
+        deref lit = visibility
+        return true
     }
 
     // Finds the share of the light that reaches a point of a medium, which has no surface to filter over, from the first drawn page from

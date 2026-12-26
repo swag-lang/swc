@@ -366,19 +366,20 @@ impl SceneLights
     // Finds the light that passes the casters of the view `index` of the atlas, for a surface at `distance` from the light.
     // `directionalTexel` is the size of a texel for a directional light, whose cascades all move the receiver as far. Returns the share of
     // the view that this light counts for, zero when the surface is outside.
-    private mtd const viewVisibility!{IsPunctual: bool, HasFilters: bool}(index: u32, surface: *const ShadowSurface, distance, radius, directionalTexel: f32, lit: *F32x3)->f32
+    private mtd const viewVisibility!{IsDirectional: bool, IsPunctual: bool, HasFilters: bool}(index: u32, surface: *const ShadowSurface, distance, radius, directionalTexel: f32, lit: *F32x3)->f32
     {
-        let view          = .shadowView(index)
-        let isPerspective = view.isPerspective > 0.5
-        let texelSize     = isPerspective ? view.texelSize * distance : directionalTexel
-        let clip          = transform(view.toView, withAlpha(surface.place + surface.normal * (texelSize * view.offset), 1))
+        let view      = .shadowView(index)
+        let texelSize = IsDirectional ? directionalTexel : view.texelSize * distance
+        let clip      = transform(view.toView, withAlpha(surface.place + surface.normal * (texelSize * view.offset), 1))
         if clip.w <= 0 or clip.z < 0 or clip.z > clip.w
         {
             return 0
         }
 
-        let at = clip.xyz / clip.w
-        if at.x < view.rect.x or at.y < view.rect.y or at.x > view.rect.z or at.y > view.rect.w
+        // The view is read once, not at each of its tests.
+        let rect = view.rect
+        let at   = clip.xyz / clip.w
+        if Swag.vecAny(at.xy < rect.xy) or Swag.vecAny(at.xy > rect.zw)
         {
             return 0
         }
@@ -386,8 +387,8 @@ impl SceneLights
         var coverage = 1.0_f32
         if view.margin > 0
         {
-            let edge = Swag.min(at.xy - view.rect.xy, view.rect.zw - at.xy)
-            coverage = smoothstep(view.margin, view.margin + (view.rect.z - view.rect.x) * 0.075, Swag.min(edge.x, edge.y))
+            let edge = Swag.min(at.xy - rect.xy, rect.zw - at.xy)
+            coverage = smoothstep(view.margin, view.margin + (rect.z - rect.x) * 0.075, Swag.min(edge.x, edge.y))
             if coverage <= 0
             {
                 return 0
@@ -396,12 +397,12 @@ impl SceneLights
 
         let header   = .header()
         let map      = ShadowMap{header.textures.x, header.textures.z, header.textures.w, header.shadow}
-        let receiver = ShadowReceiver{at, view.rect, view.toView, view.texelSize, view.toDistance, isPerspective}
+        let receiver = ShadowReceiver{at, rect, view.toView, view.texelSize, view.toDistance, not IsDirectional}
         let opaque   = receiver.opaqueVisibility!{IsPunctual}(ref map, surface, radius)
         var result   = splat3(opaque)
         if HasFilters and opaque > 0 and view.filter.x != 0
         {
-            let uv     = (at.xy - view.rect.xy) / (view.rect.zw - view.rect.xy)
+            let uv     = (at.xy - rect.xy) / (rect.zw - rect.xy)
             let second = view.second.x
             result *= filteredLight(view.filter.x, view.filter.y, uv, at.z)
             if second != 0
@@ -435,7 +436,7 @@ impl SceneLights
             }
 
             var lit: F32x3
-            let coverage = .viewVisibility!{IsPunctual, HasFilters}(light.shadow + cascade, surface, 1, radius, texel, ref lit)
+            let coverage = .viewVisibility!{true, IsPunctual, HasFilters}(light.shadow + cascade, surface, 1, radius, texel, ref lit)
             visibility += lit * (remaining * coverage)
             remaining  *= 1 - coverage
         }
@@ -462,17 +463,17 @@ impl SceneLights
         }
 
         var lit: F32x3
-        let coverage = .viewVisibility!{IsPunctual, HasFilters}(view, surface, Swag.sqrt(Swag.vecDot(away, away)), radius, 0, ref lit)
+        let coverage = .viewVisibility!{false, IsPunctual, HasFilters}(view, surface, Swag.sqrt(Swag.vecDot(away, away)), radius, 0, ref lit)
         return coverage > 0 ? lit : splat3(1)
     }
 
     // Returns the share of the light that reaches a surface past the casters, one for a light without a shadow. A directional light reads
     // its pages first, and the cascades where no drawn page holds the surface. `HasMarks` asks for the pages of a surface that no depth
     // marks, as a transparent one.
-    mtd const casterVisibility!{IsPunctual: bool, HasFilters: bool, HasMarks: bool}(light: *const LightRecord, surface: *const ShadowSurface)->F32x3
+    mtd const casterVisibility!{IsDirectional: bool, IsPunctual: bool, HasFilters: bool, HasMarks: bool}(light: *const LightRecord, surface: *const ShadowSurface)->F32x3
     {
         let radius = IsPunctual ? 0.0_f32 : light.shadowRadius()
-        if light.isDirectional()
+        #static if IsDirectional
         {
             let record = .header().directional[light.shadows.y].w
             if record != 0
@@ -496,6 +497,13 @@ impl SceneLights
             return splat3(1)
         }
 
-        return light.isDirectional() ? .cascadeVisibility!{IsPunctual, HasFilters}(light, surface, radius) : .localVisibility!{IsPunctual, HasFilters}(light, surface, radius)
+        #static if IsDirectional
+        {
+            return .cascadeVisibility!{IsPunctual, HasFilters}(light, surface, radius)
+        }
+        else
+        {
+            return .localVisibility!{IsPunctual, HasFilters}(light, surface, radius)
+        }
     }
 }

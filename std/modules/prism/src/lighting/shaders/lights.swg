@@ -80,23 +80,20 @@ impl LightRecord
     // Returns the falloff of a spot toward a point `toLight` away from it, one for another light.
     mtd const falloff(toLight: F32x3)->f32
     {
-        if .shape() != .Spot
-        {
-            return 1
-        }
-
+        // A selection, not a branch: the cone is then read with the rest of the light.
         let cone = clamp(Swag.vecDot(.direction, normalize(-toLight)) * .cone.x + .cone.y, 0.0_f32, 1.0_f32)
-        return cone * cone
+        return .shape() == .Spot ? cone * cone : 1.0_f32
     }
 
     // Returns the illuminance of a punctual light at a point `toLight` away from it, on a surface that faces it.
     mtd const illuminance(toLight: F32x3)->F32x3
     {
-        if .isDirectional()
-        {
-            return .intensity
-        }
+        return .isDirectional() ? .intensity : .localIlluminance(toLight)
+    }
 
+    // Returns the same for a light that is not directional.
+    mtd const localIlluminance(toLight: F32x3)->F32x3
+    {
         let square = Swag.vecDot(toLight, toLight)
         return .intensity * (.window(Swag.sqrt(square)) / Swag.max(square, 1e-8) * .falloff(toLight))
     }
@@ -168,16 +165,14 @@ impl SceneLights
         return {.onlyPoints ? 0_u32 : counts.w, places.w * 4 + range.x, range.y, places.x, depth}
     }
 
-    // Returns a light of `list`.
-    mtd const light(list: *const LightList, position: u32)->LightRecord
-    {
-        // The directional lights are the same for the whole draw. Reading them apart lets a device keep them out of its vectors.
-        if position < list.directional
-        {
-            return deref .recordAt(list, .header().directional[position].x)
-        }
+    // Returns a directional light of `list`. They are the same for the whole draw: reading them apart lets a device keep them out of its
+    // vectors.
+    mtd const directionalLight(list: *const LightList, slot: u32)->LightRecord => deref .recordAt(list, .header().directional[slot].x)
 
-        let record = .recordAt(list, bufferAt!{u32}(.descriptor)[list.first + position - list.directional])
+    // Returns a light of the cluster of `list`.
+    mtd const localLight(list: *const LightList, position: u32)->LightRecord
+    {
+        let record = .recordAt(list, bufferAt!{u32}(.descriptor)[list.first + position])
         if .onlyPoints
         {
             return {position: record.position, kind: cast(u32, LightShape.Point), intensity: record.intensity, shadow: record.shadow}

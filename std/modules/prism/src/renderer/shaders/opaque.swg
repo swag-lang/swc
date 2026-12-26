@@ -95,12 +95,12 @@ func emittedLight(frame: *const FrameConstants, at: F32x4, distance: f32)->F32x3
     return sum.xyz / Swag.max(sum.w, 1e-6)
 }
 
-// Returns the share of the light of the sun that reaches a pixel past what the contact pass traced. It applies to the only directional
-// light whose rays were traced.
+// Returns the share of the light of the sun that reaches a pixel past what the contact pass traced. `light` is directional, and it
+// applies to the only one whose rays were traced.
 func contactVisibility(frame: *const FrameConstants, light: *const LightRecord, at: F32x4, depth: f32)->f32
 {
     let traced = frame.contactShadows
-    if traced.x == 0 or not light.isDirectional() or light.shadows.y != traced.y
+    if traced.x == 0 or light.shadows.y != traced.y
     {
         return 1
     }

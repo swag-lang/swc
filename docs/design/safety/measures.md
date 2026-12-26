@@ -476,3 +476,15 @@ the compiler, `gui`, `pixel`, `swagvault` and `swagscope`, and by no case that w
 `quiet.swg` and `reach.swg` were broken in another way, one condition at a time: 29 breaks, all seen by a case but two, on the lists that the search
 of closures keeps. They are made again for each function, and when a call keeps one more closure. Each is a part of the key of these lists, which
 has to say all that they are made from.
+
+**The struct that has another one as a part.** A pointer to a struct leads to another struct only through a part that a program can cast back,
+`#[Swag.DynCast]` and lent by value, and such a cast shows the whole. Same commands, same switches, on the merge of c5991409, in millions of instructions:
+
+| Module | Whole command | `checkStrict` alone |
+| --- | --- | --- |
+| `core` | 6,998 / 6,976 | 1,896 / 1,874 |
+| the compiler | 31,732 / 30,239 | 19,422 / 17,928 |
+| `swagvault` | 29,741 / 30,280 | 14,514 / 15,056 |
+
+Time of two runs each, in ms: `gui` 17,310 and 16,778 before, 16,184 and 15,286 after. `strictwatch` with 25 seeds accepts no fault, and refuses 4,546 of the
+right programs for 7,597 accepted, in 1 min 37 s.

@@ -309,3 +309,23 @@ func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: C
     Swag.require(changed.result.state == .Missing and assets.cooked("texA") == 2 and assets.cooked("matA") == 1)
     Swag.require(changed.stats.missing == 2 and changed.stats.failed == 0)
 }
+
+// A cooked graph node without a readable publication fails, including when
+// the cooker ran successfully but the only tier is smaller than the pack.
+#test
+{
+    let directory = CookDirectory.create("graph-full")
+    let source    = directory.file("texture.txt")
+    writeCookText(source, "texture")
+    var assets: TestAssets
+    assets.setup()
+    assets.add("texture", .Texture, source)
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory.path.toString()}], localBudget: 1})
+    var graph = Cook.Graph.create(ref cache, ref assets)
+    graph.add("texture")
+    graph.run()
+    let failed = graph.result("texture")
+    Swag.require(failed.state == .Failed and failed.path.isEmpty() and not failed.error.isEmpty())
+    Swag.require(cache.stats().localCacheFull != 0)
+}

@@ -205,6 +205,7 @@ struct RequestDesc
     profileAsset: string = ""
     profileStage: string = "Decode streamed asset"
     profileType:  ProfileAssetType = .Unspecified
+    cookMemory:   Shared!{Cook.MemoryCharge}
 
     // Called once per load under the loader lock, even when several tickets share it.
     queued:  maybe func||()
@@ -230,6 +231,7 @@ struct DecodeContext
     entry:        maybe *LoadEntry
     profile:      StreamingPhases
     publication:  Cook.Publication
+    cookMemory:   Shared!{Cook.MemoryCharge}
 }
 
 impl DecodeContext
@@ -307,6 +309,7 @@ struct LoadEntry
     skipped:            maybe func||(RequestFailureKind)
     output:             Array!{u8}     // Data delivered by a decode.
     publication:        Cook.Publication
+    cookMemory:         Shared!{Cook.MemoryCharge}
     parameters:         Array!{u8}     // Parameters of the decode, kept until the entry is freed.
     charged:            u64            // Staging bytes charged to the budget.
     error:              String
@@ -976,6 +979,7 @@ private impl Loader
         let entry = .newEntry()
         entry.source                   = desc.source
         entry.decode                   = desc.decode
+        entry.cookMemory               = desc.cookMemory
         entry.read.profileAsset        = desc.profileAsset
         entry.profileStage             = desc.profileStage
         entry.read.profileType         = desc.profileType
@@ -1265,6 +1269,7 @@ private impl Loader
         .releaseStaged(entry)
         entry.output.free()
         entry.publication = {}
+        entry.cookMemory  = {}
         entry.parameters.free()
         entry.read.resource.clear()
         entry.read.profileAsset.clear()
@@ -1907,6 +1912,7 @@ private impl Loader
         var inflated: StagingBlock
         var context:  DecodeContext
         context.entry           = entry
+        context.cookMemory      = entry.cookMemory
         context.parameters      = entry.parameters.toSlice()
         context.profile.enabled = span.capture != null
         defer profile.finish(ref span, asset, readBytes, assetType, context.profile.entries.toSlice())
@@ -2006,6 +2012,7 @@ private impl Loader
                     .releaseStaged(entry)
                     entry.output        = #move context.output
                     entry.publication   = #move context.publication
+                    entry.cookMemory    = #move context.cookMemory
                     entry.sourceChanged = context.sourceChanged
                     .chargeStaging(entry, entry.output.count)
                 }

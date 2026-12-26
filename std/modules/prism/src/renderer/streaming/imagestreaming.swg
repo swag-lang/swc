@@ -522,8 +522,12 @@ internal impl ImageStreaming
                 reportViewActivity(activity, .Textures)
                 reportViewCook(activity, .Textures, .Started)
                 defer #fail reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Failed)
-                let format = try decodeCooked(context, cook, unwrap streaming.cache, encoder)
-                reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Finished, format)
+                let cooked = try decodeCooked(context, cook, unwrap streaming.cache, encoder)
+                reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format)
+                if cooked.partial and not context.isCancelled()
+                {
+                    reportViewCookProblem(activity, .Textures, "Texture cooking", "Cook cache space allows lower texture mips only. Full resolution will be retried on the next load.")
+                }
             }
 
             // The recipe already distinguishes the filter, block format and encoder.

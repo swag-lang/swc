@@ -8,6 +8,7 @@ enum PublicationState: u32
     Pending
     Committed
     Failed
+    CacheFull
     Unqueued
 }
 
@@ -31,16 +32,42 @@ impl Publication
                 return .Pending
             }
 
-            return state == cast(u32, PublicationState.Committed) ? .Committed : .Failed
+            if state == cast(u32, PublicationState.Committed)
+            {
+                return .Committed
+            }
+            return state == cast(u32, PublicationState.CacheFull) ? .CacheFull : .Failed
         }
 
         return .Unqueued
     }
 
-    mtd const finish(committed: bool)
+    mtd const finish(committed: bool) => .complete(committed ? .Committed : .Failed)
+
+    mtd const complete(state: PublicationState)
     {
         let outcome = unwrap .outcome.getMutable()
-        outcome.storeRelease(cast(u32, committed ? PublicationState.Committed : PublicationState.Failed))
+        outcome.storeRelease(cast(u32, state))
+    }
+}
+
+// Shared by source requests, the cooked delivery and the queued pack. The
+// cache outlives its own writes and the loader that borrows it.
+#[Swag.NoCopy]
+struct MemoryCharge
+{
+    cache: maybe *Cache
+    bytes: u64
+}
+
+impl MemoryCharge
+{
+    mtd opDrop()
+    {
+        if let cache = .cache
+        {
+            cache.releaseCookMemory(.bytes)
+        }
     }
 }
 
@@ -49,6 +76,7 @@ struct PackWrite
     name:        String
     bytes:       Array!{u8}
     publication: Publication
+    cookMemory:  Shared!{MemoryCharge}
 }
 
 // Assembly, queued packs and the write in flight share one budget. An oversized pack runs alone.
@@ -124,14 +152,28 @@ impl PackWrites
             }
 
             let publication = Publication.create()
-            publication.finish(cache.put(name.toString(), bytes.toSlice()))
+            publication.complete(cache.putLocal(name.toString(), bytes.toSlice()))
+            cache.putShared(name.toString(), bytes.toSlice(), false)
             return publication
         }
 
         let writes = me
-        var bytes  = writer.finishReserved(func|writes, context|(size: u64)->bool => writes.reserve(size, context))
+        let limit  = cache.localPackLimit()
+        var full   = false
+        var bytes  = writer.finishReserved(func|writes, context, limit, ref full|(size: u64)->bool
+        {
+            full = limit != 0 and size > limit
+            return not full and writes.reserve(size, context)
+        })
         if bytes.isEmpty()
         {
+            if full and (not context or not context.isCancelled())
+            {
+                cache.noteWriteFailure(.CacheFull)
+                let publication = Publication.create()
+                publication.complete(.CacheFull)
+                return publication
+            }
             return {}
         }
 
@@ -146,7 +188,12 @@ impl PackWrites
         }
 
         let publication = Publication.create()
-        .jobs.pushBack(PackWrite{name: name, bytes: #move bytes, publication: publication})
+        var cookMemory: Shared!{MemoryCharge}
+        if context
+        {
+            cookMemory = context.cookMemory
+        }
+        .jobs.pushBack(PackWrite{name: name, bytes: #move bytes, publication: publication, cookMemory: cookMemory})
         if not .executor.isStarted()
         {
             .executor.start("Prism Cache Writer", .Background)
@@ -206,10 +253,11 @@ impl PackWrites
             }
 
             // A paged mesh can reopen its local pack even if a shared tier is busy.
-            job.publication.finish(cache.putLocal(job.name.toString(), job.bytes.toSlice()))
+            job.publication.complete(cache.putLocal(job.name.toString(), job.bytes.toSlice()))
             cache.putShared(job.name.toString(), job.bytes.toSlice(), true)
             let size = job.bytes.capacity
             job.bytes.free()
+            job.cookMemory = {}
             .mutex.lock()
             .release(size)
             .mutex.unlock()

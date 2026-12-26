@@ -1087,3 +1087,44 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
         }
     }
 }
+
+// A texture bigger than the cache publishes a temporary smaller chain. A new
+// load with storage available cooks and caches the original full-resolution key.
+#test
+{
+    var image = Pixel.Image.create(64, 64, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 0, 0))
+    let encoded = expect image.encode("texture.bmp")
+    let bytes = encoded.toArray()
+    let digests: [1] Hash.Md5.Digest = [Hash.Md5.compute(bytes.toSlice())]
+    var cook = TextureCook.create(true, .Rgba8, linearLight: true)
+    cook.key = cook.recipe("", 0, 0).sourceKey(digests, [])
+
+    let directory = CookDirectory.create("limited-texture")
+    let tiers: [1] Cook.Tier = [{path: directory.path.toString()}]
+    for limited in [true, false]
+    {
+        var cache: Cook.Cache
+        cache.open({tiers: tiers, localBudget: limited ? 4096_u64 : 262144_u64})
+        var files: Streaming.MemorySource
+        files.add("texture", bytes.toSlice())
+        var loader = Streaming.Loader.create({manual: true})
+        let owner = ref cache
+        let load = loader.request({source: ref files, resource: "texture", size: bytes.count,
+                                   decode: func|cook, owner|(context: *Streaming.DecodeContext) fail
+                                   {
+                                       discard try decodeCooked(context, cook, owner, null)
+                                   }})
+        loader.waitFor(load)
+        Swag.require(loader.state(load) == .Ready, loader.error(load))
+        let data = loader.data(load)
+        var head: StreamedLevels
+        Swag.require(data.count >= #sizeof(StreamedLevels))
+        Memory.copy(ref head, data.buffer, #sizeof(StreamedLevels))
+        Swag.require(head.width == (limited ? 32 : 64) and head.height == head.width)
+        cache.waitPublications()
+        Swag.require(cache.lookup(TextureCook.cooker(), cook.key).isHit() == not limited)
+        Swag.require(cache.stats().textureCacheLimited == (limited ? 1 : 0))
+        loader.release(load)
+    }
+}

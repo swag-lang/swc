@@ -414,14 +414,14 @@ internal impl ViewOutput
         }
 
         let memory = renderer.memoryReport()
-        .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds())
+        .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds(), renderer.cookStats())
         .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.resolution, record.failure.isEmpty())
         view.publishMemory(memory, ref .hudState.budgets)
         reportViewResidency(ref view.activity, memory)
         view.publishVirtualShadows(renderer.shadows.virtual.stats)
         reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
         let imagesBusy = renderer.imageStreaming and renderer.imageStreaming.loader.needsService(ref .imageLoads)
-        let meshesBusy = renderer.meshStreaming and (renderer.meshStreaming.loader.needsService(ref .meshLoads) or renderer.meshStreaming.pendingPacks != 0)
+        let meshesBusy = renderer.meshStreaming and (renderer.meshStreaming.loader.needsService(ref .meshLoads) or renderer.meshStreaming.pendingPacks != 0 or renderer.meshStreaming.pendingCooks != 0)
         settleViewCooks(ref view.activity, not imagesBusy and not meshesBusy)
         if record.failure.isEmpty()
         {

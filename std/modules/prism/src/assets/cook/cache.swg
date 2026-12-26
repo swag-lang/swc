@@ -28,7 +28,8 @@ struct CacheOptions
     public
     {
         tiers:         [..] const Tier = []     // Where results are kept, looked up in order; none keeps nothing.
-        localBudget:   u64  = 4 * 1024 * 1024 * 1024     // Bytes each writable local tier keeps, the least recently used evicted beyond; zero for no bound.
+        cookMemoryBudget: u64 = 4 * 1024 * 1024 * 1024_u64 // Estimated in-flight cook bytes per cache. Zero admits no cold cooks.
+        localBudget:   u64  = 4 * 1024 * 1024 * 1024     // Bytes of packs and manifests per writable local tier. Older results make room before a write. Zero removes the bound.
         sharedTimeout: u32  = 2000              // Milliseconds a lookup waits for a shared tier before it counts as a miss.
         sharedRetry:   u32  = 30_000            // Milliseconds a shared tier is skipped after it timed out.
         copyShared:    bool = true              // Whether a result found in a shared tier is copied to the first writable local one, rather than read where it is.
@@ -47,6 +48,15 @@ struct CacheStats
         misses:          u64     // Lookups found nowhere.
         damaged:         u64     // Files found damaged, cut or of another producer, and treated as misses.
         published:       u64     // Results written to a local tier.
+        localWriteFailures: u64  // Local writes refused by the budget or the filesystem.
+        localCacheFull:     u64  // Of those, writes refused for lack of space.
+        cookMemoryReserved: u64  // Estimated bytes admitted in the shared CPU cooking budget.
+        cookMemoryPeak:     u64  // Highest reservation total since the cache opened.
+        otherCookLimited:   u64  // Other asset cooks or pack assemblies refused by the CPU budget.
+        sharedWriteSkipped: u64  // Shared publications dropped when their writer could not make progress.
+        textureCookLimited: u64  // Texture cooks that exceeded available CPU memory.
+        textureCacheLimited: u64 // Textures delivered at reduced resolution because the full pack cannot fit.
+        meshCookLimited:    u64  // Mesh cooks that could not build their requested detail within the CPU budget.
         sharedPublished: u64     // Results written to a shared tier.
         sharedTimeouts:  u64     // Shared lookups that did not answer in time.
         evicted:         u64     // Files evicted from local tiers.
@@ -196,6 +206,8 @@ struct Cache
     mutex:            Mutex
     counters:         CacheStats
     cookers:          HashTable!{String, u32}     // Version of each registered cooker.
+    cookMemoryChange: Condition
+    cookMemoryRevision: AtomicValue!{u64}
     writes:           PackWrites
     beforeLocalWrite: maybe func||(name: string)     // Test seam for a slow or suspended local tier.
 
@@ -210,6 +222,7 @@ struct CacheTier
     access:     TierAccess
     shared:     bool
     used:       u64     // Bytes of the results of a local tier, as last counted.
+    localWrite: Mutex   // Serializes local writers, copies, eviction and removal within this cache.
     recentHits: HashTable!{String, Time.DateTime}     // Exact lookup order in this cache, under Cache.mutex.
 
     // A shared tier runs its I/O on a thread of its own, so that a slow volume holds no worker.
@@ -396,7 +409,19 @@ impl Cache
     // A hit from a shared tier uses a local file only when the verified copy succeeded.
     internal mtd lookupUsesLocalFile(lookup: *const Lookup)->bool
     {
-        return lookup.tier < .tiers.count and (not .tiers[lookup.tier].shared or .copyTarget() != null)
+        if lookup.tier >= .tiers.count
+        {
+            return false
+        }
+        if not .tiers[lookup.tier].shared
+        {
+            return true
+        }
+        if let target = .copyTarget()
+        {
+            return lookup.path == Path.combine(target.path, Path.fileName(lookup.path) orelse "")
+        }
+        return false
     }
 
     // Writes `pack`, the result of `cooker` under `key`, to every writable tier.
@@ -423,6 +448,77 @@ impl Cache
 
     internal mtd waitPublications() => .writes.wait()
 
+    internal mtd const cookMemoryLimit()->u64 => .options.cookMemoryBudget
+
+    internal mtd reserveCookMemory(bytes: u64)->Shared!{MemoryCharge}
+    {
+        scope
+        {
+            Sync.scopedLock(ref .mutex)
+            if bytes > .options.cookMemoryBudget - .counters.cookMemoryReserved
+            {
+                return {}
+            }
+
+            .counters.cookMemoryReserved += bytes
+            .counters.cookMemoryPeak = Math.max(.counters.cookMemoryPeak, .counters.cookMemoryReserved)
+        }
+
+        return Shared!{MemoryCharge}.create({cache: me, bytes: bytes})
+    }
+
+    internal mtd const localPackLimit()->u64
+    {
+        // A writable shared tier can still preserve a complete result.
+        for tier in .tiers where tier.shared and tier.access != .Read
+        {
+            return 0
+        }
+        return .canReopenPublication() ? .options.localBudget : 0
+    }
+
+    internal mtd noteLimitedTextureCook(cacheSpace: bool)
+    {
+        Sync.scopedLock(ref .mutex)
+        if cacheSpace
+        {
+            .counters.textureCacheLimited += 1
+        }
+        else
+        {
+            .counters.textureCookLimited += 1
+        }
+    }
+
+    internal mtd noteLimitedCook()
+    {
+        Sync.scopedLock(ref .mutex)
+        .counters.otherCookLimited += 1
+    }
+
+    internal mtd noteLimitedMeshCook()
+    {
+        Sync.scopedLock(ref .mutex)
+        .counters.meshCookLimited += 1
+    }
+
+    internal mtd releaseCookMemory(bytes: u64)
+    {
+        Sync.scopedLock(ref .mutex)
+        .counters.cookMemoryReserved -= bytes
+        discard .cookMemoryRevision.add(1)
+        .cookMemoryChange.wakeAll()
+    }
+
+    internal mtd waitCookMemoryChange(revision: u64)
+    {
+        Sync.scopedLock(ref .mutex)
+        while .cookMemoryRevision.load() == revision
+        {
+            .cookMemoryChange.wait(ref .mutex)
+        }
+    }
+
     internal mtd const canReopenPublication()->bool
     {
         for tier in .tiers where not tier.shared and tier.access == .ReadWrite
@@ -441,13 +537,17 @@ impl Cache
         let name = fileName(cooker, key)
         for tier in .tiers where not tier.shared and tier.access != .Read
         {
-            catch File.delete(Path.combine(tier.path, name))
+            Sync.scopedLock(ref tier.localWrite)
+            let path = Path.combine(tier.path, name)
+            let size = (catch File.info(path) orelse File.FileInfo{}).size
+            catch File.delete(path)
             {
                 continue
             }
 
             Sync.scopedLock(ref .mutex)
             tier.recentHits.remove(name)
+            tier.used -= Math.min(tier.used, size)
         }
 
         .mutex.lock()
@@ -536,7 +636,8 @@ impl Cache
     {
         for tier in .tiers where not tier.shared and tier.access != .Read
         {
-            .evictTier(tier)
+            Sync.scopedLock(ref tier.localWrite)
+            discard .evictTier(tier)
         }
     }
 
@@ -819,20 +920,10 @@ internal impl Cache
                 continue
             }
 
-            if let target = copyTo
+            result.path = path
+            if let target = copyTo where .writeLocal(target, name, job.bytes.toSlice()) == .Committed
             {
-                let local = Path.combine(target.path, name)
-                catch writeReplacing(local, job.bytes.toSlice())
-                {
-                    continue
-                }
-
-                .addUsed(target, job.bytes.count)
-                result.path = local
-            }
-            else
-            {
-                result.path = path
+                result.path = Path.combine(target.path, name)
             }
 
             result.tier = cast(u32, index)
@@ -914,60 +1005,103 @@ internal impl Cache
     {
         let committed = .putLocal(name, bytes)
         .putShared(name, bytes, false)
-        return committed
+        return committed == .Committed
     }
 
-    mtd putLocal(name: string, bytes: [..] const u8)->bool
+    mtd putLocal(name: string, bytes: [..] const u8)->PublicationState
     {
-        var committed = false
+        var result = PublicationState.Failed
         for tier in .tiers where tier.access != .Read and not tier.shared
         {
-            let path = Path.combine(tier.path, name)
             if let before = .beforeLocalWrite
             {
                 before(name)
             }
 
-            catch writeReplacing(path, bytes)
+            let state = .writeLocal(tier, name, bytes)
+            if tier.access == .ReadWrite and (state == .Committed or (state == .CacheFull and result != .Committed))
             {
-                continue
+                result = state
             }
-
-            scope
+            if state == .Committed
             {
-                .mutex.lock()
-                defer .mutex.unlock()
+                Sync.scopedLock(ref .mutex)
                 .counters.published += 1
             }
-
-            .addUsed(tier, bytes.count)
-            committed = committed or (tier.access == .ReadWrite and File.exists(path))
         }
 
-        return committed
+        return result
     }
 
-    // Adds `bytes` to what a local tier holds, and evicts when it exceeds the budget.
-    mtd addUsed(tier: *CacheTier, bytes: u64)
+    // A replacement holds both files until the staged rename. Keep the old
+    // destination intact if room cannot be made or the write fails.
+    mtd writeLocal(tier: *CacheTier, name: string, bytes: [..] const u8)->PublicationState
     {
-        var over = false
-        scope
+        Sync.scopedLock(ref tier.localWrite)
+        let budget = .options.localBudget
+        if budget and bytes.count > budget
         {
-            .mutex.lock()
-            defer .mutex.unlock()
-            tier.used += bytes
-            over      = .options.localBudget and tier.used > .options.localBudget
+            .noteWriteFailure(.CacheFull)
+            return .CacheFull
         }
 
-        if over
+        let volume  = catch Directory.volumeSpace(tier.path) orelse Directory.VolumeSpace{available: Swag.U64.Max}
+        let reclaim = bytes.count - Math.min(bytes.count, volume.available)
+        if reclaim or (budget and tier.used > budget - bytes.count)
         {
-            .evictTier(tier)
+            if not .evictTier(tier, bytes.count, name, reclaim)
+            {
+                .noteWriteFailure(.CacheFull)
+                return .CacheFull
+            }
+        }
+
+        let path = Path.combine(tier.path, name)
+        let old  = catch File.info(path) orelse File.FileInfo{}
+        catch writeReplacing(path, bytes) as error
+        {
+            if error is Swag.SystemError as native
+            {
+                #static if #os == Swag.TargetOs.Linux
+                {
+                    if native.errorID == cast(u64, Linux.ENOSPC)
+                    {
+                        .noteWriteFailure(.CacheFull)
+                        return .CacheFull
+                    }
+                }
+                else
+                {
+                    // ERROR_HANDLE_DISK_FULL and ERROR_DISK_FULL.
+                    if native.errorID == 39 or native.errorID == 112
+                    {
+                        .noteWriteFailure(.CacheFull)
+                        return .CacheFull
+                    }
+                }
+            }
+
+            .noteWriteFailure(.Failed)
+            return .Failed
+        }
+
+        tier.used = tier.used - Math.min(tier.used, old.size) + bytes.count
+        return .Committed
+    }
+
+    mtd noteWriteFailure(state: PublicationState)
+    {
+        Sync.scopedLock(ref .mutex)
+        .counters.localWriteFailures += 1
+        if state == .CacheFull
+        {
+            .counters.localCacheFull += 1
         }
     }
 
     // Evicts the least recently used results of a local tier beyond the budget, down to nine
     // tenths of it, and the temporary files of interrupted writes.
-    mtd evictTier(tier: *CacheTier)
+    mtd evictTier(tier: *CacheTier, incoming: u64 = 0, protect: string = "", reclaim: u64 = 0)->bool
     {
         var files = catch Directory.enumerateFiles(tier.path) orelse Array!{File.FileInfo}{}
         let now   = Time.Timestamp.utcNow()
@@ -994,7 +1128,16 @@ internal impl Cache
             }
         }
 
-        if .options.localBudget and used > .options.localBudget
+        let budget = .options.localBudget
+        let memoryRoom = budget ? budget - Math.min(budget, incoming) : Swag.U64.Max
+        let diskRoom   = reclaim ? used - Math.min(used, reclaim) : Swag.U64.Max
+        let room       = Math.min(memoryRoom, diskRoom)
+        if reclaim > used
+        {
+            tier.used = used
+            return false
+        }
+        if used > room
         {
             scope
             {
@@ -1010,7 +1153,7 @@ internal impl Cache
             }
 
             kept.sort(func(a, b: File.FileInfo)->s32 => a.lastWriteTime <=> b.lastWriteTime)
-            let target = .options.localBudget / 10 * 9
+            let target = budget ? Math.min(room, budget / 10 * 9) : room
             for file in kept
             {
                 if used <= target
@@ -1018,6 +1161,10 @@ internal impl Cache
                     break
                 }
 
+                if Path.fileName(file.fullName) == protect
+                {
+                    continue
+                }
                 catch File.delete(file.fullName)
                 {
                     continue
@@ -1032,9 +1179,8 @@ internal impl Cache
             }
         }
 
-        .mutex.lock()
         tier.used = used
-        .mutex.unlock()
+        return used <= room
     }
 
     // Asks a shared tier for the file `path` and waits at most the shared timeout; returns the
@@ -1084,45 +1230,51 @@ internal impl Cache
         return null
     }
 
-    mtd putShared(name: string, bytes: [..] const u8, bounded: bool)
+    mtd putShared(name: string, bytes: [..] const u8, waitForSpace: bool)
     {
         for tier in .tiers where tier.access != .Read and tier.shared
         {
-            .postShared(tier, Path.combine(tier.path, name), bytes, bounded)
+            .postShared(tier, Path.combine(tier.path, name), bytes, waitForSpace)
         }
     }
 
-    // Only the background pack writer waits for room. A timed-out tier stops
-    // accepting writes until its normal retry window opens.
-    mtd postShared(tier: *CacheTier, path: string, bytes: [..] const u8, bounded: bool)
+    // A best-effort shared tier must not hold cooked deliveries and their
+    // memory reservations indefinitely when the network stops making progress.
+    mtd postShared(tier: *CacheTier, path: string, bytes: [..] const u8, waitForSpace: bool)
     {
-        if bounded
+        if not bytes.count
         {
-            tier.mutex.lock()
-            defer tier.mutex.unlock()
-            while not canQueuePack(tier.queuedWrites, tier.queuedBytes, bytes.count) and tier.offlineUntil <= monotonicMilliseconds()
+            return
+        }
+        scope
+        {
+            Sync.scopedLock(ref tier.mutex)
+            let start = monotonicMilliseconds()
+            while not canQueuePack(tier.queuedWrites, tier.queuedBytes, bytes.count)
             {
-                tier.space.wait(ref tier.mutex)
+                let spent = monotonicMilliseconds() - start
+                if not waitForSpace or spent >= .options.sharedTimeout or tier.offlineUntil > monotonicMilliseconds()
+                {
+                    Sync.scopedLock(ref .mutex)
+                    .counters.sharedWriteSkipped += 1
+                    return
+                }
+                discard tier.space.waitFor(ref tier.mutex, cast(u32, .options.sharedTimeout - spent))
             }
 
             if tier.offlineUntil > monotonicMilliseconds()
             {
                 return
             }
-
             tier.queuedWrites += 1
             tier.queuedBytes  += bytes.count
-        }
-        else if tier.isOffline()
-        {
-            return
         }
 
         let job = Memory.new!{TierJob}()
         job.kind      = .Write
         job.path      = path
         job.abandoned = true
-        job.charge    = bounded ? bytes.count : 0
+        job.charge    = bytes.count
         job.bytes.add(bytes)
         tier.post(job)
         .mutex.lock()

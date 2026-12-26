@@ -81,6 +81,7 @@ impl Renderer
         {
             if meshes.loader.needsService() or
                meshes.pendingPacks or
+               meshes.pendingCooks or
                not meshes.ready.isEmpty() or
                .levelFades.fading
             {
@@ -585,7 +586,7 @@ internal impl Renderer
 
         if let meshes = .meshStreaming
         {
-            if meshes.loader.needsService() or meshes.pendingPacks or not meshes.ready.isEmpty()
+            if meshes.loader.needsService() or meshes.pendingPacks or meshes.pendingCooks or not meshes.ready.isEmpty()
             {
                 return true
             }

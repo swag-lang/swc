@@ -23,11 +23,11 @@ internal impl ShallowWaterFrame
 {
     // Bounds bilinear heights over a small, fully simulated patch. A patch
     // touching the spectral blend or spanning many cells is left to the GPU.
-    mtd const elevationCeiling(center: Vector2, radius: f32)->{height: f32, known: bool}
+    mtd const elevationRange(center: Vector2, radius: f32)->{low, high: f32, known: bool}
     {
         if not .elevationTexels.count
         {
-            return {0, false}
+            return {0, 0, false}
         }
 
         let scale = Vector2{.domain.z / .cells.x, .domain.w / .cells.y}
@@ -39,7 +39,7 @@ internal impl ShallowWaterFrame
         if lower.x < 2.2 or lower.y < 2.2 or upper.x > size.x - 2.2 or upper.y > size.y - 2.2 or
            reach.x > 5 or reach.y > 5
         {
-            return {0, false}
+            return {0, 0, false}
         }
 
         let x0    = cast(u64, Math.floor(lower.x - 0.5))
@@ -47,17 +47,19 @@ internal impl ShallowWaterFrame
         let x1    = cast(u64, Math.ceil(upper.x - 0.5))
         let z1    = cast(u64, Math.ceil(upper.y - 0.5))
         let width = cast(u64, size.x)
-        var top   = -Swag.F32.Max
+        var low   = Swag.F32.Max
+        var high  = -Swag.F32.Max
         for z in z0 to z1
         {
             for x in x0 to x1
             {
-                let height = .elevationTexels[(z * width + x) * 4]
-                top = Math.max(top, SoftGpu.Image.halfToFloat(cast(u32, height)))
+                let height = SoftGpu.Image.halfToFloat(cast(u32, .elevationTexels[(z * width + x) * 4]))
+                low  = Math.min(low, height)
+                high = Math.max(high, height)
             }
         }
 
-        return {top, true}
+        return {low, high, true}
     }
 }
 

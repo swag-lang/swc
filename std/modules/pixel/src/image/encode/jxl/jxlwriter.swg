@@ -2,6 +2,7 @@
 //! Supported: 8- and 16-bit grayscale and RGB, with optional alpha.
 //! Role: Writes a lossless modular frame, its table of contents, and entropy-coded groups.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -35,7 +36,7 @@ impl BitOutput
         .pending += width
         if .pending >= 32
         {
-            cast([*] u32, .bytes.emplaceSlice(4).buffer)[0] = Math.nativeToLittleEndian(cast(u32, .word & 0xFFFFFFFF))
+            Math.writeLittleEndian(.bytes.emplaceSlice(4), 0, cast(u32, .word & 0xFFFFFFFF))
             .word    >>= 32
             .pending -= 32
         }
@@ -101,15 +102,15 @@ internal struct CodestreamSettings
     gamma, loops:               u32
     orientation:                u32 = 1
     wide, associated, animated: bool
-    profile:                    [..] const u8
 }
 
-internal func writeImageHeader(output: *BitOutput, settings: *const CodestreamSettings) fail
+internal func writeImageHeader(output: *BitOutput, settings: *const CodestreamSettings, profile: [..] const u8) fail
+    where ends output.bytes
     where ends output.bytes
 {
     let gamma  = settings.gamma
     let wide   = settings.wide
-    let hasIcc = settings.profile.count != 0
+    let hasIcc = profile.count != 0
     let rgb    = settings.channels >= 3
     let alpha  = settings.channels == 2 or settings.channels == 4
     output.put(16, 0x0AFF)
@@ -196,7 +197,7 @@ internal func writeImageHeader(output: *BitOutput, settings: *const CodestreamSe
     output.put(1, 1)     // Default transform data.
     if hasIcc
     {
-        try writeIcc(output, settings.profile)
+        try writeIcc(output, profile)
     }
 
     output.align()
@@ -495,48 +496,49 @@ func writeGroupHeader(output: *BitOutput, transformColor: bool)
     }
 }
 
-internal func writeRow!{T, Sample, Runs: bool, Top: bool}(output: *BitOutput, model: *const EncodeModel, run: *OutputRun, row, preceding: [*] const T, width, stride: u32)
+// Writes the residuals of the samples of `row` that are `stride` elements apart, from the first one. `preceding`
+// is the row above, of the same size.
+internal func writeRow!{T, Sample, Runs: bool, Top: bool}(output: *BitOutput, model: *const EncodeModel, run: *OutputRun, row, preceding: [..] const T, stride: u32)
     where ends output.bytes
 {
-    var diagonal = Top ? 0_s32 : cast(s32, preceding[0])
+    let above    = preceding[until row.count]
+    var diagonal = Top ? 0_s32 : cast(s32, above[0])
     var left     = cast(s32, row[0])
     run.write!{Runs}(output, model, writeWord!{Sample}(model, left - diagonal))
-    var position = stride
-    var begin    = 1_u32
+    var position = cast(u64, stride)
     #static if T == s32 and Sample == u8 and not Top
     {
         using Math.Simd
-        var deltas: [4] s32
-        while begin + 4 <= width
+        while position + 4 <= row.count
         {
-            let current    = load(row + begin)
-            let west       = load(row + begin - 1)
-            let north      = load(preceding + begin)
-            let northWest  = load(preceding + begin - 1)
+            let current    = Slice.loadAt!{S32x4}(row, position)
+            let west       = Slice.loadAt!{S32x4}(row, position - 1)
+            let north      = Slice.loadAt!{S32x4}(above, position)
+            let northWest  = Slice.loadAt!{S32x4}(above, position - 1)
             let minimum    = Math.min(west, north)
             let maximum    = Math.max(west, north)
             let prediction = Math.clamp(west + north - northWest, minimum, maximum)
-            store(deltas.buffer, current - prediction)
-            for i in 4
+            var deltas: [4] s32
+            Slice.storeAt(deltas, 0, current - prediction)
+            for delta in deltas
             {
-                run.write!{Runs}(output, model, writeWord!{Sample}(model, deltas[i]))
+                run.write!{Runs}(output, model, writeWord!{Sample}(model, delta))
             }
 
-            begin += 4
+            position += 4
         }
 
-        position = begin
-        left     = row[begin - 1]
-        diagonal = preceding[begin - 1]
+        left     = row[position - 1]
+        diagonal = above[position - 1]
     }
 
-    for begin until width
+    while position < row.count
     {
         let current = cast(s32, row[position])
         var delta   = current - left
         if not Top
         {
-            let top = cast(s32, preceding[position])
+            let top = cast(s32, above[position])
             delta    = residual(current, left, top, diagonal)
             diagonal = top
         }
@@ -548,45 +550,48 @@ internal func writeRow!{T, Sample, Runs: bool, Top: bool}(output: *BitOutput, mo
 }
 
 func writeGroupSamples!{T, Runs: bool}(output: *BitOutput, models: *const EncodeModels, image: *const Image, left, top, width, height, channels: u32, swapped: bool)
+    where ends output.bytes
 {
-    let color  = channels >= 3
-    var run: OutputRun
-    let pixels = cast([*] const T, image.pixels.storage())
-    let stride = cast(u64, image.rowStride) / #sizeof(T)
-    let first  = pixels + cast(u64, cast(u32, image.height) - 1 - top) * stride + cast(u64, left) * channels
+    let color = channels >= 3
+    var run:  OutputRun
+    let first = cast(u64, left) * channels
+    let span  = cast(u64, width) * channels
+    var rows: [2] Array!{T}
+    rows[0].resizeUninitialized(span)
+    rows[1].resizeUninitialized(span)
     if color
     {
-        let area = width * height
+        let area = cast(u64, width) * height
         let red  = swapped ? 2_u32 : 0_u32
         let blue = 2 - red
-        var plane0, plane1, plane2: Array!{s32}
-        plane0.reserve(area)
-        plane1.reserve(area)
-        plane2.reserve(area)
-        let luma   = plane0.storage()
-        let orange = plane1.storage()
-        let green  = plane2.storage()
+        var samples: Array!{s32}
+        samples.resizeUninitialized(3 * area)
+        let planes = samples.toSlice()
         for y in height
         {
-            let row = first - y * stride
+            copyRow!{T}(image, top + y, first, rows[0].toSlice())
+            let row    = rows[0].toSlice()
+            let start  = cast(u64, y) * width
+            let luma   = planes[start to][until width]
+            let orange = planes[area + start to][until width]
+            let green  = planes[2 * area + start to][until width]
             for x in width
             {
-                let position = y * width + x
-                let values   = colorComponents!{T}(row + x * channels, red, blue)
-                luma[position]   = values[0]
-                orange[position] = values[1]
-                green[position]  = values[2]
+                let values = colorComponents!{T}(row[cast(u64, x) * channels to], red, blue)
+                luma[x]   = values[0]
+                orange[x] = values[1]
+                green[x]  = values[2]
             }
         }
 
-        for plane, channel in [luma, orange, green]
+        for channel in 3_u32
         {
+            let plane = planes[channel * area to][until area]
             let model = ref models.tables[models.count == 1 ? 0 : channel]
-            writeRow!{s32, T, Runs, true}(output, model, ref run, plane, plane, width, 1)
-            for y in 1 until height
+            writeRow!{s32, T, Runs, true}(output, model, ref run, plane[until width], plane[until width], 1)
+            for y in 1 until cast(u64, height)
             {
-                let row = plane + y * width
-                writeRow!{s32, T, Runs, false}(output, model, ref run, row, row - width, width, 1)
+                writeRow!{s32, T, Runs, false}(output, model, ref run, plane[y * width to][until width], plane[(y - 1) * width to][until width], 1)
             }
 
             if Runs and models.count > 1
@@ -599,13 +604,20 @@ func writeGroupSamples!{T, Runs: bool}(output: *BitOutput, models: *const Encode
 
     for channel in (color ? 3_u32 : 0_u32) until channels
     {
-        let plane = first + channel
         let model = ref models.tables[models.count == 1 ? 0 : channel]
-        writeRow!{T, T, Runs, true}(output, model, ref run, plane, plane, width, channels)
-        for y in 1 until height
+        for y in height
         {
-            let row = plane - y * stride
-            writeRow!{T, T, Runs, false}(output, model, ref run, row, row + stride, width, channels)
+            copyRow!{T}(image, top + y, first, rows[y & 1].toSlice())
+            let row       = rows[y & 1].toSlice()[channel to]
+            let preceding = rows[(y + 1) & 1].toSlice()[channel to]
+            if y
+            {
+                writeRow!{T, T, Runs, false}(output, model, ref run, row, preceding, channels)
+            }
+            else
+            {
+                writeRow!{T, T, Runs, true}(output, model, ref run, row, row, channels)
+            }
         }
 
         if Runs and models.count > 1
@@ -638,8 +650,12 @@ func writeGroup!{T}(output: *BitOutput, models: *const EncodeModels, image: *con
 
 struct GroupWriteWork
 {
-    image:   *const Image
-    models:  *const EncodeModels
+    #[Swag.View]
+    image: *const Image
+
+    #[Swag.View]
+    models: *const EncodeModels
+
     width, height, columns, channels: u32
     swapped: bool
 }
@@ -822,12 +838,11 @@ func writeCodestream(output: *ConcatBuffer, image: *const Image, gamma, orientat
         gamma: gamma,
         orientation: orientation,
         wide: bytes == 2,
-        associated: image.alphaMode == .Premultiplied,
-        profile: profile}
+        associated: image.alphaMode == .Premultiplied}
     try checkFrameSize(settings.width, settings.height)
 
     var header: BitOutput
-    try writeImageHeader(ref header, ref settings)
+    try writeImageHeader(ref header, ref settings, profile)
     let frame: FrameSettings
     try writeFrameHeader(ref header, ref frame, settings.channels == 2 or settings.channels == 4)
     output.addBytes(header.bytes.toSlice())

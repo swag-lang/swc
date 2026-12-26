@@ -3,7 +3,7 @@
 
 using Core
 
-// Holds a function written apart from the rest of the module, in one of its forms.
+// Holds a function written apart from the rest of the module.
 //
 // It is followed by its lists, then by its code. Every place in it counts from the start of the function, the constants
 // from its first request, and the trap sites from its first one, so that it means the same wherever it goes.
@@ -13,8 +13,7 @@ struct PieceHead
     sum:      u64     // Number made from everything after this record
     size:     u32     // Bytes of the piece, this record included, a multiple of 8
     codeSize: u32
-    isOdd:    bool     // It starts 16 bytes after a multiple of 32, which changes the padding of its loops
-    isOnly:   bool     // It has no such padding, so that it can start at any multiple of 16
+    align:    u32     // Its body starts at a multiple of this, the largest of those that its loops start at
     requests: u32
     fixups:   u32
     sites:    u32
@@ -182,7 +181,7 @@ private struct KeptHead
     size:  u64     // Bytes of the file
 }
 
-private const KeptMark = 0x3130_4543_4549_5053_u64
+private const KeptMark = 0x3131_4543_4549_5053_u64
 
 // Returns where the value of the data that holds byte `offset` starts, plus one, or zero when it is not known.
 //
@@ -342,36 +341,26 @@ impl KeptPieces
         }
 
         // Nothing of a damaged file is used.
-        let start = .entries[first].place
-        var at    = start
-        var isOdd: bool
-        while true
+        let at = .entries[first].place
+        if at > .bytes.count or .bytes.count - at < #sizeof(PieceHead)
         {
-            if at > .bytes.count or .bytes.count - at < #sizeof(PieceHead)
-            {
-                return []
-            }
-
-            let head = cast(*const PieceHead, .bytes.buffer + at)
-            if head.key != key or
-               head.isOdd != isOdd or
-               head.size > .bytes.count - at or
-               #sizeof(PieceHead) + head.contentSize() > head.size or
-               head.farthest > cast(s64, dataSize) or
-               head.nearest <= cast(s64, dataSize) or
-               Hash.xxHash64(head.content()) != head.sum
-            {
-                return []
-            }
-
-            at += head.size
-            if head.isOnly or isOdd
-            {
-                return .bytes[start until at]
-            }
-
-            isOdd = true
+            return []
         }
+
+        let head = cast(*const PieceHead, .bytes.buffer + at)
+        if head.key != key or
+           head.align > Assembler.MaxAlign or
+           not Math.isPowerOf2(head.align) or
+           head.size > .bytes.count - at or
+           #sizeof(PieceHead) + head.contentSize() > head.size or
+           head.farthest > cast(s64, dataSize) or
+           head.nearest <= cast(s64, dataSize) or
+           Hash.xxHash64(head.content()) != head.sum
+        {
+            return []
+        }
+
+        return .bytes[at until at + head.size]
     }
 
     // Writes the pieces of a module in the file when enough of them changed, while the program goes on. [[finish]] waits for
@@ -429,7 +418,7 @@ impl KeptPieces
             for ref piece in part.pieces
             {
                 let head = part.headOf(piece)
-                if head.key != 0 and not head.isOdd
+                if head.key != 0
                 {
                     entries.add({head.key, size + piece.place})
                 }

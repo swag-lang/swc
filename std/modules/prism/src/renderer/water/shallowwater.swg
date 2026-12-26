@@ -72,7 +72,7 @@ private struct ShallowWaterFlux
     transfer:     Vector4
     nearPressure: f32
     farPressure:  f32
-    wallFoam:     f32     // Positive on the near side, negative on the far side.
+    contactFoam:  f32     // Positive on the near side, negative on the far side.
 }
 
 private impl ShallowWater
@@ -83,6 +83,8 @@ private impl ShallowWater
     const Courant         = 0.40_f32
     const MaxStep         = 1.0_f32 / 45
     const WetnessInterval = 1.0_f64 / 30
+    const ContactSlope    = 0.38_f32
+    const ContactSpeed    = 0.25_f32
 
     func velocity(cell: Vector4)->Vector2
     {
@@ -105,13 +107,20 @@ private impl ShallowWater
         return (after - before) * (inverseCellSize * (openNear and openFar ? 0.5_f32 : 1.0_f32))
     }
 
+    func contactFoam(depth, incident, wall: f32)->f32
+    {
+        let churn = Math.smoothstep(ContactSpeed, 1.30, incident) * Math.smoothstep(0.018, 0.085, depth)
+        return depth * incident * churn * wall
+    }
+
     func flux(left, right: Vector4, leftBed, rightBed, cellSize: f32, axis: u32)->ShallowWaterFlux
     {
         // Reconstruct against the higher face bed. The two pressure corrections
         // produce balanced fluxes at a lake at rest, including dry banks.
-        let bed = Math.max(leftBed, rightBed)
-        let h0  = Math.clamp(left.x + (leftBed - bed), 0.0, left.x)
-        let h1  = Math.clamp(right.x + (rightBed - bed), 0.0, right.x)
+        let bed  = Math.max(leftBed, rightBed)
+        let h0   = Math.clamp(left.x + (leftBed - bed), 0.0, left.x)
+        let h1   = Math.clamp(right.x + (rightBed - bed), 0.0, right.x)
+        let step = rightBed - leftBed
         if h0 == 0 and h1 == 0
         {
             // Reflect the incident momentum at an exposed step. The reflected
@@ -123,8 +132,8 @@ private impl ShallowWater
                 return {}
             }
 
-            let slope    = Math.abs(leftBed - rightBed) / cellSize
-            let wall     = Math.smoothstep(0.38, 1.15, slope)
+            let slope    = Math.abs(step) / cellSize
+            let wall     = Math.smoothstep(ContactSlope, 1.15, slope)
             let resting  = (0.5 * Gravity) * wet.x * wet.x
             let outward  = nearWet ? 1.0_f32 : -1.0_f32
             let momentum = axis == 0 ? wet.y : wet.z
@@ -133,10 +142,7 @@ private impl ShallowWater
             let wave     = Math.sqrt(Gravity * wet.x)
             let pressure = Math.max(resting + wet.x * closing * (wave + 2 * incident) * wall, 0.0)
 
-            // Aerate the incoming side, then transport this foam with the same
-            // mass flux as the rest of the surface tracer.
-            let churn = Math.smoothstep(0.25, 1.30, incident) * Math.smoothstep(0.018, 0.085, wet.x)
-            let foam  = wet.x * incident * churn * wall
+            let foam = contactFoam(wet.x, incident, wall)
             return {{}, nearWet ? pressure : 0.0_f32, nearWet ? 0.0_f32 : pressure, outward * foam}
         }
 
@@ -166,8 +172,27 @@ private impl ShallowWater
         // initially constant concentration stays constant under advection.
         let upstream = flow.x >= 0 ? left : right
         flow.w = flow.x * upstream.w / Math.max(upstream.x, Dry)
+
+        // A step can screen most of the incident column even when submerged.
+        // Fade the contact source as more of that column clears the crest.
+        var foam = 0.0_f32
+        let rise = Math.abs(step)
+        if rise > ContactSlope * cellSize
+        {
+            let fromNear = step > 0
+            let incident = fromNear ? normal0 : -normal1
+            if incident > ContactSpeed
+            {
+                let depth    = fromNear ? left.x : right.x
+                let screened = Math.smoothstep(0.35, 0.95, rise / Math.max(depth, Thin))
+                let wall     = Math.smoothstep(ContactSlope, 1.15, rise / cellSize)
+                let source   = contactFoam(depth, incident, wall) * screened
+                foam = fromNear ? source : -source
+            }
+        }
+
         return {flow, (0.5 * Gravity) * (left.x * left.x - h0 * h0),
-                (0.5 * Gravity) * (right.x * right.x - h1 * h1), 0}
+                (0.5 * Gravity) * (right.x * right.x - h1 * h1), foam}
     }
 
     func corrected(value: Vector4, pressure: f32, axis: u32)->Vector4
@@ -242,10 +267,10 @@ private impl ShallowWater
                 let face = flux(.cells[i], .cells[j], .bed[i], .bed[j], .desc.cellSize, axis)
                 .next[i] -= corrected(face.transfer, face.nearPressure, axis) * scale
                 .next[j] += corrected(face.transfer, face.farPressure, axis) * scale
-                if face.wallFoam != 0
+                if face.contactFoam != 0
                 {
-                    let wet = face.wallFoam > 0 ? i : j
-                    .next[wet].w += Math.abs(face.wallFoam) * scale
+                    let wet = face.contactFoam > 0 ? i : j
+                    .next[wet].w += Math.abs(face.contactFoam) * scale
                 }
 
                 i = j
@@ -284,19 +309,24 @@ private impl ShallowWater
             cell.y *= friction
             cell.z *= friction
 
-            let x        = i % width
-            let left     = x > 0 ? i - 1 : i
-            let right    = x + 1 < width ? i + 1 : i
-            let near     = i >= width ? i - width : i
-            let far      = i + width < count ? i + width : i
-            let old      = .cells[i]
-            let center   = old.x > Thin ? velocity(old) : flow
-            let level    = .bed[i] + h - Thin
-            let du       = .velocityGradient(left, right, center, {0, center.y}, level, inverseCellSize)
-            let dv       = .velocityGradient(near, far, center, {center.x, 0}, level, inverseCellSize)
-            let wave     = Math.sqrt(Gravity * h)
-            let froude   = speed / Math.max(wave, Math.sqrt(Gravity * Thin))
-            let front    = Math.smoothstep(0.19, 0.94, -du.x - dv.y) * Math.smoothstep(0.44, 1.02, froude)
+            let x           = i % width
+            let left        = x > 0 ? i - 1 : i
+            let right       = x + 1 < width ? i + 1 : i
+            let near        = i >= width ? i - width : i
+            let far         = i + width < count ? i + width : i
+            let old         = .cells[i]
+            let center      = old.x > Thin ? velocity(old) : flow
+            let level       = .bed[i] + h - Thin
+            let du          = .velocityGradient(left, right, center, {0, center.y}, level, inverseCellSize)
+            let dv          = .velocityGradient(near, far, center, {center.x, 0}, level, inverseCellSize)
+            let wave        = Math.sqrt(Gravity * h)
+            let convergence = -du.x - dv.y
+            let waveSpeed   = Math.max(wave, Math.sqrt(Gravity * Thin))
+            let froude      = speed / waveSpeed
+
+            // Opposing currents can come to rest at an active hydraulic front.
+            let incident = Math.max(speed, convergence * .desc.cellSize)
+            let front    = Math.smoothstep(0.19, 0.94, convergence) * Math.smoothstep(0.44, 1.02, incident / waveSpeed)
             let shear    = Math.smoothstep(0.80, 2.4, Math.abs(du.y - dv.x)) * Math.smoothstep(0.70, 1.25, froude)
             let aerated  = Math.smoothstep(0.014, 0.065, h) * (1 - Math.smoothstep(0.80, 2.0, h))
             let coverage = Math.clamp(cell.w / h, 0.0, 1.0) * decay

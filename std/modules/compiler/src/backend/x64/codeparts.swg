@@ -45,7 +45,7 @@ impl PartRoom
     }
 }
 
-// Tells where one form of a function is.
+// Tells where the code of a function is.
 struct CodePiece
 {
     function:  u32
@@ -53,9 +53,6 @@ struct CodePiece
     place:     u64     // Its [[PieceHead]] in the bytes of the part, without `kept`
     kept:      maybe *const PieceHead = null     // The one of the file
 }
-
-// Loops start at multiples of this.
-private const LoopAlign = 32_u32
 
 impl CodePart
 {
@@ -75,56 +72,40 @@ impl CodePart
             }
 
             emitter.prepare(function)
-            let hasLoop = emitter.hasLoop()
-            .addPiece(emitter, {key: key, isOnly: not hasLoop}, piece, kept != null ? names : null)
-            if hasLoop
-            {
-                .addPiece(emitter, {key: key, isOdd: true}, piece, kept != null ? names : null)
-            }
+            .addPiece(emitter, key, piece, kept != null ? names : null)
         }
 
         discard names.next()
         .names = names.list
         for ref piece in .pieces
         {
-            // One form of each function is joined, and the two only differ by the padding of their loops.
             let head = .headOf(piece)
-            if not head.isOdd
-            {
-                .room.add(PartRoom{head.codeSize + LoopAlign, head.fixups, head.frames, head.lines})
-            }
+            .room.add(PartRoom{head.codeSize + head.align, head.fixups, head.frames, head.lines})
         }
     }
 
-    // Adds the pieces that a file has for a function, and returns false when there are none.
+    // Adds the piece that a file has for a function, and returns false when there is none.
     private mtd take(bytes: [..] const u8, model: CodePiece)->bool
     {
-        var at = 0_u64
-        while at < bytes.count
+        if not bytes.count
         {
-            var piece = model
-            let head  = cast(*const PieceHead, bytes.buffer + at)
-            piece.kept = head
-            .pieces.add(piece)
-            at += head.size
+            return false
         }
 
-        return bytes.count != 0
+        var piece = model
+        piece.kept = cast(*const PieceHead, bytes.buffer)
+        .pieces.add(piece)
+        return true
     }
 
-    // Writes one form of the function that the emitter prepared.
-    private mtd addPiece(emitter: *Emitter, model: PieceHead, piece: CodePiece, names: maybe *PieceNames)
+    // Writes the function that the emitter prepared.
+    private mtd addPiece(emitter: *Emitter, key: u64, piece: CodePiece, names: maybe *PieceNames)
     {
         // No function starts at zero, as in a whole module.
         let asm = ref emitter.asm
         asm.clear()
-        asm.need(LoopAlign * 4)
-        for LoopAlign
-        {
-            asm.byte(0xCC)
-        }
-
-        while (asm.size() + emitter.leadSize()) % LoopAlign != (model.isOdd ? LoopAlign / 2 : 0)
+        asm.need(Assembler.MaxAlign * 4)
+        for Assembler.MaxAlign * 2 - emitter.leadSize()
         {
             asm.byte(0xCC)
         }
@@ -167,7 +148,7 @@ impl CodePart
         }
 
         let code = asm.code.toSlice()[start until asm.code.count]
-        var head = model
+        var head = PieceHead{key: key, align: emitter.codeAlign}
         head.requests = cast(u32, emitter.requests.count)
         head.fixups   = cast(u32, asm.fixups.count)
         head.sites    = cast(u32, emitter.sites.count)
@@ -225,21 +206,11 @@ impl CodePart
     // Adds the code at the end of the one of `emitter`, which holds the functions before.
     mtd const join(emitter: *Emitter)
     {
-        var isOdd = false
         for ref piece in .pieces
         {
-            // The two forms of a function follow each other, and one of them is added.
             let head = .headOf(piece)
-            if not head.isOdd
-            {
-                emitter.alignFunction()
-                isOdd = (emitter.asm.size() + emitter.leadSize()) % LoopAlign != 0
-            }
-
-            if head.isOnly or head.isOdd == isOdd
-            {
-                .joinPiece(emitter, piece, PieceView.of(head))
-            }
+            emitter.alignFunction(head.align)
+            .joinPiece(emitter, piece, PieceView.of(head))
         }
     }
 

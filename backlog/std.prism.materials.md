@@ -1237,14 +1237,16 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Tags: #feature #gpu #rendering #3d
 - Evidence: the Tern Inlet solve fits the position, height and turning phase along
   the crest. The folded surface and the impact use the same local sections. Impact
-  foam follows the water flux into the backwash. The optional spray emitter samples
-  the wet impact line and gives the particle system short-lived airborne droplets.
-- Next: measure spray and foam coverage against beach reference footage on a physical
-  GPU. Use river contact to validate that aeration stays near rapids and obstacles.
-  Couple returning droplets and subsurface bubbles to the water when collision is available.
-- Done when: a beach sequence shows an irregular plunging lip, separable spray and
-  advected foam in the retreating water, and the river contact shot keeps aeration
-  confined to rapids and obstacles.
+  foam follows the water flux into the backwash. Converging currents generate foam
+  even at stagnation. Partly overtopped steps aerate the incoming side according to
+  the fraction of the water column that the obstacle blocks. The matched Alder Run
+  and Tern Inlet replays retain the same depths and velocities.
+- Next: compare the lip shape and foam coverage against beach reference footage.
+  Replay rapids and obstacles at several grid resolutions and measure the solve
+  on a physical GPU.
+- Done when: a beach sequence shows an irregular plunging lip and advected foam
+  in retreating water, and the river contact shot keeps new aeration around rapids
+  and obstacles.
 - Related: std.prism.materials.006, std.prism.materials.020
 
 ### std.prism.materials.019 — Stabilize water reflection and refraction across the waterline
@@ -1256,6 +1258,8 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   validated radiance samples. An underwater camera attenuates opaque receivers even
   where they hide the surface. The surface shades the camera-to-interface segment.
   The split replay and pixel test exercise sky and submerged terrain in one frame.
+  The displaced mesh classifies crossings before the near plane with multisample
+  coverage. After the near plane, the real surface depth ends the background medium.
 - Next: match the reflection sources when nearby objects leave the viewport. Evaluate
   temporal reuse with water velocities, exercise water seen through glass, and compare
   the local surface approximation against a reference in steep waves.

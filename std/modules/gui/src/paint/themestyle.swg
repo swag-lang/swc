@@ -316,6 +316,7 @@ impl ThemeStyle
 
     // Replaces the local color overrides with the `name value` lines of `str`.
     mtd setStyleSheetColors(str: string)
+        where ends .styleSheetColors
     {
         .styleSheetColors = str
         .dirty = true
@@ -323,6 +324,7 @@ impl ThemeStyle
 
     // Appends the `name value` lines of `str` to the local color overrides.
     mtd addStyleSheetColors(str: string)
+        where ends .styleSheetColors
     {
         .styleSheetColors.append("\n")
         .styleSheetColors.append(str)
@@ -331,6 +333,7 @@ impl ThemeStyle
 
     // Replaces the local metric overrides with the `name value` lines of `str`.
     mtd setStyleSheetMetrics(str: string)
+        where ends .styleSheetMetrics
     {
         .styleSheetMetrics = str
         .dirty = true
@@ -338,6 +341,7 @@ impl ThemeStyle
 
     // Appends the `name value` lines of `str` to the local metric overrides.
     mtd addStyleSheetMetrics(str: string)
+        where ends .styleSheetMetrics
     {
         .styleSheetMetrics.append("\n")
         .styleSheetMetrics.append(str)

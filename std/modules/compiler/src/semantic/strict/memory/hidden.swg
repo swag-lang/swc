@@ -788,8 +788,8 @@ impl MemoryChecker
         }
 
         // One that it cannot reach from its arguments can still be in a variable of the program, unless it is one of the function.
-        let isApart = not .isAllFound and not .foundBy.contains(held.place.region) and (.isOwnFound or .outside[held.place.region] == OnlyLocal)
-        if isApart and .outside[held.place.region] == OnlyLocal
+        let isApart = not .isAllFound and not .foundBy.contains(held.place.region) and (.isOwnFound or .reachAtCall(held.place.region, at) == OnlyLocal)
+        if isApart and .reachAtCall(held.place.region, at) == OnlyLocal
         {
             return false
         }

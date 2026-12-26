@@ -693,6 +693,7 @@ impl InfoSheet
     // A title wider than the sheet runs on a second line, and a second line still too long keeps
     // its end, so a file name keeps its extension.
     mtd setTitle(title: string)
+        where ends .title
     {
         .title = title
         .relayout()
@@ -711,6 +712,7 @@ impl InfoSheet
 
     // Sets the line of identity written under the title.
     mtd setIdentity(identity: string)
+        where ends .identity
     {
         .identity = identity
         .relayout()

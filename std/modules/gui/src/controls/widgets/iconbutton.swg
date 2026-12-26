@@ -953,7 +953,8 @@ impl IconButton
 
     // Replaces the displayed icon.
     mtd setIcon(icon: Icon)
-        where .icon.imageList keeps icon => .button.setIcon(icon)
+        where .icon.imageList keeps icon
+        where .icon keeps icon.imageList => .button.setIcon(icon)
 
     // Removes the displayed icon.
     mtd clearIcon() => .button.clearIcon()
@@ -1014,6 +1015,7 @@ impl IconButton
     func create(parent: *Wnd, icon: Icon, position: Math.Rectangle = {}, id: maybe WndId = null, flags = IconButtonFlags.None)->*IconButton
         where result keeps icon.imageList
         where result keeps parent
+        where parent keeps icon.imageList
         where ends parent.children
     {
         Swag.assert(parent != null)
@@ -1079,6 +1081,7 @@ impl IconButton
 
     // Writes `text` on a quiet control and fits the control to its words, and its chevron when it opens a menu.
     mtd setQuietText(text: string)
+        where ends .name
     {
         // The chevron follows the words at the arrow spacing, as the control measures itself: a
         // chevron set at the far end of a drop-down's arrow cell reads as a separate control.

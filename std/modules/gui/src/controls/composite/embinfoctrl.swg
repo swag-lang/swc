@@ -199,12 +199,14 @@ impl InfoBar
 
     // Changes the displayed message.
     mtd setText(message: maybe string)
+        where ends .label.name
     {
         .label.setText(message)
     }
 
     // Changes semantic presentation and reapplies current theme colors.
     mtd setKind(kind: InfoBarKind)
+        where ends .label.name
     {
         if .kind == kind
         {

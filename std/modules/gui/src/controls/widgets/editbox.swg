@@ -1655,6 +1655,7 @@ impl EditBox
     // Changes the leading icon.
     mtd setIcon(icon: Icon)
         where .icon.imageList keeps icon
+        where .icon keeps icon.imageList
     {
         .icon = icon
         .invalidate()
@@ -1662,6 +1663,7 @@ impl EditBox
 
     // Changes the trailing unit.
     mtd setUnit(unit: maybe string)
+        where ends .unit
     {
         .unit = unit orelse ""
         .invalidate()
@@ -1671,6 +1673,7 @@ impl EditBox
     //
     // An empty string removes the reading, and the text determines the room reserved for it.
     mtd setReading(reading: string)
+        where ends .reading
     {
         if .reading == reading
         {
@@ -1690,6 +1693,7 @@ impl EditBox
 
     // Writes `prefix` faint at the leading edge of the field, before the text, such as the axis of a coordinate.
     mtd setPrefix(prefix: maybe string)
+        where ends .prefix
     {
         .prefix = String.from(prefix orelse "")
         let font = nnFont(.font().regular)

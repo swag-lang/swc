@@ -312,7 +312,7 @@ private impl ClauseCheck
             .addMethod(function, method, ref fact)
         }
 
-        for ref fact in signature.found where fact.kind == .Ends or fact.kind == .Keeps
+        for ref fact in signature.found where fact.kind == .Ends or fact.kind == .Keeps and not .isOfProgram(fact)
         {
             let known = .knownOf(info, fact)
             .addMethod(function, method, ref known)
@@ -358,19 +358,31 @@ private impl ClauseCheck
         {
             if isMe
             {
-                text = fact.kind == .Ends ? String.from("ends me") : Format.toString("me keeps %", .nameOf(info, fact.source.index))
+                text = fact.kind == .Ends ? String.from("ends me") : Format.toString("me keeps %", fact.source.root == .Global ? .program.names.get(.program.symbols[fact.source.index].name) : .nameOf(info, fact.source.index))
             }
 
             .add(function, method, text)
         }
     }
 
-    // Returns whether what a value keeps does not matter, because the function received this value for itself, or only to read it.
+    // Returns whether a place keeps a variable of the program that nothing ends, or what this one shows.
+    mtd const isOfProgram(fact: *const StrictFact)->bool
+    {
+        return fact.source.root == .Global and (fact.isView or not .ended.contains(symbolKey(.program, fact.source.index)))
+    }
+
+    // Returns whether what a value keeps does not matter, because the function received this value for itself, or only to read it, or because
+    // nothing ends the variable of the program that it shows.
     mtd const isHandedOver(info: *const FunctionInfo, fact: *const StrictFact)->bool
     {
         if fact.kind != .Keeps or fact.place.root != .Param or fact.place.index >= info.paramCount
         {
             return false
+        }
+
+        if .isOfProgram(fact)
+        {
+            return true
         }
 
         let param = ref .program.params[info.firstParam + fact.place.index]
@@ -473,6 +485,18 @@ private impl ClauseCheck
                 var said: String
                 discard .write(info, ref known, ref said)
                 if said == text
+                {
+                    return true
+                }
+
+                // The field that shows an object stands for all of it.
+                if fact.kind == .Ends and
+                   place.root == .Param and
+                   place.root == fact.place.root and
+                   place.index == fact.place.index and
+                   place.count != 0 and
+                   place.count < fact.place.count and
+                   startsPlace(ref place, ref fact.place)
                 {
                     return true
                 }
@@ -621,7 +645,8 @@ private impl ClauseCheck
         return .walk(type, place.steps[0], null, true, false) or word.use == .Owned and word.target != Native.Void and word.target != Native.Invalid
     }
 
-    // Writes the field that shows what ends, or any object of its type without such a field, and returns whether a caller can reach it.
+    // Writes the field that shows the object, then the part of it that ends, or any object of its type without such a field, and returns whether
+    // a caller can reach it.
     mtd writeShown(info: *const FunctionInfo, fact: *const StrictFact, text: *String)->bool
         where ends text
     {
@@ -636,6 +661,11 @@ private impl ClauseCheck
         var held: String
         let isSeen = .writePlace(info, ref known.place, ref held, true)
         text.append(path.isEmpty() ? held.toString() : name.toString())
+        if isSeen and not path.isEmpty()
+        {
+            discard .walk(known.place.type, known.place.steps[0], text, true, false)
+        }
+
         return isSeen
     }
 
@@ -692,7 +722,16 @@ private impl ClauseCheck
             {
                 // A field of the objects of a list.
                 let word = .types.wordAt(.rootOf(param.type), place.steps[0].first)
-                isSeen = .walk(.program.types.get(.program.types.plainOf(word.target)).element, place.steps[2], ref path, isEnd, false)
+                let item = .program.types.get(.program.types.plainOf(word.target)).element
+                if isEnd
+                {
+                    // A clause names a field of the list itself, and those of its objects by their type.
+                    text.append("any ")
+                    text.append(program.typeName(item))
+                    return .walk(item, place.steps[2], text, isEnd, false) and isPublicType(program, item)
+                }
+
+                isSeen = .walk(item, place.steps[2], ref path, isEnd, false)
             }
 
             if not param.isMe or path.isEmpty()

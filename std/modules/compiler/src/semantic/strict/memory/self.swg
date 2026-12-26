@@ -461,7 +461,7 @@ impl MemoryChecker
     }
 
     // Returns whether a region is no part of the objects in `chain`: only fields of these that show something else lead to it.
-    private mtd isApart(region, depth: u32)->bool
+    private mtd isApart(region, depth: u32, event: *const MemoryEvent)->bool
     {
         const MaxDepth = 6_u32
         let item = ref .graph.regions[region]
@@ -485,6 +485,7 @@ impl MemoryChecker
 
         var isKnown: bool
         var isShown: bool     // One of the objects has it in a field, which tells what it is
+        var isPart:  bool     // It is in another object, which tells where it is
         var at = item.firstLink
         while at != NoValue
         {
@@ -496,7 +497,8 @@ impl MemoryChecker
             {
             case .Inside:
                 isKnown = true
-                if not .isApart(holder, depth + 1)
+                isPart  = true
+                if not .isApart(holder, depth + 1, event)
                 {
                     return false
                 }
@@ -520,7 +522,32 @@ impl MemoryChecker
             }
         }
 
+        if not isPart and .reachAt(region, event) > .outside[region] and .canBeInChain(item.type)
+        {
+            // The function stored it where others can reach it.
+            return false
+        }
+
         return isKnown and (isShown or not item.isLost)
+    }
+
+    // Returns whether an object of a type can be one of those in `chain`, or a part of one. A variable or a parameter is no object that the function
+    // made.
+    private mtd canBeInChain(type: TypeId)->bool
+    {
+        for region in .chain where .graph.regions[region].flags == .Zero
+        {
+            let known = .graph.regions[region].type
+            if type == Native.Invalid or
+               known == Native.Invalid or
+               known == type or
+               .types.ownsInside(known, type)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // ------------------------------------------------------------------------------------------------

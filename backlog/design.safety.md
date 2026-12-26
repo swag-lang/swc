@@ -212,6 +212,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   parent owns it, and the fields of the new one are not told apart from those of the older ones. On all sources taken as strict, 48 to 79
   functions of `gui` are refused for this. A cure: a region for each instruction that makes an object. Another form that is refused is the
   storage of a list whose end deletes its objects (`tests/strict/open/memory.made_after_list.swg`).
+- Refused though right: a call ends what a variable of the program shows, then the function stores its new object in this variable
+  (`tests/strict/open/memory.stored_after.swg`). What the variable shows is one region for the whole function, so that a view of the new object
+  ends too. The order of the calls and the stores is known only for the objects that others reach after a store.
 - Evidence: an object that a call made, and that shows something, goes in a list that owns it: `result keeps x` says that it is new
   (`memory.given_new.swg`).
 - Evidence: the 31 clauses of `gui` that named a list which no signature shows, such as `ends any FontCache.fonts`, are gone. With every source

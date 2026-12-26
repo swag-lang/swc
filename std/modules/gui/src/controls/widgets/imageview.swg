@@ -585,6 +585,9 @@ impl ImageView
     // Releases renderer-owned content and restores an empty fitted view.
     mtd clear()
         where ends .movie.cachedFrames
+        where ends .image
+        where ends .movie.frame
+        where ends .movie.reader
     {
         .resetFittedPreview()
         if .uploadedTexture.isValid()
@@ -617,7 +620,13 @@ impl ImageView
     // view.setDrawing(try Svg.Drawing.parse(source))
     // ```
     mtd setDrawing(drawing: Svg.Drawing, displayCache: Image = {})
+        where .drawing keeps drawing.instances
+        where .drawing keeps drawing.primitives
+        where .drawing keeps drawing.texts
         where ends .movie.cachedFrames
+        where ends .image
+        where ends .movie.frame
+        where ends .movie.reader
     {
         let uploaded = displayCache.isValid() ? .app().renderer.addImage(displayCache) : Texture{}
         .clear()
@@ -631,6 +640,9 @@ impl ImageView
     // Keeps the current image when the renderer cannot allocate a texture.
     mtd setImage(image: Image)
         where ends .movie.cachedFrames
+        where ends .image
+        where ends .movie.frame
+        where ends .movie.reader
     {
         if not image.isValid()
         {
@@ -684,6 +696,10 @@ impl ImageView
     mtd takeImageReader(reader: *ImageReader, index: u32, overview: maybe *const Image = null)->bool
         where .regionReader keeps reader
         where ends .movie.cachedFrames
+        where ends .image
+        where ends .movie.frame
+        where ends .movie.reader
+        where ends reader
     {
         if not reader.canReadRegion(index)
         {
@@ -865,6 +881,10 @@ impl ImageView
     mtd takeImage(image: *Image, overview: maybe *const Image = null)
         where .image keeps image
         where ends .movie.cachedFrames
+        where ends .image
+        where ends .movie.frame
+        where ends .movie.reader
+        where ends image
     {
         if not image.isValid()
         {
@@ -895,6 +915,9 @@ impl ImageView
     mtd updateImage(image: *const Image)
         where .image keeps image
         where ends .movie.cachedFrames
+        where ends .image
+        where ends .movie.frame
+        where ends .movie.reader
     {
         if not image.isValid()
         {
@@ -967,6 +990,9 @@ impl ImageView
     // ```
     mtd updateVideoFrame(view: *const YuvPlanarView)
         where ends .movie.cachedFrames
+        where ends .image
+        where ends .movie.frame
+        where ends .movie.reader
     {
         if view.width <= 0 or view.height <= 0
         {
@@ -1014,6 +1040,9 @@ impl ImageView
     // It behaves as the overload for a [[Pixel.YuvPlanarView]], for the high dynamic range films of a player.
     mtd updateVideoFrame(view: *const HdrPlanarView)
         where ends .movie.cachedFrames
+        where ends .image
+        where ends .movie.frame
+        where ends .movie.reader
     {
         if view.width <= 0 or view.height <= 0
         {
@@ -1077,6 +1106,12 @@ impl ImageView
         where .image keeps image
         where image keeps me
         where ends .movie.cachedFrames
+        where ends .image
+        where ends .movie.frame
+        where ends .movie.reader
+        where ends image.metadata
+        where ends image.pixels
+        where drops Image
     {
         if not image.isValid()
         {
@@ -1133,6 +1168,9 @@ impl ImageView
     // ```
     mtd replaceImage(image: Image, scaleRatio: f32)
         where ends .movie.cachedFrames
+        where ends .image
+        where ends .movie.frame
+        where ends .movie.reader
     {
         if scaleRatio <= 0 or not image.isValid()
         {
@@ -1161,6 +1199,10 @@ impl ImageView
     mtd takeReplacementImage(image: *Image, scaleRatio: f32, overview: maybe *const Image = null)
         where .image keeps image
         where ends .movie.cachedFrames
+        where ends .image
+        where ends .movie.frame
+        where ends .movie.reader
+        where ends image
     {
         if scaleRatio <= 0 or not image.isValid()
         {
@@ -1205,12 +1247,20 @@ impl ImageView
     //
     // Existing content remains unchanged when decoding fails.
     mtd loadGif(fileName: string) fail
+        where ends .image
+        where ends .movie.failureReason
+        where ends .movie.frame
+        where ends .movie.reader
     {
         try .loadMovie(fileName)
     }
 
     // Loads a registered image set and fits its representative image to the viewport, preserving content on failure.
     mtd loadMovie(fileName: string) fail
+        where ends .image
+        where ends .movie.failureReason
+        where ends .movie.frame
+        where ends .movie.reader
     {
         var movie: Movie
         try movie.load(fileName)
@@ -1228,6 +1278,17 @@ impl ImageView
     // empty movie when the view had none. An invalid movie clears the view. Returns false and
     // preserves both values when the renderer cannot allocate the first frame.
     mtd exchangeMovie(movie: *Movie)->bool
+        where .movie keeps movie
+        where movie keeps .movie
+        where movie keeps .movie.reader
+        where ends .image
+        where ends .movie.failureReason
+        where ends .movie.frame
+        where ends .movie.reader
+        where ends movie.failureReason
+        where ends movie.frame
+        where ends movie.reader
+        where drops Movie
     {
         var uploaded: Texture
         if movie.isValid()

@@ -65,6 +65,7 @@ impl Row
     //
     // This is how a test reads what a sheet would show two pages deep without opening it.
     mtd const buildLink(page: *Page)
+        where ends page.title
     {
         Swag.assert(.kind == .Link, "only a link opens a page")
         page.title = .label.text
@@ -95,6 +96,7 @@ impl Page
     // index of the current value, or `U32.Max` when no value is selected. Selecting another value
     // calls `choose` with its index and leaves the sheet open. Empty `labels` add no row.
     mtd addSegments(label: string, labels: [..] const string, selected: u32, choose: func||(u32))
+        where ends .rows
     {
         if not labels.count
         {
@@ -122,6 +124,8 @@ impl Page
     // The opened page is titled `label`. Its builder runs each time the page is shown, so it can
     // describe choices that depend on the moment, such as the tracks of the file being played.
     mtd addLink(label: string, value: string, build: Builder, icon: Icon = {}, disabled = false)
+        where .rows keeps icon.imageList
+        where ends .rows
     {
         with var row: Row
         {
@@ -144,6 +148,8 @@ impl Page
     // in a quieter ink, such as the language of a track; it is part of the row label.
     // `shortcut` names the key binding in the trailing column, and `reading` writes a measure there.
     mtd addChoice(label: string, checked: bool, choose: func||(), detail: maybe string = null, icon: Icon = {}, disabled = false, note: maybe string = null, shortcut: maybe string = null, reading: maybe string = null)
+        where .rows keeps icon.imageList
+        where ends .rows
     {
         with var row: Row
         {
@@ -166,6 +172,8 @@ impl Page
     //
     // An optional `icon` appears before the label. `shortcut` names the key binding beside the switch.
     mtd addToggle(label: string, on: bool, toggle: func||(bool), disabled = false, icon: Icon = {}, shortcut: maybe string = null)
+        where .rows keeps icon.imageList
+        where ends .rows
     {
         with var row: Row
         {
@@ -187,6 +195,7 @@ impl Page
     // does not clamp anything: the callback owns the range, and `canDecrease` and `canIncrease`
     // say whether a step is still possible in each direction.
     mtd addStepper(label: string, value: string, step: func||(s32), canDecrease = true, canIncrease = true)
+        where ends .rows
     {
         with var row: Row
         {
@@ -207,6 +216,8 @@ impl Page
     // sheet closes first, and `run` runs once it has left the screen.
     // An optional `icon` leads the label.
     mtd addAction(label: string, run: func||(), disabled = false, closesSheet = false, icon: Icon = {})
+        where .rows keeps icon.imageList
+        where ends .rows
     {
         with var row: Row
         {
@@ -274,6 +285,8 @@ impl Page
     // commands names its choice in force. The page borrows `ids`: give it storage that outlives the
     // sheet, such as a constant array.
     mtd addCommandLink(label: string, ids: [..] const WndId, target: *Wnd, icon: Icon = {})
+        where .rows keeps icon.imageList
+        where ends .rows
     {
         var value: String
         for id in ids
@@ -300,6 +313,7 @@ impl Page
 
     // Adds the title of the group of rows that follows.
     mtd addHeading(label: string)
+        where ends .rows
     {
         with var row: Row
         {

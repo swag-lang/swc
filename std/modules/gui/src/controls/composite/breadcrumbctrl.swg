@@ -113,6 +113,7 @@ impl BreadcrumbCtrl
     // Appends a level and returns its index.
     #[Swag.Discardable]
     mtd addItem(name: string, icon: Icon = {}, userData: u64 = 0, hasArrow = true, tag: maybe string = null)->u64
+        where .items keeps icon.imageList
         where ends .items
     {
         let index = .items.count

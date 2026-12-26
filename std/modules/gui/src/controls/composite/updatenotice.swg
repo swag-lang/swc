@@ -89,6 +89,9 @@ impl UpdateNotice
 
     // Looks for a newer version. A quiet check says nothing unless it finds one.
     mtd check(quiet = true)
+        where ends .toast.action
+        where ends .toast.detail
+        where ends .toast.message
     {
         if .state == .Checking or .state == .Preparing
         {
@@ -107,6 +110,10 @@ impl UpdateNotice
 
     // Moves to the step that the current state offers: download, cancel, restart, or open the page.
     mtd act()
+        where ends .error
+        where ends .toast.action
+        where ends .toast.detail
+        where ends .toast.message
     {
         switch .state
         {
@@ -169,6 +176,9 @@ impl UpdateNotice
 
     // Shows the toast of the current state again, such as when the marked button is used.
     mtd present()
+        where ends .toast.action
+        where ends .toast.detail
+        where ends .toast.message
     {
         let texts = Gui.strings()
 

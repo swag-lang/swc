@@ -3180,7 +3180,6 @@ impl Wnd
 
     // Removes a timer previously created for this window.
     mtd removeTimer(timer: *Timer)
-        where me keeps timer
         where ends any Application.timersToDelete
     {
         let app = .app()
@@ -3196,7 +3195,6 @@ impl Wnd
     // and forgets it in one step, so the field never names a timer that no longer runs. It is safe
     // after the destruction of the window has already retired its timers.
     mtd stopTimer(timer: *maybe *Timer)
-        where me keeps timer
         where ends any Application.timersToDelete
     {
         if let running = deref timer
@@ -3468,6 +3466,8 @@ impl Wnd
     // Never write the shortcut in `text`: the tooltip draws it with [[Gui.paintKeyCaps]].
     mtd setToolTip(text: string, shortcut: string = "")
         where ends .toolTipHints
+        where ends .toolTip
+        where ends .toolTipShortcut
     {
         .toolTip         = text
         .toolTipShortcut = shortcut

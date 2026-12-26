@@ -101,7 +101,7 @@ const Missing = [
     "'M.Bag.reloadLater' does not say 'ends .items', which its body does",
     "'M.label' does not say 'result keeps bag.items', which its body does",
     "'M.Bag.pick' does not say 'result from other', which its body does",
-    "'M.Writer.finish' does not say 'ends .output', which its body does",
+    "'M.Writer.finish' does not say 'ends .output.items', which its body does",
     "'M.Shape.reset' does not say 'ends me', which 'M.Bag.Shape.reset' does"]
 
 // What a caller of another module can see has to be in the signature: neither what the body hides, nor what an internal function
@@ -583,4 +583,253 @@ const Missing = [
     }
 
     Swag.require(Utf8.contains(cast([..] const u8, result), "sema m, 4 errors"), result.toString())
+}
+
+// What ends behind a field that shows an object has the name of this part of the object, in the function that has the field and in the one that
+// gave the object to it.
+#test
+{
+    const Behind = """
+        #global public
+        using Core
+
+        #[Swag.NoCopy]
+        struct Node
+        {
+            public parent: maybe *Node
+            public next:   maybe *Node
+            public tags:   Array!{u32}
+            public names:  Array!{String}
+        }
+
+        impl Node
+        {
+            mtd setParent(who: maybe *Node)
+                where .parent keeps who
+                where ends .parent.tags
+                where ends who.tags
+            {
+                if .parent
+                {
+                    .parent.tags.clear()
+                }
+
+                .parent = who
+                if who
+                {
+                    who.tags.clear()
+                }
+            }
+
+            // All that the field shows is said.
+            mtd clearAround()
+                where ends .parent
+            {
+                if .parent
+                {
+                    .parent.tags.clear()
+                    .parent.names.clear()
+                }
+            }
+
+            // One part of it is.
+            mtd clearHalf()
+                where ends .parent.tags
+            {
+                if .parent
+                {
+                    .parent.tags.clear()
+                    .parent.names.clear()
+                }
+            }
+
+            mtd clearUnsaid()
+            {
+                if .parent
+                {
+                    .parent.tags.clear()
+                }
+            }
+
+            // The new object shows `parent` by its field, and ends its tags only.
+            func create(parent: *Node)->*Node
+                where result keeps parent
+                where ends parent.tags
+            {
+                let result = Memory.new!{Node}()
+                result.setParent(parent)
+                return result
+            }
+
+            func createUnsaid(parent: *Node)->*Node
+                where result keeps parent
+                where ends parent.names
+            {
+                let result = Memory.new!{Node}()
+                result.setParent(parent)
+                return result
+            }
+        }
+        """
+
+    var work: DriverWorkspace
+    work.root = rootOfSources()
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Behind)
+    let result = work.run("sema --module m --check-clauses")
+    for text in ["'M.Node.clearHalf' does not say 'ends .parent.names', which",
+                 "'M.Node.clearUnsaid' does not say 'ends .parent.tags', which",
+                 "'M.Node.createUnsaid' does not say 'ends parent.tags', which"]
+    {
+        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+    }
+
+    Swag.require(Utf8.contains(cast([..] const u8, result), "sema m, 3 errors"), result.toString())
+}
+
+// A private function receives a value to put it in a new object. The check reads there where the value went, so that the other parameters of this
+// function, its receiver as one of them, do not show it too.
+#test
+{
+    const Forwarded = """
+        #global public
+        using Core
+
+        #[Swag.NoCopy]
+        struct Entry!{T}
+        {
+            public prev:  maybe *Entry
+            public value: T
+        }
+
+        #[Swag.NoCopy]
+        struct Chain!{T}
+        {
+            #[Swag.Owns]
+            public head: maybe *Entry
+            public tail: maybe *Entry
+        }
+
+        impl Chain
+        {
+            mtd opDrop()
+            {
+                .head = null
+            }
+
+            mtd insert(node: *Entry, value: #fwd T)->*Entry
+                where result keeps node.prev
+                where .head keeps value
+                where node.prev keeps value
+            {
+                let n = .createEntry(#fwd value)
+                n.prev = node.prev
+                if not n.prev
+                {
+                    .head = n
+                }
+
+                node.prev = n
+                return n
+            }
+
+            mtd insertUnsaid(node: *Entry, value: #fwd T)->*Entry
+                where result keeps node.prev
+                where .head keeps value
+            {
+                let n = .createEntry(#fwd value)
+                n.prev = node.prev
+                if not n.prev
+                {
+                    .head = n
+                }
+
+                node.prev = n
+                return n
+            }
+
+            private mtd createEntry(value: #fwd T)->*Entry
+            {
+                var entry = Entry!{T}{prev: null, value: #fwd value}
+                let node  = cast(*Entry!{T}, Memory.alloc(#sizeof(Entry!{T}), alignment: #alignof(Entry!{T})))
+                deref node = #relocate entry
+                Swag.postMove(node, 1)
+                return node
+            }
+        }
+
+        func insertAll(chain: *Chain!{maybe string}, node: *Entry!{maybe string}, value: string)
+        {
+            discard chain.insert(node, value)
+            discard chain.insertUnsaid(node, value)
+        }
+        """
+
+    var work: DriverWorkspace
+    work.root = rootOfSources()
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Forwarded)
+    let result = work.run("sema --module m --check-clauses")
+    for text in ["'Chain.insertUnsaid' does not say 'node.prev keeps value', which",
+                 "'M.insertAll' does not say 'chain.head keeps value' and 'node.prev keeps value', which",
+                 "sema m, 2 errors"]
+    {
+        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+    }
+}
+
+// What ends in the objects of a list has no name by the list: the clause names their type.
+#test
+{
+    const Listed = """
+        #global public
+        using Core
+
+        struct Item
+        {
+            public name: String
+        }
+
+        struct Menu
+        {
+            public items: ArrayPtr!{Item}
+        }
+
+        impl Menu
+        {
+            mtd clearNames()
+            {
+                for item in .items
+                {
+                    if item
+                    {
+                        item.name = {}
+                    }
+                }
+            }
+
+            mtd clearSaid()
+                where ends any Item.name
+            {
+                for item in .items
+                {
+                    if item
+                    {
+                        item.name = {}
+                    }
+                }
+            }
+        }
+        """
+
+    var work: DriverWorkspace
+    work.root = rootOfSources()
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Listed)
+    let result = work.run("sema --module m --check-clauses")
+    for text in ["'M.Menu.clearNames' does not say 'ends any Item.name', which",
+                 "sema m, 1 error"]
+    {
+        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+    }
 }

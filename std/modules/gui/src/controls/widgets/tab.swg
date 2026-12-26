@@ -1041,6 +1041,7 @@ impl Tab
     // longer shows — and the strip either clips the new label or leaves a gap where the old one
     // ended.
     mtd setItemName(index: u32, name: string)
+        where ends any TabItem.name
     {
         Swag.assert(index < .items.count)
         let item = unwrap .items[index]
@@ -1111,6 +1112,8 @@ impl Tab
 
     // Removes one tab, destroys its owned page, and selects the nearest remaining tab.
     mtd removeItemAt(index: u32)
+        where ends .items
+        where drops TabItem
     {
         Swag.assert(index < .items.count)
         .closePopups()
@@ -1152,6 +1155,8 @@ impl Tab
 
     // Removes all tabs and destroys every page view previously transferred to the control.
     mtd clear()
+        where ends .items
+        where drops TabItem
     {
         let hadSelection = .selectedIndex < .items.count
         .closePopups()

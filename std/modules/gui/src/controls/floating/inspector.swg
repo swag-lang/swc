@@ -231,6 +231,8 @@ impl Inspector
 
     // Names the selection: a bold `title` and an optional faint mono `detail`, such as a count.
     mtd setTitle(title: string, detail: maybe string = null)
+        where ends .detail
+        where ends .title
     {
         .title  = title
         .detail = detail orelse ""

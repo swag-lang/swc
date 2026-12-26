@@ -8,6 +8,13 @@ const OnlyLocal = 0_u8
 const OfParam   = 1_u8     // It belongs to what a parameter shows, and the caller keeps the parameters apart
 const OfOthers  = 2_u8     // Something else can show it too
 
+// Holds who can reach an object that the function made and stored elsewhere.
+struct MadeOut
+{
+    level: u8
+    at:    u32     // The first instruction that stores it
+}
+
 impl MemoryChecker
 {
     // Finds who can reach each region: what belongs to it, or shows it, says so.
@@ -84,6 +91,152 @@ impl MemoryChecker
         }
     }
 
+    // Finds the objects that the function made and stored where others can reach them: who finds the place finds the object, and what this one has.
+    private mtd readMadeOut()
+    {
+        .madeOut.clear()
+        var isChanged = true
+        while isChanged and not .graph.isOver()
+        {
+            isChanged = false
+            for ref link in .storedLinks
+            {
+                let made  = .graph.find(link.region)
+                let place = .graph.find(link.next)
+                let level = .madeOut.isEmpty() ? .outside[place] : Math.max(.outside[place], .madeOut[place].level)
+                .graph.steps += 1
+                if level > .outside[made] and (.madeOut.isEmpty() or level > .madeOut[made].level)
+                {
+                    .spreadMade(made, level, .firstStoreOf(made))
+                    isChanged = true
+                }
+            }
+        }
+
+        if .madeOut.isEmpty()
+        {
+            return
+        }
+
+        .readLoops()
+        .sharing.clear()
+        for ref inst, i in .code!.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        {
+            if .canShare(cast(u32, i), inst)
+            {
+                .sharing.add(cast(u32, i))
+            }
+        }
+    }
+
+    // Returns whether a call can run code of the module that finds an object and writes its address somewhere.
+    private mtd canShare(at: u32, inst: *const IrInst)->bool
+    {
+        let callee = .callees[at]
+        if callee == NoValue or .isEnd[at]
+        {
+            return .runsModule(at, inst)
+        }
+
+        let info = ref .program!.functions[callee]
+        let kind = info.kind
+        let isIn = kind != .Host and kind != .Foreign and .program.units[info.unit].isOfModule()
+        return isIn and not (.signatures!.of(callee).never & .Writes) or .runsModule(at, inst)
+    }
+
+    // Returns the first instruction that stores an object, other than in a variable that only the function has.
+    private mtd firstStoreOf(made: u32)->u32
+    {
+        var result = NoValue
+        for ref store in .stores where store.source != NoValue and store.at < result and .graph.find(store.source) == made
+        {
+            let place = store.target.region != NoValue ? .graph.find(store.target.region) : NoValue
+            let isOwn = place != NoValue and
+                        .graph.regions[place].flags == .Local and
+                        .outside[place] == OnlyLocal and
+                        not Slice.contains(.lentOut.toSlice(), place)
+            if not isOwn
+            {
+                result = store.at
+            }
+        }
+
+        return result != NoValue ? result : 0
+    }
+
+    // Gives a level to an object, and to all that leads to it.
+    private mtd spreadMade(made: u32, level: u8, at: u32)
+    {
+        if .madeOut.isEmpty()
+        {
+            reset(ref .madeOut, .graph.regions.count, MadeOut{OnlyLocal, NoValue})
+        }
+
+        .stamp += 1
+        .queue.clear()
+        .addWay(2 * made)
+        while not .queue.isEmpty()
+        {
+            let way     = .queue.popBack()
+            let region  = way / 2
+            let isShown = way % 2 != 0
+            .graph.steps += 1
+            if not isShown
+            {
+                let known = ref .madeOut[region]
+                known.level = Math.max(known.level, level)
+                known.at    = Math.min(known.at, at)
+            }
+
+            for i in .leadingStart[region] until .leadingStart[region + 1]
+            {
+                let back = .leading[i]
+                if back % 2 == 0
+                {
+                    .addWay(back + (isShown ? 1_u32 : 0))
+                }
+                else if isShown
+                {
+                    .addWay(back)
+                    .addWay(back - 1)
+                }
+            }
+        }
+    }
+
+    // Returns whether an instruction can run after another one, which is no part of it.
+    private mtd const canFollow(first, at: u32)->bool => first < at or first < .codeSearch.loops[at]
+
+    // Returns who can reach a region when a call of the module runs, an object that the function stored before included.
+    private mtd reachAtCall(region, at: u32)->u8
+    {
+        let known = .outside[region]
+        return .madeOut.isEmpty() or
+               .madeOut[region].level <= known or
+               not .canFollow(.madeOut[region].at, at) ? known : .madeOut[region].level
+    }
+
+    // Returns who can reach a region when something ends in the function: an object that this one stored is only elsewhere once a call of the module
+    // could find it.
+    private mtd reachAt(region: u32, event: *const MemoryEvent)->u8
+    {
+        let known = .outside[region]
+        if .madeOut.isEmpty() or .madeOut[region].level <= known
+        {
+            return known
+        }
+
+        for call in .sharing where .canFollow(.madeOut[region].at, call)
+        {
+            if .canFollow(call, event.at) or call == event.at and event.param != NoValue
+            {
+                return .madeOut[region].level
+            }
+        }
+
+        return known
+    }
+
     // Finds the closures that belong to the function: itself, and those that it received. What they captured is apart from the rest, since
     // who made them, or gave them, shows it.
     private mtd readHolders()
@@ -122,6 +275,7 @@ impl MemoryChecker
     private mtd readLeading()
     {
         .hasLeading = true
+        .storedLinks.clear()
         let count = .graph.regions.count
         reset(ref .leadingStart, count + 1, 0_u32)
         for ref region, i in .graph.regions where .graph.ups[i] == i
@@ -129,8 +283,16 @@ impl MemoryChecker
             var at = region.firstLink
             while at != NoValue
             {
-                .leadingStart[.graph.find(.graph.links[at].region) + 1] += 1
-                at = .graph.links[at].next
+                var link = .graph.links[at]
+                at = link.next
+                .leadingStart[.graph.find(link.region) + 1] += 1
+                if link.kind == .Inside and
+                   link.from == StoredPart and
+                   .graph.regions[.graph.find(link.region)].flags == .Zero
+                {
+                    link.next = cast(u32, i)
+                    .storedLinks.add(link)
+                }
             }
         }
 
@@ -151,7 +313,7 @@ impl MemoryChecker
                 let goal = .graph.find(link.region)
                 .leading[next[goal]] = 2 * cast(u32, i) + (link.kind == .Shown ? 1_u32 : 0)
                 next[goal] += 1
-                at = link.next
+                at         = link.next
             }
         }
     }
@@ -174,7 +336,7 @@ impl MemoryChecker
         while other != NoValue
         {
             result = Math.max(result, outsideBy(.graph.aliases[other].flags, isShown))
-            other = .graph.aliases[other].next
+            other  = .graph.aliases[other].next
         }
 
         return .isCaptured(region) ? Math.max(result, isShown ? OfOthers : OfParam) : result

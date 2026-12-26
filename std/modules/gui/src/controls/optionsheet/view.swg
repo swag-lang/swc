@@ -414,6 +414,7 @@ impl View
     // Call it when something other than the sheet changed what the page shows. The focus stays on
     // the same row when the page still has it.
     mtd refresh()
+        where ends .page
     {
         .rebuild()
         .fitHeight(animate: .isVisible())
@@ -422,6 +423,7 @@ impl View
 
     // Opens the page of the link at `row` on the page on screen, as if the reader activated it.
     mtd openLink(row: u32)
+        where ends .page
     {
         Swag.assert(row < .page.rows.count and .page.rows[row].kind == .Link)
         .activate(cast(s32, row), 0)
@@ -429,6 +431,7 @@ impl View
 
     // Returns to the previous page, or closes the sheet from its first page.
     mtd back()
+        where ends .page
     {
         .finishMotion()
         if .levels.count == 1
@@ -460,6 +463,7 @@ impl View
     //
     // For a stepper, `step` gives the direction; it is ignored by the other rows.
     mtd activateRow(label: string, step: s32 = 0)->bool
+        where ends .page
     {
         let index = .findRow(label)
         if index == Swag.U32.Max or not .page.rows[index].isActive()

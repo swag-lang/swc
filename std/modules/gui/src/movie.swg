@@ -138,6 +138,8 @@ impl Movie
     // The playback settings, `isPaused` included, keep their values.
     mtd clear()
         where ends .cachedFrames
+        where ends .frame
+        where ends .reader
     {
         Swag.drop(ref .imgList, 1)
         Swag.init(ref .imgList, 1)
@@ -163,6 +165,8 @@ impl Movie
     // owned by the caller and must outlive the movie. `isPaused` keeps its value.
     mtd setSpriteSheet(imageList: ImageList)
         where ends .cachedFrames
+        where ends .frame
+        where ends .reader
     {
         Swag.assert(imageList.isValid(), "image list is invalid")
         .clear()
@@ -179,6 +183,8 @@ impl Movie
     // the file cannot be read or indexed, or when its representative image cannot be decoded.
     mtd load(fileName: string, options: DecodeOptions = {}) fail
         where ends .cachedFrames
+        where ends .frame
+        where ends .reader
     {
         var reader = try ImageReader.load(fileName, options)
         try .loadReader(#move reader)
@@ -190,6 +196,8 @@ impl Movie
     // apply as for [[Gui.Movie.load]]. A failure leaves the movie unchanged.
     mtd decode(fileName: string, bytes: [..] const u8, options: DecodeOptions = {}) fail
         where ends .cachedFrames
+        where ends .frame
+        where ends .reader
     {
         var reader = try ImageReader.decode(fileName, bytes, options)
         try .loadReader(#move reader)
@@ -313,6 +321,8 @@ impl Movie
     // `sigDecodeFailed` is emitted.
     mtd setFrameIndex(index: s32)
         where ends .cachedFrames
+        where ends .failureReason
+        where ends .frame
     {
         if not .isValid()
         {
@@ -366,6 +376,8 @@ impl Movie
     // failure. `deltaSeconds` must not be negative.
     mtd update(deltaSeconds: f32)->bool
         where ends .cachedFrames
+        where ends .failureReason
+        where ends .frame
     {
         Swag.assert(deltaSeconds >= 0, "frame delta cannot be negative")
         Swag.assert(.frameDurationSeconds > 0, "frame duration must be positive")

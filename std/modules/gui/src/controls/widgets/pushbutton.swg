@@ -182,7 +182,8 @@ impl PushButton
 {
     // Replaces the displayed icon.
     mtd setIcon(icon: Icon)
-        where .icon.imageList keeps icon => .button.setIcon(icon)
+        where .icon.imageList keeps icon
+        where .icon keeps icon.imageList => .button.setIcon(icon)
 
     // Removes the displayed icon.
     mtd clearIcon() => .button.clearIcon()
@@ -297,6 +298,7 @@ impl PushButton
     // floor under very short captions. Call it again after changing the name, the icon,
     // or the emphasis.
     mtd fitWidthToLabel(minWidth: f32 = 0)
+        where ends .name
     {
         .position.width  = Math.max(.labelWidth(), minWidth)
         .preferredSize.x = .position.width

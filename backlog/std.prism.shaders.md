@@ -287,3 +287,14 @@ Correctness and performance work on the shaders, including material sampling, vi
 - Done when: the resolve costs less on both scenes on these devices and no more on an NVIDIA one, or this entry gives the
   measures that rule it out.
 - Related: std.prism.shaders.001, std.prism.shaders.048
+
+### std.prism.shaders.086 — Run on the CPU the last functions that Prism still has twice
+
+- Tags: #architecture #tests #gpu #3d
+- Evidence: the renderer now calls the functions of its shaders for the occlusion, the area lights, the exposure, the
+  cluster pages and the probe maps. A few formulas still have two texts: the places of the probes in their grid, in
+  `ProbeField` and `probevolume.swg`; the schedule of the probes, in `probeschedule.swg`; the luminance; the reach of the
+  wind; the slices of the light grid.
+- Next: compare each pair, then keep the one of the shaders where both give the same values. Look for tables of numbers
+  that a call to a shader function through `#run` can make when the program is built.
+- Done when: each of these formulas has one text, or a line here tells why it needs two.

@@ -37,18 +37,8 @@ impl WindSample
     // Returns air velocity in meters per second at a position relative to the prepared origin.
     mtd const sample(position: Vector3)->Vector3
     {
-        let mean = Vector3{.mean.x, .mean.y, .mean.z}
-        if .mean.w == 0
-        {
-            return mean
-        }
-
-        let along  = .along.dot({position.x, position.y, position.z, 1})
-        let across = .across.dot({position.x, position.y, position.z, 1})
-        let pulse  = 0.73 * Math.sin(along) + 0.27 * Math.sin(along * 2 + across + 0.7)
-        let eddy   = 0.24 * Math.sin(along * 2 - across - 0.65)
-        return mean + .mean.w * (Vector3{.direction.x, .direction.y, .direction.z} * pulse +
-                                 Vector3{-.direction.z, 0, .direction.x} * eddy)
+        let wind = Shading.WindSample{vectorOf(.mean), vectorOf(.direction), vectorOf(.along), vectorOf(.across)}
+        return vector3Of(Shading.sampleWind(wind, vectorOf(position)))
     }
 
     // Returns the text of the shader file that samples the same air, with `Shading.WindSample` and
@@ -305,7 +295,7 @@ internal impl RenderWorld
     mtd const windReach(slot: u64)->f32
     {
         let wind = .windOf(.meshes[slot])
-        return wind.z + wind.w
+        return Shading.windReachOf(vectorOf(wind))
     }
 
     mtd const windBox(box: WorldBox, slot: u64)->WorldBox

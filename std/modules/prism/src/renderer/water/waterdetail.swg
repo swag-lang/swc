@@ -16,6 +16,11 @@ impl WaterDetail
 {
     const Size = 128
 
+    // The texels of an RGBA8 image, made by the compiler: they would take milliseconds of the first frame that shows water.
+    alias Texels = [Size * Size * 4] u8
+    private const Detail:    Texels = #run makeTexels()
+    private const Curvature: Texels = #run makeSlopeDifferences(Detail)
+
     mtd prepare(device: IDevice) fail
     {
         if .entry.isValid()
@@ -23,14 +28,12 @@ impl WaterDetail
             return
         }
 
-        let texels  = makeTexels()
-        let texture = try device.createTexture({Size, Size, format: .Rgba8}, texels.toSlice())
+        let texture = try device.createTexture({Size, Size, format: .Rgba8}, Detail)
         defer #fail device.destroyTexture(texture)
         let entry = try device.createTextureDescriptor(texture)
         defer #fail device.destroyDescriptor(entry)
 
-        let differences = makeSlopeDifferences(texels.toSlice())
-        let curvature   = try device.createTexture({Size, Size, format: .Rgba8}, differences.toSlice())
+        let curvature = try device.createTexture({Size, Size, format: .Rgba8}, Curvature)
         defer #fail device.destroyTexture(curvature)
         .curvatureEntry = try device.createTextureDescriptor(curvature)
         .texture        = texture
@@ -53,12 +56,11 @@ impl WaterDetail
 
     // Store two forward differences of both normal channels with a bias of 128.
     // Two texels of the 3.2 m tile match the smallest resolved caustic patch.
-    private func makeSlopeDifferences(texels: [..] const u8)->Array!{u8}
+    private func makeSlopeDifferences(texels: Texels)->Texels
     {
         func difference(a, b: u8)->u8 => cast(u8, 128 + Math.clamp(cast(s32, b) - a, -127, 127))
 
-        var result: Array!{u8}
-        result.resize(texels.count)
+        var result: Texels
         for z in Size
         {
             let row   = z * Size
@@ -78,14 +80,12 @@ impl WaterDetail
         return result
     }
 
-    private func makeTexels()->Array!{u8}
+    private func makeTexels()->Texels
     {
         func random(x, y, period, seed: u32)->f32
         {
             let hash = (x & (period - 1)) + (y & (period - 1)) * period + seed
-            let a    = (hash ^ (hash >> 16)) * 0x7FEB352D_u32
-            let b    = (a ^ (a >> 15)) * 0x846CA68B_u32
-            return cast(f32, (b ^ (b >> 16)) >> 8) * (1.0 / 16777216.0)
+            return Shading.unitOf(Shading.mixBits(hash))
         }
 
         func noise(p: Vector2, period, seed: u32)->f32
@@ -103,8 +103,7 @@ impl WaterDetail
 
         func byte(value: f32)->u8 => cast(u8, Math.round(Math.clamp(value, 0, 1) * 255))
         var heights: [Size * Size] f32
-        var result:  Array!{u8}
-        result.resize(Size * Size * 4)
+        var result:  Texels
         for y in Size
         {
             for x in Size

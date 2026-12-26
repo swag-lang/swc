@@ -288,13 +288,18 @@ Correctness and performance work on the shaders, including material sampling, vi
   measures that rule it out.
 - Related: std.prism.shaders.001, std.prism.shaders.048
 
-### std.prism.shaders.086 — Run on the CPU the last functions that Prism still has twice
+### std.prism.shaders.086 — Declare once the structures that Prism still has twice
 
 - Tags: #architecture #tests #gpu #3d
-- Evidence: the renderer now calls the functions of its shaders for the occlusion, the area lights, the exposure, the
-  cluster pages and the probe maps. A few formulas still have two texts: the places of the probes in their grid, in
-  `ProbeField` and `probevolume.swg`; the schedule of the probes, in `probeschedule.swg`; the luminance; the reach of the
-  wind; the slices of the light grid.
-- Next: compare each pair, then keep the one of the shaders where both give the same values. Look for tables of numbers
-  that a call to a shader function through `#run` can make when the program is built.
-- Done when: each of these formulas has one text, or a line here tells why it needs two.
+- Evidence: the renderer now calls the functions of its shaders for the places and the schedule of the probes, the reach of
+  a light in the clusters, the falloff of a spot, the wind, the joints, the history of the filters, the luminance, sRGB and
+  the hash. The copies had diverged: the tests checked a history of 32 frames where the shader keeps 64, and a rule that
+  moves the probes without the contacts that the shader has. The code of RADV did not get slower.
+- Evidence: 18 pairs of structures are still declared on both sides, with only their size compared by an `#assert`, such as
+  `FrameRecord`, `MaterialRecord`, `DrawRecord`, `ForwardConstants` and `MeshClusterRecord`. Two fields that change
+  places pass that test.
+- Analysis: two pairs stay on purpose. The slice of a depth is a logarithm on the CPU and its scale and bias in the shader,
+  which has no division to do. The penumbra of a shadow, `ShadowMaps.penumbraTexels`, is private in `lightshadows.swg`.
+- Next: write each structure with the type of the shader, as the lights, the shadow views and the probes do, and use the
+  function of `lightshadows.swg` for the penumbra.
+- Done when: no structure is declared twice, or a line here tells why it needs two.

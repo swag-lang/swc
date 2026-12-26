@@ -73,14 +73,3 @@ private func shapePoints(cloud: *const Primitive, format: string, options: Impor
 
     return #move result
 }
-
-// Converts one sRGB color channel in 0..1 to linear light, as the vertex colors of a scene are.
-func linearFromSrgb(value: f32)->f32
-{
-    if value <= 0.04045
-    {
-        return value / 12.92
-    }
-
-    return Math.pow((value + 0.055) / 1.055, 2.4)
-}

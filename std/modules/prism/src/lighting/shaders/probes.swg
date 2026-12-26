@@ -38,7 +38,7 @@ func probeDepthBound(moments: F32x2, distance, facing, height: f32)->f32
     return excess > 0 ? variance / (variance + excess * excess) : 1.0_f32
 }
 
-// The constants of a volume, with the bytes of `GpuProbeVolume`.
+// The constants of a volume, which the renderer fills.
 struct ProbeConstants
 {
     counts:     U32x4         // Probes along X, Y, Z, then cascades.
@@ -104,6 +104,77 @@ func probeWrap(value, count: S32x3)->S32x3
     let size       = cast #bit (U32x3, count)
     let cell       = cast(S32x3, cast(U32x3, [positive.x % size.x, positive.y % size.y, positive.z % size.z]))
     return Swag.vecSelect(isNegative, count - 1 - cell, cell)
+}
+
+// The place of the probes.
+//
+// A probe is named by the index of its slot: the slots of a cascade follow each other, X fastest, then Y, then Z. The probe at the
+// world grid coordinate `g` is in the slot `g` modulo the counts, so a cascade that moves by one probe replaces one plane of them.
+// A volume can have more slots than active probes, which then keep their light when they leave the grid. Each atlas has one tile by
+// slot, and one row of tiles by plane of constant Z.
+impl ProbeConstants
+{
+    // Returns the world grid coordinate of probe `index`.
+    mtd const gridOf(index: u32)->S32x3
+    {
+        let storage = .storage
+        let origin  = .cascades[index / storage.w].origin.xyz
+        return origin + probeWrap(cast(S32x3, probeCoordinate(index % storage.w, storage.xyz)) - origin, cast(S32x3, storage.xyz))
+    }
+
+    // Returns the probe of `cascade` at world grid coordinate `grid`, which the cascade holds.
+    mtd const indexAt(cascade: u32, grid: S32x3)->u32
+    {
+        let storage = .storage
+        let slot    = cast(U32x3, probeWrap(grid, cast(S32x3, storage.xyz)))
+        return cascade * storage.w + slot.x + storage.x * (slot.y + storage.y * slot.z)
+    }
+
+    // Maps an entry in the active, scrolled grid to the larger atlas ring, and returns its world grid coordinate in `grid`.
+    mtd const activeIndex(index: u32, grid: *S32x3)->u32
+    {
+        let counts  = .counts
+        let active  = counts.x * counts.y * counts.z
+        let cascade = index / active
+        let origin  = .cascades[cascade].origin.xyz
+        let place   = origin + probeWrap(cast(S32x3, probeCoordinate(index % active, counts.xyz)) - origin, cast(S32x3, counts.xyz))
+        deref grid = place
+        return active == .storage.w ? index : .indexAt(cascade, place)
+    }
+
+    // Reports whether `cascade` holds the probe at world grid coordinate `grid`.
+    mtd const isInCascade(cascade: u32, grid: S32x3)->bool
+    {
+        let offset = grid - .cascades[cascade].origin.xyz
+        return Swag.vecAll(offset >= 0) and Swag.vecAll(offset < cast(S32x3, .counts.xyz))
+    }
+
+    // Returns the integer coordinates that a probe stores for `grid`.
+    //
+    // A change of scale moves even probes whose integer coordinates have not changed. Include the scale in the stored key without
+    // growing the atlas.
+    mtd const gridKey(cascade: u32, grid: S32x3)->U32x3 => cast #bit (U32x3, grid) ^ .cascades[cascade].scaleKey
+
+    // Returns the first interior texel of the tile of probe `index` in an atlas of maps `texels` across.
+    mtd const tileOrigin(index, texels: u32)->U32x2
+    {
+        let storage = .storage
+        let columns = storage.x * storage.y
+        return cast(U32x2, [index % columns, index / columns]) * (texels + 2) + 1
+    }
+
+    // Returns the direction of a ray of a probe in this frame, from the one that it has in the pattern of all the probes.
+    //
+    // Rotate a different ray pattern in nearby probes. Otherwise they can all miss the same opening on one frame and see it on the
+    // next, making a patch of indirect light pulse.
+    mtd const turned(probe: u32, direction: F32x3)->F32x3
+    {
+        let pattern = ((probe ^ (probe >> 3)) * #wrap 0x9E3779B9) >> 30
+        let x       = 1 - 2 * cast(f32, pattern & 1)
+        let y       = 1 - 2 * cast(f32, pattern >> 1)
+        let d       = direction * cast(F32x3, [x, y, x * y])
+        return [Swag.vecDot(.rotation[0].xyz, d), Swag.vecDot(.rotation[1].xyz, d), Swag.vecDot(.rotation[2].xyz, d)]
+    }
 }
 
 // Returns the octahedral coordinates, from -1 to 1, of a direction of any length.
@@ -244,40 +315,13 @@ impl ProbeField
 
     mtd const sampleAtlas(texture: u32, uv: F32x2)->F32x4 => sampleTexture(texture, .constants().atlases.z, uv)
 
-    // Returns the world grid coordinate of probe `index`.
-    mtd const gridOf(index: u32)->S32x3
-    {
-        let storage = .storage()
-        let origin  = .cascade(index / storage.w).origin.xyz
-        return origin + probeWrap(cast(S32x3, probeCoordinate(index % storage.w, storage.xyz)) - origin, cast(S32x3, storage.xyz))
-    }
-
-    // Returns the probe of `cascade` at world grid coordinate `grid`, which the cascade holds.
-    mtd const indexAt(cascade: u32, grid: S32x3)->u32
-    {
-        let storage = .storage()
-        let slot    = cast(U32x3, probeWrap(grid, cast(S32x3, storage.xyz)))
-        return cascade * storage.w + slot.x + storage.x * (slot.y + storage.y * slot.z)
-    }
-
-    // Maps an entry in the active, scrolled grid to the larger atlas ring, and returns its world grid coordinate in `grid`.
-    mtd const activeIndex(index: u32, grid: *S32x3)->u32
-    {
-        let counts  = .counts()
-        let active  = counts.x * counts.y * counts.z
-        let cascade = index / active
-        let origin  = .cascade(cascade).origin.xyz
-        let place   = origin + probeWrap(cast(S32x3, probeCoordinate(index % active, counts.xyz)) - origin, cast(S32x3, counts.xyz))
-        deref grid = place
-        return active == .storage().w ? index : .indexAt(cascade, place)
-    }
-
-    // Reports whether `cascade` holds the probe at world grid coordinate `grid`.
-    mtd const isInCascade(cascade: u32, grid: S32x3)->bool
-    {
-        let offset = grid - .cascade(cascade).origin.xyz
-        return Swag.vecAll(offset >= 0) and Swag.vecAll(offset < cast(S32x3, .counts().xyz))
-    }
+    // The place of the probes: see [[ProbeConstants]].
+    mtd const gridOf(index: u32)->S32x3 => .constants().gridOf(index)
+    mtd const indexAt(cascade: u32, grid: S32x3)->u32      => .constants().indexAt(cascade, grid)
+    mtd const activeIndex(index: u32, grid: *S32x3)->u32   => .constants().activeIndex(index, grid)
+    mtd const isInCascade(cascade: u32, grid: S32x3)->bool => .constants().isInCascade(cascade, grid)
+    mtd const gridKey(cascade: u32, grid: S32x3)->U32x3    => .constants().gridKey(cascade, grid)
+    mtd const tileOrigin(index, texels: u32)->U32x2        => .constants().tileOrigin(index, texels)
 
     // Returns the place of the directional cache of a probe.
     //
@@ -367,12 +411,6 @@ impl ProbeField
         let light = sum.xyz * (Pi * .constants().params.z / sum.w)
         return [light.x, light.y, light.z, clamp(sum.w / 4, 0.0_f32, 1.0_f32)]
     }
-
-    // Returns the integer coordinates that a probe stores for `grid`.
-    //
-    // A change of scale moves even probes whose integer coordinates have not changed. Include the scale in the stored key without
-    // growing the atlas.
-    mtd const gridKey(cascade: u32, grid: S32x3)->U32x3 => cast #bit (U32x3, grid) ^ .cascade(cascade).scaleKey
 
     mtd const offset(index: u32)->F32x3 => floatsOf(.texel(index * ProbeDataTexels)).xyz
     mtd const state(index: u32)->u32    => .texel(index * ProbeDataTexels).w
@@ -471,10 +509,7 @@ impl ProbeField
         return .hasDirections ? floatsOf(.scheduled(.directionBase() + ray)).xyz : probeSphericalFibonacci(ray, .constants().rays.y)
     }
 
-    // Returns the direction of a ray.
-    //
-    // Rotate a different ray pattern in nearby probes. Otherwise they can all miss the same opening on one frame and see it on the
-    // next, making a patch of indirect light pulse.
+    // Returns the direction of a ray, which turns with the frame unless it is a fixed one.
     mtd const rayDirection(probe, ray: u32)->F32x3
     {
         let rays = .constants().rays
@@ -483,13 +518,8 @@ impl ProbeField
             return .fixedRayDirection(ray)
         }
 
-        let local   = .hasDirections ? floatsOf(.scheduled(.directionBase() + ray)).xyz : probeSphericalFibonacci(ray - rays.y, rays.x - rays.y)
-        let pattern = ((probe ^ (probe >> 3)) * #wrap 0x9E3779B9) >> 30
-        let x       = 1 - 2 * cast(f32, pattern & 1)
-        let y       = 1 - 2 * cast(f32, pattern >> 1)
-        let d       = local * cast(F32x3, [x, y, x * y])
-        let turns   = .constants()
-        return [Swag.vecDot(turns.rotation[0].xyz, d), Swag.vecDot(turns.rotation[1].xyz, d), Swag.vecDot(turns.rotation[2].xyz, d)]
+        let local = .hasDirections ? floatsOf(.scheduled(.directionBase() + ray)).xyz : probeSphericalFibonacci(ray - rays.y, rays.x - rays.y)
+        return .constants().turned(probe, local)
     }
 
     // Returns how far the maps of the local light lie below those of the irradiance. Local light and sky follow irradiance and
@@ -497,13 +527,6 @@ impl ProbeField
     mtd const localOffset()->u32 => .storage().z * .counts().w * (ProbeIrradianceTexels * 2 + 2)
 
     mtd const skyOffset()->u32 => .storage().z * .counts().w * (ProbeIrradianceTexels * 3 + 4)
-
-    // Returns the first interior texel of the tile of probe `index` in an atlas of maps `texels` across.
-    mtd const tileOrigin(index, texels: u32)->U32x2
-    {
-        let columns = .storage().x * .storage().y
-        return cast(U32x2, [index % columns, index / columns]) * (texels + 2) + 1
-    }
 
     // Returns the atlas coordinates of `direction` in the map of probe `index`, `texels` across, in an atlas whose size is one
     // over `scale`.

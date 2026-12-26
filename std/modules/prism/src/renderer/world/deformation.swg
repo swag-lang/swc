@@ -298,7 +298,7 @@ struct GpuDeformation
 // [[Prism.RenderWorld.setJointPoses]]). The frame upload lists them, and the palette pass, a
 // compute pass of the frame before any draw, multiplies each pose in place by the inverse bind
 // matrix of its joint, kept on the GPU for every skin of the uploaded scene. Without compute, the
-// upload completes them on the CPU with the same arithmetic (`jointMatrixColumns`).
+// upload completes them on the CPU with the same function.
 //
 // GPU skinning reads the first four joints of a vertex as a vertex attribute, and the sets of four
 // past them (`JOINTS_1` to `JOINTS_3` in glTF) from a storage array of the primitive, so that a
@@ -643,14 +643,13 @@ impl DeformationResources
         {
             for joint in record.count
             {
-                let element              = cast(u64, record.joints + joint * 3)
-                let bind                 = cast(u64, record.inverseBind + joint * 3)
-                let pose:    [3] Vector4 = [.completed[element], .completed[element + 1], .completed[element + 2]]
-                let inverse: [3] Vector4 = [.bindColumns[bind], .bindColumns[bind + 1], .bindColumns[bind + 2]]
-                let columns              = jointMatrixColumns(pose, inverse)
-                .completed[element]     = columns[0]
-                .completed[element + 1] = columns[1]
-                .completed[element + 2] = columns[2]
+                let element = cast(u64, record.joints + joint * 3)
+                let bind    = cast(u64, record.inverseBind + joint * 3)
+                let inverse: [3] Shading.F32x4 = [vectorOf(.bindColumns[bind]), vectorOf(.bindColumns[bind + 1]), vectorOf(.bindColumns[bind + 2])]
+                for column in 3_u64
+                {
+                    .completed[element + column] = vector4Of(Shading.productColumn(inverse, vectorOf(.completed[element + column])))
+                }
             }
         }
 

@@ -21,20 +21,6 @@ struct LightView
     }
 }
 
-// The first texels of the light data: what the shaders need before any light.
-internal struct LightHeader
-{
-    viewDepth:     Vector4      // Dotted with a world point and one, gives its distance along the view axis.
-    clusterScale:  Vector4      // Tiles per pixel in X and Y, then the scale and bias of the slice of a log depth.
-    clusterCounts: [4] u32      // Tiles across, tiles down, slices, directional lights.
-    sections:      [4] u32      // First texel of the lights, the shadow views, the clusters and the light indices.
-    directional:   [16] u32     // Per directional light: light index, first shadow view, cascade count, texel of its virtual shadow record or zero.
-    cascadeSplits: [16] f32     // Per directional light, four by four: the far view depth of each cascade.
-    shadowAtlas:   Vector4      // One over the atlas size, the atlas size, the PCF radius in texels, the widest soft shadow filter in texels.
-    medium:        Vector4      // Fog that dims directional light: density at the base height, base height, height falloff, reach; zero density for none.
-    textures:      [4] u32      // Table entries of the shadow atlas and of the table of linearly transformed cosines, then of the comparison sampler and of the nearest sampler.
-}
-
 // Push constants of a pipeline that reads the light data, as [[Prism.LightGrid.bind]] pushes them.
 internal struct LightConstants
 {
@@ -45,36 +31,6 @@ internal struct LightConstants
 }
 
 #assert(#sizeof(LightConstants) == LightGrid.PushConstantBytes)
-
-// One light as the shaders read it: six texels of four words.
-//
-// The texels hold the position and range; the direction and the kind (the two-sided flag in bit
-// 8); the radiance and the first shadow view; the spot falloff, the shadow view count and the
-// slot among the directional lights, or the cube faces with a view of another local light, a bit
-// each; then the X axis and the X extent, and the Y axis and the Y extent of the shape, as
-// [[RenderLight]] defines them.
-internal struct GpuLight
-{
-    words: [24] u32
-}
-
-// One shadow view as the shaders read it: eight texels of four words.
-//
-// The first four texels are the columns of the transform from world space to the atlas, texture
-// coordinates in X and Y and depth in Z, all from zero to one. The fifth holds the rectangle of the
-// view in the atlas, in texture coordinates, which filtering stays inside. The sixth holds the
-// size of a texel in world units (at distance one for a perspective view), whether the view is a
-// perspective, and how many texels the normal offset moves a receiver. The seventh turns a depth
-// `d` of the atlas back into a distance from the light along the view axis: `1 / (x d + y)` for
-// a perspective view, `x d + y` for an orthographic one. Its last two words index the first
-// shadow filter and sampler. The eighth texel starts with the optional second filter.
-internal struct GpuShadowView
-{
-    words: [32] u32
-}
-
-#assert(#sizeof(GpuLight) == LightGrid.LightTexels * 16)
-#assert(#sizeof(GpuShadowView) == LightGrid.ShadowViewTexels * 16)
 
 // The bound of one local light in view space, with the slices it touches.
 //
@@ -161,7 +117,7 @@ struct LightGrid
     tilesY:       u32 = TilesY
 
     // Lights in GPU order: every live light of the world, in slot order.
-    gpuLights:   Array!{GpuLight}
+    gpuLights:   Array!{Shading.LightRecord}
     slotIndices: Array!{u32}             // GPU index of each world slot, or `Swag.U32.Max`.
     localLights: Array!{u32}             // GPU index of each local light, in bound order.
     locals:      Array!{RenderLight}     // Each light other than a directional one, in bound order.
@@ -170,8 +126,8 @@ struct LightGrid
     slices:      Array!{LightSlice}
     clusters:    Array!{u32}     // Per cluster: first index and count.
     indices:     Array!{u32}     // Light indices of every cluster, in cluster order.
-    shadowViews: Array!{GpuShadowView}
-    header:      LightHeader
+    shadowViews: Array!{Shading.ShadowView}
+    header:      Shading.LightDataHeader
 
     // Records of the virtual shadow maps ([[VirtualShadowMaps.writeRecord]]), after the shadow
     // views, the texel of each directional light's record in them, `NoRecord` for none, and the
@@ -232,15 +188,15 @@ impl LightGrid
     const ParallelLights = 2048_u64
 
     // Texels of the header that starts the light data.
-    internal const HeaderTexels = cast(u32, #sizeof(LightHeader) / 16)
+    internal const HeaderTexels = cast(u32, #sizeof(Shading.LightDataHeader) / 16)
 
     // Bytes of the push constants [[Prism.LightGrid.bind]] pushes: the index of the light data,
     // padded to a texel.
     const PushConstantBytes = 16_u32
 
     // Texels of one light and of one shadow view in the light data.
-    internal const LightTexels      = 6_u32
-    internal const ShadowViewTexels = 8_u32
+    internal const LightTexels      = cast(u32, #sizeof(Shading.LightRecord) / 16)
+    internal const ShadowViewTexels = cast(u32, #sizeof(Shading.ShadowView) / 16)
 
     // Words of one light bound among the inputs of the GPU build, and the tiles of a light that
     // misses the screen in a slice.
@@ -394,8 +350,7 @@ impl LightGrid
         var brightness = 0_f32
         for light, slot in .directional
         {
-            let words = .gpuLights[light].words
-            let sum   = cast #bit (f32, words[8]) + cast #bit (f32, words[9]) + cast #bit (f32, words[10])
+            let sum = Swag.vecReduceAdd(.gpuLights[light].intensity)
             if sum > brightness
             {
                 result     = cast(u32, slot)
@@ -585,6 +540,23 @@ internal impl LightGrid
     #[Swag.Inline]
     func bits(value: f32)->u32 => cast #bit (u32, value)
 
+    // Returns a light as the shaders read it, before any shadow.
+    func recordOf(light: RenderLight)->Shading.LightRecord
+    {
+        // Store the upper half of the floating-point scattering bias above the kind flags.
+        // Unit scattering keeps the original zero bits and needs no extra light texel.
+        let scattering = bits(light.scatteringScale - 1) & 0xFFFF0000
+        return {
+            position: [light.position.x, light.position.y, light.position.z, light.range],
+            direction: vectorOf(light.direction),
+            kind: cast(u32, light.kind) | (light.twoSided ? 0x100 : 0) | scattering,
+            intensity: vectorOf(light.radiance),
+            shadow: Shading.NoShadowView,
+            cone: [light.spotScale, light.spotOffset],
+            axisX: [light.axisX.x, light.axisX.y, light.axisX.z, light.extentX],
+            axisY: [light.axisY.x, light.axisY.y, light.axisY.z, light.extentY]}
+    }
+
     // Lists the live lights of `world` in slot order, as GPU records, and the local ones to bound.
     mtd gatherLights(world: *const RenderWorld, sun: RenderLight)
     {
@@ -615,19 +587,7 @@ internal impl LightGrid
                 .slotIndices[slot] = index
             }
 
-            var gpu: GpuLight
-
-            // Store the upper half of the floating-point scattering bias above the kind flags.
-            // Unit scattering keeps the original zero bits and needs no extra light texel.
-            let scattering = bits(light.scatteringScale - 1) & 0xFFFF0000
-            let kind       = cast(u32, light.kind) | (light.twoSided ? 0x100 : 0) | scattering
-            gpu.words = [bits(light.position.x), bits(light.position.y), bits(light.position.z), bits(light.range),
-                         bits(light.direction.x), bits(light.direction.y), bits(light.direction.z), kind,
-                         bits(light.radiance.x), bits(light.radiance.y), bits(light.radiance.z), Swag.U32.Max,
-                         bits(light.spotScale), bits(light.spotOffset), 0, 0,
-                         bits(light.axisX.x), bits(light.axisX.y), bits(light.axisX.z), bits(light.extentX),
-                         bits(light.axisY.x), bits(light.axisY.y), bits(light.axisY.z), bits(light.extentY)]
-            .gpuLights.add(gpu)
+            .gpuLights.add(recordOf(light))
             if light.kind == .Directional
             {
                 .directional.add(index)
@@ -644,16 +604,10 @@ internal impl LightGrid
         {
             let records = ref .gpuLights
 
-            func brightness(records: *Array!{GpuLight}, index: u32)->f32
-            {
-                let words = records[index].words
-                return cast #bit (f32, words[8]) + cast #bit (f32, words[9]) + cast #bit (f32, words[10])
-            }
-
             .directional.sort(func|records|(a, b: u32)->s32
             {
-                let brightnessA = brightness(records, a)
-                let brightnessB = brightness(records, b)
+                let brightnessA = Swag.vecReduceAdd(records[a].intensity)
+                let brightnessB = Swag.vecReduceAdd(records[b].intensity)
                 return brightnessA > brightnessB ? -1 : brightnessA < brightnessB ? 1 : a <=> b
             })
             .directional.resize(MaxDirectionalLights)
@@ -903,43 +857,18 @@ internal impl LightGrid
             let y0    = (rect >> 16) & 0xFF
             let y1    = rect >> 24
             let bound = .bounds[boundIndex]
-            let c     = bound.center
-            let r     = bound.radius
+            let reach = Shading.LightReach{vectorOf(bound.center), bound.radius, vectorOf(bound.plane)}
 
-            let dz        = Math.max(Math.max(near - c.z, c.z - far), 0)
-            let dzSquared = dz * dz
-            let radiusSq  = r * r
-            let plane     = bound.plane
-            let oneSided  = plane.w != 0 or plane.x != 0 or plane.y != 0 or plane.z != 0
-            let depthEdge = plane.z > 0 ? far : near
-
-            // Each cluster of the rectangle is a box in view space; keep those the sphere touches.
+            // Each cluster of the rectangle is a box in view space; keep those the light reaches.
             for y in y0 to y1
             {
-                let minY = rows[y].x
-                let maxY = rows[y].y
-                let dy   = Math.max(Math.max(minY - c.y, c.y - maxY), 0)
-                let dySq = dy * dy
+                let row = rows[y]
                 for x in x0 to x1
                 {
-                    let minX = columns[x].x
-                    let maxX = columns[x].y
-                    let dx   = Math.max(Math.max(minX - c.x, c.x - maxX), 0)
-                    if dx * dx + dySq + dzSquared > radiusSq
+                    let column = columns[x]
+                    if not reach.holds([column.x, row.x, near], [column.y, row.y, far])
                     {
                         continue
-                    }
-
-                    // The corner of the box farthest along the plane normal is behind it.
-                    if oneSided
-                    {
-                        let front = (plane.x > 0 ? maxX : minX) * plane.x +
-                                    (plane.y > 0 ? maxY : minY) * plane.y +
-                                    depthEdge * plane.z + plane.w
-                        if front < 0
-                        {
-                            continue
-                        }
                     }
 
                     let cluster = x + y * .tilesX
@@ -1152,7 +1081,7 @@ internal impl LightGrid
         .header.sections = [HeaderTexels, shadowFirst, clusterFirst, indexFirst]
         for record, slot in .virtualRecords
         {
-            .header.directional[slot * 4 + 3] = record == NoRecord ? 0 : virtualFirst + record
+            .header.directional[slot].w = record == NoRecord ? 0 : virtualFirst + record
         }
     }
 
@@ -1163,19 +1092,19 @@ internal impl LightGrid
         let range = Math.log(.view.farPlane / .view.nearPlane)
         with ref .header
         {
-            .viewDepth    = {-m[0, 2], -m[1, 2], -m[2, 2], -m[3, 2]}
-            .clusterScale = {cast(f32, me.tilesX) / me.view.width,
+            .viewDepth    = [-m[0, 2], -m[1, 2], -m[2, 2], -m[3, 2]]
+            .clusterScale = [cast(f32, me.tilesX) / me.view.width,
                              cast(f32, me.tilesY) / me.view.height,
                              Slices / range,
-                             -cast(f32, Slices) * Math.log(me.view.nearPlane) / range}
+                             -cast(f32, Slices) * Math.log(me.view.nearPlane) / range]
             .clusterCounts = [me.tilesX, me.tilesY, Slices, cast(u32, me.directional.count)]
         }
 
         .fillSections()
         for light, index in .directional
         {
-            .header.directional[index * 4] = light
-            .gpuLights[light].words[15]    = cast(u32, index)
+            .header.directional[index].x = light
+            .gpuLights[light].shadows.y  = cast(u32, index)
         }
     }
 }

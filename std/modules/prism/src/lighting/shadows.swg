@@ -526,7 +526,7 @@ internal impl ShadowMaps
         grid.shadowAtlas = .atlas
         grid.atlasEntry  = .atlasEntry.index
         let soft = settings.softShadows ? Math.max(settings.maxPenumbra, 1) : 0
-        grid.header.shadowAtlas = {1.0 / .atlasSize, cast(f32, .atlasSize), settings.filterRadius, soft}
+        grid.header.shadow = [1.0 / .atlasSize, cast(f32, .atlasSize), settings.filterRadius, soft]
         .planVirtual(grid, settings, casters, virtual)
 
         if not grid.directional.isEmpty() and settings.cascadeCount and not casters.isEmpty()
@@ -867,25 +867,18 @@ private impl ShadowMaps
         let toAtlas = viewProjection.multiplied(toTile)
 
         // The shader builds the matrix from columns, which are the rows of a row-vector matrix.
-        var record: GpuShadowView
+        var record = Shading.ShadowView{
+            rect: [start.x, start.y, start.x + scale.x, start.y + scale.y],
+            texelSize: texelSize,
+            isPerspective: perspective ? 1.0_f32 : 0.0_f32,
+            offset: settings.normalOffset,
+            margin: filterGuard / size,
+            toDistance: [depthToDistance.x, depthToDistance.y]}
         for row in 4
         {
-            for column in 4
-            {
-                record.words[row * 4 + column] = LightGrid.bits(toAtlas.m[row, column])
-            }
+            record.toView[row] = [toAtlas.m[row, 0], toAtlas.m[row, 1], toAtlas.m[row, 2], toAtlas.m[row, 3]]
         }
 
-        record.words[16] = LightGrid.bits(start.x)
-        record.words[17] = LightGrid.bits(start.y)
-        record.words[18] = LightGrid.bits(start.x + scale.x)
-        record.words[19] = LightGrid.bits(start.y + scale.y)
-        record.words[20] = LightGrid.bits(texelSize)
-        record.words[21] = LightGrid.bits(perspective ? 1 : 0)
-        record.words[22] = LightGrid.bits(settings.normalOffset)
-        record.words[23] = LightGrid.bits(filterGuard / size)
-        record.words[24] = LightGrid.bits(depthToDistance.x)
-        record.words[25] = LightGrid.bits(depthToDistance.y)
         grid.shadowViews.add(record)
     }
 
@@ -906,10 +899,10 @@ private impl ShadowMaps
         {
             for light, slot in grid.directional where slot < VirtualShadowMaps.MaxLights
             {
-                let words  = grid.gpuLights[light].words
-                let cosine = cast #bit (f32, words[23])
-                let radius = cosine > 0 ? cast #bit (f32, words[19]) / cosine : 0
-                inputs[count] = {cast(u32, slot), {cast #bit (f32, words[4]), cast #bit (f32, words[5]), cast #bit (f32, words[6])}, casters, radius}
+                let record = ref grid.gpuLights[light]
+                let cosine = record.axisY.w
+                let radius = cosine > 0 ? record.axisX.w / cosine : 0
+                inputs[count] = {cast(u32, slot), vector3Of(record.direction), casters, radius}
                 count         += 1
             }
         }
@@ -1030,8 +1023,8 @@ private impl ShadowMaps
     // Plans the cascades of the directional light `light`, `slot` among the directional lights.
     mtd planCascades(grid: *LightGrid, settings: ShadowSettings, casters: Bounds, slot, light: u32, cameraEye: Vector3, cascades: u32, near, far, slope: f32)
     {
-        let words     = grid.gpuLights[light].words
-        let direction = Vector3{cast #bit (f32, words[4]), cast #bit (f32, words[5]), cast #bit (f32, words[6])}
+        let isSized   = grid.gpuLights[light].axisX.w != 0
+        let direction = vector3Of(grid.gpuLights[light].direction)
         let up        = Math.abs(direction.y) < 0.99 ? Vector3{0, 1, 0} : Vector3{1, 0, 0}
         let rotation  = Matrix4x4.createLookAt({}, direction, up)
         let first     = cast(u32, grid.shadowViews.count)
@@ -1069,7 +1062,7 @@ private impl ShadowMaps
             let halfSlice = (split - coveredNear) * 0.5
             let reach     = grid.orthographic ? Math.sqrt(slope + halfSlice * halfSlice) :
                             last ? split * Math.sqrt(1 + slope) : sliceReach(coveredNear, split, slope)
-            let guard       = guardBand(settings, tile.size, words[19] != 0, true)
+            let guard       = guardBand(settings, tile.size, isSized, true)
             let coversScene = sceneReach <= reach
             let radius      = Math.ceil(Math.min(reach, sceneReach) * 16) / 16 * tile.size / (tile.size - 2 * guard)
             let texel       = 2 * radius / tile.size
@@ -1085,7 +1078,7 @@ private impl ShadowMaps
             let blendStart = Math.lerp(split, start, 0.125)
             .addView(grid, settings, view.multiplied(projection), tile, texel, false, depthToDistance(projection, false), coversScene or last ? 0 : guard)
             .views[.viewCount - 1].texelLimit = cascadeTexelLimit(grid, eye, {-offset.x, -offset.y, scene.min.z - margin}, {-offset.x, -offset.y, scene.max.z + margin}, radius, coveredNear)
-            grid.header.cascadeSplits[slot * 4 + cascade] = coversScene ? far : split
+            grid.header.splits[slot][cascade] = coversScene ? far : split
             count += 1
 
             // Farther receivers already have coverage in this tile.
@@ -1100,10 +1093,10 @@ private impl ShadowMaps
 
         if count
         {
-            grid.gpuLights[light].words[11]       = first
-            grid.gpuLights[light].words[14]       = count
-            grid.header.directional[slot * 4 + 1] = first
-            grid.header.directional[slot * 4 + 2] = count
+            grid.gpuLights[light].shadow    = first
+            grid.gpuLights[light].shadows.x = count
+            grid.header.directional[slot].y = first
+            grid.header.directional[slot].z = count
         }
     }
 
@@ -1165,11 +1158,11 @@ private impl ShadowMaps
             }
 
             let light = grid.localLights[request.bound]
-            grid.gpuLights[light].words[11] = first
-            grid.gpuLights[light].words[14] = views
+            grid.gpuLights[light].shadow    = first
+            grid.gpuLights[light].shadows.x = views
             if record.kind != .Spot
             {
-                grid.gpuLights[light].words[15] = faces
+                grid.gpuLights[light].shadows.y = faces
             }
 
             budget -= views

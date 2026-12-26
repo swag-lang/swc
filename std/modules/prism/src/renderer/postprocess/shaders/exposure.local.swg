@@ -9,11 +9,25 @@ struct LocalExposurePush
     parameters: F32x4     // Local map spacing in source pixels, then bilateral range strength.
 }
 
-private const SpatialWeight: [5] f32 = [1, 0.84089642, 0.5, 0.21022410, 0.0625]
 private const Radius    = 4_s32
 private const GroupSize = 8_s32
 private const TileSize  = GroupSize + 2 * Radius
 private groupshared var LuminanceTile: [TileSize] [TileSize] f32
+
+// The weight of a sample by its distance on an axis: a bell that halves at two samples and is 1/16 at the edge.
+private const SpatialWeight = #run spatialWeights()
+
+private func spatialWeights()->[Radius + 1] f32
+{
+    var result: [Radius + 1] f32
+    for ref weight, distance in result
+    {
+        let away = cast(f32, distance)
+        deref weight = Swag.exp2(-0.25 * away * away)
+    }
+
+    return result
+}
 
 private func logLuminance(push: *const LocalExposurePush, texel: S32x2)->f32
 {

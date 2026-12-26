@@ -91,7 +91,7 @@ private impl ColorScheme
         {
             for level in 32
             {
-                result.levels[level] = linearFromSrgb(cast(f32, level) / 31)
+                result.levels[level] = Shading.decodeSrgb(cast(f32, level) / 31)
             }
         }
 
@@ -158,9 +158,9 @@ private func headerField(header: [..] const u8, name: string, size: u64)->[..] c
 
 private func linearColor(rgb: [..] const u8)->Vector3
 {
-    return {linearFromSrgb(cast(f32, rgb[0]) / 255),
-            linearFromSrgb(cast(f32, rgb[1]) / 255),
-            linearFromSrgb(cast(f32, rgb[2]) / 255)}
+    return {Shading.decodeSrgb(cast(f32, rgb[0]) / 255),
+            Shading.decodeSrgb(cast(f32, rgb[1]) / 255),
+            Shading.decodeSrgb(cast(f32, rgb[2]) / 255)}
 }
 
 // Adds the material of a file with colors: a painted surface, not the bare metal of the default

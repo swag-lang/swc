@@ -52,7 +52,7 @@ using Core, Core.Math
     {
         gi.volume.frame = cast(u32, frame) + 1
         gi.settleGeometry(frame < 4 ? 1 : 2)
-        Swag.check(gi.constants.cascades[3] == (frame < 10 ? 0 : 11))
+        Swag.check(gi.constants.cascades[0].origin.w == (frame < 10 ? 0 : 11))
     }
 
     Swag.check(gi.placementFrame == 11)
@@ -66,7 +66,7 @@ using Core, Core.Math
     volume.counts       = [16, 8, 16]
     volume.cascadeCount = 1
     volume.spacing[0]   = 2
-    var constants: GpuProbeVolume
+    var constants: Shading.ProbeConstants
     volume.fillConstants(ref constants, {}, 1)
     let layout = constants.cascades
     Swag.check(volume.keptProbes(layout) == 2048)
@@ -82,26 +82,23 @@ using Core, Core.Math
     Swag.check(volume.keptProbes(layout) == 0)
 }
 
-// Rejected reprojections restart their sample count; accepted history saturates, a clipped one
-// keeps the share of its samples the clipping left, and its blend keeps the configured
-// steady-state weight as a floor.
+// A history counts one more sample by frame until it saturates, a clipped one keeps the share of its samples that the clipping left,
+// and the weight of a frame never falls below the steady one.
 #test
 {
-    Swag.require(temporalHistoryLength(20, false) == 1)
-    Swag.require(temporalHistoryLength(1, true) == 2)
-    Swag.require(temporalHistoryLength(31, true) == 32)
-    Swag.require(temporalHistoryLength(32, true) == 32)
-    Swag.require(temporalHistoryLength(20, true, 4) == 6)
-    Swag.require(temporalHistoryLength(20, true, 4, 0.5) == 13.5)
-    Swag.require(temporalHistoryLength(20, true, 0.5) == 21)
-    Swag.require(temporalHistoryBlend(0.1, 1, 1) == 1)
-    Swag.require(temporalHistoryBlend(0.1, 4, 1) == 0.25)
-    Swag.require(temporalHistoryBlend(0.1, 4, 0.5) == 0.5)
-    Swag.require(temporalHistoryBlend(0.1, 32, 1) == 0.1)
-    Swag.require(temporalHitDistanceSupport(0, 0) == 1)
-    Swag.require(temporalHitDistanceSupport(0, 4) == 1)
-    Swag.require(temporalHitDistanceSupport(4, 4) == 1)
-    Swag.require(temporalHitDistanceSupport(1, 2) < 0.001)
+    let limit = Shading.MaxHistoryLength
+    Swag.require(Shading.historyLength(-1, 1) == 1 and Shading.historyLength(0, 1) == 1)
+    Swag.require(Shading.historyLength(1, 1) == 2)
+    Swag.require(Shading.historyLength(limit - 1, 1) == limit and Shading.historyLength(limit, 1) == limit)
+    Swag.require(Shading.historyLength(20, 0.25) == 6)
+    Swag.require(Shading.frameWeight(0.1, 1, 1) == 1)
+    Swag.require(Shading.frameWeight(0.1, 4, 1) == 0.25)
+    Swag.require(Shading.frameWeight(0.1, 4, 0.5) == 0.5)
+    Swag.require(Shading.frameWeight(0.1, limit, 1) == 0.1)
+
+    // Two hits as far as each other blend whole, and a missing distance does not restrict its neighbor.
+    Swag.require(Shading.hitAgreement(0, 0) == 1 and Shading.hitAgreement(0, 4) == 1 and Shading.hitAgreement(4, 4) == 1)
+    Swag.require(Shading.hitAgreement(1, 2) < 0.001)
 }
 
 // Returns the world to clip transform of a camera at `eye` looking at the origin.

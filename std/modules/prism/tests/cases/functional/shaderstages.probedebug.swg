@@ -11,7 +11,7 @@ using Core, Core.Math
     for isLarger in 2_u32
     {
         let probes = ProbeScene.create(isLarger == 1)
-        let constants: [1] GpuProbeVolume = [probes.constant]
+        let constants: [1] Shading.ProbeConstants = [probes.constant]
 
         // The nodes of a hierarchy: internal ones, then leaves.
         let first = probes.volume.origins[1]

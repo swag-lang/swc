@@ -28,7 +28,7 @@ private func runStage(trial: *StageTrial, stage: ProbeStage, push: Shading.Probe
         }
 
         scene.constant.schedule[3] = kind == 2 ? 1 : 0
-        scene.constant.cascades[3] = kind == 3 ? 30 : 0
+        scene.constant.cascades[0].origin.w = kind == 3 ? 30 : 0
         scene.addTo(ref trial)
         trial.addEmpty(64)
         let limit = kind == 1 ? 9_u32 : 1000_u32

@@ -52,6 +52,3 @@ const TracedProbeShare = 0.99_f32
 
 // Largest light the half floats of the radiance image hold.
 const ReflectionHalfMax = 60000.0_f32
-
-// Offsets of the reused rays, in a disk, before the rotation of each texel.
-const ReuseDisk: [8] F32x2 = [[0, 0], [1, 0], [-0.5, 0.87], [-0.5, -0.87], [0, 2], [1.73, -1], [-1.73, -1], [2, 2]]

@@ -106,6 +106,11 @@ func swagShader(entry, name: string, source: [..] const u8, arguments: [..] cons
 
 // Returns a vector as the shaders have it.
 func vectorOf(value: Vector4)->Shading.F32x4 => [value.x, value.y, value.z, value.w]
+func vectorOf(value: Vector3)->Shading.F32x3 => [value.x, value.y, value.z]
+
+// Returns a vector of the shaders as the renderer has it.
+func vector3Of(value: Shading.F32x3)->Vector3 => {value.x, value.y, value.z}
+func vector4Of(value: Shading.F32x4)->Vector4 => {value.x, value.y, value.z, value.w}
 
 // Returns whether a text names the function of a stage first.
 func isSwagStage(text: string)->bool => Utf8.startsWith(text, SwagEntryMark)

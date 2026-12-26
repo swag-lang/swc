@@ -7,7 +7,7 @@ using Core
 struct ProbeScene
 {
     volume:   ProbeVolume
-    constant: GpuProbeVolume
+    constant: Shading.ProbeConstants
     data:     Array!{Shading.U32x4}
     schedule: Array!{Shading.U32x4}
     rays:     Array!{Shading.F32x4}
@@ -56,7 +56,7 @@ impl ProbeScene
             let first: Shading.S32x3 = cast(Shading.S32x3, result.volume.origins[cascade])
             let grid        = first + Shading.probeWrap(cast(Shading.S32x3, place) - first, storage)
             let isElsewhere = random.nextF32() < 0.1
-            let key         = cast #bit (Shading.U32x3, grid + (isElsewhere ? 1_s32 : 0_s32)) ^ result.constant.cascades[cascade * 8 + 6]
+            let key         = cast #bit (Shading.U32x3, grid + (isElsewhere ? 1_s32 : 0_s32)) ^ result.constant.cascades[cascade].scaleKey
             let state       = random.nextF32() < 0.7 ? 1_u32 : random.nextU32() % 4
             let updates     = random.nextU32() % 30
             let offset      = cast #bit (Shading.U32x3, cast(Shading.F32x3, [random.nextF32(-0.1, 0.1), random.nextF32(-0.1, 0.1), slot % 5 == 0 ? 0.0_f32 : 0.05]))
@@ -136,10 +136,10 @@ impl ProbeScene
         .schedule[5] = [Listed, Partial, 0, 0]
         for i in Listed + Partial
         {
-            let grid  = .volume.gridOf(i * 2)
             let place = i < Listed ? i : probes - 1 - (i - Listed)
             let words = cast([*] u32, .schedule.toSlice().buffer)
-            words[24 + place] = .volume.indexAt(.volume.cascadeOf(i * 2), grid)
+            var grid: Shading.S32x3
+            words[24 + place] = .constant.activeIndex(i * 2, ref grid)
         }
 
         for ray in Rays
@@ -183,7 +183,7 @@ impl ProbeScene
     // Gives the buffers of the volume to a comparison: its constants, the rays, the data of the probes and the schedule.
     mtd const addTo(trial: *StageTrial)
     {
-        let constants: [1] GpuProbeVolume = [.constant]
+        let constants: [1] Shading.ProbeConstants = [.constant]
         trial.add(constants)
         trial.add(.rays.toSlice())
         trial.add(.data.toSlice())

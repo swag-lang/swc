@@ -444,14 +444,12 @@ impl SrgbCurve
         var result: #returntype
         for code in 256
         {
-            let value = cast(f32, code) / 255
-            result.toLinear[code] = value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
+            result.toLinear[code] = Shading.decodeSrgb(cast(f32, code) / 255)
         }
 
         for step in 4097
         {
-            let value   = cast(f32, step) / 4096
-            let encoded = value <= 0.0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - 0.055
+            let encoded = Shading.encodeSrgb(cast(f32, step) / 4096)
             result.toCode[step] = cast(u8, Math.clamp(Math.round(encoded * 255), 0, 255))
         }
 

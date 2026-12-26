@@ -395,7 +395,7 @@ private impl InstanceCullPush
         {
             let draws    = bufferAt!{F32x4}(.drawTable)
             let response = draws[slot * 9 + 8]
-            windReach = response.z + response.w
+            windReach = windReachOf(response)
             for i in 4_u32
             {
                 model[i] = draws[slot * 9 + i]

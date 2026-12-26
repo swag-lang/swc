@@ -7,11 +7,20 @@ struct JointPalettePush
     tables: U32x4     // Buffers of the frame array, of the inverse bind matrices and of the records, then the record count.
 }
 
+// Returns a column of the product of two matrices for row vectors, of which only the first three columns are kept, as the last
+// one is (0, 0, 0, 1): the weighted sum of the columns of the first matrix, then the translation of the second one.
+func productColumn(first: [3] F32x4, second: F32x4)->F32x4
+{
+    var result = first[0] * second.x + first[1] * second.y + first[2] * second.z
+    result.w += second.w
+    return result
+}
+
 // Completes the joint poses of the frame's deformation array.
 //
 // Each pose, the transform of a joint to the space of its instance, becomes the joint matrix by taking the inverse bind
-// matrix of the joint before it, in place. A workgroup completes the joints of one instance. It mirrors
-// `jointMatrixColumns` of the renderer, which tests it.
+// matrix of the joint before it, in place. A workgroup completes the joints of one instance. The renderer does the same with
+// [[productColumn]] on a device without compute.
 #[Swag.Shader(.Compute), Swag.Workgroup(64)]
 func completeJoints(push: JointPalettePush)
 {
@@ -31,17 +40,12 @@ func completeJoints(push: JointPalettePush)
     while joint < record.y
     {
         // Elements hold the first three columns of row-vector matrices; the last is (0, 0, 0, 1).
-        let bind  = record.z + joint * 3
-        let bind0 = binds[bind]
-        let bind1 = binds[bind + 1]
-        let bind2 = binds[bind + 2]
+        let place = record.z + joint * 3
+        let bind  = cast([3] F32x4, [binds[place], binds[place + 1], binds[place + 2]])
         let first = record.x + joint * 3
         for column in 3_u32
         {
-            let pose = poses[first + column]
-            var made = bind0 * pose.x + bind1 * pose.y + bind2 * pose.z
-            made.w += pose.w
-            poses[first + column] = made
+            poses[first + column] = productColumn(bind, poses[first + column])
         }
 
         joint += 64

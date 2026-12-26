@@ -182,7 +182,7 @@ impl SceneReader
             let numbers = cast([*] f32, result.pixels.storage() + row * cast(u64, result.rowStride))
             for index in cast(u64, result.width) * 3
             {
-                let number = isEncoded ? srgbToLinear(numbers[index]) : numbers[index]
+                let number = isEncoded ? Shading.decodeSrgb(numbers[index]) : numbers[index]
                 numbers[index] = Math.isFinite(number) ? Math.max(number, 0) : 0
             }
         }

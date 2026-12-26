@@ -312,16 +312,17 @@ const ClearProbeMoments = [0x5400_u16, 0x6C00_u16]
 
 // Every tile has isotropic irradiance 1.5 and the supplied visibility moments. The defaults
 // describe clear visibility. For the orbit test the even columns stay dark.
-func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2, alternateColumns = false, moments: [2] u16 = ClearProbeMoments, blockedChannels: u32 = 0, openColumn = Swag.U32.Max)
+func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2, alternateColumns = false, moments: [2] u16 = ClearProbeMoments, blockedChannels: u32 = 0, openColumn = Swag.U32.Max)
 {
     let gi     = ref renderer.globalIllumination
     let volume = ref gi.volume
+    let places = probeConstants(volume)
     var data: Array!{u32}
     for index in volume.probeCount()
     {
-        let grid = volume.gridOf(index)
-        data.add([0, 0, 0, cast(u32, state)])
-        data.add([cast #bit (u32, grid[0]), cast #bit (u32, grid[1]), cast #bit (u32, grid[2]), updates])
+        let key = places.gridKey(index / places.storage.w, places.gridOf(index))
+        data.add([0, 0, 0, state])
+        data.add([key.x, key.y, key.z, updates])
         data.add([0, 0, 0, 0])
     }
 
@@ -385,7 +386,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     var camera = giCamera({0.5, 0, 0}, 0.6)
     camera.pitch = Angle.fromDegrees(45)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    fillProbes(gpu, ref renderer, .Active, alternateColumns: true)
+    fillProbes(gpu, ref renderer, Shading.ProbeActive, alternateColumns: true)
     let center    = cast(s32, GiSize / 2)
     var reference = 0_f32
     for step in 9
@@ -405,7 +406,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let clear = expect gpu.readTarget(target)
     for channel in [0_u32, 2_u32]
     {
-        fillProbes(gpu, ref renderer, .Active, alternateColumns: true, blockedChannels: 1 << channel)
+        fillProbes(gpu, ref renderer, Shading.ProbeActive, alternateColumns: true, blockedChannels: 1 << channel)
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let mixed = expect gpu.readTarget(target)
         let local = 2 - channel
@@ -414,7 +415,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     }
 
     // A fully occluded sky contributes nothing to the reflected lobe.
-    fillProbes(gpu, ref renderer, .Active, alternateColumns: true, blockedChannels: 7)
+    fillProbes(gpu, ref renderer, Shading.ProbeActive, alternateColumns: true, blockedChannels: 7)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let blocked = giLinear(expect gpu.readTarget(target), center, center)
     Swag.require(blocked < reference * 0.05, "a blocked reflection sees the diffuse hemisphere's sky")
@@ -454,36 +455,36 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     Swag.require(giLinear(expect gpu.readTarget(target), center, center) < 0.01)
 
     // A relocated probe has no valid atlas data. One complete update gives half coverage.
-    fillProbes(gpu, ref renderer, .Pending, 0)
+    fillProbes(gpu, ref renderer, Shading.ProbePending, 0)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
     Swag.require(giLinear(expect gpu.readTarget(target), center, center) < 0.01)
 
-    fillProbes(gpu, ref renderer, .Active, 1)
+    fillProbes(gpu, ref renderer, Shading.ProbeActive, 1)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
     let warming = giLinear(expect gpu.readTarget(target), center, center)
     Swag.require(Math.abs(warming - 0.75 / Math.ConstF32.Pi) < 0.02)
 
-    fillProbes(gpu, ref renderer, .Active)
+    fillProbes(gpu, ref renderer, Shading.ProbeActive)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
     let lit = giLinear(expect gpu.readTarget(target), center, center)
     Swag.require(Math.abs(lit - 1.5 / Math.ConstF32.Pi) < 0.02, "the probes do not light the floor with their irradiance")
 
     // Blocking the sky in the reflection leaves the diffuse hemisphere intact.
-    fillProbes(gpu, ref renderer, .Active, blockedChannels: 7)
+    fillProbes(gpu, ref renderer, Shading.ProbeActive, blockedChannels: 7)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
     let diffuse = giLinear(expect gpu.readTarget(target), center, center)
     Swag.require(Math.abs(diffuse - lit) < 0.025, "specular sky visibility changed the diffuse irradiance")
 
     // The receiver lies midway between probes in X and Z. A small nonzero variance keeps the
     // visibility weights positive, but the near depth blocks almost all of the irradiance.
-    fillProbes(gpu, ref renderer, .Active, moments: [0, 0x2400])
+    fillProbes(gpu, ref renderer, Shading.ProbeActive, moments: [0, 0x2400])
     expect renderer.render(ref world, giCamera({0.5, 0, 0.5}), target, {0, 0, 0, 1})
     let hidden = giLinear(expect gpu.readTarget(target), center, center)
     Swag.require(hidden < lit * 0.05, "weight normalization restores light from obscured probes")
 
     // The few probes with a clear view can still light the receiver. The
     // others lie behind the wall and carry no evidence of a darker surface.
-    fillProbes(gpu, ref renderer, .Active, moments: [0, 0x2400], openColumn: 1)
+    fillProbes(gpu, ref renderer, Shading.ProbeActive, moments: [0, 0x2400], openColumn: 1)
     expect renderer.render(ref world, giCamera({0.25, 0, 0.5}), target, {0, 0, 0, 1})
     let partiallyOpen = giLinear(expect gpu.readTarget(target), center, center)
     Swag.check(partiallyOpen > lit * 0.85, Format.toString("Diffuse floor with a clear probe in a partially occluded cell: % of %", partiallyOpen, lit))
@@ -491,12 +492,12 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     // At a beam edge, two rays in seven miss and five hit at the origin. In cell units
     // their mean is 0.5 and their mean square is 0.875. The wide spread must not open
     // a path to the sky for a receiver farther away than the beam.
-    fillProbes(gpu, ref renderer, .Active, moments: [0x3800, 0x3B00])
+    fillProbes(gpu, ref renderer, Shading.ProbeActive, moments: [0x3800, 0x3B00])
     expect renderer.render(ref world, giCamera({0.5, 0, 0.5}), target, {0, 0, 0, 1})
     let edge = giLinear(expect gpu.readTarget(target), center, center)
     Swag.require(edge < lit * 0.05, "mixed sky and beam distances leak light through the beam")
 
-    fillProbes(gpu, ref renderer, .Inactive)
+    fillProbes(gpu, ref renderer, Shading.ProbeInactive)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
     Swag.require(giLinear(expect gpu.readTarget(target), center, center) < 0.01)
     Swag.require(device.stats().stateMismatches == 0)
@@ -586,7 +587,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         expect renderer.upload(ref scene)
         renderer.settings.globalIllumination.enabled = true
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        fillProbes(gpu, ref renderer, .Active)
+        fillProbes(gpu, ref renderer, Shading.ProbeActive)
         for 12
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
@@ -1146,7 +1147,7 @@ func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
     world.setTransform(world.instanceOf(0), Matrix4x4.createTranslation({0, 0.3, 0}))
     expect renderer.render(ref world, away, target, {0, 0, 0, 1})
     let edited = probeWords(gpu, ref renderer)
-    Swag.require(edited[slot + 3] == cast(u32, ProbeState.Fresh), "a geometry edit kept an out-of-view probe alive")
+    Swag.require(edited[slot + 3] == Shading.ProbeFresh, "a geometry edit kept an out-of-view probe alive")
 }
 
 // A probe in empty space reuses its placement across frames. Raising the floor to within
@@ -1165,12 +1166,12 @@ func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
     let target = expect gpu.createTarget({width: GiSize, height: GiSize})
     defer gpu.destroyTarget(target)
     var camera        = giCamera({}, 2)
-    let grid: [3] s32 = [-1, 3, 0]
+    let grid: Shading.S32x3 = [-1, 3, 0]
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let index = renderer.globalIllumination.volume.indexAt(0, grid)
+    let index = renderer.globalIllumination.constants.indexAt(0, grid)
     let first = probeWords(gpu, ref renderer)
     let stamp = first[index * 12 + 8]
-    Swag.require(first[index * 12 + 3] == cast(u32, ProbeState.Inactive) and stamp != 0)
+    Swag.require(first[index * 12 + 3] == Shading.ProbeInactive and stamp != 0)
     camera.orbit(Angle.fromDegrees(15), Angle.fromDegrees(-2))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let orbit = probeWords(gpu, ref renderer)
@@ -1183,40 +1184,31 @@ func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
     }
 
     let moved = probeWords(gpu, ref renderer)
-    Swag.require(renderer.globalIllumination.volume.gridOf(index) == grid)
-    Swag.require(moved[index * 12 + 3] == cast(u32, ProbeState.Active) and moved[index * 12 + 7] >= 1)
+    Swag.require(Swag.vecAll(renderer.globalIllumination.constants.gridOf(index) == grid))
+    Swag.require(moved[index * 12 + 3] == Shading.ProbeActive and moved[index * 12 + 7] >= 1)
 }
 
-// Returns what the schedule pass reads of every probe of `volume`, from the probe data `words`.
-func scheduleStatus(words: Array!{u32}, volume: ProbeVolume)->Array!{ProbeStatus}
+// Returns what the schedule pass reads of every probe of a volume, from the probe data `words`.
+func scheduleStatus(words: Array!{u32}, constants: *const Shading.ProbeConstants)->Array!{ProbeStatus}
 {
     var result: #returntype
-    for index in volume.probeCount()
+    for index in constants.storage.w * constants.counts.w
     {
-        let base    = index * 12
-        let grid    = volume.gridOf(index)
-        var current = words[base + 3] != cast(u32, ProbeState.Fresh)
-        for axis in 3
-        {
-            current = current and cast #bit (s32, words[base + 4 + axis]) == grid[axis]
-        }
-
-        let word = words[base + 3]
-        let state: ProbeState = word == 1 ? .Active : (word == 2 ? .Inactive : (word == 3 ? .Pending : .Fresh))
-        result.add(ProbeStatus{current: current, state: state, updates: words[base + 7], excess: cast #bit (f32, words[base + 10])})
+        let base   = cast(u64, index) * 12
+        let key    = constants.gridKey(index / constants.storage.w, constants.gridOf(index))
+        let state  = words[base + 3]
+        let isHere = words[base + 4] == key.x and words[base + 5] == key.y and words[base + 6] == key.z
+        result.add(ProbeStatus{current: isHere and state != Shading.ProbeFresh, state: state, updates: words[base + 7], excess: cast #bit (f32, words[base + 10])})
     }
 
     return result
 }
 
-// The schedule of a frame: the cursors of its sweeps for the next frame, then the probes it listed
-// that trace every ray and those that trace their fixed rays only, and what it read of every probe.
+// The schedule of a frame, and what it read of every probe.
 struct GiSchedule
 {
-    cursors: [3] u32
-    full:    Array!{u32}
-    partial: Array!{u32}
-    status:  Array!{ProbeStatus}
+    using batch: ProbeBatch
+    status:      Array!{ProbeStatus}
 }
 
 // Returns the schedule the last frame of `renderer` listed.
@@ -1224,49 +1216,13 @@ func readSchedule(gpu: IDevice, renderer: *Renderer)->GiSchedule
 {
     let gi     = ref renderer.globalIllumination
     let probes = gi.volume.probeCount()
-    let floats = readFloats(gpu, gi.schedule, 0, 24 + cast(u64, (probes + 3) / 4) * 4)
-    var words: Array!{u32}
-    for value in floats
-    {
-        words.add(cast #bit (u32, value))
-    }
-
-    var result: GiSchedule
-    result.cursors = [words[16], words[17], words[18]]
-    for slot in words[20]
-    {
-        result.full.add(words[24 + slot])
-    }
-
-    for slot in words[21]
-    {
-        result.partial.add(words[24 + probes - 1 - slot])
-    }
-
-    return result
+    let texels = Shading.ProbeScheduleHeader + cast(u64, (probes + 3) / 4)
+    let floats = readFloats(gpu, gi.schedule, 0, texels * 4)
+    return {batch: readBatch(Swag.makeSlice(cast([*] const Shading.U32x4, floats.toSlice().buffer), texels), probes)}
 }
 
-// Reports whether `a` and `b` hold the same probes, in the same sweep order.
-func sameProbes(a, b: Array!{u32})->bool
-{
-    if a.count != b.count
-    {
-        return false
-    }
-
-    for probe, index in a
-    {
-        if b[index] != probe
-        {
-            return false
-        }
-    }
-
-    return true
-}
-
-// Renders one frame of `world` and returns the schedule it listed, checked against the CPU
-// statement of the rule from the probe data and the cursors the previous frame left.
+// Renders one frame of `world` and returns the schedule it listed, checked against the
+// rule from the probe data and the cursors the previous frame left.
 func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, camera: OrbitCamera, target: TargetHandle)->GiSchedule
 {
     // Before the first frame, the volume holds nothing: every probe is fresh.
@@ -1287,12 +1243,10 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
 
     // The status on the grid of the frame, which the camera may have moved.
     var result = readSchedule(gpu, renderer)
-    result.status = scheduleStatus(words, renderer.globalIllumination.volume)
-    let expected = renderer.globalIllumination.volume.scheduled(result.status.toSlice(), cursors)
-    Swag.require(sameProbes(result.full, expected.full) and sameProbes(result.partial, expected.partial), "the GPU schedule differs from its CPU statement")
-    Swag.require(result.cursors[0] == expected.cursors[0] and
-                 result.cursors[1] == expected.cursors[1] and
-                 result.cursors[2] == expected.cursors[2])
+    let gi = ref renderer.globalIllumination
+    result.status = scheduleStatus(words, ref gi.constants)
+    let expected = expectedSchedule(ref gi.volume, result.status.toSlice(), cursors)
+    result.batch.requireSame(ref expected)
     return result
 }
 
@@ -1349,7 +1303,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     }
 
     Swag.require(remaining == 0, "the group limit starved a fresh probe")
-    fillProbes(gpu, ref renderer, .Inactive, 0)
+    fillProbes(gpu, ref renderer, Shading.ProbeInactive, 0)
     let dormant = scheduledFrame(gpu, ref renderer, ref world, camera, target)
     Swag.require(dormant.full.isEmpty() and dormant.partial.count == GroupsY, "the fixed-ray trace exceeded its group limit")
 
@@ -1432,7 +1386,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
 
         for probe in schedule.partial
         {
-            Swag.require(schedule.status[probe].state == .Inactive)
+            Swag.require(schedule.status[probe].state == Shading.ProbeInactive)
         }
 
         inactive += schedule.partial.count
@@ -1445,10 +1399,11 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     camera.target.x += 1
     let moved  = scheduledFrame(gpu, ref renderer, ref world, camera, target)
     let volume = ref renderer.globalIllumination.volume
+    let places = ref renderer.globalIllumination.constants
     var fresh  = 0
     for index in volume.probeCount()
     {
-        if volume.gridOf(index)[0] == volume.origins[0][0] + cast(s32, Counts[0] - 1)
+        if places.gridOf(index).x == volume.origins[0][0] + cast(s32, Counts[0] - 1)
         {
             fresh += 1
             Swag.require(not moved.status[index].current and moved.full.contains(index), "a probe entering the volume is not served first")
@@ -1464,7 +1419,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     }
 
     // Current inactive probes leave the two priority sweeps empty.
-    fillProbes(gpu, ref renderer, .Inactive, 0)
+    fillProbes(gpu, ref renderer, Shading.ProbeInactive, 0)
     let dormant = scheduledFrame(gpu, ref renderer, ref world, camera, target)
     Swag.require(dormant.full.isEmpty() and not dormant.partial.isEmpty())
     for status in dormant.status
@@ -1473,7 +1428,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     }
 
     // A single changed probe in the tail still takes precedence over the rest of the volume.
-    fillProbes(gpu, ref renderer, .Active)
+    fillProbes(gpu, ref renderer, Shading.ProbeActive)
     const LastProbe = Probes - 1
     var words = probeWords(gpu, ref renderer)
     words[LastProbe * 12 + 10] = cast #bit (u32, 3.0_f32)

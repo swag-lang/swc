@@ -72,7 +72,7 @@ using Core
         let scale                             = 1 + phase % 2
         let probes                            = ProbeScene.create(false, isCentered: true, seed: Seed)
         let views:     [1] Shading.ScreenView = [gather.scene.view]
-        let constants: [1] GpuProbeVolume     = [probes.constant]
+        let constants: [1] Shading.ProbeConstants     = [probes.constant]
         let isCut:     [1] f32                = [phase == 3 ? 1.0_f32 : 0]
         var random:    Random.Generator
         var light:     Array!{Shading.F32x4}

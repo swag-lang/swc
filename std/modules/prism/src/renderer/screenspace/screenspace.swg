@@ -20,43 +20,6 @@ struct ScreenView
     lens:                   Vector4       // Near plane and depth range of an orthographic view, then those of the previous one; zero ranges in perspective.
 }
 
-const TemporalHistoryLimit = 32_f32
-
-// Returns the accumulated samples of a history after a depth-valid reprojection, or a fresh
-// sample. A history the current neighborhood clipped by `clipUnits` deviations, with the
-// strength `clipWeight`, keeps only that share of its samples: its confidence persists into the
-// next frames, which follow the new signal until they agree with it again.
-func temporalHistoryLength(previous: f32, accepted: bool, clipUnits: f32 = 1, clipWeight: f32 = 1)->f32
-{
-    if not accepted
-    {
-        return 1
-    }
-
-    let persistence = clipUnits > 1 ? 1 + (1 / clipUnits - 1) * clipWeight : 1
-    return Math.min(previous * persistence + 1, TemporalHistoryLimit)
-}
-
-// Returns the current-frame weight, which falls as valid samples accumulate but never below the
-// configured steady-state weight.
-func temporalHistoryBlend(blend: f32, length: f32, confidence: f32)->f32
-{
-    let samples = Math.max(length, 1) * Math.clamp(confidence, 0.1, 1)
-    return Math.clamp(Math.max(blend, 1 / samples), 0, 1)
-}
-
-// Returns radiance support between hits. A missing distance does not restrict its neighbor.
-func temporalHitDistanceSupport(center, other: f32)->f32
-{
-    if center <= 0 or other <= 0
-    {
-        return 1
-    }
-
-    let scale = Math.max(Math.min(center, other) * 0.1, 0.05)
-    return Math.exp(-Math.abs(center - other) / scale)
-}
-
 // The signal of a temporal pass determines its filter and storage inputs at compilation.
 enum ScreenTemporalSignal
 {

@@ -637,13 +637,17 @@ So these files are in the namespace `Shading`, and only use each other and `Swag
 ### One function for both sides
 
 **A formula has one text.** The renderer calls the functions of its shaders in place of copies of them: the shape of the
-cluster pages, the exposure, the area lights, the occlusion of the horizon and the maps of the probes are written once.
+cluster pages, the exposure, the area lights, the occlusion of the horizon, the lights of a cluster, sRGB, the wind and all
+the rules of the probes are written once.
 Their constants have one declaration too. A test then checks what the GPU runs, by an ordinary call.
 
 - **What can run on both sides** calls no function of `Swag.Gpu` that a processor lacks, and gets its memory by a pointer:
   the shader makes it from a descriptor, and the CPU from its own array.
 - **`#static if #arch == .SpirV`** is for the rare line that differs, such as a limit that a device checks by itself.
 - **`private`** hides from the renderer what only a shader needs.
+- **A table of numbers is `#run` of the function that makes it**, in the text of a shader as in the renderer. The disks of
+  the filters are `goldenDisk`, and the 256 values of sRGB that the CPU device reads come from the `decodeSrgb` that a
+  shader calls. Nothing has to be computed when the program starts, and no list of digits hides where it comes from.
 
 **A fact of the device is a constant of the text.** A shader is compiled on the machine where it runs, so what is known
 there does not have to be tested for each pixel. `vertexpages.swg` holds one constant, which Prism writes again for a

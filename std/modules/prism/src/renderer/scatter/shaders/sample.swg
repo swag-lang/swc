@@ -18,15 +18,6 @@ struct ScatterPush
 
 const ScatterUnit = 1_u32 << 24
 
-// A reversible integer mix gives each face a different phase and decorrelates the attributes.
-#[Swag.Inline, Swag.Safety(.Overflow, false)]
-func scatterMix(value: u32)->u32
-{
-    let first  = (value ^ (value >> 16)) * 0x7FEB352D_u32
-    let second = (first ^ (first >> 15)) * 0x846CA68B_u32
-    return second ^ (second >> 16)
-}
-
 // A randomly shifted R2 sequence, reflected across the diagonal into a uniform triangle.
 // The two odd increments are the inverse powers of the plastic constant in unsigned fixed point.
 // Return 24-bit values so all four lanes convert exactly to f32 on the host.
@@ -34,15 +25,15 @@ func scatterMix(value: u32)->u32
 func scatterSample(sequence, seed: u32)->U32x4
 {
     var u = (seed + sequence * 0xC13FA9A9_u32) >> 8
-    var v = (scatterMix(seed ^ 0x9E3779B9_u32) + sequence * 0x91E10DA5_u32) >> 8
+    var v = (mixBits(seed ^ 0x9E3779B9_u32) + sequence * 0x91E10DA5_u32) >> 8
     if u + v > ScatterUnit
     {
         u = ScatterUnit - u
         v = ScatterUnit - v
     }
 
-    let variation = scatterMix(seed ^ scatterMix(sequence + 0x68BC21EB_u32))
-    return [u, v, variation >> 8, scatterMix(variation ^ 0x02E5BE93_u32) >> 8]
+    let variation = mixBits(seed ^ mixBits(sequence + 0x68BC21EB_u32))
+    return [u, v, variation >> 8, mixBits(variation ^ 0x02E5BE93_u32) >> 8]
 }
 
 #[Swag.Shader(.Compute), Swag.Workgroup(64)]

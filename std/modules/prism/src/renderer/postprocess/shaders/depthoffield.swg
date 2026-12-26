@@ -229,32 +229,8 @@ func prepareDefocus!{Multisampled: bool}(push: DepthOfFieldPush)
     }
 }
 
-// A fixed golden-angle disk avoids frame-to-frame noise. Subsets retain the disk's full extent.
-private const DefocusDisk: [24] F32x2 = [
-    [0.1443376, 0.0000000],
-    [-0.1843422, 0.1688726],
-    [0.0282165, -0.3215128],
-    [0.2323514, 0.3030613],
-    [-0.4263934, -0.0754230],
-    [0.4039171, -0.2569390],
-    [-0.1351024, 0.5025741],
-    [-0.2576549, -0.4960988],
-    [0.5590080, 0.2041488],
-    [-0.5815547, 0.2400573],
-    [0.2803478, -0.5990869],
-    [0.2071699, 0.6604902],
-    [-0.6244124, -0.3618598],
-    [0.7325068, -0.1610396],
-    [-0.4470375, 0.6358649],
-    [-0.1032760, -0.7969739],
-    [0.6340135, 0.5343472],
-    [-0.8531834, 0.0352818],
-    [0.6223318, -0.6193032],
-    [-0.0416364, 0.9004257],
-    [-0.5921507, -0.7095944],
-    [0.9380321, 0.1262109],
-    [-0.7947927, 0.5529960],
-    [0.2171831, -0.9654005]]
+// A fixed disk avoids frame-to-frame noise. Subsets retain the disk's full extent.
+private const DefocusDisk: [24] F32x2 = #run goldenDisk!{24}()
 
 private groupshared var ReachableNearCircle:     u32
 private groupshared var ReachableWideNearCircle: u32

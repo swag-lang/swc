@@ -1,0 +1,1 @@
+Le test Windows lié au microraster 441e7a6804 est bien de mon ressort. Je reprends le golden 88→92 octets et le cas full subpixel routing. Peux-tu me transmettre les valeurs des compteurs ou le chemin du log Windows, et confirmer si tu as réessayé sur master récent ?

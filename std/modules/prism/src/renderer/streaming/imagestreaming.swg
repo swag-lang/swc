@@ -176,6 +176,7 @@ internal struct StreamedImage
     urgency:        f32 = UnseenDemand     // `need` its requests were last given priorities from.
     target:         u32                    // Finest level the plan keeps resident.
     dropTo:         u32                    // First level kept by the evictions of the current frame.
+    handoffRefs:    u32                    // Hidden cells waiting for the first drawable data.
     residentBytes:  u64                    // GPU bytes its textures hold.
     raisedFrame:    u64                    // Frame of its last raise: among equal priorities, the oldest drops first.
 }
@@ -782,11 +783,14 @@ internal impl ImageStreaming
     {
         let side   = Math.max(image.levels.levelWidth(first), image.levels.levelHeight(first))
         let result = .need(image) - Math.log2(cast(f32, side))
-        return first + count == image.levels.levelCount and first == image.tailFirst ? TailPriority + result : result
+        return first + count == image.levels.levelCount and first == image.tailFirst ? TailPriority + .handoffBoost(image) + result : result
     }
 
     // Urgency of the header of an image, or of its whole file: with its tail.
-    mtd const headPriority(image: *const StreamedImage)->f32 => TailPriority + .need(image)
+    mtd const headPriority(image: *const StreamedImage)->f32 => TailPriority + .handoffBoost(image) + .need(image)
+
+    mtd const handoffBoost(image: *const StreamedImage)->f32
+        => image.handoffRefs and not image.residentBytes ? StreamingUpload.HandoffReadBoost : 0
 
     // Changes the priority of an image: zero stops its finer levels, a positive one resumes them.
     mtd setPriority(index: u32, priority: f32)

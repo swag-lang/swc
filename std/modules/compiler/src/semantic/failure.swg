@@ -1294,7 +1294,7 @@ func lowerView(program: *Program, index: u32)
     lookInsideInterfaces(program, ref body, index, address, kind, view)
     if not isShape
     {
-        candidates = viewCandidates(program, index, goal)
+        candidates = program.viewed.placesOf(program, goal)
     }
     else
     {

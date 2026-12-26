@@ -86,6 +86,7 @@ struct KeptParts
     span:       KeptSpan
     sizes:      [2] u64
     ratio:      f64
+    pair:       {first: u64, last: u64}
     using lent: KeptSpan
 }
 

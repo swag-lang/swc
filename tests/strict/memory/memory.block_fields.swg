@@ -62,6 +62,8 @@ func changesList(l: *Array!{u8})->u64
 func setsPart(p: *KeptParts) { p.span.count = 9 }                 // swc-expected-error {{sema_err_assign_to_const}}
 func setsWholePart(p: *KeptParts) { p.span = KeptSpan{9, 9} }     // swc-expected-error {{strict_err_untrusted_operation}}
 func setsInArray(p: *KeptParts) { p.sizes[0] = 9 }                // swc-expected-error {{sema_err_assign_to_const}}
+func setsInRecord(p: *KeptParts) { p.pair.last = 9 }              // swc-expected-error {{sema_err_assign_to_const}}
+func setsRecord(p: *KeptParts) { p.pair = {1, 9} }                // swc-expected-error {{strict_err_untrusted_operation}}
 func setsLent(p: *KeptParts) { p.count = 9 }                      // swc-expected-error {{sema_err_assign_to_const}}
 func setsBesideUnion(p: *KeptOver) { p.count = 9 }                // swc-expected-error {{strict_err_untrusted_operation}}
 func setsHalfOfAddress(p: *KeptOver) { p.half[0] = 9 }            // swc-expected-error {{sema_err_assign_to_const}}

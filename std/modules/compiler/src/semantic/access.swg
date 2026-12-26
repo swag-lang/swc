@@ -145,7 +145,7 @@ func findBlock(types: *const TypeTable, type: TypeId)->NameId
         }
 
         if types.kindOf(inner) == .BlockPointer or
-           types.kindOf(inner) == .Struct and types.get(inner).flags & .Union and findBlock(types, inner) != 0
+           (types.kindOf(inner) == .Struct or types.kindOf(inner) == .Record) and types.get(inner).flags & .Union and findBlock(types, inner) != 0
         {
             return field.name
         }
@@ -165,7 +165,7 @@ func holdsNumber(types: *const TypeTable, type: TypeId)->bool
         return holdsNumber(types, types.get(plain).element)
     }
 
-    if kind != .Struct
+    if kind != .Struct and kind != .Record
     {
         return kind == .BlockPointer or kind == .Interface or TypeTable.isInteger(kind)
     }

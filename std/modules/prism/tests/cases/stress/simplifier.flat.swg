@@ -2,6 +2,42 @@
 
 using Core, Core.Math
 
+// Exact hash collisions must not weld different positions. Source order
+// selects the representative, including for seams that differ by signed zero.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Count = 262144_u64
+    var positions: Array!{Vector3}
+    positions.reserve(Count + 40)
+    positions.add({117499, 0, 0})
+    positions.add({120655, 0, 0})
+    positions.add({78628, 0, 0})
+    positions.add({157470, 0, 0})
+    positions.add({0, 0, 0})
+    let negativeZero = cast #bit (f32, 0x80000000_u32)
+    for index in Count
+    {
+        positions.add({cast(f32, index), 1, 0})
+    }
+
+    positions.add({negativeZero, 0, 0})
+    positions.add({78628, 0, 0})
+    for index in 32
+    {
+        positions.add({index % 2 ? 117499 : 120655, 0, 0})
+    }
+
+    let source   = positions.toSlice()
+    let expected = canonicalMeshPositions!{true}(source)
+    let actual   = canonicalLargePagePositions(source)
+    Swag.require(actual.count == expected.count)
+    for index in actual.count
+    {
+        Swag.require(actual[index] == expected[index])
+    }
+}
+
 // All candidate errors tie on a plane. Pin the collapse order across passes.
 #[Swag.TestTag("stress")]
 #test

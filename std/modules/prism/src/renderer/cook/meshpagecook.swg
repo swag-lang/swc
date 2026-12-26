@@ -1057,7 +1057,7 @@ namespace MeshPageCook
     // Returns, for each vertex, the first vertex at the same position, so that a position split by
     // a UV or normal seam is one position for grouping and locking.
     private func canonicalPositions(primitive: *const Primitive)->Array!{u32}
-        => canonicalMeshPositions!{true}(primitive.positions.toSlice())
+        => canonicalLargePagePositions(primitive.positions.toSlice())
 
     // Returns the normal cone of the triangles `indices` over `source`, which the task stage tests
     // against the eye to skip a cluster whose triangles all face away (`shaders/forward.swg`):

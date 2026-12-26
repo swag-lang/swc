@@ -362,6 +362,149 @@ internal func canonicalMeshPositions!{MERGE_ZERO: bool}(positions: [..] const Ve
     return result
 }
 
+// Find the first key in a bucket without breaking runs with equal hashes.
+private func firstPositionKey(keys: [..] const u64, key: u64)->u64
+{
+    var first = 0_u64
+    var end   = keys.count
+    while first < end
+    {
+        let middle = first + (end - first) / 2
+        if keys[middle] < key
+        {
+            first = middle + 1
+        }
+        else
+        {
+            end = middle
+        }
+    }
+
+    return first
+}
+
+// Keep the lowest original vertex even when different positions have the same hash.
+private func writeCanonicalRange(positions: [..] const Vector3, keys: [..] const u64, output: [*] u32)
+{
+    var start = 0_u64
+    var collision: Array!{u32}
+    while start < keys.count
+    {
+        let hash = keys[start] >> 32
+        var end  = start + 1
+        while end < keys.count and keys[end] >> 32 == hash
+        {
+            end += 1
+        }
+
+        // Ordinary positions have one vertex. A short equal-hash run is usually a UV seam.
+        if end - start <= 16
+        {
+            for i in start until end
+            {
+                let vertex = cast(u32, keys[i] & 0xFFFF_FFFF)
+                output[vertex] = vertex
+                if i == start
+                {
+                    continue
+                }
+
+                let bits = positionBits!{true}(positions[vertex])
+                for j in start until i
+                {
+                    let previous = cast(u32, keys[j] & 0xFFFF_FFFF)
+                    if positionBits!{true}(positions[previous]) == bits
+                    {
+                        output[vertex] = previous
+                        break
+                    }
+                }
+            }
+        }
+        else
+        {
+            // Sort an unusually large collision by the full key to bound the work.
+            collision.clear()
+            for i in start until end
+            {
+                collision.add(cast(u32, keys[i] & 0xFFFF_FFFF))
+            }
+
+            collision.sort(func|positions|(a, b: u32)->s32
+            {
+                let left  = positionBits!{true}(positions[a])
+                let right = positionBits!{true}(positions[b])
+                for axis in 3 where left[axis] != right[axis]
+                {
+                    return left[axis] <=> right[axis]
+                }
+
+                return a <=> b
+            })
+
+            var first = collision[0]
+            var bits  = positionBits!{true}(positions[first])
+            for vertex in collision
+            {
+                let key = positionBits!{true}(positions[vertex])
+                if key != bits
+                {
+                    first = vertex
+                    bits  = key
+                }
+
+                output[vertex] = first
+            }
+        }
+
+        start = end
+    }
+}
+
+// For large hierarchy inputs, sort position hashes in parallel, then give each
+// job disjoint hash ranges. The stable sort keeps source order on equal keys.
+internal func canonicalLargePagePositions(positions: [..] const Vector3)->Array!{u32}
+{
+    const MinParallelPositions = 262144_u64
+    if positions.count < MinParallelPositions or Swag.workerCount() < 2
+    {
+        return canonicalMeshPositions!{true}(positions)
+    }
+
+    var keys: Array!{u64}
+    keys.resizeUninitialized(positions.count)
+    let target = keys.storage()
+    const Run = 4096_u64
+    parallel for |positions, target| run in (positions.count + Run - 1) / Run
+    {
+        let start = run * Run
+        let end   = Math.min(start + Run, positions.count)
+        for vertex in start until end
+        {
+            let hash = Hash.hash32(positionBits!{true}(positions[vertex]))
+            target[vertex] = (cast(u64, hash) << 32) | vertex
+        }
+    }
+
+    var scratch: Array!{u64}
+    sortMeshKeys(keys.toSlice(), ref scratch)
+    scratch.free()
+    var result: #returntype
+    result.resizeUninitialized(positions.count)
+    let output = result.storage()
+    let sorted = keys.toSlice()
+    const Buckets = 32_u64
+    const BucketShift = 59
+    parallel for |positions, sorted, output| bucket in Buckets
+    {
+        let start = firstPositionKey(sorted, bucket << BucketShift)
+        let end   = bucket + 1 == Buckets ? sorted.count : firstPositionKey(sorted, (bucket + 1) << BucketShift)
+        writeCanonicalRange(positions, sorted[start until end], output)
+    }
+
+    return result
+}
+
 private impl MeshSimplifier
 {
     // Marks a vertex whose position no other vertex holds.

@@ -29,13 +29,13 @@ struct SampleConstants
     let depth   = expect gpu.createTargetDepthDescriptor(gbuffer)
     Swag.require(color.index == 1 and normals.index == 2 and motion.index == 3 and depth.index == 4)
 
-    let prepass = expect gpu.createPipeline({shaders: {glslVertex: "vertex", glslFragment: "fragment", name: "test.device.colorimages"},
+    let prepass = expect gpu.createPipeline({shaders: {"vertex", "fragment", name: "test.device.colorimages"},
                                              attachments: {color: .Rgba16Float, colorCount: 3, extraColors: [.Rgb10A2, .Rg16Float, .Rgba8], samples: 1}})
     Swag.require(device.pipeline(prepass.id).attachments.colorCount == 3)
 
     let sampler   = expect gpu.createSampler({})
     let filter    = expect gpu.createSamplerDescriptor(sampler)
-    let occlusion = expect gpu.createComputePipeline({shaders: {glslCompute: "compute", name: "test.device.colorimages"}, pushConstantBytes: 8})
+    let occlusion = expect gpu.createComputePipeline({shaders: {compute: "compute", name: "test.device.colorimages"}, pushConstantBytes: 8})
     let slots: [1] RecordedSlot = [{kind: .Texture, offset: 0, samplerOffset: 4}]
     device.declareSlots(occlusion, slots)
 

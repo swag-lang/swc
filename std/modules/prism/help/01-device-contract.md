@@ -90,37 +90,55 @@ Shaders reach resources through up to five bindless tables ([[Prism.DescriptorKi
 textures, samplers, storage buffers, and on the devices that have them, storage textures and
 acceleration structures. They index the tables with the [[Prism.Descriptor.index]] values that
 their push constants carry ([[Prism.CommandList.setPushConstants]], at most 128 bytes). Push
-constant blocks hold only 32-bit scalars, `vec4` and `mat4`, which std140 and std430 lay out the
-same way. Index zero of the first three tables is a null entry; index zero of the storage texture
+constant blocks hold only 32-bit scalars, vectors of four and matrices of four columns. Index zero of the first three tables is a null entry; index zero of the storage texture
 and acceleration structure tables is empty and must not be read.
 
-Shaders are GLSL 4.50 written against the Prism prelude, which the device inserts after the
-`#version` line:
+Shaders are functions of Swag with `Swag.Shader`. A stage of [[Prism.ShaderSources]] is one text: a line that names its
+function, with the bits of its generic arguments, then the files that declare it, each after a line with its name. The
+files use each other and `Swag`, and nothing else.
 
-- `PRISM_PUSH_CONSTANTS { ... };` declares the push constant block;
-- `prismTexture2D(name, texture, sampler)` and `prismTextureCube(name, texture, sampler)` combine
-  a texture index and a sampler index into a sampler of that shape, and
-  `prismTexture2DShadow(texture, sampler)` a depth texture and a comparison sampler into a
-  `sampler2DShadow`;
-- `PRISM_BUFFER(Block) { ... } PRISM_BUFFER_INSTANCE(name);` declares the storage buffer table,
-  and `prismBuffer(name, index)` selects one entry;
-- `prismTexture3D(texture, sampler)` and `prismTextureArray(texture, sampler)` sample a 3D
-  texture and a 2D array, `prismUTexture2D(texture)` is an `R32Uint` texture for `texelFetch`,
-  and `prismTexture2DMS(texture)` a multisampled image for `texelFetch` and `textureSamples`;
-  `prismTextures2D[index]` and its siblings are the raw arrays, for `texelFetch` without a
-  sampler.
+```swag
+const Tint = """
+    //@swag tint
+    //@file tint.swg
+    struct TintPush
+    {
+        color:   #simd [4] f32
+        image:   u32
+        sampler: u32
+    }
 
-A device with [[Prism.DeviceFeatures.storageTextures]] defines `PRISM_STORAGE_TEXTURES`:
-`PRISM_IMAGE(format, type, name);` declares the storage textures of one format and shape, as
-`PRISM_IMAGE(rgba16f, image2D, lighting);`, and `prismImage(name, index)` selects one. A device
-with [[Prism.DeviceFeatures.rayQuery]] compiles every stage as GLSL 4.60 and defines
-`PRISM_RAY_QUERY`, with `GL_EXT_ray_query` enabled: `PRISM_ACCELERATION_STRUCTURES(name);`
-declares the acceleration structure table, indexed with a dynamically uniform index. A shader
-written for one of these features tests its macro, or is only created when the feature is there.
+    struct TintInput
+    {
+        at: #simd [2] f32
+    }
 
-Push constants and the tables are the only way a shader reads resources: a stage that declares
-any other uniform, sampler or buffer fails pipeline creation. Varyings may omit their locations:
-the device gives each fragment input the location of the vertex output of the same name. A
+    #[Swag.Shader(.Fragment)]
+    func tint(push: TintPush, #[Swag.StageInput] input: TintInput)->#simd [4] f32
+    {
+        let image = Swag.Gpu.texture2D(0, 0, push.image)
+        return Swag.Gpu.sample(image, Swag.Gpu.sampler(0, 1, push.sampler), input.at) * push.color
+    }
+    """
+```
+
+A parameter with `Swag.StageInput` is what the stage before gives, and the other structure is the push constants. The functions of `Swag.Gpu` take the set, the binding and
+the index of an entry of a table:
+
+| Table | Set, binding | Functions of `Swag.Gpu` |
+|---|---|---|
+| sampled textures | 0, 0 | `texture2D`, `texture2DArray`, `texture2DMultisampled`, `texture2DInteger`, `texture3D`, `textureCube` |
+| samplers | 0, 1 | `sampler` |
+| storage buffers | 0, 2 | `readBuffer` to read, `buffer` to write, `coherentBuffer` for invocations that share it |
+| storage textures | 0, 3 | `image2D`, `image3D`, with [[Prism.DeviceFeatures.storageTextures]] |
+
+With [[Prism.DeviceFeatures.rayQuery]], a ray query takes the device address of the top level
+([[Prism.IDevice.accelerationStructureAddress]]), as two words of the push constants or of a buffer. A program creates a
+shader that needs a feature only on a device that has it.
+
+Push constants and the tables are the only way a shader reads resources: a stage that uses
+another set fails pipeline creation. The outputs of a vertex stage and the inputs of a fragment stage meet in the order
+of their declaration. A
 multisampled target resolved by a pipeline of its own ([[Prism.TargetDesc.resolve]]) reads its
 samples through a texture table entry the device keeps for it, whose index it pushes as
 [[Prism.ResolveConstants]].
@@ -147,8 +165,8 @@ the images a graphics pipeline draws into, from [[Prism.AttachmentLayout]].
 
 Vulkan takes SPIR-V. The device cooks it through `Prism.ShaderCache`, as an asset of `Prism.Cook`: it
 looks a stage up in its local tier, in the baked set that ships with a program, built by
-`tools/std/prism/shaders/bake-shaders.swgs`, and in an optional shared tier, then compiles the source with the
-compiler of Prism. A device opened with `compileShaders` off runs from the tiers alone. A pipeline that names fallback stages
+`tools/std/prism/shaders/bake-shaders.swgs`, and in an optional shared tier, then compiles the source with
+`swc`, which Prism contains. A device opened with `compileShaders` off runs from the tiers alone. A pipeline that names fallback stages
 ([[Prism.PipelineDesc]]) draws with them while its own stages cook off the frame. Clip depth runs
 from -1 to 1, and row zero of [[Prism.IDevice.readTarget]] is the bottom row, at clip y -1.
 
@@ -222,17 +240,8 @@ A compute pass that writes a texture writes it as storage. The usages `StorageRe
 
 ## Shaders of the lighting
 
-Techniques that only the explicit backends run are written as every other Prism shader: GLSL 4.50
-against the prelude, given to a pipeline as [[Prism.ShaderSources]]. On Vulkan the prelude
-places the tables in set 0:
-
-| Binding | Table | Prelude names |
-|---|---|---|
-| 0 | sampled textures | `prismTextures2D`, `prismTexturesCube`, `prismTextures3D`, `prismTextures2DArray`, `prismUTextures2D` |
-| 1 | samplers | `prismSamplers` |
-| 2 | storage buffers | `PRISM_BUFFER`, `prismBuffer` |
-| 3 | storage textures | `PRISM_IMAGE`, `prismImage`, with `PRISM_STORAGE_TEXTURES` |
-| 4 | acceleration structures | `PRISM_ACCELERATION_STRUCTURES`, with `PRISM_RAY_QUERY` |
+Techniques that only the explicit backends run are written as every other Prism shader, given to a pipeline as
+[[Prism.ShaderSources]].
 
 The device compiles each stage through `Prism.ShaderCache`, so a shader that does not compile fails
 the creation of its pipeline with the compiler log. The integration tests tagged

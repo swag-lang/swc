@@ -22,9 +22,9 @@ func waterTestBeach()->Scene
     return result
 }
 
-func waterTestFrames(language: ShaderLanguage)->[9] Pixel.Image
+func waterTestFrames()->[9] Pixel.Image
 {
-    let device = expect openCpuTestDevice(language: language)
+    let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
     var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 16, brdfTableSamples: 16})
@@ -111,9 +111,9 @@ func waterPixelDelta(a, b: Pixel.Color)->s32
                     Math.max(Math.abs(cast(s32, a.g) - b.g), Math.abs(cast(s32, a.b) - b.b)))
 }
 
-func waterWetnessFrames(language: ShaderLanguage)->[4] Pixel.Image
+func waterWetnessFrames()->[4] Pixel.Image
 {
-    let device = expect openCpuTestDevice(language: language)
+    let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 16, brdfTableSamples: 16})
@@ -167,58 +167,51 @@ func waterWetnessFrames(language: ShaderLanguage)->[4] Pixel.Image
 
 #test
 {
-    let glsl = waterWetnessFrames(.Glsl)
-    let swag = waterWetnessFrames(.Swag)
+    let frames = waterWetnessFrames()
     var changed = 0_u32
     var keptPost = 0_u32
-    var parity = 0_u32
     for y in WaterHeight
     {
         for x in WaterWidth
         {
-            let dry = glsl[0].pixelColor(x, y)
-            let wet = glsl[2].pixelColor(x, y)
+            let dry = frames[0].pixelColor(x, y)
+            let wet = frames[2].pixelColor(x, y)
             changed += waterPixelDelta(dry, wet) > 4 ? 1 : 0
-            parity += waterPixelDelta(wet, swag[2].pixelColor(x, y)) > 4 ? 1 : 0
             if dry.r > 150 and dry.g < 30 and dry.b < 30 and waterPixelDelta(dry, wet) <= 1
             {
                 keptPost += 1
             }
 
-            Swag.require(waterPixelDelta(dry, glsl[1].pixelColor(x, y)) <= 1)
-            Swag.require(waterPixelDelta(swag[0].pixelColor(x, y), swag[1].pixelColor(x, y)) <= 1)
-            Swag.require(waterPixelDelta(dry, glsl[3].pixelColor(x, y)) <= 1)
+            Swag.require(waterPixelDelta(dry, frames[1].pixelColor(x, y)) <= 1)
+            Swag.require(waterPixelDelta(dry, frames[3].pixelColor(x, y)) <= 1)
         }
     }
 
-    Swag.require(changed > 100 and keptPost > 30 and parity < 30)
+    Swag.require(changed > 100 and keptPost > 30)
 }
 
 #test
 {
-    let glsl       = waterTestFrames(.Glsl)
-    let swag       = waterTestFrames(.Swag)
+    let frames = waterTestFrames()
     var waterPixels, animatedPixels, retainedPost = 0_u32
-    var changedOcean, changedSimulation, changedCrest, outsideTolerance = 0_u32
+    var changedOcean, changedSimulation, changedCrest = 0_u32
     var changedTurbidity, retainedTurbidPost = 0_u32
-    var totalDelta = 0_u64
     for y in WaterHeight
     {
         for x in WaterWidth
         {
-            let dry   = glsl[0].pixelColor(x, y)
-            let river = glsl[1].pixelColor(x, y)
-            let later = glsl[2].pixelColor(x, y)
-            let ocean = glsl[3].pixelColor(x, y)
+            let dry   = frames[0].pixelColor(x, y)
+            let river = frames[1].pixelColor(x, y)
+            let later = frames[2].pixelColor(x, y)
+            let ocean = frames[3].pixelColor(x, y)
             waterPixels       += waterPixelDelta(dry, river) > 8 ? 1 : 0
             animatedPixels    += waterPixelDelta(river, later) > 6 ? 1 : 0
             changedOcean      += waterPixelDelta(dry, ocean) > 8 ? 1 : 0
-            changedSimulation += waterPixelDelta(ocean, glsl[4].pixelColor(x, y)) > 8 ? 1 : 0
-            changedCrest      += waterPixelDelta(glsl[4].pixelColor(x, y), glsl[5].pixelColor(x, y)) > 8 ? 1 : 0
-            Swag.require(waterPixelDelta(glsl[6].pixelColor(x, y), glsl[7].pixelColor(x, y)) <= 1)
-            Swag.require(waterPixelDelta(swag[6].pixelColor(x, y), swag[7].pixelColor(x, y)) <= 1)
-            let clear = glsl[7].pixelColor(x, y)
-            let muddy = glsl[8].pixelColor(x, y)
+            changedSimulation += waterPixelDelta(ocean, frames[4].pixelColor(x, y)) > 8 ? 1 : 0
+            changedCrest      += waterPixelDelta(frames[4].pixelColor(x, y), frames[5].pixelColor(x, y)) > 8 ? 1 : 0
+            Swag.require(waterPixelDelta(frames[6].pixelColor(x, y), frames[7].pixelColor(x, y)) <= 1)
+            let clear = frames[7].pixelColor(x, y)
+            let muddy = frames[8].pixelColor(x, y)
             changedTurbidity += waterPixelDelta(clear, muddy) > 8 ? 1 : 0
             if dry.r > 150 and dry.g < 30 and dry.b < 30 and waterPixelDelta(dry, muddy) <= 1
             {
@@ -229,26 +222,18 @@ func waterWetnessFrames(language: ShaderLanguage)->[4] Pixel.Image
             {
                 retainedPost += 1
             }
-
-            for frame in 1 until glsl.count
-            {
-                let delta = waterPixelDelta(glsl[frame].pixelColor(x, y), swag[frame].pixelColor(x, y))
-                totalDelta       += cast(u32, delta)
-                outsideTolerance += delta > 4 ? 1 : 0
-            }
         }
     }
 
     Swag.require(waterPixels > 500 and animatedPixels > 55 and changedOcean > 500 and changedSimulation > 200)
     Swag.require(retainedPost > 30 and changedCrest > 8)
     Swag.require(changedTurbidity > 100 and retainedTurbidPost > 30)
-    Swag.require(outsideTolerance < 64 and totalDelta < 3800)
 }
 
 // The water clock cannot create caustics on a sunlit surface without slopes.
 #test
 {
-    let device = expect openCpuTestDevice(language: .Swag)
+    let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},

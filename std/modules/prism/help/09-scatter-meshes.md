@@ -49,7 +49,6 @@ reads and placement preparation off the interactive frame path. The compute vers
 batches and reads the samples back when cooking the cell. The renderer uses the same placements
 across later frames. `prism.scene.stats` reports the number of authored mesh placements in a scene.
 
-Pass a device to compare the compute samplers. `SWAG_PRISM_LANGUAGE=glsl` selects GLSL, and
-`SWAG_PRISM_LANGUAGE=swag` selects Swag. [[Prism.Scatter.Profile]] records the dispatch count and
+Pass a device to sample with its compute shader. [[Prism.Scatter.Profile]] records the dispatch count and
 sampling time when the device reports timestamps. The render-benchmark workspace measures placement,
 world extraction and frame time on the same inputs.

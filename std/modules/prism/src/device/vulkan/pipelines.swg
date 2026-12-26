@@ -2,109 +2,6 @@
 
 using Core, Vulkan
 
-private const ProbeStageCount = 3_u32
-
-// The Prism prelude for Vulkan, inserted after the version line that replaces the version line
-// of every stage: `#version 450`, or `#version 460` on a device with ray queries.
-//
-// Textures of every shape alias binding zero of the table set: one index names one texture,
-// whatever its shape. Push constants use std430, which lays out what the contract allows in them
-// as std140 does.
-// Mark the assembled sampler non-uniform as well as its indices. SPIR-V requires the decoration
-// on the sampled image consumed by the sampling instruction, including when both inputs vary.
-const VulkanPrelude = """
-
-    #extension GL_EXT_demote_to_helper_invocation : require
-    #extension GL_EXT_nonuniform_qualifier : require
-    #extension GL_EXT_samplerless_texture_functions : require
-    #define PRISM_VULKAN 1
-    layout(set = 0, binding = 0) uniform texture2D prismTextures2D[];
-    layout(set = 0, binding = 0) uniform textureCube prismTexturesCube[];
-    layout(set = 0, binding = 0) uniform texture3D prismTextures3D[];
-    layout(set = 0, binding = 0) uniform texture2DArray prismTextures2DArray[];
-    layout(set = 0, binding = 0) uniform utexture2D prismUTextures2D[];
-    layout(set = 0, binding = 0) uniform texture2DMS prismTextures2DMS[];
-    layout(set = 0, binding = 1) uniform sampler prismSamplers[];
-    #define PRISM_PUSH_CONSTANTS layout(push_constant, std430) uniform PrismPushConstants
-    #define PRISM_TEXTURE_2D(name)
-    #define PRISM_TEXTURE_CUBE(name)
-    #define prismTexture2D(name, textureIndex, samplerIndex) nonuniformEXT(sampler2D(prismTextures2D[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)]))
-    #define prismTextureCube(name, textureIndex, samplerIndex) nonuniformEXT(samplerCube(prismTexturesCube[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)]))
-    #define prismTexture2DShadow(textureIndex, samplerIndex) nonuniformEXT(sampler2DShadow(prismTextures2D[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)]))
-    #define prismTexture3D(textureIndex, samplerIndex) nonuniformEXT(sampler3D(prismTextures3D[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)]))
-    #define prismTextureArray(textureIndex, samplerIndex) nonuniformEXT(sampler2DArray(prismTextures2DArray[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)]))
-    #define prismUTexture2D(textureIndex) prismUTextures2D[nonuniformEXT(textureIndex)]
-    #define prismTexture2DMS(textureIndex) prismTextures2DMS[nonuniformEXT(textureIndex)]
-    #define PRISM_BUFFER(block) layout(std430, set = 0, binding = 2) buffer block
-    #define PRISM_BUFFER_INSTANCE(name) name[]
-    #define prismBuffer(name, index) name[nonuniformEXT(index)]
-
-
-    """
-
-// The part of the prelude for storage textures, on a device with `storageTextures`: a shader
-// declares an array of the storage images of one format and shape with `PRISM_IMAGE`, and indexes
-// it with `prismImage`.
-const VulkanImagePrelude = """
-
-    #define PRISM_STORAGE_TEXTURES 1
-    #define PRISM_IMAGE(format, type, name) layout(set = 0, binding = 3, format) uniform type name[]
-    #define prismImage(name, index) name[nonuniformEXT(index)]
-
-
-    """
-
-// The part of the prelude for ray queries, on a device with `rayQuery`: a shader declares the
-// array of top level acceleration structures with `PRISM_ACCELERATION_STRUCTURES`, and indexes it
-// with a dynamically uniform index.
-const VulkanRayQueryPrelude = """
-
-    #extension GL_EXT_ray_query : require
-    #define PRISM_RAY_QUERY 1
-    #define PRISM_ACCELERATION_STRUCTURES(name) layout(set = 0, binding = 4) uniform accelerationStructureEXT name[]
-
-
-    """
-
-// A shader that reads every table and the whole push constant block, compiled for each stage to
-// derive the layout every pipeline shares.
-const VulkanProbe = """
-
-    PRISM_PUSH_CONSTANTS { uvec4 prismProbe[8]; };
-    PRISM_BUFFER(PrismProbeBuffer) { uint prismProbeWords[]; } PRISM_BUFFER_INSTANCE(prismProbeBuffers);
-    vec4 prismProbeRead()
-    {
-     uvec4 indices = prismProbe[0] + prismProbe[7];
-     vec4 value = textureLod(prismTexture2D(none, indices.x, indices.y), vec2(0.0), 0.0);
-     value += textureLod(prismTextureCube(none, indices.x, indices.y), vec3(1.0), 0.0);
-     value += textureLod(prismTexture3D(indices.x, indices.y), vec3(0.0), 0.0);
-     value += textureLod(prismTextureArray(indices.x, indices.y), vec3(0.0), 0.0);
-     value.x += float(texelFetch(prismUTexture2D(indices.x), ivec2(0), 0).x);
-     value += texelFetch(prismTexture2DMS(indices.x), ivec2(0), 0);
-     value.x += float(prismBuffer(prismProbeBuffers, indices.z).prismProbeWords[0]);
-    #ifdef PRISM_STORAGE_TEXTURES
-     value += imageLoad(prismImage(prismProbeImages, indices.w), ivec2(0));
-    #endif
-    #ifdef PRISM_RAY_QUERY
-     rayQueryEXT query;
-     rayQueryInitializeEXT(query, prismProbeStructures[indices.w], gl_RayFlagsNoneEXT, 0xFF, vec3(0.0), 0.0, vec3(1.0), 1.0);
-     rayQueryProceedEXT(query);
-     value.x += rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCommittedIntersectionNoneEXT ? 0.0 : 1.0;
-    #endif
-     return value;
-    }
-
-
-    """
-
-// Declarations of the probe for the optional tables, before [[VulkanProbe]].
-const VulkanProbeImages     = "PRISM_IMAGE(rgba8, image2D, prismProbeImages);\n"
-const VulkanProbeStructures = "PRISM_ACCELERATION_STRUCTURES(prismProbeStructures);\n"
-
-const VulkanProbeVertex   = "void main() { gl_Position = prismProbeRead(); }\n"
-const VulkanProbeFragment = "layout(location = 0) out vec4 prismProbeColor;\nvoid main() { prismProbeColor = prismProbeRead(); }\n"
-const VulkanProbeCompute  = "layout(local_size_x = 1) in;\nvoid main() { prismBuffer(prismProbeBuffers, 0).prismProbeWords[1] = uint(prismProbeRead().x); }\n"
-
 // Bytes of the null buffer behind index zero of the buffer table.
 const VulkanNullBufferSize = 65536_u64
 
@@ -115,36 +12,19 @@ struct VulkanRawBuffer
     allocation: VulkanAllocation
 }
 
-// Returns `text` with its `#version` line replaced by `prelude`: the version line of the device
-// and the Vulkan prelude. A stage written in Swag needs neither.
-func vulkanSource(text: string, prelude: string)->String
+// Returns the text of a stage that a pipeline needs.
+func stageText(text: string)->string fail
 {
-    if isSwagStage(text)
+    if not text.count
     {
-        return text
+        fail Errors.BadParameterError{"the pipeline has no text for one of its stages"}
     }
 
-    var result = String.from(prelude)
-    var body   = text
-    var index  = 0_u64
-    while index < text.count and (text[index] == ' ' or text[index] == '\t' or text[index] == '\r' or text[index] == '\n')
-    {
-        index += 1
-    }
-
-    if text.count - index >= 8 and text[index to index + 7] == "#version"
-    {
-        while index < text.count and text[index] != '\n'
-        {
-            index += 1
-        }
-
-        body = text[index until text.count]
-    }
-
-    result += body
-    return result
+    return text
 }
+
+// Returns the cook source of a stage.
+func stageSource(text: string, stage: Vulkan.Shader.Stage, fileName: string)->Vulkan.Shader.Source => {text, stage, fileName}
 
 // Identifies a failed stage without using the pipeline's name as a shader cache key.
 func shaderStageError(name: string, stage: Vulkan.Shader.Stage, diagnostics: string)->Vulkan.Shader.CompileError
@@ -191,42 +71,16 @@ func addressMode(mode: AddressMode)->VkSamplerAddressMode
 
 impl VulkanDevice
 {
-    // Returns one stage of Prism GLSL as the device compiles it: the device's version line and
-    // prelude, then the text.
-    mtd stageText(text: string)->String fail
-    {
-        if not text.count
-        {
-            fail Errors.BadParameterError{"the Vulkan device compiles GLSL, and the pipeline has none for one of its stages"}
-        }
-
-        return vulkanSource(text, .prelude)
-    }
-
-    // Returns a task or mesh stage of Prism GLSL as the device compiles it: the device's version
-    // line, the mesh shader extension and the prelude, then the text.
-    mtd meshStageText(text: string)->String fail
+    // Returns the text of a task or mesh stage.
+    mtd meshStageText(text: string)->string fail
+        where result from text
     {
         if not .meshShaders
         {
             fail Errors.BadParameterError{"the device has no mesh shaders"}
         }
 
-        return vulkanSource(text, .meshPrelude)
-    }
-
-    // Returns the cook source of a stage whose text [[VulkanDevice.stageText]] returned.
-    mtd stageSource(glsl: string, stage: Vulkan.Shader.Stage, fileName: string)->Vulkan.Shader.Source
-        where result from me or glsl or fileName
-    {
-        // The driver has less to read. The optimizer shares the large functions, since a driver that
-        // gets a copy for each call takes much longer to compile a traced shader.
-        if isSwagStage(glsl)
-        {
-            return {text: glsl, stage: stage, fileName: fileName, dialect: .Swag}
-        }
-
-        return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, compileOptions: {optimization: .Performance}, features: .shaderFeatures}
+        return try stageText(text)
     }
 
     // Returns the SPIR-V of `source`, loading it from a tier or compiling it on the calling
@@ -527,7 +381,7 @@ impl VulkanDevice
         return result
     }
 
-    // Derives the bindless tables and the push constants from the prelude, then creates the
+    // Creates the layout of the bindless tables and the push constants, then the
     // descriptor set every command buffer binds.
     mtd createTables() fail
     {
@@ -561,61 +415,25 @@ impl VulkanDevice
             .tableSizes[index] = Math.min(share, limit)
         }
 
-        // The version line and the prelude every stage starts with, for the features of the device.
-        // The features also enter every shader key, apart from the text they select.
-        // The task and mesh stages declare their extension before the declarations.
-        let version = .rayQuery ? "#version 460\n" : "#version 450\n"
-        var body    = String.from(ShaderLanguage.chosen(.options.shaderLanguage).defines())
-        body += VulkanPrelude
-        if .storageImages
-        {
-            body += VulkanImagePrelude
-        }
-
-        if .rayQuery
-        {
-            body += VulkanRayQueryPrelude
-        }
-
-        .shaderFeatures = Format.toString("storageImages=% rayQuery=%", .storageImages, .rayQuery)
-        .prelude        = String.from(version)
-        .prelude        += body
-        .meshPrelude    = String.from(version)
-        .meshPrelude    += "#extension GL_EXT_mesh_shader : require\n"
-        .meshPrelude    += body
-
-        var probe = .prelude
-        if .storageImages
-        {
-            probe += VulkanProbeImages
-        }
-
-        if .rayQuery
-        {
-            probe += VulkanProbeStructures
-        }
-
-        probe += VulkanProbe
-        var reflections: [ProbeStageCount] Vulkan.Shader.Reflection
-        let stages:      [ProbeStageCount] Vulkan.Shader.Stage = [.Vertex, .Fragment, .Compute]
-        let mains:       [ProbeStageCount] string = [VulkanProbeVertex, VulkanProbeFragment, VulkanProbeCompute]
-        for index in ProbeStageCount
-        {
-            var text = probe
-            text += mains[index]
-            let words = try .loadStage(.stageSource(text, stages[index], "prism-tables"), "prism-tables")
-            reflections[index] = try Vulkan.Shader.Reflection.parse(words.toSlice())
-        }
-
-        // The task and mesh stages see the tables and the push constants as the others do. They
-        // are added to the layout rather than probed, so that a program whose baked shaders hold no
-        // mesh stage still opens.
-        var layout = try Vulkan.Shader.Layout.merge(reflections)
+        // Every stage sees every table and the whole push constant block.
+        var stages = Vulkan.Shader.StageFlags.Vertex | .Fragment | .Compute
         if .meshShaders
         {
-            layout.addStages(.Task | .Mesh)
+            stages |= .Task | .Mesh
         }
 
+        var bindings: Array!{Vulkan.Shader.Binding}
+        for kind, index in [Vulkan.Shader.ResourceKind.SampledImage, .Sampler, .StorageBuffer, .StorageImage, .AccelerationStructure]
+        {
+            if (kind == .StorageImage and not .storageImages) or (kind == .AccelerationStructure and not .rayQuery)
+            {
+                continue
+            }
+
+            bindings.add({set: 0, binding: cast(u32, index), kind: kind, count: 0, stages: stages})
+        }
+
+        let layout = Vulkan.Shader.Layout.ofTables(bindings.toSlice(), {offset: 0, size: MaxPushConstantBytes, stages: stages})
         var counts: Array!{RuntimeDescriptorCount}
         var sizes:  Array!{VkDescriptorPoolSize}
         for binding in layout.bindings

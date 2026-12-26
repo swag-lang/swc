@@ -122,41 +122,26 @@ struct GlassReflectionPass
 
 impl GlassReflectionPass
 {
-    private const ScreenSource = #run shaderText(#include("../screenspace/shaders/screenspace.glsl"))
-
     // Narrower lobes trace a mirror ray. Wider lobes use probes and the environment.
     const GlossyThreshold = 0.1_f32
     const MaxRoughness    = 0.3_f32
 
-    // The filters in the two languages.
-    const HistoryShaders = ShaderSources{glslCompute: #run shaderText(#include("shaders/glassreflections.temporal.comp")), swagCompute: #run screenShader("accumulateGlassReflections", "temporal.swg", #include("shaders/glassreflections.temporal.swg")), name: "glassreflections.temporal.comp"}
-    const SpatialShaders = ShaderSources{glslCompute: #run shaderText(#include("shaders/glassreflections.spatial.comp")), swagCompute: #run screenShader("filterGlassReflections", "spatial.swg", #include("shaders/glassreflections.spatial.swg")), name: "glassreflections.spatial.comp"}
-
-    // Returns the compute stage of the filter `sourceCode`.
-    func filterSource(sourceCode: string)->String
-    {
-        var result = String.from("#version 450\n")
-        result += #run shaderText(#include("../shaders/depthguide.glsl"))
-        result += ScreenSource
-        result += sourceCode
-        return result
-    }
+    // The filters.
+    const HistoryShaders = ShaderSources{compute: #run screenShader("accumulateGlassReflections", "temporal.swg", #include("shaders/glassreflections.temporal.swg")), name: "glassreflections.temporal.comp"}
+    const SpatialShaders = ShaderSources{compute: #run screenShader("filterGlassReflections", "spatial.swg", #include("shaders/glassreflections.spatial.swg")), name: "glassreflections.spatial.comp"}
 
     // Starts building the pipelines of both filters on the shared task pool of `device`.
     internal func preparePipelines(device: *VulkanDevice)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let history = filterSource(HistoryShaders.glslCompute)
-        let spatial = filterSource(SpatialShaders.glslCompute)
-        device.prepareComputePipeline({shaders: {glslCompute: history, swagCompute: HistoryShaders.swagCompute, name: HistoryShaders.name}})
-        device.prepareComputePipeline({shaders: {glslCompute: spatial, swagCompute: SpatialShaders.swagCompute, name: SpatialShaders.name}})
+        device.prepareComputePipeline({shaders: HistoryShaders})
+        device.prepareComputePipeline({shaders: SpatialShaders})
     }
 
     private func filterPipeline(device: IDevice, interactive: maybe *VulkanDevice, shaders: ShaderSources)->PipelineHandle fail
     {
-        let source = filterSource(shaders.glslCompute)
-        let desc   = ComputePipelineDesc{shaders: {glslCompute: source, swagCompute: shaders.swagCompute, name: shaders.name}, pushConstantBytes: ScreenDispatch.PushConstantBytes}
+        let desc = ComputePipelineDesc{shaders: shaders, pushConstantBytes: ScreenDispatch.PushConstantBytes}
         return interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
     }
 

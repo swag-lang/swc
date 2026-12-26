@@ -11,31 +11,13 @@ struct ScreenContactShadows
 
 impl ScreenContactShadows
 {
-    private const CommonSource = #run shaderText(#include("shaders/screenspace.glsl"))
-    private const ShadowSource = #run shaderText(#include("shaders/contactshadow.comp"))
-
     private const FastSwag    = #run screenShader("traceContactShadow", "contactshadow.swg", #include("shaders/contactshadow.swg"), [0])
     private const RefinedSwag = #run screenShader("traceContactShadow", "contactshadow.swg", #include("shaders/contactshadow.swg"), [1])
 
-    // Builds the selected GLSL specialization.
-    func source(refined: bool = false)->String
-    {
-        var source = String.from("#version 450\n")
-        if refined
-        {
-            source += "#define REFINE_CONTACT_HITS\n"
-        }
-        source += #run shaderText(#include("../shaders/depthguide.glsl"))
-        source += CommonSource
-        source += ShadowSource
-        return source
-    }
-
     // The fast stage has no refinement code.
-    func shaders(glsl: string, refined: bool = false)->ShaderSources
+    func shaders(refined: bool = false)->ShaderSources
     {
-        return {glslCompute: glsl, swagCompute: refined ? RefinedSwag : FastSwag,
-                name: refined ? "contactshadow.refined.comp" : "contactshadow.comp"}
+        return {compute: refined ? RefinedSwag : FastSwag, name: refined ? "contactshadow.refined.comp" : "contactshadow.comp"}
     }
 
     mtd const isPrepared()->bool => .pipelines[0].isValid() or .pipelines[1].isValid()
@@ -46,8 +28,7 @@ impl ScreenContactShadows
         let handle = ref .pipelines[cast(u32, refined)]
         if not handle.isValid()
         {
-            let glsl     = ScreenContactShadows.source(refined)
-            deref handle = try device.createComputePipeline({shaders: ScreenContactShadows.shaders(glsl, refined), pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            deref handle = try device.createComputePipeline({shaders: ScreenContactShadows.shaders(refined), pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
     }
 

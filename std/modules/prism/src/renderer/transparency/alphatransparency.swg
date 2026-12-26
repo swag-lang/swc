@@ -2,9 +2,6 @@
 
 using Core, Core.Math
 
-const AlphaShaderHeader = "#version 450\n#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require\n#extension GL_EXT_shader_atomic_int64 : require\n"
-const AlphaLayerSource  = #run shaderText(#include("shaders/alphalayers.glsl"))
-
 // The fixed storage keeps two exact layers, with accumulated color and optical depth for the tail.
 struct AlphaResources
 {
@@ -69,13 +66,6 @@ struct AlphaResolvePass
     target:        GraphResource
     region:        TransmissionRegion
     width, height: u32
-
-    // The push constants of the GLSL: the four descriptor indices of [[Shading.AlphaResolvePush]] occupy `inputs`.
-    const ShaderLayout = """
-
-        PRISM_PUSH_CONSTANTS { uvec4 inputs; uvec4 region; uvec2 size; };
-
-        """
 }
 
 impl IRenderPass for AlphaResolvePass

@@ -19,7 +19,7 @@ let detail = try primitive.displaced(heights, 2, 2, {meters: 0.12, subdivisions:
 ```
 
 Without a device, the equivalent interpolation runs on the CPU. With a device, Prism dispatches
-the selected GLSL or Swag compute shader and reads back the new positions before rebuilding the
+a compute shader and reads back the new positions before rebuilding the
 normals and tangents. Use the resulting static mesh in a scene or cook it into the normal
 streaming formats. Terrain can use [[Prism.TerrainCookOptions.displacement]] instead to filter
 a height contribution by the spacing of each cascade.
@@ -34,6 +34,6 @@ The material must be opaque, with its normal and tangent frame defined. Use a se
 map if the red channel would otherwise hold occlusion.
 
 The shading and G-buffer passes follow the view ray through the height map and interpolate its
-first crossing, including when shading from visibility IDs. The GLSL and Swag implementations
+first crossing, including when shading from visibility IDs. They
 sample the height at the original pixel footprint during the search. Use baked geometry for
 relief that must also change shadow silhouettes, depth, or ray intersections.

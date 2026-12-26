@@ -180,6 +180,10 @@ struct MaterialInfo
     float fiberSpread;
     float fiberF0;
 #endif
+#ifdef MATERIAL_SPECULAR
+    vec4 iris;
+    vec3 irisPoint;
+#endif
 };
 
 float maxComponent(vec3 value)
@@ -709,6 +713,9 @@ MaterialInfo evaluateMaterial(inout Surface s)
     m.alphaRoughness      = m.perceptualRoughness * m.perceptualRoughness;
 
     m.ior            = matDielectric.x;
+#ifdef MATERIAL_SPECULAR
+    m.iris           = MATERIAL_RECORD.iris;
+#endif
     float f0         = (m.ior - 1.0) / (m.ior + 1.0);
     m.f0Dielectric   = vec3(f0 * f0);
     m.specularWeight = 1.0;
@@ -1802,8 +1809,8 @@ struct LightIncidence
     float fresnel;      // Weight of f90 against f0 in the base lobe's Fresnel: (1 - v.h)^5, or its average.
     vec3  coat;         // The clear coat's GGX lobe integrated over the light, before Fresnel.
     bool  reaches;      // Whether the light reaches the point at all.
-#ifdef MATERIAL_FIBER
-    float radius;       // Apparent half-width of a light seen by a fiber.
+#if defined(MATERIAL_FIBER) || defined(MATERIAL_SPECULAR)
+    float radius;       // Apparent angular half-width of the light.
 #endif
 };
 
@@ -1849,6 +1856,16 @@ LightIncidence punctualIncidence(MaterialInfo m, vec3 v, vec3 pointToLight, vec3
 {
     LightIncidence li;
     li.reaches = maxComponent(intensity) > 0.0;
+#ifdef MATERIAL_SPECULAR
+    if (m.iris.x > 0.0)
+    {
+        li.reaches = li.reaches && dot(pointToLight, pointToLight) > 0.0;
+        li.l = li.reaches ? normalize(pointToLight) : vec3(0.0);
+        li.intensity = intensity;
+        li.radius = 0.0;
+        return li;
+    }
+#endif
 #if !defined(MATERIAL_CLEARCOAT) && !defined(MATERIAL_TRANSMISSION) && !defined(MATERIAL_DIFFUSE_TRANSMISSION)
 #ifdef MATERIAL_FIBER
     li.reaches = li.reaches && (m.fiberTilt > 0.0 || dot(m.n, pointToLight) > 0.0);
@@ -1898,6 +1915,13 @@ LightIncidence sunIncidence(MaterialInfo m, vec3 v, vec3 l, vec3 illuminance, fl
     li.l          = l;
     li.intensity  = illuminance;
     li.reaches    = maxComponent(illuminance) > 0.0;
+#ifdef MATERIAL_SPECULAR
+    if (m.iris.x > 0.0)
+    {
+        li.radius = sinRadius;
+        return li;
+    }
+#endif
 #ifdef MATERIAL_FIBER
     if (m.fiberTilt > 0.0)
     {
@@ -1956,6 +1980,15 @@ LightIncidence lightIncidence(MaterialInfo m, vec3 v, vec3 position, SceneLight 
     if (!li.reaches)
         return li;
 
+#ifdef MATERIAL_SPECULAR
+    if (m.iris.x > 0.0)
+    {
+        float extent = max(light.extentX, light.extentY);
+        li.radius = extent / max(distance, extent + 1e-6);
+        li.reaches = distance > 0.0;
+        return li;
+    }
+#endif
 #ifdef MATERIAL_FIBER
     if (m.fiberTilt > 0.0)
     {
@@ -2051,9 +2084,88 @@ vec3 shadeFiber(MaterialInfo m, vec3 v, LightIncidence light)
 }
 #endif
 
+#ifdef MATERIAL_SPECULAR
+// Local iris coordinates in corneal radii, centered on the sphere.
+void prepareIris(inout MaterialInfo m, vec3 position)
+{
+    if (m.iris.x <= 0.0)
+        return;
+
+    DrawRecord draw = drawRecord();
+    mat3 toLocal = transpose(mat3(draw.normalMatrix));
+    m.irisPoint = (toLocal * (position - draw.model[3].xyz)) * m.iris.x - vec3(0.0, 0.0, m.iris.y);
+    if (draw.normalMatrix[0].w == 0.0 || dot(m.irisPoint, m.irisPoint) >= 1.0)
+        m.iris.x = 0.0;
+}
+
+// The diffuse view factor of the limbal aperture and the escape cone of
+// its dielectric bound the irradiance of a broad, unresolved environment.
+float irisAmbient(MaterialInfo m)
+{
+    float radius2 = m.iris.z * m.iris.z;
+    float height = max(sqrt(max(1.0 - radius2, 0.0)) - m.irisPoint.z, 1e-4);
+    float height2 = height * height;
+    float offset = height2 + dot(m.irisPoint.xy, m.irisPoint.xy) - radius2;
+    float aperture = 0.5 - 0.5 * offset * inversesqrt(offset * offset + 4.0 * radius2 * height2);
+    float eta = 1.0 / clamp(m.ior, 1.0, 2.5);
+    return aperture * eta * eta;
+}
+
+// The iris is evaluated on its own diffuse surface, before the cornea's
+// independent GGX reflection is composited over the shaded scene.
+vec3 shadeIris(MaterialInfo m, LightIncidence light)
+{
+    DrawRecord draw = drawRecord();
+    mat3 toLocal = transpose(mat3(draw.normalMatrix));
+    vec3 pupil = m.irisPoint;
+    float inside = max(1.0 - dot(pupil, pupil), 0.0);
+    vec3 outside = normalize(toLocal * light.l);
+    vec3 ray = outside;
+    float eta = 1.0 / clamp(m.ior, 1.0, 2.5);
+    float axial = 0.0;
+    float path = 0.0;
+    vec3 entry = vec3(0.0);
+    // Trace backwards to the cap, then refine the entry with the bent ray.
+    for (int step = 0; step < 2; ++step)
+    {
+        float along = dot(pupil, ray);
+        path = sqrt(along * along + inside) - along;
+        entry = pupil + path * ray;
+        axial = dot(entry, outside);
+        ray = -refract(-outside, entry, eta);
+    }
+
+    float spread = max(path * light.radius, 0.025);
+    float radius2 = dot(entry.xy, entry.xy);
+    float opening = 1.0 - smoothstep(m.iris.z - spread, m.iris.z + spread, sqrt(radius2));
+    float litCap = smoothstep(0.0, max(light.radius, 0.05), axial) * step(0.0, entry.z);
+    float ratio = (1.0 - eta) / (1.0 + eta);
+    float f0 = ratio * ratio;
+    float transmission = (1.0 - f0) * (1.0 - schlickWeight(clamp(axial, 0.0, 1.0)));
+
+    // Approximate the axial compression with a radial redistribution.
+    // The squared-radius profile has zero mean over the aperture, so it
+    // concentrates flux rather than lifting the entire iris.
+    float focus = 1.0;
+    if (m.iris.w > 0.0)
+    {
+        float scale = max(1.0 - (1.0 - eta) * (1.0 - pupil.z), 0.8);
+        float compression = 1.0 / (scale * scale) - 1.0;
+        float profile = 1.0 - 2.0 * clamp(radius2 / (m.iris.z * m.iris.z), 0.0, 1.0);
+        focus += m.iris.w * compression * profile;
+    }
+    float facing = max(dot(m.n, normalize(mat3(draw.model) * ray)), 0.0);
+    return light.intensity * (opening * litCap * transmission * focus * facing / Pi) * m.baseColor.rgb;
+}
+#endif
+
 // Light a light sends toward `v` from the surface, from what it brings to each lobe.
 vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
 {
+#ifdef MATERIAL_SPECULAR
+    if (m.iris.x > 0.0)
+        return shadeIris(m, li);
+#endif
 #ifdef MATERIAL_FIBER
     if (m.fiberTilt > 0.0)
         return shadeFiber(m, v, li);
@@ -2235,7 +2347,14 @@ vec4 shadeSurface(Surface s)
     vec3 v = normalize(towardCamera(s.position));
     prepareLighting(m, v);
     applyOcclusion(m, s, v);
+#ifdef MATERIAL_SPECULAR
+    prepareIris(m, s.position);
+#endif
     vec3 color = shadeEnvironment(m, s.position, v);
+#ifdef MATERIAL_SPECULAR
+    if (m.iris.x > 0.0)
+        color *= irisAmbient(m);
+#endif
     if (maxComponent(lightColor.rgb) > 0.0)
     {
         LightIncidence headlight = punctualIncidence(m, v, lightDirection.xyz, lightColor.rgb);

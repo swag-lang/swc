@@ -15,6 +15,7 @@ struct TerrainStreamingOptions
         requestsPerFrame:  u32 = 16       // Maximum new tile requests in a frame.
         pixelError:        f32 = 2        // Refinement threshold for a camera update, in pixels.
         pixelHysteresis:   f32 = 0.25     // Fraction below the pixel threshold required to coarsen.
+        tessellation:      TerrainTessellationOptions   // Optional GPU detail on the finest resident tiles.
     }
 }
 
@@ -25,6 +26,7 @@ struct TerrainStreamingStats
     {
         requested:   u32     // Active requests, including hidden fallbacks and pending loads.
         newRequests: u32     // Tile requests issued in the last update.
+        refinedPatches: u32  // Published GPU patches with nonzero geometric detail.
     }
 }
 
@@ -71,7 +73,8 @@ struct TerrainStreaming
     wanted:    Array!{WorldCell}
     active:    HashSet!{u64}
     retiring:  Array!{u64}
-    stats:     TerrainStreamingStats
+    stats:      TerrainStreamingStats
+    refinement: TerrainRefinement
 }
 
 impl TerrainStreaming
@@ -86,6 +89,7 @@ impl TerrainStreaming
         where ends renderer
     {
         let side = 2_u32 * options.regionRadius + 1
+        let tessellation = options.tessellation
         if not cellSize or
            rootLevel > 30 or
            options.maxTiles < side * side or
@@ -99,15 +103,35 @@ impl TerrainStreaming
            not Math.isFinite(options.pixelError) or
            options.pixelError <= 0 or
            not Math.isFinite(options.pixelHysteresis) or
-           options.pixelHysteresis < 0 or options.pixelHysteresis >= 1
+           options.pixelHysteresis < 0 or options.pixelHysteresis >= 1 or
+           not Math.isFinite(tessellation.radius) or tessellation.radius <= 0 or
+           not Math.isFinite(tessellation.relief) or tessellation.relief < 0 or
+           not Math.isFinite(tessellation.seconds) or tessellation.seconds <= 0 or
+           tessellation.subdivisions < 1 or tessellation.subdivisions > 2
         {
             fail Errors.BadParameterError{"invalid terrain streaming grid or budgets"}
         }
 
         var cells = try WorldStreaming.create(renderer, world)
         try cells.setGridOrigin(origin, cellSize)
-        return {cells: #move cells, options: options, cellSize: cellSize, gridOrigin: origin, rootLevel: rootLevel}
+        var policy = options
+        let features = renderer.device.features()
+        if not features.compute or not features.storageBuffers or not tessellation.relief
+        {
+            policy.tessellation.maxPatches = 0
+        }
+
+        var refinement: TerrainRefinement
+        if policy.tessellation.maxPatches
+        {
+            refinement = try TerrainRefinement.create(renderer.device)
+        }
+
+        return {cells: #move cells, options: policy, cellSize: cellSize, gridOrigin: origin,
+                rootLevel: rootLevel, refinement: #move refinement}
     }
+
+    mtd opDrop() => .refinement.release(ref .cells)
 
     // Rebases visible terrain without changing absolute coordinates or releasing any requests.
     //
@@ -208,6 +232,11 @@ impl TerrainStreaming
         }
 
         .stats.newRequests = 0
+        if .options.tessellation.maxPatches
+        {
+            .refinement.begin(ref .cells, .options.tessellation.relief)
+        }
+
         let width  = 1_s64 << .rootLevel
         let center = WorldCell{focus.x >> .rootLevel, focus.z >> .rootLevel}
         discard center.plan(center, ref .wanted, radius: .options.regionRadius, ahead: 0)
@@ -285,6 +314,12 @@ impl TerrainStreaming
             }
         }
 
+        if .options.tessellation.maxPatches
+        {
+            try .refinement.update(ref .cells, .options.tessellation, elapsedSeconds)
+            .stats.refinedPatches = .refinement.detailedCount()
+        }
+
         .stats.requested = cast(u32, .requested.count)
         return .stats
     }
@@ -295,6 +330,7 @@ impl TerrainStreaming
     // Releases every tile and resets the selection. Mounted indexes remain reusable.
     mtd clear()
     {
+        .refinement.clear(ref .cells)
         .cells.clear()
         .requested.clear()
         .active.clear()
@@ -334,6 +370,11 @@ impl TerrainStreaming
             {
                 .removeTile(id + 1 + quadrant * stride, level - 1)
             }
+        }
+
+        if .options.tessellation.maxPatches
+        {
+            .refinement.remove(ref .cells, id)
         }
 
         .cells.remove(id)
@@ -378,12 +419,33 @@ impl TerrainStreaming
     // before replacing a whole sibling group so every pass retains a complete cut.
     private mtd advance(tree: *const TerrainTree, index: u64, origin: WorldCell, level: u8, focus: WorldCell, elapsed: f32, refine: bool, view: maybe *const TerrainLodView)->bool fail
     {
+        let id = tree.first + index
+        let tessellation = .options.tessellation
+        var keepPatch = refine and view and tessellation.maxPatches
+        defer
+        {
+            if keepPatch
+            {
+                let current = .requested.tryFind(id)
+                if current and current.value == .Coarse
+                {
+                    .refinement.consider(ref .cells, id, tree.nodes[index].placements[0].mesh, origin, .gridOrigin,
+                                         view!.eye, .cellSize, cast(f64, .cellSize) * (1_u32 << level), tessellation.radius)
+                }
+            }
+        }
+
+        // If this tile leaves the cut, let it return to its original surface first.
+        if not refine and tessellation.maxPatches and .refinement.has(id)
+        {
+            return false
+        }
+
         if not level
         {
             return true
         }
 
-        let id     = tree.first + index
         let detail = (unwrap .requested.tryFind(id)).value
         let finer = refine and
                     (view and tree.errors.count ? .wantsViewChildren(tree.errors[index], origin, level, detail, view) :
@@ -444,6 +506,12 @@ impl TerrainStreaming
             for child in children where not .cells.terrainReady(child)
             {
                 return true
+            }
+
+            keepPatch = false
+            if tessellation.maxPatches and .refinement.has(id)
+            {
+                return false
             }
 
             let done = .cells.advanceDetail(id, children, true, elapsed, duration)

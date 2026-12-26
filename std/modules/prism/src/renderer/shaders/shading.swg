@@ -57,7 +57,8 @@ impl LitSurface
         }
 
         // A clipped emitter can contribute to no lobe. Transparent receivers still mark shadow pages.
-        let incoming = .key.isLayered() ? .shadeLayers(ref incidence, draw) : response.shade(ref incidence)
+        let incoming = .iris.x > 0 ? .shadeIris(ref incidence, draw) :
+                       .key.isLayered() ? .shadeLayers(ref incidence, draw) : response.shade(ref incidence)
         #static if not SurfaceOptions{Options}.has(SurfaceOptions.MarksPages)
         {
             if not Swag.vecAny(incoming != 0)
@@ -147,6 +148,10 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     let draw    = ref bufferAt!{DrawConstants}(push.drawTable)[input.instance]
     let core    = reader.core(ref shape, baseColor.xyz, input.place)
     var surface = LitSurface.seen(key, core, shape.normal, input.place, normalize(toCamera), sky)
+    #static if SurfaceKey{Key}.has(SurfaceKey.Specular)
+    {
+        surface.setIris(reader.material.iris, reader.material.dielectric.x, draw)
+    }
     if key.isLayered()
     {
         surface.layers = reader.layers(ref shape, ref core, input.tangent.xyz, surface.view)
@@ -184,12 +189,17 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         through = reader.throughLight!{Options}(ref surface, frame, draw, field, at)
     }
 
-    var color    = surface.surroundings(screen, through, field, options.has(SurfaceOptions.Probes), isBlended)
+    var color = surface.surroundings(screen, through, field, options.has(SurfaceOptions.Probes), isBlended)
+    if surface.iris.x > 0
+    {
+        color *= surface.irisAmbient()
+    }
     let response = surface.response()
     var incidence: Incidence
     if surface.pointIncidence(frame.lightDirection.xyz, frame.lightColor.xyz, ref incidence)
     {
-        color += key.isLayered() ? surface.shadeLayers(ref incidence, draw) : response.shade(ref incidence)
+        color += surface.iris.x > 0 ? surface.shadeIris(ref incidence, draw) :
+                 key.isLayered() ? surface.shadeLayers(ref incidence, draw) : response.shade(ref incidence)
     }
 
     if options.has(SurfaceOptions.Lights)

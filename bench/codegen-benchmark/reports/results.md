@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| `swc` | 0.1.1202 in development, commit `5cd30b274` for the rows measured last, which the text below names, `f09fc45e6` for those before them, `c564274c2` for `radix` and `median`, `5bdd56973` for `knapsack`, `dct`, `vm` and `regex`, `2a3f23dda` for `sudoku` and `raster`, `ef3caa12d` for the rest, not a published release |
+| `swc` | 0.1.1202 in development, commit `7e36f10d4` for `filter`, `5cd30b274` for the other rows measured last, which the text below names, `f09fc45e6` for those before them, `c564274c2` for `radix` and `median`, `5bdd56973` for `knapsack`, `dct`, `vm` and `regex`, `2a3f23dda` for `sudoku` and `raster`, `ef3caa12d` for the rest, not a published release |
 | Date | December 2026 |
 | Host | Intel Xeon at 2.3 GHz, 4 virtual cores, 15 GB, Linux x86-64 |
 | Reference compilers | gcc 13.3.0, clang 18.1.3, rustc 1.97.0, Go 1.27.5 |
@@ -119,13 +119,13 @@ that much.
 | `cloth` | 336 | 315 | 329 | 314 | 377 | **312** | 320 |
 | `resize` | **45** | 122 | 106 | 104 | 65 | 86 | 117 |
 | `skin` | **54** | 69 | 79 | 143 | 104 | 98 | 124 |
-| `filter` | 97 | 137 | 131 | 149 | **91** | 134 | 161 |
+| `filter` | **86** | 152 | 115 | 149 | 89 | 116 | 150 |
 | `poker` | **189** | 308 | 195 | 224 | 196 | 345 | 384 |
 | `coder` | 124 | 136 | **118** | 139 | 130 | 140 | 242 |
 | `wrap` | 90 | 94 | 96 | 97 | **89** | 90 | 118 |
 
-Of these 68 rows, Swag has the best time of 47, equal ones included, and is within 3 percent on 14 more. It trails
-most on `cloth`, `filter`, `reversi` and `regex`. The programs from `reversi` to `wrap` are new. Three of them made the
+Of these 68 rows, Swag has the best time of 48, equal ones included, and is within 3 percent on 14 more. It trails
+most on `cloth`, `reversi` and `regex`. The programs from `reversi` to `wrap` are new. Three of them made the
 compiler better, and their first times were, for Swag and the best of the others: `filter` 132 and 104, `resize` 96 and 60, `poker`
 297 and 171.
 
@@ -143,6 +143,20 @@ other compilers were within 8 percent of their previous times. The code of `base
 of 2 runs, before the memory slowed down, and are the least sure.
 
 `expr` was measured again after that, best of 11 to 13 runs. The time that it had before, 193, was measured with older code.
+
+The place of the code moves some programs more than the compiler does. The same code, with a few instructions more before it,
+gives these times, in milliseconds, against the best other build of the same pass. So the last places of these rows are not
+told by one build:
+
+| Row | Swag, 4 or 5 places | Best other |
+|---|---:|---:|
+| `vm` | 464 to 556 | 488, rustc `-O` |
+| `regex` | 203 to 237 | 224, gcc `-O3` v3 |
+| `coder` | 106 to 120 | 105, clang `-O3` v3 |
+| `reversi` | 111 to 114 | 113, gcc `-O3` v3 |
+| `cloth` | 317 to 361 | 312, rustc `-O` |
+| `bvh` | 222 to 253 | 206, clang `-O2` |
+| `filter` | 85 to 100 | 105, clang `-O3` v3 |
 
 As a geometric mean, Swag takes this part of the time of the other compilers:
 
@@ -187,12 +201,13 @@ At least 5 percent ahead, 27 rows:
 | `csv` | 165 | 178, clang `-O3` v3 | -7% |
 | `hull` | 156 | 167, clang `-O2` | -7% |
 
-From 5 percent ahead to 4 percent behind, 34 rows, where the order can change from one pass to the next:
+From 5 percent ahead to 4 percent behind, 35 rows, where the order can change from one pass to the next:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
 | `aes` | 248 | 259, gcc `-O3` v3 | -4% |
 | `edit` | 212 | 221, clang `-O3` v3 | -4% |
+| `filter` | 86 | 89, clang `-O3` v3 | -3% |
 | `poker` | 189 | 195, gcc `-O3` v3 | -3% |
 | Sieve of Eratosthenes, 100M | 657 | 676, rustc `-O` | -3% |
 | Matrix multiply, 1024x1024 f32 | 147 | 151, gcc `-O2` | -3% |
@@ -226,7 +241,7 @@ From 5 percent ahead to 4 percent behind, 34 rows, where the order can change fr
 | `kmeans` | 215 | 209, gcc `-O3` v3 | +3% |
 | `treap` | 282 | 274, gcc `-O3` v3 | +3% |
 
-Behind, 7 rows:
+Behind, 6 rows:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
@@ -235,7 +250,6 @@ Behind, 7 rows:
 | `coder` | 124 | 118, gcc `-O3` v3 | +5% |
 | `regex` | 205 | 193, gcc `-O3` v3 | +6% |
 | `reversi` | 119 | 112, clang `-O3` v3 | +6% |
-| `filter` | 97 | 91, clang `-O3` v3 | +7% |
 | `cloth` | 336 | 312, rustc `-O` | +8% |
 
 A program that the compiler was not worked on with says more than one that it was. The five programs from

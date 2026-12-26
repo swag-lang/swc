@@ -1,6 +1,6 @@
 #global namespace Parser.Regex
 #global internal
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 using Errors
 

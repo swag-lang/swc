@@ -130,7 +130,6 @@ impl ToggleButton
     // The knob slides to its new end; a state set by [[Gui.ToggleButton.setChecked]] is shown at once.
     mtd toggle()
         where ends .id
-        where ends any Application.animator.animations
         where ends any Application.postedEvents
         where ends me
     {

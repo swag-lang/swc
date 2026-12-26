@@ -1933,7 +1933,6 @@ public impl MenuCtrl
     func createPopup(parent: *Wnd, id: maybe WndId = null, owner: maybe *Wnd = null)->*MenuCtrl
         where result keeps owner
         where result keeps parent
-        where ends any SurfaceWnd.children
         where ends any Wnd.children
     {
         Swag.assert(parent != null)

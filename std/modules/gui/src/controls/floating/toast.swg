@@ -497,7 +497,6 @@ impl Toast
     // Takes the toast away now, with the floating departure.
     mtd dismiss()
         where ends any Application.animator.animations
-        where ends any Application.timersToDelete
     {
         .cancelTimer()
         .hovered = false

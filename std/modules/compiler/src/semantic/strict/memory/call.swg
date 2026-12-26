@@ -194,7 +194,7 @@ impl MemoryChecker
         {
             for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
             {
-                let place = placeOf(program, info, written)
+                let place = placeOfEnd(program, info, written)
                 .addEnd(at, callee, ref place, params.toSlice(), isDropping)
             }
         }
@@ -284,9 +284,19 @@ impl MemoryChecker
 
         .namedCount = named
         var isMade = signature.makesResult
-        for ref fact in signature.found where fact.kind == .Result and fact.isMade
+        var isOld  = .isAlsoOld(callee)
+        for ref fact in signature.found where fact.kind == .Result
         {
-            isMade = true
+            isMade = isMade or fact.isMade
+            isOld  = isOld or not fact.isMade
+        }
+
+        if isMade and
+           not isOld and
+           not (program.types.get(program.types.plainOf(info.returnType)).flags & .Const)
+        {
+            // Nobody else has the new object, whatever it shows.
+            .gives.add(at)
         }
 
         if isStored

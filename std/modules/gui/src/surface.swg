@@ -1572,7 +1572,6 @@ impl Surface
         where .wnd.view keeps view
         where me keeps view
         where view.parent keeps me
-        where ends any SurfaceWnd.children
         where ends any Wnd.children
     {
         if .wnd.view != null
@@ -1592,7 +1591,6 @@ impl Surface
     }
 
     internal mtd serializeState(ser: *Serializer) fail
-        where ends any Value
     {
         // Save position and surface state
         if .wnd.view != null and .wnd.view.id != null

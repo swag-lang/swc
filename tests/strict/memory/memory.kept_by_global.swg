@@ -2,8 +2,8 @@
 #global private
 using Core
 
-// An object of the heap goes where others can reach it, and its storage ends from there while the function still has a view of it. A call has to
-// come after the store: before it, nobody can find the object.
+// An object of the heap goes in a variable of the program, and its storage ends by this variable while a local view
+// of it is still used.
 
 struct Leaf
 {
@@ -72,134 +72,124 @@ internal func byAFunction()->u64
     return deref first     // swc-expected-error {{strict_err_ended_view}}
 }
 
-// A public type, whose list no function ends without a clause.
-public struct Room
+// The same with a clause, that names the field behind the variable.
+func resetNamed()
+    where ends g_Box.items
 {
-    public items: Array!{u64}
-    #[Swag.View]
-    public next: maybe *Room
+    let box = g_Box
+    if box
+    {
+        box.items.clear()
+    }
 }
 
-tls var g_Room: maybe *Room = null
-
-internal func copyRoom(room: *Room)
-    where room keeps g_Room
-    where never locks
+internal func byAClause()->u64
+    where ends g_Box.items
 {
-    room.next = g_Room
-}
-
-internal func byACopy(holder: *Room)->u64
-    where holder keeps g_Room
-    where ends any Room.items
-{
-    let room = Memory.new!{Room}()
-    g_Room = room
-    copyRoom(holder)
-    if room.items.count == 0
+    let box = Memory.new!{Box}()
+    g_Box = box
+    box.items.add(1)
+    if box.items.count == 0
     {
         return 0
     }
 
-    let first = ref room.items[0]
-    let other = holder.next
-    if other
-    {
-        other.items.clear()
-    }
-
+    let first = ref box.items[0]
+    resetNamed()
     return deref first     // swc-expected-error {{strict_err_ended_view}}
 }
 
-// This one can let another task of the thread run, which can end what the variable shows.
-internal func copyAndWait(room: *Room)
-    where room keeps g_Room
+// The clause can name the variable alone, for all that its object has.
+func resetWhole()
+    where ends g_Box
 {
-    room.next = g_Room
+    let box = g_Box
+    if box
+    {
+        box.items.clear()
+    }
 }
 
-internal func afterAnotherTask()->u64
-{
-    var holder: Room
-    copyAndWait(ref holder)
-    let other = holder.next     // swc-expected-error {{strict_err_ended_view}}
-    return other ? other.items.count : 0
-}
-
-internal func inALoop(holder: *Room, count: u64)->u64
-    where holder keeps g_Room
-    where ends any Room.items
-{
-    let room = Memory.new!{Room}()
-    if room.items.count == 0
-    {
-        return 0
-    }
-
-    let first = ref room.items[0]
-    var sum: u64
-    for count
-    {
-        let other = holder.next
-        if other
-        {
-            other.items.clear()
-        }
-
-        sum += deref first     // swc-expected-error {{strict_err_ended_view}}
-        copyRoom(holder)
-        g_Room = room
-    }
-
-    return sum
-}
-
-// Right: no call can have copied the address of the new object before the end.
-internal func byAnotherPlace(holder: *Room)->u64
-    where ends any Room.items
-{
-    let room = Memory.new!{Room}()
-    g_Room = room
-    if room.items.count == 0
-    {
-        return 0
-    }
-
-    let first = ref room.items[0]
-    let other = holder.next
-    if other
-    {
-        other.items.clear()
-    }
-
-    return deref first
-}
-
-// Right: these objects are others.
-internal func byOtherObjects(given: *Room)->u64
-    where ends given.items
-{
-    let room = Memory.new!{Room}()
-    let next = Memory.new!{Room}()
-    var mine: Room
-    g_Room = room
-    copyRoom(ref mine)
-    if room.items.count == 0
-    {
-        return 0
-    }
-
-    let first = ref room.items[0]
-    mine.items.clear()
-    next.items.clear()
-    given.items.clear()
-    return deref first
-}
-
-// Right: the call comes before the store.
-internal func beforeTheStore()->u64
+internal func byAWholeClause()->u64
+    where ends g_Box
 {
     let box = Memory.new!{Box}()
+    g_Box = box
+    box.items.add(1)
+    if box.items.count == 0
+    {
+        return 0
+    }
+
+    let first = ref box.items[0]
+    resetWhole()
+    return deref first     // swc-expected-error {{strict_err_ended_view}}
+}
+
+// The variable is a struct that shows the object.
+struct Desk
+{
+    #[Swag.View]
+    box: maybe *Box
+}
+
+tls var g_Desk: Desk
+
+func resetDesk()
+{
+    let box = g_Desk.box
+    if box
+    {
+        box.reset()
+    }
+}
+
+internal func byAField()->u64
+{
+    let box = Memory.new!{Box}()
+    g_Desk.box = box
+    box.items.add(1)
+    if box.items.count == 0
+    {
+        return 0
+    }
+
+    let first = ref box.items[0]
+    resetDesk()
+    return deref first     // swc-expected-error {{strict_err_ended_view}}
+}
+
+// Right: the function ends the list of the object of another variable.
+internal func byAnotherVariable()->u64
+{
+    let leaf = Memory.new!{Leaf}()
+    g_Leaf = leaf
+    leaf.items.add(1)
+    if leaf.items.count == 0
+    {
+        return 0
+    }
+
+    let first = ref leaf.items[0]
+    resetDesk()
+    return deref first
+}
+
+// Right: the view is made after the call.
+internal func madeAfter()->u64
+{
+    let box = Memory.new!{Box}()
+    g_Box = box
+    resetGlobal()
+    box.items.add(1)
+    return box.items.count == 0 ? 0 : deref (ref box.items[0])
+}
+
+// Right: nothing gave the object to the variable.
+internal func keptHere()->u64
+{
+    let box = Memory.new!{Box}()
+    defer Memory.delete(box)
     box.items.add(1)
     if box.items.count == 0
     {
@@ -208,7 +198,5 @@ internal func beforeTheStore()->u64
 
     let first = ref box.items[0]
     resetGlobal()
-    let result = deref first
-    g_Box = box
-    return result
+    return deref first
 }

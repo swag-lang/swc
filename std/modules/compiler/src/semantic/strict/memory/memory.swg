@@ -764,7 +764,7 @@ impl MemoryChecker
         {
             for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
             {
-                let place = placeOf(program, info, written)
+                let place = placeOfEnd(program, info, written)
                 if place.root == .Class
                 {
                     .classes.add(place)

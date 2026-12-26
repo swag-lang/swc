@@ -619,3 +619,45 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     Swag.require(buffer.count() == Expected.count)
     Swag.require(Slice.equals(buffer.toSlice()![4 until 8], Expected[8 until 12]))
 }
+
+#test
+{
+    // Bytes are replaced in place, inside a bucket and across two of them, and the cursor stays at the end.
+    var buffer: ConcatBuffer
+    buffer.granularity = 8
+    var expected: Array!{u8}
+    for value in 1_u8 to 40
+    {
+        buffer.addNative(value)
+        expected.add(value)
+    }
+
+    var buckets: u64
+    for _ in buffer
+    {
+        buckets += 1
+    }
+
+    Swag.require(buckets > 1)
+    for offset in [0_u64, 5, 30, 37]
+    {
+        let bytes: [3] u8 = [100, 101, 102]
+        buffer.overwrite(offset, bytes)
+        Slice.copy(expected[offset until offset + 3], bytes)
+        Swag.require(buffer.count() == 40)
+        Swag.require(Slice.equals(buffer.toArray().toSlice(), expected.toSlice()))
+    }
+
+    var all: Array!{u8}
+    all.resize(40)
+    buffer.overwrite(0, all.toSlice())
+    Swag.require(Slice.equals(buffer.toArray().toSlice(), all.toSlice()))
+
+    // Nothing to replace is valid, also in an empty buffer and at the end.
+    buffer.overwrite(40, [])
+    var empty: ConcatBuffer
+    empty.overwrite(0, [])
+
+    buffer.addNative(9_u8)
+    Swag.require(buffer.count() == 41 and buffer.toArray()[40] == 9)
+}

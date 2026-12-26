@@ -541,6 +541,32 @@ impl ConcatBuffer
         return Swag.makeSlice(result, count)
     }
 
+    // Replaces the bytes of the buffer that start at `offset`, which must all be written already.
+    //
+    // The cursor does not move and the buckets stay in place, so a table or a size that is only known at the end can be stored
+    // where it belongs. A range outside the written bytes panics.
+    mtd overwrite(offset: u64, bytes: [..] const u8)
+    {
+        let total = .count()
+        Swag.assert(offset <= total and bytes.count <= total - offset, "the bytes to replace are not all written")
+
+        var written: u64
+        var bucket = .firstBucket
+        while bucket and written < bytes.count
+        {
+            // `written` moves forward only once the bucket of the first byte is found.
+            let at = offset + written - bucket.countBefore
+            if at < bucket.count
+            {
+                let count = Math.min(bucket.count - at, bytes.count - written)
+                Slice.copy(Swag.makeSlice(unwrap bucket.data, bucket.count)[at until at + count], bytes[written until written + count])
+                written += count
+            }
+
+            bucket = bucket.next
+        }
+    }
+
     // Advances the cursor by `num` bytes, growing the buffer when needed.
     mtd advance(num: u64)
     {

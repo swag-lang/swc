@@ -153,7 +153,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   A number read from a union is no view, whatever another case has at its place (`memory.union_element.swg`).
 - Evidence: `ends .target.buffer` says nothing of the other fields of the object, and its body cannot know whether they show the
   same bytes. Who puts the two views in the object answers for it: the caller of the method when it has the object, and else the
-  function that gives the object to somebody (`memory/share.swg`, `memory.shared_fields.swg`).
+  function that gives the object to somebody (`memory/share.swg`, `memory.shared_fields.swg`). A call that takes the object by `#move`, keeps it
+  or returns it is such a somebody (`memory.shared_given.swg`): until 2026-12-26, `Own.create` or a function that returns what it receives lost
+  the two views. This gives no new error in `core`, `swagvault` and the compiler.
 - Refused though right: a union that owns something and gets another case (`tests/strict/open/memory.union_owner.swg`).
 - Evidence: a variable that has the address of another variable when a call ends the content of a list keeps a good address, though it can have
   an address of the list at another time (`memory.address_replaced.swg`). This changes no error of `core`, `swagvault` and `gui`.

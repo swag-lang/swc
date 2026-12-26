@@ -258,6 +258,7 @@ struct MemoryChecker
     chain:        Array!{u32}           // Regions that have the one under judgment as a part, itself first
     selfStores:   Array!{SelfStore}     // Of all the functions of the source
     laterObjects: Array!{u32}           // Object of each end that a method can do later
+    laterGiven: RegionVisits     // Regions of the variables that a call takes, or copies in what it keeps or returns
     heldTypes:    Array!{TypeId}        // Types of the objects that a region stands for
     shownBy:      Array!{u64}           // Fields of an object that show the region under judgment
     selfKnown:    MarkTable             // Stores that were looked at for them

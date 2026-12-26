@@ -8,6 +8,7 @@
 // @MODIFIED: Ported and modified for Swag.
 // @NOTICE: /THIRDPARTY.md#libspng
 
+#global #[Swag.StrictSafety]
 #global namespace Png
 
 using Core, Core.Errors
@@ -34,23 +35,25 @@ func expand4Half(value, table: Math.Simd.U8x16, multiplier: u8)->Math.Simd.U8x16
     return cast #bit(Math.Simd.U8x16, (cast #bit(Math.Simd.U16x8, nibbles) * cast(u16, multiplier)))
 }
 
-func defilterUpRow(source, previous: [*] const u8, destination: [*] u8, count: u64)
+func defilterUpRow(source, previous: [..] const u8, destination: [..] u8)
 {
-    const VectorBytes = #sizeof(Math.Simd.U8x16)
-    const WideBytes   = #sizeof(Math.Simd.U8x32)
-    const BatchBytes  = 2 * WideBytes
+    using Math.Simd
+    let count  = source.count
     var offset = 0_u64
-    while count - offset >= BatchBytes
+    while count - offset >= 64
     {
-        Math.Simd.store(destination + offset, Math.Simd.loadWide(source + offset) + Math.Simd.loadWide(previous + offset))
-        Math.Simd.store(destination + offset + WideBytes, Math.Simd.loadWide(source + offset + WideBytes) + Math.Simd.loadWide(previous + offset + WideBytes))
-        offset += BatchBytes
+        let input  = source[offset until offset + 64]
+        let above  = previous[offset until offset + 64]
+        let output = destination[offset until offset + 64]
+        Slice.storeAt(output, 0, Slice.loadAt!{U8x32}(input, 0) + Slice.loadAt!{U8x32}(above, 0))
+        Slice.storeAt(output, 32, Slice.loadAt!{U8x32}(input, 32) + Slice.loadAt!{U8x32}(above, 32))
+        offset += 64
     }
 
-    while count - offset >= VectorBytes
+    while count - offset >= 16
     {
-        Math.Simd.store(destination + offset, Math.Simd.load(source + offset) + Math.Simd.load(previous + offset))
-        offset += VectorBytes
+        Slice.storeAt(destination, offset, Slice.loadAt!{U8x16}(source, offset) + Slice.loadAt!{U8x16}(previous, offset))
+        offset += 16
     }
 
     while offset < count
@@ -60,45 +63,47 @@ func defilterUpRow(source, previous: [*] const u8, destination: [*] u8, count: u
     }
 }
 
-func expand4Row(source: [*] const u8, destination: [*] u8, sampleCount: u64, multiplier: u8)
+// Writes one byte for each four-bit sample, until `destination` is full. The source can be the end of the destination.
+func expand4Row(source: [..] const u8, destination: [..] u8, multiplier: u8)
 {
-    var src       = source
-    var dst       = destination
-    var remaining = sampleCount
-    while remaining >= 32
+    let count = destination.count
+    var at    = 0_u64
+    var x     = 0_u64
+    while count - x >= 32
     {
-        let value = Math.Simd.load(src)
-        Math.Simd.store(dst, expand4Half(value, Expand4LowBytes, multiplier))
-        Math.Simd.store(dst + 16, expand4Half(value, Expand4HighBytes, multiplier))
-        src       += 16
-        dst       += 32
-        remaining -= 32
+        let value  = Slice.loadAt!{Math.Simd.U8x16}(source, at)
+        let output = destination[x until x + 32]
+        Slice.storeAt(output, 0, expand4Half(value, Expand4LowBytes, multiplier))
+        Slice.storeAt(output, 16, expand4Half(value, Expand4HighBytes, multiplier))
+        at += 16
+        x  += 32
     }
 
-    while remaining >= 2
+    while count - x >= 2
     {
-        let value = src[0]
-        dst[0]    = cast(u8, (value >> 4)) * multiplier
-        dst[1]    = cast(u8, (value & 15)) * multiplier
-        src       += 1
-        dst       += 2
-        remaining -= 2
+        let value  = source[at]
+        let output = destination[x until x + 2]
+        output[0] = cast(u8, (value >> 4)) * multiplier
+        output[1] = cast(u8, (value & 15)) * multiplier
+        at        += 1
+        x         += 2
     }
 
-    if remaining
+    if x < count
     {
-        dst[0] = cast(u8, (src[0] >> 4)) * multiplier
+        destination[x] = cast(u8, (source[at] >> 4)) * multiplier
     }
 }
 
-func expand1Row(source: [*] const u8, destination: [*] u8, sampleCount: u64, multiplier: u8)
+// Writes one byte for each one-bit sample, until `destination` is full. The source can be the end of the destination.
+func expand1Row(source: [..] const u8, destination: [..] u8, multiplier: u8)
 {
-    var src       = source
-    var dst       = destination
-    var remaining = sampleCount
-    while remaining >= 16
+    let count = destination.count
+    var at    = 0_u64
+    var x     = 0_u64
+    while count - x >= 16
     {
-        let packed     = cast(u16, src[0]) | (cast(u16, src[1]) << 8)
+        let packed     = Math.readLittleEndian!{u16}(source, at)
         let duplicated = Math.Simd.shuffle(cast #bit(Math.Simd.U8x16, Math.Simd.splat(packed)), Expand1Bytes)
         var expanded   = (duplicated & Expand1Bits) == Expand1Bits
         if multiplier == 1
@@ -106,49 +111,35 @@ func expand1Row(source: [*] const u8, destination: [*] u8, sampleCount: u64, mul
             expanded &= Math.Simd.splat(1_u8)
         }
 
-        Math.Simd.store(dst, expanded)
-        src       += 2
-        dst       += 16
-        remaining -= 16
+        Slice.storeAt(destination, x, expanded)
+        at += 2
+        x  += 16
     }
 
-    while remaining >= 8
+    while x < count
     {
-        let value = src[0]
-        dst[0]    = cast(u8, (value >> 7)) * multiplier
-        dst[1]    = cast(u8, ((value >> 6) & 1)) * multiplier
-        dst[2]    = cast(u8, ((value >> 5) & 1)) * multiplier
-        dst[3]    = cast(u8, ((value >> 4) & 1)) * multiplier
-        dst[4]    = cast(u8, ((value >> 3) & 1)) * multiplier
-        dst[5]    = cast(u8, ((value >> 2) & 1)) * multiplier
-        dst[6]    = cast(u8, ((value >> 1) & 1)) * multiplier
-        dst[7]    = cast(u8, (value & 1)) * multiplier
-        src       += 1
-        dst       += 8
-        remaining -= 8
-    }
-
-    if remaining
-    {
-        let value = src[0]
-        for i in remaining
+        // Read the byte first: the samples can be written over it.
+        let value  = source[at]
+        let output = destination[x until Math.min(count, x + 8)]
+        for i in output.count
         {
-            dst[i] = cast(u8, ((value >> (7 - i)) & 1)) * multiplier
+            output[i] = cast(u8, ((value >> cast(u32, 7 - i)) & 1)) * multiplier
         }
+
+        at += 1
+        x  += 8
     }
 }
 
-func expand2Row(source: [*] const u8, destination: [*] u8, sampleCount: u64, multiplier: u8)
+// Writes one byte for each two-bit sample, until `destination` is full. The source can be the end of the destination.
+func expand2Row(source: [..] const u8, destination: [..] u8, multiplier: u8)
 {
-    var src       = source
-    var dst       = destination
-    var remaining = sampleCount
-    while remaining >= 16
+    let count = destination.count
+    var at    = 0_u64
+    var x     = 0_u64
+    while count - x >= 16
     {
-        let packed = cast(u32, src[0]) |
-                     (cast(u32, src[1]) << 8) |
-                     (cast(u32, src[2]) << 16) |
-                     (cast(u32, src[3]) << 24)
+        let packed   = Math.readLittleEndian!{u32}(source, at)
         let bytes    = cast #bit(Math.Simd.U8x16, Math.Simd.splat(packed))
         let words    = cast #bit(Math.Simd.U32x4, Math.Simd.shuffle(bytes, Expand2Bytes))
         var expanded = ((words >> 6) & 0x0000_0003_u32) |
@@ -160,31 +151,23 @@ func expand2Row(source: [*] const u8, destination: [*] u8, sampleCount: u64, mul
             expanded *= cast(u32, multiplier)
         }
 
-        Math.Simd.store(dst, cast #bit(Math.Simd.U8x16, expanded))
-        src       += 4
-        dst       += 16
-        remaining -= 16
+        Slice.storeAt(destination, x, expanded)
+        at += 4
+        x  += 16
     }
 
-    while remaining >= 4
+    while x < count
     {
-        let value = src[0]
-        dst[0]    = cast(u8, (value >> 6)) * multiplier
-        dst[1]    = cast(u8, ((value >> 4) & 3)) * multiplier
-        dst[2]    = cast(u8, ((value >> 2) & 3)) * multiplier
-        dst[3]    = cast(u8, (value & 3)) * multiplier
-        src       += 1
-        dst       += 4
-        remaining -= 4
-    }
-
-    if remaining
-    {
-        let value = src[0]
-        for i in remaining
+        // Read the byte first: the samples can be written over it.
+        let value  = source[at]
+        let output = destination[x until Math.min(count, x + 4)]
+        for i in output.count
         {
-            dst[i] = cast(u8, ((value >> (6 - 2 * i)) & 3)) * multiplier
+            output[i] = cast(u8, ((value >> cast(u32, 6 - 2 * i)) & 3)) * multiplier
         }
+
+        at += 1
+        x  += 4
     }
 }
 
@@ -212,9 +195,9 @@ func filterPaeth(left, up, upLeft: u8)->u8
 
 // Widens the low half of one in-bounds vector, one lane per pixel byte.
 #[Swag.Inline]
-func loadPixelLanes(source: [*] const u8)->Math.Simd.S16x8
+func loadPixelLanes(source: [..] const u8, offset: u64)->Math.Simd.S16x8
 {
-    return cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(Math.Simd.load(source)))
+    return cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(Slice.loadAt!{Math.Simd.U8x16}(source, offset)))
 }
 
 // Adds two lane-per-byte pixels the way PNG reconstruction does, modulo 256.
@@ -253,18 +236,19 @@ func paethPredict(left, up, upLeft: Math.Simd.S16x8)->Math.Simd.S16x8
 //
 // A step writes eight bytes whatever the pixel is wide: the bytes past the current pixel are
 // rewritten by the following step, and the scalar tail rewrites the last of them.
-func defilterAverageRow(source, previous: [*] const u8, destination: [*] u8, count, bytesPerPixel: u64)
+func defilterAverageRow(source, previous: [..] const u8, destination: [..] u8, bytesPerPixel: u64)
 {
+    let count  = source.count
     var offset = 0_u64
     scope
     {
         var left = Math.Simd.splat(0_s16)
         while offset + 16 <= count
         {
-            let up        = loadPixelLanes(previous + offset)
-            let delta     = loadPixelLanes(source + offset)
+            let up        = loadPixelLanes(previous, offset)
+            let delta     = loadPixelLanes(source, offset)
             let recovered = addPixelLanes(delta, (left + up) >> 1)
-            Math.Simd.storeLow8(destination + offset, Math.Simd.packUnsigned(recovered, recovered))
+            Slice.storeAt(destination, offset, cast #bit(Math.Simd.U64x2, Math.Simd.packUnsigned(recovered, recovered))[0])
             left   = recovered
             offset += bytesPerPixel
         }
@@ -283,8 +267,9 @@ func defilterAverageRow(source, previous: [*] const u8, destination: [*] u8, cou
 //
 // Same shape as [[Png.defilterAverageRow]], and for the same reason: the predictor of a byte
 // needs the byte one pixel to its left, which the scalar form has only just stored.
-func defilterPaethRow(source, previous: [*] const u8, destination: [*] u8, count, bytesPerPixel: u64)
+func defilterPaethRow(source, previous: [..] const u8, destination: [..] u8, bytesPerPixel: u64)
 {
+    let count  = source.count
     var offset = 0_u64
     scope
     {
@@ -292,10 +277,10 @@ func defilterPaethRow(source, previous: [*] const u8, destination: [*] u8, count
         var upLeft = Math.Simd.splat(0_s16)
         while offset + 16 <= count
         {
-            let up        = loadPixelLanes(previous + offset)
-            let delta     = loadPixelLanes(source + offset)
+            let up        = loadPixelLanes(previous, offset)
+            let delta     = loadPixelLanes(source, offset)
             let recovered = addPixelLanes(delta, paethPredict(left, up, upLeft))
-            Math.Simd.storeLow8(destination + offset, Math.Simd.packUnsigned(recovered, recovered))
+            Slice.storeAt(destination, offset, cast #bit(Math.Simd.U64x2, Math.Simd.packUnsigned(recovered, recovered))[0])
             left   = recovered
             upLeft = up
             offset += bytesPerPixel
@@ -312,13 +297,14 @@ func defilterPaethRow(source, previous: [*] const u8, destination: [*] u8, count
     }
 }
 
-func isZeroScanline(source: [*] const u8, count: u64)->bool
+func isZeroScanline(source: [..] const u8)->bool
 {
+    let count  = source.count
     let zero   = Math.Simd.splat(0_u8)
     var offset = 0_u64
     while count - offset >= 16
     {
-        if Math.Simd.anyTrue(Math.Simd.load(source + offset) != zero)
+        if Math.Simd.anyTrue(Slice.loadAt!{Math.Simd.U8x16}(source, offset) != zero)
         {
             return false
         }
@@ -359,46 +345,49 @@ func paethPredictBytes(left, up, upLeft: Math.Simd.U8x16)->Math.Simd.U8x16
 
 // Paeth-filter two rows along a diagonal. The second row trails one pixel
 // behind the first, making both rows' left, above, and upper-left pixels available.
-func defilterPaethPair(firstSource, secondSource, previous: [*] const u8, first, second: [*] u8, count, bytesPerPixel: u64)
+func defilterPaethPair(firstSource, secondSource, previous: [..] const u8, first, second: [..] u8, bytesPerPixel: u64)
 {
     using Core, Math.Simd
+    let count = firstSource.count
 
     // The first pixel's predictor is Up. For pixels narrower than four
     // bytes, the next pixel or scalar tail replaces the provisional bytes.
-    let initialSource = cast #bit(U8x16, interleaveLow(splat(cast([*] const u32, firstSource)[0]), splat(0_u32)))
-    let initialUp     = cast #bit(U8x16, interleaveLow(splat(cast([*] const u32, previous)[0]), splat(0_u32)))
+    let initialSource = cast #bit(U8x16, interleaveLow(splat(Slice.loadAt!{u32}(firstSource, 0)), splat(0_u32)))
+    let initialUp     = cast #bit(U8x16, interleaveLow(splat(Slice.loadAt!{u32}(previous, 0)), splat(0_u32)))
     var packed        = cast #bit(U32x4, (initialSource + initialUp))
-    cast([*] u32, first)[0] = packed[0]
+    Slice.storeAt(first, 0, packed[0])
+
     var left   = cast #bit(U8x16, packed)
     var upLeft = initialUp
-
     var offset = bytesPerPixel
     while offset + 4 <= count
     {
-        let above  = splat(cast([*] const u32, (previous + offset))[0])
+        let behind = offset - bytesPerPixel
+        let above  = splat(Slice.loadAt!{u32}(previous, offset))
         let up     = cast #bit(U8x16, interleaveLow(above, packed))
-        let top    = splat(cast([*] const u32, (firstSource + offset))[0])
-        let bottom = splat(cast([*] const u32, (secondSource + offset - bytesPerPixel))[0])
+        let top    = splat(Slice.loadAt!{u32}(firstSource, offset))
+        let bottom = splat(Slice.loadAt!{u32}(secondSource, behind))
         let delta  = cast #bit(U8x16, interleaveLow(top, bottom))
-
         left   = delta + paethPredictBytes(left, up, upLeft)
         upLeft = up
         packed = cast #bit(U32x4, left)
-        cast([*] u32, (first + offset))[0] = packed[0]
-        cast([*] u32, (second + offset - bytesPerPixel))[0] = packed[1]
+        Slice.storeAt(first, offset, packed[0])
+        Slice.storeAt(second, behind, packed[1])
         offset += bytesPerPixel
     }
 
-    for i in offset until count
-    {
-        let prediction = filterPaeth(first[i - bytesPerPixel], previous[i], previous[i - bytesPerPixel])
-        first[i] = cast #bit(u8, (firstSource[i] + #wrap prediction))
-    }
+    defilterPaethSpan(firstSource, previous, first, offset, count, bytesPerPixel)
+    defilterPaethSpan(secondSource, first, second, offset - bytesPerPixel, count, bytesPerPixel)
+}
 
-    for i in offset - bytesPerPixel until count
+// Restores the bytes of a row from `begin` until `end`, one at a time. The bytes before them are restored already.
+func defilterPaethSpan(source, previous: [..] const u8, destination: [..] u8, begin, end, bytesPerPixel: u64)
+{
+    for index in begin until end
     {
-        let prediction = filterPaeth(second[i - bytesPerPixel], first[i], first[i - bytesPerPixel])
-        second[i] = cast #bit(u8, (secondSource[i] + #wrap prediction))
+        let left   = index >= bytesPerPixel ? destination[index - bytesPerPixel] : 0_u8
+        let upLeft = index >= bytesPerPixel ? previous[index - bytesPerPixel] : 0_u8
+        destination[index] = cast #bit(u8, (source[index] + #wrap filterPaeth(left, previous[index], upLeft)))
     }
 }
 
@@ -413,102 +402,81 @@ func packPaethPixels(p0, p1, p2, p3: u32)->Math.Simd.U32x4
 }
 
 #[Swag.Inline]
-func startingPaethPixel(source: [*] const u8, pixelBytes: u64)->u32
+func startingPaethPixel(source: [..] const u8, pixel, pixelBytes: u64)->u32
 {
     var sample = 0_u32
-    Memory.copy(ref sample, source, pixelBytes)
-    return sample
+    for i in pixelBytes
+    {
+        sample |= cast(u32, source[pixel * pixelBytes + i]) << cast(u32, 8 * i)
+    }
+
+    return Math.littleEndianToNative(sample)
 }
 
 // Four rows share the predictor while trailing their preceding row by one pixel.
 // Resolve the starting ramp and the right edge one row at a time.
-func defilterPaethFourRows(input, previous: [*] const u8, output: [*] u8, count: u64, rowStep: s64, pixelBytes: u64)
+//
+// `input` holds the four encoded rows without the filter byte of the first one.
+func defilterPaethFourRows(input, previous: [..] const u8, first, second, third, fourth: [..] u8, pixelBytes: u64)
 {
     using Core, Math.Simd
-    let inputStep = count + 1
-    let second    = output + rowStep
-    let third     = second + rowStep
-    let fourth    = third + rowStep
+    let count   = first.count
+    let source0 = input[0 until count]
+    let source1 = input[count + 1 until 2 * count + 1]
+    let source2 = input[2 * count + 2 until 3 * count + 2]
+    let source3 = input[3 * count + 3 until 4 * count + 3]
+    defilterPaethSpan(source0, previous, first, 0, 3 * pixelBytes, pixelBytes)
+    defilterPaethSpan(source1, first, second, 0, 2 * pixelBytes, pixelBytes)
+    defilterPaethSpan(source2, second, third, 0, pixelBytes, pixelBytes)
 
-    for row in 3
-    {
-        let source = input + row * inputStep
-        let dest   = output + cast(s64, row) * rowStep
-        let above  = row ? cast([*] const u8, dest - rowStep) : previous
-        for offset in (3 - row) * pixelBytes
-        {
-            let left = offset >= pixelBytes ? dest[offset - pixelBytes] : 0_u8
-            let diag = offset >= pixelBytes ? above[offset - pixelBytes] : 0_u8
-            dest[offset] = cast #bit(u8, (source[offset] + #wrap filterPaeth(left, above[offset], diag)))
-        }
-    }
-
-    #[Swag.Mixin]
-    func word(source: [*] const u8)->u32
-    {
-        return cast([*] const u32, source)[0]
-    }
-
-    var left   = packPaethPixels(startingPaethPixel(output + 2 * pixelBytes, pixelBytes), startingPaethPixel(second + pixelBytes, pixelBytes), startingPaethPixel(third, pixelBytes), 0)
-    var upLeft = packPaethPixels(startingPaethPixel(previous + 2 * pixelBytes, pixelBytes), startingPaethPixel(output + pixelBytes, pixelBytes), startingPaethPixel(second, pixelBytes), 0)
+    var left   = packPaethPixels(startingPaethPixel(first, 2, pixelBytes), startingPaethPixel(second, 1, pixelBytes), startingPaethPixel(third, 0, pixelBytes), 0)
+    var upLeft = packPaethPixels(startingPaethPixel(previous, 2, pixelBytes), startingPaethPixel(first, 1, pixelBytes), startingPaethPixel(second, 0, pixelBytes), 0)
     var offset = 3 * pixelBytes
     while offset + 4 <= count
     {
-        let above = align(splat(word(previous + offset)), left, 12)
-        let delta = packPaethPixels(word(input + offset),
-                                    word(input + inputStep + offset - pixelBytes),
-                                    word(input + 2 * inputStep + offset - 2 * pixelBytes),
-                                    word(input + 3 * inputStep + offset - 3 * pixelBytes))
+        let at1   = offset - pixelBytes
+        let at2   = at1 - pixelBytes
+        let at3   = at2 - pixelBytes
+        let above = align(splat(Slice.loadAt!{u32}(previous, offset)), left, 12)
+        let delta = packPaethPixels(Slice.loadAt!{u32}(source0, offset),
+                                    Slice.loadAt!{u32}(source1, at1),
+                                    Slice.loadAt!{u32}(source2, at2),
+                                    Slice.loadAt!{u32}(source3, at3))
         let predictor = paethPredictBytes(cast #bit(U8x16, left), cast #bit(U8x16, above), cast #bit(U8x16, upLeft))
         left   = cast #bit(U32x4, (cast #bit(U8x16, delta) + predictor))
         upLeft = above
-
-        cast([*] u32, output + offset)[0] = left[0]
-        cast([*] u32, second + offset - pixelBytes)[0]     = left[1]
-        cast([*] u32, third + offset - 2 * pixelBytes)[0]  = left[2]
-        cast([*] u32, fourth + offset - 3 * pixelBytes)[0] = left[3]
+        Slice.storeAt(first, offset, left[0])
+        Slice.storeAt(second, at1, left[1])
+        Slice.storeAt(third, at2, left[2])
+        Slice.storeAt(fourth, at3, left[3])
         offset += pixelBytes
     }
 
-    for row in 4
-    {
-        let source = input + row * inputStep
-        let dest   = output + cast(s64, row) * rowStep
-        let above  = row ? cast([*] const u8, dest - rowStep) : previous
-        for index in offset - row * pixelBytes until count
-        {
-            let leftPixel = index >= pixelBytes ? dest[index - pixelBytes] : 0_u8
-            let diagonal  = index >= pixelBytes ? above[index - pixelBytes] : 0_u8
-            dest[index] = cast #bit(u8, (source[index] + #wrap filterPaeth(leftPixel, above[index], diagonal)))
-        }
-    }
+    defilterPaethSpan(source0, previous, first, offset, count, pixelBytes)
+    defilterPaethSpan(source1, first, second, offset - pixelBytes, count, pixelBytes)
+    defilterPaethSpan(source2, second, third, offset - 2 * pixelBytes, count, pixelBytes)
+    defilterPaethSpan(source3, third, fourth, offset - 3 * pixelBytes, count, pixelBytes)
 }
 
-func scatterAdam7Row!{PIXEL_BYTES: u64}(source: [*] const u8, target: [*] u8, width: u32, targetStep: u64)
+func scatterAdam7Row!{PIXEL_BYTES: u64}(source: [..] const u8, target: [..] u8, width: u32, targetStep: u64)
 {
-    var src       = source
-    var dst       = target
-    var remaining = width
-    #static if PIXEL_BYTES == 1
+    for pixel in cast(u64, width)
     {
-        const BatchPixels = 4_u32
-        while remaining >= BatchPixels
+        let input  = source[pixel * PIXEL_BYTES until pixel * PIXEL_BYTES + PIXEL_BYTES]
+        let output = target[pixel * targetStep until pixel * targetStep + PIXEL_BYTES]
+        #static if PIXEL_BYTES == 1
         {
-            dst[0]              = src[0]
-            dst[targetStep]     = src[1]
-            dst[2 * targetStep] = src[2]
-            dst[3 * targetStep] = src[3]
-            src                 += BatchPixels
-            dst                 += BatchPixels * targetStep
-            remaining           -= BatchPixels
+            output[0] = input[0]
         }
-    }
-
-    for remaining
-    {
-        Memory.copy(dst, src, PIXEL_BYTES)
-        src += PIXEL_BYTES
-        dst += targetStep
+        else if PIXEL_BYTES == 3
+        {
+            Slice.storeAt(output, 0, Slice.loadAt!{u16}(input, 0))
+            output[2] = input[2]
+        }
+        else
+        {
+            Slice.copy(output, input)
+        }
     }
 }
 
@@ -538,102 +506,113 @@ public func restorePredictorRows(input: [..] const u8, output: [..] u8, rowBytes
         return true
     }
 
-    return defilterRowsInto(count, input.buffer, output.buffer, rowBytes, cast(s64, rowBytes), pixelBytes)
+    return defilterRowsInto(input, output, {0, cast(s64, rowBytes)}, count, rowBytes, pixelBytes)
 }
 
-private func defilterRowsInto(height: u64, input: [*] const u8, output: [*] u8, rowBytes: u64, rowStep: s64, filterOffset: u64, previous: maybe [*] const u8 = null)->bool
+// Where the rows of a picture go in a buffer. The step is negative when the first row is the last one of the buffer.
+struct RowPlace
 {
-    var src  = input
-    var dest = output
+    first: u64
+    step:  s64
+}
 
-    var zeroRow: Array!{u8}
-    var up:      [*] const u8
-    if let above = previous
+impl RowPlace
+{
+    // Returns the offset of a row.
+    #[Swag.Inline]
+    mtd const at(row: u64)->u64 => cast(u64, cast(s64, .first) + cast(s64, row) * .step)
+}
+
+// Restores the rows of `input` at their places in `output`.
+//
+// `previous` is the row above the first one, which has only zeros when it is empty.
+private func defilterRowsInto(input: [..] const u8, output: [..] u8, place: RowPlace, height, rowBytes, filterOffset: u64, previous: [..] const u8 = [])->bool
+{
+    // The first row of a picture has only zeros above it.
+    if not previous.count
     {
-        up = above
-    }
-    else
-    {
-        // The first row of each pass sees all-zero bytes above it.
-        zeroRow.resize(rowBytes)
-        up = zeroRow.storage()
+        var zeros: Array!{u8}
+        zeros.resize(rowBytes)
+        return defilterRowsInto(input, output, place, height, rowBytes, filterOffset, zeros.toSlice())
     }
 
+    var up        = previous[until rowBytes]
+    let stride    = rowBytes + 1
     let pairPaeth = rowBytes >= 16 and filterOffset <= 4
     var row       = 0_u64
     while row < height
     {
-        let filter = src[0]
-        src += 1
+        let at     = row * stride
+        let filter = input[at]
+        let source = input[at + 1 until at + stride]
+        let first  = place.at(row)
+        let target = output[first until first + rowBytes]
 
         // With zero residuals, the first pixel equals Up, and each
         // following pixel has Left equal to UpLeft, so Paeth selects Up.
-        let copyPaeth = filter == 4 and isZeroScanline(src, rowBytes)
-        if filter == 4 and not copyPaeth and pairPaeth and row + 1 < height and src[rowBytes] == 4
+        let copyPaeth = filter == 4 and isZeroScanline(source)
+        if filter == 4 and not copyPaeth and pairPaeth and row + 1 < height and input[at + stride] == 4
         {
-            let stride = rowBytes + 1
-            let zero   = Math.Simd.splat(0_u8)
+            let secondPlace = place.at(row + 1)
+            let second      = output[secondPlace until secondPlace + rowBytes]
+            let zero        = Math.Simd.splat(0_u8)
 
             // Keep zero rows on the cheaper copy path when a batch starts
             // with no residuals in any of its following rows.
             if rowBytes >= 24 and
                row + 3 < height and
-               src[2 * stride - 1] == 4 and
-               src[3 * stride - 1] == 4 and
-               Math.Simd.anyTrue(Math.Simd.load(src + stride) != zero) and
-               Math.Simd.anyTrue(Math.Simd.load(src + 2 * stride) != zero) and
-               Math.Simd.anyTrue(Math.Simd.load(src + 3 * stride) != zero)
+               input[at + 2 * stride] == 4 and
+               input[at + 3 * stride] == 4 and
+               Math.Simd.anyTrue(Slice.loadAt!{Math.Simd.U8x16}(input, at + stride + 1) != zero) and
+               Math.Simd.anyTrue(Slice.loadAt!{Math.Simd.U8x16}(input, at + 2 * stride + 1) != zero) and
+               Math.Simd.anyTrue(Slice.loadAt!{Math.Simd.U8x16}(input, at + 3 * stride + 1) != zero)
             {
-                defilterPaethFourRows(src, up, dest, rowBytes, rowStep, filterOffset)
-                src += 4 * rowBytes + 3
-                let last = dest + 3 * rowStep
-                up   = last
-                dest = last + rowStep
-                row  += 4
+                let thirdPlace  = place.at(row + 2)
+                let fourthPlace = place.at(row + 3)
+                let third       = output[thirdPlace until thirdPlace + rowBytes]
+                let fourth      = output[fourthPlace until fourthPlace + rowBytes]
+                defilterPaethFourRows(input[at + 1 until at + 4 * stride], up, target, second, third, fourth, filterOffset)
+                up  = fourth
+                row += 4
                 continue
             }
 
-            let next = dest + rowStep
-            defilterPaethPair(src, src + rowBytes + 1, up, dest, next, rowBytes, filterOffset)
-            src  += 2 * rowBytes + 1
-            up   = next
-            dest = next + rowStep
-            row  += 2
+            defilterPaethPair(source, input[at + stride + 1 until at + 2 * stride], up, target, second, filterOffset)
+            up  = second
+            row += 2
             continue
         }
 
         switch filter
         {
         case 0:
-            Memory.copy(dest, src, rowBytes)
+            Slice.copy(target, source)
 
         case 1:
-            PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(src, rowBytes), Swag.makeSlice(dest, rowBytes), filterOffset)
+            PackedPixel.restoreHorizontalDeltas(source, target, filterOffset)
 
         case 2:
-            defilterUpRow(src, up, dest, rowBytes)
+            defilterUpRow(source, up, target)
 
         case 3:
-            defilterAverageRow(src, up, dest, rowBytes, filterOffset)
+            defilterAverageRow(source, up, target, filterOffset)
 
         case 4:
             if copyPaeth
             {
-                Memory.copy(dest, up, rowBytes)
+                Slice.copy(target, up)
             }
             else
             {
-                defilterPaethRow(src, up, dest, rowBytes, filterOffset)
+                defilterPaethRow(source, up, target, filterOffset)
             }
 
         default:
             return false
         }
 
-        src  += rowBytes
-        up   = dest
-        dest += rowStep
-        row  += 1
+        up  = target
+        row += 1
     }
 
     return true
@@ -641,45 +620,22 @@ private func defilterRowsInto(height: u64, input: [*] const u8, output: [*] u8, 
 
 impl Decoder
 {
-    mtd expand8(width, height: u32, output: [*] u8, rowStep: s64)
+    // Expands packed rows in place: each one is at the end of the place of its samples.
+    mtd expand8(width, height: u32, output: [..] u8, place: RowPlace)
     {
-        let rowStrideIn  = .getStrideIn(width)
         let rowStrideOut = cast(u64, .inChannels) * width
-
-        var orgDest   = output
-        let srcOffset = rowStrideOut - rowStrideIn
-
-        // 1 bit => 8 bits
-        if .header.bitDepth == 1
+        let srcOffset    = rowStrideOut - .getStrideIn(width)
+        let isPalette    = .paletteCount != 0
+        for y in cast(u64, height)
         {
-            let mul = .paletteCount ? 1 : 255
-            for height
+            let start = place.at(y)
+            let row   = output[start until start + rowStrideOut]
+            switch .header.bitDepth
             {
-                let dest = orgDest
-                orgDest += rowStep
-                expand1Row(dest + srcOffset, dest, rowStrideOut, cast(u8, mul))
-            }
-        }
-        // 2 bits => 8 bits
-        else if .header.bitDepth == 2
-        {
-            let mul = .paletteCount ? 1 : 85
-            for height
-            {
-                let dest = orgDest
-                orgDest += rowStep
-                expand2Row(dest + srcOffset, dest, rowStrideOut, cast(u8, mul))
-            }
-        }
-        // 4 bits => 8 bits
-        else if .header.bitDepth == 4
-        {
-            let mul = .paletteCount ? 1 : 17
-            for height
-            {
-                let dest = orgDest
-                orgDest += rowStep
-                expand4Row(dest + srcOffset, dest, rowStrideOut, cast(u8, mul))
+            case 1:  expand1Row(row[srcOffset to], row, isPalette ? 1 : 255)
+            case 2:  expand2Row(row[srcOffset to], row, isPalette ? 1 : 85)
+            case 4:  expand4Row(row[srcOffset to], row, isPalette ? 1 : 17)
+            default: break
             }
         }
     }
@@ -696,34 +652,39 @@ impl Decoder
 
     mtd getStrideOut(width: u32)->u64 => cast(u64, .inChannels) * width * (.header.bitDepth == 16 ? 2 : 1)
 
-    mtd defilterRows(height: u32, input, output: [*] u8, rowBytes: u64, rowStep: s64, previous: maybe [*] const u8 = null)->bool
+    mtd defilterRows(input: [..] const u8, output: [..] u8, place: RowPlace, height: u32, rowBytes: u64, previous: [..] const u8 = [])->bool
     {
         // Packed samples still reference the previous byte of the row.
         let pixelBytes = .header.bitDepth < 8 ? 1_u64 : cast(u64, .inChannels) * (.header.bitDepth / 8)
-        return defilterRowsInto(height, input, output, rowBytes, rowStep, pixelBytes, previous)
+        return defilterRowsInto(input, output, place, height, rowBytes, pixelBytes, previous)
     }
 
-    mtd defilter(width, height: u32, input, firstRow: [*] u8, rowStep: s64)->bool
+    mtd defilter(input: [..] const u8, output: [..] u8, place: RowPlace, width, height: u32)->bool
     {
         let packedBytes = .getStrideIn(width)
         let offset      = .getStrideOut(width) - packedBytes
-        if not .defilterRows(height, input, firstRow + offset, packedBytes, rowStep)
+        if not .defilterRows(input, output, {place.first + offset, place.step}, height, packedBytes)
         {
             return false
         }
 
         if .header.bitDepth < 8
         {
-            .expand8(width, height, firstRow, rowStep)
+            .expand8(width, height, output, place)
         }
 
         return true
     }
 
-    mtd adam7(dstPixels: [*] u8)->bool
+    mtd adam7(pixels: [..] u8)->bool
     {
-        var tmpArr: Array!{u8}
-        var input      = .dcmpBuf.storage()
+        // Keep only a small span of rows for strided passes. Save the last
+        // packed row before expansion so the next batch has the right predictor.
+        const BatchRows = 32_u32
+        var batch: Array!{u8}
+        var prior: Array!{u8}
+        let input      = .dcmpBuf.toSlice()
+        var at         = 0_u64
         let rowStride  = .getStrideOut(.header.width)
         let pixelBytes = cast(u64, .inChannels) * (.header.bitDepth == 16 ? 2 : 1)
         for p in 7
@@ -743,59 +704,55 @@ impl Decoder
                 // The last pass owns whole rows and can reconstruct them in place.
                 let firstRow = cast(u64, (.header.height - Adam7OrigY[p] - 1)) * rowStride
                 let rowStep  = -cast(s64, rowStride) * Adam7SpacingY[p]
-                return .defilter(passWidth, passHeight, input, dstPixels + firstRow, rowStep)
+                return .defilter(input[at to], pixels, {firstRow, rowStep}, passWidth, passHeight)
             }
 
-            // Keep only a small span of rows for strided passes. Save the last
-            // packed row before expansion so the next batch has the right predictor.
-            const BatchRows = 32_u32
             let packedBytes = .getStrideIn(passWidth)
             let frontBytes  = rowBytes - packedBytes
             let targetStep  = cast(u64, Adam7SpacingX[p]) * pixelBytes
             let targetStart = cast(u64, Adam7OrigX[p]) * pixelBytes
-            tmpArr.reserve(rowBytes * (Math.min(BatchRows, passHeight) + 1))
-            let storage = tmpArr.storage()
-            let batch   = storage + rowBytes
-            var first   = 0_u32
+            batch.resizeUninitialized(rowBytes * Math.min(BatchRows, passHeight))
+            prior.resizeUninitialized(packedBytes)
+            var first = 0_u32
             while first < passHeight
             {
-                let count = Math.min(BatchRows, passHeight - first)
-                let prior = first ? cast([*] const u8, storage) : null
-                if not .defilterRows(count, input, batch + frontBytes, packedBytes, cast(s64, rowBytes), prior)
+                let count  = Math.min(BatchRows, passHeight - first)
+                let rows   = batch.toSlice()
+                let source = input[at until at + (packedBytes + 1) * count]
+                if not .defilterRows(source, rows, {frontBytes, cast(s64, rowBytes)}, count, packedBytes, first ? prior.toSlice() : [])
                 {
                     return false
                 }
 
                 if first + count < passHeight
                 {
-                    Memory.copy(storage, batch + (count - 1) * rowBytes + frontBytes, packedBytes)
+                    let last = (count - 1) * rowBytes + frontBytes
+                    Slice.copy(prior.toSlice(), rows[last until last + packedBytes])
                 }
 
                 if .header.bitDepth < 8
                 {
-                    .expand8(passWidth, count, batch, cast(s64, rowBytes))
+                    .expand8(passWidth, count, rows, {0, cast(s64, rowBytes)})
                 }
 
-                var source = batch
-                for j in first until first + count
+                for j in count
                 {
-                    let outY   = .header.height - (j * Adam7SpacingY[p] + Adam7OrigY[p]) - 1
-                    let target = dstPixels + cast(u64, outY) * rowStride + targetStart
+                    let row    = rows[j * rowBytes until (j + 1) * rowBytes]
+                    let outY   = .header.height - ((first + j) * Adam7SpacingY[p] + Adam7OrigY[p]) - 1
+                    let target = pixels[cast(u64, outY) * rowStride + targetStart until (cast(u64, outY) + 1) * rowStride]
                     switch pixelBytes
                     {
-                    case 1:  scatterAdam7Row!{1}(source, target, passWidth, targetStep)
-                    case 2:  scatterAdam7Row!{2}(source, target, passWidth, targetStep)
-                    case 3:  scatterAdam7Row!{3}(source, target, passWidth, targetStep)
-                    case 4:  scatterAdam7Row!{4}(source, target, passWidth, targetStep)
-                    case 6:  scatterAdam7Row!{6}(source, target, passWidth, targetStep)
-                    case 8:  scatterAdam7Row!{8}(source, target, passWidth, targetStep)
+                    case 1:  scatterAdam7Row!{1}(row, target, passWidth, targetStep)
+                    case 2:  scatterAdam7Row!{2}(row, target, passWidth, targetStep)
+                    case 3:  scatterAdam7Row!{3}(row, target, passWidth, targetStep)
+                    case 4:  scatterAdam7Row!{4}(row, target, passWidth, targetStep)
+                    case 6:  scatterAdam7Row!{6}(row, target, passWidth, targetStep)
+                    case 8:  scatterAdam7Row!{8}(row, target, passWidth, targetStep)
                     default: return false
                     }
-
-                    source += rowBytes
                 }
 
-                input += (packedBytes + 1) * count
+                at    += (packedBytes + 1) * count
                 first += count
             }
         }
@@ -803,16 +760,16 @@ impl Decoder
         return true
     }
 
-    // Defilters the decompressed rows into `dstPixels`, which holds the whole image.
-    mtd defilter(dstPixels: [*] u8)->bool
+    // Defilters the decompressed rows into `pixels`, which holds the whole image.
+    mtd defilterImage(pixels: [..] u8)->bool
     {
         if .header.interlaceMethod == .Adam7
         {
-            return .adam7(dstPixels)
+            return .adam7(pixels)
         }
 
         let rowBytes = .getStrideOut(.header.width)
-        let firstRow = dstPixels + rowBytes * (.header.height - 1)
-        return .defilter(.header.width, .header.height, .dcmpBuf.storage(), firstRow, -cast(s64, rowBytes))
+        let firstRow = rowBytes * (.header.height - 1)
+        return .defilter(.dcmpBuf.toSlice(), pixels, {firstRow, -cast(s64, rowBytes)}, .header.width, .header.height)
     }
 }

@@ -2,6 +2,7 @@
 //! Every method starts from a block whose rows interleave the channels, as in uncompressed files.
 //
 #global namespace Exr
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math
 
@@ -43,30 +44,27 @@ public func encode(image: Image, options: EncodeOptions = {})->ConcatBuffer fail
 struct CompressScratch
 {
     zlib:    Compress.ZLib
-    block:   Array!{u8}
-    bytes:   Array!{u8}
     words:   Array!{u16}
     huffman: PizEncodeScratch
-    dwa:     DwaEncodeScratch
 }
 
 // Splits a block into its even and odd bytes, then replaces each byte with its difference from the
 // previous one. This is the inverse of `undoZipPredictor`.
 func applyZipPredictor(source: [..] const u8, output: *Array!{u8})
+    where ends output
 {
     output.resizeUninitialized(source.count)
-    let low   = output.storage()
-    let high  = low + (source.count + 1) / 2
+    let low   = output.toSlice()
+    let high  = low[(source.count + 1) / 2 to]
     let pairs = source.count / 2
     var pair: u64
     while pairs - pair >= 16
     {
-        let first  = cast #bit(Simd.U16x8, Simd.load(source.buffer + pair * 2))
-        let second = cast #bit(Simd.U16x8, Simd.load(source.buffer + pair * 2 + 16))
-        let a      = cast #bit(Simd.U8x16, first)
-        let b      = cast #bit(Simd.U8x16, second)
-        Simd.store(low + pair, Simd.deinterleaveEven(a, b))
-        Simd.store(high + pair, Simd.deinterleaveOdd(a, b))
+        let block = source[pair * 2 until pair * 2 + 32]
+        let a     = Slice.loadAt!{Simd.U8x16}(block, 0)
+        let b     = Slice.loadAt!{Simd.U8x16}(block, 16)
+        Slice.storeAt(low[pair until pair + 16], 0, Simd.deinterleaveEven(a, b))
+        Slice.storeAt(high[pair until pair + 16], 0, Simd.deinterleaveOdd(a, b))
         pair += 16
     }
 
@@ -87,9 +85,10 @@ func applyZipPredictor(source: [..] const u8, output: *Array!{u8})
     var end  = source.count
     while end >= 17
     {
-        let current  = Simd.load(low + end - 16)
-        let previous = Simd.load(low + end - 17)
-        Simd.store(low + end - 16, (current - previous) ^ bias)
+        let block    = low[end - 17 until end]
+        let current  = Slice.loadAt!{Simd.U8x16}(block, 1)
+        let previous = Slice.loadAt!{Simd.U8x16}(block, 0)
+        Slice.storeAt(block, 1, (current - previous) ^ bias)
         end -= 16
     }
 
@@ -102,6 +101,7 @@ func applyZipPredictor(source: [..] const u8, output: *Array!{u8})
 
 // Packs runs of three or more equal bytes, and groups the other bytes into literal packets.
 func encodeRle(source: [..] const u8, output: *Array!{u8})
+    where ends output
 {
     const LongestRun = 127_u64
     output.clear()
@@ -134,7 +134,7 @@ func encodeRle(source: [..] const u8, output: *Array!{u8})
         }
 
         output.add(cast(u8, 256 - (end - start)))
-        output.add(source.buffer[start until end])
+        output.add(source[start until end])
         start = end
     }
 }
@@ -159,37 +159,43 @@ func roundPxr24(bits: u32)->u32
 
 // Separates the bytes of the horizontal differences of each channel row.
 func applyPxr24(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, output: *Array!{u8})
+    where ends output
 {
-    output.grow(source.count)
-    var target = output.storage()
+    output.resizeUninitialized(source.count)
+    let packed = output.toSlice()
+    var used: u64
     for row in rows
     {
         for ref plane in planes
         {
-            let input = source.buffer + plane.offset + row * plane.stride
             let width = plane.width
+            let start = plane.offset + row * plane.stride
+            let input = source[start until start + width * plane.sampleBytes]
+
+            // Integers keep their four bytes, and floats lose the lowest one.
+            let bytes  = plane.pixelType == HalfSamples ? 2_u64 : (plane.pixelType == FloatSamples ? 3_u64 : 4_u64)
+            let target = packed[used until used + width * bytes]
+            used += width * bytes
             var previous: u32
             if plane.pixelType == HalfSamples
             {
                 for x in width
                 {
-                    let value = cast(u32, input[x * 2]) | (cast(u32, input[x * 2 + 1]) << 8)
+                    let value = cast(u32, Math.readLittleEndian!{u16}(input, x * 2))
                     let delta = cast #wrap(u32, cast(s64, value) - previous)
                     previous          = value
                     target[x]         = cast(u8, (delta >> 8) & 0xFF)
                     target[width + x] = cast(u8, delta & 0xFF)
                 }
 
-                target += width * 2
                 continue
             }
 
-            // Integers keep their four bytes, and floats lose the lowest one.
             if plane.pixelType != FloatSamples
             {
                 for x in width
                 {
-                    let value = Math.readLittleEndian!{u32}(input + x * 4)
+                    let value = Math.readLittleEndian!{u32}(input, x * 4)
                     let delta = value - #wrap previous
                     previous = value
                     for byte in 4_u64
@@ -198,25 +204,22 @@ func applyPxr24(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64,
                     }
                 }
 
-                target += width * 4
                 continue
             }
 
             for x in width
             {
-                let value = roundPxr24(Math.readLittleEndian!{u32}(input + x * 4))
+                let value = roundPxr24(Math.readLittleEndian!{u32}(input, x * 4))
                 let delta = cast #wrap(u32, cast(s64, value) - previous)
                 previous              = value
                 target[x]             = cast(u8, (delta >> 16) & 0xFF)
                 target[width + x]     = cast(u8, (delta >> 8) & 0xFF)
                 target[width * 2 + x] = cast(u8, delta & 0xFF)
             }
-
-            target += width * 3
         }
     }
 
-    output.resizeUninitialized(cast(u64, target - output.storage()))
+    output.resizeUninitialized(used)
 }
 
 // Divides by a power of two and rounds ties to the even result.
@@ -230,6 +233,7 @@ private func shiftAndRound(value: s32, shift: u32)->s32
 
 // Writes 4 by 4 half samples as one value, a shift and fifteen 6-bit differences.
 func packB44Block(samples: [16] u16, flat: bool, output: *Array!{u8})
+    where ends output
 {
     // Order the values like the numbers they stand for. Infinities and NaNs become zero.
     var ordered: [16] s32
@@ -319,12 +323,13 @@ func packB44Block(samples: [16] u16, flat: bool, output: *Array!{u8})
 }
 
 func encodeB44(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, flat: bool, output: *Array!{u8})
+    where ends output
 {
     output.clear()
     output.reserve(source.count)
     for ref plane in planes
     {
-        let input = source.buffer + plane.offset
+        let input = source[plane.offset to]
         if plane.pixelType != HalfSamples
         {
             for row in rows
@@ -347,8 +352,7 @@ func encodeB44(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, 
                 {
                     let row    = Math.min(y + index / 4, rows - 1)
                     let column = Math.min(x + index % 4, plane.width - 1)
-                    let sample = input + row * plane.stride + column * 2
-                    samples[index] = cast(u16, sample[0]) | (cast(u16, sample[1]) << 8)
+                    samples[index] = Math.readLittleEndian!{u16}(input, row * plane.stride + column * 2)
                 }
 
                 packB44Block(samples, flat, output)
@@ -360,42 +364,52 @@ func encodeB44(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, 
     }
 }
 
-// Compresses one block whose bytes are in `scratch.block`, and returns either the packed bytes or, when
-// they would not be smaller, the block itself.
-func compressBlock(scratch: *CompressScratch, planes: [..] const ChunkPlane, rows: u64, options: EncodeOptions, dwa: *const DwaPlan)->[..] const u8 fail
+private func packBlock(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, options: EncodeOptions, channels: [..] const Channel, dwa: *const DwaPlan, scratch: *CompressScratch)->Array!{u8} fail
+    where result from nothing
+    where ends scratch
 {
-    let source = scratch.block.toSlice()
+    var packed, prepared: Array!{u8}
     switch options.compression
     {
     case .None:
-        return source
+        packed.add(source)
 
     case .Rle:
-        applyZipPredictor(source, ref scratch.bytes)
-        var packed: Array!{u8}
-        encodeRle(scratch.bytes.toSlice(), ref packed)
-        scratch.bytes = #move packed
+        applyZipPredictor(source, ref prepared)
+        encodeRle(prepared.toSlice(), ref packed)
 
     case .Zips, .Zip:
-        applyZipPredictor(source, ref scratch.bytes)
-        scratch.bytes = try scratch.zlib.compress(scratch.bytes.toSlice(), options.level)
+        applyZipPredictor(source, ref prepared)
+        packed = try scratch.zlib.compress(prepared.toSlice(), options.level)
 
     case .Piz:
-        encodePiz(source, planes, rows, scratch)
+        packed = encodePiz(source, planes, rows, ref scratch.words, ref scratch.huffman)
 
     case .Pxr24:
-        applyPxr24(source, planes, rows, ref scratch.bytes)
-        scratch.bytes = try scratch.zlib.compress(scratch.bytes.toSlice(), options.level)
+        applyPxr24(source, planes, rows, ref prepared)
+        packed = try scratch.zlib.compress(prepared.toSlice(), options.level)
 
     case .B44, .B44A:
-        encodeB44(source, planes, rows, options.compression == .B44A, ref scratch.bytes)
+        encodeB44(source, planes, rows, options.compression == .B44A, ref packed)
 
     case .Dwaa, .Dwab:
-        try encodeDwa(source, planes, rows, dwa, scratch, options.level)
+        packed = try encodeDwa(source, planes, rows, channels, dwa, ref scratch.zlib, ref scratch.huffman, options.level)
 
     case .Zstd:
-        encodeZstdSamples(source, planes, rows, scratch)
+        packed = encodeZstdSamples(source, planes, rows)
     }
 
-    return scratch.bytes.count < source.count ? scratch.bytes.toSlice() : source
+    return packed
+}
+
+// Compresses the bytes of one block, and returns either the packed bytes or, when they would not be
+// smaller, the block itself. `channels` and `dwa` are only read by the DWA methods.
+func compressBlock(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, options: EncodeOptions, channels: [..] const Channel, dwa: *const DwaPlan, scratch: *CompressScratch)->Array!{u8} fail
+    where result from nothing
+    where ends scratch
+{
+    let packed = try packBlock(source, planes, rows, options, channels, dwa, scratch)
+    var result: #returntype
+    result.add(packed.count < source.count ? packed.toSlice() : source)
+    return result
 }

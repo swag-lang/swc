@@ -1,6 +1,7 @@
 //! Zstandard compression for OpenEXR, the inverse of `decodeZstdSamples`.
 //
 #global namespace Exr
+#global #[Swag.StrictSafety]
 
 using Core, Core.Math
 
@@ -44,8 +45,8 @@ private func splitRuns!{T}(source: [..] const u8, planes: [..] const ChunkPlane,
     }
 }
 
-func encodeZstdSamples(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, scratch: *CompressScratch)
-    where ends scratch.bytes
+func encodeZstdSamples(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64)->Array!{u8}
+    where result from nothing
 {
     var stream: Array!{u8}
     splitRuns!{u16}(source, planes, rows, ref stream)
@@ -55,7 +56,9 @@ func encodeZstdSamples(source: [..] const u8, planes: [..] const ChunkPlane, row
         Math.nativeToLittleEndian(ZstdSignature),
         Math.nativeToLittleEndian(2_u64 | (cast(u64, ZstdDifferences) << 32)),
         Math.nativeToLittleEndian(frame.count), 0]
-    scratch.bytes.resize(ZstdHeaderBytes)
-    Slice.copy(scratch.bytes.toSlice(), Slice.asBytes(header)[until ZstdHeaderBytes])
-    scratch.bytes.add(frame.toSlice())
+    var result: #returntype
+    result.resize(ZstdHeaderBytes)
+    Slice.copy(result.toSlice(), Slice.asBytes(header)[until ZstdHeaderBytes])
+    result.add(frame.toSlice())
+    return result
 }

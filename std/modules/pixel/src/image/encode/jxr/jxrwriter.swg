@@ -41,38 +41,41 @@ public enum Subbands: u8
 // Larger quantizer indices reduce precision in all three color bands. Opacity uses the lossless quantizer.
 public struct EncodeOptions
 {
-    quantizer: u8
+    public
+    {
+        quantizer: u8
 
-    // Apply reversible overlap to pixels at level 1 and to pixels and lowpass at level 2.
-    overlap: u8
+        // Apply reversible overlap to pixels at level 1 and to pixels and lowpass at level 2.
+        overlap: u8
 
-    // Encode Gray8 as black and white using 128 as the first white value.
-    bilevel: bool
+        // Encode Gray8 as black and white using 128 as the first white value.
+        bilevel: bool
 
-    // Chroma subsampling for integer RGB and RGBA data.
-    chroma: ChromaSampling
+        // Chroma subsampling for integer RGB and RGBA data.
+        chroma: ChromaSampling
 
-    // Group tile packets by frequency band for progressive decoders.
-    frequency: bool
+        // Group tile packets by frequency band for progressive decoders.
+        frequency: bool
 
-    // Discard up to 15 low bits from highpass refinements for smaller output.
-    trimFlexbits: u8
+        // Discard up to 15 low bits from highpass refinements for smaller output.
+        trimFlexbits: u8
 
-    // Write integer RGB with reduced precision or RGBF32 with a shared exponent.
-    packing: RgbPacking
+        // Write integer RGB with reduced precision or RGBF32 with a shared exponent.
+        packing: RgbPacking
 
-    // Keep the selected frequency bands in the color image. Alpha keeps all bands.
-    subbands: Subbands
+        // Keep the selected frequency bands in the color image. Alpha keeps all bands.
+        subbands: Subbands
 
-    // Store color and lossless alpha in the same codestream.
-    interleavedAlpha: bool
+        // Store color and lossless alpha in the same codestream.
+        interleavedAlpha: bool
 
-    // Store integer or full-float samples with associated alpha.
-    associatedAlpha: bool
+        // Store integer or full-float samples with associated alpha.
+        associatedAlpha: bool
 
-    // Convert 32-bit floats to signed fixed point with either a 13-bit or a 24-bit fraction.
-    // The 32-bit stream retains 14 fraction bits to bound the integer lifting intermediates.
-    fixedPoint: FixedPoint
+        // Convert 32-bit floats to signed fixed point with either a 13-bit or a 24-bit fraction.
+        // The 32-bit stream retains 14 fraction bits to bound the integer lifting intermediates.
+        fixedPoint: FixedPoint
+    }
 }
 
 private const FloatFractionBits = 13_u32
@@ -983,7 +986,7 @@ private func prepareOverlap!{Channel, Model: ColorModel}(image: *const Image, le
         {
             if Narrow and component
             {
-                filterNarrowRegion!{true}(low, lowWidth, lowWidth, lowHeight)
+                filterNarrowRegion!{true}(tile.lowpass[component].toSlice(), lowWidth, lowWidth, lowHeight)
             }
             else
             {

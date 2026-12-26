@@ -2,6 +2,7 @@
 //! Supported: 12- and 14-bit CFA mosaics with a Nikon linearization table and optional split row.
 //! Role: Expands predictive Huffman-coded samples and applies the stored linearization.
 
+#global #[Swag.StrictSafety]
 #global namespace Raw
 
 using Swag, Core, Core.Errors
@@ -19,7 +20,11 @@ private const NikonCodebooks: [6][25] u8 = [
 private const NikonLookahead   = 12_u32
 private const NikonSplitMargin = 16_s32
 private const CompleteDelta    = 32_u32
-private alias NikonLookup = [1 << NikonLookahead] u32
+
+private struct NikonLookup
+{
+    entries: [1 << NikonLookahead] u32
+}
 
 #[Swag.Inline]
 private func nikonDelta(code, width, implicit: u32)->s32
@@ -37,7 +42,7 @@ private func nikonDelta(code, width, implicit: u32)->s32
 
 private func buildNikonLookup(table: *NikonLookup, codebook: u32)
 {
-    let definition = NikonCodebooks[codebook].buffer
+    let definition = NikonCodebooks[codebook][0 to]
     var code, symbolIndex: u32
     for width in 1_u32 to 10
     {
@@ -63,7 +68,7 @@ private func buildNikonLookup(table: *NikonLookup, codebook: u32)
                     let start     = first + (amplitude << fill)
                     for entry in 1_u32 << fill
                     {
-                        (deref table)[start + entry] = value
+                        table.entries[start + entry] = value
                     }
                 }
             }
@@ -72,7 +77,7 @@ private func buildNikonLookup(table: *NikonLookup, codebook: u32)
                 let value = (symbol << 8) | width
                 for entry in 1_u32 << extra
                 {
-                    (deref table)[first + entry] = value
+                    table.entries[first + entry] = value
                 }
             }
         }
@@ -101,8 +106,7 @@ private impl NikonBits
 
         if .bytes.count - .next >= 8
         {
-            let source = cast([*] const u64, .bytes.buffer + .next)[0]
-            .bits |= (Math.bigEndianToNative(source) & 0xFFFF_FFFF_FFFF_0000_u64) >> .left
+            .bits |= (Math.readBigEndian!{u64}(.bytes, .next) & 0xFFFF_FFFF_FFFF_0000_u64) >> .left
             .left += 48
             .next += 6
             return
@@ -121,7 +125,7 @@ private impl NikonBits
     {
         .fill(NikonLookahead)
         let prefix = cast(u32, .bits >> (64 - NikonLookahead))
-        let entry  = (deref table)[prefix]
+        let entry  = table.entries[prefix]
         let width  = entry & 31
         if not width or width > .left
         {
@@ -181,7 +185,7 @@ private func parseNikonCurve(metadata: [..] const u8, bits: u32, littleEndian: b
     var result: NikonCurve
     for i in 4
     {
-        result.predictors[i] = cast(s32, Tiff.rd16(metadata.buffer + start + i * 2, littleEndian))
+        result.predictors[i] = cast(s32, Tiff.rd16(metadata, start + i * 2, littleEndian))
     }
 
     result.table   = (bits == 14 ? 3_u32 : 0_u32) + (exact ? 2_u32 : 0_u32)
@@ -192,14 +196,15 @@ private func parseNikonCurve(metadata: [..] const u8, bits: u32, littleEndian: b
     }
 
     result.values.resize(nominal + 1 + 2 * cast(u32, NikonSplitMargin))
-    let values = result.values.storage() + NikonSplitMargin
+    let codes  = result.values.toSlice()
+    let values = codes[cast(u32, NikonSplitMargin) to]
     for i in nominal + 1
     {
         values[i] = cast(u16, i)
     }
 
     let positions = start + 10
-    let count     = Tiff.rd16(metadata.buffer + positions - 2, littleEndian)
+    let count     = Tiff.rd16(metadata, positions - 2, littleEndian)
     if not count or count > nominal + 1 or cast(u64, count) * 2 > metadata.count - positions
     {
         fail InvalidFormatError{"Nikon sensor linearization table is truncated"}
@@ -214,7 +219,7 @@ private func parseNikonCurve(metadata: [..] const u8, bits: u32, littleEndian: b
         }
 
         let step = span / (count - 1)
-        result.split = Tiff.rd16(metadata.buffer + 562, littleEndian)
+        result.split = Tiff.rd16(metadata, 562, littleEndian)
         for i in count
         {
             values[i * step] = cast(u16, Tiff.rd16(metadata.buffer + positions + cast(u64, i) * 2, littleEndian))
@@ -246,7 +251,7 @@ private func parseNikonCurve(metadata: [..] const u8, bits: u32, littleEndian: b
     // A split row can produce sixteen codes past either end of the sensor range.
     for index in cast(u32, NikonSplitMargin)
     {
-        result.values[index]        = values[0]
+        codes[index] = values[0]
         values[nominal + 1 + index] = values[nominal]
     }
 
@@ -270,7 +275,7 @@ private func decodeNikonHuffmanRows!{ApplyCurve: bool}(samples: [..] u16, bytes:
 
     var minimum = 0_s32
     var limit   = curve.maxCode
-    let values  = curve.values.storage()
+    let values  = curve.values.toSlice()
     for y in height
     {
         if Swag.isCancelled()
@@ -293,7 +298,8 @@ private func decodeNikonHuffmanRows!{ApplyCurve: bool}(samples: [..] u16, bytes:
         var right = curve.predictors[phase + 1] + try entropy.difference(table)
         curve.predictors[phase]     = left
         curve.predictors[phase + 1] = right
-        let output = samples.buffer + cast(u64, y) * width
+        let start  = cast(u64, y) * width
+        let output = samples[start until start + width]
         for column in width / 2
         {
             if column
@@ -309,8 +315,8 @@ private func decodeNikonHuffmanRows!{ApplyCurve: bool}(samples: [..] u16, bytes:
                     fail InvalidFormatError{"Nikon sensor predictor is outside the linearization range"}
                 }
 
-                output[column * 2]     = values[left + NikonSplitMargin]
-                output[column * 2 + 1] = values[right + NikonSplitMargin]
+                output[column * 2]     = values[cast #bit(u32, left + NikonSplitMargin)]
+                output[column * 2 + 1] = values[cast #bit(u32, right + NikonSplitMargin)]
             }
             else
             {

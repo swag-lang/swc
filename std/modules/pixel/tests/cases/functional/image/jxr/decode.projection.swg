@@ -9,7 +9,7 @@ using Swag, Core, Jxr
     rgb[12] = 77
     for scaled in [false, true]
     {
-        Swag.require(projectFourRgb8(rgb.buffer, Y.buffer, U.buffer, V.buffer, scaled))
+        Swag.require(projectFourRgb8(rgb[until 12], Y[0 to], U[0 to], V[0 to], scaled))
         for pixel in 4
         {
             let expected = inverseColor(Y[pixel], U[pixel], V[pixel])
@@ -24,7 +24,7 @@ using Swag, Core, Jxr
 
     var wide = Y
     wide[0] = 1_s64 << 32
-    Swag.require(not projectFourRgb8(rgb.buffer, wide.buffer, U.buffer, V.buffer, false))
+    Swag.require(not projectFourRgb8(rgb[until 12], wide[0 to], U[0 to], V[0 to], false))
     wide[0] = -(1_s64 << 28)
-    Swag.require(not projectFourRgb8(rgb.buffer, wide.buffer, U.buffer, V.buffer, false))
+    Swag.require(not projectFourRgb8(rgb[until 12], wide[0 to], U[0 to], V[0 to], false))
 }

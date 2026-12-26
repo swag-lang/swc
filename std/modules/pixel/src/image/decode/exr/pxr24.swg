@@ -1,6 +1,7 @@
 //! Restores OpenEXR PXR24 byte planes for HALF, FLOAT and UINT channels.
 //
 #global namespace Exr
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math
 
@@ -50,10 +51,9 @@ func restorePxr24Integer(planes: [..] const u8, output: [..] u8, width: u64)
     }
 }
 
-func decodePxr24(packed: [..] const u8, expected, firstRow, rows: u64, planes: [..] const ChunkPlane, scratch: *ScanlineScratch) fail
-    where scratch.zlib keeps packed
-    where ends scratch.reordered
-    where ends scratch.unpacked
+func decodePxr24(packed: [..] const u8, expected, firstRow, rows: u64, planes: [..] const ChunkPlane, unpacked, output: *Array!{u8}) fail
+    where ends output
+    where ends unpacked
 {
     // Only FLOAT samples drop their lowest byte.
     var encodedBytes = expected
@@ -62,34 +62,35 @@ func decodePxr24(packed: [..] const u8, expected, firstRow, rows: u64, planes: [
         encodedBytes -= plane.width * plane.rows
     }
 
-    scratch.unpacked.clear()
-    try scratch.zlib.decompress(ref scratch.unpacked, packed, encodedBytes, maxOutputSize: encodedBytes)
-    if scratch.unpacked.count != encodedBytes
+    unpacked.clear()
+    var zlib: Compress.ZLib
+    try zlib.decompress(unpacked, packed, encodedBytes, maxOutputSize: encodedBytes)
+    if unpacked.count != encodedBytes
     {
         fail InvalidFormatError{"OpenEXR PXR24 chunk has an invalid decoded size"}
     }
 
-    scratch.reordered.clear()
-    let reordered = scratch.reordered.emplaceSlice(expected)
-    var source    = scratch.unpacked.toSlice()
+    output.clear()
+    let reordered = output.emplaceSlice(expected)
+    var source    = unpacked.toSlice()
     for row in firstRow until firstRow + rows
     {
         for ref plane in planes where row % plane.ySampling == 0
         {
             // Prediction restarts in each row and channel.
-            let output = reordered[plane.offset + (row / plane.ySampling - plane.firstRow) * plane.stride to]
+            let target = reordered[plane.offset + (row / plane.ySampling - plane.firstRow) * plane.stride to]
             switch plane.pixelType
             {
             case HalfSamples:
-                restorePxr24Half(source, output, plane.width)
+                restorePxr24Half(source, target, plane.width)
                 source = source[plane.width * 2 to]
 
             case FloatSamples:
-                restorePxr24Float(source, output, plane.width)
+                restorePxr24Float(source, target, plane.width)
                 source = source[plane.width * 3 to]
 
             default:
-                restorePxr24Integer(source, output, plane.width)
+                restorePxr24Integer(source, target, plane.width)
                 source = source[plane.width * 4 to]
             }
         }

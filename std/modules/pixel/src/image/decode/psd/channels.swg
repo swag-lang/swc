@@ -1,6 +1,7 @@
 //! Format: Adobe Photoshop document decoder.
 //! Role: This file describes the channels of a composite beyond its colors, and mixes the inks of a multichannel document.
 //
+#global #[Swag.StrictSafety]
 #global namespace Psd
 
 using Core, Core.Errors, Core.Math
@@ -26,10 +27,18 @@ private const UseInk    = 2
 // Reads the colors that the document gives to its extra channels.
 struct ChannelResources
 {
-    names:       [..] const u8 = []     // Unicode names.
-    shortNames:  [..] const u8 = []     // Length-prefixed names of older documents.
+    #[Swag.View]
+    names: [..] const u8 = []     // Unicode names.
+
+    #[Swag.View]
+    shortNames: [..] const u8 = []     // Length-prefixed names of older documents.
+
+    #[Swag.View]
     identifiers: [..] const u8 = []     // Four bytes for each channel; zero names the merged transparency.
-    displays:    [..] const u8 = []
+
+    #[Swag.View]
+    displays: [..] const u8 = []
+
     displaySize: u64 = 14
 }
 
@@ -58,7 +67,7 @@ impl ChannelResources
         const Transparency = "Transparency"
         if .identifiers.count >= 4
         {
-            return Math.readBigEndian!{u32}(.identifiers.buffer) ? .Selection : .Unnamed
+            return Math.readBigEndian!{u32}(.identifiers, 0) ? .Selection : .Unnamed
         }
 
         let name = .shortName(0)
@@ -91,7 +100,7 @@ impl ChannelResources
                 break
             }
 
-            let bytes = cast(u64, Math.readBigEndian!{u32}(rest.buffer)) * 2
+            let bytes = cast(u64, Math.readBigEndian!{u32}(rest, 0)) * 2
             if bytes > rest.count - 4
             {
                 break
@@ -202,10 +211,9 @@ struct Ink
 // Prints the inks over white paper, one after the other. Full samples are bare paper.
 //
 // An opaque ink hides the ones below it, and a clear one filters their light.
-private func storeInkRow!{T}(destination: [*] u8, rows: [..] [*] const u8, inks: [..] const Ink, width: u64)
+private func storeInkRow!{T}(destination: [..] u8, rows: [..] [..] const u8, inks: [..] const Ink, width: u64)
 {
     const FullScale = T == u16 ? 65535_f32 : 255_f32
-    let target = cast([*] T, destination)
     for x in width
     {
         var paper = Math.Vector3{1, 1, 1}
@@ -219,10 +227,10 @@ private func storeInkRow!{T}(destination: [*] u8, rows: [..] [*] const u8, inks:
             }
         }
 
-        let pixel = target + x * 3
-        pixel[0] = cast(T, paper.x * FullScale + 0.5)
-        pixel[1] = cast(T, paper.y * FullScale + 0.5)
-        pixel[2] = cast(T, paper.z * FullScale + 0.5)
+        let pixel = destination[x * 3 * #sizeof(T) until (x + 1) * 3 * #sizeof(T)]
+        Slice.storeAt(pixel, 0, cast(T, paper.x * FullScale + 0.5))
+        Slice.storeAt(pixel, #sizeof(T), cast(T, paper.y * FullScale + 0.5))
+        Slice.storeAt(pixel, 2 * #sizeof(T), cast(T, paper.z * FullScale + 0.5))
     }
 }
 
@@ -251,28 +259,36 @@ func storeInks(image: *Image, layout: ColorLayout, planes: [..] Plane, channels:
         chosen.add(planes[0])
     }
 
-    let width    = cast(u64, image.width)
-    let rowBytes = layout.rowBytes(width)
     var scratch: Array!{u8}
-    var rows:    Array!{[*] const u8}
-    scratch.reserve(rowBytes * chosen.count)
+    scratch.resizeUninitialized(layout.rowBytes(cast(u64, image.width)) * chosen.count)
+    try storeInkRows(image, ref layout, chosen.toSlice(), inks.toSlice(), scratch.toSlice())
+}
+
+// Prints every row of the planes. `unpacked` has room for one row of each plane.
+private func storeInkRows(image: *Image, layout: *const ColorLayout, chosen: [..] Plane, inks: [..] const Ink, unpacked: [..] u8) fail
+{
+    let width    = cast(u64, image.width)
+    let height   = cast(u64, image.height)
+    let stride   = cast(u64, image.rowStride)
+    let rowBytes = layout.rowBytes(width)
+    var rows: Array!{[..] const u8}
     rows.reserve(chosen.count)
-    for y in cast(u64, image.height)
+    for y in height
     {
         rows.clear()
         for ref plane, index in chosen
         {
-            rows.add(try plane.readRow(y, scratch.storage() + index * rowBytes, rowBytes))
+            rows.add(try plane.readRow(y, unpacked[index * rowBytes until (index + 1) * rowBytes]))
         }
 
-        let target = image.pixels.storage() + (cast(u64, image.height) - y - 1) * cast(u64, image.rowStride)
+        let target = image.pixels[(height - y - 1) * stride until (height - y) * stride]
         if layout.depth == 8
         {
-            storeInkRow!{u8}(target, rows.toSlice(), inks.toSlice(), width)
+            storeInkRow!{u8}(target, rows.toSlice(), inks, width)
         }
         else
         {
-            storeInkRow!{u16}(target, rows.toSlice(), inks.toSlice(), width)
+            storeInkRow!{u16}(target, rows.toSlice(), inks, width)
         }
     }
 }

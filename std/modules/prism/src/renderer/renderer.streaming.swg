@@ -229,6 +229,7 @@ internal impl Renderer
                         var virtual = try renderer.prepareVirtualShadows(world)
                         virtual.outputHeight  = renderer.settings.resolution.dynamic ? frame.outputHeight : 0
                         prepared.tracesShadow = tracedShadows and
+                                                not world.hasWind() and
                                                 frame.screenSpace and
                                                 (prepared.emissive or prepared.traces or prepared.reflects) and
                                                 not renderer.awaitsStreamedAcceleration() and
@@ -441,7 +442,7 @@ private impl Renderer
                 for draw in items
                 {
                     let box = world.isDeformed(draw.instance) ? world.boxes[draw.instance] :
-                              world.primitiveBoxes[draw.primitive].transformed(world.transforms[draw.instance])
+                              world.windBox(world.primitiveBoxes[draw.primitive], draw.instance).transformed(world.transforms[draw.instance])
                     if state.occlusion.occludes(box)
                     {
                         state.occlusion.hidden += 1

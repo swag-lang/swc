@@ -145,3 +145,35 @@ using Swag, Core
         requireError(try appendSimpleGlyph(ref faceData, glyph.toSlice(), 1000, 1000))
     }
 }
+
+// A contour names its last point with a signed 16-bit index, so a larger outline is refused, whether one glyph has all
+// the points or several components bring them.
+#test
+{
+    const Points = 20_480_u32
+
+    var glyph: Array!{u8}
+    glyph.add([0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+
+    // Every point is on the curve and at the same place as the previous one.
+    var left = Points * 2
+    while left
+    {
+        let run = Math.min(left, 256)
+        glyph.add(0x39)
+        glyph.add(cast(u8, run - 1))
+        left -= run
+    }
+
+    var faceData: FaceImpl
+    faceData.unitsPerEm = 1000
+    writeBigU16(ref glyph, 10, cast(u16, Points * 2 - 1))
+    requireError(try appendSimpleGlyph(ref faceData, glyph.toSlice(), 16, 16))
+    Swag.require(faceData.outlinePoints.isEmpty())
+
+    writeBigU16(ref glyph, 10, cast(u16, Points - 1))
+    expect appendSimpleGlyph(ref faceData, glyph.toSlice(), 16, 16)
+    Swag.require(faceData.outlineContours[0] == cast(s16, Points - 1))
+    requireError(try appendSimpleGlyph(ref faceData, glyph.toSlice(), 16, 16))
+    Swag.require(faceData.outlinePoints.count == Points)
+}

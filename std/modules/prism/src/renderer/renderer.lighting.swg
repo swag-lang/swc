@@ -75,7 +75,7 @@ internal impl Renderer
             return
         }
 
-        if not world.changedSlots(virtual.cursor, ref virtual.filtering)
+        if not virtual.changedCasters(world, ref virtual.filtering)
         {
             virtual.filtering.clear()
             return
@@ -192,7 +192,7 @@ internal impl Renderer
                 }
 
                 let box = world.primitiveBoxes[primitive]
-                virtual.streamedParts.add({box.isEmpty() ? world.localBoxes[slot] : box, world.transforms[slot], levels})
+                virtual.streamedParts.add({world.windBox(box.isEmpty() ? world.localBoxes[slot] : box, slot), world.transforms[slot], levels})
             }
 
             if virtual.streamedParts.count != first
@@ -342,22 +342,36 @@ internal impl Renderer
     // material of `retexturedCasters`, and clears both.
     private mtd dropChangedCasters(world: *const RenderWorld, views: [..] ShadowView)
     {
-        let changed    = ref .shadows.changedCasters
-        let retextured = ref .retexturedCasters
-        if not changed.count and not retextured.count
+        let changed     = ref .shadows.changedCasters
+        let retextured  = ref .retexturedCasters
+        let windy       = world.hasWind()
+        let windChanged = .shadows.windRevision != world.windRevision and (windy or .shadows.windActive)
+        .shadows.windActive   = windy
+        .shadows.windRevision = world.windRevision
+        if .shadows.meshWindRevision != world.meshWindRevision
+        {
+            .shadows.meshWindRevision = world.meshWindRevision
+            for ref view in views where not view.paged
+            {
+                view.draws = 0
+            }
+        }
+
+        if not changed.count and not retextured.count and not windChanged
         {
             return
         }
 
         for mesh, slot in world.meshes where mesh != NoMesh and mesh + 1 < world.meshFirst.count
         {
+            let bent  = windChanged and world.windReach(slot) > 0
             var casts = false
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where primitive < .primitives.count
             {
                 let material = .primitives[primitive].material
                 casts = casts or
                         (not .materials[material].castsNoShadow and
-                         (changed.contains(primitive) or retextured.contains(material)))
+                         (bent or changed.contains(primitive) or retextured.contains(material)))
             }
 
             if not casts

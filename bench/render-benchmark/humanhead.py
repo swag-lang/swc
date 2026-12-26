@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
+from eyes import eye_materials, eye_meshes, eye_prims
 from gireference import vertex_normals
 from organic import SKIN_ALBEDO, SKIN_IOR, SKIN_ROUGHNESS, tuple_text, usd_material
 
@@ -48,16 +49,6 @@ def load_head(source):
     return head, remapped.reshape(-1, 3), eyes
 
 
-def eye_surface(name, center, radius, depth, material):
-    return f'''def Sphere "{name}" (prepend apiSchemas = ["MaterialBindingAPI"]) {{
-    double radius = {radius}
-    double3 xformOp:translate = {tuple_text(center)}
-    float3 xformOp:scale = (1, 1, {depth})
-    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-    rel material:binding = </{material}>
-}}'''
-
-
 def write_head(output, head, faces, eyes):
     normals = vertex_normals(head, faces)
     skin = """float inputs:subsurface_weight = 0.85
@@ -66,9 +57,7 @@ def write_head(output, head, faces, eyes):
         color3f inputs:subsurface_color = (0.63, 0.32, 0.19)"""
     parts = ['#usda 1.0\n' + ATTRIBUTION + '(\n    metersPerUnit = 1\n    upAxis = "Y"\n)',
              usd_material("Skin", SKIN_ALBEDO, SKIN_ROUGHNESS, SKIN_IOR, skin),
-             usd_material("Sclera", (0.68, 0.64, 0.61), 0.24),
-             usd_material("Iris", (0.15, 0.075, 0.04), 0.23),
-             usd_material("Pupil", (0.013, 0.011, 0.009), 0.22),
+             *eye_materials(),
              f'''def Mesh "Head" (prepend apiSchemas = ["MaterialBindingAPI"]) {{
     uniform token subdivisionScheme = "none"
     int[] faceVertexCounts = [{", ".join(["3"] * len(faces))}]
@@ -77,12 +66,9 @@ def write_head(output, head, faces, eyes):
     normal3f[] normals = [{", ".join(map(tuple_text, normals))}] (interpolation = "vertex")
     rel material:binding = </Skin>
 }}''']
+    meshes = list(eye_meshes())
     for number, center in enumerate(eyes):
-        parts.extend([
-            eye_surface(f"Sclera{number}", center, 0.012, 1, "Sclera"),
-            eye_surface(f"Iris{number}", center + (0, 0, 0.0115), 0.0058, 0.22, "Iris"),
-            eye_surface(f"Pupil{number}", center + (0, 0, 0.01255), 0.0026, 0.16, "Pupil"),
-        ])
+        parts.extend(eye_prims(number, center, meshes))
     output.write_text("\n\n".join(parts) + "\n", encoding="ascii")
 
 

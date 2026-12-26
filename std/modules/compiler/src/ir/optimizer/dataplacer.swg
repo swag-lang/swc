@@ -257,7 +257,7 @@ private impl DataPlacer
                 let bytes   = module.data.toSlice()[it.offset until it.offset + it.size - 1]
                 let isZeros = (it.size > Block or not it.isConstant) and isZero(bytes)
                 me.parts[i]  = isZeros ? DataPart.Zero : not it.isConstant ? DataPart.Variable : it.align < 8 ? DataPart.Text : DataPart.Constant
-                me.hashes[i] = it.isConstant ? hashOf(bytes) : 0
+                me.hashes[i] = it.isConstant ? hashItems(bytes) : 0
             }
         })
 
@@ -328,29 +328,6 @@ private impl DataPlacer
         }
     }
 
-    func hashOf(bytes: [..] const u8)->u64
-    {
-        // A short constant must not start as a word of a longer one does.
-        const Factor = 0x9E37_79B9_7F4A_7C15_u64
-        var hash = (bytes.count + 1) * #wrap Factor
-        var at   = 0_u64
-        while bytes.count - at >= 8
-        {
-            hash = (hash ^ Math.readLittleEndian!{u64}(bytes, at)) * #wrap Factor
-            hash ^= hash >> 32
-            at   += 8
-        }
-
-        while at < bytes.count
-        {
-            hash = (hash ^ bytes[at]) * #wrap Factor
-            hash ^= hash >> 32
-            at   += 1
-        }
-
-        return hash
-    }
-
     // Returns what an address leads to: a function, or a byte of a value.
     mtd const linkTarget(module: *const IrModule, link: u32)->{owner: u32, offset: u64}
     {
@@ -367,17 +344,29 @@ private impl DataPlacer
     // Tells whether two values hold the same addresses.
     mtd const hasSameLinks(module: *const IrModule, a, b: u32)->bool
     {
-        const MaxLinks = 32_u32
+        const MaxSearches = 32_u32
 
-        var count = 0_u32
-        var link  = .links[a]
+        // The addresses of equal constants mostly come in the same order. The others are searched.
+        var searches, count: u32
+        var next = .links[b]
+        var link = .links[a]
         while link != NoValue
         {
             let place = module.relocations[link].offset - module.variables[a].offset
-            var other = .links[b]
-            while other != NoValue and module.relocations[other].offset - module.variables[b].offset != place
+            var other = next
+            if other == NoValue or module.relocations[other].offset - module.variables[b].offset != place
             {
-                other = .nextLink[other]
+                searches += 1
+                if searches > MaxSearches
+                {
+                    return false
+                }
+
+                other = .links[b]
+                while other != NoValue and module.relocations[other].offset - module.variables[b].offset != place
+                {
+                    other = .nextLink[other]
+                }
             }
 
             if other == NoValue or
@@ -390,12 +379,13 @@ private impl DataPlacer
             let x = .linkTarget(module, link)
             let y = .linkTarget(module, other)
             count += 1
-            if x.owner != y.owner or x.offset != y.offset or count > MaxLinks
+            if x.owner != y.owner or x.offset != y.offset
             {
                 return false
             }
 
             link = .nextLink[link]
+            next = .nextLink[other]
         }
 
         link = .links[b]
@@ -439,7 +429,7 @@ private impl DataPlacer
         {
             let target = .linkTarget(module, link)
             let place  = module.relocations[link].offset - it.offset
-            hash += #wrap (((place * #wrap 0x9E37_79B9_7F4A_7C15) ^ target.owner) * #wrap 0x100_0000_01B3 + #wrap target.offset) * #wrap 0xFF51_AFD7_ED55_8CCD
+            hash = hash + #wrap mixHash(mixHash(place, target.owner), target.offset)
             link = .nextLink[link]
         }
 

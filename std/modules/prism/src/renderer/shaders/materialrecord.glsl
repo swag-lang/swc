@@ -9,7 +9,7 @@ struct MaterialRecord
     vec4  specularColor;          // Dielectric specular color, parallax depth.
     vec4  clearcoat;              // Clearcoat factor, roughness, normal scale, diffuse transmission directionality.
     vec4  sheen;                  // Sheen color, sheen roughness.
-    vec4  volume;                 // Thickness, attenuation distance (zero for none), dispersion.
+    vec4  volume;                 // Thickness, attenuation distance (zero for none), dispersion, refraction plane flag.
     vec4  attenuationColor;       // Color white light takes after the attenuation distance.
     vec4  iridescence;            // Factor, film index of refraction, thickness range in nanometers.
     vec4  anisotropy;             // Strength and rotation, then the fiber cuticle angle plus one, or zero.
@@ -18,6 +18,8 @@ struct MaterialRecord
     vec4  subsurfaceColor;        // Linear scattering albedo when W is set.
     vec4  textures[40];           // Two rows per texture slot: transform rows, coordinate set in the first W.
     uvec2 maps[20];               // Texture and sampler table entries of each texture slot.
+    uvec4 terrainLayers;
+    vec4  terrainParameters;
 };
 
 PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANCE(prismMaterialTables);

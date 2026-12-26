@@ -222,6 +222,11 @@ impl VisibilityRaster
         }
 
         result += DrawsSource
+        result += Renderer.WindFieldSource
+        result += Renderer.FrameRecordSource
+        result += Renderer.DrawRecordSource
+        result += "#define strictTransform visibilityTransform\n"
+        result += Renderer.WindVertexSource
         result += body
         return result
     }

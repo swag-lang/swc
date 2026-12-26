@@ -354,7 +354,7 @@ func requireWholeFileText(value: *const String, expected: string)
     scope
     {
         var stream = expect File.open(fileName, File.FileMode.Append, File.FileAccess.Write, File.FileShare.Zero)
-        discard expect stream.write(("cd").buffer, 2)
+        discard expect stream.write("cd")
         stream.close()
     }
 
@@ -550,7 +550,7 @@ func requireWholeFileText(value: *const String, expected: string)
     let fileName = CoreTests.makeFilesystemTestPath("core_file_append_create.tmp")
 
     var stream = expect File.open(fileName, File.FileMode.Append, File.FileAccess.Write, File.FileShare.Zero)
-    discard expect stream.write(("xy").buffer, 2)
+    discard expect stream.write("xy")
     stream.close()
 
     let content = expect File.readAllBytes(fileName)
@@ -685,11 +685,11 @@ func requireWholeFileText(value: *const String, expected: string)
     let bytes = expect File.readAllBytes(fileName, maxBytes: 0)
     Swag.require(bytes.isEmpty())
 
-    var stream   = expect File.open(fileName, .Open, .ReadWrite, .Read)
-    var byte: u8 = 0xA5
-    let read     = expect stream.read(ref byte, 0)
-    let write    = expect stream.write(ref byte, 0)
-    Swag.require(read == 0 and write == 0 and byte == 0xA5)
+    var stream = expect File.open(fileName, .Open, .ReadWrite, .Read)
+    var guard  = [0xA5_u8]
+    let read   = expect stream.read(guard[until 0])
+    let write  = expect stream.write(guard[until 0])
+    Swag.require(read == 0 and write == 0 and guard[0] == 0xA5)
     Swag.require(expect stream.position() == 0)
 }
 
@@ -722,4 +722,39 @@ func requireWholeFileText(value: *const String, expected: string)
 
     let content = expect File.readAllBytes(target)
     Swag.require(Slice.equals(content.toSlice(), ['s'_u8, 0, 'r'_u8, 'c'_u8]))
+}
+
+// The system stops at the first zero of a path: a name with one must not reach the file that the text before it names.
+#test
+{
+    let path = CoreTests.makeFilesystemTestPath("core_file_zero_in_name")
+    defer if File.exists(path)
+    {
+        expect File.delete(path)
+    }
+
+    expect File.writeAllText(path, "kept")
+    let mode  = (expect File.info(path)).attributes
+    let wrong = Format.toString("%\0suffix", path)
+    let other = Format.toString("%.other", path)
+    Swag.require(not File.exists(wrong))
+    Swag.require(not Directory.exists(wrong))
+    requireError(try File.delete(wrong), InvalidFileNameError)
+    requireError(try File.touch(wrong), InvalidFileNameError)
+    requireError(try File.info(wrong), InvalidFileNameError)
+    requireError(try File.attributes(wrong), InvalidFileNameError)
+    requireError(try File.readAllText(wrong), InvalidFileNameError)
+    requireError(try File.writeAllText(wrong, "lost"), InvalidFileNameError)
+    requireError(try File.move(other, wrong), InvalidFileNameError)
+    requireError(try File.move(wrong, path), InvalidFileNameError)
+    requireError(try Directory.create(wrong), InvalidFileNameError)
+    requireError(try Directory.setCurrentPath(wrong), InvalidFileNameError)
+    requireError(try Path.absolute(wrong), InvalidFileNameError)
+    if #os == Swag.TargetOs.Linux
+    {
+        requireError(try File.makeExecutable(wrong), InvalidFileNameError)
+    }
+
+    Swag.require((expect File.info(path)).attributes == mode)
+    Swag.require((expect File.readAllText(path)) == "kept")
 }

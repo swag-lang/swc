@@ -366,7 +366,7 @@ void appendClassic(uint slot, uint primitive, uint mirrored, uint view)
     {
         uint shadow = WORD(push.cutTable, push.cutFrame + FrameShadows) + (view - 1u) * ShadowWords;
         bucket = WORD(push.cutTable, shadow + ShadowClassic) + WORD(push.cutTable, gate + 2u);
-        uint record = slot * 8u;
+        uint record = slot * 9u;
         vec4 rows[3] = vec4[3](ELEMENT(push.drawTable, record), ELEMENT(push.drawTable, record + 1u), ELEMENT(push.drawTable, record + 2u));
         float scale = lodStretch(rows[0].xyz, rows[1].xyz, rows[2].xyz);
         // A virtual level is orthographic. Even on seed overflow use its normal
@@ -460,11 +460,14 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late, bool 
 
     // The model transform of the draw record, its first four elements, for row vectors.
     mat4 model = mat4(1.0);
+    float windReach = 0.0;
     if (testParts || measures)
     {
-        uint record = slot * 8u;
+        uint record = slot * 9u;
         model = mat4(ELEMENT(push.drawTable, record), ELEMENT(push.drawTable, record + 1u),
                      ELEMENT(push.drawTable, record + 2u), ELEMENT(push.drawTable, record + 3u));
+        vec2 response = ELEMENT(push.drawTable, record + 8u).zw;
+        windReach = response.x + response.y;
     }
 
     for (uint primitive = first; primitive < end; ++primitive)
@@ -482,7 +485,7 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late, bool 
             vec3 reach  = size;
             if (size.x >= 0.0)
             {
-                lodBox(center, size, model[0].xyz, model[1].xyz, model[2].xyz, model[3].xyz, placed, reach);
+                lodBox(center, size + windReach, model[0].xyz, model[1].xyz, model[2].xyz, model[3].xyz, placed, reach);
             }
 
             if (testParts && classify(placed, reach) == Outside)

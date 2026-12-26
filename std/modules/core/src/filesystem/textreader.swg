@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace File
 
 using Core.Errors
@@ -34,7 +35,7 @@ impl TextReader
     {
         .byteSeek = 0
         .buffer.clear()
-        .buffer.count = try .stream.read(unwrap .buffer.buffer, .buffer.capacity)
+        .buffer.count = try .stream.read(Slice.reservedBytes(ref .buffer))
         .sizeHint     = .buffer.count ? .sizeHint - Math.min(.sizeHint, .buffer.count) : 0
         if not .checkPreamble
         {
@@ -47,7 +48,7 @@ impl TextReader
               .buffer.count < Bom.count and
               Slice.equals(.buffer.toSlice(), Bom[until .buffer.count])
         {
-            let count = try .stream.read(.buffer.storage() + .buffer.count, Bom.count - .buffer.count)
+            let count = try .stream.read(Slice.reservedBytes(ref .buffer)[.buffer.count until Bom.count])
             if not count
             {
                 .sizeHint = 0
@@ -104,7 +105,7 @@ public impl TextReader
     // Line-ending bytes are consumed but not included in the result. Empty lines return true
     // with an empty string. Invalid UTF-8 in the line fails with
     // [[Core.Errors.InvalidFormatError]].
-    #[Swag.Safety(.BoundCheck | .Overflow, false)]
+    #[Swag.Safety(.Overflow, false)]
     mtd readLine(result: *String)->bool fail
         where ends .buffer
         where ends result
@@ -124,20 +125,17 @@ public impl TextReader
 
         for
         {
-            Swag.assert(.buffer.buffer != null)
-            var cursor       = .buffer.buffer + .byteSeek
-            let segmentBegin = cursor
-            let bufferEnd    = .buffer.buffer + .buffer.count
+            let content      = .buffer.toSlice()
+            let segmentBegin = .byteSeek
+            var cursor       = segmentBegin
 
             // Scan eight bytes at a time for a line ending, then finish byte by byte.
-            while cast(u64, (bufferEnd - cursor)) >= 8
+            while content.count - cursor >= 8
             {
-                var word: u64
-                Memory.copy(cast([*] void, ref word), cast([*] const void, cursor), #sizeof(word))
                 const Ones = 0x0101_0101_0101_0101_u64
-                word = Math.nativeToLittleEndian(word)
-                let cr = word ^ 0x0D0D_0D0D_0D0D_0D0D_u64
-                let lf = word ^ 0x0A0A_0A0A_0A0A_0A0A_u64
+                let word = Math.readLittleEndian!{u64}(content, cursor)
+                let cr   = word ^ 0x0D0D_0D0D_0D0D_0D0D_u64
+                let lf   = word ^ 0x0A0A_0A0A_0A0A_0A0A_u64
 
                 // A borrow can only affect bytes after the first matching lane.
                 let lineEnds = (((cr - Ones) & ~cr) | ((lf - Ones) & ~lf)) & HighBytes
@@ -153,9 +151,9 @@ public impl TextReader
                 cursor += 8
             }
 
-            while cursor != bufferEnd
+            while cursor != content.count
             {
-                let byte = deref cursor
+                let byte = content[cursor]
                 if byte == '\r' or byte == '\n'
                 {
                     break
@@ -165,11 +163,10 @@ public impl TextReader
                 cursor += 1
             }
 
-            let segmentBytes = cast(u64, (cursor - segmentBegin))
-            deref result += Swag.makeString(segmentBegin, segmentBytes)
+            deref result += cast(string, content[segmentBegin until cursor])
 
             // The line continues in the next refill; at end of file it ends here.
-            if cursor == bufferEnd
+            if cursor == content.count
             {
                 try .readBuffer()
                 if .buffer.isEmpty()
@@ -181,14 +178,14 @@ public impl TextReader
             }
 
             // Consume the line ending too.
-            .byteSeek += segmentBytes + 1
+            .byteSeek = cursor + 1
 
             // A '\r' followed by '\n' is one line ending, even when a refill separates them.
-            if deref cursor == '\r'
+            if content[cursor] == '\r'
             {
-                if cursor + 1_u64 < bufferEnd
+                if cursor + 1 < content.count
                 {
-                    if deref (cursor + 1) == '\n'
+                    if content[cursor + 1] == '\n'
                     {
                         .byteSeek += 1
                     }
@@ -227,7 +224,7 @@ public impl TextReader
 
         // The size seen at open may be stale. Let actual reads drive further growth.
         let hint   = Math.min(.sizeHint, 64 * 1024 * 1024_u64)
-        let prefix = Swag.makeSlice(.buffer.storage() + .byteSeek, .buffer.count - .byteSeek)
+        let prefix = .buffer.toSlice()[.byteSeek until]
         .sizeHint = 0
         defer
         {
@@ -236,7 +233,7 @@ public impl TextReader
         }
 
         var result: #returntype
-        try readRemainingFile(ref .stream, ref result, ref result.length, prefix, hint, Swag.U64.Max)
+        try readRemainingFile(ref .stream, ref result, prefix, hint, Swag.U64.Max)
         try validateUtf8(ref result)
         return result
     }

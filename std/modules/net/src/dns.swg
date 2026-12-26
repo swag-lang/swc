@@ -29,7 +29,7 @@ namespace Dns
     {
         try checkName(host)
         let ownedHost = String.from(host)
-        var endpoints = try resolveNative(ownedHost.toString(), null, options)
+        var endpoints = try resolveNative(ref ownedHost, null, options)
         for ref endpoint in endpoints
         {
             endpoint.port = port
@@ -50,7 +50,7 @@ namespace Dns
         try checkName(service)
         let ownedHost    = String.from(host)
         let ownedService = String.from(service)
-        return try resolveNative(ownedHost.toString(), ownedService.buffer, options)
+        return try resolveNative(ref ownedHost, ref ownedService, options)
     }
 
     // The resolver reads zero-terminated text, so a name holding a zero byte would be cut short.
@@ -62,22 +62,17 @@ namespace Dns
         }
     }
 
-    private func resolveNative(host: string, service: maybe [*] const u8, options: ResolveOptions)->Array!{SocketEndpoint} fail
+    private func resolveNative(host: *const String, service: maybe *const String, options: ResolveOptions)->Array!{SocketEndpoint} fail
     {
         let addresses = try NativeSocket.resolveAddresses(host, service, options.family)
-        defer if addresses
-        {
-            NativeSocket.freeAddresses(addresses)
-        }
-
         var endpoints: Array!{SocketEndpoint}
-        var current = addresses
+        var current   = addresses.first
         while current
         {
             let item = current
             if item.ai_addr
             {
-                endpoints.add(try NativeSocket.fromAddress(item.ai_addr))
+                endpoints.add(try NativeSocket.fromAddress(NativeSocket.addressOf(item)))
             }
 
             current = item.ai_next

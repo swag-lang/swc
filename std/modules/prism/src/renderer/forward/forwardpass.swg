@@ -37,6 +37,8 @@ struct FrameRecord
     fogAmbient:               Vector4
     fogLights:                [4] u32
     lens:                     Vector4     // Near plane and depth range of an orthographic camera, then those of the previous frame; zero ranges in perspective.
+    wind:                     WindSample
+    previousWind:             WindSample
 }
 
 #assert(#sizeof(FrameRecord) <= GraphRecords.RecordBytes)
@@ -88,7 +90,7 @@ struct MaterialRecord
     specularColor:       Vector4     // Dielectric specular color in RGB, parallax depth in W.
     clearcoat:           Vector4     // Clearcoat factor, roughness, normal scale, diffuse transmission directionality.
     sheen:               Vector4     // Sheen color, then sheen roughness in W.
-    volume:              Vector4     // Thickness, attenuation distance (zero for none), dispersion.
+    volume:              Vector4     // Thickness, attenuation distance (zero for none), dispersion, refraction plane flag.
     attenuationColor:    Vector4     // Color white light takes after the attenuation distance.
     iridescence:         Vector4     // Iridescence factor, film index of refraction, thickness range in nanometers.
     anisotropy:          Vector4     // Strength and rotation, then the fiber cuticle angle plus one, or zero.
@@ -97,6 +99,8 @@ struct MaterialRecord
     subsurfaceColor:     Vector4     // Scattering albedo, with W set when supplied.
     textures:            [TextureSlotCount] TextureMapping
     maps:                [TextureSlotCount] MaterialMap     // Set by the renderer from the textures it uploaded.
+    terrainLayers:       [4] u32                            // Material indices plus one. Zero terminates the palette.
+    terrainParameters:   Vector4                            // Height blending strength in X.
 }
 
 #assert(#sizeof(MaterialRecord) % 16 == 0)
@@ -143,7 +147,7 @@ impl MaterialRecord
 
             // The shader reads an infinite distance as zero: no attenuation.
             let distance = .volume.attenuationDistance
-            result.volume = {.volume.thickness, distance < Swag.F32.Inf ? distance : 0, .dispersion, 0}
+            result.volume = {.volume.thickness, distance < Swag.F32.Inf ? distance : 0, .dispersion, .volume.refractionPlane ? 1 : 0}
         }
 
         for reference, slot in material.textures
@@ -161,11 +165,12 @@ struct DrawRecord
     model:        Matrix4x4
     normalMatrix: [3] Vector4     // Normal columns. Their first two W components hold invertibility and tangent handedness.
     deformation:  [4] u32         // First joint element, joint count, first weight element, weight count.
+    wind:         Vector4         // Base Y, inverse height, branch bend, leaf flutter.
 }
 
 #assert(#offsetof(DrawRecord.normalMatrix) == 64)
 #assert(#offsetof(DrawRecord.deformation) == 112)
-#assert(#sizeof(DrawRecord) == 128)
+#assert(#sizeof(DrawRecord) == 144)
 
 impl DrawRecord
 {
@@ -175,7 +180,9 @@ impl DrawRecord
         let model = ref world.transforms[slot]
         let range = world.deformationOf(slot)
         let deformation: [4] u32 = [range.joints, world.jointCounts[slot], range.weights, world.weightCounts[slot]]
+        let wind  = world.windOf(world.meshes[slot])
         if uploaded and
+           Memory.bytesEqual(ref .wind, ref wind) and
            Memory.bytesEqual(ref .model, model) and
            Memory.bytesEqual(ref .deformation, ref deformation)
         {
@@ -184,6 +191,7 @@ impl DrawRecord
 
         .model       = deref model
         .deformation = deformation
+        .wind        = wind
         Memory.copy(ref .normalMatrix, ref world.normalMatrices[slot], 3 * #sizeof(Vector4))
         .normalMatrix[0].w = world.singular[slot] ? 0 : 1
         .normalMatrix[1].w = world.mirrored[slot] ? -1 : 1

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 
 using Swag
@@ -81,11 +82,35 @@ struct WAVEFORMATEXTENSIBLE
 #assert(#offsetof(WAVEFORMATEXTENSIBLE.dwChannelMask) == 20)
 #assert(#offsetof(WAVEFORMATEXTENSIBLE.SubFormat) == 24)
 
-struct IMMDeviceCollection { public lpVtbl: *IMMDeviceCollectionVtbl }
-struct IMMDeviceEnumerator { public lpVtbl: *IMMDeviceEnumeratorVtbl }
-struct IMMDevice { public lpVtbl: *IMMDeviceVtbl }
-struct IAudioClient { public lpVtbl: *IAudioClientVtbl }
-struct IAudioCaptureClient { public lpVtbl: *IAudioCaptureClientVtbl }
+struct IMMDeviceCollection
+{
+    #[Swag.View]
+    public lpVtbl: *IMMDeviceCollectionVtbl
+}
+
+struct IMMDeviceEnumerator
+{
+    #[Swag.View]
+    public lpVtbl: *IMMDeviceEnumeratorVtbl
+}
+
+struct IMMDevice
+{
+    #[Swag.View]
+    public lpVtbl: *IMMDeviceVtbl
+}
+
+struct IAudioClient
+{
+    #[Swag.View]
+    public lpVtbl: *IAudioClientVtbl
+}
+
+struct IAudioCaptureClient
+{
+    #[Swag.View]
+    public lpVtbl: *IAudioCaptureClientVtbl
+}
 
 #[Swag.CallingConvention(.C)]
 struct IMMDeviceCollectionVtbl

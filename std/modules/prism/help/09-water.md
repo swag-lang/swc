@@ -59,7 +59,9 @@ swc run -f tools/std/prism/water-preview.swgs -bc release \
 Use [[Prism.ShallowWater]] with a bed sampled at the centers of an XZ grid. Set its boundary
 levels, incoming waves and river flow in [[Prism.ShallowWaterDesc]]. Advance the simulation in
 seconds before drawing. The solver wets and drains cells as waves pass over the bed. The same
-water flux carries the foam, and `foamLifetime` controls how long its coverage persists.
+water flux carries the foam, and [[Prism.ShallowWaterDesc.foamLifetime]] controls how long its
+coverage persists. Hydraulic fronts and shear layers generate foam. The fragment shaders
+use the simulated velocity to align surface detail and carry small foam filaments along it.
 
 ```swag
 var simulation = try Prism.ShallowWater.create(grid, bed)
@@ -71,7 +73,7 @@ try simulation.advance(deltaSeconds)
 try field.update(ref simulation)
 ```
 
-The simulated region uses its own elevation, wet depth and foam. A transition at the grid
+The simulated region uses its own elevation, wet depth, foam and velocity. A transition at the grid
 edge blends back into the open-water spectrum. An ocean keeps a denser mesh near the camera
 when it draws a simulated patch. Keep the numerical grid around the coast and river to limit
 simulation work. The solver models surf bores and runoff as a depth-averaged flow. Rendering a
@@ -86,4 +88,45 @@ swc run -f tools/std/prism/water-preview.swgs -bc release \
   --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
   --run-arg path/to/captures --run-arg swag --run-arg surf \
   --run-arg 1280 --run-arg 0 --run-arg 120
+```
+
+## Render a stream and a lake
+
+Set a river's inlet stage and inward speed with [[Prism.ShallowWaterBoundary]]. Where a
+river drains out of the grid, a transmissive open edge continues its local flow. Model
+riffles and cobbles as part of the bed to split the current and generate wakes. Use a
+bounded [[Prism.WaterSurface]] over the grid and choose absorption and scattering for the
+water's clarity and color. [[Prism.WaterSurface.rippleStrength]] controls capillary slopes
+independently of the solver's waves. Lower it for a sheltered lake.
+
+For a lake, leave the boundaries closed and place dry banks around the basin. A still
+lake retains a level surface over an uneven bed. Use [[Prism.ShallowWater.disturb]] to
+send a localized wave through the basin after a gust or an object strikes the surface.
+The impulse changes momentum while preserving the amount of water in the basin.
+
+The `alder-run.gltf` and `alder-lake.gltf` fixtures use the same path as Tern Inlet. The
+river capture looks upstream across gravel riffles. The lake capture starts still and
+emits a radial impulse in the foreground. Invoke the preview with the `river` or `lake`
+shot and the corresponding fixture.
+
+## Draw a plunging breaker
+
+Set up a [[Prism.WaterBreakerZone]] over the beach. After advancing the solver, use
+[[Prism.ShallowWater.breakingWave]] to find the approaching crest and pass the result in
+[[Prism.WaterSurface.breaker]]. Call [[Prism.ShallowWater.entrainBreakerFoam]] before uploading
+that frame. The impact deposits foam into the same field that the water carries back down
+the beach. The renderer draws a curved sheet and ballistic spray over the depth-averaged
+simulation. A calm reach skips both render passes.
+
+Use the Tern Inlet fixture and the `breaker` or `backwash` shot in the preview tool to
+record the crest or isolate its foam on the beach. A positive timed-frame count
+on the `breaker` shot reports CPU solver, crest and foam, upload, and render timings. Each render
+run uses the same held simulation state. The baseline omits the lip and spray, and the
+second run measures them with the same camera and target.
+
+```sh
+swc run -f tools/std/prism/water-preview.swgs -bc release \
+  --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
+  --run-arg path/to/captures --run-arg swag --run-arg breaker \
+  --run-arg 1280 --run-arg 32 --run-arg 1
 ```

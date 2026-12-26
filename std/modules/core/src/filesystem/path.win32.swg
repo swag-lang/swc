@@ -4,10 +4,23 @@
 
 using Win32
 
+// Returns the text of `path` that the system reads: UTF-16 with a zero at its end.
+//
+// Fails when the path has a zero itself, because the system would then use the shorter path before it.
+internal func nativePath(path: string)->Array!{u16} fail
+{
+    if Slice.findLinear(path, 0) != Swag.U64.Max
+    {
+        fail Errors.InvalidFileNameError{fileName: Errors.mkString(path)}
+    }
+
+    return Utf16.toZeroTerminated(path)
+}
+
 // Returns `path` as an absolute path, resolved against the current directory when it is relative.
 func absolute(path: string)->String fail
 {
-    let winPath = Utf16.toZeroTerminated(path)
+    let winPath = try nativePath(path)
 
     var buffer: Array!{u16}
     buffer.reserve(100)

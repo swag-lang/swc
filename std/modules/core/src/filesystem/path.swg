@@ -593,8 +593,8 @@ func equals(path1, path2: string)->bool
     var offset1, offset2 = 0_u64
     while offset1 < path1.count and offset2 < path2.count
     {
-        let first         = Utf8.decodeRune(Swag.makeSlice(path1.buffer + offset1, path1.count - offset1))
-        let second        = Utf8.decodeRune(Swag.makeSlice(path2.buffer + offset2, path2.count - offset2))
+        let first         = Utf8.decodeRune(cast([..] const u8, path1)[offset1 until])
+        let second        = Utf8.decodeRune(cast([..] const u8, path2)[offset2 until])
         let firstInvalid  = first.c == Utf8.RuneError and first.eat == 1
         let secondInvalid = second.c == Utf8.RuneError and second.eat == 1
         if firstInvalid or secondInvalid

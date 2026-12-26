@@ -1,17 +1,24 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global if #os == Swag.TargetOs.Linux
 #global export
 
+// The texts are in the buffer that `getpwuid_r` received.
 struct passwd
 {
     public
     {
-        pw_name:   maybe [*] u8
+        #[Swag.View]
+        pw_name: maybe [*] u8
+        #[Swag.View]
         pw_passwd: maybe [*] u8
         pw_uid:    u32
         pw_gid:    u32
-        pw_gecos:  maybe [*] u8
-        pw_dir:    maybe [*] u8
-        pw_shell:  maybe [*] u8
+        #[Swag.View]
+        pw_gecos: maybe [*] u8
+        #[Swag.View]
+        pw_dir: maybe [*] u8
+        #[Swag.View]
+        pw_shell: maybe [*] u8
     }
 }
 

@@ -121,8 +121,13 @@ void main()
         vec2 texel = body.shallowTexel.xy;
         float east = shallowState(simulationUV + vec2(texel.x, 0.0)).x;
         float north = shallowState(simulationUV + vec2(0.0, texel.y)).x;
-        vec2 slope = clamp((vec2(east, north) - field.x) * body.shallowDomain.zw / texel, vec2(-2.0), vec2(2.0));
-        displaced.y += (field.x - body.origin.y) * simulated;
+        vec2 worldXZ = p + body.origin.xz;
+        vec2 stepSize = texel / body.shallowDomain.zw;
+        float shoulder = breakerShoulder(worldXZ);
+        east += breakerShoulder(worldXZ + vec2(stepSize.x, 0.0));
+        north += breakerShoulder(worldXZ + vec2(0.0, stepSize.y));
+        vec2 slope = clamp((vec2(east, north) - (field.x + shoulder)) / stepSize, vec2(-2.0), vec2(2.0));
+        displaced.y += (field.x + shoulder - body.origin.y) * simulated;
         dx.y += slope.x * simulated;
         dz.y += slope.y * simulated;
     }

@@ -715,7 +715,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `screen`. `gui` and the applications wait for `core`.
 - Decided: a generic function is only judged in its instances. A module of containers shows no error by itself: check it with
   `--file tests/cases/functional/clauses.swg`, with its tests, and with the workspaces that use it.
-- Decided: a leaf file without locks and without allocations is `#global #[Swag.StrictSafety, Swag.NeverLocks]`. A strict function without a
+- Decided: a leaf file without locks and without allocations is `#global #[Swag.StrictSafety, Swag.NeverLocks]`. `swc build --workspace std` refuses it on
+  a function that allocates or reads the context, which `sema` does not show. A strict function without a
   clause can take any lock for its callers, where one of a file that is not strict was read.
 - Decided: `Slice.loadAt`, `Slice.storeAt`, `Slice.asBytes` and `Slice.asMutableBytes` hold the trusted blocks of the loops that read numbers
   or vectors in a slice, so that the loops need none.
@@ -725,6 +726,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `path.linux.swg`, `path.win32.swg` and `fileattributes.win32.swg` wait for this.
 - Decided: the compiler holds the runtime with which it was built. `sema -d runtime` judges only its bodies: build `swc` again, then run the strict
   suites and the workspaces, which also judge its macros and its generic functions in their instances. `iteration.swg`, `sync.swg` and `thread.swg` wait for that.
+- Decided: `buffer`, `count` (`length`), `capacity` and `allocator` of `Array` and `String` become `readonly`, since a count that the storage does not have
+  makes the next write go out of bounds. First the functions that replace the writes, then each module, `readonly` last. 444 places write them from
+  outside: `core` 136, `pixel` 102, `prism` 69, `video` 59, `gui` 29, `truetype` 18, `audio` 18, `compiler` 11. `Array` and `String` wait for this.
+- Decided: a value made from bytes is a number, an array or a struct of them (`Slice.isRecordValue`): `Reflection.isPod` accepts addresses.
 - Next: the memory functions of `core/src/memory` (`alloc`, `free`, `new`, `delete`) say `never writes` and what they end, since each container calls them
   from its `opDrop`.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.

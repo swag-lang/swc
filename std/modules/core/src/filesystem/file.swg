@@ -89,6 +89,7 @@ func touch(fullName: string) fail
 // handles are rejected before ownership is returned.
 // `Append` moves the initial cursor to the end but permits later explicit seeks.
 func open(fullName: string, mode: FileMode, access: FileAccess, share: FileShare)->FileStream fail
+    where result from nothing
 {
     if not access.has(.Read) and not access.has(.Write)
     {
@@ -152,7 +153,8 @@ func open(fullName: string, mode: FileMode, access: FileAccess, share: FileShare
 }
 
 // Opens an existing file for shared reading.
-func openRead(fullName: string)->FileStream fail => try open(fullName, .Open, .Read, .Read)
+func openRead(fullName: string)->FileStream fail
+    where result from nothing => try open(fullName, .Open, .Read, .Read)
 
 // The host cannot reopen the regular file without following its path again.
 struct RegularFileAccessUnavailableError
@@ -167,6 +169,7 @@ struct RegularFileAccessUnavailableError
 // If procfs is unavailable, the call reports [[Core.File.RegularFileAccessUnavailableError]].
 // Other file types are rejected. The stream retains the opened object until it closes.
 func openReadRegular(fullName: string)->FileStream fail
+    where result from nothing
 {
     let memory = memoryFileData(fullName)
     if memory.version.host == .Memory
@@ -187,6 +190,7 @@ func openReadRegular(fullName: string)->FileStream fail
 // operations observe the current path and can fail. No native handle is retained while idle,
 // so even an exclusive Windows writer can save the source. This is not a consistent snapshot.
 func openReadLive(fullName: string)->FileStream fail
+    where result from nothing
 {
     var result = try open(fullName, .Open, .Read, .ReadWrite | .Delete)
     if result.isMemory()
@@ -202,7 +206,8 @@ func openReadLive(fullName: string)->FileStream fail
 // Creates or replaces a file for writing.
 //
 // Windows opens exclusively. Linux permits other handles and unlinking under POSIX sharing.
-func openWrite(fullName: string)->FileStream fail => try open(fullName, .Create, .Write, .Zero)
+func openWrite(fullName: string)->FileStream fail
+    where result from nothing => try open(fullName, .Create, .Write, .Zero)
 
 // Reads a whole UTF-8 file and returns its text.
 //
@@ -222,18 +227,18 @@ func readAllText(fullName: string, normalizeEol = false)->String fail
 
 private func normalizeFileEol(text: *String)
 {
-    let start  = text.storage()
-    let end    = start + text.length
-    var source = start
-    var target = start
+    let bytes  = Slice.reservedBytes(text)
+    let end    = text.length
+    var source = 0_u64
+    var target = 0_u64
     while source < end
     {
-        let remaining = Swag.makeSlice(source, cast(u64, end - source))
+        let remaining = bytes[source until end]
         let cr        = Utf8.indexOf(remaining, '\r')
         let count     = Math.min(cr, remaining.count)
         if target != source
         {
-            Memory.copyOverlapping(target, source, count)
+            Slice.copyOverlapping(bytes[target until target + count], remaining[until count])
         }
 
         source, target += count
@@ -242,17 +247,17 @@ private func normalizeFileEol(text: *String)
             break
         }
 
-        deref target   = '\n'
+        bytes[target]  = '\n'
         source, target += 1
-        if source < end and deref source == '\n'
+        if source < end and bytes[source] == '\n'
         {
             source += 1
         }
     }
 
-    text.length  = cast(u64, target - start)
-    deref target = 0
-    if start[text.length - 1] != '\n'
+    text.length   = target
+    bytes[target] = 0
+    if bytes[target - 1] != '\n'
     {
         text.append('\n'_u8)
     }
@@ -285,10 +290,10 @@ private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, le
     {
         if length
         {
-            count = try stream.read(ref probe[0], length)
+            count = try stream.read(probe[until length])
         }
 
-        let extra = try stream.read(ref probe[count], 1)
+        let extra = try stream.read(probe[count until count + 1])
         if not extra
         {
             if not count
@@ -307,13 +312,9 @@ private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, le
     let window = count ? WindowSize : Math.clamp(length, 256_u64, WindowSize)
     var buffer: Array!{u8}
     buffer.reserve(window)
-    let storage = buffer.storage()
-    if count
-    {
-        Memory.copy(storage, ref probe[0], count)
-    }
-
-    count += try stream.read(storage + count, window - count)
+    let storage = Slice.reservedBytes(ref buffer)[until window]
+    Slice.copy(storage[until count], probe[until count])
+    count += try stream.read(storage[count until])
     var result: String
     if not count
     {
@@ -322,7 +323,7 @@ private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, le
 
     while count < bomLength
     {
-        let extra = try stream.read(storage + count, window - count)
+        let extra = try stream.read(storage[count until])
         if not extra
         {
             break
@@ -331,8 +332,7 @@ private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, le
         count += extra
     }
 
-    let prefix = Swag.makeSlice(storage, count)
-    var start  = Text.hasBom(prefix, encoding) ? bomLength : 0_u64
+    var start = Text.hasBom(storage[until count], encoding) ? bomLength : 0_u64
     if length > window
     {
         // Reserve the worst case for a bounded size hint so normal files need one allocation.
@@ -346,21 +346,17 @@ private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, le
 
     while true
     {
-        let content  = Swag.makeSlice(storage + start, count - start)
+        let content  = storage[start until count]
         let complete = Text.completeEncodedPrefix(content, encoding)
         Text.appendEncodedUnits(ref result, content[until complete], encoding)
         let carry = content.count - complete
-        if carry
-        {
-            Memory.copyOverlapping(storage, content.buffer + complete, carry)
-        }
-
-        let next = try stream.read(storage + carry, window - carry)
+        Slice.copyOverlapping(storage[until carry], content[complete until])
+        let next = try stream.read(storage[carry until])
         if not next
         {
             if carry
             {
-                let tail = Text.decode(Swag.makeSlice(storage, carry), encoding)
+                let tail = Text.decode(storage[until carry], encoding)
                 result.append(tail.toString())
             }
 
@@ -416,14 +412,14 @@ func readEachLine(fullName: string, stmt: #code(var line: *String)) fail
 func readAllBytes(fullName: string, maxBytes: u64 = Swag.U64.Max)->Array!{u8} fail
 {
     var result: #returntype
-    try readWholeFile(fullName, ref result, ref result.count, maxBytes)
+    try readWholeFile(fullName, ref result, maxBytes)
     return result
 }
 
 private func readWholeUtf8(fullName: string, strict: bool, extraBytes = 0_u64)->String fail
 {
     var result: #returntype
-    try readWholeFile(fullName, ref result, ref result.length, Swag.U64.Max, extraBytes)
+    try readWholeFile(fullName, ref result, Swag.U64.Max, extraBytes)
 
     let bytes = result.toSlice()
     let skip  = Text.hasBom(bytes, .Utf8) ? Text.bomLength(.Utf8) : 0_u64
@@ -447,24 +443,34 @@ private func readWholeUtf8(fullName: string, strict: bool, extraBytes = 0_u64)->
         }
         else if skip
         {
-            let storage = result.storage()
-            Memory.copyOverlapping(storage, storage + skip, content.count + 1)
-            result.length = content.count
+            let count = content.count
+            Slice.copyOverlapping(bytes[until count], content)
+            setLength(ref result, count)
         }
     }
 
     return result
 }
 
-private func readWholeFile!{Buffer}(fullName: string, output: *Buffer, count: *u64, maxBytes: u64, extraBytes = 0_u64) fail
+private func readWholeFile!{Buffer}(fullName: string, output: *Buffer, maxBytes: u64, extraBytes = 0_u64) fail
 {
     var stream = try openRead(fullName)
     let length = try stream.size()
-    try readRemainingFile(ref stream, output, count, cast([..] const u8, ""), length, maxBytes, extraBytes)
+    try readRemainingFile(ref stream, output, cast([..] const u8, ""), length, maxBytes, extraBytes)
+}
+
+// Raises the count of `output` to the bytes that were read in its reserved storage.
+private func setLength(output: *Array!{u8}, count: u64) { output.count = count; }
+
+// Raises the length of `output` to the bytes that were read in its reserved storage, and puts the final zero after them.
+private func setLength(output: *String, count: u64)
+{
+    Slice.reservedBytes(output)[count] = 0
+    output.length = count
 }
 
 // Reads a buffered prefix and then the physical stream tail into the same owned output.
-internal func readRemainingFile!{Buffer}(stream: *FileStream, output: *Buffer, count: *u64, prefix: [..] const u8, length, maxBytes: u64, extraBytes = 0_u64) fail
+internal func readRemainingFile!{Buffer}(stream: *FileStream, output: *Buffer, prefix: [..] const u8, length, maxBytes: u64, extraBytes = 0_u64) fail
     where ends output
 {
     let reserved = extraBytes + (Buffer == String ? 1_u64 : 0_u64)
@@ -474,35 +480,29 @@ internal func readRemainingFile!{Buffer}(stream: *FileStream, output: *Buffer, c
         fail OverflowError{"file size exceeds the byte limit"}
     }
 
+    var count = 0_u64
     if length or prefix.count
     {
         output.reserve(prefix.count + length + reserved)
-        let storage = output.storage()
-        if prefix.count
-        {
-            Memory.copy(storage, prefix.buffer, prefix.count)
-        }
-
-        deref count = prefix.count
+        let storage = Slice.reservedBytes(output)
+        Slice.copy(storage[until prefix.count], prefix)
+        count = prefix.count
         if length
         {
-            deref count += try stream.read(storage + deref count, length)
+            count += try stream.read(storage[count until count + length])
         }
 
-        #static if Buffer == String
-        {
-            storage[deref count] = 0
-        }
+        setLength(output, count)
     }
 
     // Read a block first: some zero-size pseudo-files expose their contents only when the
     // caller's initial buffer can hold the complete response.
     while true
     {
-        if deref count == limit
+        if count == limit
         {
-            var byte: u8
-            if try stream.read(ref byte, 1)
+            var byte: [1] u8
+            if try stream.read(byte)
             {
                 fail OverflowError{"file content exceeds the byte limit"}
             }
@@ -511,19 +511,16 @@ internal func readRemainingFile!{Buffer}(stream: *FileStream, output: *Buffer, c
         }
 
         let capacity = output.capacity ? output.capacity - reserved : 0_u64
-        if deref count == capacity
+        if count == capacity
         {
-            let growth = Math.min(limit - deref count, Math.max(4096_u64, capacity))
-            output.reserve(deref count + growth + reserved)
+            let growth = Math.min(limit - count, Math.max(4096_u64, capacity))
+            output.reserve(count + growth + reserved)
         }
 
-        let remaining = Math.min(output.capacity - reserved, limit) - deref count
-        let read      = try stream.read(output.storage() + deref count, remaining)
-        deref count += read
-        #static if Buffer == String
-        {
-            output.storage()[deref count] = 0
-        }
+        let end  = Math.min(output.capacity - reserved, limit)
+        let read = try stream.read(Slice.reservedBytes(output)[count until end])
+        count += read
+        setLength(output, count)
 
         if not read
         {

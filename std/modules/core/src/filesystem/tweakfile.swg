@@ -52,6 +52,7 @@ private struct FieldPath
 // A `$` reference, copied once every line is read.
 private struct PendingReference
 {
+    #[Swag.View]
     folder:      *Folder       // Folder that both values belong to.
     source:      FieldPath     // Value to copy.
     destination: FieldPath     // Value to replace.
@@ -127,6 +128,28 @@ impl TweakFile
         .folders.add(Folder{type, folder})
     }
 
+    // Gives the text `value` to the [[Core.String]] at `destination`.
+    private func assignOwnedText(destination: [*] u8, value: *const String)
+    {
+        #[Swag.Trusted("The type of the field says that a String is there")]
+        {
+            deref cast(*String, destination) = deref value
+        }
+    }
+
+    // Keeps the bytes of `value` in `texts`, and gives them to the `string` at `destination`.
+    private func assignKeptText(destination: [*] u8, texts: *ConcatBuffer, value: *const String)
+        where ends texts.firstBucket
+    {
+        let storage = texts.reserveInPlace(value.length)
+        #[Swag.Trusted("The buffer reserved this count of bytes, and keeps them for the field, whose type says that a 'string' is there")]
+        {
+            let bytes = Swag.makeSlice(storage, value.length)
+            Slice.copy(bytes, value.toSlice())
+            deref cast(*string, destination) = cast(string, bytes)
+        }
+    }
+
     // Decodes the text value `text` onto the `string` or [[Core.String]] at `destination`.
     //
     // `text` is the rest of the line. A quoted literal may only be followed by a comment, and
@@ -150,23 +173,17 @@ impl TweakFile
 
         if type == String
         {
-            deref cast(*String, destination) = value
+            assignOwnedText(destination, ref value)
             return
         }
 
-        let storage = .texts.reserveInPlace(value.length)
-        if value.length
-        {
-            Memory.copy(storage, unwrap value.buffer, value.length)
-        }
-
-        deref cast(*string, destination) = Swag.makeString(storage, value.length)
+        assignKeptText(destination, ref .texts, ref value)
     }
 
     // Reads the tweak file `fileName` and fills the registered folders from it.
     mtd parseFile(fileName: string) fail
         where ends .assigned
-        where ends .texts
+        where ends .texts.firstBucket
         where ends .folders
     {
         let bytes = try File.readAllBytes(fileName)
@@ -176,7 +193,7 @@ impl TweakFile
     // Fills the registered folders from the tweak text `content`.
     mtd parse(content: string) fail
         where ends .assigned
-        where ends .texts
+        where ends .texts.firstBucket
         where ends .folders
     {
         try .parse(Tokenize.splitLines(content))
@@ -189,7 +206,7 @@ impl TweakFile
     // their new values.
     mtd parse(lines: Array!{string}) fail
         where ends .assigned
-        where ends .texts
+        where ends .texts.firstBucket
         where ends .folders
     {
         Swag.assert(not .folders.isEmpty())
@@ -225,6 +242,7 @@ impl TweakFile
 
     // Returns the folder that the name after a '/' selects.
     private mtd parseFolder(text: string, line: u64)->*Folder fail
+        where result from .folders
     {
         let name = catch StrConv.parseIdentifier(text) { fail SyntaxError{"invalid folder name", line: line} }
 
@@ -246,6 +264,10 @@ impl TweakFile
 
     // Assigns the field that `text` declares, or records the reference it makes.
     private mtd parseField(folder: *Folder, text: string, line: u64, references: *Array!{PendingReference}) fail
+        where ends .assigned
+        where ends .texts.firstBucket
+        where ends references
+        where references keeps folder
     {
         let name = catch parseName(text) { fail SyntaxError{"invalid value name", line: line} }
         let path = resolveName(folder.type, name)

@@ -164,6 +164,7 @@ func compileShaders(program: *Program, sources: [..] const LoweringSource, optio
         return
     }
 
+    markConstants(ref lowered.module, options.workers)
     optimizeModule(ref lowered.module, .Full, options.workers)
     var codes: Array!{SpirvShader}
     codes.resize(uses.count)

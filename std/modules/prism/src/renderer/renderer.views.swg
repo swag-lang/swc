@@ -178,6 +178,7 @@ impl Renderer
             let enter    = .addDeviceJob(jobs, func|renderer, world, input, state, frame, region|(_) fail
             {
                 try renderer.enterView(input, state)
+                renderer.retainViewShadowAtlas(world, input)
                 renderer.beginPreparation(input, frame, region)
                 try renderer.beginView(world, frame)
             })
@@ -344,6 +345,17 @@ private impl Renderer
 {
     mtd beginViewBatch(views: [..] const RenderView) fail
     {
+        if .dropRetainedShadows
+        {
+            .shadows.retainedViews = 0
+            for slot in .views where slot.state
+            {
+                slot.state!.shadows.retainedViews = 0
+            }
+
+            .dropRetainedShadows = false
+        }
+
         if not .imageStreaming and not .meshStreaming and not .rayScene.uploaded
         {
             .deviceMemory = .device.memoryStatus()
@@ -448,6 +460,17 @@ private impl Renderer
                 }
             }
         }
+    }
+
+    // Streamed casters, camera-selected levels and caller-owned textures need
+    // finer invalidation than the static world's revisions provide.
+    mtd retainViewShadowAtlas(world: *const RenderWorld, request: *const RenderView)
+    {
+        let eligible = request.settings.shadows.enabled and
+                       not request.settings.shadows.virtual.enabled and
+                       not .imageStreaming and not .meshStreaming and not .meshLevels.count and
+                       not request.textures.count and not .thinShadows
+        .shadows.retainStaticWorld(world, eligible)
     }
 
     // Gives the renderer the state of the view of `request`, its settings and the textures it binds

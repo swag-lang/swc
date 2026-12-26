@@ -718,3 +718,85 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     value.replace(0xD800_rune, "-")
     Swag.require(value == "a\uFFFDb")
 }
+
+#test
+{
+    // A length that is set without a value keeps the text, publishes what was written in the reserve, and ends with a zero.
+    var value = String.from("abc")
+    value.reserve(100)
+    value.storage()[3] = 'd'
+    value.resizeUninitialized(4)
+    Swag.require(isExactString(value, "abcd") and value.capacity == 100 and value.storage()[4] == 0)
+    value.resizeUninitialized(2)
+    Swag.require(isExactString(value, "ab") and value.storage()[2] == 0)
+    value.resizeUninitialized(100)
+    Swag.require(value.count == 100 and
+                 value.capacity == 200 and
+                 value.toString()[0 until 2] == "ab" and
+                 value.storage()[100] == 0)
+
+    var none: String
+    none.resizeUninitialized(0)
+    Swag.require(none.isEmpty() and none.storage()[0] == 0)
+}
+
+#test
+{
+    // The appended bytes are the last ones, from the inline storage to an allocation, and those that are not used go back.
+    var value = String.from("ab")
+    let first = value.emplaceSlice(3)
+    Swag.require(first.count == 3)
+    first[0] = 'c'
+    first[1] = 'd'
+    first[2] = 'e'
+    Swag.require(isExactString(value, "abcde") and value.storage()[5] == 0)
+    let second = value.emplaceSlice(StringSmallSize * 2)
+    for ref byte in second
+    {
+        deref byte = 'x'
+    }
+
+    Swag.require(value.count == 5 + StringSmallSize * 2 and
+                 value.back() == 'x' and
+                 value.storage()[value.count] == 0)
+    value.truncate(6)
+    Swag.require(isExactString(value, "abcdex") and value.storage()[6] == 0)
+    value.truncate(6)
+    value.truncate(0)
+    Swag.require(value.isEmpty() and value.storage()[0] == 0)
+
+    var none: String
+    none.truncate(0)
+    Swag.require(none.isEmpty() and none.buffer == null)
+}
+
+struct SelectedAllocator
+{
+    allocationCount: u32
+    #[Swag.Align(16)]
+    storage: [256] u8
+}
+
+impl Swag.IAllocator for SelectedAllocator
+{
+    mtd impl alloc(request: *Swag.AllocatorRequest)
+    {
+        .allocationCount += 1
+        request.address  = ref .storage[0]
+    }
+
+    mtd impl realloc(request: *Swag.AllocatorRequest) { request.address = null }
+    mtd impl free(_: *Swag.AllocatorRequest) {}
+}
+
+#test
+{
+    // The storage comes from the selected allocator.
+    var probe: SelectedAllocator
+    var value: String
+    value.setAllocator(probe)
+    value.append("a text that is longer than what the string holds inside itself")
+    Swag.require(value.startsWith("a text") and
+                 value.buffer == cast([*] u8, ref probe.storage[0]) and
+                 probe.allocationCount == 1)
+}

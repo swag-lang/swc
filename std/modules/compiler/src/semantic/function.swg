@@ -477,7 +477,7 @@ func lowerFunction(program: *Program, index: u32)
     if program.contractsFloats
     {
         var places: Array!{u32}
-        contractFloats(ref body.builder.target, ref places)
+        contractFloats(ref body.builder.target, ref places, program.machine.isDevice)
         if not places.isEmpty()
         {
             body.builder.marks.moveTo(places.toSlice())

@@ -3,13 +3,18 @@ using Core
 // Finds the products of a function that a sum uses without rounding them first.
 private struct Contraction
 {
-    uses:   Array!{u32}          // Reads of each value
-    writes: Array!{u32}          // Definitions of each value, a parameter having one
-    at:     Array!{u32}          // Index of the last definition met, `NoValue` for a parameter
-    loops:  Array!{LoopSpan}     // Smallest loop around each block
-    slots:  Array!{u32}          // Number of instructions that give the address of each stack variable
-    filled: Array!{u32}          // Index of the last operation on vectors that wrote at each address, or `NoValue`
-    added:  Array!{AddedInst}
+    isForDevice: bool                 // A fusion is never slower than an addition there
+    uses:        Array!{u32}          // Reads of each value
+    writes:      Array!{u32}          // Definitions of each value, a parameter having one
+    at:          Array!{u32}          // Index of the last definition met, `NoValue` for a parameter
+    loops:       Array!{LoopSpan}     // Smallest loop around each block
+    slots:       Array!{u32}          // Number of instructions that give the address of each stack variable
+    filled:      Array!{u32}          // Index of the last operation on vectors that wrote at each address, or `NoValue`
+    ready:       Array!{u32}          // Cycles from the start of its block to each value, about
+    isSlow:      Array!{bool}         // A square root or a quotient waits for this value
+    isNext:      Array!{bool}         // The next turn of a loop waits for this value
+    isTurn:      Array!{bool}         // This value waits for the turn before
+    added:       Array!{AddedInst}
 }
 
 // The blocks of a loop.
@@ -20,6 +25,8 @@ private struct LoopSpan
     isSet: bool
 }
 
+private const ProductCycles = 4_u32
+private const SumCycles     = 3_u32
 private const MaxShortTurns = 8     // Turns of a loop that the optimizer copies one after the other
 private const MaxStep       = 1_u64 << 16     // What such a loop adds to its counter
 
@@ -35,6 +42,11 @@ private impl Contraction
     mtd run(function: *IrFunction, places: maybe *Array!{u32})
     {
         .count(function)
+        if not .isForDevice
+        {
+            .followFloats(function)
+        }
+
         for ref block, number in function.blocks
         {
             for index in block.first until block.first + block.count
@@ -72,7 +84,15 @@ private impl Contraction
 
                 if writesValue(inst)
                 {
-                    .at[inst.dst] = index
+                    .at[inst.dst]    = index
+                    .ready[inst.dst] = .readyAfter(function, block.first, inst)
+                    if isArithmetic(inst)
+                    {
+                        visitReads(function, inst)
+                        {
+                            .isTurn[inst.dst] = .isTurn[inst.dst] or .waitsForTurn(deref operand, .loops[number])
+                        }
+                    }
                 }
             }
         }
@@ -88,6 +108,10 @@ private impl Contraction
         reset(ref .loops, function.blocks.count, LoopSpan{})
         reset(ref .slots, function.slots.count, 0)
         reset(ref .filled, function.values.count, NoValue)
+        reset(ref .ready, function.values.count, 0)
+        reset(ref .isSlow, function.values.count, false)
+        reset(ref .isNext, function.values.count, false)
+        reset(ref .isTurn, function.values.count, false)
         for i in function.paramCount
         {
             .writes[i] = 1
@@ -131,6 +155,36 @@ private impl Contraction
                 if not span.isSet or cast(u32, number) - start < span.last - span.first
                 {
                     deref span = {start, cast(u32, number), true}
+                }
+            }
+        }
+    }
+
+    // Finds what waits for each float: a square root or a quotient, or the next turn of a loop.
+    mtd followFloats(function: *IrFunction)
+    {
+        var number = function.blocks.count
+        while number > 0
+        {
+            number -= 1
+            let block = function.blocks[number]
+            var index = block.first + block.count
+            while index > block.first
+            {
+                index -= 1
+                let inst = ref function.code[index]
+                if not isArithmetic(inst)
+                {
+                    continue
+                }
+
+                // Only the sums just before: what comes earlier can be the work of many numbers at once.
+                let isLong = inst.op == .SqrtF or inst.op == .DivF or inst.op != .MulF and .isSlow[inst.dst]
+                let isNext = inst.op == .Copy and .writes[inst.dst] > 1 and .loops[number].isSet
+                visitReads(function, inst)
+                {
+                    .isSlow[deref operand] = .isSlow[deref operand] or isLong
+                    .isNext[deref operand] = .isNext[deref operand] or isNext or .isNext[inst.dst]
                 }
             }
         }
@@ -181,6 +235,16 @@ private impl Contraction
             }
         }
 
+        // A sum of several products is a chain, and an addition that gets its products early takes less time than a fusion.
+        // It matters where something waits for the chain: elsewhere, a fusion leaves more room for the other work.
+        let start  = Math.max(.readyOf(first, factor.a), .readyOf(first, factor.b))
+        let isTurn = .isNext[sum.dst] and .waitsForTurn(other, loop)
+        let isLate = .readyOf(first, other) >= start + ProductCycles
+        if isLate and (isTurn or .isSlow[sum.dst])
+        {
+            return false
+        }
+
         var scale  = factor.a
         var addend = other
         if sum.op == .SubF and product == sum.a
@@ -219,6 +283,31 @@ private impl Contraction
         }
 
         return true
+    }
+
+    // Tells whether `value` comes from the turn of `loop` before this one.
+    mtd waitsForTurn(value: IrValue, loop: LoopSpan)->bool => .isTurn[value] or .writes[value] > 1 and loop.isSet
+
+    mtd readyOf(first: u32, value: IrValue)->u32 => .at[value] == NoValue or .at[value] < first ? 0 : .ready[value]
+
+    // Returns the number of cycles from the start of the block to the result of `inst`.
+    mtd readyAfter(function: *IrFunction, first: u32, inst: *IrInst)->u32
+    {
+        var start = 0_u32
+        visitReads(function, inst)
+        {
+            start = Math.max(start, .readyOf(first, deref operand))
+        }
+
+        switch inst.op
+        {
+        case .Nop, .Copy:     return start
+        case .MulF, .MulAddF: return start + ProductCycles
+        case .AddF, .SubF:    return start + SumCycles
+        case .DivF, .SqrtF:   return start + ProductCycles * 3
+        case .Load:           return start + ProductCycles + 1
+        default:              return start + 1
+        }
     }
 
     // Tells whether `loop` makes a few turns, always as many, and adds to a `total` that starts just before it, as the
@@ -438,18 +527,31 @@ private impl Contraction
     mtd isKept(value: IrValue, place: u32)->bool => .at[value] == NoValue or .at[value] <= place
 }
 
+// Tells whether `inst` computes a float from others.
+private func isArithmetic(inst: *const IrInst)->bool
+{
+    switch inst.op
+    {
+    case .AddF, .SubF, .MulF, .DivF, .MulAddF, .SqrtF, .NegF: return true
+    case .Copy: return inst.type == .F32 or inst.type == .F64
+    default:    return false
+    }
+}
+
 // Rounds once, instead of twice, the products of a function that only one sum uses.
 //
 // Everything that runs the function must do it: call this on the code that the sources give, before any pass
 // copies or moves it. The interpreter, the machine code and a constant then give the same bits, wherever the
 // function is copied. A total that a loop adds to keeps its two roundings: each turn then waits for an addition,
 // not for the longer operation. A loop that starts a new total and always makes a few turns does not wait.
+// So does a sum of products that a square root, a quotient or the next turn of a loop waits for, unless `isForDevice`:
+// an addition takes less time than a fusion when its products are there before the rest.
 // The operations marked with [[Compiler.RoundedFloat]] or [[Compiler.RoundedLanes]] keep their roundings too, as a
 // function with [[Compiler.IrFunction.isStrictFloat]] does. Vectors follow the same rules, but for the total of a loop.
 //
 // When this adds instructions, `places` gets the place of what comes before each instruction, and of the end: one
 // more than there were instructions. It is left as it is otherwise.
-func contractFloats(function: *IrFunction, places: maybe *Array!{u32} = null)
+func contractFloats(function: *IrFunction, places: maybe *Array!{u32} = null, isForDevice = false)
     where ends function.slots
     where ends function.values
     where ends places
@@ -462,7 +564,7 @@ func contractFloats(function: *IrFunction, places: maybe *Array!{u32} = null)
 
     if hasProduct and not function.isStrictFloat
     {
-        var pass: Contraction
+        var pass = Contraction{isForDevice: isForDevice}
         pass.run(function, places)
     }
 }

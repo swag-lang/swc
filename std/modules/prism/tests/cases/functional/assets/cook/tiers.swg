@@ -162,6 +162,30 @@ func bakerKey(seed: u64)->Cook.Key
     Swag.check(cache.stats().sharedWriteSkipped == 1)
 }
 
+// Losing a mount can expose a writable directory underneath it. An established remote tier
+// ignores files in that directory and rejects publications until a share is mounted there again.
+#test
+{
+    let directory = CookDirectory.create("shared-unmounted")
+    let exposed = directory.file("mount-point")
+    let key = bakerKey(11)
+    let readKey = bakerKey(12)
+    let pack = cookPack(Baker, key, "local result")
+    let unrelated = cookPack(Baker, readKey, "file under the mount")
+    expect Directory.create(exposed, true)
+    discard expect File.writeAllBytes(Path.combine(exposed, Cook.Cache.fileName(Baker, readKey)), unrelated.toSlice())
+
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory.file("local")}, {path: exposed, shared: true}], sharedTimeout: PatientTimeout})
+    cache.tiers[1].wasRemote = true
+    Swag.check(not cache.lookup(Baker, readKey).isHit())
+    cache.publish(Baker, key, pack.toSlice())
+    cache.tiers[1].work.wait()
+    let stats = cache.stats()
+    Swag.check(stats.published == 1 and stats.sharedPublished == 0 and stats.sharedWriteFailures == 1)
+    Swag.check(not File.exists(Path.combine(exposed, Cook.Cache.fileName(Baker, key))))
+}
+
 // Publishers of one key at once, as two machines or threads cooking the same inputs, leave one
 // valid file and no temporary one.
 #test

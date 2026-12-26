@@ -168,7 +168,11 @@ Use [[Prism.CookOptions.sharedAccess]] to configure a read-only or write-only cl
 [[Prism.Cook.CacheStats.sharedHits]], [[Prism.Cook.CacheStats.sharedPublished]],
 [[Prism.Cook.CacheStats.sharedWriteFailures]] and [[Prism.Cook.CacheStats.sharedWriteSkipped]]
 through [[Prism.Renderer.cookStats]] to check that the share is serving results and accepting
-publications. A slow or unreachable share can time out and Prism can cook locally.
+publications. A slow or unreachable share can time out and Prism can cook locally. Once the
+cache has seen a remote mount, it rejects reads and writes to the local directory exposed by
+an unmount. Set a finite transport timeout on the mount so a stalled filesystem operation can
+finish during shutdown. When copying a hit, [[Prism.CookOptions.sharedTimeout]] includes
+downloading and verifying the pack.
 
 ### Cook HLOD blocks incrementally
 

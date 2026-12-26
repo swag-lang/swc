@@ -394,7 +394,7 @@ internal struct CacheFreeSpaceError
 // Writes `bytes` to `path` through a temporary file of the same directory renamed over it, so that
 // a reader never sees the file partly written. Creates the directory.
 #[Swag.NoDoc]
-func writeReplacing(path: string, bytes: [..] const u8, minimumFreeSpace: u64 = 0) fail
+func writeReplacing(path: string, bytes: [..] const u8, minimumFreeSpace: u64 = 0, requireRemote = false) fail
 {
     let directory = Path.directoryName(path) orelse ""
     if directory.count
@@ -416,6 +416,11 @@ func writeReplacing(path: string, bytes: [..] const u8, minimumFreeSpace: u64 = 
         {
             fail CacheFreeSpaceError{"the cook cache write would use the free-space reserve"}
         }
+    }
+
+    if requireRemote and not Directory.isRemote(directory)
+    {
+        fail Swag.SystemError{"the shared cook cache mount is unavailable"}
     }
 
     try staged.commit(durable: false)

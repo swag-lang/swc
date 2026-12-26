@@ -248,6 +248,7 @@ struct CacheTier
     written:      u64
     writeFailures: u64
     skippedWrites: u64
+    wasRemote:     bool    // The worker has seen a remote mount at this path.
 }
 
 // Renderers may open separate caches on the same local directory. Its writers must
@@ -1682,7 +1683,17 @@ impl CacheTier
             }
 
             let current = unwrap job
-            current.run()
+            // A disconnected mount can expose a writable local directory at the same path.
+            let remote = Directory.isRemote(.path)
+            .wasRemote = .wasRemote or remote
+            if remote or not .wasRemote
+            {
+                current.run(requireRemote: .wasRemote)
+                if .wasRemote and current.found and not Directory.isRemote(.path)
+                {
+                    current.found = false
+                }
+            }
             if current.charge
             {
                 current.bytes.free()
@@ -1720,12 +1731,12 @@ impl CacheTier
 impl TierJob
 {
     // Performs the job on the thread of its tier.
-    mtd run()
+    mtd run(requireRemote: bool)
     {
         if .kind == .Write
         {
             // A cook after a shared miss also repairs a damaged result under the same key.
-            catch writeReplacing(.path, .bytes.toSlice())
+            catch writeReplacing(.path, .bytes.toSlice(), requireRemote: requireRemote)
             {
                 return
             }

@@ -54,8 +54,10 @@ The incoming sunlight fades with depth and suspended matter. Calm water with no 
 slopes produces no focusing pattern.
 The prefiltered environment supplies off-screen reflection. Nearby detail comes from
 opaque depth along a projected ray. The trace checks the intersection in world space
-and blends to the environment near the edges of the screen and the trace distance. Set
-[[Prism.WaterSurface.reflectionDistance]] to zero to use the environment on its own.
+and blends to the environment near the edges of the screen and the trace distance.
+The trace reuses the surface position from rasterization and rejects zero-weight hits
+before sampling the reflection color. Set [[Prism.WaterSurface.reflectionDistance]] to
+zero to use the environment alone.
 
 Prism captures the opaque HDR scene once per view that draws water. Every body reads that
 capture, so water-to-water and transparent-object refraction are outside this model.

@@ -287,7 +287,9 @@ private func gatherNeighborhood(push: *const TemporalPush, view: *const ScreenVi
             at = (i < 2 ? taps.tangent : -taps.tangent) + ((i & 1) == 0 ? cast(S32x2, [0, 0]) : taps.inward)
         }
 
-        let q = cell + at / cast(s32, push.scale)
+        // Full or half resolution. At half resolution all offsets are even, including edge taps,
+        // so the shift is exact for negative offsets too and avoids a vector division per tap.
+        let q = cell + (at >> cast(s32, push.scale - 1))
         if Swag.vecAny(q < 0) or Swag.vecAny(q >= cast(S32x2, push.signalSize))
         {
             continue

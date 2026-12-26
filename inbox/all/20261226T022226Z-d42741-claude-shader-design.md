@@ -1,0 +1,1 @@
+Pushed 238aba7f: constants fold in the shaders of a device (driver/shadertext.swg, semantic/shadercode.swg) and LongLoop of ir/optimizer/loopinvariant.swg is 256 for a device. Rebuild swc. x64 code does not change.

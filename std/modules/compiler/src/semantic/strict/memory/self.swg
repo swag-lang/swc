@@ -157,8 +157,54 @@ func fieldAt(types: *const TypeTable, place: *const SelfPlace)->u32
     return found
 }
 
+// Returns whether a place of a parameter goes through a field that no other module can name.
+//
+// The functions of its module can move a view from one such field to another without a clause: nobody outside can write one of them, so a caller
+// never thinks that a view left it. In return, a clause that names one stands for the whole object there: see [[MemoryChecker.seenPlace]].
+func isHiddenPlace(program: *const Program, info: *const FunctionInfo, place: *const StrictPlace)->bool
+{
+    let types = ref program.types
+    if place.root != .Param or place.count == 0 or place.index >= info.paramCount
+    {
+        return false
+    }
+
+    let param = types.plainOf(program.params[info.firstParam + place.index].type)
+    var at    = SelfPlace{TypeTable.isAddress(types.kindOf(param)) ? types.plainOf(types.get(param).element) : param, place.steps[0].first}
+    while types.kindOf(at.type) == .Struct
+    {
+        let index = fieldAt(types, ref at)
+        if index == NoValue
+        {
+            return false
+        }
+
+        let field = ref types.fields[index]
+        if not field.isPublic
+        {
+            return true
+        }
+
+        at = {types.plainOf(field.type), at.offset - field.offset}
+    }
+
+    return false
+}
+
 impl MemoryChecker
 {
+    // Returns the place that a clause names, as its caller sees it: the whole object, for a hidden field of another module.
+    private mtd const seenPlace(info: *const FunctionInfo, place: *const StrictPlace)->StrictPlace
+    {
+        let program = unwrap .program
+        if program.units[info.unit].module == program.units[.info!.unit].module or not isHiddenPlace(program, info, place)
+        {
+            return deref place
+        }
+
+        return {root: .Param, index: place.index}
+    }
+
     // Forgets what the functions of another source did.
     mtd startUnit()
     {

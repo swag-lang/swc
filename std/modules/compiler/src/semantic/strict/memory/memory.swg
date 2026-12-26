@@ -109,6 +109,9 @@ struct MemoryStore
     behind: BehindMade = .Nothing     // Whether the function made an object between the place and what it shows
     maker:  TypeId            // Type of this object
     named:  u64 = Swag.U64.Max     // Origin of the object that a callee keeps, when a clause names one and not something behind it
+    wordRegion: u32 = NoValue     // Region of the word that a callee writes, when the place is around it
+    wordFirst:  u64               // Where this word is
+    isOfGlobal: bool              // A callee keeps a view of a variable of the program there
 }
 
 // Tells how an object that the function made is between a place and a view.
@@ -373,19 +376,27 @@ struct MemoryChecker
     deep:         MarkTable        // By type: region of the objects of one value that are behind many addresses
     visits:       RegionVisits
     climbs:       RegionVisits
+    behindSeen:   RegionVisits     // Regions behind the place under judgment
+    startsSeen:   RegionVisits     // For [[isOneOf]]: the objects that a clause names
+    holdersSeen:  RegionVisits     // The places that have their addresses
+    partsSeen:    RegionVisits     // The regions that the search met
     followed:     RegionVisits     // By region, twice, with one more behind a view: those whose links the search followed
+    keepsGlobal:  bool                  // What the clause names is a variable of the program
     isNarrow:     bool     // Only what a clause names is looked for, and not what it leads to
     isAtField:    bool     // The field that keeps shows the object that is named, and none that this one leads to
     climbGoal:    ClimbGoal
     nearest:      Array!{MemoryRoot}
     nearestSeen:  MarkTable
     climbLists:   MarkTable     // By what a search asked: the first of what it found in `climbKept`, and how many follow
+    judgedClimbs: MarkTable     // The same for the events, by place
     climbKept:    Array!{MemoryRoot}
     isSettled:    bool                   // The regions no longer change
     named:        Array!{RegionLink}     // From an outline to the regions that a variable or a parameter names, `next` being the outline
     climbCount:   Array!{u32}            // By region: how many of its parts the search of where a place comes from has
     climbParts:   MarkTable              // These parts
     climbWhole:   RegionVisits     // The same, for those that are whole: by region, twice, with one more behind something
+    waysSeen:     RegionVisits     // For [[bringsView]]: the regions met, twice, with one more behind something
+    waysList:     Array!{u32}      // The same, in order
     current:      u32                    // Instruction that the first walk reads
     effect:       u32 = NoValue          // Region of the value whose end is read, as in [[Compiler.Semantic.MemoryEvent]]
     given:        Array!{u32}            // By value: function of the program that it is the address of, or `NoValue`
@@ -455,6 +466,7 @@ struct MemoryChecker
 
     partSteps:   Array!{MemoryRoot}     // Places above the content that ends
     partSeen:    RegionVisits           // Regions of these
+    partAsked:   RegionVisits           // By region, four times: the parts already judged for this event
     reached:     Array!{u32}            // Regions that a search from a place found
     reachedSeen: RegionVisits           // These
     endedSeen:   RegionVisits           // Regions that the event under judgment ends

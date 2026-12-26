@@ -483,20 +483,29 @@ impl MemoryChecker
             var link = isFollowed ? NoValue : item.firstLink
             while link != NoValue
             {
-                let part = .graph.links[link]
+                let part = ref .graph.links[link]
                 if part.kind == .Shown and .climbGoal == .Own
                 {
                     link = part.next
                     continue
                 }
 
-                if part.kind != .Same and .isStatedWay(ref step, ref part, allowed)
+                // The search has all of this region: most links lead to one.
+                let isView = step.shown != NoValue or part.kind == .Shown
+                if (isView or part.kind != .Inside or not .isJudging) and .climbWhole.contains(2 * .graph.find(part.region) + (isView ? 1_u32 : 0))
+                {
+                    .graph.steps += 1
+                    link         = part.next
+                    continue
+                }
+
+                if part.kind != .Same and .isStatedWay(ref step, part, allowed)
                 {
                     link = part.next
                     continue
                 }
 
-                var next = .stepTo(ref step, ref part)
+                var next = .stepTo(ref step, part)
                 .graph.steps += 1
                 if .addPlace(ref next)
                 {
@@ -1058,6 +1067,7 @@ impl MemoryChecker
         .partSeen.start(.graph.regions.count)
         discard .partSeen.add(region)
         .outlineSeen.clear()
+        .partAsked.start(4 * .graph.regions.count)
         .visits.start(.graph.regions.count)
         var isLoose: bool
         var at = 0_u64
@@ -1118,7 +1128,13 @@ impl MemoryChecker
             return
         }
 
+        // Many links lead to the same part, and the answer is the same for each.
         let part = back.region
+        if not .partAsked.add(4 * part + (isLoose ? 1_u32 : 0) + (part == step.region ? 2_u32 : 0))
+        {
+            return
+        }
+
         if part == step.region and .graph.regions[part].isLoose
         {
             // It stands for what a call found inside it too.
@@ -1796,12 +1812,50 @@ impl MemoryChecker
             return type
         }
 
-        for type, i in .lost where type != Native.Invalid and not .isNamedView(.lostFrom[i])
+        for type, i in .lost where type != Native.Invalid and not .isPartNamed(.lostFrom[i], 0)
         {
             return type
         }
 
         return Native.Invalid
+    }
+
+    // Returns whether the signature names an address that shows a region of numbers, or each region that it is a part of. What a call gives is a part of
+    // what its clause names.
+    private mtd isPartNamed(region, depth: u32)->bool
+    {
+        const MaxDepth = 8_u32
+        if .isNamedView(region)
+        {
+            return true
+        }
+
+        let item = ref .graph.regions[region]
+        if not item.isLoose or item.flags != .Zero or depth == MaxDepth
+        {
+            return false
+        }
+
+        var result: bool
+        var link = item.firstLink
+        while link != NoValue
+        {
+            let part = .graph.links[link]
+            link = part.next
+            if part.kind != .Inside
+            {
+                continue
+            }
+
+            if not .isPartNamed(.graph.find(part.region), depth + 1)
+            {
+                return false
+            }
+
+            result = true
+        }
+
+        return result
     }
 
     // Returns whether the signature names an address that shows a region of numbers, for the result or for a place.
@@ -2189,11 +2243,6 @@ impl MemoryChecker
         one.behind = .Several
         for index in LastParam where (plain | shown) & 1_u64 << index != 0
         {
-            if goal.flags & .Param and goal.index == index and plain & 1_u64 << index == 0
-            {
-                continue
-            }
-
             if not .toldStores.contains(keyOfAnswer(ref one, ref goal, index, .answerOf(ref one, ref goal, index, plain & 1_u64 << index == 0)))
             {
                 return false
@@ -2557,6 +2606,14 @@ impl MemoryChecker
         return result
     }
 
+    // Returns the name of a parameter.
+    private mtd const argumentText(index: u32)->String
+    {
+        let program = unwrap .program
+        let param   = ref program.params[.info!.firstParam + index]
+        return String.from(param.isMe ? "me" : program.names.get(param.name))
+    }
+
     private mtd judgeKeeps(store: *const MemoryStore, goal: *const MemoryRoot)
     {
         let signature = .signatures!.of(.index)
@@ -2573,6 +2630,11 @@ impl MemoryChecker
                     .addShown(StrictFact{kind: .Keeps, place: .behindOf(goal), source: .behindOf(root)})
                 }
 
+                continue
+            }
+
+            if goal.flags & .Param and goal.index == root.index and root.shown != NoValue and not .bringsView(store, root.index)
+            {
                 continue
             }
 
@@ -2612,14 +2674,16 @@ impl MemoryChecker
             }
 
             let text = .keptText(store, root)
-            if text.isEmpty()
+            let isSelf = goal.flags & .Param and goal.index == root.index and goal.shown == NoValue
+            if text.isEmpty() and not isSelf
             {
                 let name = .program!.names.get(.program.params[info.firstParam + root.index].name)
                 .report(.StrictErrMissingClause, store.at, {"value", .placeText(goal)}, {"param", String.from(name)})
                 return
             }
 
-            .reportKept(store.at, goal, text)
+            let kept = text.isEmpty() ? .argumentText(root.index) : text
+            .reportKept(store.at, goal, kept)
             return
         }
 
@@ -3331,6 +3395,8 @@ impl MemoryChecker
         }
 
         var ways: Array!{KeptWay}
+        .visits.start(.graph.regions.count)
+        discard .visits.add(.graph.find(.paramPlace[root.index].region))
         ways.add({.graph.find(.paramPlace[root.index].region), String.from(param.isMe ? "" : .program.names.get(param.name)), whole})
         var k = 0_u64
         while k < ways.count
@@ -3371,14 +3437,9 @@ impl MemoryChecker
                     place.count += 1
                 }
 
-                var isSeen: bool
-                for ref way in ways
-                {
-                    isSeen = isSeen or way.region == target
-                }
-
                 if word.use != .None
                 {
+                    let isSeen = not .visits.add(target)
                     // What a list owns has no name of its own: the list stands for it.
                     ways.add({target, #move text, place, ways[k].isClosed or word.use == .Owned, isSeen, ways[k].isClosed and word.use != .Owned})
                 }
@@ -3389,6 +3450,8 @@ impl MemoryChecker
 
         // What a call gave is a part of something that has a name.
         var above: Array!{u32}
+        .visits.start(.graph.regions.count)
+        discard .visits.add(.graph.find(store.source))
         above.add(.graph.find(store.source))
         k = 0
         while k < above.count and k < MaxNamed
@@ -3405,7 +3468,7 @@ impl MemoryChecker
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
                 at = link.next
-                if link.kind == .Inside and not above.contains(next)
+                if link.kind == .Inside and .visits.add(next)
                 {
                     above.add(next)
                 }

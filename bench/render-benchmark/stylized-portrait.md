@@ -25,7 +25,11 @@ the Release `prismbench` executable.
 
 Omit `--reference` and `--driver` to generate the USD alone. The comparison
 writes `prism.png`, `mitsuba.png`, Mitsuba's independent sample halves, and
-`comparison.json` with the image scores and Prism pass timings.
+`comparison.json` with the image scores and Prism pass timings. `materials.png`
+marks the first surface hit at pixel centers with red for skin, green for
+strands, and blue for cornea. `--masks` generates this image without tracing
+paths again, for an existing reference of the same size. The mask on the
+cornea includes the iris and pupil seen through it.
 
 To distribute the compact binary form, export the generated layer with
 OpenUSD's `usdcat`.
@@ -57,3 +61,12 @@ eyelids. Turning off shadows smooths those transitions and raises portrait
 RGB error to 0.1553. A separate 4× check with a 2.8-texel filter radius,
 28-texel maximum penumbra and 0.8-texel normal offset gives a portrait error
 of 0.0995. The benchmark keeps the default shadow settings.
+
+
+Overlap with the 640 × 424 reference, four Prism samples per pixel:
+
+| First surface | Pixels | RGB MAE | Reference halves MAE |
+| --- | ---: | ---: | ---: |
+| Skin | 62,512 | 0.1127 | 0.0739 |
+| Fibers | 9,539 | 0.0590 | 0.0195 |
+| Cornea | 2,130 | 0.1001 | 0.0530 |

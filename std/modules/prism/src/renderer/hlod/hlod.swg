@@ -69,7 +69,7 @@ internal struct HlodBuild
     byMesh:  HashTable!{u32, u64}
 }
 
-private func readHlodSource(file: *const PrimitiveFile)->Primitive fail
+internal func readHlodSource(file: *const PrimitiveFile)->Primitive fail
 {
     var owned: Array!{Array!{u8}}
     for range in file.ranges

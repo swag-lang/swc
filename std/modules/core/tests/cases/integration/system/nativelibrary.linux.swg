@@ -14,12 +14,16 @@ alias UnaryDouble = func(f64)->f64
     let cosine = cast(UnaryDouble, address)
     let result = cosine(0)
     Swag.require(result == 1)
+    Swag.require((unwrap library.load!{UnaryDouble}("cos"))(0) == 1)
     Swag.require(library.symbol("") == null)
     Swag.require(library.symbol("swag_missing_native_library_symbol") == null)
+    Swag.require(library.load!{UnaryDouble}("swag_missing_native_library_symbol") == null)
+    Swag.require(library.load!{UnaryDouble}("cos\0ignored") == null)
 
     library.close()
     Swag.require(not library.isOpen())
     Swag.require(library.symbol("cos") == null)
+    Swag.require(library.load!{UnaryDouble}("cos") == null)
     library.close()
 }
 

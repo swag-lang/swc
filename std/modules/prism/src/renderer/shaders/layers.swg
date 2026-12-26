@@ -37,6 +37,7 @@ struct SurfaceLayers
     fiberWidth:            f32
     fiberSpread:           f32     // Azimuthal variance beyond the fitted lobes.
     fiberF0:               f32
+    fiberTransmittance:    F32x3   // Beer-Lambert attenuation across a fiber diameter.
 }
 
 impl SurfaceKey
@@ -82,8 +83,9 @@ impl MaterialReader
 
         if .key.has(SurfaceKey.Fiber) and Swag.vecDot(fiberAxis, fiberAxis) > 1e-12
         {
-            result.fiberTilt = .material.anisotropy.w
-            result.fiberAxis = normalize(fiberAxis)
+            let encodedFiber = .material.anisotropy.w
+            result.fiberTilt  = Swag.abs(encodedFiber)
+            result.fiberAxis  = normalize(fiberAxis)
             let sine = clamp(Swag.vecDot(result.fiberAxis, view), -1.0_f32, 1.0_f32)
             result.fiberView      = [sine, Swag.sqrt(Swag.max(1 - sine * sine, 0))]
             result.fiberViewAngle = Swag.asin(sine)
@@ -91,6 +93,18 @@ impl MaterialReader
             // Convert the longitudinal deviation to the half-angle used by shadeFiber.
             let roughness = core.roughness
             result.fiberWidth = Swag.max(0.363 * roughness + 0.406 * roughness * roughness, 0.045)
+
+            let color = clamp(core.baseColor, splat3(0), splat3(1))
+            result.fiberTransmittance = color
+            if encodedFiber < 0
+            {
+                // Chiang et al. fit the absorption of a fiber to the groom's
+                // appearance color and azimuthal roughness.
+                let scaleFit = 5.969 + roughness * (-0.215 + roughness * (2.532 +
+                               roughness * (-10.73 + roughness * (5.574 + 0.245 * roughness))))
+                let absorption = Swag.log(Swag.max(color, splat3(1e-5))) / scaleFit
+                result.fiberTransmittance = Swag.exp(-2 * absorption * absorption)
+            }
 
             // The Chiang azimuthal logistic has variance Pi * Pi * scale * scale / 3. Subtract the
             // variance the fitted lobes already cover at roughness 0.5.

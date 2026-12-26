@@ -60,6 +60,62 @@ impl MemoryChecker
         }
     }
 
+    // Reads the call that finds the struct that has a part. This part leads to it by the word that tells its type.
+    private mtd readWhole(at: u32, inst: *const IrInst, args: [..] const IrValue)
+    {
+        if args.count != 4 or inst.dst == NoValue or not .isAddress(args[0])
+        {
+            return
+        }
+
+        let types = ref .program!.types
+        let place = .placeAt(args[0], 0, WholeSize)
+        let type  = .graph.regions[.graph.find(place.region)].type
+        let goal  = .describedBy(at, args[3])
+        var word  = NoValue
+        if place.first != AnyOffset and types.kindOf(type) == .Struct and types.structOf(type).isDynamic
+        {
+            let start  = .graph.find(place.region)
+            let offset = place.first + types.structOf(type).identity
+            word = .graph.wordOf(start, offset)
+            word = word != NoValue ? word : .graph.addWord(start, offset, {offset, 8, Native.Invalid, goal, .View})
+        }
+
+        let region = word != NoValue ? .graph.find(.graph.words[word].target) : .graph.add(.Zero, 0, goal)
+        discard .show(region, goal, [place], true)
+        .wholes.add(region)
+        .bind(inst.dst, region, 0)
+    }
+
+    // Returns whether a place is in a whole struct that a cast found. A clause names it by its type, since the part does not have it.
+    private mtd isInWhole(region: u32)->bool
+    {
+        for whole in .wholes where .graph.find(whole) == .graph.find(region)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns the type that an argument of a call describes, or `Invalid`.
+    private mtd const describedBy(at: u32, value: IrValue)->TypeId
+    {
+        const MaxDistance = 64_u32
+        let code = ref .code!.code
+        for i in Math.min(at, MaxDistance)
+        {
+            let inst = ref code[at - 1 - i]
+            if inst.dst == value
+            {
+                let known = inst.op == .GlobalAddress ? .program!.infos.types.tryFind(inst.imm) : null
+                return known ? cast #wrap (u32, known.value) : Native.Invalid
+            }
+        }
+
+        return Native.Invalid
+    }
+
     // Ties what a cast found to what the pointer that is there shows, once the places that a dynamic value of a call can be are known.
     private mtd tieCasts()
     {

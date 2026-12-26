@@ -66,12 +66,10 @@ private func jsonAsciiEscape(code: u8)->u8
 
 // Returns four ASCII hexadecimal digits, or a value above 0xFFFF if a lane is invalid.
 #[Swag.Inline]
-private func jsonHexQuad(source: [*] const u8)->u32
+private func jsonHexQuad(bytes: [..] const u8, start: u64)->u32
 {
     const High = 0x8080_8080_u32
-    var word: u32
-    Memory.copy(ref word, source, #sizeof(word))
-    word = Math.nativeToLittleEndian(word)
+    let word = Math.nativeToLittleEndian(Slice.loadAt!{u32}(bytes, start))
     if word & High
     {
         return Swag.U32.Max
@@ -91,16 +89,22 @@ private func jsonHexQuad(source: [*] const u8)->u32
     return ((nibbles & 0xF) << 12) | (nibbles & 0xF00) | ((nibbles >> 12) & 0xF0) | (nibbles >> 24)
 }
 
+// Returns the character of the pair whose digits start at `start` with those of `upper`.
+//
 // Returns zero when the pair is malformed; the scalar reader reports the exact error.
 #[Swag.Inline]
-private func jsonSurrogatePair(upper: u32, source: [*] const u8, count: u64)->rune
+private func jsonSurrogatePair(upper: u32, bytes: [..] const u8, start: u64)->rune
 {
-    if upper < 0xD800 or upper >= 0xDC00 or count < 10 or source[4] != '\\' or source[5] != 'u'
+    if upper < 0xD800 or
+       upper >= 0xDC00 or
+       bytes.count - start < 10 or
+       bytes[start + 4] != '\\' or
+       bytes[start + 5] != 'u'
     {
         return 0
     }
 
-    let lower = jsonHexQuad(source + 6)
+    let lower = jsonHexQuad(bytes, start + 6)
     if lower < 0xDC00 or lower > 0xDFFF
     {
         return 0
@@ -112,31 +116,28 @@ private func jsonSurrogatePair(upper: u32, source: [*] const u8, count: u64)->ru
 #[Swag.Inline]
 private func skipJsonDigits(bytes: [..] const u8, start: u64)->u64
 {
-    let end    = bytes.buffer + bytes.count
-    var cursor = bytes.buffer + start
+    var next = start
 
     #static if not BIG_ENDIAN
     {
-        while end - cursor >= #sizeof(u64)
+        while bytes.count - next >= #sizeof(u64)
         {
-            var word: u64
-            Memory.copy(ref word, cursor, #sizeof(u64))
-            let nonDigits = decimalNonDigitMask(word)
+            let nonDigits = decimalNonDigitMask(Slice.loadAt!{u64}(bytes, next))
             if nonDigits
             {
-                return cast(u64, cursor - bytes.buffer) + Swag.trailingZeros(nonDigits) / 8
+                return next + Swag.trailingZeros(nonDigits) / 8
             }
 
-            cursor += #sizeof(u64)
+            next += #sizeof(u64)
         }
     }
 
-    while cursor < end and Latin1.isDigit(deref cursor)
+    while next < bytes.count and Latin1.isDigit(bytes[next])
     {
-        cursor += 1
+        next += 1
     }
 
-    return cast(u64, cursor - bytes.buffer)
+    return next
 }
 
 private func scanJsonNumber(bytes: [..] const u8)->JsonNumberSpan
@@ -194,74 +195,70 @@ private func scanJsonNumber(bytes: [..] const u8)->JsonNumberSpan
     return {count: next}
 }
 
-#[Swag.Inline]
-private func scanJsonInteger(start, end: [*] const u8, positiveMax, negativeMax: u64)->DecimalIntegerSpan
-    => scanDecimalInteger(start, end, positiveMax, negativeMax, true)
-
 // Returns the width of a valid number, Boolean, null or short string without escapes at `start`,
 // or zero for any other value, which the ordinary readers then handle. A string long enough to
 // be indexed by the reader is left to them as well.
-private func jsonScalarWidth(start, end: [*] const u8)->u64
+private func jsonScalarWidth(bytes: [..] const u8, start: u64)->u64
 {
-    if start == end
+    if start == bytes.count
     {
         return 0
     }
 
-    let first = deref start
+    let first = bytes[start]
     if first == '"'
     {
-        let available = Math.min(cast(u64, end - start) - 1, JsonMinIndexedStringLength)
-        let plain     = jsonPlainByteCount(Swag.makeSlice(start + 1, available))
-        return plain < available and start[plain + 1] == '"' ? plain + 2 : 0
+        let text  = bytes[start + 1 until start + 1 + Math.min(bytes.count - start - 1, JsonMinIndexedStringLength)]
+        let plain = jsonPlainByteCount(text)
+        return plain < text.count and text[plain] == '"' ? plain + 2 : 0
     }
 
     if first == 't' or first == 'f' or first == 'n'
     {
-        return StrConv.booleanLiteralWidth(Swag.makeSlice(start, cast(u64, end - start)), includeNull: true)
+        return StrConv.booleanLiteralWidth(bytes[start until], includeNull: true)
     }
 
     if first == '-' or Latin1.isDigit(first)
     {
-        let span = scanJsonNumber(Swag.makeSlice(start, cast(u64, end - start)))
+        let span = scanJsonNumber(bytes[start until])
         return span.problem ? 0 : span.count
     }
 
     return 0
 }
 
-// Consumes a leading run of valid Boolean values and their commas. A nonzero count means
+// Consumes the valid Boolean values and their commas that start at `start`. A nonzero count means
 // the entire array was Boolean; otherwise the ordinary scanner resumes at the next value.
-private func scanBooleanPrefix(start, end: [*] const u8)->{next: [*] const u8, count: u64}
+private func scanBooleanPrefix(bytes: [..] const u8, start: u64)->{next, count: u64}
 {
     var next  = start
     var count = 0_u64
     while true
     {
-        let width = StrConv.booleanLiteralWidth(Swag.makeSlice(next, cast(u64, end - next)))
+        let width = StrConv.booleanLiteralWidth(bytes[next until])
         if not width
         {
             break
         }
 
-        let afterValue = skipAsciiBlanks(next + width, end)
-        if afterValue == end
+        let afterValue = skipAsciiBlanks(bytes, next + width)
+        if afterValue == bytes.count
         {
             break
         }
 
-        if deref afterValue == ']'
+        if bytes[afterValue] == ']'
         {
             return {next: afterValue, count: count + 1}
         }
 
-        if deref afterValue != ','
+        if bytes[afterValue] != ','
         {
             break
         }
 
-        let afterComma = skipAsciiBlanks(afterValue + 1, end)
-        if afterComma < end and deref afterComma == ']'
+        let afterComma = skipAsciiBlanks(bytes, afterValue + 1)
+        if afterComma < bytes.count and bytes[afterComma] == ']'
         {
             break
         }
@@ -352,11 +349,11 @@ public impl Json
         defer .stream.setPosition(position)
         .stream.setPosition(start)
         try .skipValue(cast(u32, .containerDepth))
-        return cast(string, .stream.data()[start until .stream.position()])
+        return cast(string, .bytes()[start until .stream.position()])
     }
 
     internal mtd const objectProperties(object: *const JsonObject)->[..] const JsonProperty
-        => Swag.makeSlice(.properties.storage() + object.firstProperty, object.propertyCount)
+        => .properties.toSlice()[object.firstProperty until object.firstProperty + object.propertyCount]
 
     // Returns the position of the value of property `name`, or zero when the object has none.
     internal mtd findProperty(object: *JsonObject, name: string)->u64
@@ -377,7 +374,7 @@ public impl Json
 
     internal mtd getError(message: string)->SyntaxError
     {
-        return textSyntaxError(message, .stream.data(), .stream.position())
+        return textSyntaxError(message, .bytes(), .stream.position())
     }
 
     #[Swag.Inline]
@@ -389,31 +386,22 @@ public impl Json
         }
     }
 
-    // Moves the read position to the byte at `next`.
+    // Returns the document. A place in it is a position of the stream.
     #[Swag.Inline]
-    private mtd setCursor(next: [*] const u8)
-    {
-        .stream.setPosition(cast(u64, next - .stream.data()))
-    }
-
-    // Returns the address of the read position.
-    #[Swag.Inline]
-    private mtd cursor()->[*] const u8 => .stream.data() + .stream.position()
+    private mtd const bytes()->[..] const u8
+        where result from me => .input orelse []
 
     // The cursor helpers below are the stream's own, specialized for reading on hot paths.
     #[Swag.Inline]
     internal mtd remainingBytes()->[..] const u8
-    {
-        let start = .input.buffer orelse cast([*] const u8, cast(u64, 1))
-        return Swag.makeSlice(start + .stream.seek, .input.count - .stream.seek)
-    }
+        where result from me => .bytes()[.stream.seek until]
 
     #[Swag.Inline]
     internal mtd peekByte()->u8
     {
+        let bytes    = .bytes()
         let position = .stream.seek
-        let bytes    = .input.buffer
-        return bytes and position < .input.count ? bytes[position] : 0
+        return position < bytes.count ? bytes[position] : 0
     }
 
     #[Swag.Inline]
@@ -428,11 +416,11 @@ public impl Json
     internal mtd zapBlanks()
     {
         // RFC 8259 permits only space, tab, line feed and carriage return between values.
-        let bytes = .remainingBytes()
-        let next  = skipAsciiBlanks(bytes.buffer, bytes.buffer + bytes.count)
-        if next != bytes.buffer
+        let start = .stream.seek
+        let next  = skipAsciiBlanks(.bytes(), start)
+        if next != start
         {
-            .stream.advance(cast(u64, next - bytes.buffer))
+            .stream.setPosition(next)
         }
     }
 
@@ -517,7 +505,7 @@ public impl Json
             let end = .stringRanges[cached].end
             if result
             {
-                result.append(Swag.makeString(.stream.data() + start + 1, end - start - 2))
+                result.append(cast(string, .bytes()[start + 1 until end - 1]))
             }
 
             .stream.setPosition(end)
@@ -542,7 +530,7 @@ public impl Json
         let plain = jsonPlainByteCount(bytes)
         if result and plain
         {
-            result.append(Swag.makeString(bytes.buffer, plain))
+            result.append(cast(string, bytes[until plain]))
         }
 
         if plain < bytes.count and bytes[plain] == '"'
@@ -593,8 +581,7 @@ public impl Json
             else if code == 'u'
             {
                 let remaining = bytes.count - next
-                let source    = bytes.buffer + next
-                let unit      = remaining >= 4 ? jsonHexQuad(source) : Swag.U32.Max
+                let unit      = remaining >= 4 ? jsonHexQuad(bytes, next) : Swag.U32.Max
                 var escaped: rune
                 if unit <= 0xFFFF and (unit < 0xD800 or unit > 0xDFFF)
                 {
@@ -603,7 +590,7 @@ public impl Json
                 }
                 else
                 {
-                    escaped = jsonSurrogatePair(unit, source, remaining)
+                    escaped = jsonSurrogatePair(unit, bytes, next)
                     if escaped
                     {
                         next += 10
@@ -635,7 +622,7 @@ public impl Json
             let length = jsonPlainByteCount(bytes[next to])
             if result and length
             {
-                result.append(Swag.makeString(bytes.buffer + next, length))
+                result.append(cast(string, bytes[next until next + length]))
             }
 
             next += length
@@ -784,29 +771,28 @@ public impl Json
 
     private mtd scanArray(depth: u32)->u64 fail
     {
-        let bytes = .remainingBytes()
-        let end   = bytes.buffer + bytes.count
-        var next  = skipAsciiBlanks(bytes.buffer, end)
-        if next < end and deref next == ']'
+        let bytes = .bytes()
+        var next  = skipAsciiBlanks(bytes, .stream.position())
+        if next < bytes.count and bytes[next] == ']'
         {
-            .setCursor(next + 1)
+            .stream.setPosition(next + 1)
             return 0
         }
 
-        if depth < 64 and next < end and (deref next == 't' or deref next == 'f')
+        if depth < 64 and next < bytes.count and (bytes[next] == 't' or bytes[next] == 'f')
         {
-            let booleans = scanBooleanPrefix(next, end)
+            let booleans = scanBooleanPrefix(bytes, next)
             next = booleans.next
             if booleans.count
             {
-                .setCursor(next + 1)
+                .stream.setPosition(next + 1)
                 return booleans.count
             }
         }
 
         while true
         {
-            let width = depth < 64 ? jsonScalarWidth(next, end) : 0
+            let width = depth < 64 ? jsonScalarWidth(bytes, next) : 0
             if width
             {
                 next += width
@@ -814,16 +800,16 @@ public impl Json
             else
             {
                 // Nested containers still go through their ordinary scanner and range cache.
-                .setCursor(next)
+                .stream.setPosition(next)
                 try .skipValue(depth)
-                next = .cursor()
+                next = .stream.position()
             }
 
-            next = skipAsciiBlanks(next, end)
-            if next == end or deref next != ','
+            next = skipAsciiBlanks(bytes, next)
+            if next == bytes.count or bytes[next] != ','
             {
-                .setCursor(next < end ? next + 1 : next)
-                if next < end and deref next == ']'
+                .stream.setPosition(next < bytes.count ? next + 1 : next)
+                if next < bytes.count and bytes[next] == ']'
                 {
                     return 0
                 }
@@ -831,10 +817,10 @@ public impl Json
                 fail .getError("JSON array needs a comma between values")
             }
 
-            next = skipAsciiBlanks(next + 1, end)
-            if next < end and deref next == ']'
+            next = skipAsciiBlanks(bytes, next + 1)
+            if next < bytes.count and bytes[next] == ']'
             {
-                .setCursor(next)
+                .stream.setPosition(next)
                 fail .getError("JSON array has a trailing comma")
             }
         }
@@ -847,7 +833,7 @@ public impl Json
         let bytes = .remainingBytes()
         let plain = jsonPlainByteCount(bytes)
         .stream.advance(plain)
-        let prefix = Swag.makeString(bytes.buffer, plain)
+        let prefix = cast(string, bytes[until plain])
         if plain < bytes.count and bytes[plain] == '"'
         {
             .stream.advance()
@@ -870,7 +856,7 @@ public impl Json
         let count = .pendingProperties.count - base
         if count < JsonLinearPropertyLimit
         {
-            for property in Swag.makeSlice(.pendingProperties.buffer + base, count) where jsonSameName(property.name, key)
+            for property in .pendingProperties.toSlice()[base until] where jsonSameName(property.name, key)
             {
                 return true
             }
@@ -909,12 +895,11 @@ public impl Json
     {
         // Common tokens are scanned in place. Anything else goes through the ordinary readers
         // from the same position, which report the same errors.
-        let bytes = .remainingBytes()
-        let end   = bytes.buffer + bytes.count
-        var next  = skipAsciiBlanks(bytes.buffer, end)
-        if next < end and deref next == '}'
+        let bytes = .bytes()
+        var next  = skipAsciiBlanks(bytes, .stream.position())
+        if next < bytes.count and bytes[next] == '}'
         {
-            .setCursor(next + 1)
+            .stream.setPosition(next + 1)
             return {.properties.count, 0}
         }
 
@@ -923,68 +908,68 @@ public impl Json
         while true
         {
             var key: string
-            let keyWidth = next < end and deref next == '"' ? jsonScalarWidth(next, end) : 0
+            let keyWidth = next < bytes.count and bytes[next] == '"' ? jsonScalarWidth(bytes, next) : 0
             if keyWidth > 2
             {
-                key  = Swag.makeString(next + 1, keyWidth - 2)
+                key  = cast(string, bytes[next + 1 until next + keyWidth - 1])
                 next += keyWidth
             }
             else
             {
-                .setCursor(next)
+                .stream.setPosition(next)
                 key  = try .readObjectKey()
-                next = .cursor()
+                next = .stream.position()
             }
 
             if .isDuplicateKey(key, base, depth)
             {
-                .setCursor(next)
+                .stream.setPosition(next)
                 fail .getError("JSON object contains a duplicate property")
             }
 
-            next = skipAsciiBlanks(next, end)
-            if next == end or deref next != ':'
+            next = skipAsciiBlanks(bytes, next)
+            if next == bytes.count or bytes[next] != ':'
             {
-                .setCursor(next)
+                .stream.setPosition(next)
                 try .expectByte(':', "JSON property is missing a colon after its name")
             }
 
-            next = skipAsciiBlanks(next + 1, end)
-            .pendingProperties.add({name: key, position: cast(u64, next - .stream.data())})
-            let width = depth < 64 ? jsonScalarWidth(next, end) : 0
+            next = skipAsciiBlanks(bytes, next + 1)
+            .pendingProperties.add({name: key, position: next})
+            let width = depth < 64 ? jsonScalarWidth(bytes, next) : 0
             if width
             {
                 next += width
             }
             else
             {
-                .setCursor(next)
+                .stream.setPosition(next)
                 try .skipValue(depth)
-                next = .cursor()
+                next = .stream.position()
             }
 
-            next = skipAsciiBlanks(next, end)
-            if next < end and deref next == '}'
+            next = skipAsciiBlanks(bytes, next)
+            if next < bytes.count and bytes[next] == '}'
             {
-                .setCursor(next + 1)
+                .stream.setPosition(next + 1)
                 let first = .properties.count
                 let count = .pendingProperties.count - base
-                .properties.add(Swag.makeSlice(.pendingProperties.buffer + base, count))
+                .properties.add(.pendingProperties.toSlice()[base until])
                 .pendingProperties.resize(base)
                 return {first, count}
             }
 
-            if next == end or deref next != ','
+            if next == bytes.count or bytes[next] != ','
             {
-                .setCursor(next)
+                .stream.setPosition(next)
                 discard .readByte()
                 fail .getError("JSON object needs a comma between properties")
             }
 
-            next = skipAsciiBlanks(next + 1, end)
-            if next < end and deref next == '}'
+            next = skipAsciiBlanks(bytes, next + 1)
+            if next < bytes.count and bytes[next] == '}'
             {
-                .setCursor(next)
+                .stream.setPosition(next)
                 fail .getError("JSON object has a trailing comma")
             }
         }
@@ -1059,7 +1044,7 @@ public impl Json
         where ends me
     {
         .stream = ByteStream.openRead(input)
-        .input  = Swag.makeSlice(.stream.data(), .stream.length())
+        .input  = input
         .objects.clear()
         .clearScan()
         .containerDepth = 0
@@ -1071,102 +1056,76 @@ public impl Json
         }
     }
 
+    // Returns the count of values of the array of Boolean literals whose opening bracket has been read, when it was
+    // validated and is worth reading in blocks, or zero.
+    internal mtd cachedBooleanCount()->u64
+    {
+        const MinCachedCount = 32
+        let count = .cachedContainerRange(.stream.position() - 1).booleanCount
+        return count >= MinCachedCount ? count : 0
+    }
+
+    // Reads all the values of the array that [[cachedBooleanCount]] counted, and leaves its closing bracket unread.
     // A validated Boolean-only array contains exactly one t or f per element.
-    private mtd readCachedBooleanSequence(data: *u8, count: *u64, dynamic: bool)->bool
+    internal mtd readCachedBooleans(values: [..] bool)
     {
         let origin = .stream.position()
-        let range  = .cachedContainerRange(origin - 1)
-        const MinCachedCount = 32
-        if range.booleanCount < MinCachedCount or (not dynamic and range.booleanCount != deref count)
-        {
-            return false
-        }
-
-        var target = cast([*] bool, data)
-        if dynamic
-        {
-            let values = cast(*Array!{bool}, data)
-            values.grow(range.booleanCount)
-            values.count = range.booleanCount
-            target       = values.storage()
-            deref count  = range.booleanCount
-        }
-
-        let input = .stream.data()
-        let end   = input + range.end - 1
-        var next  = input + origin
+        let bytes  = .bytes()[until .cachedContainerRange(origin - 1).end - 1]
+        var next   = origin
+        var target: u64
         const BlockSize = #sizeof(Math.Simd.U8x16)
-        while end - next >= BlockSize
+        while bytes.count - next >= BlockSize
         {
-            let block     = Math.Simd.load(next)
+            let block     = Slice.loadAt!{Math.Simd.U8x16}(bytes, next)
             let trueLanes = Math.Simd.bitmask(block == Math.Simd.splat('t'_u8))
             var lanes     = trueLanes | Math.Simd.bitmask(block == Math.Simd.splat('f'_u8))
             while lanes
             {
-                deref target = (trueLanes & (1_u32 << Swag.trailingZeros(lanes))) != 0
-                target       += 1
-                lanes        &= lanes - 1
+                values[target] = (trueLanes & (1_u32 << Swag.trailingZeros(lanes))) != 0
+                target         += 1
+                lanes          &= lanes - 1
             }
 
             next += BlockSize
         }
 
-        while next < end
+        while next < bytes.count
         {
-            let byte = deref next
+            let byte = bytes[next]
             if byte == 't' or byte == 'f'
             {
-                deref target = byte == 't'
-                target       += 1
+                values[target] = byte == 't'
+                target         += 1
             }
 
             next += 1
         }
 
-        .stream.setPosition(range.end - 1)
-        return true
+        .stream.setPosition(bytes.count)
     }
 
-    // Reads all the values of an array of native values, and leaves its closing bracket unread. A static
-    // array needs exactly `count` values; a dynamic one receives as many as there are.
-    private mtd readPrimitiveSequence!{NT}(data: *u8, count: *u64, dynamic: bool) fail
+    // Reads all the values of an array of native values into `values`, and leaves its closing bracket unread. More than
+    // `limit` values are an error.
+    internal mtd readPrimitiveValues!{NT}(values: *Array!{NT}, limit: u64) fail
+        where ends values
     {
-        #static if NT == bool
+        let bytes = .bytes()
+        var next  = skipAsciiBlanks(bytes, .stream.position())
+        while next < bytes.count and bytes[next] != ']'
         {
-            if .readCachedBooleanSequence(data, count, dynamic)
+            if values.count == limit
             {
-                return
-            }
-        }
-
-        let bytes       = .remainingBytes()
-        let sizeBound   = bytes.count / (NT == bool ? 5 : 2) + 1
-        let destination = dynamic ? cast(*Array!{NT}, data) : null
-        var values: Array!{NT}
-        if destination
-        {
-            values.allocator = destination.allocator
-        }
-
-        values.reserve(Math.min(destination ? destination.count : deref count, sizeBound))
-
-        let end  = bytes.buffer + bytes.count
-        var next = skipAsciiBlanks(bytes.buffer, end)
-        while next < end and deref next != ']'
-        {
-            if not dynamic and values.count == deref count
-            {
-                .setCursor(next)
+                .stream.setPosition(next)
                 fail .getError("JSON array is missing its closing bracket")
             }
 
             #static if NT == bool
             {
-                let width = StrConv.booleanLiteralWidth(Swag.makeSlice(next, cast(u64, end - next)))
+                let width = StrConv.booleanLiteralWidth(bytes[next until])
                 if not width
                 {
                     // Reports the malformed literal.
-                    .setCursor(next)
+                    .stream.setPosition(next)
                     discard try .readNative!{bool}()
                 }
 
@@ -1175,18 +1134,18 @@ public impl Json
             }
             else if Reflection.isFloat(NT)
             {
-                let decimal = scanDecimalFloat(next, end)
+                let decimal = scanDecimalFloat(bytes, next)
                 if decimal.end
                 {
-                    values.add(try .narrowDecimal!{NT}(decimal.value, next, unwrap decimal.end))
+                    values.add(try .narrowDecimal!{NT}(decimal.value, next, decimal.end))
                     next = decimal.end
                 }
                 else
                 {
-                    let span = scanJsonNumber(Swag.makeSlice(next, cast(u64, end - next)))
+                    let span = scanJsonNumber(bytes[next until])
                     if span.problem
                     {
-                        .setCursor(next + span.count)
+                        .stream.setPosition(next + span.count)
                         fail .getError(span.problem)
                     }
 
@@ -1196,10 +1155,10 @@ public impl Json
             }
             else
             {
-                let token = scanTypedInteger!{NT}(next, end, true)
+                let token = scanTypedInteger!{NT}(bytes, next, true)
                 if not token.end
                 {
-                    .setCursor(next)
+                    .stream.setPosition(next)
                     try .skipNumber()
                     fail .getError(Format.toString("JSON number cannot be represented as [[%]]", (#typeof(NT)).name))
                 }
@@ -1208,85 +1167,31 @@ public impl Json
                 next = token.end
             }
 
-            next = skipAsciiBlanks(next, end)
-            if next == end or deref next == ']'
+            next = skipAsciiBlanks(bytes, next)
+            if next == bytes.count or bytes[next] == ']'
             {
                 break
             }
 
-            if deref next != ','
+            if bytes[next] != ','
             {
-                .setCursor(next + 1)
+                .stream.setPosition(next + 1)
                 fail .getError("JSON array needs a comma between values")
             }
 
-            next = skipAsciiBlanks(next + 1, end)
-            if next < end and deref next == ']'
+            next = skipAsciiBlanks(bytes, next + 1)
+            if next < bytes.count and bytes[next] == ']'
             {
-                .setCursor(next)
+                .stream.setPosition(next)
                 fail .getError("JSON array has a trailing comma")
             }
         }
 
-        .setCursor(next)
-        if next == end
+        .stream.setPosition(next)
+        if next == bytes.count
         {
             fail .getError("JSON array is missing its closing bracket")
         }
-
-        // The closing bracket has been validated. Leave it for endSequence to consume.
-        if destination
-        {
-            deref count = values.count
-            Serialization.replaceArray(destination, ref values)
-            return
-        }
-
-        if values.count != deref count
-        {
-            fail .getError("JSON array has fewer values than its destination")
-        }
-
-        if values.count
-        {
-            Memory.copy(data, values.storage(), values.count * #sizeof(NT))
-        }
-    }
-
-    private mtd tryReadPrimitiveSequence(type: maybe typeinfo, data: *u8, count: *u64)->bool fail
-    {
-        let dynamicType = Reflection.dynamicArrayElementType(type)
-        let candidate   = dynamicType orelse type
-        if not candidate
-        {
-            return false
-        }
-
-        let elementType = Reflection.resolveAliases(candidate)
-        if not Reflection.isNative(elementType)
-        {
-            return false
-        }
-
-        let nativeType = assume cast(*const TypeInfoNative, elementType)
-        let dynamic    = dynamicType != null
-        switch nativeType.nativeKind
-        {
-        case .Bool: try .readPrimitiveSequence!{bool}(data, count, dynamic)
-        case .S8:   try .readPrimitiveSequence!{s8}(data, count, dynamic)
-        case .S16:  try .readPrimitiveSequence!{s16}(data, count, dynamic)
-        case .S32:  try .readPrimitiveSequence!{s32}(data, count, dynamic)
-        case .S64:  try .readPrimitiveSequence!{s64}(data, count, dynamic)
-        case .U8:   try .readPrimitiveSequence!{u8}(data, count, dynamic)
-        case .U16:  try .readPrimitiveSequence!{u16}(data, count, dynamic)
-        case .U32:  try .readPrimitiveSequence!{u32}(data, count, dynamic)
-        case .U64:  try .readPrimitiveSequence!{u64}(data, count, dynamic)
-        case .F32:  try .readPrimitiveSequence!{f32}(data, count, dynamic)
-        case .F64:  try .readPrimitiveSequence!{f64}(data, count, dynamic)
-        default:    return false
-        }
-
-        return true
     }
 
     // Visits the elements of a root array or of the named array in a root object.
@@ -1296,6 +1201,9 @@ public impl Json
     // With no early stop, validates the whole root and returns whether the array was found.
     // A named property must occur at most once and must be an array.
     mtd visitArray(input: [..] const u8, property: string, visit: func||(*Json)->bool fail)->bool fail
+        where .pendingProperties keeps input
+        where .properties keeps input
+        where .scanIndexes keeps input
         where .source keeps input
         where ends me
     {
@@ -1379,24 +1287,13 @@ public impl Json
         return true
     }
 
-    // Begins an array.
-    mtd beginSequence(type: maybe typeinfo, data: maybe *u8, count: *u64)->bool fail
-        where ends data
-        where ends .stringRanges
+    // Opens an array whose bracket has been read.
+    internal mtd enterSequence()
     {
-        .zapBlanks()
-        try .expectByte('[', "JSON array is missing its opening bracket")
-        if .containerDepth == (.containerKinds).count
-        {
-            fail .getError("JSON nesting is too deep")
-        }
-
-        let treated = data and (try .tryReadPrimitiveSequence(type, data, count))
-        let index   = .containerDepth
+        let index = .containerDepth
         .containerKinds[index] = 0
         .firstValues[index]    = true
         .containerDepth        += 1
-        return treated
     }
 
     // Ends an array and rejects extra or trailing values.
@@ -1496,7 +1393,7 @@ public impl Json
         let object = .objects.backPtr()
         let base   = object.fieldBase
         .fieldPositions.resize(base + plan.fields.count)
-        let positions = .fieldPositions.storage() + base
+        let positions = .fieldPositions.toSlice()[base until]
         for property in .objectProperties(object)
         {
             let field = plan.keyToIndex.tryFind(property.name)
@@ -1550,15 +1447,14 @@ public impl Json
 
     private mtd readIntegerMagnitude(positiveMax, negativeMax: u64, message: string)->{value: u64, negative: bool} fail
     {
-        let bytes = .remainingBytes()
-        let token = scanJsonInteger(bytes.buffer, bytes.buffer + bytes.count, positiveMax, negativeMax)
+        let token = scanDecimalInteger(.bytes(), .stream.position(), positiveMax, negativeMax, true)
         if not token.end
         {
             try .skipNumber()
             fail .getError(message)
         }
 
-        .stream.advance(cast(u64, token.end - bytes.buffer))
+        .stream.setPosition(token.end)
         return {value: token.value, negative: token.negative}
     }
 
@@ -1586,16 +1482,15 @@ public impl Json
     // Converts `value`, scanned from the digits between `start` and `end`, to `NT`. An overflow is
     // reported past the number.
     #[Swag.Inline]
-    private mtd narrowDecimal!{NT}(value: f64, start, end: [*] const u8)->NT fail
+    private mtd narrowDecimal!{NT}(value: f64, start, end: u64)->NT fail
     {
         #static if NT == f32
         {
-            let length = cast(u32, end - start)
             var overflow: bool
-            let result = try StrConv.Atod.roundF32WithOverflow(value, Swag.makeSlice(start, length), length, ref overflow)
+            let result = try StrConv.Atod.roundF32WithOverflow(value, .bytes()[start until end], cast(u32, end - start), ref overflow)
             if overflow
             {
-                .setCursor(end)
+                .stream.setPosition(end)
                 fail .getError("JSON number cannot be represented as [[f32]]")
             }
 
@@ -1608,13 +1503,13 @@ public impl Json
     }
 
     // Reads the valid number between `start` and `end` that the fast scan left aside.
-    private mtd readFloatToken!{NT}(start, end: [*] const u8)->NT fail
+    private mtd readFloatToken!{NT}(start, end: u64)->NT fail
     {
-        let token  = Swag.makeString(start, cast(u64, end - start))
+        let token  = cast(string, .bytes()[start until end])
         let parsed = try StrConv.parseF64Invariant(token)
         if parsed.eat != token.count or parsed.ovf
         {
-            .setCursor(end)
+            .stream.setPosition(end)
             fail .getError(Format.toString("JSON number cannot be represented as [[%]]", (#typeof(NT)).name))
         }
 
@@ -1623,16 +1518,16 @@ public impl Json
 
     private mtd readFloatingValue!{NT}()->NT fail
     {
-        let bytes   = .remainingBytes()
-        let decimal = scanDecimalFloat(bytes.buffer, bytes.buffer + bytes.count)
+        let start   = .stream.position()
+        let decimal = scanDecimalFloat(.bytes(), start)
         if decimal.end
         {
-            .setCursor(unwrap decimal.end)
-            return try .narrowDecimal!{NT}(decimal.value, bytes.buffer, unwrap decimal.end)
+            .stream.setPosition(decimal.end)
+            return try .narrowDecimal!{NT}(decimal.value, start, decimal.end)
         }
 
         try .skipNumber()
-        return try .readFloatToken!{NT}(bytes.buffer, .cursor())
+        return try .readFloatToken!{NT}(start, .stream.position())
     }
 
     #[Swag.NoDoc]

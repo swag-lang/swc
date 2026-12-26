@@ -762,6 +762,7 @@ public impl ImageReader
     }
 
     internal func decodeAnimationWith!{T}(bytes: [..] const u8, options: DecodeOptions)->ImageReader fail
+        where result from nothing
     {
         if options.maxInputBytes and bytes.count > options.maxInputBytes
         {

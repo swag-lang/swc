@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Pixel layouts and surfaces shared by the simple texture containers.
 //! Supported: Uncompressed, packed and block-compressed surfaces stored at a known offset, in either row order
 //!            and either byte order.
@@ -151,7 +152,7 @@ internal impl Layout
         }
         else if .packed != .None
         {
-            PackedTexels.unpack(ref result, source.buffer, surface.pitch, .packed, .topDown)
+            PackedTexels.unpack(ref result, source, surface.pitch, .packed, .topDown)
         }
         else
         {

@@ -305,6 +305,9 @@ These rules make a call safe without its body:
 - An address leads to what its type can show. A `string`, a `cstring` and a slice of `u8` only show the bytes of a text: those that
   a value owns, a constant, or an array of `u8`. They never show a field that is one number of 8 bits, since only trusted code
   makes a text from the address of a number, and this code answers for it.
+- An address of a struct also leads to a larger struct when a cast can find it: one that has it as a `using` field, when it has
+  `#[Swag.DynCast]`. What is in the larger struct is not a part of the address that came, so a clause names it by its type:
+  `ends any Whole.names`. A struct that has the other one as any other field tells nothing of its addresses.
 - Bytes that are those of numbers leave a function only when its signature names the view of these numbers: a parameter such as
   `numbers: [..] const u64`, or a field that is one, as in `result from frame.samples`. From an object that owns them, the function is
   refused: its caller looks for bytes in the object, finds numbers, and would tie the result to nothing.

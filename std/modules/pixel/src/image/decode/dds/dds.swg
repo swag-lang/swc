@@ -10,6 +10,7 @@
 //!                BC4/BC5 and RXGB payloads are decoded, not extracted.
 //! Role: This file validates DDS headers and exposes their base texture as a Pixel image.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dds
 
 using Core, Core.Errors
@@ -288,15 +289,27 @@ private func isByteField(field: MaskField, bits: u32)->bool
     return not field.mask or (field.shift % 8 == 0 and field.shift < bits and field.mask == (255_u32 << field.shift))
 }
 
-private func decodeByteFieldsRow(source: [*] const u8, target: [*] u8, width, pixelBytes: u64, fields: *const ([4] MaskField), order, fallback: Math.Simd.U8x16)
+private func decodeByteFieldsRow(source: [..] const u8, target: [..] u8, width, pixelBytes: u64, fields: *const ([4] MaskField), order, fallback: Math.Simd.U8x16)
 {
     using Math.Simd
     let rowBytes = width * pixelBytes
     var x        = 0_u64
     var offset   = 0_u64
+    while width - x >= 16 and rowBytes - offset >= 12 * pixelBytes + 16
+    {
+        let input  = source[offset until offset + 12 * pixelBytes + 16]
+        let output = target[x * 4 until x * 4 + 64]
+        Slice.storeAt(output, 0, shuffle(Slice.loadAt!{U8x16}(input, 0), order) | fallback)
+        Slice.storeAt(output, 16, shuffle(Slice.loadAt!{U8x16}(input, 4 * pixelBytes), order) | fallback)
+        Slice.storeAt(output, 32, shuffle(Slice.loadAt!{U8x16}(input, 8 * pixelBytes), order) | fallback)
+        Slice.storeAt(output, 48, shuffle(Slice.loadAt!{U8x16}(input, 12 * pixelBytes), order) | fallback)
+        x      += 16
+        offset += 16 * pixelBytes
+    }
+
     while width - x >= 4 and rowBytes - offset >= 16
     {
-        store(target + x * 4, shuffle(load(source + offset), order) | fallback)
+        Slice.storeAt(target, x * 4, shuffle(Slice.loadAt!{U8x16}(source, offset), order) | fallback)
         x      += 4
         offset += 4 * pixelBytes
     }
@@ -322,27 +335,25 @@ private func scaleTenBit(samples: Math.Simd.U32x4)->Math.Simd.U32x4
     return (biased + (biased >> 10)) >> 10
 }
 
-private func decodeRgb10Row(source: [*] const u8, target: [*] u8, width: u64, fields: *const ([4] MaskField), hasAlpha: bool)
+private func decodeRgb10Row(source: [..] const u8, target: [..] u8, width: u64, fields: *const ([4] MaskField), hasAlpha: bool)
 {
     using Math.Simd
-    let input  = cast([*] const u32, source)
-    let output = cast([*] u32, target)
     let opaque = splat(0xFF00_0000_u32)
     var x      = 0_u64
     while width - x >= 4
     {
-        let word  = load(input + x)
+        let word  = Slice.loadAt!{U32x4}(source, x * 4)
         let red   = scaleTenBit((word >> 20) & 1023_u32)
         let green = scaleTenBit((word >> 10) & 1023_u32)
         let blue  = scaleTenBit(word & 1023_u32)
         let alpha = hasAlpha ? (((word >> 30) * 85_u32) << 24) : opaque
-        store(output + x, red | (green << 8) | (blue << 16) | alpha)
+        Slice.storeAt(target, x * 4, red | (green << 8) | (blue << 16) | alpha)
         x += 4
     }
 
     for i in x until width
     {
-        let word = input[i]
+        let word = Slice.loadAt!{u32}(source, i * 4)
         for channel in 4
         {
             target[i * 4 + channel] = maskToByte(word, (deref fields)[channel])
@@ -402,18 +413,19 @@ func decodeMasked(image: *Image, buffer: [..] const u8, offset, pitch: u64, bits
     let fallback = cast(Math.Simd.U8x16, fallbackBytes)
     for y in image.height
     {
-        var source  = buffer.buffer + offset + cast(u64, y) * pitch
-        let targetY = image.height - y - 1
-        var target  = image.pixels.storage() + cast(u64, targetY) * cast(u64, image.rowStride)
+        let first   = offset + cast(u64, y) * pitch
+        let source  = buffer[first until first + rowBytes]
+        let targetY = cast(u64, image.height - y - 1)
+        let target  = image.pixels[targetY * cast(u64, image.rowStride) until (targetY + 1) * cast(u64, image.rowStride)]
         if copyLuminance
         {
-            Memory.copy(target, source, rowBytes)
+            Slice.copy(target[0 until rowBytes], source)
             continue
         }
 
         if rgb565
         {
-            PackedPixel.decodeRgb565ToRgbaRow(Swag.makeSlice(source, cast(u64, width) * 2), Swag.makeSlice(target, cast(u64, width) * 4), width)
+            PackedPixel.decodeRgb565ToRgbaRow(source, target, width)
             continue
         }
 
@@ -429,42 +441,41 @@ func decodeMasked(image: *Image, buffer: [..] const u8, offset, pitch: u64, bits
             continue
         }
 
-        for width
+        for x in width
         {
-            var value = 0_u32
+            let texel  = source[x * pixelBytes until (x + 1) * pixelBytes]
+            let output = target[x * image.bytesPerPixel until (x + 1) * image.bytesPerPixel]
+            var value  = 0_u32
             for byte in pixelBytes
             {
-                value |= cast(u32, source[byte]) << (byte * 8)
+                value |= cast(u32, texel[byte]) << (byte * 8)
             }
 
-            target[0] = maskToByte(value, fields[0])
+            output[0] = maskToByte(value, fields[0])
             if luminance
             {
                 if image.pixelFormat == .GrayAlpha8
                 {
-                    target[1] = maskToByte(value, fields[3])
+                    output[1] = maskToByte(value, fields[3])
                 }
             }
             else
             {
-                target[1] = maskToByte(value, fields[1])
-                target[2] = maskToByte(value, fields[2])
-                target[3] = maskToByte(value, fields[3])
+                output[1] = maskToByte(value, fields[1])
+                output[2] = maskToByte(value, fields[2])
+                output[3] = maskToByte(value, fields[3])
             }
-
-            source += pixelBytes
-            target += image.bytesPerPixel
         }
     }
 }
 
-private func decodeBilevelRows(image: *Image, source: [*] const u8, pitch: u64)
+private func decodeBilevelRows(image: *Image, source: [..] const u8, pitch: u64)
 {
     let width = cast(u64, image.width)
     for y in cast(u64, image.height)
     {
-        let row    = source + y * pitch
-        var target = image.pixels.storage() + (cast(u64, image.height) - y - 1) * cast(u64, image.rowStride)
+        let row    = source[y * pitch to]
+        let target = image.pixels[(cast(u64, image.height) - y - 1) * cast(u64, image.rowStride) until ((cast(u64, image.height) - y - 1) + 1) * cast(u64, image.rowStride)]
         for x in width
         {
             target[x] = (row[x / 8] & (0x80_u8 >> cast(u32, x % 8))) ? 255 : 0
@@ -472,23 +483,22 @@ private func decodeBilevelRows(image: *Image, source: [*] const u8, pitch: u64)
     }
 }
 
-private func decodePaletteRows(image: *Image, palette, source: [*] const u8, pitch: u64)
+private func decodePaletteRows(image: *Image, palette, source: [..] const u8, pitch: u64)
 {
-    let width  = cast(u64, image.width)
-    let colors = cast([*] const u32, palette)
+    let width = cast(u64, image.width)
     for y in cast(u64, image.height)
     {
-        let row    = source + y * pitch
-        let target = cast([*] u32, image.pixels.storage() + (cast(u64, image.height) - y - 1) * cast(u64, image.rowStride))
+        let row    = source[y * pitch to]
+        let target = image.pixels[(cast(u64, image.height) - y - 1) * cast(u64, image.rowStride) until ((cast(u64, image.height) - y - 1) + 1) * cast(u64, image.rowStride)]
         for x in width
         {
-            target[x] = colors[row[x]]
+            Slice.storeAt(target, x * 4, Slice.loadAt!{u32}(palette, cast(u64, row[x]) * 4))
         }
     }
 }
 
 // Separates the packed samples into planes, which the shared 4:2:2 conversion reads.
-private func decodePackedChroma(image: *Image, source: [*] const u8, pitch: u64, lumaFirst: bool)
+private func decodePackedChroma(image: *Image, source: [..] const u8, pitch: u64, lumaFirst: bool)
 {
     let width      = cast(u64, image.width)
     let height     = cast(u64, image.height)
@@ -498,15 +508,16 @@ private func decodePackedChroma(image: *Image, source: [*] const u8, pitch: u64,
 
     var planes: Array!{u8}
     planes.resize(pairs * 4 * height)
-    let luma  = planes.storage()
-    let blueD = luma + pairs * 2 * height
-    let redD  = blueD + pairs * height
+    let area  = pairs * height
+    let luma  = planes[0 until area * 2]
+    let blueD = planes[area * 2 until area * 3]
+    let redD  = planes[area * 3 until area * 4]
     for y in height
     {
-        let row = source + y * pitch
+        let row = source[y * pitch until y * pitch + pairs * 4]
         for pair in pairs
         {
-            let samples = row + pair * 4
+            let samples = row[pair * 4 until pair * 4 + 4]
             let target  = y * pairs + pair
             luma[target * 2]     = samples[lumaByte]
             luma[target * 2 + 1] = samples[lumaByte + 2]
@@ -515,14 +526,25 @@ private func decodePackedChroma(image: *Image, source: [*] const u8, pitch: u64,
         }
     }
 
-    let view = YuvPlanarView{luma: luma, chromaB: blueD, chromaR: redD, lumaStride: pairs * 2, chromaStride: pairs, width: image.width, height: image.height, fullHeightChroma: true}
-    view.convertToRgb(image)
+    #[Swag.Trusted("Each plane has the rows of this height, of the size that its stride says, and stays until the end of this function")]
+    {
+        let view = YuvPlanarView{
+            luma: luma.buffer,
+            chromaB: blueD.buffer,
+            chromaR: redD.buffer,
+            lumaStride: pairs * 2,
+            chromaStride: pairs,
+            width: image.width,
+            height: image.height,
+            fullHeightChroma: true}
+        view.convertToRgb(image)
+    }
 }
 
 // RXGB normal maps store red in the alpha block, which is the most precise one.
 private func moveAlphaToRed(image: *Image)
 {
-    let pixels = image.pixels.storage()
+    let pixels = image.pixels.toSlice()
     for i in cast(u64, image.width) * cast(u64, image.height)
     {
         pixels[i * 4]     = pixels[i * 4 + 3]
@@ -540,29 +562,28 @@ func copyRows(image: *Image, buffer: [..] const u8, offset, pitch: u64, forceOpa
 
     for y in image.height
     {
-        let targetY = image.height - y - 1
-        let target  = image.pixels.storage() + cast(u64, targetY) * cast(u64, image.rowStride)
-        let source  = buffer.buffer + offset + cast(u64, y) * pitch
+        let targetY = cast(u64, image.height - y - 1)
+        let target  = image.pixels[targetY * cast(u64, image.rowStride) until (targetY + 1) * cast(u64, image.rowStride)]
+        let first   = offset + cast(u64, y) * pitch
+        let source  = buffer[first until first + rowBytes]
         if not forceOpaqueAlpha
         {
-            Memory.copy(target, source, rowBytes)
+            Slice.copy(target, source)
             continue
         }
 
         using Math.Simd
-        let width  = cast(u64, image.width)
-        let input  = cast([*] const u32, source)
-        let output = cast([*] u32, target)
-        var x      = 0_u64
+        let width = cast(u64, image.width)
+        var x     = 0_u64
         while width - x >= 4
         {
-            store(output + x, load(input + x) | 0xFF000000_u32)
+            Slice.storeAt(target, x * 4, Slice.loadAt!{U32x4}(source, x * 4) | 0xFF000000_u32)
             x += 4
         }
 
         for i in x until width
         {
-            output[i] = input[i] | 0xFF000000_u32
+            Slice.storeAt(target, i * 4, Slice.loadAt!{u32}(source, i * 4) | 0xFF000000_u32)
         }
     }
 }
@@ -577,18 +598,18 @@ impl Decoder
             deref compressedReady = false
         }
 
-        if buffer.count < HeaderSize or Math.readLittleEndian!{u32}(buffer.buffer) != Magic
+        if buffer.count < HeaderSize or Math.readLittleEndian!{u32}(buffer, 0) != Magic
         {
             fail InvalidFormatError{"DDS signature or header is truncated"}
         }
 
-        if Math.readLittleEndian!{u32}(buffer.buffer + 4) != 124 or Math.readLittleEndian!{u32}(buffer.buffer + 76) != 32
+        if Math.readLittleEndian!{u32}(buffer, 4) != 124 or Math.readLittleEndian!{u32}(buffer, 76) != 32
         {
             fail InvalidFormatError{"DDS header sizes are invalid"}
         }
 
-        var height = Math.readLittleEndian!{u32}(buffer.buffer + 12)
-        var width  = Math.readLittleEndian!{u32}(buffer.buffer + 16)
+        var height = Math.readLittleEndian!{u32}(buffer, 12)
+        var width  = Math.readLittleEndian!{u32}(buffer, 16)
         if width == 0 or
            height == 0 or
            width > cast(u32, Swag.S32.Max) or
@@ -597,13 +618,13 @@ impl Decoder
             fail UnsupportedFormatError{"DDS dimensions exceed the image limits"}
         }
 
-        let pfFlags   = Math.readLittleEndian!{u32}(buffer.buffer + 80)
-        let fourCc    = Math.readLittleEndian!{u32}(buffer.buffer + 84)
-        let bits      = Math.readLittleEndian!{u32}(buffer.buffer + 88)
-        var redMask   = Math.readLittleEndian!{u32}(buffer.buffer + 92)
-        var greenMask = Math.readLittleEndian!{u32}(buffer.buffer + 96)
-        var blueMask  = Math.readLittleEndian!{u32}(buffer.buffer + 100)
-        var alphaMask = Math.readLittleEndian!{u32}(buffer.buffer + 104)
+        let pfFlags   = Math.readLittleEndian!{u32}(buffer, 80)
+        let fourCc    = Math.readLittleEndian!{u32}(buffer, 84)
+        let bits      = Math.readLittleEndian!{u32}(buffer, 88)
+        var redMask   = Math.readLittleEndian!{u32}(buffer, 92)
+        var greenMask = Math.readLittleEndian!{u32}(buffer, 96)
+        var blueMask  = Math.readLittleEndian!{u32}(buffer, 100)
+        var alphaMask = Math.readLittleEndian!{u32}(buffer, 104)
         if (pfFlags & AlphaFlag) == 0
         {
             alphaMask = 0
@@ -633,10 +654,10 @@ impl Decoder
         var directCopy:       bool
         var forceOpaqueAlpha: bool
         var alphaMode = AlphaMode.Straight
-        let caps2     = Math.readLittleEndian!{u32}(buffer.buffer + 112)
+        let caps2     = Math.readLittleEndian!{u32}(buffer, 112)
         var layers    = 1_u32
         var faces:            Array!{u32}
-        var depth     = (caps2 & 0x200000) ? Math.readLittleEndian!{u32}(buffer.buffer + 24) : 1_u32
+        var depth     = (caps2 & 0x200000) ? Math.readLittleEndian!{u32}(buffer, 24) : 1_u32
         if caps2 & 0x200
         {
             for face in 6_u32 where caps2 & (0x400_u32 << face)
@@ -663,8 +684,8 @@ impl Decoder
                     fail InvalidFormatError{"DDS DX10 header is truncated"}
                 }
 
-                let dxgi      = Math.readLittleEndian!{u32}(buffer.buffer + 128)
-                var dimension = Math.readLittleEndian!{u32}(buffer.buffer + 132)
+                let dxgi      = Math.readLittleEndian!{u32}(buffer, 128)
+                var dimension = Math.readLittleEndian!{u32}(buffer, 132)
                 if not dimension
                 {
                     dimension = 3     // Some writers leave the dimension of a plain texture unset.
@@ -676,10 +697,10 @@ impl Decoder
                 }
 
                 // Zero stands for a texture that is not an array.
-                let arraySize = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 140), 1_u32)
+                let arraySize = Math.max(Math.readLittleEndian!{u32}(buffer, 140), 1_u32)
 
                 layers = arraySize
-                depth  = dimension == 4 ? Math.readLittleEndian!{u32}(buffer.buffer + 24) : 1
+                depth  = dimension == 4 ? Math.readLittleEndian!{u32}(buffer, 24) : 1
                 if dimension == 4 and arraySize != 1
                 {
                     fail InvalidFormatError{"DDS volume texture cannot be an array"}
@@ -691,7 +712,7 @@ impl Decoder
                 }
 
                 faces.clear()
-                if Math.readLittleEndian!{u32}(buffer.buffer + 136) & 4
+                if Math.readLittleEndian!{u32}(buffer, 136) & 4
                 {
                     if dimension != 3 or width != height
                     {
@@ -717,7 +738,7 @@ impl Decoder
                 isSrgb   = dxgi == 72 or dxgi == 75 or dxgi == 78 or dxgi == 99
                 hasAlpha = blocks == .BC1 or blocks == .BC2 or blocks == .BC3 or blocks == .BC7
 
-                let mode = Math.readLittleEndian!{u32}(buffer.buffer + 144) & 7
+                let mode = Math.readLittleEndian!{u32}(buffer, 144) & 7
                 if mode == 2 and hasAlpha
                 {
                     alphaMode = .Premultiplied
@@ -752,7 +773,7 @@ impl Decoder
         }
         else if pfFlags & SignedFlag
         {
-            packed     = legacySignedLayout(bits, redMask, greenMask, blueMask, Math.readLittleEndian!{u32}(buffer.buffer + 104))
+            packed     = legacySignedLayout(bits, redMask, greenMask, blueMask, Math.readLittleEndian!{u32}(buffer, 104))
             directCopy = true
             if packed == .None
             {
@@ -821,7 +842,7 @@ impl Decoder
             fail InvalidFormatError{"DDS volume depth is invalid"}
         }
 
-        let declaredLevels = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 28), 1_u32)
+        let declaredLevels = Math.max(Math.readLittleEndian!{u32}(buffer, 28), 1_u32)
         if declaredLevels > 32
         {
             fail InvalidFormatError{"DDS mip count exceeds its dimensions"}
@@ -834,8 +855,8 @@ impl Decoder
         try options.checkFrameCount(cast(u64, layers) * faces.count * levels)
 
         // The field holds the byte count of the whole image when the header says so.
-        let headerFlags = Math.readLittleEndian!{u32}(buffer.buffer + 8)
-        let topPitch    = (headerFlags & (PitchFlag | LinearFlag)) == LinearFlag ? 0_u64 : cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + 20))
+        let headerFlags = Math.readLittleEndian!{u32}(buffer, 8)
+        let topPitch    = (headerFlags & (PitchFlag | LinearFlag)) == LinearFlag ? 0_u64 : cast(u64, Math.readLittleEndian!{u32}(buffer, 20))
         let topImages   = cast(u64, layers) * faces.count * depth
 
         let baseWidth  = width
@@ -975,17 +996,17 @@ impl Decoder
                 fail InvalidFormatError{"DDS pixel rows are truncated"}
             }
 
-            PackedTexels.unpack(ref result, buffer.buffer + offset, selectedPitch, packed, true)
+            PackedTexels.unpack(ref result, buffer[offset to], selectedPitch, packed, true)
         }
         else if rows != .None
         {
             // The walk over the subresources checked that these rows lie in the file.
-            let source = buffer.buffer + offset
+            let source = buffer[offset to]
             switch #complete rows
             {
             case .None:    unreachable
             case .Bilevel: decodeBilevelRows(ref result, source, selectedPitch)
-            case .Palette: decodePaletteRows(ref result, buffer.buffer + paletteOffset, source, selectedPitch)
+            case .Palette: decodePaletteRows(ref result, buffer[paletteOffset until paletteOffset + 1024], source, selectedPitch)
             case .Yuy2:    decodePackedChroma(ref result, source, selectedPitch, true)
             case .Uyvy:    decodePackedChroma(ref result, source, selectedPitch, false)
             }
@@ -1006,12 +1027,19 @@ impl Decoder
 impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"DDS - DirectDraw Surface", ".dds"}
-    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail => try .decodeSurface(buffer, options)
+
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
+        where ends .frames
+    {
+        return try .decodeSurface(buffer, options)
+    }
 }
 
 impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where ends .frames
+        where .bytes keeps buffer
     {
         .bytes = buffer
         var probeOptions = options
@@ -1022,12 +1050,17 @@ impl IImageSetDecoder for Decoder
         return result
     }
 
-    mtd impl readFrame(index: u32, options: DecodeOptions)->Image fail => try .decodeSurface(unwrap .bytes, options, index)
+    mtd impl readFrame(index: u32, options: DecodeOptions)->Image fail
+        where ends .frames
+    {
+        return try .decodeSurface(unwrap .bytes, options, index)
+    }
 }
 
 impl IImageCompressedTextureDecoder for Decoder
 {
     mtd impl readCompressed(target: *CompressedTextureSource, buffer: [..] const u8, index: u32, _: ImageFrameInfo, options: DecodeOptions)->bool fail
+        where ends .frames
     {
         var probeOptions = options
         probeOptions.decodePixels = false

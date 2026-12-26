@@ -3,14 +3,18 @@
 //! Not supported: Supercompression, block compression, mipmap generation, arrays, or cubemaps.
 //! Role: This file writes a Vulkan-format KTX2 texture and its matching basic DFD.
 //
+#global #[Swag.StrictSafety]
 #global namespace Ktx2
 
 using Core, Core.Errors
 
 internal struct Encoder {}
 
+// The header, one level, the format of four channels, and the alignment of at most 16 bytes.
+private const MaxHeaderWords = (HeaderSize + 24 + 28 + 64 + 16) / 4
+
 #[Swag.Inline]
-private func writeU64(target: [*] u32, value: u64)
+private func writeU64(target: [..] u32, value: u64)
 {
     target[0] = cast #wrap(u32, value)
     target[1] = cast(u32, (value >> 32))
@@ -109,7 +113,7 @@ func formatInfo(format: PixelFormat, vk: *u32, typeSize: *u32, channelIds: *[4] 
     }
 }
 
-func writeDfd(target: [*] u32, image: Image, typeSize: u32, channelIds: *[4] u8, floating: bool)
+func writeDfd(target: [..] u32, image: Image, typeSize: u32, channelIds: *[4] u8, floating: bool)
 {
     let channels  = cast(u32, image.pixelFormat.channels())
     let blockSize = 24_u32 + channels * 16
@@ -126,7 +130,7 @@ func writeDfd(target: [*] u32, image: Image, typeSize: u32, channelIds: *[4] u8,
     let upper      = floating ? floatUpper : ((1_u32 << bits) - 1)
     for channel in channels
     {
-        let sample      = target + 7 + channel * 4
+        let sample      = target[7 + channel * 4 until 11 + channel * 4]
         let channelType = (deref channelIds)[channel] | (floating ? 0x80 : 0)
         sample[0] = (channel * bits) | ((bits - 1) << 16) | (cast(u32, channelType) << 24)
         sample[2] = lower
@@ -139,6 +143,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"KTX2 - Khronos Texture", ".ktx2"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, _: maybe any) fail
+        where ends result.firstBucket
     {
         if not image.isValid() or not image.pixelFormat.isPacked()
         {
@@ -156,9 +161,8 @@ internal impl IImageEncoder for Encoder
         let dataOffset = (dfdOffset + dfdLength + alignment - 1) / alignment * alignment
 
         result.grow(dataOffset + image.byteCount)
-        let header = cast([*] u32, result.reserveInPlace(dataOffset).buffer)
-        Memory.clear(header, dataOffset)
-        Memory.copy(header, Identifier.buffer, Identifier.count)
+        var header: [MaxHeaderWords] u32
+        Slice.copy(Slice.asMutableBytes(header)[0 until Identifier.count], Identifier)
         header[3]  = vk
         header[4]  = typeSize
         header[5]  = cast(u32, image.width)
@@ -168,11 +172,11 @@ internal impl IImageEncoder for Encoder
         header[12] = cast(u32, dfdOffset)
         header[13] = cast(u32, dfdLength)
 
-        let level = header + HeaderSize / 4
+        let level = header[HeaderSize / 4 until HeaderSize / 4 + 6]
         writeU64(level, dataOffset)
-        writeU64(level + 2, image.byteCount)
-        writeU64(level + 4, image.byteCount)
-        writeDfd(header + dfdOffset / 4, image, typeSize, ref channelIds, floating)
+        writeU64(level[2 to], image.byteCount)
+        writeU64(level[4 to], image.byteCount)
+        writeDfd(header[dfdOffset / 4 to], image, typeSize, ref channelIds, floating)
 
         #static if Core.BIG_ENDIAN
         {
@@ -183,13 +187,14 @@ internal impl IImageEncoder for Encoder
             }
         }
 
-        let target = result.reserveInPlace(image.byteCount).buffer
-        let pixels = image.pixels.storage()
+        result.addBytes(Slice.asBytes(header)[0 until dataOffset])
+        let target = result.reserveInPlace(image.byteCount)
+        let pixels = image.pixels.toSlice()
         let stride = cast(u64, image.rowStride)
         for y in image.height
         {
-            let storageY = image.height - y - 1
-            Memory.copy(target + cast(u64, y) * stride, pixels + cast(u64, storageY) * stride, stride)
+            let storageY = cast(u64, image.height - y - 1)
+            Slice.copy(target[cast(u64, y) * stride until cast(u64, y + 1) * stride], pixels[storageY * stride until (storageY + 1) * stride])
         }
     }
 }

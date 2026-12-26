@@ -32,7 +32,7 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
             let kind   = Format.toString("%", clause.kind)
             result += result.isEmpty() ? "" : ", "
             result += kind.toString()["ClauseKind.".count until kind.count]
-            if clause.kind == .Keeps or clause.kind == .Lends
+            if clause.kind == .Keeps or clause.kind == .Lends or clause.kind == .Apart
             {
                 result += " "
                 writePlace(ref result, program, info, clause.subject)
@@ -69,10 +69,11 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
         }
         interface Shape { mtd const name()->string where result from me }
         func reset(pool: *Pool) where ends Kept.bag.items where ends pool.node { pool.node = null }
+        func movePool(goal, other: *Pool) where ends goal.bag where goal.bag.items apart from other { goal.node = other.node }
         func none(a: string)->string where result from nothing { discard a; return "x" }
         func give!{T}(value: *T) where #sizeof(T) == 8 where drops T where lends value to value where on Main { discard value }
         func pure() where never panics where never touches disk {}
-        #main { reset(ref Kept); discard none("a"); var n = Node{1}; give(ref n); pure() }
+        #main { reset(ref Kept); movePool(ref Kept, ref Kept); discard none("a"); var n = Node{1}; give(ref n); pure() }
         """
 
     var file = SourceFile.fromText("t.swg", Text)
@@ -83,13 +84,14 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
     let program = ref lowering.program
     Swag.require(program.errors == 0)
     const Cases: [..] const {name, clauses: string} = [
-        {"first", "Result me other"},
-        {"clear", "Ends me.bag.items, Ends Bag.items, Ends Pool.bag.items, Ends Node, Ends tls"},
-        {"keep",  "Keeps me.bag.node value, Locks Cache, Holds me.count"},
-        {"name",  "Result me"},
-        {"reset", "Ends Kept.bag.items, Ends pool.bag.node"},
-        {"none",  "Result nothing"},
-        {"pure",  ""}]
+        {"first",    "Result me other"},
+        {"clear",    "Ends me.bag.items, Ends Bag.items, Ends Pool.bag.items, Ends Node, Ends tls"},
+        {"keep",     "Keeps me.bag.node value, Locks Cache, Holds me.count"},
+        {"name",     "Result me"},
+        {"reset",    "Ends Kept.bag.items, Ends pool.bag.node"},
+        {"movePool", "Ends goal.bag, Apart goal.bag.items other"},
+        {"none",     "Result nothing"},
+        {"pure",     ""}]
     for item in Cases
     {
         let found = clausesOf(program, item.name)

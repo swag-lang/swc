@@ -9,38 +9,40 @@
 // @MODIFIED: Ported and modified for Swag.
 // @NOTICE: /THIRDPARTY.md#odin
 
+#global #[Swag.StrictSafety]
 #global namespace Png
 
 using Swag, Core, Core.Errors
 
 private
 {
-    enum ChunkType: u32
+    // The types of chunks that the reader knows, in the byte order of the file.
+    namespace ChunkType
     {
-        ACTL = 0x4C546361
-        FCTL = 0x4C546366
-        FDAT = 0x54416466
-        IHDR = Swag.byteSwap('I'_u32 << 24 | 'H'_u32 << 16 | 'D'_u32 << 8 | 'R'_u32)
-        PLTE = Swag.byteSwap('P'_u32 << 24 | 'L'_u32 << 16 | 'T'_u32 << 8 | 'E'_u32)
-        BKGD = Swag.byteSwap('b'_u32 << 24 | 'K'_u32 << 16 | 'G'_u32 << 8 | 'D'_u32)
-        TRNS = Swag.byteSwap('t'_u32 << 24 | 'R'_u32 << 16 | 'N'_u32 << 8 | 'S'_u32)
-        IDAT = Swag.byteSwap('I'_u32 << 24 | 'D'_u32 << 16 | 'A'_u32 << 8 | 'T'_u32)
-        ITXt = Swag.byteSwap('i'_u32 << 24 | 'T'_u32 << 16 | 'X'_u32 << 8 | 't'_u32)
-        TEXt = Swag.byteSwap('t'_u32 << 24 | 'E'_u32 << 16 | 'X'_u32 << 8 | 't'_u32)
-        ZTXt = Swag.byteSwap('z'_u32 << 24 | 'T'_u32 << 16 | 'X'_u32 << 8 | 't'_u32)
-        ICCP = Swag.byteSwap('i'_u32 << 24 | 'C'_u32 << 16 | 'C'_u32 << 8 | 'P'_u32)
-        PHYs = Swag.byteSwap('p'_u32 << 24 | 'H'_u32 << 16 | 'Y'_u32 << 8 | 's'_u32)
-        GAMA = Swag.byteSwap('g'_u32 << 24 | 'A'_u32 << 16 | 'M'_u32 << 8 | 'A'_u32)
-        TIME = Swag.byteSwap('t'_u32 << 24 | 'I'_u32 << 16 | 'M'_u32 << 8 | 'E'_u32)
-        SPLT = Swag.byteSwap('s'_u32 << 24 | 'P'_u32 << 16 | 'L'_u32 << 8 | 'T'_u32)
-        SRGB = Swag.byteSwap('s'_u32 << 24 | 'R'_u32 << 16 | 'G'_u32 << 8 | 'B'_u32)
-        HIST = Swag.byteSwap('h'_u32 << 24 | 'I'_u32 << 16 | 'S'_u32 << 8 | 'T'_u32)
-        CHRM = Swag.byteSwap('c'_u32 << 24 | 'H'_u32 << 16 | 'R'_u32 << 8 | 'M'_u32)
-        SBIT = Swag.byteSwap('s'_u32 << 24 | 'B'_u32 << 16 | 'I'_u32 << 8 | 'T'_u32)
-        EXIf = Swag.byteSwap('e'_u32 << 24 | 'X'_u32 << 16 | 'I'_u32 << 8 | 'f'_u32)
-        IEND = Swag.byteSwap('I'_u32 << 24 | 'E'_u32 << 16 | 'N'_u32 << 8 | 'D'_u32)
-        IDOT = Swag.byteSwap('i'_u32 << 24 | 'D'_u32 << 16 | 'O'_u32 << 8 | 'T'_u32)
-        CGBI = Swag.byteSwap('C'_u32 << 24 | 'g'_u32 << 16 | 'B'_u32 << 8 | 'I'_u32)
+        const ACTL = 0x4C546361_u32
+        const FCTL = 0x4C546366_u32
+        const FDAT = 0x54416466_u32
+        const IHDR = Swag.byteSwap('I'_u32 << 24 | 'H'_u32 << 16 | 'D'_u32 << 8 | 'R'_u32)
+        const PLTE = Swag.byteSwap('P'_u32 << 24 | 'L'_u32 << 16 | 'T'_u32 << 8 | 'E'_u32)
+        const BKGD = Swag.byteSwap('b'_u32 << 24 | 'K'_u32 << 16 | 'G'_u32 << 8 | 'D'_u32)
+        const TRNS = Swag.byteSwap('t'_u32 << 24 | 'R'_u32 << 16 | 'N'_u32 << 8 | 'S'_u32)
+        const IDAT = Swag.byteSwap('I'_u32 << 24 | 'D'_u32 << 16 | 'A'_u32 << 8 | 'T'_u32)
+        const ITXt = Swag.byteSwap('i'_u32 << 24 | 'T'_u32 << 16 | 'X'_u32 << 8 | 't'_u32)
+        const TEXt = Swag.byteSwap('t'_u32 << 24 | 'E'_u32 << 16 | 'X'_u32 << 8 | 't'_u32)
+        const ZTXt = Swag.byteSwap('z'_u32 << 24 | 'T'_u32 << 16 | 'X'_u32 << 8 | 't'_u32)
+        const ICCP = Swag.byteSwap('i'_u32 << 24 | 'C'_u32 << 16 | 'C'_u32 << 8 | 'P'_u32)
+        const PHYs = Swag.byteSwap('p'_u32 << 24 | 'H'_u32 << 16 | 'Y'_u32 << 8 | 's'_u32)
+        const GAMA = Swag.byteSwap('g'_u32 << 24 | 'A'_u32 << 16 | 'M'_u32 << 8 | 'A'_u32)
+        const TIME = Swag.byteSwap('t'_u32 << 24 | 'I'_u32 << 16 | 'M'_u32 << 8 | 'E'_u32)
+        const SPLT = Swag.byteSwap('s'_u32 << 24 | 'P'_u32 << 16 | 'L'_u32 << 8 | 'T'_u32)
+        const SRGB = Swag.byteSwap('s'_u32 << 24 | 'R'_u32 << 16 | 'G'_u32 << 8 | 'B'_u32)
+        const HIST = Swag.byteSwap('h'_u32 << 24 | 'I'_u32 << 16 | 'S'_u32 << 8 | 'T'_u32)
+        const CHRM = Swag.byteSwap('c'_u32 << 24 | 'H'_u32 << 16 | 'R'_u32 << 8 | 'M'_u32)
+        const SBIT = Swag.byteSwap('s'_u32 << 24 | 'B'_u32 << 16 | 'I'_u32 << 8 | 'T'_u32)
+        const EXIf = Swag.byteSwap('e'_u32 << 24 | 'X'_u32 << 16 | 'I'_u32 << 8 | 'f'_u32)
+        const IEND = Swag.byteSwap('I'_u32 << 24 | 'E'_u32 << 16 | 'N'_u32 << 8 | 'D'_u32)
+        const IDOT = Swag.byteSwap('i'_u32 << 24 | 'D'_u32 << 16 | 'O'_u32 << 8 | 'T'_u32)
+        const CGBI = Swag.byteSwap('C'_u32 << 24 | 'g'_u32 << 16 | 'B'_u32 << 8 | 'I'_u32)
     }
 
     internal const Adam7OrigX:    [?] s64 = [0, 4, 0, 2, 0, 1, 0]
@@ -51,7 +53,7 @@ private
     struct ChunkHeader
     {
         length: u32
-        type:   ChunkType
+        type:   u32
     }
 
     enum InterlaceMethod: u8
@@ -82,11 +84,13 @@ private
 
     // The validated nonempty IDAT/fdAT chunks for an indexed frame. Other
     // ancillary chunks may lie between the first and last payload.
+    //
+    // A position is the one of the header of a chunk, so it is never 0: an IHDR chunk comes before them.
     struct FramePayload
     {
-        first: maybe [*] const u8
-        last:  maybe [*] const u8
-        size:  u64
+        first: u64     // Position of the first chunk, 0 when there is none.
+        last:  u64     // Position of the last chunk.
+        size:  u64     // Number of bytes of all payloads.
     }
 
     // Progress through the animation chunks, whose order the format fixes.
@@ -96,14 +100,6 @@ private
         sequence:       u64
         frameHasData:   bool
         currentFrame:   s32 = -1
-        payload:        maybe [..] const u8     // Data of the last fdAT chunk, sequence number included.
-    }
-
-    struct DecodeChunk
-    {
-        header: ChunkHeader
-        datas:  maybe [..] const u8
-        crc:    u32
     }
 }
 
@@ -119,20 +115,24 @@ internal struct Decoder
 
     private
     {
-        decOptions:       DecodeOptions          // Options the caller asked for.
-        stream:           Compress.BitStream     // Bit cursor over the compressed data.
-        header:           Header                 // Image header of the stream.
-        inChannels:       s32                    // Channels present in the source.
-        outChannels:      s32                    // Channels written to the destination.
-        dcmpBuf:          Array!{u8}             // Decompressed scanlines before defiltering.
-        chunkTRNS:        DecodeChunk            // Transparency chunk, when the stream carries one.
-        palette:          [256] u32              // Palette entries of an indexed stream.
-        paletteCount:     s32                    // Number of valid palette entries.
-        seenTRSN:         bool                   // Whether a transparency chunk was seen.
-        seenBKGD:         bool                   // Whether a background chunk was seen.
-        seenPLTE:         bool                   // Whether a palette chunk was seen.
-        appleOptimized:   bool                   // CgBI uses raw Deflate and BGR(A) byte order.
-        input:            maybe [..] const u8
+        decOptions: DecodeOptions     // Options the caller asked for.
+        #[Swag.View]
+        input:            maybe [..] const u8     // Bytes of the file, which the caller owns.
+        cursor:           u64            // Position of the next byte to read.
+        isPastEnd:        bool           // Whether a read went past the end of the file.
+        chunkStart:       u64            // Position of the header of the last chunk read.
+        header:           Header         // Image header of the stream.
+        inChannels:       s32            // Channels present in the source.
+        outChannels:      s32            // Channels written to the destination.
+        dcmpBuf:          Array!{u8}     // Decompressed scanlines before defiltering.
+        transparency:     [256] u8       // Alphas or color key of the transparency chunk.
+        transparentCount: u64            // Number of valid bytes of 'transparency'.
+        palette:          [256] u32      // Palette entries of an indexed stream.
+        paletteCount:     s32            // Number of valid palette entries.
+        seenTRSN:         bool           // Whether a transparency chunk was seen.
+        seenBKGD:         bool           // Whether a background chunk was seen.
+        seenPLTE:         bool           // Whether a palette chunk was seen.
+        appleOptimized:   bool           // CgBI uses raw Deflate and BGR(A) byte order.
         animation:        ImageSetInfo
         defaultData:      FramePayload
         frameData:        Array!{FramePayload}
@@ -143,64 +143,63 @@ internal struct Decoder
 
 private impl FramePayload
 {
-    mtd add(data: [..] const u8, skip: u64 = 0)
+    // Adds the chunk at `start`, which holds `size` bytes of the picture.
+    mtd add(start, size: u64)
     {
-        if data.count <= skip
+        if not size
         {
             return
         }
 
-        let chunk = data.buffer - 8
         if not .first
         {
-            .first = chunk
+            .first = start
         }
 
-        .last = chunk
-        .size += data.count - skip
+        .last = start
+        .size += size
     }
 
-    mtd assemble(joined: *Array!{u8})->[..] const u8
+    // Returns the bytes of the picture, joined in `joined` when several chunks hold them.
+    mtd assemble(input: [..] const u8, joined: *Array!{u8})->[..] const u8
+        where ends joined.buffer
+        where result from input
+        where result from joined
     {
-        let first = .first
-        if not first
+        if .first == .last
         {
-            return joined.toSlice()
-        }
-
-        let last = unwrap .last
-        if first == last
-        {
-            let type = Swag.byteSwap(Math.readBigEndian!{u32}(first + 4))
-            return Swag.makeSlice(first + (type == cast(u32, ChunkType.IDAT) ? 8 : 12), .size)
+            return .first ? chunkBytes(input, .first) : []
         }
 
         joined.grow(.size)
-        var chunk = first
-        while chunk <= last
+        var at = .first
+        while at <= .last
         {
-            let length = Math.readBigEndian!{u32}(chunk)
-            let type   = Swag.byteSwap(Math.readBigEndian!{u32}(chunk + 4))
-            switch type
-            {
-            case cast(u32, ChunkType.IDAT): joined.add(Swag.makeSlice(chunk + 8, length))
-            case cast(u32, ChunkType.FDAT): joined.add(Swag.makeSlice(chunk + 12, length - 4))
-            default: break
-            }
-
-            chunk += cast(u64, length) + 12
+            joined.add(chunkBytes(input, at))
+            at += cast(u64, Math.readBigEndian!{u32}(input, at)) + 12
         }
 
         Swag.assert(joined.count == .size)
         return joined.toSlice()
     }
+
+    // Returns the picture bytes of the validated chunk at `start`, and nothing for a chunk of another type.
+    func chunkBytes(input: [..] const u8, start: u64)->[..] const u8
+    {
+        let payload = input[start + 8 until start + 8 + Math.readBigEndian!{u32}(input, start)]
+        switch Swag.byteSwap(Math.readBigEndian!{u32}(input, start + 4))
+        {
+        case ChunkType.IDAT: return payload
+
+        // The first four bytes are the sequence number.
+        case ChunkType.FDAT: return payload[4 to]
+        default: return []
+        }
+    }
 }
 
 impl Decoder
 {
-    // APNG fields live in chunk payloads whose addresses are not necessarily aligned.
-    func safeDatas(chunk: DecodeChunk)->[..] const u8 => cast([..] const u8, unwrap chunk.datas)
-
     // Tells whether a compressed or international text starts with a keyword and holds more.
     func isTextChunk(payload: [..] const u8)->bool
     {
@@ -235,9 +234,41 @@ impl Decoder
         return result
     }
 
-    mtd safeTRNSData()->[..] const u8 => cast([..] const u8, unwrap .chunkTRNS.datas)
+    mtd safeTRNSData()->[..] const u8 => .transparency[until .transparentCount]
 
-    mtd readChunk(ch: ChunkHeader)->DecodeChunk fail
+    // Returns the bytes of the file.
+    mtd bytes()->[..] const u8
+        where result from .input
+    {
+        return unwrap .input
+    }
+
+    // Reads a big-endian number. Past the end of the file, it is 0 and 'isPastEnd' becomes true.
+    mtd readU32()->u32
+    {
+        if .bytes().count - .cursor < 4
+        {
+            .cursor    = .bytes().count
+            .isPastEnd = true
+            return 0
+        }
+
+        let value = Math.readBigEndian!{u32}(.bytes(), .cursor)
+        .cursor += 4
+        return value
+    }
+
+    mtd readChunkHeader()->ChunkHeader
+    {
+        .chunkStart = .cursor
+        let length = .readU32()
+        let type   = Swag.byteSwap(.readU32())
+        return {length, type}
+    }
+
+    // Returns the payload of a chunk whose header was just read.
+    mtd readChunk(ch: ChunkHeader)->[..] const u8 fail
+        where result from .input
     {
         var isIntact: bool
         let result = try .readChunkUnverified(ch, ref isIntact)
@@ -250,38 +281,30 @@ impl Decoder
     }
 
     // Reads a chunk that the picture can do without, and reports whether its checksum holds.
-    mtd readChunkUnverified(ch: ChunkHeader, isIntact: *bool)->DecodeChunk fail
+    mtd readChunkUnverified(ch: ChunkHeader, isIntact: *bool)->[..] const u8 fail
+        where result from .input
     {
-        var result: #returntype
-
-        result.header = ch
-
-        // Revert the bit reader's lookahead to reach the encoded chunk payload.
-        .stream.revert()
-
-        if .stream.bytePosition() + ch.length > .stream.size()
+        if .bytes().count - .cursor < ch.length
         {
             fail InvalidFormatError{"invalid chunk"}
         }
 
-        result.datas = .stream.remaining()[until ch.length]
-        .stream.advanceBytes(ch.length)
+        let payload = .bytes()[.cursor until .cursor + ch.length]
+        .cursor += ch.length
 
         // The checksum covers the four bytes of the type, as they were read, then the payload.
-        var type = ch.type
         var crc: Hash.Crc32
-        crc.update(Swag.makeSlice(cast([*] const u8, ref type), #sizeof(type)))
-        crc.update(result.datas)
+        crc.update(.bytes()[.chunkStart + 4 until .chunkStart + 8])
+        crc.update(payload)
 
-        var vcrc: u32
-        .stream.read32Be(Swag.makeSlice(cast([*] u8, ref vcrc), 4))
-        if .stream.isEof()
+        let expected = .readU32()
+        if .isPastEnd
         {
             fail InvalidFormatError{"PNG data ends before the chunk checksum"}
         }
 
-        deref isIntact = vcrc == crc.value()
-        return result
+        deref isIntact = expected == crc.value()
+        return payload
     }
 
     mtd readHeader(ch: ChunkHeader) fail
@@ -292,9 +315,14 @@ impl Decoder
         }
 
         let chunk = try .readChunk(ch)
-        .header        = deref cast(*const Header, (Decoder.safeDatas(chunk)).buffer)
-        .header.width  = Math.bigEndianToNative(.header.width)
-        .header.height = Math.bigEndianToNative(.header.height)
+        .header = {
+            width: Math.readBigEndian!{u32}(chunk, 0),
+            height: Math.readBigEndian!{u32}(chunk, 4),
+            bitDepth: chunk[8],
+            colorType: cast(DecodeColorType, chunk[9]),
+            compressionMethod: chunk[10],
+            filterMethod: chunk[11],
+            interlaceMethod: chunk[12] == 1 ? InterlaceMethod.Adam7 : .None}
         let colorType = cast(u8, .header.colorType)
         if .appleOptimized and
            (.header.bitDepth != 8 or
@@ -326,7 +354,7 @@ impl Decoder
                 fail InvalidFormatError{"invalid filter mtd"}
             }
 
-            if .interlaceMethod != .None and .interlaceMethod != .Adam7
+            if chunk[12] > 1
             {
                 fail InvalidFormatError{"invalid interlace mtd"}
             }
@@ -394,6 +422,7 @@ impl Decoder
     // Keeps the default picture of a file whose animation chunks contradict each other.
     mtd dropAnimation()
         where ends .animation.frames
+        where ends .frameData
     {
         .animation.frames.clear()
         .frameData.clear()
@@ -405,37 +434,34 @@ impl Decoder
     //
     // Every sequence number must follow the previous one, so a missing or moved chunk is noticed.
     mtd readAnimationChunk(ch: ChunkHeader, state: *AnimationState, seenIDAT: bool)->bool fail
-        where state.payload keeps me
-        where state.payload keeps .stream
         where ends .animation.frames
     {
         var isIntact: bool
-        let chunk = try .readChunkUnverified(ch, ref isIntact)
-        let data  = Decoder.safeDatas(chunk).buffer
+        let data = try .readChunkUnverified(ch, ref isIntact)
         if not isIntact
         {
             return false
         }
 
-        if ch.type == .ACTL
+        if ch.type == ChunkType.ACTL
         {
             if state.declaredFrames or seenIDAT or ch.length != 8
             {
                 return false
             }
 
-            state.declaredFrames = Math.readBigEndian!{u32}(data)
-            .animation.loopCount = Math.readBigEndian!{u32}(data + 4)
+            state.declaredFrames = Math.readBigEndian!{u32}(data, 0)
+            .animation.loopCount = Math.readBigEndian!{u32}(data, 4)
             return state.declaredFrames != 0
         }
 
-        if ch.length < 4 or Math.readBigEndian!{u32}(data) != state.sequence
+        if ch.length < 4 or Math.readBigEndian!{u32}(data, 0) != state.sequence
         {
             return false
         }
 
         state.sequence += 1
-        if ch.type == .FDAT
+        if ch.type == ChunkType.FDAT
         {
             if not seenIDAT or state.currentFrame < 0
             {
@@ -443,7 +469,6 @@ impl Decoder
             }
 
             state.frameHasData = true
-            state.payload      = Decoder.safeDatas(chunk)
             return true
         }
 
@@ -458,10 +483,10 @@ impl Decoder
         state.frameHasData = false
         try .decOptions.checkFrameCount(.animation.frames.count + 1)
 
-        let width       = Math.readBigEndian!{u32}(data + 4)
-        let height      = Math.readBigEndian!{u32}(data + 8)
-        let x           = Math.readBigEndian!{u32}(data + 12)
-        let y           = Math.readBigEndian!{u32}(data + 16)
+        let width       = Math.readBigEndian!{u32}(data, 4)
+        let height      = Math.readBigEndian!{u32}(data, 8)
+        let x           = Math.readBigEndian!{u32}(data, 12)
+        let y           = Math.readBigEndian!{u32}(data, 16)
         let numerator   = (cast(u16, data[20]) << 8) | data[21]
         let denominator = (cast(u16, data[22]) << 8) | data[23]
         if not width or
@@ -505,23 +530,28 @@ impl Decoder
     }
 
     mtd doIt!{INDEX_FRAMES: bool, Signature: bool = true}(buffer: [..] const u8, selected: s32 = -1, previewFactor: u32 = 1, previewReady: maybe *bool = null)->Image fail
+        where ends .animation.frames
+        where ends .dcmpBuf
+        where ends .frameData
+        where .input keeps buffer
     {
-        .stream.reset(buffer)
+        .input     = buffer
+        .cursor    = 0
+        .isPastEnd = false
 
         #static if Signature
         {
-            var signature: u64
-            .stream.readBytes(Swag.makeSlice(cast([*] u8, ref signature), #sizeof(signature)))
-            if signature != 0x0A1A0A0D474E5089
+            if buffer.count < 8 or Math.readLittleEndian!{u64}(buffer, 0) != 0x0A1A0A0D474E5089
             {
                 fail InvalidFormatError{"not a png"}
             }
+
+            .cursor = 8
         }
 
         var result:    #returntype
         var frameData: Array!{u8}
-        var firstIdat: maybe [..] const u8
-        var idatSize:  u64
+        var idat:      FramePayload
         #static if INDEX_FRAMES
         {
             var idatSpan: FramePayload
@@ -542,17 +572,16 @@ impl Decoder
             // Peek a chunk header only if it's not already done
             if not chIsHere
             {
-                .stream.read32Be(Swag.makeSlice(cast([*] u8, ref ch.length), 4))
-                .stream.read32(Swag.makeSlice(cast([*] u8, ref ch.type), 4))
+                ch = .readChunkHeader()
             }
 
             chIsHere = false
-            if .stream.isEof()
+            if .isPastEnd
             {
                 fail InvalidFormatError{"invalid chunk"}
             }
 
-            if ch.type == .CGBI
+            if ch.type == ChunkType.CGBI
             {
                 if not Signature or not firstChunk or .appleOptimized
                 {
@@ -564,14 +593,14 @@ impl Decoder
                 continue
             }
 
-            if firstChunk and ch.type != .IHDR
+            if firstChunk and ch.type != ChunkType.IHDR
             {
                 fail InvalidFormatError{"PNG data does not start with an IHDR chunk"}
             }
 
             switch ch.type
             {
-            case .IHDR:
+            case ChunkType.IHDR:
                 if not firstChunk
                 {
                     fail InvalidFormatError{"PNG data contains more than one IHDR chunk"}
@@ -581,7 +610,7 @@ impl Decoder
                 .animation.canvasWidth  = cast(s32, .header.width)
                 .animation.canvasHeight = cast(s32, .header.height)
 
-            case .ACTL, .FCTL, .FDAT:
+            case ChunkType.ACTL, ChunkType.FCTL, ChunkType.FDAT:
                 if .appleOptimized
                 {
                     fail UnsupportedFormatError{"CgBI animation is unsupported"}
@@ -596,30 +625,30 @@ impl Decoder
                 {
                     .dropAnimation()
                 }
-                else if ch.type == .FCTL
+                else if ch.type == ChunkType.FCTL
                 {
                     #static if INDEX_FRAMES
                     {
                         .frameData.add({})
                     }
                 }
-                else if ch.type == .FDAT
+                else if ch.type == ChunkType.FDAT
                 {
                     // The first four bytes are the sequence number.
                     #static if INDEX_FRAMES
                     {
-                        .frameData.backPtr().add(unwrap state.payload, 4)
+                        .frameData.backPtr().add(.chunkStart, ch.length - 4)
                     }
                     else
                     {
                         if .decOptions.decodePixels and selected == state.currentFrame
                         {
-                            frameData.add((unwrap state.payload)[4 to])
+                            frameData.add(.bytes()[.chunkStart + 12 until .chunkStart + 8 + ch.length])
                         }
                     }
                 }
 
-            case .TRNS:
+            case ChunkType.TRNS:
                 if .appleOptimized
                 {
                     fail UnsupportedFormatError{"CgBI color-key transparency is unsupported"}
@@ -647,9 +676,8 @@ impl Decoder
 
                 .seenTRSN    = true
                 .outChannels += 1     // transparency mask, add an alpha channel
-                .chunkTRNS   = try .readChunk(ch)
-
-                let transparencySize = (.safeTRNSData()).count
+                let alphas = try .readChunk(ch)
+                let transparencySize = alphas.count
                 if cast(u8, .header.colorType) == 0 and transparencySize != 2
                 {
                     fail InvalidFormatError{"PNG grayscale tRNS chunk size is not 2 bytes"}
@@ -665,7 +693,11 @@ impl Decoder
                     fail InvalidFormatError{"PNG indexed-color tRNS chunk exceeds the palette"}
                 }
 
-            case .BKGD:
+                // An indexed file has at most 256 alphas, and the others 6 bytes at most.
+                Slice.copy(.transparency[until transparencySize], alphas)
+                .transparentCount = transparencySize
+
+            case ChunkType.BKGD:
                 if .seenBKGD
                 {
                     fail InvalidFormatError{"PNG data contains more than one bKGD chunk"}
@@ -681,8 +713,7 @@ impl Decoder
                     fail InvalidFormatError{"PNG indexed-color bKGD chunk appears before PLTE"}
                 }
 
-                let chunk = try .readChunk(ch)
-                let data  = Decoder.safeDatas(chunk)
+                let data = try .readChunk(ch)
                 switch cast(u8, .header.colorType)
                 {
                 case 0, 4:
@@ -694,7 +725,7 @@ impl Decoder
                     if .header.bitDepth < 16
                     {
                         let maxSample = (1_u32 << cast(u32, .header.bitDepth)) - 1
-                        if cast(u32, Math.readBigEndian!{u16}(data.buffer)) > maxSample
+                        if cast(u32, Math.readBigEndian!{u16}(data, 0)) > maxSample
                         {
                             fail InvalidFormatError{"PNG grayscale bKGD sample exceeds the bit depth"}
                         }
@@ -711,7 +742,7 @@ impl Decoder
                         let maxSample = (1_u32 << cast(u32, .header.bitDepth)) - 1
                         for component in 3
                         {
-                            if cast(u32, Math.readBigEndian!{u16}(data.buffer + cast(u64, component) * 2)) > maxSample
+                            if cast(u32, Math.readBigEndian!{u16}(data, component * 2)) > maxSample
                             {
                                 fail InvalidFormatError{"PNG true-color bKGD sample exceeds the bit depth"}
                             }
@@ -732,7 +763,7 @@ impl Decoder
 
                 .seenBKGD = true
 
-            case .IEND:
+            case ChunkType.IEND:
                 if ch.length
                 {
                     fail InvalidFormatError{"PNG IEND chunk is not empty"}
@@ -741,30 +772,25 @@ impl Decoder
                 seenIEND = true
                 discard try .readChunk(ch)
 
-            case .IDAT:
+            case ChunkType.IDAT:
                 if seenIDAT
                 {
                     fail InvalidFormatError{"invalid IDAT chunk"}
                 }
 
-                while ch.type == IDAT
+                while ch.type == ChunkType.IDAT
                 {
-                    let chunk = try .readChunk(ch)
+                    discard try .readChunk(ch)
                     #static if INDEX_FRAMES
                     {
-                        idatSpan.add(Decoder.safeDatas(chunk))
+                        idatSpan.add(.chunkStart, ch.length)
                     }
 
                     if .decOptions.decodePixels and
                        (selected < 0 or selected == state.currentFrame) and
                        ch.length
                     {
-                        if not firstIdat
-                        {
-                            firstIdat = Decoder.safeDatas(chunk)
-                        }
-
-                        idatSize += ch.length
+                        idat.add(.chunkStart, ch.length)
                     }
 
                     if state.currentFrame >= 0
@@ -772,9 +798,8 @@ impl Decoder
                         state.frameHasData = true
                     }
 
-                    .stream.read32Be(Swag.makeSlice(cast([*] u8, ref ch.length), 4))
-                    .stream.read32(Swag.makeSlice(cast([*] u8, ref ch.type), 4))
-                    if .stream.isEof()
+                    ch = .readChunkHeader()
+                    if .isPastEnd
                     {
                         fail InvalidFormatError{"invalid chunk"}
                     }
@@ -791,7 +816,7 @@ impl Decoder
 
                 chIsHere, seenIDAT = true
 
-            case .PLTE:
+            case ChunkType.PLTE:
                 if .seenPLTE
                 {
                     fail InvalidFormatError{"PNG data contains more than one PLTE chunk"}
@@ -818,7 +843,7 @@ impl Decoder
                 }
 
                 let chunk = try .readChunk(ch)
-                let len   = (Decoder.safeDatas(chunk)).count
+                let len   = chunk.count
                 if len == 0 or len % 3 != 0 or len > 768
                 {
                     fail InvalidFormatError{"PNG PLTE chunk has no complete palette entries"}
@@ -832,32 +857,32 @@ impl Decoder
                 .seenPLTE = true
                 for var i = 0_u64; i < len; i += 3
                 {
-                    let col = (cast(u32, Decoder.safeDatas(chunk)[i]) << 16) |
-                              (cast(u32, Decoder.safeDatas(chunk)[i + 1]) << 8) |
-                              Decoder.safeDatas(chunk)[i + 2]
+                    let col = (cast(u32, chunk[i]) << 16) |
+                              (cast(u32, chunk[i + 1]) << 8) |
+                              chunk[i + 2]
                     .palette[i / 3] = col
                 }
 
                 .paletteCount = cast(u32, (len / 3))
 
-            case .TEXt:
+            case ChunkType.TEXt:
                 let chunk = try .readChunk(ch)
                 if .decOptions.decodeMetadata
                 {
-                    let len = (Decoder.safeDatas(chunk)).count
+                    let len = chunk.count
                     if len > 1
                     {
                         var sep = 0_u64
-                        while sep < len and Decoder.safeDatas(chunk)[sep] != 0
+                        while sep < len and chunk[sep] != 0
                         {
                             sep += 1
                         }
 
                         var md: ImageMetadata
-                        md.tag = cast(string, Decoder.safeDatas(chunk)[until sep])
+                        md.tag = cast(string, chunk[until sep])
                         if sep + 1 < len
                         {
-                            md.value = cast(string, Decoder.safeDatas(chunk)[sep + 1 to])
+                            md.value = cast(string, chunk[sep + 1 to])
                         }
 
                         result.metadata.add(md)
@@ -865,10 +890,10 @@ impl Decoder
                 }
 
             // An invalid density or text does not prevent reading the picture.
-            case .PHYs, .ZTXt, .ITXt:
-                let isDensity = ch.type == PHYs
-                let isPacked  = ch.type == ZTXt
-                let payload   = Decoder.safeDatas(try .readChunk(ch))
+            case ChunkType.PHYs, ChunkType.ZTXt, ChunkType.ITXt:
+                let isDensity = ch.type == ChunkType.PHYs
+                let isPacked  = ch.type == ChunkType.ZTXt
+                let payload   = try .readChunk(ch)
                 if not .decOptions.decodeMetadata or not (isDensity ? payload.count == 9 : isTextChunk(payload))
                 {
                     break
@@ -886,20 +911,21 @@ impl Decoder
                 record.value.add(payload)
                 result.metadata.add(#move record)
 
-            case .EXIf:
+            case ChunkType.EXIf:
                 let chunk = try .readChunk(ch)
                 if .decOptions.decodeMetadata
                 {
                     var metadata: ImageMetadata
                     metadata.tag       = "Exif"
                     metadata.signature = 1
-                    metadata.value     = cast(string, Decoder.safeDatas(chunk))
+                    metadata.value     = cast(string, chunk)
                     result.metadata.add(#move metadata)
                 }
 
             default:
-                let typeBytes = cast([*] const u8, ref ch.type)
-                if typeBytes[0] & 0x20 == 0
+
+                // The first letter of a chunk that the picture needs is a capital.
+                if ch.type & 0x20 == 0
                 {
                     fail UnsupportedFormatError{"PNG decoder does not support an unknown critical chunk"}
                 }
@@ -1041,44 +1067,21 @@ impl Decoder
         }
 
         // Validate all chunks before assembling the stream. A single payload needs no copy.
-        var joined:     Array!{u8}
-        var compressed: [..] const u8 = frameData.toSlice()
-        if let first = firstIdat
+        let scale = nativePreview ? previewFactor : 1
+        if frameData.isEmpty()
         {
-            if first.count == idatSize and frameData.isEmpty()
-            {
-                compressed = first
-            }
-            else
-            {
-                joined.grow(idatSize + frameData.count)
-                var payload   = first.buffer
-                var length    = first.count
-                var remaining = idatSize
-                for
-                {
-                    if length
-                    {
-                        joined.add(Swag.makeSlice(payload, length))
-                    }
-
-                    remaining -= length
-                    if not remaining
-                    {
-                        break
-                    }
-
-                    // IDAT chunks are consecutive and have already been checked for size and CRC.
-                    payload += length + 12
-                    length  = Math.readBigEndian!{u32}(payload - 8)
-                }
-
-                joined.add(frameData.toSlice())
-                compressed = joined.toSlice()
-            }
+            var joined: Array!{u8}
+            try .renderPixels(ref result, idat.assemble(buffer, ref joined), scale)
+            return result
         }
 
-        try .renderPixels(ref result, compressed, nativePreview ? previewFactor : 1)
+        // The first frame can go on in chunks of its own after the ones of the default picture.
+        var joined: Array!{u8}
+        var whole:  Array!{u8}
+        whole.reserve(idat.size + frameData.count)
+        whole.add(idat.assemble(buffer, ref joined))
+        whole.add(frameData.toSlice())
+        try .renderPixels(ref result, whole.toSlice(), scale)
         return result
     }
 
@@ -1112,6 +1115,7 @@ impl Decoder
     }
 
     mtd inflateScanlines(compressed: [..] const u8, decodedSize: u64) fail
+        where ends .dcmpBuf
     {
         if .appleOptimized
         {
@@ -1135,6 +1139,7 @@ impl Decoder
     }
 
     mtd renderPixels(result: *Image, compressed: [..] const u8, previewFactor: u32 = 1) fail
+        where ends .dcmpBuf
     {
         if previewFactor > 1
         {
@@ -1227,6 +1232,7 @@ impl Decoder
     }
 
     mtd renderPreviewRows(result: *Image, compressed: [..] const u8, factor: u32) fail
+        where ends .dcmpBuf
     {
         let rowBytes    = cast(u64, .header.width) * cast(u64, .inChannels)
         let decodedSize = .getExpectedDecompressedSize()
@@ -1313,14 +1319,17 @@ internal impl IImageDecoder for Decoder
 
     mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
-        .decOptions = options
-        return try .doIt!{false}(buffer)
+        // A local decoder: nothing of the file stays in this one.
+        var decoder: Decoder
+        decoder.decOptions = options
+        return try decoder.doIt!{false}(buffer)
     }
 }
 
 internal impl IImagePreviewDecoder for Decoder
 {
     mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32, sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+        where ends target
     {
         if index or maximumSide <= 0
         {
@@ -1353,9 +1362,10 @@ internal impl IImagePreviewDecoder for Decoder
 impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where ends me
+        where me keeps buffer
     {
         var indexed: Decoder
-        indexed.input      = buffer
         indexed.decOptions = options
         indexed.decOptions.decodePixels = false
         var probe = try indexed.doIt!{true}(buffer)
@@ -1381,22 +1391,23 @@ impl IImageSetDecoder for Decoder
         decoder.decOptions = options
         if options.decodeMetadata and not .decOptions.decodeMetadata
         {
-            return try decoder.doIt!{false}(unwrap .input, frame.kind == .Animation ? cast(s32, index) : -1)
+            return try decoder.doIt!{false}(.bytes(), frame.kind == .Animation ? cast(s32, index) : -1)
         }
 
         // ImageReader owns the bytes that open() validated. Use a fresh output
         // decoder so the indexed header, palette, and frame spans stay intact.
-        decoder.header         = .header
-        decoder.header.width   = cast(u32, frame.width)
-        decoder.header.height  = cast(u32, frame.height)
-        decoder.inChannels     = .inChannels
-        decoder.outChannels    = .outChannels
-        decoder.seenPLTE       = .seenPLTE
-        decoder.seenTRSN       = .seenTRSN
-        decoder.chunkTRNS      = .chunkTRNS
-        decoder.palette        = .palette
-        decoder.paletteCount   = .paletteCount
-        decoder.appleOptimized = .appleOptimized
+        decoder.header           = .header
+        decoder.header.width     = cast(u32, frame.width)
+        decoder.header.height    = cast(u32, frame.height)
+        decoder.inChannels       = .inChannels
+        decoder.outChannels      = .outChannels
+        decoder.seenPLTE         = .seenPLTE
+        decoder.seenTRSN         = .seenTRSN
+        decoder.transparency     = .transparency
+        decoder.transparentCount = .transparentCount
+        decoder.palette          = .palette
+        decoder.paletteCount     = .paletteCount
+        decoder.appleOptimized   = .appleOptimized
 
         try options.checkFrameCount(.animation.frames.count)
         try options.checkImage(frame.width, frame.height, frame.pixelFormat)
@@ -1411,7 +1422,7 @@ impl IImageSetDecoder for Decoder
         {
             var joined: Array!{u8}
             let span = frame.kind == .Animation ? ref .frameData[index] : ref .defaultData
-            try decoder.renderPixels(ref result, span.assemble(ref joined))
+            try decoder.renderPixels(ref result, span.assemble(.bytes(), ref joined))
             if frame.kind == .Animation and cast(s32, index) == .validatedThrough + 1
             {
                 .validatedThrough += 1

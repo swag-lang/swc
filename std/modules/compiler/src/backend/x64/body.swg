@@ -196,7 +196,8 @@ struct Block
     from:         u32      // One of its predecessors, until some of the blocks change
     isLoop:       bool     // A loop without another inside starts there
     isAligned:    bool     // That loop calls nothing, and its place counts
-    isShort:      bool     // That loop has few instructions, and starts on a multiple of 32 bytes instead of 16
+    isShort:      bool     // That loop has few instructions, and starts on a multiple of 32 or 64 bytes instead of 16
+    loopEnd:      u32      // Block that ends that loop
 }
 
 // Holds what is known of one value. Positions count instructions from one; zero is the entry.
@@ -915,11 +916,25 @@ private impl Body
                 {
                     .blocks[target].isLoop    = true
                     .blocks[target].isAligned = not .hasCall(target, cast(u32, i))
-                    .blocks[target].isShort   = .blocks[i].end - .blocks[target].first <= ShortLoop
+                    .blocks[target].isShort   = .countWritten(target, cast(u32, i)) <= ShortLoop
+                    .blocks[target].loopEnd   = cast(u32, i)
                     latest = target
                 }
             }
         }
+    }
+
+    // Returns the number of instructions of blocks `first` to `last` that give code of their own.
+    mtd const countWritten(first, last: u32)->u32
+    {
+        var count = 0_u32
+        for i in .blocks[first].first until .blocks[last].end
+        {
+            let inst = ref .insts[i]
+            count += inst.op != .Nop and not (inst.flags & .Fused) ? 1_u32 : 0
+        }
+
+        return count
     }
 
     // Tells whether blocks `first` to `last` call a function.

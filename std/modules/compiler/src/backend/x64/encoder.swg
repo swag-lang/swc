@@ -252,7 +252,10 @@ impl Assembler
         }
     }
 
-    // Fills with instructions that do nothing up to a multiple of `alignment` bytes, 16 or 32: a loop that starts
+    // Largest multiple at which code has its place.
+    const MaxAlign = 64_u32
+
+    // Fills with instructions that do nothing up to a multiple of `alignment` bytes, 16, 32 or 64: a loop that starts
     // there takes fewer fetches.
     mtd alignLoop(alignment: u32)
     {
@@ -268,7 +271,7 @@ impl Assembler
             [0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0, 0],
             [0x66, 0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0]]
 
-        .need(32)
+        .need(MaxAlign)
         var count = (0 - #wrap .size()) & (alignment - 1)
         while count
         {

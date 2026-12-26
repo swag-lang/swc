@@ -837,3 +837,23 @@ impl Swag.IAllocator for SelectedAllocator
     Swag.require(value.toString() == "abc")
     Swag.require(value.length == 3)
 }
+
+// '+=' with a list of strings that the string itself holds: each one has the text from before.
+#test
+{
+    var value = String.from("0123456789")
+    for 4
+    {
+        let before   = String.from(value.toString())
+        let expected = String.join(before.toString(), before.toString(), "-", before.toString()[1 until 4])
+        let parts: [3] string = [value.toString(), "-", value.toString()[1 until 4]]
+        value += parts
+        Swag.require(isExactString(value, expected.toString()))
+    }
+
+    // Nothing to add changes nothing.
+    let before = String.from(value.toString())
+    let blanks: [2] string = ["", ""]
+    value += blanks
+    Swag.require(isExactString(value, before.toString()))
+}

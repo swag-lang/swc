@@ -1,5 +1,6 @@
 #global public
 #global namespace Utf16
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // The replacement character U+FFFD, which decoding returns for an invalid sequence.
 const RuneError = Utf8.RuneError

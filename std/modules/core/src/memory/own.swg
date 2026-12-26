@@ -1,4 +1,5 @@
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Owns one object on the heap, and deletes it at its end.
 //
@@ -49,7 +50,10 @@ impl Own
         .object = null
         if object
         {
-            Memory.delete(cast(*void, object), unwrap .type, .allocator)
+            #[Swag.Trusted("The fields are private, and 'create' sets the three together: this is the object, its type and its allocator")]
+            {
+                Memory.delete(cast(*void, object), unwrap .type, .allocator)
+            }
         }
     }
 
@@ -57,8 +61,10 @@ impl Own
     mtd const isEmpty()->bool => .object == null
 
     // Returns the object, which this owner keeps. Panics when the owner is empty.
-    mtd const get()->*const T => unwrap .object
+    mtd const get()->*const T
+        where result from .object => unwrap .object
 
     // Returns the object for modification. Panics when the owner is empty.
-    mtd getMutable()->*T => unwrap .object
+    mtd getMutable()->*T
+        where result from .object => unwrap .object
 }

@@ -66,27 +66,36 @@ impl Decoder
         }
     }
 
-    // Decodes a span of lines, counted from the top of the image.
-    mtd decodeLines!{Rgb: bool}(pixels: [*] u8, keepGray: bool, firstLine: s32 = 0, lineCount: s32 = 0) fail
+    // Decodes the next lines to the rows of `pixels`: `lineCount` of them, or all those of the image when it is zero.
+    mtd decodeLines!{Rgb: bool}(pixels: [*] u8, keepGray: bool, lineCount: s32 = 0) fail
         where ends .metadata
     {
         if keepGray
         {
-            try .decodeGrayPixels(pixels, firstLine, lineCount)
+            try .decodeGrayPixels(pixels, lineCount)
         }
         else
         {
-            try .decodePixels!{Rgb}(pixels, firstLine, lineCount)
+            try .decodePixels!{Rgb}(pixels, lineCount)
         }
     }
 
-    // Decodes one span of rows that ends at a restart marker or at the end of the image.
+    // Returns the rows of the lines from `first` on, until `last`. The picture is stored from the bottom.
+    private mtd const rowsOf(first, last: s32, stride: u64)->Swag.Rect2
+    {
+        let end = Math.min(last, .imageSizeY)
+        return {0, cast(u32, .imageSizeY - end), cast(u32, stride), cast(u32, end - first)}
+    }
+
+    private mtd const strideOf(keepGray: bool)->u64 => cast(u64, .imageSizeX) * (keepGray ? 1_u64 : (.hasCmykColorKey ? 4_u64 : 3_u64))
+
+    // Decodes one span of rows that ends at a restart marker or at the end of the image, to `pixels`, which has these rows.
     private mtd decodeRestartChunk!{Rgb: bool}(pixels: [*] u8, keepGray: bool, chunk: RestartChunk) fail
     {
         let first = chunk.firstMcuRow * .maxMcuSizeY
         let last  = Math.min(chunk.lastMcuRow * .maxMcuSizeY, .imageSizeY)
         .totalLinesLeft = .imageSizeY - first
-        try .decodeLines!{Rgb}(pixels, keepGray, first, last - first)
+        try .decodeLines!{Rgb}(pixels, keepGray, last - first)
 
         // Finishing at a chunk boundary still validates the restart marker
         // reached by the entropy decoder, exactly as the serial path does.
@@ -98,33 +107,36 @@ impl Decoder
 
     private mtd decodeRestartChunks!{Rgb: bool}(pixels: [*] u8, keepGray: bool, plan: [..] const RestartChunk) fail
     {
+        var places: [ScanLanes] Swag.Rect2
+        let stride = .strideOf(keepGray)
+        for chunk, index in plan
+        {
+            places[index] = .rowsOf(chunk.firstMcuRow * .maxMcuSizeY, chunk.lastMcuRow * .maxMcuSizeY, stride)
+        }
+
+        let rects = try placeRects(Swag.makeSlice(pixels, stride * cast(u64, .imageSizeY)), stride, places[until plan.count], "JPEG spans of rows meet or exceed the image")
+
         // The first damaged chunk of the file decides the error, whichever worker fails first.
         var errors: [ScanLanes] Swag.Error
         let source: *const Decoder = me
-        let shared = ref errors
-        var group:  Swag.TaskGroup
-        for chunk, index in plan where index
+        parallel for |const rects, source, keepGray, plan, ref errors| index in rects.count()
         {
-            group.spawn(func|source, pixels, keepGray, chunk, shared, index|()
+            catch
             {
-                catch
-                {
-                    var decoder: Decoder
-                    try decoder.borrow(source)
-                    decoder.streamSeek     = chunk.entropyOffset
-                    decoder.nextRestartNum = chunk.nextMarker
-                    decoder.prepareInBuffer()
-                    decoder.primeEntropyBits()
-                    try decoder.decodeRestartChunk!{Rgb}(pixels, keepGray, deref chunk)
-                } as e
-                {
-                    cast([*] Swag.Error, shared)[index].capture(e)
-                }
-            })
+                let chunk = plan[index]
+                var decoder: Decoder
+                try decoder.borrow(source)
+                decoder.streamSeek     = chunk.entropyOffset
+                decoder.nextRestartNum = chunk.nextMarker
+                decoder.prepareInBuffer()
+                decoder.primeEntropyBits()
+                try decoder.decodeRestartChunk!{Rgb}(rects[index][0].buffer, keepGray, chunk)
+            } as e
+            {
+                errors[index].capture(e)
+            }
         }
 
-        try .decodeRestartChunk!{Rgb}(pixels, keepGray, plan[0])
-        group.wait()
         for ref error in errors
         {
             try error.raise()
@@ -136,11 +148,23 @@ impl Decoder
     {
         let source: *const Decoder = me
         let rows    = cast(u64, .mcusPerCol)
-        let batches = Math.min(rows, lanes * 4)
-        try parallel for |source, joined, pixels, keepGray, rows, batches| batch in batches
+        const MaxBatches = ScanLanes * 4
+        let batches = Math.min(rows, Math.min(lanes * 4, MaxBatches))
+        let stride  = .strideOf(keepGray)
+        var places: [MaxBatches] Swag.Rect2
+        for batch in batches
         {
             let first = cast(s32, batch * rows / batches)
             let last  = cast(s32, (batch + 1) * rows / batches)
+            places[batch] = .rowsOf(first * .maxMcuSizeY, last * .maxMcuSizeY, stride)
+        }
+
+        let rects = try placeRects(Swag.makeSlice(pixels, stride * cast(u64, .imageSizeY)), stride, places[until batches], "JPEG spans of rows meet or exceed the image")
+
+        try parallel for |const rects, source, joined, keepGray, rows, batches| batch in batches
+        {
+            let first = cast(s32, batch * rows / batches)
+            let lines = cast(s32, rects[batch].count())
             var decoder: Decoder
             try decoder.borrow(source)
 
@@ -154,10 +178,8 @@ impl Decoder
                 decoder.blockMcuY[component] = first * (decoder.compsInFrame == 1 ? 1 : decoder.compSampV[component])
             }
 
-            let firstLine = first * decoder.maxMcuSizeY
-            let lastLine  = Math.min(last * decoder.maxMcuSizeY, decoder.imageSizeY)
-            decoder.totalLinesLeft = decoder.imageSizeY - firstLine
-            try decoder.decodeLines!{Rgb}(pixels, keepGray, firstLine, lastLine - firstLine)
+            decoder.totalLinesLeft = decoder.imageSizeY - first * decoder.maxMcuSizeY
+            try decoder.decodeLines!{Rgb}(rects[batch][0].buffer, keepGray, lines)
         }
     }
 

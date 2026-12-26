@@ -37,7 +37,7 @@ independent of a material renderer comparison.
 
 - [The Radiance Field in an Eye](https://github.com/HadiZayer/eyenerf)
 
-## Prism and the close-up benchmark
+## Baseline and the close-up benchmark
 
 The existing Prism material projects a refracted camera ray onto an authored
 local receiving plane. It then samples scene color, which already includes
@@ -49,8 +49,7 @@ reflection roughness is a separate property.
 The close-up fixture uses a 9,696-triangle eye with a shallow iris relief,
 reproducible radial stroma and collarette, colored limbal pigment, and two
 spherical lights. It keeps the same geometry, vertex colors, camera and
-light placement in the OpenUSD and Mitsuba scenes. The compact eyes in
-multi-character fixtures stay at 2,928 triangles each. Mitsuba models one
+light placement in the OpenUSD and Mitsuba scenes. The compact eyes in the woodland portrait use 2,928 triangles each. Mitsuba models one
 dielectric surface over the iris and pupil and uses the independent halves
 of its path samples to show reference variance. Tears, eyelids and a
 participating sclera are outside this isolated scene. The image is a paired optics benchmark. A configuration with strong
@@ -88,12 +87,73 @@ validation on lavapipe. The maximum difference is one 8-bit RGB level
 face-on and three levels obliquely. The cornea MAE changes by at most
 0.000003 between the two shader languages.
 
-A dedicated eye path can be checked in three independent tests before
-integration. A camera sweep on the receiving plane measures pupil position
-and the limbus under occlusion. A sweep of a small key light with the camera
-fixed measures iris illumination and catchlight position independently.
-A cropped face with the lids, wetline and lashes in place measures the seam
-and tests what the refraction path does when the exit is invisible to the
-camera. For the illumination sweep, a reference with converged refractive
-caustics is needed to choose between a lightweight analytic approximation
-and a preintegrated table.
+## Separated corneal reflection and iris lighting
+
+An authored matte iris or pupil can now receive its own light through a
+spherical corneal cap. A two-step backwards trace finds the refracted
+incident direction and estimates aperture coverage. The diffuse environment
+uses the projected view factor of the aperture and the escape cone of the
+interface. The transparent cornea still evaluates the independent GGX
+reflection as it reads the shaded iris from the transmission image.
+
+The optional direct caustic uses the paraxial convergence of the lens and a
+radial profile with zero area mean. The profile redistributes the light
+captured by the cap toward its center. The existing surface visibility query
+still supplies scene shadows, so the approximation uses one light center
+and does not trace a separate occlusion ray through the lens.
+
+```sh
+python3 bench/render-benchmark/eye_reference.py --output "$bench/eyes" \
+  --driver "$bench/out/prismbench" --size 256 --spp 768 --mode iris --label iris
+python3 bench/render-benchmark/eye_reference.py --output "$bench/eyes" \
+  --driver "$bench/out/prismbench" --size 256 --spp 768 --mode caustic --label caustic
+```
+
+All rows use the same scenes, lights, material color, camera and reference
+samples. The caustic run uses strength 0.25. A gain-only prototype raised the
+limbus error to 0.1520 from the front and 0.1266 at 30°. The radial profile
+avoids that broad brightening.
+
+| View | Region | Planar projection | Separate iris | With caustic |
+| --- | --- | ---: | ---: | ---: |
+| Front | Cornea | 0.0530 | 0.0364 | 0.0363 |
+| Front | Limbus | 0.1011 | 0.0622 | 0.0622 |
+| 30° | Cornea | 0.0449 | 0.0331 | 0.0330 |
+| 30° | Limbus | 0.0682 | 0.0472 | 0.0477 |
+
+Each independent reference half also favors the separated iris at the
+limbus. The caustic has little effect on these two views and slightly
+increases the limbus error at 30°. `Material.iris.caustic` defaults to zero.
+
+Both shader languages rendered the caustic case with Vulkan validation. The
+maximum difference between GLSL and Swag was one 8-bit RGB level from the
+front and four levels at 30°, where nine pixels differed by more than one
+level. Unauthored planar controls were byte-identical to the prior renderer
+in both views. The focused USD round-trip and layer parity tests passed.
+
+### Cost of the separated path
+
+Mesa lavapipe with LLVM 19.1.7 ran four warmed repeats of 45 frames per mode,
+with the order reversed on alternating repeats. The driver used GLSL, two
+rasterizer threads, 256 × 256 pixels and 1× sampling. Values are medians of
+run medians in milliseconds. Vulkan timeline entries are software timings.
+
+| View | Variant | Frame GPU timeline | Opaque forward | Transparent |
+| --- | --- | ---: | ---: | ---: |
+| Front | Planar projection | 91.01 | 54.15 | 19.79 |
+| Front | Separate iris | 90.14 | 50.71 | 21.32 |
+| Front | With caustic | 88.05 | 49.40 | 20.03 |
+| 30° | Planar projection | 88.21 | 50.89 | 19.43 |
+| 30° | Separate iris | 83.63 | 47.60 | 19.46 |
+| 30° | With caustic | 82.19 | 45.92 | 19.12 |
+
+The observed GPU time ranges overlap across variants. The separated iris
+uses a matte response and therefore skips the ordinary specular integral at
+the receiver. The timing variation is too large to isolate the cost of the
+small concentration term or establish a hardware GPU speedup.
+
+The camera sweep checks placement of the iris and the residual at the
+limbus. A sweep of a small key light with the camera fixed would isolate
+the convergence and catchlight motion. It requires a reference with
+converged refractive caustics. The [mounted face fixture](face-contact.md)
+measures the seam under the MakeHuman lids and the visibility of the wet line.

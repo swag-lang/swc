@@ -1,0 +1,342 @@
+#global internal
+#global namespace X64
+
+using Core
+
+// Two accesses which tell whether the last step can work again on elements that the loop is done with.
+struct Overlap
+{
+    load:  u32     // Accesses
+    store: u32
+}
+
+// Tells what is known of two accesses, one of which writes.
+private enum AccessRelation: u8
+{
+    Apart       // Their order can change
+    Mixed       // It cannot
+    Unknown     // Only the addresses tell
+}
+
+// Holds the first address that some accesses touch, and the one that follows the last.
+struct Span
+{
+    first: Known
+    end:   Known
+}
+
+// Tells whether the arrays that a loop reads and writes overlap, from their variables or with tests before the loop.
+private impl Vectorizer
+{
+    // Goes to the scalar loop when an array that the loop writes overlaps another.
+    mtd checkOverlaps(width: u32, rounds: Known)->bool
+    {
+        const MaxChecks = 12_u32
+
+        var checks = 0_u32
+        for k in .accesses.count
+        {
+            for i in k
+            {
+                switch .relationOf(ref .accesses[i], ref .accesses[k], width, rounds)
+                {
+                case .Apart:   break
+                case .Mixed:   return false
+                case .Unknown: checks += 1
+                }
+            }
+        }
+
+        if checks > MaxChecks
+        {
+            return .checkGroups(width, rounds, MaxChecks)
+        }
+
+        for k in .accesses.count
+        {
+            for i in k
+            {
+                let a = .accesses[i]
+                let b = .accesses[k]
+                if .relationOf(ref a, ref b, width, rounds) != .Unknown
+                {
+                    continue
+                }
+
+                if .groups[a.group].step == .groups[b.group].step and .isOrdered(ref a, ref b)
+                {
+                    let bytes    = cast(u64, width * .groups[a.group].step)
+                    let distance = .distanceTo(b, a)
+                    let shifted  = .binary(.Add, .I64, distance, constant(.I64, Swag.U64.Max))
+                    if not .require(.LeU, .I64, constant(.I64, bytes - 1), shifted)
+                    {
+                        return false
+                    }
+                }
+                else if not .requireApart(.spanOf(a, a, rounds), .spanOf(b, b, rounds))
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
+    // Does the same with fewer tests: each one compares all that two groups can touch.
+    mtd checkGroups(width: u32, rounds: Known, most: u32)->bool
+    {
+        var checks = 0_u32
+        for into in cast(u32, .groups.count)
+        {
+            for from in cast(u32, .groups.count)
+            {
+                var isNeeded: bool
+                for ref a in .accesses where a.group == from
+                {
+                    for ref b in .accesses where b.group == into and b.isStore and (not a.isStore or from < into)
+                    {
+                        isNeeded = isNeeded or
+                                   .relationOf(a, b, width, rounds) == .Unknown or
+                                   .relationOf(b, a, width, rounds) == .Unknown
+                    }
+                }
+
+                if not isNeeded
+                {
+                    continue
+                }
+
+                checks += 1
+                if checks > most or
+                   from == into or
+                   not .requireApart(.groupSpan(from, rounds), .groupSpan(into, rounds))
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
+    // Tells whether two accesses of `rounds` iterations can keep the order that vectors of `width` lanes give them, where
+    // `a` comes before `b`.
+    mtd relationOf(a, b: *const Access, width: u32, rounds: Known)->AccessRelation
+    {
+        if not a.isStore and not b.isStore or .areApart(a.group, b.group)
+        {
+            return .Apart
+        }
+
+        // Operation `a` runs before `b`, over all the lanes: `b` must not be where an earlier lane was to write or read
+        // before `a`.
+        let from    = .groups[a.group].start
+        let into    = .groups[b.group].start
+        let same    = .groups[a.group].step == .groups[b.group].step
+        let bytes   = cast(s64, width * .groups[a.group].step)
+        let isKnown = from.kind == into.kind and (from.kind == .Data or from.base == into.base)
+        let first   = from.disp + a.disp
+        let second  = into.disp + b.disp
+        if not .isOrdered(a, b)
+        {
+            // Only elements that no iteration has in common can change order. Two other arrays must then not touch at
+            // all.
+            let distance = Math.abs(second - first)
+            if (.fields > 1 or (same and isKnown)) and
+               (not same or not isKnown or distance < .groups[a.group].step)
+            {
+                return .Mixed
+            }
+        }
+
+        if same and isKnown
+        {
+            let distance = (second - first) * .way
+            return distance > 0 and distance < bytes ? .Mixed : .Apart
+        }
+
+        if isKnown and rounds.kind == .Constant
+        {
+            let sizeA  = .sizeOf(a)
+            let sizeB  = .sizeOf(b)
+            let spanA  = (cast #bit(s64, rounds.bits) - 1) * .groups[a.group].step
+            let spanB  = (cast #bit(s64, rounds.bits) - 1) * .groups[b.group].step
+            let startA = .way < 0 ? first - spanA : first
+            let startB = .way < 0 ? second - spanB : second
+            return startB < startA + spanA + sizeA and startA < startB + spanB + sizeB ? .Mixed : .Apart
+        }
+
+        return .Unknown
+    }
+
+    // Returns whether two groups are in different variables. A caller cannot know the address of one of this function.
+    mtd areApart(a, b: u32)->bool
+    {
+        let from = .groups[a].start
+        let into = .groups[b].start
+        if from.kind != .Value and into.kind != .Value
+        {
+            return from.kind != into.kind or (from.kind == .Slot and from.base != into.base)
+        }
+
+        return (from.kind == .Slot and .isArgument(b)) or (into.kind == .Slot and .isArgument(a))
+    }
+
+    // Returns whether the addresses of `group` come from the caller.
+    mtd isArgument(group: u32)->bool
+    {
+        let address = ref .groups[group].address
+        return address.kind == .Value and
+               .body().values[address.base].isParam and
+               .body().values[address.base].defs == 1
+    }
+
+    // Returns the bytes between two elements of an access, or those of its only one.
+    mtd sizeOf(access: *const Access)->s64
+    {
+        let step = .groups[access.group].step
+        return step ? cast(s64, step) : 1_s64 << sizeLog2(.body().vectorOps[access.op].from)
+    }
+
+    // Returns whether, in one iteration, `a` handles each field before `b` does it and the next ones.
+    mtd isOrdered(a, b: *const Access)->bool
+    {
+        if b.isStore and a.before != NoValue and a.before == b.at[0]
+        {
+            return true
+        }
+
+        for i in .fields
+        {
+            for k in i until .fields
+            {
+                if a.at[i] > b.at[k]
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
+    // Returns how far `access` is after `other`, in the direction of the loop, when their elements have one size.
+    mtd distanceTo(access, other: Access)->Known
+    {
+        let place = .addressValue(access)
+        let from  = .addressValue(other)
+        return .way < 0 ? .binary(.Sub, .I64, from, place) : .binary(.Sub, .I64, place, from)
+    }
+
+    // Returns what `rounds` iterations touch from access `low` to access `high`, of the same group.
+    mtd spanOf(low, high: Access, rounds: Known)->Span
+    {
+        let step = .groups[low.group].step
+        let size = constant(.I64, cast(u64, .sizeOf(ref high)))
+        let from = .addressValue(low)
+        if step == 0
+        {
+            return Span{from, .binary(.Add, .I64, .addressValue(high), size)}
+        }
+
+        let moves = .binary(.Mul, .I64, rounds, constant(.I64, step))
+        let last  = .addressValue(high)
+        return .way > 0 ? Span{from, .binary(.Add, .I64, last, moves)}
+               : Span{.binary(.Sub, .I64, .binary(.Add, .I64, from, size), moves), .binary(.Add, .I64, last, size)}
+    }
+
+    // Returns what all the accesses of `group` touch.
+    mtd groupSpan(group: u32, rounds: Known)->Span
+    {
+        var low, high = NoValue
+        for ref access, i in .accesses where access.group == group
+        {
+            if low == NoValue or access.disp < .accesses[low].disp
+            {
+                low = cast(u32, i)
+            }
+
+            if high == NoValue or access.disp + .sizeOf(access) > .accesses[high].disp + .sizeOf(ref .accesses[high])
+            {
+                high = cast(u32, i)
+            }
+        }
+
+        return .spanOf(.accesses[low], .accesses[high], rounds)
+    }
+
+    mtd addressValue(access: Access)->Known
+    {
+        let group = ref .groups[access.group]
+        let disp  = constant(.I64, cast #bit(u64, access.disp))
+        if group.start.kind != .Value
+        {
+            return .binary(.Add, .I64, Known{kind: .Place, address: group.start}, disp)
+        }
+
+        let base = .binary(.Add, .I64, Known{value: group.start.base}, constant(.I64, cast #bit(u64, group.start.disp)))
+        return .binary(.Add, .I64, base, disp)
+    }
+
+    // Tells whether a last step on the `rest` last iterations gives the same result when some of them
+    // were done before, and finds the accesses that must be compared for that.
+    //
+    // What an iteration loads must not be what this step, or an iteration of these, has stored.
+    mtd canRepeat(rest: u32)->bool
+    {
+        const MaxOverlaps = 2
+
+        if .fields != 1 or
+           .needsScalar or
+           not .hasStore or
+           not .totals.isEmpty() or
+           not .searches.isEmpty()
+        {
+            return false
+        }
+
+        for i in .firstOp until cast(u32, .body().vectorOps.count)
+        {
+            let shape = .body().vectorOps[i].shape
+            if shape == .Accumulate or shape == .Index
+            {
+                return false
+            }
+        }
+
+        .overlaps.clear()
+        for ref store, k in .accesses where store.isStore
+        {
+            for ref load, i in .accesses where not load.isStore
+            {
+                let from = .groups[load.group].start
+                let into = .groups[store.group].start
+                let step = .groups[store.group].step
+                if step != .groups[load.group].step or
+                   (from.kind != .Value and
+                    into.kind != .Value and
+                    (from.kind != into.kind or (from.kind == .Slot and from.base != into.base)))
+                {
+                    // They never touch.
+                    continue
+                }
+
+                if from.kind == into.kind and (from.kind == .Data or from.base == into.base)
+                {
+                    let distance = (into.disp + store.disp - from.disp - load.disp) * .way
+                    if distance <= 0 and distance > -cast(s64, rest * step)
+                    {
+                        return false
+                    }
+
+                    continue
+                }
+
+                .overlaps.add(Overlap{cast(u32, i), cast(u32, k)})
+            }
+        }
+
+        return .overlaps.count <= MaxOverlaps
+    }
+}

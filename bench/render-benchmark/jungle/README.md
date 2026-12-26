@@ -93,12 +93,22 @@ python3 bench/render-benchmark/jungle/forest.py \
 ```
 
 The driver travels from the ground to the canopy and an aerial panorama, then returns to the
-initial ground window. The default windows hold 25, 81 and 289 visible cells. Each prefetches
-one more ring. The final half of every view holds the camera at its destination. The same
-fixed clock runs GPU wind in both shader languages. The forest is placed around absolute
-coordinates of approximately 120 million meters and rendered relative to its local origin.
+initial ground window. The default windows hold 25, 81 and 289 visible cells. The driver queues
+the placement reads for the current and upcoming views, including a ring around each, on a shared
+`WorldPackCellReader`. It registers and reveals ready cells in bounded batches. The final half of
+each view holds the camera at its destination. Both shader languages use the same fixed wind clock.
+The forest is placed around absolute coordinates of approximately 120 million meters and rendered
+relative to its local origin.
 
-The report records cell readiness, placement read time, triangle counts, geometry pages and
+Each tree, palm, fern and rock has a distant mesh that shares the detailed mesh's placement and
+materials. Trees keep their individual leaves and bend and flutter on the GPU. The distant meshes
+sample the same leaf, trunk and rock shapes at a lower tessellation. The driver selects the mesh
+by projected size, with a threshold band to avoid switching repeatedly near the boundary. It
+keeps the previous mesh visible until the replacement is ready. `--no-proxies` measures the same
+route and asset streaming with the automatically cooked levels of the detailed meshes alone.
+
+The report records cell readiness, time spent consuming placement results on the render thread,
+camera and shadow triangle counts, geometry pages and
 texture bytes, logical residency and the Vulkan allocator's used, reserved and retiring bytes. It gives
 per-view render percentiles both over the full interval and over the stationary frames with
 every visible cell ready. It tests that the views draw geometry, settle within the configured
@@ -107,6 +117,41 @@ and textures on teardown. Geometry pages may remain cached during the replay. Th
 and four images per run are under the output directory. Shader and geometry caches are shared
 by runs of each language, and the report records their presence before each run.
 
-Shadows and wind are enabled by default. For a smaller software check, pass
-`--allow-software --no-shadows --sides 16 128 --window 1 --frames-per-view 8 --warm-frames 8
+Wind and two 1024-texel directional shadow cascades are enabled by default. For a smaller software check, pass
+`--allow-software --sides 128 --window 1 --frames-per-view 8 --warm-frames 8
 --width 256 --height 144 --mesh-error 8`. Use a fresh output directory for a cold campaign.
+
+## Measure the forest horizon
+
+The horizon scenario cooks the positions, scales and species of the trees in the same forest
+fixture. It projects their crowns onto a six-meter canopy grid, then bakes colored, wind-responsive
+surface meshes at 96, 192, 384 and 768 m per tile. Crown color and local shading are baked to
+independent mipmapped textures for each coarsest region, shared by its descendants. The coarser
+levels filter the grid before meshing and store the maximum vertical
+deviation from the 96 m tiles over the source lattice. Each level has 640 triangles per tile,
+including skirts where levels meet. A separately streamed ground plane supports the canopy.
+
+At runtime the benchmark requests those meshes as `Prism.HlodCell` values through
+`WorldStreaming.prefetchHlod`. An adaptive cut uses the camera's pixel scale and distance to each
+tile together with the stored error and hysteresis. Geometry streams by range from the canopy
+pack. The coarsest tiles stay resident as a fallback. The previous cut covers the region until
+all replacements are drawable. The benchmark checks complete coverage on every committed cut.
+
+```sh
+python3 bench/render-benchmark/jungle/horizon.py \
+  --driver "$bench/out/prismjungle" --output "$bench/horizon" --side 128
+```
+
+The paired runs compare the finest canopy tiles everywhere with the adaptive cut. Both cover
+the same 3,072 m square, use the same camera path, and render it in GLSL and Swag. Wind and two
+directional shadow cascades are on. `report.json` records camera distance, selected tile counts,
+camera and shadow triangles, Vulkan allocation and render and streaming times. The stationary
+timings use frames with a completed cut. Use `--adaptive-only` to run just the adaptive pair, and
+`--language Swag` to select one shader mode.
+For a software run, pass `--allow-software --validation --width 256 --height 144 --frames 16 --error 1`.
+
+Add `--junction` to capture a closer view after the adaptive run. It mounts the detailed forest
+pack, requests the 16 original cells under one 96 m canopy tile and replaces that tile with the
+ready cells through `WorldStreaming.advanceDetail`. The surrounding canopy cut stays visible.
+The capture and transition are outside the horizon measurements. The baked canopy is a height
+field for long views. Isolated crown silhouettes at intermediate distances need impostor assets.

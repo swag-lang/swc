@@ -50,7 +50,7 @@ internal struct RafCompression
 // Validates the header and locates the vertical strips of the compressed sensor in `bytes`.
 internal func readRafCompression(bytes: [..] const u8, width, height, bits: u32)->RafCompression fail
 {
-    if bytes.count < RafStripHeaderBytes or Tiff.rd16(bytes.buffer, false) != 0x4953
+    if bytes.count < RafStripHeaderBytes or Tiff.rd16(bytes, 0, false) != 0x4953
     {
         fail InvalidFormatError{"Fujifilm RAF compressed sensor has no header"}
     }
@@ -65,15 +65,14 @@ internal func readRafCompression(bytes: [..] const u8, width, height, bits: u32)
         fail UnsupportedFormatError{"Fujifilm RAF compressed sensor has no X-Trans samples"}
     }
 
-    let source  = bytes.buffer
-    let rounded = cast(u32, Tiff.rd16(source + 7, false))
+    let rounded = cast(u32, Tiff.rd16(bytes, 7, false))
     let count   = cast(u32, bytes[13])
     if bytes[4] != bits or
-       Tiff.rd16(source + 5, false) != height or
-       Tiff.rd16(source + 9, false) != width or
-       Tiff.rd16(source + 11, false) != RafStripWidth or
+       Tiff.rd16(bytes, 5, false) != height or
+       Tiff.rd16(bytes, 9, false) != width or
+       Tiff.rd16(bytes, 11, false) != RafStripWidth or
        height % RafGroupRows or
-       cast(u32, Tiff.rd16(source + 14, false)) != height / RafGroupRows or
+       cast(u32, Tiff.rd16(bytes, 14, false)) != height / RafGroupRows or
        not count or
        count > RafMaxStrips or
        rounded != count * RafStripWidth or
@@ -92,7 +91,7 @@ internal func readRafCompression(bytes: [..] const u8, width, height, bits: u32)
 
     for index in count
     {
-        let length = cast(u64, Tiff.rd32(source + RafStripHeaderBytes + index * 4, false))
+        let length = cast(u64, Tiff.rd32(bytes, RafStripHeaderBytes + index * 4, false))
         if not length or length > bytes.count - offset
         {
             fail InvalidFormatError{"Fujifilm RAF compressed strip exceeds the sensor data"}
@@ -137,7 +136,7 @@ private impl RafStrip
     {
         if .next + 8 <= .bytes.count
         {
-            let word = Math.readBigEndian!{u64}(.bytes.buffer + .next)
+            let word = Math.bigEndianToNative(Slice.loadAt!{u64}(.bytes, .next))
             .buffer |= word >> .count
             .next   += (63 - .count) >> 3
             .count  |= 56

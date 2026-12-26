@@ -15,9 +15,10 @@ struct ShallowWaterFrame
     velocityDescriptor: Descriptor
     domain:             Vector4     // Minimum world XZ followed by reciprocal extent.
     cells:              Vector2     // Reciprocal grid dimensions.
+    wetness:            SurfaceWetnessField
 }
 
-// Owns textures for the elevation, wet depth, foam and velocity of a
+// Owns textures for the elevation, wet depth, foam, velocity and optional retained wetness of a
 // [[Prism.ShallowWater]] simulation. The device must outlive the texture.
 #[Swag.Opaque, Swag.NoCopy]
 struct ShallowWaterTexture
@@ -30,6 +31,7 @@ struct ShallowWaterTexture
     cellSize: f32
     texels:   Array!{u16}
     flow:     Array!{u16}
+    wet:      Array!{u16}
 }
 
 impl ShallowWaterTexture
@@ -46,17 +48,31 @@ impl ShallowWaterTexture
         result.cellSize = grid.cellSize
         result.texels.resize(simulation.cells.count * 4)
         result.flow.resize(simulation.cells.count * 2)
+        if simulation.wetness.count
+        {
+            result.wet.resize(simulation.wetness.count * 4)
+            result.frame.wetness.elevation = grid.level
+        }
+
         result.writeTexels(simulation)
         result.frame.texture            = try device.createTexture({grid.width, grid.height, format: .Rgba16Float, mipmaps: false}, bytes(result.texels.toSlice()))
         result.frame.descriptor         = try device.createTextureDescriptor(result.frame.texture)
         result.frame.velocity           = try device.createTexture({grid.width, grid.height, format: .Rg16Float, mipmaps: false}, bytes(result.flow.toSlice()))
         result.frame.velocityDescriptor = try device.createTextureDescriptor(result.frame.velocity)
         result.frame.cells              = {1 / cast(f32, grid.width), 1 / cast(f32, grid.height)}
+        if result.wet.count
+        {
+            let wet = ref result.frame.wetness
+            wet.domain     = result.frame.domain
+            wet.texture    = try device.createTexture({grid.width, grid.height, format: .Rgba16Float, mipmaps: false}, bytes(result.wet.toSlice()))
+            wet.descriptor = try device.createTextureDescriptor(wet.texture)
+        }
+
         return result
     }
 
     // Replaces the texture with the current simulation state before the next draw.
-    // The grid origin, dimensions and cell size must match those used to create the texture.
+    // The grid origin, dimensions, cell size and whether wetness is stored must match creation.
     mtd update(simulation: *const ShallowWater) fail
     {
         let grid = simulation.desc
@@ -69,13 +85,26 @@ impl ShallowWaterTexture
             fail Errors.BadParameterError{"shallow-water texture needs its original grid geometry"}
         }
 
+        if (.wet.count != 0) != (simulation.wetness.count != 0)
+        {
+            fail Errors.BadParameterError{"shallow-water texture needs its original wetness configuration"}
+        }
+
         .writeTexels(simulation)
         try .device.writeTexture({.frame.texture}, bytes(.texels.toSlice()))
         try .device.writeTexture({.frame.velocity}, bytes(.flow.toSlice()))
+        if .frame.wetness.texture.isValid()
+        {
+            try .device.writeTexture({.frame.wetness.texture}, bytes(.wet.toSlice()))
+        }
     }
 
     // Borrows the latest uploaded surface for a [[Prism.WaterSurface]].
     mtd const surface()->ShallowWaterFrame => .frame
+
+    // Borrows the latest wetness field for a view that draws only the solid surfaces.
+    // Returns a zero field when the texture was created without wetting.
+    mtd const surfaceWetness()->SurfaceWetnessField => .frame.wetness
 
     private mtd opDrop()
     {
@@ -89,6 +118,12 @@ impl ShallowWaterTexture
         {
             .device.destroyDescriptor(.frame.velocityDescriptor)
             .device.destroyTexture(.frame.velocity)
+        }
+
+        if .frame.wetness.texture.isValid()
+        {
+            .device.destroyDescriptor(.frame.wetness.descriptor)
+            .device.destroyTexture(.frame.wetness.texture)
         }
     }
 
@@ -109,6 +144,18 @@ impl ShallowWaterTexture
             .texels[at + 1]  = half(cell.x)
             .texels[at + 2]  = half(cell.w / Math.max(cell.x, 0.00001))
             .texels[at + 3]  = 0
+        }
+
+        let shift = grid.level - .frame.wetness.elevation
+        for mark, i in simulation.wetness
+        {
+            // Premultiply the height. Filtering against dry texels should
+            // reduce coverage without pulling the apparent mark toward zero.
+            let at = i * 4
+            .wet[at]     = half((mark.x + shift) * mark.y)
+            .wet[at + 1] = half(mark.y)
+            .wet[at + 2] = .texels[at]       // Current elevation, with the same filtering as the water.
+            .wet[at + 3] = .texels[at + 1]   // Current wet depth.
         }
     }
 

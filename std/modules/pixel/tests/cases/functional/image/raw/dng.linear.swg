@@ -152,3 +152,104 @@ func makeLinearDng(littleEndian: bool)->Array!{u8}
         Swag.require(rejected)
     }
 }
+
+const WideTile = 256_u32
+
+struct LinearBits
+{
+    bytes: *Array!{u8}
+    value: u64
+    count: u32
+}
+
+impl LinearBits
+{
+    mtd add(value: u32, count: u32)
+    {
+        .value = (.value << count) | value
+        .count += count
+        while .count >= 8
+        {
+            .count -= 8
+            let byte = cast(u8, (.value >> .count) & 255)
+            .bytes.add(byte)
+            if byte == 0xFF
+            {
+                .bytes.add(0)
+            }
+        }
+
+        .value &= (1_u64 << .count) - 1
+    }
+}
+
+// Encodes the tile `index` of a picture, whose colors tell the tile and the place inside, with the tables of `LinearTile`.
+func addWideTile(bytes: *Array!{u8}, index: u32)
+{
+    let start = bytes.count
+    bytes.add(LinearTile[until 73])
+    writeLinearValue(bytes.toSlice(), start + 45, 2, WideTile, false)
+    writeLinearValue(bytes.toSlice(), start + 47, 2, WideTile, false)
+    func sampleAt(index, x, y, plane: u32)->s32 => cast(s32, (index * 150 + x * (plane + 1) + y * (3 - plane)) & 4095)
+    var bits = LinearBits{bytes: bytes}
+    for y in WideTile
+    {
+        for x in WideTile
+        {
+            for plane in 3_u32
+            {
+                let left      = x ? sampleAt(index, x - 1, y, plane) : 0
+                let above     = y ? sampleAt(index, x, y - 1, plane) : 0
+                let predicted = x and y ? (left + above) >> 1 : (x ? left : (y ? above : 2048_s32))
+                let change    = sampleAt(index, x, y, plane) - predicted
+                var size      = 0_u32
+                while Math.abs(change) >> size
+                {
+                    size += 1
+                }
+
+                bits.add(size, 5)
+                bits.add(cast(u32, change < 0 ? change + (1_s32 << size) - 1 : change), size)
+            }
+        }
+    }
+
+    bits.add(127, 7)
+    bytes.add([0xFF, 0xD9])
+}
+
+#test
+{
+    // Sixteen tiles, that several tasks decode. The last ones leave the picture, and the reduced sizes cut the tiles in uneven parts.
+    const Tiles = 16_u32
+    var fixture = makeLinearDng(true)
+    let tables  = cast(u32, fixture.count)
+    fixture.resize(tables + Tiles * 8)
+    for index in Tiles
+    {
+        let start = cast(u32, fixture.count)
+        addWideTile(ref fixture, index)
+        writeLinearValue(fixture.toSlice(), tables + index * 4, 4, start, true)
+        writeLinearValue(fixture.toSlice(), tables + (Tiles + index) * 4, 4, fixture.count - start, true)
+    }
+
+    // The fields are in the order of 'makeLinearDng'.
+    let values: [8] [3] u32 = [[1, 1, 1000], [2, 1, 1002], [8, 1, WideTile], [9, 1, WideTile], [10, Tiles, tables], [11, Tiles, tables + Tiles * 4], [6, 1, 1], [0, 1, 0]]
+    for value in values
+    {
+        let at = 8 + 2 + cast(u64, value[0]) * 12
+        writeLinearValue(fixture.toSlice(), at + 4, 4, value[1], true)
+        writeLinearValue(fixture.toSlice(), at + 8, value[0] == 6 ? 2 : 4, value[2], true)
+    }
+
+    let name = makeTempImagePath(".dng", prefix: "swag-dng-linear-wide-")
+    defer discard catch File.delete(name)
+    expect File.writeAllBytes(name, fixture.toSlice())
+    const Sizes: [3] [4] u32 = [[0, 500, 501, 4226276170], [200, 250, 251, 1887508552], [3, 3, 3, 2341581416]]
+    for size in Sizes
+    {
+        let made = expect Raw.loadPreview(name, rasterSide: size[0])
+        Swag.require(made.image.width == size[1] and made.image.height == size[2])
+        Swag.require(Hash.Crc32.compute(made.image.pixels.toSlice()) == size[3])
+    }
+}

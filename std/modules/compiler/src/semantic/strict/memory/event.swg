@@ -2869,6 +2869,16 @@ impl MemoryChecker
                 continue
             }
 
+            if goal.flags & .Param and goal.index == root.index
+            {
+                let place  = .factOf(goal, false)
+                let source = .givenBy(root)
+                if isMoveKnown(unwrap .program, ref .types, info, signature, ref place, ref source)
+                {
+                    continue
+                }
+            }
+
             let text = .keptText(store, root)
             let isSelf = goal.flags & .Param and goal.index == root.index and goal.shown == NoValue
             if text.isEmpty() and not isSelf

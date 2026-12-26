@@ -31,6 +31,7 @@ struct ShallowWaterDesc
         foamLifetime:  f32 = 4                  // E-folding time of transported foam, in seconds.
         west, east:    ShallowWaterBoundary     // Boundaries at minimum and maximum X.
         north, south:  ShallowWaterBoundary     // Boundaries at minimum and maximum Z.
+        dryingTime:    f32                      // E-folding time of residual surface wetness, in seconds. Zero disables wetting.
     }
 }
 
@@ -43,6 +44,7 @@ struct ShallowWaterSample
         depth:     f32         // Water depth in meters.
         velocity:  Vector2     // Depth-averaged velocity in world XZ, in meters per second.
         foam:      f32         // Entrained foam coverage, in [0, 1].
+        wetness:   f32         // Residual wetness at the sample's bed, in [0, 1], or zero with wetting disabled.
     }
 }
 
@@ -62,6 +64,7 @@ struct ShallowWater
     clock:         f64
     rate:          f32
     boundarySpeed: f32
+    wetness:       Array!{Vector2}     // Relative height of the wet mark and remaining wetness.
 }
 
 private struct ShallowWaterFlux
@@ -79,6 +82,7 @@ private impl ShallowWater
     const Thin    = 0.018_f32
     const Courant = 0.40_f32
     const MaxStep = 1.0_f32 / 45
+    const WetnessInterval = 1.0_f64 / 30
 
     func velocity(cell: Vector4)->Vector2
     {
@@ -306,6 +310,44 @@ private impl ShallowWater
         .rate  = rate
     }
 
+    mtd recordWetness(seconds: f32)
+    {
+        let decay = Math.exp(-seconds / .desc.dryingTime)
+        let width = cast(u64, .desc.width)
+        for ref mark, i in .wetness
+        {
+            let depth = .cells[i].x
+            var contact = Math.smoothstep(0.004, 0.042, depth)
+            var level   = (.bed[i] - .desc.level) + depth
+            if contact == 0
+            {
+                // A vertical rock face can be in contact before water has
+                // overtopped the cell containing the top of the rock.
+                let x = i % width
+                let left  = x > 0 ? i - 1 : i
+                let right = x + 1 < width ? i + 1 : i
+                let near  = i >= width ? i - width : i
+                let far   = i + width < .cells.count ? i + width : i
+                level = -Swag.F32.Max
+                for side in [left, right, near, far] where .cells[side].x > Thin
+                {
+                    level   = Math.max(level, (.bed[side] - .desc.level) + .cells[side].x)
+                    contact = Math.max(contact, 0.68 * Math.smoothstep(Thin, 0.095, .cells[side].x))
+                }
+            }
+
+            mark.y *= decay
+            if contact > 0
+            {
+                // A new wash raises the mark. On a face that stays partly wet,
+                // the higher trace drains toward the height of the current wash.
+                let previous = mark.y > 0.003 ? mark.x - seconds * 0.085 : level
+                mark.x = Math.max(previous, level)
+                mark.y = Math.max(mark.y, contact)
+            }
+        }
+    }
+
     func boundaryRate(side: ShallowWaterBoundary, bed: f32)->f32
     {
         if not side.open or side.transmissive
@@ -333,6 +375,7 @@ impl ShallowWater
            bed.count != count or
            not (desc.cellSize > 0 and Math.isFinite(desc.cellSize)) or
            not (desc.foamLifetime > 0 and Math.isFinite(desc.foamLifetime)) or
+           not (desc.dryingTime >= 0 and Math.isFinite(desc.dryingTime)) or
            not (desc.drag >= 0 and Math.isFinite(desc.drag)) or
            not Math.isFinite(desc.level) or
            not Math.isFinite(desc.origin.x + cast(f32, desc.width) * desc.cellSize) or
@@ -359,6 +402,11 @@ impl ShallowWater
         result.bed.add(bed)
         result.cells.resize(count)
         result.next.resize(count)
+        if desc.dryingTime > 0
+        {
+            result.wetness.resize(count)
+        }
+
         var minBed = Swag.F32.Max
         for height, i in bed
         {
@@ -382,6 +430,11 @@ impl ShallowWater
             }
 
             result.boundarySpeed = Math.max(result.boundarySpeed, rate)
+        }
+
+        if result.wetness.count
+        {
+            result.recordWetness(0)
         }
 
         return result
@@ -431,6 +484,7 @@ impl ShallowWater
         }
 
         var remaining = seconds
+        var lastWetness = .clock
         while remaining > 1e-8
         {
             let limit = Math.min(MaxStep, Courant * .desc.cellSize / Math.max(Math.max(.rate, .boundarySpeed), 0.001))
@@ -442,6 +496,18 @@ impl ShallowWater
 
             .step(dt)
             remaining -= dt
+            // Wetness only needs the rate of the surface updates. Long warmups
+            // also take intermediate samples to retain water that has already drained.
+            if .wetness.count and remaining > WetnessInterval and .clock - lastWetness >= WetnessInterval
+            {
+                .recordWetness(cast(f32, .clock - lastWetness))
+                lastWetness = .clock
+            }
+        }
+
+        if .wetness.count and .clock > lastWetness
+        {
+            .recordWetness(cast(f32, .clock - lastWetness))
         }
     }
 
@@ -459,6 +525,7 @@ impl ShallowWater
 
         let i    = cast(u64, z) * .desc.width + x
         let cell = .cells[i]
-        return {.bed[i] + cell.x, cell.x, velocity(cell), cell.w / Math.max(cell.x, Dry)}
+        let wetness = .wetness.count ? .wetness[i].y : 0.0_f32
+        return {.bed[i] + cell.x, cell.x, velocity(cell), cell.w / Math.max(cell.x, Dry), wetness}
     }
 }

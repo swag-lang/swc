@@ -48,3 +48,26 @@ the transmission pass and inherits that pass's screen visibility limits.
 
 Author `custom bool prism:refractionPlane = true` on an OpenPBR USD material,
 alongside `prism:thickness`. The USD exporter preserves both attributes.
+
+To light the iris through the cornea, set `iris` on its opaque matte material
+and on the pupil if it uses the same optical cap. The iris and cornea meshes
+share the same local optical axis, +Z. Set `metallic` and `specular.factor`
+to zero on the iris. Use the same `ior` for the iris's incoming refraction
+and for the transmissive front surface. Reflected light is evaluated on the
+front surface. The iris estimates incoming Snell refraction and aperture
+visibility for each light, and limits diffuse environment light to the
+aperture and transmission cone. `iris.caustic` controls the strength of the
+bounded concentration term. Zero keeps the bent lighting alone.
+
+The corresponding USD material attributes are floats. The three lengths
+are in the mesh's local units. The writer preserves these values.
+
+| USD attribute | Meaning |
+| --- | --- |
+| `prism:irisCorneaRadius` | Curvature radius. Zero uses ordinary material lighting. |
+| `prism:irisCorneaCenterZ` | Axial position of the center of the spherical cap. |
+| `prism:irisApertureRadius` | Radius of the cap at the limbus. |
+| `prism:irisCaustic` | Strength of the concentration term, default zero. |
+
+The cornea still samples screen color at the refracted exit. The iris uses a
+spherical cap and retains the scene's existing shadow visibility query.

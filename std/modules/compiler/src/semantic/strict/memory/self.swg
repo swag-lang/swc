@@ -191,6 +191,101 @@ func isHiddenPlace(program: *const Program, info: *const FunctionInfo, place: *c
     return false
 }
 
+// Returns whether only hidden fields of a parameter can have the views of a place. A place that is not known is one of all its fields.
+//
+// `other` is the other end of the move: a visible field that cannot lead to what goes from one to the other has no part in it.
+private func isHiddenPart(program: *const Program, types: *MemoryTypes, info: *const FunctionInfo, place, other: *const StrictPlace)->bool
+    where ends types
+{
+    if place.count != 0
+    {
+        return isHiddenPlace(program, info, place)
+    }
+
+    let table = ref program.types
+    let param = table.plainOf(program.params[info.firstParam + place.index].type)
+    let item  = TypeTable.isAddress(table.kindOf(param)) ? table.plainOf(table.get(param).element) : param
+    if table.kindOf(item) != .Struct
+    {
+        return false
+    }
+
+    var goals: Array!{TypeId}
+    if other.count != 0 and not types.isOpaque(other.type)
+    {
+        goals.add(types.targetsOf(other.type))
+    }
+
+    let layout = table.structOf(item)
+    for i in layout.firstField until layout.firstField + layout.fieldCount
+    {
+        let field = ref table.fields[i]
+        if not field.isPublic or not types.hasView(field.type)
+        {
+            continue
+        }
+
+        if goals.isEmpty() or types.leadsToUnknown(field.type)
+        {
+            return false
+        }
+
+        for goal in goals
+        {
+            if types.isOpaque(goal) or types.leadsTo(field.type, goal)
+            {
+                return false
+            }
+        }
+    }
+
+    return true
+}
+
+// Returns whether two places of one parameter are what the same block has: its address is in a field `[*] T`.
+private func isSameBlock(program: *const Program, info: *const FunctionInfo, place, source: *const StrictPlace)->bool
+{
+    if place.count == 0 or source.count == 0 or place.steps[0].first != source.steps[0].first
+    {
+        return false
+    }
+
+    let types = ref program.types
+    let param = types.plainOf(program.params[info.firstParam + place.index].type)
+    var at    = SelfPlace{TypeTable.isAddress(types.kindOf(param)) ? types.plainOf(types.get(param).element) : param, place.steps[0].first}
+    while types.kindOf(at.type) == .Struct
+    {
+        let index = fieldAt(types, ref at)
+        if index == NoValue
+        {
+            return false
+        }
+
+        let field = ref types.fields[index]
+        at = {types.plainOf(field.type), at.offset - field.offset}
+    }
+
+    return at.offset == 0 and types.kindOf(at.type) == .BlockPointer
+}
+
+// Returns whether the callers know without a clause that a view can go from a place of a parameter to another one of the same parameter.
+//
+// The elements of a block can change places in each call that can write there. What no other module can name is one place
+// for them, so that only strict code of the module needs the clause.
+func isMoveKnown(program: *const Program, types: *MemoryTypes, info: *const FunctionInfo, signature: *const StrictSignature, place, source: *const StrictPlace)->bool
+    where ends types
+{
+    if place.root != .Param or source.root != .Param or place.index != source.index or place.index >= info.paramCount
+    {
+        return false
+    }
+
+    return isSameBlock(program, info, place, source) or
+           not signature.isAsked and
+           isHiddenPart(program, types, info, place, source) and
+           isHiddenPart(program, types, info, source, place)
+}
+
 impl MemoryChecker
 {
     // Returns the place that a clause names, as its caller sees it: the whole object, for a hidden field of another module.

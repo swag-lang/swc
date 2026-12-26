@@ -6,9 +6,9 @@ const Columns                 = 9
 const Rows                    = 5
 const CellCount               = Columns * Rows
 internal const CellSize       = 24_u32
-const KarstMesh               = 12
+internal const KarstMesh      = 12
 const KarstLeaves             = KarstMesh + 1
-const UnderstoryMesh          = KarstLeaves + 1
+internal const UnderstoryMesh = KarstLeaves + 1
 const DeadfallMesh            = UnderstoryMesh + 1
 internal const PrototypeCount = DeadfallMesh + 1
 const FirstEye                = 30_f32
@@ -31,6 +31,12 @@ internal struct Options
     forestWindow:   u32  = 2
     forestFrames:   u32  = 24
     forestDensity:  f32  = 1
+    forestProxies:  bool = true
+    crownPath:      String
+    horizon:        bool
+    horizonFine:    bool
+    horizonError:   f32  = 2
+    horizonDetail:  String
     meshBudgetMiB:  u32  = 128
     imageBudgetMiB: u32  = 16
     cook:           bool
@@ -182,7 +188,7 @@ func cook(catalogPath, packPath: string) fail
 internal struct CellCounts
 {
     readUs: u64
-    entered, left, visible, missing: u32
+    entered, left, visible, missing, proxies: u32
 }
 
 struct Travel
@@ -343,7 +349,7 @@ internal func reportSample(vulkan: *VulkanDevice, renderer: *Renderer, frame: u3
     let meshes = renderer.meshStreamingStats()
     let images = renderer.imageStreamingStats()
     let memory = vulkan.stats()
-    Console.printf("sample frame=% x=% entered=% left=% wanted=% missing=% instances=% read_us=% update_us=% submit_us=% mesh_bytes=% image_bytes=% pending_pages=% pages=% page_in=% page_out=% page_draws=% triangles=% mesh_reads=% image_reads=% retiring_bytes=% device_used_bytes=% device_allocated_bytes=% device_budget_denials=% mesh_failed=% image_failed=%\n",
+    Console.printf("sample frame=% x=% entered=% left=% wanted=% missing=% instances=% read_us=% update_us=% submit_us=% mesh_bytes=% image_bytes=% pending_pages=% pages=% page_in=% page_out=% page_draws=% triangles=% shadow_triangles=% proxy_cells=% mesh_reads=% image_reads=% retiring_bytes=% device_used_bytes=% device_allocated_bytes=% device_budget_denials=% mesh_failed=% image_failed=%\n",
                    frame,
                    x,
                    cells.entered,
@@ -362,6 +368,8 @@ internal func reportSample(vulkan: *VulkanDevice, renderer: *Renderer, frame: u3
                    meshes.releasedRegions,
                    meshes.drawnRegions,
                    meshes.drawnTriangles,
+                   meshes.shadowTriangles,
+                   cells.proxies,
                    meshes.loader.bytesRead,
                    images.loader.bytesRead,
                    memory.retiringBytes,
@@ -428,7 +436,7 @@ func run(packPath, output: string, options: *const Options) fail
     var stream = WorldStreaming.create(ref renderer, ref world)
     let mount  = stream.mountPack(ref pack)
     stream.setGridOrigin({0, 0}, CellSize)
-    if options.wind
+    if options.wind and not options.horizon
     {
         world.setWind({velocity: {3, 0, 1.65}, gustSpeed: 2.6, gustPeriod: 2.8, gustWavelength: 23})
         for mesh in mount.meshCount
@@ -463,9 +471,18 @@ func run(packPath, output: string, options: *const Options) fail
         }
     }
 
+    if options.horizon
+    {
+        runHorizon(vulkan, ref renderer, ref world, target, ref stream, mount, packPath, output, options)
+        return
+    }
+
     if options.forestSide
     {
-        var forest = ForestTravel{pack: ref pack, stream: ref stream, firstMesh: mount.firstMesh}
+        var reader: WorldPackCellReader
+        reader.open(ref pack, mount.firstMesh)
+        var forest = ForestTravel{reader: ref reader, stream: ref stream, firstMesh: mount.firstMesh,
+                                  proxies: options.forestProxies and mount.meshCount > PrototypeCount + 16}
         runForest(vulkan, ref renderer, ref world, target, ref forest, output, options)
         return
     }
@@ -620,9 +637,14 @@ internal func reportFinish(vulkan: *VulkanDevice, renderer: *Renderer, motion: u
     Swag.require(args.count == 2, "Give the catalog and pack paths to cook, or the pack and image prefix to render")
     if options.cook
     {
-        if options.forestSide
+        if options.horizon
         {
-            expect cookForest(args[0], args[1], options.forestSide, options.forestDensity)
+            let glb = expect File.readAllBytes(args[0])
+            expect WorldPack.write(args[1], glb.toSlice())
+        }
+        else if options.forestSide
+        {
+            expect cookForest(args[0], args[1], options.forestSide, options.forestDensity, options.crownPath.toString())
         }
         else
         {

@@ -181,10 +181,10 @@ using Core, Core.Math
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device, {quality: .Reference})
     expect renderer.upload(ref scene)
-    Swag.require(renderer.decalGrid.count > 0 and (renderer.materials[0].key & ShaderKey.DecalBit) != 0)
+    Swag.require(renderer.decalGrid.count > 0 and (renderer.materials[0].key & ShaderKey.SurfaceLayersBit) != 0)
     var empty: Scene
     expect renderer.upload(ref empty)
-    Swag.require(renderer.decalGrid.count == 0 and (renderer.materials[0].key & ShaderKey.DecalBit) == 0)
+    Swag.require(renderer.decalGrid.count == 0 and (renderer.materials[0].key & ShaderKey.SurfaceLayersBit) == 0)
 }
 
 // Two distant projectors must not allocate a dense grid across the empty world.

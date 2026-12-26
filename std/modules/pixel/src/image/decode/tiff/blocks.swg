@@ -160,11 +160,18 @@ impl BlockReader
     #[Swag.Inline]
     mtd const hasChromaUnits()->bool => .samples.photometric == PHOTO_YCBCR and not isImageCompression(.compression)
 
-    // Decodes consecutive blocks into the bottom-up rows of the page.
-    mtd const decodeBlocks(destination: [*] u8, rowStride: u64, first, end: u64) fail
+    // Returns the storage of each block in the bottom-up rows of the page: the first row of tiles has the last row of blocks, whose order
+    // from the left to the right stays.
+    mtd const tiles(rows: [..] u8, rowStride: u64)->Swag.Tiles!{u8}
+    {
+        let last = .height - (.rows - 1) * .blockHeight
+        return Swag.tilesOf(rows, rowStride, cast(u32, .blockWidth * .pixelBytes()), cast(u32, .blockHeight), cast(u32, last))
+    }
+
+    // Decodes the blocks of a run of [[tiles]], in the order of the file.
+    mtd const decodeBlocks(run: Swag.TileRun!{u8}) fail
     {
         var scratch: BlockScratch
-        let pixelBytes = .pixelBytes()
 
         // True-color PackBits strips can be written directly to the output rows.
         let directPackBits = .compression == COMPRESSION_PACKBITS and
@@ -174,34 +181,50 @@ impl BlockReader
                              .samples.isBaseline() and
                              .samples.channels >= 3 and
                              .samples.predictor == 1
-        for index in first until end
+        var end = run.count()
+        while end != 0
         {
-            let area   = .area(index)
-            let target = destination + (.height - area.top - 1) * rowStride + area.left * pixelBytes
-            if directPackBits
+            let number = run.first() + end - 1
+            let left   = Swag.min(number % .columns, end - 1)
+            let row    = .rows - 1 - number / .columns
+            for i in end - 1 - left until end
             {
-                let source = try .encodedBlock(index)
-                try unpackBits(target, rowStride * area.height, source.buffer, source.buffer + source.count, rowStride)
-                continue
+                try .decodeBlock(row * .columns + (run.first() + i) % .columns, run[i], directPackBits, ref scratch)
             }
 
-            if isImageCompression(.compression) and not .planar
-            {
-                let image = try .decodeImageBlock(index, area)
-                for y in area.height
-                {
-                    let source = image.pixels.storage() + (cast(u64, image.height) - 1 - y) * cast(u64, image.rowStride)
-                    Memory.copy(target - y * rowStride, source, area.width * pixelBytes)
-                }
+            end -= left + 1
+        }
+    }
 
-                continue
-            }
+    private mtd const decodeBlock(index: u64, tile: Swag.Tile!{u8}, directPackBits: bool, scratch: *BlockScratch) fail
+    {
+        let area = .area(index)
+        let last = area.height - 1
+        if directPackBits
+        {
+            let source = try .encodedBlock(index)
+            let stride = tile.width()
+            try unpackBits(tile[last].buffer, stride * area.height, source.buffer, source.buffer + source.count, stride)
+            return
+        }
 
-            let rows = try .loadBlock(index, area, ref scratch)
+        let pixelBytes = .pixelBytes()
+        if isImageCompression(.compression) and not .planar
+        {
+            let image = try .decodeImageBlock(index, area)
             for y in area.height
             {
-                try .writeRow(rows, y, 0, target - y * rowStride, area.width, ref scratch)
+                let source = image.pixels.storage() + (cast(u64, image.height) - 1 - y) * cast(u64, image.rowStride)
+                Memory.copy(tile[last - y].buffer, source, area.width * pixelBytes)
             }
+
+            return
+        }
+
+        let rows = try .loadBlock(index, area, scratch)
+        for y in area.height
+        {
+            try .writeRow(rows, y, 0, tile[last - y].buffer, area.width, scratch)
         }
     }
 

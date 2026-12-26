@@ -449,7 +449,13 @@ private const ContextText = """
     return context != null ? context : __openContext(host)
     }
 
-    func __getContext(host: u64)->*Context => __isInterpreted != 0 ? __hostedContext(host) : __contextOf()
+    // Making the context changes nothing that others see, and takes no lock of the program.
+    func __getContext(host: u64)->*Context
+    where never locks
+    where never writes
+    {
+    return __isInterpreted != 0 ? __hostedContext(host) : __contextOf()
+    }
 
     func __setContext(host: u64, context: *const Context)
     {

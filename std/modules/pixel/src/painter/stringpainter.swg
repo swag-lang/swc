@@ -51,6 +51,8 @@ impl StringPainter
     mtd draw(painter: *Painter, rect: Math.Rectangle, what: string)
         where painter keeps .fmt.font
         where painter keeps .str.chunks
+        where .str.chunks keeps .fmt.font
+        where .str.chunks keeps .str.chunks
         where ends .str.spans
         where ends .str.text
         where ends painter

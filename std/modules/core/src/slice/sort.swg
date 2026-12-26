@@ -227,6 +227,7 @@ private func sortIn!{T, Order: SortOrder}(values: [..] T, compare: func||(T, T)-
 // Sorting takes at most `O(n log n)` comparisons and can change the relative order of equal elements.
 func sort!{T}(values: [..] T, descending = false)
     where Reflection.canCompare(T)
+    where values keeps values
     where drops T
 {
     // A natural order compares the values in place; its function only names the same order.

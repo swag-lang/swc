@@ -228,6 +228,7 @@ func checkStrict(program: *Program, workers = 0_u32)
     var signatures: StrictSignatures
     var effects:    ThreadEffects
     signatures.read(program)
+    signatures.noteAsked(program)
     if program.checksClauses
     {
         // What each function does beside its clauses goes to those that call it, whatever their source.
@@ -953,7 +954,7 @@ private func leadsToPlain(program: *const Program, type: TypeId, owner: u32)->bo
             }
 
         case .Struct, .Record:
-            let layout = types.structs[record.index]
+            let layout = deref types.structOf(seen[at - 1])
             let unit   = layout.symbol != 0 ? program.symbols[layout.symbol].unit : NoValue
             let module = unit != NoValue ? moduleOf(program, unit) : owner
             if module != owner and module != RuntimeModule and not program.units[unit].isStrict

@@ -244,13 +244,21 @@ struct CancelFixture
     done:         *Sync.Event
 }
 
-// Accepts the request, cancels it, and keeps the connection silent until the client gave up.
+// Accepts the request and cancels it. A transfer notices this while nothing moves, so the connection
+// stays silent there. Windows looks between two native calls only, so a reply ends the one that waits.
 func cancelDuringRequest(thread: *const Threading.Thread)
 {
     let fixture = cast(*CancelFixture, unwrap thread.userParam)
     var stream  = expect fixture.listener.accept()
     discard readRequest(ref stream)
     fixture.cancellation.cancel()
+
+    #static if #os == Swag.TargetOs.Windows
+    {
+        let reply = cast([..] const u8, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        discard expect stream.write(reply)
+    }
+
     discard fixture.done.wait()
 }
 

@@ -75,6 +75,7 @@ struct StrictSignature
     makesResult: bool                        // A clause says that this can be a new object
     isInferred:  bool                        // Only its source calls it, and it has no clause: `found` is what its body does
     isFound:     bool                        // Its body was read, and `found` holds what it does
+    isAsked:     bool                        // Strict code of its module calls it by its name, or takes its address
     leaves:      u64                         // The same for the parameters whose objects can keep a view of a part that ended, one bit for each
     runsModule:  bool                        // It has a call that can end storage that no signature shows
     found:       Array!{StrictFact}
@@ -128,6 +129,7 @@ struct StrictSignatures
         methods: HashTable!{u32, u32}        // By function that implements a method of an interface: this method
         ending:  Array!{u32}                 // Functions `opDrop` that end what their type only shows
         through: Array!{u32}                 // Methods that do the same
+        starts:  Array!{HeldStart}           // Values that a function takes over in an owner that only knows their start
         circles: CallCircles                 // Circles of calls of the module
     }
 
@@ -174,6 +176,9 @@ impl StrictSignatures
         return found != null ? found.value : NoValue
     }
 
+    // Lists the values that the functions take over in an owner that only knows their start.
+    mtd const heldStarts()->[..] const HeldStart => .starts.toSlice()
+
     // Lists the functions `opDrop` with clauses that end more than what their type owns.
     mtd const enders()->[..] const u32 => .ending.toSlice()
 
@@ -192,6 +197,30 @@ impl StrictSignatures
                 if callee != NoValue and program.functions[callee].unit != info.unit
                 {
                     .items[callee].isInferred = false
+                }
+            }
+        }
+    }
+
+    // Finds the functions that strict code of their own module names: it can also name the fields that other modules do not see.
+    mtd noteAsked(program: *const Program)
+    {
+        // A call through an interface names none of the functions that it can run.
+        for _, function in .methods where program.units[program.functions[function].unit].asksStrict
+        {
+            .items[function].isAsked = true
+        }
+
+        for ref info in program.functions where info.bodyState == .Done and
+                                                info.target < program.module.functions.count and
+                                                program.units[info.unit].asksStrict
+        {
+            for ref inst in program.module.functions[info.target].code
+            {
+                let callee = .namedBy(inst)
+                if callee != NoValue and program.units[program.functions[callee].unit].module == program.units[info.unit].module
+                {
+                    .items[callee].isAsked = true
                 }
             }
         }
@@ -301,7 +330,7 @@ impl StrictSignatures
             .items[known.function].isInferred = false
         }
 
-        readEnds(program, .items)
+        readEnds(program, .items, .starts)
         if needsCircles
         {
             .circles.build(ref program.module)

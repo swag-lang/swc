@@ -387,6 +387,20 @@ private func compareRaster(scene: *const RasterScene, kind, bucketDispatch, smal
     return result
 }
 
+// CPU draws and both GPU lists share the memory ceiling of the hardware tail.
+#test
+{
+    var raster: Prism.VisibilityRaster
+    raster.beginFrame(true)
+    let tail  = cast(u32, Prism.VisibilityRaster.MaxTailTriangles)
+    let chunk = Prism.VisibilityRaster.ChunkTriangles
+    discard raster.addChunks(0, 1, tail - 2 * chunk, true, false)
+    Swag.require(not raster.fitsTail(2 * chunk + 1))
+    Swag.require(raster.addBucketChunks(1, 2, false, true) == Swag.U32.Max)
+    Swag.require(raster.addBucketChunks(1, 1, false, true) != Swag.U32.Max)
+    Swag.require(not raster.fitsTail(1))
+}
+
 // Rasterizes the chunks of the CPU draws, opaque then masked, from the chunks that all go to the hardware to the ones that all stay.
 #test
 {

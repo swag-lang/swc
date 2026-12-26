@@ -1717,6 +1717,7 @@ impl Painter
         where me keeps format.font
         where me keeps text.chunks
         where text.chunks keeps format.font
+        where text.chunks keeps text.chunks
         where ends .commandBuffer
         where ends .curState.stackClipRect
         where ends .gradientStops

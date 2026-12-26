@@ -111,6 +111,89 @@ func waterPixelDelta(a, b: Pixel.Color)->s32
                     Math.max(Math.abs(cast(s32, a.g) - b.g), Math.abs(cast(s32, a.b) - b.b)))
 }
 
+func waterWetnessFrames(language: ShaderLanguage)->[4] Pixel.Image
+{
+    let device = expect openCpuTestDevice(language: language)
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 16, brdfTableSamples: 16})
+    var scene    = waterTestBeach()
+    scene.materials[0].unlit           = false
+    scene.materials[0].wetnessResponse = 1
+    expect renderer.upload(ref scene)
+    Swag.require((renderer.materials[0].key & ShaderKey.SurfaceLayersBit) != 0)
+    Swag.require((renderer.materials[1].key & ShaderKey.SurfaceLayersBit) == 0)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let target = expect gpu.createTarget({width: WaterWidth, height: WaterHeight})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{target: {0, -0.3, 2.1}, pitch: Angle.fromDegrees(27), distance: 9, sceneRadius: 16}
+    var views: [1] RenderView = [{view: renderer.createView(), camera: camera, target: target, settings: cpuRenderSettings(), background: {0.32, 0.48, 0.7, 1}}]
+    var result: #returntype
+    expect renderer.renderViews(ref world, views)
+    result[0] = expect gpu.readTarget(target)
+
+    var bed: [20 * 20] f32
+    for ref height in bed
+    {
+        deref height = -0.8
+    }
+
+    var simulation = expect ShallowWater.create({width: 20, height: 20, origin: {-5, -3}, cellSize: 0.5,
+                                                 level: 0.75, dryingTime: 0.5}, bed)
+    var texture = expect ShallowWaterTexture.create(gpu, ref simulation)
+    let fields = [texture.surfaceWetness()]
+    views[0].wetnessFields = fields
+    expect renderer.renderViews(ref world, views)
+    Swag.require(livePasses(ref renderer, "water surface") == 0)
+    result[1] = expect gpu.readTarget(target)
+
+    for ref cell in simulation.cells
+    {
+        deref cell = {}
+    }
+
+    expect texture.update(ref simulation)
+    expect renderer.renderViews(ref world, views)
+    result[2] = expect gpu.readTarget(target)
+
+    expect simulation.advance(6)
+    expect texture.update(ref simulation)
+    expect renderer.renderViews(ref world, views)
+    result[3] = expect gpu.readTarget(target)
+    return result
+}
+
+#test
+{
+    let glsl = waterWetnessFrames(.Glsl)
+    let swag = waterWetnessFrames(.Swag)
+    var changed = 0_u32
+    var keptPost = 0_u32
+    var parity = 0_u32
+    for y in WaterHeight
+    {
+        for x in WaterWidth
+        {
+            let dry = glsl[0].pixelColor(x, y)
+            let wet = glsl[2].pixelColor(x, y)
+            changed += waterPixelDelta(dry, wet) > 4 ? 1 : 0
+            parity += waterPixelDelta(wet, swag[2].pixelColor(x, y)) > 4 ? 1 : 0
+            if dry.r > 150 and dry.g < 30 and dry.b < 30 and waterPixelDelta(dry, wet) <= 1
+            {
+                keptPost += 1
+            }
+
+            Swag.require(waterPixelDelta(dry, glsl[1].pixelColor(x, y)) <= 1)
+            Swag.require(waterPixelDelta(swag[0].pixelColor(x, y), swag[1].pixelColor(x, y)) <= 1)
+            Swag.require(waterPixelDelta(dry, glsl[3].pixelColor(x, y)) <= 1)
+        }
+    }
+
+    Swag.require(changed > 100 and keptPost > 30 and parity < 30)
+}
+
 #test
 {
     let glsl       = waterTestFrames(.Glsl)

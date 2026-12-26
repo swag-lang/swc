@@ -477,13 +477,15 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.003 — Draw distant scenery through hierarchical proxies and impostors
 
 - Tags: #feature #memory #gpu #rendering #3d #streaming
-- Evidence: streaming (std.prism.streaming.001) loads cells near the camera and the global illumination
-  traces fixed proxy levels, but cells beyond the streaming radius draw nothing, so large worlds
-  end at the horizon of loaded cells.
-- Next: cook a merged proxy mesh with baked materials per group of cells (hierarchical levels of
-  detail, coarser groups further away) and octahedral impostors for isolated objects; select
-  them by screen error in the render world, cross-fade with the cells they replace, and keep them
-  resident at a fixed memory cost.
+- Evidence: the [forest horizon benchmark](../bench/render-benchmark/jungle/README.md#measure-the-forest-horizon)
+  streams a hierarchy of canopy tiles baked from the tree placements. A complete adaptive cut
+  covers the entire 3,072 m square in long views. The junction capture uses the HLOD fade to
+  replace one canopy tile with its original placement cells while retaining its surroundings.
+  Moving this boundary through the forest needs an intermediate representation with individual
+  crown silhouettes and depth.
+- Next: cook directional impostors for separated crowns, and transition a moving view from local
+  placements through those impostors into regional canopy tiles using the existing HLOD fades.
+  Measure coverage, overdraw and shadow cost across moves and changes of view height.
 - Done when: the horizon of a streamed world shows its distant cells with no visible hole or
   popping as the camera crosses cell boundaries, within a fixed memory and draw budget.
 - Related: std.prism.geometry.001, std.prism.streaming.001

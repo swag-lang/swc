@@ -11,7 +11,7 @@ private const MrwSignature = 0x004D524D_u32     // \0MRM
 private const MrwTtwBlock  = 0x00545457_u32     // \0TTW
 
 internal func hasMrwSignature(bytes: [..] const u8)->bool =>
-    bytes.count >= 4 and Tiff.rd32(bytes.buffer, false) == MrwSignature
+    bytes.count >= 4 and Tiff.rd32(bytes, 0, false) == MrwSignature
 
 private struct MrwTiff
 {
@@ -33,7 +33,7 @@ private impl MrwTiff
             fail InvalidFormatError{"MRW TIFF directory exceeds its bounds"}
         }
 
-        let length = cast(u64, Tiff.rd16(.bytes.buffer + offset, .littleEndian)) * 12
+        let length = cast(u64, Tiff.rd16(.bytes, offset, .littleEndian)) * 12
         let start  = offset + 2
         if length > end - start
         {
@@ -95,14 +95,14 @@ private impl MrwTiff
         let fields = try .entries(exif, .bytes.count)
         for index in fields.count / 12
         {
-            let entry = fields.buffer + index * 12
-            if Tiff.rd16(entry, .littleEndian) != 0x927C or Tiff.rd16(entry + 2, .littleEndian) != 7
+            let entry = index * 12
+            if Tiff.rd16(fields, entry, .littleEndian) != 0x927C or Tiff.rd16(fields, entry + 2, .littleEndian) != 7
             {
                 continue
             }
 
-            let offset = cast(u64, Tiff.rd32(entry + 8, .littleEndian))
-            let length = cast(u64, Tiff.rd32(entry + 4, .littleEndian))
+            let offset = cast(u64, Tiff.rd32(fields, entry + 8, .littleEndian))
+            let length = cast(u64, Tiff.rd32(fields, entry + 4, .littleEndian))
             if length <= 4 or offset > .bytes.count or length > .bytes.count - offset
             {
                 fail InvalidFormatError{"MRW maker note extends outside its TIFF record"}
@@ -112,11 +112,11 @@ private impl MrwTiff
             var stored, pair: ByteRange
             for noteIndex in note.count / 12
             {
-                let field = note.buffer + noteIndex * 12
-                let tag   = Tiff.rd16(field, .littleEndian)
-                let kind  = Tiff.rd16(field + 2, .littleEndian)
-                let count = Tiff.rd32(field + 4, .littleEndian)
-                let value = Tiff.rd32(field + 8, .littleEndian)
+                let field = noteIndex * 12
+                let tag   = Tiff.rd16(note, field, .littleEndian)
+                let kind  = Tiff.rd16(note, field + 2, .littleEndian)
+                let count = Tiff.rd32(note, field + 4, .littleEndian)
+                let value = Tiff.rd32(note, field + 8, .littleEndian)
                 if tag == 0x0081 and kind == 7 and count > 4
                 {
                     // This data can follow the maker note. Its offset is relative to the TIFF.
@@ -146,22 +146,22 @@ private func readMrwTiff(bytes: [..] const u8, origin: u64, preferredSide: u32)-
     let little      = bytes[0] == 'I'
     var reader      = MrwTiff{bytes: bytes, origin: origin, littleEndian: little,
                               orientation: orientation, preferredSide: preferredSide}
-    let fields = try reader.entries(Tiff.rd32(bytes.buffer + 4, little), bytes.count)
+    let fields = try reader.entries(Tiff.rd32(bytes, 4, little), bytes.count)
     var exif:     u32
     var rootJpeg: ByteRange
     for index in fields.count / 12
     {
-        let entry = fields.buffer + index * 12
-        if Tiff.rd16(entry + 2, little) != 4 or Tiff.rd32(entry + 4, little) != 1
+        let entry = index * 12
+        if Tiff.rd16(fields, entry + 2, little) != 4 or Tiff.rd32(fields, entry + 4, little) != 1
         {
             continue
         }
 
-        switch Tiff.rd16(entry, little)
+        switch Tiff.rd16(fields, entry, little)
         {
-        case 0x0201: rootJpeg.offset = Tiff.rd32(entry + 8, little)
-        case 0x0202: rootJpeg.length = Tiff.rd32(entry + 8, little)
-        case 0x8769: exif = Tiff.rd32(entry + 8, little)
+        case 0x0201: rootJpeg.offset = Tiff.rd32(fields, entry + 8, little)
+        case 0x0202: rootJpeg.length = Tiff.rd32(fields, entry + 8, little)
+        case 0x8769: exif = Tiff.rd32(fields, entry + 8, little)
         }
     }
 
@@ -200,7 +200,7 @@ internal func findMrwPreview(bytes: [..] const u8, preferredSide: u32)->Candidat
         fail InvalidFormatError{"MRW header has a missing or truncated signature"}
     }
 
-    let end = 8 + cast(u64, Tiff.rd32(bytes.buffer + 4, false))
+    let end = 8 + cast(u64, Tiff.rd32(bytes, 4, false))
     if end > bytes.count
     {
         fail InvalidFormatError{"MRW metadata extends outside the file"}
@@ -220,13 +220,13 @@ internal func findMrwPreview(bytes: [..] const u8, preferredSide: u32)->Candidat
         }
 
         let start  = offset + 8
-        let length = cast(u64, Tiff.rd32(bytes.buffer + offset + 4, false))
+        let length = cast(u64, Tiff.rd32(bytes, offset + 4, false))
         if length > end - start
         {
             fail InvalidFormatError{"MRW metadata block extends outside the metadata area"}
         }
 
-        if Tiff.rd32(bytes.buffer + offset, false) == MrwTtwBlock
+        if Tiff.rd32(bytes, offset, false) == MrwTtwBlock
         {
             return try readMrwTiff(bytes[start until start + length], start, preferredSide)
         }

@@ -344,6 +344,7 @@ impl Transform
     // yet produced one; the alternative — finishing the sweep on a beam that was never applied —
     // would hand back geometry no caller could tell apart from a good result.
     public mtd execute(clipT: ClipType, solution: *ClipperPaths, subjFillT, clipFillT: PolyFillType)
+        where me keeps me
         where ends solution
     {
         .subjFillType  = subjFillT
@@ -365,6 +366,7 @@ impl Transform
     // A contour left with fewer than three distinct corners, once repeated and collinear vertices are
     // dropped, encloses nothing and is ignored. The vertices are copied: `pg` can change afterwards.
     public mtd addPath(pg: *ClipperPath, polyType: PolyType)
+        where me keeps me
     {
         var highI = cast(s64, pg.count) - 1
         if highI < 2

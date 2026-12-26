@@ -603,13 +603,6 @@ private func encodeTile(output: *ConcatBuffer, image: *const Image, plan: *const
     deref partLength = Math.nativeToBigEndian(cast(u32, length))
 }
 
-private struct TileWriteWork
-{
-    image:  *const Image
-    plan:   *const WritePlan
-    chunks: [*] ConcatBuffer
-}
-
 private func encodeTiles(output: *ConcatBuffer, image: *const Image, plan: *const WritePlan) fail
 {
     const MaxWorkers        = 4_u32
@@ -634,41 +627,23 @@ private func encodeTiles(output: *ConcatBuffer, image: *const Image, plan: *cons
         return
     }
 
+    // The turns take the tiles one by one, and never more than the scratch budget allows at the same time.
     const MaxBatch = MaxWorkers * 2
+    let batch = Math.min(budgetWorkers, plan.tileSide <= 512 ? workers * 2 : workers)
     var chunks: [MaxBatch] ConcatBuffer
-    let work  = TileWriteWork{image, plan, chunks.buffer}
-    let input = ref work
-    let batch = plan.tileSide <= 512 ? workers * 2 : workers
     var first:  u32
     while first < count
     {
         let active = Math.min(batch, count - first)
-        var cursor: u32
-        let next   = ref cursor
-        var tasks:  Swag.TaskGroup
-        for Math.min(workers, active)
+        try parallel for |ref chunks, image, plan, first, allocator| at in active
         {
-            tasks.spawn(func|input, next, active, first, allocator|() fail
+            Memory.withAllocator(allocator)
             {
-                Memory.withAllocator(allocator)
-                {
-                    let width = input.plan.tilesX
-                    while true
-                    {
-                        let at = Swag.atomicAdd(next, 1_u32)
-                        if at >= active
-                        {
-                            break
-                        }
-
-                        let tile = first + at
-                        try encodeTile(ref input.chunks[at], input.image, input.plan, tile % width, tile / width)
-                    }
-                }
-            })
+                let tile = first + cast(u32, at)
+                try encodeTile(ref chunks[at], image, plan, tile % plan.tilesX, tile / plan.tilesX)
+            }
         }
 
-        try tasks.join()
         for lane in active
         {
             let chunk = ref chunks[lane]

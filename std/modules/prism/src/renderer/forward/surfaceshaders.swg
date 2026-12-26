@@ -12,7 +12,7 @@ using Core
 #assert(Shading.SurfaceKey.Dielectric == ShaderKey.DielectricBit)
 #assert(Shading.SurfaceKey.SharedOcclusion == ShaderKey.SharedOcclusionRoughnessBit)
 #assert(Shading.SurfaceKey.ViewTextures == ShaderKey.ViewTexturesBit)
-#assert(Shading.SurfaceKey.Decals == ShaderKey.DecalBit)
+#assert(Shading.SurfaceKey.SurfaceLayers == ShaderKey.SurfaceLayersBit)
 #assert(Shading.SurfaceKey.Fiber == ShaderKey.FiberBit)
 #assert(Shading.SurfaceKey.CapturesVisibility == ShaderKey.VisibilityBit)
 #assert(cast(u32, Shading.SurfaceMap.Opacity) == cast(u32, TextureSlot.Opacity))

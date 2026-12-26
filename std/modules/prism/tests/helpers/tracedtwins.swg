@@ -29,6 +29,7 @@ enum TwinLayers
     Stacks     // Two lit ones over a part of the floor, a third one over a corner of them, and a metal under a lamp.
     Panels     // One before a half of the camera, under large panels that emit light.
     Signs      // None, and only the image sees the light of the emitters. A sheet is partly a polished metal.
+    Terrain    // None, and layers of a terrain paint the floor and the balls along the axes, and a slope along its coordinates.
 }
 
 impl TracedTwins
@@ -46,6 +47,8 @@ impl TracedTwins
     private const RoughGlass  = 9_u32
     private const Curtain     = 10_u32
     private const Metal       = 11_u32
+    private const Rocks       = 12_u32
+    private const Slope       = 13_u32
 
     // Opens a device for [[create]], with ray queries or not.
     func open(rayQuery: bool)->*CpuDevice
@@ -236,12 +239,28 @@ impl TracedTwins
 
         result.materials.add(Material{baseColor: {0.9, 0.8, 0.6, 0.7}, metallic: 1, roughness: 0.4, alphaMode: .Blend, doubleSided: true})
 
+        if layers == .Terrain
+        {
+            result.materials.add(Material{baseColor: {0.9, 0.8, 0.7, 1}, metallic: 0, terrain: {layers: [14, 15, 16, 14], heightBlend: 2, triplanarPeriod: 3}})
+            result.materials.add(Material{baseColor: {0.7, 0.8, 0.9, 1}, metallic: 0, terrain: {layers: [15, 14, 16, NoMaterial], heightBlend: 1}})
+            var rock = Material{baseColor: {0.9, 0.6, 0.5, 1}, metallic: 0.2, roughness: 0.9}
+            rock.setTexture(.BaseColor, {texture: 0})
+            rock.setTexture(.Normal, {texture: 0})
+            result.materials.add(rock)
+            var moss = Material{baseColor: {0.4, 0.8, 0.5, 1}, metallic: 0.5, roughness: 0.6}
+            moss.setTexture(.MetallicRoughness, {texture: 0, transform: {offset: {0.3, 0.1}, scale: {1.5, 2}}})
+            result.materials.add(moss)
+            result.materials.add(Material{baseColor: {0.6, 0.6, 0.7, 1}, metallic: 0})
+            placeQuad(ref result, Slope, {-5, 0, -1.5}, {10, 0, 0}, {0, 3, -2})
+        }
+
         // The floor and the balls of the screen.
-        placeQuad(ref result, Plain, {-6, 0, 6}, {12, 0, 0}, {0, 0, -12})
+        let ground = layers == .Terrain ? Rocks : Plain
+        placeQuad(ref result, ground, {-6, 0, 6}, {12, 0, 0}, {0, 0, -12})
         const Balls: [3] Vector4 = [{0, 0.7, 0, 0.7}, {1.3, 0.3, 0.8, 0.3}, {-1.5, 0.9, -1, 0.9}]
         for ball in Balls
         {
-            var primitive = primitiveOf(Plain)
+            var primitive = primitiveOf(ground)
             addSphere(ref primitive, ball.w, 12)
             placeAt(ref result, #move primitive, {ball.x, ball.y, ball.z})
         }
@@ -315,6 +334,11 @@ impl TracedTwins
         var primitive = primitiveOf(material)
         addQuad(ref primitive, origin, u, v)
         addCoordinates(ref primitive)
+        if material == Slope
+        {
+            Swag.require(primitive.generateTangents())
+        }
+
         placeAt(scene, #move primitive, {})
     }
 

@@ -11,33 +11,35 @@ struct ThreadChecker
 {
     private
     {
-        function: maybe *const StrictFunction
-        findings: maybe *Array!{StrictFinding}
-        places:   ThreadPlaces
-        origins:  ThreadOrigins     // Read when a field is shared
-        ways:     WayChecker
-        found:    Array!{ThreadOrigin}
-        tasks:    TaskChecker
-        stale:    StaleChecker
-        promises: PromiseChecker
-        uses:     Array!{GuardedUse}     // Guarded storage that the code reaches
-        waits:    Array!{GuardedWait}
-        atomics:  Array!{LockedAtomic}
-        held:     Array!{HeldLock}          // Those of the current instruction, in the order they were taken
-        kept:     Array!{HeldLock}          // Those at the start of the blocks that something jumps to
-        states:   Array!{HeldState}         // Where they are in `kept`, by block
-        order:    Array!{u32}               // Blocks in the order of their code
-        shared:   Array!{SharedField}       // Fields that the code reaches with a lock that others can hold too
-        tried:    Array!{TriedLock}         // Locks that the code has or not, as a value tells
-        field:    u64                       // Next one of the marks
-        at:       u32                       // The current instruction
-        given:    Array!{HeldLock}          // Those that the caller of a closure holds when it gives it
-        stop:     u32                       // Where a walk stops, to know the locks there, or `NoValue`
-        dropped:  Array!{StrictFinding}     // The mistakes of such a walk, which are told elsewhere
-        executor: SymbolId                  // The executor that the function runs on, or zero
-        waited:   bool                      // The function is the condition of a wait
-        isStated: bool                      // The signature tells what the function takes
-        stated:   ThreadEffect              // This, or what its interface tells
+        function:    maybe *const StrictFunction
+        findings:    maybe *Array!{StrictFinding}
+        places:      ThreadPlaces
+        origins:     ThreadOrigins             // Read when a field is shared
+        ways:        WayChecker
+        found:       Array!{ThreadOrigin}
+        tasks:       TaskChecker
+        stale:       StaleChecker
+        promises:    PromiseChecker
+        uses:        Array!{GuardedUse}        // Guarded storage that the code reaches
+        waits:       Array!{GuardedWait}
+        atomics:     Array!{LockedAtomic}
+        held:        Array!{HeldLock}          // Those of the current instruction, in the order they were taken
+        kept:        Array!{HeldLock}          // Those at the start of the blocks that something jumps to
+        states:      Array!{HeldState}         // Where they are in `kept`, by block
+        order:       Array!{u32}               // Blocks in the order of their code
+        shared:      Array!{SharedField}       // Fields that the code reaches with a lock that others can hold too
+        tried:       Array!{TriedLock}         // Locks that the code has or not, as a value tells
+        field:       u64                       // Next one of the marks
+        at:          u32                       // The current instruction
+        given:       Array!{HeldLock}          // Those that the caller of a closure holds when it gives it
+        stop:        u32                       // Where a walk stops, to know the locks there, or `NoValue`
+        dropped:     Array!{StrictFinding}     // The mistakes of such a walk, which are told elsewhere
+        executor:    SymbolId                  // The executor that the function runs on, or zero
+        waited:      bool                      // The function is the condition of a wait
+        isStated:    bool                      // The signature tells what the function takes
+        isAllocator: bool                      // It is a method of an allocator, which can run under any lock
+        isBelieved:  bool                      // Somebody read the function instead of the compiler, and its clauses are believed
+        stated:      ThreadEffect              // This, or what its interface tells
     }
 }
 
@@ -100,6 +102,7 @@ impl ThreadChecker
         .start()
         .reportEscape()
         .checkErrors()
+        .checkMuted()
         if .waited or
            not .given.isEmpty() or
            .promises.owesSomething() or
@@ -186,6 +189,29 @@ private impl ThreadChecker
         .function = null
         .findings = null
         .places.forget()
+    }
+
+    // Checks the values that the function gives to an owner that does not tell which locks their end takes.
+    mtd checkMuted()
+    {
+        let function = unwrap .function
+        let program  = function.program
+        if not function.effects.hasMuted()
+        {
+            return
+        }
+
+        for at in function.effects.sitesOf(function.index)
+        {
+            let inst   = ref function.code.code[at]
+            let callee = inst.op == .Call ? program.owners[inst.a] : NoValue
+            let type   = callee == NoValue ? Native.Invalid : function.effects.mutedBy(callee)
+            if type != Native.Invalid
+            {
+                let ended = String.from(program.names.get(program.symbols[program.types.structOf(type).symbol].name))
+                .report(.StrictErrLockOrder, inst.position, {"sym", nameOfCallee(program, callee)}, {"func", ended})
+            }
+        }
     }
 
     // Checks the errors that the function gives: their end runs wherever a caller drops them, under any lock.
@@ -351,14 +377,19 @@ private impl ThreadChecker
         let function = unwrap .function
         let program  = function.program
         let effects  = function.effects
-        .stated = {}
+        .stated      = {}
+        .isAllocator = false
         let isSaid = effects.isStated(program, function.index, ref .stated)
-        .isStated = isSaid
+        .isStated   = isSaid
+        .isBelieved = isSaid and isTrustedWhole(function.info)
         let method = effects.methodOf(function.index)
         if method != NoValue
         {
             // An implementation does no more than what its interface tells.
-            let asked = effects.of(program, method)
+            // Memory is asked for under any lock, where nothing tells which allocator is there.
+            .isAllocator = isOfAllocator(program, method)
+            let asked = .isAllocator ? ThreadEffect{level: effects.levels.bottomOf(RuntimeModule)} : effects.of(program, method)
+            .isBelieved   = .isBelieved and not .isAllocator and effects.levels.isWithin(.stated.level, asked.level) and (asked.waits or not .stated.waits)
             .stated.level = isSaid and not effects.levels.isWithin(.stated.level, asked.level) ? asked.level : isSaid ? .stated.level : asked.level
             .stated.waits = asked.waits
             .stated.runs  = asked.runs
@@ -787,7 +818,7 @@ private impl ThreadChecker
         }
 
         .requireHeld(inst, callee)
-        .meet(at, effects.of(program, callee), nameOfCallee(program, callee).toString())
+        .meetOwn(at, effects.of(program, callee), effects.ofCall(program, function.index, callee), nameOfCallee(program, callee).toString())
 
         // What the callee can run during its call.
         let info = ref program.functions[callee]
@@ -861,7 +892,10 @@ private impl ThreadChecker
     }
 
     // Checks that a call can take what it takes with the locks that are held, and that the signature tells it.
-    mtd meet(at: u32, effect: ThreadEffect, name: string)
+    mtd meet(at: u32, effect: ThreadEffect, name: string) => .meetOwn(at, effect, effect, name)
+
+    // Does the same for a call, when the callers of the function add a part of what it does: `own` leaves this part out.
+    mtd meetOwn(at: u32, effect, own: ThreadEffect, name: string)
     {
         let function = unwrap .function
         let program  = function.program
@@ -869,6 +903,12 @@ private impl ThreadChecker
         let position = function.code.code[at].position
         for ref lock in .held
         {
+            if lock.level == levels.bottomOf(RuntimeModule) and (effect.waits or effect.level != NoLevel)
+            {
+                .report(.StrictErrLockOrder, position, {"right", String.from(name)})
+                break
+            }
+
             if effect.level == AnyLevel
             {
                 .report(.StrictErrLockOrder, position, {"what", String.from(name)}, {"value", levels.nameOf(program, lock.level)})
@@ -899,7 +939,7 @@ private impl ThreadChecker
             return
         }
 
-        .requireStated(position, effect)
+        .requireStated(position, own)
     }
 
     // Checks that the signature tells what an instruction takes.
@@ -908,7 +948,18 @@ private impl ThreadChecker
         // The type of a function value does not say that it waits, so that a task or a callback cannot.
         // One that only runs during a call leaves it to the function that gives it.
         let function = unwrap .function
-        let isTold   = function.info.isLambda and function.effects.closureUseOf(function.index) == null
+        if .isAllocator and .isMore(effect)
+        {
+            .report(.StrictErrLockOrder, position, {"owner", String.from(nameOfCallee(function.program, function.index))})
+            return
+        }
+
+        if .isBelieved
+        {
+            return
+        }
+
+        let isTold = function.info.isLambda and function.effects.closureUseOf(function.index) == null
         if effect.waits and not .stated.waits and (.isStated or isTold)
         {
             .report(.StrictErrMissingClause, position, {"tok", "waits"})
@@ -1388,6 +1439,13 @@ func argumentOf(program: *const Program, info: *const FunctionInfo, param: u32)-
     }
 
     return result
+}
+
+// Returns the value that the first parameter of a call receives, which the address of its result can come before.
+func receiverOf(program: *const Program, places: *const ThreadPlaces, inst: *const IrInst)->IrValue
+{
+    let isInMemory = returnsInMemory(program, program.functions[program.owners[inst.a]].returnType)
+    return places.argumentOf(inst, isInMemory ? 1 : 0)
 }
 
 // Returns whether a function can write what its argument `index` shows.

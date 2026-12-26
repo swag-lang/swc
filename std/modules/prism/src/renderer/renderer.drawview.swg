@@ -57,6 +57,7 @@ internal struct ViewDraw
     sceneColor:       GraphResource             // The scene color in the graph.
     display:          GraphResource             // The display in the graph.
     inputs:           Array!{GraphResource}     // The textures of other views that passes read.
+    wetnessInputs:    Array!{GraphResource}     // The local surface wetness layer resources.
     atlas:            GraphResource             // The shadow atlas in the graph.
     virtualPool:      GraphResource             // The pool of the virtual shadow maps in the graph.
     shadowCulled:     GraphResource             // The casters of the shadow views culled on the GPU, in the graph.
@@ -416,6 +417,9 @@ internal impl Renderer
         .overlayOutput.clear()
         .overlayScreen.clear()
         .beginViewGraph()
+        try .prepareViewWetness(d)
+        forwardPass.frame.wetnessSources = d.frame.wetnessSources
+        gbufferPass.frame.wetnessSources = d.frame.wetnessSources
     }
 
     // Declares the scene color, the display and the textures the passes read.
@@ -723,6 +727,7 @@ internal impl Renderer
                 gbufferPass.gbuffer = d.gbuffer
                 let gbufferWrite = .addPass("g-buffer")
                 readViewTextures(graph, gbufferWrite, inputTextures)
+                readViewTextures(graph, gbufferWrite, d.wetnessInputs.toSlice())
                 readCulledDraws(graph, gbufferWrite, d.culled)
                 .write(gbufferWrite, d.gbuffer)
                 .splitPass(gbufferWrite, gbufferPass.itemCount())
@@ -735,6 +740,7 @@ internal impl Renderer
                     secondGBufferPass.second = true
                     let second = .addPass("g-buffer, second phase")
                     readViewTextures(graph, second, inputTextures)
+                    readViewTextures(graph, second, d.wetnessInputs.toSlice())
                     readCulledDraws(graph, second, d.culled)
                     .read(second, d.gbuffer)
                     .write(second, d.gbuffer)
@@ -1505,6 +1511,7 @@ internal impl Renderer
             forwardPass.occlusion        = {0, me.clampEntry.index, me.gpuCulling.pyramidLevels, me.gpuCulling.pyramidSize}
             let shaded = .addPass("forward")
             readViewTextures(graph, shaded, d.inputs.toSlice())
+            readViewTextures(graph, shaded, d.wetnessInputs.toSlice())
             readCulledDraws(graph, shaded, d.culled)
             .read(shaded, d.sceneColor)
             if forwardPass.pyramid.isValid()

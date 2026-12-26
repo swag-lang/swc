@@ -79,73 +79,63 @@ internal func readDngSensorTiles(reader: *const Reader, sensor: *const DngSensor
     return #move result
 }
 
-private func decodeDngLosslessTileRange(destination: [..] u16, bytes: [..] const u8, layout: *const DngSensorPreview, first, last: u32) fail
+private func decodeDngLosslessTileRun(run: Swag.TileRun!{u16}, bytes: [..] const u8, layout: *const DngSensorPreview) fail
 {
-    let tiles       = ref layout.blocks
-    let width       = tiles.tileWidth
-    let height      = tiles.rows
-    let tileSamples = cast(u64, width) * height
+    let tiles = ref layout.blocks
+    let width = tiles.tileWidth
     var scratch: Array!{u16}
-
-    for index in first until last
+    scratch.reserve(cast(u64, width) * tiles.rows)
+    scratch.count = cast(u64, width) * tiles.rows
+    let samples = scratch.toSlice()
+    for index in run.count()
     {
-        let input    = tiles.ranges[index]
-        let encoded  = bytes[input.offset until input.offset + input.length]
-        let firstRow = index / tiles.tilesAcross * height
-        let rows     = Math.min(height, layout.rawHeight - firstRow)
-        let start    = cast(u64, firstRow) * layout.rawWidth
-        if width == layout.rawWidth and rows == height
-        {
-            try decodeDngLosslessJpegInto(destination[start until start + tileSamples], encoded, layout.bits, width)
-            continue
-        }
-
-        if scratch.isEmpty()
-        {
-            scratch.reserve(tileSamples)
-            scratch.count = tileSamples
-        }
-
-        let samples = scratch.toSlice()
-        try decodeDngLosslessJpegInto(samples, encoded, layout.bits, width)
-
         // TIFF tiles include the padded right and bottom edges. Copy only sensor samples.
-        let firstColumn = index % tiles.tilesAcross * width
-        let columns     = Math.min(width, layout.rawWidth - firstColumn)
-        let target      = destination.buffer + start + firstColumn
-        for row in rows
+        let input = tiles.ranges[run.first() + index]
+        try decodeDngLosslessJpegInto(samples, bytes[input.offset until input.offset + input.length], layout.bits, width)
+        let tile = run[index]
+        for row in tile.count()
         {
-            Memory.copy(target + cast(u64, row) * layout.rawWidth,
-                        samples.buffer + cast(u64, row) * width,
-                        cast(u64, columns) * 2)
+            let target = tile[row]
+            Memory.copy(target.buffer, samples.buffer + row * width, target.count * 2)
         }
     }
 }
 
-private func decodeDngLosslessBlockRange(destination: [..] u16, bytes: [..] const u8, layout: *const DngSensorPreview, first, last: u32) fail
+// Decodes the blocks from `first` that `target` has. Each one has whole rows of the sensor.
+private func decodeDngLosslessStrips(target: [..] u16, bytes: [..] const u8, layout: *const DngSensorPreview, first: u64) fail
 {
-    let strips = ref layout.blocks
-    if strips.tileWidth
+    let strips      = ref layout.blocks
+    let stripCount  = cast(u64, strips.rows) * layout.rawWidth
+    var index       = first
+    var rest        = target
+    while rest.count
     {
-        try decodeDngLosslessTileRange(destination, bytes, layout, first, last)
-        return
-    }
+        let input   = strips.ranges[index]
+        let encoded = bytes[input.offset until input.offset + input.length]
+        let count   = Math.min(rest.count, stripCount)
+        if strips.tileWidth and count != stripCount
+        {
+            // The last tile has the rows below the sensor too.
+            var scratch: Array!{u16}
+            scratch.reserve(stripCount)
+            scratch.count = stripCount
+            try decodeDngLosslessJpegInto(scratch.toSlice(), encoded, layout.bits, layout.rawWidth)
+            Memory.copy(rest.buffer, scratch.storage(), count * 2)
+        }
+        else
+        {
+            try decodeDngLosslessJpegInto(rest[until count], encoded, layout.bits, layout.rawWidth)
+        }
 
-    for index in first until last
-    {
-        let firstRow = index * strips.rows
-        let lastRow  = firstRow + Math.min(strips.rows, layout.rawHeight - firstRow)
-        let output   = destination[cast(u64, firstRow) * layout.rawWidth until cast(u64, lastRow) * layout.rawWidth]
-        let input    = strips.ranges[index]
-        try decodeDngLosslessJpegInto(output, bytes[input.offset until input.offset + input.length], layout.bits, layout.rawWidth)
+        rest   = rest[count until rest.count]
+        index += 1
     }
 }
 
 internal func decodeDngLosslessBlocks(bytes: [..] const u8, layout: *const DngSensorPreview, sampleCount: u64)->Array!{u16} fail
 {
     let blocks = ref layout.blocks
-    let count  = cast(u32, blocks.ranges.count)
-    if count == 1 and blocks.tileWidth == layout.rawWidth and blocks.rows == layout.rawHeight
+    if blocks.ranges.count == 1 and blocks.tileWidth == layout.rawWidth and blocks.rows == layout.rawHeight
     {
         let input = blocks.ranges[0]
         return try decodeDngLosslessJpeg(bytes[input.offset until input.offset + input.length], sampleCount, layout.bits, layout.rawWidth)
@@ -168,25 +158,38 @@ internal func decodeDngLosslessBlocks(bytes: [..] const u8, layout: *const DngSe
         maxLanes = cast(u32, Math.clamp(ScratchBudget / tileBytes, 1_u64, 4_u64))
     }
 
-    let lanes = sampleCount >= 1_000_000 ? Math.min(count, Math.min(maxLanes, Swag.workerCount())) : 1_u32
-    if lanes < 2
+    let count = sampleCount >= 1_000_000 ? cast(u64, Math.min(maxLanes, Swag.workerCount())) : 1_u64
+    if blocks.tileWidth and blocks.tileWidth != layout.rawWidth
     {
-        try decodeDngLosslessBlockRange(destination, bytes, layout, 0, count)
+        var runs = Swag.tilesOf(destination, layout.rawWidth, blocks.tileWidth, blocks.rows).runs(count)
+        var group: Swag.TaskGroup
+        for 1 until runs.count()
+        {
+            let run = runs.take()
+            group.spawn(func|run, const bytes, layout|() fail
+            {
+                try decodeDngLosslessTileRun(run, bytes, layout)
+            })
+        }
+
+        try decodeDngLosslessTileRun(runs.take(), bytes, layout)
+        try group.join()
         return #move result
     }
 
-    let chunk = (count + lanes - 1) / lanes
+    var lanes = Swag.lanesOf(destination, cast(u64, blocks.rows) * layout.rawWidth, count)
     var group: Swag.TaskGroup
-    for lane in (count + chunk - 1) / chunk
+    for index in lanes.count() - 1
     {
-        let first = lane * chunk
-        let last  = Math.min(count, first + chunk)
-        group.spawn(func|destination, bytes, layout, first, last|() fail
+        let lane  = lanes.take()
+        let first = lanes.firstRow(index)
+        group.spawn(func|lane, first, bytes, layout|() fail
         {
-            try decodeDngLosslessBlockRange(destination, bytes, layout, first, last)
+            try decodeDngLosslessStrips(lane, bytes, layout, first)
         })
     }
 
+    try decodeDngLosslessStrips(lanes.take(), bytes, layout, lanes.firstRow(lanes.count() - 1))
     try group.join()
     return #move result
 }

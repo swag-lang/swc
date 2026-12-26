@@ -623,6 +623,10 @@ internal impl Renderer
         }
 
         .decalGrid.release(.device)
+        .wetnessFields.release(.device)
+        .wetnessLayout.clear()
+        .wetnessScratch.clear()
+        .wetnessReceivers = false
         .streamTrim  = false
         .thinShadows = false
         .marks.clear(.device)
@@ -837,15 +841,24 @@ private impl Renderer
         record.terrainParameters.x = material.terrain.heightBlend
         let period = material.terrain.triplanarPeriod
         record.terrainParameters.y = period != 0 ? 1.0 / cast(f32, period) : 0
+        record.wetnessResponse = Math.isFinite(material.wetnessResponse) ? Math.saturate(material.wetnessResponse) : 0
         if record.terrainLayers[0]
         {
             gpu.key &= ~ShaderKey.DielectricBit
         }
 
-        if .decalGrid.count and not gpu.transparent and not material.unlit
+        if not gpu.transparent and not material.unlit
         {
-            gpu.key |= ShaderKey.DecalBit
-            record.attenuationColor.w = cast(f32, .decalGrid.descriptor.index)
+            .wetnessReceivers = .wetnessReceivers or record.wetnessResponse > 0
+            if .decalGrid.count or record.wetnessResponse > 0
+            {
+                gpu.key |= ShaderKey.SurfaceLayersBit
+            }
+
+            if .decalGrid.count
+            {
+                record.attenuationColor.w = cast(f32, .decalGrid.descriptor.index)
+            }
         }
 
         record.maps = gpu.maps

@@ -480,80 +480,51 @@ private func filterLoopRows!{T}(samples: [*] T, stride: u32, rows: *const ([8] L
     }
 }
 
+// Samples that the filter of an edge changes before it.
+private const EdgeReach = 8_u32
+
+// Planes of a frame, split into the superblocks that change them.
+private struct LoopAreas!{T}
+{
+    luma, blue, red: Threading.WaveAreas!{T}
+}
+
 private struct LoopFilterWork
 {
-    frame:       *Surface
-    grid:        *BlockGrid
-    limits:      [64] LoopThresholds
-    rowProgress: [*] u32     // Superblocks completed in each row.
-    nextRow:     u32
+    frame:  *const Surface
+    grid:   *BlockGrid
+    limits: [64] LoopThresholds
 }
 
 impl LoopFilterWork
 {
-    private mtd filterSuperblock!{T}(column, row: u32)
+    // Filters a superblock, which changes samples of the row above, and of the one on its left.
+    private mtd filterSuperblock!{T}(areas: *const LoopAreas!{T}, cell: *const Threading.WaveCell)
     {
-        let frame = .frame
-        let grid  = .grid
-        let rows  = min(8_u32, grid.rows - row)
-        let luma  = collectLoopRows(grid, column, row, false)
-        filterLoopRows!{T}(cast([*] T, frame.luma.storage()) + cast(u64, row * 8) * frame.strideLuma + column * 8,
-                           frame.strideLuma,
-                           ref luma,
-                           rows,
-                           column == 0,
-                           row == 0,
-                           true,
-                           ref .limits)
+        let frame  = .frame
+        let grid   = .grid
+        let column = cell.column() * 8
+        let row    = cell.row() * 8
+        let rows   = min(8_u32, grid.rows - row)
+        let luma   = collectLoopRows(grid, column, row, false)
+        filterLoopRows!{T}(cornerOf(areas.luma[cell]), frame.strideLuma, ref luma, rows, column == 0, row == 0, true, ref .limits)
 
         // The last row of halved chroma in an odd frame holds four samples, which leaves it no middle edge.
         let shiftX     = frame.format.shiftX
         let shiftY     = frame.format.shiftY
         let chroma     = collectLoopRows(grid, column, row, true, shiftX, shiftY)
-        let offset     = cast(u64, row * (8_u32 >> shiftY)) * frame.strideChroma + column * (8_u32 >> shiftX)
         let chromaRows = (rows + shiftY) >> shiftY
         let lastInner  = row + rows < grid.rows or not shiftY or not (rows & 1)
-        for samples in [frame.chromaB.storage(), frame.chromaR.storage()]
+        for samples in [cornerOf(areas.blue[cell]), cornerOf(areas.red[cell])]
         {
-            filterLoopRows!{T}(cast([*] T, samples) + offset, frame.strideChroma, ref chroma, chromaRows, column == 0, row == 0, lastInner, ref .limits)
-        }
-    }
-
-    // Filters whole superblock rows until none is left.
-    //
-    // A superblock changes samples of the row above, so it follows the right neighbor of the one above
-    // it. Rows start in order: a lane only ever waits for a row another running lane has claimed.
-    mtd run!{T}()
-    {
-        let rows    = (.grid.rows + 7) / 8
-        let columns = (.grid.columns + 7) / 8
-        while true
-        {
-            let row = Atomic.add(ref .nextRow, 1)
-            if row >= rows
-            {
-                return
-            }
-
-            for column in columns
-            {
-                var spins = 0_u32
-                while row and Atomic.get(.rowProgress + row - 1) < min(column + 2, columns)
-                {
-                    spins += 1
-                    if spins == 4096
-                    {
-                        Threading.Thread.yield()
-                        spins = 0
-                    }
-                }
-
-                .filterSuperblock!{T}(column * 8, row * 8)
-                Atomic.exchange(.rowProgress + row, column + 1)
-            }
+            filterLoopRows!{T}(samples, frame.strideChroma, ref chroma, chromaRows, column == 0, row == 0, lastInner, ref .limits)
         }
     }
 }
+
+// Returns the address of the first sample of the superblock itself.
+#[Swag.Inline]
+private func cornerOf!{T}(area: Threading.WaveArea!{T})->[*] T => area[area.rowsAbove()].buffer + area.columnsBefore()
 
 // Filters a complete frame on up to `workers` threads.
 func filterFrame(frame: *Surface, grid: *BlockGrid, sharpness: u8, workers: u32)
@@ -570,25 +541,25 @@ func filterFrame(frame: *Surface, grid: *BlockGrid, sharpness: u8, workers: u32)
 
 private func filterSamples!{T}(frame: *Surface, grid: *BlockGrid, sharpness: u8, workers: u32)
 {
-    var progress: Array!{u32}
-    progress.resize((grid.rows + 7) / 8)
-    var work = LoopFilterWork{frame: frame, grid: grid, rowProgress: progress.storage()}
+    var work = LoopFilterWork{frame: frame, grid: grid}
     for ref limit, level in work.limits
     {
         deref limit = loopThresholds(cast(s32, level), sharpness, frame.format.bitDepth)
     }
 
+    let shiftX = frame.format.shiftX
+    let shiftY = frame.format.shiftY
+    var front: Threading.Wavefront
+    front.init((grid.columns + 7) / 8, (grid.rows + 7) / 8)
+    let areas = LoopAreas!{T}{
+        luma: front.areasOf(samplesOf!{T}(ref frame.luma), frame.strideLuma, 64, 64, EdgeReach, EdgeReach),
+        blue: front.areasOf(samplesOf!{T}(ref frame.chromaB), frame.strideChroma, 64 >> shiftX, 64 >> shiftY, EdgeReach, EdgeReach),
+        red: front.areasOf(samplesOf!{T}(ref frame.chromaR), frame.strideChroma, 64 >> shiftX, 64 >> shiftY, EdgeReach, EdgeReach)}
     let shared = ref work
-    var jobs: Swag.TaskGroup
-    defer jobs.wait()
-    let lanes = min(workers, cast(u32, progress.count))
-    for lanes > 1 ? lanes - 1 : 0
-    {
-        jobs.spawn(func|shared|()
-        {
-            shared.run!{T}()
-        })
-    }
-
-    work.run!{T}()
+    let planes = ref areas
+    front.run(workers, func|shared, planes|(cell) { shared.filterSuperblock!{T}(planes, cell); })
 }
+
+private func samplesOf!{T}(plane: *Array!{u8})->[..] T
+    where result from plane
+    => Swag.makeSlice(cast([*] T, plane.storage()), plane.count / #sizeof(T))

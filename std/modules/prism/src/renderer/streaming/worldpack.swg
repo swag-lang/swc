@@ -129,14 +129,7 @@ impl WorldPack
         }
 
         let size  = .index.resourceSize(resource)
-        let count = size / #sizeof(StreamCellPlacement)
-        if .index.resourceKind(resource) != CellKind or
-           size % #sizeof(StreamCellPlacement) or
-           count > maxPlacements or
-           cast(u64, firstMesh) + .scene.meshes.count > Swag.U32.Max
-        {
-            fail Errors.InvalidFormatError{"a world pack cell exceeds its placement range"}
-        }
+        let count = try .placementCount(resource, firstMesh, maxPlacements)
 
         var result: #returntype
         if not count
@@ -149,20 +142,39 @@ impl WorldPack
         var source: Streaming.Pack.Source
         source.openBorrowed(ref .index, .path.toString(), ref files)
         try source.readInto(name.toString(), Swag.makeSlice(cast([*] u8, result.storage()), size))
-        for ref placement in result
+        try resolvePlacements(result.toSlice(), .scene.meshes.count, firstMesh)
+        return result
+    }
+
+    internal mtd const placementCount(resource, firstMesh, limit: u32)->u64 fail
+    {
+        let size  = .index.resourceSize(resource)
+        let count = size / #sizeof(StreamCellPlacement)
+        if .index.resourceKind(resource) != CellKind or
+           size % #sizeof(StreamCellPlacement) or
+           count > limit or
+           cast(u64, firstMesh) + .scene.meshes.count > Swag.U32.Max
         {
-            if not validPlacement(placement, .scene.meshes.count)
+            fail Errors.InvalidFormatError{"a world pack cell exceeds its placement range"}
+        }
+
+        return count
+    }
+
+    internal func resolvePlacements(placements: [..] StreamCellPlacement, meshes: u64, firstMesh: u32) fail
+    {
+        for ref placement in placements
+        {
+            if not validPlacement(placement, meshes)
             {
                 fail Errors.InvalidFormatError{"a world pack cell has an unknown mesh or an invalid transform"}
             }
 
             placement.mesh += firstMesh
         }
-
-        return result
     }
 
-    private func cellName(coordinate: WorldCell)->String => Format.toString("placements-v1.%", coordinate.id())
+    internal func cellName(coordinate: WorldCell)->String => Format.toString("placements-v1.%", coordinate.id())
 
     private func validPlacement(placement: *const StreamCellPlacement, meshes: u64)->bool
     {

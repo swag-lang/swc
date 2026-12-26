@@ -3,7 +3,8 @@
 using Core
 
 // Wrong code that is accepted: an allocator runs a closure that somebody stored in it, at a request that no signature shows. The object that asks an
-// allocator itself is seen, and so is an allocator that ends by its own fields what the interface does not say.
+// allocator itself is seen, and so is an allocator that ends by its own fields what the interface does not say. The allocator is now refused where it runs
+// the closure, whose locks nothing tells: what is left is an allocator of a source that is not strict.
 
 struct Loud
 {
@@ -19,7 +20,7 @@ impl IAllocator for Loud
     {
         if .call
         {
-            .call()
+            .call()     // swc-expected-error {{strict_err_lock_order}}
         }
 
         .behind!.alloc(request)

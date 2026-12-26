@@ -34,6 +34,7 @@ struct FrameRecord
     vec4 lens;                      // Near plane and depth range of an orthographic camera, then those of the previous frame; zero ranges in perspective.
     WindSample wind;
     WindSample previousWind;
+    uvec4 wetnessSources;
 };
 
 PRISM_BUFFER(FrameRecords) { FrameRecord frameRecord; } PRISM_BUFFER_INSTANCE(prismFrameRecords);

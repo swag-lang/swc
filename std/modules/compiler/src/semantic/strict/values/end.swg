@@ -28,7 +28,7 @@ func resolveEnds(program: *Program)
 }
 
 // Reads what the clauses `drops` add to the signatures of the functions that never write, once the clauses are known.
-func readEnds(program: *Program, items: *Array!{StrictSignature})
+func readEnds(program: *Program, items: *Array!{StrictSignature}, starts: *Array!{HeldStart})
     where ends program.names
 {
     var quiet: HashTable!{TypeId, u8}     // Whether the end of each type is known to write nothing
@@ -47,7 +47,13 @@ func readEnds(program: *Program, items: *Array!{StrictSignature})
 
     for i in items.count
     {
-        items[i].hidden = hiddenBy(program, cast(u32, i), ref quiet)
+        let first = starts.count
+        addStarts(program, cast(u32, i), starts)
+        for ref start in starts.toSlice()[first until starts.count] where not endsQuietly(program, start.given, ref quiet) and endsQuietly(program, start.known, ref quiet)
+        {
+            items[i].hidden = start.given
+            break
+        }
     }
 }
 
@@ -65,22 +71,30 @@ private func endsQuietly(program: *Program, type: TypeId, quiet: *HashTable!{Typ
     return result
 }
 
-// Returns the type of an argument that a function takes over in an owner that says less about its end, or `Invalid`.
+// Tells that a function takes over a value in an owner that only knows its start.
+struct HeldStart
+{
+    function: u32
+    given:    TypeId     // Type of the value
+    known:    TypeId     // Type that the owner knows
+}
+
+// Adds to `result` the values that a function takes over in an owner that says less about their end.
 //
-// `Own!{T}.create!{D}` does: the owner only knows `T`, and the end of `D` can write.
-private func hiddenBy(program: *Program, function: u32, quiet: *HashTable!{TypeId, u8})->TypeId
+// `Own!{T}.create!{D}` does: the owner only knows `T`, and the end of `D` can do more.
+private func addStarts(program: *Program, function: u32, result: *Array!{HeldStart})
 {
     let info = deref program.function(function)
     if info.returnType == Native.Invalid or info.bindings == 0
     {
-        return Native.Invalid
+        return
     }
 
     var held: Array!{TypeId}
     addHeld(program, info.returnType, ref held)
     if held.isEmpty()
     {
-        return Native.Invalid
+        return
     }
 
     for i in info.paramCount
@@ -90,16 +104,14 @@ private func hiddenBy(program: *Program, function: u32, quiet: *HashTable!{TypeI
         let type = program.types.plainOf(program.params[info.firstParam + i].type)
         given.add(type)
         addHeld(program, type, ref given)
-        for item in given where program.types.kindOf(item) == .Struct and not endsQuietly(program, item, quiet)
+        for item in given where program.types.kindOf(item) == .Struct
         {
-            for other in held where other != item and startsWith(program, item, other, 0) and endsQuietly(program, other, quiet)
+            for other in held where other != item and startsWith(program, item, other, 0)
             {
-                return item
+                result.add({function, item, other})
             }
         }
     }
-
-    return Native.Invalid
 }
 
 // Adds to `result` the types that the end of an owner says to drop.

@@ -29,7 +29,6 @@ struct ClauseCheck
         ended:    HashTable!{u64, bool}     // Global variables that a public function ends
         items:    Array!{UnsaidEffect}
         namesAll: bool     // The fields that a caller cannot reach have a name too
-        isJudged: bool     // A source of the module is strict: its functions believe what the others say about hidden fields
     }
 }
 
@@ -94,13 +93,6 @@ impl ClauseCheck
         where ends me
     {
         .types.start(.program, ref .signatures.structs)
-        .isJudged = false
-        for ref unit in .program.units where unit.isStrict and unit.isOfModule()
-        {
-            .isJudged = true
-            break
-        }
-
         for index in list where isCalledOutside(.program, ref .program.functions[index])
         {
             .readEnded(index)
@@ -289,7 +281,7 @@ private impl ClauseCheck
             return
         }
 
-        for ref fact in signature.found where not .isHandedOver(info, fact) and
+        for ref fact in signature.found where not .isHandedOver(info, signature, fact) and
                                               not .isKeptWhole(info, signature, fact) and
                                               not .isSaidAround(info, signature, fact) and
                                               (fact.kind != .Result or not .isResultSaid(function, fact))
@@ -379,50 +371,16 @@ private impl ClauseCheck
         return fact.source.root == .Global and (fact.isView or not .ended.contains(symbolKey(.program, fact.source.index)))
     }
 
-    // Returns whether only hidden fields of a parameter can have the views of a place. A place that is not known is one of all its fields.
-    mtd isHiddenPart(info: *const FunctionInfo, place: *const StrictPlace)->bool
-        where ends .types
-    {
-        if place.root != .Param or place.count != 0
-        {
-            return isHiddenPlace(.program, info, place)
-        }
-
-        let types = ref .program.types
-        let item  = .rootOf(.program.params[info.firstParam + place.index].type)
-        if types.kindOf(item) != .Struct
-        {
-            return false
-        }
-
-        let layout = types.structOf(item)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
-        {
-            let field = ref types.fields[i]
-            if field.isPublic and .types.hasView(field.type)
-            {
-                return false
-            }
-        }
-
-        return true
-    }
-
     // Returns whether what a value keeps does not matter, because the function received this value for itself, or only to read it, or because
     // nothing ends the variable of the program that it shows.
-    mtd isHandedOver(info: *const FunctionInfo, fact: *const StrictFact)->bool
+    mtd isHandedOver(info: *const FunctionInfo, signature: *const StrictSignature, fact: *const StrictFact)->bool
     {
         if fact.kind != .Keeps or fact.place.root != .Param or fact.place.index >= info.paramCount
         {
             return false
         }
 
-        if .isOfProgram(fact) or
-           not .isJudged and
-           fact.source.root == .Param and
-           fact.source.index == fact.place.index and
-           .isHiddenPart(info, ref fact.place) and
-           .isHiddenPart(info, ref fact.source)
+        if .isOfProgram(fact) or isMoveKnown(.program, ref .types, info, signature, ref fact.place, ref fact.source)
         {
             return true
         }

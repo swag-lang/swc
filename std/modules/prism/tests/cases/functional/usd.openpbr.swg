@@ -50,6 +50,10 @@ func requireSameLayers(actual, expected: Material)
     Swag.require(isNear(actual.transmission, expected.transmission), name)
     Swag.require(isNear(actual.volume.thickness, expected.volume.thickness), name)
     Swag.require(actual.volume.refractionPlane == expected.volume.refractionPlane, name)
+    Swag.require(isNear(actual.iris.corneaRadius, expected.iris.corneaRadius), name)
+    Swag.require(isNear(actual.iris.corneaCenterZ, expected.iris.corneaCenterZ), name)
+    Swag.require(isNear(actual.iris.apertureRadius, expected.iris.apertureRadius), name)
+    Swag.require(isNear(actual.iris.caustic, expected.iris.caustic), name)
     Swag.require(isNear(actual.volume.attenuationColor, expected.volume.attenuationColor), name)
     Swag.require(actual.volume.attenuationDistance == expected.volume.attenuationDistance or
                  isNear(actual.volume.attenuationDistance, expected.volume.attenuationDistance),
@@ -87,7 +91,8 @@ func requireSameLayers(actual, expected: Material)
     let brushed = Material{name: "Brushed", roughness: 0.4, anisotropy: {0.7, Angle.fromDegrees(25)}}
     let leaf    = Material{name: "Leaf", metallic: 0, diffuseTransmission: {0.4, {0.25, 0.5, 0.1}}}
     let tint    = Material{name: "Tint", metallic: 0, specular: {0.5, {1, 0.5, 0.25}}}
-    let scene   = sceneOf([pane, velvet, amber, tinted, clear, bubble, brushed, leaf, tint])
+    let iris    = Material{name: "Iris", metallic: 0, ior: 1.376, specular: {factor: 0}, iris: {0.37, -0.15, 0.26, 0.48}}
+    let scene   = sceneOf([pane, velvet, amber, tinted, clear, bubble, brushed, leaf, tint, iris])
     for format in [Usd.FileFormat.Text, Usd.FileFormat.Crate, Usd.FileFormat.Package]
     {
         let read = roundTripUsd(scene, format)

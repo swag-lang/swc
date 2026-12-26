@@ -87,10 +87,19 @@ impl Layer
     // The painter and its selected renderer are borrowed until release. Dimensions must be positive.
     mtd begin(painter: *Painter, info: LayerBeginInfo)
         where .painter keeps painter
-        where .renderer keeps painter.rendererItf
         where .contentTarget keeps painter
         where .paintTarget keeps painter
+        where me keeps me
+        where painter keeps painter
+        where .renderer keeps painter
+        where .painter keeps .contentTarget
+        where .painter keeps .paintTarget
+        where .painter keeps .painter
+        where .painter keeps .shadowTarget
+        where painter keeps .contentTarget
         where painter keeps .paintTarget
+        where painter keeps .painter
+        where painter keeps .shadowTarget
         where ends .renderer
         where ends .contentTarget
         where ends .paintTarget
@@ -131,6 +140,7 @@ impl Layer
 
     // Ends the active off-screen recording scope.
     mtd end()
+        where .painter keeps .painter
         where ends .painter
     {
         Swag.assert(.active)
@@ -155,6 +165,10 @@ impl Layer
     //
     // Calling this more than once is harmless.
     mtd resolve()
+        where .contentTarget keeps .renderer
+        where .painter keeps .painter
+        where .painter keeps .paintTarget
+        where .painter keeps .renderer
         where ends .paintTarget
         where ends .painter
         where ends .renderer
@@ -199,6 +213,12 @@ impl Layer
     // `radius` is in target texels; nonpositive values leave the layer
     // unchanged. Repeated calls compose, and the blurred result lasts until release.
     mtd blur(radius: f32)
+        where .contentTarget keeps .renderer
+        where .painter keeps .paintTarget
+        where .painter keeps .renderer
+        where .painter keeps .shadowTarget
+        where .painter keeps .contentTarget
+        where .painter keeps .painter
         where ends .contentTarget
         where ends .paintTarget
         where ends .painter
@@ -265,6 +285,12 @@ impl Layer
     //
     // Recording must have ended. A disabled shadow leaves the layer unchanged.
     mtd buildShadow(info: LayerShadowInfo)
+        where .contentTarget keeps .renderer
+        where .painter keeps .paintTarget
+        where .painter keeps .renderer
+        where .shadowTarget keeps .renderer
+        where .painter keeps .painter
+        where .painter keeps .shadowTarget
         where ends .paintTarget
         where ends .painter
         where ends .renderer
@@ -365,6 +391,13 @@ impl Layer
     //
     // The layer is released afterward when `info.releaseAfterDraw` is true.
     mtd draw(info: LayerDrawInfo)
+        where .contentTarget keeps .renderer
+        where .painter keeps .paintTarget
+        where .painter keeps .renderer
+        where .shadowTarget keeps .renderer
+        where .painter keeps .contentTarget
+        where .painter keeps .painter
+        where .painter keeps .shadowTarget
         where ends .paintTarget
         where ends .painter
         where ends .renderer
@@ -429,6 +462,10 @@ impl Layer
     // Supersampled content is resolved on demand. The texture remains renderer-owned
     // and valid until the layer is released.
     mtd texture()->Texture
+        where .contentTarget keeps .renderer
+        where .painter keeps .paintTarget
+        where .painter keeps .renderer
+        where .painter keeps .painter
         where ends .paintTarget
         where ends .painter
         where ends .renderer
@@ -451,6 +488,9 @@ impl Layer
     // borrowed painter and renderer are cleared.
     // Calling `release` on an empty layer is harmless.
     mtd release()
+        where .painter keeps .contentTarget
+        where .painter keeps .paintTarget
+        where .painter keeps .shadowTarget
         where ends .contentTarget
         where ends .paintTarget
         where ends .painter
@@ -499,6 +539,9 @@ impl Layer
     // This is an alias for [[Pixel.Layer.release]], which preserves command order for an active
     // recording or ended submission and releases targets directly between submitted streams.
     mtd releaseImmediate()
+        where .painter keeps .contentTarget
+        where .painter keeps .paintTarget
+        where .painter keeps .shadowTarget
         where ends .contentTarget
         where ends .paintTarget
         where ends .painter

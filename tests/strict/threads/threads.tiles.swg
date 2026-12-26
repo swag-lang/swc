@@ -102,6 +102,98 @@ func keepsAnotherOne(pixels: [..] u32)
     }
 }
 
+func choosesTheTile(pixels: [..] u32, isFirst: bool)
+{
+    let tiles = Swag.tilesOf(pixels, 16, 4, 4)
+    parallel for |tiles, isFirst| index in tiles.count()
+    {
+        let tile = isFirst ? tiles[0] : tiles[index]
+        fillsTheTile(tile)     // swc-expected-error {{strict_err_shared_write}}
+    }
+}
+
+func givesTheTileItChooses(pixels: [..] u32, isFirst: bool)
+{
+    let tiles = Swag.tilesOf(pixels, 16, 4, 4)
+    parallel for |tiles, isFirst| index in tiles.count()
+    {
+        fillsTheTile(isFirst ? tiles[0] : tiles[index])     // swc-expected-error {{strict_err_shared_write}}
+    }
+}
+
+func writesARowOfTheTileItChooses(pixels: [..] u32, isFirst: bool)
+{
+    let tiles = Swag.tilesOf(pixels, 16, 4, 4)
+    parallel for |tiles, isFirst| index in tiles.count()
+    {
+        let row = (isFirst ? tiles[0] : tiles[index])[0]
+        row[0] = 1     // swc-expected-error {{strict_err_shared_write}}
+    }
+}
+
+func writesATileThroughAPointer(pixels: [..] u32, isFirst: bool)
+{
+    let tiles = Swag.tilesOf(pixels, 16, 4, 4)
+    parallel for |tiles, isFirst| index in tiles.count()
+    {
+        var one = tiles[index]
+        var two = tiles[index]
+        let way = isFirst ? ref one : ref two
+        deref way = tiles[0]
+        fillsTheTile(one)     // swc-expected-error {{strict_err_shared_write}}
+    }
+}
+
+struct RowOfATile
+{
+    row: [..] u32
+}
+
+func fillsTheTile(tile: Swag.Tile!{u32})
+{
+    let row = tile[0]
+    row[0] = 1
+}
+
+func fillsTheRow(part: RowOfATile)
+{
+    let row = part.row
+    row[0] = 1
+}
+
+func givesARowInAStruct(pixels: [..] u32)
+{
+    let tiles = Swag.tilesOf(pixels, 16, 4, 4)
+    parallel for |tiles| tiles.count()
+    {
+        let tile = tiles[0]
+        let part = RowOfATile{tile[1]}
+        fillsTheRow(part)     // swc-expected-error {{strict_err_shared_write}}
+    }
+}
+
+// Right. Both are the tile of the turn.
+func choosesItsOwnTile(pixels: [..] u32, isFirst: bool)
+{
+    let tiles = Swag.tilesOf(pixels, 16, 4, 4)
+    parallel for |tiles, isFirst| index in tiles.count()
+    {
+        let tile = tiles[index]
+        fillsTheTile(isFirst ? tile : tiles[index])
+    }
+}
+
+// Right.
+func givesItsRowInAStruct(pixels: [..] u32)
+{
+    let tiles = Swag.tilesOf(pixels, 16, 4, 4)
+    parallel for |tiles| index in tiles.count()
+    {
+        let tile = tiles[index]
+        fillsTheRow(RowOfATile{tile[1]})
+    }
+}
+
 // Right.
 func writesItsTile(pixels: [..] u32)
 {

@@ -115,3 +115,16 @@ func readsPushed()->s32
     let far  = prev ? prev.prev : null
     return far != null and far.item != null ? 1 : 0
 }
+
+// Strict code of the module calls these functions. Nobody would know what is behind these fields otherwise, and no clause would be missing.
+func asks(node: *Node)
+{
+    pushes(node)
+    skips(node)
+    skipsByNew(node)
+    skipsByEither(node, true)
+    fromOther(node)
+    takesItem(node)
+    pushesTwo(node)
+    pushesBoth(node)
+}

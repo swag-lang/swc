@@ -35,6 +35,7 @@ struct RenderView
         textures:    [..] const ViewTexture    = []     // Sampled targets bound to raster materials in this draw.
         waterBodies: [..] const WaterSurface   = []     // Water surfaces borrowed for this draw in declaration order.
         waterTime:   f64                               // Animation time in seconds, shared by its water bodies and finite at shader precision.
+        wetnessFields: [..] const SurfaceWetnessField = []  // Extra wetness fields borrowed for this draw on the renderer's device.
     }
 }
 

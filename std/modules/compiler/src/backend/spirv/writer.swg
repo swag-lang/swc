@@ -86,6 +86,7 @@ impl SpirvWriter
         .definitions.build(function, ref .graph)
         .liveness.build(function, ref .graph)
         .markDetours()
+        .keepAddresses()
         .needs.build(module, shader, function, ref .definitions)
         .startValues(shader)
 
@@ -122,6 +123,9 @@ impl SpirvWriter
         return result
     }
 }
+
+// Tells whether an instruction gives the address of a variable, which no other value changes.
+private func isFixedAddress(inst: *const IrInst)->bool => inst.op == .SlotAddress or inst.op == .GlobalAddress
 
 // Returns the number of instructions after the header of a module.
 private func countInstructions(words: [..] const u32)->u32
@@ -163,6 +167,30 @@ private impl SpirvWriter
                 isVariable[value] = inst != NoValue and
                                     .function!.code[inst].op != .Const and
                                     not .graph.dominates(.definitions.block[value], node.block)
+            }
+        }
+    }
+
+    // Gives up the variables that always hold one address.
+    //
+    // A pass that copies a block into two ways writes the address of a slot in each of them, for one value that the code after
+    // them reads. A place needs no instruction, so that the last one written stands for all.
+    mtd keepAddresses()
+    {
+        let isVariable = ref .definitions.isVariable
+        let code       = .function!.code.toSlice()
+        for value in isVariable.count where isVariable[value]
+        {
+            let last = .definitions.at[value]
+            isVariable[value] = last == NoValue or not isFixedAddress(ref code[last])
+        }
+
+        for ref inst in code where inst.dst != NoValue and writesValue(inst)
+        {
+            let last = ref code[.definitions.at[inst.dst]]
+            if isFixedAddress(last) and (inst.op != last.op or inst.a != last.a or inst.imm != last.imm)
+            {
+                isVariable[inst.dst] = true
             }
         }
     }

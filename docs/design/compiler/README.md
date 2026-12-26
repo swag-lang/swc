@@ -60,8 +60,8 @@ as they were lowered. An evaluation that passes the last limit in this way gets 
 the decoded code must give the same result.
 
 An evaluation starts with the functions that its code names, without those that only its data leads to, such as the
-methods of an interface. One that calls such a function starts again with it. After a few turns, or when the evaluation
-is long, it gets every function that its data leads to.
+methods of an interface. One that calls such a function starts again with it and with the others of the same table. A
+long one also gets those of every table and type that its code names, then every function that its data leads to.
 
 The interpreter cannot give the system one of its functions, nor run on a thread that the system starts. An
 evaluation that calls a function of a shared library starts again as machine code, with the JIT, under the same
@@ -169,7 +169,7 @@ it, so discuss the contract before the code.
   `#global if` let the compiler find them. Their `#test`, `#main` and `#run` belong to their own program and are left out.
 - The order of the sources of a module follows their names, which should decide nothing. A condition that decides what
   is declared cannot ask `#defined` about a name that a condition of its module declares (`checkDefinedSubject` in
-  `semantic/declaration.swg`).
+  `semantic/conditionalname.swg`).
 - The `#run` of one source run in the order they are written. One cannot change a variable of its module that a `#run`
   of another source uses (`checkSharedRuns` in `semantic/compiletime/buildrun.swg`).
 - `semantic/runtime/globalend.swg` ends the global variables: after the `#drop` functions of a module, one function runs the
@@ -481,11 +481,12 @@ it, so discuss the contract before the code.
 - `latchcopier.swg`, in the backend, writes the end of a turn a second time before a loop with a filter: a turn that stops
   early takes one jump and not two. The vectorizer and the passes that copy the turns of a loop want a single test, so this
   comes after them.
-- `vectorizer.swg` keeps in the frame the numbers from before a loop that find no register, and the operations read them there.
+- `vectorregisters.swg` keeps in the frame the numbers from before a loop that find no register, and the operations read them there.
   Those that save the most reads get the registers that are left.
 - `vectorizer.swg` also takes the loops whose counter or arrays go down, with the vectors in the order of the memory. A load at
   an address that stays the same fills a vector when the loop writes elsewhere. Whether two arrays touch is known from their
-  variables, or tested before the loop: pair by pair, or group by group when there would be too many tests.
+  variables, or tested before the loop: pair by pair, or group by group when there would be too many tests
+  (`vectoroverlaps.swg`).
 - `multipletester.swg` tells whether a number is a multiple of a constant with one product and a comparison, without its
   remainder.
 - `signflipper.swg` replaces a branch between a number and its opposite by an exclusive or, when one bit of an integer tells

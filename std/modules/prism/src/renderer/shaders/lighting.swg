@@ -28,6 +28,9 @@ struct LitSurface
     ambientVisibility: f32       // Of the hemisphere, past the geometry of the screen.
     nearVisibility:    f32       // Of the reflections, past the same geometry.
     specularOcclusion: f32       // Of the reflections, with the occlusion of the material.
+    iris:              F32x4     // Optical parameters. X is zero for an ordinary surface.
+    irisPoint:         F32x3     // Local receiver in corneal radii, relative to the center of the sphere.
+    irisEta:           f32       // Ratio of the index of air to that of the cornea.
 }
 
 // What a light brings to a surface, integrated over its shape for each lobe.
@@ -40,7 +43,7 @@ struct Incidence
     specular:   F32x3     // Of the GGX lobe, without its Fresnel term.
     fresnel:    f32       // Weight of the reflectance at grazing incidence in this term.
     coat:       F32x3     // Of the lobe of the coat, without its Fresnel term.
-    radius:     f32       // Apparent half-width of a light seen by a fiber.
+    radius:     f32       // Apparent angular half-width of the light.
 }
 
 private func reflectAround(v, normal: F32x3)->F32x3 => v - normal * (2 * Swag.vecDot(normal, v))
@@ -103,16 +106,17 @@ impl LitSurface
     mtd const pointIncidence(toLight, illuminance: F32x3, result: *Incidence)->bool
     {
         let isFiber = .key.has(SurfaceKey.Fiber) and .layers.fiberTilt > 0
-        if largestOf(illuminance) <= 0 or (not isFiber and not .key.isLitBehind() and Swag.vecDot(.core.normal, toLight) <= 0)
+        let isIris  = .iris.x > 0
+        if largestOf(illuminance) <= 0 or (not isFiber and not isIris and not .key.isLitBehind() and Swag.vecDot(.core.normal, toLight) <= 0)
         {
             return false
         }
 
         let toward = normalize(toLight)
-        if isFiber
+        if isFiber or isIris
         {
             deref result = {toLight: toLight, toward: toward, intensity: illuminance}
-            return true
+            return not isIris or Swag.vecDot(toLight, toLight) > 0
         }
 
         let half = halfDirection(.view, toward)
@@ -138,7 +142,7 @@ impl LitSurface
             return .pointIncidence(toward, light.intensity, result)
         }
 
-        if .key.has(SurfaceKey.Fiber) and .layers.fiberTilt > 0
+        if .iris.x > 0 or (.key.has(SurfaceKey.Fiber) and .layers.fiberTilt > 0)
         {
             deref result = {toLight: toward, toward: toward, intensity: light.intensity, radius: sine}
             return largestOf(light.intensity) > 0
@@ -190,11 +194,11 @@ impl LitSurface
 
         let toward   = toLight / Swag.max(distance, 1e-6)
         let centered = light.centerIlluminance(toLight) * fade
-        if .key.has(SurfaceKey.Fiber) and .layers.fiberTilt > 0
+        if .iris.x > 0 or (.key.has(SurfaceKey.Fiber) and .layers.fiberTilt > 0)
         {
             let extent = Swag.max(light.axisX.w, light.axisY.w)
             deref result = {toLight: toLight, toward: toward, intensity: centered, radius: extent / Swag.max(distance, extent + 1e-6)}
-            return true
+            return .iris.x <= 0 or distance > 0
         }
 
         // The brushed lobe is integrated as the round one of the same area.
@@ -326,6 +330,80 @@ impl LitSurface
         let single   = (reflected + tint * (transmitted + tint * bounced)) / Swag.max(innerSquare, 0.25)
         let multiple = tint * tint * ((1 - f0) / (Pi * Pi))
         return light.intensity * cosLight * mix(single, multiple, 0.08)
+    }
+
+    // Express the iris point in corneal radii, centered on the sphere.
+    mtd setIris(optics: F32x4, ior: f32, draw: *const DrawConstants)
+    {
+        if optics.x <= 0 or draw.normals[0].w == 0
+        {
+            return
+        }
+
+        let origin = .place - draw.model[3].xyz
+        let local: F32x3 = [Swag.vecDot(draw.normals[0].xyz, origin), Swag.vecDot(draw.normals[1].xyz, origin), Swag.vecDot(draw.normals[2].xyz, origin)]
+        let pupil = local * optics.x - cast(F32x3, [0, 0, optics.y])
+        if Swag.vecDot(pupil, pupil) < 1
+        {
+            .iris = optics
+            .irisPoint = pupil
+            .irisEta = 1 / clamp(ior, 1.0_f32, 2.5_f32)
+        }
+    }
+
+    // Diffuse view factor of the limbal aperture times the share of the hemisphere inside the escape cone.
+    mtd const irisAmbient()->f32
+    {
+        let radius2 = .iris.z * .iris.z
+        let height  = Swag.max(Swag.sqrt(Swag.max(1 - radius2, 0)) - .irisPoint.z, 1e-4)
+        let height2 = height * height
+        let offset  = height2 + Swag.vecDot(.irisPoint.xy, .irisPoint.xy) - radius2
+        let opening = 0.5 - 0.5 * offset / Swag.sqrt(offset * offset + 4 * radius2 * height2)
+        return opening * .irisEta * .irisEta
+    }
+
+    // A lens over the diffuse receiver. The reflection belongs to a separate cornea surface.
+    mtd const shadeIris(light: *const Incidence, draw: *const DrawConstants)->F32x3
+    {
+        let pupil  = .irisPoint
+        let inside = Swag.max(1 - Swag.vecDot(pupil, pupil), 0)
+        let tint   = light.intensity * .core.baseColor / Pi
+        let toward = light.toward
+        let air: F32x3 = [Swag.vecDot(draw.normals[0].xyz, toward), Swag.vecDot(draw.normals[1].xyz, toward), Swag.vecDot(draw.normals[2].xyz, toward)]
+        let outside = normalize(air)
+        let eta     = .irisEta
+        var ray     = outside
+        var axial, path: f32
+        var entry: F32x3
+        // Trace backwards to the cap, then refine the entry with the bent ray.
+        for 2
+        {
+            let along = Swag.vecDot(pupil, ray)
+            path  = Swag.sqrt(along * along + inside) - along
+            entry = pupil + path * ray
+            axial = Swag.vecDot(entry, outside)
+            ray   = -refractVolumeRay(-outside, entry, eta)
+        }
+
+        let spread  = Swag.max(path * light.radius, 0.025)
+        let radius2 = Swag.vecDot(entry.xy, entry.xy)
+        let opening = 1 - smoothstep(.iris.z - spread, .iris.z + spread, Swag.sqrt(radius2))
+        let litCap  = smoothstep(0, Swag.max(light.radius, 0.05), axial) * (entry.z >= 0 ? 1 : 0)
+        let ratio   = (1 - eta) / (1 + eta)
+        let through = (1 - ratio * ratio) * (1 - schlickWeight(clamp(axial, 0.0_f32, 1.0_f32)))
+
+        // Redistribute the axial compression over the cap. The profile has zero area mean.
+        var focus = 1.0_f32
+        if .iris.w > 0
+        {
+            let scale       = Swag.max(1 - (1 - eta) * (1 - pupil.z), 0.8)
+            let compression = 1 / (scale * scale) - 1
+            let profile     = 1 - 2 * clamp(radius2 / (.iris.z * .iris.z), 0.0_f32, 1.0_f32)
+            focus += .iris.w * compression * profile
+        }
+
+        let facing = Swag.max(Swag.vecDot(.core.normal, normalize(turn(draw.model, ray))), 0)
+        return tint * (opening * litCap * through * focus * facing)
     }
 
     // Returns what the layers of the surface send to the viewer of the light of `incidence`. `draw` places the volume behind it.

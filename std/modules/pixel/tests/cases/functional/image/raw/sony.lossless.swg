@@ -80,6 +80,23 @@ using Swag, Core, Core.Errors
 
     requireError(try Raw.loadPreview(name, {maxDecodedBytes: 31}, rasterSide: 1), UnsupportedFormatError)
     requireError(try Raw.decodeSonySensor(fixture.toSlice(), {maxDecodedBytes: 31}), UnsupportedFormatError)
+
+    // Enough tiles for several tasks.
+    const Side = 1024_u32
+    var layout = Raw.SonySensorLayout{width: Side, height: Side, bits: 14}
+    layout.tiles.tileWidth = 4
+    layout.tiles.rows      = 4
+    for (Side / 4) * (Side / 4) { layout.tiles.ranges.add({TileOffset, Tile.count}); }
+    var mosaic: Array!{u16}
+    mosaic.resize(cast(u64, Side) * Side)
+    expect Raw.unpackSonySensor(fixture.toSlice(), ref layout, mosaic.storage())
+    var isExact = true
+    for sample, i in mosaic.toSlice()
+    {
+        isExact = isExact and sample == Samples[(i / Side % 4) * 4 + i % 4]
+    }
+
+    Swag.require(isExact)
     fixture[fixture.count - 1] = 0
     requireError(try Raw.decodeSonySensor(fixture.toSlice(), {}), InvalidFormatError)
 }

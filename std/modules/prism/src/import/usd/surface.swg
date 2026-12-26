@@ -15,6 +15,10 @@ const ThicknessAttribute        = "prism:thickness"              // Thickness of
 const RefractionPlaneAttribute  = "prism:refractionPlane"        // Stops the projected transmission ray at local Z = 0.
 const AttenuationColorAttribute = "prism:attenuationColor"       // Color of the volume alone, when the base color tints it too.
 const AnisotropyAttribute       = "prism:anisotropy"             // Direction and strength of the highlights, as glTF stores them.
+const IrisCorneaRadiusAttribute  = "prism:irisCorneaRadius"
+const IrisCorneaCenterAttribute  = "prism:irisCorneaCenterZ"
+const IrisApertureAttribute      = "prism:irisApertureRadius"
+const IrisCausticAttribute       = "prism:irisCaustic"
 const FiberCuticleAttribute     = "prism:fiberCuticleTilt"       // Inclination in degrees, present for the fiber model.
 const SubsurfaceBaseAttribute   = "prism:subsurfaceUsesBase"     // The diffused light takes the sampled base color.
 

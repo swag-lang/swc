@@ -397,6 +397,22 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
     let preview = expect Raw.loadPreview(fileName)
     Swag.require(preview.image.width == 3 and preview.image.height == 3)
 
+    // Enough tiles for several tasks, with the same padding on the right and bottom.
+    const Side = 1026_u32
+    var large = layout
+    large.rawWidth  = Side
+    large.rawHeight = Side
+    large.blocks.ranges.clear()
+    for ((Side + 3) / 4) * ((Side + 3) / 4) { large.blocks.ranges.add(layout.blocks.ranges[0]); }
+    let samples  = expect Raw.decodeDngLosslessBlocks(bytes, ref large, cast(u64, Side) * Side)
+    var isExact = true
+    for sample, i in samples.toSlice()
+    {
+        isExact = isExact and sample == ExpectedSensor[(i / Side % 4) * 4 + i % Side % 4]
+    }
+
+    Swag.require(isExact)
+
     // At full sensor width the first tile can write directly, while the last needs bottom clipping.
     writeSensorField(bytes, 1, [256, 4, 1, 4], true)
     writeSensorField(bytes, 10, [324, 4, 2, TileOffsets], true)

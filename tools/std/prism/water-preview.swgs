@@ -96,6 +96,7 @@ struct FixtureSimulation
 {
     grid:       ShallowWaterDesc
     bathymetry: Array!{String}
+    wettable:   Array!{String}
     bounded:    bool
     warmup:     f64 = 10
     impulse:    WaterImpulse
@@ -235,7 +236,20 @@ func readWaterFixture(fixture: string)->*WaterFixture fail
 
 func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, frames: u32) fail
 {
-    var scene    = try Scene.load(fixture)
+    let setup = try readWaterFixture(fixture)
+    defer Memory.delete(setup)
+    var scene = try Scene.load(fixture)
+    if frames > 0 and setup.prismShallows.grid.dryingTime > 0
+    {
+        for ref material in scene.materials
+        {
+            for ref name in setup.prismShallows.wettable where material.name == name
+            {
+                material.wetnessResponse = 1
+            }
+        }
+    }
+
     var renderer = try Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
                                              preparePipelines: false, deferMaterialPipelines: false})
     try renderer.upload(ref scene)
@@ -259,8 +273,6 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
     settings.bloom.intensity            = 0.018
     settings.gpuOcclusion               = false
 
-    let setup = try readWaterFixture(fixture)
-    defer Memory.delete(setup)
     var water = [setup.prismWater.ocean, setup.prismWater.river]
     water[0].geometry = .Ocean
     let sunlight = world.addLight({kind: .Directional}, Matrix4x4.createIdentity())

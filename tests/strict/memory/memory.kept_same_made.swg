@@ -130,3 +130,11 @@ func readsOtherTimer(app: *App)->u64
     let timer = win.other
     return timer ? timer.count : 0
 }
+
+// Strict code of the module calls these functions. Nobody would know what is behind these fields otherwise, and no clause would be missing.
+func asks(ways: *Ways, win: *Win)
+{
+    wrapsUnsaid(ways)
+    takesOther(win)
+    takesUnsaid(win)
+}

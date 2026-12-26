@@ -370,13 +370,14 @@ impl Decoder
         }
     }
 
-    mtd decodeGrayPixels(buf: [*] u8, firstLine: s32 = 0, lineCount: s32 = 0) fail
+    // Decodes the next lines to the rows of `buf`, from the last one: `lineCount` of them, or all those of the image when it is zero.
+    mtd decodeGrayPixels(buf: [*] u8, lineCount: s32 = 0) fail
         where ends .metadata
     {
         let stride      = cast(u64, .imageSizeX)
         let lines       = lineCount ? lineCount : .imageSizeY
         let direct      = .destBytesPerScanLine == .realDestBytesPerScanLine
-        var destination = buf + cast(u64, .imageSizeY - 1 - firstLine) * stride
+        var destination = buf + cast(u64, lines - 1) * stride
         for lines
         {
             let source = try .decodeScanLine!{false}(direct ? destination : null)
@@ -389,12 +390,13 @@ impl Decoder
         }
     }
 
-    mtd decodePixels!{Rgb: bool}(buf: [*] u8, firstLine: s32 = 0, lineCount: s32 = 0) fail
+    // Decodes the next lines as [[decodeGrayPixels]] does, with three or four bytes for each pixel.
+    mtd decodePixels!{Rgb: bool}(buf: [*] u8, lineCount: s32 = 0) fail
         where ends .metadata
     {
         let stride      = cast(u64, .imageSizeX) * (.hasCmykColorKey ? 4_u64 : 3_u64)
         let lines       = lineCount ? lineCount : .imageSizeY
-        var destination = buf + cast(u64, .imageSizeY - 1 - firstLine) * stride
+        var destination = buf + cast(u64, lines - 1) * stride
         if .compsInFrame == 1
         {
             for lines

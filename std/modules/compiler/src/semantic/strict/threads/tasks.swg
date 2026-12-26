@@ -108,6 +108,7 @@ impl TaskChecker
         .origins.read(function.code, function.info, function.effects.testCalls())
         .readLoans(function.effects, function.signatures)
         .walk()
+        .requireReadOnly()
         if function.effects.isTurn(function.index)
         {
             .turns.check(function, ref .loans, findings)
@@ -141,7 +142,7 @@ impl TaskChecker
                 {
                     let inst  = function.code.code.opIndexPtr(j)
                     let isEnd = function.effects.callOf(function.program.owners[inst.a]) == .Join and
-                                loan.group.isSame(.origins.places.placeOf(.origins.places.argumentOf(inst, 0)))
+                                loan.group.isSame(.origins.places.placeOf(receiverOf(function.program, ref .origins.places, inst)))
                     isLive = loan.at == j or isLive and not isEnd
                 }
 
@@ -226,6 +227,35 @@ private impl TaskChecker
         addFinding(unwrap .findings, function, id, positionShown(function, at, function.code.code[at].position), args)
     }
 
+    // Checks the closures given to a source that is not strict and that says `lends` of them, as `Wavefront.run` of `core`.
+    //
+    // Several tasks can run them at the same time, and no clause says it yet. A strict function cannot do it. So such a closure
+    // writes nothing that it captured, unless somebody read the call.
+    mtd requireReadOnly()
+    {
+        let function = unwrap .function
+        let program  = function.program
+        for ref inst, i in function.code.code where inst.op == .Call
+        {
+            let callee = program.owners[inst.a]
+            let info   = ref program.functions[callee]
+            for ref lend in function.effects.lendsOf(callee) where not program.units[info.unit].isStrict
+            {
+                if not isClosureParam(program, program.params[info.firstParam + lend.param].type)
+                {
+                    continue
+                }
+
+                let place = .origins.places.placeOf(.origins.places.argumentOf(inst, argumentOf(program, info, lend.param)))
+                let body  = function.effects.closureAt(program, ref .origins.places, place)
+                if body == NoValue or function.effects.canWriteAt(body, 0, Swag.U64.Max)
+                {
+                    .report(.StrictErrUntrustedOperation, cast(u32, i), {"func", nameOfCallee(program, callee)})
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------
     // Loans
 
@@ -291,7 +321,9 @@ private impl TaskChecker
         for i in code.captureCount
         {
             let capture = ref program.closureCaptures[code.firstCapture + i]
-            let isView  = function.signatures.isView(program, capture.type)
+            let isShown = function.signatures.isView(program, capture.type)
+            let held    = isShown ? HeldViews{} : viewsHeld(program, function.signatures, capture.type)
+            let isView  = isShown or held.isAny
             if not capture.isAddress and not isView
             {
                 continue
@@ -300,6 +332,7 @@ private impl TaskChecker
             // The captured values follow the address of the code.
             var sent = SentValue{type: capture.type, name: capture.name, size: Swag.U64.Max}
             describe(program, effects, ref sent, capture)
+            sent.isWrite = sent.isWrite and (isShown or capture.isAddress or held.canWrite)
 
             // The type of what a loop captures says too much: its body tells the truth.
             sent.position = effects.writeOf(body, capture.offset, capture.isAddress ? #sizeof(u64) : program.types.sizeOf(capture.type))
@@ -310,6 +343,7 @@ private impl TaskChecker
                            sent.position != NoValue
             sent.isWrite = isBehind or sent.isWrite and (not isLoop or sent.position != NoValue)
             sent.isKnown = true
+            sent.isShown = not capture.isAddress and TypeTable.isAggregate(program.types.storageKind(capture.type))
             let offset = place.offset + #sizeof(u64) + capture.offset
             let write  = place.root != .Slot ? NoValue : .origins.writeBefore(at, place.index, offset)
             .found.clear()
@@ -334,11 +368,6 @@ private impl TaskChecker
 
             let first = .loans.count
             .addLoans(at, i, group, isLoop, ref sent)
-            for ref loan in .loans.toSlice()[first until .loans.count] where loan.lane != 0
-            {
-                loan.isRenewed = .isRenewed(at, write, offset, loan.lane - 1)
-            }
-
             if capture.isAddress and isView and not sent.isShared
             {
                 // What the variable shows goes with it, and can be written when the variable is only read.
@@ -352,7 +381,8 @@ private impl TaskChecker
                     .origins.findContent(program, function.signatures, sent.value, 0, program.types.sizeOf(capture.type), ref .found, end)
                 }
 
-                sent.isWrite  = canWrite(program, capture.type) and (not isLoop or sent.position != NoValue)
+                sent.isWrite  = canWrite(program, capture.type) and (isShown or held.canWrite) and (not isLoop or sent.position != NoValue)
+                sent.isShown  = TypeTable.isAggregate(program.types.storageKind(capture.type))
                 sent.isShared = false
                 sent.size     = Swag.U64.Max
                 sent.value    = NoValue
@@ -371,6 +401,12 @@ private impl TaskChecker
                 sent.value    = NoValue
                 .addLoans(at, i, group, isLoop, ref sent)
             }
+
+            // What the captured value shows comes from the same call.
+            for ref loan in .loans.toSlice()[first until .loans.count] where loan.lane != 0
+            {
+                loan.isRenewed = .isRenewed(at, write, offset, loan.lane - 1)
+            }
         }
     }
 
@@ -388,7 +424,7 @@ private impl TaskChecker
         var ends: Array!{u32}
         for ref inst, i in function.code.code where inst.op == .Call and
                                                     function.effects.callOf(function.program.owners[inst.a]) == .Join and
-                                                    .origins.places.placeOf(.origins.places.argumentOf(inst, 0)).isSame(group)
+                                                    .origins.places.placeOf(receiverOf(function.program, ref .origins.places, inst)).isSame(group)
         {
             ends.add(cast(u32, i))
         }
@@ -847,6 +883,12 @@ private impl TaskChecker
         {
             for ref origin in .others.toSlice()[first until .others.count] where meets(loan, origin, offset, size)
             {
+                // Two values of the same type take their first bytes from one constant.
+                if .isConstant(loan)
+                {
+                    break
+                }
+
                 .reportOnce(.StrictErrLentStorage, at, loan)
                 return
             }
@@ -905,7 +947,7 @@ private impl TaskChecker
         let call     = effects.callOf(callee)
         if call == .Join
         {
-            let group = .origins.places.placeOf(.origins.places.argumentOf(inst, 0))
+            let group = .origins.places.placeOf(receiverOf(program, ref .origins.places, inst))
             for ref loan, i in .loans where loan.group.isSame(group)
             {
                 .live[i] = false
@@ -992,7 +1034,7 @@ private impl TaskChecker
             }
 
             // The lanes that tasks have are apart from what the next call gives.
-            if i == 0 and isMethodOf(program, info, "Lanes")
+            if i == 0 and isLaneMethod(program, info)
             {
                 .accessLanes(at, .origins.places.argumentOf(inst, first))
                 continue
@@ -1072,7 +1114,7 @@ private func meets(loan: *const Loan, origin: *const ThreadOrigin, offset, size:
         return false
     }
 
-    // Each call of `Swag.Lanes.take` gives another lane.
+    // Each `take` of a splitter gives another lane.
     if loan.lane != 0 and
        origin.lane != 0 and
        loan.lanes == origin.lanes and
@@ -1109,6 +1151,60 @@ private func describe(program: *const Program, effects: *const ThreadEffects, se
         sent.hasOwner = effects.hasOwner(program, element)
         sent.size     = program.types.kindOf(capture.type) == .Pointer ? program.types.sizeOf(element) : Swag.U64.Max
     }
+}
+
+// Tells what the things that a value owns show, as the elements of a list.
+private struct HeldViews
+{
+    isAny:    bool     // Something that the value does not own
+    canWrite: bool     // It can be written from there
+}
+
+// Returns what the things that a value of a type owns show.
+private func viewsHeld(program: *const Program, signatures: *const StrictSignatures, type: TypeId)->HeldViews
+{
+    var result:  HeldViews
+    var seen:    HashSet!{u32}
+    var waiting: Array!{TypeId}
+    waiting.add(type)
+    while not waiting.isEmpty()
+    {
+        let item   = program.types.plainOf(waiting.popBack())
+        let record = ref program.types.records[item]
+        if record.kind == .Array
+        {
+            waiting.add(record.element)
+            continue
+        }
+
+        if record.kind != .Struct and record.kind != .Record or seen.contains(program.types.structIndex(item))
+        {
+            continue
+        }
+
+        discard seen.add(program.types.structIndex(item))
+
+        // What the fields borrow is known: an address without a mark is the one of something that the struct owns.
+        let layout = ref program.types.structs[program.types.structIndex(item)]
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            let field = ref program.types.records[program.types.plainOf(program.types.fields[i].type)]
+            let use   = signatures.structs.useOf(i)
+            if field.kind == .Struct or field.kind == .Record or field.kind == .Array
+            {
+                waiting.add(program.types.fields[i].type)
+            }
+            else if (field.kind == .Pointer or field.kind == .BlockPointer) and (use == .None or use == .Owned)
+            {
+                let isView = signatures.isView(program, field.element)
+                result.isAny    = result.isAny or isView
+                result.canWrite = result.canWrite or isView and writesBelow(program, field.element, 0)
+                waiting.add(field.element)
+            }
+        }
+    }
+
+    return result
 }
 
 // Returns whether what a value shows can show something else in turn. A closure and an interface can hold anything.

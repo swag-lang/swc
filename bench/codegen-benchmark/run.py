@@ -31,7 +31,8 @@ KERNELS = ['nbody', 'matmul', 'matmulT', 'matmulS', 'sieve', 'collatz', 'mandel'
            'crc', 'median', 'btree', 'csv',
            'fannkuch', 'trie', 'hull', 'suffix',
            'filter', 'poker', 'coder', 'wrap',
-           'reversi', 'cloth', 'resize', 'skin']
+           'reversi', 'cloth', 'resize', 'skin',
+           'chacha', 'varint', 'sparse', 'merge', 'label', 'digits', 'yuv']
 # tag -> (source language, command prefix)
 TOOLS = {
     'gcc-O2': ('c', ['gcc', '-O2']),

@@ -439,6 +439,13 @@ mounting is safe. Keep the pack file available until the renderer releases the c
 A pack can also store its placement lists as [[Prism.WorldPack.Cell]] values. Load just the
 wanted list with [[Prism.WorldPack.loadCell]] on a loading thread. Pass the mount's first mesh
 index and hand the returned list to [[Prism.WorldStreaming.prefetchCell]] on the render thread.
+For movement through a pack, open a [[Prism.WorldPackCellReader]] with the pack and mount's first
+mesh. Queue the visible and lookahead cells with priorities, pump completions between frames,
+and take the placements to prefetch. Cancel requests that leave the lookahead window. The
+reader shares the same file source across cells and validates placements on its decode workers.
+Keep the pack and reader in place while the reads are active. A proxy and its detailed geometry
+can be registered at the same coordinate under distinct cell IDs and switched when ready with
+[[Prism.WorldStreaming.trySetDetail]].
 Use [[Prism.Scatter.cellPlacements]] to cook those lists from surface triangles. Multiple lists
 can reference the same catalog mesh, texture or hierarchical proxy. When mesh cooking is enabled,
 Prism can cook eligible dense catalog primitives into paged geometry from their packed GLB ranges.

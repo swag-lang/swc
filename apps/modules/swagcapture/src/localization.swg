@@ -828,10 +828,10 @@ func registerAppStrings(bundle: *Core.Resources.Bundle)
 // team reads. Two sites that genuinely say the same English word share one field instead.
 private func checkPropertyKeysAreDistinct()
 {
-    var keys: AppStrings
+    var keys:  AppStrings
     let type = assume cast(*const Swag.TypeInfoStruct, #typeof(AppStrings))
     let data = cast([*] const u8, ref keys)
-
+    var names: HashTable!{string, string}
     for field in unwrap type.fields
     {
         let name = field.name() orelse ""
@@ -841,25 +841,12 @@ private func checkPropertyKeysAreDistinct()
         }
 
         let value = deref cast(*const string, data + field.offset)
-        for other in type.fields
+        if let other = names.tryFind(value)
         {
-            if other.offset >= field.offset
-            {
-                break
-            }
-
-            if not Utf8.startsWith(other.name() orelse "", PropertyKeyPrefix)
-            {
-                continue
-            }
-
-            if deref cast(*const string, data + other.offset) != value
-            {
-                continue
-            }
-
-            let clash = Format.toString("property key [[%]] is declared by both [[%]] and [[%]]", value, other.name() orelse "", name)
+            let clash = Format.toString("property key [[%]] is declared by both [[%]] and [[%]]", value, other.value, name)
             Swag.assert(false, clash)
         }
+
+        names.add(value, name)
     }
 }

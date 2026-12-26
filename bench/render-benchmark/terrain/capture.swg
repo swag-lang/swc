@@ -292,10 +292,20 @@ func run(args: [..] const string) fail
 
     let cache    = Path.combine(output, "cache")
     let language = languageName == "glsl" ? ShaderLanguage.Glsl : ShaderLanguage.Swag
-    let cpu      = try CpuDevice.open({cacheDirectory: cache, shaderLanguage: language})
+    let mode     = args.count == 1 ? "both" : args[1]
+    if mode == "flight" and Env.variable("SWAG_PRISM_TERRAIN_VULKAN") == "1"
+    {
+        let vulkan = try VulkanDevice.open({cacheDirectory: cache, shaderLanguage: language, shaderFallbacks: false,
+                                           validation: Env.variable("SWAG_PRISM_VALIDATION") == "1"})
+        defer VulkanDevice.close(vulkan)
+        let frames = args.count == 5 ? try StrConv.toU32(args[4]) : 96_u32
+        try captureFlight(vulkan, output, width, frames)
+        return
+    }
+
+    let cpu = try CpuDevice.open({cacheDirectory: cache, shaderLanguage: language})
     defer CpuDevice.close(cpu)
     let gpu: IDevice = cpu
-    let mode         = args.count == 1 ? "both" : args[1]
     if mode == "flight"
     {
         let frames = args.count == 5 ? try StrConv.toU32(args[4]) : 96_u32

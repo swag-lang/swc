@@ -82,11 +82,12 @@ func placeTail!{IsMasked: bool}(given: VisibilityTailPush)->VisibilityTailVertex
         result.texCoord = corner.texCoord
     }
 
-    let record = ref bufferAt!{DrawConstants}(push.drawTable)[entry.instance]
+    let record = bufferAt!{DrawConstants}(push.drawTable)[entry.instance]
     let frame  = frameAt(push.frame)
+    let wind   = frame.wind
     #[Swag.StrictFloat]
     {
-        let bend  = windBend(frame.wind, record.wind, record.model, corner.position)
+        let bend  = windBend(wind, record.wind, record.model, corner.position)
         let world = strictPlace(record.model, corner.position + bend.offset)
         result.position = strictTransform(frame.viewProjection, world)
     }

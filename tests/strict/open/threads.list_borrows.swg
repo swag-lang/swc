@@ -3,7 +3,7 @@
 using Core
 
 // Wrong code that is accepted: a list owns its elements, and these are slices that borrow. Two tasks can write one slice, one through the list
-// and one through the slice.
+// and one through the slice. The list of `tests/strict/support` does not say that `add` keeps its value: `threads.list_views.swg` has one that does.
 
 func firstOf(parts: *Array!{[..] u32})
 {

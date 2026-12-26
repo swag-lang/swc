@@ -74,8 +74,8 @@ impl VisibilityRasterFrame
 // its first list holds, those of an instance or cluster together. The pass that empties the buffer
 // counts the chunks of the instances and clusters the lists hold and writes the arguments of two
 // indirect dispatches of one group per chunk, one for the opaque buckets and one for the masked
-// ones, which follow the dispatches of the CPU draws. A frame takes the chunks of buckets up to
-// `MaxBucketTriangles` triangles, the room of their tail; the other buckets keep the hardware.
+// ones, which follow the dispatches of the CPU draws. A frame admits software draws and buckets
+// while their combined hardware tail fits. Other draws use conventional hardware rasterization.
 // The triangles of the buckets that join the tail are named by their identifiers ([[VisibilityPass]]).
 //
 // With occlusion in the forward path, the second lists are rasterized the same way, after the
@@ -106,7 +106,6 @@ struct VisibilityRaster
     tailCapacity:       u64                    // Triangles of the chunks of `work` and of the first lists of the buckets.
     secondTailCapacity: u64                    // Triangles of the second lists of the buckets.
     bucketChunkCount:   u64                    // Chunks of the buckets.
-    bucketTail:         u64                    // Triangles of the tails of the buckets.
     bucketChunk:        u32                    // First chunk of the buckets, after those of the CPU draws.
     buckets:            u32                    // Bucket records of the frame.
     meshTails:          Array!{u32}            // For each bucket of the frame, its list in the mesh tail plus one, zero for none ([[VisibilityDraw.meshTail]]).
@@ -116,6 +115,8 @@ struct VisibilityRaster
     tails:              [2] PipelineHandle     // The hardware tail of the opaque triangles, then of the masked ones.
     depth:              PipelineHandle         // The depth of the buffer into the scene color.
     counting:           bool                   // Whether the frames count what they rasterize into `counters`.
+    countedFrame:       bool                   // Whether the current frame recorded a counter buffer.
+    countedMaterial:    u32 = NoMaterial       // Material record to measure, or all records.
     counters:           BufferHandle           // The counters of the last frame, in memory the CPU reads.
     counterEntry:       Descriptor
 }
@@ -138,6 +139,17 @@ struct VisibilityRasterCounters
 {
     opaque: VisibilityRasterBin
     masked: VisibilityRasterBin
+}
+
+// Coverage counters for the software visibility rasterizer.
+public struct VisibilityRasterStats
+{
+    public
+    {
+        computeTriangles: u64     // Triangles rasterized in compute.
+        computeSamples:   u64     // Pixel samples covered by those triangles, including overdraw.
+        hardwareTail:     u64     // Triangles sent to the indexed hardware fallback by the compute pass.
+    }
 }
 
 // The passes of the software rasterization of a view, which its recorders read.
@@ -167,8 +179,8 @@ impl VisibilityRaster
     // Groups of one row of a dispatch, below the 65,535 every device takes.
     const RowGroups = Shading.RasterRowGroups
 
-    // Triangles the chunks of the buckets of a frame hold at most, which bounds their tail.
-    const MaxBucketTriangles = 1_u64 << 22
+    // Bounds the hardware tail across CPU draws and both phases of the GPU buckets.
+    const MaxTailTriangles = 1_u64 << 22
 
     // Words of a list of the mesh tail before its clusters: the arguments of its task draw, then
     // the count of its clusters (`shaders/visibilitydraws.glsl`).
@@ -241,7 +253,6 @@ impl VisibilityRaster
         .tailCapacity       = 0
         .secondTailCapacity = 0
         .bucketChunkCount   = 0
-        .bucketTail         = 0
         .bucketChunk        = 0
         .buckets            = 0
         .meshTailWords      = 0
@@ -261,17 +272,15 @@ impl VisibilityRaster
         let first      = .chunkWords.count + .bucketChunkCount
         if not count or
            first + count > MaxChunks or
-           .bucketTriangles() + tail * (second ? 2 : 1) > MaxBucketTriangles
+           not .fitsTail(tail * (second ? 2 : 1))
         {
             return Swag.U32.Max
         }
 
         .bucketChunkCount += count
-        .bucketTail       += tail
         .tailCapacity     += tail
         if second
         {
-            .bucketTail         += tail
             .secondTailCapacity += tail
         }
 
@@ -287,8 +296,7 @@ impl VisibilityRaster
         return result
     }
 
-    // Returns the triangles the tails of the buckets hold so far.
-    mtd const bucketTriangles()->u64 => .bucketTail
+    mtd const fitsTail(triangles: u64)->bool => .tailCapacity + .secondTailCapacity + triangles <= MaxTailTriangles
 
     // Returns the chunk after those of the CPU draws and the buckets laid out so far.
     mtd const nextChunk()->u32 => cast(u32, .chunkWords.count + .bucketChunkCount)
@@ -581,28 +589,29 @@ impl VisibilityRaster
     }
 
     // Makes the frames count what they rasterize, or stop counting.
-    mtd setCounting(device: IDevice, counting: bool) fail
+    mtd setCounting(device: IDevice, counting: bool, material: u32 = NoMaterial) fail
     {
-        .counting = counting
         if not counting
         {
+            .counting = false
             .releaseCounters(device)
             return
         }
 
-        if .counters.isValid()
+        if not .counters.isValid()
         {
-            return
+            let bytes = cast(u64, #sizeof(VisibilityRasterCounters))
+            .counters     = try device.createBuffer({size: bytes, usage: .Storage, memory: .Readback}, [])
+            .counterEntry = catch device.createBufferDescriptor(.counters, 0, 0) orelse Descriptor{}
+            if not .counterEntry.isValid()
+            {
+                .releaseCounters(device)
+                fail Swag.SystemError{"the device cannot describe the counters of the software rasterization"}
+            }
         }
 
-        let bytes = cast(u64, #sizeof(VisibilityRasterCounters))
-        .counters     = try device.createBuffer({size: bytes, usage: .Storage, memory: .Readback}, [])
-        .counterEntry = catch device.createBufferDescriptor(.counters, 0, 0) orelse Descriptor{}
-        if not .counterEntry.isValid()
-        {
-            .releaseCounters(device)
-            fail Swag.SystemError{"the device cannot describe the counters of the software rasterization"}
-        }
+        .counting = true
+        .countedMaterial = material
     }
 
     // Releases the counters.
@@ -616,6 +625,56 @@ impl VisibilityRaster
 
         .counters     = {}
         .counterEntry = {}
+    }
+}
+
+public impl Renderer
+{
+    // Enables coverage counters for the primary view's software visibility rasterizer.
+    //
+    // Pass an uploaded material index to count its draws, or `NoMaterial` to count all draws.
+    // Configure the counters between frames. Call before rendering the frame to measure.
+    mtd setVisibilityRasterCounting(enabled: bool, material: u32 = NoMaterial) fail
+    {
+        if enabled and material != NoMaterial and material >= .materials.count
+        {
+            fail Errors.BadParameterError{"visibility raster counting needs an uploaded material index"}
+        }
+
+        .finishFrames()
+        if not enabled and .visibilityRaster.counting
+        {
+            try .frames.waitIdle(.device)
+        }
+
+        try .visibilityRaster.setCounting(.device, enabled, material)
+        .visibilityRaster.countedFrame = false
+    }
+
+    // Reads the last primary frame's software raster counters, waiting for its GPU work.
+    //
+    // Returns zero until a frame counts after configuration, or when the frame uses conventional rasterization.
+    // Use this for diagnostics between frames. The counters exclude draws the compute pass
+    // never considered and clusters sent directly to the hardware mesh stages.
+    mtd visibilityRasterStats()->VisibilityRasterStats fail
+    {
+        .finishFrames()
+        if not .visibilityRaster.countedFrame
+        {
+            return {}
+        }
+
+        try .frames.waitIdle(.device)
+        let counts = try .visibilityRaster.readCounters(.device)
+        var result: VisibilityRasterStats
+        for bin in [counts.opaque, counts.masked]
+        {
+            result.computeTriangles += bin.computeTriangles
+            result.computeSamples   += bin.computePixels
+            result.hardwareTail     += cast(u64, bin.clippedTriangles) + bin.clusterTriangles + bin.wideTriangles
+        }
+
+        return result
     }
 }
 
@@ -908,7 +967,8 @@ impl Renderer
                             buckets: raster.buckets,
                             tailCapacity: cast(u32, raster.tailCapacity),
                             materialTable: me.materialBuffers[me.drawTableSlot].descriptor.index,
-                            counters: raster.counting ? raster.counterEntry.index : 0}
+                            counters: raster.counting ? raster.counterEntry.index : 0,
+                            countedMaterial: raster.countedMaterial}
         }
 
         let pass = graph.addPass("visibility raster", .Compute)
@@ -918,6 +978,7 @@ impl Renderer
         graph.write(pass, result.tail)
         graph.write(pass, result.dispatch)
         recorders.add(ref passes.raster)
+        raster.countedFrame = passes.raster.counters.isValid()
         return result
     }
 

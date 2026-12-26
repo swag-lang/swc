@@ -38,14 +38,26 @@ impl Decoder
     {
         let current = try .decodePacket(source, width, height, true)
         let planes  = ref .prediction.pictures[current]
-        return {
-            luma: planes.y.toSlice().buffer,
-            chromaB: planes.cb.toSlice().buffer,
-            chromaR: planes.cr.toSlice().buffer,
-            lumaStride: cast(u64, .state.yStride),
-            chromaStride: cast(u64, .state.cStride),
-            width,
-            height}
+
+        // Take the rows of the visible picture, so that each plane has the size that the view says.
+        let lumaStride   = cast(u64, .state.yStride)
+        let chromaStride = cast(u64, .state.cStride)
+        let chromaRows   = chromaStride * ((cast(u64, height) + 1) / 2)
+        let luma         = planes.y.toSlice()[0 until lumaStride * cast(u64, height)]
+        let chromaB      = planes.cb.toSlice()[0 until chromaRows]
+        let chromaR      = planes.cr.toSlice()[0 until chromaRows]
+        Swag.require(lumaStride >= cast(u64, width) and chromaStride >= (cast(u64, width) + 1) / 2)
+        #[Swag.Trusted("The slices hold every row of the height, and each stride has room for the width")]
+        {
+            return {
+                luma: luma.buffer,
+                chromaB: chromaB.buffer,
+                chromaR: chromaR.buffer,
+                lumaStride,
+                chromaStride,
+                width,
+                height}
+        }
     }
 
     // Decodes one VP8 packet in order and updates the decoder's references.

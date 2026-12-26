@@ -1049,7 +1049,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: compare the type of `values[0]` with the one of `one` in `testDynamic` of `semantic/failure.swg`.
 - Done when: the three forms agree, and a test holds them.
 
-### std.compiler.125 — Let the borrow check judge what a call does, not how its body is cut
+### std.compiler.126 — Let the borrow check judge what a call does, not how its body is cut
 
 - Tags: #bug #safety #compiler
 - Evidence: the ordinary borrow check (`sanity_err_borrow_*`) misses a case with the shape of `Array.grow` on master, which calls `reserve`,

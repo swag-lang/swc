@@ -1,6 +1,7 @@
 //! Writes named OpenEXR channels of any sample format, in one or several parts.
 //
 #global namespace Exr
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math
 
@@ -32,42 +33,39 @@ private struct PartJob
 {
     source:    PartSource
     order:     Array!{u64}     // Channels sorted by name, as the file lists them.
-    sources:   Array!{[*] const u8}     // Samples of each plane.
+    sources:   Array!{[..] const u8}     // Samples of each plane.
     planes:    Array!{ChunkPlane}
     blocks:    Array!{CompressedBlock}
     rowBytes:  u64
     height:    u64
     blockRows: u64
+    channels:  Array!{Channel}     // Names borrow from the caller.
     dwa:       DwaPlan
 }
 
 private impl PartJob
 {
-    // Compresses the blocks from `first` on, one for each element of `blocks`.
-    mtd const compress(blocks: [..] CompressedBlock, first: u64)
+    // Gathers the rows of a block and compresses them.
+    mtd const compress(block: u64, scratch: *CompressScratch)->Array!{u8} fail
+        where result from nothing
+        where ends scratch
     {
-        var scratch: CompressScratch
-        for ref target, index in blocks
+        let firstRow = block * .blockRows
+        let rows     = Math.min(.blockRows, .height - firstRow)
+        var bytes: Array!{u8}
+        bytes.resizeUninitialized(rows * .rowBytes)
+        for ref plane, index in .planes
         {
-            let block    = first + index
-            let firstRow = block * .blockRows
-            let rows     = Math.min(.blockRows, .height - firstRow)
-            scratch.block.resizeUninitialized(rows * .rowBytes)
-            for ref plane, index in .planes
+            let count  = plane.width * plane.sampleBytes
+            let source = .sources[index][firstRow * count until (firstRow + rows) * count]
+            for row in rows
             {
-                let bytes = plane.width * plane.sampleBytes
-                for row in rows
-                {
-                    Memory.copy(scratch.block.storage() + row * .rowBytes + plane.offset, .sources[index] + (firstRow + row) * bytes, bytes)
-                }
+                let start = row * .rowBytes + plane.offset
+                Slice.copy(bytes.toSlice()[start until start + count], source[row * count until (row + 1) * count])
             }
-
-            catch
-            {
-                let packed = try compressBlock(ref scratch, .planes.toSlice(), rows, .source.options, ref .dwa)
-                target.bytes.add(packed)
-            } into target.error
         }
+
+        return try compressBlock(bytes.toSlice(), .planes.toSlice(), rows, .source.options, .channels.toSlice(), ref .dwa, scratch)
     }
 }
 
@@ -131,8 +129,8 @@ private func preparePart(part: *const PartSource)->PartJob fail
             fail BadParameterError{"OpenEXR channel does not match its data window"}
         }
 
-        job.dwa.channels.add({name: channel.name, pixelType: pixelType})
-        job.sources.add(channel.bytes.buffer)
+        job.channels.add({name: channel.name, pixelType: pixelType})
+        job.sources.add(channel.bytes)
         job.planes.add({pixelType: pixelType, ySampling: 1, sampleBytes: sampleBytes, width: width, rows: 0, firstRow: 0, offset: job.rowBytes, stride: 0})
         job.rowBytes += width * sampleBytes
     }
@@ -169,21 +167,21 @@ private func writeWindow(result: *ConcatBuffer, name: string, window: Window)
     writeAttribute(result, name, "box2i", unwrap box.toSlice())
 }
 
-private func writePartHeader(result: *ConcatBuffer, job: *const PartJob, multipart: bool)
+private func writePartHeader(result: *ConcatBuffer, name: string, channels: [..] const Channel, windows: Windows, compression: Compression, blocks: u64, multipart: bool)
+    where ends result
 {
-    var channels: ConcatBuffer
-    let part = ref job.source
-    for channel, index in job.order
+    var list: ConcatBuffer
+    for ref channel in channels
     {
-        channelEntry(ref channels, part.channels[channel].name, job.planes[index].pixelType)
+        channelEntry(ref list, channel.name, channel.pixelType)
     }
 
-    channels.addNative(0_u8)
-    writeAttribute(result, "channels", "chlist", unwrap channels.toSlice())
-    let method: [1] u8 = [cast(u8, part.options.compression)]
+    list.addNative(0_u8)
+    writeAttribute(result, "channels", "chlist", unwrap list.toSlice())
+    let method: [1] u8 = [cast(u8, compression)]
     writeAttribute(result, "compression", "compression", method)
-    writeWindow(result, "dataWindow", part.windows.data)
-    writeWindow(result, "displayWindow", part.windows.display)
+    writeWindow(result, "dataWindow", windows.data)
+    writeWindow(result, "displayWindow", windows.display)
     const IncreasingY: [1] u8 = [0]
     const One:         [4] u8 = [0, 0, 0x80, 0x3F]
     const Origin:      [8] u8 = [0, 0, 0, 0, 0, 0, 0, 0]
@@ -191,16 +189,16 @@ private func writePartHeader(result: *ConcatBuffer, job: *const PartJob, multipa
     writeAttribute(result, "pixelAspectRatio", "float", One)
     writeAttribute(result, "screenWindowCenter", "v2f", Origin)
     writeAttribute(result, "screenWindowWidth", "float", One)
-    if part.name.count
+    if name.count
     {
-        writeAttribute(result, "name", "string", part.name)
+        writeAttribute(result, "name", "string", name)
     }
 
     if multipart
     {
         writeAttribute(result, "type", "string", "scanlineimage")
         var count: ConcatBuffer
-        writeU32(ref count, cast(u32, job.blocks.count))
+        writeU32(ref count, cast(u32, blocks))
         writeAttribute(result, "chunkCount", "int", unwrap count.toSlice())
     }
 
@@ -262,12 +260,20 @@ public func encodeChannels(parts: [..] const PartSource)->ConcatBuffer fail
             let lanes = Swag.lanesOf(blocks.toSlice(), 1, batches)
             parallel for |part, lanes| lane in lanes.count()
             {
-                part.compress(lanes[lane], lanes.firstRow(lane))
+                var scratch: CompressScratch
+                for ref block, index in lanes[lane]
+                {
+                    catch { block.bytes = try part.compress(lanes.firstRow(lane) + index, ref scratch) } into block.error
+                }
             }
         }
         else
         {
-            job.compress(blocks.toSlice(), 0)
+            var scratch: CompressScratch
+            for ref block, index in blocks
+            {
+                catch { block.bytes = try job.compress(index, ref scratch) } into block.error
+            }
         }
 
         job.blocks = #move blocks
@@ -285,7 +291,7 @@ public func encodeChannels(parts: [..] const PartSource)->ConcatBuffer fail
     var tables: u64
     for ref job in jobs
     {
-        writePartHeader(ref result, job, multipart)
+        writePartHeader(ref result, job.source.name, job.channels.toSlice(), job.source.windows, job.source.options.compression, job.blocks.count, multipart)
         tables += job.blocks.count * 8
     }
 

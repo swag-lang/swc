@@ -488,3 +488,15 @@ has to say all that they are made from.
 
 Time of two runs each, in ms: `gui` 17,310 and 16,778 before, 16,184 and 15,286 after. `strictwatch` with 25 seeds accepts no fault, and refuses 4,546 of the
 right programs for 7,597 accepted, in 1 min 37 s.
+
+**`Swag.NeedsTrust`, and the numbers beside a block.** Same commands, same switches, on the same sources as the measure before, in millions of instructions:
+
+| Module | Whole command | `checkStrict` alone |
+| --- | --- | --- |
+| `core` | 6,976 / 7,055 | 1,874 / 1,873 |
+| the compiler | 30,239 / 30,234 | 17,928 / 17,928 |
+| `swagvault` | 30,280 / 30,277 | 15,056 / 15,053 |
+
+The 1% of `core` is the search, in the sources of its module, of what believes the fields of a struct with a block. It is done once for each such struct that
+strict code writes. Time of two runs each, in ms: `gui` 16,420 and 14,663 before, 14,850 and 16,226 after. `strictwatch` with 25 seeds accepts no fault,
+and refuses 4,546 of the right programs for 7,597 accepted, in 1 min 32 s.

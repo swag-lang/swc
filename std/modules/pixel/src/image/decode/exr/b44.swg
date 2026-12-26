@@ -75,7 +75,8 @@ func readB44Block(packed: [..] const u8, offset: *u64)->[16] u16 fail
         fail InvalidFormatError{"OpenEXR B44 block is truncated"}
     }
 
-    let first = b44Word(source[2 to])
+    let block = packed[deref offset until deref offset + 14]
+    let first = b44Word(block[2 until 5])
     let shift = first >> 18
     if shift > 12
     {
@@ -94,7 +95,7 @@ func readB44Block(packed: [..] const u8, offset: *u64)->[16] u16 fail
 
     for column in 1 until 4_u64
     {
-        let word = b44Word(source[2 + column * 3 to])
+        let word = b44Word(block[2 + column * 3 until 5 + column * 3])
         for row in 4_u64
         {
             let index = row * 4 + column
@@ -159,7 +160,19 @@ func decodeB44(packed: [..] const u8, expected: u64, planes: [..] const ChunkPla
                 let columns = Math.min(4_u64, plane.width - x)
                 for row in Math.min(4_u64, plane.rows - y)
                 {
-                    let target = destination[(y + row) * plane.stride + x * 2 to]
+                    let start = (y + row) * plane.stride + x * 2
+                    if columns == 4
+                    {
+                        let target = destination[start until start + 8]
+                        for column in 4_u64
+                        {
+                            Math.writeLittleEndian(target, column * 2, block[row * 4 + column])
+                        }
+
+                        continue
+                    }
+
+                    let target = destination[start until start + columns * 2]
                     for column in columns
                     {
                         Math.writeLittleEndian(target, column * 2, block[row * 4 + column])

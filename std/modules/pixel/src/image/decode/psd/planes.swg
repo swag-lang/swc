@@ -7,6 +7,7 @@
 //! Not supported: The application of masks, layer effects and blend modes.
 //! Role: This file turns the separate channel planes of a composite or a layer into decoded rows.
 //
+#global #[Swag.StrictSafety]
 #global namespace Psd
 
 using Core, Core.Errors, Core.Math
@@ -32,103 +33,101 @@ const MaxPlanes = 5_u32
 const PaletteSize = 768_u64
 
 #[Swag.Inline]
-func loadBigEndianWords(source: [*] const u8)->Simd.U16x8
+func loadBigEndianWords(source: [..] const u8, offset: u64)->Simd.U16x8
 {
-    let samples = Simd.load(cast([*] const u16, source))
+    let samples = Slice.loadAt!{Simd.U16x8}(source, offset)
     return (samples >> 8) | (samples << 8)
 }
 
-func copyBigEndianWords(target: [*] u8, source: [*] const u8, count: u64)
+func copyBigEndianWords(target: [..] u8, source: [..] const u8, count: u64)
 {
-    let words = cast([*] u16, target)
-    var x: u64
-    while count - x >= 8
+    var output = target[until count * 2]
+    var input  = source[until count * 2]
+    while output.count >= 16 and input.count >= 16
     {
-        Simd.store(words + x, loadBigEndianWords(source + x * 2))
-        x += 8
+        Slice.storeAt(output, 0, loadBigEndianWords(input, 0))
+        output = output[16 to]
+        input  = input[16 to]
     }
 
-    while x < count
+    for x in output.count / 2
     {
-        words[x] = Math.readBigEndian!{u16}(source + x * 2)
-        x        += 1
+        Slice.storeAt(output, x * 2, Math.readBigEndian!{u16}(input, x * 2))
     }
 }
 
-private func storeWordRow!{CHANNELS: u64}(destination: [*] u8, first, second, third, fourth: [*] const u8, width: u64)
+private func storeWordRow!{CHANNELS: u64}(destination: [..] u8, first, second, third, fourth: [..] const u8, width: u64)
 {
-    var target = cast([*] u16, destination)
+    const PixelBytes = CHANNELS * 2
     var x: u64
     while width - x >= 8
     {
         let offset = x * 2
-        let a      = loadBigEndianWords(first + offset)
-        let b      = loadBigEndianWords(second + offset)
+        let a      = loadBigEndianWords(first, offset)
+        let b      = loadBigEndianWords(second, offset)
+        let target = destination[x * PixelBytes until x * PixelBytes + 8 * PixelBytes]
         #static if CHANNELS == 2
         {
-            Simd.store(target, Simd.interleaveLow(a, b))
-            Simd.store(target + 8, Simd.interleaveHigh(a, b))
+            Slice.storeAt(target, 0, Simd.interleaveLow(a, b))
+            Slice.storeAt(target, 16, Simd.interleaveHigh(a, b))
         }
         else
         {
-            let p0  = cast #bit(Simd.U8x16, a)
-            let p1  = cast #bit(Simd.U8x16, b)
-            let p2  = cast #bit(Simd.U8x16, loadBigEndianWords(third + offset))
-            let dst = cast([*] u8, target)
+            let p0 = cast #bit(Simd.U8x16, a)
+            let p1 = cast #bit(Simd.U8x16, b)
+            let p2 = cast #bit(Simd.U8x16, loadBigEndianWords(third, offset))
             #static if CHANNELS == 3
             {
-                PackedPixel.storeTriplets!{2}(Swag.makeSlice(dst, 48), p0, p1, p2)
+                PackedPixel.storeTriplets!{2}(target, p0, p1, p2)
             }
             else
             {
-                let p3 = cast #bit(Simd.U8x16, loadBigEndianWords(fourth + offset))
-                PackedPixel.storeQuads!{Simd.U16x8, Simd.U32x4}(Swag.makeSlice(dst, 64), p0, p1, p2, p3)
+                let p3 = cast #bit(Simd.U8x16, loadBigEndianWords(fourth, offset))
+                PackedPixel.storeQuads!{Simd.U16x8, Simd.U32x4}(target, p0, p1, p2, p3)
             }
         }
 
-        target += 8 * CHANNELS
-        x      += 8
+        x += 8
     }
 
     for sample in x until width
     {
         let offset = sample * 2
-        target[0] = Math.readBigEndian!{u16}(first + offset)
-        target[1] = Math.readBigEndian!{u16}(second + offset)
+        let target = destination[sample * PixelBytes until sample * PixelBytes + PixelBytes]
+        Slice.storeAt(target, 0, Math.readBigEndian!{u16}(first, offset))
+        Slice.storeAt(target, 2, Math.readBigEndian!{u16}(second, offset))
         #static if CHANNELS >= 3
         {
-            target[2] = Math.readBigEndian!{u16}(third + offset)
+            Slice.storeAt(target, 4, Math.readBigEndian!{u16}(third, offset))
         }
 
         #static if CHANNELS == 4
         {
-            target[3] = Math.readBigEndian!{u16}(fourth + offset)
+            Slice.storeAt(target, 6, Math.readBigEndian!{u16}(fourth, offset))
         }
-
-        target += CHANNELS
     }
 }
 
-private func storeByteRow!{CHANNELS: u64}(destination: [*] u8, first, second, third, fourth: [*] const u8, width: u64)
+private func storeByteRow!{CHANNELS: u64}(destination: [..] u8, first, second, third, fourth: [..] const u8, width: u64)
 {
     var x: u64
     while width - x >= 16
     {
-        let a      = Simd.load(first + x)
-        let b      = Simd.load(second + x)
-        let target = destination + x * CHANNELS
+        let a      = Slice.loadAt!{Simd.U8x16}(first, x)
+        let b      = Slice.loadAt!{Simd.U8x16}(second, x)
+        let target = destination[x * CHANNELS until x * CHANNELS + 16 * CHANNELS]
         #static if CHANNELS == 2
         {
-            Simd.store(target, Simd.interleaveLow(a, b))
-            Simd.store(target + 16, Simd.interleaveHigh(a, b))
+            Slice.storeAt(target, 0, Simd.interleaveLow(a, b))
+            Slice.storeAt(target, 16, Simd.interleaveHigh(a, b))
         }
         else if CHANNELS == 3
         {
-            PackedPixel.storeTriplets16(Swag.makeSlice(target, 48), a, b, Simd.load(third + x))
+            PackedPixel.storeTriplets16(target, a, b, Slice.loadAt!{Simd.U8x16}(third, x))
         }
         else
         {
-            PackedPixel.storeQuads16(Swag.makeSlice(target, 64), a, b, Simd.load(third + x), Simd.load(fourth + x))
+            PackedPixel.storeQuads16(target, a, b, Slice.loadAt!{Simd.U8x16}(third, x), Slice.loadAt!{Simd.U8x16}(fourth, x))
         }
 
         x += 16
@@ -136,7 +135,7 @@ private func storeByteRow!{CHANNELS: u64}(destination: [*] u8, first, second, th
 
     for i in x until width
     {
-        let target = destination + i * CHANNELS
+        let target = destination[i * CHANNELS until i * CHANNELS + CHANNELS]
         target[0] = first[i]
         target[1] = second[i]
         #static if CHANNELS >= 3
@@ -151,37 +150,81 @@ private func storeByteRow!{CHANNELS: u64}(destination: [*] u8, first, second, th
     }
 }
 
-// A 32-bit PSD channel stores IEEE float words in big-endian order.
-private func storeFloatRow!{CHANNELS: u64}(destination: [*] u8, first, second, third, fourth: [*] const u8, width: u64)
+#[Swag.Inline]
+private func loadBigEndianFloats(source: [..] const u8, offset: u64)->Simd.U8x16
 {
-    let target = cast([*] u32, destination)
-    for x in width
+    const Reverse = cast(Simd.U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
+    return Simd.shuffle(Slice.loadAt!{Simd.U8x16}(source, offset), Reverse)
+}
+
+// A 32-bit PSD channel stores IEEE float words in big-endian order.
+private func storeFloatRow!{CHANNELS: u64}(destination: [..] u8, first, second, third, fourth: [..] const u8, width: u64)
+{
+    const PixelBytes = CHANNELS * 4
+    var x: u64
+    while width - x >= 4
     {
-        let source = x * 4
-        let pixel  = target + x * CHANNELS
-        pixel[0] = Math.readBigEndian!{u32}(first + source)
+        let offset = x * 4
+        let target = destination[x * PixelBytes until x * PixelBytes + 4 * PixelBytes]
+        let p0     = loadBigEndianFloats(first, offset)
+        #static if CHANNELS == 1
+        {
+            Slice.storeAt(target, 0, p0)
+        }
+        else
+        {
+            let p1 = loadBigEndianFloats(second, offset)
+            #static if CHANNELS == 2
+            {
+                let a = cast #bit(Simd.U32x4, p0)
+                let b = cast #bit(Simd.U32x4, p1)
+                Slice.storeAt(target, 0, Simd.interleaveLow(a, b))
+                Slice.storeAt(target, 16, Simd.interleaveHigh(a, b))
+            }
+            else
+            {
+                let p2 = loadBigEndianFloats(third, offset)
+                #static if CHANNELS == 3
+                {
+                    PackedPixel.storeTriplets!{4}(target, p0, p1, p2)
+                }
+                else
+                {
+                    PackedPixel.storeQuads!{Simd.U32x4, Simd.U64x2}(target, p0, p1, p2, loadBigEndianFloats(fourth, offset))
+                }
+            }
+        }
+
+        x += 4
+    }
+
+    for sample in x until width
+    {
+        let source = sample * 4
+        let pixel  = destination[sample * PixelBytes until sample * PixelBytes + PixelBytes]
+        Slice.storeAt(pixel, 0, Math.readBigEndian!{u32}(first, source))
         #static if CHANNELS >= 2
         {
-            pixel[1] = Math.readBigEndian!{u32}(second + source)
+            Slice.storeAt(pixel, 4, Math.readBigEndian!{u32}(second, source))
         }
 
         #static if CHANNELS >= 3
         {
-            pixel[2] = Math.readBigEndian!{u32}(third + source)
+            Slice.storeAt(pixel, 8, Math.readBigEndian!{u32}(third, source))
         }
 
         #static if CHANNELS == 4
         {
-            pixel[3] = Math.readBigEndian!{u32}(fourth + source)
+            Slice.storeAt(pixel, 12, Math.readBigEndian!{u32}(fourth, source))
         }
     }
 }
 
-private func storePlanarRow(target: [*] u8, format: PixelFormat, width: u64, first, second, third, fourth: [*] const u8)
+private func storePlanarRow(target: [..] u8, format: PixelFormat, width: u64, first, second, third, fourth: [..] const u8)
 {
     switch format
     {
-    case .Gray8:        Memory.copy(target, first, width)
+    case .Gray8:        Slice.copy(target[until width], first[until width])
     case .Gray16:       copyBigEndianWords(target, first, width)
     case .GrayF32:      storeFloatRow!{1}(target, first, second, third, fourth, width)
     case .GrayAlpha8:   storeByteRow!{2}(target, first, second, third, fourth, width)
@@ -198,7 +241,7 @@ private func storePlanarRow(target: [*] u8, format: PixelFormat, width: u64, fir
 }
 
 // Black is a set bit.
-private func storeBitmapRow(destination: [*] u8, source: [*] const u8, width: u64)
+private func storeBitmapRow(destination: [..] u8, source: [..] const u8, width: u64)
 {
     for x in width
     {
@@ -206,12 +249,12 @@ private func storeBitmapRow(destination: [*] u8, source: [*] const u8, width: u6
     }
 }
 
-private func storeIndexedRow(destination: [*] u8, source: [*] const u8, width: u64, palette: [..] const u8)
+private func storeIndexedRow(destination: [..] u8, source: [..] const u8, width: u64, palette: [..] const u8)
 {
     for x in width
     {
         let index = cast(u64, source[x])
-        let pixel = destination + x * 3
+        let pixel = destination[x * 3 until x * 3 + 3]
         pixel[0] = palette[index]
         pixel[1] = palette[256 + index]
         pixel[2] = palette[512 + index]
@@ -220,11 +263,11 @@ private func storeIndexedRow(destination: [*] u8, source: [*] const u8, width: u
 
 // One sample of a big-endian plane, over the full scale of its integer type.
 #[Swag.Inline]
-func readSample!{T}(plane: [*] const u8, x: u64)->u32
+func readSample!{T}(plane: [..] const u8, x: u64)->u32
 {
     #static if T == u16
     {
-        return Math.readBigEndian!{u16}(plane + x * 2)
+        return Math.readBigEndian!{u16}(plane, x * 2)
     }
     else
     {
@@ -233,10 +276,9 @@ func readSample!{T}(plane: [*] const u8, x: u64)->u32
 }
 
 // Converts inks with the profile of the document. Neighbors often repeat their color.
-private func storeProfiledRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] const u8, width: u64, channels: u32, profile: *const Icc.Transform)
+private func storeProfiledRow!{T}(destination: [..] u8, planes: [MaxPlanes] [..] const u8, width: u64, channels: u32, profile: *const Icc.Transform)
 {
     const FullScale = T == u16 ? 65535_u32 : 255_u32
-    let target = cast([*] T, destination)
     var last:  [4] u32
     var color: [3] T
     for x in width
@@ -262,124 +304,129 @@ private func storeProfiledRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] c
             }
         }
 
-        let pixel = target + x * channels
-        pixel[0] = color[0]
-        pixel[1] = color[1]
-        pixel[2] = color[2]
+        let pixel = destination[x * channels * #sizeof(T) until (x + 1) * channels * #sizeof(T)]
+        Slice.storeAt(pixel, 0, color[0])
+        Slice.storeAt(pixel, #sizeof(T), color[1])
+        Slice.storeAt(pixel, 2 * #sizeof(T), color[2])
         if channels == 4
         {
-            pixel[3] = cast(T, readSample!{T}(planes[4], x))
+            Slice.storeAt(pixel, 3 * #sizeof(T), cast(T, readSample!{T}(planes[4], x)))
         }
     }
 }
 
 // Photoshop stores inks inverted: full scale is bare paper.
-private func storeCmykRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] const u8, width: u64, channels: u32)
+private func storeCmykRow!{T}(destination: [..] u8, planes: [MaxPlanes] [..] const u8, width: u64, channels: u32)
 {
     const FullScale = T == u16 ? 65535_u32 : 255_u32
-    let target = cast([*] T, destination)
+    let inks  = [planes[0][until width * #sizeof(T)], planes[1][until width * #sizeof(T)], planes[2][until width * #sizeof(T)]]
+    let black = planes[3][until width * #sizeof(T)]
     for x in width
     {
-        let pixel = target + x * channels
-        let light = readSample!{T}(planes[3], x)
+        let pixel = destination[x * channels * #sizeof(T) until (x + 1) * channels * #sizeof(T)]
+        let light = readSample!{T}(black, x)
         for channel in 3
         {
-            pixel[channel] = cast(T, (readSample!{T}(planes[channel], x) * light + FullScale / 2) / FullScale)
+            Slice.storeAt(pixel, channel * #sizeof(T), cast(T, (readSample!{T}(inks[channel], x) * light + FullScale / 2) / FullScale))
         }
 
         if channels == 4
         {
-            pixel[3] = cast(T, readSample!{T}(planes[4], x))
+            Slice.storeAt(pixel, 3 * #sizeof(T), cast(T, readSample!{T}(planes[4], x)))
         }
     }
 }
 
 // Lightness covers the sample range. Zero chroma sits at the middle of it.
-private func storeLabRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] const u8, width: u64, channels: u32)
+private func storeLabRow!{T}(destination: [..] u8, planes: [MaxPlanes] [..] const u8, width: u64, channels: u32)
 {
     const ChromaScale    = T == u16 ? 1.0 / 256.0 : 1.0
     const LightnessScale = 100.0 / (T == u16 ? 65535.0 : 255.0)
-    let target = cast([*] T, destination)
     for x in width
     {
         let a     = cast(f32, readSample!{T}(planes[1], x)) * ChromaScale - 128
         let b     = cast(f32, readSample!{T}(planes[2], x)) * ChromaScale - 128
         let light = Icc.labToLinearSrgb(cast(f32, readSample!{T}(planes[0], x)) * LightnessScale, a, b)
-        let pixel = target + x * channels
+        let pixel = destination[x * channels * #sizeof(T) until (x + 1) * channels * #sizeof(T)]
         #static if T == u16
         {
-            pixel[0] = linearToSrgbWord(light.x)
-            pixel[1] = linearToSrgbWord(light.y)
-            pixel[2] = linearToSrgbWord(light.z)
+            Slice.storeAt(pixel, 0, linearToSrgbWord(light.x))
+            Slice.storeAt(pixel, #sizeof(T), linearToSrgbWord(light.y))
+            Slice.storeAt(pixel, 2 * #sizeof(T), linearToSrgbWord(light.z))
         }
         else
         {
-            pixel[0] = linearToSrgbByte(light.x)
-            pixel[1] = linearToSrgbByte(light.y)
-            pixel[2] = linearToSrgbByte(light.z)
+            Slice.storeAt(pixel, 0, linearToSrgbByte(light.x))
+            Slice.storeAt(pixel, #sizeof(T), linearToSrgbByte(light.y))
+            Slice.storeAt(pixel, 2 * #sizeof(T), linearToSrgbByte(light.z))
         }
 
         if channels == 4
         {
-            pixel[3] = cast(T, readSample!{T}(planes[3], x))
+            Slice.storeAt(pixel, 3 * #sizeof(T), cast(T, readSample!{T}(planes[3], x)))
         }
     }
 }
 
 // Photoshop's 16-bit channel predictor uses modulo-65536 differences.
-private func restorePredictedWords(row: [*] u8, width: u64)
+private func restorePredictedWords(row: [..] u8, width: u64)
 {
     const Shift1 = cast(Simd.U8x16, [128_u8, 128, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
     const Shift2 = cast(Simd.U8x16, [128_u8, 128, 128, 128, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
     const Shift4 = cast(Simd.U8x16, [128_u8, 128, 128, 128, 128, 128, 128, 128, 0, 1, 2, 3, 4, 5, 6, 7])
-    let target = cast([*] u16, row)
-    var carry  = Simd.splat(0_u16)
+    var carry = Simd.splat(0_u16)
     var x: u64
     while width - x >= 8
     {
-        var words = loadBigEndianWords(row + x * 2)
+        var words = loadBigEndianWords(row, x * 2)
         words += cast #bit(Simd.U16x8, Simd.shuffle(cast #bit(Simd.U8x16, words), Shift1))
         words += cast #bit(Simd.U16x8, Simd.shuffle(cast #bit(Simd.U8x16, words), Shift2))
         words += cast #bit(Simd.U16x8, Simd.shuffle(cast #bit(Simd.U8x16, words), Shift4))
         words += carry
         carry = Simd.splat(words[7])
-        Simd.store(target + x, (words >> 8) | (words << 8))
+        Slice.storeAt(row, x * 2, (words >> 8) | (words << 8))
         x += 8
     }
 
     var previous = carry[0]
     for sample in x until width
     {
-        previous       += #wrap Math.byteSwap(target[sample])
-        target[sample] = Math.byteSwap(previous)
+        previous += #wrap Math.readBigEndian!{u16}(row, sample * 2)
+        Math.writeBigEndian(row, sample * 2, previous)
     }
 }
 
 // Predicted 32-bit rows group the bytes of all samples by significance, most significant first.
-private func restorePredictedFloats(row: [*] u8, width: u64, scratch: *Array!{u8})
+private func restorePredictedFloats(row: [..] u8, width: u64, scratch: *Array!{u8})
+    where ends scratch.buffer
 {
-    scratch.reserve(width * 4)
-    let bytes = scratch.storage()
-    PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(row, width * 4), Swag.makeSlice(bytes, width * 4), 1)
+    scratch.resizeUninitialized(width * 4)
+    let bytes = scratch.toSlice()
+    PackedPixel.restoreHorizontalDeltas(row[until width * 4], bytes, 1)
+    let first  = bytes[until width]
+    let second = bytes[width until width * 2]
+    let third  = bytes[width * 2 until width * 3]
+    let fourth = bytes[width * 3 until width * 4]
     for x in width
     {
-        for plane in 4_u64
-        {
-            row[x * 4 + plane] = bytes[plane * width + x]
-        }
+        let sample = row[x * 4 until x * 4 + 4]
+        sample[0] = first[x]
+        sample[1] = second[x]
+        sample[2] = third[x]
+        sample[3] = fourth[x]
     }
 }
 
 // Undoes the row prediction of ZIP planes in place. Samples stay big-endian.
-func restorePredictedRows(data: [*] u8, rowBytes, rows: u64, depth: u16) fail
+func restorePredictedRows(data: [..] u8, rowBytes, rows: u64, depth: u16) fail
 {
     var scratch: Array!{u8}
     for y in rows
     {
-        let row = data + y * rowBytes
+        let row = data[y * rowBytes until (y + 1) * rowBytes]
         switch depth
         {
-        case 8:  PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(row, rowBytes), Swag.makeSlice(row, rowBytes), 1)
+        case 8:  PackedPixel.restoreHorizontalDeltas(row, row, 1)
         case 16: restorePredictedWords(row, rowBytes / 2)
         case 32: restorePredictedFloats(row, rowBytes / 4, ref scratch)
         default: fail InvalidFormatError{"PSD bitmap planes cannot use prediction"}
@@ -390,11 +437,18 @@ func restorePredictedRows(data: [*] u8, rowBytes, rows: u64, depth: u16) fail
 // Reads the rows of one channel, from stored rows or from PackBits bytes.
 struct Plane
 {
-    stored:     maybe [*] const u8     // First stored row, or null for PackBits data.
-    stride:     u64                    // Distance between stored rows; zero repeats one row.
-    packed:     [..] const u8 = []     // PackBits bytes that remain to be read.
-    lengths:    [..] const u8 = []     // Big-endian packed size of each row.
-    lengthSize: u64                    // Bytes in one packed size.
+    #[Swag.View]
+    stored: [..] const u8 = []     // Stored rows, or empty for PackBits data.
+
+    stride: u64     // Distance between stored rows; zero repeats one row.
+
+    #[Swag.View]
+    packed: [..] const u8 = []     // PackBits bytes that remain to be read.
+
+    #[Swag.View]
+    lengths: [..] const u8 = []     // Big-endian packed size of each row.
+
+    lengthSize: u64     // Bytes in one packed size.
 }
 
 impl Plane
@@ -418,14 +472,14 @@ impl Plane
     // Returns the packed size of `row`.
     mtd const packedSize(row: u64)->u64
     {
-        let entry = .lengths.buffer + row * .lengthSize
-        return .lengthSize == 4 ? Math.readBigEndian!{u32}(entry) : Math.readBigEndian!{u16}(entry)
+        let entry = row * .lengthSize
+        return .lengthSize == 4 ? Math.readBigEndian!{u32}(.lengths, entry) : Math.readBigEndian!{u16}(.lengths, entry)
     }
 
     // Moves over `count` packed rows from `first`. Rows past the data fail when they are read.
     mtd skipRows(first, count: u64)
     {
-        if .stored
+        if .stored.count
         {
             return
         }
@@ -439,13 +493,13 @@ impl Plane
         .packed = .packed[Math.min(size, .packed.count) to]
     }
 
-    // Returns row `y`, unpacking into `target` when needed. Packed rows are read in order.
-    mtd readRow(y: u64, target: [*] u8, rowBytes: u64)->[*] const u8 fail
+    // Returns row `y`, which has as many bytes as `target`, unpacking into it when needed. Packed rows are read in order.
+    mtd readRow(y: u64, target: [..] u8)->[..] const u8 fail
         where result from me or target
     {
-        if .stored
+        if .stored.count
         {
-            return .stored + y * .stride
+            return .stored[y * .stride until y * .stride + target.count]
         }
 
         let size = .packedSize(y)
@@ -454,7 +508,7 @@ impl Plane
             fail InvalidFormatError{"PSD PackBits row is truncated"}
         }
 
-        try PackedPixel.decodePackBits(Swag.makeSlice(target, rowBytes), .packed[0 until size])
+        try PackedPixel.decodePackBits(target, .packed[0 until size])
         .packed = .packed[size to]
         return target
     }
@@ -463,10 +517,14 @@ impl Plane
 // Describes how the planes of a document become pixels.
 struct ColorLayout
 {
-    mode:    u16                            // Photoshop color mode.
-    depth:   u16                            // Bits per stored sample.
-    palette: [..] const u8 = []             // Colors of an indexed document.
-    inks:    maybe *const Icc.Transform     // Colors of the inks of a CMYK document that names them.
+    mode:  u16     // Photoshop color mode.
+    depth: u16     // Bits per stored sample.
+
+    #[Swag.View]
+    palette: [..] const u8 = []     // Colors of an indexed document.
+
+    #[Swag.View]
+    inks: maybe *const Icc.Transform     // Colors of the inks of a CMYK document that names them.
 }
 
 impl ColorLayout
@@ -534,7 +592,7 @@ impl ColorLayout
         // A batch has to repay its dispatch. Several batches for each worker balance rows that
         // do not pack equally well. Stored rows only need a conversion.
         const MaxBatches = 64
-        let minBatchBytes = planes[0].stored ? 256 * 1024_u64 : 64 * 1024
+        let minBatchBytes = planes[0].stored.count ? 256 * 1024_u64 : 64 * 1024
         let height        = cast(u64, image.height)
         let shape         = image.layout()
         var batches       = Math.min(image.byteCount / minBatchBytes, height, MaxBatches)
@@ -582,24 +640,32 @@ impl ColorLayout
     // Fills whole rows of an image, stored from the bottom one, above its `below` last rows. The planes are positioned on the top one.
     private mtd const storeRowRange(output: [..] u8, image: *const ImageLayout, planes: [..] Plane, below: u64) fail
     {
+        let rowBytes = .rowBytes(cast(u64, image.width))
+        let count    = .colors() + cast(u32, image.pixelFormat.hasAlpha())
+        var scratch: Array!{u8}
+        scratch.resizeUninitialized(rowBytes * count)
+        try .storeRowsThrough(scratch.toSlice(), output, image, planes, below)
+    }
+
+    // Does the work of [[storeRowRange]]. `unpacked` has room for one row of each plane.
+    private mtd const storeRowsThrough(unpacked, output: [..] u8, image: *const ImageLayout, planes: [..] Plane, below: u64) fail
+    {
         let width    = cast(u64, image.width)
         let stride   = cast(u64, image.rowStride)
         let end      = cast(u64, image.height) - below
         let rowBytes = .rowBytes(width)
         let channels = cast(u32, image.pixelFormat.channels())
         let count    = .colors() + cast(u32, image.pixelFormat.hasAlpha())
-        var scratch: Array!{u8}
-        scratch.reserve(rowBytes * count)
-        let unused = cast([*] const u8, scratch.storage())
-        var rows   = [unused, unused, unused, unused, unused]
+        let unused: [..] const u8 = []
+        var rows     = [unused, unused, unused, unused, unused]
         for y in end - output.count / stride until end
         {
             for i in count
             {
-                rows[i] = try planes[i].readRow(y, scratch.storage() + i * rowBytes, rowBytes)
+                rows[i] = try planes[i].readRow(y, unpacked[i * rowBytes until (i + 1) * rowBytes])
             }
 
-            let target = output.buffer + (end - y - 1) * stride
+            let target = output[(end - y - 1) * stride until (end - y) * stride]
             switch .mode
             {
             case ModeBitmap:

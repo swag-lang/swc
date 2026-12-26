@@ -9,6 +9,7 @@ struct WaterPipelines
     spectrum:       WaterSpectrum
     details:        WaterDetail
     surface:        [32] PipelineHandle
+    medium:         [32] PipelineHandle
     capture:        [2] PipelineHandle
 }
 
@@ -18,6 +19,8 @@ impl WaterPipelines
     const ShallowCells  = 64_u32
     const PlaceSwag     = #run swagShader("placeWater", "water.swg", #include("shaders/water.swg"))
     const PaintSwag     = #run swagShader("paintWater", "water.swg", #include("shaders/water.swg"))
+    const MediumCover   = #run swagShader("coverWaterMedium", "water.swg", #include("shaders/water.swg"))
+    const MediumPaint   = #run swagShader("paintWaterMedium", "water.swg", #include("shaders/water.swg"))
     const CaptureSwag   = #run swagShader("captureWaterScene", "watercapture.swg", #include("shaders/watercapture.swg"), [0])
     const CaptureMsSwag = #run swagShader("captureWaterScene", "watercapture.swg", #include("shaders/watercapture.swg"), [1])
 
@@ -36,6 +39,21 @@ impl WaterPipelines
         }
 
         return .surface[slot]
+    }
+
+    mtd prepareMedium(device: IDevice, samples: u32)->PipelineHandle fail
+    {
+        let slot = Math.trailingZeros(samples)
+        if not .medium[slot].isValid()
+        {
+            .medium[slot] = try device.createPipeline({
+                shaders: {vertex: MediumCover, fragment: MediumPaint, name: "water medium"},
+                cullMode: .None, depthTest: false, depthWrite: false,
+                attachments: {color: .Rgba16Float, samples: samples},
+                pushConstantBytes: cast(u32, #sizeof(Shading.WaterPush))})
+        }
+
+        return .medium[slot]
     }
 
     mtd prepareGrid(device: IDevice, dense: bool)->BufferHandle fail
@@ -101,6 +119,11 @@ impl WaterPipelines
     mtd release(device: IDevice)
     {
         for pipeline in .surface where pipeline.isValid()
+        {
+            device.destroyPipeline(pipeline)
+        }
+
+        for pipeline in .medium where pipeline.isValid()
         {
             device.destroyPipeline(pipeline)
         }
@@ -171,6 +194,8 @@ struct WaterPass
     detailMap:     u32
     curvatureMap:  u32
     simulation:    ShallowWaterFrame
+    shallow:       [2] GraphResource
+    canImmerse:    bool
 }
 
 impl WaterPass
@@ -183,6 +208,7 @@ impl WaterPass
         var result: WaterPass
         result.simulation = surface.simulation
         let simulated = surface.simulation.texture.isValid()
+        result.canImmerse = couldImmerse(surface, d.eye, d.camera.depthRange().nearPlane)
         if surface.geometry == .Ocean
         {
             baseCell = Math.clamp(surface.wavelength / 24, 0.16, 0.75)
@@ -288,6 +314,35 @@ impl WaterPass
         return result
     }
 
+    // A view whose near plane cannot meet this body needs no medium pass.
+    private func couldImmerse(surface: *const WaterSurface, eye: Vector3, near: f32)->bool
+    {
+        let margin = near * 2.5
+        let p      = Vector2{eye.x, eye.z}
+        let local  = p - surface.center
+        if surface.geometry == .Bounded and
+           (Math.abs(local.x) > surface.halfSize.x + margin or
+            Math.abs(local.y) > surface.halfSize.y + margin)
+        {
+            return false
+        }
+
+        if surface.simulation.texture.isValid()
+        {
+            let domain = surface.simulation.domain
+            let uv     = (p - Vector2{domain.x, domain.y}) * Vector2{domain.z, domain.w}
+            let halo   = Vector2{domain.z, domain.w} * margin
+            if uv.x >= -halo.x and uv.y >= -halo.y and uv.x <= 1 + halo.x and uv.y <= 1 + halo.y
+            {
+                // The texture can be updated while the view keeps the same borrowed
+                // frame. Check the actual height in the medium vertex stage.
+                return true
+            }
+        }
+
+        return eye.y <= surface.elevation + 3 * surface.waveHeight + surface.shore.runup + margin
+    }
+
     private func columns(matrix: Matrix4x4)->Shading.Columns4x4
     {
         return [[matrix.m[0, 0], matrix.m[0, 1], matrix.m[0, 2], matrix.m[0, 3]],
@@ -297,20 +352,19 @@ impl WaterPass
     }
 }
 
-impl IRenderPass for WaterPass
+impl WaterPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    mtd const makePush(graph: *const RenderGraph, commands: *CommandList)->Shading.WaterPush
     {
-        let cells       = .simulation.texture.isValid() ? WaterPipelines.ShallowCells : WaterPipelines.Cells
-        let gridIndices = cells * cells * 6
-        var push        = Shading.WaterPush{constants: graph.writeRecord(commands, .constants),
-                                            scene: graph.textureDescriptor(.opaqueColor).index,
-                                            depth: .opaqueDepth.isValid() ? graph.textureDescriptor(.opaqueDepth).index : 0,
-                                            sampler: .sampler, firstLevel: 0, lastLevel: .lastLevel,
-                                            environment: .environment, environmentSampler: .cubeSampler,
-                                            repeatSampler: .repeatSampler, detailMap: .detailMap,
-                                            curvatureMap: .curvatureMap,
-                                            simulation: .simulation.descriptor.index, gridCells: cells, velocity: .simulation.velocityDescriptor.index}
+        let cells = .simulation.texture.isValid() ? WaterPipelines.ShallowCells : WaterPipelines.Cells
+        var push  = Shading.WaterPush{constants: graph.writeRecord(commands, .constants),
+                                      scene: graph.textureDescriptor(.opaqueColor).index,
+                                      depth: .opaqueDepth.isValid() ? graph.textureDescriptor(.opaqueDepth).index : 0,
+                                      sampler: .sampler, firstLevel: 0, lastLevel: .lastLevel,
+                                      environment: .environment, environmentSampler: .cubeSampler,
+                                      repeatSampler: .repeatSampler, detailMap: .detailMap,
+                                      curvatureMap: .curvatureMap,
+                                      simulation: .simulation.descriptor.index, gridCells: cells, velocity: .simulation.velocityDescriptor.index}
         if .columnPass.cascades[0].isValid()
         {
             for image, band in .columnPass.cascades
@@ -319,6 +373,36 @@ impl IRenderPass for WaterPass
             }
         }
 
+        return push
+    }
+}
+
+struct WaterMediumPass
+{
+    water:    *const WaterPass
+    pipeline: PipelineHandle
+}
+
+impl IRenderPass for WaterMediumPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        let push = .water.makePush(graph, commands)
+        commands.resumePass(graph.target(.water.target))
+        commands.setPipeline(.pipeline)
+        commands.setPushConstants(push)
+        commands.draw(3)
+        commands.endPass()
+    }
+}
+
+impl IRenderPass for WaterPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        var push        = .makePush(graph, commands)
+        let cells       = push.gridCells
+        let gridIndices = cells * cells * 6
         commands.resumePass(graph.target(.target))
         commands.setPipeline(.pipeline)
         commands.setIndexBuffer(.indexBuffer, .U16)
@@ -400,9 +484,10 @@ internal impl Renderer
         passes.recorders.add(copyPass)
         let details   = graph.importTexture("water surface detail", .water.details.texture, .ShaderRead)
         let curvature = graph.importTexture("capillary slope differences", .water.details.curvature, .ShaderRead)
-        let FFT     = WaterSpectrum.supported(.device.features())
-        var grids:  [2] GraphResource
-        var fields: HashTable!{u64, [2] GraphResource}
+        let FFT       = WaterSpectrum.supported(.device.features())
+        var grids:    [2] GraphResource
+        var fields:   HashTable!{u64, [2] GraphResource}
+        var immersed: maybe *WaterPass
         for ref pass in deref water
         {
             pass.pipeline = pipeline
@@ -414,19 +499,18 @@ internal impl Renderer
                 grids[slot] = graph.importBuffer("water grid indices", pass.indexBuffer)
             }
 
-            var shallow: [2] GraphResource
             if simulated
             {
                 let id = pass.simulation.texture.id
                 if let found = fields.tryFind(id)
                 {
-                    shallow = found.value
+                    pass.shallow = found.value
                 }
                 else
                 {
-                    shallow = [graph.importTexture("shallow-water state", pass.simulation.texture, .ShaderRead),
-                               graph.importTexture("shallow-water velocity and curvature", pass.simulation.velocity, .ShaderRead)]
-                    discard fields.add(id, shallow)
+                    pass.shallow = [graph.importTexture("shallow-water state", pass.simulation.texture, .ShaderRead),
+                                    graph.importTexture("shallow-water velocity and curvature", pass.simulation.velocity, .ShaderRead)]
+                    discard fields.add(id, pass.shallow)
                 }
             }
 
@@ -438,7 +522,47 @@ internal impl Renderer
             pass.detailMap     = .water.details.entry.index
             pass.curvatureMap  = .water.details.curvatureEntry.index
 
-            if FFT and pass.spectrum.wind.w > 0
+            if depth.isValid() and
+               pass.canImmerse and
+               (not immersed or pass.constants.origin.y > immersed.constants.origin.y)
+            {
+                immersed = pass
+            }
+        }
+
+        if let body = immersed
+        {
+            if FFT and body.spectrum.wind.w > 0
+            {
+                try .water.spectrum.prepare(.device)
+                .water.spectrum.declare(graph, ref body.rowPass, ref body.columnPass, body.spectrum)
+                passes.recorders.add(ref body.rowPass)
+                passes.recorders.add(ref body.columnPass)
+            }
+
+            let medium = ref passes.waterMedium
+            deref medium = {body, try .water.prepareMedium(.device, d.sceneColorDesc.samples)}
+            let shaded = graph.addPass("water camera medium")
+            graph.read(shaded, d.sceneColor)
+            graph.read(shaded, opaqueColor)
+            graph.read(shaded, opaqueDepth)
+            for image in body.columnPass.cascades where image.isValid()
+            {
+                graph.read(shaded, image)
+            }
+
+            if body.shallow[0].isValid()
+            {
+                graph.read(shaded, body.shallow[0])
+            }
+
+            graph.write(shaded, d.sceneColor)
+            passes.recorders.add(medium)
+        }
+
+        for ref pass in deref water
+        {
+            if FFT and pass.spectrum.wind.w > 0 and not pass.columnPass.cascades[0].isValid()
             {
                 try .water.spectrum.prepare(.device)
                 .water.spectrum.declare(graph, ref pass.rowPass, ref pass.columnPass, pass.spectrum)
@@ -461,12 +585,12 @@ internal impl Renderer
                 graph.read(shaded, image)
             }
 
-            for field in shallow where field.isValid()
+            for field in pass.shallow where field.isValid()
             {
                 graph.read(shaded, field)
             }
 
-            graph.use(shaded, grids[slot], .VertexInput)
+            graph.use(shaded, grids[cast(u32, pass.simulation.texture.isValid())], .VertexInput)
             graph.write(shaded, d.sceneColor)
             passes.recorders.add(pass)
         }

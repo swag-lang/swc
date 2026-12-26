@@ -296,6 +296,55 @@ func waterWetnessFrames()->[4] Pixel.Image
     Swag.require(renderer.frames.frameCount() == 0 and not renderer.water.indexBuffer.isValid())
 }
 
+// The camera medium also reaches opaque geometry that hides the water surface.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                    brdfTableSize: 16, brdfTableSamples: 16})
+    var scene = waterTestBeach()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let target = expect gpu.createTarget({width: WaterWidth, height: WaterHeight})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{target: {0, -1.60, 0.2}, distance: 4.8,
+                             pitch: Angle.fromDegrees(16), sceneRadius: 16}
+    let body:  [1] WaterSurface = [{halfSize: {8, 8}, waveHeight: 0, foam: 0, absorption: {1.3, 0.15, 0.05}}]
+    var views: [1] RenderView   = [{view: renderer.createView(), camera: camera, target: target,
+                                    settings: cpuRenderSettings(), background: {0.32, 0.48, 0.7, 1}}]
+    expect renderer.renderViews(ref world, views)
+    let dry = expect gpu.readTarget(target)
+    Swag.require(livePasses(ref renderer, "water camera medium") == 0)
+
+    views[0].waterBodies = body
+    expect renderer.renderViews(ref world, views)
+    let wet = expect gpu.readTarget(target)
+    Swag.require(livePasses(ref renderer, "water camera medium") == 1)
+    var reached = 0_u32
+    for y in WaterHeight / 2 until WaterHeight
+    {
+        for x in WaterWidth
+        {
+            let a = dry.pixelColor(x, y)
+            let b = wet.pixelColor(x, y)
+            if a.r > a.g and cast(s32, a.r) - b.r > 15 and cast(s32, b.b) >= cast(s32, a.b) - 12
+            {
+                reached += 1
+            }
+        }
+    }
+
+    Swag.require(reached > WaterWidth * WaterHeight / 4)
+
+    views[0].camera.target.y += 2
+    expect renderer.renderViews(ref world, views)
+    Swag.require(livePasses(ref renderer, "water camera medium") == 0)
+}
+
 // The inlet fixture has a sloping seabed and banks on both sides of the water plane.
 #test
 {

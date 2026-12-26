@@ -53,15 +53,19 @@ Dry simulation cells do not focus the light.
 The incoming sunlight fades with depth and suspended matter. Calm water with no capillary
 slopes produces no focusing pattern.
 The prefiltered environment supplies off-screen reflection. Nearby detail comes from
-opaque depth along a projected ray. The trace checks the intersection in world space
-and blends to the environment near the edges of the screen and the trace distance.
-The trace reuses the surface position from rasterization and rejects zero-weight hits
-before sampling the reflection color. Set [[Prism.WaterSurface.reflectionDistance]] to
-zero to use the environment alone.
+opaque depth along a projected ray. At grazing angles Prism traces a filtered reflection
+direction and keeps the finer wave slopes for Fresnel and sun glints. It checks the
+intersection in world space and fades screen hits toward the screen edge and trace limit.
+Set [[Prism.WaterSurface.reflectionDistance]] to zero to use the environment alone.
 
 Prism captures the opaque HDR scene once per view that draws water. Every body reads that
-capture, so water-to-water and transparent-object refraction are outside this model.
-The GPU timings of the capture, FFT axes and surface are visible in
+capture. When the camera enters water, the renderer also attenuates and scatters light
+on the camera's side of the interface. Opaque geometry that hides the surface receives
+the same depth-dependent color. An interface clipped at the near plane still contributes
+the underwater part of the ray. The volume uses one body at the camera and a local
+approximation to its surface. The shared capture contains opaque geometry and sky.
+
+The timings of the capture, FFT axes, surface and camera medium are visible in
 [[Prism.FrameStats]].
 
 The test fixture `tern-inlet.gltf` contains a tidal sand shelf, offshore skerries, a lighthouse,
@@ -73,6 +77,17 @@ From the repository root, render the fixture's camera views.
 swc run -f tools/std/prism/water-preview.swgs -bc release \
   --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
   --run-arg path/to/captures
+```
+
+Use the `waterline` capture to replay the same path alongside the rocks, through
+the surface and back into air. The timed capture logs the scene copy, water surface,
+camera medium and full GPU frame, in milliseconds.
+
+```sh
+swc run -f tools/std/prism/water-preview.swgs -bc release \
+  --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
+  --run-arg path/to/captures --run-arg waterline \
+  --run-arg 960 --run-arg 1 --run-arg 96
 ```
 
 ## Simulate breaking waves and river foam

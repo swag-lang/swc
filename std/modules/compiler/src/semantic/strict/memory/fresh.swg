@@ -7,11 +7,13 @@ using Core, Swag
 //
 // A region says all that a variable can show in the function, whenever that is. `text = ""` before `name.clear()` leaves nothing of `name` in
 // `text`: the few variables that receive such a value, and another one elsewhere, are followed here, once before the walk of the ended views.
-// A bit is set when the variable can show something else than a constant.
+// A bit is set when the variable can show something else than a constant. Another one is set when it can also show something else than a
+// variable of the function: the address of a variable stays good when an event ends only what something owns.
 
 private enum FreshKind: u8
 {
     Fresh     // The variable receives a constant
+    Place     // It receives the address of a variable
     Loose     // It can receive anything
     Copy      // It receives what another one has
 }
@@ -29,19 +31,22 @@ struct MemoryFresh
 {
     private
     {
-        numberOf: Array!{u8}           // By bit of the flow, or `NoNumber`, or `OnlyFresh` for a value with one write, by a constant
-        holders:  Array!{u32}          // The reverse
-        regionOf: Array!{u32}          // By number: the region of the field, or `NoValue` for a value
-        acts:     Array!{FreshAct}     // In the order of the instructions
-        actStart: Array!{u32}          // By block
-        entries:  Array!{u64}          // By block
-        waiting:  Array!{u32}
-        now:      u64
-        next:     u64              // Next act
-        partOf:   Array!{u64}      // By region: the variables that it can be, or be a part of, one bit for each followed field
-        shown:    u64              // Those that an address leads to through such a region
-        found:    Array!{u32}      // Regions that a call found
-        ended:    RegionVisits     // Those of the events that were met
+        numberOf:   Array!{u8}           // By bit of the flow, or `NoNumber`, or `OnlyFresh` for a value with one write, by a constant
+        holders:    Array!{u32}          // The reverse
+        regionOf:   Array!{u32}          // By number: the region of the field, or `NoValue` for a value
+        acts:       Array!{FreshAct}     // In the order of the instructions
+        actStart:   Array!{u32}          // By block
+        entries:    Array!{u64}          // By block
+        farEntries: Array!{u64}          // The same for `far`
+        waiting:    Array!{u32}
+        now:        u64
+        far:        u64              // Those of `now` that can show something else than a variable
+        next:       u64              // Next act
+        partOf:     Array!{u64}      // By region: the variables that it can be, or be a part of, one bit for each followed field
+        shown:      u64              // Those that an address leads to through such a region
+        found:      Array!{u32}      // Regions that a call found
+        ended:      RegionVisits     // Those of the events that were met
+        content:    RegionVisits     // Those that only events of a content end
     }
 }
 
@@ -74,14 +79,37 @@ impl MemoryFresh
         return .numberOf[holder] == OnlyFresh or .now >> .numberOf[holder] & 1 == 0
     }
 
+    // Returns whether a holder shows a constant, a variable of the function, or nothing.
+    mtd const isPlaced(holder: u64)->bool
+    {
+        if holder >= .numberOf.count or .numberOf[holder] == NoNumber
+        {
+            return false
+        }
+
+        return .numberOf[holder] == OnlyFresh or .far >> .numberOf[holder] & 1 == 0
+    }
+
     private mtd apply(act: *const FreshAct)
     {
         let bit = 1_u64 << act.target
         switch act.kind
         {
-        case .Fresh: .now &= ~bit
-        case .Loose: .now |= bit
-        case .Copy:  .now = .now >> act.source & 1 != 0 ? .now | bit : .now & ~bit
+        case .Fresh:
+            .now &= ~bit
+            .far &= ~bit
+
+        case .Place:
+            .now |= bit
+            .far &= ~bit
+
+        case .Loose:
+            .now |= bit
+            .far |= bit
+
+        case .Copy:
+            .now = .now >> act.source & 1 != 0 ? .now | bit : .now & ~bit
+            .far = .far >> act.source & 1 != 0 ? .far | bit : .far & ~bit
         }
     }
 
@@ -91,6 +119,7 @@ impl MemoryFresh
         if not .holders.isEmpty()
         {
             .now  = .entries[block]
+            .far  = .farEntries[block]
             .next = .actStart[block]
         }
     }
@@ -117,6 +146,8 @@ impl MemoryChecker
         fresh.regionOf.clear()
         fresh.acts.clear()
         fresh.now = 0
+        fresh.far = 0
+        .findContents()
         reset(ref fresh.numberOf, .flow.firstMove, NoNumber)
         .graph.steps += code.code.count / 4
         for i in code.code.count
@@ -144,6 +175,30 @@ impl MemoryChecker
         fresh.actStart.add(cast(u32, fresh.acts.count))
         .graph.steps += fresh.acts.count
         .followFresh()
+    }
+
+    // Returns whether an event ends what a place owns, and never the place itself.
+    private mtd const endsContent(event: *const MemoryEvent)->bool
+    {
+        return event.kind == .Ends and
+               not event.isStorage and
+               not event.isDeleted and
+               not event.isCase and
+               event.released == Native.Invalid
+    }
+
+    // Finds the regions where the address of a variable can be told from the content that ends.
+    private mtd findContents()
+    {
+        let fresh = ref .flow.fresh
+        fresh.content.start(.graph.regions.count)
+        for ref event in .events where .endsContent(event)
+        {
+            for region in .endedBy(event)
+            {
+                discard fresh.content.add(region)
+            }
+        }
     }
 
     // Follows the fields that an event would end, in the objects that only the function has: they show nothing until something is put there.
@@ -236,6 +291,7 @@ impl MemoryChecker
         let code  = unwrap .code
         let fresh = ref .flow.fresh
         reset(ref fresh.entries, code.blocks.count, 0_u64)
+        reset(ref fresh.farEntries, code.blocks.count, 0_u64)
         for holder, i in fresh.holders
         {
             // What a function receives can show anything.
@@ -243,6 +299,8 @@ impl MemoryChecker
             let isLocal = region == NoValue ? holder >= code.paramCount : not (.graph.regions[region].flags & ~(RegionFlags.Local | .Result))
             fresh.entries[0] |= isLocal ? 0_u64 : 1_u64 << i
         }
+
+        fresh.farEntries[0] = fresh.entries[0]
 
         fresh.waiting.clear()
         for b in reversed(code.blocks.count)
@@ -260,6 +318,7 @@ impl MemoryChecker
             }
 
             fresh.now = fresh.entries[b]
+            fresh.far = fresh.farEntries[b]
             for i in fresh.actStart[b] until fresh.actStart[b + 1]
             {
                 fresh.apply(ref fresh.acts[i])
@@ -269,9 +328,10 @@ impl MemoryChecker
             let next = successorsOf(ref code.code[block.first + block.count - 1])
             for goal in [next.first, next.second] where goal != NoValue
             {
-                if fresh.now & ~fresh.entries[goal]
+                if (fresh.now & ~fresh.entries[goal]) | (fresh.far & ~fresh.farEntries[goal])
                 {
-                    fresh.entries[goal] |= fresh.now
+                    fresh.entries[goal]    |= fresh.now
+                    fresh.farEntries[goal] |= fresh.far
                     fresh.waiting.add(goal)
                 }
             }
@@ -343,22 +403,35 @@ impl MemoryChecker
     {
         let fresh = ref .flow.fresh
         let from  = kind == .Copy ? fresh.numberOf[source] : NoNumber
+
+        // The address of a variable, or of a part of it, which has one write.
+        let isPlace = kind == .Copy and
+                      from == NoNumber and
+                      source < .flow.firstWord and
+                      .flow.isPlace[.baseOf[source]]
         if not isActing
         {
             if region == NoValue and .writes[target] == 1 and (kind == .Fresh or from == OnlyFresh)
             {
                 fresh.numberOf[target] = OnlyFresh
             }
-            else if (kind == .Fresh or from != NoNumber) and (region != NoValue or .regionOf[target] != NoValue)
+            else if (kind == .Fresh or from != NoNumber or isPlace and (region != NoValue or .writes[target] != 1) and fresh.content.contains(.shownBy(target))) and
+                    (region != NoValue or .regionOf[target] != NoValue)
             {
                 fresh.add(target, region)
             }
         }
         else if fresh.numberOf[target] < MaxFresh
         {
-            let act = kind != .Copy or from < MaxFresh ? kind : from == OnlyFresh ? FreshKind.Fresh : FreshKind.Loose
+            let act = kind != .Copy or from < MaxFresh ? kind : from == OnlyFresh ? FreshKind.Fresh : isPlace ? FreshKind.Place : FreshKind.Loose
             fresh.acts.add({at, act, fresh.numberOf[target], from})
         }
+    }
+
+    // Returns the region that the address in a holder leads to.
+    private mtd shownBy(holder: u64)->u32
+    {
+        return .graph.find(holder < .flow.firstWord ? .regionOf[holder] : .graph.words[holder - .flow.firstWord].target)
     }
 
     // Returns the only field that is at a place of a variable, or `NoValue`.

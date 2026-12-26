@@ -566,13 +566,7 @@ func emplace!{T}(array: *Array!{T}, count: u64)->[*] T
 func append!{T}(array: *Array!{T})->*T
     where ends array
 {
-    if array.count == array.capacity
-    {
-        array.grow(array.count + 1)
-    }
-
-    array.count += 1
-    return unwrap array.buffer + array.count - 1
+    return array.emplaceAddress()
 }
 
 // Gives back the storage that `array` does not use, when it is worth a copy.

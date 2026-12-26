@@ -358,7 +358,7 @@ the compiler went from 30,428 to 31,250, and `gui` from 4,039 to 4,369 MB and fr
 
 **The moves that callers assume, and the elements of a block**, both changes together. The whole command `sema --module <module> -bc release --rebuild -j 1`
 in a compiler built with `-bc release --debug`, under `callgrind`, with every source strict and without the text of the errors (`SWC_ALL_STRICT` and
-`SWC_QUIET`, two switches that are not in this repository). The figures above have this text, which is 0.4 thousand million instructions in `core`: they
+`SWC_QUIET`, two switches that are not in this repository). The figures above have this text, which is some 400 million instructions in `core`: they
 cannot be compared with these. `core` 6,640 to 6,671 million instructions, 0.5% more. Time of two runs each, in ms: the compiler 3,761 and 3,956 before, 3,825
 and 3,951 after; `swagvault` 3,488 and 3,828, then 3,270 and 3,363; `gui` 16,313 and 16,969, then 16,544 and 16,641. With every source strict, the errors go
 from 3,186 to 3,169 in `core`, 1,659 to 1,588 in `swagvault` and 9,255 to 9,233 in the compiler.

@@ -1,0 +1,207 @@
+layout(local_size_x = 8, local_size_y = 8) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    ivec4 size;   // Output and render sizes.
+    vec4 mapping; // Reciprocal output size and the offset onto the jittered G-buffer.
+    float halfShutter;
+    uint view, color, depth, motion, tiles, destination, linearSampler, cut;
+} pc;
+
+const float MaxMotionRadius = 20.0;
+const float MinMotionRadius = 0.5;
+const int MotionTileSize = 16;
+
+struct MotionSurface
+{
+    vec2 uv;
+    ivec2 at;
+    float stored;
+};
+
+MotionSurface motionSurface(vec2 pixel)
+{
+    vec2 uv = pixel * pc.mapping.xy + pc.mapping.zw;
+    ivec2 at = clamp(ivec2(floor(uv * vec2(pc.size.zw))), ivec2(0), pc.size.zw - 1);
+    return MotionSurface(uv, at, fetchTexel(pc.depth, at, 0).x);
+}
+
+vec2 shutterTravel(ScreenView view, MotionSurface surface)
+{
+    vec2 velocity;
+    if (surface.stored < 1.0)
+        velocity = fetchTexel(pc.motion, surface.at, 0).xy;
+    else
+        velocity = surface.uv - view.jitter.xy * 0.5 - previousBackgroundCoordinates(view, surface.uv);
+
+    // Reject invalid projections and motion that spans more than a full view.
+    if (!(dot(velocity, velocity) <= 1.0))
+        velocity = vec2(0.0);
+    vec2 travel = velocity * vec2(pc.size.xy) * pc.halfShutter;
+    float radiusSquared = dot(travel, travel);
+    if (radiusSquared > MaxMotionRadius * MaxMotionRadius)
+        travel *= MaxMotionRadius / sqrt(radiusSquared);
+    return travel;
+}
+
+// The index breaks ties deterministically. There are fewer than 64 candidates in either pass.
+uint rankedMotion(float radius, uint index)
+{
+    return radius >= MinMotionRadius ? (uint(radius * 256.0) << 6) | index : 0u;
+}
+
+#ifdef MOTION_BOUNDS
+shared uint tileWinner;
+
+void main()
+{
+    ivec2 tile = ivec2(gl_WorkGroupID.xy);
+    uint lane = gl_LocalInvocationIndex;
+    if (pc.cut != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.0)
+    {
+        if (lane == 0u)
+            imageStore(IMAGE_RGBA16F(pc.tiles), tile, vec4(0.0));
+        return;
+    }
+
+    if (lane == 0u)
+        tileWinner = 0u;
+    barrier();
+
+    ScreenView view = SCREEN_VIEW(pc.view);
+    ivec2 first = tile * MotionTileSize + ivec2(gl_LocalInvocationID.xy) * 2;
+    vec2 travel = vec2(0.0);
+    float radius = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        ivec2 cell = first + ivec2(i & 1, i / 2);
+        if (any(greaterThanEqual(cell, pc.size.xy)))
+            continue;
+        vec2 candidate = shutterTravel(view, motionSurface(vec2(cell) + 0.5));
+        float reach = length(candidate);
+        if (reach > radius)
+        {
+            travel = candidate;
+            radius = reach;
+        }
+    }
+
+    uint rank = rankedMotion(radius, lane);
+    if (rank != 0u)
+        atomicMax(tileWinner, rank);
+    barrier();
+    if (tileWinner == rank && (rank != 0u || lane == 0u))
+        imageStore(IMAGE_RGBA16F(pc.tiles), tile, vec4(travel, rank != 0u ? radius : 0.0, 0.0));
+}
+#endif
+
+#ifdef MOTION_RESOLVE
+shared uint neighborhoodWinner;
+shared vec3 neighborhoodMotion[25];
+
+// Coverage of the receiving pixel by the moving donor's swept line segment.
+float shutterCoverage(vec2 offset, vec2 travel)
+{
+    float radius = length(travel);
+    vec2 axis = travel / max(radius, MinMotionRadius);
+    float along = dot(offset, axis);
+    float across = abs(dot(offset, vec2(-axis.y, axis.x)));
+    return clamp(radius - abs(along) + 0.5, 0.0, 1.0) *
+           (1.0 - smoothstep(0.5, 1.75, across)) *
+           clamp(radius - MinMotionRadius, 0.0, 1.0);
+}
+
+float sceneDepth(ScreenView view, float stored)
+{
+    return stored < 1.0 ? linearDepth(view, stored) : 1e9;
+}
+
+void main()
+{
+    uint lane = gl_LocalInvocationIndex;
+    ivec2 first = ivec2(gl_WorkGroupID.xy) * 8;
+    if (lane == 0u)
+        neighborhoodWinner = 0u;
+    barrier();
+
+    // Share a directional bound. Tiles whose motion cannot reach this group need no samples.
+    if (lane < 25u)
+    {
+        ivec2 tile = first / MotionTileSize + ivec2(int(lane % 5u), int(lane / 5u)) - 2;
+        if (all(greaterThanEqual(tile, ivec2(0))) && all(lessThan(tile, (pc.size.xy + 15) / MotionTileSize)))
+        {
+            vec3 candidate = fetchTexel(pc.tiles, tile, 0).xyz;
+            ivec2 tileFirst = tile * MotionTileSize;
+            ivec2 separation = max(max(tileFirst - first - 7, first - tileFirst - 15), ivec2(0));
+            if (candidate.z + 1.0 >= length(vec2(separation)))
+            {
+                uint rank = rankedMotion(candidate.z, lane);
+                if (rank != 0u)
+                {
+                    neighborhoodMotion[lane] = candidate;
+                    atomicMax(neighborhoodWinner, rank);
+                }
+            }
+        }
+    }
+
+    barrier();
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, pc.size.xy)))
+        return;
+
+    vec4 source = min(fetchTexel(pc.color, cell, 0), vec4(65504.0));
+    vec4 result = source;
+    if (neighborhoodWinner != 0u)
+    {
+        ScreenView view = SCREEN_VIEW(pc.view);
+        vec2 pixel = vec2(cell) + 0.5;
+        MotionSurface center = motionSurface(pixel);
+        vec2 localTravel = shutterTravel(view, center);
+        float localRadius = length(localTravel);
+        float centerDepth = sceneDepth(view, center.stored);
+        bool moving = localRadius >= MinMotionRadius;
+        vec3 neighbor = neighborhoodMotion[neighborhoodWinner & 63u];
+        vec2 guide = moving ? localTravel : neighbor.xy;
+        float radius = moving ? localRadius : neighbor.z;
+        int count = clamp(int(ceil(radius * 2.0)), 3, 24);
+        float inverseCount = 1.0 / float(count);
+        vec4 change = vec4(0.0);
+        for (int i = 0; i < count; ++i)
+        {
+            vec2 offset = guide * ((float(i) + 0.5) * (2.0 * inverseCount) - 1.0);
+            MotionSurface donor = motionSurface(pixel + offset);
+            float weight = 1.0;
+            if (moving && donor.stored < center.stored)
+            {
+                // A moving surface can expose its background. A closer surface contributes
+                // only where its own motion reaches the receiver.
+                float depth = sceneDepth(view, donor.stored);
+                float front = clamp((centerDepth - depth) / max(depth * 0.025, 0.001), 0.0, 1.0);
+                weight = mix(1.0, shutterCoverage(offset, shutterTravel(view, donor)), front);
+            }
+            else if (!moving)
+            {
+                // A stationary receiver keeps its color except where a nearer donor sweeps
+                // over it. Coplanar donors can also move across the receiver.
+                if (donor.stored > center.stored)
+                    weight -= clamp((sceneDepth(view, donor.stored) - centerDepth) / max(centerDepth * 0.025, 0.001), 0.0, 1.0);
+                if (weight > 0.0)
+                    weight *= shutterCoverage(offset, shutterTravel(view, donor));
+            }
+
+            if (weight > 0.0)
+            {
+                vec4 tap = min(sampleTexture(pc.color, pc.linearSampler, (pixel + offset) * pc.mapping.xy, 0.0), vec4(65504.0));
+                change += (tap - source) * weight;
+            }
+        }
+
+        // At the minimum radius, avoid a visible switch between no blur and reconstruction.
+        float strength = moving ? smoothstep(MinMotionRadius, 1.25, radius) : 1.0;
+        result += change * (inverseCount * strength);
+    }
+
+    imageStore(IMAGE_RGBA16F(pc.destination), cell, result);
+}
+#endif

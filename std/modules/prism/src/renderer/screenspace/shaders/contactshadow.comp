@@ -10,7 +10,7 @@ PRISM_PUSH_CONSTANTS
     uint  view;
     uint  depth;
     uint  destination;
-    uint  reserved;
+    float viewFraction;
     uvec2 size;
     uint  scale;
     uint  samples;
@@ -51,22 +51,29 @@ void main()
     // Rounding the ray to a depth texel costs about one pixel of precision. Limit
     // both edges of the hit interval to that scale: a fixed world-space back edge
     // would turn a thin foreground leaf into a thick blocker in close views.
-    float footprint = 2.0 * viewSpread(view, receiverDepth) / (view.viewport.y * view.projection.y);
+    float receiverSpread = viewSpread(view, receiverDepth);
+    float viewHeight = 2.0 * receiverSpread / view.projection.y;
+    float footprint = viewHeight / view.viewport.y;
     float tolerance = min(pc.thickness, footprint);
+    float range = pc.viewFraction > 0.0 ? min(pc.maxDistance, pc.viewFraction * viewHeight) : pc.maxDistance;
+    float depthSlope = abs(towardLight.z);
+    float inverseSlope = depthSlope > 1e-5 ? 1.0 / towardLight.z : 0.0;
+    float screenTravel = max(abs(travel.x), abs(travel.y)) * receiverSpread;
+    float count = float(pc.samples);
+    float stepScale = range / (count * count);
     float visibility = 1.0;
     for (uint step = 0u; step < pc.samples; ++step)
     {
-        // Concentrate samples near the receiver. The slab covers the depth travelled
-        // since the preceding sample, including the longer steps near the ray end.
-        float t = (float(step) + 1.0) / float(pc.samples);
-        float distance = pc.maxDistance * t * t;
-        float stepLength = pc.maxDistance * (2.0 * t - 1.0 / float(pc.samples)) / float(pc.samples);
-        float slab = 2.0 * tolerance + abs(towardLight.z) * stepLength;
+        // Concentrate samples near the receiver. The march interval bounds the search for a nearer intersection.
+        float sampleIndex = float(step) + 1.0;
+        float distance = stepScale * sampleIndex * sampleIndex;
+        float stepLength = stepScale * (2.0 * sampleIndex - 1.0);
         float rayDepth = receiverDepth - towardLight.z * distance;
         if (rayDepth <= 0.0)
             break;
 
-        vec2 pixel = center + travel * (distance / viewSpread(view, rayDepth));
+        float spread = viewSpread(view, rayDepth);
+        vec2 pixel = center + travel * (distance / spread);
         if (any(lessThan(pixel, vec2(0.0))) || any(greaterThanEqual(pixel, view.viewport.xy)))
             break;
 
@@ -79,12 +86,49 @@ void main()
         if (sceneDepth >= 1.0)
             continue;
 
-        float blockerDepth = linearDepth(view, sceneDepth);
-        float separation = rayDepth - blockerDepth;
-        // A visible foreground surface further ahead in depth cannot intersect this ray
-        // segment. Soften the two slab edges as the projected samples move over a blocker.
-        float hit = smoothstep(tolerance, 2.0 * tolerance, separation) *
-                    (1.0 - smoothstep(slab, slab + tolerance, separation));
+        float surfaceDepth = linearDepth(view, sceneDepth);
+        float separation = rayDepth - surfaceDepth;
+        float depthSpan = depthSlope * stepLength;
+        if (separation <= -depthSpan || separation > 3.0 * tolerance + depthSpan)
+            continue;
+
+        // For an ambiguous hit, project the nearby depth crossing onto the screen and read its depth.
+        // Limit the depth allowance from the march to one texel along the ray's dominant screen axis.
+        float texel = spread * spread / max(screenTravel, 1e-6);
+        float slab = 2.0 * tolerance + depthSlope * min(stepLength, texel);
+        float gap = separation;
+        if (gap <= tolerance || gap > slab)
+        {
+            if (inverseSlope == 0.0 || abs(surfaceDepth - receiverDepth) <= tolerance)
+                continue;
+            float offset = (gap - 2.0 * tolerance) * inverseSlope;
+            float refinedDistance = distance + offset;
+            if (abs(offset) > stepLength + texel || refinedDistance <= 0.0 || refinedDistance > range)
+                continue;
+            float refinedDepth = receiverDepth - towardLight.z * refinedDistance;
+            if (refinedDepth <= 0.0)
+                continue;
+
+            vec2 refinedPixel = center + travel * (refinedDistance / viewSpread(view, refinedDepth));
+            if (any(lessThan(refinedPixel, vec2(0.0))) || any(greaterThanEqual(refinedPixel, view.viewport.xy)))
+                continue;
+
+            ivec2 refinedTexel = ivec2(refinedPixel);
+            if (all(equal(refinedTexel, p)))
+                continue;
+
+            if (all(equal(refinedTexel, q)))
+                gap = refinedDepth - surfaceDepth;
+            else
+            {
+                float refinedBlocker = fetchTexel(pc.depth, refinedTexel, 0).x;
+                if (refinedBlocker >= 1.0)
+                    continue;
+                gap = refinedDepth - linearDepth(view, refinedBlocker);
+            }
+        }
+
+        float hit = smoothstep(tolerance, 2.0 * tolerance, gap) * (1.0 - smoothstep(slab, slab + tolerance, gap));
         visibility = min(visibility, 1.0 - hit * pc.strength);
         if (hit >= 1.0)
             break;

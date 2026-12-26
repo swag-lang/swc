@@ -487,6 +487,9 @@ it, so discuss the contract before the code.
   an address that stays the same fills a vector when the loop writes elsewhere. Whether two arrays touch is known from their
   variables, or tested before the loop: pair by pair, or group by group when there would be too many tests
   (`vectoroverlaps.swg`).
+- `vectorhalves.swg` lets it read an array at the half of an index, such as the colors that two pixels of a picture share: each
+  element fills two lanes. The first index must be even, which a test before the loop tells. Bytes and words that are eight
+  bytes apart come from a vector of whole elements, of which shifts and masks keep the parts.
 - `multipletester.swg` tells whether a number is a multiple of a constant with one product and a comparison, without its
   remainder.
 - `signflipper.swg` replaces a branch between a number and its opposite by an exclusive or, when one bit of an integer tells

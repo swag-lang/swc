@@ -364,27 +364,89 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, o
     return incoming
 }
 
-private func waterCaustic(body: *const WaterConstants, p: F32x2, depth, footprint: f32)->f32
+private func waterCaustic(body: *const WaterConstants, push: WaterPush, receiver: F32x2,
+                         depth: f32, rippleUv, surface: F32x2, footprint, lod, transmittedLight: f32)->f32
 {
-    let altitude    = Swag.max(body.sunDirection.y, 0.0) * body.sunDirection.w
+    let sun         = body.sunDirection.xyz
+    let altitude    = Swag.max(sun.y, 0.0_f32) * body.sunDirection.w
     let cosWaterSun = Swag.sqrt(1 - AirToWater * AirToWater * (1 - altitude * altitude))
     let incoming    = (0.54 + body.suspended.w / cosWaterSun) * depth
-    let visibility = altitude * (1 - smoothstep(0.13, 0.62, footprint)) *
-                     smoothstep(0.025, 0.32, depth) * Swag.exp(-incoming)
-    if visibility <= 0.004
+    var visibility  = altitude * (1 - smoothstep(0.13, 0.62, footprint)) *
+                      smoothstep(0.025, 0.32, depth) * Swag.exp(-incoming)
+    // The projected detail can only modulate the transmitted scene.
+    let accepted = smoothstep(0.0015, 0.004, visibility * transmittedLight)
+    if visibility <= 0.004 or accepted <= 0
     {
         return 0
     }
 
-    // Project the focusing pattern from the bottom toward the refracted sun.
-    let q           = p + body.sunDirection.xz * (depth * AirToWater / cosWaterSun)
-    let t           = body.eye.w
-    let warp        = Swag.sin(Swag.vecDot(q, cast(F32x2, [0.82, -0.57])) - 0.5 * t)
-    let a           = Swag.vecDot(q, cast(F32x2, [3.21, 1.86])) + 1.4 * t + 0.76 * warp
-    let b           = Swag.vecDot(q, cast(F32x2, [-1.27, 3.74])) - 1.13 * t - 0.68 * warp
-    let c           = Swag.vecDot(q, cast(F32x2, [2.42, -4.11])) + 0.83 * t
-    let folds       = Swag.min(Swag.abs(Swag.sin(a + 0.65 * Swag.sin(b))), Swag.abs(Swag.sin(b + 0.62 * Swag.cos(c))))
-    return (0.50 * Swag.exp(-15 * folds) - 0.065) * visibility
+    // Locate the refracting patch by tracing from the receiver toward the sun.
+    let lightSlope = sun.xz * (AirToWater / cosWaterSun)
+    let source     = receiver + lightSlope * depth
+    var slopeX, slopeZ: F32x2
+    if push.simulation != 0
+    {
+        let uv     = (source - body.shallowDomain.xy) * body.shallowDomain.zw
+        var weight = body.shallowWeight(uv)
+        if weight > 0
+        {
+            let texel     = body.shallowTexel.xy
+            let dx: F32x2 = [texel.x, 0]
+            let dz: F32x2 = [0, texel.y]
+            let center    = sampleTexture(push.simulation, push.sampler, uv)
+            visibility *= mix(1, smoothstep(0.008, 0.07, center.y), weight)
+            if visibility <= 0.004
+            {
+                return 0
+            }
+
+            let east      = sampleTexture(push.simulation, push.sampler, uv + dx)
+            let west      = sampleTexture(push.simulation, push.sampler, uv - dx)
+            let north     = sampleTexture(push.simulation, push.sampler, uv + dz)
+            let south     = sampleTexture(push.simulation, push.sampler, uv - dz)
+            let northeast = sampleTexture(push.simulation, push.sampler, uv + texel)
+            let southwest = sampleTexture(push.simulation, push.sampler, uv - texel)
+            let wet       = Swag.min(Swag.min(Swag.min(east.y, west.y), Swag.min(north.y, south.y)),
+                                     Swag.min(northeast.y, southwest.y))
+
+            // Dry cells store a continuation of the surface for rasterization.
+            // Exclude their curvature from the optical patch.
+            weight *= smoothstep(0.012, 0.08, wet)
+            let inverseCell = body.shallowDomain.zw / texel
+            let sides: F32x2 = [east.x + west.x, north.x + south.x]
+            let diagonal    = (sides - 2 * center.x) * inverseCell * inverseCell
+            let crossSlope  = 0.5 * (northeast.x + southwest.x + 2 * center.x - sides.x - sides.y) *
+                              inverseCell.x * inverseCell.y
+            slopeX = -clamp(cast(F32x2, [diagonal.x, crossSlope]), splat2(-2), splat2(2)) * weight
+            slopeZ = -clamp(cast(F32x2, [crossSlope, diagonal.y]), splat2(-2), splat2(2)) * weight
+        }
+    }
+
+    // Estimate the projected area of a small patch using the same capillary
+    // normal band as the visible surface. A compressed ray bundle brightens the bed.
+    let spacing   = Swag.max(footprint, 0.045)
+    let uv        = rippleUv + (source - surface) / 3.2
+    let offset    = spacing / 3.2
+    let amplitude = 0.21 * body.wind.w
+    let dx: F32x2 = [offset, 0]
+    let dz: F32x2 = [0, offset]
+    let ripple    = sampleTexture(push.detailMap, push.repeatSampler, uv, lod).xy
+    let east      = sampleTexture(push.detailMap, push.repeatSampler, uv + dx, lod).xy
+    let north     = sampleTexture(push.detailMap, push.repeatSampler, uv + dz, lod).xy
+    slopeX += (east - ripple) * (2 * amplitude / spacing)
+    slopeZ += (north - ripple) * (2 * amplitude / spacing)
+
+    // Linearize Snell's law about level water. An oblique sun stretches the
+    // sensitivity along its projected direction.
+    let bend = depth * (AirToWater * altitude / cosWaterSun - 1)
+    let projectedX = cast(F32x2, [1, 0]) + bend * (slopeX + Swag.vecDot(slopeX, lightSlope) * lightSlope)
+    let projectedZ = cast(F32x2, [0, 1]) + bend * (slopeZ + Swag.vecDot(slopeZ, lightSlope) * lightSlope)
+    let area = projectedX.x * projectedZ.y - projectedX.y * projectedZ.x
+
+    // A finite angular spread caps the gain at a fold of the projected patch.
+    const Spread2 = 0.16_f32
+    let focus = 1 / Swag.sqrt(area * area + Spread2) - 1 / Swag.sqrt(1 + Spread2)
+    return clamp(focus, -0.22, 1.35) * visibility * accepted
 }
 
 #[Swag.Shader(.Fragment)]
@@ -478,6 +540,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     var verticalDepth = path
     var solidDistance = path
     var causticPoint  = worldCoordinate
+    var causticDepth  = 0.0_f32
     if push.depth != 0 and (above or fresnel < 0.999)
     {
         let stored = waterDepth(body, push.depth, uv)
@@ -487,6 +550,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
             let separation = vertex.world.y - bottom.y
             verticalDepth = above ? Swag.max(separation, 0.0_f32) : Swag.abs(separation)
             causticPoint  = bottom.xz
+            causticDepth  = Swag.max(separation, 0.0_f32)
             solidDistance = Swag.vecLength(bottom - vertex.world)
             path          = Swag.min(solidDistance, path)
             if fresnel < 0.999 and verticalDepth > 0.018
@@ -514,6 +578,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 
                             sampleUv     = mix(uv, candidate.xy, weight)
                             causticPoint = mix(causticPoint, receiver.xz, weight)
+                            causticDepth = mix(causticDepth, Swag.max(beneath, 0.0_f32), weight)
                             path         = mix(path, Swag.min(body.absorption.w, Swag.vecLength(receiver - vertex.world)), weight)
                         }
                     }
@@ -535,8 +600,16 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     var refracted     = scattered * (1 - transmission)
     if fresnel < 0.999
     {
-        let focus = above ? waterCaustic(body, causticPoint, verticalDepth, footprint) : 0.0_f32
-        refracted += sampleTexture(push.scene, push.sampler, sampleUv).xyz * transmission * (1 + focus)
+        let transmitted = sampleTexture(push.scene, push.sampler, sampleUv).xyz * transmission
+        var focus       = 0.0_f32
+        if above and causticDepth > 0.025
+        {
+            let energy = Swag.max(Swag.max(transmitted.x, transmitted.y), transmitted.z)
+            focus = waterCaustic(body, push, causticPoint, causticDepth, rippleUv,
+                                 vertex.world.xz, footprint, lod, energy * (1 - fresnel))
+        }
+
+        refracted += transmitted * (1 + focus)
     }
 
     let rapids     = simulated * smoothstep(0.32, 2.4, speed)

@@ -245,6 +245,8 @@ impl PostProcess
         }
 
         let level  = .levels[0]
+        output.constants.post.y = cast(f32, level.width)
+        output.constants.post.z = cast(f32, level.height)
         let source = graph.createTexture("post source", {width: level.width, height: level.height,
                                                          format: .Rgba16Float, mipmaps: false, renderable: true})
         .sourcePass = {pipeline: .sourcePipeline, sceneColor: sceneColor, source: source, sampler: .samplerEntry.index}
@@ -270,7 +272,7 @@ impl PostProcess
             output.bloom = chain
             output.constants.bloomLevels = cast(s32, .levels.count)
             output.constants.bloomTexel  = .bloomOffset
-            output.constants.post        = [settings.bloom.intensity, cast(f32, .levels[0].width), cast(f32, .levels[0].height), 0]
+            output.constants.post.x      = settings.bloom.intensity
         }
 
         if metering
@@ -306,8 +308,6 @@ impl PostProcess
 
                 output.localExposure          = local
                 output.constants.localGrid    = [cast(s32, width), cast(s32, height)]
-                output.constants.sourceWidth  = cast(f32, level.width)
-                output.constants.sourceHeight = cast(f32, level.height)
                 output.constants.spacing      = cast(f32, LocalMapStep)
                 output.constants.contrast     = auto.localContrast.z > 0 ?
                                                 packPair(auto.localContrast.x, auto.localContrast.y) : packPair(Math.clamp(auto.localStrength, 0, 1), 0)

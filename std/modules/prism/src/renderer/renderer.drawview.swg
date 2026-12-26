@@ -2261,6 +2261,15 @@ internal impl Renderer
             outputPass.display    = d.display
             let output = .addPass("output")
             .read(output, lit)
+            let lutStrength = me.settings.colorLutIntensity
+            if me.colorLutEntry.index != 0 and not d.neutral and Math.isFinite(lutStrength) and lutStrength > 0
+            {
+                let lut = .importTexture("color LUT", me.colorLutTexture, .ShaderRead)
+                .read(output, lut)
+                outputPass.constants.lutTexture  = me.colorLutEntry.index
+                outputPass.constants.lutControls = packColorLut(me.colorLutSize, lutStrength)
+            }
+
             if outputPass.bloom.isValid()
             {
                 .read(output, outputPass.bloom)

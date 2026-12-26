@@ -2,6 +2,13 @@
 
 using Core, Core.Math
 
+// Keeps the cube dimension and a 24-bit normalized intensity in one push word.
+func packColorLut(size: u32, strength: f32)->u32
+{
+    let weight = cast(u32, Math.round(Math.clamp(strength, 0, 1) * 16777215))
+    return (size << 24) | weight
+}
+
 // Keeps the tone curve and grain controls within the output pass's 128-byte push block.
 func packToneAndGrain(mapper: ToneMapper, strength: f32 = 0, frame: u64 = 0)->u32
 {

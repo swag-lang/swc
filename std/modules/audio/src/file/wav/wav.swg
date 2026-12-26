@@ -532,13 +532,13 @@ internal func readLayout(stream: *File.FileStream)->Layout fail
                 fail InvalidFormatError{"invalid riff chunk"}
             }
 
-            var fileType: ChunkID
+            var fileType: u32
             if not (try stream.readValue(ref fileType))
             {
                 fail InvalidFormatError{"invalid riff chunk"}
             }
 
-            if fileType != .SND_WAV_FOURCC_WAVE
+            if fileType != cast(u32, ChunkID.SND_WAV_FOURCC_WAVE)
             {
                 fail InvalidFormatError{"not a wav"}
             }

@@ -212,6 +212,17 @@ impl MaterialReader
             material.fiber = {enabled: true, cuticleTilt: Angle.fromDegrees(cast(f32, tilt))}
         }
 
+        let authored = ref .builder.stage.prims[source]
+        let at       = .builder.timeStart
+        let radius   = cast(f32, authored.numberAt(IrisCorneaRadiusAttribute, at, 0))
+        if radius > 0
+        {
+            material.iris = {radius,
+                cast(f32, authored.numberAt(IrisCorneaCenterAttribute, at, 0)),
+                cast(f32, authored.numberAt(IrisApertureAttribute, at, 0)),
+                cast(f32, authored.numberAt(IrisCausticAttribute, at, material.iris.caustic))}
+        }
+
         material.doubleSided = isDoubleSided
         result.material      = cast(u32, .builder.scene.materials.count)
         .builder.scene.materials.add(#move material)

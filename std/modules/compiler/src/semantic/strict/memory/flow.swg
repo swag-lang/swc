@@ -33,6 +33,10 @@ struct MemoryFlow
     seen:        Array!{u32}
     readParts:   MarkTable
     known:       RegionVisits     // The same regions
+    linked:      RegionVisits     // Regions whose holders this call read
+    reached:     Array!{u64}      // By argument of a call, one state: the bits of all that it leads to
+    reachedOf:   MarkTable        // By region and place: its state in `reached`
+    gathered:    u64              // The state that a walk fills in place of reading, or `Swag.U64.Max`
     isActive:    Array!{bool}     // By block: something ends or moves in it
     waiting:     Array!{u32}
     flags:       MemoryFlags
@@ -337,6 +341,9 @@ impl MemoryChecker
         flow.width     = (flow.count + 63) / 64
         reset(ref flow.told, flow.count, false)
         flow.outlined.clear()
+        flow.reached.clear()
+        flow.reachedOf.clear()
+        flow.gathered = Swag.U64.Max
         reset(ref flow.isPlace, values, false)
         for ref inst in code.code where (inst.op == .SlotAddress or inst.op == .GlobalAddress) and
                                         .writes[inst.dst] == 1 and
@@ -404,6 +411,7 @@ impl MemoryChecker
         }
 
         .findCases()
+        .keepNewObjects()
         flow.isOuter.clear()
         flow.isLeft.clear()
         for i in .moved.count
@@ -471,6 +479,51 @@ impl MemoryChecker
         }
     }
 
+    // Keeps the calls that run once, and whose new objects have a region of their own.
+    private mtd keepNewObjects()
+    {
+        if .newObjects.isEmpty()
+        {
+            return
+        }
+
+        .readLoops()
+        var kept = 0_u64
+        for i in .newObjects.count
+        {
+            let made   = .newObjects[i]
+            let region = .graph.find(made.region)
+            var isOnly = .graph.regions[region].flags == .Zero and .codeSearch.loops[made.at] <= made.at
+            for k in .graph.regions.count where isOnly and k != made.region
+            {
+                isOnly = .graph.find(cast(u32, k)) != region
+            }
+
+            .graph.steps += .graph.regions.count / 4
+            if isOnly
+            {
+                .newObjects[kept] = {region, made.at}
+                kept += 1
+            }
+        }
+
+        .newObjects.resize(kept)
+    }
+
+    // The objects that a call made are new: what the call ended is nothing that they show.
+    private mtd renewNew(at: u32)
+    {
+        for made in .newObjects where made.at == at
+        {
+            var word = .graph.regions[made.region].firstWord
+            while word != NoValue
+            {
+                .flow.clear(.flow.firstWord + word)
+                word = .graph.words[word].next
+            }
+        }
+    }
+
     // Follows one instruction, and reports what it should not read.
     private mtd follow(at: u32, isLast: bool)
     {
@@ -525,6 +578,8 @@ impl MemoryChecker
                     .renew(at, code.arguments[inst.b], 0, .program.types.sizeOf(type))
                 }
             }
+
+            .renewNew(at)
 
         default:
             break
@@ -730,13 +785,19 @@ impl MemoryChecker
 
     private mtd readRegion(at, region: u32, first, size: u64, name: NameId, position: u32, hasAddress = true)
     {
+        if .flow.gathered != Swag.U64.Max
+        {
+            .gather(region, first, size)
+            return
+        }
+
         let isOutlined = .graph.regions[region].outline != NoValue
         var word       = .graph.regions[region].firstWord
         while word != NoValue and hasAddress
         {
             let item = ref .graph.words[word]
-            if meets(item.offset, item.size, first, size) and
-               .flow.isSet(.flow.firstWord + word) and
+            if .flow.isSet(.flow.firstWord + word) and
+               meets(item.offset, item.size, first, size) and
                item.use != .Owned and
                item.use != .None
             {
@@ -761,6 +822,30 @@ impl MemoryChecker
             }
 
             return
+        }
+    }
+
+    // Adds the bits of a place to the state of the argument that leads there.
+    private mtd gather(region: u32, first, size: u64)
+    {
+        let start = .flow.gathered * .flow.width
+        var word  = .graph.regions[region].firstWord
+        while word != NoValue
+        {
+            let item = ref .graph.words[word]
+            if item.use != .Owned and item.use != .None and meets(item.offset, item.size, first, size)
+            {
+                let bit = .flow.firstWord + word
+                .flow.reached[start + bit / 64] |= 1_u64 << (bit % 64)
+            }
+
+            word = item.next
+        }
+
+        for ref place, i in .moved where .graph.find(place.region) == region and meets(place.first, place.size, first, size)
+        {
+            let bit = .flow.firstMove + i
+            .flow.reached[start + bit / 64] |= 1_u64 << (bit % 64)
         }
     }
 
@@ -888,10 +973,38 @@ impl MemoryChecker
         }
     }
 
+    // Reads all that an argument leads to. The regions do not change during the walk of the code, so that what it leads to is found once.
     private mtd readReachable(at, start: u32, first, size: u64, name: NameId)
+    {
+        let key = mixed(mixed(.graph.find(start), first), size)
+        var row = .flow.reachedOf.find(key)
+        if row == Swag.U64.Max
+        {
+            row = .flow.reached.count / .flow.width
+            .flow.reachedOf.set(key, row)
+            .flow.reached.resize(.flow.reached.count + .flow.width)
+            Slice.clear(.flow.reached[row * .flow.width until (row + 1) * .flow.width])
+            .flow.gathered = row
+            .walkReachable(at, start, first, size, name)
+            .flow.gathered = Swag.U64.Max
+        }
+
+        .graph.steps += .flow.width / 4
+        for k in .flow.firstWord / 64 until .flow.width
+        {
+            if .flow.reached[row * .flow.width + k] & .flow.low[k] != 0
+            {
+                .walkReachable(at, start, first, size, name)
+                return
+            }
+        }
+    }
+
+    private mtd walkReachable(at, start: u32, first, size: u64, name: NameId)
     {
         .readRegion(at, .graph.find(start), first, size, name, 0)
         .flow.readParts.clear()
+        .flow.linked.start(.graph.regions.count)
         .flow.known.start(.graph.regions.count)
         .flow.seen.clear()
         discard .flow.known.add(.graph.find(start))
@@ -917,7 +1030,7 @@ impl MemoryChecker
                 .readRegion(at, next, 0, WholeSize, name, 0)
             }
 
-            if k == 0
+            if k == 0 or .graph.regions[region].isLoose
             {
                 .readHolders(at, region, name)
             }
@@ -945,13 +1058,16 @@ impl MemoryChecker
     private mtd readHolders(at, region: u32, name: NameId)
     {
         let item = ref .graph.regions[region]
-        var next = item.isLoose ? item.firstLink : NoValue
+        var next = item.isLoose and .flow.linked.add(region) ? item.firstLink : NoValue
         while next != NoValue
         {
             let link   = .graph.links[next]
             let holder = .graph.find(link.region)
             next = link.next
-            if link.kind != .Inside and link.kind != .Same or link.size == WholeSize or not .flow.readParts.add(mixed(mixed(holder, link.first), link.size), 1)
+
+            // The object can be one that a call made, whose views have no place.
+            let isPart = link.size != WholeSize or .graph.regions[holder].isMade and .graph.regions[holder].isVaried
+            if link.kind != .Inside and link.kind != .Same or not isPart or not .flow.readParts.add(mixed(mixed(holder, link.first), link.size), 1)
             {
                 continue
             }

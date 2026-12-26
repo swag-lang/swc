@@ -108,3 +108,25 @@ The `alder-run.gltf` and `alder-lake.gltf` fixtures use the same path as Tern In
 river capture looks upstream across gravel riffles. The lake capture starts still and
 emits a radial impulse in the foreground. Invoke the preview with the `river` or `lake`
 shot and the corresponding fixture.
+
+## Draw a plunging breaker
+
+Set up a [[Prism.WaterBreakerZone]] over the beach. After advancing the solver, use
+[[Prism.ShallowWater.breakingWave]] to find the approaching crest and pass the result in
+[[Prism.WaterSurface.breaker]]. Call [[Prism.ShallowWater.entrainBreakerFoam]] before uploading
+that frame. The impact deposits foam into the same field that the water carries back down
+the beach. The renderer draws a curved sheet and ballistic spray over the depth-averaged
+simulation. A calm reach skips both render passes.
+
+Use the Tern Inlet fixture and the `breaker` or `backwash` shot in the preview tool to
+record the crest or isolate its foam on the beach. A positive timed-frame count
+on the `breaker` shot reports CPU solver, crest and foam, upload, and render timings. Each render
+run uses the same held simulation state. The baseline omits the lip and spray, and the
+second run measures them with the same camera and target.
+
+```sh
+swc run -f tools/std/prism/water-preview.swgs -bc release \
+  --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
+  --run-arg path/to/captures --run-arg swag --run-arg breaker \
+  --run-arg 1280 --run-arg 32 --run-arg 1
+```

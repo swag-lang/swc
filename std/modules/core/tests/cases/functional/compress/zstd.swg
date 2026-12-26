@@ -200,14 +200,14 @@ func fillLetters(output: [..] u8)
 
     var finder: Zstd.FrameMatchFinder
     finder.init(input.count)
-    discard finder.find(input.storage(), 0, 0, BlockBytes)
+    discard finder.find(input.toSlice(), 0, 0, BlockBytes)
     finder.blockStart = BlockBytes
-    let short = finder.find(input.storage() + BlockBytes, 0, 0, BlockBytes)
+    let short = finder.find(input.toSlice(), 0, 0, BlockBytes)
     Swag.require(short.distance == BlockBytes and short.length == 8)
 
     // Both positions have the same prefix; only the older one matches the entire block.
     finder.blockStart = 2 * BlockBytes
-    let long = finder.find(input.storage() + 2 * BlockBytes, 0, 0, BlockBytes)
+    let long = finder.find(input.toSlice(), 0, 0, BlockBytes)
     Swag.require(long.distance == 2 * BlockBytes and long.length == BlockBytes)
 }
 
@@ -223,11 +223,11 @@ func fillLetters(output: [..] u8)
 
     var finder: Zstd.FrameMatchFinder
     finder.init(input.count)
-    discard finder.find(input.storage(), 0, 0, Word.count)
+    discard finder.find(input.toSlice(), 0, 0, Word.count)
     finder.blockStart = BlockStart
 
     // The stale position has the same hash tag but wraps to a different word.
-    let match = finder.find(input.storage() + BlockStart, 0, 0, Word.count)
+    let match = finder.find(input.toSlice(), 0, 0, Word.count)
     Swag.require(not match.length)
 }
 
@@ -541,11 +541,11 @@ func fillLetters(output: [..] u8)
 
     var finder: Zstd.FrameMatchFinder
     finder.init(input.count)
-    discard finder.find(input.storage(), 0, 0, Word.count)
+    discard finder.find(input.toSlice(), 0, 0, Word.count)
     finder.blockStart = BlockStart
 
     // The short position wraps to bytes with the same tag and a different prefix.
-    let match = finder.find(input.storage() + BlockStart, 0, 0, Word.count)
+    let match = finder.find(input.toSlice(), 0, 0, Word.count)
     Swag.require(not match.length)
 }
 
@@ -650,9 +650,9 @@ func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
     {
         var finder: Zstd.FrameMatchFinder
         finder.init(input.count)
-        discard finder.find(input.storage(), Anchor, Anchor, Block.count)
+        discard finder.find(input.toSlice(), Anchor, Anchor, Block.count)
         finder.blockStart = Block.count
-        let match = finder.find(input.storage() + Block.count, start, Anchor, Block.count)
+        let match = finder.find(input.toSlice(), start, Anchor, Block.count)
         Swag.require(match.at == start and match.distance == Block.count and match.length == Block.count - start)
     }
 }

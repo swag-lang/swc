@@ -89,3 +89,31 @@ with its original transmittance color.
 A 1,024-sample Cycles replay and a 512-sample Mitsuba replay measured 0.838 and
 0.801 in the same backlit region. Changing the offline sample budget moved the
 percentile by less than 0.003 in each renderer.
+
+## Layered wavy study
+
+The layered cut uses finer tapered curves in locks with different lengths. Its
+hairline is painted on the head mesh and the visible part follows the comb
+direction. A shared settled pose starts both clips. In the wind clip, the head
+stays still and spatially varying air drag bends the free lengths. In the turn
+clip, the head rotates through +32° and −16° in still air. The guide integration
+runs at 120 Hz in world space so the hair can follow the head with a delay.
+Both clips have fixed roots and use length, bend, and analytic head, neck and
+stand constraints. The solve does not include hair-to-hair contact.
+
+Generate the three binary USD layers with NumPy and the OpenUSD Python module.
+
+```sh
+python3 bench/render-benchmark/groom/wavy.py --source "$bench/base.obj" --output "$bench/wavy-study"
+python3 bench/render-benchmark/groom/capture.py --driver "$bench/out/prismbench" \
+  --fixtures "$bench/wavy-study" --output "$bench/wavy-wind" --styles wavy --fps 24
+python3 bench/render-benchmark/groom/capture.py --driver "$bench/out/prismbench" \
+  --fixtures "$bench/wavy-study" --output "$bench/wavy-turn" --styles wavy --clip turn --fps 24
+```
+
+The `fixture.json` reports relative error against each guide's authored edge
+length, root drift in head coordinates, and the 95th percentile of each guide
+tip's maximum displacement. In the turn clip, this displacement measures
+motion relative to a rigidly attached hair shape. Use `reference_input.py
+--frame 35` on `turn.usdc` to compare the turned head in Cycles with the same
+geometry and camera.

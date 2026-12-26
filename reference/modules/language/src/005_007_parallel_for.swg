@@ -278,9 +278,12 @@ Write 'with | |' to join with '|' in the last capture.
 Its last part takes what is left, and a third argument gives the first part a
 smaller size of its own.
 'Swag.tilesOf' does the same with tiles or columns of rows, whose rows are
-'tile[y]'. 'Swag.lanesOf' cuts whole rows in a given number of lanes, which the
-tasks of a group can also take one by one. 'Swag.Partition' copies a table of indices and panics when one of them comes
+'tile[y]', and 'tiles.runs(count)' cuts these tiles in a given number of runs.
+'Swag.lanesOf' cuts whole rows in a given number of lanes, which the
+tasks of a group can also take one by one. 'Swag.Partition' copies a table of indices and fails when one of them comes
 twice, so that each index of the loop has an element of its own in any order.
+'Swag.rectsOf' does the same with a table of rectangles, and gives the rows of
+each one.
 In a file with 'Swag.StrictSafety', the compiler accepts both, where it refuses
 an index that it cannot tell from the one of another partition.
 */
@@ -311,6 +314,19 @@ an index that it cannot tell from the one of another partition.
 
     Swag.require(pixels[0] == 10 and pixels[2] == 11 and pixels[10] == 11)
 
+    // Two runs of tiles of 1 row: the first one has the rows 0 and 1.
+    let runs = Swag.tilesOf(pixels, 4, 4, 1).runs(2)
+    parallel for |runs| index in runs.count()
+    {
+        let run = runs[index]
+        for i in run.count()
+        {
+            run[i][0][0] = cast(u32, run.first() + i + 20)
+        }
+    }
+
+    Swag.require(pixels[0] == 20 and pixels[4] == 21 and pixels[8] == 22)
+
     // Two lanes of rows of 4 elements: one has 2 rows, the other one 1 row.
     var lanes = Swag.lanesOf(pixels, 4, 2)
     scope
@@ -326,7 +342,7 @@ an index that it cannot tell from the one of another partition.
     Swag.require(pixels[0] == 8 and pixels[8] == 4)
 
     var places: [3] u32
-    let order = Swag.Partition.from([2, 0, 1])
+    let order = expect Swag.Partition.from([2, 0, 1])
     parallel for |ref places, const order| index in order.count()
     {
         places[order[index]] = cast(u32, index)

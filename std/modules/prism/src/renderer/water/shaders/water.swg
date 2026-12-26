@@ -25,6 +25,7 @@ struct WaterConstants
     shallowTexel:          F32x4
     breaker:               F32x4
     breakerFlow:           F32x4
+    suspended:             F32x4
 }
 
 struct WaterPush
@@ -365,16 +366,17 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, o
 
 private func waterCaustic(body: *const WaterConstants, p: F32x2, depth, footprint: f32)->f32
 {
-    let altitude   = Swag.max(body.sunDirection.y, 0.0) * body.sunDirection.w
+    let altitude    = Swag.max(body.sunDirection.y, 0.0) * body.sunDirection.w
+    let cosWaterSun = Swag.sqrt(1 - AirToWater * AirToWater * (1 - altitude * altitude))
+    let incoming    = (0.54 + body.suspended.w / cosWaterSun) * depth
     let visibility = altitude * (1 - smoothstep(0.13, 0.62, footprint)) *
-                     smoothstep(0.025, 0.32, depth) * Swag.exp(-0.54 * depth)
+                     smoothstep(0.025, 0.32, depth) * Swag.exp(-incoming)
     if visibility <= 0.004
     {
         return 0
     }
 
     // Project the focusing pattern from the bottom toward the refracted sun.
-    let cosWaterSun = Swag.sqrt(1 - AirToWater * AirToWater * (1 - altitude * altitude))
     let q           = p + body.sunDirection.xz * (depth * AirToWater / cosWaterSun)
     let t           = body.eye.w
     let warp        = Swag.sin(Swag.vecDot(q, cast(F32x2, [0.82, -0.57])) - 0.5 * t)
@@ -525,10 +527,11 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         verticalDepth = mix(verticalDepth, Swag.min(verticalDepth, field.y), simulated)
     }
 
-    let sigma         = Swag.max(body.absorption.xyz + body.scattering.xyz, splat3(0.0001))
+    let sigma         = Swag.max(body.absorption.xyz + body.scattering.xyz + splat3(body.suspended.w), splat3(0.0001))
     let opticalLength = above ? path : Swag.min(Swag.vecLength(body.eye.xyz - vertex.world), body.absorption.w)
     let transmission  = Swag.exp(-sigma * opticalLength)
-    let scattered     = (body.sky.xyz * 0.68 + body.sunlight.xyz * (0.026 * Swag.max(body.sunDirection.y, 0.0))) * body.scattering.xyz / sigma
+    let scattered     = (body.sky.xyz * 0.68 + body.sunlight.xyz * (0.026 * Swag.max(body.sunDirection.y, 0.0))) *
+                         (body.scattering.xyz + body.suspended.xyz) / sigma
     var refracted     = scattered * (1 - transmission)
     if fresnel < 0.999
     {

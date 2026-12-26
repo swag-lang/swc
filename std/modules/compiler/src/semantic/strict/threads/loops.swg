@@ -8,8 +8,8 @@ using Core
 // A turn writes the element of its own index, and everything that the body reaches in this storage has the same form: the index
 // times a constant step, plus something below this step. The rule compares the forms, and proves nothing else.
 //
-// Some types of the runtime give more: a part of `Swag.Parts`, `Swag.Tiles` or `Swag.Lanes` is a storage of its own, and an index that a `Swag.Partition` gives stands
-// for the index of the turn, since no other turn has it.
+// Some types of the runtime give more: a part of `Swag.Parts`, `Swag.Tiles`, `Swag.Rects` or `Swag.Lanes` is a storage of
+// its own, and an index that a `Swag.Partition` gives stands for the index of the turn, since no other turn has it.
 
 // Holds a number of the body as `index * step + rest`, where `rest` goes from `first` to `last`.
 private struct TurnNumber
@@ -249,8 +249,11 @@ private impl TurnChecker
            isElementOf(program, info) or
            isMethodOf(program, info, "Parts") or
            isMethodOf(program, info, "Tiles") or
+           isMethodOf(program, info, "Rects") or
            isMethodOf(program, info, "Tile") or
-           (isMethodOf(program, info, "Lanes") and not isTakeOf(program, info)) or
+           isMethodOf(program, info, "TileRun") or
+           isMethodOf(program, info, "RectRun") or
+           (isLaneMethod(program, info) and not isTakeOf(program, info)) or
            isMethodOf(program, info, "Partition")
         {
             // A copy of a splitter gives no part that can be compared.
@@ -332,19 +335,22 @@ private impl TurnChecker
         let program  = function.program
         let effects  = function.effects
         let place    = .origins.places.placeOf(address)
+        .holders.clear()
         if place.root != .Slot
         {
-            return
+            discard .addHolders(address)
+        }
+        else
+        {
+            .holders.add(place.index)
         }
 
         // The code of a closure receives the address of what it captured, which follows the one of the code.
         let isInner = place.offset >= #sizeof(u64) and function.code.code[at].op == .CallIndirect
         var closure = place
         closure.offset -= isInner ? #sizeof(u64) : 0_u64
-        let body = effects.closureAt(program, ref .origins.places, closure)
+        let body = place.root == .Slot ? effects.closureAt(program, ref .origins.places, closure) : NoValue
 
-        .holders.clear()
-        .holders.add(place.index)
         var next = 0_u64
         while next < .holders.count
         {
@@ -355,21 +361,34 @@ private impl TurnChecker
                 if inst.op == .Call
                 {
                     // What a splitter gave shows a part.
-                    let info   = ref program.functions[program.owners[inst.a]]
-                    let isPart = isPartOf(program, info)
-                    let given  = isPart ? .origins.places.placeOf(.origins.places.argumentOf(inst, 0)) : ThreadPlace{}
-                    if isPart and given.root == .Slot and given.index == holder
+                    let info    = ref program.functions[program.owners[inst.a]]
+                    let isInner = isInnerPart(program, info)
+                    let isPart  = isInner or isPartOf(program, info)
+                    let given   = isPart ? .placeIn(.origins.places.argumentOf(inst, 0), holder) : ThreadPlace{}
+                    if not isPart or given.root != .Slot or given.index != holder
                     {
-                        // Without the part that it is, it can be any one.
-                        let holder = .holderOf(.origins.places.argumentOf(inst, 1))
-                        let form   = .partOf(.origins.places.argumentOf(inst, 0), given, 0)
-                        .addForm(at, form.isStorage or holder == NoValue ? form : TurnForm{capture: holder, isStorage: true}, isWrite)
+                        continue
+                    }
+
+                    // Without the part that it is, it can be any one.
+                    let receiver = .origins.places.argumentOf(inst, 1)
+                    let splitter = .holderOf(receiver)
+                    var form     = .partOf(.origins.places.argumentOf(inst, 0), given, 0)
+                    if not form.isStorage and splitter != NoValue
+                    {
+                        form = {capture: splitter, isStorage: true}
+                    }
+
+                    // What a part gives leads where the part does.
+                    if not isInner or form.isKnown or not .addHolders(receiver)
+                    {
+                        .addForm(at, form, isWrite)
                     }
 
                     continue
                 }
 
-                let target = .origins.places.placeOf(inst.a)
+                let target = .placeIn(inst.a, holder)
                 if target.root != .Slot or target.index != holder
                 {
                     continue
@@ -403,14 +422,9 @@ private impl TurnChecker
                     continue
                 }
 
-                let source = .origins.places.placeOf(inst.b)
-                if source.root == .Slot
+                discard .addHolders(inst.b)
+                if .origins.places.placeOf(inst.b).root == .Slot
                 {
-                    if not Slice.contains(.holders.toSlice(), source.index)
-                    {
-                        .holders.add(source.index)
-                    }
-
                     continue
                 }
 
@@ -426,6 +440,62 @@ private impl TurnChecker
                 }
             }
         }
+    }
+
+    // Returns the place that a value is the address of, or the start of the variable `slot` when it can be the address of several ones.
+    mtd placeIn(address: IrValue, slot: u32)->ThreadPlace
+    {
+        let place = .origins.places.placeOf(address)
+        if place.root != .Unknown
+        {
+            return place
+        }
+
+        let function = unwrap .function
+        .found.clear()
+        .origins.find(function.program, function.signatures, address, ref .found)
+        for ref origin in .found where origin.root == .Slot and origin.index == slot
+        {
+            return {.Slot, slot, 0}
+        }
+
+        return place
+    }
+
+    // Adds the variables of the turn whose address a value is, for `addHeld`. The code can choose between several ones. Returns
+    // whether there is one.
+    mtd addHolders(address: IrValue)->bool
+    {
+        let place = .origins.places.placeOf(address)
+        if place.root == .Slot
+        {
+            if not Slice.contains(.holders.toSlice(), place.index)
+            {
+                .holders.add(place.index)
+            }
+
+            return true
+        }
+
+        if place.root == .Value and .origins.definitionOf(place.index) == NoValue
+        {
+            return false
+        }
+
+        let function = unwrap .function
+        .found.clear()
+        .origins.find(function.program, function.signatures, address, ref .found)
+        var result = false
+        for ref origin in .found where origin.root == .Slot
+        {
+            result = true
+            if not Slice.contains(.holders.toSlice(), origin.index)
+            {
+                .holders.add(origin.index)
+            }
+        }
+
+        return result
     }
 
     // Adds an access to all that a form leads to.
@@ -832,23 +902,23 @@ private impl TurnChecker
         let from     = .givenAt(place, depth)
         if from == NoValue
         {
-            return .isLengthOfPart(place, depth) ? {} : .guess(address)
+            return .isLengthOfPart(place, depth) ? {} : .guess(address, depth != 0)
         }
 
         let inst = function.code.code.opIndexPtr(from)
         let info = ref program.functions[program.owners[inst.a]]
-        if isIndexOf(program, info, "Tile")
+        if isInnerPart(program, info)
         {
-            // A row of a tile belongs to the same turn.
+            // A row of a tile and a tile of a run belong to the same turn.
             let tile = .origins.places.argumentOf(inst, 1)
-            return depth > MaxPartDepth ? .guess(tile) : .partOf(tile, .origins.places.placeOf(tile), depth + 1)
+            return depth > MaxPartDepth ? .guess(tile, true) : .partOf(tile, .origins.places.placeOf(tile), depth + 1)
         }
 
         let isPart = isPartOf(program, info)
         let holder = isPart ? .holderOf(.origins.places.argumentOf(inst, 1)) : NoValue
         if holder == NoValue
         {
-            return .guess(address)
+            return .guess(address, depth != 0)
         }
 
         // Each part is one element of the splitter, which owns what is there.
@@ -856,9 +926,7 @@ private impl TurnChecker
         let isKnown = .isNumber(.origins.places.argumentOf(inst, 2), from, ref number)
 
         // An index from the end is not compared with one from the start.
-        let field = isIndexOf(program, info, "Parts") or
-                    isIndexOf(program, info, "Tiles") or
-                    isIndexOf(program, info, "Lanes") ? 0_u64 : 1
+        let field = isIndexedPart(program, info) ? 0_u64 : 1
         return {number: number, capture: holder, field: field, isStorage: true, isKnown: isKnown, isElement: true, isInside: true}
     }
 
@@ -876,7 +944,7 @@ private impl TurnChecker
         let from    = .givenAt(first, depth)
         let info    = from != NoValue ? ref program.functions[program.owners[.function.code.code[from].a]] : null
         return info != null and
-               isPartOf(program, info) and
+               (isPartOf(program, info) or isIndexOf(program, info, "Tile")) and
                program.types.kindOf(info.returnType) == .Slice
     }
 
@@ -948,6 +1016,11 @@ private impl TurnChecker
     mtd const givenAt(place: ThreadPlace, depth: u32)->u32
     {
         const MaxDepth = 8
+        if place.root != .Slot
+        {
+            return NoValue
+        }
+
         let function = unwrap .function
         let program  = function.program
         var result   = NoValue
@@ -1101,11 +1174,17 @@ private impl TurnChecker
     }
 
     // Returns an unknown place of the captured storage that a value can lead to.
-    mtd guess(address: IrValue)->TurnForm
+    mtd guess(address: IrValue, isShown = false)->TurnForm
     {
         let function = unwrap .function
         .found.clear()
         .origins.find(function.program, function.signatures, address, ref .found)
+        if isShown
+        {
+            // It is the address of a tile or of a run, and what is written is what this shows.
+            .origins.findShown(function.program, function.signatures, ref .found)
+        }
+
         for ref origin in .found where origin.root == .Capture
         {
             return {capture: origin.index, isStorage: true}
@@ -1230,12 +1309,27 @@ private func isIndexOf(program: *const Program, info: *const FunctionInfo, type:
     return isMethodOf(program, info, type) and program.names.get(program.symbols[info.symbol].name) == "opIndex"
 }
 
-// Returns whether a function gives the part of an index, counted from the start or from the end.
-private func isPartOf(program: *const Program, info: *const FunctionInfo)->bool
+// Returns whether a function gives something of a part that a splitter gave: a row of a tile, or a tile of a run.
+private func isInnerPart(program: *const Program, info: *const FunctionInfo)->bool
+{
+    return isIndexOf(program, info, "Tile") or isIndexOf(program, info, "TileRun") or isIndexOf(program, info, "RectRun")
+}
+
+// Returns whether a function gives the part of an index of a splitter, counted from the start.
+private func isIndexedPart(program: *const Program, info: *const FunctionInfo)->bool
 {
     return isIndexOf(program, info, "Parts") or
            isIndexOf(program, info, "Tiles") or
+           isIndexOf(program, info, "Rects") or
            isIndexOf(program, info, "Lanes") or
+           isIndexOf(program, info, "TileRuns") or
+           isIndexOf(program, info, "RectRuns")
+}
+
+// Returns whether a function gives the part of an index, counted from the start or from the end.
+private func isPartOf(program: *const Program, info: *const FunctionInfo)->bool
+{
+    return isIndexedPart(program, info) or
            (isMethodOf(program, info, "Parts") and program.names.get(program.symbols[info.symbol].name) == "fromEnd")
 }
 

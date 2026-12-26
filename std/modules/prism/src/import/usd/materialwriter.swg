@@ -60,6 +60,20 @@ impl SceneWriter
             prim.properties.backPtr().custom = true
         }
 
+        let iris = source.iris
+        if iris.isPresent()
+        {
+            let prim = ref .layer.prims[material]
+            prim.author(IrisCorneaRadiusAttribute, "float", scalarValue!{f32}(.Float, iris.corneaRadius))
+            prim.properties.backPtr().custom = true
+            prim.author(IrisCorneaCenterAttribute, "float", scalarValue!{f32}(.Float, iris.corneaCenterZ))
+            prim.properties.backPtr().custom = true
+            prim.author(IrisApertureAttribute, "float", scalarValue!{f32}(.Float, iris.apertureRadius))
+            prim.properties.backPtr().custom = true
+            prim.author(IrisCausticAttribute, "float", scalarValue!{f32}(.Float, iris.caustic))
+            prim.properties.backPtr().custom = true
+        }
+
         try .writeSurface(material, source, look.isColored)
         if look.isLayered
         {

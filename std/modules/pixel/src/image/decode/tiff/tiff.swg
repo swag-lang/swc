@@ -633,7 +633,7 @@ private func readPalette(file: FileLayout, directory: *const Directory)->Array!{
     return result
 }
 
-private func decodePageBlocks(reader: *const BlockReader, destination: [*] u8, rowStride, byteCount: u64) fail
+private func decodePageBlocks(reader: *const BlockReader, pixels: [..] u8, rowStride: u64) fail
 {
     // Compressed blocks need enough output to amortize worker dispatch.
     const MinParallelBytes = 256 * 1024
@@ -643,26 +643,27 @@ private func decodePageBlocks(reader: *const BlockReader, destination: [*] u8, r
                      reader.compression != COMPRESSION_PACKBITS and
                      (reader.compression != COMPRESSION_LZW or reader.samples.samples != 1)
     var lanes = 1_u64
-    if compressed and blocks >= MaxLanes and byteCount >= MinParallelBytes
+    if compressed and blocks >= MaxLanes and pixels.count >= MinParallelBytes
     {
         lanes = Math.min(cast(u64, Swag.workerCount()), cast(u64, MaxLanes))
     }
 
+    let tiles = reader.tiles(pixels, rowStride)
     if lanes <= 1
     {
-        try reader.decodeBlocks(destination, rowStride, 0, blocks)
+        try reader.decodeBlocks(tiles.runs(1)[0])
         return
     }
 
+    var runs = tiles.runs(lanes)
     var group: Swag.TaskGroup
-    for lane in 1 until lanes
+    for 1 until runs.count()
     {
-        let first = blocks * lane / lanes
-        let end   = blocks * (lane + 1) / lanes
-        group.spawn(func|reader, destination, rowStride, first, end|() fail { try reader.decodeBlocks(destination, rowStride, first, end) })
+        let run = runs.take()
+        group.spawn(func|reader, run|() fail { try reader.decodeBlocks(run) })
     }
 
-    try reader.decodeBlocks(destination, rowStride, 0, blocks / lanes)
+    try reader.decodeBlocks(runs.take())
     try group.join()
 }
 
@@ -761,7 +762,7 @@ impl Decoder
             return result
         }
 
-        try decodePageBlocks(reader, result.pixels.storage(), cast(u64, result.rowStride), result.byteCount)
+        try decodePageBlocks(reader, result.pixels.toSlice(), cast(u64, result.rowStride))
         if page.usesDisplayRange(ref directory, options)
         {
             applyDisplayRange(ref result, options.decodeMetadata, try readMissingValue(file, ref directory))

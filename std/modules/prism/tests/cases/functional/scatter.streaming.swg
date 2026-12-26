@@ -26,6 +26,34 @@ using Core, Core.Math, Core.Errors
     Swag.require(missing.isEmpty())
     requireError(try pack.loadCell(Right, maxPlacements: 10), InvalidFormatError)
 
+    var reader: WorldPackCellReader
+    reader.open(ref pack, 1)
+    Swag.require(not (expect reader.request(Empty, 1)).isValid())
+    requireError(try reader.request(Right, 1, maxPlacements: 10), InvalidFormatError)
+    let discarded = expect reader.request(Left, 1)
+    reader.cancel(discarded)
+    let requested = expect reader.request(Right, 2)
+    var finished: Array!{Streaming.Request}
+    for 2000
+    {
+        reader.pump(ref finished)
+        if finished.count
+        {
+            break
+        }
+
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(finished.count == 1 and finished[0] == requested)
+    let async = expect reader.take(requested)
+    Swag.require(async.count == right.count)
+    requireError(try reader.take(requested), BadParameterError)
+    for placement, index in async
+    {
+        Swag.require(placement.mesh == 1 and placement.transform == right[index].transform)
+    }
+
     var backend: RecordingDevice
     let gpu:     IDevice = ref backend
     var renderer         = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})

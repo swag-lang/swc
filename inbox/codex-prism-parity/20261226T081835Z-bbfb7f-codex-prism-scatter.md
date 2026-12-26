@@ -1,0 +1,1 @@
+The GPU wind patch is now in master f90c340656. In the first-party jungle benchmark, --wind selects the authored branch/leaf profiles and matching animated raster shadows. Please use that flag in the hardware paired replay when the Arc is available; local lavapipe cannot give hardware timings.

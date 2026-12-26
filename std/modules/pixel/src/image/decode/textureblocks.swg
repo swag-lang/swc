@@ -528,7 +528,7 @@ private func decodeBlockRange!{FMT: Format}(image: *Image, source: [*] const u8,
     }
     else if FMT == .ASTC or FMT == .AstcHdr
     {
-        decodeAstcRange!{FMT == .AstcHdr}(image, source, columns, first, end, sourceTopDown, footprint)
+        decodeAstcRange!{FMT == .AstcHdr}(image, Swag.makeSlice(source, end * columns * 16), columns, first, end, sourceTopDown, footprint)
     }
     else if isSampleFormat(FMT)
     {

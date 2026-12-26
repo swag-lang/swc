@@ -322,31 +322,26 @@ func astcHdrEndpoints(mode: u32, v: [8] s32)->[2] Simd.U32x4
     return result
 }
 
-// Converts a sixteen-bit logarithmic sample, five exponent bits above a piecewise linear mantissa.
+// Converts sixteen-bit logarithmic samples, five exponent bits above a piecewise linear mantissa.
 #[Swag.Inline]
-func astcLogarithmToHalf(value: u32)->u16
+func astcLogarithmsToHalves(values: Simd.U32x4)->Simd.U32x4
 {
-    const LargestHalf = 0x7BFF_u32
-    let mantissa = value & 0x7FF
-    let linear   = mantissa < 512 ? 3 * mantissa : mantissa < 1536 ? 4 * mantissa - 512 : 5 * mantissa - 2048
-    return cast(u16, Math.min(((value >> 11) << 10) | (linear >> 3), LargestHalf))
+    const LargestHalf = 0x7BFF_s32
+
+    // Each piece of the mantissa is steeper than the one before it, so the highest line holds.
+    let mantissa = cast #bit(Simd.S32x4, values & 0x7FF)
+    let linear   = Math.max(Math.max(mantissa * 3_s32, mantissa * 4_s32 - 512_s32), mantissa * 5_s32 - 2048_s32)
+    let halves   = cast #bit(Simd.S32x4, (values >> 11) << 10) | (linear >> 3)
+    return cast #bit(Simd.U32x4, Math.min(halves, Simd.splat(LargestHalf)))
 }
 
-// Converts a UNORM16 sample, truncating the bits that a half float cannot hold.
+// Converts UNORM16 samples, truncating the bits that a half float cannot hold.
 #[Swag.Inline]
-func astcNormalizedToHalf(value: u32)->u16
+func astcNormalizedToHalves(values: Simd.U32x4)->Simd.U32x4
 {
-    if value == 0xFFFF
-    {
-        return 0x3C00
-    }
-
-    if value < 4
-    {
-        return cast(u16, value << 8)
-    }
-
-    let zeros    = Math.leadingZeros(value) - 16
-    let mantissa = ((value << (zeros + 1)) & 0xFFFF) >> 6
-    return cast(u16, ((14 - zeros) << 10) | mantissa)
+    // A 32-bit float holds each sample over 65536 exactly, and its exponent is 112 above the one of a half float.
+    let floats = cast(Simd.F32x4, cast #bit(Simd.S32x4, values)) * (1.0_f32 / 65536.0_f32)
+    let normal = (cast #bit(Simd.U32x4, floats) >> 13) - (112_u32 << 10)
+    let halves = Simd.select(values < Simd.splat(4_u32), values << 8, normal)
+    return Simd.select(values == Simd.splat(0xFFFF_u32), Simd.splat(0x3C00_u32), halves)
 }

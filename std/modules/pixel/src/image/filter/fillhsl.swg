@@ -26,6 +26,7 @@ public impl Image
     // `color` supplies channels held constant by the selected gradient. The operation
     // supports every packed image format. Existing alpha is replaced with full opacity.
     mtd fillHsl(fillType: FillHslType, color: Color = Color.fromArgb(Argb.White))
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {

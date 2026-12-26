@@ -16,6 +16,7 @@ impl Image
     }
 
     mtd const doExpand(dstImage: *Image, l, t, r, b: s32, color: Color)
+        where lends dstImage
     {
         dstImage.fill(color)
 

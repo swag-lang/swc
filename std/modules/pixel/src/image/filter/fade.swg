@@ -9,6 +9,7 @@ public impl Image
     // `factor` is expected in [0, 1], from the original image at zero to `color` at one.
     // Alpha is unchanged.
     mtd fade(color: Color, factor: f32 = 0.5)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {

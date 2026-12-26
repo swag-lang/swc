@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors
@@ -66,7 +67,7 @@ internal func compressedBlockByteCount(format: CompressedTextureFormat, width, h
     return columns * rows * compressedBlockSize(format)
 }
 
-private func flipBcColorRows(block: [*] u8)
+private func flipBcColorRows(block: [..] u8)
 {
     // Each byte after the two RGB565 endpoints holds one row of color indices.
     let first  = block[4]
@@ -77,15 +78,15 @@ private func flipBcColorRows(block: [*] u8)
     block[7] = first
 }
 
-private func flipBcChannelRows(block: [*] u8)
+private func flipBcChannelRows(block: [..] u8)
 {
-    let bits    = Math.readLittleEndian!{u64}(block)
+    let bits    = Math.readLittleEndian!{u64}(block, 0)
     let indices = bits >> 16
     let flipped = ((indices & 0xFFF_u64) << 36) |
                   ((indices & (0xFFF_u64 << 12)) << 12) |
                   ((indices & (0xFFF_u64 << 24)) >> 12) |
                   ((indices & (0xFFF_u64 << 36)) >> 36)
-    Math.writeLittleEndian(block, (bits & 0xFFFF) | (flipped << 16))
+    Math.writeLittleEndian(block, 0, (bits & 0xFFFF) | (flipped << 16))
 }
 
 // Maximum supported payload size for an image with these dimensions; BC2/BC3/BC5/BC7, ASTC, and ETC2 RGBA use 16 bytes per block.
@@ -144,24 +145,24 @@ impl CompressedTextureSource
         let columns   = (cast(u64, .width) + 3) / 4
         let rows      = cast(u64, .height) / 4
         let blockSize = compressedBlockSize(.format)
-        let bytes     = .blocks.storage()
+        let bytes     = .blocks.toSlice()
         for row in 0 until rows / 2
         {
             let opposite = rows - row - 1
             for column in columns
             {
-                let first  = cast([*] u64, bytes + (row * columns + column) * blockSize)
-                let second = cast([*] u64, bytes + (opposite * columns + column) * blockSize)
-                for word in blockSize / 8
+                let first  = bytes[(row * columns + column) * blockSize to][until blockSize]
+                let second = bytes[(opposite * columns + column) * blockSize to][until blockSize]
+                for byte in blockSize
                 {
-                    swap(ref first[word], ref second[word])
+                    swap(ref first[byte], ref second[byte])
                 }
             }
         }
 
         for block in 0 until columns * rows
         {
-            let address = bytes + block * blockSize
+            let address = bytes[block * blockSize to][until blockSize]
             if .format == .BC1
             {
                 flipBcColorRows(address)
@@ -182,7 +183,7 @@ impl CompressedTextureSource
                     address[4 + byte] = second
                 }
 
-                flipBcColorRows(address + 8)
+                flipBcColorRows(address[8 to])
                 continue
             }
 
@@ -195,18 +196,19 @@ impl CompressedTextureSource
             if .format == .BC5
             {
                 flipBcChannelRows(address)
-                flipBcChannelRows(address + 8)
+                flipBcChannelRows(address[8 to])
                 continue
             }
 
             flipBcChannelRows(address)
-            flipBcColorRows(address + 8)
+            flipBcColorRows(address[8 to])
         }
     }
 
     internal mtd const retainedCapacity()->u64 => .blocks.capacity
 
     internal mtd initialize(format: CompressedTextureFormat, frame: ImageFrameInfo, isSrgb, hasAlpha: bool, alphaMode: AlphaMode, sourceTopDown: bool, data: [..] const u8) fail
+        where ends .blocks
     {
         let expected = try compressedBlockByteCount(format, frame.width, frame.height)
         if data.count != expected
@@ -316,15 +318,15 @@ impl CompressedTextureSource
         let blueBytes = try compressedBlockByteCount(.BC4, image.width, image.height)
         var result: #returntype
         result.resize(blueBytes * 3)
-        let planes = result.toSlice()
+        let planes = Swag.splitAt(result.toSlice(), blueBytes * 2)
         if image.pixelFormat == .RGBA8
         {
-            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC5, true}(ref image, planes[until blueBytes * 2], blue: planes[blueBytes * 2 until])
+            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC5, true}(ref image, planes.before, blue: planes.after)
         }
         else
         {
             let converted = image.convertedSamplesTo(.RGBA8)
-            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC5, true}(ref converted, planes[until blueBytes * 2], blue: planes[blueBytes * 2 until])
+            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC5, true}(ref converted, planes.before, blue: planes.after)
         }
 
         return result
@@ -383,7 +385,7 @@ impl CompressedTextureSource
         try TextureBlocks.decode(ref image, .blocks.toSlice(), format, .sourceTopDown)
         if .format == .BC1 and not .hasAlpha
         {
-            let pixels = image.pixels.storage()
+            let pixels = image.pixels.toSlice()
             let count  = cast(u64, image.width) * cast(u64, image.height)
             for index in count
             {

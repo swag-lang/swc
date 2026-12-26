@@ -9,6 +9,7 @@ public impl Image
     // `factor` is clamped to [-1, 1], where one is the full channel range; results saturate.
     // Alpha is unchanged.
     mtd lightness(factor: f32 = 0.5)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {

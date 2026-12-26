@@ -9,6 +9,7 @@ public impl Image
     // `hue`, `saturation`, and `strength` are clamped to [0, 1]. `strength` blends from the
     // original pixel at zero to the fully colorized one at one. Alpha is unchanged.
     mtd colorize(hue, saturation: f32, strength = 1.0)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {
@@ -36,25 +37,25 @@ public impl Image
 
         if clampedStrength == 1
         {
-            var colorByLightness: [256, 3] u8
+            var table: struct { colors: [256, 3] u8 }
             let blueFirst = .pixelFormat == .BGR8 or .pixelFormat == .BGRA8
             for i in 256
             {
                 let color = Color.fromHsl(clampedHue, clampedSaturation, i / 255.0)
-                colorByLightness[i, 0] = blueFirst ? color.b : color.r
-                colorByLightness[i, 1] = color.g
-                colorByLightness[i, 2] = blueFirst ? color.r : color.b
+                table.colors[i, 0] = blueFirst ? color.b : color.r
+                table.colors[i, 1] = color.g
+                table.colors[i, 2] = blueFirst ? color.r : color.b
             }
 
-            .transformPixels(ref colorByLightness)
+            .transformPixels(ref table)
             {
-                let colors    = cast(*const ([256, 3] u8), unwrap userData)
+                let table     = cast(*const #decltype(table), unwrap userData)
                 let lowest    = Math.min(pix[0], pix[1], pix[2])
                 let highest   = Math.max(pix[0], pix[1], pix[2])
                 let lightness = cast(u8, ((cast(s32, highest) + cast(s32, lowest)) / 2))
-                pix[0] = (deref colors)[lightness, 0]
-                pix[1] = (deref colors)[lightness, 1]
-                pix[2] = (deref colors)[lightness, 2]
+                pix[0] = table.colors[lightness, 0]
+                pix[1] = table.colors[lightness, 1]
+                pix[2] = table.colors[lightness, 2]
             }
 
             return

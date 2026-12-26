@@ -204,6 +204,7 @@ interface IImageRegionDecoder
 interface IImageCompressedTextureDecoder
 {
     mtd readCompressed(target: *CompressedTextureSource, buffer: [..] const u8, index: u32, frame: ImageFrameInfo, options: DecodeOptions)->bool fail
+        where ends target.blocks
         where ends me
 }
 

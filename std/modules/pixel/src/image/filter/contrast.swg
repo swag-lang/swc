@@ -9,6 +9,7 @@ public impl Image
     // `factor` is clamped to [-1, 1]: zero leaves the image unchanged, -1 flattens it to mid
     // gray, and positive values increase contrast. Alpha is unchanged.
     mtd contrast(factor: f32 = 0.5)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {

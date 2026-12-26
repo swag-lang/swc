@@ -219,10 +219,11 @@ impl DeepPlanes
         let lumaScale = 1 / (studioRange ? 219 * unit : maximum)
         var rows: Array!{f32}
         rows.resize(3 * width)
-        let first  = rows.storage()
-        let second = first + width
-        let third  = second + width
-        let source = .luma.storage() + cast(u64, y) * width
+        let samples = rows.toSlice()
+        let first   = samples[until width]
+        let second  = samples[width until 2 * width]
+        let third   = samples[2 * width to]
+        let source  = .luma.storage() + cast(u64, y) * width
         for x in width
         {
             first[x] = (cast(f32, source[x]) - black) * lumaScale

@@ -11,6 +11,7 @@ public impl Image
 {
     // Fills the image with a horizontal gradient from `color0` on the left to `color1` on the right.
     mtd fillGradient(color0, color1: Color)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {
@@ -71,6 +72,7 @@ public impl Image
 
     // Fills the image with a bilinear gradient between four corner colors.
     mtd fillGradient(topLeft, topRight, bottomLeft, bottomRight: Color)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {
@@ -105,6 +107,7 @@ public impl Image
 
         #[Swag.Mixin]
         mtd doIt!{PF: PixelFormat}()
+            where lends me
         {
             .transformPixels(ref ctx)
             {

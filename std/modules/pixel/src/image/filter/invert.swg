@@ -6,6 +6,7 @@ public impl Image
 {
     // Inverts the color channels, leaving alpha unchanged.
     mtd invert()
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Swag, Core, Core.Serialization
@@ -63,10 +64,10 @@ struct Image
         }
     }
 
-    // Reusable scratch image owned by this image, allocated on demand by the transforms.
+    // Pixels that the last transform replaced, for the result of the next one. A copy of the image does not take them.
     #[Core.Serialization.NoSerialize]
     #[Swag.Owns]
-    workingBuffer: maybe *Image
+    workingBuffer: maybe *Array!{u8}
 }
 
 // Size and format of an image, without its pixels. See [[Pixel.Image.transformPixels]].
@@ -446,7 +447,7 @@ impl Image
         result.allocPixels()
         if buffer
         {
-            Memory.copy(cast([*] u8, result.pixels.storage()), buffer.buffer, buffer.count)
+            Slice.copy(result.pixels.toSlice(), buffer)
         }
 
         return result
@@ -473,8 +474,10 @@ impl Image
 
     // Releases temporary working storage when the image leaves scope.
     mtd opDrop()
+        where drops Array!{u8}
+        where ends .workingBuffer
     {
-        Memory.delete!{Image}(.workingBuffer)
+        Memory.delete(.workingBuffer)
     }
 
     // Detaches temporary working storage after copying the image.
@@ -504,6 +507,7 @@ impl Image
     // This resets `pixels`, metadata, and temporary storage. Call [[Pixel.Image.allocPixels]]
     // afterward, or supply storage through a higher-level creation operation.
     internal mtd init(width, height: s32, pixelFormat: PixelFormat, alphaMode = AlphaMode.Straight)
+        where ends me
     {
         if width <= 0 or height <= 0
         {
@@ -540,6 +544,7 @@ impl Image
 
     // Allocates the pixel buffer without initializing its bytes.
     internal mtd allocPixels()
+        where ends .pixels
     {
         Swag.assert(.byteCount != 0)
 
@@ -565,34 +570,33 @@ impl Image
         return .takeWorkingImage(newWidth, newHeight, newPixelFormat, newPixelFormat.hasAlpha() ? .alphaMode : .Straight)
     }
 
-    // The pixels of the last transformation serve again when they have the requested geometry and format.
+    // The pixels of the last transformation serve again when they have the requested size.
     internal mtd takeWorkingImage(newWidth, newHeight: s32, newPixelFormat: PixelFormat, newAlphaMode: AlphaMode)->Image
         where ends .workingBuffer
     {
-        var result: #returntype
-        if .workingBuffer and
-           newWidth == .workingBuffer.width and
-           newHeight == .workingBuffer.height and
-           newPixelFormat == .workingBuffer.pixelFormat and
-           newAlphaMode == .workingBuffer.alphaMode
+        var result = Image.describe(newWidth, newHeight, newPixelFormat, newAlphaMode)
+        result.colorEncoding = .colorEncoding
+        if .workingBuffer and .workingBuffer.count == result.byteCount
         {
-            swap(ref result, .workingBuffer)
+            swap(ref result.pixels, .workingBuffer)
         }
         else
         {
             .freeWorkingBuffer()
-            result = Image.create(newWidth, newHeight, newPixelFormat, alphaMode: newAlphaMode)
+            result.allocPixels()
         }
 
-        result.colorEncoding = .colorEncoding
         return #move result
     }
 
-    // Releases the working image, if any.
+    // Releases the pixels kept for the next transformation, if any.
     internal mtd freeWorkingBuffer()
+        where ends .workingBuffer
     {
-        Memory.delete(.workingBuffer)
-        .workingBuffer = null
+        if .workingBuffer
+        {
+            .workingBuffer.free()
+        }
     }
 
     // Visits every complete 16-byte block of the pixel buffer in parallel.
@@ -612,29 +616,30 @@ impl Image
         }
     }
 
-    // Swaps the current pixels and geometry with those of `working`, which keeps the previous ones for the next
+    // Takes the pixels and the geometry of `working`, which becomes empty, and keeps the previous pixels for the next
     // transformation. Metadata remains attached to the current image.
     internal mtd applyWorkingImage(working: *Image)
         where ends .pixels
         where ends .workingBuffer
         where ends working
     {
-        swap(ref .pixelFormat, ref working.pixelFormat)
-        swap(ref .alphaMode, ref working.alphaMode)
-        swap(ref .colorEncoding, ref working.colorEncoding)
+        .pixelFormat   = working.pixelFormat
+        .alphaMode     = working.alphaMode
+        .colorEncoding = working.colorEncoding
+        .width         = working.width
+        .height        = working.height
+        .bitsPerPixel  = working.bitsPerPixel
+        .bytesPerPixel = working.bytesPerPixel
+        .byteCount     = working.byteCount
+        .rowStride     = working.rowStride
         swap(ref .pixels, ref working.pixels)
-        swap(ref .width, ref working.width)
-        swap(ref .height, ref working.height)
-        swap(ref .bitsPerPixel, ref working.bitsPerPixel)
-        swap(ref .bytesPerPixel, ref working.bytesPerPixel)
-        swap(ref .byteCount, ref working.byteCount)
-        swap(ref .rowStride, ref working.rowStride)
         if not .workingBuffer
         {
-            .workingBuffer = Memory.new!{Image}()
+            .workingBuffer = Memory.new!{Array!{u8}}()
         }
 
-        swap(.workingBuffer, working)
+        swap(.workingBuffer, ref working.pixels)
+        working.release()
     }
 
     // Visits pixel indexes `0`, `stride`, `2 * stride`, and so on while they remain in the image.
@@ -795,6 +800,7 @@ impl Image
 
     // Copies the first stored row in all the others, in parallel.
     internal mtd repeatFirstRow()
+        where lends me
     {
         let stride = cast(u64, .rowStride)
         let pixels = .pixels.toSlice()
@@ -851,34 +857,14 @@ impl Image
     mtd release()
         where ends me
     {
-        Swag.drop(me, 1)
-        Swag.init(me, 1)
+        deref me = {}
     }
 
     // Sets every byte of the pixel buffer to zero.
     mtd clear()
     {
         Swag.assert(.isValid(), "image is invalid")
-        let pixels = .pixels.storage()
-        Memory.clear(pixels, .byteCount)
-    }
-
-    // Copies one 24-bit or 32-bit pixel between non-null addresses.
-    #[Swag.Inline]
-    internal func copyPixelDirect!{BPP: u8}(pixDst, pixSrc: [*] u8)
-    {
-        #static switch BPP
-        {
-        case 24:
-            deref cast(*u16, pixDst) = deref cast(*const u16, pixSrc)
-            pixDst[2] = pixSrc[2]
-
-        case 32:
-            deref cast(*u32, pixDst) = deref cast(*const u32, pixSrc)
-
-        default:
-            #assert("invalid pixelCopy BPP")
-        }
+        Slice.clear(.pixels.toSlice()[until .byteCount])
     }
 
     // Writes the low twelve bytes of a packed value without touching adjacent pixels.
@@ -891,6 +877,10 @@ impl Image
 
     // Applies one lookup table per color channel while preserving any alpha channel.
     internal mtd applyColorLuts(channel0, channel1, channel2: *const ([256] u8))
+        where lends channel0
+        where lends channel1
+        where lends channel2
+        where lends me
     {
         let width = .width
         let size  = .bytesPerPixel

@@ -30,6 +30,7 @@ public impl Image
     //
     // A format without alpha is left unchanged.
     mtd setAlpha(value: u8 = 0)
+        where lends me
     {
         if not .pixelFormat.hasAlpha() or not .pixelFormat.isPacked()
         {

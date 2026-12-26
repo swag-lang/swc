@@ -6,6 +6,7 @@ public impl Image
 {
     // Sets every pixel to `color`.
     mtd fill(color: Color)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {

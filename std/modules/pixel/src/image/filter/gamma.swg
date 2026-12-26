@@ -9,6 +9,7 @@ public impl Image
     // Each normalized channel is raised to `1 / level`, with `level` clamped to (0, 5]; values
     // above one brighten the image. Alpha is unchanged.
     mtd gamma(level: f32 = 2.2)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {

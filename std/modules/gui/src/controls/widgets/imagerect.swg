@@ -120,6 +120,8 @@ impl ImageRect
     // Releases renderer-owned content and restores an empty image window.
     mtd clear()
         where ends .movie.cachedFrames
+        where ends .movie.frame
+        where ends .movie.reader
     {
         if .uploadedTexture.isValid()
         {
@@ -133,6 +135,8 @@ impl ImageRect
     // Uses a borrowed image-list atlas as an animated sprite sheet.
     mtd setSpriteSheet(imageList: ImageList)
         where ends .movie.cachedFrames
+        where ends .movie.frame
+        where ends .movie.reader
     {
         .clear()
         .movie.setSpriteSheet(imageList)
@@ -143,6 +147,8 @@ impl ImageRect
     // Displays the first frame of a borrowed image-list atlas without animation.
     mtd setImageList(imageList: ImageList)
         where ends .movie.cachedFrames
+        where ends .movie.frame
+        where ends .movie.reader
     {
         .clear()
         .movie.setSpriteSheet(imageList)
@@ -155,6 +161,8 @@ impl ImageRect
     // The whole texture becomes one frame: an image rectangle shows a picture, not an animation.
     mtd setTexture(texture: Texture)
         where ends .movie.cachedFrames
+        where ends .movie.frame
+        where ends .movie.reader
     {
         .clear()
         .movie.setSpriteSheet(ImageList.create(texture))
@@ -167,6 +175,8 @@ impl ImageRect
     // Keeps the current image when the renderer cannot allocate a texture.
     mtd setImage(image: Image)
         where ends .movie.cachedFrames
+        where ends .movie.frame
+        where ends .movie.reader
     {
         if not image.isValid()
         {
@@ -190,6 +200,8 @@ impl ImageRect
     // Selects a frame, clamping the index to the available range.
     mtd setFrameIndex(index: s32)
         where ends .movie.cachedFrames
+        where ends .movie.failureReason
+        where ends .movie.frame
     {
         .movie.setFrameIndex(index)
         .invalidate()
@@ -223,12 +235,19 @@ impl ImageRect
 
     // Loads and displays an animated GIF without changing the current content on failure.
     mtd loadGif(fileName: string) fail
+        where ends .movie.failureReason
+        where ends .movie.frame
+        where ends .movie.reader
     {
         try .loadMovie(fileName)
     }
 
     // Loads a registered image set; animations play and independent images start paused.
     mtd loadMovie(fileName: string) fail
+        where ends .movie.failureReason
+        where ends .movie.frame
+        where ends .movie.reader
+        where drops Movie
     {
         var movie: Movie
         try movie.load(fileName)

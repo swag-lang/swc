@@ -119,6 +119,49 @@ using Core, Core.Math
 
 #test
 {
+    const Width  = 52_u32
+    const Height = 27_u32
+    const Speed  = 1.50_f32
+    var bed: [Width * Height] f32
+    for ref level, i in bed
+    {
+        let x = i % Width
+        let z = i / Width
+        deref level = x >= 24 and x <= 27 and z >= 10 and z <= 16 ? 0.9 : -0.52
+    }
+
+    var water = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.22, drag: 0,
+                                           west: {open: true, inwardSpeed: Speed}, east: {open: true, transmissive: true}}, bed)
+    for ref cell in water.cells
+    {
+        cell.y = Speed * cell.x
+    }
+
+    expect water.advance(0.42)
+    let impact = expect water.sample(23, 13)
+    let north  = expect water.sample(23, 9)
+    let south  = expect water.sample(23, 17)
+    let rock   = expect water.sample(25, 13)
+    Swag.require(impact.depth > 0.60 and impact.velocity.x < 0.55 and impact.foam > 0.06)
+    Swag.require(north.velocity.y < -0.12 and south.velocity.y > 0.12)
+    Swag.require(rock.depth == 0 and rock.foam == 0)
+
+    expect water.advance(1.70)
+    var wake = 0.0_f32
+    for z in 8 until 19
+    {
+        for x in 29 until 37
+        {
+            let cell = expect water.sample(cast(u32, x), cast(u32, z))
+            wake += cell.foam
+        }
+    }
+
+    Swag.require(wake / (11 * 8) > 0.10)
+}
+
+#test
+{
     const Side = 36_u32
     var bed: [Side * Side] f32
     for ref cell in bed

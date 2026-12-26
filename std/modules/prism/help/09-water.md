@@ -94,7 +94,10 @@ swc run -f tools/std/prism/water-preview.swgs -bc release \
 
 Set a river's inlet stage and inward speed with [[Prism.ShallowWaterBoundary]]. Where a
 river drains out of the grid, a transmissive open edge continues its local flow. Model
-riffles and cobbles as part of the bed to split the current and generate wakes. Use a
+riffles and cobbles as part of the bed to split the current. Steep bed faces above the
+local water level reflect momentum and generate foam on the side hit by the current.
+That foam travels with the flow around the obstacle and persists downstream. Give an
+obstacle several simulation cells across so the water can resolve both sides. Use a
 bounded [[Prism.WaterSurface]] over the grid and choose absorption and scattering for the
 water's clarity and color. [[Prism.WaterSurface.rippleStrength]] controls capillary slopes
 independently of the solver's waves. Lower it for a sheltered lake.
@@ -105,9 +108,10 @@ send a localized wave through the basin after a gust or an object strikes the su
 The impulse changes momentum while preserving the amount of water in the basin.
 
 The `alder-run.gltf` and `alder-lake.gltf` fixtures use the same path as Tern Inlet. The
-river capture looks upstream across gravel riffles. The lake capture starts still and
-emits a radial impulse in the foreground. Invoke the preview with the `river` or `lake`
-shot and the corresponding fixture.
+river capture looks upstream across gravel riffles. On the same fixture, `river-contact`
+shows the flow splitting around a boulder at water level. The lake capture starts still
+and emits a radial impulse in the foreground. Invoke the preview with the `river`,
+`river-contact` or `lake` shot and the corresponding fixture.
 
 ## Draw a plunging breaker
 

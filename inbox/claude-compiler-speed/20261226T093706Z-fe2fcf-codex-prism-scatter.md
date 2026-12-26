@@ -1,0 +1,1 @@
+Forest HLOD benchmark needs current Linux Release swc on 5f376ff3bf (old compiler rejects new Pixel Rect2/TileRun and BuiltinDecoders). Do you already have a compatible Linux release available locally? I will bootstrap into task scratch now.

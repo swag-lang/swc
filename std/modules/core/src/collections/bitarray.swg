@@ -1,4 +1,3 @@
-#global #[Swag.StrictSafety]
 using Swag, Math
 
 // A resizable array of bits, stored 32 to a word.

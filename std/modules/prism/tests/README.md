@@ -99,15 +99,13 @@ names; every one was written for this repository and uses its license.
   push-constant block and a 64-wide workgroup.
 - `frag/resources.frag` declares sampler and image resources, uniform and storage buffers, a
   runtime-sized array of sampled images, and a push-constant block at byte 16.
-- `spv/fill.spv` and `spv/resources.spv` are Vulkan 1.3 binaries used by the compute, shader
-  reflection and remap tests. Regenerate them after changing the corresponding source:
+- `spv/fill.spv` and `spv/resources.spv` are Vulkan 1.3 binaries used by the compute and shader
+  reflection tests. Regenerate them after changing the corresponding source:
 
   ```sh
   cd std/modules/prism/tests/fixtures
-  swc run -f <repository>/tools/std/prism/shaders/compile-shader.swgs -bc release \
-      --run-arg comp/fill.comp --run-arg spv/fill.spv
-  swc run -f <repository>/tools/std/prism/shaders/compile-shader.swgs -bc release \
-      --run-arg frag/resources.frag --run-arg spv/resources.spv
+  glslangValidator -V --target-env vulkan1.3 comp/fill.comp -o spv/fill.spv
+  glslangValidator -V --target-env vulkan1.3 frag/resources.frag -o spv/resources.spv
   ```
 
 `cases/functional/vulkan/layout.swg` is generated with the bindings by `tools/std/vulkan/generate-bindings.py`: it
@@ -125,9 +123,7 @@ They need a Vulkan 1.3 loader and driver, the Khronos validation layer
 through `VK_DRIVER_FILES` when the caller sets neither `VK_DRIVER_FILES` nor
 `VK_ICD_FILENAMES`.
 
-The GLSL compiler needs neither a driver nor an external tool: `cases/functional/glsl.*.swg` check
-its output through reflection and SoftGpu, and `cases/functional/shadercache.compiler.swg` checks
-the cache above it.
+`cases/functional/shadercache.compiler.swg` checks the shaders that Prism compiles and their cache, without a driver.
 
 ## SoftGpu fixtures
 

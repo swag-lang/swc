@@ -17,27 +17,12 @@ struct TerrainTessellationOptions
 }
 
 internal const TerrainTessellationShaders = ShaderSources{
-    glslCompute: #run terrainTessellationGlsl(false),
-    swagCompute: #run kept(swagStage("tessellateTerrain", [SwagSurface, swagFile("terraintessellation.swg", #include("shaders/terraintessellation.swg"))])),
+    compute: #run kept(swagStage("tessellateTerrain", [SwagSurface, swagFile("terraintessellation.swg", #include("shaders/terraintessellation.swg"))])),
     name: "terraintessellation.comp"}
 
 internal const TerrainDetailShaders = ShaderSources{
-    glslCompute: #run terrainTessellationGlsl(true),
-    swagCompute: #run kept(swagStage("bakeTerrainDetail", [SwagSurface, swagFile("terraintessellation.swg", #include("shaders/terraintessellation.swg"))])),
+    compute: #run kept(swagStage("bakeTerrainDetail", [SwagSurface, swagFile("terraintessellation.swg", #include("shaders/terraintessellation.swg"))])),
     name: "terraintessellation.detail.comp"}
-
-private func terrainTessellationGlsl(bakeDetail: bool)->string
-{
-    var code: String
-    if bakeDetail
-    {
-        code += "#define TERRAIN_BAKE_DETAIL\n"
-    }
-    code += TerrainMacroSource
-    code += shaderText(#include("../shaders/materialrecord.glsl"))
-    code += shaderText(#include("shaders/terraintessellation.comp"))
-    return kept(code)
-}
 
 private const PaintStride = 4_u64 * #sizeof(f32)
 
@@ -87,10 +72,10 @@ private impl TerrainPatch
         let side      = dense + 1
         let baseSide  = request.quads + 1
         let baseCount = baseSide * baseSide + baseSide * 4
-        var result = TerrainPatch{request,
-                                  base: {vertices: gpu.vertices, extras: gpu.extras, indices: gpu.indices},
-                                  baseCount: gpu.indexCount, baseBox: gpu.drawBounds, baseOccluder: gpu.occluder,
-                                  vertexCount: side * side + baseSide * 4, indexCount: 6 * (dense * dense + request.quads * 4)}
+        var result    = TerrainPatch{request,
+                                     base: {vertices: gpu.vertices, extras: gpu.extras, indices: gpu.indices},
+                                     baseCount: gpu.indexCount, baseBox: gpu.drawBounds, baseOccluder: gpu.occluder,
+                                     vertexCount: side * side + baseSide * 4, indexCount: 6 * (dense * dense + request.quads * 4)}
         defer #fail result.release(device)
 
         let vertices = cast(u64, result.vertexCount) * #sizeof(Vertex)
@@ -249,10 +234,10 @@ internal impl TerrainRefinement
         for ref patch in .patches where patch.queued
         {
             let gpu = ref renderer.primitives[patch.request.primitive]
-            patch.queued     = false
-            patch.drawn      ^= 1
-            patch.blend      = patch.pendingBlend
-            patch.visible    = true
+            patch.queued  = false
+            patch.drawn   ^= 1
+            patch.blend   = patch.pendingBlend
+            patch.visible = true
             gpu.visibility.release(renderer.device)
             gpu.vertices     = patch.positions[patch.drawn]
             gpu.extras       = patch.colors
@@ -268,7 +253,7 @@ internal impl TerrainRefinement
 
     mtd consider(cells: *const WorldStreaming, tile: u64, mesh: u32, origin, gridOrigin: WorldCell, eye: Vector3, cellSize: u32, width: f64, radius: f32)
     {
-        let renderer = unwrap cells.renderer
+        let renderer  = unwrap cells.renderer
         let streaming = renderer.meshStreaming
         if not streaming
         {
@@ -282,8 +267,8 @@ internal impl TerrainRefinement
         }
 
         let streamed = ref streaming.meshes[entries[0]]
-        let file = streamed.file
-        let gpu  = ref renderer.primitives[streamed.primitive]
+        let file     = streamed.file
+        let gpu      = ref renderer.primitives[streamed.primitive]
         if not file or not file.terrain or not streamed.whole or gpu.extraStride != PaintStride
         {
             return
@@ -295,11 +280,11 @@ internal impl TerrainRefinement
             return
         }
 
-        let x    = cast(f64, cast(s64, origin.x) - gridOrigin.x) * cellSize - eye.x
-        let z    = cast(f64, cast(s64, origin.z) - gridOrigin.z) * cellSize - eye.z
-        let dx   = Math.max(0, Math.max(x, -x - width))
-        let dz   = Math.max(0, Math.max(z, -z - width))
-        let dy   = Math.max(0, Math.max(cast(f64, file.bounds.min.y) - eye.y, cast(f64, eye.y) - file.bounds.max.y))
+        let x        = cast(f64, cast(s64, origin.x) - gridOrigin.x) * cellSize - eye.x
+        let z        = cast(f64, cast(s64, origin.z) - gridOrigin.z) * cellSize - eye.z
+        let dx       = Math.max(0, Math.max(x, -x - width))
+        let dz       = Math.max(0, Math.max(z, -z - width))
+        let dy       = Math.max(0, Math.max(cast(f64, file.bounds.min.y) - eye.y, cast(f64, eye.y) - file.bounds.max.y))
         let distance = dx * dx + dy * dy + dz * dz
         // Keep a patch across small camera moves at the radius or the allocation cutoff.
         let retained = .has(tile)
@@ -368,6 +353,7 @@ internal impl TerrainRefinement
         var commands: CommandList
         let step = Math.min(elapsed / options.seconds, 0.25)
         var recorded = false
+
         // A failed submission changes no drawable buffers. Retry the same transitions.
         defer #fail
         {
@@ -382,6 +368,7 @@ internal impl TerrainRefinement
         {
             remaining -= 1
             let patch = ref .patches[remaining]
+
             func keeps(requests: [..] const TerrainPatchRequest, tile: u64)->bool
             {
                 for request in requests where request.tile == tile

@@ -290,7 +290,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   mesh workgroup per meshlet of at most 64 triangles; the mesh stage reads vertices and indices
   from storage entries of the page buffers and writes the outputs of `forward.vert`, so the
   fragment stage is unchanged. The records come from the CPU cut. The device gained mesh pipelines
-  (`ShaderSources.glslTask`, `glslMesh`) and `drawMeshTasks`, `drawMeshTasksIndirect`,
+  (`ShaderSources.task`, `mesh`) and `drawMeshTasks`, `drawMeshTasksIndirect`,
   `drawMeshTasksIndirectCount`. On lavapipe the 41,472-triangle waves drawn through the mesh
   stages equal the indexed frame pixel for pixel (`meshshaders.swg`). Measured on lavapipe (a CPU
   implementation; 4 cores shared with other test runs, load about 15, so the times are noisy),

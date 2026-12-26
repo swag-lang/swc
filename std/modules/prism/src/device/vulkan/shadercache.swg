@@ -3,11 +3,7 @@
 using Core, Vulkan, Vulkan.Shader
 
 // The cooker of compiled shaders: one SPIR-V module per pack, resource `spirv`.
-const ShaderCooker = Cook.Cooker{name: "shader", version: 2}
-
-// The cooker of include files: the text of one file with its own includes expanded, resource
-// `text`.
-const ShaderIncludeCooker = Cook.Cooker{name: "shader-include", version: 1}
+const ShaderCooker = Cook.Cooker{name: "shader", version: 3}
 
 // Name of the file, in a local tier, that lists the compilers whose shaders the tier holds, one
 // identity per line.
@@ -20,7 +16,6 @@ struct ShaderCacheOptions
     {
         cook:    Cook.CacheOptions     // Tiers of the cooked shaders: a local one, a baked set read-only, a shared one.
         compile: bool = true           // Whether to cook what no tier holds.
-        includeDirectories: [..] const string = []     // Directories `#include "name"` searches after the directory of the including file.
     }
 }
 
@@ -49,7 +44,6 @@ struct ShaderCacheStats
     public
     {
         compiled: u64     // Shaders compiled.
-        includes: u64     // Include files cooked.
         found:    u64     // Lookups a tier answered.
         missing:  u64     // Lookups that found nothing and cooked nothing.
         cook:     Cook.CacheStats     // Counters of the tiers.
@@ -57,17 +51,11 @@ struct ShaderCacheStats
 }
 
 /*
-Cooks GLSL into SPIR-V through a [[Prism.Cook.Cache]]: a compiled shader is an asset like any
-other, found by the content it is made from in any tier, and compiled only when no tier holds it.
+Cooks shaders in Swag into SPIR-V through a [[Prism.Cook.Cache]]: a compiled shader is an asset like
+any other, found by the content it is made from in any tier, and compiled only when no tier holds it.
 
-The key of a shader hashes its text with line endings normalized, its stage, entry point,
-dialect, [[Prism.Vulkan.Shader.Source]] `compileOptions`, sorted definitions, device features, target
-([[Prism.Vulkan.Shader.TargetEnvironment]]), include directories and compiler identity
-([[Prism.Vulkan.Shader.Compiler.identity]]), along with the key of every included file. Included files are
-discovered dependencies of a [[Prism.Cook.Graph]]: each file is an asset of its own, keyed by its
-content and includes, and a manifest beside the shader lists them. A later lookup finds the shader
-without reading its text again, and a changed include cooks again exactly the shaders above it
-([[Prism.Cook.ReverseIndex]]).
+The key of a shader hashes its text with line endings normalized, its stage and the identity of the
+compiler, whose number changes with the code that it generates ([[Prism.ShaderCache.toolchain]]).
 
 A cache that does not compile (`compile` off) still finds what any tier holds. Its keys then
 name the compilers listed by the local tiers in [[Prism.ShaderToolchainFileName]]: a baked set
@@ -91,15 +79,12 @@ let words = try cache.load({text: computeText, stage: .Compute})
 struct ShaderCache
 {
     store:           Cook.Cache
-    compiler:        Shader.Compiler
     observerLock:    Swag.Mutex         // Guards the compile observer.
     compiles:        bool               // Whether what no tier holds is cooked.
     toolchains:      Array!{String}     // Identities keys may name: the compiler's first, then those the local tiers list.
-    directories:     Array!{String}
     assetsLock:      Swag.Mutex
     assets:          Array!{*ShaderAsset}     // Registered by lookups in flight, a few at a time.
     shaderCooker:    ShaderAssetCooker
-    includeCooker:   IncludeAssetCooker
     countersLock:    Swag.Mutex
     counters:        ShaderCacheStats
     compileObserver: maybe func||()
@@ -111,17 +96,12 @@ struct ShaderCache
 #[Swag.NoDoc]
 struct ShaderAsset
 {
-    text:           String
-    stage:          Stage
-    entryPoint:     String
-    fileName:       String
-    dialect:        Dialect
-    compileOptions: CompileOptions
-    names:          Array!{String}
-    values:         Array!{String}
-    parameters:     Array!{u8}     // The recipe parameters, which hold everything the key hashes.
-    name:           String         // Name of the asset.
-    users:          u32            // Lookups holding it.
+    text:       String
+    stage:      Stage
+    fileName:   String
+    parameters: Array!{u8}     // The recipe parameters, which hold everything the key hashes.
+    name:       String         // Name of the asset.
+    users:      u32            // Lookups holding it.
 }
 
 #[Swag.NoDoc]
@@ -130,34 +110,19 @@ struct ShaderAssetCooker
     cache: maybe *ShaderCache
 }
 
-#[Swag.NoDoc]
-struct IncludeAssetCooker
-{
-    cache: maybe *ShaderCache
-}
-
 impl ShaderCache
 {
-    // Prefix of the names of include assets, before the path of the file.
-    const IncludePrefix = "include:"
-
     // Opens the tiers of `options` and reads the compiler identities from the local ones.
     //
     // With `compile` off, only the tiers answer.
     mtd open(options: ShaderCacheOptions)
     {
         .store.open(options.cook)
-        .shaderCooker  = {me}
-        .includeCooker = {me}
-        for directory in options.includeDirectories
-        {
-            .directories.add(directory)
-        }
-
-        .compiles = options.compile
+        .shaderCooker = {me}
+        .compiles     = options.compile
         if .compiles
         {
-            .toolchains.add(Shader.Compiler.identity())
+            .toolchains.add(stageCompilerIdentity())
         }
 
         for tier in options.cook.tiers where not tier.shared
@@ -206,7 +171,7 @@ impl ShaderCache
     // Returns the SPIR-V of `source` when a tier holds it, without compiling.
     //
     // Runs on the calling thread and runs no other work there: the cost is a few small reads per
-    // compiler the keys may name, and a stamp of each included file.
+    // compiler the keys may name.
     mtd find(source: Source)->CookedShader
     {
         var result: #returntype
@@ -308,48 +273,12 @@ internal impl ShaderCache
         var asset: ShaderAsset
         asset.text = source.text
         asset.text.replace("\r\n", "\n")
-        asset.stage          = source.stage
-        asset.entryPoint     = source.entryPoint
-        asset.fileName       = source.fileName
-        asset.dialect        = source.dialect
-        asset.compileOptions = source.compileOptions
-
-        var sorted: Array!{Define}
-        sorted.add(source.defines)
-        sorted.sort(func(a, b: Define)->s32 => Utf8.compare(a.name, b.name, .Latin1))
-        for define in sorted
-        {
-            asset.names.add(define.name)
-            asset.values.add(define.value)
-        }
+        asset.stage    = source.stage
+        asset.fileName = source.fileName
 
         var recipe = Cook.Recipe.create(ShaderCooker)
         recipe.addParameter("toolchain", .toolchains[toolchain])
-        recipe.addParameter("target", TargetEnvironment)
         recipe.addParameter("stage", source.stage.name())
-        recipe.addParameter("entry", source.entryPoint)
-        recipe.addNumber("dialect", cast(u64, source.dialect))
-        if source.dialect == .Swag
-        {
-            recipe.addParameter("swc", swagShaderIdentity())
-        }
-
-        recipe.addNumber("optimization", cast(u64, source.compileOptions.optimization))
-        recipe.addNumber("debug info", source.compileOptions.debugInfo ? 1 : 0)
-        recipe.addNumber("auto bind uniforms", source.compileOptions.autoBindUniforms ? 1 : 0)
-        recipe.addNumber("auto map locations", source.compileOptions.autoMapLocations ? 1 : 0)
-        for name, index in asset.names
-        {
-            recipe.addParameter("define", deref name)
-            recipe.addParameter("value", asset.values[index])
-        }
-
-        recipe.addParameter("features", source.features)
-        for directory in .directories
-        {
-            recipe.addParameter("include directory", deref directory)
-        }
-
         recipe.addParameter("text", asset.text)
         asset.parameters = #move recipe.parameters
 
@@ -436,9 +365,9 @@ internal impl ShaderCache
         reportViewCook(.viewActivity, .Shaders, .Started)
         defer #fail reportViewCook(.viewActivity, .Shaders, .Failed)
         defer #nofail reportViewCook(.viewActivity, .Shaders, .Finished)
-        let shader = .profileCapture?.beginWork("Compile GLSL to SPIR-V", pipeline: true) orelse ProfileWork{}
+        let shader = .profileCapture?.beginWork("Compile shader to SPIR-V", pipeline: true) orelse ProfileWork{}
         defer shader.finish(asset: source.fileName)
-        return try .compiler.compile(source)
+        return try compileStage(source.text)
     }
 
     // Adds one to a counter.
@@ -493,84 +422,6 @@ internal impl ShaderCache
         discard catch File.writeAllText(path, text)
     }
 
-    // Returns the text of `text` with each `#include "name"` line replaced by the expanded text of
-    // the file it names, found in `directory`, then in the include directories, and depended on as
-    // an asset of `context`.
-    mtd expandIncludes(context: *Cook.CookContext, text: string, directory: string)->String fail
-        where ends context.discovered
-        where ends context.pending
-    {
-        var result: String
-        for line in Tokenize.splitLines(text)
-        {
-            let name = includedName(line)
-            if not name.count
-            {
-                result += line
-                result += "\n"
-                continue
-            }
-
-            let path = try .resolveInclude(name, directory)
-            var asset: String = IncludePrefix
-            asset += path
-            let cooked = try context.dependency(asset)
-            let bytes  = try readResource(cooked, ShaderIncludeCooker, "text")
-            result += cast(string, bytes.toSlice())
-        }
-
-        return result
-    }
-
-    // Returns the path of the file `#include "name"` names, from `directory`, then the include
-    // directories.
-    mtd resolveInclude(name: string, directory: string)->String fail
-    {
-        if directory.count
-        {
-            let local = Path.combine(directory, name)
-            if File.exists(local)
-            {
-                return local
-            }
-        }
-
-        for root in .directories
-        {
-            let path = Path.combine(deref root, name)
-            if File.exists(path)
-            {
-                return path
-            }
-        }
-
-        fail Errors.FileNotFoundError{Errors.mkString(Format.toString("the included file '%' is in no include directory", name))}
-    }
-
-    // Returns the name of `#include "name"` when `line` is one, else an empty string.
-    func includedName(line: string)->string
-    {
-        var rest = Latin1.trim(line)
-        if not Utf8.startsWith(rest, "#")
-        {
-            return ""
-        }
-
-        rest = Latin1.trim(rest[1 to])
-        if not Utf8.startsWith(rest, "include")
-        {
-            return ""
-        }
-
-        rest = Latin1.trim(rest[7 to])
-        if rest.count < 2 or rest[0] != '"' or rest[rest.count - 1] != '"'
-        {
-            return ""
-        }
-
-        return rest[1 until rest.count - 1]
-    }
-
     // Returns the SPIR-V words of the shader pack `path`.
     func readWords(path: string)->Array!{u32} fail
     {
@@ -601,17 +452,6 @@ impl Cook.IAssetProvider for ShaderCache
 {
     mtd impl describe(name: string, recipe: *Cook.Recipe)->Cook.ICooker fail
     {
-        if Utf8.startsWith(name, IncludePrefix)
-        {
-            recipe.addInput(name[IncludePrefix.count to])
-            for directory in .directories
-            {
-                recipe.addParameter("include directory", deref directory)
-            }
-
-            return ref .includeCooker
-        }
-
         let asset = try .assetOf(name)
         recipe.parameters = asset.parameters
         return ref .shaderCooker
@@ -627,40 +467,10 @@ impl Cook.ICooker for ShaderAssetCooker
     {
         let cache = unwrap .cache
         let asset = try cache.assetOf(context.asset)
-        let text  = try cache.expandIncludes(context, asset.text, "")
-
-        var defines: Array!{Define}
-        for name, index in asset.names
-        {
-            defines.add(Define{deref name, asset.values[index]})
-        }
-
-        let source = Source{text: text, stage: asset.stage, entryPoint: asset.entryPoint,
-                            fileName: asset.fileName, defines: defines.toSlice(),
-                            dialect: asset.dialect, compileOptions: asset.compileOptions}
-        let words = try cache.compile(source)
+        let words = try cache.compile({asset.text, asset.stage, asset.fileName})
         let bytes = Swag.makeSlice(cast([*] const u8, cast([*] const void, words.storage())), words.count * #sizeof(u32))
         let parts: [1] [..] const u8 = [bytes]
         context.pack.add(1, "spirv", parts)
         cache.count(ref cache.counters.compiled)
-    }
-}
-
-impl Cook.ICooker for IncludeAssetCooker
-{
-    mtd impl identity()->Cook.Cooker => ShaderIncludeCooker
-    mtd impl isAvailable()->bool     => true
-
-    mtd impl cook(context: *Cook.CookContext) fail
-    {
-        let cache        = unwrap .cache
-        let bytes        = try context.read(0)
-        var text: String = cast(string, bytes.toSlice())
-        text.replace("\r\n", "\n")
-        let path     = context.recipe().inputs[0].path
-        let expanded = try cache.expandIncludes(context, text, Path.directoryName(path) orelse "")
-        let parts: [1] [..] const u8 = [expanded.toSlice()]
-        context.pack.add(1, "text", parts)
-        cache.count(ref cache.counters.includes)
     }
 }

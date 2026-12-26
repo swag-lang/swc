@@ -82,6 +82,58 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     return total / 9
 }
 
+// Returns a stage that asks for the light through the blended surfaces, one question in each lane.
+func occlusionStage()->string
+{
+    let visibility = swagFile("transparentvisibility.swg", #include("../../../src/renderer/transparency/shaders/transparentvisibility.swg"))
+    let files      = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, SwagTransparentEmission, visibility]
+    return stageOver("askVisibility", files, """
+        func flag(value: bool)->f32 => value ? 1.0_f32 : 0.0_f32
+        func isFinite(value: f32)->bool => value == value and Swag.abs(value) < 1e30
+
+        func askLane(push: *const TransparentVisibilityPush, lane: u32)->F32x4
+        {
+            const Down: F32x3 = [0, 0, -1]
+            var tracer = Tracer!{TraceMode.TopOnly}{scene: push.scene}
+            switch lane
+            {
+            case 7:
+                let ray  = TraceRay.of([0.77, 0.19, 1], Down)
+                let seen = tracer.receivers(ref ray, 1.18)
+                return [seen.front.distance, seen.rear.distance, flag(seen.front.isFound() and seen.rear.isFound()), flag(seen.isOrdered and Swag.vecAll(seen.opacity == 0.5))]
+
+            case 8:
+                let ray     = TraceRay.of([0.27, 0.19, 1], Down)
+                let seen    = tracer.receivers(ref ray, 1.18)
+                let sampled = tracer.closest(ray.origin, Down, 1.18)
+                return [flag(seen.front.instance == sampled.instance), flag(Swag.abs(seen.front.distance - sampled.distance) < 1e-5), flag(not seen.rear.isFound()), flag(not seen.isOrdered)]
+
+            case 9:  return [cast(f32, frontRays([0.04, 0.5], 0.1)), cast(f32, frontRays([0.04, 0.5], 0.9)), cast(f32, frontRays([0.5, 0.5], 0.1)), cast(f32, frontRays([0.5, 0.5], 0.9))]
+            case 10: return unpackTransparentEmission(packTransparentEmission([8, 2, 0.5, 0.6]))
+            case 11: return [emitterReach(0.5_f32, 0), emitterReach(0.5_f32, 0.5), emitterReach(0.5_f32, 0.70710678), emitterReach(0.5_f32, 1)]
+            case 12:
+                const Up: F32x3 = [0, 0, 1]
+                let below    = triangleIrradiance(Up, [0, 0, -1], [1, 0, -1], [0, 1, -1], 0.5)
+                let coplanar = triangleIrradiance(Up, [0, 0, 0], [1, 0, 0], [0, 1, 0], 0.5)
+                let clipped  = triangleIrradiance(Up, [0, 0, 1], [0, 0, -1], [0, 1, 0], 1)
+                let above    = triangleIrradiance(Up, [0, 0, 1], [1, 0, 1], [0, 1, 1], 0.5)
+                return [flag(below == 0), flag(coplanar == 0), flag(isFinite(clipped)), flag(above > 0 and isFinite(above))]
+            }
+
+            const Reach: [7] f32 = [0.85, 0.95, 1.02, 1.1, 1.15, 1.15, 2]
+            return [tracer.visibility([0.27, 0.19, 1], Down, Reach[lane], lane == 5 ? 0.0625_f32 : 0.015625), 0, 0, 1]
+        }
+
+        #[Swag.Shader(.Compute), Swag.Workgroup(13)]
+        func askVisibility(push: TransparentVisibilityPush)
+        {
+            let lane = Swag.Gpu.localInvocationId().x
+            Swag.Gpu.store(imageAt!{.Rgba32F}(push.destination), [cast(s32, lane), 0], askLane(ref push, lane))
+        }
+
+        """)
+}
+
 // A near-field ray passes the product of up to four films' uncovered fractions. The fifth
 // uses the ray threshold. A clear mask lets the ray pass, and opaque geometry stops it.
 // The primary query keeps two receivers before a solid blocker and samples a deeper stack.
@@ -138,83 +190,8 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     Swag.require(renderer.rayScene.frame.hasTop())
 
-    var code = String.from("#version 450\n")
-    code += RayScene.ShaderSource
-    code += TransparentVisibilityPass.RaySource
-    code += TransparentVisibilityPass.EmissionSource
-    code += """
-
-        layout(local_size_x = 13) in;
-        PRISM_IMAGE(rgba32f, image2D, outputImage);
-        void main()
-        {
-        uint item = gl_LocalInvocationID.x;
-        if (item == 7u)
-        {
-         TraceHit front, rear;
-         vec2 opacity;
-         bool ordered = traceVisibilityReceivers(vec3(0.77, 0.19, 1), vec3(0, 0, -1), 1.18, front, rear, opacity);
-         imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
-                    vec4(front.t, rear.t, front.instance != TraceNone && rear.instance != TraceNone,
-                         ordered && all(equal(opacity, vec2(0.5)))));
-         return;
-        }
-        if (item == 8u)
-        {
-         vec3 origin = vec3(0.27, 0.19, 1);
-         vec3 direction = vec3(0, 0, -1);
-         TraceHit front, rear;
-         vec2 opacity;
-         bool ordered = traceVisibilityReceivers(origin, direction, 1.18, front, rear, opacity);
-         TraceHit sampled = traceHardware(origin, direction, 1.18, false);
-         imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
-                    vec4(front.instance == sampled.instance, abs(front.t - sampled.t) < 1e-5,
-                         rear.instance == TraceNone, !ordered));
-         return;
-        }
-
-        if (item == 9u)
-        {
-         imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
-                    vec4(frontVisibilitySamples(vec2(0.04, 0.5), 0.1),
-                         frontVisibilitySamples(vec2(0.04, 0.5), 0.9),
-                         frontVisibilitySamples(vec2(0.5, 0.5), 0.1),
-                         frontVisibilitySamples(vec2(0.5, 0.5), 0.9)));
-         return;
-        }
-        if (item == 10u)
-        {
-         vec4 emitted = unpackTransparentEmission(packTransparentEmission(vec4(8, 2, 0.5, 0.6)));
-         imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), emitted);
-         return;
-        }
-        if (item == 11u)
-        {
-         imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
-                    vec4(reflectedEmitterReach(0.5, 0.0), reflectedEmitterReach(0.5, 0.5),
-                         reflectedEmitterReach(0.5, 0.70710678), reflectedEmitterReach(0.5, 1.0)));
-         return;
-        }
-        if (item == 12u)
-        {
-         vec3 normal = vec3(0, 0, 1);
-         float below = traceTriangleLight(vec3(0), normal, vec3(0, 0, -1), vec3(1, 0, -1), vec3(0, 1, -1), 0.5);
-         float coplanar = traceTriangleLight(vec3(0), normal, vec3(0), vec3(1, 0, 0), vec3(0, 1, 0), 0.5);
-         float clipped = traceTriangleLight(vec3(0), normal, vec3(0, 0, 1), vec3(0, 0, -1), vec3(0, 1, 0), 1.0);
-         float above = traceTriangleLight(vec3(0), normal, vec3(0, 0, 1), vec3(1, 0, 1), vec3(0, 1, 1), 0.5);
-         imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
-                    vec4(below == 0.0, coplanar == 0.0, !isnan(clipped) && !isinf(clipped), above > 0.0 && !isinf(above)));
-         return;
-        }
-
-        const float reach[] = float[](0.85, 0.95, 1.02, 1.1, 1.15, 1.15, 2.0);
-        float threshold = item == 5u ? 0.0625 : 0.015625;
-        float visibility = traceTransparentVisibility(vec3(0.27, 0.19, 1), vec3(0, 0, -1), reach[item], threshold);
-        imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), vec4(visibility, 0, 0, 1));
-        }
-
-        """
-    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code, name: "test.probeocclusion"},
+    const Stage = #run occlusionStage()
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: Stage, name: "test.probeocclusion"},
                                                      pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 13, height: 1, format: .Rgba32Float, storage: true}, [])
@@ -323,8 +300,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     defer gpu.destroyDescriptor(priorEntry)
     let priorPlacementsEntry = expect gpu.createTextureDescriptor(priorPlacements)
     defer gpu.destroyDescriptor(priorPlacementsEntry)
-    let shader   = TransparentVisibilityPass.filterSource()
-    let pipeline = expect gpu.createComputePipeline(TransparentVisibilityPass.filterDesc(shader))
+    let pipeline = expect gpu.createComputePipeline(TransparentVisibilityPass.filterDesc())
     defer gpu.destroyPipeline(pipeline)
 
     var commands: CommandList

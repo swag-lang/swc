@@ -2,59 +2,78 @@
 
 using Core
 
-// Requires that a workgroup of ten invocations running `text` writes the words `expected`.
-func requireGroup(text: string, input, expected: [..] const u32, loc: Swag.SourceCodeLocation = #callerlocation)
+// The two buffers of a shader that a group runs.
+const GroupSource = """
+
+    func given()->[*] const u32 => Swag.Gpu.readBuffer!{u32}(0, 0, 0)
+    func made()->[*] u32 => Swag.Gpu.buffer!{u32}(0, 1, 0)
+
+    """
+
+// Requires that a workgroup of ten invocations of `stage` writes the words `expected`.
+func requireGroup(stage: string, input, expected: [..] const u32, loc: Swag.SourceCodeLocation = #callerlocation)
 {
-    var source: String = """
-
-        #version 460
-        layout(local_size_x = 10) in;
-        layout(std430, binding = 0) readonly buffer Input { uint i[]; };
-        layout(std430, binding = 1) buffer Output { uint o[]; };
-
-
-        """
-    source += text
-    let words  = expect compileGlsl(source, optimization: .Performance)
-    let actual = runGlslWords(words.toSlice(), input, cast(u32, expected.count), loc)
-    SoftGpu.requireWords(actual.toSlice(), expected, loc)
+    let words  = expect compileStage(stage)
+    var module = expect SoftGpu.Spirv.Module.parse(words.toSlice())
+    let entry  = unwrap module.entry("main")
+    var binds: SoftGpu.TestBindings
+    discard binds.addBuffer(0, 0, 0, input)
+    let output = binds.addZeroBuffer(0, 1, 0, cast(u32, expected.count))
+    let itf: SoftGpu.Spirv.IBindings = ref binds
+    module.runCompute(entry, itf, [1, 1, 1])
+    for value, at in expected
+    {
+        let word = binds.word(output, cast(u32, at))
+        Swag.require(word == value, Format.toString("word % is %, not %", at, word, value), loc)
+    }
 }
 
 // A walk that the invocations of a group leave at different places: from inside a loop, from a case
 // that falls into the next one, or at the end. Invocations that parted must meet again with the
 // values of their own path.
-const WalkText = """
+const WalkSource = """
 
-    uint walk(uint value)
+    func walk(start: u32)->u32
     {
-    uint steps = 0u;
-    while (value != 1u)
-    {
-    if (steps > 40u)
-    return 1000u + value;
-    steps++;
-    if ((value & 1u) == 0u)
-    {
-    value >>= 1;
-    continue;
-    }
-    switch (value % 5u)
-    {
-    case 0u: value += 2u;
-    case 1u: value = value * 3u + 1u; break;
-    case 2u: return 2000u + steps;
-    default: value = value * 3u + 1u;
-    }
-    }
-    return steps;
+        var value = start
+        var steps = 0_u32
+        while value != 1
+        {
+            if steps > 40
+            {
+                return 1000 + value
+            }
+
+            steps += 1
+            if (value & 1) == 0
+            {
+                value >>= 1
+                continue
+            }
+
+            if value % 5 == 2
+            {
+                return 2000 + steps
+            }
+
+            if value % 5 == 0
+            {
+                value += 2
+            }
+
+            value = value * 3 + 1
+        }
+
+        return steps
     }
 
-    void main()
+    #[Swag.Shader(.Compute), Swag.Workgroup(10)]
+    func walkTwice()
     {
-    uint at = gl_GlobalInvocationID.x;
-    uint first = walk(i[at]);
-    uint second = first > 5u ? walk(first) : first * 7u;
-    o[at] = first * 65536u + second;
+        let at     = Swag.Gpu.globalInvocationId().x
+        let first  = walk(given()[at])
+        let second = first > 5 ? walk(first) : first * 7
+        made()[at] = first * 65536 + second
     }
 
     """
@@ -106,7 +125,7 @@ func walk(start: u32)->u32
         expected.add(first * 65536 + second)
     }
 
-    requireGroup(WalkText, input.toSlice(), expected.toSlice())
+    requireGroup(#run testStage("walkTwice", String.join(GroupSource, WalkSource)), input.toSlice(), expected.toSlice())
 }
 
 // The atomics of a group run in the order of the invocations, even when these parted before.
@@ -114,18 +133,27 @@ func walk(start: u32)->u32
 {
     const Text = """
 
-        shared uint tickets;
+        groupshared var Tickets: u32
 
-        void main()
+        #[Swag.Shader(.Compute), Swag.Workgroup(10)]
+        func takeTickets()
         {
-        uint at = gl_GlobalInvocationID.x;
-        uint spin = 0u;
-        for (uint n = i[at]; n > 0u; --n)
-        spin += n;
-        uint ticket = 100u;
-        if ((at & 1u) == 0u)
-        ticket = atomicAdd(tickets, 1u);
-        o[at] = ticket * 256u + spin;
+            let at   = Swag.Gpu.globalInvocationId().x
+            var spin = 0_u32
+            var n    = given()[at]
+            while n > 0
+            {
+                spin += n
+                n    -= 1
+            }
+
+            var ticket = 100_u32
+            if (at & 1) == 0
+            {
+                ticket = Swag.Gpu.atomicAdd(ref Tickets, 1)
+            }
+
+            made()[at] = ticket * 256 + spin
         }
 
         """
@@ -137,5 +165,5 @@ func walk(start: u32)->u32
         expected.add(ticket * 256 + input[i] * (input[i] + 1) / 2)
     }
 
-    requireGroup(Text, input, expected.toSlice())
+    requireGroup(#run testStage("takeTickets", String.join(GroupSource, Text)), input, expected.toSlice())
 }

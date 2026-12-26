@@ -3,7 +3,7 @@
 using Core, Core.Math
 
 const TerrainMorphShaders = ShaderSources{
-    swagCompute: #run kept(swagStage("morphTerrain", [SwagCommon, swagFile("terrainmorph.swg", #include("shaders/terrainmorph.swg"))])),
+    compute: #run kept(swagStage("morphTerrain", [SwagCommon, swagFile("terrainmorph.swg", #include("shaders/terrainmorph.swg"))])),
     name: "terrainmorph.comp"}
 
 private const MorphPaintStride = 4_u64 * #sizeof(f32)

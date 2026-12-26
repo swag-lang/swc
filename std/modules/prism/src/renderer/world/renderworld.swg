@@ -70,7 +70,7 @@ internal impl WorldBox
             return me
         }
 
-        // Match the rounded products of forward.vert. Transforming the
+        // Match the rounded products of forward.swg. Transforming the
         // center separately loses the low bits of thin, translated boxes.
         let m      = transform.m
         let lo     = .center - .extent

@@ -56,20 +56,14 @@ using Core, Core.Math, Core.Errors
     Swag.require(particles.volumes().count == 0)
 }
 
-// Both raster paths are available in both shader languages.
+// The sorted and the captured raster paths compile.
 #test
 {
-    var compiler: Vulkan.Shader.Compiler
-    let prelude = Format.toString("#version 450\n%\n", VulkanPrelude)
     for capture in [false, true]
     {
-        let shaders  = Renderer.particleShaders(capture)
-        let vertex   = vulkanSource(shaders.vertex, prelude)
-        let fragment = vulkanSource(shaders.fragment, prelude)
-        discard expect compiler.compile({text: vertex, stage: .Vertex, fileName: "particle.vert"})
-        discard expect compiler.compile({text: fragment, stage: .Fragment, fileName: "particle.frag"})
-        discard expect compileSwagStage(shaders.swagVertex, "main")
-        discard expect compileSwagStage(shaders.swagFragment, "main")
+        let shaders = Renderer.particleShaders(capture)
+        discard expect compileStage(shaders.vertex)
+        discard expect compileStage(shaders.fragment)
     }
 }
 
@@ -137,7 +131,7 @@ using Core, Core.Math, Core.Errors
     Swag.require(trail.strip().points.count == 0)
 }
 
-// One pane, two panes and uncovered pixels keep exactly the same conservative layers in both shaders.
+// One pane, two panes and uncovered pixels keep the conservative layers.
 #test
 {
     const Width  = 24_u32
@@ -150,13 +144,12 @@ using Core, Core.Math, Core.Errors
         rear[i]    = x < 8 ? 0.75_f32 : 1.0_f32
     }
 
-    var reduce: ShaderTwins
+    var reduce: StageTrial
     var limits: [6] Shading.F32x4
     reduce.add(limits)
     reduce.addTexture(Width, Height, .R32Float, nearest)
     reduce.addTexture(Width, Height, .R32Float, rear)
-    let tileSource = ParticlePipelines.paneSource(true)
-    reduce.compare!{Shading.ParticlePaneTilesPush}(ParticlePipelines.paneShaders(tileSource.toString(), true), {size: [Width, Height]},
+    reduce.run!{Shading.ParticlePaneTilesPush}(ParticlePipelines.paneShaders(true), {size: [Width, Height]},
                                                   func(push, tables)
     {
         push.destination = tables[0]
@@ -165,7 +158,7 @@ using Core, Core.Math, Core.Errors
         push.sampler     = tables[3]
     })
 
-    let tiles = Swag.makeSlice(cast([*] const Shading.F32x4, reduce.swag[0].toSlice().buffer), limits.count)
+    let tiles = Swag.makeSlice(cast([*] const Shading.F32x4, reduce.results[0].toSlice().buffer), limits.count)
     let expectedTiles: [3] Shading.F32x4 = [[0.25, 0.75, 0.25, 0.75], [0.5, 0.5, 2, -1], [1, 2, 2, -1]]
     for tile, i in tiles
     {
@@ -186,13 +179,12 @@ using Core, Core.Math, Core.Errors
         records[end + 1] = {sphere: [0, 0.05, 0, 0]}
     }
 
-    var classify: ShaderTwins
+    var classify: StageTrial
     classify.add(records)
     classify.add(tiles)
     classify.add([0_u32, 0, 0, 0, 0, 0, 0])
     let projection: Shading.Columns4x4 = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
-    let maskSource = ParticlePipelines.paneSource(false)
-    classify.compare!{Shading.ParticlePaneMaskPush}(ParticlePipelines.paneShaders(maskSource.toString(), false),
+    classify.run!{Shading.ParticlePaneMaskPush}(ParticlePipelines.paneShaders(false),
                                                    {projection: projection, size: [Width, Height], count: Count}, func(push, tables)
     {
         push.records     = tables[0]
@@ -200,7 +192,7 @@ using Core, Core.Math, Core.Errors
         push.destination = tables[2]
     })
 
-    let masks = cast([*] const u32, classify.swag[2].toSlice().buffer)
+    let masks = cast([*] const u32, classify.results[2].toSlice().buffer)
     let expected = [1_u32, 16, 2, 19, 2, 1, 19]
     for mask, i in expected
     {

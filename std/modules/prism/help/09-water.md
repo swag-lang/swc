@@ -62,18 +62,17 @@ zero to use the environment alone.
 Prism captures the opaque HDR scene once per view that draws water. Every body reads that
 capture, so water-to-water and transparent-object refraction are outside this model.
 The GPU timings of the capture, FFT axes and surface are visible in
-[[Prism.FrameStats]]. Use the same camera, time and scenes on devices that set
-`shaderLanguage` to `.Glsl` or `.Swag` to compare them.
+[[Prism.FrameStats]].
 
 The test fixture `tern-inlet.gltf` contains a tidal sand shelf, offshore skerries, a lighthouse,
 a timber pier and a winding river channel. Its `extras.prismWater` object records the intended ocean and river settings.
 
-From the repository root, render the fixture's camera views in either shader language.
+From the repository root, render the fixture's camera views.
 
 ```sh
 swc run -f tools/std/prism/water-preview.swgs -bc release \
   --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
-  --run-arg path/to/captures --run-arg glsl
+  --run-arg path/to/captures
 ```
 
 ## Simulate breaking waves and river foam

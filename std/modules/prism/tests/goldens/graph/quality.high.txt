@@ -1,6 +1,6 @@
 # graph/quality.high
-graph: 73 resources, 57 passes (57 live, 0 dropped)
-  transient: 25 resources, 25 placed, 1379072 bytes alone, peak 782848, taken 819968
+graph: 72 resources, 56 passes (56 live, 0 dropped)
+  transient: 24 resources, 24 placed, 1342208 bytes alone, peak 782848, taken 819968
 resources
   scene color target 96x96 Rgba16Float s1 sampled sampled-depth, transient
   display target 96x96 Rgba8 s1, imported
@@ -53,7 +53,6 @@ resources
   gather surface cache buffer 3145744 bytes Storage, imported
   gather history texture 96x96 Rgba16Float storage, history
   gather history#2 texture 96x96 Rgba16Float storage, history previous
-  contact shadows texture 96x96 Rg16Float storage, transient
   traced reflection rays texture 48x48 Rgba32Float storage, transient
   traced reflection light texture 48x48 Rgba16Float storage, transient
   reflection screen misses buffer 36880 bytes Storage | Indirect, transient
@@ -291,98 +290,93 @@ passes
     dispatches 1 (groups 72), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P36: 1 dispatches
-  pass 40 "contact shadows" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, contact shadows:StorageWrite
-    dispatches 1 (groups 144), indirect dispatches 0
-    push constants 1, bytes 128, sizes 128
-    P37: 1 dispatches
-  pass 41 "clear reflection misses" Compute, queue Graphics
+  pass 40 "clear reflection misses" Compute, queue Graphics
     uses reflection screen misses:StorageWrite
     dispatches 1 (groups 1), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
-    P38: 1 dispatches
-  pass 42 "traced reflection screen" Compute, queue Graphics
+    P37: 1 dispatches
+  pass 41 "traced reflection screen" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, reflection screen misses:StorageRead, reflection screen misses:StorageWrite, hierarchical depth:Sampled, lit scene#2:Sampled, linear depth#2:Sampled, camera cut:Sampled, traced reflection rays:StorageWrite, traced reflection light:StorageWrite
     dispatches 1 (groups 36), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
-    P39: 1 dispatches
-  pass 43 "traced reflection trace" Compute, queue Graphics
+    P38: 1 dispatches
+  pass 42 "traced reflection trace" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, reflection screen misses:StorageRead, reflection screen misses:IndirectArgument, top level:AccelerationRead, probe irradiance:Sampled, probe distances:Sampled, probe data:StorageRead, traced reflection rays:StorageRead, traced reflection light:StorageRead, traced reflection rays:StorageWrite, traced reflection light:StorageWrite
     dispatches 0 (groups 0), indirect dispatches 1
     push constants 1, bytes 96, sizes 96
-    P40: 1 dispatches
-  pass 44 "half-resolution signal guide" Compute, queue Graphics
+    P39: 1 dispatches
+  pass 43 "half-resolution signal guide" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, half-resolution signal guide:StorageWrite
     dispatches 1 (groups 36), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P29: 1 dispatches
-  pass 45 "traced reflection resolve" Compute, queue Graphics
+  pass 44 "traced reflection resolve" Compute, queue Graphics
     uses half-resolution signal guide:Sampled, traced reflection rays:Sampled, traced reflection light:Sampled, traced reflection resolve:StorageWrite, traced reflection hit distance:StorageWrite
     dispatches 1 (groups 36), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
-    P41: 1 dispatches
-  pass 46 "traced reflections" Compute, queue Graphics
+    P40: 1 dispatches
+  pass 45 "traced reflections" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, traced reflection resolve:Sampled, half-resolution signal guide:Sampled, traced reflection hit distance:Sampled, traced reflections#2:Sampled, linear depth#2:Sampled, traced reflections history length#2:Sampled, camera cut:Sampled, traced reflections:StorageWrite, traced reflections history length:StorageWrite
     dispatches 1 (groups 144), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
-    P42: 1 dispatches
-  pass 47 "traced reflection composition" Compute, queue Graphics
+    P41: 1 dispatches
+  pass 46 "traced reflection composition" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, traced reflections:Sampled, composed reflections:StorageWrite
     dispatches 1 (groups 144), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
-    P43: 1 dispatches
-  pass 48 "forward" Graphics, queue Graphics, split 3
-    uses culled instances:IndirectArgument, culled instances:StorageRead, scene color:Sampled, g-buffer:Sampled, visibility decoded:StorageRead, visibility tile lists:StorageRead, visibility tile draws:IndirectArgument, visibility tile draws:StorageRead, shadow atlas:Sampled, virtual shadow pool:Sampled, probe irradiance:Sampled, probe distances:Sampled, probe data:StorageRead, ambient occlusion history:Sampled, composed reflections:Sampled, gather history:Sampled, gather history length:Sampled, contact shadows:Sampled, scene color:ColorTarget
+    P42: 1 dispatches
+  pass 47 "forward" Graphics, queue Graphics, split 3
+    uses culled instances:IndirectArgument, culled instances:StorageRead, scene color:Sampled, g-buffer:Sampled, visibility decoded:StorageRead, visibility tile lists:StorageRead, visibility tile draws:IndirectArgument, visibility tile draws:StorageRead, shadow atlas:Sampled, virtual shadow pool:Sampled, probe irradiance:Sampled, probe distances:Sampled, probe data:StorageRead, ambient occlusion history:Sampled, composed reflections:Sampled, gather history:Sampled, gather history length:Sampled, scene color:ColorTarget
     pass into scene color, keep color, keep depth
     draws 0 (indexed 0), instances 0, triangles 0, indirect 2 (up to 2)
     push constants 2, bytes 192, sizes 96
+    P43: 1 draws
     P44: 1 draws
-    P45: 1 draws
-  pass 49 "lit scene copy" Graphics, queue Graphics
+  pass 48 "lit scene copy" Graphics, queue Graphics
     uses scene color:Sampled, g-buffer:Sampled, lit scene:ColorTarget
     texture pass into lit scene, images 1, level 0, clear 0.0000,0.0000,0.0000,0.0000
     draws 1 (indexed 0), instances 1, triangles 1; copies 0, mip builds 1, structure builds 0
     push constants 1, bytes 32, sizes 32
-    P46: 1 draws, 1 triangles
-  pass 50 "temporal upscale" Compute, queue Graphics
+    P45: 1 draws, 1 triangles
+  pass 49 "temporal upscale" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, scene color:Sampled, upscaled scene#2:Sampled, upscale weights#2:Sampled, linear depth#2:Sampled, camera cut:Sampled, upscaled scene:StorageWrite, upscale weights:StorageWrite
     dispatches 1 (groups 144), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
-    P47: 1 dispatches
-  pass 51 "sharpen" Graphics, queue Graphics
+    P46: 1 dispatches
+  pass 50 "sharpen" Graphics, queue Graphics
     uses upscaled scene:Sampled, output color:ColorTarget
     pass into output color, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
     draws 1 (indexed 0), instances 1, triangles 1
     push constants 1, bytes 32, sizes 32
-    P48: 1 draws, 1 triangles
-  pass 52 "post source" Graphics, queue Graphics
+    P47: 1 draws, 1 triangles
+  pass 51 "post source" Graphics, queue Graphics
     uses output color:Sampled, post source:ColorTarget
     texture pass into post source, images 1, level 0, clear 0.0000,0.0000,0.0000,0.0000
     draws 1 (indexed 0), instances 1, triangles 1
     push constants 1, bytes 8, sizes 8
-    P49: 1 draws, 1 triangles
-  pass 53 "bloom" Compute, queue Graphics
+    P48: 1 draws, 1 triangles
+  pass 52 "bloom" Compute, queue Graphics
     uses post source:Sampled, bloom chain:StorageWrite
     dispatches 10 (groups 67), indirect dispatches 0
     push constants 10, bytes 480, sizes 48
-    P50: 10 dispatches
-  pass 54 "exposure" Compute, queue Graphics
+    P49: 10 dispatches
+  pass 53 "exposure" Compute, queue Graphics
     uses post source:Sampled, exposure histogram:StorageWrite, exposure:StorageWrite
     dispatches 2 (groups 10), indirect dispatches 0
     push constants 2, bytes 112, sizes 48,64
+    P50: 1 dispatches
     P51: 1 dispatches
-    P52: 1 dispatches
-  pass 55 "local exposure" Compute, queue Graphics
+  pass 54 "local exposure" Compute, queue Graphics
     uses post source:Sampled, local exposure:StorageWrite
     dispatches 1 (groups 1), indirect dispatches 0
     push constants 1, bytes 48, sizes 48
-    P53: 1 dispatches
-  pass 56 "output" Graphics, queue Graphics
+    P52: 1 dispatches
+  pass 55 "output" Graphics, queue Graphics
     uses output color:Sampled, bloom chain:StorageRead, exposure:StorageRead, local exposure:StorageRead, display:ColorTarget
     pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
     draws 1 (indexed 0), instances 1, triangles 1
     push constants 1, bytes 128, sizes 128
-    P54: 1 draws, 1 triangles
+    P53: 1 draws, 1 triangles
 pipelines
   P1: compute
   P2: compute
@@ -426,17 +420,16 @@ pipelines
   P40: compute
   P41: compute
   P42: compute
-  P43: compute
+  P43: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
   P44: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
   P45: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
-  P46: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
-  P47: compute
+  P46: compute
+  P47: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba16Floatx1+depth s1
   P48: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba16Floatx1+depth s1
-  P49: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba16Floatx1+depth s1
+  P49: compute
   P50: compute
   P51: compute
   P52: compute
-  P53: compute
-  P54: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
-totals: 57 live passes, 5 draws, 5 triangles, 62 dispatches
-  queries: 114 timestamps, 57 resets (a pass has two timestamps and one reset unless listed)
+  P53: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+totals: 56 live passes, 5 draws, 5 triangles, 61 dispatches
+  queries: 112 timestamps, 56 resets (a pass has two timestamps and one reset unless listed)

@@ -2,10 +2,9 @@
 
 using Core
 
-// Returns the GLSL `source` as the executable embeds it, without its comments and without the
+// Returns the shader `source` as the executable embeds it, without its comments and without the
 // spaces around each line. Every line break stays, so a compiler diagnostic still names the line
-// of the shader file. A comment that starts with `//@` marks a passage the code looks up, and
-// stays too.
+// of the shader file.
 //
 // Call it through `#run`: only the result reaches the executable, and the storage it allocates
 // belongs to the compiler.
@@ -55,7 +54,7 @@ func shaderText(source: [..] const u8)->string
         {
             continue
         }
-        else if c == '/' and next == '/' and (index + 1 >= source.count or source[index + 1] != '@')
+        else if c == '/' and next == '/'
         {
             state = .LineComment
         }

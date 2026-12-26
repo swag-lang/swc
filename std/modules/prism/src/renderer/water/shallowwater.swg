@@ -77,11 +77,11 @@ private struct ShallowWaterFlux
 
 private impl ShallowWater
 {
-    const Gravity = 9.80665_f32
-    const Dry     = 0.00001_f32
-    const Thin    = 0.018_f32
-    const Courant = 0.40_f32
-    const MaxStep = 1.0_f32 / 45
+    const Gravity         = 9.80665_f32
+    const Dry             = 0.00001_f32
+    const Thin            = 0.018_f32
+    const Courant         = 0.40_f32
+    const MaxStep         = 1.0_f32 / 45
     const WetnessInterval = 1.0_f64 / 30
 
     func velocity(cell: Vector4)->Vector2
@@ -109,9 +109,9 @@ private impl ShallowWater
     {
         // Reconstruct against the higher face bed. The two pressure corrections
         // produce balanced fluxes at a lake at rest, including dry banks.
-        let bed       = Math.max(leftBed, rightBed)
-        let h0        = Math.clamp(left.x + (leftBed - bed), 0.0, left.x)
-        let h1        = Math.clamp(right.x + (rightBed - bed), 0.0, right.x)
+        let bed = Math.max(leftBed, rightBed)
+        let h0  = Math.clamp(left.x + (leftBed - bed), 0.0, left.x)
+        let h1  = Math.clamp(right.x + (rightBed - bed), 0.0, right.x)
         if h0 == 0 and h1 == 0
         {
             // Reflect the incident momentum at an exposed step. The reflected
@@ -248,7 +248,7 @@ private impl ShallowWater
                     .next[wet].w += Math.abs(face.wallFoam) * scale
                 }
 
-                i        = j
+                i = j
             }
 
             let last = exterior(stop, .cells[i], .bed[i], at, phase1, -1, axis)
@@ -316,14 +316,14 @@ private impl ShallowWater
         let width = cast(u64, .desc.width)
         for ref mark, i in .wetness
         {
-            let depth = .cells[i].x
+            let depth   = .cells[i].x
             var contact = Math.smoothstep(0.004, 0.042, depth)
             var level   = (.bed[i] - .desc.level) + depth
             if contact == 0
             {
                 // A vertical rock face can be in contact before water has
                 // overtopped the cell containing the top of the rock.
-                let x = i % width
+                let x     = i % width
                 let left  = x > 0 ? i - 1 : i
                 let right = x + 1 < width ? i + 1 : i
                 let near  = i >= width ? i - width : i
@@ -483,7 +483,7 @@ impl ShallowWater
             fail Errors.BadParameterError{"shallow-water time needs a finite nonnegative duration"}
         }
 
-        var remaining = seconds
+        var remaining   = seconds
         var lastWetness = .clock
         while remaining > 1e-8
         {
@@ -496,9 +496,12 @@ impl ShallowWater
 
             .step(dt)
             remaining -= dt
+
             // Wetness only needs the rate of the surface updates. Long warmups
             // also take intermediate samples to retain water that has already drained.
-            if .wetness.count and remaining > WetnessInterval and .clock - lastWetness >= WetnessInterval
+            if .wetness.count and
+               remaining > WetnessInterval and
+               .clock - lastWetness >= WetnessInterval
             {
                 .recordWetness(cast(f32, .clock - lastWetness))
                 lastWetness = .clock
@@ -523,8 +526,8 @@ impl ShallowWater
             fail Errors.BadParameterError{"shallow-water sample lies outside the grid"}
         }
 
-        let i    = cast(u64, z) * .desc.width + x
-        let cell = .cells[i]
+        let i       = cast(u64, z) * .desc.width + x
+        let cell    = .cells[i]
         let wetness = .wetness.count ? .wetness[i].y : 0.0_f32
         return {.bed[i] + cell.x, cell.x, velocity(cell), cell.w / Math.max(cell.x, Dry), wetness}
     }

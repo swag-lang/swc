@@ -205,6 +205,7 @@ mtd const at(index: u64)->*const T
 | `ends <place>` | The call ends nothing. A `const` receiver cannot have it |
 | `ends any <type>`, `ends any <type>.<field>` | The call ends no object of this type, and no such field, that others can show |
 | `ends <group>` | The same, for all that the group lists |
+| `<place> apart from <parameter>, ...`, beside a clause that ends the place | These parameters can show what ends. The compiler reads the clause, and no checker uses it yet |
 | `drops <type>` | The call releases no value of this generic type |
 | `lends <place> to <group>` | The call leaves nothing to a task, not even until its end |
 | `holds <lock>`, `ends tls` | The call needs no lock. One with a clause `locks` or `never locks` does not run another task here |

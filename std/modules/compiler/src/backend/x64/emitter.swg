@@ -355,8 +355,8 @@ impl Emitter
         {
             .asm.truncate(start, fixups)
             .map.truncate(frames, lines)
-            .sites.count = sites
-            .longJumps   = i == MaxTries - 1
+            .sites.truncate(sites)
+            .longJumps = i == MaxTries - 1
             .emitBody()
         }
 

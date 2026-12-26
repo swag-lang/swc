@@ -1727,7 +1727,7 @@ private impl Panel
         result.zoomLabel.setText(Viewer.zoomText(result.zoomPercent))
         result.overlayTimer = result.addTimer(33_ms)
         result.status       = Viewer.createLoadingLabel(result, texts().ui_Preparing)
-        result.status.setLocalizedText(ref texts().ui_Preparing)
+        result.status.setLocalizedText(func()->string => texts().ui_Preparing)
 
         result.edges.attach(result, ref result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
         result.hookOnChildEvent = func|result|(_, evt)

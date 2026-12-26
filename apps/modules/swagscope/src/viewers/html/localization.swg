@@ -23,10 +23,10 @@ struct Texts
 private const FrenchStringsName = "lang/fr/scope.html.tweak"
 private const FrenchStrings     = #include("../../../datas/lang/fr/scope.html.tweak")
 
-private var g_Texts: Texts
+private var g_Texts: Gui.TextTable!{Texts}
 
 // Returns the visible strings of the HTML viewer in the active language.
-func texts()->*const Texts => ref g_Texts
+func texts()->*const Texts => g_Texts.values()
 
 // Registers this viewer's string table with the application.
 //

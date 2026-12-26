@@ -134,10 +134,10 @@ struct Texts
 private const FrenchStringsName = "lang/fr/scope.video.tweak"
 private const FrenchStrings     = #include("../../../datas/lang/fr/scope.video.tweak")
 
-private var g_Texts: Texts
+private var g_Texts: Gui.TextTable!{Texts}
 
 // Returns the visible strings of the video viewer in the active language.
-func texts()->*const Texts => ref g_Texts
+func texts()->*const Texts => g_Texts.values()
 
 // Names one sound track, with its language when the file declares one.
 func audioTrackName(index: u32, sound: *const Audio.SoundFile)->String

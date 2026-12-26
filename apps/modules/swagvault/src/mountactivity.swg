@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // Serializes native opens with ordinary unmount admission. Once admitted, an unmount
@@ -15,9 +17,9 @@ impl MountActivity
 {
     // The native open holds mutex until it has either failed or counted its handle.
     mtd beginStop(force: bool, drainMilliseconds = 0_u32) fail
+        where waits
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         .stopping = true
         if force
         {
@@ -40,8 +42,7 @@ impl MountActivity
 
     mtd release()
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         Swag.assert(.handles != 0)
         .handles -= 1
         if .handles == 0
@@ -52,8 +53,7 @@ impl MountActivity
 
     mtd cancelStop()
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         .stopping = false
     }
 }

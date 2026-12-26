@@ -95,6 +95,21 @@ using Core, Gui
     Swag.require(window.statusDetail.text() == appStrings().msg_TrayUnavailable)
 }
 
+// The detail of the window is in the active language, also when this language changes after it.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window  = testSetupMainWindow(ref host)
+    let english = appStrings()
+    defer discard catch g_App.setLanguage(ReferenceLanguage)
+
+    window.statusDetail = {key: func()->string => appStrings().msg_TrayUnavailable}
+    Swag.require(window.statusDetail.text() == english.msg_TrayUnavailable)
+    expect g_App.setLanguage("fr")
+    Swag.require(window.statusDetail.text() == appStrings().msg_TrayUnavailable)
+    Swag.require(window.statusDetail.text() != english.msg_TrayUnavailable)
+}
+
 // A security event can remove a drive while its menu is open; its stale choice never retargets.
 #test
 {

@@ -485,7 +485,7 @@ private impl Panel
         }
 
         .pendingPage = index
-        .status.setLocalizedText(ref texts().ui_Preparing)
+        .status.setLocalizedText(func()->string => texts().ui_Preparing)
         .status.show()
         .status.bringToFront()
         .refreshNavigation()
@@ -712,7 +712,7 @@ private impl Panel
 
         result.embedded = host.createEmbedded(result, readings)
         result.status   = Viewer.createLoadingLabel(result, texts().ui_Preparing)
-        result.status.setLocalizedText(ref texts().ui_Preparing)
+        result.status.setLocalizedText(func()->string => texts().ui_Preparing)
         result.status.wndFlags |= .TopMost
 
         result.edges.attach(result, ref result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())

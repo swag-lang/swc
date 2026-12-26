@@ -16,10 +16,8 @@ func raiseCryptoBatchTestError(marker: u32) fail
 // The first worker failure keeps its dynamic type and message after every producer catch ends.
 #test
 {
-    var keys: Crypto.Keys
-    var records, plain: Array!{u8}
-    var batch = CryptoBatch{keys: ref keys, records: records.toSlice(), plain: plain.toSlice()}
-    var task: Swag.Task
+    var batch: CryptoBatch
+    var task:  Swag.Task
     task.submit(func|ref batch|()
     {
         scope

@@ -477,12 +477,12 @@ private impl Panel
         if result.drawingMode
         {
             result.status = Viewer.createLoadingLabel(result, texts().ui_PreparingDrawing)
-            result.status.setLocalizedText(ref texts().ui_PreparingDrawing)
+            result.status.setLocalizedText(func()->string => texts().ui_PreparingDrawing)
         }
         else
         {
             result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
-            result.status.setLocalizedText(ref texts().ui_Preparing)
+            result.status.setLocalizedText(func()->string => texts().ui_Preparing)
         }
 
         result.edges.attach(result, ref result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())

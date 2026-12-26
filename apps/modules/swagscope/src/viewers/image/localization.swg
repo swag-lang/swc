@@ -134,10 +134,10 @@ struct Texts
 private const FrenchStringsName = "lang/fr/scope.image.tweak"
 private const FrenchStrings     = #include("../../../datas/lang/fr/scope.image.tweak")
 
-private var g_Texts: Texts
+private var g_Texts: Gui.TextTable!{Texts}
 
 // Returns the visible strings of the image viewer in the active language.
-func texts()->*const Texts => ref g_Texts
+func texts()->*const Texts => g_Texts.values()
 
 // Returns `count` followed by the noun in the form that count calls for.
 func frameCountText(count: s32)->String => Format.toString("% %", count, count == 1 ? texts().word_Frame : texts().word_Frames)

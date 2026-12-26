@@ -231,9 +231,9 @@ struct MediaInfoStrings
 private const FrenchMediaStringsName = "lang/fr/scope.media.tweak"
 private const FrenchMediaStrings     = #include("../datas/lang/fr/scope.media.tweak")
 
-private var g_MediaInfoStrings: MediaInfoStrings
+private var g_MediaInfoStrings: Gui.TextTable!{MediaInfoStrings}
 
-func mediaInfoStrings()->*MediaInfoStrings => ref g_MediaInfoStrings
+func mediaInfoStrings()->*const MediaInfoStrings => g_MediaInfoStrings.values()
 
 const VideoInfoFormatTag           = "ScopeVideoFormat"
 const VideoInfoCodecTag            = "ScopeVideoCodec"
@@ -281,7 +281,7 @@ impl MediaInfoRow
     // Returns the name of the row in the active language, or its own name for a format-owned tag.
     mtd const label()->string
     {
-        let s = ref g_MediaInfoStrings
+        let s = g_MediaInfoStrings.values()
         switch #complete .field
         {
         case .Custom:            return .name.toString()
@@ -384,12 +384,12 @@ impl MediaInfoRow
 }
 
 // Counts samples as a reading says it.
-func sampleCountText(count: u64)->String => count == 1 ? String.from(g_MediaInfoStrings.oneSample) : Format.toString(g_MediaInfoStrings.sampleCount, count)
+func sampleCountText(count: u64)->String => count == 1 ? String.from(g_MediaInfoStrings.values().oneSample) : Format.toString(g_MediaInfoStrings.values().sampleCount, count)
 
 // Names a channel layout as a reader says it: mono, stereo, or a count.
 func channelsText(channels: u32)->String
 {
-    let s = ref g_MediaInfoStrings
+    let s = g_MediaInfoStrings.values()
     switch channels
     {
     case 1: return String.from(s.mono)
@@ -428,13 +428,13 @@ func joinMeasures(measures: [..] const String)->String
 }
 
 // Counts characters as a reading says it.
-func characterCountText(count: u64)->String => count == 1 ? String.from(g_MediaInfoStrings.oneCharacter) : Format.toString(g_MediaInfoStrings.characterCount, count)
+func characterCountText(count: u64)->String => count == 1 ? String.from(g_MediaInfoStrings.values().oneCharacter) : Format.toString(g_MediaInfoStrings.values().characterCount, count)
 
 // Counts the glyphs of a font as a figure says it.
-func glyphCountText(count: u64)->String => Format.toString(g_MediaInfoStrings.glyphCount, count)
+func glyphCountText(count: u64)->String => Format.toString(g_MediaInfoStrings.values().glyphCount, count)
 
 // Returns the default name of the track numbered `number`.
-func trackText(number: u64)->String => Format.toString(g_MediaInfoStrings.track, number)
+func trackText(number: u64)->String => Format.toString(g_MediaInfoStrings.values().track, number)
 
 // Owns values independently of the decoded pixels, file mapping, and language table.
 private const IccProfileLimit = 1024_u64 * 1024
@@ -1162,7 +1162,7 @@ impl MediaInfoData
     mtd addTextStatistics(statistics: *const TextStatistics, withWords = true)
         where ends .rows
     {
-        let s = ref g_MediaInfoStrings
+        let s = g_MediaInfoStrings.values()
         .addFigure(.Lines, statistics.lines == 1 ? String.from(s.oneLine) : Format.toString(s.lineCount, statistics.lines))
         if statistics.extent != .Unknown
         {
@@ -1234,13 +1234,13 @@ impl MediaInfoData
         var problem: String
         if not readXmp(bytes, ref fields, ref problem)
         {
-            .add(.Unavailable, Format.toString(g_MediaInfoStrings.xmpPacketError, problem))
+            .add(.Unavailable, Format.toString(g_MediaInfoStrings.values().xmpPacketError, problem))
             return
         }
 
         if not fields.count
         {
-            .addText(g_MediaInfoStrings.xmpPacket, g_MediaInfoStrings.xmpNoFields)
+            .addText(g_MediaInfoStrings.values().xmpPacket, g_MediaInfoStrings.values().xmpNoFields)
         }
 
         for ref field in fields
@@ -1275,7 +1275,7 @@ impl MediaInfoData
 
         if hasJpegIcc
         {
-            let strings = ref g_MediaInfoStrings
+            let strings = g_MediaInfoStrings.values()
             var profile:  Array!{u8}
             var identity: String
             var problem:  String
@@ -1326,7 +1326,7 @@ impl MediaInfoData
 
             if record.value.count == 4 and (record.isTag("cICP") or record.isTag("cICP.Source"))
             {
-                let strings = ref g_MediaInfoStrings
+                let strings = g_MediaInfoStrings.values()
                 let points  = Format.toString(strings.colorPointsValue, record.value[0], record.value[1])
                 .addText(strings.colorPoints, Format.toString(record.isTag("cICP") ? strings.colorsStored : strings.colorsConverted, points))
                 continue
@@ -1335,7 +1335,7 @@ impl MediaInfoData
             let isConverted = record.isTag("ICC.Source") or record.isTag("ICC.CMYK")
             if record.isTag("ICC") or isConverted
             {
-                let strings = ref g_MediaInfoStrings
+                let strings = g_MediaInfoStrings.values()
                 var identity: String
                 var problem:  String
                 if inspectIccProfile(record.toSlice(), ref identity, ref problem)

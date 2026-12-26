@@ -105,7 +105,7 @@ struct AutoUnmountSettings
 struct ContainerSize
 {
     bytes: u64
-    error: maybe *const string
+    error: maybe func()->string
 }
 
 // A container the window mounts again the next time Swag Vault starts.
@@ -356,7 +356,7 @@ impl VaultFailure
 // A notice retains a string table entry or a typed failure so it can be read in any language.
 struct VaultNotice
 {
-    key:     maybe *const string     // Address of a field in the active table.
+    key:     maybe func()->string     // Returns the entry in the active language.
     number:  u64     // Optional positive value to interpolate into that field.
     failure: VaultFailure
 }
@@ -371,10 +371,10 @@ impl VaultNotice
         {
             if .number
             {
-                return Format.toString(deref key, .number)
+                return Format.toString(key(), .number)
             }
 
-            return deref key
+            return key()
         }
 
         return .failure.text()
@@ -520,14 +520,14 @@ func parseCapacity(text: string, unitIndex: u32)->ContainerSize
     let parseError = parseErrorOutcome.value()
     if parseError != null or parsed.ovf or parsed.eat != text.count or not parsed.value
     {
-        result.error = ref appStrings().msg_SizeInvalid
+        result.error = func()->string => appStrings().msg_SizeInvalid
         return result
     }
 
     let multiplier = unitIndex == 0 ? 1024_u64 * 1024 : 1024_u64 * 1024 * 1024
     if parsed.value > Swag.U64.Max / multiplier
     {
-        result.error = ref appStrings().msg_SizeTooLarge
+        result.error = func()->string => appStrings().msg_SizeTooLarge
         return result
     }
 

@@ -34,9 +34,9 @@ struct Texts
 private const FrenchStringsName = "lang/fr/scope.rtf.tweak"
 private const FrenchStrings     = #include("../../../datas/lang/fr/scope.rtf.tweak")
 
-private var g_Texts: Texts
+private var g_Texts: Gui.TextTable!{Texts}
 
-func texts()->*const Texts => ref g_Texts
+func texts()->*const Texts => g_Texts.values()
 
 func registerTexts(app: *Application)
     where ends app

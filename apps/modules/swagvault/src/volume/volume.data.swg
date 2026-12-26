@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 impl Volume
@@ -11,7 +13,7 @@ impl Volume
     // Reads the logical block `logical` of a node; a block never written reads as zeros.
     mtd readBlock(node: *Node, logical: u64, destination: [..] u8) fail
     {
-        Swag.memset(destination.buffer, 0, destination.count)
+        Slice.clear(destination)
         let search = node.blockSearch(logical)
         if search.found
         {
@@ -22,6 +24,7 @@ impl Volume
 
     // Reads consecutive data blocks from `physical` and decrypts them in parallel.
     mtd readPhysicalRun(physical: u64, destination: [..] u8) fail
+        where lends destination
     {
         Swag.assert(destination.count != 0 and destination.count % BlockSize == 0)
         let count = destination.count / BlockSize
@@ -68,23 +71,17 @@ impl Volume
             let cryptoStarted = Time.monotonicMicroseconds()
         }
 
-        var batch = CryptoBatch{keys: ref .keys, physical: physical, records: records.toSlice(), plain: destination}
-        parallel for |ref batch| parIndex in cast(u64, count)
+        let keys   = ref .keys
+        let sealed = Swag.partsOf(records.toSlice(), BlockRecordSize)
+        let plain  = Swag.partsOf(destination, BlockSize)
+        var batch  = CryptoBatch{}
+        parallel for |ref batch, keys, const sealed, const plain, physical| index in count
         {
-            let jobIndex     = cast(u32, parIndex)
-            let index        = cast(u64, jobIndex)
-            let recordOffset = index * BlockRecordSize
-            let plainOffset  = index * BlockSize
-            let nonce        = batch.records[recordOffset until recordOffset + Crypto.NonceSize]
-            let ciphertext   = batch.records[recordOffset + Crypto.NonceSize until recordOffset + Crypto.NonceSize + BlockSize]
-            let tag          = batch.records[recordOffset + Crypto.NonceSize + BlockSize until recordOffset + BlockRecordSize]
-            let opened       = catch Crypto.open(batch.keys,
-                                                 DataKind,
-                                                 batch.physical + index,
-                                                 nonce,
-                                                 ciphertext,
-                                                 tag,
-                                                 batch.plain[plainOffset until plainOffset + BlockSize]) as e
+            let record     = sealed[index]
+            let nonce      = record[until Crypto.NonceSize]
+            let ciphertext = record[Crypto.NonceSize until Crypto.NonceSize + BlockSize]
+            let tag        = record[Crypto.NonceSize + BlockSize until BlockRecordSize]
+            let opened     = catch Crypto.open(keys, DataKind, physical + index, nonce, ciphertext, tag, plain[index]) as e
             {
                 batch.keepFirstError(e)
                 continue
@@ -92,12 +89,12 @@ impl Volume
 
             if not opened
             {
-                Atomic.add(ref batch.invalidTags, 1)
+                batch.invalidTags.add(1)
             }
         }
 
         try batch.error.raise()
-        if batch.invalidTags
+        if batch.invalidTags.load() != 0
         {
             fail volumeError(.Corrupted)
         }
@@ -120,21 +117,19 @@ impl Volume
         records.resize(count * BlockRecordSize)
         try Core.Crypto.randomBytes(records.toSlice())
 
-        var plain = Swag.makeSlice(cast #unconst ([*] u8, source.buffer), source.count)
-        var batch = CryptoBatch{keys: ref .keys, physical: physical, records: records.toSlice(), plain: plain}
-        parallel for |ref batch| parIndex in cast(u64, count)
+        let keys   = ref .keys
+        let sealed = Swag.partsOf(records.toSlice(), BlockRecordSize)
+        var batch  = CryptoBatch{}
+        parallel for |ref batch, keys, const sealed, source, physical| index in count
         {
-            let jobIndex     = cast(u32, parIndex)
-            let index        = cast(u64, jobIndex)
-            let recordOffset = index * BlockRecordSize
-            let plainOffset  = index * BlockSize
-            let nonce        = batch.records[recordOffset until recordOffset + Crypto.NonceSize]
-            let ciphertext   = batch.records[recordOffset + Crypto.NonceSize until recordOffset + Crypto.NonceSize + BlockSize]
-            let tag          = batch.records[recordOffset + Crypto.NonceSize + BlockSize until recordOffset + BlockRecordSize]
-            discard catch Core.Crypto.chacha20Poly1305Seal(batch.keys.record,
+            let record     = sealed[index]
+            let nonce      = record[until Crypto.NonceSize]
+            let ciphertext = record[Crypto.NonceSize until Crypto.NonceSize + BlockSize]
+            let tag        = record[Crypto.NonceSize + BlockSize until BlockRecordSize]
+            discard catch Core.Crypto.chacha20Poly1305Seal(keys.record,
                                                            nonce,
-                                                           batch.plain[plainOffset until plainOffset + BlockSize],
-                                                           Crypto.associatedData(DataKind, batch.physical + index),
+                                                           source[index * BlockSize until (index + 1) * BlockSize],
+                                                           Crypto.associatedData(DataKind, physical + index),
                                                            ciphertext,
                                                            tag) as e
             {
@@ -222,6 +217,7 @@ impl Volume
         where ends .touched
         where ends .metadataTouched
         where ends any Node.blocks
+        where ends .touchedSet
     {
         Swag.assert(source.count == BlockSize)
         let allocated = try .blocks.allocateRun(1)
@@ -250,6 +246,7 @@ impl Volume
         where ends .touched
         where ends .metadataTouched
         where ends any Node.blocks
+        where ends .touchedSet
     {
         Swag.assert(source.count != 0 and source.count % BlockSize == 0)
         var doneBlocks = 0_u64
@@ -283,6 +280,7 @@ impl Volume
         where ends .blocks.deferredFree
         where ends .touched
         where ends .metadataTouched
+        where ends .touchedSet
     {
         for mapping in blocks
         {
@@ -298,6 +296,7 @@ impl Volume
         where ends .touched
         where ends node.blocks
         where ends .metadataTouched
+        where ends .touchedSet
     {
         var keepBlocks = newSize / BlockSize
         if newSize % BlockSize
@@ -336,6 +335,7 @@ impl Volume
         where ends .metadataTouched
         where ends .touched
         where ends any Node.blocks
+        where ends .touchedSet
     {
         if newSize <= oldSize or oldSize % BlockSize == 0
         {
@@ -355,7 +355,7 @@ impl Volume
         let mapping = node.blocks[search.index]
         try .readPhysical(mapping.physical + logical - mapping.logical, block)
         let end = oldSize + Math.min(newSize - oldSize, BlockSize - oldSize % BlockSize)
-        Swag.memset(ref block[oldSize % BlockSize], 0, end - oldSize)
+        Slice.clear(block[oldSize % BlockSize until end - oldSize + oldSize % BlockSize])
         try .writeBlock(nodeId, logical, block)
     }
 
@@ -367,6 +367,7 @@ impl Volume
         where ends .metadataTouched
         where ends any Node.blocks
         where ends .blocks.free
+        where ends .touchedSet
     {
         try .requireWritable()
         let node = unwrap .nodeById(nodeId)
@@ -417,6 +418,7 @@ impl Volume
     // Reads from a file at `offset`, a run of whole blocks at a time where it can; returns the
     // bytes read.
     mtd readNode(nodeId: u64, offset: u64, destination: [..] u8)->u32 fail
+        where lends destination
     {
         let node = try .fileNode(nodeId)
         if node.isDirectory()
@@ -456,14 +458,14 @@ impl Volume
                 let nextLogical = search.index < node.blocks.count ? node.blocks[search.index].logical : logical + remainingBlocks
                 let holeBlocks  = Math.min(remainingBlocks, nextLogical - logical)
                 let holeBytes   = holeBlocks * BlockSize
-                Swag.memset(destination.buffer + done, 0, holeBytes)
+                Slice.clear(destination[done until done + holeBytes])
                 done += holeBytes
                 continue
             }
 
             var block: [BlockSize] u8
             try .readBlock(node, logical, block)
-            Swag.memcpy(destination.buffer + done, ref block[inBlock], chunk)
+            Slice.copy(destination[done until done + chunk], block[inBlock until inBlock + chunk])
             Core.Crypto.secureClear(block)
             done += chunk
         }
@@ -479,6 +481,7 @@ impl Volume
         where ends .metadataTouched
         where ends .blocks.free
         where ends any Node.blocks
+        where ends .touchedSet
     {
         try .requireWritable()
         let node = try .fileNode(nodeId)
@@ -549,7 +552,7 @@ impl Volume
                 try .readBlock(current, logical, block)
             }
 
-            Swag.memcpy(ref block[inBlock], source.buffer + done, chunk)
+            Slice.copy(block[inBlock until inBlock + chunk], source[done until done + chunk])
             try .writeBlock(nodeId, logical, block)
             Core.Crypto.secureClear(block)
             done += chunk

@@ -207,15 +207,22 @@ private impl GroupSchedule
         .first.resize(count)
         .size.resize(count)
         .priority.resize(count)
-        .links.reserve(.order.links.count)
-        for link in .order.links where known.groupOf[link.caller] != known.groupOf[link.callee] and
-                                       .needs(known.groupOf[link.caller]) and
-                                       not known.isEnded(known.groupOf[link.callee])
+        for group in count where .needs(group)
         {
-            .addLink(known.groupOf[link.caller], known.groupOf[link.callee])
+            for function in .order.groupAt(group)
+            {
+                for callee in .order.calleesOf(function)
+                {
+                    let called = known.groupOf[callee]
+                    if called != group and not known.isEnded(called)
+                    {
+                        .addLink(group, called)
+                    }
+                }
+            }
         }
 
-        .order.links.free()
+        .order.freeCalls()
 
         // The longest chain comes first: it is what the last thread would wait for.
         for group in reversed(count)
@@ -250,24 +257,20 @@ private impl GroupSchedule
     mtd listCallees(count: u32)
     {
         let groupOf = ref .summaries.groupOf
-        .calleesAt.resize(count + 1)
-        for link in .order.links where groupOf[link.caller] != groupOf[link.callee]
+        .calleesAt.reserve(count + 1)
+        for group in count
         {
-            .calleesAt[groupOf[link.caller]] += 1
+            .calleesAt.add(cast(u32, .callees.count))
+            for function in .order.groupAt(group)
+            {
+                for callee in .order.calleesOf(function) where groupOf[callee] != group
+                {
+                    .callees.add(groupOf[callee])
+                }
+            }
         }
 
-        for i in count
-        {
-            .calleesAt[i + 1] += .calleesAt[i]
-        }
-
-        .callees.resize(.calleesAt[count])
-        for link in .order.links where groupOf[link.caller] != groupOf[link.callee]
-        {
-            let group = groupOf[link.caller]
-            .calleesAt[group] -= 1
-            .callees[.calleesAt[group]] = groupOf[link.callee]
-        }
+        .calleesAt.add(cast(u32, .callees.count))
     }
 
     // Takes the results that the program kept for the functions of the imported modules.

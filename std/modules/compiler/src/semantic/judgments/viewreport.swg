@@ -18,7 +18,7 @@ func reportViews(program: *Program, workers = 0_u32)
 
     resolveSummaries(program)
     var judge: ProgramJudge
-    judge.start(program)
+    judge.start(program, workers)
     var schedule = judge.schedule(program, workers)
     schedule.run()
     reportEndedViews(program)
@@ -44,7 +44,7 @@ func judgeImports(program: *Program, workers: u32, spare: maybe Swag.IAllocator)
     context.allocator = spare
     defer context.allocator = kept
     var judge: ProgramJudge
-    judge.start(program)
+    judge.start(program, workers)
     var schedule = judge.schedule(program, workers)
     schedule.keep(ref program.keptJudgments, kept)
 }
@@ -61,7 +61,7 @@ private struct ProgramJudge
 private impl ProgramJudge
 {
     // Finds what is known before any analysis, and the order of the functions.
-    mtd start(program: *Program)
+    mtd start(program: *Program, workers: u32)
     {
         let count     = program.module.functions.count
         let summaries = ref .summaries
@@ -123,7 +123,7 @@ private impl ProgramJudge
             }
         }
 
-        .order.build(ref program.module, summaries)
+        .order.build(ref program.module, summaries, workers)
         .releases.start(program, ref .order, ref summaries.groupOf)
     }
 

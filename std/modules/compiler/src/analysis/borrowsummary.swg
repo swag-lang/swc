@@ -913,83 +913,110 @@ impl SummaryWriter
 // The functions that call each other are one group.
 struct CallGroups
 {
-    functions: Array!{u32}          // Every function that has code
-    starts:    Array!{u32}          // First function of each group, then their number
-    links:     Array!{CallLink}     // The calls between functions; one can be there several times
+    functions: Array!{u32}     // Every function that has code
+    starts:    Array!{u32}     // First function of each group, then their number
 
     private
     {
-        walk:   GroupWalk!{CallStep}
-        linked: Array!{u32}     // Last caller of each function that has a link plus one
+        walk:     GroupWalk!{u32}         // Where the walk is among the calls of each function
+        calls:    Array!{Array!{u32}}     // What the functions of each part call, one function after the other
+        ends:     Array!{u32}             // End of the ones of each function there
+        partSize: u32                     // Functions of each part but the last one
     }
-}
-
-// Tells that a function calls another one, or gives its address.
-struct CallLink
-{
-    caller, callee: u32
-}
-
-// Tells where the walk is in the code of a function.
-struct CallStep
-{
-    next:  u32     // Next instruction to look at
-    drop:  u32 = NoValue     // Function that ends the receiver of the last method called, or `NoValue`
-    table: u32     // Next method of the table that it names
 }
 
 // The methods of an interface that are looked for from the address of their table.
 private const MaxMethods = 256_u32
+
+// Parts of a large module whose calls are listed at once. Each one clears the marks of all the functions.
+private const CallParts = 32_u32
 
 impl CallGroups
 {
     // Returns the functions of group number `index`.
     mtd const groupAt(index: u32)->[..] const u32 => .functions.toSlice()[.starts[index] until .starts[index + 1]]
 
-    // Finds the groups, and the calls between the functions.
-    mtd build(module: *const IrModule, summaries: *const BorrowSummaries)
-        where ends .linked
+    // Returns the functions that `function` calls or gives the address of, each one once.
+    mtd const calleesOf(function: u32)->[..] const u32
+    {
+        let part  = function / .partSize
+        let first = function % .partSize ? .ends[function - 1] : 0_u32
+        return .calls[part].toSlice()[first until .ends[function]]
+    }
+
+    // Finds the groups, and the calls between the functions, with at most `workers` threads for these, or one per processor
+    // when it is zero.
+    mtd build(module: *const IrModule, summaries: *const BorrowSummaries, workers = 0_u32)
         where ends .starts
     {
         let count = module.functions.count
-        .links.clear()
-        reset(ref .linked, count, 0_u32)
+        .listCalls(module, summaries, workersFor(module, workers))
         .functions.clear()
         .starts.clear()
         .walk.start(count)
         for i in cast(u32, count) where not .walk.isMet(i)
         {
-            .walk.enter(i, {})
+            .walk.enter(i, 0)
             while not .walk.isOver()
             {
-                .advance(module, summaries)
+                .advance()
             }
         }
 
         .starts.add(cast(u32, .functions.count))
     }
 
-    // Follows the next call of the function being visited, or ends its visit.
-    private mtd advance(module: *const IrModule, summaries: *const BorrowSummaries)
+    // Gives back the memory of the calls.
+    mtd freeCalls()
+        where ends .calls
+        where ends .ends
     {
-        let visit  = .walk.current()
-        let source = visit.item
-        let callee = nextCallee(ref module.functions[source].code, summaries, ref visit.step)
-        if callee != NoValue
+        .calls.free()
+        .ends.free()
+    }
+
+    // The walk goes from one function to any other: it reads short lists, and not the code of the whole module.
+    private mtd listCalls(module: *const IrModule, summaries: *const BorrowSummaries, workers: u32)
+        where ends .calls
+        where ends .ends
+    {
+        let count = cast(u32, module.functions.count)
+        let parts = workers == 1 ? 1_u32 : CallParts
+        .partSize = Math.max((count + parts - 1) / parts, 1)
+        .calls.clear()
+        .calls.resize(parts)
+        .ends.resize(count)
+        Driver.forEachIndex(parts, workers, func|me, module, summaries, count|(part: u64)
         {
-            if .linked[callee] != source + 1
+            var lister = CallLister{summaries: summaries}
+            lister.linked.resize(count)
+            let first = Math.min(cast(u32, part) * me.partSize, count)
+            for i in first until Math.min(first + me.partSize, count)
             {
-                .linked[callee] = source + 1
-                .links.add(CallLink{source, callee})
+                lister.read(ref module.functions[i].code, i)
+                me.ends[i] = cast(u32, lister.calls.count)
             }
 
+            me.calls[part] = #move lister.calls
+        })
+    }
+
+    // Follows the next call of the function being visited, or ends its visit.
+    private mtd advance()
+    {
+        let visit   = .walk.current()
+        let callees = .calleesOf(visit.item)
+        if visit.step < callees.count
+        {
+            let callee = callees[visit.step]
+            visit.step += 1
             if .walk.isMet(callee)
             {
                 .walk.meet(callee)
             }
             else
             {
-                .walk.enter(callee, {})
+                .walk.enter(callee, 0)
             }
 
             return
@@ -1008,39 +1035,59 @@ impl CallGroups
     }
 }
 
-// Returns the next function that some code calls or gives the address of, or `NoValue`.
-private func nextCallee(code: *const Array!{IrInst}, summaries: *const BorrowSummaries, step: *CallStep)->u32
+// Lists the functions that the code of others calls or gives the address of.
+private struct CallLister
 {
-    if step.drop != NoValue
-    {
-        let drop = step.drop
-        step.drop = NoValue
-        return drop
-    }
+    summaries: *const BorrowSummaries
+    calls:     Array!{u32}     // Those of each function, one after the other
+    linked:    Array!{u32}     // Last function that leads to each one plus one
+}
 
-    while step.next < code.count
+private impl CallLister
+{
+    mtd read(code: *const Array!{IrInst}, source: u32)
     {
-        let inst = ref code[step.next]
-        if inst.op == .GlobalAddress
+        for ref inst in code
         {
-            // The description of the type comes before the methods.
-            step.table += 1
-            let found = step.table < MaxMethods ? summaries.functionAt(inst.imm + step.table * 8) : NoValue
-            if found != NoValue
+            switch inst.op
             {
-                return found
+            case .GlobalAddress:
+
+                // The description of the type comes before the methods.
+                for i in 1 until MaxMethods
+                {
+                    let found = .summaries.functionAt(inst.imm + i * 8)
+                    if found == NoValue
+                    {
+                        break
+                    }
+
+                    .add(source, found)
+                }
+
+            case .Call:
+                .add(source, inst.a)
+                let drop = .summaries.droppers[inst.a]
+                if drop != NoValue
+                {
+                    .add(source, drop)
+                }
+
+            case .FuncAddress:
+                .add(source, inst.a)
+
+            default:
+                break
             }
-
-            step.table = 0
-        }
-
-        step.next += 1
-        if inst.op == .Call or inst.op == .FuncAddress
-        {
-            step.drop = inst.op == .Call ? summaries.droppers[inst.a] : NoValue
-            return inst.a
         }
     }
 
-    return NoValue
+    mtd add(source, callee: u32)
+    {
+        if .linked[callee] != source + 1
+        {
+            .linked[callee] = source + 1
+            .calls.add(callee)
+        }
+    }
 }

@@ -50,6 +50,12 @@ impl ModuleNames
         .workers   = workersFor(module, workers)
         .lists.clear()
         .storage.clear()
+        if lentCount != 0
+        {
+            // Another capacity takes the list of the functions out of that memory at once.
+            module.functions.reserve(module.functions.capacity + 1)
+        }
+
         .readMore(module)
         .lentCount = 0
     }

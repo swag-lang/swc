@@ -1,6 +1,7 @@
 //! Format: FITS HCOMPRESS_1 tile packets.
 //! Role: Unpacks signed quadtree coefficients and reverses the integer H-transform.
 
+#global #[Swag.StrictSafety]
 #global namespace Fits
 
 using Swag, Core, Core.Errors
@@ -49,7 +50,7 @@ private func readHCode(bits: *TileBits)->u8 fail
     return entry & 15
 }
 
-internal func hLevels(levels: [*] HSize, width, height: u64)->u64
+internal func hLevels(levels: [..] HSize, width, height: u64)->u64
 {
     var size  = HSize{width, height}
     var count = 1_u64
@@ -65,16 +66,16 @@ internal func hLevels(levels: [*] HSize, width, height: u64)->u64
     return count
 }
 
-private func writeHPlane(target: [*] s64, map: [*] const u8, width, height, stride: u64, bit: u32)
+private func writeHPlane(target: [..] s64, map: [..] const u8, width, height, stride: u64, bit: u32)
 {
     let pairsWide = width / 2
     let pairsHigh = height / 2
     let mapWidth  = (width + 1) / 2
     for row in pairsHigh
     {
-        let symbols = map + row * mapWidth
-        let top     = target + row * 2 * stride
-        let bottom  = top + stride
+        let symbols = map[row * mapWidth until (row + 1) * mapWidth]
+        let top     = target[row * 2 * stride until row * 2 * stride + width]
+        let bottom  = target[(row * 2 + 1) * stride until (row * 2 + 1) * stride + width]
         for column in pairsWide
         {
             let flag = cast(s64, symbols[column])
@@ -95,8 +96,8 @@ private func writeHPlane(target: [*] s64, map: [*] const u8, width, height, stri
 
     if height & 1
     {
-        let symbols   = map + pairsHigh * mapWidth
-        let targetRow = target + (height - 1) * stride
+        let symbols   = map[pairsHigh * mapWidth until (pairsHigh + 1) * mapWidth]
+        let targetRow = target[(height - 1) * stride until (height - 1) * stride + width]
         for column in pairsWide
         {
             let flag = cast(s64, symbols[column])
@@ -112,14 +113,14 @@ private func writeHPlane(target: [*] s64, map: [*] const u8, width, height, stri
     }
 }
 
-private func expandHTree(bits: *TileBits, parent: [*] const u8, children: [*] u8, size: HSize, parentWidth: u64) fail
+private func expandHTree(bits: *TileBits, parent: [..] const u8, children: [..] u8, size: HSize, parentWidth: u64) fail
 {
     // Codes within each level are stored in reverse raster order.
     for var row = size.height; row > 0; row -= 1
     {
         let y      = row - 1
-        let source = parent + (y / 2) * parentWidth
-        let output = children + y * size.width
+        let source = parent[(y / 2) * parentWidth until (y / 2 + 1) * parentWidth]
+        let output = children[y * size.width until (y + 1) * size.width]
         let topBit = 3_u32 - (cast(u32, y) & 1) * 2
         for var column = size.width; column > 0; column -= 1
         {
@@ -130,7 +131,9 @@ private func expandHTree(bits: *TileBits, parent: [*] const u8, children: [*] u8
     }
 }
 
-private func readHPlanes(codec: *HCompressDecoder, bits: *TileBits, target: [*] s64, width, height, stride: u64, depth: u8) fail
+private func readHPlanes(codec: *HCompressDecoder, bits: *TileBits, target: [..] s64, width, height, stride: u64, depth: u8) fail
+    where ends codec.expanded
+    where ends codec.tree
 {
     if not depth
     {
@@ -141,14 +144,14 @@ private func readHPlanes(codec: *HCompressDecoder, bits: *TileBits, target: [*] 
     let mapHigh = (height + 1) / 2
     let count   = mapWide * mapHigh
     var ladder: [32] HSize
-    let levels  = hLevels(ladder.buffer, mapWide, mapHigh)
-    codec.tree.reserve(Math.max(1_u64, count))
-    codec.expanded.reserve(count)
+    let levels  = hLevels(ladder, mapWide, mapHigh)
+    codec.tree.resizeUninitialized(count)
+    codec.expanded.resizeUninitialized(count)
     for var level = cast(u32, depth); level > 0; level -= 1
     {
         let plane  = level - 1
         let coding = try bits.read(4)
-        var tree   = codec.tree.storage()
+        let tree   = codec.tree.toSlice()
         if not coding
         {
             for index in count
@@ -169,14 +172,24 @@ private func readHPlanes(codec: *HCompressDecoder, bits: *TileBits, target: [*] 
                 continue
             }
 
-            tree[0] = root
-            var expanded = codec.expanded.storage()
+            // Each level is read next to the one above it. The last one ends in the tree.
+            let expanded = codec.expanded.toSlice()
+            var inTree   = levels & 1 != 0
+            if inTree
+            {
+                tree[0] = root
+            }
+            else
+            {
+                expanded[0] = root
+            }
+
             for var stage = levels - 1; stage > 0; stage -= 1
             {
-                try expandHTree(bits, tree, expanded, ladder[stage - 1], ladder[stage].width)
-                let swap = tree
-                tree     = expanded
-                expanded = swap
+                let above = inTree ? tree : expanded
+                let below = inTree ? expanded : tree
+                try expandHTree(bits, above, below, ladder[stage - 1], ladder[stage].width)
+                inTree = not inTree
             }
         }
         else
@@ -232,27 +245,30 @@ private func hSample!{T}(value: s64)->T fail
     }
 }
 
+// Writes the two samples that share an average and a difference. `even` and `odd` are the offsets of their bytes.
 #[Swag.Inline]
-private func invertHPair!{T}(even, odd: [*] T, average, difference, unit: s64, shift: u32) fail
+private func invertHPair!{T}(target: [..] u8, even, odd: u64, average, difference, unit: s64, shift: u32) fail
 {
     let detail = roundHCoefficient(difference, unit)
     let phase  = detail & unit
     let mean   = average + (average < 0 ? phase : -phase)
-    even[0] = try hSample!{T}((mean - detail) >> shift)
-    odd[0]  = try hSample!{T}((mean + detail) >> shift)
+    Slice.storeAt(target, even, try hSample!{T}((mean - detail) >> shift))
+    Slice.storeAt(target, odd, try hSample!{T}((mean + detail) >> shift))
 }
 
-private func invertHLevel!{T}(input: [*] const s64, stride: u64, target: [*] T, size, low: HSize, unit: s64, shift: u32) fail
+// `target` holds the bytes of the samples, whose rows follow each other.
+private func invertHLevel!{T}(input: [..] const s64, stride: u64, target: [..] u8, size, low: HSize, unit: s64, shift: u32) fail
 {
     let highWide = size.width / 2
     let highRows = size.height / 2
     let diagonal = unit * 2
+    let rowBytes = size.width * #sizeof(T)
     for row in highRows
     {
-        let average = input + row * stride
-        let detail  = average + low.height * stride
-        let top     = target + row * 2 * size.width
-        let bottom  = top + size.width
+        let average = input[row * stride until row * stride + size.width]
+        let detail  = input[(row + low.height) * stride until (row + low.height) * stride + size.width]
+        let top     = target[row * 2 * rowBytes until (row * 2 + 1) * rowBytes]
+        let bottom  = target[(row * 2 + 1) * rowBytes until (row * 2 + 2) * rowBytes]
         for column in highWide
         {
             let a      = average[column]
@@ -268,33 +284,33 @@ private func invertHLevel!{T}(input: [*] const s64, stride: u64, target: [*] T, 
             let right  = mean + hx
             let across = hy - c
             let cross  = hy + c
-            let pixel  = column * 2
-            top[pixel]        = try hSample!{T}((left - across) >> shift)
-            bottom[pixel]     = try hSample!{T}((left + across) >> shift)
-            top[pixel + 1]    = try hSample!{T}((right - cross) >> shift)
-            bottom[pixel + 1] = try hSample!{T}((right + cross) >> shift)
+            let pixel  = column * 2 * #sizeof(T)
+            Slice.storeAt(top, pixel, try hSample!{T}((left - across) >> shift))
+            Slice.storeAt(bottom, pixel, try hSample!{T}((left + across) >> shift))
+            Slice.storeAt(top, pixel + #sizeof(T), try hSample!{T}((right - cross) >> shift))
+            Slice.storeAt(bottom, pixel + #sizeof(T), try hSample!{T}((right + cross) >> shift))
         }
 
         if size.width & 1
         {
-            let last = size.width - 1
-            try invertHPair(top + last, bottom + last, average[highWide], detail[highWide], diagonal, shift)
+            let last = (row * 2 + 1) * rowBytes - #sizeof(T)
+            try invertHPair!{T}(target, last, last + rowBytes, average[highWide], detail[highWide], diagonal, shift)
         }
     }
 
     if size.height & 1
     {
-        let average = input + highRows * stride
-        let final   = target + (size.height - 1) * size.width
+        let average = input[highRows * stride until highRows * stride + size.width]
+        let final   = (size.height - 1) * rowBytes
         for column in highWide
         {
-            let pixel = final + column * 2
-            try invertHPair(pixel, pixel + 1, average[column], average[column + low.width], diagonal, shift)
+            let pixel = final + column * 2 * #sizeof(T)
+            try invertHPair!{T}(target, pixel, pixel + #sizeof(T), average[column], average[column + low.width], diagonal, shift)
         }
 
         if size.width & 1
         {
-            final[size.width - 1] = try hSample!{T}(average[highWide] >> shift)
+            Slice.storeAt(target, final + rowBytes - #sizeof(T), try hSample!{T}(average[highWide] >> shift))
         }
     }
 }
@@ -316,17 +332,17 @@ private func interpolateHSlope(previous, center, next, detail, limit: s64)->s64
     return detail + Math.clamp(change, -limit, limit)
 }
 
-private func interpolateHDetails(input: [*] s64, stride: u64, low: HSize, limit: s64)
+private func interpolateHDetails(input: [..] s64, stride: u64, low: HSize, limit: s64)
 {
     // Neighboring means constrain the detail coefficients inside the quantizer's uncertainty.
     if low.height > 2
     {
         for row in 1 until low.height - 1
         {
-            let top    = input + (row - 1) * stride
-            let center = top + stride
-            let bottom = center + stride
-            let detail = center + low.height * stride
+            let top    = input[(row - 1) * stride until (row - 1) * stride + low.width]
+            let center = input[row * stride until row * stride + low.width]
+            let bottom = input[(row + 1) * stride until (row + 1) * stride + low.width]
+            let detail = input[(row + low.height) * stride until (row + low.height) * stride + low.width]
             for column in low.width
             {
                 detail[column] = interpolateHSlope(top[column], center[column], bottom[column], detail[column], limit)
@@ -338,8 +354,8 @@ private func interpolateHDetails(input: [*] s64, stride: u64, low: HSize, limit:
     {
         for row in low.height
         {
-            let center = input + row * stride
-            let detail = center + low.width
+            let center = input[row * stride until row * stride + low.width]
+            let detail = input[row * stride + low.width until row * stride + 2 * low.width - 1]
             for column in 1 until low.width - 1
             {
                 detail[column] = interpolateHSlope(center[column - 1], center[column], center[column + 1], detail[column], limit)
@@ -354,12 +370,12 @@ private func interpolateHDetails(input: [*] s64, stride: u64, low: HSize, limit:
 
     for row in 1 until low.height - 1
     {
-        let top     = input + (row - 1) * stride
-        let center  = top + stride
-        let bottom  = center + stride
-        let yDetail = center + low.height * stride
-        let xDetail = center + low.width
-        let mixed   = yDetail + low.width
+        let top     = input[(row - 1) * stride until (row - 1) * stride + low.width]
+        let center  = input[row * stride until row * stride + low.width]
+        let bottom  = input[(row + 1) * stride until (row + 1) * stride + low.width]
+        let yDetail = input[(row + low.height) * stride until (row + low.height) * stride + low.width]
+        let xDetail = input[row * stride + low.width to]
+        let mixed   = input[(row + low.height) * stride + low.width to]
         for column in 1 until low.width - 1
         {
             let current            = center[column]
@@ -389,21 +405,22 @@ private func interpolateHDetails(input: [*] s64, stride: u64, low: HSize, limit:
     }
 }
 
-private func invertHTile!{T}(codec: *HCompressDecoder, coefficients: [*] s64, target: [*] T, width, height: u64, smoothing: s64) fail
+private func invertHTile!{T}(codec: *HCompressDecoder, coefficients: [..] s64, target: [..] u8, width, height: u64, smoothing: s64) fail
+    where ends codec.intermediate
 {
     var ladder: [32] HSize
-    let levels = hLevels(ladder.buffer, width, height)
+    let levels = hLevels(ladder, width, height)
     if levels == 1
     {
-        target[0] = try hSample!{T}(coefficients[0])
+        Slice.storeAt(target, 0, try hSample!{T}(coefficients[0]))
         return
     }
 
     coefficients[0] = roundHCoefficient(coefficients[0], 1_s64 << levels)
     if levels > 2
     {
-        codec.intermediate.reserve(ladder[1].width * ladder[1].height)
-        let scratch = codec.intermediate.storage()
+        codec.intermediate.resizeUninitialized(ladder[1].width * ladder[1].height)
+        let scratch = codec.intermediate.toSlice()
         for var level = levels - 2; level > 0; level -= 1
         {
             let size = ladder[level]
@@ -413,10 +430,10 @@ private func invertHTile!{T}(codec: *HCompressDecoder, coefficients: [*] s64, ta
                 interpolateHDetails(coefficients, width, low, smoothing)
             }
 
-            try invertHLevel(coefficients, width, scratch, size, low, 1_s64 << level, 1)
+            try invertHLevel!{s64}(coefficients, width, Slice.asMutableBytes(scratch), size, low, 1_s64 << level, 1)
             for row in size.height
             {
-                Memory.copy(coefficients + row * width, scratch + row * size.width, size.width * 8)
+                Slice.copy(coefficients[row * width until row * width + size.width], scratch[row * size.width until (row + 1) * size.width])
             }
         }
     }
@@ -426,12 +443,14 @@ private func invertHTile!{T}(codec: *HCompressDecoder, coefficients: [*] s64, ta
         interpolateHDetails(coefficients, width, ladder[1], smoothing)
     }
 
-    try invertHLevel(coefficients, width, target, ladder[0], ladder[1], 1, 2)
+    try invertHLevel!{T}(coefficients, width, target, ladder[0], ladder[1], 1, 2)
 }
 
-internal func decodeHCompress(codec: *HCompressDecoder, target: [*] u8, width, height: u64, packet: [..] const u8, wordBytes: u64, smooth: bool) fail
+internal func decodeHCompress(codec: *HCompressDecoder, target: [..] u8, width, height: u64, packet: [..] const u8, wordBytes: u64, smooth: bool) fail
     where ends codec.coefficients
+    where ends codec.expanded
     where ends codec.intermediate
+    where ends codec.tree
 {
     const HeaderSize = 25
     if packet.count <= HeaderSize or packet[0] != 0xDD or packet[1] != 0x99
@@ -439,14 +458,13 @@ internal func decodeHCompress(codec: *HCompressDecoder, target: [*] u8, width, h
         fail InvalidFormatError{"FITS HCOMPRESS tile marker is missing"}
     }
 
-    let fields = cast([*] const u32, packet.buffer + 2)
-    if Math.bigEndianToNative(fields[0]) != height or Math.bigEndianToNative(fields[1]) != width
+    if Math.readBigEndian!{u32}(packet, 2) != height or Math.readBigEndian!{u32}(packet, 6) != width
     {
         fail InvalidFormatError{"FITS HCOMPRESS packet dimensions do not match its tile"}
     }
 
-    let dc        = cast #bit(s64, Math.bigEndianToNative(cast([*] const u64, packet.buffer + 14)[0]))
-    let scale     = Math.max(1_s64, cast(s64, cast #bit(s32, Math.bigEndianToNative(fields[2]))))
+    let dc        = cast #bit(s64, Math.readBigEndian!{u64}(packet, 14))
+    let scale     = Math.max(1_s64, cast(s64, cast #bit(s32, Math.readBigEndian!{u32}(packet, 10))))
     let smoothing = smooth ? scale / 2 : 0
 
     if packet[22] > 59 or packet[23] > 59 or packet[24] > 59
@@ -455,17 +473,17 @@ internal func decodeHCompress(codec: *HCompressDecoder, target: [*] u8, width, h
     }
 
     let count = width * height
-    codec.coefficients.reserve(count)
-    let coefficients = codec.coefficients.storage()
-    Memory.clear(coefficients, count * 8)
+    codec.coefficients.resizeUninitialized(count)
+    let coefficients = codec.coefficients.toSlice()
+    Slice.clear(coefficients)
     var bits      = TileBits{packet[HeaderSize to]}
     let lowWidth  = (width + 1) / 2
     let lowHeight = (height + 1) / 2
     let lowRows   = lowHeight * width
     try readHPlanes(codec, ref bits, coefficients, lowWidth, lowHeight, width, packet[22])
-    try readHPlanes(codec, ref bits, coefficients + lowWidth, width - lowWidth, lowHeight, width, packet[23])
-    try readHPlanes(codec, ref bits, coefficients + lowRows, lowWidth, height - lowHeight, width, packet[23])
-    try readHPlanes(codec, ref bits, coefficients + lowRows + lowWidth, width - lowWidth, height - lowHeight, width, packet[24])
+    try readHPlanes(codec, ref bits, coefficients[Math.min(lowWidth, count) to], width - lowWidth, lowHeight, width, packet[23])
+    try readHPlanes(codec, ref bits, coefficients[Math.min(lowRows, count) to], lowWidth, height - lowHeight, width, packet[23])
+    try readHPlanes(codec, ref bits, coefficients[Math.min(lowRows + lowWidth, count) to], width - lowWidth, height - lowHeight, width, packet[24])
     if try bits.read(4) != 0
     {
         fail InvalidFormatError{"FITS HCOMPRESS end-of-plane marker is invalid"}
@@ -498,8 +516,8 @@ internal func decodeHCompress(codec: *HCompressDecoder, target: [*] u8, width, h
     coefficients[0] = dc * scale
     switch wordBytes
     {
-    case 1:  try invertHTile(codec, coefficients, target, width, height, smoothing)
-    case 2:  try invertHTile(codec, coefficients, cast([*] u16, target), width, height, smoothing)
-    default: try invertHTile(codec, coefficients, cast([*] u32, target), width, height, smoothing)
+    case 1:  try invertHTile!{u8}(codec, coefficients, target, width, height, smoothing)
+    case 2:  try invertHTile!{u16}(codec, coefficients, target, width, height, smoothing)
+    default: try invertHTile!{u32}(codec, coefficients, target, width, height, smoothing)
     }
 }

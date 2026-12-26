@@ -8,6 +8,7 @@
 // @MODIFIED: Ported and modified for Swag.
 // @NOTICE: /THIRDPARTY.md#libspng
 
+#global #[Swag.StrictSafety]
 #global namespace Png
 
 using Core, Core.Errors
@@ -37,34 +38,35 @@ func accumulateResidual(total: Math.Simd.U64x4, residual, zero: Math.Simd.U8x32)
 }
 
 #[Swag.Inline]
-private func storeFilterBytes!{Swap16: bool}(destination: [*] u8, residual: Math.Simd.U8x16)
+private func storeFilterBytes!{Swap16: bool}(destination: [..] u8, offset: u64, residual: Math.Simd.U8x16)
 {
     #static if Swap16
     {
-        Math.Simd.store(destination, Math.Simd.shuffle(residual, Swap16Bytes))
+        Slice.storeAt(destination, offset, Math.Simd.shuffle(residual, Swap16Bytes))
     }
     else
     {
-        Math.Simd.store(destination, residual)
+        Slice.storeAt(destination, offset, residual)
     }
 }
 
 // The byte swap stays inside each word, so the wide shuffle repeats it in both halves.
 #[Swag.Inline]
-private func storeFilterBytes!{Swap16: bool}(destination: [*] u8, residual: Math.Simd.U8x32)
+private func storeFilterBytes!{Swap16: bool}(destination: [..] u8, offset: u64, residual: Math.Simd.U8x32)
 {
     #static if Swap16
     {
-        Math.Simd.store(destination, Math.Simd.shuffle(residual, Swap16BytesWide))
+        Slice.storeAt(destination, offset, Math.Simd.shuffle(residual, Swap16BytesWide))
     }
     else
     {
-        Math.Simd.store(destination, residual)
+        Slice.storeAt(destination, offset, residual)
     }
 }
 
-func filterUpRow!{Swap16: bool = false}(source, previous: [*] const u8, destination: [*] u8, count: u64)
+func filterUpRow!{Swap16: bool = false}(source, previous: [..] const u8, destination: [..] u8)
 {
+    let count = source.count
     const VectorBytes   = #sizeof(Math.Simd.U8x16)
     const WideBytes     = #sizeof(Math.Simd.U8x32)
     const BatchBytes    = 2 * WideBytes
@@ -72,14 +74,14 @@ func filterUpRow!{Swap16: bool = false}(source, previous: [*] const u8, destinat
     var offset = 0_u64
     while count - offset >= BatchBytes
     {
-        storeFilterBytes!{Swap16}(destination + offset, Math.Simd.loadWide(source + offset) - Math.Simd.loadWide(previous + offset))
-        storeFilterBytes!{Swap16}(destination + offset + WideBytes, Math.Simd.loadWide(source + offset + WideBytes) - Math.Simd.loadWide(previous + offset + WideBytes))
+        storeFilterBytes!{Swap16}(destination, offset, Slice.loadAt!{Math.Simd.U8x32}(source, offset) - Slice.loadAt!{Math.Simd.U8x32}(previous, offset))
+        storeFilterBytes!{Swap16}(destination, offset + WideBytes, Slice.loadAt!{Math.Simd.U8x32}(source, offset + WideBytes) - Slice.loadAt!{Math.Simd.U8x32}(previous, offset + WideBytes))
         offset += BatchBytes
     }
 
     while count - offset >= VectorBytes
     {
-        storeFilterBytes!{Swap16}(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(previous + offset))
+        storeFilterBytes!{Swap16}(destination, offset, Slice.loadAt!{Math.Simd.U8x16}(source, offset) - Slice.loadAt!{Math.Simd.U8x16}(previous, offset))
         offset += VectorBytes
     }
 
@@ -90,8 +92,9 @@ func filterUpRow!{Swap16: bool = false}(source, previous: [*] const u8, destinat
     }
 }
 
-func filterSubRow!{Swap16: bool = false}(source: [*] const u8, destination: [*] u8, count, bytesPerPixel: u64)
+func filterSubRow!{Swap16: bool = false}(source: [..] const u8, destination: [..] u8, bytesPerPixel: u64)
 {
+    let count = source.count
     const VectorBytes   = #sizeof(Math.Simd.U8x16)
     const WideBytes     = #sizeof(Math.Simd.U8x32)
     const BatchBytes    = 2 * WideBytes
@@ -105,14 +108,14 @@ func filterSubRow!{Swap16: bool = false}(source: [*] const u8, destination: [*] 
 
     while count - offset >= BatchBytes
     {
-        storeFilterBytes!{Swap16}(destination + offset, Math.Simd.loadWide(source + offset) - Math.Simd.loadWide(source + offset - bytesPerPixel))
-        storeFilterBytes!{Swap16}(destination + offset + WideBytes, Math.Simd.loadWide(source + offset + WideBytes) - Math.Simd.loadWide(source + offset + WideBytes - bytesPerPixel))
+        storeFilterBytes!{Swap16}(destination, offset, Slice.loadAt!{Math.Simd.U8x32}(source, offset) - Slice.loadAt!{Math.Simd.U8x32}(source, offset - bytesPerPixel))
+        storeFilterBytes!{Swap16}(destination, offset + WideBytes, Slice.loadAt!{Math.Simd.U8x32}(source, offset + WideBytes) - Slice.loadAt!{Math.Simd.U8x32}(source, offset + WideBytes - bytesPerPixel))
         offset += BatchBytes
     }
 
     while count - offset >= VectorBytes
     {
-        storeFilterBytes!{Swap16}(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(source + offset - bytesPerPixel))
+        storeFilterBytes!{Swap16}(destination, offset, Slice.loadAt!{Math.Simd.U8x16}(source, offset) - Slice.loadAt!{Math.Simd.U8x16}(source, offset - bytesPerPixel))
         offset += VectorBytes
     }
 
@@ -139,24 +142,24 @@ private func filterPredictorRows!{Up: bool}(input: [..] const u8, output: [..] u
 
     for row in count
     {
-        let source      = input.buffer + row * rowBytes
-        let destination = output.buffer + row * stride
+        let source      = input[row * rowBytes until (row + 1) * rowBytes]
+        let destination = output[row * stride until (row + 1) * stride]
         #static if Up
         {
             destination[0] = 2
             if row
             {
-                filterUpRow(source, source - rowBytes, destination + 1, rowBytes)
+                filterUpRow(source, input[(row - 1) * rowBytes until row * rowBytes], destination[1 to])
             }
             else
             {
-                Memory.copy(destination + 1, source, rowBytes)
+                Slice.copy(destination[1 to], source)
             }
         }
         else
         {
             destination[0] = 1
-            filterSubRow(source, destination + 1, rowBytes, pixelBytes)
+            filterSubRow(source, destination[1 to], pixelBytes)
         }
     }
 
@@ -184,8 +187,9 @@ public func filterUpPredictorRows(input: [..] const u8, output: [..] u8, rowByte
 // Scores the None filter, or the Up filter when 'up' is set.
 //
 // Both read their predictor straight out of memory, which is what lets one loop serve them.
-func filterSumIndependent(source, previous: [*] const u8, count: u64, up: bool)->s32
+func filterSumIndependent(source, previous: [..] const u8, up: bool)->s32
 {
+    let count  = source.count
     let zero   = Math.Simd.splatWide(0_u8)
     var total  = Math.Simd.splatWide(0_u64)
     var offset = 0_u64
@@ -193,7 +197,7 @@ func filterSumIndependent(source, previous: [*] const u8, count: u64, up: bool)-
     {
         while count - offset >= 32
         {
-            total  = accumulateResidual(total, Math.Simd.loadWide(source + offset) - Math.Simd.loadWide(previous + offset), zero)
+            total  = accumulateResidual(total, Slice.loadAt!{Math.Simd.U8x32}(source, offset) - Slice.loadAt!{Math.Simd.U8x32}(previous, offset), zero)
             offset += 32
         }
     }
@@ -201,7 +205,7 @@ func filterSumIndependent(source, previous: [*] const u8, count: u64, up: bool)-
     {
         while count - offset >= 32
         {
-            total  = accumulateResidual(total, Math.Simd.loadWide(source + offset), zero)
+            total  = accumulateResidual(total, Slice.loadAt!{Math.Simd.U8x32}(source, offset), zero)
             offset += 32
         }
     }
@@ -222,8 +226,9 @@ func filterSumIndependent(source, previous: [*] const u8, count: u64, up: bool)-
     return sum
 }
 
-func filterSumSub(source: [*] const u8, count, bytesPerPixel: u64)->s32
+func filterSumSub(source: [..] const u8, bytesPerPixel: u64)->s32
 {
+    let count  = source.count
     let prefix = Math.min(count, bytesPerPixel)
     var sum    = 0_s32
     for i in prefix
@@ -233,7 +238,7 @@ func filterSumSub(source: [*] const u8, count, bytesPerPixel: u64)->s32
 
     if count > prefix
     {
-        sum += filterSumIndependent(source + prefix, source + prefix - bytesPerPixel, count - prefix, true)
+        sum += filterSumIndependent(source[prefix to], source[prefix - bytesPerPixel until count - bytesPerPixel], true)
     }
 
     return sum
@@ -248,8 +253,9 @@ func averagePredictor(left, up: Math.Simd.U8x16)->Math.Simd.U8x16 => Math.Simd.a
 #[Swag.Inline]
 func averagePredictor(left, up: Math.Simd.U8x32)->Math.Simd.U8x32 => Math.Simd.average(left, up) - ((left ^ up) & 1_u8)
 
-func filterAverageRow(source, previous: [*] const u8, destination: [*] u8, count, bytesPerPixel: u64)
+func filterAverageRow(source, previous: [..] const u8, destination: [..] u8, bytesPerPixel: u64)
 {
+    let count = source.count
     const VectorBytes = #sizeof(Math.Simd.U8x16)
     const WideBytes   = #sizeof(Math.Simd.U8x32)
     const BatchBytes  = 2 * WideBytes
@@ -266,8 +272,8 @@ func filterAverageRow(source, previous: [*] const u8, destination: [*] u8, count
         for batch in 2
         {
             let index   = offset + batch * WideBytes
-            let average = averagePredictor(Math.Simd.loadWide(source + index - bytesPerPixel), Math.Simd.loadWide(previous + index))
-            Math.Simd.store(destination + index, Math.Simd.loadWide(source + index) - average)
+            let average = averagePredictor(Slice.loadAt!{Math.Simd.U8x32}(source, index - bytesPerPixel), Slice.loadAt!{Math.Simd.U8x32}(previous, index))
+            Slice.storeAt(destination, index, Slice.loadAt!{Math.Simd.U8x32}(source, index) - average)
         }
 
         offset += BatchBytes
@@ -275,8 +281,8 @@ func filterAverageRow(source, previous: [*] const u8, destination: [*] u8, count
 
     while count - offset >= VectorBytes
     {
-        let average = averagePredictor(Math.Simd.load(source + offset - bytesPerPixel), Math.Simd.load(previous + offset))
-        Math.Simd.store(destination + offset, Math.Simd.load(source + offset) - average)
+        let average = averagePredictor(Slice.loadAt!{Math.Simd.U8x16}(source, offset - bytesPerPixel), Slice.loadAt!{Math.Simd.U8x16}(previous, offset))
+        Slice.storeAt(destination, offset, Slice.loadAt!{Math.Simd.U8x16}(source, offset) - average)
         offset += VectorBytes
     }
 
@@ -288,8 +294,9 @@ func filterAverageRow(source, previous: [*] const u8, destination: [*] u8, count
     }
 }
 
-func filterSumAverage(source, previous: [*] const u8, count, bytesPerPixel: u64)->s32
+func filterSumAverage(source, previous: [..] const u8, bytesPerPixel: u64)->s32
 {
+    let count  = source.count
     let zero   = Math.Simd.splat(0_u8)
     let prefix = Math.min(count, bytesPerPixel)
     var sum    = 0_s32
@@ -304,8 +311,8 @@ func filterSumAverage(source, previous: [*] const u8, count, bytesPerPixel: u64)
     var offset    = prefix
     while count - offset >= 32
     {
-        let average = averagePredictor(Math.Simd.loadWide(source + offset - bytesPerPixel), Math.Simd.loadWide(previous + offset))
-        totalWide = accumulateResidual(totalWide, Math.Simd.loadWide(source + offset) - average, zeroWide)
+        let average = averagePredictor(Slice.loadAt!{Math.Simd.U8x32}(source, offset - bytesPerPixel), Slice.loadAt!{Math.Simd.U8x32}(previous, offset))
+        totalWide = accumulateResidual(totalWide, Slice.loadAt!{Math.Simd.U8x32}(source, offset) - average, zeroWide)
         offset    += 32
     }
 
@@ -313,8 +320,8 @@ func filterSumAverage(source, previous: [*] const u8, count, bytesPerPixel: u64)
     var total = Math.Simd.splat(0_u64)
     while count - offset >= 16
     {
-        let average = averagePredictor(Math.Simd.load(source + offset - bytesPerPixel), Math.Simd.load(previous + offset))
-        total  = accumulateResidual(total, Math.Simd.load(source + offset) - average, zero)
+        let average = averagePredictor(Slice.loadAt!{Math.Simd.U8x16}(source, offset - bytesPerPixel), Slice.loadAt!{Math.Simd.U8x16}(previous, offset))
+        total  = accumulateResidual(total, Slice.loadAt!{Math.Simd.U8x16}(source, offset) - average, zero)
         offset += 16
     }
 
@@ -388,8 +395,9 @@ func paethPredictorBytes(left, up, upLeft: Math.Simd.U8x32)->Math.Simd.U8x32
     return Math.Simd.select(useLow, low, farSide)
 }
 
-func filterPaethRow(source, previous: [*] const u8, destination: [*] u8, count, bytesPerPixel: u64)
+func filterPaethRow(source, previous: [..] const u8, destination: [..] u8, bytesPerPixel: u64)
 {
+    let count  = source.count
     var offset = 0_u64
     while offset < bytesPerPixel and offset < count
     {
@@ -399,15 +407,15 @@ func filterPaethRow(source, previous: [*] const u8, destination: [*] u8, count, 
 
     while count - offset >= 32
     {
-        let predictor = paethPredictorBytes(Math.Simd.loadWide(source + offset - bytesPerPixel), Math.Simd.loadWide(previous + offset), Math.Simd.loadWide(previous + offset - bytesPerPixel))
-        Math.Simd.store(destination + offset, Math.Simd.loadWide(source + offset) - predictor)
+        let predictor = paethPredictorBytes(Slice.loadAt!{Math.Simd.U8x32}(source, offset - bytesPerPixel), Slice.loadAt!{Math.Simd.U8x32}(previous, offset), Slice.loadAt!{Math.Simd.U8x32}(previous, offset - bytesPerPixel))
+        Slice.storeAt(destination, offset, Slice.loadAt!{Math.Simd.U8x32}(source, offset) - predictor)
         offset += 32
     }
 
     while count - offset >= 16
     {
-        let predictor = paethPredictorBytes(Math.Simd.load(source + offset - bytesPerPixel), Math.Simd.load(previous + offset), Math.Simd.load(previous + offset - bytesPerPixel))
-        Math.Simd.store(destination + offset, Math.Simd.load(source + offset) - predictor)
+        let predictor = paethPredictorBytes(Slice.loadAt!{Math.Simd.U8x16}(source, offset - bytesPerPixel), Slice.loadAt!{Math.Simd.U8x16}(previous, offset), Slice.loadAt!{Math.Simd.U8x16}(previous, offset - bytesPerPixel))
+        Slice.storeAt(destination, offset, Slice.loadAt!{Math.Simd.U8x16}(source, offset) - predictor)
         offset += 16
     }
 
@@ -419,8 +427,9 @@ func filterPaethRow(source, previous: [*] const u8, destination: [*] u8, count, 
     }
 }
 
-func filterSumPaeth(source, previous: [*] const u8, count, bytesPerPixel: u64)->s32
+func filterSumPaeth(source, previous: [..] const u8, bytesPerPixel: u64)->s32
 {
+    let count  = source.count
     let zero   = Math.Simd.splat(0_u8)
     let prefix = Math.min(count, bytesPerPixel)
     var sum    = 0_s32
@@ -434,8 +443,8 @@ func filterSumPaeth(source, previous: [*] const u8, count, bytesPerPixel: u64)->
     var offset    = prefix
     while count - offset >= 32
     {
-        let predictor = paethPredictorBytes(Math.Simd.loadWide(source + offset - bytesPerPixel), Math.Simd.loadWide(previous + offset), Math.Simd.loadWide(previous + offset - bytesPerPixel))
-        totalWide = accumulateResidual(totalWide, Math.Simd.loadWide(source + offset) - predictor, zeroWide)
+        let predictor = paethPredictorBytes(Slice.loadAt!{Math.Simd.U8x32}(source, offset - bytesPerPixel), Slice.loadAt!{Math.Simd.U8x32}(previous, offset), Slice.loadAt!{Math.Simd.U8x32}(previous, offset - bytesPerPixel))
+        totalWide = accumulateResidual(totalWide, Slice.loadAt!{Math.Simd.U8x32}(source, offset) - predictor, zeroWide)
         offset    += 32
     }
 
@@ -443,8 +452,8 @@ func filterSumPaeth(source, previous: [*] const u8, count, bytesPerPixel: u64)->
     var total = Math.Simd.splat(0_u64)
     while count - offset >= 16
     {
-        let predictor = paethPredictorBytes(Math.Simd.load(source + offset - bytesPerPixel), Math.Simd.load(previous + offset), Math.Simd.load(previous + offset - bytesPerPixel))
-        total  = accumulateResidual(total, Math.Simd.load(source + offset) - predictor, zero)
+        let predictor = paethPredictorBytes(Slice.loadAt!{Math.Simd.U8x16}(source, offset - bytesPerPixel), Slice.loadAt!{Math.Simd.U8x16}(previous, offset), Slice.loadAt!{Math.Simd.U8x16}(previous, offset - bytesPerPixel))
+        total  = accumulateResidual(total, Slice.loadAt!{Math.Simd.U8x16}(source, offset) - predictor, zero)
         offset += 16
     }
 
@@ -461,8 +470,9 @@ func filterSumPaeth(source, previous: [*] const u8, count, bytesPerPixel: u64)->
 
 // Adaptive scoring only needs the total for each predictor. Read the current,
 // left and previous samples once per vector and reuse them across predictors.
-func filterAllScores(source, previous: [*] const u8, count, bytesPerPixel: u64)->[5] s32
+func filterAllScores(source, previous: [..] const u8, bytesPerPixel: u64)->[5] s32
 {
+    let count = source.count
     const VectorBytes = #sizeof(Math.Simd.U8x16)
     let prefix = Math.min(count, bytesPerPixel)
     let zero   = Math.Simd.splat(0_u8)
@@ -488,10 +498,10 @@ func filterAllScores(source, previous: [*] const u8, count, bytesPerPixel: u64)-
     var offset           = prefix
     while count - offset >= 32
     {
-        let current   = Math.Simd.loadWide(source + offset)
-        let left      = Math.Simd.loadWide(source + offset - bytesPerPixel)
-        let above     = Math.Simd.loadWide(previous + offset)
-        let aboveLeft = Math.Simd.loadWide(previous + offset - bytesPerPixel)
+        let current   = Slice.loadAt!{Math.Simd.U8x32}(source, offset)
+        let left      = Slice.loadAt!{Math.Simd.U8x32}(source, offset - bytesPerPixel)
+        let above     = Slice.loadAt!{Math.Simd.U8x32}(previous, offset)
+        let aboveLeft = Slice.loadAt!{Math.Simd.U8x32}(previous, offset - bytesPerPixel)
         noneTotalWide    = accumulateResidual(noneTotalWide, current, zeroWide)
         subTotalWide     = accumulateResidual(subTotalWide, current - left, zeroWide)
         upTotalWide      = accumulateResidual(upTotalWide, current - above, zeroWide)
@@ -513,10 +523,10 @@ func filterAllScores(source, previous: [*] const u8, count, bytesPerPixel: u64)-
     var paethTotal   = Math.Simd.splat(0_u64)
     while count - offset >= VectorBytes
     {
-        let current   = Math.Simd.load(source + offset)
-        let left      = Math.Simd.load(source + offset - bytesPerPixel)
-        let above     = Math.Simd.load(previous + offset)
-        let aboveLeft = Math.Simd.load(previous + offset - bytesPerPixel)
+        let current   = Slice.loadAt!{Math.Simd.U8x16}(source, offset)
+        let left      = Slice.loadAt!{Math.Simd.U8x16}(source, offset - bytesPerPixel)
+        let above     = Slice.loadAt!{Math.Simd.U8x16}(previous, offset)
+        let aboveLeft = Slice.loadAt!{Math.Simd.U8x16}(previous, offset - bytesPerPixel)
         noneTotal    = accumulateResidual(noneTotal, current, zero)
         subTotal     = accumulateResidual(subTotal, current - left, zero)
         upTotal      = accumulateResidual(upTotal, current - above, zero)
@@ -564,8 +574,10 @@ impl Encoder
         }
     }
 
-    mtd getBestFilter(size: u32)->Filter
+    // Chooses the predictor of a row from the bytes of the row and of the previous one.
+    mtd getBestFilter(scanline, previous: [..] const u8)->Filter
     {
+        let size = scanline.count
         if .encodeFlags.filterChoice == .Disabled
         {
             return .None
@@ -573,16 +585,14 @@ impl Encoder
 
         if .encodeFlags.filterChoice == .All and size <= Swag.S32.Max / 128
         {
-            let scanline = unwrap .scanline
-            let previous = unwrap .prevScanline
-            if Memory.compare(scanline, previous, size) == 0
+            if Slice.equals(scanline, previous)
             {
                 // All-zero rows tie at None. Other identical rows score zero
                 // with Up, while the first nonzero byte rules out None and Sub.
-                return isZeroScanline(scanline, size) ? .None : .Up
+                return isZeroScanline(scanline) ? .None : .Up
             }
 
-            let scores = filterAllScores(scanline, previous, size, .bytesPerPixel)
+            let scores = filterAllScores(scanline, previous, .bytesPerPixel)
             var best   = 0
             for i in 1 until scores.count
             {
@@ -617,7 +627,7 @@ impl Encoder
                 continue
             }
 
-            let score = .filterSum(size, .filterFromIndex(i))
+            let score = .filterSum(scanline, previous, .filterFromIndex(i))
             if score < bestScore
             {
                 bestScore  = score
@@ -628,37 +638,33 @@ impl Encoder
         return .filterFromIndex(bestFilter)
     }
 
-    mtd filterSum(size: u32, filter: Filter)->s32
+    mtd filterSum(scanline, prevScanline: [..] const u8, filter: Filter)->s32
     {
         // A row this wide could overflow the running total, so refuse it instead of scoring it.
-        if size > Swag.S32.Max / 128
+        if scanline.count > Swag.S32.Max / 128
         {
             return Swag.S32.Max
         }
 
-        let scanline     = unwrap .scanline
-        let prevScanline = unwrap .prevScanline
         switch #complete filter
         {
-        case .None:    return filterSumIndependent(scanline, prevScanline, size, false)
-        case .Sub:     return filterSumSub(scanline, size, .bytesPerPixel)
-        case .Up:      return filterSumIndependent(scanline, prevScanline, size, true)
-        case .Average: return filterSumAverage(scanline, prevScanline, size, .bytesPerPixel)
-        case .Paeth:   return filterSumPaeth(scanline, prevScanline, size, .bytesPerPixel)
+        case .None:    return filterSumIndependent(scanline, prevScanline, false)
+        case .Sub:     return filterSumSub(scanline, .bytesPerPixel)
+        case .Up:      return filterSumIndependent(scanline, prevScanline, true)
+        case .Average: return filterSumAverage(scanline, prevScanline, .bytesPerPixel)
+        case .Paeth:   return filterSumPaeth(scanline, prevScanline, .bytesPerPixel)
         }
     }
 
-    mtd filterScanline(filtered: [*] u8, size: u32, filter: Filter)
+    mtd filterScanline(filtered: [..] u8, scanline, prevScanline: [..] const u8, filter: Filter)
     {
-        let scanline     = unwrap .scanline
-        let prevScanline = unwrap .prevScanline
         switch filter
         {
         case .None:    break
-        case .Sub:     filterSubRow(scanline, filtered, size, .bytesPerPixel)
-        case .Up:      filterUpRow(scanline, prevScanline, filtered, size)
-        case .Average: filterAverageRow(scanline, prevScanline, filtered, size, .bytesPerPixel)
-        case .Paeth:   filterPaethRow(scanline, prevScanline, filtered, size, .bytesPerPixel)
+        case .Sub:     filterSubRow(scanline, filtered, .bytesPerPixel)
+        case .Up:      filterUpRow(scanline, prevScanline, filtered)
+        case .Average: filterAverageRow(scanline, prevScanline, filtered, .bytesPerPixel)
+        case .Paeth:   filterPaethRow(scanline, prevScanline, filtered, .bytesPerPixel)
         }
     }
 }

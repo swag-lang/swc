@@ -193,7 +193,7 @@ func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: may
                 expected[3 + i] = cast(u8, ((cast(u16, source[1 + i]) + average) & 0xFF))
             }
 
-            Png.defilterAverageRow(ref source[1], ref previous[2], ref actual[3], count, bytesPerPixel)
+            Png.defilterAverageRow(source[1 until 1 + count], previous[2 until 2 + count], actual[3 until 3 + count], bytesPerPixel)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
@@ -238,7 +238,7 @@ func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: may
                 expected[3 + i] = cast(u8, ((cast(u16, source[1 + i]) + predictor) & 0xFF))
             }
 
-            Png.defilterPaethRow(ref source[1], ref previous[2], ref actual[3], count, bytesPerPixel)
+            Png.defilterPaethRow(source[1 until 1 + count], previous[2 until 2 + count], actual[3 until 3 + count], bytesPerPixel)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
@@ -287,19 +287,19 @@ func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: may
                 expectedScore   += 128 - Math.abs(cast(s32, value) - 128)
             }
 
-            Png.filterPaethRow(ref source[1], ref previous[2], ref actual[3], count, bytesPerPixel)
+            Png.filterPaethRow(source[1 until 1 + count], previous[2 until 2 + count], actual[3 until 3 + count], bytesPerPixel)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
             }
 
-            Swag.require(Png.filterSumPaeth(ref source[1], ref previous[2], count, bytesPerPixel) == expectedScore)
+            Swag.require(Png.filterSumPaeth(source[1 until 1 + count], previous[2 until 2 + count], bytesPerPixel) == expectedScore)
 
-            let adaptive = Png.filterAllScores(ref source[1], ref previous[2], count, bytesPerPixel)
-            Swag.require(adaptive[0] == Png.filterSumIndependent(ref source[1], ref previous[2], count, false))
-            Swag.require(adaptive[1] == Png.filterSumSub(ref source[1], count, bytesPerPixel))
-            Swag.require(adaptive[2] == Png.filterSumIndependent(ref source[1], ref previous[2], count, true))
-            Swag.require(adaptive[3] == Png.filterSumAverage(ref source[1], ref previous[2], count, bytesPerPixel))
+            let adaptive = Png.filterAllScores(source[1 until 1 + count], previous[2 until 2 + count], bytesPerPixel)
+            Swag.require(adaptive[0] == Png.filterSumIndependent(source[1 until 1 + count], previous[2 until 2 + count], false))
+            Swag.require(adaptive[1] == Png.filterSumSub(source[1 until 1 + count], bytesPerPixel))
+            Swag.require(adaptive[2] == Png.filterSumIndependent(source[1 until 1 + count], previous[2 until 2 + count], true))
+            Swag.require(adaptive[3] == Png.filterSumAverage(source[1 until 1 + count], previous[2 until 2 + count], bytesPerPixel))
             Swag.require(adaptive[4] == expectedScore)
         }
     }
@@ -360,13 +360,13 @@ func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: may
                 expectedScore   += 128 - Math.abs(cast(s32, value) - 128)
             }
 
-            Png.filterAverageRow(ref source[1], ref previous[2], ref actual[3], count, bytesPerPixel)
+            Png.filterAverageRow(source[1 until 1 + count], previous[2 until 2 + count], actual[3 until 3 + count], bytesPerPixel)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
             }
 
-            Swag.require(Png.filterSumAverage(ref source[1], ref previous[2], count, bytesPerPixel) == expectedScore)
+            Swag.require(Png.filterSumAverage(source[1 until 1 + count], previous[2 until 2 + count], bytesPerPixel) == expectedScore)
         }
     }
 }
@@ -402,13 +402,13 @@ func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: may
                 expectedScore   += 128 - Math.abs(cast(s32, value) - 128)
             }
 
-            Png.filterSubRow(ref source[1], ref actual[3], count, bytesPerPixel)
+            Png.filterSubRow(source[1 until 1 + count], actual[3 until 3 + count], bytesPerPixel)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
             }
 
-            Swag.require(Png.filterSumSub(ref source[1], count, bytesPerPixel) == expectedScore)
+            Swag.require(Png.filterSumSub(source[1 until 1 + count], bytesPerPixel) == expectedScore)
         }
     }
 }
@@ -442,8 +442,8 @@ func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: may
             expectedUp   += 128 - Math.abs(cast(s32, up) - 128)
         }
 
-        Swag.require(Png.filterSumIndependent(ref source[1], ref previous[2], count, false) == expectedNone)
-        Swag.require(Png.filterSumIndependent(ref source[1], ref previous[2], count, true) == expectedUp)
+        Swag.require(Png.filterSumIndependent(source[1 until 1 + count], previous[2 until 2 + count], false) == expectedNone)
+        Swag.require(Png.filterSumIndependent(source[1 until 1 + count], previous[2 until 2 + count], true) == expectedUp)
     }
 }
 
@@ -472,8 +472,8 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
 
     switch bitDepth
     {
-    case 1:  Png.expand1Row(ref packed[1], ref actual[3], sampleCount, multiplier)
-    case 2:  Png.expand2Row(ref packed[1], ref actual[3], sampleCount, multiplier)
+    case 1:  Png.expand1Row(packed[1 until 1 + packedCount], actual[3 until 3 + sampleCount], multiplier)
+    case 2:  Png.expand2Row(packed[1 until 1 + packedCount], actual[3 until 3 + sampleCount], multiplier)
     default: unreachable
     }
 
@@ -504,8 +504,8 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
 
     switch bitDepth
     {
-    case 1:  Png.expand1Row(ref actual[sourceOffset], ref actual[3], sampleCount, multiplier)
-    case 2:  Png.expand2Row(ref actual[sourceOffset], ref actual[3], sampleCount, multiplier)
+    case 1:  Png.expand1Row(actual[sourceOffset until sourceOffset + packedCount], actual[3 until 3 + sampleCount], multiplier)
+    case 2:  Png.expand2Row(actual[sourceOffset until sourceOffset + packedCount], actual[3 until 3 + sampleCount], multiplier)
     default: unreachable
     }
 
@@ -562,7 +562,7 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
             expected[3 + i] = cast(u8, ((cast(u16, source[1 + i]) + previous[2 + i]) & 0xFF))
         }
 
-        Png.defilterUpRow(ref source[1], ref previous[2], ref actual[3], count)
+        Png.defilterUpRow(source[1 until 1 + count], previous[2 until 2 + count], actual[3 until 3 + count])
         for i in Capacity
         {
             Swag.require(actual[i] == expected[i])
@@ -597,7 +597,7 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
                 expected[3 + i] = nibble * multiplier
             }
 
-            Png.expand4Row(ref packed[1], ref actual[3], sampleCount, multiplier)
+            Png.expand4Row(packed[1 until 1 + packedCount], actual[3 until 3 + sampleCount], multiplier)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
@@ -622,7 +622,7 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
                 expected[3 + i] = nibble * multiplier
             }
 
-            Png.expand4Row(ref actual[sourceOffset], ref actual[3], sampleCount, multiplier)
+            Png.expand4Row(actual[sourceOffset until sourceOffset + packedCount], actual[3 until 3 + sampleCount], multiplier)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
@@ -657,7 +657,7 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
         expected[3 + channel]       = cast(u8, ((cast(u32, value) + 128) / 257))
     }
 
-    Png.reduce16Samples(source.storage() + 1, actual.storage() + 3, Pixels * 4)
+    Png.reduce16Samples(source[1 until 1 + Pixels * 8], actual[3 until 3 + Pixels * 4])
     for i in actual.count
     {
         Swag.require(actual[i] == expected[i])
@@ -691,7 +691,7 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
             expected[3 + i] = cast #bit(u8, (source[1 + i] - #wrap previous[2 + i]))
         }
 
-        Png.filterUpRow(ref source[1], ref previous[2], ref actual[3], count)
+        Png.filterUpRow(source[1 until 1 + count], previous[2 until 2 + count], actual[3 until 3 + count])
         for i in Capacity
         {
             Swag.require(actual[i] == expected[i])
@@ -730,20 +730,20 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
                 encodedPrevious[2 + (i ^ 1)] = previous[2 + i]
             }
 
-            let nativeScores  = Png.filterAllScores(ref source[1], ref previous[2], count, pixelBytes)
-            let encodedScores = Png.filterAllScores(ref encodedSource[1], ref encodedPrevious[2], count, pixelBytes)
+            let nativeScores  = Png.filterAllScores(source[1 until 1 + count], previous[2 until 2 + count], pixelBytes)
+            let encodedScores = Png.filterAllScores(encodedSource[1 until 1 + count], encodedPrevious[2 until 2 + count], pixelBytes)
             Swag.require(nativeScores == encodedScores)
 
-            Png.filterUpRow(ref encodedSource[1], ref encodedPrevious[2], ref expected[3], count)
-            Png.filterUpRow!{true}(ref source[1], ref previous[2], ref actual[3], count)
+            Png.filterUpRow(encodedSource[1 until 1 + count], encodedPrevious[2 until 2 + count], expected[3 until 3 + count])
+            Png.filterUpRow!{true}(source[1 until 1 + count], previous[2 until 2 + count], actual[3 until 3 + count])
             Swag.require(actual == expected)
             if count
             {
                 Swag.require(actual[3] == 128 and actual[4] == 255)
             }
 
-            Png.filterSubRow(ref encodedSource[1], ref expected[3], count, pixelBytes)
-            Png.filterSubRow!{true}(ref source[1], ref actual[3], count, pixelBytes)
+            Png.filterSubRow(encodedSource[1 until 1 + count], expected[3 until 3 + count], pixelBytes)
+            Png.filterSubRow!{true}(source[1 until 1 + count], actual[3 until 3 + count], pixelBytes)
             Swag.require(actual == expected)
         }
     }
@@ -1700,7 +1700,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
             expected[4 + 2 * i] = source[1 + 2 * i]
         }
 
-        Png.convert16Samples(ref source[1], ref actual[3], count)
+        Png.convert16Samples(source[1 until 1 + 2 * count], actual[3 until 3 + 2 * count])
         Swag.require(actual == expected)
     }
 }
@@ -1765,7 +1765,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
             expected[6 + 4 * i] = equal ? 0 : 255
         }
 
-        Png.convertGray16Transparency(ref source[1], ref actual[3], count, 0x1234)
+        Png.convertGray16Transparency(source[1 until 1 + 2 * count], actual[3 until 3 + 4 * count], 0x1234)
         Swag.require(actual == expected)
 
         for i in Capacity
@@ -1773,9 +1773,9 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
             actual[i] = 0xA5
         }
 
-        let overlapping = ref actual[3 + 2 * count]
-        Memory.copy(overlapping, ref source[1], 2 * count)
-        Png.convertGray16Transparency(overlapping, ref actual[3], count, 0x1234)
+        let overlapping = actual[3 + 2 * count until 3 + 4 * count]
+        Slice.copy(overlapping, source[1 until 1 + 2 * count])
+        Png.convertGray16Transparency(overlapping, actual[3 until 3 + 4 * count], 0x1234)
         Swag.require(actual == expected)
     }
 }
@@ -1863,7 +1863,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
             expected[10 + 8 * i] = equal ? 0 : 255
         }
 
-        Png.convertRgb16Transparency(ref source[1], ref actual[3], count, 0x1234, 0x8001, 0xFFFF)
+        Png.convertRgb16Transparency(source[1 until 1 + 6 * count], actual[3 until 3 + 8 * count], 0x1234, 0x8001, 0xFFFF)
         Swag.require(actual == expected)
     }
 }

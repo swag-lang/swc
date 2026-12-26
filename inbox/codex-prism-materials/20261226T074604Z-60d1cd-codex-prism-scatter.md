@@ -1,0 +1,1 @@
+Merged current master cd56e3287d locally. To preserve the parallax added in specularColor.w, diffuse-transmission directionality now uses clearcoat.w in the unchanged material stride, with the layout documented in materialrecord.glsl and the Swag material declarations. Both shader backends and the jungle replay are under validation.

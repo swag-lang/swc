@@ -8,6 +8,7 @@
 // bounded integer sequence encoding, and weights. The mode, pattern, anchor and endpoint tables
 // below come from the Basis Universal specification and its reference transcoder; the endpoint
 // values are the ASTC unquantization of each endpoint range.
+#global #[Swag.StrictSafety]
 #global namespace Uastc
 
 using Core, Core.Math
@@ -192,14 +193,14 @@ func paletteWeights()->[248] u16
     var at = 0_u32
     for bits in 1 to 5
     {
-        var scale: [*] const u8
+        var scale: [..] const u8
         switch bits
         {
-        case 1:  scale = Weights1.buffer
-        case 2:  scale = Weights2.buffer
-        case 3:  scale = Weights3.buffer
-        case 4:  scale = Weights4.buffer
-        default: scale = Weights5.buffer
+        case 1:  scale = Weights1
+        case 2:  scale = Weights2
+        case 3:  scale = Weights3
+        case 4:  scale = Weights4
+        default: scale = Weights5
         }
 
         for level in 1_u32 << bits
@@ -236,7 +237,7 @@ private func bitsAt(low, high: u64, offset, count: u32)->u64
 // Returns whether `block` names a defined mode and partition pattern.
 //
 // Every other field of a block decodes to some color, so this is the whole validity check.
-func isValidBlock(block: [*] const u8)->bool
+func isValidBlock(block: [..] const u8)->bool
 {
     let mode = cast(u32, HuffModes[block[0] & 127])
     if mode >= ModeCount
@@ -249,7 +250,7 @@ func isValidBlock(block: [*] const u8)->bool
         return true
     }
 
-    let low     = deref cast(*const u64, block)
+    let low     = Slice.loadAt!{u64}(block, 0)
     let offset  = cast(u32, ModeCodeBits[mode]) + ModeHintBits[mode]
     let pattern = cast(u32, bitsAt(low, 0, offset, mode == 3 ? 4 : 5))
     switch mode
@@ -303,12 +304,12 @@ struct Unpacked
 }
 
 // Unpacks a block checked with [[isValidBlock]].
-#[Swag.Safety(.Overflow | .BoundCheck, false)]
-func unpackPacked(block: [*] const u8)->Unpacked
+#[Swag.Safety(.Overflow, false)]
+func unpackPacked(block: [..] const u8)->Unpacked
 {
     var result = Unpacked{subsetOf: ZeroPattern}
-    let low    = deref cast(*const u64, block)
-    let high   = deref cast(*const u64, block + 8)
+    let low    = Slice.loadAt!{u64}(block, 0)
+    let high   = Slice.loadAt!{u64}(block, 8)
     let mode   = cast(u32, HuffModes[block[0] & 127])
     var bit    = cast(u32, ModeCodeBits[mode])
     result.mode          = mode
@@ -363,7 +364,7 @@ func unpackPacked(block: [*] const u8)->Unpacked
     if radix
     {
         let bundleSize = radix == 3 ? 5_u32 : 3_u32
-        let table      = radix == 3 ? cast([*] const u16, TritDigits.buffer) : cast([*] const u16, QuintDigits.buffer)
+        let table      = radix == 3 ? TritDigits[0 to] : QuintDigits[0 to]
         var first      = 0_u32
         while first < valueCount
         {
@@ -395,7 +396,7 @@ func unpackPacked(block: [*] const u8)->Unpacked
     }
 
     // The plain bits of every value fit in 64 bits.
-    let unquantized = cast([*] const u8, EndpointValues.buffer) + ModeEndpointTable[mode]
+    let unquantized = EndpointValues[ModeEndpointTable[mode] to]
     let plain       = bitsAt(low, high, bit, valueCount * plainBits)
     let plainMask   = (1_u64 << plainBits) - 1
     bit += valueCount * plainBits
@@ -410,13 +411,13 @@ func unpackPacked(block: [*] const u8)->Unpacked
     var anchors = 1_u32
     if subsets == 3
     {
-        let table = Anchors3.buffer + pattern * 3
+        let table = Anchors3[pattern * 3 until (pattern + 1) * 3]
         result.subsetOf = Patterns3[pattern * 16 until (pattern + 1) * 16]
         anchors         = (1_u32 << table[0]) | (1_u32 << table[1]) | (1_u32 << table[2])
     }
     else if subsets == 2
     {
-        let table = (mode == 7 ? cast([*] const u8, Anchors2Mode7.buffer) : cast([*] const u8, Anchors2.buffer)) + pattern * 2
+        let table = mode == 7 ? Anchors2Mode7[pattern * 2 until (pattern + 1) * 2] : Anchors2[pattern * 2 until (pattern + 1) * 2]
         result.subsetOf = mode == 7 ? Patterns2Mode7[pattern * 16 until (pattern + 1) * 16] : Patterns2[pattern * 16 until (pattern + 1) * 16]
         anchors         = (1_u32 << table[0]) | (1_u32 << table[1])
     }
@@ -456,17 +457,16 @@ func unpackPacked(block: [*] const u8)->Unpacked
 // Decodes one block into 16 RGBA8 texels, row by row, each texel a little-endian `u32` with red in the low byte.
 //
 // The caller has checked the block with [[isValidBlock]].
-#[Swag.Safety(.Overflow | .BoundCheck, false)]
-func decodeBlock(block: [*] const u8, pixels: *[16] u32)
+#[Swag.Safety(.Overflow, false)]
+func decodeBlock(block: [..] const u8, pixels: *[16] u32)
 {
-    let texels   = cast([*] u32, pixels)
     let unpacked = unpackPacked(block)
     let mode     = unpacked.mode
     if mode == SolidMode
     {
         for i in 16
         {
-            texels[i] = unpacked.color
+            (deref pixels)[i] = unpacked.color
         }
 
         return
@@ -482,7 +482,7 @@ func decodeBlock(block: [*] const u8, pixels: *[16] u32)
     // The RGBA8 color of the low or high endpoints of one subset. Luminance and alpha endpoints
     // spread the luminance to red, green and blue.
     #[Swag.Inline]
-    func endpointColor(values: [*] const u8, components: u32)->u32
+    func endpointColor(values: [..] const u8, components: u32)->u32
     {
         switch components
         {
@@ -509,29 +509,29 @@ func decodeBlock(block: [*] const u8, pixels: *[16] u32)
     // `(x + ((x + 32) >> 8)) >> 6`, which stays within 16-bit lanes. No mode has more than 32
     // levels in all its subsets. The two levels of 1-bit weights fill a whole vector: the two
     // levels after them are never read.
-    let weights = PaletteWeights.buffer + ((1_u32 << (weightBits - 1)) - 1) * 8
     let quads   = ((1_u32 << weightBits) + 3) / 4
-    var palette: [32 * 4] u8
+    let scale   = ((1_u32 << (weightBits - 1)) - 1) * 8
+    let weights = PaletteWeights[scale until scale + quads * 16]
+    var palette: [32] u32
     for s in subsets
     {
-        let base   = unpacked.endpoints.buffer + s * components * 2
+        let base   = unpacked.endpoints[s * components * 2 until (s + 1) * components * 2]
         let low    = Simd.widenLow(cast #bit(Simd.U8x16, Simd.splat(endpointColor(base, components))))
-        let high   = Simd.widenLow(cast #bit(Simd.U8x16, Simd.splat(endpointColor(base + 1, components))))
-        let target = palette.buffer + (s << weightBits) * 4
+        let high   = Simd.widenLow(cast #bit(Simd.U8x16, Simd.splat(endpointColor(base[1 to], components))))
+        let target = palette[s << weightBits to]
         for quad in quads
         {
-            let first  = Simd.load(weights + quad * 16)
-            let second = Simd.load(weights + quad * 16 + 8)
+            let first  = Slice.loadAt!{Simd.U16x8}(weights, quad * 16)
+            let second = Slice.loadAt!{Simd.U16x8}(weights, quad * 16 + 8)
             let mixed0 = low * (Simd.splat(64_u16) - first) + high * first
             let mixed1 = low * (Simd.splat(64_u16) - second) + high * second
             let level0 = (mixed0 + ((mixed0 + 32_u16) >> 8)) >> 6
             let level1 = (mixed1 + ((mixed1 + 32_u16) >> 8)) >> 6
-            Simd.store(target + quad * 16, Simd.packUnsigned(cast #bit(Simd.S16x8, level0), cast #bit(Simd.S16x8, level1)))
+            Slice.storeAt(target, quad * 4, Simd.packUnsigned(cast #bit(Simd.S16x8, level0), cast #bit(Simd.S16x8, level1)))
         }
     }
 
     // Each texel reads its subset's palette at its weight.
-    let colors = cast([*] const u32, palette.buffer)
     let packed = unpacked.packedWeights
     let mask   = (1_u64 << weightBits) - 1
     if planes == 1
@@ -541,7 +541,7 @@ func decodeBlock(block: [*] const u8, pixels: *[16] u32)
             for i in 16
             {
                 let weight = cast(u32, (packed[0] >> (i * weightBits)) & mask)
-                texels[i] = colors[(cast(u32, subsetOf[i]) << weightBits) | weight]
+                (deref pixels)[i] = palette[(cast(u32, subsetOf[i]) << weightBits) | weight]
             }
 
             return
@@ -550,19 +550,19 @@ func decodeBlock(block: [*] const u8, pixels: *[16] u32)
         for i in 16
         {
             let weight = cast(u32, bitsAt(packed[0], packed[1], i * weightBits, weightBits))
-            texels[i] = colors[(cast(u32, subsetOf[i]) << weightBits) | weight]
+            (deref pixels)[i] = palette[(cast(u32, subsetOf[i]) << weightBits) | weight]
         }
 
         return
     }
 
     // A dual-plane mode has a single subset, and its 32 weights fit in 64 bits.
-    let bytes = cast([*] u8, texels)
+    let shift = planeSelector * 8
+    let taken = 255_u32 << shift
     for i in 16
     {
-        let first  = colors[(packed[0] >> (i * 2 * weightBits)) & mask]
-        let second = colors[(packed[0] >> ((i * 2 + 1) * weightBits)) & mask]
-        texels[i] = first
-        bytes[i * 4 + planeSelector] = cast(u8, second >> (planeSelector * 8))
+        let first  = palette[(packed[0] >> (i * 2 * weightBits)) & mask]
+        let second = palette[(packed[0] >> ((i * 2 + 1) * weightBits)) & mask]
+        (deref pixels)[i] = (first & ~taken) | (second & taken)
     }
 }

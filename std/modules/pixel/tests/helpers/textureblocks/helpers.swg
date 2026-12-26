@@ -35,7 +35,7 @@ func randomUastcBlock(mode: u32, state: *u64)->[16] u8
         }
 
         block[0] = (block[0] & 0x80) | code
-        if Uastc.isValidBlock(block.buffer)
+        if Uastc.isValidBlock(block)
         {
             return block
         }

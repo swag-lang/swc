@@ -10,7 +10,8 @@ struct CodePart
 {
     pieces:  Array!{CodePiece}
     bytes:   Array!{u8}      // Those that were written here
-    written: u32             // Number of them
+    written: u32             // Number of them,
+    size:    u64             // and of the bytes of their code
     room:    PartRoom        // What joining it takes
     names:   Array!{u32}     // What the numbers of the functions and of the host functions stand for, when pieces are kept
 }
@@ -196,6 +197,7 @@ impl CodePart
         var added = piece
         added.place = first
         .written    += 1
+        .size       += head.codeSize
         .pieces.add(added)
     }
 

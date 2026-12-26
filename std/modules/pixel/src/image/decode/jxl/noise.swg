@@ -1,6 +1,7 @@
 //! Format: JPEG XL synthetic noise.
 //! Role: Regenerates the photon noise described by a frame.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 #global #[Swag.Safety(.NaN, false)]
@@ -51,54 +52,47 @@ impl NoiseSource
     }
 }
 
-internal struct NoiseWork
+internal struct NoiseSettings
 {
-    colors: *ColorPlanes
-    random: ColorPlanes
     levels: [8] f32
     ratios: [2] f32
     side:   u32     // Side of the seeded squares.
     visible, hidden: u32     // Frame counters that seed the generator.
 }
 
-func fillNoise(work: *NoiseWork, lane, lanes: u32) fail
+// Uniform noise of the three planes. The rows of the planes alternate, so that a square of the picture is one tile.
+struct RandomPlanes
 {
-    let width  = work.random[0].width
-    let height = work.random[0].height
-    let side   = work.side
-    let rows   = divideUp(height, side)
-    let count  = rows * divideUp(width, side)
-    var index  = lane
-    while index < count
+    samples: Array!{f32}
+    stride:  u32
+}
+
+func fillNoise(settings: *const NoiseSettings, square: Swag.Tile!{f32}, left, top: u32)
+{
+    var source: NoiseSource
+    source.seed(settings.visible, settings.hidden, left, top)
+    for c in 3
     {
-        let left   = index / rows * side
-        let top    = index % rows * side
-        let right  = Math.min(left + side, width)
-        let bottom = Math.min(top + side, height)
-        var source: NoiseSource
-        source.seed(work.visible, work.hidden, left, top)
-        for ref plane in work.random
+        var row = cast(u64, c)
+        while row < square.count()
         {
-            for y in top until bottom
+            let target = square[row]
+            var batch: [16] f32
+            var x:     u64
+            while true
             {
-                let target = plane.row(y)
-                var batch: [16] f32
-                var x      = left
-                while true
+                source.fill(ref batch)
+                let count = Math.min(target.count - x, 16)
+                Slice.copy(target[x until x + count], batch[until count])
+                x += count
+                if count < 16
                 {
-                    source.fill(ref batch)
-                    let count = Math.min(right - x, 16)
-                    Memory.copy(target + x, batch.buffer, cast(u64, count) * #sizeof(f32))
-                    x += count
-                    if count < 16
-                    {
-                        break
-                    }
+                    break
                 }
             }
-        }
 
-        index += lanes
+            row += 3
+        }
     }
 }
 
@@ -111,65 +105,85 @@ func noiseLevel(levels: *const ([8] f32), intensity: f32)->f32
     return Math.clamp(low + ((deref levels)[index + 1] - low) * share, 0_f32, 1_f32)
 }
 
-func applyNoise(work: *NoiseWork, lane, lanes: u32) fail
+struct NoiseWork
 {
-    const Shared = 0.9921875_f32
-    const Own    = 0.0078125_f32
-    let width  = (deref work.colors)[0].width
-    let height = cast(u64, (deref work.colors)[0].height)
-    let start  = cast(u32, height * lane / lanes)
-    let end    = cast(u32, height * (lane + 1) / lanes)
-    var rings: [3] RowRing
-    var lines: [3] Array!{f32}
-    for c in 3
-    {
-        rings[c].open(ref work.random[c], start, end, 2)
-        lines[c].reserve(width + 3)
-    }
+    #[Swag.View]
+    settings: *const NoiseSettings
 
-    for y in start until end
+    #[Swag.View]
+    random: *const RandomPlanes
+    height: u32
+}
+
+impl NoiseWork
+{
+    internal mtd const runLane(colors: *const ColorRows)
     {
-        for c in 3
+        const Shared = 0.9921875_f32
+        const Own    = 0.0078125_f32
+        let width    = colors.width
+        let settings = .settings
+        let stride   = .random.stride
+        let samples  = .random.samples.toSlice()
+        var rings    = [openRing(samples, 3 * stride, width, .height, colors.start, colors.end, 2),
+                        openRing(samples[stride to], 3 * stride, width, .height, colors.start, colors.end, 2),
+                        openRing(samples[2 * stride to], 3 * stride, width, .height, colors.start, colors.end, 2)]
+        var lines: [3] Array!{f32}
+        for ref line in lines
         {
-            // Subtract the local average, which leaves only high frequencies.
-            rings[c].advance(ref work.random[c], y)
-            let line = lines[c].storage()
-            var x: u32
-            while x < width
-            {
-                var sum: F32x4
-                for dy in -2_s32 to 2
-                {
-                    let row = rings[c].at(cast(s32, y), dy) + x
-                    sum += Simd.load(row - 2) + Simd.load(row - 1) + Simd.load(row) + Simd.load(row + 1) + Simd.load(row + 2)
-                }
-
-                let center = Simd.load(rings[c].at(cast(s32, y), 0) + x)
-                Simd.store(line + x, (sum * Simd.splat(0.16_f32) - center * Simd.splat(4_f32)) * Simd.splat(0.22_f32))
-                x += 4
-            }
+            line.resizeUninitialized(width + 3)
         }
 
-        let first  = (deref work.colors)[0].row(y)
-        let second = (deref work.colors)[1].row(y)
-        let third  = (deref work.colors)[2].row(y)
-        for x in width
+        for y in colors.start until colors.end
         {
-            let shared = lines[2].storage()[x] * Shared
-            let red    = noiseLevel(ref work.levels, (second[x] + first[x]) * 0.5) * (lines[0].storage()[x] * Own + shared)
-            let green  = noiseLevel(ref work.levels, (second[x] - first[x]) * 0.5) * (lines[1].storage()[x] * Own + shared)
-            let sum    = red + green
-            first[x]  += red - green + work.ratios[0] * sum
-            second[x] += sum
-            third[x]  += work.ratios[1] * sum
+            for c in 3_u32
+            {
+                // Subtract the local average, which leaves only high frequencies.
+                rings[c].advance(samples[(cast(u64, colors.start) * 3 + c) * stride to], y)
+                let rows = rings[c].window(y)
+                let line = lines[c].toSlice()
+                var x: u32
+                while x < width
+                {
+                    var sum: F32x4
+                    for i in 5
+                    {
+                        let near = rows[i][x + RingPadding - 2 until x + RingPadding + 6]
+                        sum += Slice.loadAt!{F32x4}(near, 0) +
+                               Slice.loadAt!{F32x4}(near, 1) +
+                               Slice.loadAt!{F32x4}(near, 2) +
+                               Slice.loadAt!{F32x4}(near, 3) +
+                               Slice.loadAt!{F32x4}(near, 4)
+                    }
+
+                    let center = Slice.loadAt!{F32x4}(rows[2], x + RingPadding)
+                    Slice.storeAt(line, x, (sum * Simd.splat(0.16_f32) - center * Simd.splat(4_f32)) * Simd.splat(0.22_f32))
+                    x += 4
+                }
+            }
+
+            let first  = colors.row(0, y)
+            let second = colors.row(1, y)
+            let third  = colors.row(2, y)
+            for x in width
+            {
+                let shared = lines[2][x] * Shared
+                let red    = noiseLevel(ref settings.levels, (second[x] + first[x]) * 0.5) * (lines[0][x] * Own + shared)
+                let green  = noiseLevel(ref settings.levels, (second[x] - first[x]) * 0.5) * (lines[1][x] * Own + shared)
+                let sum    = red + green
+                first[x]  += red - green + settings.ratios[0] * sum
+                second[x] += sum
+                third[x]  += settings.ratios[1] * sum
+            }
         }
     }
 }
 
-internal func addNoise(work: *NoiseWork) fail
+internal func addNoise(settings: *const NoiseSettings, colors: *ColorPlanes)
+    where lends colors
 {
     var visible = false
-    for level in work.levels
+    for level in settings.levels
     {
         visible = visible or Math.abs(level) > 1e-3
     }
@@ -179,14 +193,19 @@ internal func addNoise(work: *NoiseWork) fail
         return
     }
 
-    let width  = (deref work.colors)[0].width
-    let height = (deref work.colors)[0].height
-    let lanes  = groupLanes(cast(u64, width) * height, Math.max(height / 16, 1))
-    for ref plane in work.random
+    let width  = (deref colors)[0].width
+    let height = (deref colors)[0].height
+    let side   = settings.side
+    var random = RandomPlanes{stride: width}
+    random.samples.resizeUninitialized(cast(u64, width) * height * 3)
+    let across  = divideUp(width, side)
+    let squares = Swag.tilesOf(random.samples.toSlice(), width, side, side * 3)
+    parallel for |const squares, settings, across, side| index in squares.count()
     {
-        deref plane = makePlane(width, height)
+        let square = cast(u32, index)
+        fillNoise(settings, squares[index], square % across * side, square / across * side)
     }
 
-    try runLanes(work, lanes, ref fillNoise)
-    try runLanes(work, lanes, ref applyNoise)
+    let work = NoiseWork{settings, ref random, height}
+    runColorLanes!{NoiseWork}(ref work, colors, groupLanes(cast(u64, width) * height, Math.max(height / 16, 1)))
 }

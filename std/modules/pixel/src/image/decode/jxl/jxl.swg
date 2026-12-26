@@ -295,12 +295,12 @@ impl Codestream
                 .playback.hidden += 1
             }
 
-            var work = FrameWork{image: ref .header, playback: ref .playback, entry: ref entry, header: ref entry.header}
-            try work.read()
-            let direct = work.isDirect()
+            var work: FrameWork
+            try work.read(ref .header, ref entry.header, .input.source, entry.sections.toSlice(), ref .playback)
+            let direct = work.isDirect(ref .header, ref entry.header)
             if not direct
             {
-                try work.reconstruct(ref .coding)
+                try work.reconstruct(ref .header, ref entry.header, ref .coding, ref .playback)
             }
 
             if not shown
@@ -315,7 +315,7 @@ impl Codestream
 
             var image = Image.create(cast(s32, .header.width), cast(s32, .header.height), .format, alphaMode: me.mode)
             image.setColorEncoding(.encoding)
-            try storeImage(ref image, ref work, direct, .alpha)
+            try storeImage(ref image, ref .header, ref work, direct, .alpha)
             if options.decodeMetadata
             {
                 image.metadata = .metadata

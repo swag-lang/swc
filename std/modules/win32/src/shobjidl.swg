@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 
 alias SFGAOF = ULONG
@@ -24,12 +25,18 @@ alias PCIDLIST_ABSOLUTE = maybe *const ITEMIDLIST
 // Opaque COM interface views used only as borrowed arguments of Shell operations.
 #[Swag.Opaque]
 struct IBindCtx { public lpVtbl: *const void }
+
 #[Swag.Opaque]
-struct IShellItemArray { public lpVtbl: *IUnknownVtbl }
+struct IShellItemArray
+{
+    #[Swag.View]
+    public lpVtbl: *IUnknownVtbl
+}
 
 // Shell file-operation interface. Unused slots preserve their ABI positions.
 struct IFileOperation
 {
+    #[Swag.View]
     public lpVtbl: *IFileOperationVtbl
 }
 

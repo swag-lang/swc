@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global if #os == Swag.TargetOs.Linux
 #global export
 
@@ -36,7 +37,8 @@ struct tm
         tm_yday:   s32
         tm_isdst:  s32
         tm_gmtoff: s64
-        tm_zone:   maybe [*] const u8
+        #[Swag.View]
+        tm_zone: maybe [*] const u8
     }
 }
 

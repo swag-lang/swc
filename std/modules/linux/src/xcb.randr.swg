@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global if #os == Swag.TargetOs.Linux
 #global export
 
@@ -40,6 +41,7 @@ struct xcb_randr_monitor_info_iterator_t
 {
     public
     {
+        #[Swag.View]
         data:  maybe *xcb_randr_monitor_info_t
         rem:   s32
         index: s32

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 
 #foreignlib("ole32")
@@ -102,6 +103,7 @@ struct FORMATETC
     public
     {
         cfFormat: CLIPFORMAT
+        #[Swag.View]
         ptd:      maybe *DVTARGETDEVICE
         dwAspect: DWORD
         lindex:   LONG
@@ -130,6 +132,7 @@ struct STATSTG
 {
     public
     {
+        #[Swag.View]
         pwcsName:          maybe LPWSTR
         type:              DWORD
         cbSize:            ULARGE_INTEGER
@@ -151,6 +154,7 @@ struct STATSTG
 
 struct IUnknown
 {
+    #[Swag.View]
     public lpVtbl: *IUnknownVtbl
 }
 
@@ -167,6 +171,7 @@ struct IUnknownVtbl
 
 struct IDataObject
 {
+    #[Swag.View]
     public lpVtbl: *IDataObjectVtbl
 }
 
@@ -195,6 +200,7 @@ struct IDataObjectVtbl
 
 struct IStream
 {
+    #[Swag.View]
     public lpVtbl: *IStreamVtbl
 }
 
@@ -226,6 +232,7 @@ struct IStreamVtbl
 
 struct IDropTarget
 {
+    #[Swag.View]
     public lpVtbl: *IDropTargetVtbl
 }
 
@@ -249,6 +256,7 @@ struct IDropTargetVtbl
 
 struct IDropSource
 {
+    #[Swag.View]
     public lpVtbl: *IDropSourceVtbl
 }
 
@@ -270,6 +278,7 @@ struct IDropSourceVtbl
 
 struct IEnumFORMATETC
 {
+    #[Swag.View]
     public lpVtbl: *IEnumFORMATETCVtbl
 }
 
@@ -311,10 +320,8 @@ struct IEnumFORMATETCVtbl
 // Reports whether two interface identifiers name the same interface.
 func isEqualGuid(a, b: GUID)->bool
 {
-    let tailA = deref cast(*const u64, (ref a.Data4[0]))
-    let tailB = deref cast(*const u64, (ref b.Data4[0]))
     return a.Data1 == b.Data1 and
            a.Data2 == b.Data2 and
            a.Data3 == b.Data3 and
-           tailA == tailB
+           Swag.memcmp(ref a.Data4, ref b.Data4, #sizeof(a.Data4)) == 0
 }

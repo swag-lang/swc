@@ -63,8 +63,8 @@ namespace WinFsp
             return
         }
 
-        discard catch stream.write(message.buffer, message.count)
-        discard catch stream.write(("\n").buffer, 1)
+        discard catch stream.write(message)
+        discard catch stream.write("\n")
         stream.close()
     }
 

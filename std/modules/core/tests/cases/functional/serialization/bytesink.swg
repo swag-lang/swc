@@ -181,8 +181,8 @@ func writeByteSinkAtOverflowingPosition(sink: *ByteSink, bytes: [..] const u8) f
     Swag.require(not expect sink.reserveMemory(0))
     expect sink.writeText("start ")
     let target = expect sink.reserveMemory(4)
-    Swag.require(target and sink.position() == 10)
-    Memory.copy(target, "BODY".buffer, 4)
+    Swag.require(target and target.count == 4 and sink.position() == 10)
+    Slice.copy(target, "BODY")
     expect sink.patch(6, cast([..] const u8, "DM"))
 
     requireError(try sink.reserveMemory(Swag.U64.Max), OverflowError)
@@ -361,6 +361,13 @@ struct ByteSinkShortPod!{Width: u64}
     let value: String = "owned string"
 
     requireError(try sink.writeNative(value), BadParameterError)
+
+    // An address, in any form, means nothing to who reads the bytes.
+    let byte = 5_u8
+    let address: *const u8     = ref byte
+    let view:    [..] const u8 = "text"
+    requireError(try sink.writeNative(address), BadParameterError)
+    requireError(try sink.writeNative(view), BadParameterError)
     Swag.require(sink.position() == 0)
     Swag.require(buffer.toString() == "prefix")
 }

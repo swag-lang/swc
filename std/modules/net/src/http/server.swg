@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Http
 
@@ -50,15 +51,15 @@ struct Server
 #[Swag.NoCopy]
 struct ServerConnection
 {
-    stream:           TcpStream
-    options:          ServerOptions
-    responseStarted:  bool
-    responseFinished: bool
-    reader:           MessageReader
-    requestMethod:    String
-    requestsServed:   u32
-    requestPending:   bool
-    requestKeepAlive: bool
+    stream:                TcpStream
+    options:               ServerOptions
+    responseStarted:       bool
+    responseFinished:      bool
+    reader:                MessageReader
+    private requestMethod: String
+    requestsServed:        u32
+    requestPending:        bool
+    requestKeepAlive:      bool
 }
 
 private func reasonPhrase(status: u32)->string
@@ -477,6 +478,7 @@ impl ServerConnection
 
     // Completes an RFC 6455 upgrade and transfers this connection to a WebSocket owner.
     mtd upgradeWebSocket(request: ServerRequest, options: WebSocketOptions = {})->WebSocket fail
+        where ends .stream
     {
         if not .requestPending or .responseStarted
         {

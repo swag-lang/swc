@@ -1,0 +1,1 @@
+Frame 105 High blue at ab480de164 all on MAE 1.394 mean +1.054; disabled screenSpace.diffuse MAE 0.394 mean -0.096; no GI (also disables gather) MAE 0.207 mean +0.002. Bisecting gather in mixed build.

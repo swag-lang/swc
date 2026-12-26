@@ -207,12 +207,15 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 
     expect catalog.run("main", "prism.view.render.set", ["render.toneMapper:", "Aces", "render.bloom.intensity:", "0.1",
                                                        "render.depthOfField.enabled:", "true", "render.depthOfField.aperture:", "1.4",
-                                                       "render.depthOfField.focusDistance:", "2.5"])
+                                                       "render.depthOfField.focusDistance:", "2.5",
+                                                       "render.motionBlur.enabled:", "true", "render.motionBlur.shutterAngle:", "270"])
     Swag.require(options.options.render.toneMapper == .Aces and
                  options.options.render.bloom.intensity == 0.1 and
                  options.options.render.depthOfField.enabled and
                  options.options.render.depthOfField.aperture == 1.4 and
                  options.options.render.depthOfField.focusDistance == 2.5 and
+                 options.options.render.motionBlur.enabled and
+                 options.options.render.motionBlur.shutterAngle == 270 and
                  changes == 1)
 
     var read: String
@@ -223,6 +226,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     requireError(try catalog.run("main", "prism.view.render.set", ["render.volumetricFog.density:", "-1"]))
     requireError(try catalog.run("main", "prism.view.render.set", ["render.depthOfField.aperture:", "0"]))
     requireError(try catalog.run("main", "prism.view.render.set", ["render.depthOfField.focusDistance:", "-1"]))
+    requireError(try catalog.run("main", "prism.view.render.set", ["render.motionBlur.shutterAngle:", "361"]))
     Swag.require(changes == 1)
 
     requireError(try catalog.run("main", "prism.view.render.set", ["quality:", "Reference", "render.toneMapper:", "Clamp"]))

@@ -718,7 +718,10 @@ MaterialInfo evaluateMaterial(Surface s)
         float curvature = sqrt((dot(nx, nx) + dot(ny, ny)) / max(dot(dx, dx) + dot(dy, dy), 1e-20));
         m.subsurfaceWidth = clamp(radius.xyz * curvature, 0.0, 1.0);
         vec4 color = matSubsurfaceColor;
-        m.subsurfaceColor = color.w > 0.0 ? color.xyz : m.baseColor.rgb;
+        vec3 albedo = clamp(color.w > 0.0 ? color.xyz : m.baseColor.rgb, 0.0, 1.0);
+        float index = max(m.ior, 1.0);
+        // Light outside the escape cone returns into the medium and can be absorbed again.
+        m.subsurfaceColor = albedo / (1.0 + (index * index - 1.0) * (1.0 - albedo));
     }
 
     m.diffuseTransmissionFactor = matDiffuseTransmission.a;
@@ -1402,6 +1405,10 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     if (m.subsurface > 0.0)
         albedo = mix(albedo, m.subsurfaceColor, m.subsurface);
 #endif
+#ifdef MATERIAL_FIBER
+    if (m.fiberTilt > 0.0)
+        albedo *= clamp(baseColor, 0.0, 1.0);  // Return through a neighboring fiber.
+#endif
     vec3 diffuse = probeDiffuseLight(diffuseNormal, probes, m.occlusion) * albedo;
 #ifdef PRISM_TRANSPARENT_OCCLUSION
     if (visibility < 1.0)
@@ -1789,11 +1796,11 @@ vec3 diffusedCosine(float facing, vec3 width)
 
 #ifdef MATERIAL_FIBER
 // A normalized longitudinal Gaussian widened by the apparent size of the emitter.
-float fiberLobe(float angle, float width, float variance)
+float fiberLobe(float angle, float width, float variance, float azimuth)
 {
     float inverse = inversesqrt(width * width + variance);
     float offset = angle * inverse;
-    return 0.19947114 * inverse * exp(-0.5 * offset * offset);
+    return 0.19947114 * inverse * exp(azimuth - 0.5 * offset * offset);
 }
 
 // Reflected, transmitted and internally reflected paths of a cylindrical fiber (Marschner et al.).
@@ -1820,9 +1827,9 @@ vec3 shadeFiber(MaterialInfo m, vec3 v, LightIncidence light)
     float variance = 0.25 * light.radius * light.radius;
     vec3  tint     = clamp(m.baseColor.rgb, 0.0, 1.0);
     float pass     = 0.97 * (1.0 - inside) * (1.0 - inside);
-    float reflected   = fresnel * fiberLobe(longitudinal + 2.0 * tilt, width, variance) * (0.25 * sqrt(0.5 + 0.5 * cosAzimuth));
-    float transmitted = pass * fiberLobe(longitudinal - tilt, 0.5 * width, variance) * exp(-3.65 * cosAzimuth - 3.98);
-    float bounced     = pass * inside * fiberLobe(longitudinal - 4.0 * tilt, 2.0 * width, variance) * exp(17.0 * cosAzimuth - 16.78);
+    float reflected   = fresnel * fiberLobe(longitudinal + 2.0 * tilt, width, variance, 0.0) * (0.25 * sqrt(0.5 + 0.5 * cosAzimuth));
+    float transmitted = pass * fiberLobe(longitudinal - tilt, 0.5 * width, variance, -3.65 * cosAzimuth - 3.98);
+    float bounced     = pass * inside * fiberLobe(longitudinal - 4.0 * tilt, 2.0 * width, variance, 17.0 * cosAzimuth - 16.78);
     // Convert the longitudinal response to projected solid angle. Near an axis the finite
     // width of a strand or card bounds the concentration. Redistribute a share over the groom.
     vec3 single   = (reflected + tint * (transmitted + tint * bounced)) / max(innerSquare, 0.25);
@@ -1938,7 +1945,8 @@ void prepareLighting(inout MaterialInfo m, vec3 v)
         float sine = clamp(dot(m.fiberAxis, v), -1.0, 1.0);
         m.fiberView = vec2(sine, sqrt(max(1.0 - sine * sine, 0.0)));
         m.fiberViewAngle = asin(sine);
-        m.fiberWidth     = 0.055 + 0.45 * m.alphaRoughness;
+        // Convert the longitudinal deviation to the half-angle used by shadeFiber.
+        m.fiberWidth = max(0.363 * m.perceptualRoughness + 0.406 * m.alphaRoughness, 0.045);
         float index = clamp(m.ior, 1.01, 2.5);
         float ratio = (index - 1.0) / (index + 1.0);
         m.fiberF0 = ratio * ratio;

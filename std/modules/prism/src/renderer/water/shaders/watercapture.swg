@@ -291,6 +291,13 @@ private func projectedCaustic(push: WaterCapturePush, pixel: F32x2, depth: f32)-
     let field    = textureAt(push.tables.z)
     let sampler  = samplerAt(push.sampler)
     let depths   = Swag.Gpu.gather(field, sampler, uv, 1)
+    // A continuous surface keeps the bilinear filter. Depth weighting is only
+    // needed where the footprint can contain several surfaces.
+    if Swag.vecAll(depths > 0) and Swag.vecAll(Swag.abs(depths - guide) <= limit)
+    {
+        return sampleTexture(push.tables.z, push.sampler, uv, 0).x
+    }
+
     let f        = fraction(pixelLo - 0.5)
     let gradient = clamp(slope, splat2(-0.65 * limit), splat2(0.65 * limit)) * 2
     let first    = guide - Swag.vecDot(f, gradient)

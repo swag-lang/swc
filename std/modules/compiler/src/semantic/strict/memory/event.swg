@@ -3005,13 +3005,13 @@ impl MemoryChecker
         {
             // What is behind a view can be reached from elsewhere.
             if root.hops == 0 and
-               root.flags & .Param and
+               (root.flags & .Param or root.flags == .Global and root.index != 0) and
                root.size != WholeSize and
                root.first != AnyOffset
             {
                 // An element that is not known can be any part of the object.
                 let isKnown = root.from != AnyOffset
-                result.root     = .Param
+                result.root     = root.flags == .Global ? .Global : .Param
                 result.index    = root.index
                 result.count    = 2
                 result.steps[0] = {root.first, root.size}

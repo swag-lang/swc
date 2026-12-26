@@ -199,12 +199,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Hole: a call finds an element of a list, then a private function puts a new object in this element, and the caller reads the object by the
   element that it has (`tests/strict/open/memory.found_row.swg`). It is in the family of `tests/strict/open/memory.found_element.swg`:
   the list and the call give the same element under two names. The trial that closes the second one does not close this one yet.
-- Refused though right: an object that the function makes, and that receives a view after the last change of what it shows
-  (`tests/strict/open/memory.made_after.swg`). The order is known for the variables only. On all sources taken as
-  strict, 1,796 functions of `core`, the compiler, `swagvault` and `gui` are refused for an ended view. This is the cause in 56 to 99 of
-  them (1 to 2, 3 to 10, 4 to 8, and 48 to 79). The first number has a change that comes before the object in the code, and the second one
-  also counts those where no change does, as in a loop, and which were not read one by one. A cure: one bit for each instruction that makes an
-  object, unset until this instruction runs, which covers all the fields of the object.
+- Evidence: an object that the function makes shows nothing before something is put in it, so that an earlier change of what it shows later ends
+  nothing there. `followMade` of `memory/fresh.swg` knows it for the objects, and the storage of lists, that only the function has
+  (`memory.made_after.swg`). With every source strict, this removes 11 false errors of `core`, the compiler and `gui`, and shows 5 right ones
+  that they hid.
+- Refused though right: the same object, when something that the function received leads to it. A new control of `gui` is such an object: its
+  parent owns it, and the fields of the new one are not told apart from those of the older ones. On all sources taken as strict, 48 to 79
+  functions of `gui` are refused for this. A cure: a region for each instruction that makes an object. Another form that is refused is the
+  storage of a list whose end deletes its objects (`tests/strict/open/memory.made_after_list.swg`).
+- Evidence: an object that a call made, and that shows something, goes in a list that owns it: `result keeps x` says that it is new
+  (`memory.given_new.swg`).
+- Evidence: an address that a global keeps ends when the object that it shows ends, whoever ends it: the function, a callee, or a clause `ends`
+  that names the global (`memory.kept_by_global.swg`).
 - Hole: an object with two such fields that leaves in an `Own` made by a call, as `Own!{Stream}.create(Stream{...})`, is
   not looked at, since its regions are those of a result.
 - Evidence: an `opDrop` cannot use, by a view, an object of a type that can own its own object, since the end of this owner can be what

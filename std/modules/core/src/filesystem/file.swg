@@ -1,5 +1,6 @@
 #global public
 #global namespace File
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 
@@ -90,6 +91,7 @@ func touch(fullName: string) fail
 // `Append` moves the initial cursor to the end but permits later explicit seeks.
 func open(fullName: string, mode: FileMode, access: FileAccess, share: FileShare)->FileStream fail
     where result from nothing
+    where locks Core
 {
     if not access.has(.Read) and not access.has(.Write)
     {

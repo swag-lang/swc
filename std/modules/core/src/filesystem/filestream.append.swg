@@ -1,6 +1,6 @@
 #global public
 #global namespace File
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 impl FileStream
 {
@@ -11,6 +11,7 @@ impl FileStream
     // leaves the bytes of `output` as they were.
     mtd appendTo(output: *Array!{u8}, count: u64)->u64 fail
         where ends output
+        where locks Core
     {
         let start = output.count
         #[Swag.Trusted("Only the bytes that the read wrote stay in the array, and nothing reads the others before")]
@@ -28,6 +29,7 @@ impl FileStream
     // The bytes are not checked: the caller knows that they are UTF-8, or repairs them.
     mtd appendTo(output: *String, count: u64)->u64 fail
         where ends output
+        where locks Core
     {
         let start = output.count
         #[Swag.Trusted("Only the bytes that the read wrote stay in the string, and nothing reads the others before")]
@@ -46,6 +48,7 @@ impl FileStream
     // were, but the position of the stream follows the bytes read.
     mtd appendExactTo(output: *Array!{u8}, count: u64)->bool fail
         where ends output
+        where locks Core
     {
         let start = output.count
         #[Swag.Trusted("The bytes stay in the array only when the read wrote all of them, and nothing reads them before")]

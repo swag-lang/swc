@@ -1,5 +1,6 @@
 #global public
 #global namespace File
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Opaque platform handle of an open file, owned by a [[Core.File.FileStream]].
 alias FileHandle         = maybe *const void
@@ -78,12 +79,16 @@ impl FileStream
     //
     // A short read may mean end of file or a partial read from the host; use `readExact` when
     // every requested byte is required.
-    mtd read(buffer: [..] u8)->u64 fail => try .readImpl(buffer, exact: false)
+    mtd read(buffer: [..] u8)->u64 fail
+        where locks Core
+            => try .readImpl(buffer, exact: false)
 
     private mtd const reopenLiveReader()->FileStream fail
-        => try File.open(.name, .Open, .Read, .ReadWrite | .Delete)
+        where locks Core
+            => try File.open(.name, .Open, .Read, .ReadWrite | .Delete)
 
     private mtd readImpl(buffer: [..] u8, exact: bool)->u64 fail
+        where locks Core
     {
         Swag.assert(.isOpen())
         Swag.assert(.canRead)
@@ -195,6 +200,7 @@ impl FileStream
 
     // Returns the current file length in bytes.
     mtd size()->u64 fail
+        where locks Core
     {
         Swag.assert(.isOpen())
         Swag.assert(.canSeek)
@@ -214,6 +220,7 @@ impl FileStream
 
     // Changes the file length and preserves the current position while it remains in range.
     mtd resize(newSize: u64) fail
+        where locks Core
     {
         Swag.assert(.isOpen())
         Swag.assert(.canSeek)
@@ -227,6 +234,7 @@ impl FileStream
 
     // Commits buffered file data and metadata to the underlying device.
     mtd flush() fail
+        where never locks
     {
         Swag.assert(.isOpen())
         Swag.assert(.canWrite)
@@ -252,6 +260,7 @@ impl FileStream
     //
     // Fails with [[Core.Errors.BadParameterError]] when `origin` is not a supported seek origin.
     mtd seek(origin: SeekOrigin, offset: u64) fail
+        where locks Core
     {
         Swag.assert(.isOpen())
         Swag.assert(.canSeek)
@@ -306,6 +315,7 @@ impl FileStream
     //
     // Fails when `count` cannot be represented as a positive signed file offset.
     mtd skip(count: u64) fail
+        where locks Core
     {
         if count > (Swag.U64.Max >> 1)
         {
@@ -321,6 +331,7 @@ impl FileStream
     // would make no valid `bool`, enum or private state.
     mtd readValue!{T}(value: *T)->bool fail
         where Slice.isRecordValue(T)
+        where locks Core
     {
         #[Swag.Trusted("The value has the bytes of its type, and any bytes make a valid one")]
         {
@@ -335,6 +346,7 @@ impl FileStream
     // leaves that position unchanged and reports [[Core.Errors.InvalidFormatError]]. An empty
     // result means end of file.
     mtd readUtf8Chunk(maxBytes: u64)->String fail
+        where locks Core
     {
         if maxBytes < 4
         {
@@ -355,6 +367,7 @@ impl FileStream
 
     #[Swag.Inline]
     private mtd readUtf8ChunkAt(maxBytes, start: u64, reposition = false)->String fail
+        where locks Core
     {
         let fileSize = try .size()
         if start >= fileSize
@@ -413,6 +426,7 @@ impl FileStream
     // replacement character rather than reported, except under [[Core.Text.Encoding.Utf8]] where
     // [[Core.File.FileStream.readUtf8Chunk]] answers and keeps its stricter contract.
     mtd readTextChunk(maxBytes: u64, encoding: Text.Encoding)->String fail
+        where locks Core
     {
         if encoding == .Utf8
         {
@@ -439,6 +453,7 @@ impl FileStream
 
     #[Swag.Inline]
     private mtd readTextChunkAt(maxBytes: u64, encoding: Text.Encoding, start: u64, consumed: *u64, reposition = false)->String fail
+        where locks Core
     {
         let fileSize = try .size()
         if start >= fileSize
@@ -504,12 +519,15 @@ impl FileStream
     //
     // Short reads are retried until the buffer is full or the stream ends. The position
     // advances by the number of bytes read.
-    mtd readExact(buffer: [..] u8)->bool fail => try .readImpl(buffer, exact: true) == buffer.count
+    mtd readExact(buffer: [..] u8)->bool fail
+        where locks Core
+            => try .readImpl(buffer, exact: true) == buffer.count
 
     // Moves to `offset`, reads `buffer`, and returns whether the read supplied every byte it holds.
     //
     // The resulting stream position follows the bytes read.
     mtd readExactAt(offset: u64, buffer: [..] u8)->bool fail
+        where locks Core
     {
         if .liveRead
         {
@@ -526,6 +544,7 @@ impl FileStream
 
     // Reads exactly from a cursor tracked by the caller and invalidates it on an incomplete read.
     internal mtd readExactFromTrackedPosition(offset: u64, buffer: [..] u8, position: *u64)->bool fail
+        where locks Core
     {
         let needsSeek = deref position != offset
         deref position = Swag.U64.Max
@@ -569,6 +588,7 @@ impl FileStream
     //
     // The resulting stream position follows the bytes written.
     mtd writeAllAt(offset: u64, buffer: [..] const u8) fail
+        where locks Core
     {
         try .seek(.Begin, offset)
         try .writeAll(buffer)

@@ -16,6 +16,7 @@ struct GpuParticleDrawPass
     reset:     PipelineHandle
     compact:   PipelineHandle
     draws:     GpuParticleDraws
+    counts:    GraphResource
     constants: Shading.GpuParticleCull
 }
 
@@ -37,7 +38,7 @@ impl IRenderPass for GpuParticleDrawPass
 
         commands.setPipeline(.compact)
         commands.setPushConstants(push)
-        commands.dispatch((push.capacity + 63) / 64)
+        commands.dispatchIndirect(graph.buffer(.counts), GpuParticleDispatchOffset)
     }
 }
 
@@ -52,15 +53,19 @@ impl Renderer
         let output    = graph.createBuffer("GPU particle draw records", {size: cast(u64, capacity) * #sizeof(ParticleRecord), usage: .Storage})
         let arguments = graph.createBuffer("GPU particle draw arguments", {size: 4 * #sizeof(u32), usage: .Storage | .Indirect})
         let draws     = GpuParticleDraws{output, arguments}
-        let state     = graph.importBuffer("GPU particle simulation state", system.state.buffer)
+        let list      = ref system.lists[system.active]
+        let state     = graph.importBuffer("GPU particle live list", list.records.buffer)
+        let counts    = graph.importBuffer("GPU particle counts", list.counts.buffer)
         let compact   = graph.addPass("Cull and compact GPU particles", .Compute)
         graph.read(compact, state)
+        graph.read(compact, counts)
+        graph.use(compact, counts, .IndirectArgument)
         graph.write(compact, output)
         graph.write(compact, arguments)
 
         let projection = deref cast(*const Shading.Columns4x4, ref d.frame.viewProjection)
-        passes.gpuParticleDraw = {.particlePipelines.gpuReset, .particlePipelines.gpuCompact, draws,
-                                  {projection: projection, capacity: capacity, state: system.state.descriptor.index}}
+        passes.gpuParticleDraw = {.particlePipelines.gpuReset, .particlePipelines.gpuCompact, draws, counts,
+                                  {projection: projection, state: list.records.descriptor.index, counts: list.counts.descriptor.index}}
         passes.recorders.add(ref passes.gpuParticleDraw)
         return draws
     }

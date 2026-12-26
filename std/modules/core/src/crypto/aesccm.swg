@@ -385,7 +385,7 @@ private func aesCcmEncryptMacHardware(aes: *Aes, counterZero: [AesBlockSize] u8,
 }
 
 // Processes the `blockCount` blocks of `source`, a part of a message whose first block has the index `firstBlock`.
-private func aesCcmCryptBlocks(aes: *Aes, nonce: [..] const u8, source: [..] const u8, destination: [..] u8, firstBlock, blockCount: u64) fail
+private func aesCcmCryptBlocks(aes: *const Aes, nonce: [..] const u8, source: [..] const u8, destination: [..] u8, firstBlock, blockCount: u64) fail
 {
     let lengthBytes = 15 - nonce.count
     var initial     = aesCcmInitialCounter(nonce)
@@ -426,7 +426,7 @@ private func aesCcmCryptBlocks(aes: *Aes, nonce: [..] const u8, source: [..] con
     }
 }
 
-private func aesCcmCrypt(aes: *Aes, nonce: [..] const u8, source: [..] const u8, destination: [..] u8) fail
+private func aesCcmCrypt(aes: *const Aes, nonce: [..] const u8, source: [..] const u8, destination: [..] u8) fail
     where lends destination
 {
     const BatchBlocks = 1024_u64
@@ -439,7 +439,7 @@ private func aesCcmCrypt(aes: *Aes, nonce: [..] const u8, source: [..] const u8,
     }
 
     let outputs = Swag.partsOf(destination, BatchBytes)
-    catch parallel for |ref aes, ref nonce, ref source, const outputs, blockCount| batch in outputs.count()
+    catch parallel for |aes, ref nonce, ref source, const outputs, blockCount| batch in outputs.count()
     {
         let firstBlock = batch * BatchBlocks
         let count      = Math.min(blockCount - firstBlock, BatchBlocks)

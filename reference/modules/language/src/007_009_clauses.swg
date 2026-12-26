@@ -168,10 +168,15 @@ var Answer = 42_s32
 | `on Main` | The function runs on this executor |
 | `lends value to group` | The call leaves `value` to a task of `group` |
 | `lends value` | The call lends `value` to its own tasks, until its end |
+| `lends work`, for a closure | Several tasks can run `work` before the call returns |
+| `lends work to group`, for a closure | One task of `group` runs `work` |
 
 In a file with 'Swag.StrictSafety', a public function without `locks` nor `never locks` can take any
 lock, so that nobody calls it with a lock held. Who calls a function with 'waits' has no lock either, and
 says 'waits' too.
+
+A closure given to a function with `lends work` is checked in such a file as the body of a 'parallel for': it reads
+what it captured, and writes only atomic values and its own variables.
 
 # Groups
 A list of clauses `ends any` that many functions share can have one name: a function with 'Swag.EndsGroup', no

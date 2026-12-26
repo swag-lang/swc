@@ -5,7 +5,7 @@
 struct TonemapPush
 {
     background:                         F32x4     // Display color shown where nothing was drawn.
-    toneMapper:                         s32       // [[Prism.ToneMapper]] value.
+    toneAndGrain:                       u32       // Tone curve in bits 0–7, grain strength in bits 8–15, frame phase above.
     bloomLevels:                        s32       // Levels of the bloom chain the upsampled level zero adds up.
     localGrid:                          S32x2     // Local exposure map size, or zero when it is off.
     bloom, bloomTexel, exposure, local: u32       // Bloom chain, first texel of its upsampled level zero, exposure state and local map; zero for none.
@@ -178,6 +178,7 @@ private func filmResponse(rgb: F32x3, slope, toe, shoulder: f32)->F32x3
 
 private func toneMap(push: *const TonemapPush, linear: F32x3)->F32x3
 {
+    let mapper = push.toneAndGrain & 255
     var color = linear
     if push.exposure != 0
     {
@@ -206,37 +207,35 @@ private func toneMap(push: *const TonemapPush, linear: F32x3)->F32x3
         }
 
         let film = Swag.Gpu.unpackHalf2x16(push.grade[6])
-        if push.toneMapper == 0 and film.x > 0
+        if mapper == 0 and film.x > 0
         {
             return filmResponse(color, film.x, film.y, Swag.Gpu.unpackHalf2x16(push.grade[7]).x)
         }
     }
 
-    if push.toneMapper == 1
+    if mapper == 1
     {
         return toneMapAces(color)
     }
 
-    if push.toneMapper == 2
+    if mapper == 2
     {
         return color
     }
 
-    if push.toneMapper >= 3
+    if mapper >= 3
     {
-        return toneMapAgx(color, push.toneMapper == 4)
+        return toneMapAgx(color, mapper == 4)
     }
 
     return toneMapPbrNeutral(color)
 }
 
-// A triangular noise from -1 to 1, fixed on the screen. A display of 8 or 10 bits rounds a smooth gradient, a sky or a wall in soft
-// light, into bands of one step, and the edge of a band crawls as its value drifts by a fraction of a step from frame to frame. Adding
-// a step of this noise before the rounding spreads it into a fine grain the eye averages; a pattern fixed on the screen does not
-// flicker.
-private func displayDither(p: U32x2)->f32
+// Triangular noise from -1 to 1. The fixed phase spreads display quantization without flicker,
+// and the grain uses a separate phase for each frame.
+private func triangularNoise(p: U32x2, phase: u32)->f32
 {
-    var h = (p.x * #wrap 1597334677) ^ (p.y * #wrap 3812015801)
+    var h = (p.x * #wrap 1597334677) ^ (p.y * #wrap 3812015801) ^ (phase * #wrap 1013904223)
     h = h * #wrap 747796405 + #wrap 2891336453
     h = ((h >> ((h >> 28) + 4)) ^ h) * #wrap 277803737
     h ^= h >> 22
@@ -328,9 +327,20 @@ func presentScene(given: TonemapPush)->F32x4
     }
 
     // Edges blend with the background in display space, as the background is a display color.
-    let display = encodeSrgb(saturate(toneMap(push, color * scale * localScale * transmission)))
+    var display     = encodeSrgb(saturate(toneMap(push, color * scale * localScale * transmission)))
+    let pixel       = cast(U32x2, place)
+    let grainAmount = (push.toneAndGrain >> 8) & 255
+    if grainAmount != 0
+    {
+        // Keep the grain strongest in the midtones and fade it to zero at black and white.
+        let luma      = Swag.vecDot(display, Luminance)
+        let amplitude = luma * (1 - luma) * (cast(f32, grainAmount) * (0.32 / 255.0))
+        let phase     = (push.toneAndGrain >> 16) + 65536
+        display = saturate(display + triangularNoise(pixel, phase) * amplitude)
+    }
+
     let mode    = push.effects & 3
     let dither  = mode == 1 ? 1.0_f32 / 255 : (mode == 2 ? 1.0_f32 / 1023 : 0)
-    let shown   = mix(behind, display, covered) + displayDither(cast(U32x2, place)) * dither
+    let shown   = mix(behind, display, covered) + triangularNoise(pixel, 0) * dither
     return withAlpha(saturate(shown), mix(push.background.w, 1.0_f32, covered))
 }

@@ -12,21 +12,14 @@ struct WaterSpectrumPush
 groupshared var waterButterfly: [64] F32x4
 private const SpectrumTau = 6.28318530718_f32
 
-private func spectrumHash(x: u32)->u32
-{
-    let a = (x ^ (x >> 16)) * 0x7FEB352D_u32
-    let b = (a ^ (a >> 15)) * 0x846CA68B_u32
-    return b ^ (b >> 16)
-}
-
 private func spectrumProduct(a, b: F32x2)->F32x2 => [a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x]
 private func spectrumRotation(angle: f32)->F32x2 => [Swag.cos(angle), Swag.sin(angle)]
 
 private func spectrumRandom(cell: U32x2, cascade: u32)->F32x2
 {
     let seed  = cell.x + 64 * (cell.y + cascade * 64)
-    let value = (cast(f32, spectrumHash(seed + 519) >> 8) + 1) / 16777217.0
-    let angle = cast(f32, spectrumHash(seed + 97813) >> 8) * (SpectrumTau / 16777216.0)
+    let value = (cast(f32, mixBits(seed + 519) >> 8) + 1) / 16777217.0
+    let angle = cast(f32, mixBits(seed + 97813) >> 8) * (SpectrumTau / 16777216.0)
     return spectrumRotation(angle) * Swag.sqrt(-2 * Swag.log(value))
 }
 

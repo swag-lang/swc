@@ -69,20 +69,21 @@ func litScene()->Scene
     let scene = litScene()
     var world: RenderWorld
     world.extract(ref scene)
-    let spot = world.lights.records[world.lightOf(3).slot]
+    let spot = LightGrid.recordOf(world.lights.records[world.lightOf(3).slot])
 
-    func along(degrees: f32)->Vector3
+    // The vector to the light from a point at an angle of its axis, at any distance.
+    func along(degrees: f32)->Shading.F32x3
     {
         let angle = Angle.fromDegrees(degrees)
-        return {angle.sin(), 0, -angle.cos()}
+        return [-3 * angle.sin(), 0, 3 * angle.cos()]
     }
 
-    Swag.require(Math.abs(spot.spotFalloff(along(10)) - 1) < 1e-5)
-    Swag.require(spot.spotFalloff(along(45)) == 0)
+    Swag.require(Math.abs(spot.falloff(along(10)) - 1) < 1e-5)
+    Swag.require(spot.falloff(along(45)) == 0)
     let cosInner = Angle.fromDegrees(20).cos()
     let cosOuter = Angle.fromDegrees(40).cos()
     let ramp     = (Angle.fromDegrees(30).cos() - cosOuter) / (cosInner - cosOuter)
-    Swag.require(Math.abs(spot.spotFalloff(along(30)) - ramp * ramp) < 1e-4)
+    Swag.require(Math.abs(spot.falloff(along(30)) - ramp * ramp) < 1e-4)
 }
 
 // A light reaches where its intensity falls below the cutoff, or its range when shorter; a
@@ -199,15 +200,15 @@ func litScene()->Scene
 
     var grid: LightGrid
     grid.build(ref world, gridView())
-    let words = grid.gpuLights[grid.lightIndex(rect.slot)].words
-    Swag.require(words[7] == (cast(u32, LightKind.Rect) | 0x100))
-    Swag.require(cast #bit (f32, words[19]) == 1 and cast #bit (f32, words[23]) == 0.5)
-    Swag.require(cast #bit (f32, words[18]) == record.axisX.z)
+    let read = grid.gpuLights[grid.lightIndex(rect.slot)]
+    Swag.require(read.shape() == .Rect and read.isTwoSided() and read.isFlat() and not read.isDirectional())
+    Swag.require(read.axisX.w == 1 and read.axisY.w == 0.5 and read.axisX.z == record.axisX.z)
 
     // The sun keeps the sine and cosine of its angular radius.
-    let sunWords = grid.gpuLights[grid.lightIndex(sun.slot)].words
-    Swag.require(Math.abs(cast #bit (f32, sunWords[19]) - Angle.fromDegrees(1).sin()) < 1e-6)
-    Swag.require(Math.abs(cast #bit (f32, sunWords[23]) - Angle.fromDegrees(1).cos()) < 1e-6)
+    let round = grid.gpuLights[grid.lightIndex(sun.slot)]
+    Swag.require(round.isDirectional() and round.isSized())
+    Swag.require(Math.abs(round.axisX.w - Angle.fromDegrees(1).sin()) < 1e-6)
+    Swag.require(Math.abs(round.axisY.w - Angle.fromDegrees(1).cos()) < 1e-6)
 }
 
 // Changing a light's parameters keeps where it stands; an area light reaches as far as a point

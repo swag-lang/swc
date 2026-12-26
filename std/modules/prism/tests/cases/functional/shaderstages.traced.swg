@@ -70,7 +70,7 @@ private const SceneHeight = ScreenScene.Height
         let count = cast(u32, rays.count - 1)
         rays[0].cell = count
         probes.constant.params[2] = hasCache ? 1.0_f32 : 1.5_f32
-        let constants: [1] GpuProbeVolume = [probes.constant]
+        let constants: [1] Shading.ProbeConstants = [probes.constant]
         var trial:     StageTrial
         trial.device    = device
         trial.add(views)
@@ -142,7 +142,7 @@ private const SceneHeight = ScreenScene.Height
         let scene                             = ScreenScene.create(true)
         let probes                            = ProbeScene.create(false, isCentered: true)
         let views:     [1] Shading.ScreenView = [scene.view]
-        let constants: [1] GpuProbeVolume     = [probes.constant]
+        let constants: [1] Shading.ProbeConstants     = [probes.constant]
         var random:    Random.Generator
         var trial:     StageTrial
         trial.device    = device

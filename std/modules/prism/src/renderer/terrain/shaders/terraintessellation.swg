@@ -11,10 +11,7 @@ struct TerrainTessellationPush
 
 private func pebbleHash(x, z, seed: u32)->u32
 {
-    var word = (x * 0x9E3779B9) ^ (z * 0x85EBCA6B) ^ seed
-    word = (word ^ (word >> 16)) * 0x7FEB352D
-    word = (word ^ (word >> 15)) * 0x846CA68B
-    return word ^ (word >> 16)
+    return mixBits((x * 0x9E3779B9) ^ (z * 0x85EBCA6B) ^ seed)
 }
 
 private func pebbleHeight(push: TerrainTessellationPush, x, z, dense: u32)->f32

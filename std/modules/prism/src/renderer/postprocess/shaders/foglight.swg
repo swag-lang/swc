@@ -98,7 +98,7 @@ impl DominantFogLight
     {
         if .enabled and distance > 1e-5
         {
-            let score = Swag.vecDot(color, cast(F32x3, [0.2126, 0.7152, 0.0722]))
+            let score = Swag.vecDot(color, Luminance)
             if score > .score
             {
                 .runnerUp = .score

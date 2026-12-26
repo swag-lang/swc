@@ -521,7 +521,7 @@ private impl ClusterCutPush
         }
 
         let response = bufferAt!{F32x4}(.drawTable)[slot * 9 + 8]
-        return response.z + response.w
+        return windReachOf(response)
     }
 
     // Tells whether a box placed by a transform is wholly behind the depth that the first phase drew.

@@ -12,9 +12,8 @@
 // - `placeClusterLists`: one group turns the counts into the first entry of each cluster, in the order of the clusters.
 // - `listClusterLights`: the invocations of the first pass make the same tests again, and write the indices.
 //
-// The lights of a cluster keep the order of the slice, which is that of their indices, as on the CPU. The tests are strict:
-// every product and every sum is rounded once on both sides, so the lists are the same but for a light that touches a box to
-// within a rounding.
+// The lights of a cluster keep the order of the slice, which is that of their indices, as on the CPU, which tests the
+// boxes with [[LightReach.holds]] too. Every product and every sum of it is rounded once, so both make the same lists.
 
 struct LightClusterPush
 {
@@ -98,7 +97,7 @@ private func testCluster!{IsList: bool}(push: *const LightClusterPush)
         }
 
         let bound = boundsWord + words[pairsWord + pair * PairWords] * BoundWords
-        if not reachesBox(words, bound, cast(F32x3, [minX, minY, near]), cast(F32x3, [maxX, maxY, far]))
+        if not LightReach.at(words, bound).holds([minX, minY, near], [maxX, maxY, far])
         {
             continue
         }
@@ -117,30 +116,44 @@ private func testCluster!{IsList: bool}(push: *const LightClusterPush)
     }
 }
 
-// Returns whether the bound of a light reaches a box.
-#[Swag.StrictFloat]
-private func reachesBox(words: [*] const u32, bound: u32, low, high: F32x3)->bool
+// What a local light can reach, in the space of the view.
+struct LightReach
 {
-    // The distance from the center of the sphere to the box.
-    let center: F32x3 = [floatAt(words, bound), floatAt(words, bound + 1), floatAt(words, bound + 2)]
-    let radius        = floatAt(words, bound + 3)
+    center: F32x3     // Of its sphere.
+    radius: f32
+    plane:  F32x4     // Cuts the sphere of a light of one side; zero for none.
+}
 
-    // The plane is read with the sphere, which costs less than to wait a second time.
-    let plane: F32x4 = [floatAt(words, bound + 4), floatAt(words, bound + 5), floatAt(words, bound + 6), floatAt(words, bound + 7)]
-    let away         = Swag.max(Swag.max(low - center, center - high), 0.0_f32)
-    if away.x * away.x + away.y * away.y + away.z * away.z > radius * radius
+impl LightReach
+{
+    // Reads the reach at a word of the inputs.
+    func at(words: [*] const u32, bound: u32)->LightReach
     {
-        return false
+        // The plane is read with the sphere, which costs less than to wait a second time.
+        return {[floatAt(words, bound), floatAt(words, bound + 1), floatAt(words, bound + 2)], floatAt(words, bound + 3),
+                [floatAt(words, bound + 4), floatAt(words, bound + 5), floatAt(words, bound + 6), floatAt(words, bound + 7)]}
     }
 
-    // The corner of the box farthest along the normal of the plane is behind it.
-    if Swag.vecAll(plane == 0.0_f32)
+    // Reports whether the light reaches a box.
+    #[Swag.StrictFloat]
+    mtd const holds(low, high: F32x3)->bool
     {
-        return true
-    }
+        // The distance from the center of the sphere to the box.
+        let away = Swag.max(Swag.max(low - .center, .center - high), 0.0_f32)
+        if away.x * away.x + away.y * away.y + away.z * away.z > .radius * .radius
+        {
+            return false
+        }
 
-    let corner = Swag.vecSelect(plane.xyz > 0.0_f32, high, low) * plane.xyz
-    return corner.x + corner.y + corner.z + plane.w >= 0
+        // The corner of the box farthest along the normal of the plane is behind it.
+        if Swag.vecAll(.plane == 0.0_f32)
+        {
+            return true
+        }
+
+        let corner = Swag.vecSelect(.plane.xyz > 0.0_f32, high, low) * .plane.xyz
+        return corner.x + corner.y + corner.z + .plane.w >= 0
+    }
 }
 
 // Counts the lights of each cluster.

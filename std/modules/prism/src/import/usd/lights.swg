@@ -242,7 +242,7 @@ private func temperatureColor(kelvin: f64)->Vector3
     let white  = planckianColor(6500)
     let color  = planckianColor(Math.clamp(kelvin, 1000_f64, 10000_f64))
     let scaled = Vector3.max(color / white, Vector3.Zero)
-    return scaled / (0.2126 * scaled.x + 0.7152 * scaled.y + 0.0722 * scaled.z)
+    return scaled / Swag.vecDot(vectorOf(scaled), Shading.Luminance)
 }
 
 // Follows the locus of Planck with the cubic fits of Kim et al. (2002), and

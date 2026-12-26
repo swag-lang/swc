@@ -359,8 +359,8 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
         // A reflection flips the side of the transformed tangent frame.
         let side = draw.normals[1].w < 0 ? -input.tangent.w : input.tangent.w
         result.place  = world.xyz
-        result.normal = draw.normal(draw.wind.z + draw.wind.w > 0 ? bend.normal(input.normal) : input.normal)
-        let tangent = draw.wind.z + draw.wind.w > 0 ? bend.tangent(input.tangent.xyz) : input.tangent.xyz
+        result.normal = draw.normal(windReachOf(draw.wind) > 0 ? bend.normal(input.normal) : input.normal)
+        let tangent = windReachOf(draw.wind) > 0 ? bend.tangent(input.tangent.xyz) : input.tangent.xyz
         result.tangent  = withAlpha(turn(draw.model, tangent), side)
         result.texCoord = input.texCoord
         result.instance = given.instance

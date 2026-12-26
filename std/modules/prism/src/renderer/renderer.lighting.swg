@@ -427,9 +427,9 @@ internal impl Renderer
                     try shadow.prepareFilter(.device)
                 }
 
-                .lightGrid.shadowViews[index].words[26] = shadow.filterEntry.index
-                .lightGrid.shadowViews[index].words[27] = .clampEntry.index
-                .lightGrid.shadowViews[index].words[28] = shadow.secondEntry.isValid() ? shadow.secondEntry.index : 0
+                .lightGrid.shadowViews[index].filter.x = shadow.filterEntry.index
+                .lightGrid.shadowViews[index].filter.y = .clampEntry.index
+                .lightGrid.shadowViews[index].second.x = shadow.secondEntry.isValid() ? shadow.secondEntry.index : 0
             }
         }
 
@@ -437,8 +437,8 @@ internal impl Renderer
         // through, up to the same reach as the fog's own light.
         let fog = ref .settings.volumetricFog
         .lightGrid.header.medium = fog.enabled and fog.dimsSunlight and fog.density > 0
-                                   ? Vector4{fog.density, fog.baseHeight, Math.max(fog.heightFalloff, 0), Math.max(fog.maxDistance, 0.01)}
-                                   : Vector4{}
+                                   ? cast(Shading.F32x4, [fog.density, fog.baseHeight, Math.max(fog.heightFalloff, 0), Math.max(fog.maxDistance, 0.01)])
+                                   : cast(Shading.F32x4, [0, 0, 0, 0])
     }
 
     // Writes the light data of the frame in frame slot `slot`, once the GPU has finished the frame

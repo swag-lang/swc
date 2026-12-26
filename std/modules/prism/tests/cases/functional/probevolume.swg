@@ -162,17 +162,17 @@ using Core, Core.Math
     var volume: ProbeVolume
     volume.setLayout({probeSpacing: 0.75})
     let room = ProbeFocus{{0, 0, -3}, 4, 2, 3}
-    var before, lit, after: GpuProbeVolume
+    var before, lit, after: Shading.ProbeConstants
     volume.adapt(room)
     volume.fillConstants(ref before, {}, 1)
     Swag.require(volume.spacing[1] == 1.5)
     volume.adapt(room, true)
     volume.fillConstants(ref lit, {}, 2)
     Swag.require(volume.spacing[1] == 0.75 and volume.spacing[2] == 3)
-    Swag.require(before.cascades[14] != lit.cascades[14] and before.cascades[6] == lit.cascades[6])
+    Swag.require(before.cascades[1].scaleKey != lit.cascades[1].scaleKey and before.cascades[0].scaleKey == lit.cascades[0].scaleKey)
     volume.adapt(room)
     volume.fillConstants(ref after, {}, 3)
-    Swag.require(volume.spacing[1] == 1.5 and before.cascades[14] == after.cascades[14])
+    Swag.require(volume.spacing[1] == 1.5 and before.cascades[1].scaleKey == after.cascades[1].scaleKey)
 }
 
 // In a close-up the camera grid bridges the gap to the fine grid. Change both
@@ -184,7 +184,7 @@ using Core, Core.Math
     volume.adapt({{0, 0, -2}, 2, 0.75, 2})
     Swag.require(volume.spacing[0] == 0.125 and volume.spacing[1] == 0.5)
     volume.follow({})
-    var close, wide: GpuProbeVolume
+    var close, wide: Shading.ProbeConstants
     volume.fillConstants(ref close, {}, 1)
     let room = ProbeFocus{{0, 0, -3}, 4, 1.5, 3}
     for 5
@@ -196,7 +196,7 @@ using Core, Core.Math
     volume.adapt(room)
     volume.fillConstants(ref wide, {}, 7)
     Swag.require(volume.spacing[0] == 0.25 and volume.spacing[1] == 1)
-    Swag.require(close.cascades[14] != wide.cascades[14] and close.cascades[22] == wide.cascades[22])
+    Swag.require(close.cascades[1].scaleKey != wide.cascades[1].scaleKey and close.cascades[2].scaleKey == wide.cascades[2].scaleKey)
 }
 
 // In a courtyard, the middle grid follows the arcade but keeps the eye inside.
@@ -210,14 +210,14 @@ using Core, Core.Math
     volume.adapt(view, false, court)
     volume.follow({}, court)
     Swag.require(volume.spacing[1] == 1.5 and volume.origins[1][2] == -12)
-    var wide, compact: GpuProbeVolume
+    var wide, compact: Shading.ProbeConstants
     volume.fillConstants(ref wide, {}, 1)
     volume.adapt({{0, 2, -25}, 40, 4, 25}, false, court)
     volume.follow({}, court)
     Swag.require(volume.origins[1][2] >= -14 and volume.origins[1][2] < -12)
     volume.adapt(view, true, court)
     volume.fillConstants(ref compact, {}, 2)
-    Swag.require(volume.spacing[1] == 1 and wide.cascades[14] != compact.cascades[14])
+    Swag.require(volume.spacing[1] == 1 and wide.cascades[1].scaleKey != compact.cascades[1].scaleKey)
     volume.adapt(view, false, {min: {-3, 0, -30}, max: {3, 5, 28}})
     Swag.require(volume.spacing[1] == 1)
 }
@@ -232,7 +232,7 @@ using Core, Core.Math
     let detail = ProbeFocus{{0, 2, -3}, 3, 2, 1}
     volume.adapt(room, false, bounds)
     volume.follow({0, 1.45, 4.2}, bounds)
-    var wide, close: GpuProbeVolume
+    var wide, close: Shading.ProbeConstants
     volume.fillConstants(ref wide, {}, 1)
     Swag.require(volume.spacing[0] == 1 and volume.spacing[1] == 1.5)
     for 5
@@ -244,7 +244,7 @@ using Core, Core.Math
     volume.adapt(detail, false, bounds)
     volume.fillConstants(ref close, {}, 7)
     Swag.require(volume.spacing[0] == 0.5 and volume.spacing[1] == 1)
-    Swag.require(close.cascades[14] != wide.cascades[14] and close.cascades[22] == wide.cascades[22])
+    Swag.require(close.cascades[1].scaleKey != wide.cascades[1].scaleKey and close.cascades[2].scaleKey == wide.cascades[2].scaleKey)
 }
 
 // A narrow view down a deep hall must cover the far wall even with a small field of view.
@@ -257,7 +257,7 @@ using Core, Core.Math
     let hall = ProbeFocus{{0, 0, -120}, 32, 24, 120}
     volume.adapt(room)
     volume.follow({})
-    var before, after: GpuProbeVolume
+    var before, after: Shading.ProbeConstants
     volume.fillConstants(ref before, {}, 1)
     volume.adapt(hall)
     Swag.require(volume.spacing[2] == 4)
@@ -269,7 +269,7 @@ using Core, Core.Math
 
     volume.fillConstants(ref after, {}, 2)
     Swag.require(volume.spacing[2] > 4 and volume.spacing[1] == 1)
-    Swag.require(before.cascades[22] != after.cascades[22] and before.cascades[14] == after.cascades[14])
+    Swag.require(before.cascades[2].scaleKey != after.cascades[2].scaleKey and before.cascades[1].scaleKey == after.cascades[1].scaleKey)
     let first = cast(f32, volume.origins[2][2]) * volume.spacing[2]
     Swag.require(first < hall.center.z and first + 15 * volume.spacing[2] > 0)
     for 8
@@ -489,17 +489,18 @@ func smallVolume()->ProbeVolume
     volume.follow({0.5, 1.2, -3.7})
     Swag.require(volume.probeCount() == 120)
 
-    let size = volume.atlasSize(ProbeVolume.IrradianceTexels)
+    let constants = probeConstants(ref volume)
+    let size      = volume.atlasSize(ProbeVolume.IrradianceTexels)
     Swag.require(size.width == 12 * 10 and size.height == 10 * (10 + 8 + 10 + 10))
 
     var tiles: Array!{u64}
     for index in volume.probeCount()
     {
-        let cascade = volume.cascadeOf(index)
-        Swag.require(volume.indexOf(cascade, volume.storageOf(index)) == index)
-        Swag.require(volume.indexAt(cascade, volume.gridOf(index)) == index)
+        let cascade = index / constants.storage.w
+        let grid    = constants.gridOf(index)
+        Swag.require(constants.isInCascade(cascade, grid) and constants.indexAt(cascade, grid) == index)
 
-        let tile = volume.tileOrigin(index, ProbeVolume.IrradianceTexels)
+        let tile = constants.tileOrigin(index, ProbeVolume.IrradianceTexels)
         Swag.require(tile.x % 10 == 1 and tile.y % 10 == 1)
         Swag.require(tile.x + 9 <= size.width and tile.y + 9 <= size.height)
         let key = cast(u64, tile.x) << 32 | tile.y
@@ -516,25 +517,22 @@ func smallVolume()->ProbeVolume
     volume.follow({0.5, 1.2, -3.7})
     Swag.require(volume.origins[0][0] == -2 and volume.origins[0][1] == 0 and volume.origins[0][2] == -6)
     Swag.require(volume.origins[1][0] == -2 and volume.origins[1][1] == -1 and volume.origins[1][2] == -4)
-    Swag.require(volume.position(volume.indexAt(1, [-2, -1, -4])) == Vector3{-4, -2, -8})
+    let start = probeConstants(ref volume)
+    Swag.require(start.cascades[1].spacing == 2 and Swag.vecAll(start.gridOf(start.indexAt(1, [-2, -1, -4])) == cast(Shading.S32x3, [-2, -1, -4])))
     Swag.require(volume.follow({1.05, 1.2, -3.7}) == 0)
     Swag.require(volume.follow({0.95, 1.2, -3.7}) == 0)
 
-    var before: Array!{[3] s32}
-    for index in volume.probeCount()
-    {
-        before.add(volume.gridOf(index))
-    }
-
     Swag.require(volume.follow({1.5, 1.2, -3.7}) == 1)
+    let after = probeConstants(ref volume)
     var moved = 0
     for index in volume.probeCount()
     {
-        let grid = volume.gridOf(index)
-        if grid[0] != before[index][0] or grid[1] != before[index][1] or grid[2] != before[index][2]
+        let before = start.gridOf(index)
+        let grid   = after.gridOf(index)
+        if Swag.vecAny(grid != before)
         {
             // The leaving plane, X = -2, comes back on the far side, X = 2.
-            Swag.require(volume.cascadeOf(index) == 0 and before[index][0] == -2 and grid[0] == 2)
+            Swag.require(index < after.storage.w and before.x == -2 and grid.x == 2)
             moved += 1
         }
     }
@@ -546,14 +544,13 @@ func smallVolume()->ProbeVolume
 
     // Back where it was, every probe returns to its first coordinate.
     volume.follow({0.5, 1.2, -3.7})
+    let back = probeConstants(ref volume)
     for index in volume.probeCount()
     {
-        let grid = volume.gridOf(index)
-        Swag.require(grid[0] == before[index][0] and grid[1] == before[index][1] and grid[2] == before[index][2])
+        Swag.require(Swag.vecAll(back.gridOf(index) == start.gridOf(index)))
     }
 
-    Swag.require(volume.indexAt(0, [-3, 0, -6]) == Swag.U32.Max)
-    Swag.require(volume.indexAt(0, [2, 0, -6]) == Swag.U32.Max)
+    Swag.require(back.isInCascade(0, [-2, 0, -6]) and not back.isInCascade(0, [-3, 0, -6]) and not back.isInCascade(0, [2, 0, -6]))
 }
 
 // Every probe active and blended at its place, none changed: each takes its turn, once per round
@@ -565,7 +562,7 @@ func smallVolume()->ProbeVolume
     var probes: Array!{ProbeStatus}
     for volume.probeCount()
     {
-        probes.add(ProbeStatus{current: true, state: .Active, updates: 4})
+        probes.add(ProbeStatus{current: true, state: Shading.ProbeActive, updates: 4})
     }
 
     var counts: Array!{u32}
@@ -573,7 +570,7 @@ func smallVolume()->ProbeVolume
     var cursors: [3] u32
     for (volume.probeCount() + 6) / 7
     {
-        let batch = volume.scheduled(probes.toSlice(), cursors)
+        let batch = scheduleProbes(ref volume, probes.toSlice(), cursors)
         Swag.require(batch.full.count == 7 and batch.partial.isEmpty())
         for probe in batch.full
         {
@@ -603,7 +600,7 @@ func smallVolume()->ProbeVolume
     var probes: Array!{ProbeStatus}
     for volume.probeCount()
     {
-        probes.add(ProbeStatus{current: true, state: .Active, updates: 4})
+        probes.add(ProbeStatus{current: true, state: Shading.ProbeActive, updates: 4})
     }
 
     // Three probes that entered the volume, one pending after it moved or woke up, two changed.
@@ -612,13 +609,13 @@ func smallVolume()->ProbeVolume
     probes[40].current = false
     probes[3].current  = false
     probes[100]        = {}
-    probes[77].state   = .Pending
+    probes[77].state   = Shading.ProbePending
     probes[77].updates = 0
-    probes[90].excess  = ProbeVolume.ChangePriority
+    probes[90].excess  = Shading.ChangePriority
     probes[10].excess  = 5
-    probes[11].excess  = ProbeVolume.ChangePriority * 0.9
+    probes[11].excess  = Shading.ChangePriority * 0.9
 
-    let batch = volume.scheduled(probes.toSlice(), [50, 50, 50])
+    let batch = scheduleProbes(ref volume, probes.toSlice(), [50, 50, 50])
     Swag.require(batch.full.count == 7 and batch.partial.isEmpty())
 
     // In turn from probe 50, each sweep wrapping past the last probe.
@@ -648,7 +645,7 @@ func smallVolume()->ProbeVolume
         probes[index].current = false
     }
 
-    let flooded = volume.scheduled(probes.toSlice(), [50, 50, 50])
+    let flooded = scheduleProbes(ref volume, probes.toSlice(), [50, 50, 50])
     Swag.require(flooded.full.count == 7)
     for probe in flooded.full
     {
@@ -667,20 +664,20 @@ func smallVolume()->ProbeVolume
     var probes: Array!{ProbeStatus}
     for index in volume.probeCount()
     {
-        probes.add(ProbeStatus{current: true, state: index % 4 == 0 ? .Active : .Inactive, updates: 4})
+        probes.add(ProbeStatus{current: true, state: index % 4 == 0 ? Shading.ProbeActive : Shading.ProbeInactive, updates: 4})
     }
 
-    let batch = volume.scheduled(probes.toSlice(), [0, 0, 0])
+    let batch = scheduleProbes(ref volume, probes.toSlice(), [0, 0, 0])
     var rays  = 0_u32
     for probe in batch.full
     {
-        Swag.require(probes[probe].state == .Active)
+        Swag.require(probes[probe].state == Shading.ProbeActive)
         rays += volume.raysPerProbe
     }
 
     for probe in batch.partial
     {
-        Swag.require(probes[probe].state == .Inactive)
+        Swag.require(probes[probe].state == Shading.ProbeInactive)
         rays += ProbeVolume.FixedRays
     }
 
@@ -798,8 +795,7 @@ func unfold(p: Vector2)->Vector2
     Swag.require(count == texels * 4 + 4)
 }
 
-// Ray directions: the fixed rays never turn, the others turn with the frame, and the rows the
-// shaders read turn them the same way.
+// The random rays of a probe turn with the frame, keep their lengths, and cover the sphere evenly.
 #test
 {
     let first  = ProbeVolume.rayRotation(1)
@@ -808,54 +804,58 @@ func unfold(p: Vector2)->Vector2
     Swag.require(Math.abs(first.dot(second)) < 0.9999)
     Swag.require(Math.abs(ProbeVolume.rayRotation(Swag.U32.Max).length() - 1) < 1e-4)
 
-    var sum: Vector3
-    for ray in 128
+    let volume = smallVolume()
+    let before = probeConstants(ref volume, 1)
+    let after  = probeConstants(ref volume, 2)
+    var sum: Shading.F32x3
+    for ray in 96_u32
     {
-        let a = ProbeVolume.rayDirection(ray, 128, first)
-        let b = ProbeVolume.rayDirection(ray, 128, second)
-        Swag.require(Math.abs(a.length() - 1) < 1e-4)
-        Swag.require((ray < ProbeVolume.FixedRays) == a.isEqualEpsilon(b, 1e-6))
-        if ray >= ProbeVolume.FixedRays
-        {
-            sum += sphericalFibonacci(ray - ProbeVolume.FixedRays, 128 - ProbeVolume.FixedRays)
-        }
+        let d = Shading.probeSphericalFibonacci(ray, 96)
+        let a = before.turned(0, d)
+        let b = after.turned(0, d)
+        Swag.require(Math.abs(Swag.vecLength(b) - 1) < 1e-4 and Swag.vecLength(a - b) > 1e-6)
+
+        // The pattern of the first probe is that of all of them, so only the rotation of the frame is left.
+        let wanted = second.rotate({d.x, d.y, d.z})
+        Swag.require(Vector3{b.x, b.y, b.z}.isEqualEpsilon(wanted, 1e-4))
+        Swag.require(Swag.vecLength(after.turned(1, d) - b) > 1e-6, "two neighbors trace the same rays")
+        sum += b
     }
 
-    Swag.require(sum.length() < 0.5, "the spiral does not spread its points evenly")
-
-    var volume = smallVolume()
-    var gpu: GpuProbeVolume
-    volume.fillConstants(ref gpu, {}, 2)
-    for ray in ProbeVolume.FixedRays until 64
-    {
-        let d      = sphericalFibonacci(ray - ProbeVolume.FixedRays, 64 - ProbeVolume.FixedRays)
-        let r      = gpu.rotation
-        let shader = Vector3{r[0] * d.x + r[1] * d.y + r[2] * d.z, r[4] * d.x + r[5] * d.y + r[6] * d.z, r[8] * d.x + r[9] * d.y + r[10] * d.z}
-        Swag.require(shader.isEqualEpsilon(ProbeVolume.rayDirection(ray, 64, second), 1e-4))
-    }
+    Swag.require(Swag.vecLength(sum) < 0.5, "the spiral does not spread its points evenly")
 }
 
-// Classification and relocation of a probe from what its fixed rays found.
+// Relocation and classification of a probe from what its fixed rays found.
 #test
 {
+    func place(seen: Shading.ProbeSurroundings, offset: Shading.F32x3, state = Shading.ProbeFresh)->Shading.ProbePlacement
+    {
+        return Shading.placeProbe(ref seen, 1, {offset: offset, state: state})
+    }
+
     // Inside a wall: most rays hit back faces. The probe crosses the nearest one and is inactive.
-    var inside = ProbeSurroundings{backfaces: 20, rays: 32, nearestBack: 0.1, nearestBackRay: {1, 0, 0}, nearCell: true}
-    Swag.require(inside.classified() == .Inactive)
-    let crossed = inside.relocated({}, 1)
-    Swag.require(Math.abs(crossed.x - 0.2) < 1e-5 and crossed.y == 0 and crossed.z == 0)
+    let inside  = Shading.ProbeSurroundings{backfaces: 20, rays: 32, nearestBack: 0.1, nearestBackRay: [1, 0, 0], isCellNear: true}
+    let crossed = place(inside, [0, 0, 0])
+    Swag.require(crossed.state == Shading.ProbeInactive and crossed.isMoved)
+    Swag.require(Swag.vecLength(crossed.offset - cast(Shading.F32x3, [0.2, 0, 0])) < 1e-5)
 
     // In open space: no surface in its cell.
-    var open = ProbeSurroundings{rays: 32, nearestFront: 3, nearestFrontRay: {0, -1, 0}, farthestFront: 9, farthestFrontRay: {0, 1, 0}}
-    Swag.require(open.classified() == .Inactive)
-    Swag.require(open.relocated({}, 1) == Vector3{})
+    let open = Shading.ProbeSurroundings{rays: 32, nearestFront: 3, nearestFrontRay: [0, -1, 0], farthest: 9, farthestRay: [0, 1, 0]}
+    let kept = place(open, [0, 0, 0])
+    Swag.require(kept.state == Shading.ProbeInactive and not kept.isMoved and Swag.vecAll(kept.offset == 0))
 
-    // Near a floor: active, and it moves up, away from the floor, by what keeps it at the minimum.
-    var floor = ProbeSurroundings{rays: 32, nearestFront: 0.1, nearestFrontRay: {0, -1, 0}, farthestFront: 2, farthestFrontRay: {0, 1, 0}, nearCell: true}
-    Swag.require(floor.classified() == .Active)
-    let lifted = floor.relocated({}, 1)
-    Swag.require(Math.abs(lifted.y - 0.2) < 1e-5 and Math.abs(lifted.x) < 1e-6)
+    // Near a floor, a new probe moves up by what keeps the floor at the least distance, then waits for all its rays. An active one stays.
+    let floor  = Shading.ProbeSurroundings{rays: 32, nearestFront: 0.1, nearestFrontRay: [0, -1, 0], farthest: 2, farthestRay: [0, 1, 0], isCellNear: true}
+    let lifted = place(floor, [0, 0, 0])
+    Swag.require(lifted.state == Shading.ProbePending and Swag.vecLength(lifted.offset - cast(Shading.F32x3, [0, 0.2, 0])) < 1e-5)
+    let steady = place(floor, [0, 0.05, 0], Shading.ProbeActive)
+    Swag.require(steady.state == Shading.ProbeActive and not steady.isMoved and steady.offset.y == 0.05)
 
-    // The offset never leaves the probe's half cell.
-    let far = inside.relocated({0.4, 0, 0}, 1)
-    Swag.require(Math.abs(far.x - 0.45) < 1e-5)
+    // A probe that touches a surface leaves it along its normal, whatever its state.
+    let touching = Shading.ProbeSurroundings{rays: 32, contacts: [0, 0, 2], isCellNear: true}
+    let left     = place(touching, [0, 0, 0], Shading.ProbeActive)
+    Swag.require(left.state == Shading.ProbePending and Math.abs(left.offset.z - 0.1) < 1e-5)
+
+    // The offset never leaves the half cell of the probe.
+    Swag.require(Math.abs(place(inside, [0.4, 0, 0]).offset.x - 0.45) < 1e-5)
 }

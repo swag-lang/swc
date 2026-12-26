@@ -792,7 +792,7 @@ private func constantSignal(property: *const Property, numbers: Array!{f64})->Si
     {
         for i in 3
         {
-            result.offset[i] = srgbToLinear(result.offset[i])
+            result.offset[i] = Shading.decodeSrgb(result.offset[i])
         }
     }
 
@@ -829,15 +829,3 @@ func wrapOf(name: string)->TextureWrap
 }
 
 private func primvarName(name: string)->string => Utf8.startsWith(name, "primvars:") ? name[9 to] : name
-
-// Decodes one sRGB component to linear light.
-func srgbToLinear(value: f32)->f32
-{
-    return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
-}
-
-// Encodes one linear component as sRGB.
-func linearToSrgb(value: f32)->f32
-{
-    return value <= 0.0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1.0 / 2.4) - 0.055
-}

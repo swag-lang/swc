@@ -183,7 +183,7 @@ using Core, Core.Math
         for light, slot in world.lights.records
         {
             let toPoint = point - light.position
-            let reached = toPoint.length() < light.reach(grid.cutoff) and (light.kind != .Spot or light.spotFalloff(toPoint.normalized()) > 0)
+            let reached = toPoint.length() < light.reach(grid.cutoff) and (light.kind != .Spot or LightGrid.recordOf(light).falloff(vectorOf(-toPoint)) > 0)
             if not reached
             {
                 continue
@@ -218,8 +218,8 @@ using Core, Core.Math
     grid.build(ref world, gridView())
     Swag.require(grid.lightCount() == 7)
     Swag.require(grid.directional.count == 4 and grid.header.clusterCounts[3] == 4)
-    Swag.require(grid.header.directional[0] == 5 and grid.header.directional[4] == 4)
-    Swag.require(grid.gpuLights[5].words[15] == 0 and grid.gpuLights[4].words[15] == 1)
+    Swag.require(grid.header.directional[0].x == 5 and grid.header.directional[1].x == 4)
+    Swag.require(grid.gpuLights[5].shadows.y == 0 and grid.gpuLights[4].shadows.y == 1)
     Swag.require(grid.header.sections[0] == LightGrid.HeaderTexels and grid.header.sections[1] == LightGrid.HeaderTexels + 7 * LightGrid.LightTexels)
 }
 
@@ -321,7 +321,7 @@ func scatteredAreaLights(count: u32)->RenderWorld
 
             if light.kind == .Spot and
                light.extentX == 0 and
-               light.spotFalloff(toPoint.normalized()) == 0
+               LightGrid.recordOf(light).falloff(vectorOf(-toPoint)) == 0
             {
                 continue
             }

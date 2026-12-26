@@ -1355,7 +1355,7 @@ internal impl RayScene
     // Returns the power of a triangle of share `share` under a material of emission `emission`.
     private func lightWeight(emission, share: Vector3)->f32
     {
-        return Math.max(0.2126 * emission.x * share.x + 0.7152 * emission.y * share.y + 0.0722 * emission.z * share.z, 0)
+        return Math.max(Swag.vecDot(vectorOf(emission) * vectorOf(share), Shading.Luminance), 0)
     }
 
     // Takes the values the renderer gave its animated materials ([[Renderer.applyWorldMaterials]]).
@@ -2270,12 +2270,6 @@ private impl RayScene
         // The average of the map at the corners and the center, decoded from sRGB.
         let map = ref scene.images[image]
 
-        func decode(value: u8)->f32
-        {
-            let x = cast(f32, value) / 255
-            return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)
-        }
-
         func fetch(map: *const Pixel.Image, uv: Vector2)->Vector3
         {
             let u     = uv.x - Math.floor(uv.x)
@@ -2283,7 +2277,7 @@ private impl RayScene
             let x     = Math.min(cast(s32, u * cast(f32, map.width)), map.width - 1)
             let y     = Math.min(cast(s32, v * cast(f32, map.height)), map.height - 1)
             let color = map.pixelColor(x, y)
-            return {decode(color.r), decode(color.g), decode(color.b)}
+            return {CpuTexel.SrgbToLinear[color.r], CpuTexel.SrgbToLinear[color.g], CpuTexel.SrgbToLinear[color.b]}
         }
 
         let mapping = TextureMapping.of(reference)

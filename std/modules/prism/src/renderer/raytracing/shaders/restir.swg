@@ -41,11 +41,7 @@ private const FilterNarrow = 1.0_f32 / 240
 private const FilterLeast  = 1.5_f32
 private const FilterFrames = 16.0_f32
 
-// Points of the unit disk along a golden spiral.
-private const FilterDisk: [FilterTaps] F32x2 = [
-    [0.2041, 0.0000], [-0.2607, 0.2388], [0.0399, -0.4547], [0.3286, 0.4286],
-    [-0.6030, -0.1067], [0.5712, -0.3634], [-0.1910, 0.7108], [-0.3644, -0.7016],
-    [0.7906, 0.2887], [-0.8224, 0.3395], [0.3964, -0.8472], [0.2930, 0.9341]]
+private const FilterDisk: [FilterTaps] F32x2 = #run goldenDisk!{FilterTaps}()
 
 // How many deviations the past luminance of a pixel can be from the present one around it. This only bounds the luminance: the points
 // are drawn by it, so that it varies little, while the color changes with each point, and a light that is seldom drawn would be lost.
@@ -92,7 +88,7 @@ private struct PointLight
     distance:  f32
 }
 
-private func luminance(c: F32x3)->f32 => Swag.vecDot(c, [0.2126, 0.7152, 0.0722])
+private func luminance(c: F32x3)->f32 => Swag.vecDot(c, Luminance)
 
 impl Reservoir
 {

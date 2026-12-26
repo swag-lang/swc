@@ -456,7 +456,7 @@ impl WaterPass
         let clearExtinction = Core.Math.Vector3{.constants.absorption.x + .constants.scattering.x,
                                                 .constants.absorption.y + .constants.scattering.y,
                                                 .constants.absorption.z + .constants.scattering.z}
-        let attenuation = Math.max(clearExtinction.dot({0.2126, 0.7152, 0.0722}), 0.10)
+        let attenuation = Math.max(Swag.vecDot(vectorOf(clearExtinction), Shading.Luminance), 0.10)
         return {origin: .constants.origin, bounds: [.constants.bounds.xy, attenuation, 0], shore: .constants.shore,
                 flow: [.constants.flow.xy, .constants.suspended.w, .constants.flow.w],
                 wind: .constants.wind, shallowDomain: .constants.shallowDomain,
@@ -643,10 +643,10 @@ internal impl Renderer
             if slot != Swag.U32.Max
             {
                 lightSlot = slot
-                let light = .lightGrid.gpuLights[.lightGrid.directional[slot]]
+                let light = ref .lightGrid.gpuLights[.lightGrid.directional[slot]]
                 sun.live      = true
-                sun.direction = {cast #bit (f32, light.words[4]), cast #bit (f32, light.words[5]), cast #bit (f32, light.words[6])}
-                sun.radiance  = {cast #bit (f32, light.words[8]), cast #bit (f32, light.words[9]), cast #bit (f32, light.words[10])}
+                sun.direction = vector3Of(light.direction)
+                sun.radiance  = vector3Of(light.intensity)
             }
         }
 

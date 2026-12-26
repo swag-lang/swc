@@ -146,10 +146,9 @@ internal impl Renderer
             d.contactDirectionalSlot = .lightGrid.brightestDirectional()
             if d.contactDirectionalSlot != Swag.U32.Max
             {
-                let light  = .lightGrid.gpuLights[.lightGrid.directional[d.contactDirectionalSlot]]
-                let travel = Vector3{cast #bit (f32, light.words[4]), cast #bit (f32, light.words[5]), cast #bit (f32, light.words[6])}
-                d.contactDirection = travel * -1
-                d.contactRadius    = cast #bit (f32, light.words[19])
+                let light = ref .lightGrid.gpuLights[.lightGrid.directional[d.contactDirectionalSlot]]
+                d.contactDirection = vector3Of(-light.direction)
+                d.contactRadius    = light.axisX.w
             }
 
             if d.contactDirectionalSlot != Swag.U32.Max and not d.tracesShadow

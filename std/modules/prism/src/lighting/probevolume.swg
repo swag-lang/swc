@@ -117,16 +117,12 @@ internal struct ProbeDispatchLimits
 // The layout of the probe volume of a frame: cascades of probes around a point, the rays each
 // frame traces, and how their maps are laid out in the atlases.
 //
-// A probe is named by its index: the probes of cascade zero first, each cascade X fastest, then Y,
-// then Z, in storage order. Storage order wraps around the world grid: the probe at world grid
-// coordinate `g` of a cascade is stored at `g` modulo the atlas counts. An automatic layout
-// reserves extra slots so probes can keep their irradiance when they leave the active grid
+// `Shading.ProbeConstants` tells where each probe is, in the world and in the atlases. An automatic
+// layout reserves extra slots so probes can keep their irradiance when they leave the active grid
 // during a pan. The scheduler traces only the active grid.
 //
 // Each probe stores two octahedral maps with a one-texel border: its irradiance, 8 by 8 texels,
-// and the mean and mean square of the distance to the nearest surface, 16 by 16 texels. Probe `i`
-// has the tile at column `i % (countX * countY)` and row `i / (countX * countY)` of each atlas:
-// one row of tiles per plane of constant Z, cascade after cascade.
+// and the mean and mean square of the distance to the nearest surface, 16 by 16 texels.
 internal struct ProbeVolume
 {
     counts:               [3] u32     // Active probes of each cascade along X, Y and Z.
@@ -176,11 +172,6 @@ internal impl ProbeVolume
 
     // Rays a probe traces at most, the size of the workgroup memory the updates gather them in.
     const MaxRays = 256_u32
-
-    // How far beyond its noise the last update of a probe lies, in multiples of it, from which
-    // the schedule updates the probe before the others in turn: ProbeChangePriority of
-    // `shaders/probeschedule.swg`.
-    const ChangePriority = Shading.ChangePriority
 
     // Returns whether the volume was set to another layout than `settings` asks for; a volume
     // never set always is.
@@ -502,65 +493,6 @@ internal impl ProbeVolume
     // Returns the atlas slots across all cascades, including probes outside the active grids.
     mtd const storageCount()->u32 => .storageCounts[0] * .storageCounts[1] * .storageCounts[2] * .cascadeCount
 
-    // Returns the cascade of probe `index`.
-    mtd const cascadeOf(index: u32)->u32 => index / .probesPerCascade()
-
-    // Returns the storage coordinate of probe `index` in its cascade.
-    mtd const storageOf(index: u32)->[3] u32
-    {
-        let local = index % .probesPerCascade()
-        return [local % .counts[0], (local / .counts[0]) % .counts[1], local / (.counts[0] * .counts[1])]
-    }
-
-    // Returns the index of the probe of `cascade` at storage coordinate `storage`.
-    mtd const indexOf(cascade: u32, storage: [3] u32)->u32
-    {
-        return cascade * .probesPerCascade() + storage[0] + .counts[0] * (storage[1] + .counts[1] * storage[2])
-    }
-
-    // Returns the world grid coordinate of probe `index`: its position over the spacing of its cascade.
-    mtd const gridOf(index: u32)->[3] s32
-    {
-        let cascade = .cascadeOf(index)
-        let storage = .storageOf(index)
-        var result: [3] s32
-        for axis in 3
-        {
-            let count  = cast(s32, .counts[axis])
-            let origin = .origins[cascade][axis]
-            result[axis] = origin + wrap(cast(s32, storage[axis]) - origin, count)
-        }
-
-        return result
-    }
-
-    // Returns the index of the probe of `cascade` at world grid coordinate `grid`, or
-    // `Swag.U32.Max` when the cascade does not hold that probe now.
-    mtd const indexAt(cascade: u32, grid: [3] s32)->u32
-    {
-        var storage: [3] u32
-        for axis in 3
-        {
-            let offset = grid[axis] - .origins[cascade][axis]
-            if offset < 0 or offset >= cast(s32, .counts[axis])
-            {
-                return Swag.U32.Max
-            }
-
-            storage[axis] = cast(u32, wrap(grid[axis], cast(s32, .counts[axis])))
-        }
-
-        return .indexOf(cascade, storage)
-    }
-
-    // Returns the world position of probe `index`, before relocation.
-    mtd const position(index: u32)->Vector3
-    {
-        let grid    = .gridOf(index)
-        let spacing = .spacing[.cascadeOf(index)]
-        return {cast(f32, grid[0]) * spacing, cast(f32, grid[1]) * spacing, cast(f32, grid[2]) * spacing}
-    }
-
     // Returns the tiles across and down each atlas.
     mtd const atlasTiles()->{ columns: u32, rows: u32 }
     {
@@ -576,79 +508,18 @@ internal impl ProbeVolume
         return {tiles.columns * (texels + 2), tiles.rows * (texels + 2 + historyRows)}
     }
 
-    // Returns the first texel of the interior of the tile of probe `index`, in an atlas of tiles
-    // of `texels` texels plus their border.
-    mtd const tileOrigin(index: u32, texels: u32)->{ x: u32, y: u32 }
-    {
-        let columns = .storageCounts[0] * .storageCounts[1]
-        return {(index % columns) * (texels + 2) + 1, (index / columns) * (texels + 2) + 1}
-    }
-
     // Returns the ray results a frame stores at most: the budget, unless every probe tracing
     // every ray takes fewer.
     mtd const rayCapacity()->u32 => Math.min(.rayBudget, .probeCount() * .raysPerProbe)
 
-    // Returns the probes a frame updates, in the order of the schedule pass of
-    // `shaders/probeschedule.swg`, from what it reads of every probe and from `cursors`, the
-    // first probe of each sweep; the GPU pass lists the same probes, in another order within each
-    // list.
-    //
-    // Three sweeps walk the probes in turn, each from its own cursor: the fresh probes, which
-    // entered the volume or never got blended there; the probes whose last update lay at least
-    // [[Prism.ProbeVolume.ChangePriority]] times beyond its noise; every other probe. An inactive
-    // probe costs the [[Prism.ProbeVolume.FixedRays]] of its trace, any other the rays per probe.
-    // The first probe excluded by the remaining budget or a dispatch limit ends the schedule
-    // and becomes the cursor of its sweep.
-    mtd const scheduled(probes: [..] const ProbeStatus, cursors: [3] u32)->ProbeBatch
-    {
-        var result: #returntype
-        result.cursors = cursors
-        var left = .rayBudget
-        for sweep in 3
-        {
-            let cursor = cursors[sweep] % cast(u32, probes.count)
-            for rank in cast(u32, probes.count)
-            {
-                let probe = (cursor + rank) % cast(u32, probes.count)
-                let place = probes[probe].sweep()
-                if place.sweep != sweep
-                {
-                    continue
-                }
-
-                let cost = place.fixedOnly ? FixedRays : .raysPerProbe
-                let room = place.fixedOnly ? result.partial.count < .dispatchLimits.partial : result.full.count < .dispatchLimits.full
-                if cost > left or
-                   not room or
-                   result.full.count + result.partial.count >= .dispatchLimits.listed
-                {
-                    result.cursors[sweep] = probe
-                    return result
-                }
-
-                left -= cost
-                if place.fixedOnly
-                {
-                    result.partial.add(probe)
-                }
-                else
-                {
-                    result.full.add(probe)
-                }
-            }
-        }
-
-        return result
-    }
-
     // Returns how many probes of the grid lay in the one of `cascades`, the layout of an earlier frame.
-    mtd const keptProbes(cascades: [32] u32)->u32
+    mtd const keptProbes(cascades: [4] Shading.ProbeCascade)->u32
     {
         var result = 0_u32
         for cascade in .cascadeCount
         {
-            let base = cascade * 8
-            if cascades[base + 4] != cast #bit (u32, .spacing[cascade])
+            let before = cascades[cascade]
+            if before.spacing != .spacing[cascade]
             {
                 continue
             }
@@ -656,7 +527,7 @@ internal impl ProbeVolume
             var kept = 1_u32
             for axis in 3
             {
-                let shift = Math.abs(cast(s64, .origins[cascade][axis]) - cast(s64, cast #bit (s32, cascades[base + axis])))
+                let shift = Math.abs(cast(s64, .origins[cascade][axis]) - cast(s64, before.origin[axis]))
                 kept *= cast(u32, Math.max(cast(s64, .counts[axis]) - shift, 0))
             }
 
@@ -668,7 +539,7 @@ internal impl ProbeVolume
 
     // Fills the layout part of `result`: counts, the rays of the frame `frame` and the rotation
     // of its random rays, the atlas scales, and the parameters of `settings`.
-    mtd const fillConstants(result: *GpuProbeVolume, settings: GlobalIlluminationSettings, frame: u32)
+    mtd const fillConstants(result: *Shading.ProbeConstants, settings: GlobalIlluminationSettings, frame: u32)
     {
         let irradiance = .atlasSize(IrradianceTexels)
         let visibility = .atlasSize(VisibilityTexels)
@@ -682,23 +553,12 @@ internal impl ProbeVolume
         let rotation = rayRotation(frame).toMatrix4x4()
         for row in 3
         {
-            for column in 3
-            {
-                // The matrix maps row vectors; the shader dots each of its rows with a column vector.
-                result.rotation[row * 4 + column] = rotation.m[column, row]
-            }
+            // The matrix maps row vectors; the shader dots each of its rows with a column vector.
+            result.rotation[row] = [rotation.m[0, row], rotation.m[1, row], rotation.m[2, row], 0]
         }
 
         for cascade in MaxCascades
         {
-            let base = cascade * 8
-            for axis in 3
-            {
-                result.cascades[base + axis] = cast #bit (u32, .origins[cascade][axis])
-            }
-
-            result.cascades[base + 4] = cast #bit (u32, .spacing[cascade])
-            result.cascades[base + 5] = cast #bit (u32, 1 / Math.max(.spacing[cascade], 1e-6))
             var scale = cascade == 0 ? .level : (cascade + 1 == .cascadeCount ? .outerLevel : 0)
             if cascade == 1 and .wideGrid
             {
@@ -709,21 +569,14 @@ internal impl ProbeVolume
                 scale = 1
             }
 
-            result.cascades[base + 6] = scale << 24
-            result.cascades[base + 7] = cast #bit (u32, .baseSpacing)
+            let first = .origins[cascade]
+            let into  = ref result.cascades[cascade]
+            into.origin         = [first[0], first[1], first[2], into.origin.w]
+            into.spacing        = .spacing[cascade]
+            into.inverseSpacing = 1 / Math.max(.spacing[cascade], 1e-6)
+            into.scaleKey       = scale << 24
+            into.baseSpacing    = .baseSpacing
         }
-    }
-
-    // Returns the direction of ray `ray` of an update of `raysPerProbe` rays, turned by `rotation`
-    // unless the ray is one of the [[Prism.ProbeVolume.FixedRays]].
-    func rayDirection(ray, raysPerProbe: u32, rotation: Quaternion)->Vector3
-    {
-        if ray < FixedRays
-        {
-            return sphericalFibonacci(ray, FixedRays)
-        }
-
-        return rotation.rotate(sphericalFibonacci(ray - FixedRays, raysPerProbe - FixedRays))
     }
 
     // Returns the rotation of the rays of update `frame`: a rotation drawn uniformly from a
@@ -732,169 +585,13 @@ internal impl ProbeVolume
     {
         // Three numbers of a hash of the frame, then Shoemake's uniform random rotation.
         let seed = frame * #wrap 3
-        let u1   = hashUnit(seed)
-        let u2   = hashUnit(seed + #wrap 1) * Math.ConstF32.TwoPi
-        let u3   = hashUnit(seed + #wrap 2) * Math.ConstF32.TwoPi
+        let u1   = Shading.unitOf(Shading.mixBits(seed))
+        let u2   = Shading.unitOf(Shading.mixBits(seed + #wrap 1)) * Math.ConstF32.TwoPi
+        let u3   = Shading.unitOf(Shading.mixBits(seed + #wrap 2)) * Math.ConstF32.TwoPi
         let a    = Math.sqrt(1 - u1)
         let b    = Math.sqrt(u1)
         return {a * Math.sin(u2), a * Math.cos(u2), b * Math.sin(u3), b * Math.cos(u3)}
     }
-}
-
-// The constants the probe shaders read, as texels of four 32-bit words: the layout stated at the
-// top of `shaders/probes.swg`.
-internal struct GpuProbeVolume
-{
-    counts:     [4] u32      // Probes along X, Y, Z, then cascades.
-    rays:       [4] u32      // Rays per probe, fixed rays, ray budget, frame.
-    atlases:    [4] u32      // Irradiance atlas, distance atlas, sampler, probe data: descriptors.
-    atlasScale: [4] f32      // One over the size of the irradiance atlas, then of the distance atlas.
-    params:     [4] f32      // Hysteresis per frame, bias over spacing, intensity, bits of the frame of the last lighting edit.
-    rotation:   [12] f32     // Rows of the rotation of the rays, three words and one unused each.
-    cascades:   [32] u32     // Per cascade: grid coordinate of its first probe, then spacing and its inverse.
-    schedule:   [4] u32      // Schedule descriptor, last occluder edit, skip probe emitter sampling (direct mesh pass or no emitters), sheet cache active.
-    storage:    [4] u32      // Atlas slots along X, Y, Z, then slots per cascade.
-}
-
-#assert(#sizeof(GpuProbeVolume) == 18 * 16)
-
-// The state of one probe, as the relocation pass decides it.
-internal enum ProbeState
-{
-    Fresh        // Never updated at its grid coordinate: it gives no light.
-    Active       // Traced and read.
-    Inactive     // Traces fixed rays only, for classification.
-    Pending      // Needs a full ray set at its current origin before shading may read it.
-}
-
-// What the schedule reads of a probe: see [[Prism.ProbeVolume.scheduled]].
-internal struct ProbeStatus
-{
-    current: bool     // Traced at its current grid coordinate.
-    state:   ProbeState
-    updates: u32     // Updates since it became active at its current grid coordinate; zero unless active.
-    excess:  f32     // How far its last irradiance update lay beyond its noise, in multiples of it.
-}
-
-internal impl ProbeStatus
-{
-    // Returns the sweep of the schedule that lists the probe, and whether it traces its fixed
-    // rays only.
-    mtd const sweep()->{ sweep: u32, fixedOnly: bool }
-    {
-        if not .current
-        {
-            return {0, false}
-        }
-
-        if .state == .Inactive
-        {
-            return {2, true}
-        }
-
-        if .updates == 0
-        {
-            return {0, false}
-        }
-
-        return {.excess >= ProbeVolume.ChangePriority ? 1 : 2, false}
-    }
-}
-
-// The probes one frame updates: see [[Prism.ProbeVolume.scheduled]].
-internal struct ProbeBatch
-{
-    full:    Array!{u32}     // Probes that trace every ray.
-    partial: Array!{u32}     // Inactive probes that trace their fixed rays only.
-    cursors: [3] u32         // First probe of each sweep for the next frame.
-}
-
-// What the fixed rays of a probe found, as relocation and classification read it.
-internal struct ProbeSurroundings
-{
-    backfaces:        u32                    // Rays that hit the back of a one-sided surface.
-    rays:             u32                    // Rays traced.
-    nearestFront:     f32 = Swag.F32.Max     // Distance to the nearest front face.
-    nearestFrontRay:  Vector3                // Direction of that hit.
-    nearestBack:      f32 = Swag.F32.Max     // Distance to the nearest back face.
-    nearestBackRay:   Vector3                // Direction of that hit.
-    farthestFront:    f32                    // Distance to the farthest front face, for leaving a corner.
-    farthestFrontRay: Vector3
-    nearCell:         bool     // Whether a hit falls in the cell of the probe: within the spacing along every axis.
-}
-
-internal impl ProbeSurroundings
-{
-    // Fraction of backface hits beyond which a probe is inside geometry.
-    const BackfaceFraction = Shading.BackfaceFraction
-
-    // Distance to a front face below which a probe moves away from it, as a fraction of the spacing.
-    const MinFrontDistance = Shading.MinFrontDistance
-
-    // Returns the relocation offset that follows `offset` for a probe spaced `spacing` from its
-    // neighbors, after the rule of Majercik et al. 2021: a probe inside geometry crosses its
-    // nearest back face; one too near a front face moves away from it, toward the farthest one;
-    // the offset never leaves the probe's half cell.
-    mtd const relocated(offset: Vector3, spacing: f32)->Vector3
-    {
-        var result = offset
-        if .rays and
-           cast(f32, .backfaces) > BackfaceFraction * cast(f32, .rays) and
-           .nearestBack < Swag.F32.Max
-        {
-            result += .nearestBackRay * (.nearestBack + 0.1 * spacing)
-        }
-        else if .nearestFront < MinFrontDistance * spacing and .farthestFront > .nearestFront
-        {
-            // Move toward the farthest front face, away from the nearest, by what keeps the
-            // nearest at the minimum distance.
-            let step = Math.min(MinFrontDistance * spacing - .nearestFront, MinFrontDistance * spacing)
-            result += (.farthestFrontRay - .nearestFrontRay).normalizedOrZero() * step
-        }
-
-        // Half a cell, so a probe never passes its neighbors.
-        let limit = 0.45 * spacing
-        return {Math.clamp(result.x, -limit, limit), Math.clamp(result.y, -limit, limit), Math.clamp(result.z, -limit, limit)}
-    }
-
-    // Returns the state of a probe with these surroundings: inactive when stuck inside geometry
-    // or when no surface lies in its cell, active otherwise.
-    mtd const classified()->ProbeState
-    {
-        if .rays and cast(f32, .backfaces) > BackfaceFraction * cast(f32, .rays)
-        {
-            return .Inactive
-        }
-
-        return .nearCell ? .Active : .Inactive
-    }
-}
-
-// Returns `value` modulo `count`, from zero to `count - 1` whatever the sign of `value`.
-internal func wrap(value, count: s32)->s32
-{
-    let result = value % count
-    return result < 0 ? result + count : result
-}
-
-// Returns point `index` of `count` points spread evenly over the unit sphere, as the shaders spread the rays.
-internal func sphericalFibonacci(index, count: u32)->Vector3
-{
-    let point = Shading.probeSphericalFibonacci(index, count)
-    return {point.x, point.y, point.z}
-}
-
-// Returns a number from zero to below one, hashed from `value`.
-private func hashUnit(value: u32)->f32
-{
-    // The integer hash of Chris Wellons' `lowbias32`.
-    var x = value
-    x ^= x >> 16
-    x *= #wrap 0x7FEB352D
-    x ^= x >> 15
-    x *= #wrap 0x846CA68B
-    x ^= x >> 16
-    return cast(f32, x >> 8) / cast(f32, 1 << 24)
 }
 
 // Returns `settings` with every value within its limits.

@@ -206,7 +206,7 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
 }
 
 // Returns the joint matrices of every skinned instance of `world` whose joints hold poses, in the
-// layout of the frame array, as `jointMatrixColumns` completes them on the CPU, and the bound of
+// layout of the frame array, as `Shading.productColumn` completes them on the CPU, and the bound of
 // the rounding of each element.
 //
 // A float sum of n products differs from the exact one by at most n ulps of the sum of their
@@ -223,15 +223,14 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     {
         for joint in record.count
         {
-            let element              = cast(u64, record.joints + joint * 3)
-            let bind                 = cast(u64, record.inverseBind + joint * 3)
-            let pose:    [3] Vector4 = [data[element], data[element + 1], data[element + 2]]
-            let inverse: [3] Vector4 = [binds[bind], binds[bind + 1], binds[bind + 2]]
-            let columns              = Prism.jointMatrixColumns(pose, inverse)
-            for column in 3
+            let element = cast(u64, record.joints + joint * 3)
+            let bind    = cast(u64, record.inverseBind + joint * 3)
+            let inverse: [3] Vector4               = [binds[bind], binds[bind + 1], binds[bind + 2]]
+            let first:   [3] Prism.Shading.F32x4 = [Prism.vectorOf(inverse[0]), Prism.vectorOf(inverse[1]), Prism.vectorOf(inverse[2])]
+            for column in 3_u64
             {
-                let p = pose[column]
-                result.add(columns[column])
+                let p = data[element + column]
+                result.add(Prism.vector4Of(Prism.Shading.productColumn(first, Prism.vectorOf(p))))
                 bounds.add((inverse[0].absolute() * Math.abs(p.x) + inverse[1].absolute() * Math.abs(p.y) + inverse[2].absolute() * Math.abs(p.z) + Vector4{0, 0, 0, Math.abs(p.w)}) * epsilon)
             }
         }

@@ -26,7 +26,7 @@ struct MaterialConstants
     terrainParameters:   F32x2     // Terrain height blend and projection scale.
     wetnessResponse:     f32
     terrainMacro:        f32
-    iris:                F32x4          // Inverse radius, axial center and limbus in radii, caustic weight.
+    iris:                F32x4     // Inverse radius, axial center and limbus in radii, caustic weight.
 }
 
 // Returns a perceptual roughness widened by the variation of the unit normal across the pixel, whose derivatives are `dx` and `dy`, so
@@ -38,12 +38,6 @@ func filteredRoughness(dx, dy: F32x3, roughness, slopeVariance: f32)->f32
     let kernel   = Swag.min(2 * variance + slopeVariance, 0.18)
     let alpha    = roughness * roughness
     return Swag.sqrt(Swag.sqrt(clamp(alpha * alpha + kernel, 0.0_f32, 1.0_f32)))
-}
-
-// Returns a color that a view has encoded for a display, in linear channels.
-func decodeDisplay(color: F32x3)->F32x3
-{
-    return Swag.vecSelect(color > 0.04045, Swag.pow((color + 0.055) / 1.055, splat3(2.4)), color / 12.92)
 }
 
 // What the resolve of the visibility buffer knows of the triangle of a pixel, in place of the derivatives of the device: the other pixels
@@ -158,7 +152,7 @@ impl MaterialReader
         }
 
         result.roughness = Swag.sqrt(result.roughness)
-        result.color *= macro
+        result.color     *= macro
         return result
     }
 
@@ -166,10 +160,10 @@ impl MaterialReader
     {
         let layers = .material.terrainLayers
         let paint  = terrainPaint(.color, layers)
-        let warp = .material.terrainMacro
-        let uv   = terrainDetailUv(point, warp)
-        let dx   = warp > 0 ? terrainDetailUv(point + stepX, warp) - uv : stepX
-        let dy   = warp > 0 ? terrainDetailUv(point + stepY, warp) - uv : stepY
+        let warp   = .material.terrainMacro
+        let uv     = terrainDetailUv(point, warp)
+        let dx     = warp > 0 ? terrainDetailUv(point + stepX, warp) - uv : stepX
+        let dy     = warp > 0 ? terrainDetailUv(point + stepY, warp) - uv : stepY
         let scale  = Swag.exp2(.bias)
         let table  = bufferAt!{MaterialConstants}(.table)
         var sr:      [4] F32x4
@@ -360,7 +354,7 @@ impl MaterialReader
         let color = .read(map)
         if (.key.has(SurfaceKey.ViewTextures) or .options.has(SurfaceOptions.Fallback)) and .showsView(map)
         {
-            return withAlpha(decodeDisplay(color.xyz), color.w)
+            return withAlpha(decodeSrgb(color.xyz), color.w)
         }
 
         return color

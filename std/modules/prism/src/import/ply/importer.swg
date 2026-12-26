@@ -40,7 +40,6 @@ private struct Builder
     unchecked:    u64     // Values read since the last check for cancellation.
     primitive:    Primitive
     texCoords:    Array!{Vector2}
-    linearBytes:  [256] f32     // Linear value of each 8-bit sRGB one.
     lowestAlpha:  f32 = 1
     highestAlpha: f32
 
@@ -277,7 +276,7 @@ private impl Builder
     mtd linearChannel(value: f64, type: ScalarType)->f32
     {
         let channel = channelOf(value, type)
-        return isReal(type) or type == .U16 ? linearFromSrgb(channel) : .linearBytes[cast(u32, channel * 255 + 0.5)]
+        return isReal(type) or type == .U16 ? Shading.decodeSrgb(channel) : CpuTexel.SrgbToLinear[cast(u32, channel * 255 + 0.5)]
     }
 
     mtd materialColor(element: *const Element, values: [..] const f64)->Vector4
@@ -1036,11 +1035,6 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
                           cursor: cursor,
                           options: options,
                           vertexLimit: Math.min(options.maxVertices, NoCopy)}
-    for ref linear, value in builder.linearBytes
-    {
-        deref linear = linearFromSrgb(cast(f32, value) / 255)
-    }
-
     try builder.readBody()
     try checkImportCancellation("PLY")
     return try builder.build(baseDirectory)

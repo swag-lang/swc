@@ -18,7 +18,7 @@ func sunPasses(renderer: *const Renderer, name: string)->u32
 // `renderer`, `Swag.U32.Max` without one.
 func sunShadowView(renderer: *const Renderer, slot: u32)->u32
 {
-    return renderer.lightGrid.gpuLights[renderer.lightGrid.directional[slot]].words[11]
+    return renderer.lightGrid.gpuLights[renderer.lightGrid.directional[slot]].shadow
 }
 
 // Renders one frame on the recording device, into a 32 by 24 target, of a floor under a sun of

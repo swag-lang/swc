@@ -18,7 +18,7 @@ using Core, Core.Math
 // [[Prism.RenderWorld.setJointPoses]]: the joint's transform to the space of the node, which the
 // renderer completes with the inverse bind matrix of the joint in the same layout, on the GPU
 // when the device runs compute (`shaders/jointpalette.swg`), or with
-// `jointMatrixColumns` otherwise.
+// the same function otherwise.
 impl RenderWorld
 {
     // Number of elements used to round the primitive morph-offset storage size.
@@ -130,26 +130,6 @@ internal func jointColumns(matrix: Matrix4x4)->[3] Vector4
 {
     let m = matrix.m
     return [{m[0, 0], m[1, 0], m[2, 0], m[3, 0]}, {m[0, 1], m[1, 1], m[2, 1], m[3, 1]}, {m[0, 2], m[1, 2], m[2, 2], m[3, 2]}]
-}
-
-// Returns the joint matrix of a joint, in the three columns of the deformation array, from its
-// pose and its inverse bind matrix in the same three columns: the inverse bind matrix, then the
-// pose, for row vectors.
-//
-// This is the reference of `shaders/jointpalette.swg`, and how the renderer completes the
-// poses on a device without compute.
-internal func jointMatrixColumns(pose, inverseBind: [3] Vector4)->[3] Vector4
-{
-    // Column `c` of the product is the inverse bind matrix applied to column `c` of the pose: the
-    // weighted sum of its columns, then the translation the pose's column carries.
-    var result: [3] Vector4
-    for column in 3
-    {
-        let p = pose[column]
-        result[column] = inverseBind[0] * p.x + inverseBind[1] * p.y + inverseBind[2] * p.z + Vector4{0, 0, 0, p.w}
-    }
-
-    return result
 }
 
 internal impl RenderWorld

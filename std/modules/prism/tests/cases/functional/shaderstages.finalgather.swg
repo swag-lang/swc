@@ -58,7 +58,7 @@ impl GatherInputs
         const Width  = ScreenScene.Width
         const Height = ScreenScene.Height
         let views:     [1] Shading.ScreenView = [.gather.scene.view]
-        let constants: [1] GpuProbeVolume     = [.probes.constant]
+        let constants: [1] Shading.ProbeConstants     = [.probes.constant]
         let none:      [1] Shading.F32x4      = [[0, 0, 0, 0]]
         var random:    Random.Generator
         trial.device = .traced.device

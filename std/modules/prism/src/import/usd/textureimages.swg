@@ -627,14 +627,14 @@ private impl ChannelBake
 // Computes one byte of a baked channel from a texel value.
 private func termValue(term: *const TexelTerm, texel: f32, encode: bool)->u8
 {
-    let value = term.isSrgb and term.channel < 3 ? srgbToLinear(texel) : texel
+    let value = term.isSrgb and term.channel < 3 ? Shading.decodeSrgb(texel) : texel
     return quantized(value * term.scale + term.offset, encode)
 }
 
 private func quantized(value: f32, encode: bool)->u8
 {
     let bounded = value > 0 ? Math.min(value, 1.0) : 0
-    return cast(u8, Math.round((encode ? linearToSrgb(bounded) : bounded) * 255))
+    return cast(u8, Math.round((encode ? Shading.encodeSrgb(bounded) : bounded) * 255))
 }
 
 // Returns channel `channel` of a texel of a floating-point image, coordinates from its top left.

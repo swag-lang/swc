@@ -730,7 +730,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     let camera = overhead({2, 0, 0})
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let shadowed = expect gpu.readTarget(target)
-    Swag.require(renderer.shadows.viewCount == 5 and renderer.lightGrid.gpuLights[0].words[15] == 0x3B)
+    Swag.require(renderer.shadows.viewCount == 5 and renderer.lightGrid.gpuLights[0].shadows.y == 0x3B)
 
     renderer.settings.shadows.enabled = false
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
@@ -863,8 +863,8 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let image    = expect gpu.readTarget(target)
     let grid     = ref renderer.lightGrid
-    let first    = grid.header.directional[1]
-    let cascades = grid.header.directional[2]
+    let first    = grid.header.directional[0].y
+    let cascades = grid.header.directional[0].z
     Swag.require(cascades == 4)
 
     // The ground point under the center of pixel (`x`, `row`), or a point above the ground when
@@ -893,19 +893,9 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     {
         for cascade in count
         {
-            let words = grid.shadowViews[first + cascade].words
-            var toAtlas: Matrix4x4
-            for i in 16
-            {
-                toAtlas.m[i / 4, i % 4] = cast #bit (f32, words[i])
-            }
-
-            let p     = toAtlas.transformPoint(point)
-            let guard = cast #bit (f32, words[23])
-            if p.x >= cast #bit (f32, words[16]) + guard and
-               p.y >= cast #bit (f32, words[17]) + guard and
-               p.x <= cast #bit (f32, words[18]) - guard and
-               p.y <= cast #bit (f32, words[19]) - guard
+            let view = ref grid.shadowViews[first + cascade]
+            let p    = Shading.transform(view.toView, vectorOf(Vector4{point.x, point.y, point.z, 1})).xy
+            if Swag.vecAll(p >= view.rect.xy + view.margin) and Swag.vecAll(p <= view.rect.zw - view.margin)
             {
                 return cast(u32, cascade)
             }
@@ -927,7 +917,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         if left.y > 0.5 or
            left.x > -1 or
            right.x < 1 or
-           depth > grid.header.cascadeSplits[cascades - 1] * 0.9
+           depth > grid.header.splits[0][cascades - 1] * 0.9
         {
             continue
         }

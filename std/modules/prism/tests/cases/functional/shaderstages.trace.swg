@@ -13,7 +13,7 @@ using Core
         let scene                             = ScreenScene.create(kind == 1 or kind == 5)
         let probes                            = ProbeScene.create(false, isCentered: true)
         let views:     [1] Shading.ScreenView = [scene.view]
-        let constants: [1] GpuProbeVolume     = [probes.constant]
+        let constants: [1] Shading.ProbeConstants     = [probes.constant]
         var random:    Random.Generator
         var trial:     StageTrial
         trial.add(views)

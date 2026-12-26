@@ -21,7 +21,7 @@ using Core, Core.Math
 struct GlobalIllumination
 {
     volume:           ProbeVolume
-    constants:        GpuProbeVolume
+    constants:        Shading.ProbeConstants
     irradiance:       TextureHandle     // Irradiance maps with the emission history below, Rgba16Float.
     visibility:       TextureHandle     // Mean and mean square distance maps of every probe, Rg16Float.
     irradianceEntry:  Descriptor
@@ -32,7 +32,7 @@ struct GlobalIllumination
     dataEntry:        Descriptor
     schedule:         BufferHandle     // The probes a frame updates and the arguments of its dispatches (`shaders/probecommon.swg`).
     scheduleEntry:    Descriptor
-    constantBuffer:   BufferHandle     // The GpuProbeVolume of the frame.
+    constantBuffer:   BufferHandle     // The constants of the frame.
     constantEntry:    Descriptor
     rays:             BufferHandle     // Two texels per ray a frame traces: its result, then its geometric offset and emitted radiance.
     raysEntry:        Descriptor
@@ -182,7 +182,6 @@ private const SwagProbeCommon = #run swagFile("probecommon.swg", #include("shade
 const SwagRadianceCache       = #run swagFile("radiancecache.swg", #include("shaders/radiancecache.swg"))
 const SwagReflectance         = #run swagFile("reflectance.swg", #include("shaders/reflectance.swg"))
 
-#assert(#sizeof(GpuProbeVolume) == #sizeof(Shading.ProbeConstants))
 #assert(#sizeof(TraceConstants) == #sizeof(Shading.ProbeTracePush))
 
 impl GlobalIllumination
@@ -247,40 +246,40 @@ impl GlobalIllumination
         device.destroyBuffer(.constantBuffer)
         device.destroyBuffer(.rays)
         device.destroyBuffer(.hits)
-        .irradiance            = {}
-        .visibility            = {}
-        .sampler               = {}
-        .data                  = {}
-        .schedule              = {}
-        .constantBuffer        = {}
-        .rays                  = {}
-        .irradianceEntry       = {}
-        .visibilityEntry       = {}
-        .samplerEntry          = {}
-        .dataEntry             = {}
-        .scheduleEntry         = {}
-        .constantEntry         = {}
-        .raysEntry             = {}
-        .hits                  = {}
-        .hitsEntry             = {}
-        .irradianceStore       = {}
-        .visibilityStore       = {}
-        .pipelines             = [{}, {}, {}, {}, {}, {}, {}]
-        .tracePipelines        = [{}, {}, {}, {}]
-        .lightPipelines        = [{}, {}]
-        .defersLight           = false
-        .traceVariant          = .Software
-        .traceRayQuery         = false
-        .active                = false
-        .updated               = false
-        .volume                = {}
-        .lightingKnown         = false
-        .lightingFrame         = 0
-        .lightingMoving        = false
-        .placementFrame        = 0
-        .geometryRevision      = 0
-        .geometryFrame         = 0
-        .constants.cascades[3] = 0
+        .irradiance       = {}
+        .visibility       = {}
+        .sampler          = {}
+        .data             = {}
+        .schedule         = {}
+        .constantBuffer   = {}
+        .rays             = {}
+        .irradianceEntry  = {}
+        .visibilityEntry  = {}
+        .samplerEntry     = {}
+        .dataEntry        = {}
+        .scheduleEntry    = {}
+        .constantEntry    = {}
+        .raysEntry        = {}
+        .hits             = {}
+        .hitsEntry        = {}
+        .irradianceStore  = {}
+        .visibilityStore  = {}
+        .pipelines        = [{}, {}, {}, {}, {}, {}, {}]
+        .tracePipelines   = [{}, {}, {}, {}]
+        .lightPipelines   = [{}, {}]
+        .defersLight      = false
+        .traceVariant     = .Software
+        .traceRayQuery    = false
+        .active           = false
+        .updated          = false
+        .volume           = {}
+        .lightingKnown    = false
+        .lightingFrame    = 0
+        .lightingMoving   = false
+        .placementFrame   = 0
+        .geometryRevision = 0
+        .geometryFrame    = 0
+        .constants.cascades[0].origin.w = 0
     }
 
     // Reports whether `device` can trace the scene's BVH and update the irradiance maps on the GPU.
@@ -390,7 +389,7 @@ impl GlobalIllumination
 
         .data           = try device.createBuffer(BufferDesc{size: dataSize, usage: .Storage | .CopySource}, zeros[0 until dataSize])
         .schedule       = try device.createBuffer(BufferDesc{size: scheduleSize, usage: .Storage | .Indirect | .CopySource}, zeros[0 until scheduleSize])
-        .constantBuffer = try device.createBuffer(BufferDesc{size: #sizeof(GpuProbeVolume), usage: .Storage}, [])
+        .constantBuffer = try device.createBuffer(BufferDesc{size: #sizeof(Shading.ProbeConstants), usage: .Storage}, [])
         .rays           = try device.createBuffer(BufferDesc{size: cast(u64, .volume.rayCapacity()) * 32, usage: .Storage}, [])
         if device.features().rayQuery
         {
@@ -522,7 +521,7 @@ impl GlobalIllumination
 
         let previous = .constants.cascades
         .volume.fillConstants(ref .constants, settings, .volume.frame)
-        if .volume.frame == 1 or previous != .constants.cascades
+        if .volume.frame == 1 or not Memory.bytesEqual(ref previous, ref .constants.cascades)
         {
             // A grid that follows a moving camera keeps most of its probes.
             .scrollFrame = .volume.frame
@@ -578,16 +577,16 @@ impl GlobalIllumination
         else if .geometryFrame and .volume.frame - .geometryFrame >= .sweepFrames()
         {
             // The fourth word after the first grid origin is free.
-            .constants.cascades[3] = .volume.frame
-            .placementFrame        = .volume.frame
-            .geometryFrame         = 0
+            .constants.cascades[0].origin.w = cast(s32, .volume.frame)
+            .placementFrame = .volume.frame
+            .geometryFrame  = 0
         }
     }
 
     // Sends the constants of the frame to the device.
     mtd writeConstants(device: IDevice) fail
     {
-        try device.writeBuffer(.constantBuffer, 0, Swag.makeSlice(cast([*] const u8, ref .constants), #sizeof(GpuProbeVolume)))
+        try device.writeBuffer(.constantBuffer, 0, Swag.makeSlice(cast([*] const u8, ref .constants), #sizeof(Shading.ProbeConstants)))
     }
 
     // Prepares the probe trace and stamps the last edit of its geometry or incident light.

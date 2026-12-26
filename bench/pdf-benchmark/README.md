@@ -14,7 +14,7 @@ Use Python 3.11 or later with `pypdfium2` installed. Each report records the
 loaded PDFium and `pypdfium2` versions.
 
 ```sh
-export SWAG_PATH="$PWD/bin"
+export SWAG_PATH="$PWD"
 compiler="$PWD/tools/compiler/swc/.output/release/swc"
 bench=$(mktemp -d)
 python3 -m pip install pypdfium2

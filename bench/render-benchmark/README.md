@@ -196,8 +196,7 @@ WebGL capture exercises the renderer's material path. Measure frame rate on a GP
 [Vitrine](../../../filesamples/samples/scene3d/Prism/ComparisonInputs/ImportedScenes/transparency-vitrine.glb)
 assembles five public models behind overlapping clear and tinted glass, translucent film
 and a reflective metal frame. Three orbit views exercise intersections between independently
-placed props and windows. The [fixture sources and licenses](../../std/modules/prism/tests/README.md#vitrine-transparency-scene)
-credit the original models.
+placed props and windows. The table below credits the original models.
 
 | Model in Vitrine | Source and reference |
 | --- | --- |
@@ -217,12 +216,10 @@ credit the original models.
 [candle-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassHurricaneCandleHolder/glTF-Binary/GlassHurricaneCandleHolder.glb
 [candle-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassHurricaneCandleHolder/screenshot/screenshot_large.jpg
 
-The tagged test `vitrinemeasure.swg` (tag `integration.renderer.vulkan.vitrine`) drives the same
-fixture along a camera path to measure mesh clusters, GPU culling and the visibility buffer.
-The [lavapipe report](reports/lavapipe-clusters.md) gives its command and
-results.
+The [lavapipe report](reports/lavapipe-clusters.md) keeps an earlier measure of mesh clusters,
+GPU culling and the visibility buffer on this scene.
 
-Run the checked-in fixture from the repository root. Set `prismbench` to the Release
+Run the fixture, which the `filesamples` folder beside the repository holds, from the repository root. Set `prismbench` to the Release
 driver built below and `sky` to [Cannon_Exterior.hdr][vitrine-sky]. The GLB provides the
 display enclosure, including the floor and rear wall. The panorama lights that enclosure
 and fills the exposed background, as in the Cycles view.
@@ -283,7 +280,7 @@ Node.js, and Playwright with its Chromium. Keep the executable, the corpus, the 
 and the reports in external directories.
 
 ```sh
-export SWAG_PATH="$PWD/bin"
+export SWAG_PATH="$PWD"
 compiler="$PWD/tools/compiler/swc/.output/release/swc"
 bench=$(mktemp -d)
 "$compiler" build -d "$PWD/bench/render-benchmark/src" \
@@ -301,7 +298,7 @@ and leave the reference render cache available for subsequent captures.
 $root = (Get-Location).Path
 $bench = Join-Path $env:TEMP ("prism-hardware-" + [guid]::NewGuid())
 New-Item $bench -ItemType Directory | Out-Null
-$env:SWAG_PATH = Join-Path $root 'bin'
+$env:SWAG_PATH = $root
 $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $bench 'chromium'
 npm.cmd install --prefix $bench playwright
 $env:NODE_PATH = Join-Path $bench 'node_modules'

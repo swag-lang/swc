@@ -44,7 +44,7 @@ drawings of an older Office document.
 
 ## What Scope supports today
 
-This audit covers all 28 file plugins and the Disk Usage location plugin in the
+This audit covers all 29 file plugins and the Disk Usage location plugin in the
 [viewer registry](../../apps/modules/swagscope/src/viewerpluginregistry.swg). It also covers
 the [Binary format dispatch](../../apps/modules/swagscope/src/viewers/binary/document.swg)
 and the formats registered at runtime by the image, audio, video, and model modules. It is a

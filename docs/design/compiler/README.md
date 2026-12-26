@@ -31,11 +31,11 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Tokens | `src/syntax/lexer.swg`, `token*.swg`, `keywordtable.swg` | `TokenList` | Exists |
 | Diagnostics | `src/diagnostics/` | `DiagnosticList` | Exists |
 | Tree | `src/syntax/parser.swg`, `syntaxtree.swg`, `astkind.swg` | `SyntaxTree` | Exists |
-| Semantic | `src/semantic/` | `LoweredProgram`: an `IrModule` and its entry points | Exists for a core subset; the rest is refused |
+| Semantic | `src/semantic/` | `LoweredProgram`: an `IrModule` and its entry points | Exists |
 | Analysis | `src/analysis/` | The mistakes that the values of a function prove, from its IR and its marks | Exists for null, division, bounds, domains, moved values, and views that outlive what they show |
 | IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists |
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
-| x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux and Windows, checked under Wine only |
+| x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux and Windows |
 | Native | `src/backend/native/` | ELF or PE executable, shared library or object, from an `IrModule` | Exists for Linux and Windows on x86-64, from either host |
 | SPIR-V | `src/backend/spirv/` | The words of a module for Vulkan, from a compute shader of an `IrModule` | Exists for buffers, push constants, numbers, textures, images, atomics and the memory of a workgroup |
 | Driver | `src/driver/` | The commands as a library: options in, records out | Exists for sources, modules and workspaces |

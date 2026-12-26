@@ -2,17 +2,26 @@
 
 using Core, Core.Math
 
-// Returns the quantization step of a display stored as `format`, which the tone map pass spreads a
-// screen-fixed noise over so that gradients do not band; zero for a float display, which does not
-// band.
-func displayStep(format: TextureFormat)->f32
+// Packs the vignette coefficient and the number of quantization steps of the display in one word.
+func displayEffects(format: TextureFormat, vignetteStops: f32)->u32
 {
+    var steps: u16
     switch format
     {
-    case .Rgba8, .Rgba8Srgb: return 1.0 / 255.0
-    case .Rgb10A2: return 1.0 / 1023.0
-    default:       return 0
+    case .Rgba8, .Rgba8Srgb: steps = 255
+    case .Rgb10A2: steps = 1023
+    default:       steps = 0
     }
+
+    if not Math.isFinite(vignetteStops) or vignetteStops <= 0
+    {
+        return steps
+    }
+
+    // At the sensor corner, (1 + coefficient)^-2 must equal 2^-stops.
+    let stops       = Math.min(vignetteStops, 4)
+    let coefficient = CpuTexel.floatToHalf(Math.exp2(stops * 0.5) - 1)
+    return Math.make32(coefficient, steps)
 }
 
 // Turns the HDR scene color into the display target: tone mapping, sRGB encoding, and the

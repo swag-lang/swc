@@ -92,9 +92,16 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 - Evidence: motion blur bounds shutter travel per tile and samples the visible HDR frame with depth
   rejection. The G-buffer supplies motion for opaque and masked draws; translucent draws share
   the motion behind them. Crossing motions and translucent surfaces still need reference scenes.
+- Evidence: optional vignetting attenuates scene and bloom radiance by a cosine-fourth lens
+  profile, with corner loss in stops and circular falloff in sensor pixels. Both tone-map
+  shaders apply it in the existing output pass. A wide flat-field test checks the center,
+  corners, equal-radius points and coverage.
+- Evidence: on llvmpipe at 1001 × 561, the three-dial chart matches pixel for pixel in GLSL and
+  Swag, both at zero and at two stops. Over 80 frames per setting and language, the median
+  output pass on that chart goes from 4.68 to 5.00 ms in GLSL and from 5.30 to 5.23 ms in Swag.
 - Next: compare fine silhouettes and HDR highlights against a thin-lens reference, compare the
   shutter to integrated subframes at moving silhouettes, and measure both effects on hardware.
-  Add optional chromatic aberration, vignetting and film grain before tone mapping.
+  Add optional chromatic aberration and film grain before tone mapping.
 - Done when: a moving camera and moving objects match an offline camera at matching focus,
   aperture and shutter settings, including at depth edges, and each optical effect can be
   toggled independently.

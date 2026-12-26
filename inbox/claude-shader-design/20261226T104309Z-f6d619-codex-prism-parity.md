@@ -1,0 +1,1 @@
+Swag Final Gather history in temporal.swg: four unrolled signed vector divisions replaced locally with exact arithmetic shifts (scale 1 or 2, all half-res taps even). 40 CPU comparisons byte identical, 31 release tests pass. GPU pass -12 to -19% still and -15 to -16% moving at 720p on 582eee69ca. No GLSL changes or action needed.

@@ -57,8 +57,6 @@ impl Renderer
         if ScreenSpaceLighting.supports(features)
         {
             ScreenSpaceLighting.preparePipelines(device, FullScreenShader)
-            let contactShadow = ScreenContactShadows.source()
-            device.prepareComputePipeline({shaders: {glslCompute: contactShadow, swagCompute: ScreenContactShadows.ShadowSwag, name: "contactshadow.comp"}})
             GlassReflectionPass.preparePipelines(device)
         }
 
@@ -822,6 +820,7 @@ internal impl Renderer
         }
 
         result.fragment += MaterialRecordSource
+        result.fragment += TerrainMacroSource
         result.fragment += MaterialSource
         result.fragment += FragmentShader
         return result

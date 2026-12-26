@@ -43,6 +43,10 @@ func readTerrainTile(region: *const TerrainRegion, index: u64, bytes: [..] const
     let root  = expect readTerrainTile(ref region, 0, bytes.toSlice())
     let west  = expect readTerrainTile(ref region, 1, bytes.toSlice())
     let east  = expect readTerrainTile(ref region, 2, bytes.toSlice())
+    let receiver = expect region.scatterSurface({origin.x + 1, origin.z})
+    Swag.require(receiver.count == 32 and receiver[0].a == east.positions[0])
+    Swag.require(receiver[0].b == east.positions[east.indices[1]] and receiver[0].c == east.positions[east.indices[2]])
+    requireError(try region.scatterSurface({origin.x - 1, origin.z}))
     Swag.require(root.positions[4].x == 64 and west.positions[4].x == 32)
     Swag.require(root.normals[0].y > 0.9 and root.normals[0].z < 0)
     Swag.require(west.triangleCount() == 64 and west.positions[25].y == west.positions[0].y - 12)
@@ -79,6 +83,8 @@ func readTerrainTile(region: *const TerrainRegion, index: u64, bytes: [..] const
     let child  = expect readTerrainTile(ref region, 1, bytes.toSlice())
     Swag.require(parent.colors[2] == Vector4{0, 0, 0.5, 0.5})
     Swag.require(child.colors[4] == parent.colors[2] and child.colors[29] == child.colors[4])
+    let receivers = expect region.scatterSurface({0, 0}, 0b1000)
+    Swag.require(Math.abs(receivers[0].density - 1.0 / 24) < 0.002)
 }
 
 func terrainRavine(x: f64, _: f64)->TerrainSample fail
@@ -150,7 +156,9 @@ func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
 {
     var files = documentFiles()
     let path  = Path.combine(files.directory, "ground.terrain")
+    let neighborPath = Path.combine(files.directory, "neighbor.terrain")
     files.names.add("ground.terrain")
+    files.names.add("neighbor.terrain")
     var scene = texturedSquares(1, {})
     scene.materials[0].setTexture(.BaseColor, {})
     let texture = writeLevelsFile()
@@ -162,7 +170,9 @@ func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
     let origin = WorldCell{-500_000, 500_000}
     expect scene.writeTerrain(path, origin, 1, ref terrainFlat,
                               {quads: 4, material: 1, displacement: func||(_, _, spacing) fail => spacing < 16 ? 12_f32 : 0})
+    expect scene.writeTerrain(neighborPath, {origin.x + 2, origin.z}, 1, ref terrainFlat, {quads: 4, material: 1})
     var region = expect TerrainRegion.open(path, 32)
+    var neighbor = expect TerrainRegion.open(neighborPath, 32)
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var world:  RenderWorld
@@ -173,9 +183,12 @@ func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
     expect renderer.upload(ref scene)
     var terrain = expect TerrainStreaming.create(ref renderer, ref world, origin, 32, 1,
                                                  {regionRadius: 0, maxTiles: 5, requestsPerFrame: 1, transitionSeconds: 4})
-    expect terrain.reserveTiles(5)
+    expect terrain.reserveTiles(10)
     Swag.require(not expect terrain.mountStep(ref region, {2, 2, 0}))
+    expect terrain.mount(ref neighbor)
     expect terrain.mount(ref region)
+    Swag.require((unwrap terrain.trees.tryFind(origin.id())).value.meshes.count == 5)
+    Swag.require((unwrap terrain.trees.tryFind(WorldCell{origin.x + 2, origin.z}.id())).value.meshes.isEmpty())
     Swag.require(renderer.meshStreamingStats().active == 0)
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
@@ -183,6 +196,7 @@ func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
     requireError(try terrain.updateView(camera, 0, 0.01))
     let first = expect terrain.updateView(camera, 16, 0.01)
     Swag.require(first.requested == 1 and first.newRequests == 1 and world.instanceCount() == 1)
+    Swag.require(not terrain.hasCoverage(origin, 1))
     Threading.waitUntil("the parent terrain appears", func|renderer = ref renderer, world = ref world, terrain = ref terrain, camera = ref camera, target|()->bool
     {
         expect renderer.render(world, deref camera, target, {})
@@ -190,6 +204,8 @@ func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
         Swag.require(stats.requested == 1 and not stats.newRequests)
         return world.instanceCount() == 2
     })
+    Swag.require(terrain.hasCoverage(origin, 1) and not terrain.hasCoverage(origin))
+    Swag.require(not terrain.hasCoverage(origin, 1, 0.65))
 
     // Doubling the viewport crosses the refinement threshold without moving the eye.
     Threading.waitUntil("the terrain cut becomes detailed", func|renderer = ref renderer, world = ref world, terrain = ref terrain, camera = ref camera, target, original|()->bool
@@ -207,9 +223,14 @@ func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
     })
     let retained = expect terrain.updateView(camera, 16, 0.01)
     Swag.require(retained.requested == 5 and world.instanceCount() == 5)
+    Swag.require(terrain.hasCoverage(origin) and terrain.hasCoverage({origin.x + 1, origin.z + 1}))
     Swag.require(terrain.streamingStats().requested == 5 and renderer.meshStreamingStats().proxies == 5)
     Swag.require(renderer.imageStreamingStats().active == 1 and renderer.imageStreamingStats().drawable == 1)
     expect terrain.setGridOrigin({origin.x + 1, origin.z + 1})
+    var scatter = expect WorldStreaming.create(ref renderer, ref world)
+    expect terrain.setScatterOrigin(ref scatter, 8)
+    Swag.require(scatter.origin.id() == WorldCell{4 * (origin.x + 1), 4 * (origin.z + 1)}.id())
+    requireError(try terrain.setScatterOrigin(ref scatter, 3))
     camera.target -= Vector3{32, 0, 32}
     let rebased = expect terrain.updateView(camera, 16, 0.01)
     Swag.require(rebased.requested == 5 and world.instanceCount() == 5)
@@ -218,6 +239,7 @@ func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
     Swag.require(coarse.requested == 1 and world.instanceCount() == 2)
     let gone = expect terrain.update({origin.x + 128, origin.z}, 0.25)
     Swag.require(not gone.requested and world.instanceCount() == 1 and world.contains(original))
+    Swag.require(not terrain.hasCoverage(origin, 1))
     Swag.require(renderer.meshStreamingStats().active == 0 and renderer.imageStreamingStats().active == 0)
     let again = expect terrain.update(origin, 0.25)
     Swag.require(again.requested == 1)
@@ -227,6 +249,36 @@ func terrainPlateau(x: f64, z: f64)->TerrainSample fail
 {
     let height = 180 * Math.cos(x * 0.0007) * Math.sin(z * 0.0006)
     return {cast(f32, height), {0.35, 0.55, 0.25}}
+}
+
+// A sparse world leaves its tile budget available to refine the regions that actually exist.
+#test
+{
+    var files = documentFiles()
+    let path  = Path.combine(files.directory, "single-region.terrain")
+    files.names.add("single-region.terrain")
+    var scene: Scene
+    expect scene.writeTerrain(path, {0, 0}, 1, ref terrainFlat, {quads: 4})
+    var region = expect TerrainRegion.open(path, 32)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, {0, 0}, 32, 1, {regionRadius: 1, maxTiles: 9})
+    expect terrain.mount(ref region)
+    var camera = OrbitCamera{target: {16, 2, 16}, distance: 5}
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    Threading.waitUntil("the mounted terrain can refine within a sparse region window", func|renderer = ref renderer, terrain = ref terrain,
+                        world = ref world, camera = ref camera, target|()->bool
+    {
+        let cut = expect terrain.updateView(deref camera, 16, 0.1)
+        expect renderer.render(world, deref camera, target, {})
+        Swag.require(cut.requested <= 5)
+        return terrain.hasCoverage({0, 0})
+    })
 }
 
 // Draws a 16 km region from two points on different cascades, then rebases at the

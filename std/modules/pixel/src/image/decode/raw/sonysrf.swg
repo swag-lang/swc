@@ -1,6 +1,7 @@
 //! Format: The Sony DSC-F828 scrambled SRF sensor strip.
 //! Role: Restores Sony sensor words and private TIFF metadata.
 
+#global #[Swag.StrictSafety]
 #global namespace Raw
 
 using Swag, Core, Core.Errors
@@ -96,19 +97,17 @@ internal func readSonySrfKey(bytes: [..] const u8)->u32 fail
     }
 
     let keyAt = Control + cast(u64, bytes[Control]) * 4
-    let seed  = Math.bigEndianToNative(cast([*] const u32, bytes.buffer + keyAt)[0])
-    let input = cast([*] const u32, bytes.buffer + Header)
+    let seed  = Math.readBigEndian!{u32}(bytes, keyAt)
     var pad: SonySrfPad
     pad.reset(seed)
     var header: [10] u32
     for index in header.count
     {
-        header[index] = input[index] ^ pad.next()
+        header[index] = Slice.loadAt!{u32}(bytes, Header + index * 4) ^ pad.next()
     }
 
     // The independently scrambled header records the strip's seed in little-endian order.
-    let key = cast([*] const u32, cast([*] const u8, header.buffer) + 22)[0]
-    return Math.littleEndianToNative(key)
+    return Math.readLittleEndian!{u32}(Slice.asBytes(header), 22)
 }
 
 #[Swag.Inline]
@@ -129,12 +128,10 @@ private func unswapSonySrfWords(value: u32)->u32 fail
     return words
 }
 
-internal func unpackSonySrfWords(bytes: [..] const u8, seed: u32, target: [*] u16) fail
+internal func unpackSonySrfWords(bytes: [..] const u8, seed: u32, target: [..] u16) fail
 {
     using Math.Simd
     let count = bytes.count / 4
-    let input = cast([*] const u32, bytes.buffer)
-    let out   = cast([*] u32, target)
     var pad: SonySrfPad
     pad.reset(seed)
 
@@ -151,8 +148,8 @@ internal func unpackSonySrfWords(bytes: [..] const u8, seed: u32, target: [*] u1
 
         let index  = group * 8
         let keys   = pad.nextEight()
-        var first  = load(input + index) ^ keys.first
-        var second = load(input + index + 4) ^ keys.second
+        var first  = Slice.loadAt!{U32x4}(bytes, index * 4) ^ keys.first
+        var second = Slice.loadAt!{U32x4}(bytes, index * 4 + 16) ^ keys.second
         #static if Math.bigEndianToNative(1_u32) != 1
         {
             first  = cast #bit(U32x4, shuffle(cast #bit(U8x16, first), Order))
@@ -164,13 +161,13 @@ internal func unpackSonySrfWords(bytes: [..] const u8, seed: u32, target: [*] u1
             fail InvalidFormatError{"Sony SRF sample exceeds fourteen bits"}
         }
 
-        store(out + index, first)
-        store(out + index + 4, second)
+        Slice.storeAt(target, index * 2, first)
+        Slice.storeAt(target, index * 2 + 8, second)
     }
 
     for index in groups * 8 until count
     {
-        out[index] = try unswapSonySrfWords(input[index] ^ pad.next())
+        Slice.storeAt(target, index * 2, try unswapSonySrfWords(Slice.loadAt!{u32}(bytes, index * 4) ^ pad.next()))
     }
 }
 
@@ -178,17 +175,16 @@ internal func descrambleSonyMetadata(bytes: [..] const u8, seed: u32)->Array!{u8
 {
     var result: #returntype
     result.resize(bytes.count)
-    let input  = cast([*] const u32, bytes.buffer)
-    let target = cast([*] u32, result.storage())
+    let target = result.toSlice()
     let words  = bytes.count / 4
     var pad: SonySrfPad
     pad.reset(seed)
     for index in words
     {
-        target[index] = input[index] ^ pad.next()
+        Slice.storeAt(target, index * 4, Slice.loadAt!{u32}(bytes, index * 4) ^ pad.next())
     }
 
     let tail = words * 4
-    Memory.copy(result.storage() + tail, bytes.buffer + tail, bytes.count - tail)
+    Slice.copy(target[tail to], bytes[tail to])
     return #move result
 }

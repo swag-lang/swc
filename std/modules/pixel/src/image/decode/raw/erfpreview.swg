@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Calibrated Epson R-D1 Bayer previews.
 //! Role: Develops a half-resolution preview when the ERF contains no usable rendered image.
 
@@ -20,7 +22,7 @@ internal func hasEpsonPreviewProfile(reader: *const Reader, model: u64)->bool fa
     }
 
     let field = try reader.entryData(model, 1)
-    return field.count == Model.count and Memory.compare(reader.bytes.buffer + field.offset, Model.buffer, Model.count) == 0
+    return field.count == Model.count and Slice.equals(reader.bytes[field.offset until field.offset + Model.count], Model)
 }
 
 private func inspectEpsonPreview(bytes: [..] const u8, sensor: *const EpsonSensor, packedStrip: *ByteRange)->DngSensorPreview fail
@@ -59,7 +61,7 @@ private func inspectEpsonPreview(bytes: [..] const u8, sensor: *const EpsonSenso
     const Signature: [6] u8 = ['E', 'P', 'S', 'O', 'N', 0]
     if maker.count < 14 or
        maker.offset + 8 > Swag.U32.Max or
-       Memory.compare(bytes.buffer + maker.offset, Signature.buffer, Signature.count)
+       not Slice.equals(bytes[maker.offset until maker.offset + Signature.count], Signature)
     {
         fail UnsupportedFormatError{"Epson preview needs an Epson maker note"}
     }
@@ -138,14 +140,14 @@ private func inspectEpsonPreview(bytes: [..] const u8, sensor: *const EpsonSenso
 }
 
 #[Swag.Inline]
-private func readEpsonPreviewPair(row: [*] const u8, x: u32)->u32
+private func readEpsonPreviewPair(row: [..] const u8, x: u32)->u32
 {
     let at   = x / 10 * 16 + (x % 10) / 2 * 3
-    let pair = Math.bigEndianToNative(cast([*] const u32, row + at)[0]) >> 8
+    let pair = Math.readBigEndian!{u32}(row, at) >> 8
     return (pair >> 12) | ((pair & 0xFFF) << 16)
 }
 
-private func developEpsonReduced(source: [*] const u8, layout: *DngSensorPreview, options: DecodeOptions, step: u32)->Image fail
+private func developEpsonReduced(source: [..] const u8, layout: *DngSensorPreview, options: DecodeOptions, step: u32)->Image fail
 {
     let width  = (layout.width + step - 1) / step
     let height = (layout.height + step - 1) / step
@@ -156,23 +158,21 @@ private func developEpsonReduced(source: [*] const u8, layout: *DngSensorPreview
     }
 
     var samples: Array!{u16}
-    samples.reserve(count)
-    samples.count = count
-    let target = cast([*] u32, samples.storage())
+    let target = samples.emplaceSlice(count)
     let pitch  = cast(u64, layout.rawWidth / 10) * 16
     for y in height
     {
         try Jpg.checkDecodeCancellation()
         let row    = y * step + Math.min(step, layout.height - y * step) / 2
-        let first  = source + (cast(u64, row) * 2 + layout.cropY) * pitch
-        let second = first + pitch
-        let output = target + cast(u64, y) * 2 * width
+        let first  = source[(cast(u64, row) * 2 + layout.cropY) * pitch to]
+        let second = first[pitch to]
+        let output = target[cast(u64, y) * 4 * width until cast(u64, y + 1) * 4 * width]
         for x in width
         {
             let column = x * step + Math.min(step, layout.width - x * step) / 2
             let sample = column * 2 + layout.cropX
-            output[x]         = readEpsonPreviewPair(first, sample)
-            output[x + width] = readEpsonPreviewPair(second, sample)
+            Slice.storeAt(output, x * 2, readEpsonPreviewPair(first, sample))
+            Slice.storeAt(output, (x + width) * 2, readEpsonPreviewPair(second, sample))
         }
     }
 
@@ -184,8 +184,7 @@ private func developEpsonReduced(source: [*] const u8, layout: *DngSensorPreview
     layout.activeHeight = layout.rawHeight
     layout.width        = width
     layout.height       = height
-    let words = samples.toSlice()
-    let bytes = Swag.makeSlice(cast([*] const u8, words.buffer), words.count * 2)
+    let bytes = Slice.asBytes(target)
     layout.data.length = bytes.count
     return try decodeDngSensorPreview(bytes, layout, options)
 }
@@ -212,15 +211,14 @@ internal func developEpsonPreview(bytes: [..] const u8, options: DecodeOptions, 
     let step = rasterSide ? Math.max(layout.width, layout.height) / rasterSide : 1_u32
     if step > 1 and packedStrip.length
     {
-        var image = try developEpsonReduced(bytes.buffer + packedStrip.offset, ref layout, options, step)
+        var image = try developEpsonReduced(bytes[packedStrip.offset to], ref layout, options, step)
         return {image: #move image, orientation: layout.orientation, encodedBytes: encoded, format: .Developed}
     }
 
     var sampleOptions = options
     sampleOptions.maxPixels = 0
     let sensor  = try decodeEpsonSensor(bytes, sampleOptions)
-    let words   = sensor.samples.toSlice()
-    let samples = Swag.makeSlice(cast([*] const u8, words.buffer), words.count * 2)
+    let samples = Slice.asBytes(sensor.samples.toSlice())
     layout.data.length = samples.count
     return {image: try decodeDngSensorPreview(samples, ref layout, options, rasterSide, progress),
             orientation: layout.orientation, encodedBytes: encoded, format: .Developed}

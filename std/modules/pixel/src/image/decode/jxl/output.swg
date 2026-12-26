@@ -359,7 +359,7 @@ func storeRgbRow(target: [*] u8, red, green, blue: [*] const f32, width: u32)->u
     var x: u32
     while x < count
     {
-        PackedPixel.storeTriplets16(target + x * 3,
+        PackedPixel.storeTriplets16(Swag.makeSlice(target + x * 3, 48),
                                     packUnsigned(loadDisplayWords(red + x), loadDisplayWords(red + x + 8)),
                                     packUnsigned(loadDisplayWords(green + x), loadDisplayWords(green + x + 8)),
                                     packUnsigned(loadDisplayWords(blue + x), loadDisplayWords(blue + x + 8)))

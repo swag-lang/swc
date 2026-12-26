@@ -1486,8 +1486,7 @@ impl IDecoder for Decoder
         if .payload.count != frame.size
         {
             // The file read fills the whole payload; leave reused bytes uninitialized until then.
-            .payload.grow(frame.size)
-            .payload.count = frame.size
+            .payload.resizeUninitialized(frame.size)
         }
 
         try source.seek(frame.offset)

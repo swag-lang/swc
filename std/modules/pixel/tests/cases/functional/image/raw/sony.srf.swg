@@ -32,7 +32,7 @@ using Swag, Core, Core.Errors
     }
 
     var samples: [258] u16
-    expect Raw.unpackSonySrfWords(bytes.toSlice(), Seed, samples.buffer)
+    expect Raw.unpackSonySrfWords(bytes.toSlice(), Seed, samples)
     Swag.require(samples[0] == 537 and samples[257] == 5788)
 
     var words: Array!{u8}
@@ -46,5 +46,5 @@ using Swag, Core, Core.Errors
 
     requireError(try Raw.readSonySrfKey(bytes.toSlice()), InvalidFormatError)
     bytes[0] ^= 0x80
-    requireError(try Raw.unpackSonySrfWords(bytes.toSlice(), Seed, samples.buffer), InvalidFormatError)
+    requireError(try Raw.unpackSonySrfWords(bytes.toSlice(), Seed, samples), InvalidFormatError)
 }

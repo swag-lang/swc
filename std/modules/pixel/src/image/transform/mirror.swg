@@ -16,10 +16,10 @@ impl Image
             #static switch PackedBytes
             {
             case 3:
-                PackedPixel.reverseBgr24Row(sourceRow, targetRow, width)
+                PackedPixel.reverseBgr24Row(Swag.makeSlice(sourceRow, width * 3), Swag.makeSlice(targetRow, width * 3))
 
             case 4:
-                PackedPixel.reverseBgra32Row(sourceRow, targetRow, width)
+                PackedPixel.reverseBgra32Row(Swag.makeSlice(sourceRow, width * 4), Swag.makeSlice(targetRow, width * 4))
 
             default:
                 for column in width

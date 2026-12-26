@@ -884,13 +884,10 @@ internal func openFile(path: string, preloadData: bool)->SoundFile fail
     if preloadData
     {
         result.data.reserve(dataSize)
-        let payload = Swag.makeSlice(result.data.storage(), dataSize)
-        if not (try stream.readExactAt(layout.dataOffset, payload))
+        if not (try stream.readExactAt(layout.dataOffset, result.data.emplaceSlice(dataSize)))
         {
             fail InvalidFormatError{"WAV audio data is truncated"}
         }
-
-        result.data.count = dataSize
     }
 
     return result

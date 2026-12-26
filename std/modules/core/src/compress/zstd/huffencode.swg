@@ -1,5 +1,5 @@
 #global namespace Compress.Zstd
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global internal
 
 private const MaxBits  = 11_u32

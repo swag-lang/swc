@@ -1,18 +1,26 @@
 #global if WINDOWS
 #global public
 #global namespace Env
+#global #[Swag.StrictSafety]
 
 using Win32, Core.Errors, StrConv
 
 // Windows environment names compare without regard to case.
-internal func processEnvironmentStoredName(name: string)->String => String.toUpper(name)
+internal func processEnvironmentStoredName(name: string)->String
+    where never locks => String.toUpper(name)
 
 // Exits the current process, reporting `exitCode` to whoever waits on it.
 //
 // The code is signed like everywhere else exit codes travel — [[Core.Env.Process.waitForExit]],
 // [[Core.Env.Process.exitCode]], [[Core.Env.Process.kill]] — and is reinterpreted at the
 // system boundary.
-func exit(exitCode: s32) => ExitProcess(cast #bit (u32, exitCode))
+func exit(exitCode: s32)
+{
+    #[Swag.Trusted("The call takes one number")]
+    {
+        ExitProcess(cast #bit (u32, exitCode))
+    }
+}
 
 // Returns the environment variables of the current process.
 //
@@ -22,19 +30,12 @@ func currentEnvironment()->ProcessEnvironment
 {
     var result: #returntype
 
-    let block = GetEnvironmentStringsW()
-    if not block
-    {
-        return result
-    }
-
-    defer discard FreeEnvironmentStringsW(block)
-
     // The block is a run of zero-terminated 'name=value' strings closed by an empty one. An
     // entry whose name is empty records a per-drive current directory instead of a variable,
     // and the system rebuilds those for a child on its own.
+    let block  = copyEnvironmentBlock()
     var offset = 0_u64
-    while block[offset] != 0
+    while offset < block.count
     {
         let start = offset
         while block[offset] != 0
@@ -42,7 +43,7 @@ func currentEnvironment()->ProcessEnvironment
             offset += 1
         }
 
-        let entry = Utf8.fromUtf16(Swag.makeSlice(block + start, offset - start))
+        let entry = Utf8.fromUtf16(block[start until offset])
         offset += 1
 
         let text      = entry.toString()
@@ -51,6 +52,31 @@ func currentEnvironment()->ProcessEnvironment
         {
             result.set(text[until separator], text[separator + 1 to])
         }
+    }
+
+    return result
+}
+
+// Returns the entries of the environment, each one with its zero, or nothing when the system gives none.
+private func copyEnvironmentBlock()->Array!{u16}
+{
+    var result: #returntype
+    #[Swag.Trusted("The block is entries that end with a zero, then an empty one, and stays whole until this function gives it back")]
+    {
+        let block = GetEnvironmentStringsW()
+        if not block
+        {
+            return result
+        }
+
+        defer discard FreeEnvironmentStringsW(block)
+        var count = 0_u64
+        while block[count] != 0
+        {
+            count += Utf16.lengthZeroTerminated(block + count) + 1
+        }
+
+        result.add(Swag.makeSlice(cast([*] const u16, block), count))
     }
 
     return result
@@ -69,8 +95,7 @@ func variable(name: string)->String
     }
 
     let name16 = Utf16.toZeroTerminated(name)
-
-    let needed = GetEnvironmentVariableW(name16.buffer, null, 0)
+    let needed = readVariable(name16.toSlice(), [])
     if not needed
     {
         return ""
@@ -79,7 +104,7 @@ func variable(name: string)->String
     var buffer: Array!{u16}
     buffer.resize(needed)
 
-    let written = GetEnvironmentVariableW(name16.buffer, (buffer.toSlice()).buffer, needed)
+    let written = readVariable(name16.toSlice(), buffer.toSlice())
     if not written or written >= needed
     {
         return ""
@@ -88,22 +113,38 @@ func variable(name: string)->String
     return Utf8.fromUtf16(buffer.toSlice()[until written])
 }
 
+// Reads the variable whose name ends `name` with a zero, and gives the native result: the count of units written, or the count needed.
+private func readVariable(name: [..] const u16, destination: [..] u16)->u32
+{
+    Swag.assert(name.count and name[name.count - 1] == 0)
+    #[Swag.Trusted("A zero ends the name, and the system writes no more than the units of the slice")]
+    {
+        return GetEnvironmentVariableW(name.buffer, destination.count ? destination.buffer : null, cast(u32, destination.count))
+    }
+}
+
 internal func setVariableNative(name: string, value: string) fail
 {
     let name16  = Utf16.toZeroTerminated(name)
     let value16 = Utf16.toZeroTerminated(value)
-    if not SetEnvironmentVariableW(name16.buffer, value16.buffer)
+    #[Swag.Trusted("'Utf16.toZeroTerminated' ended both texts with a zero")]
     {
-        try failWinError(GetLastError())
+        if not SetEnvironmentVariableW(name16.buffer, value16.buffer)
+        {
+            try failWinError(GetLastError())
+        }
     }
 }
 
 internal func removeVariableNative(name: string) fail
 {
     let name16 = Utf16.toZeroTerminated(name)
-    if not SetEnvironmentVariableW(name16.buffer, null)
+    #[Swag.Trusted("'Utf16.toZeroTerminated' ended the name with a zero")]
     {
-        try failWinError(GetLastError())
+        if not SetEnvironmentVariableW(name16.buffer, null)
+        {
+            try failWinError(GetLastError())
+        }
     }
 }
 
@@ -114,6 +155,7 @@ internal func removeVariableNative(name: string) fail
 // string that was passed here. Use it for any argument that comes from a path or from input
 // rather than from a literal; [[Core.Env.joinArguments]] does it for a whole list.
 func quoteArgument(value: string)->String
+    where never locks
 {
     var result: #returntype
     appendQuoted(ref result, value)
@@ -141,6 +183,7 @@ func joinArguments(arguments: [..] const string)->String
 }
 
 private func appendQuoted(commandLine: *String, argument: string)
+    where never locks
 {
     var mustQuote = argument.count == 0
     for c in argument where c == ' ' or c == '\t' or c == '"'
@@ -219,7 +262,7 @@ private func releaseHandle(handle: *ProcessHandle)
         return
     }
 
-    CloseHandle(native)
+    WinApi.closeHandle(native)
     deref handle = null
 }
 
@@ -249,21 +292,30 @@ private func prepareChildStream(redirection: StreamRedirection, parentEnd, owned
     {
         var attributes = inheritableAttributes()
         var readEnd, writeEnd: HANDLE
-        try CreatePipe(ref readEnd, ref writeEnd, ref attributes, 0)
+        #[Swag.Trusted("The system reads one description and writes two handles")]
+        {
+            try CreatePipe(ref readEnd, ref writeEnd, ref attributes, 0)
+        }
 
         deref parentEnd = childWrites ? readEnd : writeEnd
         deref childEnd  = childWrites ? writeEnd : readEnd
 
         // Only the child's end may be inherited. A duplicate of this side living in the child
         // would hold the pipe open after the child exits, and the reader would never see the end.
-        try SetHandleInformation(cast(HANDLE, deref parentEnd), HANDLE_FLAG_INHERIT, 0)
+        #[Swag.Trusted("The pipe above gave this handle")]
+        {
+            try SetHandleInformation(cast(HANDLE, deref parentEnd), HANDLE_FLAG_INHERIT, 0)
+        }
     }
 
     // Normalizes a missing standard handle to null for a process detached from any console.
     func inheritableStandardHandle(which: DWORD)->HANDLE
     {
-        let handle = GetStdHandle(which)
-        return handle == INVALID_HANDLE_VALUE ? null : handle
+        #[Swag.Trusted("The call takes a number, and the handle belongs to the process until it ends")]
+        {
+            let handle = GetStdHandle(which)
+            return handle == INVALID_HANDLE_VALUE ? null : handle
+        }
     }
 
     // Opens the null device, which throws writes away and reads as an empty stream.
@@ -271,13 +323,16 @@ private func prepareChildStream(redirection: StreamRedirection, parentEnd, owned
     {
         var attributes = inheritableAttributes()
         let name       = Utf16.toZeroTerminated("NUL")
-        return try CreateFileW(name.buffer,
-                               GENERIC_READ | GENERIC_WRITE,
-                               FILE_SHARE_READ | FILE_SHARE_WRITE,
-                               ref attributes,
-                               OPEN_EXISTING,
-                               0,
-                               null)
+        #[Swag.Trusted("'Utf16.toZeroTerminated' ended the name with a zero, and the system reads one description")]
+        {
+            return try CreateFileW(name.buffer,
+                                   GENERIC_READ | GENERIC_WRITE,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                   ref attributes,
+                                   OPEN_EXISTING,
+                                   0,
+                                   null)
+        }
     }
 
     switch #complete redirection
@@ -393,7 +448,7 @@ internal func startProcessNative(info: StartInfo)->Process fail
     if info.workingDirectory
     {
         directory16  = Utf16.toZeroTerminated(nativePath(info.workingDirectory).toString())
-        directoryPtr = directory16.buffer
+        directoryPtr = directory16.storage()
     }
 
     var environmentBlock: Array!{u16}
@@ -402,7 +457,7 @@ internal func startProcessNative(info: StartInfo)->Process fail
     if info.environment
     {
         environmentBlock = buildEnvironmentBlock(info.environment)
-        environmentPtr   = cast(LPVOID, (environmentBlock.toSlice()).buffer)
+        environmentPtr   = cast(LPVOID, environmentBlock.storage())
         creationFlags    |= CREATE_UNICODE_ENVIRONMENT
     }
 
@@ -436,36 +491,119 @@ internal func startProcessNative(info: StartInfo)->Process fail
 
     let commandLine16 = Utf16.toZeroTerminated(commandLine.toString())
     var information: PROCESS_INFORMATION
-    try CreateProcessW(null,
-                       commandLine16.buffer,
-                       null,
-                       null,
-                       anyRedirection ? TRUE : FALSE,
-                       creationFlags,
-                       environmentPtr,
-                       directoryPtr,
-                       ref startup,
-                       ref information)
+    #[Swag.Trusted("A zero ends the command line and the directory, two end the block, and the arrays stay whole during the call")]
+    {
+        try CreateProcessW(null,
+                           commandLine16.buffer,
+                           null,
+                           null,
+                           anyRedirection ? TRUE : FALSE,
+                           creationFlags,
+                           environmentPtr,
+                           directoryPtr,
+                           ref startup,
+                           ref information)
+    }
 
     result.adoptStarted(information.hProcess, information.dwProcessId)
 
-    defer CloseHandle(information.hThread)
+    defer WinApi.closeHandle(information.hThread)
     if placeBeforeStart
     {
         // A failed placement has no Process owner to return, so terminate the still-suspended
         // child instead of resuming it into an unobserved run.
         defer #fail
         {
-            discard catch TerminateProcess(cast(HANDLE, result.handle), 1)
-            discard catch WaitForSingleObject(cast(HANDLE, result.handle), INFINITE)
+            #[Swag.Trusted("The child is suspended, and its handle is open")]
+            {
+                discard catch TerminateProcess(cast(HANDLE, result.handle), 1)
+                discard catch WaitForSingleObject(cast(HANDLE, result.handle), INFINITE)
+            }
         }
 
         try result.placeStartedProcess(info)
-        let resumeCount = try ResumeThread(information.hThread)
-        if resumeCount == Swag.U32.Max
+        #[Swag.Trusted("The handle of the thread is open")]
         {
-            try failWinError(GetLastError())
+            if (try ResumeThread(information.hThread)) == Swag.U32.Max
+            {
+                try failWinError(GetLastError())
+            }
         }
+    }
+
+    return result
+}
+
+// Gives the count of bytes that a pipe has ready, and returns whether the call succeeds.
+private func countAvailable(handle: HANDLE, count: *DWORD)->bool
+{
+    #[Swag.Trusted("The system checks the handle and writes one number")]
+    {
+        return cast(bool, PeekNamedPipe(handle, null, 0, null, count, null))
+    }
+}
+
+// Reads at most the bytes of `destination` from a pipe, and returns whether the call succeeds.
+private func readPipe(handle: HANDLE, destination: [..] u8, count: *DWORD)->bool
+{
+    #[Swag.Trusted("The system checks the handle, and writes no more than the bytes of the slice")]
+    {
+        return cast(bool, ReadFile(handle, destination.buffer, cast(u32, destination.count), count, null))
+    }
+}
+
+// Writes the start of `bytes` to a pipe, and gives the count of bytes written.
+private func writePipe(handle: HANDLE, bytes: [..] const u8)->u32 fail
+{
+    var written: DWORD
+    #[Swag.Trusted("The system checks the handle, and reads no more than the bytes of the slice")]
+    {
+        try WriteFile(handle, bytes.buffer, cast(u32, bytes.count), ref written, null)
+    }
+
+    return written
+}
+
+// Reads one record of the accounting of a job, and returns whether the call succeeds.
+private func queryJob!{T}(job: HANDLE, kind: u32, result: *T)->bool
+{
+    #[Swag.Trusted("The system checks the handle, and writes no more than the size of the record")]
+    {
+        return cast(bool, QueryInformationJobObject(job, kind, cast(LPVOID, result), #sizeof(T), null))
+    }
+}
+
+// Returns what `pipe` can give at once, at most `limit` bytes, and closes a pipe that ends.
+internal func drainProcessPipe(pipe: *ProcessHandle, limit: u64)->String
+{
+    var result: #returntype
+    let handle = cast(HANDLE, deref pipe)
+    if not handle
+    {
+        return result
+    }
+
+    var available: DWORD
+    if not countAvailable(handle, ref available)
+    {
+        releaseHandle(pipe)
+        return result
+    }
+
+    // Snapshot the available byte count: a descendant writing forever cannot trap this call.
+    var remaining = Math.min(cast(u64, available), limit)
+    var buffer: [4096] u8
+    while remaining != 0
+    {
+        var read: DWORD
+        if not readPipe(handle, buffer[until Math.min(remaining, buffer.count)], ref read) or not read
+        {
+            releaseHandle(pipe)
+            return result
+        }
+
+        result.append(cast(string, buffer[until read]))
+        remaining -= read
     }
 
     return result
@@ -486,19 +624,25 @@ impl Process
     {
         if info.measureResources
         {
-            let job = CreateJobObjectW(null, null)
-            if not job
+            #[Swag.Trusted("The call takes a handle, which the system checks, and numbers")]
             {
-                try failWinError(GetLastError())
-            }
+                let job = CreateJobObjectW(null, null)
+                if not job
+                {
+                    try failWinError(GetLastError())
+                }
 
-            .jobHandle = cast(ProcessHandle, job)
-            try AssignProcessToJobObject(job, cast(HANDLE, .handle))
+                .jobHandle = cast(ProcessHandle, job)
+                try AssignProcessToJobObject(job, cast(HANDLE, .handle))
+            }
         }
 
         if info.affinityMask != 0
         {
-            try SetProcessAffinityMask(cast(HANDLE, .handle), info.affinityMask)
+            #[Swag.Trusted("The call takes a handle, which the system checks, and numbers")]
+            {
+                try SetProcessAffinityMask(cast(HANDLE, .handle), info.affinityMask)
+            }
         }
     }
 
@@ -525,7 +669,7 @@ impl Process
         }
 
         var accounting: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
-        if QueryInformationJobObject(cast(HANDLE, .jobHandle), JobObjectBasicAccountingInformation, cast(LPVOID, ref accounting), #sizeof(accounting), null)
+        if queryJob(cast(HANDLE, .jobHandle), JobObjectBasicAccountingInformation, ref accounting)
         {
             // A job reports its times in 100-nanosecond units.
             result.userTime     = Time.Duration.fromSeconds(cast(f64, accounting.TotalUserTime) / 10_000_000.0)
@@ -534,7 +678,7 @@ impl Process
         }
 
         var limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-        if QueryInformationJobObject(cast(HANDLE, .jobHandle), JobObjectExtendedLimitInformation, cast(LPVOID, ref limits), #sizeof(limits), null)
+        if queryJob(cast(HANDLE, .jobHandle), JobObjectExtendedLimitInformation, ref limits)
         {
             result.peakMemory        = limits.PeakJobMemoryUsed
             result.peakProcessMemory = limits.PeakProcessMemoryUsed
@@ -547,47 +691,23 @@ impl Process
     internal mtd collectExitCode() fail
     {
         var code: DWORD
-        try GetExitCodeProcess(cast(HANDLE, .handle), ref code)
+        #[Swag.Trusted("The system checks the handle and writes one number")]
+        {
+            try GetExitCodeProcess(cast(HANDLE, .handle), ref code)
+        }
+
         .status = cast #bit (s32, code)
         .exited = true
     }
 
-    internal mtd drainPipeNative(pipe: *ProcessHandle, text: *String, limit: u64)
-        where ends text
-    {
-        let handle = cast(HANDLE, deref pipe)
-        if not handle
-        {
-            return
-        }
-
-        var available: DWORD
-        if not PeekNamedPipe(handle, null, 0, null, ref available, null)
-        {
-            releaseHandle(pipe)
-            return
-        }
-
-        // Snapshot the available byte count: a descendant writing forever cannot trap this call.
-        var remaining = Math.min(cast(u64, available), limit)
-        var buffer: [4096] u8
-        while remaining != 0
-        {
-            var read: DWORD
-            if not ReadFile(handle, ref buffer[0], cast(u32, Math.min(remaining, buffer.count)), ref read, null) or not read
-            {
-                releaseHandle(pipe)
-                return
-            }
-
-            text.append(cast(string, buffer[until read]))
-            remaining -= read
-        }
-    }
-
     internal mtd pollExitNative(milliseconds: u32) fail
     {
-        let status = try WaitForSingleObject(cast(HANDLE, .handle), milliseconds)
+        var status: DWORD
+        #[Swag.Trusted("The call takes a handle, which the system checks, and numbers")]
+        {
+            status = try WaitForSingleObject(cast(HANDLE, .handle), milliseconds)
+        }
+
         if status == WAIT_OBJECT_0
         {
             try .collectExitCode()
@@ -614,7 +734,10 @@ impl Process
             return
         }
 
-        try TerminateProcess(cast(HANDLE, .handle), cast #bit (u32, exitCode))
+        #[Swag.Trusted("The call takes a handle, which the system checks, and numbers")]
+        {
+            try TerminateProcess(cast(HANDLE, .handle), cast #bit (u32, exitCode))
+        }
     }
 
     // Writes `data` to the standard input of the process.
@@ -633,8 +756,8 @@ impl Process
         var offset = 0_u64
         while offset < data.count
         {
-            var written: DWORD
-            try WriteFile(handle, data.buffer + offset, cast(u32, Math.min(data.count - offset, cast(u64, Swag.U32.Max))), ref written, null)
+            let size    = Math.min(data.count - offset, cast(u64, Swag.U32.Max))
+            let written = try writePipe(handle, data[offset until offset + size])
             if not written
             {
                 try failWinError(ERROR_NO_DATA)
@@ -650,18 +773,30 @@ impl Process
     }
 
     // Returns the current operating-system process identifier.
-    func currentProcessId()->u64 => GetCurrentProcessId()
+    func currentProcessId()->u64
+        where never locks
+    {
+        #[Swag.Trusted("The call takes nothing and gives a number")]
+        {
+            return GetCurrentProcessId()
+        }
+    }
 
     // Returns the absolute path of the executable image for the current process.
     //
     // Fails when Windows cannot resolve the image path or the path exceeds the platform limit.
     func currentExecutablePath()->String fail
+        where never locks
     {
         var buffer: [32768] u16
-        let count = GetModuleFileNameW(null, buffer.buffer, cast(u32, buffer.count))
-        if not count
+        var count:  u32
+        #[Swag.Trusted("The system writes no more than the units of the buffer")]
         {
-            try failWinError(GetLastError())
+            count = GetModuleFileNameW(null, buffer.buffer, cast(u32, buffer.count))
+            if not count
+            {
+                try failWinError(GetLastError())
+            }
         }
 
         if count >= buffer.count
@@ -673,7 +808,14 @@ impl Process
     }
 
     // Returns the current operating-system thread identifier.
-    func currentThreadId()->u64 => GetCurrentThreadId()
+    func currentThreadId()->u64
+        where never locks
+    {
+        #[Swag.Trusted("The call takes nothing and gives a number")]
+        {
+            return GetCurrentThreadId()
+        }
+    }
 
     // Copies the diagnostic name of a thread in the current process, or returns an empty string
     // if the thread is gone, unnamed, or the host does not expose a name.
@@ -684,34 +826,37 @@ impl Process
             return {}
         }
 
-        let module  = GetModuleHandleA(("kernelbase.dll").buffer)
-        let address = module ? GetProcAddress(module, ("GetThreadDescription").buffer) : null
-        if not address
+        #[Swag.Trusted("The names end with a zero, the address is the one of this function, and its text ends with a zero and stays whole until this gives it back")]
         {
-            return {}
-        }
+            let module  = GetModuleHandleA(("kernelbase.dll").buffer)
+            let address = module ? GetProcAddress(module, ("GetThreadDescription").buffer) : null
+            if not address
+            {
+                return {}
+            }
 
-        let thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, cast(u32, threadId))
-        if not thread
-        {
-            return {}
-        }
+            let thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, cast(u32, threadId))
+            if not thread
+            {
+                return {}
+            }
 
-        defer discard CloseHandle(thread)
-        if GetProcessIdOfThread(thread) != GetCurrentProcessId()
-        {
-            return {}
-        }
+            defer discard CloseHandle(thread)
+            if GetProcessIdOfThread(thread) != GetCurrentProcessId()
+            {
+                return {}
+            }
 
-        let getDescription = cast(func(HANDLE, *LPWSTR)->s32, address)
-        var buffer: LPWSTR
-        if getDescription(thread, ref buffer) < 0 or not buffer
-        {
-            return {}
-        }
+            let getDescription = cast(func(HANDLE, *LPWSTR)->s32, address)
+            var buffer: LPWSTR
+            if getDescription(thread, ref buffer) < 0 or not buffer
+            {
+                return {}
+            }
 
-        defer discard LocalFree(cast(HLOCAL, buffer))
-        return Utf8.fromUtf16(Swag.makeSlice(buffer, Utf16.lengthZeroTerminated(buffer)))
+            defer discard LocalFree(cast(HLOCAL, buffer))
+            return Utf8.fromUtf16(Swag.makeSlice(buffer, Utf16.lengthZeroTerminated(buffer)))
+        }
     }
 }
 

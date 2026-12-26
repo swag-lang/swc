@@ -92,6 +92,52 @@ private impl LongTermReference
     mtd const names(frame: *const Frame)->bool => (cast #bit(u32, frame.poc) & .mask) == (cast #bit(u32, .poc) & .mask)
 }
 
+// The tables that a whole picture shares, held by the decoder that owns the picture.
+struct PictureTables
+{
+    ctbRsToTs:     Array!{u32}
+    ctbTsToRs:     Array!{u32}
+    tileId:        Array!{u16}
+    ctbSliceAddr:  Array!{u32}
+    ctbSliceIndex: Array!{u32}
+    sliceParams:   Array!{SliceDeblock}
+
+    // Per-block state of the picture being decoded.
+    predMode:   Array!{u8}
+    intraModeY: Array!{u8}
+    ctDepth:    Array!{u8}
+    skipFlag:   Array!{u8}
+    qpY:        Array!{s8}
+    cbfLuma:    Array!{u8}
+    motion:     Array!{PuMotion}
+    edgeFlags:  Array!{u8}     // Bit 0 a transform edge, bit 1 a prediction edge.
+
+    sao: Array!{SaoParameters}
+}
+
+// Views of the tables of a picture, which each decoder of its rows reads and fills.
+struct PictureViews
+{
+    ctbRsToTs:     [..] u32 = []
+    ctbTsToRs:     [..] u32 = []
+    tileId:        [..] u16 = []
+    ctbSliceAddr:  [..] u32 = []
+    ctbSliceIndex: [..] u32 = []
+    sliceParams:   [..] SliceDeblock = []
+
+    // Per-block state of the picture being decoded.
+    predMode:   [..] u8       = []
+    intraModeY: [..] u8       = []
+    ctDepth:    [..] u8       = []
+    skipFlag:   [..] u8       = []
+    qpY:        [..] s8       = []
+    cbfLuma:    [..] u8       = []
+    motion:     [..] PuMotion = []
+    edgeFlags:  [..] u8       = []     // Bit 0 a transform edge, bit 1 a prediction edge.
+
+    sao: [..] SaoParameters = []
+}
+
 // Decodes one H.265 stream, one access unit at a time.
 //
 // The decoder owns its parameter sets and its decoded picture buffer; a caller hands it the
@@ -163,26 +209,13 @@ struct Decoder
     raslSuppressed: bool     // The random access point in force drops its skipped leading pictures.
 
     // Picture geometry, recomputed when a sequence or picture parameter set is activated.
-    gridWidth:     u32
-    gridHeight:    u32
-    ctbRsToTs:     Array!{u32}
-    ctbTsToRs:     Array!{u32}
-    tileId:        Array!{u16}
-    ctbSliceAddr:  Array!{u32}
-    ctbSliceIndex: Array!{u32}
-    sliceParams:   Array!{SliceDeblock}
+    gridWidth:  u32
+    gridHeight: u32
 
-    // Per-block state of the picture being decoded.
-    predMode:   Array!{u8}
-    intraModeY: Array!{u8}
-    ctDepth:    Array!{u8}
-    skipFlag:   Array!{u8}
-    qpY:        Array!{s8}
-    cbfLuma:    Array!{u8}
-    motion:     Array!{PuMotion}
-    edgeFlags:  Array!{u8}     // Bit 0 a transform edge, bit 1 a prediction edge.
-    // Sample adaptive offset parameters, and what the filter keeps while it works in place.
-    sao:      Array!{SaoParameters}
+    tables:      PictureTables     // What this decoder gave room to, as the owner of a picture.
+    using views: PictureViews      // The tables of the open picture: its own, or the ones of the owner of the picture for a row decoder.
+
+    // What the sample adaptive offset filter keeps while it works in place.
     saoUsed:  bool
     saoLines: Array!{u16}        // Deblocked lines of each component.
     saoRuns:  Array!{SaoRun}     // Blocks of the row being filtered, for each half of the picture.
@@ -444,6 +477,13 @@ impl Decoder
         }
     }
 
+    // Gives `count` elements to a table and returns a view of them.
+    func sized!{T}(table: *Array!{T}, count: u64)->[..] T
+    {
+        table.resize(count)
+        return table.toSlice()
+    }
+
     // Rebuilds the scan and availability tables of a newly activated picture parameter set.
     mtd activate(sps: *const Sps, pps: *const Pps) fail
     {
@@ -460,21 +500,21 @@ impl Decoder
         .gridWidth  = sps.widthInCtbs * blocksPerCtb
         .gridHeight = sps.heightInCtbs * blocksPerCtb
 
-        .ctbRsToTs.resize(cast(u64, ctbSize))
-        .ctbTsToRs.resize(cast(u64, ctbSize))
-        .tileId.resize(cast(u64, ctbSize))
-        .ctbSliceAddr.resize(cast(u64, ctbSize))
+        .ctbRsToTs    = sized(ref .tables.ctbRsToTs, cast(u64, ctbSize))
+        .ctbTsToRs    = sized(ref .tables.ctbTsToRs, cast(u64, ctbSize))
+        .tileId       = sized(ref .tables.tileId, cast(u64, ctbSize))
+        .ctbSliceAddr = sized(ref .tables.ctbSliceAddr, cast(u64, ctbSize))
         try .buildTileScan(sps, pps)
 
         let blocks = cast(u64, .gridWidth) * cast(u64, .gridHeight)
-        .predMode.resize(blocks)
-        .intraModeY.resize(blocks)
-        .ctDepth.resize(blocks)
-        .skipFlag.resize(blocks)
-        .qpY.resize(blocks)
-        .cbfLuma.resize(blocks)
-        .motion.resize(blocks)
-        .edgeFlags.resize(blocks)
+        .predMode   = sized(ref .tables.predMode, blocks)
+        .intraModeY = sized(ref .tables.intraModeY, blocks)
+        .ctDepth    = sized(ref .tables.ctDepth, blocks)
+        .skipFlag   = sized(ref .tables.skipFlag, blocks)
+        .qpY        = sized(ref .tables.qpY, blocks)
+        .cbfLuma    = sized(ref .tables.cbfLuma, blocks)
+        .motion     = sized(ref .tables.motion, blocks)
+        .edgeFlags  = sized(ref .tables.edgeFlags, blocks)
     }
 
     // Builds the raster-to-tile scan conversion of clause 6.5.1.

@@ -962,8 +962,8 @@ impl WorksheetChart
         }
 
         let storage = .cachedText.reserveInPlace(value.count)
-        Memory.copy(storage, value.buffer, value.count)
-        return Swag.makeString(storage, value.count)
+        Slice.copy(storage, value)
+        return cast(string, storage)
     }
 
     private mtd retainCellLabel(value: string, linked: bool)->string

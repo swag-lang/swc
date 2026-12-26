@@ -2,6 +2,19 @@
 
 using Core, Core.Math
 
+// Keeps the tone curve and grain controls within the output pass's 128-byte push block.
+func packToneAndGrain(mapper: ToneMapper, strength: f32 = 0, frame: u64 = 0)->u32
+{
+    let curve = cast(u8, mapper)
+    if not Math.isFinite(strength) or strength <= 0
+    {
+        return curve
+    }
+
+    let amount = cast(u8, Math.round(Math.min(strength, 1) * 255))
+    return Math.make32(cast(u16, frame & 0xFFFF), Math.make16(amount, curve))
+}
+
 // Packs the vignette coefficient, the corner displacement and the display dither mode in one word.
 func displayEffects(format: TextureFormat, vignetteStops: f32, chromaticAberration: f32 = 0)->u32
 {

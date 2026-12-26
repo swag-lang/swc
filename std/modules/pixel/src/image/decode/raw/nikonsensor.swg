@@ -2,6 +2,7 @@
 //! Supported: Nikon packed, classic Huffman and High Efficiency NEF, and word-packed COOLPIX P1000 and P7100 NRW.
 //! Role: Unpacks the stored sensor samples and their CFA layout.
 
+#global #[Swag.StrictSafety]
 #global namespace Raw
 
 using Swag, Core, Core.Errors
@@ -81,7 +82,7 @@ internal func readNikonMakerNote(reader: *Reader, root: *const Directory)->Reade
 
     const Signature: [7] u8 = ['N', 'i', 'k', 'o', 'n', 0, 2]
     let field = try reader.entryData(entry, 1)
-    if field.count < Signature.count or Memory.compare(reader.bytes.buffer + field.offset, Signature.buffer, Signature.count)
+    if field.count < Signature.count or not Slice.equals(reader.bytes[field.offset until field.offset + Signature.count], Signature)
     {
         return Reader{bytes: []}
     }
@@ -228,7 +229,7 @@ private func unpackNikonBlock!{Mode: NikonPacking}(bytes: Math.Simd.U8x16)->Math
     }
 }
 
-private func unpackNikonStrip!{Mode: NikonPacking}(result: [*] u16, strip: *const NikonStrip, width: u64) fail
+private func unpackNikonStrip!{Mode: NikonPacking}(result: [..] u16, strip: *const NikonStrip, width: u64) fail
 {
     using Math.Simd
 
@@ -240,13 +241,13 @@ private func unpackNikonStrip!{Mode: NikonPacking}(result: [*] u16, strip: *cons
             fail NikonDecodeCancelledError{"Nikon sensor decoding was cancelled"}
         }
 
-        let row    = strip.input.buffer + y * strip.rowSize
-        let target = result + y * width
-        var source = row
-        var x: u64
+        let row    = strip.input[y * strip.rowSize to]
+        let target = result[y * width until (y + 1) * width]
+        var source: u64
+        var x:      u64
         while width - x >= 16
         {
-            store(target + x, unpackNikonBlock!{Mode}(load(source)))
+            Slice.storeAt(target, x, unpackNikonBlock!{Mode}(Slice.loadAt!{U8x16}(row, source)))
             source += GroupBytes
             x      += 8
         }
@@ -254,15 +255,15 @@ private func unpackNikonStrip!{Mode: NikonPacking}(result: [*] u16, strip: *cons
         // The last group occupies twelve or fourteen bytes without any guaranteed padding.
         if width - x >= 8
         {
-            let head = cast([*] const u64, source)[0]
-            var tail = cast(u64, cast([*] const u32, source + 8)[0])
+            let head = Slice.loadAt!{u64}(row, source)
+            var tail = cast(u64, Slice.loadAt!{u32}(row, source + 8))
             #static if Mode == NikonPacking.Little14
             {
-                tail |= cast(u64, cast([*] const u16, source + 12)[0]) << 32
+                tail |= cast(u64, Slice.loadAt!{u16}(row, source + 12)) << 32
             }
 
             let bytes = cast #bit(U8x16, cast(U64x2, [head, tail]))
-            store(target + x, unpackNikonBlock!{Mode}(bytes))
+            Slice.storeAt(target, x, unpackNikonBlock!{Mode}(bytes))
             x += 8
         }
 
@@ -274,7 +275,7 @@ private func unpackNikonStrip!{Mode: NikonPacking}(result: [*] u16, strip: *cons
             {
                 let start = at * Bits
                 let shift = start & 7
-                let src   = row + (start >> 3)
+                let src   = row[start >> 3 to]
                 var value = cast(u32, src[0]) | cast(u32, src[1]) << 8
                 if shift + Bits > 16
                 {
@@ -411,7 +412,7 @@ internal func decodeNikonSensor(bytes: [..] const u8, options: DecodeOptions)->N
         if options.decodePixels
         {
             result.samples.reserve(count)
-            result.samples.count = count
+            result.samples.resizeUninitialized(count)
             if he
             {
                 try decodeNikonHe(result.samples.toSlice(), source, width, height)
@@ -456,9 +457,7 @@ internal func decodeNikonSensor(bytes: [..] const u8, options: DecodeOptions)->N
 
     if options.decodePixels
     {
-        result.samples.reserve(count)
-        result.samples.count = count
-        var target = result.samples.storage()
+        var target = result.samples.emplaceSlice(count)
         for strip in strips
         {
             switch packing
@@ -468,7 +467,7 @@ internal func decodeNikonSensor(bytes: [..] const u8, options: DecodeOptions)->N
             case .Little14: try unpackNikonStrip!{NikonPacking.Little14}(target, strip, width)
             }
 
-            target += cast(u64, strip.rows) * width
+            target = target[cast(u64, strip.rows) * width to]
         }
     }
 

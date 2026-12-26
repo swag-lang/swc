@@ -15,7 +15,7 @@ private func splitHeightClass(bitmap: [..] const u8, width, height: u32, symbols
         for row in height
         {
             let from = (cast(u64, row) * stride) + x / 8
-            let dest = symbol.samples.storage() + row * bytes
+            let dest = symbol.samples.toSlice()[row * bytes until (row + 1) * bytes]
             for column in bytes
             {
                 let left  = bitmap[from + column]
@@ -260,7 +260,7 @@ public func decodeHuffmanTextRegion(segment: [..] const u8, width, height: u32, 
     result.resize(stride * height)
     if flags & 0x0200
     {
-        Memory.set(result.storage(), 0xFF, result.count)
+        Slice.fill(result.toSlice(), 0xFF)
     }
 
     if not count
@@ -315,7 +315,7 @@ public func decodeHuffmanTextRegion(segment: [..] const u8, width, height: u32, 
             remaining -= area
             let anchorY = strip * stripSize + row
             let top     = bottomLeft ? anchorY - cast(s64, symbol.height) + 1 : anchorY
-            stampSymbol(result.storage(), stride, width, height, symbol, x, top, op)
+            stampSymbol(result.toSlice(), stride, width, height, symbol, x, top, op)
             instances += 1
             let delta = try columns.read(ref bits)
             if delta == OutOfBand

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Graphics Interchange Format (GIF87a/GIF89a) decoder component.
 //! Supported: Global/local palettes, transparency, interlacing, disposal, timing, loops, and sequential animation frames.
 //! Not supported: Unknown extension labels and malformed or truncated sub-block streams.
@@ -16,53 +18,18 @@ impl Decoder
 {
     mtd seek(len: u64) fail
     {
-        if len > .streamLen
-        {
-            fail InvalidFormatError{"read error"}
-        }
-
-        .stream    += len
-        .streamLen -= len
-    }
-
-    mtd read(dest: *u8, len: u64) fail
-    {
-        if len > .streamLen
-        {
-            fail InvalidFormatError{"read error"}
-        }
-
-        Memory.copy(dest, .safeStream(), len)
-        .stream    += len
-        .streamLen -= len
+        discard try .takeBytes(len)
     }
 
     #[Swag.Inline]
     mtd readU8()->u8 fail
     {
-        if .streamLen < 1
-        {
-            fail InvalidFormatError{"read error"}
-        }
-
-        let res = .safeStream()[0]
-        .stream    += 1
-        .streamLen -= 1
-        return res
+        return (try .takeBytes(1))[0]
     }
 
     mtd readU16()->u16 fail
     {
-        if .streamLen < 2
-        {
-            fail InvalidFormatError{"read error"}
-        }
-
-        let stream = .safeStream()
-        let res    = cast(u16, (stream[0] + (cast(u16, stream[1]) << 8)))
-        .stream    += 2
-        .streamLen -= 2
-        return res
+        return Math.readLittleEndian!{u16}(try .takeBytes(2), 0)
     }
 
     mtd discardSubBlocks() fail
@@ -128,19 +95,16 @@ impl Decoder
     #[Swag.Propagate]
     mtd readApplicationExt() fail
     {
-        var appId:       [8] u8
-        var appAuthCode: [3] u8
-
         // Discard block size (always 0x0B)
         .seek(1)
 
         // Application Identifier
-        .read(appId, 8)
+        let appId = .takeBytes(8)
 
         // Application Authentication Code
-        .read(appAuthCode, 3)
+        .seek(3)
 
-        if not Memory.compare(appId, ("NETSCAPE").buffer, appId.count)
+        if Slice.equals(appId, "NETSCAPE")
         {
             // Discard block size (0x03) and constant byte (0x01).
             .seek(2)

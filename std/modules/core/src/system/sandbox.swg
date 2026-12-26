@@ -1,5 +1,6 @@
 #global public
 #global namespace Env
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 
@@ -25,11 +26,10 @@ test whose reference data lives with its source. See [[Core.Env.grantCorpus]].
 > A refused operation fails; it is never a silent no-op. Isolation that quietly does nothing
 > produces the same wrong-but-green result the sandbox exists to prevent.
 */
-private var g_SandboxRoot: String
-private var g_CorpusRoot:  String
-private var g_Sandboxed:   bool
-private var g_DefaultRoot: bool
-private var g_DeniedCount: u64
+private var g_SandboxRoot: Swag.Once!{String}         // Never changes once armed.
+private var g_CorpusRoot:  Swag.Once!{String}         // Never changes once granted.
+private var g_DefaultRoot: Swag.AtomicValue!{u32}     // Not zero when this process picked its root.
+private var g_DeniedCount: Swag.AtomicValue!{u64}
 
 // Run argument the compiler passes to a generated executable to isolate it. Either on its
 // own, letting the process pick a private root, or followed by '=' and an explicit one.
@@ -53,6 +53,7 @@ private const MaxDefaultRootNames = 4_u32
 internal func currentProcessId()->u32 => cast(u32, Process.currentProcessId())
 
 internal func findRunArgumentIn(arguments: [..] const string, name: string)->{ found: bool, value: String }
+    where never locks
 {
     var result: #returntype
     for arg in arguments
@@ -154,12 +155,12 @@ private func armSandbox()
         let isDefault = root.isEmpty()
         if isDefault
         {
-            if g_Sandboxed
+            if isSandboxed()
             {
                 // A second arming pass adopts whatever the first pass picked: the default name
                 // may have fallen back to a sibling, and recomputing it here would read as a
                 // change of root.
-                root = g_SandboxRoot
+                root = sandboxRoot()
             }
             else
             {
@@ -179,16 +180,16 @@ private func armSandbox()
             // before the run dies, so it names both roots: that is what tells an unusable
             // request apart from a second arming that disagrees with the first.
             Swag.print("[swag.sandbox] cannot arm the sandbox at '", root.toString(), "'")
-            if g_Sandboxed
+            if isSandboxed()
             {
-                Swag.print(", already armed at '", g_SandboxRoot.toString(), "'")
+                Swag.print(", already armed at '", sandboxRoot(), "'")
             }
 
             Swag.print("\n")
             abortUnsandboxed()
         }
 
-        g_DefaultRoot = isDefault
+        g_DefaultRoot.store(isDefault ? 1 : 0)
     }
 
     let corpus = findRunArgument(CorpusArg)
@@ -220,9 +221,9 @@ private func armSandbox()
     shutdownProcessesNative()
     #static if not #hastag("Swag.NoSandboxArgument")
     {
-        if g_Sandboxed and g_DefaultRoot and not (Swag.runtimeFlags() & .FromCompiler)
+        if isSandboxed() and g_DefaultRoot.load() and not (Swag.runtimeFlags() & .FromCompiler)
         {
-            discard catch Directory.delete(g_SandboxRoot.toString(), recurse: true)
+            discard catch Directory.delete(sandboxRoot(), recurse: true)
         }
     }
 }
@@ -254,23 +255,19 @@ func enterSandbox(root: string) fail
         fail BadParameterError{"a sandbox needs a root directory"}
     }
 
-    var normalized = absolutePath(root)
-
-    if g_Sandboxed
-    {
-        if normalized == g_SandboxRoot
-        {
-            return
-        }
-
-        fail BadParameterError{"the sandbox root cannot change once armed"}
-    }
+    let normalized = absolutePath(root)
 
     // A sandbox root normally sits two or more levels below the temporary directory.
-    try Directory.create(normalized, recurse: true)
+    if not isSandboxed()
+    {
+        try Directory.create(normalized, recurse: true)
+    }
 
-    g_SandboxRoot = #nodrop #move normalized
-    g_Sandboxed   = true
+    let armed = g_SandboxRoot.get(func|root = normalized.toString()|()->String => String.from(root))
+    if armed.toString() != normalized
+    {
+        fail BadParameterError{"the sandbox root cannot change once armed"}
+    }
 }
 
 // Grants `root` as the corpus: the one directory outside the sandbox a run may still write.
@@ -290,30 +287,25 @@ func grantCorpus(root: string) fail
         fail BadParameterError{"a corpus needs a root directory"}
     }
 
-    var normalized = absolutePath(root)
-
-    if not g_CorpusRoot.isEmpty()
-    {
-        if normalized == g_CorpusRoot
-        {
-            return
-        }
-
-        fail BadParameterError{"the corpus root cannot change once granted"}
-    }
+    let normalized = absolutePath(root)
 
     // Never created, unlike the sandbox root: a corpus is an existing source tree, and a missing
     // one means the launcher named the wrong place rather than a place still to make.
-    if not Directory.exists(normalized)
+    if not g_CorpusRoot.tryGet() and not Directory.exists(normalized)
     {
         fail FileNotFoundError{"the corpus root does not exist", fileName: Errors.mkString(normalized.toString())}
     }
 
-    g_CorpusRoot = #nodrop #move normalized
+    let granted = g_CorpusRoot.get(func|root = normalized.toString()|()->String => String.from(root))
+    if granted.toString() != normalized
+    {
+        fail BadParameterError{"the corpus root cannot change once granted"}
+    }
 }
 
 // Reports whether the process is isolated from real machine state.
-func isSandboxed()->bool => g_Sandboxed
+func isSandboxed()->bool
+    where never locks => g_SandboxRoot.tryGet() != null
 
 // Reports whether the process is a smoke run: the real program, bounded by its launcher.
 //
@@ -341,16 +333,28 @@ func smokeFrames()->u32
 }
 
 // Returns the sandbox root, or an empty string when the process is not sandboxed.
-func sandboxRoot()->string => g_SandboxRoot.toString()
+func sandboxRoot()->string
+    where result from g_SandboxRoot
+    where never locks
+{
+    let root = g_SandboxRoot.tryGet()
+    return root ? root.toString() : ""
+}
 
 // Returns the corpus root, or an empty string when the run was granted none.
-func corpusRoot()->string => g_CorpusRoot.toString()
+func corpusRoot()->string
+    where result from g_CorpusRoot
+    where never locks
+{
+    let root = g_CorpusRoot.tryGet()
+    return root ? root.toString() : ""
+}
 
 // Returns how many system mutations have been refused so far.
 //
 // A smoke run reports this: an application that still reaches for the registry or the shell
 // on startup is not yet isolated, even though nothing failed.
-func deniedSystemMutations()->u64 => g_DeniedCount
+func deniedSystemMutations()->u64 => g_DeniedCount.load()
 
 // Reports whether `mutation` must be refused, recording it when so.
 //
@@ -360,12 +364,12 @@ func deniedSystemMutations()->u64 => g_DeniedCount
 internal func denySystemMutation(mutation: SystemMutation)->bool
 {
     discard mutation
-    if not g_Sandboxed
+    if not isSandboxed()
     {
         return false
     }
 
-    g_DeniedCount += 1
+    discard g_DeniedCount.add(1)
     return true
 }
 
@@ -375,6 +379,7 @@ internal func denySystemMutation(mutation: SystemMutation)->bool
 // case and treats backslashes as ordinary filename bytes. An invalid or unresolvable path
 // contains nothing. Linux resolves existing symbolic links before comparing containment.
 func isInsideDirectory(root: string, path: string)->bool
+    where never locks
 {
     if root.count == 0 or not Path.isValidPathName(root) or not Path.isValidPathName(path)
     {
@@ -412,10 +417,12 @@ func isInsideDirectory(root: string, path: string)->bool
 }
 
 // Reports whether `path` is inside the sandbox, which is always true when no sandbox is armed.
-func isInsideSandbox(path: string)->bool => not g_Sandboxed or isInsideDirectory(g_SandboxRoot.toString(), path)
+func isInsideSandbox(path: string)->bool
+    where never locks => not isSandboxed() or isInsideDirectory(sandboxRoot(), path)
 
 // Reports whether `path` is inside the granted corpus, which is always false when none was granted.
-func isInsideCorpus(path: string)->bool => isInsideDirectory(g_CorpusRoot.toString(), path)
+func isInsideCorpus(path: string)->bool
+    where never locks => isInsideDirectory(corpusRoot(), path)
 
 // Returns the sandbox stand-in for a well-known system directory, creating it on demand.
 //
@@ -425,7 +432,7 @@ internal func sandboxSpecialDirectory(what: SpecialDirectory)->String
 {
     var kind   = what
     let name   = Reflection.enumName(SpecialDirectory, ref kind, fullyQualified: false)
-    var result = Path.combine(g_SandboxRoot.toString(), name.toString())
+    var result = Path.combine(sandboxRoot(), name.toString())
 
     Path.normalize(ref result)
     if not Directory.exists(result)
@@ -442,8 +449,9 @@ internal func sandboxSpecialDirectory(what: SpecialDirectory)->String
 // something calls this first. Outside a sandbox it is a single boolean test. Operations that
 // remove the final directory entry itself pass followFinalEntry=false; every parent is still checked.
 internal func guardWrite(path: string, followFinalEntry = true) fail
+    where locks Core
 {
-    if not g_Sandboxed
+    if not isSandboxed()
     {
         return
     }
@@ -483,6 +491,7 @@ internal func guardWrite(path: string, followFinalEntry = true) fail
 
 // Reports whether an existing component of `path` is a reparse point.
 internal func containsReparsePoint(path: string)->bool fail
+    where never locks
 {
     let full         = try Path.absolute(path)
     let fullPath     = full.toString()

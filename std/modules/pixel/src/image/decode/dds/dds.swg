@@ -413,7 +413,7 @@ func decodeMasked(image: *Image, buffer: [..] const u8, offset, pitch: u64, bits
 
         if rgb565
         {
-            PackedPixel.decodeRgb565ToRgbaRow(source, target, width)
+            PackedPixel.decodeRgb565ToRgbaRow(Swag.makeSlice(source, cast(u64, width) * 2), Swag.makeSlice(target, cast(u64, width) * 4), width)
             continue
         }
 

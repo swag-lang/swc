@@ -58,6 +58,22 @@ internal func isRecordValue(type: maybe typeinfo)->bool
     }
 }
 
+// Returns the slice of one element that shows `value`.
+//
+// ```swag
+// try Ico.save("favicon.ico", Slice.ofValue(ref image))
+// ```
+#[Swag.Inline]
+func ofValue!{T}(value: *const T)->[..] const T
+    where result from value
+    where never writes
+{
+    #[Swag.Trusted("A pointer shows one value")]
+    {
+        return Swag.makeSlice(value, 1)
+    }
+}
+
 // Returns the bytes of the numbers of `values`, in the byte order of the target.
 //
 // `T` is a number, a vector or an array of them.

@@ -4,7 +4,7 @@
 PRISM_PUSH_CONSTANTS
 {
     vec4  background;     // Display color shown where nothing was drawn.
-    ivec4 options;        // Tone mapper in X: 0 PBR Neutral, 1 ACES, 2 clamp, 3 AgX, 4 AgX Punchy; bloom levels in Y.
+    ivec4 options;        // Tone mapper, grain strength and frame phase packed in X; bloom levels in Y; local grid in ZW.
     uvec4 resources;      // Bloom chain, first bloom texel, exposure state and local map entries.
     vec4  post;           // Bloom intensity, width and height of level zero, saturation minus one.
     uint contrast;
@@ -183,6 +183,7 @@ vec3 filmResponse(vec3 rgb, float slope, float toe, float shoulder)
 
 vec3 toneMap(vec3 color)
 {
+    int mapper = options.x & 255;
     if (resources.z != 0u)
     {
         vec2 r = unpackHalf2x16(grade[0]);
@@ -205,26 +206,23 @@ vec3 toneMap(vec3 color)
         if (post.w != 0.0)
             color = max(vec3(0.0), color + post.w * (color - dot(color, vec3(0.2126, 0.7152, 0.0722))));
         vec2 film = unpackHalf2x16(grade[6]);
-        if (options.x == 0 && film.x > 0.0)
+        if (mapper == 0 && film.x > 0.0)
             return filmResponse(color, film.x, film.y, unpackHalf2x16(grade[7]).x);
     }
-    if (options.x == 1)
+    if (mapper == 1)
         return toneMapAces(color);
-    if (options.x == 2)
+    if (mapper == 2)
         return color;
-    if (options.x >= 3)
-        return toneMapAgx(color, options.x == 4);
+    if (mapper >= 3)
+        return toneMapAgx(color, mapper == 4);
     return toneMapPbrNeutral(color);
 }
 
-// A triangular noise from -1 to 1, fixed on the screen. A display of 8 or 10 bits rounds a smooth gradient,
-// a sky or a wall in soft light, into bands of one step, and the edge of a band crawls as its
-// value drifts by a fraction of a step from frame to frame. Adding a step of this noise before
-// the rounding spreads it into a fine grain the eye averages; a pattern fixed on the screen does
-// not flicker.
-float displayDither(uvec2 p)
+// Triangular noise from -1 to 1. The fixed phase spreads display quantization without flicker,
+// and the grain uses a separate phase for each frame.
+float triangularNoise(uvec2 p, uint phase)
 {
-    uint h = p.x * 1597334677u ^ p.y * 3812015801u;
+    uint h = p.x * 1597334677u ^ p.y * 3812015801u ^ phase * 1013904223u;
     h = h * 747796405u + 2891336453u;
     h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
     h ^= h >> 22u;
@@ -310,8 +308,19 @@ void main()
 
     // Edges blend with the background in display space, as the background is a display color.
     vec3 display = encodeSrgb(clamp(toneMap(color * scale * localScale * transmission), 0.0, 1.0));
+    uvec2 pixel = uvec2(gl_FragCoord.xy);
+    uint grainAmount = (uint(options.x) >> 8u) & 255u;
+    if (grainAmount != 0u)
+    {
+        // Keep the grain strongest in the midtones and fade it to zero at black and white.
+        float luma = dot(display, vec3(0.2126, 0.7152, 0.0722));
+        float amplitude = luma * (1.0 - luma) * (float(grainAmount) * (0.32 / 255.0));
+        uint phase = (uint(options.x) >> 16u) + 65536u;
+        display = clamp(display + triangularNoise(pixel, phase) * amplitude, 0.0, 1.0);
+    }
+
     uint ditherMode = effects & 3u;
     float dither = ditherMode == 1u ? 1.0 / 255.0 : (ditherMode == 2u ? 1.0 / 1023.0 : 0.0);
-    vec3 shown = mix(behind, display, covered) + displayDither(uvec2(gl_FragCoord.xy)) * dither;
+    vec3 shown = mix(behind, display, covered) + triangularNoise(pixel, 0u) * dither;
     fragment = vec4(clamp(shown, 0.0, 1.0), mix(background.a, 1.0, covered));
 }

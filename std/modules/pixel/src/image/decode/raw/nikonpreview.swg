@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Role: Develops Nikon Bayer or small RAW previews when no rendered preview is stored.
 //! Supported: Nikon Z6III HE/HE★ SDR, Nikon D6 packed, Nikon Z6 Huffman, Nikon D3/D3S/D4 Huffman, COOLPIX P1000 NRW, and Nikon D4S sRGB small NEF.
 
@@ -98,12 +100,12 @@ private func checkNikonSdr(note: *const DngSensorIfd) fail
     }
 
     const Hlg = "(HLG)"
-    let controls = note.reader.bytes.buffer + pictureControl.data
+    let controls = note.reader.bytes[pictureControl.data to]
     if pictureControl.count >= Hlg.count
     {
         for index in pictureControl.count - Hlg.count + 1
         {
-            if Memory.compare(controls + index, Hlg.buffer, Hlg.count) == 0
+            if Slice.equals(controls[index until index + Hlg.count], Hlg)
             {
                 fail UnsupportedFormatError{"Nikon HLG sensor previews are unsupported"}
             }
@@ -178,15 +180,15 @@ private func readNikonP1000PreviewCalibration(note: *const DngSensorIfd, layout:
 {
     const Signature = "NRW 0104"
     let values  = try note.field(0x0014)
-    let profile = note.reader.bytes.buffer + values.data
+    let profile = note.reader.bytes[values.data to]
     if values.kind != 7 or
        values.count < 34 or
-       Memory.compare(profile, Signature.buffer, Signature.count)
+       not Slice.equals(profile[until Signature.count], Signature)
     {
         fail UnsupportedFormatError{"Nikon P1000 sensor preview needs the NRW camera calibration block"}
     }
 
-    let black = Tiff.rd16(profile + 0x20, true)
+    let black = Math.readLittleEndian!{u16}(profile, 0x20)
     if black >= NikonP1000White
     {
         fail InvalidFormatError{"Nikon black level meets or exceeds the white level"}
@@ -211,7 +213,7 @@ internal func nikonCaptureOrientation(capture: [..] const u8, inherited: u32)->u
     const CaptureId: [16] u8 = [0x40, 0xA9, 0x86, 0x7A, 0x1B, 0xE9, 0xD2, 0x11, 0xA9, 0x0A, 0, 0xAA, 0, 0xB1, 0xC1, 0xB7]
     if capture.count < 22 or
        capture.count > 1_048_576 or
-       Memory.compare(capture.buffer, CaptureId.buffer, CaptureId.count) or
+       not Slice.equals(capture[until CaptureId.count], CaptureId) or
        Tiff.rd16(capture.buffer + 16, true) != 2
     {
         fail UnsupportedFormatError{"Nikon sensor preview needs a supported Capture edit record"}
@@ -449,7 +451,7 @@ internal func developNikonPreview(bytes: [..] const u8, options: DecodeOptions, 
     sampleOptions.maxPixels = 0
     let sensor  = try decodeNikonSensor(bytes, sampleOptions)
     let words   = sensor.samples.toSlice()
-    let samples = Swag.makeSlice(cast([*] const u8, words.buffer), words.count * 2)
+    let samples = Slice.asBytes(words)
     layout.data.length = samples.count
     return {image: try decodeDngSensorPreview(samples, ref layout, options, rasterSide, progress),
             orientation: layout.orientation, encodedBytes: encoded, format: .Developed}

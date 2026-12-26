@@ -293,20 +293,20 @@ func packedDigits(radix, count: u32)->[256] u16
 struct Unpacked
 {
     mode:          u32
-    pattern:       u32              // Partition pattern of a multi-subset mode.
-    planeSelector: u32              // Component with its own weights in a dual-plane mode, or 4.
-    color:         u32              // RGBA8 color of a solid block.
-    endpoints:     [24] u8          // Low and high value of each component, component by component, subset by subset.
-    codes:         [24] u8          // The same endpoints as coded, before unquantization.
-    packedWeights: [2] u64          // One weight per texel at the mode's precision, the first one lowest, two interleaved planes in a dual-plane mode.
-    subsetOf:      [*] const u8     // Subset of each texel.
+    pattern:       u32               // Partition pattern of a multi-subset mode.
+    planeSelector: u32               // Component with its own weights in a dual-plane mode, or 4.
+    color:         u32               // RGBA8 color of a solid block.
+    endpoints:     [24] u8           // Low and high value of each component, component by component, subset by subset.
+    codes:         [24] u8           // The same endpoints as coded, before unquantization.
+    packedWeights: [2] u64           // One weight per texel at the mode's precision, the first one lowest, two interleaved planes in a dual-plane mode.
+    subsetOf:      [..] const u8     // Subset of each texel.
 }
 
 // Unpacks a block checked with [[isValidBlock]].
 #[Swag.Safety(.Overflow | .BoundCheck, false)]
 func unpackPacked(block: [*] const u8)->Unpacked
 {
-    var result = Unpacked{subsetOf: ZeroPattern.buffer}
+    var result = Unpacked{subsetOf: ZeroPattern}
     let low    = deref cast(*const u64, block)
     let high   = deref cast(*const u64, block + 8)
     let mode   = cast(u32, HuffModes[block[0] & 127])
@@ -411,13 +411,13 @@ func unpackPacked(block: [*] const u8)->Unpacked
     if subsets == 3
     {
         let table = Anchors3.buffer + pattern * 3
-        result.subsetOf = cast([*] const u8, Patterns3.buffer) + pattern * 16
+        result.subsetOf = Patterns3[pattern * 16 until (pattern + 1) * 16]
         anchors         = (1_u32 << table[0]) | (1_u32 << table[1]) | (1_u32 << table[2])
     }
     else if subsets == 2
     {
         let table = (mode == 7 ? cast([*] const u8, Anchors2Mode7.buffer) : cast([*] const u8, Anchors2.buffer)) + pattern * 2
-        result.subsetOf = (mode == 7 ? cast([*] const u8, Patterns2Mode7.buffer) : cast([*] const u8, Patterns2.buffer)) + pattern * 16
+        result.subsetOf = mode == 7 ? Patterns2Mode7[pattern * 16 until (pattern + 1) * 16] : Patterns2[pattern * 16 until (pattern + 1) * 16]
         anchors         = (1_u32 << table[0]) | (1_u32 << table[1])
     }
     else if planes == 2

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Khronos Texture (KTX 1) decoder.
 //! Supported: Mip levels, array layers, cube faces, and depth slices of OpenGL normalized, packed, half and full
 //!            float pixels; BC1 through BC7, ETC1, ETC2, EAC, PVRTC, and two-dimensional ASTC blocks; either byte order.
@@ -270,7 +272,7 @@ private impl Header
 {
     mtd const read(offset: u64)->u32
     {
-        let value = Math.readLittleEndian!{u32}(.bytes.buffer + offset)
+        let value = Math.readLittleEndian!{u32}(.bytes, offset)
         return .swapped ? Swag.byteSwap(value) : value
     }
 }
@@ -319,7 +321,6 @@ private impl Decoder
             fail InvalidFormatError{"KTX header fields disagree"}
         }
 
-        .bytes  = buffer
         .layout = {}
         .surfaces.clear()
         let known = glType ? pixelLayout(glFormat, glType, ref .layout) : compressedLayout(internalFormat, ref .layout)
@@ -418,6 +419,7 @@ impl IImageDecoder for Decoder
     mtd impl format()->ImageFormat => {"KTX - Khronos Texture", ".ktx"}
 
     mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
+        where ends .surfaces
     {
         try .index(buffer, options)
         return try .layout.decode(buffer, .surfaces[0], options)
@@ -427,8 +429,11 @@ impl IImageDecoder for Decoder
 impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where .bytes keeps buffer
+        where ends .surfaces
     {
         try .index(buffer, options)
+        .bytes = buffer
         return TextureFile.describe(.surfaces.toSlice())
     }
 

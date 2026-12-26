@@ -561,7 +561,7 @@ func encodeHConstant(codec: *HCompressTileWriter, width, height: u64, sample: s6
     const EmptyDepths: [3] u32 = [0, 0, 0]
     writeHHeader(raw, width, height, dc, EmptyDepths.buffer)
     raw[HPacketHeader] = 0
-    codec.packet.count = HPacketHeader + 1
+    codec.packet.resizeUninitialized(HPacketHeader + 1)
     return codec.packet.toSlice()
 }
 
@@ -603,7 +603,7 @@ func encodeHCompressWords!{Coefficient}(codec: *HCompressTileWriter, input: [*] 
     coefficients[0] = 0
     codec.signs.reserve((count + 7) / 8)
     let signStart = codec.signs.storage()
-    var signs     = TileBitWriter{signStart}
+    var signs     = TileBitWriter{Swag.makeSlice(signStart, (count + 7) / 8)}
     let lowWidth  = (width + 1) / 2
     let lowHeight = (height + 1) / 2
 
@@ -642,7 +642,7 @@ func encodeHCompressWords!{Coefficient}(codec: *HCompressTileWriter, input: [*] 
     }
 
     signs.finish()
-    let signBytes = cast(u64, signs.next - signStart)
+    let signBytes = signs.offset
     var depths: [3] u32
     for group in 3
     {
@@ -660,10 +660,11 @@ func encodeHCompressWords!{Coefficient}(codec: *HCompressTileWriter, input: [*] 
     let hh      = HSize{hl.width, lh.height}
     let maxBits = hPlaneBitBudget(ll, depths[0]) + hPlaneBitBudget(hl, depths[1]) +
                   hPlaneBitBudget(lh, depths[1]) + hPlaneBitBudget(hh, depths[2]) + 4
-    codec.packet.reserve(HPacketHeader + (maxBits + 7) / 8 + signBytes)
+    let packetBytes = HPacketHeader + (maxBits + 7) / 8 + signBytes
+    codec.packet.reserve(packetBytes)
     let raw = codec.packet.storage()
     writeHHeader(raw, width, height, dc, depths.buffer)
-    var writer = TileBitWriter{raw + HPacketHeader}
+    var writer = TileBitWriter{Swag.makeSlice(raw + HPacketHeader, packetBytes - HPacketHeader)}
     let lower  = magnitudes + lowHeight * width
     writeHPlanes(codec, ref writer, magnitudes, ll, width, depths[0])
     writeHPlanes(codec, ref writer, magnitudes + lowWidth, hl, width, depths[1])
@@ -671,8 +672,9 @@ func encodeHCompressWords!{Coefficient}(codec: *HCompressTileWriter, input: [*] 
     writeHPlanes(codec, ref writer, lower + lowWidth, hh, width, depths[2])
     writer.write(4, 0)
     writer.finish()
-    Memory.copy(writer.next, signStart, signBytes)
-    codec.packet.count = cast(u64, writer.next - raw) + signBytes
+    let used = HPacketHeader + writer.offset
+    Memory.copy(raw + used, signStart, signBytes)
+    codec.packet.resizeUninitialized(used + signBytes)
     return codec.packet.toSlice()
 }
 
@@ -680,6 +682,9 @@ internal func encodeHCompress(codec: *HCompressTileWriter, input: [*] const u8, 
     where result from codec
     where ends codec.coefficients
     where ends codec.intermediate
+    where ends codec.maps
+    where ends codec.packet
+    where ends codec.signs
 {
     let count = width * height
     if planes == 1 and count >= 4096

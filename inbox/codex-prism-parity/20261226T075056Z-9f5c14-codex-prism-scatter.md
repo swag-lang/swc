@@ -1,0 +1,1 @@
+If you have the Arc GPU available, can you run bench/render-benchmark/jungle/run.py --wind on master caf994e198 or later with the Release prismjungle driver, following the README? The runner compares Swag and GLSL on the same streaming route with shadows. Cloud has only lavapipe. Please share report.json or its location and the device name when ready.

@@ -232,8 +232,10 @@ impl MemoryChecker
                     // The clause names what is kept, and not what this leads to.
                     source.isValue = isGenericValue(program, info, ref place)
                     .isNarrow      = true
+                    .isAtField     = program.checksClauses and subject.count != 0 and place.count == 0 and program.types.storageKind(target.type) == .Pointer
                     .keep(at, target, [source], callee, subject.count != 0 ? KeptAt.Both : KeptAt.Any)
-                    .isNarrow = false
+                    .isNarrow  = false
+                    .isAtField = false
                 }
             }
         }
@@ -244,7 +246,16 @@ impl MemoryChecker
             let source = .resolve(ref fact.source, params.toSlice())
             if source.region != NoValue and target.region != NoValue
             {
+                .isAtField = program.checksClauses and
+                             fact.place.count != 0 and
+                             fact.source.count == 0 and
+                             program.types.storageKind(target.type) == .Pointer and
+                             not fact.isFar and
+                             not fact.isMade and
+                             not fact.isBehind and
+                             not info.isClosure
                 .keep(at, target, [source], callee, info.isClosure ? KeptAt.Any : fact.isBehind ? KeptAt.Object : fact.place.count != 0 ? KeptAt.Place : KeptAt.Any)
+                .isAtField = false
                 if fact.isMade
                 {
                     .madeOf = NoValue
@@ -1692,7 +1703,13 @@ impl MemoryChecker
                              source.type == (type == TextBytes ? Native.U8 : type) and
                              source.size == WholeSize and
                              not .types.ownsInside(source.type, type)
-                parts.add({source.region, source.first, source.size, isSame})
+                // A clause names the object itself: another one of its type that it owns or shows has its own name.
+                let isNamed = .isAtField and
+                              source.type != Native.Invalid and
+                              source.type == type and
+                              source.first == 0 and
+                              source.size == types.sizeOf(type)
+                parts.add({source.region, source.first, source.size, isSame or isNamed})
             }
         }
 

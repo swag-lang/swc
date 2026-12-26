@@ -374,6 +374,7 @@ struct MemoryChecker
     climbs:       RegionVisits
     followed:     RegionVisits     // By region, twice, with one more behind a view: those whose links the search followed
     isNarrow:     bool     // Only what a clause names is looked for, and not what it leads to
+    isAtField:    bool     // The field that keeps shows the object that is named, and none that this one leads to
     climbGoal:    ClimbGoal
     nearest:      Array!{MemoryRoot}
     nearestSeen:  MarkTable

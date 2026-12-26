@@ -476,6 +476,18 @@ private impl ClauseCheck
                 {
                     return true
                 }
+
+                // The field that shows an object stands for all of it.
+                if fact.kind == .Ends and
+                   place.root == .Param and
+                   place.root == fact.place.root and
+                   place.index == fact.place.index and
+                   place.count != 0 and
+                   place.count < fact.place.count and
+                   startsPlace(ref place, ref fact.place)
+                {
+                    return true
+                }
             }
         }
 
@@ -621,7 +633,8 @@ private impl ClauseCheck
         return .walk(type, place.steps[0], null, true, false) or word.use == .Owned and word.target != Native.Void and word.target != Native.Invalid
     }
 
-    // Writes the field that shows what ends, or any object of its type without such a field, and returns whether a caller can reach it.
+    // Writes the field that shows the object, then the part of it that ends, or any object of its type without such a field, and returns whether
+    // a caller can reach it.
     mtd writeShown(info: *const FunctionInfo, fact: *const StrictFact, text: *String)->bool
         where ends text
     {
@@ -636,6 +649,11 @@ private impl ClauseCheck
         var held: String
         let isSeen = .writePlace(info, ref known.place, ref held, true)
         text.append(path.isEmpty() ? held.toString() : name.toString())
+        if isSeen and not path.isEmpty()
+        {
+            discard .walk(known.place.type, known.place.steps[0], text, true, false)
+        }
+
         return isSeen
     }
 

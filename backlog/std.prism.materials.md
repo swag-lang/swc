@@ -1002,18 +1002,34 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.006 — Render particles and volumetric effects lit like the scene
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: Prism draws meshes, but smoke, fire, sparks and dust, which games and visualizations
-  need, have no path, and transparent surfaces miss the volumetric lighting of the scene.
-- Next: GPU-simulated particle buffers drawn as soft particles (depth-faded billboards and
-  meshes), lit per vertex or per tile from the light clusters, the probes and the fog volume
-  (std.prism.032), sorted or drawn through the order-independent transparency of
-  std.prism.materials.003, with flipbook motion vectors for the temporal passes. Add a scene with
-  interpenetrating smoke, sparks and independent glass panes. Check attenuation and lighting
-  in front of, behind and between the panes, then compare reversed submissions and moving
-  emitters. Set a memory and work budget for high overlap before increasing particle counts.
-- Done when: the scene's lights and probes illuminate the effects, the glass and opaque
-  surfaces occlude them at the correct depths, and the dense moving view meets its GPU budget
-  with stable color and coverage.
+- Evidence: sprites and ribbons share the ordered alpha passes with transparent meshes. The
+  mixed two-pane path is capped at 1,048,576 internal pixels and 196,608 indices. Ordered alpha
+  keeps two exact fragments per pixel and a weighted tail, with 64-bit fragment atomics and a
+  32 MiB exact-layer budget. At 640 x 400 and 512 ribbons, conservative pane masks reduced
+  median alpha work from 472 to 358 ms on llvmpipe including their compute cost. Hardware
+  timings are pending.
+  The GPU sprite pool retains simulation state and compacts a visible indirect draw per view.
+  It reclaims expired slots before admitting spawns. Simulation and view culling dispatch from
+  GPU live counts. It requires ordered alpha and counts the reserved capacity toward the
+  second pane's geometry budget.
+  CPU puffs inject extinction and emission into the fog grid with a 16-volume limit, filtered
+  multiband noise and a dominant-light self-shadow approximation.
+- Next: capture active passes and fallback reasons while replaying 0 to 512 ribbons at two widths
+  with one and two views. Cover 720p, native 1080p and dynamic resolution. Collect warmed GPU pass
+  timings, CPU preparation and upload costs, and transient memory before setting the 1080p pane
+  budget. Hardware profiling is deferred.
+  - Add effect bounds, counters for live, visible and dropped sprites, and coverage budgets.
+    Add a path for views that use sorted transparency. Compare CPU and GPU crossover at controlled emitter and camera counts.
+    Keep shader variants per output and material family.
+  - Add reusable emitter assets with curves, bursts, seeds, exposed parameters and preview.
+    Extend the outputs with textured sprites, flipbooks, meshes, ribbon UVs and particle motion
+    vectors. Add collision and sub-emission to the emitter lifecycle.
+  - Keep procedural puffs for light smoke, use six-way lit flipbooks for mid-range smoke, and
+    budget resolution, self-shadowing and fallback for textured volumes or local fluid grids.
+    Share the scene's fog and glass composition.
+- Done when: lit sprites, ribbons and smoke stay legible in front of, behind and between glass
+  panes at the target resolution. Reversing submission order and moving emitters preserve
+  composition within the image tolerance, and the dense moving view meets its hardware budget.
 - Related: std.prism.materials.003, std.prism.032
 
 ### std.prism.materials.007 — Remove the bright green specks on Sponza's green curtain

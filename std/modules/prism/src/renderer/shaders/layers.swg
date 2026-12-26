@@ -33,6 +33,7 @@ struct SurfaceLayers
     fiberView:       F32x2     // View sine and cosine relative to the cross section.
     fiberViewAngle:  f32
     fiberWidth:      f32
+    fiberSpread:      f32     // Azimuthal variance beyond the fitted lobes.
     fiberF0:         f32
 }
 
@@ -86,7 +87,13 @@ impl MaterialReader
             result.fiberViewAngle = Swag.asin(sine)
 
             // Convert the longitudinal deviation to the half-angle used by shadeFiber.
-            result.fiberWidth = Swag.max(0.363 * core.roughness + 0.406 * core.roughness * core.roughness, 0.045)
+            let roughness = core.roughness
+            result.fiberWidth = Swag.max(0.363 * roughness + 0.406 * roughness * roughness, 0.045)
+
+            // The Chiang azimuthal logistic has variance Pi * Pi * scale * scale / 3. Subtract the
+            // variance the fitted lobes already cover at roughness 0.5.
+            let scale = roughness * (0.166 + 0.748 * roughness)
+            result.fiberSpread = Swag.max((Pi * Pi / 3) * scale * scale - 0.24, 0)
             let index = clamp(.material.dielectric.x, 1.01_f32, 2.5_f32)
             let ratio = (index - 1) / (index + 1)
             result.fiberF0 = ratio * ratio

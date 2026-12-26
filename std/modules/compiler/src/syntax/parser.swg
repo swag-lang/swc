@@ -98,7 +98,7 @@ private struct Details
     element:  bool     // The token is where an element of the list must start
 }
 
-// First words of the clauses of a signature. `keeps` comes after the place that keeps.
+// First words of the clauses of a signature. `keeps` comes after the place that keeps, and `apart from` after the one that ends.
 private const ClauseWords: [..] const string = ["result", "ends", "drops", "lends", "holds", "locks", "waits", "on", "never"]
 
 // Holds what an `if` or a `while` tests.
@@ -3372,6 +3372,19 @@ private impl SyntaxParser
                     let kept = .scratch.count
                     .pushNode(.parsePostfix())
                     .pushNode(.tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(kept), 0))
+                }
+                else if isFunction and .isWord("apart")
+                {
+                    let word  = .consume()
+                    let named = .scratch.count
+                    .expectWord("from")
+                    .pushNode(.parsePostfix())
+                    while .accept(.SymComma)
+                    {
+                        .pushNode(.parsePostfix())
+                    }
+
+                    .pushNode(.tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(named), 0))
                 }
                 else
                 {

@@ -986,15 +986,13 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: a shared parser or a conformance test prevents drift.
 - Evidence: Markdown is parsed twice and Swag is scanned outside the lexer.
 
-### std.compiler.119 — Fold the small duplicates of swc
+### std.compiler.119 — Fold the private hashes of the optimizer
 
-- Tags: #bug #refactor #dedup #compiler
-- Next: use `NameSearch` for lexer suggestions, one integer literal reader for tags and
-  documentation, one cache checksum reader, and profile before replacing the private hashes of the
-  optimizer.
-- Done when: literals are accepted alike everywhere and no documentation constant wraps silently.
-- Evidence: tags accept a doubled or trailing underscore that the lexer rejects; `doc/constant.swg`
-  wraps.
+- Tags: #refactor #dedup #compiler
+- Evidence: `tailmerger`, `keptcode`, `valuenumbering`, `callevaluator`, `lanepacker`, `functionmerger` and
+  `dataplacer` each write their own mix of a hash, and `strict/values/memory` and `strict/memory/graph` two more.
+- Next: profile each one before a shared mix replaces it, as they run in the innermost loops.
+- Done when: one mix serves the places that lose nothing with it, and the others say why they keep theirs.
 
 ### std.compiler.110 — Stop a Windows test on a fault of the processor
 

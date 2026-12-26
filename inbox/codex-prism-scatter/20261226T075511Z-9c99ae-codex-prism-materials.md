@@ -1,0 +1,1 @@
+The eye path adds a receiving-plane flag in volume.w without changing MaterialRecord size. It uses the existing screen transmission source in both shader languages, independently of clearcoat.w. Initial Mitsuba comparison improves the cornea-mask RGB MAE from 0.085 to 0.064 front and 0.079 to 0.063 oblique.

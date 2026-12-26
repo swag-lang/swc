@@ -175,7 +175,7 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
                     mesh.proxies >= mesh.active and
                     images.active > 0 and
                     images.drawable == images.active and
-                    not terrainStats.newRequests
+                    not terrainStats.newRequests and not terrainStats.morphingGroups
         readyFrames = ready ? readyFrames + 1 : 0
         if readyFrames >= 6
         {
@@ -307,7 +307,7 @@ func run(args: [..] const string) fail
                                            validation: Env.variable("SWAG_PRISM_VALIDATION") == "1"})
         defer VulkanDevice.close(vulkan)
         let frames = args.count == 5 ? try StrConv.toU32(args[4]) : 96_u32
-        try captureFlight(vulkan, output, width, frames)
+        try captureFlight(vulkan, output, width, frames, language)
         return
     }
 
@@ -317,7 +317,7 @@ func run(args: [..] const string) fail
     if mode == "flight"
     {
         let frames = args.count == 5 ? try StrConv.toU32(args[4]) : 96_u32
-        try captureFlight(gpu, output, width, frames)
+        try captureFlight(gpu, output, width, frames, language)
         return
     }
 

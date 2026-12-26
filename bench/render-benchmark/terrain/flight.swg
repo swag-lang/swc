@@ -381,7 +381,7 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
     return result
 }
 
-func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
+func captureFlight(gpu: IDevice, output: string, width, frames: u32, language: ShaderLanguage) fail
 {
     if frames < 12 or frames > 360
     {
@@ -456,10 +456,12 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     let eagerGeometry = renderer.meshStreamingStats().residentBytes
     var world: RenderWorld
     world.extract(ref scene)
+    let geomorph = language == .Swag and features.compute and features.storageBuffers and Env.variable("SWAG_PRISM_TERRAIN_GEOMORPH") != "0"
     let tessellate = Env.variable("SWAG_PRISM_TERRAIN_TESSELLATION") != "0"
     let materialHeight = Env.variable("SWAG_PRISM_TERRAIN_HEIGHT") != "pebbles"
     var terrain = try TerrainStreaming.create(ref renderer, ref world, FlightOrigin, FlightCell, FlightRoot,
                                               {maxTiles: FlightTiles, refineDistance: 1.2, requestsPerFrame: 16, pixelError: 1.5,
+                                               geomorphSeconds: geomorph ? 0.16 : 0,
                                                tessellation: {radius: 56, relief: 0.14, maxPatches: tessellate ? 6_u8 : 0_u8, materialHeight: materialHeight}})
     let mounts: [2] WorldCell = [FlightOrigin, {FlightOrigin.x, FlightOrigin.z + (1_s32 << FlightRoot)}]
     var scatterCells: Array!{FlightScatterCell}
@@ -494,6 +496,8 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     low = Swag.S32.Max
     high = Swag.S32.Min
     let start   = flightFocus(initial)
+    let warm    = terrain.streamingStats()
+    var peakMorphs: u32
     var worstMesh, worstTexture: u64
     var refined: u32
     var terrainRaster: VisibilityRasterStats
@@ -517,6 +521,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         low  = Math.min(low, focus.z >> FlightRoot)
         high = Math.max(high, focus.z >> FlightRoot)
         let cut = try terrain.updateView(camera, height, 1.0 / 24)
+        peakMorphs = Math.max(peakMorphs, cut.morphingGroups)
         scatterStats = try updateFlightGroundCover(ref terrain, ref scatter, scatterCells.toSlice(), impostors.toSlice(), focus, eye)
         peakPlaced = Math.max(scatterStats.placed, peakPlaced)
         peakImpostors = Math.max(scatterStats.proxies, peakImpostors)
@@ -543,9 +548,9 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         try image.save(Path.combine(output, Format.toString("frame-%.png", i)))
         if i % 8 == 0 or i + 1 == frames
         {
-            Console.printf("flight %/% cell=%/% tiles=% patches=% scatter=% impostors=% scatter_covered=% scatter_ready=% triangles=% shadow_triangles=% proxies=% terrain_compute=% terrain_samples=% terrain_tail=%\n",
+            Console.printf("flight %/% cell=%/% tiles=% patches=% scatter=% impostors=% scatter_covered=% scatter_ready=% morphs=% splits=% merges=% triangles=% shadow_triangles=% proxies=% terrain_compute=% terrain_samples=% terrain_tail=%\n",
                            i + 1, frames, focus.x - start.x, focus.z - start.z, cut.requested, cut.refinedPatches,
-                           scatterStats.placed, scatterStats.proxies, scatterStats.covered, scatterStats.ready, meshes.drawnTriangles, meshes.shadowTriangles, meshes.proxies,
+                           scatterStats.placed, scatterStats.proxies, scatterStats.covered, scatterStats.ready, cut.morphingGroups, cut.morphedSplits, cut.morphedMerges, meshes.drawnTriangles, meshes.shadowTriangles, meshes.proxies,
                            terrainRaster.computeTriangles, terrainRaster.computeSamples, terrainRaster.hardwareTail)
         }
     }
@@ -572,6 +577,14 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         fail Errors.BadParameterError{"failed to publish or retire the flight's scatter at the expected coverage"}
     }
 
+    let flightCut = terrain.streamingStats()
+    let splits = flightCut.morphedSplits - warm.morphedSplits
+    let merges = flightCut.morphedMerges - warm.morphedMerges
+    if geomorph and (not peakMorphs or not splits or (roundTrip and not merges))
+    {
+        fail Errors.BadParameterError{"flight did not exercise the requested terrain geomorphs"}
+    }
+
     scatter.clear()
     terrain.clear()
     if renderer.meshStreamingStats().residentBytes != eagerGeometry
@@ -579,6 +592,6 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         fail Errors.BadParameterError{"flight retained terrain geometry after clearing the cut"}
     }
 
-    Console.printf("flight frames=% peak_geometry_bytes=% peak_texture_bytes=% peak_patches=% peak_terrain_compute=% peak_scatter=% peak_impostors=%\n",
-                   frames, worstMesh, worstTexture, refined, peakRaster, peakPlaced, peakImpostors)
+    Console.printf("flight frames=% peak_geometry_bytes=% peak_texture_bytes=% peak_patches=% peak_terrain_compute=% peak_scatter=% peak_impostors=% peak_morphs=% splits=% merges=%\n",
+                   frames, worstMesh, worstTexture, refined, peakRaster, peakPlaced, peakImpostors, peakMorphs, splits, merges)
 }

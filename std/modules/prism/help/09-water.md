@@ -136,13 +136,13 @@ swc run -f tools/std/prism/water-preview.swgs -bc release \
 
 Set a river's inlet stage and inward speed with [[Prism.ShallowWaterBoundary]]. Where a
 river drains out of the grid, a transmissive open edge continues its local flow. Model
-riffles and cobbles as part of the bed to split the current. Steep bed faces above the
-local water level reflect momentum and generate foam on the side hit by the current.
-That foam travels with the flow around the obstacle and persists downstream. Aeration
-at a hydraulic front uses the wet velocity field and the advancing edge of floodable
-cells. A steady current sliding past a dry bank therefore stays clear. In the shader,
-low concentrations appear as scattered flecks. Give an obstacle several simulation
-cells across so the water can resolve both sides. Use a
+riffles and cobbles as part of the bed to split the current. An incoming current
+aerates where a steep step blocks most of its depth, including when water flows over
+the top. That foam travels around the obstacle and persists downstream. Opposing
+currents can generate foam at their meeting point even when the net flow there is
+slow. A steady current sliding past a dry bank stays clear. In the shader, low
+concentrations appear as scattered flecks. Give an obstacle several simulation cells
+across so the water can resolve both sides. Use a
 bounded [[Prism.WaterSurface]] over the grid and choose absorption and scattering for the
 water's clarity and color. [[Prism.WaterSurface.rippleStrength]] controls capillary slopes
 independently of the solver's waves. Lower it for a sheltered lake.

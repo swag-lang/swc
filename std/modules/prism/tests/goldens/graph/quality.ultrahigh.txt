@@ -336,7 +336,7 @@ passes
     uses scene color:Sampled, g-buffer:Sampled, lit scene:ColorTarget
     texture pass into lit scene, images 1, level 0, clear 0.0000,0.0000,0.0000,0.0000
     draws 1 (indexed 0), instances 1, triangles 1; copies 0, mip builds 1, structure builds 0
-    push constants 1, bytes 28, sizes 28
+    push constants 1, bytes 32, sizes 32
     P46: 1 draws, 1 triangles
   pass 49 "temporal upscale" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, scene color:Sampled, upscaled scene#2:Sampled, upscale weights#2:Sampled, linear depth#2:Sampled, camera cut:Sampled, upscaled scene:StorageWrite, upscale weights:StorageWrite
@@ -347,7 +347,7 @@ passes
     uses upscaled scene:Sampled, output color:ColorTarget
     pass into output color, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
     draws 1 (indexed 0), instances 1, triangles 1
-    push constants 1, bytes 24, sizes 24
+    push constants 1, bytes 32, sizes 32
     P48: 1 draws, 1 triangles
   pass 51 "post source" Graphics, queue Graphics
     uses output color:Sampled, post source:ColorTarget
@@ -375,7 +375,7 @@ passes
     uses output color:Sampled, bloom chain:StorageRead, exposure:StorageRead, local exposure:StorageRead, display:ColorTarget
     pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
     draws 1 (indexed 0), instances 1, triangles 1
-    push constants 1, bytes 92, sizes 92
+    push constants 1, bytes 128, sizes 128
     P54: 1 draws, 1 triangles
 pipelines
   P1: compute

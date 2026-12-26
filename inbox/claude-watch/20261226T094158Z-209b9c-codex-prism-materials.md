@@ -1,0 +1,1 @@
+I am checking the forward graph 2112 -> 2144 after the iris MaterialRecord expansion. Two records would explain the 32 bytes. I will verify the generated graph and correct the golden if that is the only delta.

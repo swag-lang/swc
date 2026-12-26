@@ -100,27 +100,30 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
 // An interface is implemented in its own module or in that of the struct, so that who knows both knows whether the struct has it.
 #test
 {
-    const Named = "#global public\ninterface INamed { mtd size()->s32; }\nstruct Far { v: s32 }\n"
-    const Error = "a.swg:1:1-5: error[sema_err_impl_outside_modules]: interface 'INamed' and struct 'P' both come from other modules"
+    const Named = "#global public\ninterface INamed { mtd size()->s32; }\nstruct Far { v: s32 }\nstruct Box!{T} { v: T }\nstruct Outer!{T}\n{\n    v: T\n    struct In { w: s32 }\n}\n"
     const Use   = "func f(x: Delta.INamed)->s32 => x.size()\n#main { var p: % Swag.print(f(p) == 4 ? \"right\\n\" : \"wrong\\n\") }\n"
     for text, index in ["impl Delta.INamed for Beta.P { mtd impl size()->s32 => 4 }\n",
                         "struct Q { v: s32 }\nimpl Delta.INamed for Q { mtd impl size()->s32 => 4 }\n",
                         "struct Q { using p: Beta.P }\nimpl Delta.INamed for Q { mtd impl size()->s32 => 4 }\n",
                         "interface IOwn { mtd size()->s32; }\nimpl IOwn for Beta.P { mtd impl size()->s32 => 4 }\nfunc g(p: *Beta.P)->IOwn => p\n",
-                        "impl Delta.INamed for Delta.Far { mtd impl size()->s32 => 4 }\n"]
+                        "impl Delta.INamed for Delta.Far { mtd impl size()->s32 => 4 }\n",
+                        "alias A = Beta.P\nalias I = Delta.INamed\nimpl I for A { mtd impl size()->s32 => 4 }\n",
+                        "impl Delta.INamed for Delta.Box!{s32} { mtd impl size()->s32 => 4 }\n",
+                        "impl Delta.INamed for Delta.Outer!{s32}.In { mtd impl size()->s32 => 4 }\n"]
     {
         var work: DriverWorkspace
         prepare(ref work, String.join(text, index == 1 or index == 2 ? Format.toString(Use, "Q;").toString() : "#main {}\n"))
         work.add("w/modules/delta/src/n.swg", Named)
         let actual = work.run("sema -w w -m alpha")
-        switch index
+        let refused: [?] string = ["P", "", "", "", "Far", "P", "Box", "In"]
+        if refused[index].count == 0
         {
-        case 0:
-            Swag.require(Utf8.contains(cast([..] const u8, actual), Error), actual.toString())
-        case 4:
-            Swag.require(Utf8.contains(cast([..] const u8, actual), "error[sema_err_impl_outside_modules]: interface 'INamed' and struct 'Far'"), actual.toString())
-        default:
             Swag.require(Utf8.contains(cast([..] const u8, actual), "workspace ok: w [alpha], 3 modules\n"), actual.toString())
+        }
+        else
+        {
+            let error = Format.toString("error[sema_err_impl_outside_modules]: interface 'INamed' and struct '%' both come from other modules", refused[index])
+            Swag.require(Utf8.contains(cast([..] const u8, actual), error.toString()), actual.toString())
         }
     }
 

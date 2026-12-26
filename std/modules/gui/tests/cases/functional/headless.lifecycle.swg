@@ -161,3 +161,35 @@ using Swag, Core
         Swag.require(ticks == (keep ? 1 : 0) and notifications == ticks)
     }
 }
+
+// A child that comes after its parent is told to go leaves with it, and so does what it holds.
+#test
+{
+    var destroyed = 0_u32
+    var host: Testing.HeadlessHost
+    host.setup(160, 80)
+    let parent = Wnd.create!{Wnd}(ref host.root)
+    parent.destroy()
+    for _ in 2
+    {
+        let child = Wnd.create!{Wnd}(parent)
+        let inner = Wnd.create!{Wnd}(child)
+        for wnd in [child, inner]
+        {
+            wnd.hookOnEvent = func|count = ref destroyed|(_, evt)->bool
+            {
+                if evt is DestroyEvent
+                {
+                    deref count += 1
+                }
+
+                return false
+            }
+        }
+    }
+
+    host.pump()
+    Swag.require(destroyed == 4)
+    host.shutdown()
+    Swag.require(destroyed == 4)
+}

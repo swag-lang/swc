@@ -2390,6 +2390,24 @@ impl Application
         var evt = DestroyEvent{}
         wnd.sendEvent(ref evt)
 
+        // A child that came after the destruction of its parent was decided leaves with it.
+        var at = 0_u64
+        while at < wnd.children.count
+        {
+            let child = wnd.children[at]
+            if child.isPendingDestroy
+            {
+                at += 1
+                continue
+            }
+
+            child.destroyNow()
+            if at < wnd.children.count and wnd.children[at] == child
+            {
+                at += 1
+            }
+        }
+
         if wnd.parent is SurfaceWnd as frame where frame.view != null and frame.view == wnd
         {
             frame.view = null

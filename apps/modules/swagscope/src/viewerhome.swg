@@ -645,7 +645,7 @@ impl ViewerHome
     // the pictures of the files still shown.
     mtd refresh()
     {
-        if .retiring
+        if .isLeaving()
         {
             return
         }
@@ -774,7 +774,7 @@ impl ViewerHome
     private mtd finishPlaces()
     {
         .folders.wait()
-        if .retiring
+        if .isLeaving()
         {
             return
         }
@@ -1535,6 +1535,9 @@ impl ViewerHome
 
         .preview.start(me, executor: ref .previewExecutor)
     }
+
+    // A page that leaves makes nothing new, and ignores the end of a search.
+    private mtd const isLeaving()->bool => .retiring or .isPendingDestroy
 
     // The workspace can leave this page behind while an OS request still owns its state.
     mtd cancelForRetirement()

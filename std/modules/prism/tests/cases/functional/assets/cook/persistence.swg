@@ -103,3 +103,24 @@ using Core
     receipt.finish(true)
     Swag.require(kept.state() == .Committed)
 }
+
+// A second cache must respect the lower limit of an active reservation. A
+// retained owner keeps its claim until the last reference is released.
+#test
+{
+    var first, second: Cook.Cache
+    first.open({cookMemoryBudget: 10})
+    second.open({cookMemoryBudget: 20})
+    var a = first.reserveCookMemory(6)
+    var owner = a
+    Swag.require(a.hasValue() and not second.reserveCookMemory(5).hasValue())
+    var b = second.reserveCookMemory(4)
+    Swag.require(b.hasValue())
+    a = {}
+    Swag.require(not second.reserveCookMemory(1).hasValue())
+    owner = {}
+    Swag.require(not first.reserveCookMemory(7).hasValue())
+    Swag.require(second.reserveCookMemory(16).hasValue())
+    b = {}
+    Swag.require(first.reserveCookMemory(10).hasValue())
+}

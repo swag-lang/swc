@@ -57,7 +57,9 @@ func writeCopy(cache: *EnvironmentCache, kind: BakeKind, key: Cook.Key, payload:
 {
     var bytes: Array!{u8}
     bytes.add(payload)
-    cache.write(kind, key, #move bytes)
+    let memory = (unwrap cache.cook).reserveCookMemory(bytes.count * 4)
+    Swag.require(memory.hasValue())
+    cache.write(kind, key, #move bytes, memory)
 }
 
 // Writes `payload` under `key` and waits until it is on disk.

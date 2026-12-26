@@ -418,6 +418,7 @@ impl Scene
     // the requested mesh without publishing it.
     //
     // Run during asset preparation. Deferred primitives read their file ranges synchronously.
+    // A CPU workspace that cannot be reserved fails with [[Prism.Cook.MemoryBudgetError]].
     // File and decode errors propagate. Invalid settings, empty groups, unknown meshes,
     // singular transforms, variants and animated geometry fail with `BadParameterError`.
     mtd const buildHlod(placements: [..] const StreamCellPlacement, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max, cook: CookOptions = {}, cookStats: maybe *Cook.CacheStats = null)->Mesh fail
@@ -471,6 +472,86 @@ internal impl HlodBuild
         .groups += 1
     }
 
+    // Bound a build before it reads deferred geometry. For a disk build,
+    // simulate the blocks that coexist until their last source contribution.
+    mtd const workingBytes(scene: *const Scene, simplify, spooling: bool, stagingBytes, spoolBytes: u64)->u64
+    {
+        var sourcePeak = 0_u64
+        var blockPeak  = 0_u64
+        var outputPeak = 0_u64
+        var live       = 0_u64
+        var remaining, blocks: Array!{u64}
+        if spooling
+        {
+            remaining.resize(.groups)
+            blocks.resize(.groups)
+            for ref batch in .batches
+            {
+                for instance in batch.instances
+                {
+                    remaining[instance.group] += 1
+                }
+            }
+        }
+
+        for ref batch in .batches
+        {
+            var bytes = 0_u64
+            for ref primitive in scene.meshes[batch.mesh].primitives
+            {
+                let file     = ref primitive.deferred
+                let deferred = not file.isEmpty()
+                let indices  = deferred ? file.indexCount : primitive.indices.count
+                var vertices = deferred ? file.vertexCount : primitive.positions.count
+                if deferred and not file.hlod and file.recipe.tangentSet != Gltf.Missing
+                {
+                    vertices = Math.max(vertices, indices)
+                }
+                let sets   = deferred ? (file.hlod ? cast(u64, file.hlodSets) : 4_u64) : primitive.texCoordSets.count
+                let stride = Cook.addWorkingBytes(64, sets, 8)
+                let part   = Cook.addWorkingBytes(Cook.addWorkingBytes(256, vertices, stride), indices, 4)
+                bytes      = Cook.addWorkingBytes(bytes, part, 1)
+
+                var source = deferred ? MeshCook.workingBytes(file, false) : 0_u64
+                let remap  = Cook.addWorkingBytes(Cook.addWorkingBytes(0, vertices, simplify ? 320 : 16), indices, simplify ? 64 : 8)
+                source     = Cook.addWorkingBytes(source, remap, 1)
+                sourcePeak = Math.max(sourcePeak, source)
+            }
+
+            live = Cook.addWorkingBytes(live, batch.instances.count, bytes)
+            if live == Swag.U64.Max
+            {
+                return live
+            }
+            outputPeak = Math.max(outputPeak, live)
+            if not spooling
+            {
+                continue
+            }
+            for instance in batch.instances
+            {
+                let group = instance.group
+                blocks[group] += bytes
+                remaining[group] -= 1
+                blockPeak = Math.max(blockPeak, blocks[group])
+                if not remaining[group]
+                {
+                    live -= blocks[group]
+                    blocks[group] = 0
+                }
+            }
+        }
+
+        // Growing streams can hold the old and new allocation together. The
+        // largest block can also be encoded, copied and compressed as a pack.
+        var total = Cook.addWorkingBytes(1024 * 1024, .groups, 512)
+        total = Cook.addWorkingBytes(total, sourcePeak, 1)
+        total = Cook.addWorkingBytes(total, outputPeak, 2)
+        total = Cook.addWorkingBytes(total, spooling ? blockPeak : outputPeak, 4)
+        total = Cook.addWorkingBytes(total, stagingBytes, 1)
+        return Cook.addWorkingBytes(total, spoolBytes, 1)
+    }
+
     mtd const finish(scene: *const Scene, ratio, maxError: f32, cook: CookOptions, cookStats: maybe *Cook.CacheStats, disk: bool = false, stagingBytes: u64 = 0, repair: [..] const bool = [], spool: maybe *HlodSpool = null)->Array!{HlodOutput} fail
     {
         if not (ratio > 0 and ratio <= 1) or not (maxError >= 0)
@@ -478,8 +559,6 @@ internal impl HlodBuild
             fail Errors.BadParameterError{"invalid HLOD reduction settings"}
         }
 
-        var outputs: Array!{HlodOutput}
-        outputs.resize(.groups)
         var session: HlodCook
         if cook.meshes
         {
@@ -489,6 +568,24 @@ internal impl HlodBuild
         let cache = session.cache
         session.onDemand = cache and cook.onDemand
         session.spool    = disk and (.groups > 1 or (spool and spool.standalone)) ? spool : null
+        let diskWork = disk and (session.onDemand or session.spool)
+        let bytes    = .workingBytes(scene, ratio < 1, session.spool != null, diskWork ? stagingBytes : 0, spool?.limit orelse 0)
+        let memory   = Cook.reserveProcessCookMemory(bytes, cook.cookMemoryBudget)
+        if not memory.hasValue()
+        {
+            if cache
+            {
+                cache.noteLimitedCook()
+            }
+            if cookStats
+            {
+                deref cookStats = cache ? cache.stats() : Cook.CacheStats{otherCookLimited: 1}
+            }
+            fail Cook.MemoryBudgetError{Errors.mkString(Format.toString("HLOD could not reserve % bytes of CPU cook memory", bytes))}
+        }
+
+        var outputs: Array!{HlodOutput}
+        outputs.resize(.groups)
         if cache
         {
             try session.restore(scene, .batches.toSlice(), outputs.toSlice(), ratio, maxError, disk, repair)
@@ -507,7 +604,7 @@ internal impl HlodBuild
             }
         }
 
-        let diskCook:     maybe *HlodCook = disk and (session.onDemand or session.spool) ? ref session : null
+        let diskCook:     maybe *HlodCook = diskWork ? ref session : null
         var pending:      Array!{HlodPrepared}
         var pendingBytes: u64
         for ref batch in .batches
@@ -604,6 +701,12 @@ internal impl HlodBuild
             deref cookStats = cache ? cache.stats() : Cook.CacheStats{}
         }
 
+        // The disk caller still holds spool bytes and opens finished pack
+        // blocks while writing the regional index. Extend admission through it.
+        if disk and spool
+        {
+            spool.memory = memory
+        }
         return outputs
     }
 }

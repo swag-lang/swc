@@ -58,12 +58,15 @@ impl EnvironmentWrite
     // Packs the payload and publishes it to `cook`.
     mtd run(cook: *Cook.Cache)
     {
-        let cooker = EnvironmentCache.cookerFor(.kind)
-        var writer = Streaming.Pack.Writer.create(cooker.producer(), .key.value64())
-        let parts: [1] [..] const u8 = [.payload.toSlice()]
-        writer.add(cast(u32, EnvironmentCache.sectionOf(.kind)), EnvironmentCache.resourceOf(.kind), parts)
-        let bytes = writer.finish()
-        cook.publish(cooker, .key, bytes.toSlice())
+        scope
+        {
+            let cooker = EnvironmentCache.cookerFor(.kind)
+            var writer = Streaming.Pack.Writer.create(cooker.producer(), .key.value64())
+            let parts: [1] [..] const u8 = [.payload.toSlice()]
+            writer.add(cast(u32, EnvironmentCache.sectionOf(.kind)), EnvironmentCache.resourceOf(.kind), parts)
+            let bytes = writer.finish()
+            cook.publish(cooker, .key, bytes.toSlice())
+        }
         .payload.free()
         .memory = {}
         if .legacy.count
@@ -150,7 +153,7 @@ impl EnvironmentCache
     // Publishes `payload` as the result of `kind` and `key`, on a worker.
     //
     // It returns at once. A declined write leaves the live environment usable and the next load can bake again.
-    mtd write(kind: BakeKind, key: Cook.Key, payload: #move Array!{u8})
+    mtd write(kind: BakeKind, key: Cook.Key, payload: #move Array!{u8}, memory: Shared!{Cook.MemoryCharge})
         where ends .pending
     {
         let cook = .cook
@@ -160,18 +163,6 @@ impl EnvironmentCache
         }
 
         .reap()
-        if payload.count > cook.cookMemoryLimit() / 4
-        {
-            cook.noteLimitedCook()
-            return
-        }
-        let memory = cook.reserveCookMemory(payload.count * 4)
-        if not memory.hasValue()
-        {
-            cook.noteLimitedCook()
-            return
-        }
-
         let job = Memory.new!{EnvironmentWrite}()
         job.memory  = memory
         job.kind    = kind

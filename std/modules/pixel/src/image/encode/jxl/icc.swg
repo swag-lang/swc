@@ -1,6 +1,7 @@
 //! Format: JPEG XL embedded ICC profile compression.
 //! Role: Writes byte-exact ICC profiles using a shared prefix code and header prediction.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -14,7 +15,7 @@ struct ProfileCodebook
 }
 
 #[Swag.Inline]
-func takeProfileNode(weights: [*] const u32, leaves: [*] const u16, leaf, merged: *u32, leafCount, next: u32)->u32
+func takeProfileNode(weights: [..] const u32, leaves: [..] const u16, leaf, merged: *u32, leafCount, next: u32)->u32
 {
     if deref leaf < leafCount and (deref merged == next or weights[leaves[deref leaf]] <= weights[deref merged])
     {
@@ -65,8 +66,8 @@ func profileCodebook(source: [..] const u8)->ProfileCodebook
     var readMerged = Symbols
     for next in Symbols to root
     {
-        let a = takeProfileNode(weights.buffer, leaves.buffer, ref readLeaf, ref readMerged, leafCount, next)
-        let b = takeProfileNode(weights.buffer, leaves.buffer, ref readLeaf, ref readMerged, leafCount, next)
+        let a = takeProfileNode(weights[0 to], leaves[0 to], ref readLeaf, ref readMerged, leafCount, next)
+        let b = takeProfileNode(weights[0 to], leaves[0 to], ref readLeaf, ref readMerged, leafCount, next)
         weights[next] = weights[a] + weights[b]
         parents[a]    = cast(u16, next)
         parents[b]    = cast(u16, next)
@@ -143,7 +144,7 @@ func predictProfile(profile: [..] const u8)->Array!{u8}
     var prediction = prepareIccHeader(cast(u32, profile.count))
     for i in IccHeaderPrediction.count
     {
-        updateIccHeader(ref prediction, profile.buffer, i)
+        updateIccHeader(ref prediction, profile, i)
         bytes.add(cast(u8, cast(s32, profile[i]) - prediction[i]))
     }
 
@@ -180,6 +181,7 @@ func writeProfileLength(output: *BitOutput, value: u32)
 }
 
 internal func writeIcc(output: *BitOutput, profile: [..] const u8) fail
+    where ends output.bytes
 {
     if profile.count < 132 or
        profile.count > MaxProfileBytes - 16 or

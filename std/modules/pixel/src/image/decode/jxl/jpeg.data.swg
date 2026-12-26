@@ -1,6 +1,7 @@
 //! Format: JPEG reconstruction data of JPEG XL files (ISO/IEC 18181-2, jbrd box).
 //! Role: Reads the markers, tables, and scans of the JPEG that a file was made from.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -98,14 +99,16 @@ internal struct JpegData
     tail:       Array!{u8}
     interval:   u32
     hasPadding: bool
-    padding:    BitInput     // Bits that fill the last byte of every scan segment.
-    paddingEnd: u64
+    padding:    Array!{u8}     // Holds the bits that fill the last byte of every scan segment.
+    firstPad:   u64            // Bits of `padding` before the first of them.
+    lastPad:    u64
 }
 
 impl JpegData
 {
     // Reads the content of a jbrd box: a bit field, then the bytes of the segments in a Brotli stream.
     internal mtd read(source: [..] const u8) fail
+        where ends me
     {
         var input = BitInput{source: source}
         let gray  = try input.read(1) != 0
@@ -139,9 +142,11 @@ impl JpegData
         if .hasPadding
         {
             let count = try input.read(24)
-            .padding = input
+            let start = input.offset >> 3
+            .firstPad = input.offset & 7
+            .lastPad  = .firstPad + count
             try skipBits(ref input, count)
-            .paddingEnd = input.offset
+            .padding.add(source[start until (input.offset + 7) >> 3])
         }
 
         try input.align()
@@ -357,7 +362,7 @@ impl JpegData
         {
             if app.kind == .Stored
             {
-                try takeSegment(app, ref bytes)
+                bytes = try takeSegment(app, bytes)
                 continue
             }
 
@@ -386,7 +391,7 @@ impl JpegData
 
         for ref comment in .comments
         {
-            try takeSegment(comment, ref bytes)
+            bytes = try takeSegment(comment, bytes)
         }
 
         for ref gap in .gaps
@@ -399,16 +404,18 @@ impl JpegData
     }
 }
 
-func takeSegment(segment: *JpegSegment, bytes: *[..] const u8) fail
+func takeSegment(segment: *JpegSegment, bytes: [..] const u8)->[..] const u8 fail
+    where result from bytes
+    where ends segment.bytes
 {
-    let source = (deref bytes)[until segment.size]
-    if source.count < AppHeaderBytes or Math.readBigEndian!{u16}(source.buffer + 1) != source.count - 1
+    let source = bytes[until segment.size]
+    if source.count < AppHeaderBytes or Math.readBigEndian!{u16}(source, 1) != source.count - 1
     {
         fail InvalidFormatError{"JPEG reconstruction segment has a wrong size"}
     }
 
     segment.bytes.add(source)
-    deref bytes = (deref bytes)[segment.size to]
+    return bytes[segment.size to]
 }
 
 func skipBits(input: *BitInput, count: u32) fail

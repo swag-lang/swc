@@ -55,6 +55,14 @@ impl Guid128
         return result
     }
 
+    // Creates the identifier whose byte representation is `bytes`, which has 16 of them.
+    func fromBytes(bytes: [..] const u8)->Guid128
+    {
+        var result: #returntype
+        Slice.copy(result.bytes, bytes)
+        return result
+    }
+
     // Resets the identifier to its null value.
     mtd clear()
     {

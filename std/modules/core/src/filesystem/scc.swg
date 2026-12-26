@@ -500,9 +500,7 @@ private func tagBinDecodeGuid(value: *const Value)->Guid128 fail
         fail InvalidFormatError{"SCC TagBin GUID must contain 16 bytes"}
     }
 
-    var result: #returntype
-    Slice.copy(result.bytes, bytes.toSlice())
-    return result
+    return Guid128.fromBytes(bytes.toSlice())
 }
 
 private func tagBinDecodeDateTime(value: *const Value, unknownFields: *Array!{Serialization.UnknownField})->Time.DateTime fail

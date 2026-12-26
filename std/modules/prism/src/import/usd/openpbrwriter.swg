@@ -339,6 +339,10 @@ private impl OpenPbrWriter
         if not isThin
         {
             .setCustom(ThicknessAttribute, "float", scalarValue!{f32}(.Float, volume.thickness), try .scalarOf(.Thickness, 1, volume.thickness))
+            if volume.refractionPlane
+            {
+                .setCustom(RefractionPlaneAttribute, "bool", scalarValue!{bool}(.Bool, true))
+            }
         }
     }
 

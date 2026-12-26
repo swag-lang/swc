@@ -1,0 +1,112 @@
+"""The layered eye used by the face fixture and its optical comparison."""
+
+import math
+
+import numpy as np
+
+from organic import tuple_text, usd_material
+
+
+GLOBE_RADIUS = 0.012
+CORNEA_RADIUS = 0.0078
+LIMBUS_RADIUS = 0.0059
+CORNEA_MAX_PATH = 0.008
+PUPIL_RADIUS = 0.0020
+CORNEA_IOR = 1.376
+CORNEA_ROUGHNESS = 0.045
+SCLERA_COLOR = (0.66, 0.60, 0.55)
+PUPIL_COLOR = (0.007, 0.005, 0.004)
+LIMBUS_Z = math.sqrt(GLOBE_RADIUS**2 - LIMBUS_RADIUS**2)
+IRIS_Z = LIMBUS_Z - 0.0015
+CORNEA_CENTER = LIMBUS_Z - math.sqrt(CORNEA_RADIUS**2 - LIMBUS_RADIUS**2)
+
+
+def revolved(profile, colors=None):
+    """Mesh a profile of (radius, depth, radial normal, axial normal), front first."""
+    sides = 48
+    angles = np.arange(sides) * (2 * math.pi / sides)
+    points, normals, triangles, painted = [], [], [], []
+    previous = []
+    for number, (radius, depth, radial, axial) in enumerate(profile):
+        azimuth = angles if radius > 0 else angles[:1]
+        ring = list(range(len(points), len(points) + len(azimuth)))
+        radial_point = np.column_stack((np.cos(azimuth), np.sin(azimuth)))
+        points.extend(np.column_stack((radius * radial_point, np.full(len(azimuth), depth))))
+        normals.extend(np.column_stack((radial * radial_point, np.full(len(azimuth), axial))))
+        if colors is not None:
+            painted.extend(colors(number, azimuth))
+        if previous:
+            for i in range(sides):
+                j = (i + 1) % sides
+                if len(ring) > 1:
+                    triangles.append((previous[i % len(previous)], ring[i], ring[j]))
+                if len(previous) > 1:
+                    triangles.append((previous[i], ring[j % len(ring)], previous[j]))
+        previous = ring
+    return np.array(points), np.array(normals), np.array(triangles), np.array(painted)
+
+
+def spherical_profile(radius, center, angles):
+    for angle in angles:
+        radial, axial = math.sin(angle), math.cos(angle)
+        yield 0 if angle == math.pi else radius * radial, center + radius * axial, radial, axial
+
+
+def iris_colors(ring, azimuth):
+    fibers = 0.74 + 0.13 * np.sin(23 * azimuth + ring * 0.46) + 0.10 * np.cos(13 * azimuth - ring * 0.37)
+    hazel = np.array((0.23, 0.128, 0.064))
+    limbus = (1, 1, 1, 1, 1, 0.60, 0.28)[ring]
+    return fibers[:, None] * hazel * limbus
+
+
+def eye_meshes():
+    """The visible surface and the opaque iris, pupil and sclera it encloses."""
+    globe_angle = math.asin(LIMBUS_RADIUS / GLOBE_RADIUS)
+    cornea_angle = math.asin(LIMBUS_RADIUS / CORNEA_RADIUS)
+    globe = list(spherical_profile(GLOBE_RADIUS, 0, np.linspace(globe_angle, math.pi, 16)))
+    globe.insert(0, (LIMBUS_RADIUS + 0.00025, IRIS_Z, -0.98, 0.20))
+    iris_radii = np.linspace(PUPIL_RADIUS, LIMBUS_RADIUS + 0.00025, 7)
+    yield "Sclera", revolved(globe)
+    yield "Iris", revolved([(radius, IRIS_Z, 0, 1) for radius in iris_radii], iris_colors)
+    yield "Pupil", revolved([(0, IRIS_Z, 0, 1), (PUPIL_RADIUS, IRIS_Z, 0, 1)])
+    yield "Cornea", revolved(spherical_profile(CORNEA_RADIUS, CORNEA_CENTER, np.linspace(0, cornea_angle, 10)))
+
+
+def eye_materials(planar=True):
+    guide = "\n    custom bool prism:refractionPlane = true" if planar else ""
+    pupil = "float inputs:specular_weight = 0"
+    return [usd_material("Sclera", SCLERA_COLOR, 0.38, body="float inputs:specular_weight = 0.3"),
+            usd_material("Pupil", PUPIL_COLOR, 0.7, body=pupil),
+            usd_material("Cornea", (1, 1, 1), CORNEA_ROUGHNESS, CORNEA_IOR,
+                         body="float inputs:transmission_weight = 1",
+                         custom=f"custom float prism:thickness = {CORNEA_MAX_PATH}" + guide),
+            """def Material "Iris" {
+    token outputs:surface.connect = </Iris/P.outputs:surface>
+    def Shader "P" {
+        uniform token info:id = "UsdPreviewSurface"
+        float inputs:roughness = 0.65
+        color3f inputs:diffuseColor.connect = </Iris/Color.outputs:result>
+    }
+    def Shader "Color" {
+        uniform token info:id = "UsdPrimvarReader_float3"
+        token inputs:varname = "displayColor"
+        float3 outputs:result
+    }
+}"""]
+
+
+def eye_prims(suffix, center, meshes):
+    plane = np.asarray(center) + (0, 0, IRIS_Z)
+    for material, (points, normals, triangles, colors) in meshes:
+        painted = ('\n    color3f[] primvars:displayColor = [' + ", ".join(map(tuple_text, colors))
+                   + '] (interpolation = "vertex")') if len(colors) else ""
+        yield f'''def Mesh "{material}{suffix}" (prepend apiSchemas = ["MaterialBindingAPI"]) {{
+    uniform token subdivisionScheme = "none"
+    int[] faceVertexCounts = [{", ".join(["3"] * len(triangles))}]
+    int[] faceVertexIndices = [{", ".join(map(str, triangles.ravel()))}]
+    double3 xformOp:translate = {tuple_text(plane)}
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+    point3f[] points = [{", ".join(map(tuple_text, points - (0, 0, IRIS_Z)))}]
+    normal3f[] normals = [{", ".join(map(tuple_text, normals))}] (interpolation = "vertex"){painted}
+    rel material:binding = </{material}>
+}}'''

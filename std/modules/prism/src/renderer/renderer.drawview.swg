@@ -720,7 +720,7 @@ internal impl Renderer
                                   me.settings.tracedReflections.maxRoughness > GlassReflectionPass.GlossyThreshold
                 let viewIndex = reuseGlossy ? me.screenSpace.viewDescriptor.index : 0
                 deref glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline,
-                                                             constants: {me.rayScene.tables(), localLights, sampleFrame, viewIndex}}
+                                                             constants: {scene: me.rayScene.tables(), lamps: localLights, frame: sampleFrame, view: viewIndex}}
                 glassReflections.declare(graph, d.top, d.probes, volume, d.width, d.height, me.settings.tracedReflections, d.glassBounds, matrixOf(d.frame.viewProjection))
                 transparentPass.reflections = glassReflections.output
                 transparentPass.frame.glassTextures[1] = cast #bit (u32, glassReflections.constants.maxRoughness)

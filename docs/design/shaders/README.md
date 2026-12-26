@@ -653,6 +653,8 @@ Their constants have one declaration too. A test then checks what the GPU runs, 
 name, so a field that moves, or that changes its type, moves on both sides or does not compile. An `#assert` of the size,
 which compared two declarations before, sees neither.
 
+- The renderer never gives the fields by position, as `{tables, lights, frame}`: numbers convert to each other, so a value in
+  another field compiles, and only an image shows it.
 - The host has its own matrices and vectors: `columnsOf`, `vectorOf` and `numbersOf` of `swagshader.swg` convert them.
 - A record that starts at any word of a buffer has arrays of `f32` in place of vectors, and its words are taken by
   `#offsetof` of the field, never by a number.

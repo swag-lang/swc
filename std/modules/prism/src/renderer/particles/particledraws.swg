@@ -138,8 +138,8 @@ impl Renderer
             if source < sprites.count
             {
                 let sprite = ref sprites[source]
-                records[index] = {[sprite.position.x, sprite.position.y, sprite.position.z, sprite.radius],
-                                  vectorOf(sprite.color), [sprite.emission, sprite.softDistance, 0, 0]}
+                records[index] = {sphere: [sprite.position.x, sprite.position.y, sprite.position.z, sprite.radius],
+                                  color: vectorOf(sprite.color), effect: [sprite.emission, sprite.softDistance, 0, 0]}
             }
             else
             {

@@ -1505,8 +1505,9 @@ private impl ScreenSpaceLighting
         let name      = verify ? "probe visibility diagnostics" : "adaptive final gather"
         let raw       = graph.createTexture(name, {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
         let scene     = .gatherTracing.scene
-        let constants = Shading.GatherPush{scene.geometry, scene.world, scene.lights, [.viewDescriptor.index, 0, 0, .probes.volume],
-                                           verify ? cast(Shading.U32x4, [.probes.data, 0, cast(u32, mode), 0]) : [0, size.scale, .probes.data, 0]}
+        let constants = Shading.GatherPush{scene: scene.geometry, world: scene.world, lights: scene.lights,
+                                           pass: [.viewDescriptor.index, 0, 0, .probes.volume],
+                                           params: verify ? cast(Shading.U32x4, [.probes.data, 0, cast(u32, mode), 0]) : [0, size.scale, .probes.data, 0]}
         let pipeline = verify ? .verifyPipeline : .gatherPipeline
         var dispatch = ScreenDispatch.of(pipeline, constants, width, height)
         dispatch.bind(#offsetof(Shading.GatherPush.pass) + 4, .gbuffer, .Depth)

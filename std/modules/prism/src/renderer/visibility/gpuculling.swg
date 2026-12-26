@@ -1032,7 +1032,7 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
                 constants.draw           = bucket.position
                 constants.material       = gpu.material
                 constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
-                commands.setPushConstants(Shading.PagedPush{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
+                commands.setPushConstants(Shading.PagedPush{forward: constants, pages: [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
                 let arguments = cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32)
                 let count     = cast(u64, second ? bucket.secondCount : bucket.count) * #sizeof(u32)
                 commands.drawIndexedIndirectCount(draws.culled.buffer, arguments, draws.culled.buffer, count, bucket.capacity)

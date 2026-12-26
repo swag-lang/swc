@@ -270,7 +270,7 @@ impl SurfaceStand
     {
         if key.has(ShaderKey.PagedBit)
         {
-            list.setPushConstants(Shading.PagedPush{.push, [.paged.chunk, 0, 0, 0]})
+            list.setPushConstants(Shading.PagedPush{forward: .push, pages: [.paged.chunk, 0, 0, 0]})
             list.setIndexBuffer(.paged.corners, .U32)
             list.drawIndexed(.paged.count, instances: 3)
             return

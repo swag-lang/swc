@@ -581,7 +581,7 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
         {
             // Each caster is one draw of the indices of its page.
             commands.setIndexBuffer(renderer.clusterPages.chunks[bucket.chunk].words, .U16)
-            commands.setPushConstants(Shading.PagedPush{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
+            commands.setPushConstants(Shading.PagedPush{forward: constants, pages: [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
         }
 
         if counts.isValid() and bucket.capacity == 1

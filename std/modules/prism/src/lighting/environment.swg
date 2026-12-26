@@ -447,9 +447,9 @@ impl EnvironmentBaker
     internal mtd const record(environment: *const Environment)->Shading.EnvironmentConstants
     {
         let uniforms = environment.uniforms()
-        return {columnsOf(uniforms.rotation), vectorOf(uniforms.params),
-                [environment.specular.entry.index, environment.irradianceEntry.index, .brdfEntry.index, environment.sheen.entry.index],
-                [.cubeEntry.index, .tableEntry.index, 0, 0]}
+        return {rotation: columnsOf(uniforms.rotation), params: vectorOf(uniforms.params),
+                maps: [environment.specular.entry.index, environment.irradianceEntry.index, .brdfEntry.index, environment.sheen.entry.index],
+                samplers: [.cubeEntry.index, .tableEntry.index, 0, 0]}
     }
 
     // Records the passes that draw the first level of `cube` from an equirectangular texture, read

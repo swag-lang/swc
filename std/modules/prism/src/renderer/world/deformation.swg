@@ -610,7 +610,7 @@ impl DeformationResources
 
             let first = .skinFirst[skin]
             let count = Math.min(world.jointCounts[slot], (.skinFirst[skin + 1] - first) / 3)
-            .palettes.add(Shading.JointPalette{world.deformFirst[slot], count, first, 0})
+            .palettes.add(Shading.JointPalette{joints: world.deformFirst[slot], count: count, inverseBind: first})
         }
     }
 

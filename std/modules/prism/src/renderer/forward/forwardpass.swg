@@ -336,7 +336,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         }
         else if packed
         {
-            commands.setPushConstants(Shading.PagedPush{constants, [storage, 0, 0, 0]})
+            commands.setPushConstants(Shading.PagedPush{forward: constants, pages: [storage, 0, 0, 0]})
         }
         else
         {

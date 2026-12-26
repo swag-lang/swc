@@ -118,11 +118,25 @@ func readLittleEndian!{T}(source: [*] const u8)->T
 func readLittleEndian!{T}(bytes: [..] const u8, offset: u64)->T
     => readLittleEndian!{T}(bytes[offset until offset + #sizeof(T)].buffer)
 
+// Stores `value` at byte `offset` of `bytes` as a big-endian integer. `bytes` must have room for all of it.
+#[ConstExpr, Inline]
+func writeBigEndian!{T}(bytes: [..] u8, offset: u64, value: T)
+{
+    writeBigEndian!{T}(bytes[offset until offset + #sizeof(T)].buffer, value)
+}
+
 // Stores `value` at `target` as a big-endian integer. `target` needs no alignment.
 #[ConstExpr, Inline]
 func writeBigEndian!{T}(target: [*] u8, value: T)
 {
     cast([*] T, target)[0] = nativeToBigEndian(value)
+}
+
+// Stores `value` at byte `offset` of `bytes` as a little-endian integer. `bytes` must have room for all of it.
+#[ConstExpr, Inline]
+func writeLittleEndian!{T}(bytes: [..] u8, offset: u64, value: T)
+{
+    writeLittleEndian!{T}(bytes[offset until offset + #sizeof(T)].buffer, value)
 }
 
 // Stores `value` at `target` as a little-endian integer. `target` needs no alignment.

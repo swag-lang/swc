@@ -12,6 +12,17 @@ struct StreamCellPlacement
     }
 }
 
+#assert(#sizeof(StreamCellPlacement) == #sizeof(u32) + 16 * #sizeof(f32))
+
+internal impl StreamCellPlacement
+{
+    // The cell and HLOD packs store these fixed-width little-endian records.
+    func bytesOf(placements: [..] const StreamCellPlacement)->[..] const u8
+    {
+        return Swag.makeSlice(cast([*] const u8, placements.buffer), placements.count * #sizeof(StreamCellPlacement))
+    }
+}
+
 // Chooses which texture failures can use placeholders when a world cell is otherwise ready.
 enum WorldCellReadiness
 {
@@ -303,6 +314,12 @@ impl WorldStreaming
         try .registerCell(coordinate.id(), placements, true, coordinate)
     }
 
+    // Takes ownership of a loaded cell's placements after validating its mesh references.
+    mtd prefetchCell(coordinate: WorldCell, placements: #move Array!{StreamCellPlacement}) fail
+    {
+        try .registerCell(coordinate.id(), placements.toSlice(), true, coordinate, ref placements)
+    }
+
     // Registers `id`, copies its placements and requests their file-backed resources.
     //
     // Fails with `BadParameterError` when `id` is registered or a placement names an unknown
@@ -313,7 +330,7 @@ impl WorldStreaming
         try .registerCell(id, placements, false, {})
     }
 
-    private mtd registerCell(id: u64, placements: [..] const StreamCellPlacement, onGrid: bool, coordinate: WorldCell) fail
+    private mtd registerCell(id: u64, placements: [..] const StreamCellPlacement, onGrid: bool, coordinate: WorldCell, owned: maybe *Array!{StreamCellPlacement} = null) fail
     {
         // The first distinct resource already has a slot in the cell. Keep just the
         // others in the set so single-asset cells need no temporary hash allocation.
@@ -391,7 +408,15 @@ impl WorldStreaming
             }
         }
 
-        cell.placements.add(placements)
+        if let source = owned
+        {
+            cell.placements = #move deref source
+        }
+        else
+        {
+            cell.placements.add(placements)
+        }
+
         for mesh in cell.meshes
         {
             renderer.cellMeshRefs[mesh] += 1
@@ -486,6 +511,7 @@ impl WorldStreaming
         {
             let world  = unwrap .world
             let offset = cell.offset(.origin, .cellSize)
+            cell.instances.reserve(cell.placements.count)
             for placement in cell.placements
             {
                 cell.instances.add(world.add(placement.mesh, StreamCell.translated(placement.transform, offset)))

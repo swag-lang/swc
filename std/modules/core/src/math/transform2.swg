@@ -1,5 +1,6 @@
 #global namespace Math
 #global public
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Stores a 2D affine transform as a 3 by 2 matrix applied to row vectors.
 //

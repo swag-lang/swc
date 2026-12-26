@@ -1,5 +1,6 @@
 #global namespace Math
 #global public
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Stores a two-dimensional vector of `f32` components.
 //

@@ -567,7 +567,8 @@ impl Cache
         where ends loader
             => .requestLookup(loader, source, recipe, priority, "", .Unspecified, coalesceTouch: false)
 
-    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStamps = null)->Streaming.Request
+    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStamps = null,
+                               packedResource: string = "")->Streaming.Request
         where ends loader
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
@@ -587,10 +588,12 @@ impl Cache
 
         var hashes: Array!{Streaming.Request}
         let hashedAt = cast(u64, Time.Timestamp.utcNow().ticks)
+        let packed   = packedResource.count != 0
         for input in recipe.inputs
         {
-            let stamp = shared.stampOf(input.path)
-            if not .options.verifySources
+            // A pack range addresses decoded resource bytes, so it has no ordinary file stamp.
+            let stamp = packed ? SourceStamp{} : shared.stampOf(input.path)
+            if not packed and not .options.verifySources
             {
                 let known = .sources.find(deref input, stamp)
                 if known.found
@@ -608,6 +611,8 @@ impl Cache
             appendValue(ref identity, stamp)
             appendValue(ref identity, input.offset)
             appendValue(ref identity, input.size)
+            appendValue(ref identity, packedResource.count)
+            identity.add(packedResource)
             identity.add(input.path.toSlice())
 
             var job: Array!{u8}
@@ -616,8 +621,14 @@ impl Cache
             appendValue(ref job, input.offset)
             appendValue(ref job, input.size)
             job.add(input.path.toSlice())
-            let hash = func|cache|(context: *Streaming.DecodeContext) fail
+            let hash = func|cache, packed|(context: *Streaming.DecodeContext) fail
             {
+                if packed
+                {
+                    context.output.add(Hash.Md5.compute(context.input))
+                    return
+                }
+
                 var reader = ByteReader{bytes: context.parameters}
                 let stamp  = try reader.value!{SourceStamp}()
                 let when   = try reader.value!{u64}()
@@ -632,7 +643,7 @@ impl Cache
             appendValue(ref parameters, cast(u8, 0))
             appendValue(ref parameters, cast(u32, hashes.count))
             hashes.add(loader.request({source: source,
-                                       resource: input.path,
+                                       resource: packed ? packedResource : input.path.toString(),
                                        offset: input.offset,
                                        size: Math.max(size, 1),
                                        priority: priority,

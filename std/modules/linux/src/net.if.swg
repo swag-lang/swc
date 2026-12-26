@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const IFF_LOOPBACK = 8_u32
 

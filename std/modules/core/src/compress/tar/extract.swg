@@ -1,5 +1,6 @@
 #global namespace Compress.Tar
 #global public
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 

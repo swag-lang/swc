@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Canon CR2 TIFF containers with lossless JPEG Bayer samples.
 //! Role: Exposes the stored sensor mosaic and its orientation.
 

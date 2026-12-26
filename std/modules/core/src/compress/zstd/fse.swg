@@ -1,5 +1,6 @@
 #global namespace Compress.Zstd
 #global internal
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Core.Errors
 

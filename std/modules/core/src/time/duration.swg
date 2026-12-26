@@ -1,5 +1,6 @@
 #global public
 #global namespace Time
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 

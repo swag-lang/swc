@@ -109,7 +109,7 @@ struct HeaderCandidate
 func readHeaderPrefix(reader: *ByteStream)->u64 fail
 {
     var magic: [#sizeof(HeaderMagic)] u8
-    try reader.readBytes(ref magic[0], #sizeof(magic))
+    try reader.readBytes(magic)
     if not Slice.equals(magic, HeaderMagic)
     {
         fail volumeError(.Corrupted)

@@ -1,5 +1,6 @@
 #global public
 #global namespace Time
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Tracks a clamped delta time for frame-based updates.
 struct FrameTiming

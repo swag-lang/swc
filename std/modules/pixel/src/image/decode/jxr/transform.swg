@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 //! JPEG XR inverse lifting and quantizer scaling (ITU-T T.832 clauses 9.8–9.10).
 #global namespace Jxr
 

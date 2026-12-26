@@ -1052,15 +1052,14 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.009 — Render dense vegetation that moves in the wind
 
 - Tags: #feature #optim #gpu #rendering #3d
-- Evidence: masked foliage and diffuse transmission render correctly (std.prism.013, 022), but
-  leaves and grass stay static and each instance costs a classic draw, so fields of grass and
-  forests exceed the draw budget.
-- Next: procedural wind deformation of vegetation materials (trunk sway, branch and leaf
-  flutter from vertex weights) in the deformation passes, with motion vectors for the temporal
-  passes; GPU-placed grass instances from terrain density maps, culled and drawn indirectly.
-- Done when: a forest scene with a grass field moves in the wind without temporal smearing,
-  shadows and global illumination follow the motion, and the instance count does not raise the
-  CPU frame cost.
+- Evidence: scattering shares static meshes and uses the existing visibility and streaming paths.
+  Leaves and grass stay in their rest pose, so their motion vectors, shadows and traced proxies
+  have no wind deformation to follow.
+- Next: deform trunks, branches and leaves from authored weights in the shared vertex and cluster
+  paths. Carry the current and previous deformation through motion vectors and determine how
+  shadow and traced proxies can approximate the same change within a frame budget.
+- Done when: a forest scene with dense ground cover moves in the wind without temporal smearing,
+  shadows and indirect light follow the motion, and the GPU work scales with the visible cut.
 - Related: std.prism.geometry.001, std.prism.025, std.prism.geometry.002
 
 ### std.prism.materials.010 — Extend materials with custom shader code

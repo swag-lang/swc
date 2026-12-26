@@ -25,6 +25,7 @@ using Swag, Core, Prism.Streaming
 struct Source
 {
     index:           Index
+    borrowedIndex:   maybe *const Index
     path:            String
     inner:           maybe ISource
     queue:           CompletionQueue
@@ -71,10 +72,24 @@ impl Source
         where .inner keeps inner
     {
         .index           = index
+        .borrowedIndex   = null
         .path            = String.from(path)
         .inner           = inner
         .localCook       = localCook
         .directLocalRead = localCook and directLocalRead
+    }
+
+    // Serves a stationary index whose owner outlives this source and all of its reads.
+    internal mtd openBorrowed(index: *const Index, path: string, inner: ISource)
+        where .borrowedIndex keeps index
+        where .inner keeps inner
+    {
+        .index           = {}
+        .borrowedIndex   = index
+        .path            = String.from(path)
+        .inner           = inner
+        .localCook       = false
+        .directLocalRead = false
     }
 
     // Waits for the reads given to the inner source.
@@ -88,7 +103,7 @@ impl Source
     mtd isIdle()->bool => .inFlight.load() == 0 and .queue.active.load() == 0
 
     // Returns the index of the pack.
-    mtd const packIndex()->*const Index => ref .index
+    mtd const packIndex()->*const Index => .borrowedIndex orelse ref .index
 
     // Reads resource `name` whole, waiting for it.
     //
@@ -96,15 +111,22 @@ impl Source
     // a [[Prism.Streaming.Loader]] instead.
     mtd readResource(name: string)->Array!{u8} fail
     {
-        let found = .index.find(name)
+        let index = .packIndex()
+        let found = index.find(name)
         if found == NoResource
         {
             fail Errors.InvalidFormatError{"the pack has no such resource"}
         }
 
         var result: #returntype
-        result.resize(.index.resourceSize(found))
-        var read = Read{resource: String.from(name), size: result.count, outputSize: result.count, destination: result.toSlice()}
+        result.resize(index.resourceSize(found))
+        try .readInto(name, result.toSlice())
+        return result
+    }
+
+    internal mtd readInto(name: string, destination: [..] u8) fail
+    {
+        var read = Read{resource: String.from(name), size: destination.count, outputSize: destination.count, destination}
         var completions: CompletionQueue
         let reads:       [1] *Read = [ref read]
         let source:      ISource   = me
@@ -124,7 +146,6 @@ impl Source
         }
 
         try read.unpackChunks()
-        return result
     }
 }
 
@@ -135,11 +156,12 @@ impl ISource for Source
     mtd impl submit(reads: [..] const (*Read), completions: *CompletionQueue)
     {
         .prepareCallback()
+        let index = .packIndex()
         var failed: Array!{*Read}
         var batch:  Array!{*Read}
         for read in reads
         {
-            let resource = .index.find(read.resource)
+            let resource = index.find(read.resource)
             if resource == NoResource
             {
                 read.setFailed("the pack has no such resource")
@@ -147,7 +169,7 @@ impl ISource for Source
                 continue
             }
 
-            let entry = .index.resources[resource]
+            let entry = index.resources[resource]
             if read.codec != .None or
                read.offset > entry.size or
                read.size > entry.size - read.offset or
@@ -160,11 +182,11 @@ impl ISource for Source
             }
 
             // The chunks that hold the range, read as one span of the file.
-            let first = .index.chunkAt(entry, read.offset)
-            let last  = .index.chunkAt(entry, read.offset + read.size - 1)
+            let first = index.chunkAt(entry, read.offset)
+            let last  = index.chunkAt(entry, read.offset + read.size - 1)
 
-            let start = .index.chunks[first].fileOffset
-            let end   = .index.chunks[last].fileOffset + .index.chunks[last].storedSize
+            let start = index.chunks[first].fileOffset
+            let end   = index.chunks[last].fileOffset + index.chunks[last].storedSize
             let job   = Memory.new!{SourceRead}()
             job.outer       = read
             job.completions = completions
@@ -225,16 +247,17 @@ private impl Source
     // A read fits directly in the destination when it covers whole raw chunks with no file padding.
     mtd const storesContiguously(read: *const Read, first, last: u32)->bool
     {
-        let end = .index.chunks[last]
-        if read.offset != .index.chunkStarts[first] or read.offset + read.size != .index.chunkStarts[last] + end.outputSize
+        let pack = .packIndex()
+        let end  = pack.chunks[last]
+        if read.offset != pack.chunkStarts[first] or read.offset + read.size != pack.chunkStarts[last] + end.outputSize
         {
             return false
         }
 
-        var offset = .index.chunks[first].fileOffset
+        var offset = pack.chunks[first].fileOffset
         for index in first to last
         {
-            let chunk = .index.chunks[index]
+            let chunk = pack.chunks[index]
             if Index.codecOf(chunk.codec) != .None or
                chunk.storedSize != chunk.outputSize or
                chunk.fileOffset != offset
@@ -306,13 +329,14 @@ private impl Source
     mtd describeChunks(job: *SourceRead)
     {
         let outer = unwrap job.outer
-        let span  = .index.chunks[job.firstChunk].fileOffset
+        let index = .packIndex()
+        let span  = index.chunks[job.firstChunk].fileOffset
         let first = outer.offset
         let end   = outer.offset + outer.size
         for chunk in job.firstChunk to job.lastChunk
         {
-            let entry = .index.chunks[chunk]
-            let start = .index.chunkStarts[chunk]
+            let entry = index.chunks[chunk]
+            let start = index.chunkStarts[chunk]
             let low   = Math.max(start, first)
             let high  = Math.min(start + entry.outputSize, end)
             outer.chunks.add({storedOffset: entry.fileOffset - span,

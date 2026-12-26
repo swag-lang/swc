@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 // @LICENCE: BSD-3-Clause
 // @ORIGIN: MT19937-64 via CwlUtils, https://github.com/mattgallagher/CwlUtils/blob/master/Sources/ReferenceRandomGenerators/mt19937-64.c
 // @MODIFIED: Ported and modified for Swag.

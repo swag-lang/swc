@@ -1,4 +1,5 @@
 #global namespace Input
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Identifies digital buttons and analog controls on a gamepad.
 public enum GamepadButton

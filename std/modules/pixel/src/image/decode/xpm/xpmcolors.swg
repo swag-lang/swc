@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 //! Format: X.Org RGB color specifications for XPM.
 //! Role: Resolves named and hexadecimal X11 colors without a display server.
 //

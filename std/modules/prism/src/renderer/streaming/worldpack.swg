@@ -1,8 +1,8 @@
 #global public
 
-using Core
+using Core, Core.Math
 
-// Metadata of a self-contained world pack whose geometry and images can be streamed later.
+// Metadata of a world pack with streamable geometry, images and placement cells.
 //
 // Open packs on a loading thread. Mount them on the render thread with
 // [[Prism.WorldStreaming.mountPack]]. Keep the pack file available and unchanged while the
@@ -12,6 +12,17 @@ struct WorldPack
 {
     internal const Producer = 0x505249534D43454C_u64
     internal const Resource = "catalog.glb"
+    private const CellKind  = 1_u32
+
+    // Input for one stored placement cell in [[Prism.WorldPack.write]].
+    public struct Cell
+    {
+        public
+        {
+            coordinate: WorldCell     // Grid coordinate used to load this cell.
+            placements: [..] const StreamCellPlacement     // Cell-local transforms and pack-local mesh indices, borrowed for the write.
+        }
+    }
 
     path:  String
     index: Streaming.Pack.Index
@@ -26,21 +37,161 @@ impl WorldPack
     // runtime reader can fetch the catalog and referenced byte ranges independently.
     func write(path: string, glb: [..] const u8) fail
     {
+        try write(path, glb, [])
+    }
+
+    // Writes the GLB and one independently readable placement resource per nonempty cell.
+    //
+    // The cell coordinates must be distinct and the placements must name meshes in the catalog.
+    // The transforms are finite affine matrices relative to the cell origin. Empty cells use no
+    // storage. Mesh buffers and images remain in the GLB and are shared across cells.
+    func write(path: string, glb: [..] const u8, cells: [..] const Cell) fail
+    {
         if not Gltf.isGlb(glb)
         {
             fail Errors.InvalidFormatError{"a Prism world pack needs a GLB catalog"}
         }
 
-        var writer = Streaming.Pack.Writer.create(Producer, Hash.xxHash64(glb))
-        var parts: [1] [..] const u8 = [glb]
-        writer.add(0, Resource, parts)
+        var key = Hash.xxHash64(glb)
+        if cells.count
+        {
+            let layout = try Gltf.readGlbLayout(glb.count, func|glb|(offset, destination)->bool fail
+            {
+                if offset > glb.count or destination.count > glb.count - offset
+                {
+                    return false
+                }
+
+                Slice.copy(destination, glb[offset until offset + destination.count])
+                return true
+            })
+
+            // Mesh indices in the runtime catalog follow the GLB's table. Only parse that table here.
+            struct MeshTable
+            {
+                meshes: Array!{Gltf.MeshEntry}
+            }
+
+            var decoder: Serialization.Decoder!{Serialization.Read.Json}
+            let json    = glb[layout.json.offset until layout.json.offset + layout.json.size]
+            let catalog = try decoder.readAll!{MeshTable}(json)
+            defer Memory.delete(catalog)
+            var coordinates: HashSet!{u64}
+            for cell in cells
+            {
+                let id = cell.coordinate.id()
+                if coordinates.contains(id)
+                {
+                    fail Errors.BadParameterError{"a world pack cannot contain a cell twice"}
+                }
+
+                discard coordinates.add(id)
+                for placement in cell.placements where not validPlacement(placement, catalog.meshes.count)
+                {
+                    fail Errors.BadParameterError{"a world pack cell has an unknown mesh or an invalid transform"}
+                }
+
+                if cell.placements.count
+                {
+                    let name = cellName(cell.coordinate)
+                    key = Hash.xxHash64(name.toSlice(), key)
+                    key = Hash.xxHash64(StreamCellPlacement.bytesOf(cell.placements), key)
+                }
+            }
+        }
+
+        var writer = Streaming.Pack.Writer.create(Producer, key)
+        let catalog: [1] [..] const u8 = [glb]
+        writer.add(0, Resource, catalog)
+        for cell in cells where cell.placements.count
+        {
+            let name = cellName(cell.coordinate)
+            let parts: [1] [..] const u8 = [StreamCellPlacement.bytesOf(cell.placements)]
+            writer.add(CellKind, name.toString(), parts)
+        }
+
         try writer.save(path)
+    }
+
+    // Loads the placements of one grid cell from the pack without reading the others.
+    //
+    // Run on a loading thread. Pass [[Prism.WorldPackMount.firstMesh]] after mounting the pack
+    // to produce renderer mesh indices for [[Prism.WorldStreaming.prefetchCell]]. The result
+    // owns its placements. Missing cells return an empty array. Fails when the records are
+    // damaged, name an invalid mesh, or exceed `maxPlacements`.
+    mtd const loadCell(coordinate: WorldCell, firstMesh: u32 = 0, maxPlacements: u32 = 1_000_000)->Array!{StreamCellPlacement} fail
+    {
+        let name     = cellName(coordinate)
+        let resource = .index.find(name)
+        if resource == Streaming.Pack.NoResource
+        {
+            return {}
+        }
+
+        let size  = .index.resourceSize(resource)
+        let count = size / #sizeof(StreamCellPlacement)
+        if .index.resourceKind(resource) != CellKind or
+           size % #sizeof(StreamCellPlacement) or
+           count > maxPlacements or
+           cast(u64, firstMesh) + .scene.meshes.count > Swag.U32.Max
+        {
+            fail Errors.InvalidFormatError{"a world pack cell exceeds its placement range"}
+        }
+
+        var result: #returntype
+        if not count
+        {
+            return result
+        }
+
+        result.resize(count)
+        var files = Streaming.FileSource.create()
+        var source: Streaming.Pack.Source
+        source.openBorrowed(ref .index, .path.toString(), ref files)
+        try source.readInto(name.toString(), Swag.makeSlice(cast([*] u8, result.storage()), size))
+        for ref placement in result
+        {
+            if not validPlacement(placement, .scene.meshes.count)
+            {
+                fail Errors.InvalidFormatError{"a world pack cell has an unknown mesh or an invalid transform"}
+            }
+
+            placement.mesh += firstMesh
+        }
+
+        return result
+    }
+
+    private func cellName(coordinate: WorldCell)->String => Format.toString("placements-v1.%", coordinate.id())
+
+    private func validPlacement(placement: *const StreamCellPlacement, meshes: u64)->bool
+    {
+        let transform = ref placement.transform
+        if placement.mesh >= meshes or
+           transform.m[0, 3] != 0 or
+           transform.m[1, 3] != 0 or
+           transform.m[2, 3] != 0 or
+           transform.m[3, 3] != 1
+        {
+            return false
+        }
+
+        for row in 4
+        {
+            for column in 3 where not Math.isFinite(transform.m[row, column])
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     // Reads a world's catalog from `path`, deferring geometry and image data to the renderer.
     //
     // Fails for a missing or invalid pack or for a catalog with assets that require eager
     // decoding. `options` bounds the import. The two file deferral options are always enabled.
+    // Cell placement payloads remain on disk until [[Prism.WorldPack.loadCell]] reads them.
     func open(path: string, options: ImportOptions = {})->WorldPack fail
     {
         // The deferred ranges are read long after the current directory may have changed.
@@ -81,7 +232,7 @@ impl WorldPack
     internal func readCatalog(index: *const Streaming.Pack.Index, resource: u32, path: string, files: Streaming.ISource, options: ImportOptions)->Scene fail
     {
         var source: Streaming.Pack.Source
-        source.open(deref index, path, files)
+        source.openBorrowed(index, path, files)
         var reader  = WorldCatalogReader{index: index, resource: resource, source: ref source, loader: Streaming.Loader.create({manual: true})}
         let catalog = ref reader
         var located = options

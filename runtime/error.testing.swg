@@ -1,5 +1,6 @@
 #global if #command == Swag.CompilerCommand.Test
 #global namespace Swag
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // This test seam uses the public owner across a real producer-thread teardown. Its caller
 // receives only the outcome, never native handles or a shutdown of the process worker pool.

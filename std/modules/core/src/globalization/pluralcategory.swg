@@ -1,4 +1,5 @@
 #global namespace Globalization
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Identifies a CLDR-compatible grammatical plural category.
 public enum PluralCategory

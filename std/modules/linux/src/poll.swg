@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const POLLIN   = 0x001_s16
 const POLLOUT  = 0x004_s16

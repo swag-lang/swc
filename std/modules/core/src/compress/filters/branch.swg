@@ -1,4 +1,5 @@
 #global namespace Compress.Filters
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Decoders for the branch-call-jump (BCJ) and delta filters that 7z and xz place in front of a
 // compressor. Each one rewrites `data` in place, undoing the conversion of relative branch

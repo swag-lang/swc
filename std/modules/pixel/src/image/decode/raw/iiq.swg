@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 //! Format: Phase One IIQ with an outer TIFF preview and an inner camera directory.
 //! Role: Recognizes the container and reads its camera orientation for the stored preview.
 

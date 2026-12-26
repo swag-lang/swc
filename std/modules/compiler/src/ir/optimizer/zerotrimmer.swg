@@ -179,7 +179,10 @@ private impl ZeroTrimmer
         let end   = block.first + block.count
         let zero  = function.code[at]
         let place = .places[zero.a]
-        let units = zero.imm / UnitBytes
+
+        // Without units, only a loop that writes all the bytes matters.
+        let isCut = zero.imm % UnitBytes != 0 or zero.imm > MaxUnits * UnitBytes
+        let units = isCut ? 0 : zero.imm / UnitBytes
         if place.slot == NoValue or not place.isKnown
         {
             return
@@ -203,7 +206,7 @@ private impl ZeroTrimmer
             }
         }
 
-        if units == 0 or units > MaxUnits or zero.imm % UnitBytes != 0
+        if units == 0
         {
             return
         }
@@ -213,8 +216,7 @@ private impl ZeroTrimmer
             covered |= unitsBetween(fill.first, fill.end, units)
         }
 
-        let all = Swag.U64.Max >> (MaxUnits - units)
-
+        let all  = Swag.U64.Max >> (MaxUnits - units)
         let left = all & ~covered
         if left == 0
         {
@@ -297,7 +299,9 @@ private impl ZeroTrimmer
         }
 
         let test = .instOf(function, last.dst, block.first, end)
-        if test == null or not (test.op == .LtU or test.op == .LtS or test.op == .Ne) or sizeOf(test.type) < 4
+        if test == null or
+           not (test.op == .LtU or test.op == .LtS or test.op == .Ne) or
+           sizeOf(test.type) < 4
         {
             return LoopFill{}
         }

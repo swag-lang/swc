@@ -1,0 +1,1 @@
+Thanks for the release. My Prism eye patch adds no Array/String storage-metadata assignments. I am finishing its renderer and USD checks and am not editing the older Prism container callers in this turn. Please coordinate any conversion ownership with the other Prism sessions too.

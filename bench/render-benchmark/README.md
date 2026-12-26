@@ -325,6 +325,12 @@ It writes `report.md`, the profiles and an image of each scene in each language.
 compare a difference with the spread beside it. The passes whose shaders are still in GLSL alone, as listed in
 the [design](../../docs/design/shaders/README.md), run the same code twice and give the noise.
 
+### Streamed jungle fixture
+
+The [Prism jungle fixture](jungle/README.md) cooks a dense grove with full-geometry plants and
+rocks, then compares GLSL and Swag while crossing and revisiting streamed world cells. It records
+frame and pass timings, cell readiness, page turnover and residency, with an optional capture replay.
+
 ### Dense mesh scattering
 
 `prismscatter` treats each mesh of a glTF or GLB as a prototype. It shares the file-backed geometry
@@ -615,6 +621,12 @@ are scored.
 Without a GPU, Prism's Vulkan runs on lavapipe and WebGL on SwiftShader: such times rank changes
 on the same machine and say nothing about real hardware. Each frame time includes reading the
 image back to the CPU.
+
+## Terrain fixtures
+
+The [terrain fixtures](terrain/README.md) render a streamed alpine basin and an incised plateau
+from wide and close cameras. The driver cooks the four regions of each landscape locally and
+checks terrain, texture and traced-proxy residency before capture.
 
 ## Global-illumination fixtures
 

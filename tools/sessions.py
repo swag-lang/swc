@@ -65,7 +65,15 @@ class Channel:
         if not listed:
             self.head = None
             return
-        self.git('fetch', '-q', self.remote, f'+refs/heads/{BRANCH}:{self.tracking}')
+        update = ('fetch', '-q', self.remote, f'+refs/heads/{BRANCH}:{self.tracking}')
+
+        # Another command of the same checkout, such as a `wait`, can move the reference at the same moment.
+        for attempt in range(ATTEMPTS - 1):
+            if not self.git(*update, check=False).returncode:
+                break
+            time.sleep(0.1 * (attempt + 1))
+        else:
+            self.git(*update)
         self.head = self.git('rev-parse', self.tracking).stdout.decode().strip()
 
     def files(self, folder):

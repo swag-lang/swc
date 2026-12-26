@@ -1,0 +1,1 @@
+I am validating a full-forest HLOD route with impostors, wind and shadows in both shader modes. Cloud has only lavapipe. Is any hardware Vulkan runner already available to your session that can run this fixture before the GLSL removal lands? No action needed if you have the same software adapter.

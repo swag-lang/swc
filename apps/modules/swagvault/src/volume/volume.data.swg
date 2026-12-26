@@ -143,72 +143,6 @@ impl Volume
         try .file.writeAllAt(DataOffset + physical * BlockRecordSize, records.toSlice())
     }
 
-    // Replaces a logical range with one physical run and defers the old physical ranges until
-    // the metadata commit makes the new mapping durable.
-    mtd replaceBlockRun(node: *Node, logical, physical, count: u64)
-        where ends .blocks.deferredFree
-        where ends node.blocks
-    {
-        Swag.assert(count != 0 and logical <= Swag.U64.Max - count)
-        let end = logical + count
-        var updated: Array!{BlockMapping}
-        updated.reserve(node.blocks.count + 2)
-        var inserted = false
-
-        for mapping in node.blocks
-        {
-            let mappingEnd = mapping.logical + mapping.count
-            if mappingEnd <= logical
-            {
-                updated.add(deref mapping)
-                continue
-            }
-
-            if mapping.logical >= end
-            {
-                if not inserted
-                {
-                    updated.add(BlockMapping{logical, physical, count})
-                    inserted = true
-                }
-
-                updated.add(deref mapping)
-                continue
-            }
-
-            if mapping.logical < logical
-            {
-                updated.add(BlockMapping{mapping.logical, mapping.physical, logical - mapping.logical})
-            }
-
-            let overlapFirst = Math.max(mapping.logical, logical)
-            let overlapEnd   = Math.min(mappingEnd, end)
-            .blocks.deferReleaseRun(mapping.physical + overlapFirst - mapping.logical, overlapEnd - overlapFirst)
-
-            if mappingEnd > end
-            {
-                if not inserted
-                {
-                    updated.add(BlockMapping{logical, physical, count})
-                    inserted = true
-                }
-
-                updated.add(BlockMapping{end, mapping.physical + end - mapping.logical, mappingEnd - end})
-            }
-        }
-
-        if not inserted
-        {
-            updated.add(BlockMapping{logical, physical, count})
-        }
-
-        node.blocks.clear()
-        for mapping in updated
-        {
-            node.appendMapping(deref mapping)
-        }
-    }
-
     // Writes one logical block of a node to a newly allocated block, and releases the allocation
     // when the write fails.
     mtd writeBlock(nodeId, logical: u64, source: [..] const u8) fail
@@ -234,7 +168,7 @@ impl Volume
         try .writePhysicalRun(physical, source)
 
         let node = unwrap .nodeById(nodeId)
-        .replaceBlockRun(node, logical, physical, 1)
+        node.replaceBlockRun(ref .blocks, logical, physical, 1)
         .touch(nodeId)
         published = true
     }
@@ -268,7 +202,7 @@ impl Volume
             let byteCount = allocated.count * BlockSize
             try .writePhysicalRun(allocated.first, source[firstByte until firstByte + byteCount])
             let node = unwrap .nodeById(nodeId)
-            .replaceBlockRun(node, logical + doneBlocks, allocated.first, allocated.count)
+            node.replaceBlockRun(ref .blocks, logical + doneBlocks, allocated.first, allocated.count)
             .touch(nodeId)
             published  = true
             doneBlocks += allocated.count
@@ -288,43 +222,6 @@ impl Volume
         }
 
         .touch(id)
-    }
-
-    // Releases, at the next commit, the blocks of a node past `newSize`.
-    mtd trimNode(node: *Node, newSize: u64)
-        where ends .blocks.deferredFree
-        where ends .touched
-        where ends node.blocks
-        where ends .metadataTouched
-        where ends .touchedSet
-    {
-        var keepBlocks = newSize / BlockSize
-        if newSize % BlockSize
-        {
-            keepBlocks += 1
-        }
-
-        for index in reversed(node.blocks.count)
-        {
-            let mapping = node.blocks[index]
-            if mapping.logical >= keepBlocks
-            {
-                .blocks.deferReleaseRun(mapping.physical, mapping.count)
-                node.blocks.removeAtOrdered(index)
-                continue
-            }
-
-            if mapping.logical + mapping.count > keepBlocks
-            {
-                let removed = mapping.logical + mapping.count - keepBlocks
-                .blocks.deferReleaseRun(mapping.physical + mapping.count - removed, removed)
-                node.blocks[index].count -= removed
-            }
-
-            break
-        }
-
-        .touch(node.id)
     }
 
     // Clears the bytes past the old end in the last block, so a file that grows never shows
@@ -393,7 +290,8 @@ impl Volume
         }
         else if newSize < oldSize
         {
-            .trimNode(node, newSize)
+            node.trimBlocks(ref .blocks, newSize)
+            .touch(nodeId)
         }
 
         let current = unwrap .nodeById(nodeId)

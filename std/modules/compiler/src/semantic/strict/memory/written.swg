@@ -414,7 +414,7 @@ impl MemoryChecker
                 let isNew = .graph.links.count != links or .graph.find(target) != target or .graph.find(from) != from
                 if isNew or isNear and not ways.isNear[target]
                 {
-                    .joinMarks(word.target, isNear, isRead)
+                    .joinMarks(word.target, isNear, isRead, .ways.isGiven[.graph.find(word.target)])
                 }
             }
         }

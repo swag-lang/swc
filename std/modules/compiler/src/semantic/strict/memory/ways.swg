@@ -56,6 +56,8 @@ struct WayTable
     ownerOf: Array!{u32}       // By region: the first that owns it, in `owners`
     owners:  Array!{WayOwner}
     queue:   Array!{u32}
+    isGiven: Array!{bool}      // By region: a call can read it by one of its arguments
+    given:   Array!{u32}       // Those whose addresses are still to be followed
 
     nearOf:    MarkTable               // By region and its first link: its places in `nearLinks`
     nearLinks: Array!{RegionLink}
@@ -128,7 +130,8 @@ impl MemoryChecker
         var at = .graph.regions[region].firstWord
         while at != NoValue
         {
-            if .graph.words[at].use != .None and .ways.isRead[.graph.find(.graph.words[at].target)]
+            let target = .graph.find(.graph.words[at].target)
+            if .graph.words[at].use != .None and (.ways.isRead[target] or .ways.isGiven[target])
             {
                 return true
             }
@@ -204,6 +207,60 @@ impl MemoryChecker
         }
 
         .spreadRead()
+        .addGiven()
+    }
+
+    // Finds what the arguments of the calls lead to: a function called reads there what this one never does.
+    private mtd addGiven()
+    {
+        let ways = ref .ways
+        let code = unwrap .code
+        reset(ref ways.isGiven, .graph.regions.count, false)
+        ways.given.clear()
+        for ref inst, i in code.code where inst.op == .Call or inst.op == .CallIndirect
+        {
+            let callee = .callees[i]
+            if callee != NoValue and .signatures!.of(callee).isRuntime
+            {
+                continue
+            }
+
+            for value in rangeOf(ref code.arguments, inst.b, inst.imm) where .regionOf[value] != NoValue
+            {
+                .addGivenRegion(.regionOf[value])
+            }
+        }
+
+        .spreadGiven()
+    }
+
+    private mtd addGivenRegion(region: u32)
+    {
+        let found = .graph.find(region)
+        if not .ways.isGiven[found]
+        {
+            .ways.isGiven[found] = true
+            .ways.given.add(found)
+        }
+    }
+
+    private mtd spreadGiven()
+    {
+        let ways = ref .ways
+        while not ways.given.isEmpty()
+        {
+            var word = .graph.regions[ways.given.popBack()].firstWord
+            .graph.steps += 1
+            while word != NoValue
+            {
+                let item = .graph.words[word]
+                word = item.next
+                if item.use != .None
+                {
+                    .addGivenRegion(item.target)
+                }
+            }
+        }
     }
 
     // Finds the places that only the function reaches, and those that can be a part of one. The events look by type at the others.
@@ -272,13 +329,14 @@ impl MemoryChecker
     }
 
     // Tells what is known of a region that two others became.
-    private mtd joinMarks(region: u32, isNear, isRead: bool)
+    private mtd joinMarks(region: u32, isNear, isRead, isGiven: bool)
     {
         let ways  = ref .ways
         let found = .graph.find(region)
         ways.changes += 1
         ways.isNear[found] = isNear
         ways.isRead[found] = isRead
+        ways.isGiven[found] = ways.isGiven[found] or isGiven
         if not isRead
         {
             .addRead(found)
@@ -419,8 +477,9 @@ impl MemoryChecker
     {
         let isNear = .ways.isNear[one] or .ways.isNear[other]
         let isRead = .ways.isRead[one] and .ways.isRead[other]
+        let isGiven = .ways.isGiven[one] or .ways.isGiven[other]
         .graph.unite(one, other)
-        .joinMarks(one, isNear, isRead)
+        .joinMarks(one, isNear, isRead, isGiven)
     }
 
     private mtd tieTargets(first, second: u32)
@@ -428,9 +487,23 @@ impl MemoryChecker
         let one   = .graph.find(first)
         let other = .graph.find(second)
         .graph.steps += 1
-        if not .ways.isRead[first] and not .ways.isRead[one] or
+        let isRead = .ways.isRead[first] or .ways.isRead[one]
+        if not isRead and not .ways.isGiven[first] and not .ways.isGiven[one] or
            one == other or .graph.isFixed(one) or .graph.isFixed(other) or .isCode(one) or .isCode(other)
         {
+            return
+        }
+
+        if not isRead
+        {
+            // The code has no address of it. Only a call can read it there.
+            if .ways.known.contains(mixed(one, other))
+            {
+                return
+            }
+
+            .ways.known.set(mixed(one, other), .graph.clock)
+            .graph.readTies.add({one, other})
             return
         }
 

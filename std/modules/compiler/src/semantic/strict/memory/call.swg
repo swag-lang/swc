@@ -14,6 +14,21 @@ enum KeptAt: u8
     Both
 }
 
+// Holds the region of the objects that a call without clause made.
+struct NewObject
+{
+    region: u32
+    at:     u32     // The call
+}
+
+// Holds what a call gave from a place that owns the objects of its type.
+struct GivenItem
+{
+    region: u32     // What the result shows
+    item:   u32     // The objects that the place owns
+    holder: u32     // Where the place is
+}
+
 // Holds a region that a view can show, and which part of it.
 struct ShownPart
 {
@@ -349,7 +364,7 @@ impl MemoryChecker
             .startShown(info.returnType)
             discard .showParts(region, type, .types.goalOf(info.returnType, type), shown.toSlice(), true)
             .showBehind(region, 0, type, shown.toSlice(), 0)
-            if isMade or not .canShowOne([type], shown[0 until named])
+            if isMade or not .canShowOne([type], shown.toSlice()[0 until named])
             {
                 // Nothing that the signature names can have it: the callee made it.
                 .graph.regions[.graph.find(region)].isMade = true
@@ -662,14 +677,18 @@ impl MemoryChecker
             way = place.steps[0]
         }
 
-        let param = isWay ? place.index : NoValue
+        let param  = isWay ? place.index : NoValue
+        let holder = isWay ? params[place.index] : MemoryPlace{}
+
+        // The place can only be named again when one field leads to it.
+        let wayAt = isWay and place.count == 2 ? shifted(holder.first, way.first) : AnyOffset
         if place.count == 2 and found.type == Native.Invalid
         {
             let shown = ref .graph.regions[.graph.find(found.region)]
             if shown.flags != .Fixed and not shown.isEmpty
             {
                 .events.add(MemoryEvent{at: at, kind: .Ends, place: {region: found.region, type: shown.type}, callee: callee, effect: .effect,
-                                        param: param, wayFirst: way.first, waySize: way.size})
+                                        param: param, wayFirst: way.first, waySize: way.size, wayBase: holder.base, wayRegion: holder.region, wayAt: wayAt})
             }
 
             return
@@ -686,7 +705,7 @@ impl MemoryChecker
                 let shown = MemoryPlace{region: word.target, type: .types.targetOf(found.type)}
                 let kind  = program.types.kindOf(shown.type)
                 .events.add(MemoryEvent{at: at, kind: .Ends, place: shown, isStorage: kind != .Struct and kind != .Record, callee: callee, effect: .effect,
-                                        param: param, wayFirst: way.first, waySize: way.size})
+                                        param: param, wayFirst: way.first, waySize: way.size, wayBase: holder.base, wayRegion: holder.region, wayAt: wayAt})
                 return
             }
         }
@@ -714,6 +733,9 @@ impl MemoryChecker
             param: place.root == .Param and .effect == NoValue ? place.index : NoValue,
             wayFirst: way.first,
             waySize: way.size,
+            wayBase: holder.base,
+            wayRegion: holder.region,
+            wayAt: wayAt,
             effect: .effect,
             capture: capture.first,
             captureSize: capture.size})
@@ -1303,8 +1325,9 @@ impl MemoryChecker
         }
 
         let made = .graph.add(.Zero, 0, Native.Invalid)
-        .madeOf                       = made
-        .hasMade                      = true
+        .madeOf = made
+        .newObjects.add({made, .current})
+        .hasMade = true
         .graph.regions[made].isMade   = true
         .graph.regions[made].isVaried = true
         .graph.regions[made].isLoose  = true
@@ -1629,6 +1652,12 @@ impl MemoryChecker
                 return true
             }
 
+            let item = isResult ? .itemIn(ref part, type) : NoValue
+            if item != NoValue
+            {
+                .givenItems.add({region, item, part.region})
+            }
+
             // Two calls that show the same place give the same region.
             let key = cast(u64, .graph.find(part.region)) << 40 ^
                       part.first << 20 ^
@@ -1687,6 +1716,86 @@ impl MemoryChecker
 
         .graph.regions[.graph.find(region)].isLoose = true
         return true
+    }
+
+    // Returns the objects of a type that a place owns by one address, when nothing else that it owns has one: a view of this type that comes from
+    // the place shows one of them, as the code that reads the address itself. Returns `NoValue` otherwise.
+    private mtd itemIn(part: *const ShownPart, type: TypeId)->u32
+    {
+        let from = .partType(part)
+        if from == Native.Invalid or
+           type == Native.Invalid or
+           isByte(type) or
+           .types.ownsInside(type, type)
+        {
+            return NoValue
+        }
+
+        var result = NoValue
+        let words  = .types.placeWords(from)
+        for i in words >> 32 until (words >> 32) + (words & 0xFFFFFFFF)
+        {
+            let word = .types.wordOf(i)
+            if word.use != .Owned
+            {
+                continue
+            }
+
+            if word.target == type and result == NoValue and word.offset != AnyOffset
+            {
+                let index = .graph.wordAt(part.region, shifted(part.first, word.offset), ref .types)
+                if .graph.words[index].shift != 0
+                {
+                    return NoValue
+                }
+
+                result = .graph.words[index].target
+            }
+            else if word.target == Native.Invalid or
+                    word.target == type or
+                    .types.holds(word.target, type) or
+                    .types.ownsInside(word.target, type)
+            {
+                return NoValue
+            }
+        }
+
+        return result
+    }
+
+    // Gives one name to the objects of a place and to those that the calls gave from it. A variable that shows either the place or one of its
+    // objects made them one region already.
+    private mtd joinGiven()
+    {
+        for ref given in .givenItems
+        {
+            let holder = .graph.find(given.holder)
+            let region = .graph.find(given.region)
+            if region == holder or
+               .graph.find(given.item) == holder or
+               region == .graph.find(given.item)
+            {
+                continue
+            }
+
+            let known  = ref .graph.regions[region]
+            let isOnly = known.flags == .Zero and
+                         known.firstAlias == NoValue and
+                         not known.isMixed and
+                         not known.isLost and
+                         known.firstLink != NoValue and
+                         .graph.links[known.firstLink].next == NoValue and
+                         .graph.find(.graph.links[known.firstLink].region) == holder
+            if isOnly
+            {
+                // It is this object and no other one: the place of the object tells all of it.
+                known.firstLink = NoValue
+                known.isEmpty   = true
+                known.isLoose   = false
+            }
+
+            .graph.unite(region, given.item)
+        }
     }
 
     // Returns whether a type is a number, or a fixed array of them: a callee can give their bytes.

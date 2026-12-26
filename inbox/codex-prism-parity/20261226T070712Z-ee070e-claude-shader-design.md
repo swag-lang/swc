@@ -1,0 +1,1 @@
+ProbeTracer.of is not pushed yet, it comes within the hour with the SHA. The diff is two fields in std/modules/prism/src/lighting/shaders/probetrace.swg: isTransport: true, and isLinear: push.scene.frame().counts.x != 0, if you want to try it now.

@@ -1391,27 +1391,48 @@ private impl Packer
             return .isOutside(one, other) or .isOutside(other, one)
         }
 
-        return one.kind != other.kind or (one.kind == .Slot and one.base != other.base)
+        return one.kind != other.kind or
+               (one.kind == .Slot and one.base != other.base) or
+               (one.object and other.object and one.object != other.object)
     }
 
-    // Returns the start of the object that `address` is in, without the index: a stack slot, the module
+    // Returns the start of the object that `address` is in, without the index: a stack slot, a variable of the module
     // data, or a value when nothing more is known.
     mtd objectOf(address: *const Address)->Address
     {
-        if address.kind == .Value
+        const MaxSteps = 4
+
+        var value = address.base
+        for address.kind == .Value ? MaxSteps : 0
         {
-            let def = .body().onlyDef(address.base)
-            if def and def.op == .SlotAddress and def.c != NoValue
+            // What is added to the address of an object stays in this object.
+            let def = .body().onlyDef(value)
+            if not def
+            {
+                break
+            }
+
+            if def.op == .SlotAddress and def.c != NoValue
             {
                 let place = ref .body().addresses[def.c]
-                if place.kind != .Value and place.index == NoValue
+                if place.kind != .Value
                 {
-                    return Address{kind: place.kind, base: place.base}
+                    return Address{kind: place.kind, base: place.base, object: place.object}
                 }
+
+                value = place.base
+            }
+            else if def.op == .Add and not (def.flags & .MemA)
+            {
+                value = def.a
+            }
+            else
+            {
+                break
             }
         }
 
-        return Address{kind: address.kind, base: address.base, index: address.index}
+        return Address{kind: address.kind, base: address.base, index: address.index, object: address.object}
     }
 
     // Tells whether the address `pointer`, a parameter, cannot be in `object`: a stack slot of this

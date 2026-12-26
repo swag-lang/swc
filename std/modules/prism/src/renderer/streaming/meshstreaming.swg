@@ -603,7 +603,7 @@ internal impl MeshStreaming
         for index in firstStream until .meshes.count
         {
             let streamed = ref .meshes[index]
-            streamed.cook.enabled = .cache != null and not streamed.backing
+            streamed.cook.enabled = .cache != null and not streamed.backing and not (streamed.file?.terrain orelse false)
             .byPrimitive[streamed.primitive] = cast(u32, index)
             if not active
             {
@@ -2017,7 +2017,8 @@ internal impl Renderer
                     }
 
                     let proxyBound = bound >= 0 ? bound / scales[meshIndex] : -1
-                    let paged      = primitive.deferred.indexCount / 3 >= MeshPageCook.MinTriangles and
+                    let paged      = not primitive.deferred.terrain and
+                                     primitive.deferred.indexCount / 3 >= MeshPageCook.MinTriangles and
                                      .device.features().storageBuffers and
                                      not mesh.isSkinned() and
                                      not mesh.targetCount() and

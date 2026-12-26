@@ -38,7 +38,7 @@ passes
     uses upscaled scene:Sampled, output color:ColorTarget
     pass into output color, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
     draws 1 (indexed 0), instances 1, triangles 1
-    push constants 1, bytes 24, sizes 24
+    push constants 1, bytes 32, sizes 32
     P5: 1 draws, 1 triangles
     barriers 3
       upscaled scene ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
@@ -48,7 +48,7 @@ passes
     uses output color:Sampled, display:ColorTarget
     pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
     draws 1 (indexed 0), instances 1, triangles 1
-    push constants 1, bytes 92, sizes 92
+    push constants 1, bytes 128, sizes 128
     P6: 1 draws, 1 triangles
     barriers 3
       output color ColorTarget->ShaderRead stages All->Vertex | Fragment

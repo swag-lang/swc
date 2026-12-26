@@ -353,8 +353,9 @@ private func classify(push: *const VisibilityRasterPush, work: *const RasterWork
     }
 
     let draw  = ref work.draw
-    let place = ref bufferAt!{DrawConstants}(push.drawTable)[work.entry.instance]
+    let place = bufferAt!{DrawConstants}(push.drawTable)[work.entry.instance]
     let frame = frameAt(push.frameRecord)
+    let wind  = frame.wind
     let local = draw.cornersOf(work.entry.firstIndex, triangle)
     var places: [3] F32x3
     for i in 3_u32
@@ -362,7 +363,7 @@ private func classify(push: *const VisibilityRasterPush, work: *const RasterWork
         // As the vertex stage, whose depth must be the same.
         #[Swag.StrictFloat]
         {
-            let bend  = windBend(frame.wind, place.wind, place.model, local[i])
+            let bend  = windBend(wind, place.wind, place.model, local[i])
             let world = strictPlace(place.model, local[i] + bend.offset)
             places[i]       = world.xyz
             result.clips[i] = strictTransform(frame.viewProjection, world)

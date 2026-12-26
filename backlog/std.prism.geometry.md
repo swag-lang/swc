@@ -462,16 +462,16 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.002 — Render terrain from height fields
 
 - Tags: #feature #gpu #rendering #3d #streaming
-- Evidence: Prism draws authored meshes only. Open worlds, which std.prism.streaming.001 streams by
-  cells, need ground that spans kilometers with continuous detail, and a glTF mesh per cell
-  cannot provide it without seams or a fixed resolution.
-- Next: draw a height field through geometry clipmaps centered on the camera, with morphing
-  between rings, heights and splat weights paged from the streamed world cells, and layered
-  materials blended by weight, slope and height through the existing material functions. Give
-  the traced scene and the shadow views the same rings at a coarser level.
-- Done when: a terrain of at least 16 by 16 km streams under a moving camera without cracks or
-  popping, casts and receives shadows and global illumination, and its GPU cost stays flat as the
-  terrain grows.
+- Evidence: [Terrain regions](../std/modules/prism/help/09-terrain.md) stream independently
+  compressed tiles in a camera-centered quadtree. The world controller keeps coarse coverage,
+  shadow geometry and traced proxies during transitions. Edge envelopes join different levels.
+  The CPU test traverses a 16 by 16 km region with two probe cascades active.
+- Next: profile a long traversal on a physical GPU at one-meter sample spacing. Measure the mesh,
+  image and traced-residency budgets under pressure as more regions are mounted. Extend the terrain
+  material with streamed splat maps for blending PBR layers by paint, height and slope.
+- Done when: GPU frame cost and asset residency stay within the configured budgets as world
+  coverage grows, terrain transitions remain stable under motion, and the same layered surface
+  appears in the camera and traced lighting.
 - Related: std.prism.geometry.001, std.prism.shadows.001, std.prism.gi.001, std.prism.streaming.001
 
 ### std.prism.geometry.003 — Draw distant scenery through hierarchical proxies and impostors

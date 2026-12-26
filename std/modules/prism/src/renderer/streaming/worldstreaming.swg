@@ -83,6 +83,7 @@ private struct StreamCell
     onGrid:     bool
     coordinate: WorldCell
     fading:     bool
+    handoff:    bool
     fadeProxy:  u64
     windMoved:  bool
 }
@@ -196,6 +197,12 @@ private const SampleWindCommand = Commands.Spec{
     argumentType: SampleWindArguments,
     argumentRequired: true}
 
+private struct HandoffPriorityArguments
+{
+    cell:    u64
+    enabled: bool
+}
+
 impl WorldStreaming
 {
     // Mounts a pack file and returns its [[Prism.WorldPackMount]].
@@ -214,6 +221,15 @@ impl WorldStreaming
         description: "Grow the catalog ahead of time without registering meshes.",
         argumentHelp: "Pass meshes: and primitives: with additional positive entry counts.",
         argumentType: HlodReservation,
+        argumentRequired: true}
+
+    // Marks a registered cell as an imminent replacement.
+    const HandoffPriority = Commands.Spec{
+        name: "prism.worldStreaming.cell.handoffPriority.set",
+        title: "Set Cell Handoff Priority",
+        description: "Prioritize the first drawable geometry and textures of a hidden cell before a handoff.",
+        argumentHelp: "Pass cell: with the registered ID and enabled: with the desired state.",
+        argumentType: HandoffPriorityArguments,
         argumentRequired: true}
 
     // Reads a snapshot of [[Prism.VulkanDeviceStats]] for the renderer's device.
@@ -254,7 +270,7 @@ impl WorldStreaming
         let renderer = unwrap .renderer
         let hasStats = renderer.device is VulkanDevice
         let world    = unwrap .world
-        let bindings: [7] Commands.Binding = [
+        let bindings: [8] Commands.Binding = [
             {spec: SetMeshWindCommand, invoke: func|world|(_, arguments, receive) fail
                 {
                     var input: SetMeshWindArguments
@@ -317,6 +333,20 @@ impl WorldStreaming
                     var input: HlodReservation
                     discard try Commands.parse(ref input, arguments)
                     try cells.reserveHlod(input.meshes, input.primitives)
+                    if receive
+                    {
+                        try receive(input)
+                    }
+                }},
+            {spec: HandoffPriority, invoke: func|cells = me|(_, arguments, receive) fail
+                {
+                    var input: HandoffPriorityArguments
+                    discard try Commands.parse(ref input, arguments)
+                    if not cells.setHandoffPriority(input.cell, input.enabled)
+                    {
+                        fail Errors.BadParameterError{"the handoff cell is not registered"}
+                    }
+
                     if receive
                     {
                         try receive(input)
@@ -604,6 +634,58 @@ impl WorldStreaming
         return true
     }
 
+    // Gives a hidden cell's first drawable data the priority of visible base data.
+    //
+    // Use this between frames for a replacement that must become drawable before a transition.
+    // Upload budgets still apply. The priority is shared across cells using the same assets and
+    // released when this cell is shown or removed. Returns false for an unknown cell.
+    #[Swag.Discardable]
+    mtd setHandoffPriority(id: u64, enabled: bool)->bool
+    {
+        let found = .cells.tryFind(id)
+        if not found
+        {
+            return false
+        }
+
+        .updateHandoff(ref found.value, enabled and not found.value.visible)
+        return true
+    }
+
+    private mtd updateHandoff(cell: *StreamCell, enabled: bool)
+    {
+        if enabled == cell.handoff
+        {
+            return
+        }
+
+        cell.handoff = enabled
+        let renderer = unwrap .renderer
+        if let streaming = renderer.meshStreaming
+        {
+            for mesh in cell.meshes
+            {
+                for index in renderer.streamedPrimitivesOf(mesh) where index != MeshStreaming.NotStreamed
+                {
+                    let primitive = ref streaming.meshes[index]
+                    primitive.handoffRefs = enabled ? primitive.handoffRefs + 1 : primitive.handoffRefs - 1
+                    streaming.followDemandOf(index)
+                }
+            }
+        }
+
+        if let streaming = renderer.imageStreaming where not cell.images.isEmpty()
+        {
+            streaming.invalidatePlan()
+            for use in cell.images
+            {
+                let image = ref streaming.images[use.index]
+                image.handoffRefs = enabled ? image.handoffRefs + 1 : image.handoffRefs - 1
+                streaming.refreshPriorities(image)
+            }
+        }
+    }
+
     // Places or takes out the instances of `id`, keeping its resources requested.
     //
     // Returns whether `id` is registered. Setting the same visibility again is idempotent.
@@ -626,6 +708,7 @@ impl WorldStreaming
 
         if visible and not cell.visible
         {
+            .updateHandoff(cell, false)
             let world  = unwrap .world
             let offset = cell.offset(.origin, .cellSize)
             cell.instances.reserve(cell.placements.count)
@@ -1087,6 +1170,7 @@ impl WorldStreaming
 
     private mtd releaseCell(cell: *StreamCell)
     {
+        .updateHandoff(cell, false)
         .hide(cell)
         let renderer = unwrap .renderer
         for mesh in cell.meshes

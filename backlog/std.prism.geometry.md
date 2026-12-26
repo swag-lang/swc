@@ -483,15 +483,12 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.003 — Draw distant scenery through hierarchical proxies and impostors
 
 - Tags: #feature #memory #gpu #rendering #3d #streaming
-- Evidence: the [forest horizon benchmark](../bench/render-benchmark/jungle/README.md#measure-the-forest-horizon)
-  streams an adaptive hierarchy of canopy tiles over a 3,072 m square. Its junction replays
-  canopy, directional impostors and wind-responsive geometry in both directions for one 96 m
-  tile. The surrounding cut stays active and each incoming tier must be drawable before the
-  existing HLOD fade. Trees, rocks and undergrowth use the same placement transforms at both
-  foreground tiers.
-- Next: drive impostor requests across the whole adaptive cut while the camera crosses tile
-  boundaries. Track angular changes without multiplying requests and measure overdraw and
-  shadow cost. Store depth and normals for angular blending, relighting and distant shadows.
+- Evidence: the [forest horizon benchmark](../bench/render-benchmark/jungle/README.md#travel-through-the-full-forest-cut)
+  traverses the 3,072 m adaptive canopy hierarchy. Nearby tiles stream the same scatter placements
+  as impostors or wind-responsive geometry. It checks the complete cut while fading individual
+  tiles, refreshing directions and retiring the foreground at the horizon.
+- Next: store depth and normals for angular blending, relighting and distant shadows. Measure
+  overlap and shader cost on hardware as the number of near tiles and the travel speed change.
 - Done when: the horizon of a streamed world shows its distant cells with no visible hole or
   popping as the camera crosses cell boundaries, within a fixed memory and draw budget.
 - Related: std.prism.geometry.001, std.prism.streaming.001

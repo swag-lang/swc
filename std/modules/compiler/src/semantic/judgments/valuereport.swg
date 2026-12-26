@@ -12,9 +12,39 @@ private const JudgedTogether = 32_u64
 // their number.
 func reportValues(program: *Program, workers = 0_u32)
 {
+    var list:  Array!{u32}
+    var found: Array!{Array!{ValueFinding}}
+    analyzeValues(program, workers, ref list, ref found)
+    for ref findings, i in found
+    {
+        reportFindings(program, findings, list[i])
+    }
+}
+
+// Judges the values of the functions, so that [[reportValues]] has nothing left to do with those without a mistake.
+func judgeValues(program: *Program, workers: u32)
+{
+    var list:  Array!{u32}
+    var found: Array!{Array!{ValueFinding}}
+    program.marks.resize(program.module.functions.count)
+    analyzeValues(program, workers, ref list, ref found)
+    for ref findings, i in found where not findings.isEmpty()
+    {
+        program.marks[list[i]].isAnalyzed = false
+    }
+
+    // Another program writes these again.
+    for ref info in program.functions where info.kind == .View and info.target < program.marks.count
+    {
+        program.marks[info.target].isAnalyzed = false
+    }
+}
+
+// Lists in `waiting` the functions that nothing judged, and finds the mistakes of each one.
+private func analyzeValues(program: *Program, workers: u32, waiting: *Array!{u32}, found: *Array!{Array!{ValueFinding}})
+{
     // Threads take longer to start than a small program to judge.
     const MinParallelSize = 20_000_u64
-    var waiting: Array!{u32}
     var size = 0_u64
     for i in program.functions.count where startJudging(program, cast(u32, i))
     {
@@ -24,12 +54,11 @@ func reportValues(program: *Program, workers = 0_u32)
     }
 
     let list = waiting.toSlice()
-    var found: Array!{Array!{ValueFinding}}
-    var next:  Swag.AtomicValue!{u64}
+    var next: Swag.AtomicValue!{u64}
     found.resize(list.count)
     let guards = writeGuards(program)
     let count  = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
-    Driver.forEachIndex(count, count, func|program, list, guards, ref found, ref next|(_: u64)
+    Driver.forEachIndex(count, count, func|program, list, guards, found, ref next|(_: u64)
     {
         var analyzer: ValueAnalyzer
         analyzer.guards = guards
@@ -52,11 +81,6 @@ func reportValues(program: *Program, workers = 0_u32)
             }
         }
     })
-
-    for ref findings, i in found
-    {
-        reportFindings(program, findings, list[i])
-    }
 }
 
 // Shows where a variable takes part in the mistake just reported, unless what the source names has no name.

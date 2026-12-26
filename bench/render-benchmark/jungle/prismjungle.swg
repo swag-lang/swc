@@ -58,6 +58,7 @@ internal struct Options
     shaderCache:    String
     meshCache:      String
 
+    horizonForest:    u32
     horizonImpostors: String
     horizonForward:   bool
     cookImpostors:    bool

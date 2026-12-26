@@ -37,10 +37,11 @@ struct MemoryFresh
         entries:  Array!{u64}          // By block
         waiting:  Array!{u32}
         now:      u64
-        next:     u64             // Next act
-        partOf:   Array!{u64}     // By region: the variables that it can be, or be a part of, one bit for each followed field
-        shown:    u64             // Those that an address leads to through such a region
-        found:    Array!{u32}     // Regions that a call found
+        next:     u64              // Next act
+        partOf:   Array!{u64}      // By region: the variables that it can be, or be a part of, one bit for each followed field
+        shown:    u64              // Those that an address leads to through such a region
+        found:    Array!{u32}      // Regions that a call found
+        ended:    RegionVisits     // Those of the events that were met
     }
 }
 
@@ -148,35 +149,25 @@ impl MemoryChecker
     // Follows the fields that an event would end, in the objects that only the function has: they show nothing until something is put there.
     private mtd followMade()
     {
-        var isAsked: bool
+        let fresh = ref .flow.fresh
+        fresh.ended.start(.graph.regions.count)
         for ref event in .events
         {
-            for region in .endedBy(event)
+            for region in .endedBy(event) where fresh.ended.add(region)
             {
                 for h in .flow.holderStart[region] until .flow.holderStart[region + 1]
                 {
                     let holder = .flow.holders[h]
-                    if holder < .flow.firstWord or .flow.fresh.numberOf[holder] != NoNumber
+                    if holder < .flow.firstWord or fresh.numberOf[holder] != NoNumber
                     {
                         continue
                     }
 
                     let owner = .ownerOf(cast(u32, holder - .flow.firstWord))
                     .graph.steps += 1
-                    if owner == NoValue or .graph.regions[owner].flags != .Zero
+                    if owner != NoValue and .isOnlyMade(owner)
                     {
-                        continue
-                    }
-
-                    if not isAsked and not .hasRoots
-                    {
-                        .readRoots()
-                    }
-
-                    isAsked = true
-                    if .isOnlyMade(owner)
-                    {
-                        .flow.fresh.add(holder, owner)
+                        fresh.add(holder, owner)
                     }
                 }
             }
@@ -188,11 +179,21 @@ impl MemoryChecker
     private mtd isOnlyMade(region: u32)->bool
     {
         let item = ref .graph.regions[region]
-        return not item.isMixed and
-               not item.isLost and
-               not item.isLoose and
-               item.firstAlias == NoValue and
-               .rootsOf[2 * region] != 0 and
+        if item.flags != .Zero or
+           item.isMixed or
+           item.isLost or
+           item.isLoose or
+           item.firstAlias != NoValue
+        {
+            return false
+        }
+
+        if not .hasRoots
+        {
+            .readRoots()
+        }
+
+        return .rootsOf[2 * region] != 0 and
                (.rootsOf[2 * region] | .rootsOf[2 * region + 1]) & ~(MadeBit | OwnBit) == 0
     }
 

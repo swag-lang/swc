@@ -209,6 +209,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   storage of a list whose end deletes its objects (`tests/strict/open/memory.made_after_list.swg`).
 - Evidence: an object that a call made, and that shows something, goes in a list that owns it: `result keeps x` says that it is new
   (`memory.given_new.swg`).
+- Evidence: the 31 clauses of `gui` that named a list which no signature shows, such as `ends any FontCache.fonts`, are gone. With every source
+  strict, this removes 201 errors of `gui` and 57 of `swagvault`. The strict checker asks for 139 other clauses of `gui` by no error, and they
+  stay: many tell a real effect, as `me keeps view` of `Surface.setView`, which a handle or a field without a mark hides.
+- Evidence: the marks of the variables `tls` and of the levels of local locks named other values once `devmode` and `release-safe` had added
+  their guards, so that these builds refused right code and accepted wrong code (`threads.local_level.swg`, `memory.kept_by_global.swg`).
 - Evidence: an address that a global keeps ends when the object that it shows ends, whoever ends it: the function, a callee, or a clause `ends`
   that names the global (`memory.kept_by_global.swg`).
 - Hole: an object with two such fields that leaves in an `Own` made by a call, as `Own!{Stream}.create(Stream{...})`, is

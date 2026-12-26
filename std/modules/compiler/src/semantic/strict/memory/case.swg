@@ -123,7 +123,8 @@ impl MemoryChecker
             .graph.steps += 1
             if not .graph.regions[shown].isLoose or
                not meets(link.first, link.size, place.first, place.size) or
-               target != Native.Invalid and not .isInCase(type, 0, target, AnyOffset, place)
+               target != Native.Invalid and
+               not .isInCase(type, 0, target, AnyOffset, place)
             {
                 continue
             }
@@ -266,27 +267,33 @@ impl MemoryChecker
     // Returns the region that has a word.
     private mtd ownerOf(word: u32)->u32
     {
-        discard .targetOfWord(word)
+        .readWordOwners()
         return .flow.wordOwner[word]
+    }
+
+    private mtd readWordOwners()
+    {
+        if .flow.wordOwner.count == .graph.words.count
+        {
+            return
+        }
+
+        reset(ref .flow.wordOwner, .graph.words.count, NoValue)
+        for ref region, i in .graph.regions where .graph.ups[i] == i
+        {
+            var at = region.firstWord
+            while at != NoValue
+            {
+                .flow.wordOwner[at] = cast(u32, i)
+                at = .graph.words[at].next
+            }
+        }
     }
 
     // Returns the type of what an address in a region shows.
     private mtd targetOfWord(word: u32)->TypeId
     {
-        if .flow.wordOwner.count != .graph.words.count
-        {
-            reset(ref .flow.wordOwner, .graph.words.count, NoValue)
-            for ref region, i in .graph.regions where .graph.ups[i] == i
-            {
-                var at = region.firstWord
-                while at != NoValue
-                {
-                    .flow.wordOwner[at] = cast(u32, i)
-                    at = .graph.words[at].next
-                }
-            }
-        }
-
+        .readWordOwners()
         let owner = .flow.wordOwner[word]
         let type  = owner != NoValue ? .typeAt(.graph.regions[owner].type, .graph.words[word].offset, .graph.words[word].size) : 0_u32
         return type != Native.Invalid ? .types.targetOf(type) : 0_u32

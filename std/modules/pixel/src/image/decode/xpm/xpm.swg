@@ -2,6 +2,7 @@
 //! Supported: XPM3 C arrays, natural XPM2 text, X11 colors, and transparent pixels.
 //! Role: Parses the pixmap as data and reconstructs its indexed raster.
 //
+#global #[Swag.StrictSafety]
 #global namespace Xpm
 
 using Swag, Core, Core.Errors

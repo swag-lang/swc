@@ -125,6 +125,7 @@ impl ContourIndex
     }
 
     private mtd buildNode(first, count: u64)->u64
+        where ends .nodes
     {
         let index = .nodes.count
         .nodes.add(ContourNode{first: first, count: count})

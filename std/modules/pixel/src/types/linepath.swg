@@ -170,8 +170,7 @@ public impl LinePath
     mtd clear()
         where ends me
     {
-        Swag.drop(me, 1)
-        Swag.init(me, 1)
+        deref me = {}
     }
 
     // Clears the path and starts a new open contour at `(startX, startY)`.

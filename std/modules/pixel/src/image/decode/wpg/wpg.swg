@@ -330,7 +330,7 @@ private func unpackV2(source: [..] const u8, raster: *Output) fail
                 fail InvalidFormatError{"WPG2 sample size is outside its supported range"}
             }
 
-            Swag.init(ref pattern)
+            Slice.clear(pattern[0 to])
 
         case 0x7E:
             fail UnsupportedFormatError{"WPG2 XOR raster prediction is unsupported"}

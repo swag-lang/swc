@@ -11,7 +11,37 @@ struct CodePart
     pieces:  Array!{CodePiece}
     bytes:   Array!{u8}      // Those that were written here
     written: u32             // Number of them
+    room:    PartRoom        // What joining it takes
     names:   Array!{u32}     // What the numbers of the functions and of the host functions stand for, when pieces are kept
+}
+
+// Counts what pieces add to an emitter, up to the padding of some loops.
+struct PartRoom
+{
+    code:   u64
+    fixups: u64
+    frames: u64
+    lines:  u64
+}
+
+impl PartRoom
+{
+    mtd add(other: *const PartRoom)
+    {
+        .code   += other.code
+        .fixups += other.fixups
+        .frames += other.frames
+        .lines  += other.lines
+    }
+
+    // Makes this room, so that nothing moves while the pieces come.
+    mtd const reserve(emitter: *Emitter)
+    {
+        emitter.asm.need(.code)
+        emitter.asm.fixups.reserve(emitter.asm.fixups.count + .fixups)
+        emitter.map.frames.reserve(emitter.map.frames.count + .frames)
+        emitter.map.lines.reserve(emitter.map.lines.count + .lines)
+    }
 }
 
 // Tells where one form of a function is.
@@ -54,6 +84,15 @@ impl CodePart
 
         discard names.next()
         .names = names.list
+        for ref piece in .pieces
+        {
+            // One form of each function is joined, and the two only differ by the padding of their loops.
+            let head = .headOf(piece)
+            if not head.isOdd
+            {
+                .room.add(PartRoom{head.codeSize + LoopAlign, head.fixups, head.frames, head.lines})
+            }
+        }
     }
 
     // Adds the pieces that a file has for a function, and returns false when there are none.
@@ -228,7 +267,6 @@ impl CodePart
             emitter.sites.add(added)
         }
 
-        asm.fixups.reserve(asm.fixups.count + view.fixups.count)
         for ref it in view.fixups
         {
             var fixup: Fixup = it
@@ -294,14 +332,14 @@ func emitFunctions(emitter: *Emitter, workers: u32, kept: maybe *KeptPieces = nu
     where ends emitter
 {
     // Instructions of a part: enough to be worth a turn of a thread.
-    const PartSize = 2000_u64
+    const PartInstructions = 2000_u64
 
     let module = emitter.module
     var bounds: Array!{u32}
-    var size   = PartSize
+    var size   = PartInstructions
     for ref function, i in module.functions
     {
-        if size >= PartSize
+        if size >= PartInstructions
         {
             bounds.add(cast(u32, i))
             size = 0
@@ -360,6 +398,13 @@ func emitFunctions(emitter: *Emitter, workers: u32, kept: maybe *KeptPieces = nu
         kept.save(ref parts)
     }
 
+    var room: PartRoom
+    for ref part in parts
+    {
+        room.add(ref part.room)
+    }
+
+    room.reserve(emitter)
     for ref part in parts
     {
         part.join(emitter)

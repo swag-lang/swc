@@ -586,9 +586,12 @@ struct STARTUPINFOA
 {
     public
     {
-        cb:              DWORD
-        lpReserved:      LPSTR
-        lpDesktop:       LPSTR
+        cb: DWORD
+        #[Swag.View]
+        lpReserved: LPSTR
+        #[Swag.View]
+        lpDesktop: LPSTR
+        #[Swag.View]
         lpTitle:         LPSTR
         dwX:             DWORD
         dwY:             DWORD
@@ -600,10 +603,11 @@ struct STARTUPINFOA
         dwFlags:         DWORD
         wShowWindow:     WORD
         cbReserved2:     WORD
-        lpReserved2:     LPBYTE
-        hStdInput:       HANDLE
-        hStdOutput:      HANDLE
-        hStdError:       HANDLE
+        #[Swag.View]
+        lpReserved2: LPBYTE
+        hStdInput:   HANDLE
+        hStdOutput:  HANDLE
+        hStdError:   HANDLE
     }
 }
 
@@ -611,9 +615,12 @@ struct STARTUPINFOW
 {
     public
     {
-        cb:              DWORD
-        lpReserved:      LPWSTR
-        lpDesktop:       LPWSTR
+        cb: DWORD
+        #[Swag.View]
+        lpReserved: LPWSTR
+        #[Swag.View]
+        lpDesktop: LPWSTR
+        #[Swag.View]
         lpTitle:         LPWSTR
         dwX:             DWORD
         dwY:             DWORD
@@ -625,10 +632,11 @@ struct STARTUPINFOW
         dwFlags:         DWORD
         wShowWindow:     WORD
         cbReserved2:     WORD
-        lpReserved2:     LPBYTE
-        hStdInput:       HANDLE
-        hStdOutput:      HANDLE
-        hStdError:       HANDLE
+        #[Swag.View]
+        lpReserved2: LPBYTE
+        hStdInput:   HANDLE
+        hStdOutput:  HANDLE
+        hStdError:   HANDLE
     }
 }
 
@@ -860,6 +868,7 @@ internal namespace Win32Priv
         func GetConsoleScreenBufferInfo(hConsoleOutput: HANDLE, lpConsoleScreenBufferInfo: *CONSOLE_SCREEN_BUFFER_INFO)->BOOL
 
         func CreateThread(lpThreadAttributes: maybe *SECURITY_ATTRIBUTES, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
+            where result from nothing
         func GetThreadPriority(hThread: HANDLE)->s32
         func ResumeThread(hThread: HANDLE)->DWORD
         func SetThreadPriority(hThread: HANDLE, nPriority: s32)->BOOL
@@ -873,6 +882,7 @@ internal namespace Win32Priv
         func SetEvent(hEvent: HANDLE)->BOOL
 
         func CreateJobObjectW(lpJobAttributes: maybe *SECURITY_ATTRIBUTES, lpName: maybe LPCWSTR)->HANDLE
+            where result from nothing
         func AssignProcessToJobObject(hJob: HANDLE, hProcess: HANDLE)->BOOL
         func QueryInformationJobObject(hJob: HANDLE, JobObjectInformationClass: DWORD, lpJobObjectInformation: LPVOID, cbJobObjectInformationLength: DWORD, lpReturnLength: maybe *DWORD)->BOOL
         func SetProcessAffinityMask(hProcess: HANDLE, dwProcessAffinityMask: ULONG_PTR)->BOOL
@@ -884,9 +894,13 @@ internal namespace Win32Priv
         func CreatePipe(hReadPipe: *HANDLE, hWritePipe: *HANDLE, lpPipeAttributes: maybe *const SECURITY_ATTRIBUTES, nSize: DWORD)->BOOL
         func SetHandleInformation(hObject: HANDLE, dwMask: DWORD, dwFlags: DWORD)->BOOL
         func CreateEventA(lpEventAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCSTR)->HANDLE
+            where result from nothing
         func CreateEventW(lpEventAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCWSTR)->HANDLE
+            where result from nothing
         func CreateMutexA(lpMutexAttributes: maybe *SECURITY_ATTRIBUTES, bInitialOwner: BOOL, lpName: LPCSTR)->HANDLE
+            where result from nothing
         func CreateMutexW(lpMutexAttributes: maybe *SECURITY_ATTRIBUTES, bInitialOwner: BOOL, lpName: LPCWSTR)->HANDLE
+            where result from nothing
         func CreateTimerQueueTimer(phNewTimer: *HANDLE, timerQueue: HANDLE, callback: WAITORTIMERCALLBACK, parameter: maybe *void, dueTime: DWORD, period: DWORD, flags: ULONG)->BOOL
         func DeleteTimerQueueTimer(timerQueue: HANDLE, timer: HANDLE, completionEvent: HANDLE)->BOOL
 
@@ -899,8 +913,11 @@ internal namespace Win32Priv
         func GetFileAttributesExA(lpFileName: LPCSTR, fInfoLevelId: GET_FILEEX_INFO_LEVELS, lpFileInformation: LPVOID)->BOOL
         func GetFileAttributesExW(lpFileName: LPCWSTR, fInfoLevelId: GET_FILEEX_INFO_LEVELS, lpFileInformation: LPVOID)->BOOL
         func CreateFileA(lpFileName: LPCSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE
+            where result from nothing
         func CreateFileW(lpFileName: LPCWSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE
+            where result from nothing
         func OpenFileById(hVolumeHint: HANDLE, lpFileId: *FILE_ID_DESCRIPTOR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwFlagsAndAttributes: DWORD)->HANDLE
+            where result from nothing
         func SetFilePointer(hFile: HANDLE, lDistanceToMove: LONG, lpDistanceToMoveHigh: PLONG, dwMoveMethod: DWORD)->DWORD
         func SetFilePointerEx(hFile: HANDLE, liDistanceToMove: LARGE_INTEGER, lpNewFilePointer: maybe *LARGE_INTEGER, dwMoveMethod: DWORD)->BOOL
         func GetFileInformationByHandleEx(hFile: HANDLE, fileInformationClass: FILE_INFO_BY_HANDLE_CLASS, lpFileInformation: LPVOID, dwBufferSize: DWORD)->BOOL
@@ -910,6 +927,7 @@ internal namespace Win32Priv
         func SetEndOfFile(hFile: HANDLE)->BOOL
         func FlushFileBuffers(hFile: HANDLE)->BOOL
         func CreateFileMappingW(hFile: HANDLE, lpFileMappingAttributes: maybe *SECURITY_ATTRIBUTES, flProtect: DWORD, dwMaximumSizeHigh: DWORD, dwMaximumSizeLow: DWORD, lpName: LPCWSTR)->HANDLE
+            where result from nothing
         func OpenFileMappingW(dwDesiredAccess: DWORD, bInheritHandle: BOOL, lpName: LPCWSTR)->HANDLE
         func MapViewOfFile(hFileMappingObject: HANDLE, dwDesiredAccess: DWORD, dwFileOffsetHigh: DWORD, dwFileOffsetLow: DWORD, dwNumberOfBytesToMap: SIZE_T)->LPVOID
         func UnmapViewOfFile(lpBaseAddress: LPCVOID)->BOOL
@@ -925,11 +943,16 @@ internal namespace Win32Priv
 
         func CreateHardLinkW(lpFileName: LPCWSTR, lpExistingFileName: LPCWSTR, securityAttributes: LPVOID)->BOOL
         func FindFirstFileNameW(lpFileName: LPCWSTR, dwFlags: DWORD, stringLength: *DWORD, linkName: LPWSTR)->HANDLE
+            where result from nothing
         func FindNextFileNameW(hFindStream: HANDLE, stringLength: *DWORD, linkName: LPWSTR)->BOOL
         func FindFirstFileA(lpFileName: LPCSTR, lpFindFileData: *WIN32_FIND_DATAA)->HANDLE
+            where result from nothing
         func FindFirstFileW(lpFileName: LPCWSTR, lpFindFileData: *WIN32_FIND_DATAW)->HANDLE
+            where result from nothing
         func FindFirstFileExA(lpFileName: LPCSTR, fInfoLevelId: FINDEX_INFO_LEVELS, lpFindFileData: LPVOID, fSearchOp: FINDEX_SEARCH_OPS, lpSearchFilter: LPVOID, dwAdditionalFlags: DWORD)->HANDLE
+            where result from nothing
         func FindFirstFileExW(lpFileName: LPCWSTR, fInfoLevelId: FINDEX_INFO_LEVELS, lpFindFileData: LPVOID, fSearchOp: FINDEX_SEARCH_OPS, lpSearchFilter: LPVOID, dwAdditionalFlags: DWORD)->HANDLE
+            where result from nothing
         func FindNextFileA(hFindFile: HANDLE, lpFindFileData: *WIN32_FIND_DATAA)->BOOL
         func FindNextFileW(hFindFile: HANDLE, lpFindFileData: *WIN32_FIND_DATAW)->BOOL
         func FindClose(hFindFile: HANDLE)->BOOL
@@ -958,7 +981,9 @@ internal namespace Win32Priv
     }
 }
 
-#[Inline]
+// Who calls these functions answers for what the arguments show and for how much of it there is, as with the
+// functions of the system that receive them.
+#[Inline, Trusted("The arguments go unchanged to the function of the system with this name")]
 {
     func AllocConsole() fail
     {

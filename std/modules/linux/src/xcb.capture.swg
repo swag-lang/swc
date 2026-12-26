@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global if #os == Swag.TargetOs.Linux
 #global export
 
@@ -130,10 +131,12 @@ struct xcb_xfixes_get_cursor_image_reply_t
     }
 }
 
+// The iterators show parts of the reply of the server, which the connection owns for its setup.
 struct xcb_format_iterator_t
 {
     public
     {
+        #[Swag.View]
         data:  maybe *xcb_format_t
         rem:   s32
         index: s32
@@ -144,6 +147,7 @@ struct xcb_depth_iterator_t
 {
     public
     {
+        #[Swag.View]
         data:  maybe *xcb_depth_t
         rem:   s32
         index: s32
@@ -154,6 +158,7 @@ struct xcb_visualtype_iterator_t
 {
     public
     {
+        #[Swag.View]
         data:  maybe *xcb_visualtype_t
         rem:   s32
         index: s32

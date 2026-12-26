@@ -358,6 +358,7 @@ struct SHDRAGIMAGE
 
 struct IDropTargetHelper
 {
+    #[Swag.View]
     public lpVtbl: *IDropTargetHelperVtbl
 }
 
@@ -378,6 +379,7 @@ struct IDropTargetHelperVtbl
 
 struct IDragSourceHelper
 {
+    #[Swag.View]
     public lpVtbl: *IDragSourceHelperVtbl
 }
 
@@ -478,21 +480,26 @@ struct SHELLEXECUTEINFOW
 {
     public
     {
-        cbSize:       DWORD
-        fMask:        ULONG
-        hwnd:         HWND
-        lpVerb:       LPCWSTR
-        lpFile:       LPCWSTR
+        cbSize: DWORD
+        fMask:  ULONG
+        hwnd:   HWND
+        #[Swag.View]
+        lpVerb: LPCWSTR
+        #[Swag.View]
+        lpFile: LPCWSTR
+        #[Swag.View]
         lpParameters: LPCWSTR
-        lpDirectory:  LPCWSTR
-        nShow:        INT
-        hInstApp:     HINSTANCE
-        lpIDList:     LPVOID
-        lpClass:      LPCWSTR
-        hkeyClass:    HKEY
-        dwHotKey:     DWORD
-        hMonitor:     HANDLE
-        hProcess:     HANDLE
+        #[Swag.View]
+        lpDirectory: LPCWSTR
+        nShow:       INT
+        hInstApp:    HINSTANCE
+        lpIDList:    LPVOID
+        #[Swag.View]
+        lpClass:   LPCWSTR
+        hkeyClass: HKEY
+        dwHotKey:  DWORD
+        hMonitor:  HANDLE
+        hProcess:  HANDLE
     }
 }
 
@@ -520,8 +527,10 @@ internal namespace Shell32Priv
         func Shell_NotifyIconW(dwMessage: DWORD, lpData: *NOTIFYICONDATAW)->BOOL
         func Shell_NotifyIconGetRect(identifier: *const NOTIFYICONIDENTIFIER, iconLocation: *RECT)->SHSTDAPI
         func ShellExecuteA(hwnd: HWND, lpOperation: LPCSTR, lpFile: LPCSTR, lpParameters: LPCSTR, lpDirectory: LPCSTR, nShowCmd: INT)->HINSTANCE
+            where result from nothing
         func ShellExecuteExW(pExecInfo: *SHELLEXECUTEINFOW)->BOOL
         func ShellExecuteW(hwnd: HWND, lpOperation: LPCWSTR, lpFile: LPCWSTR, lpParameters: LPCWSTR, lpDirectory: LPCWSTR, nShowCmd: INT)->HINSTANCE
+            where result from nothing
     }
 }
 
@@ -545,7 +554,9 @@ internal namespace Shell32Priv
 const SHCNE_ASSOCCHANGED = 0x08000000_s32
 const SHCNF_IDLIST       = 0x0000_u32
 
-#[Inline]
+// Who calls these functions answers for what the arguments show and for how much of it there is, as with the
+// functions of the system that receive them.
+#[Inline, Trusted("The arguments go unchanged to the function of the system with this name")]
 {
     func SHGetSpecialFolderPathA(hwnd: HWND, pszPath: LPSTR, csidl: s32, fCreate: BOOL) fail
     {

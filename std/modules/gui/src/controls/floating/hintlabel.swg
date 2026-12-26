@@ -39,7 +39,7 @@ impl HintLabel
     // Creates an empty line of hints in `parent`, at the height one line takes.
     #[Swag.Discardable]
     func create(parent: *Wnd, id: maybe WndId = null)->*HintLabel
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         let height      = parent.themeMetrics().hintLine_Height

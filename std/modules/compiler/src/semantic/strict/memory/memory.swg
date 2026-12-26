@@ -430,6 +430,7 @@ struct MemoryChecker
     madeValues:   Array!{u64}              // Values that were followed to find them
     movedObjects: Array!{MovedObjects}     // Lists that went elsewhere, when the function says `result keeps`
     writers:      Array!{u32}              // By value: the last instruction that writes it
+    hasWriters:   bool                     // `writers` is read
     madeAt:       u32 = NoValue            // Store of the last result whose objects were all judged this way
     keptTypes:    Array!{TypeId}          // What the views of the place that keeps can show
     keptObjects:  Array!{ShownObject}     // The objects that they show
@@ -631,6 +632,7 @@ impl MemoryChecker
         reset(ref .baseOf, count, NoValue)
         reset(ref .pairOf, count, NoValue)
         reset(ref .writes, count, 0_u32)
+        .hasWriters = false
         reset(ref .constants, count, AnyOffset)
         reset(ref .indexFrom, count, AnyOffset)
         reset(ref .scales, count, 1_u64)

@@ -1812,7 +1812,7 @@ impl ListCtrl
     // Creates a list without a column header.
     #[Swag.Discardable]
     func createSimple(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ListCtrl
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         Swag.assert(parent != null)
@@ -1840,7 +1840,7 @@ impl ListCtrl
     // Creates a list control configured for multiple columns.
     #[Swag.Discardable]
     func createMultiColumns(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ListCtrl
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         Swag.assert(parent != null)

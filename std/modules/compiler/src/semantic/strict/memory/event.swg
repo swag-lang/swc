@@ -1297,6 +1297,11 @@ impl MemoryChecker
                 continue
             }
 
+            if .isNewObject(event.place.base) and .graph.find(.regionOf[event.place.base]) == .graph.find(event.place.region)
+            {
+                continue
+            }
+
             .climb(event.place.region, event.place.first, event.place.size, .allowed.toSlice(), event.place.base)
             var isFound, isFirstHeld: bool
             for ref root in .climbed
@@ -2374,9 +2379,16 @@ impl MemoryChecker
         let info      = unwrap .info
         if signature.isInferred
         {
+            if signature.makesResult and .program!.checksClauses and .isMadeAsSaid(store)
+            {
+                return
+            }
+
+            let isMade = store.behind != .Nothing
+            let isNew  = not isMade and store.callee == NoValue and .isNewObject(store.base)
             for ref root in .climbed where root.flags & .Param or root.flags == .Global and root.index != 0
             {
-                .addShown(StrictFact{kind: .Result, place: .givenBy(root), isView: root.shown != NoValue, isMade: store.behind != .Nothing})
+                .addShown(StrictFact{kind: .Result, place: .givenBy(root), isView: root.shown != NoValue, isMade: isMade, isNew: isNew})
             }
 
             return
@@ -2944,6 +2956,7 @@ impl MemoryChecker
         for ref known in .facts where known.kind == fact.kind and
                                       known.isView == fact.isView and
                                       known.isMade == fact.isMade and
+                                      known.isNew == fact.isNew and
                                       known.isBehind == fact.isBehind and
                                       known.isFar == fact.isFar and
                                       samePlace(ref known.place, ref fact.place) and

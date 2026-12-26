@@ -436,7 +436,7 @@ impl ColorPickerCtrl
     // two colors is fully transparent.
     #[Swag.Discardable]
     func createWithPalette(parent: *Wnd, position: Math.Rectangle, pal: Array!{Color}, flags = ColorPickerFlags.All, id: maybe WndId = null)->*ColorPickerCtrl
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         let picker = ColorPickerCtrl.create(parent, position, flags, id)

@@ -36,6 +36,7 @@ struct StrictFact
     source: StrictPlace     // What `Keeps` keeps
     isView: bool            // The result only shows what the place does, and not the place
     isMade: bool            // It is behind an object that the function made
+    isNew:  bool            // The result is an object that the function made, which the place can have now, for the check of the clauses
     isBehind: bool          // `Keeps` is about the objects that the place shows, and not about the place
     isFar: bool             // No clause can say what `Keeps` keeps: it is further than what a name leads to
 }
@@ -85,6 +86,7 @@ func tellsSame(left, right: *const StrictSignature)->bool
         if fact.kind != other.kind or
            fact.isView != other.isView or
            fact.isMade != other.isMade or
+           fact.isNew != other.isNew or
            fact.isBehind != other.isBehind or
            fact.isFar != other.isFar or
            not samePlace(ref fact.place, ref other.place) or

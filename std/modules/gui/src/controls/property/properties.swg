@@ -493,7 +493,7 @@ impl Properties
     // Creates an empty property grid with the `kind` presentation.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, kind = PropertiesKind.List, id: maybe WndId = null)->*Properties
-        where result from nothing
+        where result keeps parent
         where ends any Font
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches

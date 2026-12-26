@@ -89,7 +89,7 @@ impl MiniBar
     // Creates an empty, hidden mini-bar over `parent`.
     #[Swag.Discardable]
     func create(parent: *Wnd, id: maybe WndId = null)->*MiniBar
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         with let result = Wnd.create!{MiniBar}(parent, null, {}, id)

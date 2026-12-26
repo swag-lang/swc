@@ -196,7 +196,7 @@ impl PushButton
     // and then follows the caption, keeping the theme width as a floor.
     #[Swag.Discardable]
     func create(parent: *Wnd, name: string, position: Math.Rectangle = {}, id: maybe WndId = null, form = PushButtonForm.Normal)->*PushButton
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         Swag.assert(parent != null)

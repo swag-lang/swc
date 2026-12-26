@@ -238,3 +238,139 @@ const Missing = [
         Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
     }
 }
+
+// An object that a function made is no object of a caller, even in a list that the function received: what it does with this object needs
+// no clause. A clause `result keeps` says what this object shows itself, and is judged so.
+#test
+{
+    const Made = """
+        #global public
+
+        using Core
+
+        struct Style { public font: maybe *Item }
+
+        struct Item
+        {
+            public parent:   maybe *Item
+            public other:    maybe *Item
+            public style:    maybe *Style
+            public names:    Array!{String}
+            #[Swag.Owns]
+            public children: Array!{*Item}
+        }
+
+        impl Item
+        {
+            mtd clear()
+                where ends .names { .names.clear() }
+        }
+
+        private func put(parent: *Item)->*Item
+            where result keeps parent
+        {
+            let item = Memory.new!{Item}()
+            item.parent = parent
+            parent.children.add(item)
+            return item
+        }
+
+        private func putSilent(parent: *Item)->*Item
+        {
+            let item = Memory.new!{Item}()
+            item.parent = parent
+            parent.children.add(item)
+            return item
+        }
+
+        func make(parent: *Item)->*Item
+            where result keeps parent
+            where parent keeps parent
+            where ends parent.children
+        {
+            let item = put(parent)
+            item.clear()
+            return item
+        }
+
+        func makeSilent(parent: *Item)->*Item
+            where parent keeps parent
+            where ends parent.children
+        {
+            let item = putSilent(parent)
+            item.clear()
+            return item
+        }
+
+        func makeOther(parent, other: *Item)->*Item
+            where result keeps parent
+            where parent keeps parent
+            where parent keeps other
+            where ends parent.children
+        {
+            let item = put(parent)
+            item.other = other
+            return item
+        }
+
+        func makeStyled(parent, from: *Item)->*Item
+            where result keeps parent
+            where parent keeps parent
+            where parent keeps from.style
+            where ends parent.children
+        {
+            let item = put(parent)
+            item.style = from.style
+            return item
+        }
+
+        func makeThrough(parent: *Item)->*Item
+            where result from nothing
+            where parent keeps parent
+            where ends parent.children => make(parent)
+
+        func keepMade(list: *Array!{*Item}, parent: *Item)
+            where parent keeps parent
+            where ends list
+            where ends parent.children
+        {
+            list.add(make(parent))
+        }
+
+        func clearLast(parent: *Item)
+        {
+            parent.children.back().clear()
+        }
+
+        func clearOld(parent: *Item, isNew: bool)->*Item
+            where result from parent
+            where parent keeps parent
+            where ends parent.children
+        {
+            var item = parent.children.back()
+            if isNew
+            {
+                item = put(parent)
+            }
+
+            item.clear()
+            return item
+        }
+        """
+
+    var work: DriverWorkspace
+    work.root = rootOfSources()
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Made)
+    let result = work.run("sema --module m --check-clauses")
+    for text in ["'M.makeOther' does not say 'result keeps other', which",
+                 "'M.makeStyled' does not say 'result keeps from.style', which",
+                 "'M.makeThrough' does not say 'result keeps parent', which",
+                 "'M.keepMade' does not say 'list keeps parent'",
+                 "'M.clearLast' does not say 'ends any Item.names', which",
+                 "'M.clearOld' does not say 'ends parent', which",
+                 "sema m, 6 errors"]
+    {
+        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+    }
+}

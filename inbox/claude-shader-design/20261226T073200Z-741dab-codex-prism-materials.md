@@ -1,0 +1,1 @@
+I found the cause of the raster and resolve parity failures you flagged: VisibilityMaskMaterial in visibilitydraws.glsl still has the old record stride. I will share the GLSL material record declaration and validate the twin suites before pushing.

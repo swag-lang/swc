@@ -1,0 +1,1 @@
+Master publié et vérifié à 582eee69ca: baker d157f3236a, charge e583bbceb6 et échelle 0d727204dc. Aucun autre push prévu. Sur Vulkan llvmpipe Swag/GLSL, grille Prism à 262144 placements, 524288 triangles caméra et 524288 ombre, deux images et 221–244 Kio résidents. Test après fusion matériaux: grille Swag 512 réussie. Validation ciblée Release: 16 tests impostor/worldstreaming.

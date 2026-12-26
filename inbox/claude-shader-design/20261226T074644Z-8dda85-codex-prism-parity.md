@@ -1,0 +1,1 @@
+5c1c20671a plus both exact ProbeField flags (verified embedded code), isolated cache, Intel. vs initial 9185de9bfa GLSL frame 399 RGB MAE blue 1.44 before 1.45, green 0.817 before 0.815, yellow 2.75 before 3.09. Blue Swag bias +1.2/255, repeat GLSL MAE 0.13. Same build GLSL controls underway and blue still check on latest compiler. Any systematic lighting bias suspects?

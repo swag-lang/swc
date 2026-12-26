@@ -1,4 +1,5 @@
 #global namespace Serialization
+#global #[Swag.StrictSafety]
 
 using Core.Errors, Core.Math
 

@@ -16,15 +16,13 @@ crop also contains grass. Instanced gravel is attached to the sampled triangles 
 Three streamed material maps describe the mineral surface. Base color and tangent normals share
 the height field that the parallax shader reads from the metallic-roughness map.
 
-| Landscape | Wide view | Closer view | Ground view, Swag | Ground view, GLSL |
-| --- | --- | --- | --- | --- |
-| Alpine basin | [Overview](reference/alpine-overview.png) | [Valley](reference/alpine-detail.png) | [Swag](reference/alpine-ground.png) | [GLSL](reference/alpine-ground-glsl.png) |
-| Incised plateau | [Overview](reference/canyon-overview.png) | [Canyon](reference/canyon-detail.png) | [Swag](reference/canyon-ground.png) | [GLSL](reference/canyon-ground-glsl.png) |
+| Landscape | Wide view | Closer view | Ground view |
+| --- | --- | --- | --- |
+| Alpine basin | [Overview](reference/alpine-overview.png) | [Valley](reference/alpine-detail.png) | [Ground](reference/alpine-ground.png) |
+| Incised plateau | [Overview](reference/canyon-overview.png) | [Canyon](reference/canyon-detail.png) | [Ground](reference/canyon-ground.png) |
 
-The ground captures agree to within 8 of 255 levels in every RGB channel for more than 99.9% of
-pixels. The alpine pair has 289 pixels over that threshold, and the canyon pair has 59. Each
-capture settled with 37 terrain tiles and traced proxies. The alpine and canyon crops contain
-2,019 and 2,051 streamed placements respectively.
+Each ground capture settled with 37 terrain tiles and traced proxies. The alpine and canyon crops
+contain 2,019 and 2,051 streamed placements respectively.
 
 ## Reproduce the captures
 
@@ -39,7 +37,6 @@ compiler="$PWD/tools/compiler/swc/.output/release/swc"
   --module-file "$PWD/bench/render-benchmark/module.swg" --artifact-name terrainviews \
   -bc release --out-dir "$output/bin"
 "$output/bin/terrainviews" "$output/swag" both 720 swag
-"$output/bin/terrainviews" "$output/glsl" ground 720 glsl
 ```
 
 Select `alpine` or `canyon` for all views of one landscape, `wide` for the four aerial views, or
@@ -73,15 +70,13 @@ textures, shadows, traced proxies and passage across the region boundary.
 
 ```sh
 "$output/bin/terrainviews" "$output/flight-swag" flight 400 swag 30
-"$output/bin/terrainviews" "$output/flight-glsl" flight 400 glsl 30
 ffmpeg -framerate 24 -i "$output/flight-swag/frame-%d.png" \
   -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -pix_fmt yuv420p "$output/flight-swag.mp4"
 ```
 
-Use a separate output directory per shader language. The flight writes numbered PNGs at 24 steps
-per simulated second and accepts 12 to 360 frames. It holds the final pose for up to twelve
-frames for streaming and probe updates. It cooks the same geometry and uses the same camera
-track in both shader languages. CPU rendering is appropriate for comparisons and regression checks.
+The flight writes numbered PNGs at 24 steps per simulated second and accepts 12 to 360 frames.
+It holds the final pose for up to twelve frames for streaming and probe updates. Use the CPU
+renderer for repeatable images and streaming regression checks.
 
 The streamed cut targets a 1.5-pixel geometric error. The view ranks the near-eye lattice and
 the projected errors of every mounted region before spending the tile budget. Near the eye, the
@@ -99,40 +94,33 @@ At a view change, the proxy requests the new direction before releasing the old 
 Set `SWAG_PRISM_TERRAIN_ROUNDTRIP=1` for the return to the panorama, preferably with 60 or more
 frames. Use `SWAG_PRISM_TERRAIN_HEIGHT=pebbles`, `SWAG_PRISM_TERRAIN_MACRO=0`,
 `SWAG_PRISM_TERRAIN_IMPOSTORS=0` or `SWAG_PRISM_TERRAIN_SHADOWS=0` to isolate the material height,
-surface variation, scatter LOD or shadow contributions. Use the same baked impostor packs in
-both language output directories for a shader comparison.
+surface variation, scatter LOD or shadow contributions.
 
-The 30-frame CPU compute runs at 400 × 225 used the same baked packs and camera track in
-Swag and GLSL, with shadows and GI enabled. Both peaked at six refined patches, 25.37 MiB
-of geometry and 1.31 MiB of textures. At step 25, both showed 3,327 detailed instances and
-1,944 impostors, with 153 traced proxies and about 2.6 million shadow triangles. Across
-the full sequence the mean absolute RGB difference was 0.010 of 255 levels per channel.
-A difference above eight levels in at least one channel occurred in 0.009% of pixels.
+The 30-frame Swag CPU compute run at 400 × 225 used shadows and GI. It peaked at six
+refined patches, 25.37 MiB of geometry and 1.31 MiB of textures. At step 25, it showed
+3,327 detailed instances, 1,944 impostors, 153 traced proxies and about 2.6 million
+shadow triangles.
 
 A separate 42-frame Swag CPU round trip at 192 × 108 used `SWAG_PRISM_TERRAIN_SHADOWS=0`
 to isolate the transition. It showed up to 3,333 detailed instances and 4,063 impostor
 placements, then released both representations by step 33 on return to the panorama.
 The counters track the two representations independently, including during handoff.
 
-The reference images are from the paired CPU compute runs.
-
-| View | Swag | GLSL |
-| --- | --- | --- |
-| Panorama | [Frame 0](reference/flight-panorama-swag.png) | [Frame 0](reference/flight-panorama-glsl.png) |
-| Descent | [Frame 10](reference/flight-descent-swag.png) | [Frame 10](reference/flight-descent-glsl.png) |
-| Ground | [Frame 25](reference/flight-ground-swag.png) | [Frame 25](reference/flight-ground-glsl.png) |
+| View | Swag CPU compute |
+| --- | --- |
+| Panorama | [Frame 0](reference/flight-panorama-swag.png) |
+| Descent | [Frame 10](reference/flight-descent-swag.png) |
+| Ground | [Frame 25](reference/flight-ground-swag.png) |
 
 ### Compare visibility rasterizers
 
-The flight selects compute rasterization when supported. To reproduce an explicit comparison,
-run these commands for each shader language in separate output directories:
+The flight selects compute rasterization when supported. To compare it to hardware rasterization,
+run both modes in separate output directories:
 
 ```sh
-for shader in swag glsl; do
-  for mode in hardware compute; do
-    SWAG_PRISM_TERRAIN_VULKAN=1 SWAG_PRISM_TERRAIN_RASTER="$mode" \
-      "$output/bin/terrainviews" "$output/flight-$mode-$shader" flight 400 "$shader" 30
-  done
+for mode in hardware compute; do
+  SWAG_PRISM_TERRAIN_VULKAN=1 SWAG_PRISM_TERRAIN_RASTER="$mode" \
+    "$output/bin/terrainviews" "$output/flight-$mode" flight 400 swag 30
 done
 ```
 
@@ -154,15 +142,10 @@ Each mode renders 30 frames at 400 × 225 on the same camera track. The streamin
 remain asynchronous, so frames at the same camera pose can receive different tile cuts.
 The last six frames hold the camera at the landing for a more stable comparison.
 
-Both compute runs ended with 22,140 terrain triangles and 37,852 covered samples in compute,
+The Swag compute run ended with 22,140 terrain triangles and 37,852 covered samples in compute,
 plus 3,551 terrain triangles sent to the graphics fallback. At the landing the scene had
 110 requested terrain tiles, 110 traced proxies, and more than 1.6 million shadow triangles.
 Peak residency was 24.2 MiB for geometry and 1.1 MiB for textures, with six refined patches.
-The mean absolute RGB error between Swag and GLSL in compute was 0.56 of 255 levels over
-the flight and 0.39 over the final six frames. Across those six frames, 0.049% of pixels
-differed by more than eight levels in any channel.
-
-Over the same six frames, the graphics-to-compute mean difference was 0.53 levels in GLSL
-and 4.74 levels in Swag. The last graphics frame in Swag drew 478,788 camera triangles with
-six refined patches. The other three runs drew 445,764 camera triangles with three patches.
-The comparison therefore includes differences in the resident geometry as well as rasterization.
+The graphics run drew 478,788 camera triangles with six refined patches in its final frame.
+The compute run drew 445,764 with three patches at the same pose. The two cuts include
+different levels of detail.

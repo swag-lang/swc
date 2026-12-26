@@ -498,7 +498,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     var refined: u32
     var terrainRaster: VisibilityRasterStats
     var peakRaster: u64
-    var placed: u32
+    var scatterStats: FlightScatterStats
     var peakPlaced: u32
     var peakImpostors: u32
     for i in frames
@@ -517,9 +517,8 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         low  = Math.min(low, focus.z >> FlightRoot)
         high = Math.max(high, focus.z >> FlightRoot)
         let cut = try terrain.updateView(camera, height, 1.0 / 24)
-        let scatterStats = try updateFlightGroundCover(ref terrain, ref scatter, scatterCells.toSlice(), impostors.toSlice(), focus, eye)
-        placed = scatterStats.placed
-        peakPlaced = Math.max(placed, peakPlaced)
+        scatterStats = try updateFlightGroundCover(ref terrain, ref scatter, scatterCells.toSlice(), impostors.toSlice(), focus, eye)
+        peakPlaced = Math.max(scatterStats.placed, peakPlaced)
         peakImpostors = Math.max(scatterStats.proxies, peakImpostors)
         try renderer.render(ref world, camera, target, {})
         let meshes = renderer.meshStreamingStats()
@@ -546,7 +545,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         {
             Console.printf("flight %/% cell=%/% tiles=% patches=% scatter=% impostors=% scatter_covered=% scatter_ready=% triangles=% shadow_triangles=% proxies=% terrain_compute=% terrain_samples=% terrain_tail=%\n",
                            i + 1, frames, focus.x - start.x, focus.z - start.z, cut.requested, cut.refinedPatches,
-                           placed, scatterStats.proxies, scatterStats.covered, scatterStats.ready, meshes.drawnTriangles, meshes.shadowTriangles, meshes.proxies,
+                           scatterStats.placed, scatterStats.proxies, scatterStats.covered, scatterStats.ready, meshes.drawnTriangles, meshes.shadowTriangles, meshes.proxies,
                            terrainRaster.computeTriangles, terrainRaster.computeSamples, terrainRaster.hardwareTail)
         }
     }
@@ -567,7 +566,8 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         fail Errors.BadParameterError{"the flight's landing did not rasterize terrain samples in compute"}
     }
 
-    if not peakPlaced or (not impostors.isEmpty() and not peakImpostors) or (not roundTrip and not placed) or (roundTrip and placed)
+    let wrongEnd = roundTrip ? (scatterStats.placed or scatterStats.proxies) : not scatterStats.placed
+    if not peakPlaced or (not impostors.isEmpty() and not peakImpostors) or wrongEnd
     {
         fail Errors.BadParameterError{"failed to publish or retire the flight's scatter at the expected coverage"}
     }

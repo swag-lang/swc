@@ -1,5 +1,6 @@
 #global namespace Serialization
 #global namespace TagBin
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 
@@ -18,14 +19,13 @@ const PayloadLengthOffset = 36_u64
 // on failure: when the varint is truncated, exceeds 64 bits, or is not in its shortest form.
 func readVarint(bytes: [..] const u8, cursor: *u64)->u64 fail
 {
-    let buffer = bytes.buffer
-    var index  = deref cursor
+    var index = deref cursor
     if index >= bytes.count
     {
         fail SerializationError{"TagBin varint is truncated"}
     }
 
-    let first = buffer[index]
+    let first = bytes[index]
     index += 1
     if first < 0x80
     {
@@ -43,7 +43,7 @@ func readVarint(bytes: [..] const u8, cursor: *u64)->u64 fail
             fail SerializationError{"TagBin varint is truncated"}
         }
 
-        let byte = buffer[index]
+        let byte = bytes[index]
         index += 1
         if shift == LastShift and byte > 1
         {
@@ -92,62 +92,30 @@ public func narrow!{T, V}(value: V)->T fail
     return result
 }
 
-// Writes `count` integers as ZigZag varints at `destination`, which holds at least five bytes for
-// each, and returns the number of bytes written.
-//
-// Most integer arrays hold this type, so it has its own loops, narrower than those of [[zigzag]].
-func putPackedS32(destination: [*] u8, values: [*] const s32, count: u64)->u64
-{
-    var used: u64
-    for index in count
-    {
-        let raw  = cast #wrap (u32, values[index])
-        let code = (raw << 1) ^ (0_u32 - #wrap (raw >> 31))
-        if code < 0x80
-        {
-            destination[used] = cast(u8, code)
-            used += 1
-        }
-        else if code < 0x4000
-        {
-            destination[used]     = cast(u8, (code & 0x7F) | 0x80)
-            destination[used + 1] = cast(u8, code >> 7)
-            used += 2
-        }
-        else
-        {
-            used += putVarint(destination + used, code)
-        }
-    }
-
-    return used
-}
-
-// Reads `count` integers written by [[putPackedS32]] at `cursor` and moves the cursor past them.
+// Fills `values` with integers written by [[putPackedS32]] at `cursor`, and moves the cursor past them.
 //
 // Codes of one and two bytes dominate. They are read in place while two bytes remain.
-func readPackedS32(bytes: [..] const u8, cursor: *u64, values: [*] s32, count: u64) fail
+func readPackedS32(bytes: [..] const u8, cursor: *u64, values: [..] s32) fail
 {
-    let buffer   = bytes.buffer
     var position = deref cursor
-    for index in count
+    for ref item in values
     {
-        if position + 1 < bytes.count
+        if position < bytes.count and bytes.count - position > 1
         {
-            let first = cast(u32, buffer[position])
+            let first = cast(u32, bytes[position])
             if first < 0x80
             {
-                values[index] = cast(s32, first >> 1) ^ -cast(s32, first & 1)
-                position      += 1
+                deref item = cast(s32, first >> 1) ^ -cast(s32, first & 1)
+                position   += 1
                 continue
             }
 
-            let second = cast(u32, buffer[position + 1])
+            let second = cast(u32, bytes[position + 1])
             if second < 0x80 and second != 0
             {
                 let code = (first & 0x7F) | (second << 7)
-                values[index] = cast(s32, code >> 1) ^ -cast(s32, code & 1)
-                position      += 2
+                deref item = cast(s32, code >> 1) ^ -cast(s32, code & 1)
+                position   += 2
                 continue
             }
         }
@@ -161,7 +129,7 @@ func readPackedS32(bytes: [..] const u8, cursor: *u64, values: [*] s32, count: u
             fail SerializationError{"TagBin packed s32 varint exceeds u32"}
         }
 
-        values[index] = cast(s32, unzigzag(code))
+        deref item = cast(s32, unzigzag(code))
     }
 
     deref cursor = position
@@ -199,6 +167,7 @@ func packedSubtype(type: typeinfo)->u8
 
 // Appends a document header to the empty `output`. [[finishDocument]] completes it.
 func beginDocument(output: *Array!{u8}, typeId: Guid128, version: u32)
+    where ends output
 {
     var header = ByteStream.openWrite(output)
     header.writeBytes(DocumentMagic)
@@ -213,6 +182,7 @@ func beginDocument(output: *Array!{u8}, typeId: Guid128, version: u32)
 
 // Stores the length and the checksum of the payload that follows the document header.
 func finishDocument(output: *Array!{u8})
+    where ends output
 {
     let payload  = output.toSlice()[HeaderSize to]
     let checksum = Hash.crc32c(payload)
@@ -274,20 +244,3 @@ func readDocumentHeader(bytes: [..] const u8)->{ typeId: Guid128, version: u32 }
 
 // Reads the type ID held by the first bytes of `bytes`, which has enough of them.
 func readTypeId(bytes: [..] const u8)->Guid128 => Guid128.fromBytes(bytes[until #sizeof(Guid128)])
-
-// Writes `value` as a varint, an unsigned LEB128 integer, and returns the number of bytes written.
-#[Swag.Inline]
-internal func putVarint(destination: [*] u8, value: u64)->u64
-{
-    var current = value
-    var width: u64
-    while current >= 0x80
-    {
-        destination[width] = cast(u8, (current & 0x7F) | 0x80)
-        width   += 1
-        current >>= 7
-    }
-
-    destination[width] = cast(u8, current)
-    return width + 1
-}

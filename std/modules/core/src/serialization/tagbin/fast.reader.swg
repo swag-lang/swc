@@ -298,7 +298,7 @@ impl FastReader
             }
             else if field.kind == .PackedS32
             {
-                try readPackedS32(Swag.makeSlice(.input.buffer, end), pos, cast([*] s32, values), count)
+                try readPackedS32(Swag.makeSlice(.input.buffer, end), pos, Swag.makeSlice(cast([*] s32, values), count))
             }
             else
             {

@@ -82,7 +82,7 @@ impl TagBin
     private mtd appendVarint(value: u64)
     {
         var bytes: [Serialization.TagBin.MaxVarintBytes] u8
-        let width = Serialization.putVarint(cast([*] u8, ref bytes), value)
+        let width = Serialization.TagBin.putVarint(cast([*] u8, ref bytes), value)
         .appendBytes(bytes[until width])
     }
 
@@ -145,7 +145,7 @@ impl TagBin
         }
 
         let storage = .bytes.storage()
-        let width   = Serialization.putVarint(storage + frame.lengthOffset, length)
+        let width   = Serialization.TagBin.putVarint(storage + frame.lengthOffset, length)
         let target  = frame.lengthOffset + width
         Memory.copyOverlapping(storage + target, storage + frame.payloadStart, length)
         .bytes.count = target + length
@@ -187,7 +187,7 @@ impl TagBin
     private mtd writeInteger(kind, subtype: u8, code: u64)
     {
         var bytes: [2 + Serialization.TagBin.MaxVarintBytes] u8
-        let width = Serialization.putVarint(cast([*] u8, ref bytes) + 2, code)
+        let width = Serialization.TagBin.putVarint(cast([*] u8, ref bytes) + 2, code)
         if .packedFrame(subtype)
         {
             .appendBytes(bytes[2 until 2 + width])

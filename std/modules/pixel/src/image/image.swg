@@ -531,8 +531,10 @@ impl Image
 
         // Do not use pixels.resize to avoid initializing all the pixels
         // Pixels are not defined after a call to 'allocPixels', as design
-        .pixels.grow(.byteCount)
-        .pixels.count = .byteCount
+        #[Swag.Trusted("The pixels are numbers, and each caller writes those that it shows")]
+        {
+            .pixels.resizeUninitialized(.byteCount)
+        }
     }
 
     // Allocates reusable working storage with the current geometry and pixel format.

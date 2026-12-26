@@ -33,8 +33,8 @@ shadows. Traced reflections and other ray consumers use the rest geometry.
 For a groom or a cloth compute shader, get [[Prism.RenderWorld.windSample]] for the current
 render origin, or call [[Prism.WindField.prepareSample]] with the simulation's own
 double-precision origin and time. Upload the 64-byte [[Prism.WindSample]] as four consecutive
-`vec4` values and add [[Prism.WindSample.shaderSource]] for the language of the compute
-shader. Call `sampleWind` with the simulation point in meters relative to that origin.
+vectors of four and add the text of [[Prism.WindSample.shaderSource]] to the files of the
+stage. Call `sampleWind` with the simulation point in meters relative to that origin.
 The returned velocity is in world-space meters per second. The consumer controls drag,
 attachment and integration. The same record can also be evaluated on the host.
 

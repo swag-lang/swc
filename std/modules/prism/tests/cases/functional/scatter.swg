@@ -86,7 +86,7 @@ func sceneWithPrototypes()->Scene
     requireError(try Scatter.trianglesOf(ref mesh), BadParameterError)
 }
 
-// Both compiled kernels produce the same placements as the native sampler. Force small batches
+// The shader produces the same placements as the native sampler. Force small batches
 // so one ends inside a face and another crosses a face boundary, with a partially used workgroup.
 #test
 {
@@ -94,27 +94,24 @@ func sceneWithPrototypes()->Scene
     var native  = sceneWithPrototypes()
     let count   = expect Scatter.place(ref native, Receivers, Prototypes, options)
     Swag.require(count > 100)
-    for language in [ShaderLanguage.Glsl, .Swag]
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    device.caps.maxStorageBufferBytes = 17 * #sizeof(Shading.U32x4)
+    var scene = sceneWithPrototypes()
+    let gpu:     IDevice = device
+    var profile: Scatter.Profile
+    Swag.require(expect Scatter.place(ref scene, Receivers, Prototypes, options, gpu, ref profile) == count)
+    Swag.require(profile.dispatches > 1 and profile.dispatches == device.stats().dispatches)
+    Swag.require(scene.nodes.count == native.nodes.count)
+    for node, index in scene.nodes
     {
-        let device = expect openCpuTestDevice(language: language)
-        defer closeCpuTestDevice(device)
-        device.caps.maxStorageBufferBytes = 17 * #sizeof(Shading.U32x4)
-        var scene = sceneWithPrototypes()
-        let gpu:     IDevice = device
-        var profile: Scatter.Profile
-        Swag.require(expect Scatter.place(ref scene, Receivers, Prototypes, options, gpu, ref profile) == count)
-        Swag.require(profile.dispatches > 1 and profile.dispatches == device.stats().dispatches)
-        Swag.require(scene.nodes.count == native.nodes.count)
-        for node, index in scene.nodes
+        let original = ref native.nodes[index]
+        Swag.require(node.mesh == original.mesh and node.instances.count == original.instances.count)
+        for placement, i in node.instances
         {
-            let original = ref native.nodes[index]
-            Swag.require(node.mesh == original.mesh and node.instances.count == original.instances.count)
-            for placement, i in node.instances
-            {
-                let other = ref original.instances[i]
-                Swag.require(placement.position == other.position and placement.scale == other.scale)
-                Swag.require(placement.rotation.rotate(Vector3.UnitZ) == other.rotation.rotate(Vector3.UnitZ))
-            }
+            let other = ref original.instances[i]
+            Swag.require(placement.position == other.position and placement.scale == other.scale)
+            Swag.require(placement.rotation.rotate(Vector3.UnitZ) == other.rotation.rotate(Vector3.UnitZ))
         }
     }
 }

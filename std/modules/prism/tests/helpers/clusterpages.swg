@@ -114,52 +114,8 @@ const PageVertexWords = 18_u32
 // Words of one decoded corner: its index, then the position its corner address decodes to.
 const PageCornerWords = 4_u32
 
-// Decodes every vertex and every corner of one page of the pool through `shaders/clusterpage.glsl`.
-private const PageDecodeBody = """
-
-    layout(local_size_x = 64) in;
-    PRISM_PUSH_CONSTANTS { uint pages; uint target; uint page; uint count; } pc;
-    PRISM_BUFFER(DecodedWords) { uint words[]; } PRISM_BUFFER_INSTANCE(decodedWords);
-
-    void store(inout uint at, float value)
-    {
-    prismBuffer(decodedWords, pc.target).words[at] = floatBitsToUint(value);
-    at += 1u;
-    }
-
-    void main()
-    {
-    uint item     = gl_GlobalInvocationID.x;
-    uint vertices = clusterPageWord(pc.pages, pc.page, ClusterPageCounts) & 0xFFFFu;
-    uint corners  = clusterPageTriangles(pc.pages, pc.page) * 3u;
-    if (item < vertices)
-    {
-    ClusterPageVertex vertex = clusterPageVertex(pc.pages, pc.page, item);
-    uint at = item * 18u;
-    store(at, vertex.position.x); store(at, vertex.position.y); store(at, vertex.position.z);
-    store(at, vertex.normal.x);   store(at, vertex.normal.y);   store(at, vertex.normal.z);
-    store(at, vertex.texCoord.x); store(at, vertex.texCoord.y);
-    store(at, vertex.tangent.x);  store(at, vertex.tangent.y);  store(at, vertex.tangent.z); store(at, vertex.tangent.w);
-    vec2 second = clusterPageExtra2(pc.pages, pc.page, item, 0u);
-    vec4 color  = clusterPageExtra4(pc.pages, pc.page, item, 2u);
-    store(at, second.x); store(at, second.y);
-    store(at, color.x);  store(at, color.y); store(at, color.z); store(at, color.w);
-    }
-
-    if (item < corners)
-    {
-    uint at = vertices * 18u + item * 4u;
-    prismBuffer(decodedWords, pc.target).words[at] = clusterPageIndex(pc.pages, pc.page, item);
-    vec3 position = clusterPageCornerPosition(pc.pages, pc.page << ClusterPageCornerBits, item);
-    at += 1u;
-    store(at, position.x); store(at, position.y); store(at, position.z);
-    }
-    }
-
-    """
-
-// The same in Swag, through `shaders/clusterpage.swg`.
-private const PageDecodeSwag = """
+// Decodes every vertex and every corner of one page of the pool through `shaders/clusterpage.swg`.
+private const PageDecodeSource = """
     #global internal
     #global namespace Shading
 
@@ -200,17 +156,8 @@ private const PageDecodeSwag = """
 
     """
 
-// Returns the GLSL of the decode, and the decode in both languages.
-func pageDecodeSource()->String
+func pageDecodeShaders()->ShaderSources
 {
-    var result = String.from("#version 450\n")
-    result += ClusterPagePool.Source
-    result += PageDecodeBody
-    return result
-}
-
-func pageDecodeShaders(glsl: string)->ShaderSources
-{
-    const Swag = #run kept(swagStage("decodePage", [SwagCommon, ClusterPagePool.SwagFile, swagFile("test.swg", cast([..] const u8, PageDecodeSwag))]))
-    return {glslCompute: glsl, swagCompute: Swag, name: "test.clusterpages"}
+    const Stage = #run kept(swagStage("decodePage", [SwagCommon, ClusterPagePool.SwagFile, swagFile("test.swg", cast([..] const u8, PageDecodeSource))]))
+    return {compute: Stage, name: "test.clusterpages"}
 }

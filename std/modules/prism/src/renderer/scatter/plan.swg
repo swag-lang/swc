@@ -217,8 +217,7 @@ impl Plan
     private const WorkgroupSize = 64_u32
     private const BatchSamples  = 262_144_u32     // Four MiB of output; below Vulkan's required group limit.
     private const Shaders       = ShaderSources{
-        glslCompute: #run shaderText(#include("shaders/sample.comp")),
-        swagCompute: #run swagShader("sampleScatter", "scatter.sample.swg", #include("shaders/sample.swg")),
+        compute: #run swagShader("sampleScatter", "scatter.sample.swg", #include("shaders/sample.swg")),
         name: "scatter.sample.comp"}
 
     mtd sampleOnDevice(device: IDevice, palette: *const Palette, nodes: [..] Node, measure: bool)->Profile fail

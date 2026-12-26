@@ -17,7 +17,7 @@ using Core
     var unix, windows: String
     for 4096
     {
-        const Line = "    color.rgb += texture(material, coord).rgb;"
+        const Line = "    color += sampleTexture(material, sampler, place).xyz"
         unix    += Line
         unix    += "\n"
         windows += Line

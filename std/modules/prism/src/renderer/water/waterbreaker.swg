@@ -40,8 +40,19 @@ struct WaterBreaker
     }
 }
 
+private struct WaterBreakerImpact
+{
+    offset, height, plunge: f32
+}
+
 internal impl WaterBreaker
 {
+    private mtd const impact(section: Vector3)->WaterBreakerImpact
+    {
+        let height = .height * (1 + section.y)
+        return {section.x - height * 0.76, height, Math.smoothstep(0.28, 0.71, .plunge + section.z)}
+    }
+
     mtd const validate() fail
     {
         for value in [.center.x, .center.y, .offshore.x, .offshore.y, .halfWidth, .elevation, .height, .speed, .plunge] where not Math.isFinite(value)
@@ -167,14 +178,12 @@ impl ShallowWater
         var maximumRate      = 0.0_f32
         for section, i in crest.sections
         {
-            let height = crest.height * (1 + section.y)
-            let radius = Math.max(.desc.cellSize * 1.1, height * 1.17)
-            let offset = section.x - height * 0.76
-            let plunge = Math.smoothstep(0.28, 0.71, crest.plunge + section.z)
-            let rate   = 1 - Math.exp(-seconds * (9 * plunge))
-            impact[i]        = {offset, radius, rate}
+            let local  = crest.impact(section)
+            let radius = Math.max(.desc.cellSize * 1.1, local.height * 1.17)
+            let rate   = 1 - Math.exp(-seconds * (9 * local.plunge))
+            impact[i]        = {local.offset, radius, rate}
             maximumRate      = Math.max(maximumRate, rate)
-            reachAcrossFront = Math.max(reachAcrossFront, Math.abs(offset) + radius)
+            reachAcrossFront = Math.max(reachAcrossFront, Math.abs(local.offset) + radius)
         }
 
         if maximumRate <= 0
@@ -298,5 +307,122 @@ impl ShallowWater
         let cell  = .cells[i]
         let speed = -Vector2{cell.y, cell.z}.dot(offshore) / Math.max(cell.x, 0.018)
         return {.bed[i] + cell.x, cell.x, speed}
+    }
+}
+
+// Samples airborne spray where a breaking wave hits the underlying water.
+//
+// Keep one emitter per reach and call it once per simulation step. The output
+// can feed either [[Prism.ParticleSystem]] or [[Prism.GpuParticleSystem]].
+#[Swag.Opaque]
+struct WaterSprayEmitter
+{
+    rng:       Random.Generator
+    remainder: f64
+}
+
+impl WaterSprayEmitter
+{
+    // Creates a deterministic emitter for the given seed.
+    func create(seed: u32)->WaterSprayEmitter
+    {
+        var emitter: WaterSprayEmitter
+        emitter.rng.seedU32(seed)
+        return emitter
+    }
+
+    // Writes airborne droplets into caller-owned storage and returns the filled prefix.
+    //
+    // Pass the latest crest and the elapsed simulation time in seconds. Emission beyond
+    // storage capacity is dropped. Fails for an uninitialized grid, an invalid crest or
+    // a nonfinite or negative duration.
+    mtd spawn(water: *const ShallowWater, crest: WaterBreaker, seconds: f32, storage: [..] ParticleSpawn)->[..] const ParticleSpawn fail
+    {
+        try crest.validate()
+        if not (seconds >= 0 and Math.isFinite(seconds)) or water.cells.isEmpty()
+        {
+            fail Errors.BadParameterError{"breaker spray needs an initialized grid and a finite nonnegative duration"}
+        }
+
+        if crest.height <= 0.016 or seconds == 0 or not storage.count
+        {
+            return []
+        }
+
+        const Sections = WaterBreakerSectionCount
+        const Gravity  = 9.80665_f32
+        let offshore = crest.offshore.normalized()
+        let across   = Vector2{-offshore.y, offshore.x}
+        let spacing  = (2.0_f32 / (Sections - 1)) * crest.halfWidth
+        var cumulative: [Sections] f64
+        var total    = 0.0_f64
+        for section, i in crest.sections
+        {
+            let local   = crest.impact(section)
+            let lateral = 2.0_f32 * cast(f32, i) / (Sections - 1) - 1
+            let point   = crest.center + across * (lateral * crest.halfWidth) + offshore * local.offset
+            let depth   = water.breakerSample(point, offshore).y
+            let taper   = 1 - Math.smoothstep(0.35, 1.0, Math.abs(lateral))
+            let wet     = Math.smoothstep(0.018, 0.10, depth)
+
+            // Weight by impact intensity and integrate along the length of the wet crest.
+            total         += cast(f64, taper * wet * local.plunge) * local.height * local.height
+            cumulative[i] = total
+        }
+
+        if total <= 0
+        {
+            return []
+        }
+
+        let rate       = Math.min(2800.0_f64, 2800.0_f64 * total * spacing * (0.25 + 0.60 * crest.speed))
+        let integrated = .remainder + rate * seconds
+        let whole      = Math.floor(integrated)
+        .remainder = integrated - whole
+        let count   = cast(u64, Math.min(whole, cast(f64, storage.count)))
+        var written = 0_u64
+        for count
+        {
+            let choice  = cast(f64, .rng.nextF32()) * total
+            var section = 0_u64
+            while choice >= cumulative[section]
+            {
+                section += 1
+            }
+
+            // Follow the curved impact line between fit samples. The end samples have zero weight.
+            let at       = cast(f32, section) + (.rng.nextF32() - 0.5)
+            let first    = cast(u64, Math.floor(at))
+            let fraction = Math.smoothstep(0.0, 1.0, at - cast(f32, first))
+            let local    = crest.impact(Vector3.lerp(crest.sections[first], crest.sections[first + 1], fraction))
+            let lateral  = at * (2.0_f32 / (Sections - 1)) - 1
+            let splash   = local.height * 0.32 * (.rng.nextF32() - 0.5)
+            let point    = crest.center + across * (lateral * crest.halfWidth) + offshore * (local.offset + splash)
+            let surface  = water.breakerSample(point, offshore)
+            if surface.y <= 0.018 or local.plunge <= 0
+            {
+                continue
+            }
+
+            let fall    = Math.sqrt(Gravity * local.height)
+            let up      = fall * (0.56 + 1.60 * .rng.nextF32())
+            let forward = Math.max(surface.z, 0) * 0.42 + fall * (0.15 + 0.65 * .rng.nextF32())
+            let motion  = -offshore * forward + across * (fall * (.rng.nextF32() - 0.5))
+
+            // A few low-opacity sprites represent clusters of unresolved droplets.
+            // Keep the larger ballistic drops distinct as the spray disperses.
+            let aerosol  = .rng.nextF32() < 0.22
+            let grain    = .rng.nextF32()
+            let radius   = aerosol ? 0.020 + 0.016 * grain : 0.003 + 0.014 * grain * grain
+            let opacity  = aerosol ? 0.07 + 0.10 * grain : 0.55 + 0.31 * grain
+            let lifetime = Math.clamp(2 * up / Gravity + 0.04, 0.12, aerosol ? 0.36 : 0.64)
+            storage[written] = {
+                sprite: {position: {point.x, surface.x + radius + 0.016, point.y}, radius: radius,
+                         color: {0.83, 0.90, 0.96, opacity}, softDistance: 0.02 + radius * 2},
+                velocity: {motion.x, up, motion.y}, lifetime: lifetime, radiusScale: aerosol ? 1.7 : 1.07}
+            written += 1
+        }
+
+        return storage[0 until written]
     }
 }

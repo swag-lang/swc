@@ -168,7 +168,7 @@ private impl Builder
             fail limitError("3MF scene exceeds the limit of % nodes", limit)
         }
 
-        var remaining = limit - 1 // Root node.
+        var remaining = limit - 1     // Root node.
         for item in items
         {
             try .countPlacement(item, 0, 0, ref remaining)
@@ -213,7 +213,7 @@ private impl Builder
         }
 
         .models[modelIndex].objects[objectIndex].isCounting = false
-        .models[modelIndex].objects[objectIndex].nodeCount = before - deref remaining
+        .models[modelIndex].objects[objectIndex].nodeCount  = before - deref remaining
     }
 
     // Returns the index in `models` of the part `path`, read at its first use.
@@ -254,6 +254,7 @@ private impl Builder
     mtd place(placement: Placement, parent, depth: u32)->u32 fail
     {
         try checkImportCancellation("3MF")
+
         // A shared subtree can occur deeper than the path used to count it.
         if depth == MaxComponentDepth
         {

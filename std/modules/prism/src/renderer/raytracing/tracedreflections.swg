@@ -9,13 +9,13 @@ struct TracedReflectionTraceConstants
     extra: [4] u32
 }
 
-// Returns the text of a pass of the traced reflections written in Swag. Call it through `#run`.
+// Returns the text of a pass of the traced reflections. Call it through `#run`.
 func reflectionShader(entry, name: string, source: [..] const u8)->string
 {
     return kept(swagStage(entry, [SwagCommon, SwagScreenSpace, SwagReflections, swagFile(name, source)]))
 }
 
-// What the passes of the traced reflections written in Swag share.
+// What the passes of the traced reflections share.
 const SwagReflections = #run swagFile("tracedreflections.swg", #include("shaders/tracedreflections.swg"))
 
 // Records the trace of the traced reflections, whose push constants are those of the traced
@@ -78,113 +78,43 @@ struct TracedReflections
 
 impl TracedReflections
 {
-    // The passes that also have a text in Swag, in the two languages.
-    const ClearShaders   = ShaderSources{glslCompute: #run shaderText(#include("shaders/tracedreflections.clear.comp")), swagCompute: #run reflectionShader("clearReflectionMisses", "clear.swg", #include("shaders/tracedreflections.clear.swg")), name: "tracedreflections.clear.comp"}
-    const ScreenShaders  = ShaderSources{glslCompute: #run shaderText(#include("shaders/tracedreflections.screen.comp")), swagCompute: #run reflectionShader("traceScreenReflections", "screen.swg", #include("shaders/tracedreflections.screen.swg")), name: "tracedreflections.screen.comp"}
-    const ResolveShaders = ShaderSources{glslCompute: #run shaderText(#include("shaders/tracedreflections.resolve.comp")), swagCompute: #run reflectionShader("resolveTracedReflections", "resolve.swg", #include("shaders/tracedreflections.resolve.swg")), name: "tracedreflections.resolve.comp"}
-    const ComposeShaders = ShaderSources{glslCompute: #run shaderText(#include("shaders/tracedreflections.compose.comp")), swagCompute: #run reflectionShader("composeReflections", "compose.swg", #include("shaders/tracedreflections.compose.swg")), name: "tracedreflections.compose.comp"}
+    const ClearShaders   = ShaderSources{compute: #run reflectionShader("clearReflectionMisses", "clear.swg", #include("shaders/tracedreflections.clear.swg")), name: "tracedreflections.clear.comp"}
+    const ScreenShaders  = ShaderSources{compute: #run reflectionShader("traceScreenReflections", "screen.swg", #include("shaders/tracedreflections.screen.swg")), name: "tracedreflections.screen.comp"}
+    const ResolveShaders = ShaderSources{compute: #run reflectionShader("resolveTracedReflections", "resolve.swg", #include("shaders/tracedreflections.resolve.swg")), name: "tracedreflections.resolve.comp"}
+    const ComposeShaders = ShaderSources{compute: #run reflectionShader("composeReflections", "compose.swg", #include("shaders/tracedreflections.compose.swg")), name: "tracedreflections.compose.comp"}
 
-    // The trace in Swag, through the software hierarchy, then through the acceleration structure.
+    // The trace, through the software hierarchy, then through the acceleration structure.
     private const TraceSwag: [2] string = [#run traceShader(.None), #run traceShader(.TopOnly)]
 
     // The reflections of the glass, on a device without ray queries, then with them.
     private const GlassSwag: [2] string = [#run glassShader(.None), #run glassShader(.Top)]
 
-    private const CommonSource   = #run shaderText(#include("shaders/tracedreflections.glsl"))
-    private const TraceSource    = #run shaderText(#include("shaders/tracedreflections.trace.comp"))
-    private const GlassSource    = #run shaderText(#include("shaders/tracedreflections.glass.comp"))
-    private const LightingSource = #run shaderText(#include("shaders/tracedreflectionlighting.glsl"))
-    private const ScreenSource   = #run shaderText(#include("../screenspace/shaders/screenspace.glsl"))
-    private const ProbesSource   = #run shaderText(#include("../../lighting/shaders/probes.glsl"))
-    private const CacheSource    = #run shaderText(#include("../../lighting/shaders/radiancecache.glsl"))
-
     // The G-buffer and the software BVH both use the screen-space passes' compute features.
     func supports(features: DeviceFeatures)->bool => ScreenSpaceLighting.supports(features)
 
-    private func rayShaderSource(thinGlass = false, glassReflection = false, hardware = false)->String
+    private func traceDesc(hardware: bool)->ComputePipelineDesc
     {
-        var source = String.from("#version 450\n#define TRACED_REFLECTION_TRACE\n")
-
-        // The glass trace selects its traversal in the shader.
-        if not glassReflection
-        {
-            source += RayScene.traversalDefine(hardware)
-        }
-
-        if not glassReflection
-        {
-            source += "#define TRACE_PASS_EXTRA\n"
-        }
-
-        if thinGlass
-        {
-            source += "#define TRACE_THIN_GLASS\n"
-        }
-
-        if glassReflection
-        {
-            source += "#define TRACE_GLASS_REFLECTION\n"
-        }
-
-        source += RayScene.ShaderSource
-        source += ScreenSource
-        source += CommonSource
-        source += ProbesSource
-        source += "#define PRISM_IBL_REFLECTANCE_ONLY\n"
-        source += Environment.glslSource()
-        source += LightingSource
-        return source
+        return {shaders: traceShaders(hardware), pushConstantBytes: cast(u32, #sizeof(TracedReflectionTraceConstants))}
     }
 
-    // Returns the compute stage of the glass reflection trace.
-    func glassSource()->String
+    // Returns the stage of the trace.
+    func traceShaders(hardware: bool)->ShaderSources
     {
-        var result = rayShaderSource(thinGlass: true, glassReflection: true)
-        result += #run shaderText(#include("../shaders/depthguide.glsl"))
-        result += GlassSource
-        return result
+        return {compute: TraceSwag[hardware ? 1 : 0], name: hardware ? "tracedreflections.hardware.comp" : "tracedreflections.trace.comp"}
     }
 
-    // Returns the compute stage of the reflection trace, which reads the probe volume.
-    func traceSource(hardware: bool)->String
+    private func glassDesc(device: IDevice)->ComputePipelineDesc
     {
-        var result = rayShaderSource(thinGlass: true, hardware: hardware)
-        result += CacheSource
-        result += TraceSource
-        return result
+        return {shaders: glassShaders(device.features().rayQuery), pushConstantBytes: cast(u32, #sizeof(GlassReflectionConstants))}
     }
 
-    // Returns the compute stage of the screen-space pass `body`.
-    func screenSource(body: string)->String
+    // Returns the stage of the reflections of the glass.
+    func glassShaders(hasTop: bool)->ShaderSources
     {
-        var text = String.from(TracedReflections.CommonSource)
-        text += body
-        return ScreenSpaceLighting.source(text)
+        return {compute: GlassSwag[hasTop ? 1 : 0], name: "tracedreflections.glass.comp"}
     }
 
-    private func traceDesc(source: string, hardware: bool)->ComputePipelineDesc
-    {
-        return {shaders: traceShaders(source, hardware), pushConstantBytes: cast(u32, #sizeof(TracedReflectionTraceConstants))}
-    }
-
-    // Returns the trace of which `source` is the whole GLSL, in the two languages.
-    func traceShaders(source: string, hardware: bool)->ShaderSources
-    {
-        return {glslCompute: source, swagCompute: TraceSwag[hardware ? 1 : 0], name: hardware ? "tracedreflections.hardware.comp" : "tracedreflections.trace.comp"}
-    }
-
-    private func glassDesc(device: IDevice, source: string)->ComputePipelineDesc
-    {
-        return {shaders: glassShaders(source, device.features().rayQuery), pushConstantBytes: cast(u32, #sizeof(GlassReflectionConstants))}
-    }
-
-    // Returns the reflections of the glass of which `source` is the whole GLSL, in the two languages.
-    func glassShaders(source: string, hasTop: bool)->ShaderSources
-    {
-        return {glslCompute: source, swagCompute: GlassSwag[hasTop ? 1 : 0], name: "tracedreflections.glass.comp"}
-    }
-
-    // Returns the text of the reflections of the glass written in Swag.
+    // Returns the text of the reflections of the glass.
     private func glassShader(mode: Shading.TraceMode)->string
     {
         let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagReflections, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights,
@@ -192,7 +122,7 @@ impl TracedReflections
         return kept(swagStage("traceGlassReflections", files, [cast(u64, mode | .Panes | .Films)]))
     }
 
-    // Returns the text of the trace written in Swag.
+    // Returns the text of the trace.
     private func traceShader(mode: Shading.TraceMode)->string
     {
         let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagRadianceCache, SwagReflections, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights,
@@ -200,12 +130,10 @@ impl TracedReflections
         return kept(swagStage("traceReflections", files, [cast(u64, mode | .Panes)]))
     }
 
-    // Returns the pipeline of a pass, of which `source` is the whole GLSL.
-    private func screenDesc(shaders: ShaderSources, source: string)->ComputePipelineDesc
+    // Returns the pipeline of a pass.
+    private func screenDesc(shaders: ShaderSources)->ComputePipelineDesc
     {
-        var full = shaders
-        full.glslCompute = source
-        return {shaders: full, pushConstantBytes: ScreenDispatch.PushConstantBytes}
+        return {shaders: shaders, pushConstantBytes: ScreenDispatch.PushConstantBytes}
     }
 
     // Starts building the reflection passes that every scene uses. The trace through the software
@@ -216,28 +144,25 @@ impl TracedReflections
     {
         if not device.caps.rayQuery
         {
-            let trace = traceSource(false)
-            device.prepareComputePipeline(traceDesc(trace, false))
+            device.prepareComputePipeline(traceDesc(false))
         }
 
-        device.prepareComputePipeline(screenDesc(ClearShaders, screenSource(ClearShaders.glslCompute)))
-        device.prepareComputePipeline(screenDesc(ScreenShaders, screenSource(ScreenShaders.glslCompute)))
-        device.prepareComputePipeline(screenDesc(ResolveShaders, screenSource(ResolveShaders.glslCompute)))
-        device.prepareComputePipeline(screenDesc(ComposeShaders, screenSource(ComposeShaders.glslCompute)))
+        device.prepareComputePipeline(screenDesc(ClearShaders))
+        device.prepareComputePipeline(screenDesc(ScreenShaders))
+        device.prepareComputePipeline(screenDesc(ResolveShaders))
+        device.prepareComputePipeline(screenDesc(ComposeShaders))
     }
 
     internal func prepareHardwareTrace(device: *VulkanDevice)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let source = traceSource(true)
-        device.prepareComputePipeline(traceDesc(source, true))
+        device.prepareComputePipeline(traceDesc(true))
     }
 
     func adoptGlass(device: *VulkanDevice)->PipelineHandle
     {
-        let source = glassSource()
-        return device.adoptCompute(glassDesc(device, source))
+        return device.adoptCompute(glassDesc(device))
     }
 
     // The trace of a frame. The software one stands in while the hardware one compiles in the
@@ -251,34 +176,32 @@ impl TracedReflections
     {
         if hardware and not .hardwarePipeline.isValid()
         {
-            let source = traceSource(true)
-            .hardwarePipeline = device.adoptCompute(traceDesc(source, true))
+            .hardwarePipeline = device.adoptCompute(traceDesc(true))
         }
 
         if not hardware and not .tracePipeline.isValid()
         {
-            let source = traceSource(false)
-            .tracePipeline = device.adoptCompute(traceDesc(source, false))
+            .tracePipeline = device.adoptCompute(traceDesc(false))
         }
 
         if not .clearPipeline.isValid()
         {
-            .clearPipeline = device.adoptCompute(screenDesc(ClearShaders, screenSource(ClearShaders.glslCompute)))
+            .clearPipeline = device.adoptCompute(screenDesc(ClearShaders))
         }
 
         if not .screenPipeline.isValid()
         {
-            .screenPipeline = device.adoptCompute(screenDesc(ScreenShaders, screenSource(ScreenShaders.glslCompute)))
+            .screenPipeline = device.adoptCompute(screenDesc(ScreenShaders))
         }
 
         if not .resolvePipeline.isValid()
         {
-            .resolvePipeline = device.adoptCompute(screenDesc(ResolveShaders, screenSource(ResolveShaders.glslCompute)))
+            .resolvePipeline = device.adoptCompute(screenDesc(ResolveShaders))
         }
 
         if not .composePipeline.isValid()
         {
-            .composePipeline = device.adoptCompute(screenDesc(ComposeShaders, screenSource(ComposeShaders.glslCompute)))
+            .composePipeline = device.adoptCompute(screenDesc(ComposeShaders))
         }
 
         return .traceFor(hardware).isValid() and
@@ -290,8 +213,7 @@ impl TracedReflections
 
     func createGlassPipeline(device: IDevice)->PipelineHandle fail
     {
-        let source = glassSource()
-        return try device.createComputePipeline(glassDesc(device, source))
+        return try device.createComputePipeline(glassDesc(device))
     }
 
     // Compiles the pipelines and creates the parameter buffer, once, then writes the parameters
@@ -304,8 +226,7 @@ impl TracedReflections
         let current = hardware and not adopted ? .hardwarePipeline : .traceFor(hardware)
         if not current.isValid()
         {
-            let source   = traceSource(hardware)
-            let pipeline = try device.createComputePipeline(traceDesc(source, hardware))
+            let pipeline = try device.createComputePipeline(traceDesc(hardware))
             if hardware
             {
                 .hardwarePipeline = pipeline
@@ -322,22 +243,22 @@ impl TracedReflections
 
             if not .clearPipeline.isValid()
             {
-                .clearPipeline = try device.createComputePipeline(screenDesc(ClearShaders, screenSource(ClearShaders.glslCompute)))
+                .clearPipeline = try device.createComputePipeline(screenDesc(ClearShaders))
             }
 
             if not .screenPipeline.isValid()
             {
-                .screenPipeline = try device.createComputePipeline(screenDesc(ScreenShaders, screenSource(ScreenShaders.glslCompute)))
+                .screenPipeline = try device.createComputePipeline(screenDesc(ScreenShaders))
             }
 
             if not .resolvePipeline.isValid()
             {
-                .resolvePipeline = try device.createComputePipeline(screenDesc(ResolveShaders, screenSource(ResolveShaders.glslCompute)))
+                .resolvePipeline = try device.createComputePipeline(screenDesc(ResolveShaders))
             }
 
             if not .composePipeline.isValid()
             {
-                .composePipeline = try device.createComputePipeline(screenDesc(ComposeShaders, screenSource(ComposeShaders.glslCompute)))
+                .composePipeline = try device.createComputePipeline(screenDesc(ComposeShaders))
             }
 
             .parameters     = try device.createBuffer(BufferDesc{size: #sizeof(Shading.ReflectionParameters), usage: .Storage}, [])

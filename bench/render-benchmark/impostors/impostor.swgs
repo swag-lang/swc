@@ -273,7 +273,7 @@ func runGrid(device: IDevice, first, second, output: string, side: u32) fail
     let vulkan = expect VulkanDevice.open({shaderFallbacks: false})
     defer VulkanDevice.close(vulkan)
     let device: IDevice = vulkan
-    Console.printf("device % shader_request=%\n", device.features().identity, Env.variable("SWAG_PRISM_LANGUAGE"))
+    Console.printf("device %\n", device.features().identity)
     if grid
     {
         let side = args.count == 6 ? (expect StrConv.toU32(args[5])) : 128_u32

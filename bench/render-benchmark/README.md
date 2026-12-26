@@ -312,23 +312,10 @@ py -3.12 "$root/bench/render-benchmark/run.py" run --corpus "$bench/corpus" `
   --cache "$bench/cache" --driver "$bench/out/prismbench.exe" --output "$bench/report" --frames 150
 ```
 
-### Shaders in GLSL and in Swag
-
-`languages.py` compares the GPU time of each pass between the two languages of the shaders of Prism, on the
-scenes of the repository. It needs only `prismbench` and a hardware driver: a software one measures the processor.
-
-```sh
-python3 bench/render-benchmark/languages.py --driver "$bench/out/prismbench" --output "$bench/languages"
-```
-
-It writes `report.md`, the profiles and an image of each scene in each language. Leave the machine idle, and
-compare a difference with the spread beside it. The passes whose shaders are still in GLSL alone, as listed in
-the [design](../../docs/design/shaders/README.md), run the same code twice and give the noise.
-
 ### Streamed jungle fixture
 
 The [Prism jungle fixture](jungle/README.md) cooks a dense grove with full-geometry plants and
-rocks, then compares GLSL and Swag while crossing and revisiting streamed world cells. It records
+rocks, then crosses and revisits streamed world cells. It records
 frame and pass timings, cell readiness, page turnover and residency, with an optional capture replay.
 
 ### Dense mesh scattering
@@ -345,16 +332,14 @@ export SWAG_PATH="$PWD"
   --module-file "$PWD/bench/render-benchmark/module.swg" -n prismscatter -bc release \
   --out-dir "$bench/out" --work-dir "$bench/scatter-work"
 "$bench/out/prismscatter" "$mesh_file" "$bench/native.png" -instances 1000000
-SWAG_PRISM_LANGUAGE=glsl "$bench/out/prismscatter" "$mesh_file" "$bench/glsl.png" \
-  -instances 1000000 -gpu true -frames 120
-SWAG_PRISM_LANGUAGE=swag "$bench/out/prismscatter" "$mesh_file" "$bench/swag.png" \
+"$bench/out/prismscatter" "$mesh_file" "$bench/gpu.png" \
   -instances 1000000 -gpu true -frames 120
 ```
 
 With zero frames, the benchmark measures placement and extraction without writing an image. With
 `-gpu true`, it reports the compute timestamps as `sample_ns` alongside end-to-end `place_us`.
-Compare `sample_ns` to isolate the sampling shaders. End-to-end time includes pipeline preparation,
-readback and creation of the instance arrays. The placement hash checks that every path produces
+Read `sample_ns` to isolate the sampling shader. End-to-end time includes pipeline preparation,
+readback and creation of the instance arrays. The placement hash checks that both paths produce
 the same transforms. Compare settled runs on the same driver with the same
 seed, cell size, file, cache state and placement count. The reported resident cluster count shows
 whether the dense meshes reached the paged path. Frame timings from software Vulkan describe the

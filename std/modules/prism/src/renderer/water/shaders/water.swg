@@ -645,8 +645,8 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     let opticalLength = above ? path : Swag.min(Swag.vecLength(body.eye.xyz - vertex.world), body.absorption.w)
     let transmission  = Swag.exp(-sigma * opticalLength)
     let scattered     = (body.sky.xyz * 0.68 + body.sunlight.xyz * (0.026 * Swag.max(body.sunDirection.y, 0.0))) *
-                         (body.scattering.xyz + body.suspended.xyz) / sigma
-    var refracted     = scattered * (1 - transmission)
+                        (body.scattering.xyz + body.suspended.xyz) / sigma
+    var refracted = scattered * (1 - transmission)
     if fresnel < 0.999
     {
         let transmitted = sampleTexture(push.scene, push.sampler, sampleUv).xyz * transmission
@@ -684,9 +684,9 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 
     if above and body.scattering.w > 0
     {
-        let crest         = smoothstep(0.14, 0.44, vertex.compression)
-        let contact       = smoothstep(0.008, 0.048, verticalDepth) * (1 - smoothstep(0.065, 0.24, verticalDepth)) *
-                            (1 - smoothstep(0.18, 0.65, solidDistance))
+        let crest   = smoothstep(0.14, 0.44, vertex.compression)
+        let contact = smoothstep(0.008, 0.048, verticalDepth) * (1 - smoothstep(0.065, 0.24, verticalDepth)) *
+                      (1 - smoothstep(0.18, 0.65, solidDistance))
         let authoredSpeed = Swag.vecLength(body.flow.xy)
         let downstream    = body.flow.xy / Swag.max(authoredSpeed, 0.01)
         let lateral       = cast(F32x2, [-downstream.y, downstream.x])
@@ -695,13 +695,14 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let current       = smoothstep(0.45, 2.4, authoredSpeed) * smoothstep(0.22, 0.58, streaks.w) *
                             (0.16 + 0.40 * contact) * (1 - smoothstep(0.14, 0.75, footprint))
 
-        let bubbles     = smoothstep(0.14, 0.86, micro.z)
-        let holes       = smoothstep(0.26, 0.60, rough.w)
-        let lace        = mix(0.33 + 0.31 * bubbles + 0.36 * holes, 0.58, 1 - detail)
-        let front       = vertex.surf * mix(0.55_f32, 1.65_f32, holes)
-        let density     = 1 - Swag.exp(-field.z * body.scattering.w)
-        let cellular    = mix(micro.z, strands.z, streamed * 0.78)
-        let grain       = mix(rough.w, strands.w, streamed)
+        let bubbles  = smoothstep(0.14, 0.86, micro.z)
+        let holes    = smoothstep(0.26, 0.60, rough.w)
+        let lace     = mix(0.33 + 0.31 * bubbles + 0.36 * holes, 0.58, 1 - detail)
+        let front    = vertex.surf * mix(0.55_f32, 1.65_f32, holes)
+        let density  = 1 - Swag.exp(-field.z * body.scattering.w)
+        let cellular = mix(micro.z, strands.z, streamed * 0.78)
+        let grain    = mix(rough.w, strands.w, streamed)
+
         // Loose bubbles leave most of the water visible. Only a higher
         // transported concentration can form a continuous sheet.
         let envelope      = smoothstep(0.055, 0.60, density)

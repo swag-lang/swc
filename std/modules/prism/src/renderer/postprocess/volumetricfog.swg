@@ -2,7 +2,7 @@
 
 using Core, Core.Math, Core.Math.Geometry
 
-// Push constants of the composite variant of `shaders/volumetricfog.comp`.
+// Push constants of the composite variant of `shaders/fog.swg`.
 struct FogComposeConstants
 {
     fog:           u32
@@ -23,14 +23,8 @@ struct FogComposeConstants
 
 #assert(#sizeof(Shading.FogShape) == FogVolumeTexels * #sizeof(Vector4))
 
-const VolumetricFogSource = #run shaderText(#include("shaders/volumetricfog.comp"))
-
-// Defines of the compute pipelines of `shaders/volumetricfog.comp`, in the order of
-// [[ScreenSpaceLighting.fogPipelines]]; `FogComposeDefine` selects its fragment stage.
-const FogVariants: [8] string = ["#define FOG_TILES\n", "#define FOG_INJECT\n", "#define FOG_INTEGRATE\n",
-                                 "#define FOG_REACH\n", "#define FOG_INJECT\n#define FOG_CACHED_REACH\n",
-                                 "#define FOG_INTEGRATE\n#define FOG_CACHED_REACH\n",
-                                 "#define FOG_INJECT\n#define FOG_MARK\n", "#define FOG_INJECT\n#define FOG_CACHED_REACH\n#define FOG_MARK\n"]
+// The compute pipelines of the fog, by their place in [[ScreenSpaceLighting.fogPipelines]].
+const FogVariantCount            = 8
 const FogTilePipeline            = 0
 const FogInjectPipeline          = 1
 const FogIntegratePipeline       = 2
@@ -47,10 +41,10 @@ func fogSharesReach(variant: u64)->bool => variant == FogReachPipeline or
                                            variant == FogCachedIntegratePipeline or
                                            variant == FogCachedMarkPipeline
 
-// The same variants in Swag, in the same order.
-const FogSwag: [8] string = #run [fogColumnShader("measureColumns"), fogCellShader(false, false), fogColumnShader("integrateColumns", [0]),
-                                  fogColumnShader("dilateColumns"), fogCellShader(true, false), fogColumnShader("integrateColumns", [1]),
-                                  fogCellShader(false, true), fogCellShader(true, true)]
+// The stages of the pipelines, in the order of the constants above.
+const FogSwag: [FogVariantCount] string = #run [fogColumnShader("measureColumns"), fogCellShader(false, false), fogColumnShader("integrateColumns", [0]),
+                                                fogColumnShader("dilateColumns"), fogCellShader(true, false), fogColumnShader("integrateColumns", [1]),
+                                                fogCellShader(false, true), fogCellShader(true, true)]
 
 private func fogColumnShader(entry: string, arguments: [..] const u64 = [])->string
 {
@@ -63,17 +57,16 @@ private func fogCellShader(isDilated, onlyMarks: bool)->string
     return kept(swagStage("lightCells", files, [isDilated ? 1_u64 : 0, onlyMarks ? 1_u64 : 0]))
 }
 
-// Returns the two texts of a compute variant of the fog, whose GLSL is that of [[ScreenSpaceLighting.fogSource]].
-func fogShaders(glsl: string, variant: u64)->ShaderSources => {glslCompute: glsl, swagCompute: FogSwag[variant], name: "volumetricfog.comp"}
+// Returns the stage of a compute variant of the fog.
+func fogShaders(variant: u64)->ShaderSources => {compute: FogSwag[variant], name: "volumetricfog.comp"}
 
 const SwagFog = #run swagFile("fog.swg", #include("shaders/fog.swg"))
 
-// The stage that composes the fog over the scene, beside the fragment stage of [[FogComposeDefine]].
+// The stage that composes the fog over the scene.
 const FogComposeSwag = #run kept(swagStage("composeFog", [SwagCommon, SwagScreenSpace, SwagLightShadows, SwagFog, SwagFogTail, swagFile("fogcompose.swg", #include("shaders/fogcompose.swg"))]))
 
 // A separate 2D dilation pays off at the 128-slice budget, where every column reuses it most.
 const FogSharedReachSlices = 128_u32
-const FogComposeDefine     = "#define FOG_COMPOSE\n"
 
 // Texels of one fog volume in the fog volume data: the three columns of its transform from world
 // space to its own, then its density, edge and shape.

@@ -101,7 +101,7 @@ impl ClusterPagePlace
     // Returns the corner address of the first corner of the page: its first word above the
     // `CornerBits` bits of its corner. An indexed draw of the page takes it as its vertex offset
     // over the indices of the page, so that each vertex of the draw names its page and its place
-    // there (`shaders/clusterpage.glsl`).
+    // there (`shaders/clusterpage.swg`).
     mtd const corner()->u32 => .words.first << ClusterPagePool.CornerBits
 
     // Returns the first index of the page, among the 16-bit indices of its chunk.
@@ -130,10 +130,7 @@ impl ClusterPagePool
 {
     const NoChunk = Swag.U32.Max
 
-    // What the shaders that read the pages insert before their code.
-    const Source = #run shaderText(#include("../shaders/clusterpage.glsl"))
-
-    // The same in Swag.
+    // The file of the shaders that read the pages.
     const SwagFile = #run swagFile("clusterpage.swg", #include("../shaders/clusterpage.swg"))
 
     // Words of one chunk, and bits of the corner of a page in a corner address: the address of

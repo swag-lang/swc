@@ -192,19 +192,13 @@ internal struct CookChoices
     vulkanBc7: bool
 }
 
-// The two stages of a forward permutation.
+// The stages of a forward permutation, empty for the opaque materials of the transparent pass, which nothing draws.
 internal struct ShaderTexts
 {
     vertex:   String
     fragment: String
     task:     String     // Task stage of a mesh permutation.
     mesh:     String     // Mesh stage of a mesh permutation, instead of `vertex`.
-
-    // The stages in Swag, empty for a permutation that only exists in GLSL.
-    swagVertex:   String
-    swagFragment: String
-    swagTask:     String
-    swagMesh:     String
 }
 
 // What the preparation of a view hands to the job that draws its passes.

@@ -140,8 +140,8 @@ impl HeldImports
 
     // Lowers the program from what is known of its imports, or returns false when that does not suit its sources.
     //
-    // `imports` are its modules, and `sources` start with theirs.
-    mtd lower(sources: *Array!{LoweringSource}, imports: *Array!{ImportedModule}, options: LoweringOptions, result: *LoweredProgram)->bool
+    // `imports` are its modules, and `sources` start with theirs. `isAlone` tells that no other program uses these.
+    mtd lower(sources: *Array!{LoweringSource}, imports: *Array!{ImportedModule}, options: LoweringOptions, isAlone: bool, result: *LoweredProgram)->bool
     {
         if not .isOpen()
         {
@@ -162,7 +162,7 @@ impl HeldImports
         }
         else if .memory == null and .isSeen and not .isBarred
         {
-            .make(sources, imports, options, names)
+            .make(sources, imports, options, names, isAlone)
         }
 
         if .memory != null and .content().names == names
@@ -224,7 +224,7 @@ private impl HeldImports
     }
 
     // Checks the imported modules in a new memory, and writes it.
-    mtd make(sources: *Array!{LoweringSource}, imports: *Array!{ImportedModule}, options: LoweringOptions, names: HeldNames)
+    mtd make(sources: *Array!{LoweringSource}, imports: *Array!{ImportedModule}, options: LoweringOptions, names: HeldNames, isAlone: bool)
     {
         let memory = HeldMemory.make(.useKey)
         if memory == null
@@ -243,12 +243,18 @@ private impl HeldImports
         for ref set, i in content.sets
         {
             // The program now uses the same sources as the next ones.
+            let former = unwrap imports[i].shared
             imports[i].shared = ref content.sets[i]
             for j in set.files.count
             {
                 sources[at].file   = ref set.files[j]
                 sources[at].syntax = ref set.units[j]
                 at += 1
+            }
+
+            if isAlone
+            {
+                former.releaseSyntax()
             }
         }
 

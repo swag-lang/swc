@@ -971,7 +971,7 @@ private impl PromiseChecker
             .readKnownEnds(place, size)
             for ref item in .offsets
             {
-                .addOne(place.at(item.offset), nameAt(function.marks, inst.a, 0), ref item.state)
+                .addOne(place.at(item.offset), nameAt(ref function.marks, inst.a, 0), ref item.state)
             }
         }
     }
@@ -997,7 +997,7 @@ private impl PromiseChecker
 
         for ref item in .offsets
         {
-            .addOne(place.at(item.offset), nameAt(function.marks, address, name), ref item.state)
+            .addOne(place.at(item.offset), nameAt(ref function.marks, address, name), ref item.state)
         }
     }
 

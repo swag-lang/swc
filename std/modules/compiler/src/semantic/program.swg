@@ -189,7 +189,7 @@ struct Program
     context:         u64                                 // First argument of the printing functions
     checks:          SafetyChecks                        // Checks to generate, unless a source changes them
     otherChecks:     SafetyChecks                        // The same for the imported modules
-    marks:           Array!{KeptMarks}                   // Beside the functions of the module, what the analysis of the values reads
+    marks:           Array!{StoredMarks}                 // Beside the functions of the module, what the analysis of the values reads
     foundValues:     HashSet!{u64}                       // Position and message of each mistake that it found
     endedViews:      Array!{EndedView}                   // Views of what a call released, until the analysis of the releases ends
     spare:           SpareNames                          // Names declared for nothing, whose report a wrong view takes back
@@ -306,6 +306,7 @@ struct Program
         nameScopes:  Array!{u64}                      // For each name, one bit for the scopes that declare it, by the end of their number
         lookup:      HashTable!{u64, SymbolId}        // First declaration of a scope and a name
         relocated:   Array!{u32}                      // For each 8 bytes of the data, the relocation of the address that starts there plus one, or zero
+        markBytes:   Array!{u8}                       // Where the marks of a function are prepared
         literals:    NameTable                        // Texts of the string constants
         literalData: Array!{u64}                      // Data offset of each text, plus one
         lists:       Array!{Array!{u32}}              // Empty lists that nothing uses, which keep their storage for the next ones
@@ -1040,6 +1041,22 @@ impl Program
         .sameHeads[hash] = cast(u32, .signatures.count)
         return known
     }
+
+    // Keeps what the analysis of the values reads beside the code of a function of the module.
+    mtd keepMarks(target: u32, marks: *const FunctionMarks)
+        where ends .marks
+    {
+        if .marks.count <= target
+        {
+            .marks.resize(.module.functions.count)
+        }
+
+        deref ref .marks[target] = StoredMarks.from(marks, ref .markBytes)
+    }
+
+    // Shows what the analysis reads beside the code of a function of the module.
+    mtd const marksOf(target: u32)->KeptMarks
+        where result keeps me => .marks[target].open()
 
     // Returns the first declaration of `name` in `parent`, or zero.
     mtd const find(parent: SymbolId, name: NameId)->SymbolId

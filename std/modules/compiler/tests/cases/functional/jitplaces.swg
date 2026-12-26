@@ -49,6 +49,16 @@ impl PlaceWriter
     // Returns the address of an integer of the array that depends on `index`.
     mtd itemOf(index: u32)->u32
     {
+        if .next(4) == 0
+        {
+            // A number of 32 bits, which never leads before the first integer that is added to it.
+            let after  = .next(5) * 8
+            let small  = .b.unary(.ExtendU, .I64, .b.unary(.Truncate, .I32, .b.binary(.And, .I64, index, .number(Items / 2 - 1))))
+            let scaled = .b.binary(.Shl, .I64, small, .number(3))
+            return .next(2) ? .b.binary(.Add, .I64, .items, .b.binary(.Add, .I64, scaled, .number(after))) :
+                   .b.binary(.Add, .I64, .b.binary(.Add, .I64, scaled, .items), .number(after))
+        }
+
         let offset = .b.binary(.Shl, .I64, .b.binary(.And, .I64, index, .number(Items - 1)), .number(3))
         if .next(3) == 0
         {
@@ -613,6 +623,117 @@ func buildCount(b: *IrBuilder, shape: CountShape)
             let wanted = plain.call(0, i, i, 0, 0)
             Swag.require(after.call(0, i, i, 0, 0) == wanted, Format.toString("% %", shape, i).toString())
             Swag.require(fast.call(0, i, i, 0, 0) == wanted, Format.toString("% %", shape, i).toString())
+        }
+    }
+}
+
+// Tells where a loop writes next to what it keeps.
+enum BesideShape
+{
+    After      // At an index without a sign, from the next integer
+    Same       // The same, from the integer itself
+    Signed     // After it when the index is not negative
+}
+
+// Writes `for turn in count { sum = sum * 31 + items[2]; items[2] = sum; items[3 + (sum & 15)] = turn }`.
+func buildBeside(b: *IrBuilder, shape: BesideShape)
+{
+    b.module.data.resize(AllData + 16)
+    b.module.variables.add(IrVariable{Array0, Items * 8 + 1, 8, false})
+    discard b.begin("beside", .I64, [.I64, .I64, .I64, .I64])
+    let items = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, Array0)
+    let turn  = b.value(.I64)
+    let sum   = b.value(.I64)
+    let loop  = b.newBlock()
+    let done  = b.newBlock()
+    b.copy(turn, b.constant(.I64, 0))
+    b.copy(sum, 0)
+    b.jump(loop)
+    b.enter(loop)
+    b.copy(sum, b.binary(.Add, .I64, b.binary(.Mul, .I64, sum, b.constant(.I64, 31)), b.load(.I64, items, 16)))
+    b.store(.I64, items, sum, 16)
+    let small = b.unary(.Truncate, .I32, b.binary(.And, .I64, sum, b.constant(.I64, 15)))
+    let index = b.unary(shape == .Signed ? .ExtendS : .ExtendU, .I64, small)
+    let from  = b.binary(.Add, .I64, b.binary(.Shl, .I64, index, b.constant(.I64, 3)), b.constant(.I64, shape == .Same ? 16 : 24))
+    b.store(.I64, b.binary(.Add, .I64, items, from), turn, 0)
+    b.copy(turn, b.binary(.Add, .I64, turn, b.constant(.I64, 1)))
+    b.branch(b.compare(.LtU, .I64, turn, b.constant(.I64, 40)), loop, done)
+    b.enter(done)
+    b.ret(.I64, b.binary(.Xor, .I64, sum, b.load(.I64, items, 16)))
+}
+
+// A write past an integer lets the loop keep it, when nothing can lead the index back to it.
+#test
+{
+    for shape in BesideShape
+    {
+        var b: IrBuilder
+        buildBeside(ref b, shape)
+        var module = b.module
+        discard reusePlaces(ref module)
+        Swag.require(verifyModule(ref module).isValid())
+        var loads = 0_u32
+        let block = module.functions[0].blocks[1]
+        for ref inst in module.functions[0].code[block.first until block.first + block.count] where inst.op == .Load
+        {
+            loads += 1
+        }
+
+        Swag.require(loads == (shape == .After ? 0 : 1), Format.toString("%", shape).toString())
+        let plain = compileVariant(ref b.module, 0)
+        let fast  = compileVariant(ref module, 0)
+        Swag.require(plain.call(0, 5, 9, 0, 0) == fast.call(0, 5, 9, 0, 0))
+    }
+}
+
+// Writes a loop whose turns change `count` integers of the array.
+func buildCrowd(b: *IrBuilder, type: IrType, count: u32)
+{
+    b.module.data.resize(AllData + 16)
+    b.module.variables.add(IrVariable{Array0, Items * 8 + 1, 8, false})
+    discard b.begin("crowd", .I64, [.I64, .I64, .I64, .I64])
+    let items = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, Array0)
+    let turn  = b.value(.I64)
+    let loop  = b.newBlock()
+    let next  = b.newBlock()
+    let done  = b.newBlock()
+    b.copy(turn, b.constant(.I64, 0))
+    b.jump(loop)
+    b.enter(loop)
+    let step = type == .I64 ? b.constant(.I64, 3) : b.constant(.F64, 0x3FF8_0000_0000_0000)
+    for i in cast(u64, count)
+    {
+        b.store(type, items, b.binary(type == .I64 ? .Add : .AddF, type, b.load(type, items, i * 8), step), i * 8)
+    }
+
+    b.jump(next)
+    b.enter(next)
+    b.copy(turn, b.binary(.Add, .I64, turn, b.constant(.I64, 1)))
+    b.branch(b.compare(.LtU, .I64, turn, 1), loop, done)
+    b.enter(done)
+    b.ret(.I64, b.load(.I64, items, cast(u64, count) * 8 - 8))
+}
+
+// A turn gives to the next one what the registers can hold.
+#test
+{
+    for type in [IrType.I64, .F64]
+    {
+        for count in [6_u32, 14, 15, 30]
+        {
+            var b: IrBuilder
+            buildCrowd(ref b, type, count)
+            var module = b.module
+            discard reusePlaces(ref module)
+            Swag.require(verifyModule(ref module).isValid())
+            var loads = 0_u32
+            let block = module.functions[0].blocks[1]
+            for ref inst in module.functions[0].code[block.first until block.first + block.count] where inst.op == .Load
+            {
+                loads += 1
+            }
+
+            Swag.require(loads == (count > 14 ? count : 0), Format.toString("% %", type, count).toString())
         }
     }
 }

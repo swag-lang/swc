@@ -537,6 +537,16 @@ impl FunctionBuilder
         return value
     }
 
+    // Tells the optimizer that the conversion just written, which gives `value`, is an index: it is never negative.
+    mtd markIndex(value: IrValue)
+    {
+        let last = .target.code.count != 0 ? .target.code.backPtr() : null
+        if last and last.op == .ExtendS and last.dst == value
+        {
+            last.detail = 1
+        }
+    }
+
     // Tells the analysis of the views that a word is a number, and returns it.
     mtd markCount(value: IrValue)->IrValue
         where ends .marks.counts

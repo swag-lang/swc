@@ -786,8 +786,14 @@ private func instantiate(body: *Body, index: u32, binding: *Binding, node: NodeI
 {
     let program = body.program
     let decl    = deref ref program.generics[index]
-    let place   = program.declare({kind: .Block, state: .Done, parent: decl.parent, unit: decl.unit})
-    var inner   = Body.forConstants(program, decl.unit, place)
+    let same    = knownInstance(program, index, binding)
+    if same != 0
+    {
+        return same
+    }
+
+    let place = program.declare({kind: .Block, state: .Done, parent: decl.parent, unit: decl.unit})
+    var inner = Body.forConstants(program, decl.unit, place)
     var key: String
     appendWord(ref key, index)
     inner.receiver = decl.receiver
@@ -934,6 +940,28 @@ private func isBound(body, inner: *Body, decl: *const GenericDecl, index: u32, t
     let problem: DiagnosticId = program.types.kindOf(plain) == .Struct ? .SemaErrErasedParamNotBound : .SemaErrErasedParamNotStruct
     body.report(problem, node, {"value", name}, {"requested-type", program.typeName(bound)}, {"type", program.typeName(type)})
     return false
+}
+
+// Returns the place plus one of the instance that already has these arguments, or zero when it is not known yet.
+//
+// Most requests ask for one of those, and adding it declares each argument. One whose arguments are written in another
+// way, such as a number that still has to be converted, is only found afterwards.
+private func knownInstance(program: *const Program, index: u32, binding: *const Binding)->u32
+{
+    var key: String
+    appendWord(ref key, index)
+    for ref value in binding.values
+    {
+        if value.kind == .Nothing or value.kind == .Error
+        {
+            return 0
+        }
+
+        appendKey(program, ref key, value)
+    }
+
+    let known = program.instanceKeys.tryFind(key)
+    return known ? known.value : 0
 }
 
 // Appends to a key what makes a generic argument different from another one.

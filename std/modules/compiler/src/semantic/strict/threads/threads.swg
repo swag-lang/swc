@@ -156,7 +156,7 @@ private impl ThreadChecker
             index: use.function,
             info: info,
             code: ref program.module.functions[info.target],
-            marks: ref program.marks[info.target],
+            marks: program.marksOf(info.target),
             effects: effects}
         .walkUntil(ref caller, use)
     }

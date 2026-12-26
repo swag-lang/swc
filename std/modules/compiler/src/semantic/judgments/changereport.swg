@@ -42,7 +42,7 @@ func reportChanges(program: *Program, function: u32, analyzer: *const BorrowAnal
         return
     }
 
-    let marks = ref program.marks[function]
+    let marks = program.marksOf(function)
     let code  = ref program.module.functions[function].code
     if analyzer.changes.hasMistakes()
     {
@@ -126,7 +126,7 @@ private func noteChange(program: *Program, id: DiagnosticId, position: u32, name
 // Returns what the source calls to change some storage, at an instruction.
 private func nameOfChange(program: *Program, function, at: u32)->string
 {
-    let marks = ref program.marks[function].changes
+    let marks = program.marksOf(function).changes
     let index = marks.find(at)
     if index < marks.changes.count and
        marks.changes[index].at == at and
@@ -157,9 +157,10 @@ private func nameOfOwner(program: *Program, function: u32, analyzer: *const Borr
     {
     case .Slot, .Parameter:
         let mark = analyzer.markOf(table.regions[region].root)
-        if mark != NoValue and program.marks[function].places[mark].name != 0
+        let name = mark == NoValue ? 0_u32 : program.marksOf(function).places[mark].name
+        if name != 0
         {
-            return program.names.get(program.marks[function].places[mark].name)
+            return program.names.get(name)
         }
 
         return root.kind == .Slot ? "" : nameOfParam(program, function, root.index)

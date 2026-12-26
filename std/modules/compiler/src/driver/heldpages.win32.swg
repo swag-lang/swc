@@ -62,6 +62,17 @@ func emptyHeld(address, size: u64)
     discard size
 }
 
+// Puts a file at `place`, in place of the `size` bytes that it was written from.
+//
+// This system can only do it once the place is free, and nothing would be left there if it refused the file: the memory
+// stays as it is.
+func followHeld(path: string, place, size: u64)
+{
+    discard path
+    discard place
+    discard size
+}
+
 // Puts a file at `place`. What this process writes there stays in it.
 //
 // Only the bytes of the file are taken: the system never puts anything after them by itself.

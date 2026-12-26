@@ -105,3 +105,9 @@ func readsInside(items: [..] const u64, index: u64)->u64
         return items[index]
     }
 }
+
+// A generic is judged by its instances.
+#[Swag.Safety(.BoundCheck, false)]     // swc-expected-error {{strict_err_untrusted_operation}}
+func ofType!{T}(items: [..] const T, index: u64)->T => items[index]
+
+func readsNumber(items: [..] const u32, index: u64)->u32 => ofType(items, index)

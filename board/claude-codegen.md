@@ -1,3 +1,3 @@
-updated: 20261226T071927Z
-doing: Speed of generated code: 2bb448baf pushed; next: conversions between integers and floats in packs (std.compiler.125)
-files: ir/optimizer/lanepacker.swg, ir/irvector, backend/x64/packed.swg
+updated: 20261226T075458Z
+doing: Speed of the generated code: pack conversions pushed (7e36f10d4), next cloth and bvh
+files: ir/optimizer/lanepacker.swg, lanestorer.swg, backend/x64/packedvalue.swg

@@ -792,6 +792,17 @@ it, so discuss the contract before the code.
 - What follows works on the whole module again: `mergeTails`, `mergeFunctions`, `splitEntries`, `carryCopies`, `shareSlots`, and
   the machine code.
 
+### Kept machine code
+
+- `KeptPieces` keeps the machine code of each function, in every configuration, in a `.machine` file next to the `.code` one.
+- A piece is found by a number made from everything that it depends on: the optimized code of its function, how those that
+  it calls receive their arguments, and a few facts of the module. The offsets of the data and the positions in the
+  sources are in it. The numbers of the functions are not, as nearly every edit changes them: a piece names the other
+  functions by their order in its own code.
+- A backend that starts to read something else of the module must add it to `KeptPieces.keyOf`.
+- A function whose loops start on a multiple of 32 bytes has two pieces, one for each way to put it after the others.
+- The file is written again when more than one piece of 32 changed. A damaged piece is not used.
+
 ### Scripts
 
 - `swc name.swgs arguments` runs a script with the modules that it imports, and shows only what it writes.

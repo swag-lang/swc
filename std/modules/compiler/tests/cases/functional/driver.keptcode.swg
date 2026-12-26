@@ -51,16 +51,16 @@ const End = """
     """
 
 // Compiles sources with what was kept, then with nothing, and requires the same file.
-func requireSame(work: *DriverWorkspace, first, last: string, loc = #callerlocation)
+func requireSame(work: *DriverWorkspace, first, last: string, command = Command, loc = #callerlocation)
 {
     Threading.Thread.sleep(5_ms)
     work.add("app/src/a.swg", first)
     work.add("app/src/b.swg", last)
-    let actual = work.run(Command)
+    let actual = work.run(command)
     Swag.require(actual.endsWith("exit 0\n"), actual.toString(), loc)
     let cache = work.options.cacheDirectory
     work.options.cacheDirectory = ""
-    let plain = work.run(Format.toString("% -od plain", Command).toString())
+    let plain = work.run(Format.toString("% -od plain", command).toString())
     work.options.cacheDirectory = cache
     Swag.require(plain.endsWith("exit 0\n"), plain.toString(), loc)
     let name  = #os == Swag.TargetOs.Windows ? "app.exe" : "app"
@@ -178,6 +178,70 @@ func replaced(text, from, by: string)->String
     }
 
     requireSame(ref work, replaced(Types, "first: u64;", "first: u64; more: u64;"), Main)
+}
+
+// The machine code is also kept without the optimizer, and a damaged file is only a file with less in it.
+#test
+{
+    const Checked = "build --module app -od out -bc devmode"
+    var work: DriverWorkspace
+    work.add("compiler", "1")
+    work.add("app/module.swg", "#run {}\n")
+    work.options.cacheDirectory = Path.combine(work.directory, "cache")
+    work.options.compiler       = Path.combine(work.directory, "compiler")
+    requireSame(ref work, Start, End, Checked)
+    let imports = Path.combine(work.directory, "cache/imports")
+    let kept    = expect Directory.enumerateFiles(imports, ".machine")
+    Swag.require(kept.count == 1)
+    requireSame(ref work, replaced(Start, "p.x + p.y", "p.x * p.y"), End, Checked)
+    requireSame(ref work, Start, replaced(End, "fibonacci(10)", "fibonacci(10), \"more\""), Checked)
+
+    let path  = kept[0].fullName.toString()
+    let whole = expect File.readAllBytes(path)
+    for step in 1 until 24
+    {
+        var damaged = whole
+        for i in whole.count where i % 24 == cast(u64, step)
+        {
+            damaged[i] ^= 0x55
+        }
+
+        discard expect File.writeAllBytes(path, damaged.toSlice())
+        requireSame(ref work, Start, End, Checked)
+    }
+
+    discard expect File.writeAllBytes(path, whole.toSlice()[0 until whole.count / 2])
+    requireSame(ref work, Start, End, Checked)
+}
+
+// Builds the file of a source with the machine code that is kept, and returns the number of functions written again.
+func countWritten(work: *const DriverWorkspace, text: string)->u64
+{
+    let file = SourceFile.fromText("test.swg", text)
+    var unit: SyntaxUnit
+    unit.parse(ref file)
+    var program = lowerSources([LoweringSource{ref file, ref unit}], {isFile: true})
+    Swag.require(program.errorCount == 0)
+    let path   = Path.combine(work.directory, "test.machine")
+    var pieces = X64.KeptPieces{path: path.toString()}
+    let known  = expect buildNativeAgain(ref program.module, {output: .Object}, 2, null, ref pieces)
+    let plain  = expect buildNative(ref program.module, {output: .Object}, 2)
+    Swag.require(known.toSlice() == plain.toSlice())
+    return pieces.made
+}
+
+// Only the machine code that changed is written again, whatever the numbers of the functions.
+#test
+{
+    var work: DriverWorkspace
+    work.add("compiler", "1")
+    let text = String.join(Start, End)
+    Swag.require(countWritten(ref work, text) > 5)
+
+    // The first function is always written.
+    Swag.require(countWritten(ref work, text) <= 2)
+    Swag.require(countWritten(ref work, replaced(text, "p.x + p.y", "p.x * p.y")) <= 4)
+    Swag.require(countWritten(ref work, String.join(text, "func added(n: s32)->s32 => fibonacci(n) + 1\n#init { g_Left = added(3); }\n")) <= 6)
 }
 
 // Optimizes a source with what is kept in a file, and returns the functions that were optimized and those that were not.

@@ -79,18 +79,19 @@ enum Shift: u8
 // Names what a displacement is relative to when only the whole program knows it.
 enum FixupKind: u8
 {
-    None         // Nothing: the displacement is final
-    Function     // The body of a function
-    Stub         // The entry of a function for a caller of unknown origin
-    Label        // A runtime routine, by index
-    Pool         // A constant, by byte offset in the pool
-    Context      // A field of the program context, by byte offset
-    Data         // A byte of the module data
-    FixedData    // Not a displacement: the address of a byte of the module data, in a program that cannot move
-    FixedCode    // The same for the byte of the code that the field holds
-    Host         // The slot that holds the address of a host function, by index
-    Site         // Not a displacement: the number of a trap site, which counts from the first one of the function
-    CodeSize     // Not a displacement: the size of the code
+    None          // Nothing: the displacement is final
+    Function      // The body of a function
+    Stub          // The entry of a function for a caller of unknown origin
+    Label         // A runtime routine, by index
+    Pool          // A constant, by byte offset in the pool
+    Context       // A field of the program context, by byte offset
+    Data          // A byte of the module data
+    FixedData     // Not a displacement: the address of a byte of the module data, in a program that cannot move
+    FixedCode     // The same for the byte of the code that the field holds
+    Host          // The slot that holds the address of a host function, by index
+    Site          // Not a displacement: the number of a trap site, which counts from the first one of the function
+    Caller        // Not a displacement: the number of the function being written
+    CodeSize      // Not a displacement: the size of the code
 }
 
 // Names the prefixes a VEX prefix stands for, with their numbers there.

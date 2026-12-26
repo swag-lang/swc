@@ -1570,6 +1570,7 @@ impl SourceProgram
             if .options.isRebuild
             {
                 discard catch File.delete(codePath.toString())
+                discard catch File.delete(X64.KeptPieces.pathNextTo(codePath.toString()))
             }
         }
 

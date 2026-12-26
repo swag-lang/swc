@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global if #os == Swag.TargetOs.Linux
 #global export
 
@@ -16,7 +17,8 @@ struct xcb_protocol_request_t
 {
     public
     {
-        count:  u64
+        count: u64
+        #[Swag.View]
         ext:    maybe *xcb_extension_t
         opcode: u8
         isvoid: u8

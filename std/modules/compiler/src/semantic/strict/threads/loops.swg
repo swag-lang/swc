@@ -79,7 +79,7 @@ impl TurnChecker
                 if wrong != NoValue and function.effects.isRunByMany(function.index)
                 {
                     let item = ref .accesses[.firstWriteOf(access)]
-                    addFinding(findings, function, .StrictErrUntrustedOperation, item.position, {"name", String.from(nameOfCapture(function, item.capture))})
+                    addFinding(findings, function, .StrictErrUntrustedOperation, item.position, {"shared", String.from(nameOfCapture(function, item.capture))})
                 }
                 else if wrong != NoValue
                 {

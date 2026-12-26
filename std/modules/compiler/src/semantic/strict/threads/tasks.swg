@@ -588,7 +588,7 @@ private impl TaskChecker
             let param = loan.root == .Value ? paramAt(program, function.info, loan.index) : NoValue
             if param != NoValue and isClosureParam(program, program.params[function.info.firstParam + param].type)
             {
-                .report(.StrictErrMissingClause, loan.at, {"name", String.from(program.names.get(program.params[function.info.firstParam + param].name))})
+                .report(.StrictErrMissingClause, loan.at, {"closure", String.from(program.names.get(program.params[function.info.firstParam + param].name))})
                 return
             }
 

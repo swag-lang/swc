@@ -317,7 +317,7 @@ private impl ThreadChecker
             let name = function.program.params[function.info.firstParam + escape.param].name
             let inst = ref function.code.code[escape.at]
             let many = inst.op == .Call and function.effects.runsByMany(function.program.owners[inst.a])
-            .report(.StrictErrMissingClause, inst.position, {many ? "name" : "param", String.from(function.program.names.get(name))})
+            .report(.StrictErrMissingClause, inst.position, {many ? "closure" : "param", String.from(function.program.names.get(name))})
         }
     }
 

@@ -1,0 +1,1 @@
+In backend/x64/emitter.swg and conditions.swg I add the reading of a value just spilled from its scratch register (small, merged with the split). Devmode runs now, push in about 10 minutes. claude-compiler-speed: nothing new is read of the module, so KeptPieces.keyOf does not change.

@@ -177,7 +177,7 @@ private impl PromiseChecker
         findGivers(function.program, type, 0, ref .offsets, uses: uses)
         for ref item in .offsets
         {
-            item.level = function.effects.levels.statedIn(function.program, item.uses)
+            item.level = function.effects.levels.statedForWait(function.program, item.uses)
         }
     }
 
@@ -235,7 +235,7 @@ private impl PromiseChecker
         for ref mark in function.marks.strict where mark.kind == .Level and place.root == .Slot
         {
             let start = .places.placeOf(mark.first).at(mark.position)
-            let level = function.effects.levels.statedIn(function.program, mark.what)
+            let level = function.effects.levels.statedForWait(function.program, mark.what)
             if level != NoLevel and start.isSame(place)
             {
                 discard .requireLevel(index, level)
@@ -301,7 +301,7 @@ private impl PromiseChecker
         for ref inst in function.code.code where inst.op == .Call and inst.imm != 0
         {
             let info  = ref program.functions[program.owners[inst.a]]
-            let first = .places.placeOf(function.code.arguments[inst.b])
+            let first = .places.placeOf(receiverOf(program, ref .places, inst))
             if first.root == .Slot and info.receiver != Native.Invalid
             {
                 .findEnds(info.receiver, 0)
@@ -409,7 +409,7 @@ private impl PromiseChecker
            function.effects.callOf(program.owners[inst.a]) == .Meet and
            isChannelEnd(program, program.functions[program.owners[inst.a]].receiver)
         {
-            used = .places.placeOf(function.code.arguments[inst.b])
+            used = .places.placeOf(receiverOf(program, ref .places, inst))
         }
 
         // Two paths can leave two different ends in the variable.
@@ -644,7 +644,7 @@ private impl PromiseChecker
             let inst = function.code.code.opIndexPtr(i)
             if inst.op == .Call and
                inst.imm != 0 and
-               .places.placeOf(function.code.arguments[inst.b]).isSame(place)
+               .places.placeOf(receiverOf(function.program, ref .places, inst)).isSame(place)
             {
                 let info = ref function.program.functions[function.program.owners[inst.a]]
                 return .isMethod(info, "give") or isChannelEnd(function.program, info.receiver) and not isEnd(function.program, info)
@@ -679,7 +679,7 @@ private impl PromiseChecker
         }
 
         // Its value or its end is what the other task waits for.
-        let first = inst.imm != 0 ? function.code.arguments[inst.b] : NoValue
+        let first = inst.imm != 0 ? receiverOf(program, ref .places, inst) : NoValue
         if .isMethod(info, "give")
         {
             .clear(.places.placeOf(first), #sizeof(u64))
@@ -757,7 +757,7 @@ private impl PromiseChecker
                 item.maker = .at + 1
             }
 
-            .put(first, 0)
+            .put(.places.argumentOf(inst, 0), 0)
         }
 
         let target = .targetOf(info.returnType)

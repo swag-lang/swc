@@ -124,7 +124,7 @@ func blend(first, second: Color, weight: u32)->Color
     for weight in 65_537_u32
     {
         let packed = Math.Simd.splat(cast #bit(s16, cast(u16, weight & 0xFFFF)))
-        let result = RenderCpu.lerpBgra8x4(a, b, packed, weight >= 32768)
+        let result = RasterState.lerpBgra8x4(a, b, packed, weight >= 32768)
         for channel in 16
         {
             Swag.require(result[channel] == cast(u8, (cast(u32, A[channel]) * (65536 - weight) + cast(u32, B[channel]) * weight) >> 16))

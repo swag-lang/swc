@@ -75,7 +75,9 @@ impl EffectReader
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
     {
         // The checker of the threads knows what takes a lock or waits.
-        let never = (function.signatures.of(function.index).never | statedNever(function, findings)) & ~(Effects.Locks | .Waits)
+        // Somebody read a trusted function instead of the compiler, and its clauses are believed.
+        let stated = (function.signatures.of(function.index).never | statedNever(function, findings)) & ~(Effects.Locks | .Waits)
+        let never  = isTrustedWhole(function.info) ? Effects.Zero : stated
         if never == .Zero and function.marks.conditions.count == 0
         {
             return
@@ -88,7 +90,12 @@ impl EffectReader
         .readConditions(function, ref code, ref left, findings)
         .visitEffects(owner, ref code)
         {
-            let wrong = effects & never
+            var wrong = effects & never
+            if wrong & .Writes and inst.op == .Call and endsDropped(function, inst.a)
+            {
+                wrong &= ~Effects.Writes
+            }
+
             if wrong != .Zero
             {
                 let given = .effectsAlone(owner, at, inst) & wrong ? String{} : .describeGiven(owner, at, wrong)
@@ -601,10 +608,9 @@ private impl EffectReader
 
         case .CallIndirect:
 
-            // An allocation writes what nobody had before.
-            let marks   = .program!.marksOf(owner)
-            let request = marks.requestAt(at)
-            if request and request.kind == .Make
+            // An allocation writes what nobody had before, and a release what nobody has after. The rest is the state of the allocator.
+            let marks = .program!.marksOf(owner)
+            if marks.requestAt(at)
             {
                 return AllEffects & ~Effects.Writes
             }
@@ -652,7 +658,8 @@ private impl EffectReader
         if not isReadHere(program, owner, target)
         {
             let never = target < program.owners.count ? .signatures.of(program.owners[target]).never : Effects.Zero
-            return AllEffects & ~never | circle
+            let left  = AllEffects & ~never | circle
+            return target < program.owners.count and leavesForGood(ref program.functions[program.owners[target]]) ? left & ~Effects.Writes : left
         }
 
         // Functions that call each other need the clauses of one of them.
@@ -677,7 +684,8 @@ private impl EffectReader
     {
         // The graph and the prover are the ones of the function around, which already has all that it needs of them.
         var result: Effects
-        var code = .prove(target)
+        var code   = .prove(target)
+        let isBack = .comesBack(ref code)
         .visitEffects(target, ref code)
         {
             result |= effects
@@ -686,7 +694,25 @@ private impl EffectReader
 
         .found[target].captured = .writes.captured
 
+        // Nobody reads what it writes when nothing runs after it.
+        if not isBack
+        {
+            .found[target].isOther = false
+            result                 &= ~Effects.Writes
+        }
+
         return result
+    }
+
+    // Returns whether a function can go back to who calls it. `code` comes from `prove`.
+    mtd const comesBack(code: *IrFunction)->bool
+    {
+        for block in .graph.order where code.terminatorOf(block).op == .Return
+        {
+            return true
+        }
+
+        return false
     }
 
     // Names the closure that makes a call do something, for a message, or returns nothing.
@@ -827,6 +853,32 @@ private func isAdded(name: string)->bool
                   "Swag.__stopWithError", "Swag.__messagePlace", "Swag.__messageBlock", "Swag.__closeMessages"] where name == added
     {
         return true
+    }
+
+    return false
+}
+
+// Returns whether nothing runs after a call of a function: `Swag.NoReturn` says it, and the compiler checks it in each body.
+private func leavesForGood(info: *const FunctionInfo)->bool => info.attributes.flags & .NoReturn and not info.isFallible
+
+// Returns whether a call runs the end of a value whose type the function says to drop: its callers add what this end writes.
+//
+// The storage itself is in a clause `ends`, else the checker of the memory refuses this call.
+private func endsDropped(function: *const StrictFunction, target: u32)->bool
+{
+    let program = function.program
+    if target >= program.owners.count or not endsReceiver(program, target)
+    {
+        return false
+    }
+
+    let type = program.types.plainOf(program.functions[program.owners[target]].receiver)
+    for ref clause in function.signatures.of(function.index).clauses where clause.kind == .Drops
+    {
+        if program.types.plainOf(program.clausePlaces[clause.firstPlace].type) == type
+        {
+            return true
+        }
     }
 
     return false

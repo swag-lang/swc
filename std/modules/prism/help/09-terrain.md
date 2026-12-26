@@ -87,6 +87,28 @@ The runtime streams the resulting tile just as it streams the original height fi
 Use a normal and roughness map for grains smaller than the finest geometry. For loose stones or
 objects that cast distinct silhouettes, use shared meshes and [[Prism.Scatter.cellPlacements]].
 
+## Subdivide resident terrain on the GPU
+
+Set [[Prism.TerrainStreamingOptions.tessellation]] and call [[Prism.TerrainStreaming.updateView]]
+to refine the nearest tiles of the drawable cut. The device generates a finer lattice and its
+indices from the resident tile. With two subdivisions, each square becomes sixteen squares.
+The subdivision follows the original triangle planes, and initially preserves their heights.
+As the patch comes in, Prism gradually raises small procedural stones. It reverses the morph
+before removing a patch or handing that area to another streamed tile. It preserves the
+original edges and skirts, including where adjacent patches use different levels of detail.
+Paint and texture coordinates follow the same interpolation as positions.
+
+The camera, depth pass and shadow maps draw the generated mesh. Traced lighting keeps using
+the resident terrain proxy, so the added relief is a bounded vertical approximation for GI.
+Choose [[Prism.TerrainTessellationOptions.relief]] at a scale suited to that approximation.
+The normal raster surface can show and shadow finer relief than the probes resolve.
+
+Set [[Prism.TerrainTessellationOptions.maxPatches]] to allocate a bounded near-field pool.
+Its geometry counts toward the renderer's mesh budget. Patch generation uses one asynchronous
+submission at a time and publishes completed geometry between frames. If a patch is still
+building, the current tile stays drawable. Devices without compute and storage buffers use
+the regular terrain cut. The same region files and tiled range reads are used with either path.
+
 ## Advance the cut between frames
 
 Open a [[Prism.TerrainRegion]] on a loading thread. Opening reads the index. Keep the region file

@@ -128,6 +128,7 @@ struct StrictSignatures
         methods: HashTable!{u32, u32}        // By function that implements a method of an interface: this method
         ending:  Array!{u32}                 // Functions `opDrop` that end what their type only shows
         through: Array!{u32}                 // Methods that do the same
+        starts:  Array!{HeldStart}           // Values that a function takes over in an owner that only knows their start
         circles: CallCircles                 // Circles of calls of the module
     }
 
@@ -173,6 +174,9 @@ impl StrictSignatures
         let found = .methods.tryFind(function)
         return found != null ? found.value : NoValue
     }
+
+    // Lists the values that the functions take over in an owner that only knows their start.
+    mtd const heldStarts()->[..] const HeldStart => .starts.toSlice()
 
     // Lists the functions `opDrop` with clauses that end more than what their type owns.
     mtd const enders()->[..] const u32 => .ending.toSlice()
@@ -301,7 +305,7 @@ impl StrictSignatures
             .items[known.function].isInferred = false
         }
 
-        readEnds(program, .items)
+        readEnds(program, .items, .starts)
         if needsCircles
         {
             .circles.build(ref program.module)

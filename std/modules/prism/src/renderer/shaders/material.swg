@@ -24,6 +24,7 @@ struct MaterialConstants
     maps:                [20] U32x2     // Texture and sampler of each map.
     terrainLayers:       U32x4
     terrainParameters:   F32x4
+    iris:                F32x4          // Inverse radius, axial center and limbus in radii, caustic weight.
 }
 
 // Returns a perceptual roughness widened by the variation of the unit normal across the pixel, whose derivatives are `dx` and `dy`, so

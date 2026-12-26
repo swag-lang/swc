@@ -101,24 +101,32 @@ def eye_meshes(detailed=False):
     yield "Cornea", revolved(spherical_profile(CORNEA_RADIUS, CORNEA_CENTER, np.linspace(0, cornea_angle, 10)), sides=sides)
 
 
-def eye_materials(planar=True, detailed=False):
+def eye_materials(planar=True, detailed=False, caustic=None):
     guide = "\n    custom bool prism:refractionPlane = true" if planar else ""
     pupil = "float inputs:specular_weight = 0"
-    iris = '''def Material "Iris" {
+    optics = ""
+    if caustic is not None:
+        optics = f'''custom float prism:irisCorneaRadius = {CORNEA_RADIUS}
+    custom float prism:irisCorneaCenterZ = {CORNEA_CENTER - IRIS_Z}
+    custom float prism:irisApertureRadius = {LIMBUS_RADIUS}
+    custom float prism:irisCaustic = {caustic}'''
+    iris = f'''def Material "Iris" {{
+    {optics}
     token outputs:surface.connect = </Iris/P.outputs:out>
-    def Shader "P" {
+    def Shader "P" {{
         uniform token info:id = "ND_open_pbr_surface_surfaceshader"
         float inputs:specular_weight = 0
+        float inputs:specular_ior = {CORNEA_IOR}
         color3f inputs:base_color.connect = </Iris/Color.outputs:result>
-    }
-    def Shader "Color" {
+    }}
+    def Shader "Color" {{
         uniform token info:id = "UsdPrimvarReader_float3"
         token inputs:varname = "displayColor"
         float3 outputs:result
-    }
-}''' if detailed else None
+    }}
+}}''' if detailed else None
     return [usd_material("Sclera", SCLERA_COLOR, 0.38, body="float inputs:specular_weight = 0.3"),
-            usd_material("Pupil", PUPIL_COLOR, 0.7, body=pupil),
+            usd_material("Pupil", PUPIL_COLOR, 0.7, CORNEA_IOR if detailed else 1.5, body=pupil, custom=optics),
             usd_material("Cornea", (1, 1, 1), CORNEA_ROUGHNESS, CORNEA_IOR,
                          body="float inputs:transmission_weight = 1",
                          custom=f"custom float prism:thickness = {CORNEA_MAX_PATH}" + guide),

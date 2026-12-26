@@ -64,6 +64,8 @@ def read_views(log, frames, window, mesh_limit, image_limit, prefix):
             'device_allocated_peak_bytes': max(values('device_allocated_bytes')),
             'device_budget_denials': values('device_budget_denials')[-1],
             'triangles': distribution(values('triangles')),
+            'shadow_triangles': distribution(values('shadow_triangles')),
+            'proxy_cells_final': values('proxy_cells')[-1],
             'render_ms': distribution([timestamps[i] for i in range(start, start + frames)]),
             'settled_render_ms': distribution([timestamps[start + i] for i in range(frames // 2, frames)
                                                 if not int(rows[i]['missing'])]),
@@ -93,6 +95,7 @@ def main():
     parser.add_argument('--image-budget-mib', type=int, default=16)
     parser.add_argument('--no-shadows', action='store_true')
     parser.add_argument('--no-wind', action='store_true')
+    parser.add_argument('--no-proxies', action='store_true')
     parser.add_argument('--allow-software', action='store_true')
     parser.add_argument('--validation', action='store_true')
     args = parser.parse_args()
@@ -109,16 +112,17 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     report = output / 'report.json'
     result = {key: value for key, value in vars(args).items() if key not in ('driver', 'output')}
-    result.update(shadows=not args.no_shadows, wind=not args.no_wind, cases=[])
-    del result['no_shadows'], result['no_wind']
+    result.update(shadows=not args.no_shadows, wind=not args.no_wind, proxies=not args.no_proxies, cases=[])
+    del result['no_shadows'], result['no_wind'], result['no_proxies']
     catalog = output / 'forest.glb'
-    fixture.generate(catalog, forest=True)
+    fixture.generate(catalog, forest=True, forest_lods=True)
     result['catalog_sha256'] = digest(catalog)
     common = ('-forest-density', args.density, '-forest-window', args.window, '-forest-frames', args.frames_per_view,
               '-width', args.width, '-height', args.height, '-warm-frames', args.warm_frames,
               '-mesh-error', args.mesh_error, '-mesh-budget-mi-b', args.mesh_budget_mib,
               '-image-budget-mi-b', args.image_budget_mib,
               '-shadows', str(not args.no_shadows).lower(), '-wind', str(not args.no_wind).lower(),
+              '-forest-proxies', str(not args.no_proxies).lower(),
               '-allow-software', str(args.allow_software).lower(), '-validation', str(args.validation).lower())
     expected_frames = args.frames_per_view * len(VIEWS)
     baseline = {}
@@ -143,9 +147,11 @@ def main():
             log = execute(driver, (pack, prefix, '-forest-side', side, '-language', language, *common,
                                    '-mesh-cache', cache / 'geometry', '-shader-cache', cache / 'shaders'),
                           prefix.with_suffix('.log'))
-            measured = profile(log, args.allow_software, expected_frames)
+            measured = profile(log, args.allow_software, expected_frames, require_pages=False)
             if measured['language'] != language:
                 raise ValueError(f'{prefix.name} selected {measured["language"]}')
+            if not args.no_shadows and 'shadow' not in measured['render']['gpu_pass_ms']:
+                raise ValueError(f'{prefix.name} did not record its shadow pass')
             if case['runs'] and case['runs'][0]['device'] != measured['device']:
                 raise ValueError(f'{prefix.name} selected a different Vulkan device')
             measured['cache_preexisting'] = {'geometry': warm_assets, 'shaders': warm_shaders}

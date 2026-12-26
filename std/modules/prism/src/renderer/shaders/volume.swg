@@ -5,7 +5,7 @@
 
 // Returns the direction that a ray takes past a surface, zero where it reflects whole. `ratio` is the index of the side that it leaves
 // over the one of the side that it enters.
-private func refract(incident, normal: F32x3, ratio: f32)->F32x3
+func refractVolumeRay(incident, normal: F32x3, ratio: f32)->F32x3
 {
     let cosine = Swag.vecDot(normal, incident)
     let square = 1 - ratio * ratio * (1 - cosine * cosine)
@@ -40,7 +40,7 @@ impl DrawConstants
         }
 
         // The length of the ray in the units of the mesh scales it, without a change of its direction in the world.
-        let refracted    = refract(-toward, normalize(normal), 1 / ior)
+        let refracted    = refractVolumeRay(-toward, normalize(normal), 1 / ior)
         let local: F32x3 = [Swag.vecDot(first.xyz, refracted), Swag.vecDot(.normals[1].xyz, refracted), Swag.vecDot(.normals[2].xyz, refracted)]
         let localLength  = Swag.sqrt(Swag.vecDot(local, local))
         if localLength <= 0

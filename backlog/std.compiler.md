@@ -612,6 +612,10 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   It is at the analysis of the views, a little above the evaluations that end the bodies. The instructions then take
   200 MB, the trees 100, the tokens 59, the symbols 57, the texts 47 and the marks 35. The writer of the file stays
   under 810 MB, now that the allocator gives back what it keeps before the optimizer and before that writer.
+- Evidence: on 2026-12-26 the program is larger, and the peak in release was 1193 MB, then 1128 once the marks and the
+  instances asked again took less. The instructions take 166 MB, the trees and their lists 125, the tokens 72, the symbols
+  45, the texts 57 and the functions 79. The build that keeps the imports had a peak of 2023 MB, and has 1827 of which
+  half are pages of its file. An edit then takes 0.9 GB, and 0.7 GB of pages of this file.
 - Evidence: each thread of the analysis of the views adds about 15 MB: 60 MB with one thread and 100 with four.
 - Evidence: about forty places read the trees by their source, and some of them resolve a symbol of the runtime after the
   bodies. A task can still write the trees of a module for the next command.

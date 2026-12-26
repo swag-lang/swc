@@ -743,6 +743,9 @@ it, so discuss the contract before the code.
   of its free blocks, and Windows does not, as asking it costs most of the time of the build. Once closed it only lends:
   a collection that grows moves to the allocator of the process, and nothing goes back to the memory. When
   the place is taken, the build starts from nothing. `heldpages` has what each system does.
+- The build that writes the file has the syntax of the imports twice, so it frees the first one once it is copied. On
+  Linux it then puts the file in place of the memory, whose pages only take room when something looks at them: its own
+  memory goes from 1.8 to 0.95 GB for `swagscope`. Windows can only map a file at a free place, and keeps the memory.
 - `BuildInputs.stateOfImports` is the key, with `placeOfCompiler`, as the memory also holds addresses of the compiler,
   which Windows can load elsewhere after a restart. The name of the memory is the hash of the `.use` file that it was made
   from: writing another one puts the memory aside. Windows refuses to delete a file that a process maps. The files that

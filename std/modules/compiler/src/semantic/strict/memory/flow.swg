@@ -814,14 +814,26 @@ impl MemoryChecker
             return
         }
 
+        let program = unwrap .program
+        let types   = ref program.types
+        let args    = rangeOf(ref .code!.arguments, inst.b, inst.imm)
+        if callee != NoValue and program.functions[callee].kind == .View
+        {
+            // A cast looks in what a dynamic value shows, where the address of an object can be.
+            if args.count != 0 and not .readValue(at, args[0], 0) and .isAddress(args[0])
+            {
+                let type = .graph.regions[.graph.find(.regionOf[args[0]])].type
+                .readPlace(at, args[0], 0, 8, 0, type == Native.Invalid or TypeTable.isAddress(types.kindOf(type)))
+            }
+
+            return
+        }
+
         if callee != NoValue and .signatures!.of(callee).isRuntime
         {
             return
         }
 
-        let program = unwrap .program
-        let types   = ref program.types
-        let args    = rangeOf(ref .code!.arguments, inst.b, inst.imm)
         if inst.op == .CallIndirect
         {
             discard .readValue(at, inst.a, 0)

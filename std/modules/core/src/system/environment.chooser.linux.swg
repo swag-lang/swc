@@ -33,13 +33,13 @@ private impl DesktopChooser
 
     mtd symbol!{T}(name: string)->T fail
     {
-        let address = .library.symbol(name)
-        if not address
+        let function = .library.load!{T}(name)
+        if not function
         {
             fail Swag.SystemError{"a required desktop D-Bus symbol is unavailable"}
         }
 
-        return cast(T, address)
+        return function
     }
 
     func load()->DesktopChooser fail

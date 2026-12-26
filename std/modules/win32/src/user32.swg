@@ -1,4 +1,3 @@
-#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 
 #foreignlib("user32")
@@ -1371,8 +1370,8 @@ internal namespace User32Priv
 }
 
 // Who calls these functions answers for what the arguments show and for how much of it there is, as with the
-// functions of the system that receive them.
-#[Inline, Trusted("The arguments go unchanged to the function of the system with this name")]
+// functions of the system that receive them: this source stays out of the strict ones, so that a strict caller says it.
+#[Inline]
 {
     // Reports a native failure as [[Swag.SystemError]] instead of returning FALSE.
     func SystemParametersInfoW(uiAction, uiParam: UINT, pvParam: LPVOID, fWinIni: UINT) fail

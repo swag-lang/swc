@@ -54,9 +54,9 @@ device
     1x Rgba8 64x64 s1
   buffers 9
     1x Device 1152 bytes Vertex | Storage
-    1x Device 128 bytes Storage
     1x Device 144 bytes Index | Storage
-    1x Device 1984 bytes Storage
+    1x Device 144 bytes Storage
+    1x Device 2112 bytes Storage
     1x Upload 12288 bytes Storage
     2x Upload 4096 bytes Storage
     2x Upload 41840 bytes Storage | CopySource

@@ -115,6 +115,8 @@ struct VisibilityRaster
     tails:              [2] PipelineHandle     // The hardware tail of the opaque triangles, then of the masked ones.
     depth:              PipelineHandle         // The depth of the buffer into the scene color.
     counting:           bool                   // Whether the frames count what they rasterize into `counters`.
+    countedFrame:       bool                   // Whether the current frame recorded a counter buffer.
+    countedMaterial:    u32 = NoMaterial       // Material record to measure, or all records.
     counters:           BufferHandle           // The counters of the last frame, in memory the CPU reads.
     counterEntry:       Descriptor
 }
@@ -137,6 +139,17 @@ struct VisibilityRasterCounters
 {
     opaque: VisibilityRasterBin
     masked: VisibilityRasterBin
+}
+
+// Coverage counters for the software visibility rasterizer.
+public struct VisibilityRasterStats
+{
+    public
+    {
+        computeTriangles: u64     // Triangles rasterized in compute.
+        computeSamples:   u64     // Pixel samples covered by those triangles, including overdraw.
+        hardwareTail:     u64     // Triangles sent to the indexed hardware fallback by the compute pass.
+    }
 }
 
 // The passes of the software rasterization of a view, which its recorders read.
@@ -499,28 +512,29 @@ impl VisibilityRaster
     }
 
     // Makes the frames count what they rasterize, or stop counting.
-    mtd setCounting(device: IDevice, counting: bool) fail
+    mtd setCounting(device: IDevice, counting: bool, material: u32 = NoMaterial) fail
     {
-        .counting = counting
         if not counting
         {
+            .counting = false
             .releaseCounters(device)
             return
         }
 
-        if .counters.isValid()
+        if not .counters.isValid()
         {
-            return
+            let bytes = cast(u64, #sizeof(VisibilityRasterCounters))
+            .counters     = try device.createBuffer({size: bytes, usage: .Storage, memory: .Readback}, [])
+            .counterEntry = catch device.createBufferDescriptor(.counters, 0, 0) orelse Descriptor{}
+            if not .counterEntry.isValid()
+            {
+                .releaseCounters(device)
+                fail Swag.SystemError{"the device cannot describe the counters of the software rasterization"}
+            }
         }
 
-        let bytes = cast(u64, #sizeof(VisibilityRasterCounters))
-        .counters     = try device.createBuffer({size: bytes, usage: .Storage, memory: .Readback}, [])
-        .counterEntry = catch device.createBufferDescriptor(.counters, 0, 0) orelse Descriptor{}
-        if not .counterEntry.isValid()
-        {
-            .releaseCounters(device)
-            fail Swag.SystemError{"the device cannot describe the counters of the software rasterization"}
-        }
+        .counting = true
+        .countedMaterial = material
     }
 
     // Releases the counters.
@@ -534,6 +548,56 @@ impl VisibilityRaster
 
         .counters     = {}
         .counterEntry = {}
+    }
+}
+
+public impl Renderer
+{
+    // Enables coverage counters for the primary view's software visibility rasterizer.
+    //
+    // Pass an uploaded material index to count its draws, or `NoMaterial` to count all draws.
+    // Configure the counters between frames. Call before rendering the frame to measure.
+    mtd setVisibilityRasterCounting(enabled: bool, material: u32 = NoMaterial) fail
+    {
+        if enabled and material != NoMaterial and material >= .materials.count
+        {
+            fail Errors.BadParameterError{"visibility raster counting needs an uploaded material index"}
+        }
+
+        .finishFrames()
+        if not enabled and .visibilityRaster.counting
+        {
+            try .frames.waitIdle(.device)
+        }
+
+        try .visibilityRaster.setCounting(.device, enabled, material)
+        .visibilityRaster.countedFrame = false
+    }
+
+    // Reads the last primary frame's software raster counters, waiting for its GPU work.
+    //
+    // Returns zero until a frame counts after configuration, or when the frame uses conventional rasterization.
+    // Use this for diagnostics between frames. The counters exclude draws the compute pass
+    // never considered and clusters sent directly to the hardware mesh stages.
+    mtd visibilityRasterStats()->VisibilityRasterStats fail
+    {
+        .finishFrames()
+        if not .visibilityRaster.countedFrame
+        {
+            return {}
+        }
+
+        try .frames.waitIdle(.device)
+        let counts = try .visibilityRaster.readCounters(.device)
+        var result: VisibilityRasterStats
+        for bin in [counts.opaque, counts.masked]
+        {
+            result.computeTriangles += bin.computeTriangles
+            result.computeSamples   += bin.computePixels
+            result.hardwareTail     += cast(u64, bin.clippedTriangles) + bin.clusterTriangles + bin.wideTriangles
+        }
+
+        return result
     }
 }
 
@@ -826,7 +890,8 @@ impl Renderer
                             buckets: raster.buckets,
                             tailCapacity: cast(u32, raster.tailCapacity),
                             materialTable: me.materialBuffers[me.drawTableSlot].descriptor.index,
-                            counters: raster.counting ? raster.counterEntry.index : 0}
+                            counters: raster.counting ? raster.counterEntry.index : 0,
+                            countedMaterial: raster.countedMaterial}
         }
 
         let pass = graph.addPass("visibility raster", .Compute)
@@ -836,6 +901,7 @@ impl Renderer
         graph.write(pass, result.tail)
         graph.write(pass, result.dispatch)
         recorders.add(ref passes.raster)
+        raster.countedFrame = passes.raster.counters.isValid()
         return result
     }
 

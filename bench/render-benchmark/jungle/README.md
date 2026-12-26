@@ -120,3 +120,38 @@ by runs of each language, and the report records their presence before each run.
 Wind and two 1024-texel directional shadow cascades are enabled by default. For a smaller software check, pass
 `--allow-software --sides 128 --window 1 --frames-per-view 8 --warm-frames 8
 --width 256 --height 144 --mesh-error 8`. Use a fresh output directory for a cold campaign.
+
+## Measure the forest horizon
+
+The horizon scenario cooks the positions, scales and species of the trees in the same forest
+fixture. It projects their crowns onto a six-meter canopy grid, then bakes colored, wind-responsive
+surface meshes at 96, 192, 384 and 768 m per tile. Crown color and local shading are baked to
+independent mipmapped textures for each coarsest region, shared by its descendants. The coarser
+levels filter the grid before meshing and store the maximum vertical
+deviation from the 96 m tiles over the source lattice. Each level has 640 triangles per tile,
+including skirts where levels meet. A separately streamed ground plane supports the canopy.
+
+At runtime the benchmark requests those meshes as `Prism.HlodCell` values through
+`WorldStreaming.prefetchHlod`. An adaptive cut uses the camera's pixel scale and distance to each
+tile together with the stored error and hysteresis. Geometry streams by range from the canopy
+pack. The coarsest tiles stay resident as a fallback. The previous cut covers the region until
+all replacements are drawable. The benchmark checks complete coverage on every committed cut.
+
+```sh
+python3 bench/render-benchmark/jungle/horizon.py \
+  --driver "$bench/out/prismjungle" --output "$bench/horizon" --side 128
+```
+
+The paired runs compare the finest canopy tiles everywhere with the adaptive cut. Both cover
+the same 3,072 m square, use the same camera path, and render it in GLSL and Swag. Wind and two
+directional shadow cascades are on. `report.json` records camera distance, selected tile counts,
+camera and shadow triangles, Vulkan allocation and render and streaming times. The stationary
+timings use frames with a completed cut. Use `--adaptive-only` to run just the adaptive pair, and
+`--language Swag` to select one shader mode.
+For a software run, pass `--allow-software --validation --width 256 --height 144 --frames 16 --error 1`.
+
+Add `--junction` to capture a closer view after the adaptive run. It mounts the detailed forest
+pack, requests the 16 original cells under one 96 m canopy tile and replaces that tile with the
+ready cells through `WorldStreaming.advanceDetail`. The surrounding canopy cut stays visible.
+The capture and transition are outside the horizon measurements. The baked canopy is a height
+field for long views. Isolated crown silhouettes at intermediate distances need impostor assets.

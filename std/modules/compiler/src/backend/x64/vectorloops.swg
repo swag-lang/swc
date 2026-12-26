@@ -256,6 +256,7 @@ private impl Emitter
         let ops = .body.vectorOps.storage()
         var mem: Mem
         if op.shape == .Load or
+           op.shape == .Twice or
            op.shape == .Spread or
            op.shape == .Fetch or
            op.shape == .Store or
@@ -320,6 +321,10 @@ private impl Emitter
                 }
 
                 mem.disp += cast(s32, VectorBytes >> (sizeLog2(op.type) - sizeLog2(op.from)))
+
+            case .Twice:
+                .emitTwice(op, dst, mem)
+                mem.disp += cast(s32, (VectorBytes / 2) >> (sizeLog2(op.type) - sizeLog2(op.from)))
 
             case .Spread:
 
@@ -508,6 +513,25 @@ private impl Emitter
         }
     }
 
+    // Reads elements that each fill two lanes of `dst`.
+    mtd emitTwice(op: *const VectorOp, dst: Reg, mem: Mem)
+    {
+        // Both halves get all of them, then each lane takes the bytes of its own, and zeros.
+        let bytes = (VectorBytes / 2) >> (sizeLog2(op.type) - sizeLog2(op.from))
+        let code  = bytes == 16 ? 0x5A_u8 : SpreadCodes[Math.trailingZeros(bytes)]
+        var shuffle: [4] u64
+        for i in 32_u32
+        {
+            let byte   = i & ((1_u32 << sizeLog2(op.type)) - 1)
+            let start  = (i >> (sizeLog2(op.type) + 1)) << sizeLog2(op.from)
+            let number = byte < 1_u32 << sizeLog2(op.from) ? start + byte : 0x80
+            shuffle[i / 8] |= cast(u64, number) << ((i & 7) * 8)
+        }
+
+        .asm.vex(true, .P66, .Op0F38, code, dst, NoReg, memOperand(mem))
+        .asm.vex(true, .P66, .Op0F38, 0x00, dst, dst, memOperand(.poolVector(shuffle)))
+    }
+
     // Reads the bytes of register `c` of `registers`. Each half takes its elements from 16 bytes.
     mtd emitFetch(op: *const VectorOp, c, registers: u32, mem: Mem)
     {
@@ -685,7 +709,16 @@ private impl Emitter
     {
         if op.type == op.from
         {
-            .asm.vex(not .isHalfStep, .None, .Op0F, 0x10, dst, NoReg, memOperand(mem))
+            let isSplit = op.isSplit and not .isHalfStep
+            .asm.vex(not isSplit and not .isHalfStep, .None, .Op0F, 0x10, dst, NoReg, memOperand(mem))
+            if isSplit
+            {
+                var high = mem
+                high.disp += VectorBytes / 2
+                .asm.vex(true, .P66, .Op0F3A, 0x38, dst, dst, memOperand(high))
+                .asm.byte(1)
+            }
+
             return
         }
 

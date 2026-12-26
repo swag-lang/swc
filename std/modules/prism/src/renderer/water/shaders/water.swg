@@ -26,6 +26,7 @@ struct WaterConstants
     breaker:               F32x4
     breakerFlow:           F32x4
     suspended:             F32x4
+    breakerSections:       [9] F32x4
 }
 
 struct WaterPush
@@ -44,6 +45,7 @@ struct WaterPush
     simulation:         u32
     gridCells:          u32
     velocity:           u32
+    curvatureMap:       u32
 }
 
 struct WaterVertex
@@ -71,26 +73,41 @@ private impl WaterConstants
     // Remap the continuous surface around the moving hydraulic front.
     mtd const foldBreaker(world: F32x2)->F32x4
     {
-        let inland   = -.breakerFlow.xy
-        let across   = cast(F32x2, [-inland.y, inland.x])
-        let delta    = world - .breaker.xy
-        let lateral  = Swag.vecDot(delta, across) / .breakerFlow.w
-        let halfSpan = Swag.max(0.94, 3.05 * .breaker.w)
-        let u        = Swag.vecDot(delta, inland) / halfSpan + 0.15 * lateral * lateral
-        if Swag.abs(u) >= 1 or Swag.abs(lateral) >= 1
+        let inland  = -.breakerFlow.xy
+        let across  = cast(F32x2, [inland.y, -inland.x])
+        let delta   = world - .breaker.xy
+        let lateral = Swag.vecDot(delta, across) / .breakerFlow.w
+        let travel  = Swag.vecDot(delta, inland)
+        let reach   = 0.8 + 1.15 * Swag.max(0.94, 3.965 * .breaker.w)
+        if Swag.abs(lateral) >= 1 or Swag.abs(travel) >= reach
         {
             return [0, 0, 0, 0]
         }
 
-        let taper        = 1 - smoothstep(0.50, 1.0, Swag.abs(lateral))
-        let phaseAtCrest = .breakerFlow.z + 0.07 * Swag.sin(10 * lateral - 1.5 * .eye.w)
-        let plunge       = smoothstep(0.15, 0.63, phaseAtCrest)
-        let falloff      = (1 - u * u) * (1 - u * u)
-        let push         = falloff * (0.25 * .breaker.w - u * halfSpan * 2.15 * plunge)
-        let shoulder     = smoothstep(-1.0, -0.62, u) * (1 - smoothstep(-0.62, 0.82, u))
-        let height       = .breaker.w * shoulder * (0.50 + 0.48 * plunge)
-        let foam         = smoothstep(-0.38, -0.12, u) * (1 - smoothstep(0.18, 0.58, u)) * plunge
-        return cast(F32x4, [inland.x * push, height, inland.y * push, foam]) * taper
+        // Interpolate the solver's front in the same offshore/span basis as the foam source.
+        let station = (lateral + 1) * 4
+        let index   = Swag.min(cast(s32, station), 7)
+        let blend   = smoothstep(0.0, 1.0, station - cast(f32, index))
+        let profile = mix(.breakerSections[index].xyz, .breakerSections[index + 1].xyz, blend)
+        let height  = .breaker.w * (1 + profile.y)
+        let halfSpan = Swag.max(0.94, 3.05 * height)
+        let u       = (travel + profile.x) / halfSpan + 0.15 * lateral * lateral
+        if Swag.abs(u) >= 1
+        {
+            return [0, 0, 0, 0]
+        }
+
+        let taper    = 1 - smoothstep(0.50, 1.0, Swag.abs(lateral))
+        let phase    = .breakerFlow.z + profile.z
+        let plunge   = smoothstep(0.13, 0.60, phase)
+        let falloff  = (1 - u * u) * (1 - u * u)
+        let push     = falloff * ((0.25 + 0.20 * plunge) * height - u * halfSpan * 2.25 * plunge)
+        let peak     = mix(-0.62_f32, -0.41_f32, plunge)
+        let foot     = mix(0.82_f32, 0.68_f32, plunge)
+        let shoulder = smoothstep(-1.0, peak, u) * (1 - smoothstep(peak, foot, u))
+        let lift     = height * shoulder * (0.50 + 0.48 * plunge)
+        let foam     = smoothstep(-0.34, -0.12, u) * (1 - smoothstep(0.12, 0.51, u)) * plunge
+        return cast(F32x4, [inland.x * push, lift, inland.y * push, foam]) * taper
     }
 
     mtd const shoreDepth(p: F32x2)->f32 => Swag.vecDot(.shore.xy, p) * .shore.w + .shore.z
@@ -294,52 +311,85 @@ private func waterDepth(body: *const WaterConstants, depth: u32, uv: F32x2)->f32
     return fetchTexel(depth, at).x
 }
 
-private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, origin, direction: F32x3, roughness: f32)->F32x3
+private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush,
+                                 origin: F32x3, raster: F32x4, direction: F32x3,
+                                 roughness: f32)->F32x3
 {
     var incoming = mix(body.ground.xyz, body.sky.xyz, smoothstep(-0.15, 0.7, direction.y))
     if push.environment != 0
     {
-        incoming = sampleCube(push.environment, push.environmentSampler, turn(body.environmentRotation, direction), roughness * body.sky.w).xyz * body.sunlight.w
+        incoming = sampleCube(push.environment, push.environmentSampler,
+                              turn(body.environmentRotation, direction), roughness * body.sky.w).xyz * body.sunlight.w
     }
 
-    let reach = body.ground.w
-    if push.depth == 0 or reach <= 0 or roughness >= 0.32 or direction.y <= 0.015
+    const Start = 0.12_f32
+    let reach   = body.ground.w
+    if push.depth == 0 or reach <= Start or roughness >= 0.32 or direction.y <= -0.025
     {
         return incoming
     }
 
-    // Spend a fixed budget on smooth water, with a far-probe fallback.
-    var distance = 0.24_f32
-    var previous = 0.0_f32
-    for _ in 8
+    // Reuse the rasterized origin and project the direction once.
+    // NDC depth is affine along the projected segment.
+    // Clip the segment before allocating samples so a ray near a border spends
+    // its search on the visible part of the ray.
+    let delta = transform(body.viewProjection, [direction, 0])
+    let ndc   = cast(F32x3, [raster.xy / body.viewport.xy, raster.z]) * 2 - 1
+    let start = cast(F32x4, [ndc, 1]) / raster.w + delta * Start
+    if start.w <= 0
     {
-        if distance >= reach
-        {
-            break
-        }
+        return incoming
+    }
 
-        let clip = transform(body.viewProjection, [origin + direction * distance, 1])
-        if clip.w <= 0
-        {
-            break
-        }
+    var end = reach
+    if delta.w < 0
+    {
+        end = Swag.min(end, Start + (start.w - Swag.max(start.w * 0.02, 0.001)) / -delta.w)
+    }
 
-        let p = waterScreen(clip)
-        if not insideWaterView(p)
-        {
-            break
-        }
+    if end <= Start
+    {
+        return incoming
+    }
 
-        if waterDepth(body, push.depth, p.xy) < p.z
+    let first = waterScreen(start)
+    if not insideWaterView(first)
+    {
+        return incoming
+    }
+
+    var span   = waterScreen(start + delta * (end - Start)) - first
+    let border = Swag.vecSelect(span >= 0, 1 - first, first) / Swag.max(Swag.abs(span), splat3(0.00001))
+    let last   = Swag.min(1, Swag.min(border.x, Swag.min(border.y, border.z)))
+    span *= last
+    let pixels = span.xy * body.viewport.xy
+    if Swag.vecDot(pixels, pixels) < 1
+    {
+        return incoming
+    }
+
+    var previous = 0.0_f32
+    var front    = waterDepth(body, push.depth, first.xy) >= first.z
+    for step in 8
+    {
+        let fraction = cast(f32, step + 1) * 0.125
+        let t        = fraction * fraction
+        let p        = first + span * t
+        var depth    = waterDepth(body, push.depth, p.xy)
+        let crossed  = depth < p.z
+        if front and crossed
         {
-            var high = distance
+            // Refine only a bracketed crossing, and keep its last opaque sample.
+            var high = t
             for _ in 3
             {
-                let middle    = (previous + high) * 0.5
-                let candidate = waterScreen(transform(body.viewProjection, [origin + direction * middle, 1]))
-                if waterDepth(body, push.depth, candidate.xy) < candidate.z
+                let middle      = (previous + high) * 0.5
+                let candidate   = first + span * middle
+                let sampleDepth = waterDepth(body, push.depth, candidate.xy)
+                if sampleDepth < candidate.z
                 {
-                    high = middle
+                    high  = middle
+                    depth = sampleDepth
                 }
                 else
                 {
@@ -347,51 +397,112 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, o
                 }
             }
 
-            let hit        = waterScreen(transform(body.viewProjection, [origin + direction * high, 1]))
-            let surface    = body.toWorld(hit.xy, waterDepth(body, push.depth, hit.xy))
-            let separation = Swag.vecLength(surface - (origin + direction * high))
-            let edge       = Swag.min(Swag.min(hit.x, hit.y), 1 - Swag.max(hit.x, hit.y))
-            let confidence = smoothstep(0.0, 0.08, edge) *
-                             (1 - smoothstep(0.24, 0.9 + high * 0.035, separation)) *
-                             (1 - smoothstep(0.15, 0.32, roughness)) * smoothstep(0.015, 0.085, direction.y)
-            return mix(incoming, sampleTexture(push.scene, push.sampler, hit.xy).xyz, confidence)
+            let hit  = (first + span * high).xy
+            let edge = Swag.min(Swag.min(hit.x, hit.y), 1 - Swag.max(hit.x, hit.y))
+            if edge <= 0.012
+            {
+                return incoming
+            }
+
+            let relative = body.toWorld(hit, depth) - origin
+            let distance = Swag.vecDot(relative, direction)
+            if distance <= 0.08 or distance >= reach or relative.y <= -0.19
+            {
+                return incoming
+            }
+
+            // A depth jump can mimic a crossing in the image. Reject it in world space.
+            let thickness    = 0.11 + 0.020 * distance
+            let separation   = relative - direction * distance
+            let errorSquared = Swag.vecDot(separation, separation)
+            if errorSquared >= thickness * thickness
+            {
+                return incoming
+            }
+
+            let error      = Swag.sqrt(errorSquared)
+            let horizon    = smoothstep(-0.025, 0.065, direction.y)
+            let confidence = (1 - smoothstep(thickness * 0.36, thickness, error)) *
+                             smoothstep(0.012, 0.11, edge) *
+                             smoothstep(0.08, 0.25, distance) *
+                             (1 - smoothstep(0.78, 1, distance / reach)) *
+                             smoothstep(-0.19, 0.0, relative.y) *
+                             (1 - smoothstep(0.15, 0.32, roughness)) * horizon
+            return mix(incoming, sampleTexture(push.scene, push.sampler, hit).xyz, confidence)
         }
 
-        previous = distance
-        distance = distance * 1.75 + 0.35
+        front    = not crossed
+        previous = t
     }
 
     return incoming
 }
 
-private func waterCaustic(body: *const WaterConstants, p: F32x2, depth, footprint: f32)->f32
+private func waterCaustic(body: *const WaterConstants, push: WaterPush, receiver: F32x2,
+                         depth: f32, rippleUv, surface: F32x2, footprint, lod, transmittedLight: f32)->f32
 {
-    let altitude    = Swag.max(body.sunDirection.y, 0.0) * body.sunDirection.w
+    let sun         = body.sunDirection.xyz
+    let altitude    = Swag.max(sun.y, 0.0_f32) * body.sunDirection.w
     let cosWaterSun = Swag.sqrt(1 - AirToWater * AirToWater * (1 - altitude * altitude))
     let incoming    = (0.54 + body.suspended.w / cosWaterSun) * depth
-    let visibility = altitude * (1 - smoothstep(0.13, 0.62, footprint)) *
-                     smoothstep(0.025, 0.32, depth) * Swag.exp(-incoming)
-    if visibility <= 0.004
+    var visibility  = altitude * (1 - smoothstep(0.13, 0.62, footprint)) *
+                      smoothstep(0.025, 0.32, depth) * Swag.exp(-incoming)
+    // The projected detail can only modulate the transmitted scene.
+    let accepted = smoothstep(0.0015, 0.004, visibility * transmittedLight)
+    if visibility <= 0.004 or accepted <= 0
     {
         return 0
     }
 
-    // Project the focusing pattern from the bottom toward the refracted sun.
-    let q           = p + body.sunDirection.xz * (depth * AirToWater / cosWaterSun)
-    let t           = body.eye.w
-    let warp        = Swag.sin(Swag.vecDot(q, cast(F32x2, [0.82, -0.57])) - 0.5 * t)
-    let a           = Swag.vecDot(q, cast(F32x2, [3.21, 1.86])) + 1.4 * t + 0.76 * warp
-    let b           = Swag.vecDot(q, cast(F32x2, [-1.27, 3.74])) - 1.13 * t - 0.68 * warp
-    let c           = Swag.vecDot(q, cast(F32x2, [2.42, -4.11])) + 0.83 * t
-    let folds       = Swag.min(Swag.abs(Swag.sin(a + 0.65 * Swag.sin(b))), Swag.abs(Swag.sin(b + 0.62 * Swag.cos(c))))
-    return (0.50 * Swag.exp(-15 * folds) - 0.065) * visibility
+    // Locate the refracting patch by tracing from the receiver toward the sun.
+    let lightSlope = sun.xz * (AirToWater / cosWaterSun)
+    let source     = receiver + lightSlope * depth
+    var slopeX, slopeZ: F32x2
+    if push.simulation != 0
+    {
+        let uv     = (source - body.shallowDomain.xy) * body.shallowDomain.zw
+        let weight = body.shallowWeight(uv)
+        if weight > 0
+        {
+            let center = sampleTexture(push.simulation, push.sampler, uv)
+            visibility *= mix(1, smoothstep(0.008, 0.07, center.y), weight)
+            if visibility <= 0.004
+            {
+                return 0
+            }
+
+            let curvature = sampleTexture(push.velocity, push.sampler, uv).zw
+            slopeX = cast(F32x2, [center.w, curvature.x]) * weight
+            slopeZ = curvature * weight
+        }
+    }
+
+    // Use the prefiltered slope derivatives of the same capillary detail band.
+    let uv        = rippleUv + (source - surface) / 3.2
+    let stored    = sampleTexture(push.curvatureMap, push.repeatSampler, uv, lod)
+    let capillary = (stored * 255 - 128) * (128 * 0.21 / (255 * 3.2) * body.wind.w)
+    slopeX += capillary.xy
+    slopeZ += capillary.zw
+
+    // Linearize Snell's law about level water. An oblique sun stretches the
+    // sensitivity along its projected direction.
+    let bend = depth * (AirToWater * altitude / cosWaterSun - 1)
+    let projectedX = cast(F32x2, [1, 0]) + bend * (slopeX + Swag.vecDot(slopeX, lightSlope) * lightSlope)
+    let projectedZ = cast(F32x2, [0, 1]) + bend * (slopeZ + Swag.vecDot(slopeZ, lightSlope) * lightSlope)
+    let area = projectedX.x * projectedZ.y - projectedX.y * projectedZ.x
+
+    // A finite angular spread caps the gain at a fold of the projected patch.
+    const Spread2 = 0.16_f32
+    let focus = 1 / Swag.sqrt(area * area + Spread2) - 1 / Swag.sqrt(1 + Spread2)
+    return clamp(focus, -0.22, 1.35) * visibility * accepted
 }
 
 #[Swag.Shader(.Fragment)]
 func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 {
     let body            = bufferAt!{WaterConstants}(push.constants)
-    let uv              = Swag.Gpu.fragmentPosition().xy / body.viewport.xy
+    let raster          = Swag.Gpu.fragmentPosition()
+    let uv              = raster.xy / body.viewport.xy
     let p               = vertex.coordinate
     let worldCoordinate = p + body.origin.xz
     let footprint       = Swag.max(Swag.vecLength(Swag.Gpu.dFdx(p)), Swag.vecLength(Swag.Gpu.dFdy(p)))
@@ -478,6 +589,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     var verticalDepth = path
     var solidDistance = path
     var causticPoint  = worldCoordinate
+    var causticDepth  = 0.0_f32
     if push.depth != 0 and (above or fresnel < 0.999)
     {
         let stored = waterDepth(body, push.depth, uv)
@@ -487,6 +599,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
             let separation = vertex.world.y - bottom.y
             verticalDepth = above ? Swag.max(separation, 0.0_f32) : Swag.abs(separation)
             causticPoint  = bottom.xz
+            causticDepth  = Swag.max(separation, 0.0_f32)
             solidDistance = Swag.vecLength(bottom - vertex.world)
             path          = Swag.min(solidDistance, path)
             if fresnel < 0.999 and verticalDepth > 0.018
@@ -514,6 +627,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 
                             sampleUv     = mix(uv, candidate.xy, weight)
                             causticPoint = mix(causticPoint, receiver.xz, weight)
+                            causticDepth = mix(causticDepth, Swag.max(beneath, 0.0_f32), weight)
                             path         = mix(path, Swag.min(body.absorption.w, Swag.vecLength(receiver - vertex.world)), weight)
                         }
                     }
@@ -535,13 +649,22 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     var refracted     = scattered * (1 - transmission)
     if fresnel < 0.999
     {
-        let focus = above ? waterCaustic(body, causticPoint, verticalDepth, footprint) : 0.0_f32
-        refracted += sampleTexture(push.scene, push.sampler, sampleUv).xyz * transmission * (1 + focus)
+        let transmitted = sampleTexture(push.scene, push.sampler, sampleUv).xyz * transmission
+        var focus       = 0.0_f32
+        if above and causticDepth > 0.025
+        {
+            let energy = Swag.max(Swag.max(transmitted.x, transmitted.y), transmitted.z)
+            focus = waterCaustic(body, push, causticPoint, causticDepth, rippleUv,
+                                 vertex.world.xz, footprint, lod, energy * (1 - fresnel))
+        }
+
+        refracted += transmitted * (1 + focus)
     }
 
     let rapids     = simulated * smoothstep(0.32, 2.4, speed)
     let roughness  = clamp(body.flow.z + 0.075 * (1 - detail) + 0.042 * rapids, 0.025, 0.8)
-    let reflection = reflectedWaterLight(body, push, vertex.world, -v + 2 * Swag.vecDot(v, n) * n, roughness)
+    let reflected  = -v + 2 * Swag.vecDot(v, n) * n
+    let reflection = reflectedWaterLight(body, push, vertex.world, raster, reflected, roughness)
     var lit        = mix(refracted, reflection, fresnel)
     let nl         = Swag.max(Swag.vecDot(n, body.sunDirection.xyz), 0.0_f32)
     if nl > 0 and above
@@ -586,7 +709,9 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let flecks        = smoothstep(0.56, 0.91, cellular + 0.31 * density + (grain - 0.50) * (0.12 + 0.46 * detail))
         let closeCoverage = mix(0.58 * flecks, 0.23 + 0.57 * flecks, packed)
         let coverage      = envelope * mix(0.075 + 0.25 * packed, closeCoverage, detail)
-        let breaking    = vertex.surf * mix(0.50_f32, 0.98_f32, cellular)
+        // Open small gaps in the lip where its air coverage is thin.
+        let pores       = smoothstep(0.28, 0.72, cellular * 0.77 + grain * 0.23)
+        let breaking    = vertex.surf * mix(0.58_f32, 0.24 + 0.72 * pores, detail)
         let transported = Swag.max(coverage, breaking) * smoothstep(0.01, 0.050, field.y)
         let contactFoam = 0.48 * contact * Swag.max(crest, smoothstep(0.45, 1.8, authoredSpeed))
         let fallback    = clamp((crest + contactFoam + front + current) * lace * body.scattering.w, 0.0, 1.0)

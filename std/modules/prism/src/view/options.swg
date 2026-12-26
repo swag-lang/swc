@@ -315,6 +315,30 @@ impl Commands.IAdoptSettings for ViewOptions
                 fail Errors.BadParameterError{"Depth of field needs a finite, positive focus distance"}
             }
 
+            if not Math.isFinite(next.motionBlur.shutterAngle) or next.motionBlur.shutterAngle < 0 or next.motionBlur.shutterAngle > 360
+            {
+                fail Errors.BadParameterError{"Motion blur accepts a shutter angle from 0 to 360 degrees"}
+            }
+
+            if not Math.isFinite(next.vignetteStops) or
+               next.vignetteStops < 0 or
+               next.vignetteStops > 4
+            {
+                fail Errors.BadParameterError{"Vignetting accepts a corner falloff from 0 to 4 stops"}
+            }
+
+            if not Math.isFinite(next.chromaticAberration) or
+               next.chromaticAberration < 0 or
+               next.chromaticAberration > MaxChromaticAberration
+            {
+                fail Errors.BadParameterError{"Chromatic aberration accepts a corner displacement from 0 to 8 pixels"}
+            }
+
+            if not Math.isFinite(next.filmGrain) or next.filmGrain < 0 or next.filmGrain > 1
+            {
+                fail Errors.BadParameterError{"Film grain strength must be from 0 to 1"}
+            }
+
             var adopted = deref next
             if adopted.quality != .options.quality
             {

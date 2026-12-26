@@ -20,12 +20,14 @@ struct RenderViewState
     histories:                  RenderGraphHistories
     upscaler:                   Upscaler               // Upscale and sharpening of the frame to the output size (std.prism.034).
     depthOfField:               DepthOfField           // Optical defocus of the resolved color.
+    motionBlur:                 MotionBlur             // Shutter blur of the resolved color.
     dynamicResolution:          DynamicResolution      // Render scale of the frames to come.
     measuredFrame:              u64                    // Profiler frame whose time the render scale last took.
     fixedPacing:                bool                   // Whether the time the frames took is ignored ([[Prism.FramePacing]]).
     culling:                    ViewCulling            // Slot-ordered camera visibility for the current frame.
     occlusion:                  StreamingOcclusion     // GPU depth feedback for streaming priority.
     drawItems:                  Array!{DrawItem}       // Camera draws followed by the casters of each shadow view.
+    particleUploads:            Array!{ParticleUpload}
     drawSlots:                  DrawSlotTable          // Instance of each position of the sorted draw lists, per frame slot.
     gpuCulling:                 GpuCulling             // Buckets and lists of the instances culled on the GPU, per frame slot.
     meshClusters:               MeshClusterTable       // Clusters drawn through the mesh stages, per frame slot.
@@ -114,10 +116,17 @@ impl RenderViewState
     {
         .frameProfiler.release(device)
         .occlusion.release(device)
+        for ref upload in .particleUploads
+        {
+            upload.release(device)
+        }
+
+        .particleUploads.clear()
         .histories.release(device)
         .screenSpace.release(device)
         .upscaler.release(device)
         .depthOfField.release(device)
+        .motionBlur.release(device)
         .contactShadows.release(device)
         .tracedReflections.release(device)
         .shadows.release(device)

@@ -390,7 +390,7 @@ internal impl Renderer
             try .prepareGlobalIllumination()
         }
 
-        if cameraFrame.screenSpace
+        if cameraFrame.usesGBuffer()
         {
             let screen = .frameProfiler.beginJob("Update screen-space view buffers")
             defer .frameProfiler.endJob(screen)
@@ -437,7 +437,7 @@ internal impl Renderer
     }
 
     // Ends the frame of a view whose passes are submitted.
-    mtd finishView(world: *const RenderWorld, tracing: bool, screenSpace: bool)
+    mtd finishView(world: *const RenderWorld, tracing: bool, keepsTemporal: bool)
     {
         if tracing and .rayScene.frame.hasTop()
         {
@@ -449,7 +449,7 @@ internal impl Renderer
         }
 
         .frameProfiler.endFrame(.device, .graph.submissions())
-        if screenSpace
+        if keepsTemporal
         {
             .temporal.finish(world)
             .temporal.wind = .viewPreparation.frame.wind

@@ -2,17 +2,47 @@
 
 using Core, Core.Math
 
-// Returns the quantization step of a display stored as `format`, which the tone map pass spreads a
-// screen-fixed noise over so that gradients do not band; zero for a float display, which does not
-// band.
-func displayStep(format: TextureFormat)->f32
+// Keeps the tone curve and grain controls within the output pass's 128-byte push block.
+func packToneAndGrain(mapper: ToneMapper, strength: f32 = 0, frame: u64 = 0)->u32
 {
+    let curve = cast(u8, mapper)
+    if not Math.isFinite(strength) or strength <= 0
+    {
+        return curve
+    }
+
+    let amount = cast(u8, Math.round(Math.min(strength, 1) * 255))
+    return Math.make32(cast(u16, frame & 0xFFFF), Math.make16(amount, curve))
+}
+
+// Packs the vignette coefficient, the corner displacement and the display dither mode in one word.
+func displayEffects(format: TextureFormat, vignetteStops: f32, chromaticAberration: f32 = 0)->u32
+{
+    var dither: u16
     switch format
     {
-    case .Rgba8, .Rgba8Srgb: return 1.0 / 255.0
-    case .Rgb10A2: return 1.0 / 1023.0
-    default:       return 0
+    case .Rgba8, .Rgba8Srgb: dither = 1
+    case .Rgb10A2: dither = 2
+    default:       dither = 0
     }
+
+    var optics = dither
+    if Math.isFinite(chromaticAberration) and chromaticAberration > 0
+    {
+        // The low two bits select dither. The rest of the low half holds displacement in 1/256 pixel steps.
+        let pixels = Math.min(chromaticAberration, MaxChromaticAberration)
+        optics |= cast(u16, Math.round(pixels * 256)) << 2
+    }
+
+    if not Math.isFinite(vignetteStops) or vignetteStops <= 0
+    {
+        return optics
+    }
+
+    // At the sensor corner, (1 + coefficient)^-2 must equal 2^-stops.
+    let stops       = Math.min(vignetteStops, 4)
+    let coefficient = CpuTexel.floatToHalf(Math.exp2(stops * 0.5) - 1)
+    return Math.make32(coefficient, optics)
 }
 
 // Turns the HDR scene color into the display target: tone mapping, sRGB encoding, and the

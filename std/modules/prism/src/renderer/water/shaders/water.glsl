@@ -23,6 +23,7 @@ struct WaterConstants
     vec4 breaker;
     vec4 breakerFlow;
     vec4 suspended;
+    vec4 breakerSections[9];
 };
 
 PRISM_BUFFER(WaterBuffer) { WaterConstants value; } PRISM_BUFFER_INSTANCE(waterBuffers);
@@ -42,6 +43,7 @@ PRISM_PUSH_CONSTANTS
     uint simulation;
     uint gridCells;
     uint velocity;
+    uint curvatureMap;
 } water;
 #define body prismBuffer(waterBuffers, water.constants).value
 

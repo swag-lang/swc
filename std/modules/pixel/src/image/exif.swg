@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Exif
 
@@ -429,6 +430,8 @@ private impl Reader
     }
 
     mtd readDirectory(offset: u64, directory: Directory, result: *Array!{Property}) fail
+        where ends .visited
+        where ends result.buffer
     {
         for previous in .visited where previous == offset
         {

@@ -179,6 +179,7 @@ struct WaterPass
     columnPass:    WaterSpectrumPass
     repeatSampler: u32
     detailMap:     u32
+    curvatureMap:  u32
     simulation:    ShallowWaterFrame
 }
 
@@ -286,6 +287,10 @@ impl WaterPass
             let offshore = crest.offshore.normalized()
             constants.breaker     = [crest.center.x, crest.center.y, crest.elevation, crest.height]
             constants.breakerFlow = [offshore.x, offshore.y, crest.plunge, crest.halfWidth]
+            for section, i in crest.sections
+            {
+                constants.breakerSections[i] = [section.x, section.y, section.z, 0]
+            }
         }
 
         result.environment = environment.maps[0]
@@ -314,6 +319,7 @@ impl IRenderPass for WaterPass
                                             sampler: .sampler, firstLevel: 0, lastLevel: .lastLevel,
                                             environment: .environment, environmentSampler: .cubeSampler,
                                             repeatSampler: .repeatSampler, detailMap: .detailMap,
+                                            curvatureMap: .curvatureMap,
                                             simulation: .simulation.descriptor.index, gridCells: cells, velocity: .simulation.velocityDescriptor.index}
         if .columnPass.cascades[0].isValid()
         {
@@ -402,7 +408,8 @@ internal impl Renderer
         graph.write(copied, opaqueColor)
         graph.write(copied, opaqueDepth)
         passes.recorders.add(copyPass)
-        let details = graph.importTexture("water surface detail", .water.details.texture, .ShaderRead)
+        let details   = graph.importTexture("water surface detail", .water.details.texture, .ShaderRead)
+        let curvature = graph.importTexture("capillary slope differences", .water.details.curvature, .ShaderRead)
         let FFT     = WaterSpectrum.supported(.device.features())
         var grids:  [2] GraphResource
         var fields: HashTable!{u64, [2] GraphResource}
@@ -428,7 +435,7 @@ internal impl Renderer
                 else
                 {
                     shallow = [graph.importTexture("shallow-water state", pass.simulation.texture, .ShaderRead),
-                               graph.importTexture("shallow-water velocity", pass.simulation.velocity, .ShaderRead)]
+                               graph.importTexture("shallow-water velocity and curvature", pass.simulation.velocity, .ShaderRead)]
                     discard fields.add(id, shallow)
                 }
             }
@@ -439,6 +446,7 @@ internal impl Renderer
             pass.sampler       = .clampEntry.index
             pass.repeatSampler = .defaultEntry.index
             pass.detailMap     = .water.details.entry.index
+            pass.curvatureMap  = .water.details.curvatureEntry.index
 
             if FFT and pass.spectrum.wind.w > 0
             {
@@ -452,6 +460,7 @@ internal impl Renderer
             graph.read(shaded, d.sceneColor)
             graph.read(shaded, opaqueColor)
             graph.read(shaded, details)
+            graph.read(shaded, curvature)
             if depth.isValid()
             {
                 graph.read(shaded, opaqueDepth)

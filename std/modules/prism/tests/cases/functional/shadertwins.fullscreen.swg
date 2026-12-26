@@ -63,7 +63,7 @@ private func scaled(factor: f32)->Array!{Vector4}
         exposure[i] = 0.5 + 0.25 * cast(f32, i)
     }
 
-    for mapper in 5_s32
+    for mapper in [ToneMapper.PbrNeutral, .Aces, .Clamp, .Agx, .AgxPunchy]
     {
         for isFull in [false, true]
         {
@@ -73,7 +73,8 @@ private func scaled(factor: f32)->Array!{Vector4}
             twins.add(exposure)
             twins.add(local.toSlice())
             twins.addTexture(Size, Size, .Rgba32Float, scene().toSlice())
-            var push = Shading.TonemapPush{background: [0.1, 0.4, 0.7, 1], toneMapper: mapper}
+            let tone = packToneAndGrain(mapper, isFull ? 0.65_f32 : 0, 7)
+            var push = Shading.TonemapPush{background: [0.1, 0.4, 0.7, 1], toneAndGrain: tone}
             if isFull
             {
                 push.bloomLevels  = 3
@@ -84,7 +85,7 @@ private func scaled(factor: f32)->Array!{Vector4}
                 push.sourceHeight = 8
                 push.spacing      = 2
                 push.shadowRange  = 0.2
-                push.dither       = 1.0 / 255
+                push.effects      = displayEffects(.Rgba8, 1.5, 3.25)
                 push.grade        = [packPair(1.1, 0.9), packPair(1, 1), packPair(0.9, 1.1), packPair(1.2, 1), packPair(1, 1.1), packPair(1, 0.9), packPair(0, 0), packPair(0, 0)]
             }
 
@@ -101,6 +102,156 @@ private func scaled(factor: f32)->Array!{Vector4}
             })
         }
     }
+}
+
+// Two stops at the corner give one quarter of the center radiance. Equal sensor radii
+// transmit equally on a wide frame, and the falloff leaves coverage alone.
+#test
+{
+    const Width  = 65_u32
+    const Height = 33_u32
+    const Center = Width / 2 + Width * (Height / 2)
+    var radiance: Array!{Shading.F32x4}
+    for Width * Height
+    {
+        radiance.add([0.5, 0.5, 0.5, 1])
+    }
+
+    var twins: ShaderTwins
+    twins.tolerance = 1e-4
+    twins.addTexture(Width, Height, .Rgba32Float, radiance.toSlice())
+    let push = Shading.TonemapPush{toneAndGrain: packToneAndGrain(.Clamp), effects: displayEffects(.Rgba16Float, 2)}
+    twins.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc(), width: Width, height: Height}, push, func(push, tables)
+    {
+        push.source  = tables[0]
+        push.sampler = tables[1]
+    })
+
+    let pixels = cast([*] const Vector4, twins.swag[0].toSlice().buffer)
+    let angle  = Math.atan(Math.sqrt(64.0_f32 * 64 + 32 * 32) / Math.sqrt(65.0_f32 * 65 + 33 * 33))
+    let corner = 0.5 * Math.pow(Math.cos(angle), 4)
+    Swag.require(Math.abs(pixels[Center].x - (1.055 * Math.pow(0.5_f32, 1.0 / 2.4) - 0.055)) < 0.001)
+    Swag.require(Math.abs(pixels[0].x - (1.055 * Math.pow(corner, 1.0 / 2.4) - 0.055)) < 0.001)
+    Swag.require(pixels[0] == pixels[Width - 1] and pixels[0] == pixels[Width * Height - 1])
+    Swag.require(pixels[Center + 12] == pixels[Center + 12 * Width])
+    Swag.require(pixels[0].w == 1 and pixels[Center].w == 1)
+}
+
+// Linear ramps show the subpixel magnification in both directions. The uncovered border
+// still shows the background, and a displaced tap cannot introduce a dark fringe there.
+#test
+{
+    const Width  = 65_u32
+    const Height = 33_u32
+    const Row    = Width * (Height / 2)
+    const Edge   = 60_u32
+    const Amount = 8.0_f32
+    var radiance: Array!{Shading.F32x4}
+    for Height
+    {
+        for x in Width
+        {
+            let coverage = x < Edge ? 1.0_f32 : 0
+            let gray     = (0.125_f32 + cast(f32, x) / 128) * coverage
+            radiance.add([gray, gray, gray, coverage])
+        }
+    }
+
+    var twins: ShaderTwins
+    twins.tolerance = 1e-4
+    twins.addTexture(Width, Height, .Rgba32Float, radiance.toSlice())
+    let push = Shading.TonemapPush{background: [0.125, 0.25, 0.375, 0.5], toneAndGrain: packToneAndGrain(.Clamp),
+                                   effects: displayEffects(.Rgba16Float, 0, Amount)}
+    twins.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc(), width: Width, height: Height}, push, func(push, tables)
+    {
+        push.source  = tables[0]
+        push.sampler = tables[1]
+    })
+
+    func encodedRamp(x: f32)->f32 => 1.055 * Math.pow(0.125_f32 + x / 128, 1.0 / 2.4) - 0.055
+
+    let pixels = cast([*] const Vector4, twins.swag[0].toSlice().buffer)
+    let center = pixels[Row + Width / 2]
+    Swag.require(center.x == center.y and center.z == center.y)
+    for x in [12_u32, 52]
+    {
+        let pixel = pixels[Row + x]
+        let shift = Amount * (cast(f32, 2 * x + 1) - Width) / Math.sqrt(cast(f32, Width * Width + Height * Height))
+        Swag.require(Math.abs(pixel.x - encodedRamp(cast(f32, x) - shift)) < 0.0002)
+        Swag.require(Math.abs(pixel.y - encodedRamp(cast(f32, x))) < 0.0002)
+        Swag.require(Math.abs(pixel.z - encodedRamp(cast(f32, x) + shift)) < 0.0002)
+    }
+
+    let silhouette = pixels[Row + Edge - 1]
+    Swag.require(silhouette.z == silhouette.y and silhouette.w == 1)
+    Swag.require(pixels[Row + Edge] == Vector4{0.125, 0.25, 0.375, 0.5})
+}
+
+// Grain changes the midtones each frame while preserving the luma of the flat field on average.
+#test
+{
+    const Width  = 64_u32
+    const Height = 32_u32
+    var radiance: Array!{Shading.F32x4}
+    for Height
+    {
+        for x in Width
+        {
+            let alpha = x < 8 ? 0.0_f32 : 1
+            let gray  = x >= 56 ? 1.0_f32 : 0.25
+            let light = x < 16 ? 0.0_f32 : gray
+            radiance.add([light, light, light, alpha])
+        }
+    }
+
+    func drawGrain(texels: [..] const Shading.F32x4, strength: f32, frame: u64)->Array!{Vector4}
+    {
+        var twins: ShaderTwins
+        twins.tolerance = 1e-4
+        twins.addTexture(Width, Height, .Rgba32Float, texels)
+        let push = Shading.TonemapPush{background: [0.125, 0.25, 0.375, 0.5], toneAndGrain: packToneAndGrain(.Clamp, strength, frame)}
+        twins.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc(), width: Width, height: Height}, push, func(push, tables)
+        {
+            push.source  = tables[0]
+            push.sampler = tables[1]
+        })
+
+        let data = cast([*] const Vector4, twins.swag[0].toSlice().buffer)
+        var pixels: Array!{Vector4}
+        pixels.add(Swag.makeSlice(data, Width * Height))
+        return pixels
+    }
+
+    let plain  = drawGrain(radiance.toSlice(), 0, 7)
+    let first  = drawGrain(radiance.toSlice(), 1, 7)
+    let second = drawGrain(radiance.toSlice(), 1, 8)
+    var total, variation: f32
+    var changed, midtones: u32
+    for i in Width * Height
+    {
+        let sample = first[i]
+        let x      = i % Width
+        if x < 16 or x >= 56
+        {
+            Swag.require(sample == plain[i] and sample == second[i])
+            continue
+        }
+
+        let delta = sample.x - plain[i].x
+        total     += delta
+        variation += Math.abs(delta)
+        midtones  += 1
+        if sample != second[i]
+        {
+            changed += 1
+        }
+
+        Swag.require(sample.x == sample.y and sample.x == sample.z and sample.w == plain[i].w)
+    }
+
+    Swag.require(changed > midtones * 3 / 4)
+    Swag.require(Math.abs(total / cast(f32, midtones)) < 0.006)
+    Swag.require(variation / cast(f32, midtones) > 0.015)
 }
 
 // The sharpening, and the halved scene that the post-processing reads.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Canon CR3 still-image container based on ISO BMFF.
 //! Supported: Canon PRVW and THMB JPEG previews and a full-size, one-sample CRAW/JPEG track.
 //! Excluded: CRX sensor data, movie samples, and RAW development.
@@ -186,7 +187,7 @@ private impl Cr3Reader
 
     mtd readMetadata(box: Cr3Box) fail
     {
-        if box.end - box.payload < 16 or Memory.compare(.bytes.buffer + box.payload, ref CanonMetadataId[0], 16) != 0
+        if box.end - box.payload < 16 or not Slice.equals(.bytes[box.payload until box.payload + 16], CanonMetadataId)
         {
             return
         }
@@ -346,7 +347,7 @@ internal func findCr3Preview(bytes: [..] const u8, preferredSide: u32)->Candidat
         }
         else if box.kind == BoxUuid and
                 box.end - box.payload >= 24 and
-                Memory.compare(bytes.buffer + box.payload, ref CanonPreviewId[0], 16) == 0
+                Slice.equals(bytes[box.payload until box.payload + 16], CanonPreviewId)
         {
             // Canon places two 32-bit words before the PRVW box in this UUID payload.
             let preview = try reader.findBox(box.payload + 24, box.end, BoxCanonPreview)

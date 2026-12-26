@@ -89,10 +89,32 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
   pixel tests exercise focus and aperture. On the center row of a 1552 × 1040 three-plane chart,
   the mean absolute error against a sampled thin lens is below three sRGB codes for the near
   chart, far chart and near edge. Fine silhouettes and HDR highlights still need a reference.
-- Next: compare fine silhouettes and isolated HDR highlights against a thin-lens reference, and
-  measure the three passes on hardware at full HD and 4K. Add reconstruction-filter motion blur (McGuire 2012) from
-  the motion vectors and tiles of maximum motion, then optional chromatic aberration, vignetting
-  and film grain after anti-aliasing and before tone mapping.
+- Evidence: motion blur bounds shutter travel per tile and samples the visible HDR frame with depth
+  rejection. The G-buffer supplies motion for opaque and masked draws; translucent draws share
+  the motion behind them. Crossing motions and translucent surfaces still need reference scenes.
+- Evidence: optional vignetting attenuates scene and bloom radiance by a cosine-fourth lens
+  profile, with corner loss in stops and circular falloff in sensor pixels. Both tone-map
+  shaders apply it in the existing output pass. A wide flat-field test checks the center,
+  corners, equal-radius points and coverage.
+- Evidence: on llvmpipe at 1001 × 561, the three-dial chart matches pixel for pixel in GLSL and
+  Swag, both at zero and at two stops. Over 80 frames per setting and language, the median
+  output pass on that chart goes from 4.68 to 5.00 ms in GLSL and from 5.30 to 5.23 ms in Swag.
+- Evidence: lateral chromatic aberration magnifies red and blue in opposite directions around
+  green. Both tone-map shaders take two bilinear taps in the existing output pass when enabled.
+  The displacement is given in output pixels at the corners. A ramp and a cutout check subpixel
+  sampling, radial direction and coverage on both backends.
+- Evidence: on llvmpipe at 1001 × 561, the three-dial chart matches pixel for pixel in both
+  languages at zero and at eight pixels of dispersion. Over 40 frames per setting and language,
+  median output time goes from 5.53 to 8.90 ms in GLSL and from 5.91 to 9.15 ms in Swag.
+- Evidence: procedural film grain varies with the frame index and tapers from midtones toward
+  black and white. Both tone-map shaders apply it after the tone curve and transfer function,
+  before display quantization. It uses no extra reads or passes. A flat-field test checks the
+  mean, temporal variation and untouched coverage in both languages.
+- Evidence: on llvmpipe at 1001 × 561, the three-dial chart matches pixel for pixel in GLSL and
+  Swag with grain off and at 85 percent strength. Over 40 frames per setting and language,
+  median output time goes from 4.21 to 5.15 ms in GLSL and from 5.25 to 5.45 ms in Swag.
+- Next: compare fine silhouettes and HDR highlights against a thin-lens reference, compare the
+  shutter to integrated subframes at moving silhouettes, and measure both effects on hardware.
 - Done when: a moving camera and moving objects match an offline camera at matching focus,
   aperture and shutter settings, including at depth edges, and each optical effect can be
   toggled independently.

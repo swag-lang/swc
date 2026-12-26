@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Panasonic RW2 and Leica RWL with the cameras' TIFF-derived header.
 //! Role: Selects a JPEG from the two preview tags and optional EXIF thumbnails.
 
@@ -17,7 +18,7 @@ internal struct Rw2Root
 internal func hasRw2Magic(bytes: [..] const u8)->bool =>
     bytes.count >= Rw2HeaderSize and
     Tiff.rd32(bytes.buffer, true) == 0x00554949 and
-    Memory.compare(bytes.buffer + 8, Rw2Magic.buffer, Rw2Magic.count) == 0
+    Slice.equals(bytes[8 until 8 + Rw2Magic.count], Rw2Magic)
 
 internal func readRw2Root(bytes: [..] const u8)->Rw2Root fail
 {

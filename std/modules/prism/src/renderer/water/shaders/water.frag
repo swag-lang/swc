@@ -21,77 +21,156 @@ vec3 waterScene(vec2 uv)
     return textureLod(prismTexture2D(none, water.scene, water.samplerIndex), uv, 0.0).rgb;
 }
 
-vec3 reflectedLight(vec3 origin, vec3 direction, float roughness)
+vec3 reflectedLight(vec3 origin, vec4 raster, vec3 direction, float roughness)
 {
     vec3 incoming = mix(body.ground.rgb, body.sky.rgb, smoothstep(-0.15, 0.7, direction.y));
     if (water.environment != 0u)
         incoming = textureLod(prismTextureCube(none, water.environment, water.environmentSampler), mat3(body.environmentRotation) * direction, roughness * body.sky.w).rgb * body.sunlight.w;
 
+    const float Start = 0.12;
     float reach = body.ground.w;
-    if (water.depth == 0u || reach <= 0.0 || roughness >= 0.32 || direction.y <= 0.015)
+    if (water.depth == 0u || reach <= Start || roughness >= 0.32 || direction.y <= -0.025)
         return incoming;
 
-    // A fixed budget, spent only on smooth water, with a far-probe fallback.
-    float distance = 0.24;
-    float previous = 0.0;
-    for (int step = 0; step < 8 && distance < reach; ++step)
-    {
-        vec4 clip = body.viewProjection * vec4(origin + direction * distance, 1.0);
-        if (clip.w <= 0.0)
-            break;
-        vec3 p = toScreen(clip);
-        if (!insideWaterView(p))
-            break;
+    // Reuse the rasterized origin and project the direction once.
+    // NDC depth is affine along the projected segment.
+    // Clip the segment before allocating samples so a ray near a border spends
+    // its search on the visible part of the ray.
+    vec4 delta = body.viewProjection * vec4(direction, 0.0);
+    vec3 ndc = vec3(raster.xy / body.viewport.xy, raster.z) * 2.0 - 1.0;
+    vec4 start = vec4(ndc, 1.0) / raster.w + delta * Start;
+    if (start.w <= 0.0)
+        return incoming;
 
-        float floorDepth = depthAt(p.xy);
-        if (floorDepth < p.z)
+    float end = reach;
+    if (delta.w < 0.0)
+        end = min(end, Start + (start.w - max(start.w * 0.02, 0.001)) / -delta.w);
+    if (end <= Start)
+        return incoming;
+
+    vec3 first = toScreen(start);
+    if (!insideWaterView(first))
+        return incoming;
+    vec3 span = toScreen(start + delta * (end - Start)) - first;
+    vec3 border = mix(first, 1.0 - first, greaterThanEqual(span, vec3(0.0))) / max(abs(span), vec3(0.00001));
+    float last = min(1.0, min(border.x, min(border.y, border.z)));
+    span *= last;
+    vec2 pixels = span.xy * body.viewport.xy;
+    if (dot(pixels, pixels) < 1.0)
+        return incoming;
+
+    float previous = 0.0;
+    bool front = depthAt(first.xy) >= first.z;
+    for (int step = 1; step <= 8; ++step)
+    {
+        float fraction = float(step) * 0.125;
+        float t = fraction * fraction;
+        vec3 p = first + span * t;
+        float depth = depthAt(p.xy);
+        bool crossed = depth < p.z;
+        if (front && crossed)
         {
-            // Trace in world distance, then resolve the crossing instead of sampling on the far side.
-            float high = distance;
+            // Refine only a bracketed crossing, and keep its last opaque sample.
+            float high = t;
             for (int refine = 0; refine < 3; ++refine)
             {
                 float middle = (previous + high) * 0.5;
-                vec3 candidate = toScreen(body.viewProjection * vec4(origin + direction * middle, 1.0));
-                if (depthAt(candidate.xy) < candidate.z)
+                vec3 candidate = first + span * middle;
+                float sampleDepth = depthAt(candidate.xy);
+                if (sampleDepth < candidate.z)
+                {
                     high = middle;
+                    depth = sampleDepth;
+                }
                 else
                     previous = middle;
             }
 
-            vec3 hit = toScreen(body.viewProjection * vec4(origin + direction * high, 1.0));
-            vec3 surface = toWorld(hit.xy, depthAt(hit.xy));
-            float separation = length(surface - (origin + direction * high));
+            vec2 hit = (first + span * high).xy;
             float edge = min(min(hit.x, hit.y), 1.0 - max(hit.x, hit.y));
-            float confidence = smoothstep(0.0, 0.08, edge)
-                             * (1.0 - smoothstep(0.24, 0.9 + high * 0.035, separation))
-                             * (1.0 - smoothstep(0.15, 0.32, roughness)) * smoothstep(0.015, 0.085, direction.y);
-            return mix(incoming, waterScene(hit.xy), confidence);
+            if (edge <= 0.012)
+                return incoming;
+
+            vec3 relative = toWorld(hit, depth) - origin;
+            float distance = dot(relative, direction);
+            if (distance <= 0.08 || distance >= reach || relative.y <= -0.19)
+                return incoming;
+
+            // A depth jump can mimic a crossing in the image. Reject it in world space.
+            float thickness = 0.11 + 0.020 * distance;
+            vec3 separation = relative - direction * distance;
+            float errorSquared = dot(separation, separation);
+            if (errorSquared >= thickness * thickness)
+                return incoming;
+
+            float error = sqrt(errorSquared);
+            float horizon = smoothstep(-0.025, 0.065, direction.y);
+            float confidence = (1.0 - smoothstep(thickness * 0.36, thickness, error))
+                             * smoothstep(0.012, 0.11, edge)
+                             * smoothstep(0.08, 0.25, distance)
+                             * (1.0 - smoothstep(0.78, 1.0, distance / reach))
+                             * smoothstep(-0.19, 0.0, relative.y)
+                             * (1.0 - smoothstep(0.15, 0.32, roughness)) * horizon;
+            return mix(incoming, waterScene(hit), confidence);
         }
-        previous = distance;
-        distance = distance * 1.75 + 0.35;
+        front = !crossed;
+        previous = t;
     }
     return incoming;
 }
 
-float causticFocus(vec2 p, float depth, float footprint)
+float causticFocus(vec2 receiver, float depth, vec2 rippleUv, vec2 surface, float footprint, float lod, float transmittedLight)
 {
-    float altitude = max(body.sunDirection.y, 0.0) * body.sunDirection.w;
+    vec3 sun = body.sunDirection.xyz;
+    float altitude = max(sun.y, 0.0) * body.sunDirection.w;
     float cosWaterSun = sqrt(1.0 - AirToWater * AirToWater * (1.0 - altitude * altitude));
     float incoming = (0.54 + body.suspended.w / cosWaterSun) * depth;
     float visibility = altitude * (1.0 - smoothstep(0.13, 0.62, footprint))
                      * smoothstep(0.025, 0.32, depth) * exp(-incoming);
-    if (visibility <= 0.004)
+    // The projected detail can only modulate the transmitted scene.
+    float accepted = smoothstep(0.0015, 0.004, visibility * transmittedLight);
+    if (visibility <= 0.004 || accepted <= 0.0)
         return 0.0;
 
-    // Project the focusing pattern from the bottom toward the refracted sun.
-    vec2 q = p + body.sunDirection.xz * (depth * AirToWater / cosWaterSun);
-    float t = body.eye.w;
-    float warp = sin(dot(q, vec2(0.82, -0.57)) - 0.5 * t);
-    float a = dot(q, vec2(3.21, 1.86)) + 1.4 * t + 0.76 * warp;
-    float b = dot(q, vec2(-1.27, 3.74)) - 1.13 * t - 0.68 * warp;
-    float c = dot(q, vec2(2.42, -4.11)) + 0.83 * t;
-    float folds = min(abs(sin(a + 0.65 * sin(b))), abs(sin(b + 0.62 * cos(c))));
-    return (0.50 * exp(-15.0 * folds) - 0.065) * visibility;
+    // Locate the refracting patch by tracing from the receiver toward the sun.
+    vec2 lightSlope = sun.xz * (AirToWater / cosWaterSun);
+    vec2 source = receiver + lightSlope * depth;
+    vec2 slopeX = vec2(0.0);
+    vec2 slopeZ = vec2(0.0);
+    if (water.simulation != 0u)
+    {
+        vec2 uv = (source - body.shallowDomain.xy) * body.shallowDomain.zw;
+        float weight = shallowWeight(uv);
+        if (weight > 0.0)
+        {
+            vec4 center = shallowState(uv);
+            visibility *= mix(1.0, smoothstep(0.008, 0.07, center.y), weight);
+            if (visibility <= 0.004)
+                return 0.0;
+
+            vec2 curvature = textureLod(prismTexture2D(none, water.velocity, water.samplerIndex), uv, 0.0).zw;
+            slopeX = vec2(center.w, curvature.x) * weight;
+            slopeZ = curvature * weight;
+        }
+    }
+
+    // Use the prefiltered slope derivatives of the same capillary detail band.
+    vec2 uv = rippleUv + (source - surface) / 3.2;
+    vec4 stored = textureLod(prismTexture2D(none, water.curvatureMap, water.repeatSampler), uv, lod);
+    vec4 capillary = (stored * 255.0 - 128.0) * (128.0 * 0.21 / (255.0 * 3.2) * body.wind.w);
+    slopeX += capillary.xy;
+    slopeZ += capillary.zw;
+
+    // Linearize Snell's law about level water. An oblique sun stretches the
+    // sensitivity along its projected direction.
+    float bend = depth * (AirToWater * altitude / cosWaterSun - 1.0);
+    vec2 dx = vec2(1.0, 0.0) + bend * (slopeX + dot(slopeX, lightSlope) * lightSlope);
+    vec2 dz = vec2(0.0, 1.0) + bend * (slopeZ + dot(slopeZ, lightSlope) * lightSlope);
+    float area = dx.x * dz.y - dx.y * dz.x;
+    // A finite angular spread caps the gain at a fold of the projected patch.
+    const float Spread2 = 0.16;
+    float focus = inversesqrt(area * area + Spread2) - inversesqrt(1.0 + Spread2);
+    return clamp(focus, -0.22, 1.35) * visibility * accepted;
 }
 
 void main()
@@ -173,6 +252,7 @@ void main()
     float verticalDepth = path;
     float solidDistance = path;
     vec2 causticPoint = worldCoordinate;
+    float causticDepth = 0.0;
     if (water.depth != 0u && (above || fresnel < 0.999))
     {
         float stored = depthAt(uv);
@@ -182,6 +262,7 @@ void main()
             float separation = waterPosition.y - bottom.y;
             verticalDepth = above ? max(separation, 0.0) : abs(separation);
             causticPoint = bottom.xz;
+            causticDepth = max(separation, 0.0);
             solidDistance = length(bottom - waterPosition);
             path = min(solidDistance, path);
             if (fresnel < 0.999 && verticalDepth > 0.018)
@@ -206,6 +287,7 @@ void main()
                                 weight *= smoothstep(0.0, 0.09, beneath);
                             sampleUv = mix(uv, candidate.xy, weight);
                             causticPoint = mix(causticPoint, receiver.xz, weight);
+                            causticDepth = mix(causticDepth, max(beneath, 0.0), weight);
                             path = mix(path, min(body.absorption.w, length(receiver - waterPosition)), weight);
                         }
                     }
@@ -225,13 +307,18 @@ void main()
     vec3 refracted = scattered * (1.0 - transmission);
     if (fresnel < 0.999)
     {
-        float focus = above ? causticFocus(causticPoint, verticalDepth, footprint) : 0.0;
-        refracted += waterScene(sampleUv) * transmission * (1.0 + focus);
+        vec3 transmitted = waterScene(sampleUv) * transmission;
+        float transmittedLight = max(max(transmitted.r, transmitted.g), transmitted.b) * (1.0 - fresnel);
+        float focus = above && causticDepth > 0.025
+                    ? causticFocus(causticPoint, causticDepth, rippleUv, waterPosition.xz,
+                                   footprint, lod, transmittedLight) : 0.0;
+        refracted += transmitted * (1.0 + focus);
     }
 
     float rapids = simulated * smoothstep(0.32, 2.4, speed);
     float roughness = clamp(body.flow.z + 0.075 * (1.0 - detail) + 0.042 * rapids, 0.025, 0.8);
-    vec3 reflection = reflectedLight(waterPosition, reflect(-v, n), roughness);
+    vec3 reflected = reflect(-v, n);
+    vec3 reflection = reflectedLight(waterPosition, gl_FragCoord, reflected, roughness);
     vec3 lit = mix(refracted, reflection, fresnel);
 
     float nl = max(dot(n, body.sunDirection.xyz), 0.0);
@@ -278,7 +365,9 @@ void main()
         float flecks = smoothstep(0.56, 0.91, cellular + 0.31 * density + (grain - 0.50) * (0.12 + 0.46 * detail));
         float closeCoverage = mix(0.58 * flecks, 0.23 + 0.57 * flecks, packed);
         float coverage = envelope * mix(0.075 + 0.25 * packed, closeCoverage, detail);
-        float breaking = waterSurf * mix(0.50, 0.98, cellular);
+        // Open small gaps in the lip where its air coverage is thin.
+        float pores = smoothstep(0.28, 0.72, cellular * 0.77 + grain * 0.23);
+        float breaking = waterSurf * mix(0.58, 0.24 + 0.72 * pores, detail);
         float transported = max(coverage, breaking) * smoothstep(0.01, 0.050, field.y);
         float contactFoam = 0.48 * contact * max(crest, smoothstep(0.45, 1.8, authoredSpeed));
         float fallback = clamp((crest + contactFoam + front + current) * lace * body.scattering.w, 0.0, 1.0);

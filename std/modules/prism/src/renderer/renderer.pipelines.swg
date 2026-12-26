@@ -57,8 +57,6 @@ impl Renderer
         if ScreenSpaceLighting.supports(features)
         {
             ScreenSpaceLighting.preparePipelines(device, FullScreenShader)
-            let contactShadow = ScreenContactShadows.source()
-            device.prepareComputePipeline({shaders: {glslCompute: contactShadow, swagCompute: ScreenContactShadows.ShadowSwag, name: "contactshadow.comp"}})
             GlassReflectionPass.preparePipelines(device)
         }
 
@@ -821,7 +819,10 @@ internal impl Renderer
             result.fragment += "#endif\n"
         }
 
+        result.fragment += #run shaderText(#include("shaders/blendedfog.glsl"))
+
         result.fragment += MaterialRecordSource
+        result.fragment += TerrainMacroSource
         result.fragment += MaterialSource
         result.fragment += FragmentShader
         return result
@@ -959,4 +960,43 @@ internal func forwardAttributes(key: ShaderKey)->Array!{VertexAttribute}
     }
 
     return result
+}
+
+
+internal impl Renderer
+{
+    func particleShaders(capture: bool)->ShaderTexts
+    {
+        const Vertex = #run shaderText(#include("particles/shaders/particle.vert"))
+        const Fragment = #run shaderText(#include("particles/shaders/particle.frag"))
+        const Particle = #run swagFile("particle.swg", #include("particles/shaders/particle.swg"))
+        const Place = #run kept(swagStage("placeParticle", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle]))
+        const Paint = #run kept(swagStage("paintParticle", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle]))
+        const Capture = #run kept(swagStage("captureParticle", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle]))
+        var result: #returntype
+        result.vertex   = String.from("#version 450\n")
+        result.vertex  += PreludeSource
+        result.vertex  += Vertex
+        result.fragment = String.from(capture ? AlphaShaderHeader : "#version 450\n")
+        result.fragment += "#define PASS_TRANSPARENT\n#define ALPHA_BLEND\n#define PRISM_LIGHTS\n#define PRISM_FILTERED_SHADOWS\n"
+        result.fragment += PreludeSource
+        if capture
+        {
+            result.fragment += "#define PASS_ALPHA_CAPTURE\n"
+            result.fragment += AlphaLayerSource
+            result.fragment += #run shaderText(#include("shaders/alphacapture.glsl"))
+        }
+
+        result.fragment += BrdfSource
+        result.fragment += Environment.glslSource()
+        result.fragment += LightGrid.glslSource()
+        result.fragment += ProbesForward
+        result.fragment += ProbesSource
+        result.fragment += #run shaderText(#include("postprocess/shaders/fogtail.glsl"))
+        result.fragment += #run shaderText(#include("shaders/blendedfog.glsl"))
+        result.fragment += Fragment
+        result.swagVertex = String.from(Place)
+        result.swagFragment = String.from(capture ? Capture : Paint)
+        return result
+    }
 }

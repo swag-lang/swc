@@ -44,6 +44,25 @@ internal const TerrainMaxQuads = 128_u32
 
 internal func terrainTileCount(level: u8)->u64 => ((1_u64 << (2 * (cast(u32, level) + 1))) - 1) / 3
 
+internal func terrainQuadrant(cell: WorldCell, level: u8)->u32
+{
+    let shift = level - 1
+    return cast(u32, (cell.x >> shift) & 1) | (cast(u32, (cell.z >> shift) & 1) << 1)
+}
+
+internal func terrainGridQuads(file: *const PrimitiveFile)->u32
+{
+    // The surface is square, with four additional strips of vertices for the skirts.
+    let side = cast(u32, Math.sqrt(cast(f64, file.vertexCount) + 4)) - 2
+    if side < 3 or side > TerrainMaxQuads + 1 or cast(u64, side) * (side + 4) != file.vertexCount
+    {
+        return 0
+    }
+
+    let quads = side - 1
+    return file.indexCount == 6 * cast(u64, quads) * (quads + 4) ? quads : 0
+}
+
 internal func terrainChildOrigin(origin: WorldCell, level: u8, quadrant: u32)->WorldCell
 {
     let half = 1_s32 << (level - 1)
@@ -61,6 +80,7 @@ private struct TerrainCook
     options:   TerrainCookOptions
     sample:    TerrainSampler
     layered:   bool
+    macro:     bool
     rootLevel: u8
     nodes:     Array!{HlodCell}
     errors:    Array!{f32}
@@ -110,8 +130,9 @@ private impl TerrainCook
         let startX     = cast(s64, origin.x) * .options.cellSize
         let startZ     = cast(s64, origin.z) * .options.cellSize
         let period     = cast(s64, .options.texturePeriod)
-        let uvX        = (startX % period + period) % period
-        let uvZ        = (startZ % period + period) % period
+        let phase      = .macro ? period * 256 : period
+        let uvX        = (startX % phase + phase) % phase
+        let uvZ        = (startZ % phase + phase) % phase
 
         var part = Primitive{material: .options.material}
         part.texCoordSets.resize(1)
@@ -401,7 +422,8 @@ impl Scene
             }
         }
 
-        var cook = TerrainCook{options: options, sample: sample, layered: layered, rootLevel: level, spool: {destination: path, limit: 8 * 1024 * 1024}}
+        let macro = layered and .materials[options.material].terrain.macroVariation > 0
+        var cook = TerrainCook{options: options, sample: sample, layered: layered, macro: macro, rootLevel: level, spool: {destination: path, limit: 8 * 1024 * 1024}}
         cook.nodes.reserve(count)
         cook.blocks.reserve(count)
         cook.errors.reserve(count)
@@ -494,4 +516,63 @@ impl TerrainRegion
 
     // Returns the coarsest level, whose width is two to this power in finest cells.
     mtd const rootLevel()->u8 => .level
+
+    // Reads one finest tile as cell-local [[Prism.Scatter.Triangle]] receivers for offline placement.
+    //
+    // The receivers are the cooked ground triangles, with their original heights and diagonal.
+    // Use this on a loading thread before mounting the region. Skirts are excluded. When
+    // `layers` is nonzero, its low four bits select the painted layers that contribute density.
+    // The result owns its geometry. A cell outside the region or a region already consumed by
+    // mounting fails with BadParameterError. File and decode errors propagate.
+    mtd const scatterSurface(cell: WorldCell, layers: u8 = 0)->Array!{Scatter.Triangle} fail
+    {
+        if .region.nodes.isEmpty() or .region.owner or (layers & 0xF0) or
+           (cell.x >> .level) != (.origin.x >> .level) or (cell.z >> .level) != (.origin.z >> .level)
+        {
+            fail Errors.BadParameterError{"scatter surface needs a cell in an unmounted terrain region and a valid layer mask"}
+        }
+
+        var index: u64
+        var level = .level
+        while level
+        {
+            index = .region.nodes[index].children[terrainQuadrant(cell, level)]
+            level -= 1
+        }
+
+        let mesh = .region.nodes[index].placements[0].mesh
+        let file = ref .region.catalog.meshes[mesh].primitives[0].deferred
+        let quads = terrainGridQuads(file)
+        if not quads
+        {
+            fail Errors.InvalidFormatError{"invalid terrain receiver grid"}
+        }
+
+        let primitive = try readHlodSource(file)
+        if layers and primitive.colors.count != primitive.positions.count
+        {
+            fail Errors.InvalidFormatError{"terrain receiver has no painted vertices"}
+        }
+
+        func density(color: Vector4, mask: u8)->f32
+        {
+            let selected = Vector4{mask & 1 ? 1 : 0, mask & 2 ? 1 : 0, mask & 4 ? 1 : 0, mask & 8 ? 1 : 0}
+            let total = color.x + color.y + color.z + color.w
+            return total > 1e-6 ? Math.clamp(color.dot(selected) / total, 0, 1) : selected.x
+        }
+
+        var result: #returntype
+        let count = cast(u64, quads) * quads * 2
+        result.reserve(count)
+        for triangle in count
+        {
+            let a = primitive.indices[triangle * 3]
+            let b = primitive.indices[triangle * 3 + 1]
+            let c = primitive.indices[triangle * 3 + 2]
+            let weight = layers ? (density(primitive.colors[a], layers) + density(primitive.colors[b], layers) + density(primitive.colors[c], layers)) / 3 : 1_f32
+            result.add({primitive.positions[a], primitive.positions[b], primitive.positions[c], weight})
+        }
+
+        return result
+    }
 }

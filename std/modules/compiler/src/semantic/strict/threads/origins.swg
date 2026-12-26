@@ -16,6 +16,24 @@ struct ThreadOrigin
     isGiven:     bool            // A call that only received ways to read gave the value, and a field of it can show what is below them
     lanes:       u32             // Variable of the `Swag.Lanes` that gave it with `take`, when `lane` is not zero
     lane:        u32             // This call plus one, or zero
+    cut:         u32             // Side of a `Swag.splitAt` that it is in plus one, or zero
+}
+
+// Limits the cuts of a cut that are followed.
+private const MaxCuts = 3
+
+// Limits the values between a cut and the task that receives one of its sides.
+private const MaxFreshSteps = 16
+
+// Size of a slice, which is the first side of what `Swag.splitAt` gives.
+private const SliceSize = 16
+
+// Holds the side of a `Swag.splitAt` that a value comes from. The slice that was cut can come from another one.
+private struct CutSide
+{
+    at:      u32      // The call
+    outer:   u32      // Side that the slice is in plus one, or zero
+    isAfter: bool     // The part that starts at the position
 }
 
 // Holds an instruction that writes in a variable of the stack.
@@ -58,6 +76,7 @@ struct ThreadOrigins
         lately:   u32     // Questions about a call of `take`
         depth:    u32     // Calls of `take` that are followed now, which have their own part of `seen` and `opened`
         end:      u32     // Last instruction whose writes the question counts
+        sides:    Array!{CutSide}
         loops:    Array!{LoopRange}     // Apart from each other, in the order of the code, once `hasLoops`
         hasLoops: bool
         tests:    Array!{u32}     // Functions that a configuration calls to test the code
@@ -84,6 +103,7 @@ impl ThreadOrigins
         .question = 0
         .depth    = 0
         .lately   = 0
+        .sides.clear()
         .hasLoops = false
         .opened.clear()
         .opened.resize(code.slots.count)
@@ -640,7 +660,7 @@ private impl ThreadOrigins
                 .followUnknownResult(program, signatures, inst, 1, result)
 
             default:
-                isWritten = .followKept(program, signatures, write.at, place, result) or isWritten
+                isWritten = .followKept(program, signatures, write.at, place, size, result) or isWritten
             }
         }
 
@@ -658,7 +678,7 @@ private impl ThreadOrigins
 
     // Adds what a call puts in a variable of the stack: its result there, or what a clause says that a parameter keeps. Returns
     // whether it is its result.
-    mtd followKept(program: *const Program, signatures: *const StrictSignatures, at: u32, place: ThreadPlace, result: *Array!{ThreadOrigin})->bool
+    mtd followKept(program: *const Program, signatures: *const StrictSignatures, at: u32, place: ThreadPlace, size: u64, result: *Array!{ThreadOrigin})->bool
     {
         var isResult = false
         let inst     = .function!.code.opIndexPtr(at)
@@ -670,7 +690,19 @@ private impl ThreadOrigins
             if (target.root == .Slot ? target.index : .slotAround(.places.argumentOf(inst, 0))) == place.index
             {
                 isResult = true
-                .followResult(program, signatures, at, inst, result)
+                let offset = place.offset - #wrap target.offset
+                if target.root == .Slot and
+                   place.offset >= target.offset and
+                   .depth < MaxCuts and
+                   isSplitAt(program, info) and
+                   (offset >= SliceSize or offset + size <= SliceSize)
+                {
+                    .followSide(program, signatures, at, inst, offset >= SliceSize, result)
+                }
+                else
+                {
+                    .followResult(program, signatures, at, inst, result)
+                }
             }
         }
 
@@ -741,8 +773,57 @@ private impl ThreadOrigins
             return
         }
 
-        // What it gives is apart from what the rest of the question finds, even in the same storage.
         var found: Array!{ThreadOrigin}
+        .followApart(program, signatures, inst, ref found)
+        for ref item in found
+        {
+            // The parts of an outer splitter are not known any more.
+            item.lanes = lanes
+            item.lane  = at + 1
+            add(result, item)
+        }
+    }
+
+    // Adds what one side of a `Swag.splitAt` shows.
+    mtd followSide(program: *const Program, signatures: *const StrictSignatures, at: u32, inst: *const IrInst, isAfter: bool, result: *Array!{ThreadOrigin})
+    {
+        var found: Array!{ThreadOrigin}
+        .followApart(program, signatures, inst, ref found)
+        for ref item in found
+        {
+            // Nothing tells where the second side starts.
+            item.isExact = item.isExact and not isAfter
+            item.cut     = .sideOf(at, item.cut, isAfter)
+            add(result, item)
+        }
+    }
+
+    // Returns the number of a side, or zero when the slice comes from the same call.
+    mtd sideOf(at, outer: u32, isAfter: bool)->u32
+    {
+        var item = outer
+        while item != 0
+        {
+            if .sides[item - 1].at == at
+            {
+                return 0
+            }
+
+            item = .sides[item - 1].outer
+        }
+
+        for ref side, i in .sides where side.at == at and side.outer == outer and side.isAfter == isAfter
+        {
+            return cast(u32, i) + 1
+        }
+
+        .sides.add({at, outer, isAfter})
+        return cast(u32, .sides.count)
+    }
+
+    // Adds what a call shows as a question of its own: it is apart from what the rest of the question finds, even in the same storage.
+    mtd followApart(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, result: *Array!{ThreadOrigin})
+    {
         .depth += 1
         if .seen.count == .depth * .first.count
         {
@@ -754,16 +835,146 @@ private impl ThreadOrigins
         let question = .question
         .lately   += 1
         .question = .lately | LaneQuestions
-        .followShownBy(program, signatures, inst, ref found)
+        .followShownBy(program, signatures, inst, result)
         .question = question
         .depth    -= 1
-        for ref item in found
+    }
+
+    // Returns the only instruction that can write a part of a variable, or `NoValue`. A call that only reads the variable does not count, nor
+    // what `without` does with its address.
+    mtd const lastWriteOf(program: *const Program, place: ThreadPlace, size: u64, without: u32)->u32
+    {
+        let code   = unwrap .function
+        var result = NoValue
+        var item   = place.root == .Slot and not .isOpen(program, place, without) ? .written[place.index] : 0_u32
+        while item != 0
         {
-            // The parts of an outer splitter are not known any more.
-            item.lanes = lanes
-            item.lane  = at + 1
-            add(result, item)
+            let write = .writes.opIndexPtr(item - 1)
+            item = write.next
+            if write.offset >= place.offset + size or write.offset < place.offset and place.offset - write.offset >= write.size
+            {
+                continue
+            }
+
+            // `isOpen` refused every call that can change its argument, so what is left gives its result there.
+            let inst = code.code.opIndexPtr(write.at)
+            if inst.op == .Call and
+               not (returnsInMemory(program, program.functions[program.owners[inst.a]].returnType) and isInSlot(.places.placeOf(code.arguments[inst.b]), place))
+            {
+                continue
+            }
+
+            if result != NoValue or write.isFar
+            {
+                return NoValue
+            }
+
+            result = write.at
         }
+
+        return result
+    }
+
+    // Returns whether a value at `at` comes from the last run of the call `from`.
+    internal mtd const isFresh(program: *const Program, signatures: *const StrictSignatures, at: u32, value: IrValue, from: u32, depth = 0_u32)->bool
+    {
+        let item = .definitionOf(value)
+        if item == NoValue or
+           depth > MaxFreshSteps or
+           .places.placeOf(value).root == .Slot or
+           .reaches(from, at, item)
+        {
+            return false
+        }
+
+        let inst = .function!.code.opIndexPtr(item)
+        switch inst.op
+        {
+        case .Copy:      return .isFresh(program, signatures, item, inst.a, from, depth + 1)
+        case .Add, .Sub: return .isDistance(inst.b) and .isFresh(program, signatures, item, inst.a, from, depth + 1)
+        case .Load:      return .isPlaceFresh(program, signatures, item, .places.placeOf(inst.a).at(inst.imm), 8, from, depth + 1)
+        case .Call:      return .isCallFresh(program, signatures, item, inst, from, depth + 1)
+        default:         return false
+        }
+    }
+
+    // Returns whether a value is a number, and never an address.
+    mtd const isDistance(value: IrValue)->bool
+    {
+        let item = .definitionOf(value)
+        if item == NoValue
+        {
+            return false
+        }
+
+        switch .function!.code[item].op
+        {
+        case .Const, .Mul, .Shl, .ExtendS, .ExtendU: return true
+        default: return false
+        }
+    }
+
+    // Returns whether `size` bytes that a variable has at `at` come from the last run of the call `from`.
+    internal mtd const isPlaceFresh(program: *const Program, signatures: *const StrictSignatures, at: u32, place: ThreadPlace, size: u64, from: u32, depth = 0_u32, without = NoValue)->bool
+    {
+        let write = .lastWriteOf(program, place, size, without)
+        if write == from
+        {
+            return true
+        }
+
+        if write == NoValue or .reaches(from, at, write)
+        {
+            return false
+        }
+
+        let inst = .function!.code.opIndexPtr(write)
+        switch inst.op
+        {
+        case .Store:
+            return .isFresh(program, signatures, write, inst.b, from, depth + 1)
+
+        case .MemCopy:
+            let source = .places.placeOf(inst.b)
+            let target = .places.placeOf(inst.a)
+            return source.root == .Slot and
+                   place.offset >= target.offset and
+                   depth < MaxFreshSteps and
+                   .isPlaceFresh(program, signatures, write, source.at(place.offset - target.offset), size, from, depth + 1)
+
+        case .Call:
+            return .isCallFresh(program, signatures, write, inst, from, depth + 1)
+
+        default:
+            return false
+        }
+    }
+
+    // Returns whether each view that a call receives comes from the last run of the call `from`.
+    mtd const isCallFresh(program: *const Program, signatures: *const StrictSignatures, at: u32, inst: *const IrInst, from, depth: u32)->bool
+    {
+        if at == from
+        {
+            return true
+        }
+
+        let info = ref program.functions[program.owners[inst.a]]
+        for i in info.paramCount
+        {
+            let type  = program.params[info.firstParam + i].type
+            let value = .places.argumentOf(inst, argumentOf(program, info, i))
+            if not signatures.isView(program, type) and not TypeTable.isAggregate(program.types.storageKind(type))
+            {
+                continue
+            }
+
+            if not .isFresh(program, signatures, at, value, from, depth + 1)
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     // Returns whether the elements of the lane that a `take` gives show nothing.
@@ -838,11 +1049,12 @@ private impl ThreadOrigins
         return made != NoValue and not .reaches(made, made, NoValue) and not .isOpen(program, place)
     }
 
-    // Returns whether something that is not followed can change a variable of the stack, because it has its address.
-    mtd const isOpen(program: *const Program, place: ThreadPlace)->bool
+    // Returns whether something that is not followed can change a variable of the stack, because it has its address. The instruction
+    // `without` gives it to code that only reads the variable.
+    mtd const isOpen(program: *const Program, place: ThreadPlace, without = NoValue)->bool
     {
         let code = unwrap .function
-        for ref inst in code.code
+        for ref inst, i in code.code
         {
             switch inst.op
             {
@@ -851,7 +1063,10 @@ private impl ThreadOrigins
                 let first = returnsInMemory(program, info.returnType) ? 1_u32 : 0
                 for j in first until cast(u32, inst.imm) where isInSlot(.places.placeOf(code.arguments[inst.b + j]), place)
                 {
-                    let isOwn = j == first and (isLaneMethod(program, info) or isMethodOf(program, info, "Rects") or isDropOfRects(program, info))
+                    let isOwn = j == first and
+                                (isLaneMethod(program, info) or
+                                 isMethodOf(program, info, "Rects") or
+                                 isDropOfRects(program, info))
                     if not isOwn and not readsArgument(program, inst, j)
                     {
                         return true
@@ -864,7 +1079,7 @@ private impl ThreadOrigins
                     return true
                 }
 
-            case .Store where isInSlot(.places.placeOf(inst.b), place):
+            case .Store where i != without and isInSlot(.places.placeOf(inst.b), place):
                 return true
 
             case .Vector, .AtomicStore, .AtomicAdd, .AtomicAnd,
@@ -889,6 +1104,36 @@ private impl ThreadOrigins
         }
 
         return false
+    }
+
+    // Returns the call of `Swag.splitAt` that puts two origins on its two sides, or `NoValue`. Its runs can have other sides.
+    internal mtd const cutBetween(left, right: *const ThreadOrigin)->u32
+    {
+        var first = left.cut
+        while first != 0
+        {
+            let side   = .sides.opIndexPtr(first - 1)
+            var second = right.cut
+            while second != 0
+            {
+                let other = .sides.opIndexPtr(second - 1)
+                if other.at == side.at
+                {
+                    if other.isAfter != side.isAfter
+                    {
+                        return side.at
+                    }
+
+                    break
+                }
+
+                second = other.outer
+            }
+
+            first = side.outer
+        }
+
+        return NoValue
     }
 
     // Returns whether the code can go from the end of an instruction to another one without the instruction `without`.
@@ -1080,7 +1325,9 @@ func isConstView(program: *const Program, type: TypeId)->bool
 // Returns whether a function belongs to a splitter that has a `take`: `Swag.Lanes`, `Swag.TileRuns` or `Swag.RectRuns`.
 func isLaneMethod(program: *const Program, info: *const FunctionInfo)->bool
 {
-    return isMethodOf(program, info, "Lanes") or isMethodOf(program, info, "TileRuns") or isMethodOf(program, info, "RectRuns")
+    return isMethodOf(program, info, "Lanes") or
+           isMethodOf(program, info, "TileRuns") or
+           isMethodOf(program, info, "RectRuns")
 }
 
 // Returns whether a function ends a `Swag.Rects`, or the table that it owns. No lane can come from there.
@@ -1114,10 +1361,20 @@ private func isLanesOf(program: *const Program, info: *const FunctionInfo)->bool
            moduleOf(program, info.unit) == RuntimeModule
 }
 
+// Returns whether a function is `Swag.splitAt`.
+private func isSplitAt(program: *const Program, info: *const FunctionInfo)->bool
+{
+    return info.symbol != 0 and
+           info.receiver == Native.Invalid and
+           moduleOf(program, info.unit) == RuntimeModule and
+           program.names.get(program.symbols[info.symbol].name) == "splitAt"
+}
+
 private func add(result: *Array!{ThreadOrigin}, origin: ThreadOrigin)
 {
     for ref item in result where item.root == origin.root and
                                  item.lane == origin.lane and
+                                 item.cut == origin.cut and
                                  item.index == origin.index and
                                  item.isThread == origin.isThread and
                                  (item.offset == origin.offset or not item.isExact)

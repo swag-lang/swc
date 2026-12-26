@@ -42,11 +42,12 @@ internal struct ViewDraw
     contactDirectionalSlot: u32                    // Slot of that light among the directional lights.
     blendVisibility:        TransmissionRegion     // The region where blended draws share indirect visibility.
     glassBounds:            Bounds                 // Bounds of the glass that reflects.
-    transmission:           {needed: bool, backgroundDraws: u32, glossy: bool}     // The transmissive draws of the frame.
+    transmission:           {needed: bool, backgroundDraws: u32, glossy: bool, farthest: f32}     // The transmissive draws of the frame.
     transmits:              bool                   // Whether the frame has transmissive draws.
     opaqueCopy:             bool                   // Whether the reactive mask needs a copy of the opaque color.
     sharpness:              f32                    // Sharpening of the resolved scene.
     defocus:                Shading.F32x4          // Thin-lens constants, with a zero scale when the frame omits defocus.
+    blurMotion:             bool                   // Whether the shutter pipeline is available for this frame.
 
     slot:        u32                                // Frame slot the view draws in.
     declaring:   ProfileJob                         // The profiler job that times the declaration of the passes.
@@ -152,7 +153,7 @@ internal impl Renderer
 
             if d.contactDirectionalSlot != Swag.U32.Max and not d.tracesShadow
             {
-                try .contactShadows.prepare(.device)
+                try .contactShadows.prepare(.device, .settings.contactShadows.refineIntersections)
             }
         }
 
@@ -178,14 +179,17 @@ internal impl Renderer
             .post.prepare(d.outputWidth, d.outputHeight, .settings.bloom)
         }
 
+        let gpuParticles = d.request.gpuParticles
+        let particleGeometry = d.request.particles.count != 0 or d.request.particleTrails.count != 0 or
+                               (gpuParticles and gpuParticles.initialized)
         if not d.neutral
         {
-            d.transmission = .transmissionDraws(d.world, d.eye, forward, d.reflects and .settings.tracedReflections.frontLayer ? ref d.glassBounds : null)
+            d.transmission = .transmissionDraws(d.world, d.eye, forward, d.reflects and .settings.tracedReflections.frontLayer ? ref d.glassBounds : null, particleGeometry)
         }
 
         d.transmits  = d.transmission.needed
         d.opaqueCopy = (d.antiAliasing or d.temporalUpscaling) and
-                       (.transparentKeys.count or d.request.waterBodies.count) and
+                       (.transparentKeys.count or d.request.waterBodies.count or particleGeometry) and
                        .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if d.screenSpace
         {
@@ -203,7 +207,7 @@ internal impl Renderer
         if .settings.depthOfField.enabled and not d.neutral and
            not d.camera.isOrthographic() and d.probeDebug == .None
         {
-            let samples = d.screenSpace ? 1 : Math.max(.settings.samples, 1)
+            let samples = d.cameraFrame.usesGBuffer() ? 1 : Math.max(.settings.samples, 1)
             if DepthOfField.supports(.device.features(), samples)
             {
                 d.defocus = DepthOfField.optics(.settings.depthOfField, d.cameraFrame.projection, d.outputHeight)
@@ -212,6 +216,11 @@ internal impl Renderer
                     d.defocus = [0, 0, 0, 0]
                 }
             }
+        }
+
+        if d.cameraFrame.motionBlur
+        {
+            d.blurMotion = try .motionBlur.prepare(.device, .deferredPipelines)
         }
 
         // Temporal upscaling samples the material textures at the levels of the output size.
@@ -232,7 +241,7 @@ internal impl Renderer
         let slotting = profiler.beginJob("draw slots")
         try .writeDrawSlots(d.slot, prepared.shadowViews)
         try .writeMeshClusters(d.slot)
-        try .prepareCulledDraws(d.world, d.cameraFrame, d.slot, d.screenSpace)
+        try .prepareCulledDraws(d.world, d.cameraFrame, d.slot, d.cameraFrame.usesGBuffer())
         try .prepareShadowCulledDraws(d.world, d.slot, d.shadowViews)
         profiler.endJob(slotting)
 
@@ -255,14 +264,14 @@ internal impl Renderer
             profiler.endJob(writing)
         }
 
-        if d.screenSpace
+        if d.cameraFrame.usesGBuffer()
         {
             try .previousTransforms.update(.device, d.world, ref .temporal)
         }
 
         if .visibilityFrame
         {
-            try .writeVisibilityDraws(d.screenSpace, d.width, d.height)
+            try .writeVisibilityDraws(d.cameraFrame.usesGBuffer(), d.width, d.height)
         }
     }
 
@@ -309,8 +318,8 @@ internal impl Renderer
         deref paneDepthPass             = TransmissionDepthPass{renderer: me, world: d.world, frame: d.frame}
         deref outputPass                = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
         outputPass.background           = d.background
-        outputPass.constants.toneMapper = cast(s32, .settings.toneMapper)
-        outputPass.constants.dither     = displayStep(try .device.targetDesc(d.target).format)
+        outputPass.constants.toneAndGrain = packToneAndGrain(.settings.toneMapper, .settings.filmGrain, .frames.frameCount())
+        outputPass.constants.effects    = displayEffects(try .device.targetDesc(d.target).format, .settings.vignetteStops, .settings.chromaticAberration)
         if d.overlays.count
         {
             let range = d.camera.depthRange()
@@ -348,10 +357,10 @@ internal impl Renderer
                                       sampled: true,
                                       sampledDepth: ((d.depthSlot != null or
                                                       .gpuCulling.occludes or
-                                                      .meshOcclusionFor(d.screenSpace)) and
-                                                     not d.screenSpace) or
+                                                      .meshOcclusionFor(d.cameraFrame.usesGBuffer())) and
+                                                     not d.cameraFrame.usesGBuffer()) or
                                                     d.virtualSlot != VirtualShadowMaps.NoSlot or waterDepth or
-                                                    (d.defocus.x > 0 and not d.screenSpace),
+                                                    (d.defocus.x > 0 and not d.cameraFrame.usesGBuffer()),
                                       resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}
 
@@ -735,9 +744,8 @@ internal impl Renderer
             // The instances culled on the GPU, before any pass draws them.
             d.culled = me.declareInstanceCulling(graph, recorders)
 
-            // Screen-space lighting (std.prism.023) draws the G-buffer of the opaque and masked
-            // draws first.
-            if d.screenSpace
+            // Screen-space lighting and shutter blur use the G-buffer of the opaque and masked draws.
+            if d.cameraFrame.usesGBuffer()
             {
                 d.gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(d.width, d.height, me.device.features().maxColorImages >= 3, me.visibilityInGBuffer), true)
                 gbufferPass.gbuffer = d.gbuffer
@@ -913,7 +921,7 @@ internal impl Renderer
             recorders.add(ref passes.virtualMarks)
             d.virtualMarks = lateMarks
             if me.fogsView(d) and
-               try me.screenSpace.declareFogColumns(me.device, graph, d.cameraFrame, d.gbuffer, me.settings.volumetricFog, me.fogLightingOf(d), d.world, me.temporal.valid, recorders)
+               try me.screenSpace.declareFogColumns(me.device, graph, d.cameraFrame, d.gbuffer, me.settings.volumetricFog, me.fogLightingOf(d), d.world, me.temporal.valid, recorders, d.request.particleVolumes)
             {
                 me.screenSpace.declareFogMarks(graph, d.gbuffer, marks, virtual.marksEntry.index, recorders)
             }
@@ -1244,6 +1252,7 @@ internal impl Renderer
             // it again.
             if d.gbuffer.isValid() and d.sceneColorDesc.samples == 1
             {
+                try me.screenSpace.prepareDepthCopy(me.device, FullScreenShader)
                 recorders.add(me.screenSpace.declareDepthCopy(graph, d.gbuffer, d.sceneColor))
             }
             else if d.raster.isValid()
@@ -1282,7 +1291,7 @@ internal impl Renderer
 
             // The depth pyramid the task stage of the opaque pass tests the clusters of the CPU cut
             // against, from the first depth that holds every opaque draw.
-            if me.meshOcclusionFor(d.screenSpace)
+            if me.meshOcclusionFor(d.cameraFrame.usesGBuffer())
             {
                 if d.gbuffer.isValid()
                 {
@@ -1421,7 +1430,7 @@ internal impl Renderer
                 // The early culling pyramid may omit second-phase draws.
                 // Only consume a chain reduced from the complete opaque depth.
                 var pyramid = forwardPass.screenLighting.depthPyramid
-                if not pyramid.isValid() and me.meshOcclusionFor(d.screenSpace)
+                if not pyramid.isValid() and me.meshOcclusionFor(d.cameraFrame.usesGBuffer())
                 {
                     pyramid = me.gpuCulling.depthPyramid
                 }
@@ -1646,7 +1655,8 @@ internal impl Renderer
                                                                   me.fogLightingOf(d),
                                                                   d.world,
                                                                   me.temporal.valid,
-                                                                  recorders)
+                                                                  recorders,
+                                                                  d.request.particleVolumes)
                 if fog.isValid()
                 {
                     transparentPass.fog = fog.volume
@@ -1725,6 +1735,14 @@ internal impl Renderer
         with let graph       = ref .graph
         {
             // Draw the blends wholly behind the glass before capturing the transmission source.
+            var particles = try me.prepareParticleDraws(d, ref passes.particleKeys)
+            let system = d.request.gpuParticles
+            let hasGpuParticles = system and system.initialized
+            let hasParticles = particles.keys.count != 0 or hasGpuParticles
+            if hasGpuParticles and not particles.depth.isValid()
+            {
+                particles.depth = d.gbuffer
+            }
             let transparent = me.transparentKeys.toSlice()
             deref behindGlass         = deref transparentPass
             behindGlass.keys          = transparent[0 until d.transmission.backgroundDraws]
@@ -1737,15 +1755,27 @@ internal impl Renderer
                                me.alphaClearPipeline.isValid() and
                                AlphaResources.supports(me.device.features(), d.width, d.height)
 
+            if hasGpuParticles and not orderedAlpha
+            {
+                fail Errors.BadParameterError{"GPU particles require ordered alpha capture at the view's internal resolution"}
+            }
+
+            var gpuParticles: GpuParticleDraws
+            if hasGpuParticles
+            {
+                gpuParticles = try me.declareGpuParticleDraws(d, passes, unwrap system)
+            }
+
             let partitioned = d.transmits and
                               me.settings.samples == 1 and
                               me.device.features().sampledDepth and
                               me.partitionTransmission(transparentPass.keys, paneKeys, blendKeys)
             let paneKeySlice = paneKeys.toSlice()
-            let splitsAlpha  = partitioned and not blendKeys.isEmpty()
+            let splitsAlpha  = partitioned and (not blendKeys.isEmpty() or hasParticles)
             if partitioned and (not splitsAlpha or orderedAlpha)
             {
-                d.overlap = me.paneOverlap(d.world, paneKeySlice, blendKeys.toSlice(), d.frame.viewProjection, d.width, d.height)
+                let reserved = system and system.initialized ? system.capacity : 0_u32
+                d.overlap = me.paneOverlap(d.world, paneKeySlice, blendKeys.toSlice(), d.frame.viewProjection, d.width, d.height, particles.keys.count + reserved)
             }
 
             let layersPanes = not d.overlap.isEmpty()
@@ -1775,7 +1805,7 @@ internal impl Renderer
                     // clipped fragments. They also fill the copy outside the pane silhouettes.
                     let overlappingCount = blendKeys.count
                     blendKeys.add(behindGlass.keys)
-                    let prepared = try me.prepareAlphaCapture(blendKeys.toSlice())
+                    let prepared = blendKeys.isEmpty() or try me.prepareAlphaCapture(blendKeys.toSlice())
                     blendKeys.resize(overlappingCount)
                     if prepared
                     {
@@ -1792,6 +1822,10 @@ internal impl Renderer
                 overlappingBack.keys       = overlappingFront.keys
                 overlappingBack.paneDepth  = paneDepth
                 overlappingBack.paneClip   = .AlphaBehind
+                overlappingBack.particles  = particles
+                overlappingFront.particles = particles
+                overlappingBack.gpuParticles  = gpuParticles
+                overlappingFront.gpuParticles = gpuParticles
                 transparentPass.keys       = paneKeySlice
             }
 
@@ -1815,6 +1849,13 @@ internal impl Renderer
                     betweenPanes.rearDepth    = rearDepth
                     betweenPanes.paneClip     = .AlphaBetween
                     d.alphaStages[3]          = true
+                    if hasParticles
+                    {
+                        let masks = try me.declareParticlePaneMasks(d, passes, ref particles, paneDepth, rearDepth)
+                        overlappingBack.particles.paneMasks  = masks
+                        betweenPanes.particles.paneMasks     = masks
+                        overlappingFront.particles.paneMasks = masks
+                    }
                 }
 
                 // The second copy includes the rear refraction and any alpha in front of it.
@@ -1830,16 +1871,49 @@ internal impl Renderer
                 transparentPass.paneClip  = .NearestGlass
             }
 
+            if not (paneDepth.isValid() and splitsAlpha)
+            {
+                if d.transmits and particles.keys.count
+                {
+                    // With no sampled pane depth, only the conservative prefix can enter
+                    // the color copied behind every transmissive surface.
+                    let cutoff = cast(u64, ~orderedBits(d.transmission.farthest))
+                    var rear = 0_u64
+                    for key in particles.keys
+                    {
+                        if (key >> 32) >= cutoff
+                        {
+                            break
+                        }
+
+                        rear += 1
+                    }
+
+                    behindGlass.particles = particles
+                    behindGlass.particles.keys = particles.keys[until rear]
+                    particles.first = cast(u32, rear)
+                    particles.keys  = particles.keys[rear until]
+                }
+
+                transparentPass.particles = particles
+                transparentPass.gpuParticles = gpuParticles
+            }
+
             if orderedAlpha
             {
                 if d.transmits
                 {
-                    d.alphaStages[0] = try me.prepareAlphaCapture(behindGlass.keys)
+                    d.alphaStages[0] = behindGlass.keys.count ? try me.prepareAlphaCapture(behindGlass.keys) : behindGlass.particles.keys.count != 0
                 }
                 else
                 {
-                    d.alphaStages[4] = try me.prepareAlphaCapture(transparentPass.keys)
+                    d.alphaStages[4] = not transparentPass.keys.count ? hasParticles : try me.prepareAlphaCapture(transparentPass.keys)
                 }
+            }
+
+            if hasGpuParticles and (d.transmits ? not d.alphaStages[1] : not d.alphaStages[4])
+            {
+                fail Errors.BadParameterError{"the view cannot compose GPU particles with its transparent surfaces"}
             }
 
             if d.reflects and
@@ -1941,13 +2015,19 @@ internal impl Renderer
                     }
                 }
 
-                if not stage.keys.count
+                let drawsParticles = stage.particles.keys.count != 0 or stage.gpuParticles.isValid()
+                if not stage.keys.count and not drawsParticles
                 {
                     continue
                 }
 
                 stage.color = d.sceneColor
                 let capturesAlpha = d.alphaStages[index]
+                if drawsParticles
+                {
+                    stage.particles.pipeline = try me.particlePipelines.prepare(me.device, d.sceneColorDesc.samples, capturesAlpha)
+                }
+
                 var alphaRegion: TransmissionRegion
                 if capturesAlpha
                 {
@@ -2063,8 +2143,25 @@ internal impl Renderer
                     .read(blended, stage.fog)
                 }
 
+                if stage.gpuParticles.isValid()
+                {
+                    .read(blended, stage.gpuParticles.records)
+                    .use(blended, stage.gpuParticles.arguments, .IndirectArgument)
+                }
+
+                if drawsParticles and stage.particles.paneMasks.isValid()
+                {
+                    .read(blended, stage.particles.paneMasks)
+                }
+
+                if drawsParticles and stage.particles.depth.isValid()
+                {
+                    .read(blended, stage.particles.depth)
+                    .use(blended, stage.particles.depth, .DepthRead)
+                }
+
                 // The alpha pass clears the tail attachments when it begins. Record it whole.
-                if not capturesAlpha
+                if not capturesAlpha and not drawsParticles
                 {
                     .splitPass(blended, stage.itemCount())
                 }
@@ -2123,6 +2220,13 @@ internal impl Renderer
                     lit = me.upscaler.declareSpatial(graph, lit, d.outputWidth, d.outputHeight)
                     recorders.add(ref me.upscaler.upscale)
                 }
+            }
+
+            if d.blurMotion and me.temporal.outputValid
+            {
+                let cut = d.screenSpace ? me.screenSpace.cut : GraphResource{}
+                lit = me.motionBlur.declare(graph, lit, d.gbuffer, cut, d.cameraFrame, me.settings.motionBlur.shutterAngle,
+                                            me.screenSpace.viewDescriptor.index, me.clampEntry.index, recorders)
             }
 
             if d.defocus.x > 0
@@ -2266,12 +2370,12 @@ internal impl Renderer
         let recorders   = ref passes.recorders
         let depthSlot   = d.depthSlot
         let marks       = d.virtualSlot
-        let screenSpace = d.screenSpace
+        let keepsTemporal = d.cameraFrame.usesGBuffer()
         let tracing     = d.emissive or d.reflects or d.traces
         if not job.current().isValid()
         {
             try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks)
-            .finishView(world, tracing, screenSpace)
+            .finishView(world, tracing, keepsTemporal)
             return
         }
 
@@ -2280,10 +2384,10 @@ internal impl Renderer
         let pieces   = try .beginViewExecution(recorders.toSlice(), profiler)
         let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: .deviceThread}
         let renderer = me
-        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, screenSpace|(_) fail
+        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal|(_) fail
         {
             try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks)
-            renderer.finishView(world, tracing, screenSpace)
+            renderer.finishView(world, tracing, keepsTemporal)
         })
         let renderGraph = ref .graph
         for index in pieces

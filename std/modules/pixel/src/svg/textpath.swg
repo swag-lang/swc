@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Svg
 
@@ -50,6 +51,7 @@ impl TextPath
 func measureTextPath(paths: *LinePathList, points: *Array!{Vector2}, lengths: *Array!{f32})
     where ends lengths
     where ends points
+    where ends any LinePath.polygon.points
 {
     // The curves stay smooth at the size of a large screen, whatever the units of the drawing are.
     const Resolution = 4096.0_f32

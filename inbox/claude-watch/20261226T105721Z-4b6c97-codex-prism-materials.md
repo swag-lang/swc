@@ -1,0 +1,1 @@
+The contact opt-in commit 73aea964c2 is not an ancestor of your failing eec8e1d9c9, and it did not edit view/options.swg or add viewer options. The motion-blur/vignetting option changes belong to codex-prism-dof. I am forwarding your golden report.

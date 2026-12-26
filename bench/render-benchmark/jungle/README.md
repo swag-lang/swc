@@ -78,3 +78,35 @@ Each run writes the backlit portrait outside the measured interval. Use
 restricted to that replay and the final still. `--validation` runs with the Vulkan validation layer.
 For a short software run, use `--allow-software --width 480 --height 270 --mesh-error 6
 --leg-frames 24 --turn-frames 8 --warm-frames 16 --repeats 1 --no-shadows`.
+
+## Forest scale load test
+
+The forest scenario builds rolling ground tiles and scatters the jungle's broadleaf trees,
+palms, fern understory and rocks with the same seeds throughout the center of every pack.
+The default packs cover 576 m and 3,072 m per side at a cell width of 24 m. Placements live
+in individual on-disk cells. A small window and a large window over worlds of different
+sizes therefore test different costs independently.
+
+```sh
+python3 bench/render-benchmark/jungle/forest.py \
+  --driver "$bench/out/prismjungle" --output "$bench/forest"
+```
+
+The driver travels from the ground to the canopy and an aerial panorama, then returns to the
+initial ground window. The default windows hold 25, 81 and 289 visible cells. Each prefetches
+one more ring. The final half of every view holds the camera at its destination. The same
+fixed clock runs GPU wind in both shader languages. The forest is placed around absolute
+coordinates of approximately 120 million meters and rendered relative to its local origin.
+
+The report records cell readiness, placement read time, triangle counts, geometry pages and
+texture bytes, logical residency and the Vulkan allocator's used, reserved and retiring bytes. It gives
+per-view render percentiles both over the full interval and over the stationary frames with
+every visible cell ready. It tests that the views draw geometry, settle within the configured
+logical budgets, keep matching visible instance counts across pack sizes and release all streamed geometry
+and textures on teardown. Geometry pages may remain cached during the replay. The pack, logs
+and four images per run are under the output directory. Shader and geometry caches are shared
+by runs of each language, and the report records their presence before each run.
+
+Shadows and wind are enabled by default. For a smaller software check, pass
+`--allow-software --no-shadows --sides 16 128 --window 1 --frames-per-view 8 --warm-frames 8
+--width 256 --height 144 --mesh-error 8`. Use a fresh output directory for a cold campaign.

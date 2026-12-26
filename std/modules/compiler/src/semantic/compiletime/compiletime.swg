@@ -9,6 +9,9 @@ private const StepLimit = 700_000_000_s64
 // Instructions that it runs before the optimizer works on its code.
 private const ShortSteps = 400_000_s64
 
+// Functions that only the data refers to which an evaluation can ask for one by one, before it has all of them.
+private const MaxAsked = 16_u64
+
 // Bytes for the variables of an evaluation that needs more than the usual.
 private const LongStack = 64_u64 * 1024 * 1024
 
@@ -33,12 +36,23 @@ private struct Image
     dataSize: u64                      // Bytes of the module data that belong to the program
     isPlain:  bool                     // The result holds no address of a function
     hasHosts: bool                     // The functions use those of the host
-    isWhole:  bool                     // It also holds the functions that only the data refers to
-    isPart:   bool                     // It would hold more of them if it was whole
+    isPart:   bool                     // It can lack functions that only the data refers to
     isAbsent: bool                     // The code can have read the address of one that it does not hold
     stopped:  Array!{bool}             // Tells the functions only the data refers to, which need one that is being written
     starts:   Array!{u32}              // Functions of the program that the code runs first, to start the modules
     unset:    u32 = NoValue            // First of the hosts that stand for the variables without a value, after those of the program
+}
+
+// Tells which functions an evaluation has besides those that its code names.
+//
+// The data of a program with interfaces leads to most of its functions, and an evaluation calls few of them. It starts without
+// any, and each one that it calls is added for the next try.
+private struct ImageExtent
+{
+    asked:   Array!{u32}       // Functions that only the data refers to, by their index in the module
+    isWhole: bool              // It has all of them
+    isShort: bool              // The last try did not end well, perhaps because one was missing
+    missing: u32 = NoValue     // The one that it called, when this is why
 }
 
 // Keeps the functions that long evaluations optimized, for the next ones.
@@ -485,27 +499,43 @@ func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     var code = #move body.builder.target
     body.builder.start("", .Void)
 
-    // Few evaluations call a function that only the data refers to, and that can be the whole program.
-    var needsWhole = false
-    let quick      = runImage(body, value, node, ref code, ref place, false, ref needsWhole)
-    return needsWhole ? runImage(body, value, node, ref code, ref place, true, ref needsWhole) : quick
+    var extent: ImageExtent
+    while true
+    {
+        let result = runImage(body, value, node, ref code, ref place, ref extent)
+        if not extent.isShort
+        {
+            return result
+        }
+
+        if extent.missing == NoValue or
+           extent.asked.count == MaxAsked or
+           extent.asked.contains(extent.missing)
+        {
+            extent.isWhole = true
+        }
+        else
+        {
+            extent.asked.add(extent.missing)
+        }
+    }
 }
 
 // Runs `code`, which writes `value` at the offset `place` after the module data, and returns the result.
 // The place moves when the module data grows.
 //
-// Unless `isWhole` is set, the functions that only the data refers to can be missing. `needsWhole` then tells
-// that the evaluation did not end well, perhaps for that reason.
-private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFunction, place: *u64, isWhole: bool, needsWhole: *bool)->Operand
+// Unless `extent` asks for the whole image, the functions that only the data refers to can be missing. It then receives
+// whether the evaluation did not end well, perhaps for that reason.
+private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFunction, place: *u64, extent: *ImageExtent)->Operand
 {
     let program = body.program
     let record  = deref body.typeOf(value.type)
     var started: IrFunction
     var image   = Image{code: code}
-    image.isWhole    = isWhole
-    deref needsWhole = false
-    image.dataSize   = program.module.data.count
-    image.place      = deref place
+    extent.isShort = false
+    extent.missing = NoValue
+    image.dataSize = program.module.data.count
+    image.place    = deref place
     image.sources.add(NoValue)
     image.versions.add(0)
     let kind = program.types.storageKind(value.type)
@@ -515,7 +545,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
                     kind == .String or
                     kind == .Enum or
                     isInfoPointer(program, value.type)
-    if not gather(body, ref image, node)
+    if not gather(body, ref image, extent, node)
     {
         return Operand.error()
     }
@@ -548,10 +578,10 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         {
             started = #copy deref code
             callStarts(program, ref started, starts.toSlice(), endOfResult(image.place, record.size))
-            image = Image{code: ref started, isWhole: isWhole, place: image.place, dataSize: image.dataSize, isPlain: image.isPlain, starts: #move starts}
+            image = Image{code: ref started, place: image.place, dataSize: image.dataSize, isPlain: image.isPlain, starts: #move starts}
             image.sources.add(NoValue)
             image.versions.add(0)
-            if not gather(body, ref image, node)
+            if not gather(body, ref image, extent, node)
             {
                 return Operand.error()
             }
@@ -597,7 +627,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     {
         if image.isPart
         {
-            deref needsWhole = true
+            extent.isShort = true
             return Operand.error()
         }
 
@@ -688,7 +718,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
 
         if image.isPart
         {
-            deref needsWhole = true
+            extent.isShort = true
             return Operand.error()
         }
 
@@ -698,7 +728,17 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
 
     if not result.isFinished() and image.isPart and image.isAbsent
     {
-        deref needsWhole = true
+        // A long evaluation does not start again for each function.
+        let absent = interpreter.refused - #wrap AbsentFunction
+        if result.status == .BadCall and
+           used <= ShortSteps and
+           absent % AbsentTokenSize == 0 and
+           absent / AbsentTokenSize < program.module.functions.count
+        {
+            extent.missing = cast(u32, absent / AbsentTokenSize)
+        }
+
+        extent.isShort = true
         return Operand.error()
     }
 
@@ -730,7 +770,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         let marker = deref cast(*const u32, interpreter.dataAddress(endOfResult(moved, record.size)))
         if leaveStart(program, image.starts[marker])
         {
-            return runImage(body, value, node, code, place, isWhole, needsWhole)
+            return runImage(body, value, node, code, place, extent)
         }
     }
 
@@ -762,7 +802,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     {
         if reader.refusal == .Absent
         {
-            deref needsWhole = true
+            extent.isShort = true
             return Operand.error()
         }
 
@@ -1376,7 +1416,7 @@ private func guardUnset(program: *Program, image: *Image, module: u32)
 }
 
 // Adds to an image the functions that those it has can call. Returns false after an error.
-private func gather(body: *Body, image: *Image, node: NodeId)->bool
+private func gather(body: *Body, image: *Image, extent: *const ImageExtent, node: NodeId)->bool
 {
     let program = body.program
     var i       = 0_u64
@@ -1447,15 +1487,30 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
 
         if i == image.sources.count and not isPlain
         {
-            if not image.isWhole and not hasLateFunction(program, image)
-            {
-                image.isPart = true
-                break
-            }
-
+            // What looks for a type must know those of every function that is here.
             if not updateLate(body, image, node)
             {
                 return false
+            }
+
+            if not extent.isWhole
+            {
+                needed = Math.min(needed, i)
+                for target in extent.asked
+                {
+                    if isIncludable(program, target) and include(body, image, target, node) == NoValue
+                    {
+                        return false
+                    }
+                }
+
+                if image.sources.count != i
+                {
+                    continue
+                }
+
+                image.isPart = true
+                break
             }
 
             // The data that it reaches can hold the address of a function. Writing one can add to this data.
@@ -1482,17 +1537,6 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
 
     stopCallers(program, image)
     return true
-}
-
-// Returns whether an image holds a function that looks for a type in others.
-private func hasLateFunction(program: *Program, image: *const Image)->bool
-{
-    for source in image.sources where source != NoValue and looksForTypes(program, program.owners[source])
-    {
-        return true
-    }
-
-    return false
 }
 
 // Returns whether the data at an address is the table of an interface with a method that is being written.

@@ -40,33 +40,30 @@ private const InsertionRun = 16_u64
 private func insertionSort!{T, Order: SortOrder, Guarded: bool}(values: [..] T, first: u64, compare: func||(T, T)->s32)
     where drops T
 {
-    var buffer = values.buffer
-    let count  = values.count
-
     // Each value is lifted out once and the larger ones shift up into its hole. Relocation moves
     // the bits of a value with a lifecycle without copying or dropping it.
-    for var i = first; i < count; i += 1
+    for var i = first; i < values.count; i += 1
     {
-        var value = #relocate buffer[i]
+        var value = #relocate values[i]
         var j     = i
         #static if Guarded
         {
-            while j > 0 and precedes!{T, Order}(value, buffer[j - 1], compare)
+            while j > 0 and precedes!{T, Order}(value, values[j - 1], compare)
             {
-                buffer[j] = #relocate buffer[j - 1]
+                values[j] = #relocate values[j - 1]
                 j         -= 1
             }
         }
         else
         {
-            while precedes!{T, Order}(value, buffer[j - 1], compare)
+            while precedes!{T, Order}(value, values[j - 1], compare)
             {
-                buffer[j] = #relocate buffer[j - 1]
+                values[j] = #relocate values[j - 1]
                 j         -= 1
             }
         }
 
-        buffer[j] = #relocate value
+        values[j] = #relocate value
     }
 }
 
@@ -116,7 +113,6 @@ private func quickSort!{T, Order: SortOrder}(values: [..] T, depth: u64, compare
 {
     var begin     = 0_s64
     var end       = cast(s64, values.count) - 1
-    var buffer    = values.buffer
     var remaining = depth
 
     for
@@ -130,7 +126,7 @@ private func quickSort!{T, Order: SortOrder}(values: [..] T, depth: u64, compare
         // Limit partition work along each path, including the larger side visited by this loop.
         if remaining == 0
         {
-            heapSort!{T, Order}(Swag.makeSlice(buffer + begin, cast(u64, end - begin + 1)), compare)
+            heapSort!{T, Order}(values[begin to end], compare)
             return
         }
 
@@ -139,23 +135,23 @@ private func quickSort!{T, Order: SortOrder}(values: [..] T, depth: u64, compare
         // Keep the sampled extremes at the ends. Moving the median next to the upper
         // extreme keeps the lower extreme at the start of the left partition.
         let mid = begin + (end - begin) / 2
-        if precedes!{T, Order}(buffer[mid], buffer[begin], compare)
+        if precedes!{T, Order}(values[mid], values[begin], compare)
         {
-            swap(ref buffer[mid], ref buffer[begin])
+            swap(ref values[mid], ref values[begin])
         }
 
-        if precedes!{T, Order}(buffer[end], buffer[begin], compare)
+        if precedes!{T, Order}(values[end], values[begin], compare)
         {
-            swap(ref buffer[end], ref buffer[begin])
+            swap(ref values[end], ref values[begin])
         }
 
-        if precedes!{T, Order}(buffer[end], buffer[mid], compare)
+        if precedes!{T, Order}(values[end], values[mid], compare)
         {
-            swap(ref buffer[end], ref buffer[mid])
+            swap(ref values[end], ref values[mid])
         }
 
         let pivot = end - 1
-        swap(ref buffer[mid], ref buffer[pivot])
+        swap(ref values[mid], ref values[pivot])
 
         // The pivot stops the upward scan, and the lower extreme stops the downward scan.
         // Both scans also stop on equal values so duplicates split across the two partitions.
@@ -164,13 +160,13 @@ private func quickSort!{T, Order: SortOrder}(values: [..] T, depth: u64, compare
         for
         {
             low += 1
-            while precedes!{T, Order}(buffer[low], buffer[pivot], compare)
+            while precedes!{T, Order}(values[low], values[pivot], compare)
             {
                 low += 1
             }
 
             high -= 1
-            while precedes!{T, Order}(buffer[pivot], buffer[high], compare)
+            while precedes!{T, Order}(values[pivot], values[high], compare)
             {
                 high -= 1
             }
@@ -180,12 +176,12 @@ private func quickSort!{T, Order: SortOrder}(values: [..] T, depth: u64, compare
                 break
             }
 
-            swap(ref buffer[low], ref buffer[high])
+            swap(ref values[low], ref values[high])
         }
 
         if low != pivot
         {
-            swap(ref buffer[pivot], ref buffer[low])
+            swap(ref values[pivot], ref values[low])
         }
 
         // Recursing only into the smaller partition bounds the stack even if every pivot is poor.
@@ -193,12 +189,12 @@ private func quickSort!{T, Order: SortOrder}(values: [..] T, depth: u64, compare
         let rightCount = end - low
         if leftCount <= rightCount
         {
-            quickSort!{T, Order}(Swag.makeSlice(buffer + begin, cast(u64, leftCount)), remaining, compare)
+            quickSort!{T, Order}(values[begin until low], remaining, compare)
             begin = low + 1
         }
         else
         {
-            quickSort!{T, Order}(Swag.makeSlice(buffer + low + 1, cast(u64, rightCount)), remaining, compare)
+            quickSort!{T, Order}(values[low + 1 to end], remaining, compare)
             end = low - 1
         }
     }
@@ -218,7 +214,7 @@ private func sortIn!{T, Order: SortOrder}(values: [..] T, compare: func||(T, T)-
 
     let depth = 2 * (63 - Math.leadingZeros(values.count))
     quickSort!{T, Order}(values, depth, compare)
-    insertionSort!{T, Order, true}(Swag.makeSlice(values.buffer, InsertionRun), 1, compare)
+    insertionSort!{T, Order, true}(values[until InsertionRun], 1, compare)
     insertionSort!{T, Order, false}(values, InsertionRun, compare)
 }
 

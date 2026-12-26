@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global public
 #global namespace Math
 
@@ -100,7 +101,7 @@ func nativeToLittleEndian!{T}(x: T)->T
 }
 
 // Reads the big-endian integer of type `T` stored at `source`, which needs no alignment.
-#[ConstExpr, Inline]
+#[ConstExpr, Inline, Trusted("The caller has the bytes of the value at this address, which is what the parameter asks")]
 func readBigEndian!{T}(source: [*] const u8)->T => bigEndianToNative(cast([*] const T, source)[0])
 
 // Reads the big-endian integer of type `T` at byte `offset` of `bytes`, which must hold all of it.
@@ -109,7 +110,7 @@ func readBigEndian!{T}(bytes: [..] const u8, offset: u64)->T
     => readBigEndian!{T}(bytes[offset until offset + #sizeof(T)].buffer)
 
 // Reads the little-endian integer of type `T` stored at `source`, which needs no alignment.
-#[ConstExpr, Inline]
+#[ConstExpr, Inline, Trusted("The caller has the bytes of the value at this address, which is what the parameter asks")]
 func readLittleEndian!{T}(source: [*] const u8)->T
     where never writes => littleEndianToNative(cast([*] const T, source)[0])
 
@@ -126,7 +127,7 @@ func writeBigEndian!{T}(bytes: [..] u8, offset: u64, value: T)
 }
 
 // Stores `value` at `target` as a big-endian integer. `target` needs no alignment.
-#[ConstExpr, Inline]
+#[ConstExpr, Inline, Trusted("The caller has the bytes of the value at this address, which is what the parameter asks")]
 func writeBigEndian!{T}(target: [*] u8, value: T)
 {
     cast([*] T, target)[0] = nativeToBigEndian(value)
@@ -140,7 +141,7 @@ func writeLittleEndian!{T}(bytes: [..] u8, offset: u64, value: T)
 }
 
 // Stores `value` at `target` as a little-endian integer. `target` needs no alignment.
-#[ConstExpr, Inline]
+#[ConstExpr, Inline, Trusted("The caller has the bytes of the value at this address, which is what the parameter asks")]
 func writeLittleEndian!{T}(target: [*] u8, value: T)
 {
     cast([*] T, target)[0] = nativeToLittleEndian(value)

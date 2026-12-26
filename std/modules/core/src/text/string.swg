@@ -41,6 +41,7 @@ struct String
 {
     public
     {
+        #[Swag.Owns]
         buffer:    maybe [*] u8             // Storage of the string, inline for a small one.
         length:    u64                      // Number of valid bytes in 'buffer'.
         capacity:  u64                      // Number of bytes 'buffer' can hold, including the zero terminator.
@@ -64,10 +65,10 @@ impl String
     mtd const opCast()->maybe cstring => .buffer
 
     #[Implicit, Inline]
-    mtd const opCast()->string => Swag.makeString(.buffer, .length)
+    mtd const opCast()->string => .toString()
 
     #[Implicit, Inline]
-    mtd const opCast()->[..] const u8 => Swag.makeSlice(.buffer, .length)
+    mtd const opCast()->[..] const u8 => .toSlice()
 
     // Returns the byte storage as a pointer the caller walks itself.
     //
@@ -88,9 +89,53 @@ impl String
         me.allocator = allocator
     }
 
+    // Makes a string that takes over a block of `capacity` bytes of `allocator`, whose `length` first ones are the text.
+    internal func fromStorage(allocator: maybe IAllocator, buffer: [*] u8, length, capacity: u64)->String
+        where result from allocator
+        where ends buffer
+    {
+        var result: #returntype
+        result.allocator = allocator
+        result.length    = length
+        result.capacity  = capacity
+        #[Swag.Trusted("The caller gives the whole block, and keeps nothing of it")]
+        {
+            result.buffer = buffer
+        }
+
+        // The capacity tells an inline storage from a block, and the text needs a byte for its terminator.
+        result.grow(Math.max(length + 1, StringSmallSize + 1))
+        result.slots()[length] = 0
+        return result
+    }
+
     // Returns the address of the storage inside the string.
     #[Inline]
-    private mtd inlineStorage()->[*] u8 => ref .padding[0]
+    private mtd inlineStorage()->[*] u8
+        where result from .padding
+        where never writes => ref .padding[0]
+
+    // Points the header at the storage inside the string.
+    #[Inline]
+    private mtd showInlineStorage()
+    {
+        #[Swag.Trusted("The string never keeps the address of another one: 'opPostMove' and 'opPostCopy' take the one of its own bytes")]
+        {
+            .buffer = .inlineStorage()
+        }
+    }
+
+    // Returns all the bytes of the storage: the text, its terminator, and the ones that are free.
+    #[Inline]
+    private mtd slots()->[..] u8
+        where result from .buffer
+        where never writes
+    {
+        #[Swag.Trusted("The storage always has 'capacity' bytes: a function that sets one of the two sets both")]
+        {
+            return Swag.makeSlice(.buffer, .capacity)
+        }
+    }
 
     // Tests the source start against used bytes, excluding the terminator and spare capacity.
     #[Inline]
@@ -109,12 +154,7 @@ impl String
     {
         if value.buffer == null
         {
-            .length = 0
-            if .buffer
-            {
-                .buffer[0] = 0
-            }
-
+            .clear()
             return
         }
 
@@ -130,19 +170,19 @@ impl String
             }
         }
 
-        let newCapacity = value.count + 1
-        .grow(newCapacity)
-        .length = newCapacity - 1
-        let buffer = unwrap .buffer
-        Memory.copy(buffer, value!.buffer, .length)
-        buffer[.length] = 0
+        let text = unwrap value
+        .grow(text.count + 1)
+        .length = text.count
+        let bytes = .slots()
+        Slice.copy(bytes[until text.count], text)
+        bytes[text.count] = 0
     }
 
     // Returns a view of the bytes from `lower` to `upper`, both included.
     mtd const opSlice(lower, upper: u64)->string
     {
         Swag.assert(lower <= upper and lower < .length and upper < .length)
-        return Swag.makeString(.buffer + lower, (upper + 1) - lower)
+        return .toString()[lower to upper]
     }
 
     // Compares two owned strings by their text, including inside composite values.
@@ -170,11 +210,11 @@ impl String
         where op == .AddAssign or op == .SubAssign
     {
         Debug.safetyBoundCheck(index < .length, "index out of range")
-        let buffer = unwrap .buffer
+        let bytes = .toSlice()
         #static switch op
         {
-        case .AddAssign: buffer[index] += #wrap value
-        case .SubAssign: buffer[index] -= #wrap value
+        case .AddAssign: bytes[index] += #wrap value
+        case .SubAssign: bytes[index] -= #wrap value
         }
     }
 
@@ -182,7 +222,7 @@ impl String
     mtd opIndexSet(index: u64, value: u8)
     {
         Debug.safetyBoundCheck(index < .length, "index out of range")
-        .buffer![index] = value
+        .toSlice()[index] = value
     }
 
     // Appends `value` with `+=`: a string, a rune or a byte, or a slice of them appended in order.
@@ -239,7 +279,7 @@ impl String
     {
         if .buffer and .capacity <= StringSmallSize
         {
-            .buffer = .inlineStorage()
+            .showInlineStorage()
         }
     }
 
@@ -254,20 +294,34 @@ impl String
 
         if .capacity <= StringSmallSize
         {
-            .buffer = .inlineStorage()
+            .showInlineStorage()
         }
         else
         {
-            let oldBuffer = .buffer
-            .buffer   = null
-            .capacity = 0
-            .reserve(.length + 1)
-            Memory.copy(unwrap .buffer, oldBuffer, .length + 1)
+            .copyStorage()
         }
+    }
+
+    // Replaces the storage, which belongs to the string that was copied, by a new one with the same bytes.
+    #[Swag.NoInline]
+    private mtd copyStorage()
+        where ends .buffer
+    {
+        let copied = .toString()
+        .buffer   = null
+        .capacity = 0
+        #[Swag.Trusted("The bytes belong to the string that was copied, and this one has no storage yet that 'reserve' could end")]
+        {
+            .reserve(copied.count + 1)
+            Slice.copy(.slots()[until copied.count], copied)
+        }
+
+        .slots()[.length] = 0
     }
 
     // Releases the allocated storage, if any.
     mtd opDrop()
+        where ends .buffer
         where never writes
     {
         if not .buffer
@@ -286,7 +340,7 @@ impl String
     mtd const opIndex(index: u64)->u8
     {
         Debug.safetyBoundCheck(index < .length, "index out of range")
-        return .buffer![index]
+        return .toSlice()[index]
     }
 
     // Returns a mutable borrowed view of the UTF-8 bytes.
@@ -311,21 +365,16 @@ impl String
     #[Macro]
     mtd opVisit!{ptr: bool}(stmt: #code(var item, var index: u64))
     {
-        if not .length
-        {
-            return
-        }
-
-        let buffer = unwrap .buffer
-        for index in .length
+        let bytes = .toSlice()
+        for index in bytes.count
         {
             #static if ptr
             {
-                #inject(stmt, item = cast(*u8, (buffer + index)), index = index)
+                #inject(stmt, item = ref bytes[index], index = index)
             }
             else
             {
-                #inject(stmt, item = buffer[index], index = index)
+                #inject(stmt, item = bytes[index], index = index)
             }
         }
     }
@@ -334,21 +383,16 @@ impl String
     #[Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(var item, var index: u64))
     {
-        if not .length
-        {
-            return
-        }
-
-        let buffer = cast([*] const u8, unwrap .buffer)
-        for index in .length
+        let bytes = .toSlice()
+        for index in bytes.count
         {
             #static if ptr
             {
-                #inject(stmt, item = cast(*const u8, buffer + index), index = index)
+                #inject(stmt, item = ref bytes[index], index = index)
             }
             else
             {
-                #inject(stmt, item = buffer[index], index = index)
+                #inject(stmt, item = bytes[index], index = index)
             }
         }
     }
@@ -358,14 +402,10 @@ impl String
     mtd clear()
     {
         .length = 0
-
-        // The guard binds the pointer instead of testing the field: a published inline body is
-        // re-analyzed at the call site, where the receiver may be an expression that narrowing
-        // cannot follow, such as an array element.
-        let buffer = .buffer
-        if buffer
+        let bytes = .slots()
+        if bytes.count
         {
-            buffer[0] = 0
+            bytes[0] = 0
         }
     }
 
@@ -389,7 +429,7 @@ impl String
             return
         }
 
-        .buffer = .inlineStorage()
+        .useInlineStorage()
     }
 
     // Replaces every occurrence of the rune `what` with `by`.
@@ -439,7 +479,7 @@ impl String
         // each unchanged span once, even for thousands of CRLF pairs in a shader.
         if comparisonType != .UnicodeNoCase and byLength <= whatLength
         {
-            let buffer = .storage()
+            let bytes = .slots()
             var read, write: u64
             while read < .length
             {
@@ -451,13 +491,13 @@ impl String
 
                 if write != read and index > read
                 {
-                    Memory.copyOverlapping(buffer + write, buffer + read, index - read)
+                    moveBytes(bytes, write, read, index - read)
                 }
 
                 write += index - read
                 if byLength
                 {
-                    Memory.copy(buffer + write, by!.buffer, byLength)
+                    Slice.copy(bytes[write until write + byLength], unwrap by)
                     write += byLength
                 }
 
@@ -466,7 +506,7 @@ impl String
 
             if write != read
             {
-                Memory.copyOverlapping(buffer + write, buffer + read, .length - read + 1)
+                moveBytes(bytes, write, read, .length - read + 1)
                 .length -= read - write
             }
 
@@ -479,10 +519,11 @@ impl String
             var idx         = match.index
             let matchLength = match.length
             .reserve(.length + byLength + 1)
-            Memory.copyOverlapping(unwrap .buffer + idx + byLength, .buffer + idx + matchLength, .length - (idx + matchLength) + 1)
+            let bytes = .slots()
+            moveBytes(bytes, idx + byLength, idx + matchLength, .length - (idx + matchLength) + 1)
             if byLength
             {
-                Memory.copy(.buffer + idx, by!.buffer, byLength)
+                Slice.copy(bytes[idx until idx + byLength], unwrap by)
             }
 
             .length -= matchLength
@@ -496,8 +537,13 @@ impl String
             match = Utf8.indexOfMatch(.toSlice(), what, idx, comparisonType)
         }
 
-        let buffer = unwrap .buffer
-        buffer[.length] = 0
+        .slots()[.length] = 0
+    }
+
+    // Moves `num` bytes of `bytes` from the index `source` to the index `target`.
+    private func moveBytes(bytes: [..] u8, target, source, num: u64)
+    {
+        Slice.copyOverlapping(bytes[target until target + num], bytes[source until source + num])
     }
 
     // Returns the last byte, or 0 when the string is empty.
@@ -508,7 +554,7 @@ impl String
             return 0
         }
 
-        return .buffer![.length - 1]
+        return .toSlice()[.length - 1]
     }
 
     // Removes `byteCount` bytes starting at `byteIndex`.
@@ -520,10 +566,9 @@ impl String
         }
 
         Debug.safetyBoundCheck(isRangeInBounds(.length, byteIndex, byteCount), "index out of range")
-        let buffer = unwrap .buffer
-        Memory.copyOverlapping(buffer + byteIndex, buffer + byteIndex + byteCount, .length - (byteIndex + byteCount))
-        .length         -= byteCount
-        buffer[.length] = 0
+        moveBytes(.slots(), byteIndex, byteIndex + byteCount, .length - (byteIndex + byteCount))
+        .length -= byteCount
+        .slots()[.length] = 0
     }
 
     // Sets the length to `newLength` bytes, without giving a value to the new ones, and writes the terminator.
@@ -536,8 +581,7 @@ impl String
     {
         .grow(newLength + 1)
         .length = newLength
-        let buffer = unwrap .buffer
-        buffer[newLength] = 0
+        .slots()[newLength] = 0
     }
 
     // Appends `num` bytes for the caller to write, and returns them.
@@ -559,10 +603,10 @@ impl String
     {
         Debug.safetyBoundCheck(newLength <= .length, "index out of range")
         .length = newLength
-        let buffer = .buffer
-        if buffer
+        let bytes = .slots()
+        if bytes.count
         {
-            buffer[newLength] = 0
+            bytes[newLength] = 0
         }
     }
 
@@ -576,7 +620,7 @@ impl String
 
         Debug.safetyBoundCheck(byteCount <= .length, "index out of range")
         .length -= byteCount
-        .buffer![.length] = 0
+        .slots()[.length] = 0
     }
 
     // Inserts the byte `value` at `byteIndex`, which may be the length to append it.
@@ -592,9 +636,9 @@ impl String
         Debug.safetyBoundCheck(byteIndex < .length, "index out of range")
 
         .grow(.length + 2)
-        let buffer = unwrap .buffer
-        Memory.copyOverlapping(buffer + byteIndex + 1, buffer + byteIndex, .length - byteIndex + 1)
-        buffer[byteIndex] = value
+        let bytes = .slots()
+        moveBytes(bytes, byteIndex + 1, byteIndex, .length - byteIndex + 1)
+        bytes[byteIndex] = value
         .length += 1
     }
 
@@ -625,8 +669,9 @@ impl String
         }
 
         .grow(.length + insertedBytes + 1)
-        Memory.copyOverlapping(unwrap .buffer + byteIndex + insertedBytes, .buffer + byteIndex, .length - byteIndex + 1)
-        Memory.copy(.buffer + byteIndex, value.buffer, insertedBytes)
+        let bytes = .slots()
+        moveBytes(bytes, byteIndex + insertedBytes, byteIndex, .length - byteIndex + 1)
+        Slice.copy(bytes[byteIndex until byteIndex + insertedBytes], value)
         .length += insertedBytes
     }
 
@@ -644,10 +689,10 @@ impl String
     {
         .grow(.length + 2)
 
-        let buffer = unwrap .buffer
-        buffer[.length] = value
-        .length         += 1
-        buffer[.length] = 0
+        let bytes = .slots()
+        bytes[.length] = value
+        .length        += 1
+        bytes[.length] = 0
     }
 
     // Appends the UTF-8 encoding of `value`, which must be a valid rune.
@@ -658,14 +703,14 @@ impl String
         var encoded: [4] u8
         let encodedBytes = Utf8.encodeRune(encoded, value)
         .grow(.length + encodedBytes + 1)
-        let buffer = unwrap .buffer
+        let bytes = .slots()
         for i in encodedBytes
         {
-            buffer[.length + i] = encoded[i]
+            bytes[.length + i] = encoded[i]
         }
 
-        .length         += encodedBytes
-        buffer[.length] = 0
+        .length        += encodedBytes
+        bytes[.length] = 0
     }
 
     // Appends `value`, which may view this string's own storage.
@@ -686,13 +731,14 @@ impl String
         }
 
         // `value` is read before the growth can write anything: it does not alias this string's content.
-        let source    = value!.buffer
-        let newLength = .length + concatLength + 1
-        .grow(newLength)
-        let buffer = unwrap .buffer
-        Memory.copy(buffer + .length, source, concatLength)
-        .length         = newLength - 1
-        buffer[.length] = 0
+        let source    = unwrap value
+        let oldLength = .length
+        let newLength = oldLength + concatLength
+        .grow(newLength + 1)
+        let bytes = .slots()
+        Slice.copy(bytes[oldLength until newLength], source)
+        .length = newLength
+        bytes[newLength] = 0
     }
 
     // Returns the concatenation of `values`.
@@ -756,39 +802,36 @@ impl String
             // Copy the bytes before releasing their previous allocation.
             if .buffer and .buffer != .inlineStorage()
             {
-                Memory.copy(.inlineStorage(), .buffer, .length + 1)
+                Slice.copy(.padding[until .length], .toSlice())
                 Memory.free(.buffer, .capacity, .allocator)
             }
 
             .padding[.length] = 0
-
-            // Point the header at its own inline storage.
-            .capacity = StringSmallSize
-            .buffer   = .inlineStorage()
+            .useInlineStorage()
         }
-        // Grow from inline storage into an allocation.
-        else if .buffer == .inlineStorage()
+        // Grow from inline storage into an allocation, or allocate directly when no previous storage exists.
+        else if not .buffer or .buffer == .inlineStorage()
         {
-            let oldBuffer = unwrap .buffer
-            .buffer = cast([*] u8, Memory.alloc(newCapacity, .allocator))
-            Memory.copy(.buffer, oldBuffer, .length + 1)
+            .buffer   = cast([*] u8, Memory.alloc(newCapacity, .allocator))
             .capacity = newCapacity
-        }
-        // Allocate directly when no previous storage exists.
-        else if not .buffer
-        {
-            .buffer    = cast([*] u8, Memory.alloc(newCapacity, .allocator))
-            .capacity  = newCapacity
-            .buffer[0] = 0
+            let bytes = .slots()
+            Slice.copy(bytes[until .length], .padding[until .length])
+            bytes[.length] = 0
         }
         // Resize the existing allocation.
         else
         {
-            let newBuffer = cast([*] u8, Memory.realloc(.buffer, newCapacity, .capacity, .allocator))
-            newBuffer[.length] = 0
-            .buffer   = cast(maybe [*] u8, newBuffer)
-            .capacity = newCapacity
+            .buffer           = cast([*] u8, Memory.realloc(.buffer, newCapacity, .capacity, .allocator))
+            .capacity         = newCapacity
+            .slots()[.length] = 0
         }
+    }
+
+    // Points the header at the storage inside the string.
+    private mtd useInlineStorage()
+    {
+        .capacity = StringSmallSize
+        .showInlineStorage()
     }
 
     // Removes the white space at the start of the string, as judged by [[Core.Unicode.isSpace]].
@@ -799,24 +842,20 @@ impl String
             return
         }
 
-        let buffer     = unwrap .buffer
-        let asciiBytes = Latin1.firstNonSpace(.toSlice(), includeLatin1: false)
-        var ptr        = buffer + asciiBytes
-        .length -= asciiBytes
+        let bytes = .toSlice()
+        var first = Latin1.firstNonSpace(bytes, includeLatin1: false)
         for
         {
-            let {c, eat} = Utf8.decodeRune(Swag.makeSlice(ptr, .length))
+            let {c, eat} = Utf8.decodeRune(bytes[first to])
             if not Unicode.isSpace(c)
             {
                 break
             }
 
-            .length -= eat
-            ptr     += eat
+            first += eat
         }
 
-        Memory.copyOverlapping(buffer, ptr, .length)
-        buffer[.length] = 0
+        .remove(0, first)
     }
 
     // Removes the white space at the end of the string, as judged by [[Core.Unicode.isSpace]].
@@ -827,20 +866,20 @@ impl String
             return
         }
 
-        let buffer = unwrap .buffer
-        .length = Latin1.lastNonSpace(.toSlice(), includeLatin1: false)
+        let bytes = .toSlice()
+        var last  = Latin1.lastNonSpace(bytes, includeLatin1: false)
         for
         {
-            let {c, eat} = Utf8.decodeLastRune(Swag.makeSlice(buffer, .length))
+            let {c, eat} = Utf8.decodeLastRune(bytes[until last])
             if not Unicode.isSpace(c)
             {
                 break
             }
 
-            .length -= eat
+            last -= eat
         }
 
-        buffer[.length] = 0
+        .removeBack(.length - last)
     }
 
     // Removes the white space at both ends of the string, as judged by [[Core.Unicode.isSpace]].
@@ -862,24 +901,48 @@ impl String
 
     // Returns a `string` view of the bytes, borrowing the storage.
     #[Inline]
-    mtd const toString()->string => Swag.makeString(.buffer, .length)
+    mtd const toString()->string
+        where result from .buffer
+        where never writes
+    {
+        #[Swag.Trusted("The 'length' first bytes of the storage are the text")]
+        {
+            return Swag.makeString(.buffer, .length)
+        }
+    }
 
     // Returns a mutable view of the bytes, borrowing the storage.
     #[Inline]
-    mtd toSlice()->[..] u8 => Swag.makeSlice(.buffer, .length)
+    mtd toSlice()->[..] u8
+        where result from .buffer
+        where never writes
+    {
+        #[Swag.Trusted("The 'length' first bytes of the storage are the text")]
+        {
+            return Swag.makeSlice(.buffer, .length)
+        }
+    }
 
     // Returns an immutable view of the bytes, borrowing the storage.
     #[Inline]
-    mtd const toSlice()->[..] const u8 => Swag.makeSlice(.buffer, .length)
+    mtd const toSlice()->[..] const u8
+        where result from .buffer
+        where never writes
+    {
+        #[Swag.Trusted("The 'length' first bytes of the storage are the text")]
+        {
+            return Swag.makeSlice(.buffer, .length)
+        }
+    }
 
     // Replaces the content with the UTF-8 encoding of `runes`, keeping the allocator.
     private mtd setRunes(runes: [..] const rune)
     {
         // Four bytes per rune in the worst case, and one more for the terminator.
-        .grow(runes.count * 4 + 1)
-        let buffer = unwrap .buffer
-        .length         = Utf8.fromUnicode(Swag.makeSlice(buffer, runes.count * 4), runes)
-        buffer[.length] = 0
+        .clear()
+        let reserved = runes.count * 4
+        let written  = Utf8.fromUnicode(.emplaceSlice(reserved), runes)
+        .removeBack(reserved - written)
     }
 
     // Converts the string to upper case in place.

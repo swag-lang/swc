@@ -78,37 +78,29 @@ func encodeRune(dest: [..] u16, src: rune)->u32
 // written as `RuneError`.
 func fromUtf8(dest: [..] u16, src: [..] const u8)->u64
 {
-    var count      = 0_u64
-    var srcPtr     = src.buffer
-    var destPtr    = dest.buffer
-    var srcLength  = src.count
-    var destLength = dest.count
+    var count    = 0_u64
+    var position = 0_u64
 
     const VectorSize = #sizeof(Math.Simd.U8x16)
-    while srcLength
+    while position < src.count
     {
-        if srcLength >= VectorSize and destLength >= VectorSize
+        if src.count - position >= VectorSize and dest.count - count >= VectorSize
         {
-            let values = Math.Simd.load(srcPtr)
+            let values = Slice.loadAt!{Math.Simd.U8x16}(src, position)
             if not Math.Simd.bitmask(values)
             {
-                Math.Simd.store(destPtr, Math.Simd.widenLow(values))
-                Math.Simd.store(destPtr + VectorSize / 2, Math.Simd.widenHigh(values))
-                srcPtr, destPtr, count += VectorSize
-                srcLength, destLength  -= VectorSize
+                Slice.storeAt(dest, count, Math.Simd.widenLow(values))
+                Slice.storeAt(dest, count + VectorSize / 2, Math.Simd.widenHigh(values))
+                position, count += VectorSize
                 continue
             }
         }
 
-        let {c, eat} = Utf8.decodeRune(Swag.makeSlice(srcPtr, srcLength))
+        let {c, eat} = Utf8.decodeRune(src[position to])
 
-        Swag.assert(destLength >= 2, "destination buffer is too small")
-        let eatDest = encodeRune(Swag.makeSlice(destPtr, destLength), c)
-        destPtr, count += eatDest
-        destLength     -= eatDest
-
-        srcPtr    += eat
-        srcLength -= eat
+        Swag.assert(dest.count - count >= 2, "destination buffer is too small")
+        count    += encodeRune(dest[count to], c)
+        position += eat
     }
 
     return count
@@ -118,8 +110,7 @@ func fromUtf8(dest: [..] u16, src: [..] const u8)->u64
 func fromUtf8(src: [..] const u8)->Array!{u16}
 {
     var result: #returntype
-    result.reserve(2 * src.count)
-    result.count = fromUtf8(Swag.makeSlice(result.buffer, result.capacity), src)
+    result.resize(fromUtf8(result.emplaceSlice(2 * src.count), src))
     return result
 }
 
@@ -128,26 +119,21 @@ func fromUtf8(src: [..] const u8)->Array!{u16}
 // Size `dest` for the worst case of 2 units per rune.
 func fromUnicode(dest: [..] u16, src: [..] const rune)->u64
 {
-    var destPtr        = dest.buffer
-    var remainingUnits = dest.count
-
+    var count = 0_u64
     for codepoint in src
     {
-        Swag.assert(remainingUnits >= 2, "destination buffer is too small")
-        let writtenUnits = encodeRune(Swag.makeSlice(destPtr, remainingUnits), codepoint)
-        destPtr        += writtenUnits
-        remainingUnits -= writtenUnits
+        Swag.assert(dest.count - count >= 2, "destination buffer is too small")
+        count += encodeRune(dest[count to], codepoint)
     }
 
-    return cast(u64, (destPtr - dest.buffer))
+    return count
 }
 
 // Returns the UTF-16 encoding of the runes of `src`.
 func fromUnicode(src: [..] const rune)->Array!{u16}
 {
     var result: #returntype
-    result.reserve(2 * src.count)
-    result.count = fromUnicode(Swag.makeSlice(result.buffer, result.capacity), src)
+    result.resize(fromUnicode(result.emplaceSlice(2 * src.count), src))
     return result
 }
 
@@ -155,9 +141,10 @@ func fromUnicode(src: [..] const rune)->Array!{u16}
 func toZeroTerminated(src: string)->Array!{u16}
 {
     var result: #returntype
-    result.reserve(2 * src.count + 1)
-    result.count = fromUtf8(Swag.makeSlice(result.storage(), result.capacity), src) + 1
-    result[result.count - 1] = 0
+    let units   = result.emplaceSlice(2 * src.count + 1)
+    let written = fromUtf8(units, src)
+    units[written] = 0
+    result.resize(written + 1)
     return result
 }
 
@@ -169,13 +156,12 @@ func lengthUntilZero(buf: [..] const u16)->u64
 {
     const VectorCount = #sizeof(Math.Simd.U16x8) / #sizeof(u16)
     let zero   = Math.Simd.splat(0_u16)
-    let data   = buf.buffer
     let count  = buf.count
     var offset = 0_u64
 
     while count - offset >= VectorCount
     {
-        let mask = Math.Simd.bitmask(Math.Simd.load(data + offset) == zero)
+        let mask = Math.Simd.bitmask(Slice.loadAt!{Math.Simd.U16x8}(buf, offset) == zero)
         if mask
         {
             return offset + Math.trailingZeros(mask)
@@ -186,7 +172,7 @@ func lengthUntilZero(buf: [..] const u16)->u64
 
     while offset < count
     {
-        if data[offset] == 0
+        if buf[offset] == 0
         {
             return offset
         }
@@ -209,12 +195,14 @@ func lengthZeroTerminated(buf: maybe [*] const u16)->u64
         return 0
     }
 
-    var ptr   = buf
-    var count = 0_u64
-    while deref ptr
+    #[Swag.Trusted("The caller gives a sequence that a zero ends, so each unit up to this zero is there")]
     {
-        ptr, count += 1
-    }
+        var count = 0_u64
+        while buf[count]
+        {
+            count += 1
+        }
 
-    return count
+        return count
+    }
 }

@@ -110,3 +110,15 @@ replace the allocator; a similar architecture alone does not establish comparabl
 - Next: discard the parameter where the check is off, and write the loop without a name.
 - Done when: `swc sema -d runtime` reports nothing with the exception removed.
 - Related: std.compiler.009
+
+### runtime.allocator.022 — Leave the diagnostic lock before a panic
+
+- Tags: #bug
+- Evidence: in the diagnostic modes, an operation of `Swag.Allocator` holds `mutex` while it checks the block, and a check that fails calls
+  `Swag.panic` there: a corrupted block, a write after or past it, a second `free`, an address that is not allocated. The hook of the
+  program runs with the lock held, so a hook that allocates from this allocator should wait forever (read in the source, not run).
+  When `Swag.catchPanic` catches the panic, the lock stays held: `recoverLock` of `allocator_stale_access.swg` releases it by hand.
+- Next: have the checks return what is wrong, release the lock, and then panic with the same message and the same location.
+- Done when: `recoverLock` is gone from the tests, which allocate again after each caught panic, and a hook that allocates from the
+  allocator returns.
+- Related: design.safety.005.

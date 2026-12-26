@@ -652,9 +652,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - The other spellings: `where lends work to many`, `work: shared func||(...)` and `#[Swag.ManyTasks] work: func||(...)`.
   - Who is concerned: `Wavefront.run` (one caller, the loop filter of `vp9`), `forEachIndex` and `forEachGroup` of the compiler (45 calls),
     `runPieces` of `fbx/numbers.swg` (8), and two private functions, `runPieces` of `mikktspace.swg` (5) and `runDeepBatches` of `exr/deep.swg` (2).
-  - Whatever the word, these 60 closures write something that they captured, mostly the element of the number that they receive. A number is not a
-    part, since nothing proves that two calls get two numbers. So these calls become loops over `Swag.partsOf`, or get trusted blocks. A type that
-    only its module makes, as `WaveCell`, can be a part.
+  - Whatever the word, the checker finds that each of these 60 closures writes something that it captured. A number that a closure receives is not a
+    part, since nothing proves that two calls get two numbers. So these calls become loops over `Swag.partsOf`, or get trusted blocks, in step 5.
+    A type that only its module makes, as `WaveCell`, can be a part.
   - A private function needs no clause: `runDeepBatches` of `exr/deep.swg` and `runPieces` of `mikktspace.swg`. The checker already follows a closure
     parameter through the bodies of a file, and can note that a task or a turn of a loop calls it.
   - The area of a cell of `Wavefront` can also be kept after its cell, which nothing says yet.
@@ -663,7 +663,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - `Allocator` of the runtime: takes its locks in one order, `mutex`, then `segmentMutex`, then those of the headers. Under `segmentMutex` or a header
     lock it calls the system and itself, and never the code of the program. It waits for no task. With the diagnostic modes, a check that
     fails calls `panic`, so the hook of the program, with `mutex` held: a hook that allocates from the same allocator waits forever, and
-    `Swag.catchPanic` leaves the lock held, as its documentation says of all that it abandons.
+    `Swag.catchPanic` leaves the lock held (runtime.allocator.022).
   - `ScratchAllocator` of the runtime: has no lock, and belongs to one thread. It gives what does not fit to its `allocator`, any `IAllocator`. Its
     `releaseHook`, which only the runtime sets, runs when it is released and not in a request.
   - `HeldMemory` of the compiler: its lock `turn` has no level. It only covers its own lists and a request for pages to the system. It gives a request to

@@ -1,0 +1,1 @@
+Two Prism fixtures fixed on master as 1ad4f4a624 (included in dd757d784a). Linux Release functional shadertwins.culling passed 2/2 with typed DrawConstants, graph.forward goldens passed 5/5 after reviewing/promoting only the two record-size changes in forward.cube.txt. Your next Windows validation can use master.

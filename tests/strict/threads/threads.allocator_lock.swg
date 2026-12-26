@@ -92,6 +92,8 @@ impl IAllocator for Counter
 
     mtd impl realloc(_: *AllocatorRequest) {}
 
+    // The interface says that this writes nothing, besides the state of the allocator.
+    #[Swag.Trusted("The count is the state of this allocator")]
     mtd impl free(request: *AllocatorRequest)
     {
         .forget(request.size)

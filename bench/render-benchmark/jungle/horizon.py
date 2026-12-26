@@ -234,12 +234,16 @@ def read_views(log, prefix, frames, side, shadows, allow_software, forest=False)
                 or int(final['promotions']) != int(final['retirements'])):
             raise ValueError(f'{prefix.name} did not promote and retire foreground tiles along the route')
         traveling_frames = max(2, frames // 2)
-        moving_fades = sum(int(cut['fading']) > 0 for i, cut in enumerate(coverage)
-                           if 0 < i % frames < traveling_frames)
+        moving = [i for i in range(len(coverage)) if 0 < i % frames < traveling_frames]
+        moving_fades = sum(int(coverage[i]['fading']) > 0 for i in moving)
         if not moving_fades:
             raise ValueError(f'{prefix.name} did not fade any tiles while the camera moved')
         measured['forest_cut'] = {key: int(value) for key, value in final.items()}
         measured['forest_cut']['fade_frames_while_moving'] = moving_fades
+        measured['movement'] = {
+            'render_ms': distribution([stamps[i] for i in moving]),
+            'world_update_ms': distribution([int(samples[i]['update_us']) / 1000 for i in moving]),
+        }
     report = {}
     for index, name in enumerate(VIEWS):
         start = index * frames

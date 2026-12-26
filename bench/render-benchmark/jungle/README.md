@@ -200,7 +200,8 @@ python3 bench/render-benchmark/jungle/horizon.py \
 
 The report verifies coverage on every frame, foreground turnover, and release at the panorama.
 It records placement payload bytes, geometry and texture reads, peak residency, transition
-frames, camera and shadow triangles, and Vulkan render timings for each leg. Wind and shadows
+frames, camera and shadow triangles, and Vulkan render timings for each leg. It also reports
+render and world-update times for the frames in which the camera moves. Wind and shadows
 are enabled by default. Impostor surfaces retain their baked lighting and pose. For a software
 replay, use `--allow-software --forward` and set a lower resolution and density as needed.
 

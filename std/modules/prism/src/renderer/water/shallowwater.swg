@@ -1,0 +1,369 @@
+#global public
+
+using Core, Core.Math
+
+// Boundary forcing of a shallow-water grid. A closed edge reflects normal momentum.
+struct ShallowWaterBoundary
+{
+    public
+    {
+        open:        bool        // Exchanges water and foam with the prescribed exterior state.
+        level:       f32         // Mean exterior water elevation in world Y, in meters.
+        inwardSpeed: f32         // Exterior current normal to this edge, in meters per second.
+        amplitude:   f32         // Incident wave amplitude in meters, nonnegative.
+        period:      f32 = 4     // Incident wave period in seconds, positive.
+        wavenumber:  f32         // Crest phase change in radians per meter along the edge.
+        foam:        f32         // Fraction of the inlet occupied by entrained foam, in [0, 1].
+    }
+}
+
+// Geometry and forcing of a two-dimensional, depth-averaged water simulation.
+struct ShallowWaterDesc
+{
+    public
+    {
+        width, height: u32                      // Number of cells along world X and Z.
+        origin:        Vector2                  // Minimum world XZ corner, in meters.
+        cellSize:      f32 = 0.25               // Length of a square cell in meters, positive.
+        level:         f32                      // Initial still-water elevation in world Y, in meters.
+        drag:          f32 = 0.022              // Nonnegative quadratic bed drag.
+        foamLifetime:  f32 = 4                  // E-folding time of transported foam, in seconds.
+        west, east:    ShallowWaterBoundary     // Boundaries at minimum and maximum X.
+        north, south:  ShallowWaterBoundary     // Boundaries at minimum and maximum Z.
+    }
+}
+
+// A cell of a [[Prism.ShallowWater]] simulation.
+struct ShallowWaterSample
+{
+    public
+    {
+        elevation: f32         // Water surface in world Y, or bed elevation in a dry cell, in meters.
+        depth:     f32         // Water depth in meters.
+        velocity:  Vector2     // Depth-averaged velocity in world XZ, in meters per second.
+        foam:      f32         // Entrained foam coverage, in [0, 1].
+    }
+}
+
+// Evolves depth, momentum and entrained foam over a fixed bed.
+//
+// The simulation integrates the nonlinear shallow-water equations on square cells. It uses
+// hydrostatic reconstruction at steps in the bed, a local Lax–Friedrichs flux, and a time step
+// limited by wave speed. Foam shares the conservative water flux, gains coverage at hydraulic
+// fronts and decays with time. Coordinates and heights use world meters and durations use seconds.
+#[Swag.Opaque, Swag.NoCopy]
+struct ShallowWater
+{
+    desc:          ShallowWaterDesc
+    bed:           Array!{f32}
+    cells:         Array!{Vector4}     // Depth, X and Z discharge, and foam mass per unit area.
+    next:          Array!{Vector4}
+    clock:         f64
+    rate:          f32
+    boundarySpeed: f32
+}
+
+private struct ShallowWaterFlux
+{
+    transfer:     Vector4
+    nearPressure: f32
+    farPressure:  f32
+}
+
+private impl ShallowWater
+{
+    const Gravity = 9.80665_f32
+    const Dry     = 0.00001_f32
+    const Thin    = 0.018_f32
+    const Courant = 0.40_f32
+    const MaxStep = 1.0_f32 / 45
+
+    func velocity(cell: Vector4)->Vector2
+    {
+        let scale = 1 / Math.max(cell.x, Thin)
+        return {cell.y * scale, cell.z * scale}
+    }
+
+    func flux(left, right: Vector4, leftBed, rightBed: f32, axis: u32)->ShallowWaterFlux
+    {
+        // Reconstruct against the higher face bed. The two pressure corrections
+        // produce balanced fluxes at a lake at rest, including dry banks.
+        let bed       = Math.max(leftBed, rightBed)
+        let h0        = Math.clamp(left.x + (leftBed - bed), 0.0, left.x)
+        let h1        = Math.clamp(right.x + (rightBed - bed), 0.0, right.x)
+        let u0        = velocity(left)
+        let u1        = velocity(right)
+        let q0        = u0 * h0
+        let q1        = u1 * h1
+        let normal0   = axis == 0 ? u0.x : u0.y
+        let normal1   = axis == 0 ? u1.x : u1.y
+        let pressure0 = (0.5 * Gravity) * h0 * h0
+        let pressure1 = (0.5 * Gravity) * h1 * h1
+        let c         = Math.max(Math.abs(normal0) + Math.sqrt(Gravity * h0), Math.abs(normal1) + Math.sqrt(Gravity * h1))
+        let a         = Vector4{h0, q0.x, q0.y, 0}
+        let b         = Vector4{h1, q1.x, q1.y, 0}
+        var flow      = (a * normal0 + b * normal1 - (b - a) * c) * 0.5
+        let pressure  = (pressure0 + pressure1) * 0.5
+        if axis == 0
+        {
+            flow.y += pressure
+        }
+        else
+        {
+            flow.z += pressure
+        }
+
+        // Upwind the passive concentration with the water mass flux so an
+        // initially constant concentration stays constant under advection.
+        let upstream = flow.x >= 0 ? left : right
+        flow.w = flow.x * upstream.w / Math.max(upstream.x, Dry)
+        return {flow, (0.5 * Gravity) * (left.x * left.x - h0 * h0),
+                (0.5 * Gravity) * (right.x * right.x - h1 * h1)}
+    }
+
+    func corrected(value: Vector4, pressure: f32, axis: u32)->Vector4
+    {
+        var result = value
+        if axis == 0
+        {
+            result.y += pressure
+        }
+        else
+        {
+            result.z += pressure
+        }
+
+        return result
+    }
+
+    func exterior(boundary: ShallowWaterBoundary, interior: Vector4, bed, along, phase, facing: f32, axis: u32)->Vector4
+    {
+        if not boundary.open
+        {
+            var reflected = interior
+            if axis == 0
+            {
+                reflected.y = -reflected.y
+            }
+            else
+            {
+                reflected.z = -reflected.z
+            }
+
+            return reflected
+        }
+
+        let rise      = boundary.amplitude * Math.sin(phase + boundary.wavenumber * along)
+        let h         = Math.max(boundary.level + rise - bed, 0)
+        let waveSpeed = Math.sqrt(Gravity / Math.max(boundary.level - bed, 0.15))
+        let discharge = facing * h * (boundary.inwardSpeed + rise * waveSpeed)
+        let foam      = (discharge * facing >= 0 ? boundary.foam : interior.w / Math.max(interior.x, Dry)) * h
+        return axis == 0 ? {h, discharge, velocity(interior).y * h, foam} :
+               {h, velocity(interior).x * h, discharge, foam}
+    }
+
+    mtd sweep(axis: u32, scale: f32)
+    {
+        let width       = cast(u64, .desc.width)
+        let height      = cast(u64, .desc.height)
+        let alongCount  = axis == 0 ? height : width
+        let lineCount   = axis == 0 ? width : height
+        let lineStride  = axis == 0 ? 1_u64 : width
+        let alongStride = axis == 0 ? width : 1_u64
+        let start       = axis == 0 ? .desc.west : .desc.north
+        let stop        = axis == 0 ? .desc.east : .desc.south
+        let alongOrigin = axis == 0 ? .desc.origin.y : .desc.origin.x
+        let phase0      = cast(f32, Math.ConstF64.TwoPi * .clock / start.period)
+        let phase1      = cast(f32, Math.ConstF64.TwoPi * .clock / stop.period)
+        for along in alongCount
+        {
+            let at       = alongOrigin + (cast(f32, along) + 0.5) * .desc.cellSize
+            var i        = along * alongStride
+            let first    = exterior(start, .cells[i], .bed[i], at, phase0, 1, axis)
+            let entrance = flux(first, .cells[i], .bed[i], .bed[i], axis)
+            .next[i] += corrected(entrance.transfer, entrance.farPressure, axis) * scale
+            for _ in lineCount - 1
+            {
+                let j    = i + lineStride
+                let face = flux(.cells[i], .cells[j], .bed[i], .bed[j], axis)
+                .next[i] -= corrected(face.transfer, face.nearPressure, axis) * scale
+                .next[j] += corrected(face.transfer, face.farPressure, axis) * scale
+                i        = j
+            }
+
+            let last = exterior(stop, .cells[i], .bed[i], at, phase1, -1, axis)
+            let exit = flux(.cells[i], last, .bed[i], .bed[i], axis)
+            .next[i] -= corrected(exit.transfer, exit.nearPressure, axis) * scale
+        }
+    }
+
+    mtd step(seconds: f32)
+    {
+        let width = cast(u64, .desc.width)
+        let count = .cells.count
+        let scale = seconds / .desc.cellSize
+        Slice.copy(.next.toSlice(), .cells.toSlice())
+        .sweep(0, scale)
+        .sweep(1, scale)
+
+        let decay = Math.exp(-seconds / .desc.foamLifetime)
+        var rate  = 0.0_f32
+        for ref cell, i in .next
+        {
+            let h = Math.max(cell.x, 0)
+            if h <= Dry
+            {
+                deref cell = {}
+                continue
+            }
+
+            let flow     = velocity(deref cell)
+            let speed    = Math.sqrt(flow.lengthSquared())
+            let friction = 1 / (1 + seconds * .desc.drag * speed / Math.max(h, Thin))
+            cell.y *= friction
+            cell.z *= friction
+
+            let x           = i % width
+            let left        = x > 0 ? i - 1 : i
+            let right       = x + 1 < width ? i + 1 : i
+            let near        = i >= width ? i - width : i
+            let far         = i + width < count ? i + width : i
+            let compression = (velocity(.cells[left]).x - velocity(.cells[right]).x +
+                               velocity(.cells[near]).y - velocity(.cells[far]).y) * (0.5 / .desc.cellSize)
+            let froude   = speed / Math.sqrt(Gravity * Math.max(h, Thin))
+            let front    = Math.smoothstep(0.10, 0.85, compression) * Math.smoothstep(0.32, 0.92, froude)
+            let shallow  = Math.smoothstep(0.012, 0.065, h) * (1 - Math.smoothstep(0.60, 1.8, h))
+            let coverage = Math.clamp(cell.w / h, 0.0, 1.0) * decay
+            let source   = seconds * (3.4 * front * shallow)
+            cell.w = Math.lerp(coverage, 1.0, source / (1 + source)) * h
+            let wave = Math.sqrt(Gravity * h)
+            rate = Math.max(rate, (Math.abs(flow.x) + Math.abs(flow.y)) * friction + 2 * wave)
+        }
+
+        swap(ref .cells, ref .next)
+        .clock += seconds
+        .rate  = rate
+    }
+
+    func boundaryRate(side: ShallowWaterBoundary, bed: f32)->f32
+    {
+        if not side.open
+        {
+            return 0
+        }
+
+        let h = Math.max(side.level + side.amplitude - bed, 0)
+        return Math.abs(side.inwardSpeed) + side.amplitude * Math.sqrt(Gravity / Math.max(side.level - bed, 0.15)) +
+               2 * Math.sqrt(Gravity * h)
+    }
+}
+
+impl ShallowWater
+{
+    // Creates a lake at rest with one bed elevation per cell, in increasing Z row order.
+    //
+    // The bathymetry is copied. The call fails if the dimensions, units or boundary parameters
+    // are invalid, or the bed contains a nonfinite height.
+    func create(desc: ShallowWaterDesc, bed: [..] const f32)->ShallowWater fail
+    {
+        let count = cast(u64, desc.width) * desc.height
+        if not desc.width or
+           not desc.height or
+           bed.count != count or
+           not (desc.cellSize > 0 and Math.isFinite(desc.cellSize)) or
+           not (desc.foamLifetime > 0 and Math.isFinite(desc.foamLifetime)) or
+           not (desc.drag >= 0 and Math.isFinite(desc.drag)) or
+           not Math.isFinite(desc.level) or
+           not Math.isFinite(desc.origin.x + cast(f32, desc.width) * desc.cellSize) or
+           not Math.isFinite(desc.origin.y + cast(f32, desc.height) * desc.cellSize)
+        {
+            fail Errors.BadParameterError{"shallow water needs a finite grid and one bed elevation per cell"}
+        }
+
+        for side in [desc.west, desc.east, desc.north, desc.south]
+        {
+            if not (side.period > 0 and Math.isFinite(side.period)) or
+               not (side.amplitude >= 0 and Math.isFinite(side.amplitude)) or
+               not (side.foam >= 0 and side.foam <= 1) or
+               not Math.isFinite(side.level) or
+               not Math.isFinite(side.inwardSpeed) or
+               not Math.isFinite(side.wavenumber)
+            {
+                fail Errors.BadParameterError{"shallow-water boundaries need finite wave and flow parameters"}
+            }
+        }
+
+        var result: ShallowWater
+        result.desc = desc
+        result.bed.add(bed)
+        result.cells.resize(count)
+        result.next.resize(count)
+        var minBed = Swag.F32.Max
+        for height, i in bed
+        {
+            let depth = Math.max(desc.level - height, 0)
+            if not Math.isFinite(height) or not Math.isFinite(Gravity * depth)
+            {
+                fail Errors.BadParameterError{"shallow-water bed elevations need finite depths"}
+            }
+
+            result.cells[i].x = depth
+            result.rate       = Math.max(result.rate, 2 * Math.sqrt(Gravity * depth))
+            minBed            = Math.min(minBed, height)
+        }
+
+        for side in [desc.west, desc.east, desc.north, desc.south]
+        {
+            let rate = boundaryRate(side, minBed)
+            if not Math.isFinite(rate)
+            {
+                fail Errors.BadParameterError{"shallow-water boundary wave speed needs a finite value"}
+            }
+
+            result.boundarySpeed = Math.max(result.boundarySpeed, rate)
+        }
+
+        return result
+    }
+
+    // Advances numerical time with as many stable substeps as needed.
+    // Fails before advancing for a negative or nonfinite duration.
+    mtd advance(seconds: f64) fail
+    {
+        if not (seconds >= 0 and Math.isFinite(seconds)) or not Math.isFinite(.clock + seconds)
+        {
+            fail Errors.BadParameterError{"shallow-water time needs a finite nonnegative duration"}
+        }
+
+        var remaining = seconds
+        while remaining > 1e-8
+        {
+            let limit = Math.min(MaxStep, Courant * .desc.cellSize / Math.max(Math.max(.rate, .boundarySpeed), 0.001))
+            let dt    = cast(f32, Math.min(remaining, cast(f64, limit)))
+            if not (dt > 0 and Math.isFinite(dt)) or .clock + dt <= .clock
+            {
+                fail Errors.BadParameterError{"shallow-water time step is below numerical precision"}
+            }
+
+            .step(dt)
+            remaining -= dt
+        }
+    }
+
+    // Returns the elapsed simulation time, in seconds.
+    mtd const time()->f64 => .clock
+
+    // Returns the cell at zero-based indices X and Z.
+    // Fails when either index is outside the grid.
+    mtd const sample(x, z: u32)->ShallowWaterSample fail
+    {
+        if x >= .desc.width or z >= .desc.height
+        {
+            fail Errors.BadParameterError{"shallow-water sample lies outside the grid"}
+        }
+
+        let i    = cast(u64, z) * .desc.width + x
+        let cell = .cells[i]
+        return {.bed[i] + cell.x, cell.x, velocity(cell), cell.w / Math.max(cell.x, Dry)}
+    }
+}

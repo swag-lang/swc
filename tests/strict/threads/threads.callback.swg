@@ -74,7 +74,7 @@ func runsInATask(action: func||()) fail
 
 func keeps(keeper: *Keeper, action: func||())
 {
-    keeper.action = action
+    keeper.action = action     // swc-expected-error {{strict_err_stored_capture}}
 }
 
 func runsAPlainOne(action: func())
@@ -92,7 +92,7 @@ public
 {
     func keepsInSilence(keeper: *Keeper, action: func||())
     {
-        keeper.action = action     // swc-expected-error {{strict_err_missing_clause}}
+        keeper.action = action     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_stored_capture}}
     }
 
     func givesBack(action: func||())->func||()

@@ -405,6 +405,12 @@ Two shapes are still missed. Two parameters can be the same object: a closure st
 (`tests/strict/open/memory.closure_stored.swg`). An allocator that runs such a closure is the
 same shape, at each request (`tests/strict/open/memory.allocator_runs.swg`).
 
+The checker follows no closure through a field without `#[Swag.View]`. It loses nothing, since such a field only ever has closures that
+capture values, constants and what they own. A closure gets there by a store, a copy of closures or of an object that has one, a call or a
+result. Each of them is judged where it is: the closure that the function wrote, by its captures; one that comes from another field
+without a mark, by the same rule there; one that the function received, by a clause that names it, so that its callers judge the one that
+they give. Any other is refused (`memory.closure_in_field.swg`).
+
 A closure can be called again. It can move what it owns when the value is then empty, as a `String` or an `Array`, and the next call
 finds it empty. It cannot move an `Own`: the next call would find no object there.
 
@@ -1008,6 +1014,8 @@ On 2026-12-25, by the owner:
     knows each implementation that can stand behind a value of its own interface and type. The workspaces already respect it.
 20. **A closure stored in a field captures only values, or objects that only the group of `ends released` ends.** This is for strict code. A
     captured object that anything else can end would be reached after its end, since the type of the field says nothing of what is captured.
+    The half on the group comes with the sweep, and until then such a capture is refused: the group says when a window ends, and an object
+    that outlives the window and has the closure would still call it after the release (`memory.closure_stays.swg`).
 
 On the same day, by the lead of the work, from the questions of the agents:
 

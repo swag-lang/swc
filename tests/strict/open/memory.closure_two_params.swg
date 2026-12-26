@@ -15,7 +15,7 @@ func byTheOther(first, second: *Bell, name: *String)
     where ends name
 {
     let text = name.toString()
-    first.onRing = func|name|() { name.clear(); }
+    first.onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_stored_capture}}
     second.onRing!()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }

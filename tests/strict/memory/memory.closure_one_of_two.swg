@@ -57,7 +57,7 @@ func throughAPart()
 }
 
 func making(name: *String)->func||()
-    where result from name => func|name|() { name.clear(); }
+    where result from name => func|name|() { name.clear(); }     // swc-expected-error {{strict_err_stored_capture}}
 
 func runs(action: func||())
 {

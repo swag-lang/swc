@@ -6,6 +6,7 @@ struct TerrainTessellationPush
     source, paint, vertices, weights, indices: u32
     quads, factor, seed, topology: u32
     amount, spacing: f32
+    heightCache, materialTable, material: u32
 }
 
 private func pebbleHash(x, z, seed: u32)->u32
@@ -34,7 +35,68 @@ private func pebbleHeight(push: TerrainTessellationPush, x, z, dense: u32)->f32
     return push.amount * cap * cap * (0.22 + 0.78 * cast(f32, (bits >> 9) & 255) / 255)
 }
 
-private func terrainGridVertex(push: TerrainTessellationPush, x, z, dense: u32)->[3] F32x4
+private func terrainHeightPlane(push: TerrainTessellationPush, layers: U32x4, paint: F32x4, strength: f32, point, dx, dy: F32x2)->f32
+{
+    let table = bufferAt!{MaterialConstants}(push.materialTable)
+    let uv    = terrainDetailUv(point, table[push.material].terrainMacro)
+    var heights, relief: F32x4
+    for i in 4 where layers[i] != 0 and paint[i] > 0
+    {
+        let layer = ref table[layers[i] - 1]
+        let map   = cast(u32, SurfaceMap.MetallicRoughness)
+        let ids   = layer.maps[map]
+        heights[i] = 0.5
+        if ids.x != 0
+        {
+            let first  = layer.mappings[map * 2]
+            let second = layer.mappings[map * 2 + 1]
+            let at: F32x2 = [Swag.vecDot(first.xy, uv) + first.z, Swag.vecDot(second.xy, uv) + second.z]
+            let gx: F32x2 = [Swag.vecDot(first.xy, dx), Swag.vecDot(second.xy, dx)]
+            let gy: F32x2 = [Swag.vecDot(first.xy, dy), Swag.vecDot(second.xy, dy)]
+            let texel = Swag.Gpu.sampleGradient(textureAt(ids.x), samplerAt(ids.y), at, gx, gy)
+            heights[i] = clamp(texel.x, 0_f32, 1_f32)
+            relief[i]  = heights[i]
+        }
+    }
+
+    return Swag.vecDot(relief, terrainHeightWeights(paint, heights, strength))
+}
+
+private func terrainMaterialHeight(push: TerrainTessellationPush, layers: U32x4, paint: F32x4, parameters: F32x2, point, dx, dy, axes: F32x3)->f32
+{
+    var result: f32
+    for axis in 3_u32 where axes[axis] > 0
+    {
+        result += axes[axis] * terrainHeightPlane(push, layers, paint, parameters.x,
+                   terrainPlanar(point, axis), terrainPlanar(dx, axis), terrainPlanar(dy, axis))
+    }
+
+    return result
+}
+
+private func terrainEdgeWeight(x, z, dense: u32)->f32
+{
+    let edge = Swag.min(Swag.min(x, z), Swag.min(dense - x, dense - z))
+    let t    = clamp((cast(f32, edge) - 1) / 3, 0_f32, 1_f32)
+    return t * t * (3 - 2 * t)
+}
+
+private func terrainHeightDetail(push: TerrainTessellationPush, a, d, weights: F32x4, uvStep: F32x2)->f32
+{
+    let material = ref bufferAt!{MaterialConstants}(push.materialTable)[push.material]
+    let layers   = material.terrainLayers
+    let paint    = terrainPaint(weights, layers)
+    let params   = material.terrainParameters
+    let normal: F32x3 = [a.w, d.x, d.y]
+    let axes: F32x3 = params.y == 0 ? [0, 1, 0] : terrainAxes(normal)
+    let slope = push.spacing * params.y / Swag.max(normal.y, 0.125_f32)
+    let point: F32x3 = [d.z, a.y * params.y, d.w]
+    let dx: F32x3 = [uvStep.x, -normal.x * slope, 0]
+    let dz: F32x3 = [0, -normal.z * slope, uvStep.y]
+    return terrainMaterialHeight(push, layers, paint, params, point, dx, dz, axes)
+}
+
+private func terrainGridBasis(push: TerrainTessellationPush, x, z: u32)->[4] F32x4
 {
     let side   = push.quads + 1
     let factor = push.factor
@@ -54,27 +116,81 @@ private func terrainGridVertex(push: TerrainTessellationPush, x, z, dense: u32)-
     // A vertex is laid out as [position.xyz, normal.x], [normal.yz, uv],
     // and tangent. Interpolate the same triangle and diagonal as the cook.
     let source = bufferAt!{F32x4}(push.source)
-    var a      = source[first * 3] * aMix + source[b * 3] * bMix + source[c * 3] * cMix
-    var d      = source[first * 3 + 1] * aMix + source[b * 3 + 1] * bMix + source[c * 3 + 1] * cMix
-    let t      = source[first * 3 + 2] * aMix + source[b * 3 + 2] * bMix + source[c * 3 + 2] * cMix
+    let a = source[first * 3] * aMix + source[b * 3] * bMix + source[c * 3] * cMix
+    let d = source[first * 3 + 1] * aMix + source[b * 3 + 1] * bMix + source[c * 3 + 1] * cMix
+    let t = source[first * 3 + 2] * aMix + source[b * 3 + 2] * bMix + source[c * 3 + 2] * cMix
+    var weights: F32x4
+    if push.topology != 0
+    {
+        let paint   = bufferAt!{F32x4}(push.paint)
+        weights = paint[first] * aMix + paint[b] * bMix + paint[c] * cMix
+    }
+
+    return [a, d, t, weights]
+}
+
+#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+func bakeTerrainDetail(push: TerrainTessellationPush)
+{
+    let index = Swag.Gpu.globalInvocationId().x
+    let dense = push.quads * push.factor
+    let side = dense + 1
+    if index >= side * side
+    {
+        return
+    }
+
+    let x = index % side
+    let z = index / side
+    let fade = terrainEdgeWeight(x, z, dense)
+    var height: f32
+    if fade > 0
+    {
+        let basis = terrainGridBasis(push, x, z)
+        let source = bufferAt!{F32x4}(push.source)
+        let across = (push.quads + 1) * 3 + 1
+        let step = cast(F32x2, [source[4].z - source[1].z, source[across].w - source[1].w]) / cast(f32, push.factor)
+        height = terrainHeightDetail(push, basis[0], basis[1], basis[3], step) * fade
+    }
+
+    writableAt!{f32}(push.heightCache)[index] = height
+}
+
+private func terrainGridVertex(push: TerrainTessellationPush, x, z, dense: u32)->[3] F32x4
+{
+    let basis = terrainGridBasis(push, x, z)
+    var a = basis[0]
+    var d = basis[1]
+    let side  = dense + 1
+    let index = z * side + x
+    if push.topology != 0
+    {
+        writableAt!{F32x4}(push.weights)[index] = basis[3]
+    }
 
     if push.amount > 0 and x > 0 and z > 0 and x < dense and z < dense
     {
-        a.y += pebbleHeight(push, x, z, dense)
-        let dx = pebbleHeight(push, x + 1, z, dense) - pebbleHeight(push, x - 1, z, dense)
-        let dz = pebbleHeight(push, x, z + 1, dense) - pebbleHeight(push, x, z - 1, dense)
+        var height, dx, dz: f32
+        if push.heightCache != 0
+        {
+            let detail = bufferAt!{f32}(push.heightCache)
+            height = detail[index] * push.amount
+            dx     = (detail[index + 1] - detail[index - 1]) * push.amount
+            dz     = (detail[index + side] - detail[index - side]) * push.amount
+        }
+        else
+        {
+            height = pebbleHeight(push, x, z, dense)
+            dx = pebbleHeight(push, x + 1, z, dense) - pebbleHeight(push, x - 1, z, dense)
+            dz = pebbleHeight(push, x, z + 1, dense) - pebbleHeight(push, x, z - 1, dense)
+        }
+
+        a.y += height
         a.w -= dx * d.x / (2 * push.spacing)
         d.y -= dz * d.x / (2 * push.spacing)
     }
 
-    if push.topology != 0
-    {
-        let paint   = bufferAt!{F32x4}(push.paint)
-        let weights = writableAt!{F32x4}(push.weights)
-        weights[z * (dense + 1) + x] = paint[first] * aMix + paint[b] * bMix + paint[c] * cMix
-    }
-
-    return [a, d, t]
+    return [a, d, basis[2]]
 }
 
 private func terrainGridIndices(push: TerrainTessellationPush, index, dense: u32)

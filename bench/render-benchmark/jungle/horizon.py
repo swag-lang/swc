@@ -19,6 +19,7 @@ STEP = (fixture.CELL << FINEST_LEVEL) / GRID
 ATLAS_SIZE = 256
 ATLAS_BORDER = 4
 VIEWS = ('approach', 'panorama', 'horizon')
+IMPOSTOR_STOPS = ('canopy', 'impostors', 'geometry', 'impostors-return', 'canopy-return')
 CROWN = struct.Struct('<4fI')
 SPECIES = ((11.9, 5.3), (6.6, 3.8), (14.2, 6.3), (7.4, 4.0), (10.9, 5.8), (8.2, 4.25))
 PALETTE = ((0.22, 0.41, 0.13), (0.32, 0.43, 0.16), (0.18, 0.38, 0.12),
@@ -248,23 +249,51 @@ def read_views(log, prefix, frames, side, shadows, allow_software):
     return measured
 
 
+def read_impostor_junction(log, prefix):
+    rows = list(records(log, 'impostor_junction'))
+    if tuple(row['name'] for row in rows) != IMPOSTOR_STOPS:
+        raise ValueError(f'{prefix.name} did not complete the impostor round trip')
+    counts = [int(row['placements']) for row in rows]
+    if counts[0] != 1 or counts[-1] != 1 or counts[1:4] != [counts[1]] * 3 or counts[1] <= 1:
+        raise ValueError(f'{prefix.name} did not retain the same scattered placements')
+    result = {}
+    for row in rows:
+        image = prefix.with_name(f'{prefix.name}-impostor-junction-{row["name"]}.png')
+        if not image.is_file():
+            raise ValueError(f'{prefix.name} did not save its {row["name"]} junction view')
+        result[row['name']] = {
+            'distance_m': float(row['distance_m']),
+            **{key: int(value) for key, value in row.items() if key not in ('name', 'distance_m')},
+            'image': image.name,
+        }
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--driver', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--side', type=int, default=128, choices=(16, 32, 64, 128))
+    parser.add_argument('--density', type=float, default=1.0, help='Scale the forest scatter density')
     parser.add_argument('--width', type=int, default=1280)
     parser.add_argument('--height', type=int, default=720)
     parser.add_argument('--frames', type=int, default=24)
     parser.add_argument('--error', type=float, default=2.0, help='Maximum projected canopy error in pixels')
     parser.add_argument('--allow-software', action='store_true')
     parser.add_argument('--no-shadows', action='store_true')
+    parser.add_argument('--forward', action='store_true', help='Use forward rasterization for the replay')
     parser.add_argument('--adaptive-only', action='store_true')
     parser.add_argument('--validation', action='store_true')
-    parser.add_argument('--junction', action='store_true', help='Capture the transition to detailed trees after the adaptive replay')
+    junctions = parser.add_mutually_exclusive_group()
+    junctions.add_argument('--junction', action='store_true', help='Capture the transition to detailed trees after the adaptive replay')
+    junctions.add_argument('--impostor-junction', action='store_true',
+                           help='Replay the canopy, impostor and geometry transitions in both directions')
     args = parser.parse_args()
     if min(args.width, args.height) < 1 or not 4 <= args.frames <= 360 or not 0 < args.error < math.inf:
         parser.error('give positive dimensions, 4 to 360 frames and a positive finite error')
+
+    if not 0 < args.density <= 4:
+        parser.error('give a forest density scale in (0, 4]')
 
     driver = args.driver.resolve(strict=True)
     output = args.output.resolve()
@@ -273,19 +302,30 @@ def main():
     crowns = output / 'forest.crowns'
     pack = output / 'canopy.swagpack'
     print('Cooking forest placements and baking canopy levels', flush=True)
-    fixture.generate(detail, forest=True, forest_lods=args.junction)
+    fixture.generate(detail, forest=True, forest_lods=args.junction or args.impostor_junction)
     cook = execute(driver, (detail, output / 'forest.swagpack', '-cook', 'true', '-forest-side', args.side,
-                            '-crown-path', crowns), output / 'forest-cook.log')
+                            '-forest-density', args.density, '-crown-path', crowns), output / 'forest-cook.log')
     forest, = records(cook, 'forest')
     glb = output / 'canopy.glb'
     info = bake(glb, pack.with_suffix('.swagpack.lod'), crowns, args.side)
     if info['crowns'] != int(forest['trees']):
         raise ValueError('the canopy bake did not receive all the scattered crowns')
     execute(driver, (glb, pack, '-cook', 'true', '-horizon', 'true'), output / 'canopy-cook.log')
+    impostors = output / 'impostors'
+    if args.impostor_junction:
+        print('Baking the directional forest impostors', flush=True)
+        impostors.mkdir(exist_ok=True)
+        execute(driver, (detail, impostors, '-cook', 'true', '-cook-impostors', 'true',
+                         '-shader-cache', output / 'cache' / 'impostor-bake'),
+                output / 'impostor-cook.log')
     result = {'source': forest, 'bake': info, 'pack_bytes': pack.stat().st_size, 'pack_sha256': digest(pack),
               'error_px': args.error, 'width': args.width, 'height': args.height, 'wind': True,
-              'shadows': not args.no_shadows, 'validation': args.validation, 'runs': []}
-    common = ('-horizon', 'true', '-forest-side', args.side, '-forest-frames', args.frames,
+              'shadows': not args.no_shadows, 'validation': args.validation,
+              'rasterization': 'forward' if args.forward else 'visibility-buffer', 'runs': []}
+    if args.impostor_junction:
+        result['impostor_packs'] = {path.name: digest(path) for path in sorted(impostors.glob('*.swagpack'))}
+    common = ('-horizon', 'true', '-horizon-forward', str(args.forward).lower(),
+              '-forest-side', args.side, '-forest-frames', args.frames,
               '-width', args.width, '-height', args.height, '-horizon-error', args.error, '-mesh-error', 0,
               '-wind', 'true', '-shadows', str(not args.no_shadows).lower(),
               '-validation', str(args.validation).lower(),
@@ -296,12 +336,18 @@ def main():
         print(f'Rendering {mode} canopy', flush=True)
         prefix = output / mode
         cache = output / 'cache'
-        junction = ('-horizon-detail', output / 'forest.swagpack') if args.junction and mode == 'adaptive' else ()
+        junction = ()
+        if mode == 'adaptive' and (args.junction or args.impostor_junction):
+            junction = ('-horizon-detail', output / 'forest.swagpack')
+            if args.impostor_junction:
+                junction += ('-horizon-impostors', impostors)
         log = execute(driver, (pack, prefix, '-horizon-fine', str(mode == 'fine').lower(),
                                '-mesh-cache', cache / 'geometry', '-shader-cache', cache / 'shaders', *common, *junction),
                       prefix.with_suffix('.log'))
         measured = read_views(log, prefix, args.frames, args.side, not args.no_shadows, args.allow_software)
-        if junction:
+        if junction and args.impostor_junction:
+            measured['impostor_junction'] = read_impostor_junction(log, prefix)
+        elif junction:
             stats, = records(log, 'junction')
             image = prefix.with_name(f'{prefix.name}-junction.png')
             if not image.is_file():

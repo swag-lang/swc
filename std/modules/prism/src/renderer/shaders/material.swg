@@ -25,8 +25,8 @@ struct MaterialConstants
     terrainLayers:       U32x4
     terrainParameters:   F32x2     // Terrain height blend and projection scale.
     wetnessResponse:     f32
-    padding:             f32
-    iris:                F32x4     // Inverse radius, axial center and limbus in radii, caustic weight.
+    terrainMacro:        f32
+    iris:                F32x4          // Inverse radius, axial center and limbus in radii, caustic weight.
 }
 
 // Returns a perceptual roughness widened by the variation of the unit normal across the pixel, whose derivatives are `dx` and `dy`, so
@@ -132,9 +132,12 @@ impl MaterialReader
         let dx    = .isResolved() ? .quad.texDx[0] : Swag.Gpu.dFdx(uv)
         let dy    = .isResolved() ? .quad.texDy[0] : Swag.Gpu.dFdy(uv)
         let scale = .material.terrainParameters.y
+        let macro = terrainMacroGain(uv, .material.terrainMacro)
         if scale == 0
         {
-            return .terrainPlane(uv, dx, dy)
+            var flat = .terrainPlane(uv, dx, dy)
+            flat.color *= macro
+            return flat
         }
 
         let {dx: px, dy: py} = .placeSteps(place)
@@ -155,13 +158,18 @@ impl MaterialReader
         }
 
         result.roughness = Swag.sqrt(result.roughness)
+        result.color *= macro
         return result
     }
 
-    private mtd const terrainPlane(uv, dx, dy: F32x2)->TerrainSurfacePoint
+    private mtd const terrainPlane(point, stepX, stepY: F32x2)->TerrainSurfacePoint
     {
         let layers = .material.terrainLayers
         let paint  = terrainPaint(.color, layers)
+        let warp = .material.terrainMacro
+        let uv   = terrainDetailUv(point, warp)
+        let dx   = warp > 0 ? terrainDetailUv(point + stepX, warp) - uv : stepX
+        let dy   = warp > 0 ? terrainDetailUv(point + stepY, warp) - uv : stepY
         let scale  = Swag.exp2(.bias)
         let table  = bufferAt!{MaterialConstants}(.table)
         var sr:      [4] F32x4

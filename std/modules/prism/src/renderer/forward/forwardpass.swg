@@ -103,8 +103,8 @@ struct MaterialRecord
     terrainLayers:       [4] u32     // Material indices plus one. Zero terminates the palette.
     terrainParameters:   Vector2     // Height blending and projection scale.
     wetnessResponse:     f32
-    padding:             f32
-    iris:                Vector4     // Inverse radius, axial center and limbus in radii, caustic weight.
+    terrainMacro:        f32
+    iris:                Vector4                            // Inverse radius, axial center and limbus in radii, caustic weight.
 }
 
 #assert(#sizeof(MaterialRecord) % 16 == 0)

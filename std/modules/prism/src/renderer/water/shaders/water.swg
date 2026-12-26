@@ -296,7 +296,8 @@ private func waterDepth(body: *const WaterConstants, depth: u32, uv: F32x2)->f32
 }
 
 private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush,
-                                 origin, direction: F32x3, roughness: f32)->F32x3
+                                 origin: F32x3, raster: F32x4, direction: F32x3,
+                                 roughness: f32)->F32x3
 {
     var incoming = mix(body.ground.xyz, body.sky.xyz, smoothstep(-0.15, 0.7, direction.y))
     if push.environment != 0
@@ -307,17 +308,18 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush,
 
     const Start = 0.12_f32
     let reach   = body.ground.w
-    let horizon = smoothstep(-0.025, 0.065, direction.y)
-    if push.depth == 0 or reach <= Start or roughness >= 0.32 or horizon <= 0
+    if push.depth == 0 or reach <= Start or roughness >= 0.32 or direction.y <= -0.025
     {
         return incoming
     }
 
-    // Project the ray once. NDC depth is affine along the projected segment.
+    // Reuse the rasterized origin and project the direction once.
+    // NDC depth is affine along the projected segment.
     // Clip the segment before allocating samples so a ray near a border spends
     // its search on the visible part of the ray.
     let delta = transform(body.viewProjection, [direction, 0])
-    let start = transform(body.viewProjection, [origin, 1]) + delta * Start
+    let ndc   = cast(F32x3, [raster.xy / body.viewport.xy, raster.z]) * 2 - 1
+    let start = cast(F32x4, [ndc, 1]) / raster.w + delta * Start
     if start.w <= 0
     {
         return incoming
@@ -379,14 +381,31 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush,
                 }
             }
 
-            let hit       = (first + span * high).xy
-            let relative  = body.toWorld(hit, depth) - origin
-            let distance  = Swag.vecDot(relative, direction)
-            let error     = Swag.vecLength(relative - direction * distance)
-            let thickness = 0.11 + 0.020 * Swag.max(distance, 0.0_f32)
-            let edge      = Swag.min(Swag.min(hit.x, hit.y), 1 - Swag.max(hit.x, hit.y))
+            let hit  = (first + span * high).xy
+            let edge = Swag.min(Swag.min(hit.x, hit.y), 1 - Swag.max(hit.x, hit.y))
+            if edge <= 0.012
+            {
+                return incoming
+            }
+
+            let relative = body.toWorld(hit, depth) - origin
+            let distance = Swag.vecDot(relative, direction)
+            if distance <= 0.08 or distance >= reach or relative.y <= -0.19
+            {
+                return incoming
+            }
 
             // A depth jump can mimic a crossing in the image. Reject it in world space.
+            let thickness    = 0.11 + 0.020 * distance
+            let separation   = relative - direction * distance
+            let errorSquared = Swag.vecDot(separation, separation)
+            if errorSquared >= thickness * thickness
+            {
+                return incoming
+            }
+
+            let error      = Swag.sqrt(errorSquared)
+            let horizon    = smoothstep(-0.025, 0.065, direction.y)
             let confidence = (1 - smoothstep(thickness * 0.36, thickness, error)) *
                              smoothstep(0.012, 0.11, edge) *
                              smoothstep(0.08, 0.25, distance) *
@@ -466,7 +485,8 @@ private func waterCaustic(body: *const WaterConstants, push: WaterPush, receiver
 func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 {
     let body            = bufferAt!{WaterConstants}(push.constants)
-    let uv              = Swag.Gpu.fragmentPosition().xy / body.viewport.xy
+    let raster          = Swag.Gpu.fragmentPosition()
+    let uv              = raster.xy / body.viewport.xy
     let p               = vertex.coordinate
     let worldCoordinate = p + body.origin.xz
     let footprint       = Swag.max(Swag.vecLength(Swag.Gpu.dFdx(p)), Swag.vecLength(Swag.Gpu.dFdy(p)))
@@ -627,7 +647,8 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 
     let rapids     = simulated * smoothstep(0.32, 2.4, speed)
     let roughness  = clamp(body.flow.z + 0.075 * (1 - detail) + 0.042 * rapids, 0.025, 0.8)
-    let reflection = reflectedWaterLight(body, push, vertex.world, -v + 2 * Swag.vecDot(v, n) * n, roughness)
+    let reflected  = -v + 2 * Swag.vecDot(v, n) * n
+    let reflection = reflectedWaterLight(body, push, vertex.world, raster, reflected, roughness)
     var lit        = mix(refracted, reflection, fresnel)
     let nl         = Swag.max(Swag.vecDot(n, body.sunDirection.xyz), 0.0_f32)
     if nl > 0 and above

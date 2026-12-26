@@ -9,7 +9,7 @@ struct TessellatedTestTile
     indices:  Array!{u32}
 }
 
-func tessellatedTestTile(amount: f32)->TessellatedTestTile
+func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTile
 {
     const Quads = 2_u32
     const Factor = 4_u32
@@ -24,6 +24,32 @@ func tessellatedTestTile(amount: f32)->TessellatedTestTile
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 16, brdfTableSamples: 16})
+    var heightCache: BufferHandle
+    var heightEntry: Descriptor
+    var materialTable: u32
+    if materialHeight
+    {
+        var scene: Scene
+        scene.materials.add(Material{metallic: 0, terrain: {layers: [1, NoMaterial, NoMaterial, NoMaterial], triplanarPeriod: 1}})
+        var layer = Material{metallic: 0}
+        layer.setTexture(.MetallicRoughness, {texture: 0})
+        scene.materials.add(layer)
+        scene.images.add(Pixel.Image.create(1, 1, .RGBA8, [128_u8, 255, 0, 255]))
+        scene.textures.add(Texture{image: 0})
+        expect renderer.upload(ref scene)
+        expect renderer.uploadMaterialTable()
+        materialTable = renderer.materialBuffers[renderer.drawTableSlot].descriptor.index
+        const HeightBytes = Side * Side * #sizeof(f32)
+        heightCache = expect gpu.createBuffer({size: HeightBytes, usage: .Storage}, [])
+        heightEntry = expect gpu.createBufferDescriptor(heightCache, 0, HeightBytes)
+    }
+
+    defer
+    {
+        gpu.destroyDescriptor(heightEntry)
+        gpu.destroyBuffer(heightCache)
+    }
     var source: Array!{Vertex}
     var colors: Array!{Vector4}
     for z in Quads + 1
@@ -74,12 +100,28 @@ func tessellatedTestTile(amount: f32)->TessellatedTestTile
     let pipeline = expect gpu.createComputePipeline({shaders: TerrainTessellationShaders,
                                                      pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)})
     defer gpu.destroyPipeline(pipeline)
+    var detailPipeline: PipelineHandle
+    if materialHeight
+    {
+        detailPipeline = expect gpu.createComputePipeline({shaders: TerrainDetailShaders,
+                                                           pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)})
+    }
+    defer gpu.destroyPipeline(detailPipeline)
     let push = Shading.TerrainTessellationPush{inputEntry.index, paintEntry.index, vertexEntry.index, weightEntry.index, indexEntry.index,
-                                              Quads, Factor, 131, 1, amount, 0.25}
+                                              Quads, Factor, 131, 1, amount, 0.25, heightEntry.index, materialTable, 0}
     var commands: CommandList
     for buffer in [vertices, weights, indices]
     {
         commands.barrier(Barrier.ofBuffer(buffer, .AnyRead, .ShaderWrite))
+    }
+
+    if heightCache.isValid()
+    {
+        commands.barrier(Barrier.ofBuffer(heightCache, .AnyRead, .ShaderWrite))
+        commands.setPipeline(detailPipeline)
+        commands.setPushConstants(push)
+        commands.dispatch((Side * Side + 63) / 64)
+        commands.barrier(Barrier.ofBuffer(heightCache, .ShaderWrite, .AnyRead))
     }
 
     commands.setPipeline(pipeline)
@@ -102,6 +144,17 @@ func tessellatedTestTile(amount: f32)->TessellatedTestTile
     result.paint.add(Swag.makeSlice(cast([*] const Vector4, bytes.buffer + VertexBytes), Vertices))
     result.indices.add(Swag.makeSlice(cast([*] const u32, bytes.buffer + VertexBytes + PaintBytes), Indices))
     return result
+}
+
+// The same authored texture drives the generated heights.
+#test
+{
+    let base = tessellatedTestTile(0)
+    let raised = tessellatedTestTile(0.2, true)
+    let center = 4 * 9 + 4
+    Swag.require(Math.abs(raised.vertices[center].position.y - base.vertices[center].position.y - 0.2 * (128.0 / 255)) < 1e-4)
+    Swag.require(raised.vertices[4].position == base.vertices[4].position)
+    Swag.require(raised.vertices[81].position == base.vertices[81].position)
 }
 
 // The generated patch starts on the source triangles, including the saddle's

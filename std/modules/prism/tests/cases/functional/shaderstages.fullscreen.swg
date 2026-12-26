@@ -82,7 +82,7 @@ private func scaled(factor: f32)->Array!{Vector4}
                 push.sourceHeight = 8
                 push.spacing      = 2
                 push.shadowRange  = 0.2
-                push.effects      = displayEffects(.Rgba8, 1.5)
+                push.effects      = displayEffects(.Rgba8, 1.5, 3.25)
                 push.grade        = [packPair(1.1, 0.9), packPair(1, 1), packPair(0.9, 1.1), packPair(1.2, 1), packPair(1, 1.1), packPair(1, 0.9), packPair(0, 0), packPair(0, 0)]
             }
 
@@ -131,6 +131,55 @@ private func scaled(factor: f32)->Array!{Vector4}
     Swag.require(pixels[0] == pixels[Width - 1] and pixels[0] == pixels[Width * Height - 1])
     Swag.require(pixels[Center + 12] == pixels[Center + 12 * Width])
     Swag.require(pixels[0].w == 1 and pixels[Center].w == 1)
+}
+
+// Linear ramps show the subpixel magnification in both directions. The uncovered border
+// still shows the background, and a displaced tap cannot introduce a dark fringe there.
+#test
+{
+    const Width  = 65_u32
+    const Height = 33_u32
+    const Row    = Width * (Height / 2)
+    const Edge   = 60_u32
+    const Amount = 8.0_f32
+    var radiance: Array!{Shading.F32x4}
+    for Height
+    {
+        for x in Width
+        {
+            let coverage = x < Edge ? 1.0_f32 : 0
+            let gray     = (0.125_f32 + cast(f32, x) / 128) * coverage
+            radiance.add([gray, gray, gray, coverage])
+        }
+    }
+
+    var trial: StageTrial
+    trial.addTexture(Width, Height, .Rgba32Float, radiance.toSlice())
+    let push = Shading.TonemapPush{background: [0.125, 0.25, 0.375, 0.5], toneMapper: cast(s32, ToneMapper.Clamp),
+                                   effects: displayEffects(.Rgba16Float, 0, Amount)}
+    trial.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc(), width: Width, height: Height}, push, func(push, tables)
+    {
+        push.source  = tables[0]
+        push.sampler = tables[1]
+    })
+
+    func encodedRamp(x: f32)->f32 => 1.055 * Math.pow(0.125_f32 + x / 128, 1.0 / 2.4) - 0.055
+
+    let pixels = cast([*] const Vector4, trial.results[0].toSlice().buffer)
+    let center = pixels[Row + Width / 2]
+    Swag.require(center.x == center.y and center.z == center.y)
+    for x in [12_u32, 52]
+    {
+        let pixel = pixels[Row + x]
+        let shift = Amount * (cast(f32, 2 * x + 1) - Width) / Math.sqrt(cast(f32, Width * Width + Height * Height))
+        Swag.require(Math.abs(pixel.x - encodedRamp(cast(f32, x) - shift)) < 0.0002)
+        Swag.require(Math.abs(pixel.y - encodedRamp(cast(f32, x))) < 0.0002)
+        Swag.require(Math.abs(pixel.z - encodedRamp(cast(f32, x) + shift)) < 0.0002)
+    }
+
+    let silhouette = pixels[Row + Edge - 1]
+    Swag.require(silhouette.z == silhouette.y and silhouette.w == 1)
+    Swag.require(pixels[Row + Edge] == Vector4{0.125, 0.25, 0.375, 0.5})
 }
 
 // The sharpening, and the halved scene that the post-processing reads.

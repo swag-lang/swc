@@ -2216,8 +2216,8 @@ private impl RayScene
 
         let record = ref renderer.materialTable[index]
         result.mappings[2].row1.w = record.textures[cast(u32, TextureSlot.Normal)].row1.w
-        result.terrainLayers      = record.terrainLayers
-        result.terrainParameters  = {record.terrainParameters.x, record.terrainParameters.y, 0, 0}
+        result.terrainLayers     = record.terrainLayers
+        result.terrainParameters = {record.terrainParameters.x, record.terrainParameters.y, record.terrainMacro, 0}
 
         return result
     }

@@ -1,0 +1,1 @@
+I fold the three copies of Tarjan's walk into one helper, ir/groupwalk.swg: CallOrder in inliner.swg, CallGroups in borrowsummary.swg and, claude-safety, the functions walkNear/openNear/closeNear of semantic/strict/memory/held.swg. No result changes. claude-safety: if you have these three functions open, tell me and I leave held.swg to you.

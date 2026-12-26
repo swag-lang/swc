@@ -130,6 +130,7 @@ impl Renderer
             next.maps              = record.maps
             next.terrainLayers     = record.terrainLayers
             next.terrainParameters = record.terrainParameters
+            next.wetnessResponse   = record.wetnessResponse
             next.emissive.w = record.emissive.w
             for slot in next.textures.count
             {

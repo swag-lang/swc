@@ -611,6 +611,7 @@
         "level": 0,
         "drag": 0.02,
         "foamLifetime": 6.2,
+        "dryingTime": 5.2,
         "north": {
           "open": true,
           "level": 0.32,
@@ -624,6 +625,10 @@
           "transmissive": true
         }
       },
+      "wettable": [
+        "Pebbles and damp moss",
+        "Iron-stained granite"
+      ],
       "bathymetry": [
         "Meandering gravel bed and riffles",
         "Cobble bars and granite boulders"

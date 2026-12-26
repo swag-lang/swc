@@ -308,6 +308,7 @@ struct Material
         subsurface:          SubsurfaceParameters              // Diffuse scattering within a solid surface.
         fiber:               FiberParameters                   // Hair and fur reflectance along the mesh tangents.
         terrain:             TerrainMaterial                   // Layer palette read from the vertex's RGBA weights.
+        wetnessResponse:     f32                               // Strength of the local wetness layer on an opaque lit surface, from 0 to 1. Zero opts out.
     }
 }
 

@@ -130,6 +130,22 @@ shows the flow splitting around a boulder at water level. The lake capture start
 and emits a radial impulse in the foreground. Invoke the preview with the `river`,
 `river-contact` or `lake` shot and the corresponding fixture.
 
+## Retain wetness after the water recedes
+
+Set [[Prism.ShallowWaterDesc.dryingTime]] to the wetness decay time in seconds. A wave wets the
+bed and adjacent rock faces up to the water height it reaches. After the water drains, the
+remaining wetness fades to about 37 percent over one drying time. Use
+[[Prism.Material.wetnessResponse]] on lit, opaque terrain and rock materials to control how
+much the damp surface darkens and smooths. A response of zero leaves the material outside the
+layer. The lighting passes shade the resulting material with the normal scene lights and shadows.
+
+The simulation supplies a world-space field of recent water contact. The material response is
+shared by the raster passes and independent of how that field is produced. Pass
+[[Prism.ShallowWaterTexture.surfaceWetness]] to [[Prism.RenderView.wetnessFields]] to show retained
+wetness in a view of the solids alone. A view that draws the simulated water receives its field
+automatically. Tern Inlet uses an eight-second drying time. Its preview applies the layer to the materials named in
+`extras.prismShallows.wettable`. Use the `backwash` shot to see the wet mark in the retreating surf.
+
 ## Draw a plunging breaker
 
 Set up a [[Prism.WaterBreakerZone]] over the beach. After advancing the solver, use

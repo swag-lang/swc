@@ -7,14 +7,14 @@ using Win32
 // Deletes a file on Windows, reporting an OS failure through a filesystem error.
 internal func deleteNative(fullName: string) fail
 {
-    let winPath = Utf16.toZeroTerminated(fullName)
+    let winPath = try Path.nativePath(fullName)
     catch DeleteFileW(winPath.buffer) as e { try Errors.transformWinErrors(e, fullName) }
 }
 
 internal func moveNative(newName, oldName: string, replace = true) fail
 {
-    let winOld = Utf16.toZeroTerminated(oldName)
-    let winNew = Utf16.toZeroTerminated(newName)
+    let winOld = try Path.nativePath(oldName)
+    let winNew = try Path.nativePath(newName)
     let flags  = MOVEFILE_COPY_ALLOWED | (replace ? MOVEFILE_REPLACE_EXISTING : 0)
     catch MoveFileExW(winOld.buffer, winNew.buffer, flags) as e
     {
@@ -70,7 +70,7 @@ private func renameHandle(handle: HANDLE, target: [..] const u16) fail
 // Opens an existing file exclusively and sets its modification time to the current UTC time.
 internal func touchNative(fullName: string) fail
 {
-    let winPath = Utf16.toZeroTerminated(fullName)
+    let winPath = try Path.nativePath(fullName)
 
     let handle = catch CreateFileW(winPath.buffer,
                                    FILE_WRITE_ATTRIBUTES,
@@ -111,7 +111,7 @@ func exists(fullName: string)->bool
         return false
     }
 
-    let winPath    = Utf16.toZeroTerminated(fullName)
+    let winPath    = catch Path.nativePath(fullName) { return false }
     let attributes = catch GetFileAttributesW(winPath.buffer) { return false }
     if attributes == 0xFFFFFFFF
     {
@@ -172,7 +172,7 @@ internal func openNative(fullName: string, mode: FileMode, access: FileAccess, s
         securityPtr             = ref security
     }
 
-    let winPath = Utf16.toZeroTerminated(fullName)
+    let winPath = try Path.nativePath(fullName)
     let handle  = catch CreateFileW(winPath.buffer,
                                     desiredAccess,
                                     shareMode,

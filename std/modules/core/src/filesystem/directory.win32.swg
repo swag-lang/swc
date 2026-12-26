@@ -17,14 +17,14 @@ private func driveType(root: *const Array!{u16})->u32
 // Creates one directory on Windows; its parent must already exist.
 internal func createNative(dirName: string) fail
 {
-    let winPath = Utf16.toZeroTerminated(dirName)
+    let winPath = try Path.nativePath(dirName)
     catch CreateDirectoryW(winPath.buffer, null) as e { try Errors.transformWinErrors(e, dirName) }
 }
 
 // Removes an empty directory on Windows, failing if it cannot be removed.
 internal func deleteEmptyNative(dirName: string) fail
 {
-    let winPath = Utf16.toZeroTerminated(dirName)
+    let winPath = try Path.nativePath(dirName)
     catch RemoveDirectoryW(winPath.buffer) as e { try Errors.transformWinErrors(e, dirName) }
 }
 
@@ -50,7 +50,7 @@ func exists(dirName: string)->bool
         }
     }
 
-    let winPath    = Utf16.toZeroTerminated(dirName)
+    let winPath    = catch Path.nativePath(dirName) { return false }
     let attributes = catch GetFileAttributesW(winPath.buffer) { return false }
     if attributes == 0xFFFFFFFF
     {
@@ -75,7 +75,7 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
 
     let searchPath = Path.combine(scanPath.toString(), "*")
 
-    let winPath = Utf16.toZeroTerminated(searchPath)
+    let winPath = try Path.nativePath(searchPath)
     let handle  = try FindFirstFileExW(winPath.buffer,
                                        .FindExInfoBasic,
                                        ref findData,
@@ -145,7 +145,7 @@ func currentPath()->String fail
 // Changes the current directory of the process to `dirName`.
 func setCurrentPath(dirName: string) fail
 {
-    let winPath = Utf16.toZeroTerminated(dirName)
+    let winPath = try Path.nativePath(dirName)
     catch SetCurrentDirectoryW(winPath.buffer) as e { try Errors.transformWinErrors(e, dirName) }
 }
 
@@ -243,7 +243,7 @@ func freeSpace(dirName: string)->u64 fail
     }
 
     var available: ULARGE_INTEGER
-    let winPath = Utf16.toZeroTerminated(directory)
+    let winPath = try Path.nativePath(directory)
     catch GetDiskFreeSpaceExW(winPath.buffer, ref available, null, null) as e { try Errors.transformWinErrors(e, dirName) }
     return available
 }
@@ -251,7 +251,7 @@ func freeSpace(dirName: string)->u64 fail
 // Reports the capacity and available space of the filesystem containing `dirName`.
 func volumeSpace(dirName: string)->VolumeSpace fail
 {
-    let winPath = Utf16.toZeroTerminated(dirName)
+    let winPath = try Path.nativePath(dirName)
     var available, capacity, free: ULARGE_INTEGER
     catch GetDiskFreeSpaceExW(winPath.buffer, ref available, ref capacity, ref free) as error
     {
@@ -298,7 +298,7 @@ func volumeLabel(root: string)->String fail
     }
 
     var label: [MAX_PATH + 1] u16
-    let winPath = Utf16.toZeroTerminated(directory)
+    let winPath = try Path.nativePath(directory)
     var known: bool
     #[Swag.Trusted("The path ends with a zero, and the system writes no more than the count of the label")]
     {

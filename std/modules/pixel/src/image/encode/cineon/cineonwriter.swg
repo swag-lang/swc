@@ -1,6 +1,7 @@
 //! Format: Kodak Cineon 4.5 film images.
 //! Supported: Unsigned grayscale and RGB at 8, 10, 12 and 16 bits in either byte order.
 //! Role: Quantizes stored sample codes and writes uncompressed, pixel-interleaved rows.
+#global #[Swag.StrictSafety]
 #global namespace Cineon
 #global private
 
@@ -99,92 +100,158 @@ func planWrite(source: *const Image, options: EncodeOptions)->WriteLayout fail
             WriteHeaderBytes + pitch * height, options.bigEndian}
 }
 
-func writeHeader(header: [*] u8, width, height: s32, layout: *const WriteLayout)
+func writeHeader(header: [..] u8, width, height: s32, layout: *const WriteLayout)
 {
     let big = layout.bigEndian
-    Memory.set(header, 0, WriteHeaderBytes)
-    Dpx.save32(header, 0x802A_5FD7, big)
-    Dpx.save32(header + 4, cast(u32, WriteHeaderBytes), big)
-    Dpx.save32(header + 8, GenericHeaderSize, big)
-    Dpx.save32(header + 12, GenericHeaderSize, big)
-    Dpx.save32(header + 20, cast(u32, layout.total), big)
-    Memory.copy(header + 24, "V4.5".buffer, 4)
+    Slice.clear(header[0 until WriteHeaderBytes])
+    Dpx.save32(header, 0, 0x802A_5FD7, big)
+    Dpx.save32(header, 4, cast(u32, WriteHeaderBytes), big)
+    Dpx.save32(header, 8, GenericHeaderSize, big)
+    Dpx.save32(header, 12, GenericHeaderSize, big)
+    Dpx.save32(header, 20, cast(u32, layout.total), big)
+    Slice.copy(header[24 until 28], "V4.5")
     header[193] = cast(u8, layout.channels)
     let maximum = cast(f32, (1_u32 << layout.depth) - 1)
     for channel in layout.channels
     {
-        let field = header + ChannelOffset + channel * ChannelSize
+        let field = header[ChannelOffset + channel * ChannelSize to]
         field[1] = layout.channels == 1 ? 0 : cast(u8, channel + 1)
         field[2] = layout.depth
-        Dpx.save32(field + 4, cast(u32, width), big)
-        Dpx.save32(field + 8, cast(u32, height), big)
-        Dpx.save32(field + 16, UndefinedFloat, big)
-        Dpx.save32(field + 20, cast #bit(u32, maximum), big)
-        Dpx.save32(field + 24, UndefinedFloat, big)
+        Dpx.save32(field, 4, cast(u32, width), big)
+        Dpx.save32(field, 8, cast(u32, height), big)
+        Dpx.save32(field, 16, UndefinedFloat, big)
+        Dpx.save32(field, 20, cast #bit(u32, maximum), big)
+        Dpx.save32(field, 24, UndefinedFloat, big)
     }
 
     for index in 8
     {
-        Dpx.save32(header + 420 + index * 4, UndefinedFloat, big)
+        Dpx.save32(header, 420 + index * 4, UndefinedFloat, big)
     }
 
     header[681] = layout.packing
-    Dpx.save32(header + 684, cast(u32, layout.pitch - layout.payload), big)
+    Dpx.save32(header, 684, cast(u32, layout.pitch - layout.payload), big)
     for index in 3
     {
-        Dpx.save32(header + 972 + index * 4, UndefinedFloat, big)
+        Dpx.save32(header, 972 + index * 4, UndefinedFloat, big)
     }
 
-    Dpx.save32(header + 1072, UndefinedFloat, big)
+    Dpx.save32(header, 1072, UndefinedFloat, big)
 }
 
-func expandBytes(source: [*] const u8, target: [*] u16, count: u64)
+func expandBytes(source: [..] const u8, target: [..] u8, count: u64)
 {
     using Math.Simd
     var i: u64
     while count - i >= 16
     {
-        let packed = load(source + i)
-        store(target + i, cast #bit(U16x8, interleaveLow(packed, packed)))
-        store(target + i + 8, cast #bit(U16x8, interleaveHigh(packed, packed)))
+        let packed = Slice.loadAt!{U8x16}(source, i)
+        let output = target[i * 2 until i * 2 + 32]
+        Slice.storeAt(output, 0, interleaveLow(packed, packed))
+        Slice.storeAt(output, 16, interleaveHigh(packed, packed))
         i += 16
     }
 
     for sample in i until count
     {
-        target[sample] = cast(u16, source[sample]) * 257
+        Slice.storeAt(target, sample * 2, cast(u16, source[sample]) * 257)
     }
 }
 
-func narrowWords(source: [*] const u16, target: [*] u8, count: u64)
+func narrowWords(source: [..] const u8, target: [..] u8, count: u64)
 {
     using Math.Simd
     var i: u64
     while count - i >= 16
     {
-        let low  = cast #bit(S16x8, Dpx.quantizeWords!{8}(load(source + i)))
-        let high = cast #bit(S16x8, Dpx.quantizeWords!{8}(load(source + i + 8)))
-        store(target + i, packUnsigned(low, high))
+        let low  = cast #bit(S16x8, Dpx.quantizeWords!{8}(Slice.loadAt!{U16x8}(source, i * 2)))
+        let high = cast #bit(S16x8, Dpx.quantizeWords!{8}(Slice.loadAt!{U16x8}(source, i * 2 + 16)))
+        Slice.storeAt(target, i, packUnsigned(low, high))
         i += 16
     }
 
     for sample in i until count
     {
-        target[sample] = cast(u8, Dpx.quantize!{8}(source[sample]))
+        target[sample] = cast(u8, Dpx.quantize!{8}(Slice.loadAt!{u16}(source, sample * 2)))
     }
 }
 
-func writeRows!{Big: bool}(image: *const Image, target: [*] u8, layout: *const WriteLayout)
+func writeRow!{Big: bool}(source: [..] const u8, row: [..] u8, layout: *const WriteLayout, fromBytes: bool, expanded: [..] u8)
+{
+    let count = layout.samples
+    if layout.depth == 8
+    {
+        if fromBytes
+        {
+            Slice.copy(row[0 until count], source[0 until count])
+        }
+        else
+        {
+            narrowWords(source, row, count)
+        }
+
+        return
+    }
+
+    if layout.depth == 16
+    {
+        if fromBytes
+        {
+            expandBytes(source, row, count)
+        }
+        else
+        {
+            #static if Big != (Math.bigEndianToNative(1_u16) == 1)
+            {
+                Dpx.swapSampleBytes!{16}(source[0 until count * 2], row[0 until count * 2], count)
+            }
+            else
+            {
+                Slice.copy(row[0 until count * 2], source[0 until count * 2])
+            }
+        }
+
+        return
+    }
+
+    var words = source
+    if fromBytes
+    {
+        expandBytes(source, expanded, count)
+        words = expanded
+    }
+
+    if layout.depth == 10
+    {
+        if layout.packing
+        {
+            // In Cineon the first field occupies the high slot, including gray.
+            Dpx.writeFilled10!{Big, 2, false}(words, row, count)
+        }
+        else
+        {
+            Dpx.writePacked!{Big, 10}(words, row, count)
+        }
+    }
+    else if layout.packing
+    {
+        Dpx.writeFilled12!{Big, 4}(words, row, count)
+    }
+    else
+    {
+        Dpx.writePacked!{Big, 12}(words, row, count)
+    }
+}
+
+func writeRows!{Big: bool}(image: *const Image, target: [..] u8, layout: *const WriteLayout)
 {
     let height    = cast(u64, image.height)
     let stride    = cast(u64, image.rowStride)
-    let pixels    = image.pixels.storage()
     let count     = layout.samples
     let fromBytes = image.pixelFormat.bitDepth() == 8
     let blueFirst = image.pixelFormat == .BGR8
-    let pad       = layout.pitch - layout.payload
     var rgb:      Array!{u8}
-    var expanded: Array!{u16}
+    var expanded: Array!{u8}
     if blueFirst and layout.depth != 8
     {
         rgb.resize(count)
@@ -192,86 +259,31 @@ func writeRows!{Big: bool}(image: *const Image, target: [*] u8, layout: *const W
 
     if fromBytes and (layout.depth == 10 or layout.depth == 12)
     {
-        expanded.resize(count)
+        expanded.resize(count * 2)
     }
 
+    let pixels = image.pixels.toSlice()
     for y in height
     {
-        var source = pixels + (height - 1 - y) * stride
-        let row    = target + y * layout.pitch
-        if blueFirst
+        let source = pixels[(height - 1 - y) * stride to]
+        let row    = target[y * layout.pitch until (y + 1) * layout.pitch]
+        if not blueFirst
         {
-            let redFirst = layout.depth == 8 ? row : rgb.storage()
-            discard PackedPixel.swapRedBlue24Row(Swag.makeSlice(source, count), Swag.makeSlice(redFirst, count))
-            source = redFirst
+            writeRow!{Big}(source, row, layout, fromBytes, expanded.toSlice())
+        }
+        else if layout.depth == 8
+        {
+            discard PackedPixel.swapRedBlue24Row(source[0 until count], row[0 until count])
+        }
+        else
+        {
+            discard PackedPixel.swapRedBlue24Row(source[0 until count], rgb.toSlice())
+            writeRow!{Big}(rgb.toSlice(), row, layout, fromBytes, expanded.toSlice())
         }
 
         if layout.depth == 8
         {
-            if not fromBytes
-            {
-                narrowWords(cast([*] const u16, source), row, count)
-            }
-            else if not blueFirst
-            {
-                Memory.copy(row, source, count)
-            }
-
-            if pad
-            {
-                Memory.set(row + layout.payload, 0, pad)
-            }
-
-            continue
-        }
-
-        if layout.depth == 16
-        {
-            if fromBytes
-            {
-                expandBytes(source, cast([*] u16, row), count)
-            }
-            else
-            {
-                #static if Big != (Math.bigEndianToNative(1_u16) == 1)
-                {
-                    Dpx.swapSampleBytes!{16}(Swag.makeSlice(source, count * 2), Swag.makeSlice(row, count * 2), count)
-                }
-                else
-                {
-                    Memory.copy(row, source, count * 2)
-                }
-            }
-
-            continue
-        }
-
-        var words = cast([*] const u16, source)
-        if fromBytes
-        {
-            expandBytes(source, expanded.storage(), count)
-            words = expanded.storage()
-        }
-
-        if layout.depth == 10
-        {
-            if layout.packing
-            {
-                // In Cineon the first field occupies the high slot, including gray.
-                Dpx.writeFilled10!{Big, 2, false}(words, row, count)
-            }
-            else
-            {
-                Dpx.writePacked!{Big, 10}(words, row, count)
-            }
-        }
-        else if layout.packing
-        {
-            Dpx.writeFilled12!{Big, 4}(words, row, count)
-        }
-        else
-        {
-            Dpx.writePacked!{Big, 12}(words, row, count)
+            Slice.clear(row[layout.payload to])
         }
     }
 }
@@ -281,6 +293,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"Cineon - Kodak Cineon", ".cin"}
 
     mtd impl encode(buf: *ConcatBuffer, img: Image, options: maybe any) fail
+        where ends buf.firstBucket
     {
         var settings: EncodeOptions
         if options
@@ -290,19 +303,19 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"Cineon encoder options must be Cineon.EncodeOptions"}
             }
 
-            settings = deref cast(*const EncodeOptions, options.buffer)
+            settings = assume cast(EncodeOptions, options)
         }
 
         let layout = try planWrite(ref img, settings)
-        let bytes  = buf.reserveInPlace(layout.total).buffer
+        let bytes  = buf.reserveInPlace(layout.total)
         writeHeader(bytes, img.width, img.height, ref layout)
         if layout.bigEndian
         {
-            writeRows!{true}(ref img, bytes + WriteHeaderBytes, ref layout)
+            writeRows!{true}(ref img, bytes[WriteHeaderBytes to], ref layout)
         }
         else
         {
-            writeRows!{false}(ref img, bytes + WriteHeaderBytes, ref layout)
+            writeRows!{false}(ref img, bytes[WriteHeaderBytes to], ref layout)
         }
     }
 }

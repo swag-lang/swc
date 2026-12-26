@@ -2,6 +2,7 @@
 //! Supported: Gray8, RGB8, and BGR8 written as 32-bit TrueColor ZPixmap.
 //! Not supported: Alpha, indexed images, and encoder options.
 //! Role: Writes big-endian XWD headers and a little-endian, top-down RGB raster.
+#global #[Swag.StrictSafety]
 #global namespace Xwd
 
 using Core, Core.Errors
@@ -16,6 +17,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"XWD - X Window Dump", ".xwd"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result.firstBucket
     {
         if options
         {
@@ -62,30 +64,36 @@ internal impl IImageEncoder for Encoder
             words[index] = Math.nativeToBigEndian(words[index])
         }
 
-        Memory.copy(result.reserveInPlace(OutputHeaderWords * 4).buffer, words.buffer, OutputHeaderWords * 4)
+        Slice.copy(result.reserveInPlace(OutputHeaderWords * 4), Slice.asBytes(words[0 until OutputHeaderWords]))
         result.reserveInPlace(1)[0] = 0
 
-        let target       = result.reserveInPlace(rasterBytes).buffer
-        let source       = image.pixels.storage()
+        let target       = result.reserveInPlace(rasterBytes)
+        let source       = image.pixels.toSlice()
         let sourceStride = cast(u64, image.rowStride)
         let gray         = image.pixelFormat == .Gray8
         let bgr          = image.pixelFormat == .BGR8
-        let sourceBytes  = gray ? 1_u64 : 3_u64
         for y in height
         {
-            let src = source + (height - y - 1) * sourceStride
-            let dst = target + y * stride
+            let src = source[(height - y - 1) * sourceStride until (height - y) * sourceStride]
+            let dst = target[y * stride until (y + 1) * stride]
+            if gray
+            {
+                for x in width
+                {
+                    Math.writeLittleEndian(dst, x * 4, cast(u32, src[x]) * 0x0001_0101)
+                }
+
+                continue
+            }
+
             for x in width
             {
-                let sourcePixel = src + x * sourceBytes
-                let red         = gray ? sourcePixel[0] : sourcePixel[bgr ? 2 : 0]
-                let green       = gray ? sourcePixel[0] : sourcePixel[1]
-                let blue        = gray ? sourcePixel[0] : sourcePixel[bgr ? 0 : 2]
-                let pixel       = dst + x * 4
-                pixel[0] = blue
-                pixel[1] = green
-                pixel[2] = red
-                pixel[3] = 0
+                let pixel = src[x * 3 until x * 3 + 3]
+                let first = cast(u32, pixel[0])
+                let last  = cast(u32, pixel[2])
+                let blue  = bgr ? first : last
+                let red   = bgr ? last : first
+                Math.writeLittleEndian(dst, x * 4, blue | cast(u32, pixel[1]) << 8 | red << 16)
             }
         }
     }

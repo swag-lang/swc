@@ -3,6 +3,7 @@
 //! Not supported: Concatenated images or bytes after the required end marker.
 //! Role: This file owns QOI header validation and chunk reconstruction.
 //
+#global #[Swag.StrictSafety]
 #global namespace Qoi
 
 using Core, Core.Errors
@@ -36,22 +37,24 @@ private func addRgbDeltas(pixel: u32, red, green, blue: s32)->u32
 }
 
 #[Swag.Inline]
-private func cacheColorBatch(index: [*] u32, pixels: Math.Simd.U32x4)
+private func cacheColorBatch(index: *[64] u32, pixels: Math.Simd.U32x4)
 {
     let even   = (pixels & 0x00FF_00FF_u32) * 0x0003_0007_u32
     let odd    = ((pixels >> 8) & 0x00FF_00FF_u32) * 0x0005_000B_u32
     let hashes = ((even + odd) >> 16) & 63_u32
 
     // Preserve insertion order for pixels that share an index.
-    index[hashes[0]] = pixels[0]
-    index[hashes[1]] = pixels[1]
-    index[hashes[2]] = pixels[2]
-    index[hashes[3]] = pixels[3]
+    (deref index)[hashes[0]] = pixels[0]
+    (deref index)[hashes[1]] = pixels[1]
+    (deref index)[hashes[2]] = pixels[2]
+    (deref index)[hashes[3]] = pixels[3]
 }
 
 private func decodePayload!{CHANNELS: u32, DENSE_RGB: bool = false}(image: *Image, buffer: [..] const u8)->u64 fail
 {
-    let source     = buffer.buffer
+    let source     = buffer
+    let raster     = image.pixels.toSlice()
+    let stride     = cast(u64, image.rowStride)
     let width      = cast(u64, image.width)
     let height     = cast(u64, image.height)
     var index: [64] u32
@@ -63,7 +66,7 @@ private func decodePayload!{CHANNELS: u32, DENSE_RGB: bool = false}(image: *Imag
     // Decode forward within each row while placing the rows bottom-up.
     for y in height
     {
-        var target = image.pixels.storage() + cast(u64, (height - y - 1)) * cast(u64, image.rowStride)
+        let target = raster[(height - y - 1) * stride until (height - y) * stride]
         var x      = 0_u64
         while x < width
         {
@@ -74,26 +77,24 @@ private func decodePayload!{CHANNELS: u32, DENSE_RGB: bool = false}(image: *Imag
                 {
                     using Math.Simd
                     let pattern = splat(previous)
-                    let words   = cast([*] u32, target)
                     var filled  = 0_u64
                     while span - filled >= 4
                     {
-                        store(words + filled, pattern)
+                        Slice.storeAt(target, (x + filled) * 4, pattern)
                         filled += 4
                     }
 
                     for i in filled until span
                     {
-                        words[i] = previous
+                        Slice.storeAt(target, (x + i) * 4, previous)
                     }
                 }
                 else
                 {
-                    let pixel = previous
-                    PackedPixel.fillBgr24Row(Swag.makeSlice(cast([*] const u8, ref pixel), 3), Swag.makeSlice(target, span * 3))
+                    let pixel = [cast(u8, previous & 255), cast(u8, (previous >> 8) & 255), cast(u8, (previous >> 16) & 255)]
+                    PackedPixel.fillBgr24Row(pixel[0 to], target[x * 3 until (x + span) * 3])
                 }
 
-                target   += span * CHANNELS
                 x        += span
                 repeated -= span
                 continue
@@ -121,14 +122,13 @@ private func decodePayload!{CHANNELS: u32, DENSE_RGB: bool = false}(image: *Imag
                         // Strip the tags, and keep the preceding alpha in the index.
                         const RgbaWords = cast(U8x16, [0_u8, 1, 2, 0x80, 4, 5, 6, 0x80, 8, 9, 10, 0x80, 12, 13, 14, 0x80])
                         const RgbBytes  = cast(U8x16, [0_u8, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 0x80, 0x80, 0x80, 0x80])
-                        let raw    = load(source + input)
+                        let raw    = Slice.loadAt!{U8x16}(source, input)
                         let pixels = cast #bit(U32x4, shuffle(raw, RgbaWords)) | (previous & 0xFF000000_u32)
-                        cacheColorBatch(ref index[0], pixels)
+                        cacheColorBatch(ref index, pixels)
                         let packed = shuffle(raw, RgbBytes)
-                        storeLow8(target, packed)
-                        cast([*] u32, target + 8)[0] = cast #bit(U32x4, packed)[2]
+                        Slice.storeAt(target, x * 3, (cast #bit(U64x2, packed))[0])
+                        Slice.storeAt(target, x * 3 + 8, (cast #bit(U32x4, packed))[2])
                         previous = pixels[3]
-                        target   += 12
                         input    += 15
                         x        += 4
                         continue
@@ -141,7 +141,7 @@ private func decodePayload!{CHANNELS: u32, DENSE_RGB: bool = false}(image: *Imag
                 }
 
                 // The mandatory end marker leaves room for the unused high byte.
-                let word = cast([*] const u32, source + input)[0]
+                let word = Slice.loadAt!{u32}(source, input)
                 previous = (previous & 0xFF00_0000_u32) | (word & 0x00FF_FFFF_u32)
                 input    += 3
             }
@@ -159,13 +159,12 @@ private func decodePayload!{CHANNELS: u32, DENSE_RGB: bool = false}(image: *Imag
 
                         // Drop the three tags between the four RGBA pixels.
                         const RgbaWords = cast(U8x16, [0_u8, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13, 28, 29, 30, 31])
-                        let first  = load(source + input)
-                        let last   = load(source + input + 3)
+                        let first  = Slice.loadAt!{U8x16}(source, input)
+                        let last   = Slice.loadAt!{U8x16}(source, input + 3)
                         let pixels = cast #bit(U32x4, permute2(first, last, RgbaWords))
-                        cacheColorBatch(ref index[0], pixels)
-                        store(cast([*] u32, target), pixels)
+                        cacheColorBatch(ref index, pixels)
+                        Slice.storeAt(target, x * 4, pixels)
                         previous = pixels[3]
-                        target   += 16
                         input    += 19
                         x        += 4
                         continue
@@ -177,7 +176,7 @@ private func decodePayload!{CHANNELS: u32, DENSE_RGB: bool = false}(image: *Imag
                     fail InvalidFormatError{"QOI RGBA chunk is truncated"}
                 }
 
-                previous = cast([*] const u32, source + input)[0]
+                previous = Slice.loadAt!{u32}(source, input)
                 input    += 4
             }
             else
@@ -220,16 +219,15 @@ private func decodePayload!{CHANNELS: u32, DENSE_RGB: bool = false}(image: *Imag
             index[hashWord(previous)] = previous
             #static if CHANNELS == 4
             {
-                cast([*] u32, target)[0] = previous
+                Slice.storeAt(target, x * 4, previous)
             }
             else
             {
-                cast([*] u16, target)[0] = cast #wrap(u16, previous)
-                target[2] = cast(u8, ((previous >> 16) & 255))
+                Slice.storeAt(target, x * 3, cast #wrap(u16, previous))
+                target[x * 3 + 2] = cast(u8, ((previous >> 16) & 255))
             }
 
-            target += CHANNELS
-            x      += 1
+            x += 1
         }
     }
 
@@ -247,14 +245,14 @@ internal impl IImageDecoder for Decoder
             fail InvalidFormatError{"QOI data is shorter than its header and end marker"}
         }
 
-        let source = buffer.buffer
+        let source = buffer
         for i in 4 where source[i] != Magic[i]
         {
             fail InvalidFormatError{"QOI signature is invalid"}
         }
 
-        let width      = Math.readBigEndian!{u32}(source + 4)
-        let height     = Math.readBigEndian!{u32}(source + 8)
+        let width      = Math.readBigEndian!{u32}(source, 4)
+        let height     = Math.readBigEndian!{u32}(source, 8)
         let channels   = source[12]
         let colorSpace = source[13]
         if width == 0 or height == 0

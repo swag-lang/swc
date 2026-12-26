@@ -2,6 +2,7 @@
 //! Supported: Type 0 monochrome output from Gray8 images.
 //! Role: Writes the WBMP header and row-aligned packed pixels.
 //
+#global #[Swag.StrictSafety]
 #global namespace Wbmp
 
 using Core, Core.Errors
@@ -54,6 +55,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"WBMP - Wireless Bitmap", ".wbmp;.wbm"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result.firstBucket
     {
         if options
         {
@@ -86,13 +88,13 @@ internal impl IImageEncoder for Encoder
         writeInteger(result, width)
         writeInteger(result, height)
 
-        let output = result.reserveInPlace(rasterBytes).buffer
-        Memory.set(output, 0, rasterBytes)
-        let source = image.pixels.storage()
+        let output = result.reserveInPlace(rasterBytes)
+        Slice.clear(output)
+        let source = image.pixels.toSlice()
         for y in height
         {
-            let src = source + cast(u64, height - y - 1) * cast(u64, image.rowStride)
-            let dst = output + cast(u64, y) * rowBytes
+            let src = source[cast(u64, height - y - 1) * cast(u64, image.rowStride) to]
+            let dst = output[cast(u64, y) * rowBytes until cast(u64, y + 1) * rowBytes]
             for x in width
             {
                 // In type 0, a set bit represents white and a clear bit represents black.

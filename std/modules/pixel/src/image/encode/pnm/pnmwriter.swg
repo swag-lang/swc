@@ -1,6 +1,7 @@
 //! Format: Binary Netpbm portable anymap.
 //! Supported: PBM, PGM, PPM and visual PAM from unsigned integer pixels.
 //! Role: Writes big-endian samples or packed bilevel data in top-down row order.
+#global #[Swag.StrictSafety]
 #global namespace Pnm
 
 using Swag, Core, Core.Errors
@@ -69,7 +70,7 @@ private func writeHeader(buf: *ConcatBuffer, kind: EncodeKind, width, height: s3
     }
 }
 
-private func writeBitmap!{Wide: bool}(source: [*] const u8, target: [*] u8, width: u64)
+private func writeBitmap!{Wide: bool}(source: [..] const u8, target: [..] u8, width: u64)
 {
     using Math.Simd
     var x: u64
@@ -77,18 +78,18 @@ private func writeBitmap!{Wide: bool}(source: [*] const u8, target: [*] u8, widt
     {
         #static if Wide
         {
-            let words = cast([*] const s16, source) + x
+            let words = source[x * 2 to]
 
             // Signed saturation preserves the high bit of each unsigned sample.
-            let packed = cast #bit(U8x16, packSigned(load(words), load(words + 8)))
+            let packed = cast #bit(U8x16, packSigned(Slice.loadAt!{S16x8}(words, 0), Slice.loadAt!{S16x8}(words, 16)))
         }
         else
         {
-            let packed = load(source + x)
+            let packed = Slice.loadAt!{U8x16}(source, x)
         }
 
         let mask = cast #wrap(u16, ~bitmask(packed))
-        cast([*] u16, target + x / 8)[0] = Math.nativeToBigEndian(Math.reverse(mask))
+        Math.writeBigEndian(target, x / 8, Math.reverse(mask))
         x += 16
     }
 
@@ -96,8 +97,7 @@ private func writeBitmap!{Wide: bool}(source: [*] const u8, target: [*] u8, widt
     {
         if width - x >= 8
         {
-            let words = cast([*] const u16, source) + x
-            let mask  = cast #wrap(u8, ~bitmask(load(words)))
+            let mask = cast #wrap(u8, ~bitmask(Slice.loadAt!{U16x8}(source, x * 2)))
             target[x / 8] = Math.reverse(mask)
             x += 8
         }
@@ -111,7 +111,7 @@ private func writeBitmap!{Wide: bool}(source: [*] const u8, target: [*] u8, widt
         {
             #static if Wide
             {
-                let black = cast([*] const u16, source)[x + bit] < 32768
+                let black = Slice.loadAt!{u16}(source, (x + bit) * 2) < 32768
             }
             else
             {
@@ -142,12 +142,12 @@ private func writeRows(buf: *ConcatBuffer, image: *const Image, kind: EncodeKind
 
     buf.grow(bytes + HeaderCapacity)
     writeHeader(buf, kind, image.width, image.height, format)
-    let output = buf.reserveInPlace(bytes).buffer
-    let pixels = image.pixels.storage()
+    let output = buf.reserveInPlace(bytes)
+    let pixels = image.pixels.toSlice()
     for y in height
     {
-        let source = pixels + (height - 1 - y) * stride
-        let target = output + y * pitch
+        let source = pixels[(height - 1 - y) * stride until (height - y) * stride]
+        let target = output[y * pitch until (y + 1) * pitch]
         if kind == .Bitmap
         {
             if wide
@@ -161,19 +161,19 @@ private func writeRows(buf: *ConcatBuffer, image: *const Image, kind: EncodeKind
         }
         else if format == .BGR8
         {
-            discard PackedPixel.swapRedBlue24Row(Swag.makeSlice(source, pitch), Swag.makeSlice(target, pitch))
+            discard PackedPixel.swapRedBlue24Row(source, target)
         }
         else if format == .BGRA8
         {
-            PackedPixel.swapRedBlue32(Swag.makeSlice(source, width * 4), Swag.makeSlice(target, width * 4))
+            PackedPixel.swapRedBlue32(source, target)
         }
         else if wide and not Core.BIG_ENDIAN
         {
-            Dpx.swapSampleBytes!{16}(Swag.makeSlice(source, (pitch / 2) * 2), Swag.makeSlice(target, (pitch / 2) * 2), pitch / 2)
+            Dpx.swapSampleBytes!{16}(source, target, pitch / 2)
         }
         else
         {
-            Memory.copy(target, source, pitch)
+            Slice.copy(target, source)
         }
     }
 }
@@ -193,6 +193,7 @@ internal impl IImageEncoder for Encoder
     }
 
     mtd impl encode(buf: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends buf.firstBucket
     {
         if options
         {

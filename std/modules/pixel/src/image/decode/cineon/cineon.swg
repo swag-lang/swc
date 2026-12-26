@@ -1,6 +1,7 @@
 //! Format: Kodak Cineon 4.5 film images.
 //! Supported: Unsigned, pixel-interleaved grayscale and RGB at 8, 10, 12 and 16 bits.
 //! Sample codes are scaled to the output precision without a display transfer function.
+#global #[Swag.StrictSafety]
 #global namespace Cineon
 #global private
 
@@ -32,15 +33,15 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
         fail InvalidFormatError{"Cineon header is truncated"}
     }
 
-    let header = bytes.buffer
-    let magic  = Dpx.read32(header, true)
+    let header = bytes
+    let magic  = Dpx.read32(header, 0, true)
     let big    = magic == 0x802A_5FD7
     if not big and magic != 0xD75F_2A80
     {
         fail InvalidFormatError{"Cineon signature is invalid"}
     }
 
-    if Dpx.read32(header + 24, true) != 0x5634_2E35
+    if Dpx.read32(header, 24, true) != 0x5634_2E35
     {
         fail UnsupportedFormatError{"unsupported Cineon version"}
     }
@@ -64,8 +65,8 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
         fail UnsupportedFormatError{"unsupported Cineon sample depth"}
     }
 
-    let columns = cast(u64, Dpx.read32(header + ChannelOffset + 4, big))
-    let rows    = cast(u64, Dpx.read32(header + ChannelOffset + 8, big))
+    let columns = cast(u64, Dpx.read32(header, ChannelOffset + 4, big))
+    let rows    = cast(u64, Dpx.read32(header, ChannelOffset + 8, big))
     if not columns or not rows or columns > Swag.S32.Max or rows > Swag.S32.Max
     {
         fail InvalidFormatError{"Cineon image dimensions are invalid"}
@@ -79,10 +80,10 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
 
     for channel in channels
     {
-        let field = header + ChannelOffset + channel * ChannelSize
+        let field = header[ChannelOffset + channel * ChannelSize to]
         if field[2] != depth or
-           Dpx.read32(field + 4, big) != columns or
-           Dpx.read32(field + 8, big) != rows
+           Dpx.read32(field, 4, big) != columns or
+           Dpx.read32(field, 8, big) != rows
         {
             fail UnsupportedFormatError{"Cineon channels must have matching dimensions and depth"}
         }
@@ -122,9 +123,9 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
         fail UnsupportedFormatError{"Cineon image needs more than 2 GiB of decoded pixel memory"}
     }
 
-    let offset  = cast(u64, Dpx.read32(header + 4, big))
-    let linePad = padding(Dpx.read32(header + 684, big))
-    let endPad  = padding(Dpx.read32(header + 688, big))
+    let offset  = cast(u64, Dpx.read32(header, 4, big))
+    let linePad = padding(Dpx.read32(header, 684, big))
+    let endPad  = padding(Dpx.read32(header, 688, big))
     if offset < GenericHeaderSize or offset > bytes.count or endPad > bytes.count - offset
     {
         fail InvalidFormatError{"Cineon raster offset or padding is invalid"}
@@ -179,7 +180,7 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
             depth, packing, orientation, big, spanPixels}
 }
 
-func decodeCells!{Big: bool, CellBytes: u32, Depth: u32, Left: bool}(layout: *const Layout, source: [*] const u8, target: [*] u8)
+func decodeCells!{Big: bool, CellBytes: u32, Depth: u32, Left: bool}(layout: *const Layout, source: [..] const u8, target: [..] u8)
 {
     const CellBits = CellBytes * 8
     const Slots    = CellBits / Depth
@@ -191,7 +192,7 @@ func decodeCells!{Big: bool, CellBytes: u32, Depth: u32, Left: bool}(layout: *co
     while written < layout.rowSamples
     {
         let fields = cast(u32, Math.min(remaining, cast(u64, Slots)))
-        let cell   = CellBytes == 2 ? cast(u32, Dpx.read16(source + position, Big)) : Dpx.read32(source + position, Big)
+        let cell   = CellBytes == 2 ? cast(u32, Dpx.read16(source, position, Big)) : Dpx.read32(source, position, Big)
         let first  = Left ? CellBits - Depth : (fields - 1) * Depth
         for index in fields
         {
@@ -202,11 +203,11 @@ func decodeCells!{Big: bool, CellBytes: u32, Depth: u32, Left: bool}(layout: *co
             }
             else if Depth == 16
             {
-                cast([*] u16, target)[written + index] = cast(u16, sample)
+                Slice.storeAt(target, (written + index) * 2, cast(u16, sample))
             }
             else
             {
-                cast([*] u16, target)[written + index] = Dpx.normalize!{Depth}(sample)
+                Slice.storeAt(target, (written + index) * 2, Dpx.normalize!{Depth}(sample))
             }
         }
 
@@ -220,7 +221,7 @@ func decodeCells!{Big: bool, CellBytes: u32, Depth: u32, Left: bool}(layout: *co
     }
 }
 
-func decodeWideCells!{Big: bool, Depth: u32}(layout: *const Layout, source: [*] const u8, target: [*] u8)
+func decodeWideCells!{Big: bool, Depth: u32}(layout: *const Layout, source: [..] const u8, target: [..] u8)
 {
     if layout.packing == 5
     {
@@ -232,16 +233,15 @@ func decodeWideCells!{Big: bool, Depth: u32}(layout: *const Layout, source: [*] 
     }
 }
 
-func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: [*] u8)
+func decodeRow!{Big: bool}(layout: *const Layout, source: [..] const u8, target: [..] u8)
 {
     let samples = layout.rowSamples
-    let words   = cast([*] u16, target)
     switch layout.depth
     {
     case 8:
         switch layout.packing
         {
-        case 0, 1, 2: Memory.copy(target, source, samples)
+        case 0, 1, 2: Slice.copy(target[0 until samples], source[0 until samples])
         case 3:       decodeCells!{Big, 2, 8, true}(layout, source, target)
         case 4:       decodeCells!{Big, 2, 8, false}(layout, source, target)
         default:      decodeWideCells!{Big, 8}(layout, source, target)
@@ -251,7 +251,7 @@ func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: 
         switch layout.packing
         {
         case 0:
-            Dpx.decodePacked!{Big, 10}(source, words, samples)
+            Dpx.decodePacked!{Big, 10}(source, target, samples)
 
         case 3:
             decodeCells!{Big, 2, 10, true}(layout, source, target)
@@ -260,7 +260,7 @@ func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: 
             decodeCells!{Big, 2, 10, false}(layout, source, target)
 
         case 5:
-            Dpx.decodeFilled10!{Big, 2, false}(source, words, samples)
+            Dpx.decodeFilled10!{Big, 2, false}(source, target, samples)
 
         default:
             if samples % 3
@@ -268,27 +268,27 @@ func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: 
                 // In the final right-justified cell the first field shifts with
                 // the number of fields actually present.
                 let full = samples - samples % 3
-                Dpx.decodeFilled10!{Big, 0, false}(source, words, full)
-                let tail = Dpx.read32(source + full / 3 * 4, Big)
+                Dpx.decodeFilled10!{Big, 0, false}(source, target, full)
+                let tail = Dpx.read32(source, full / 3 * 4, Big)
                 if samples - full == 2
                 {
-                    words[full] = Dpx.normalize!{10}((tail >> 10) & 1023)
+                    Slice.storeAt(target, full * 2, Dpx.normalize!{10}((tail >> 10) & 1023))
                 }
 
-                words[samples - 1] = Dpx.normalize!{10}(tail & 1023)
+                Slice.storeAt(target, (samples - 1) * 2, Dpx.normalize!{10}(tail & 1023))
             }
             else
             {
-                Dpx.decodeFilled10!{Big, 0, false}(source, words, samples)
+                Dpx.decodeFilled10!{Big, 0, false}(source, target, samples)
             }
         }
 
     case 12:
         switch layout.packing
         {
-        case 0:  Dpx.decodePacked!{Big, 12}(source, words, samples)
-        case 3:  Dpx.decodeFilled12!{Big, 4}(source, words, samples)
-        case 4:  Dpx.decodeFilled12!{Big, 0}(source, words, samples)
+        case 0:  Dpx.decodePacked!{Big, 12}(source, target, samples)
+        case 3:  Dpx.decodeFilled12!{Big, 4}(source, target, samples)
+        case 4:  Dpx.decodeFilled12!{Big, 0}(source, target, samples)
         default: decodeWideCells!{Big, 12}(layout, source, target)
         }
 
@@ -297,11 +297,11 @@ func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: 
         {
             #static if Big != (Math.bigEndianToNative(1_u16) == 1)
             {
-                Dpx.swapSampleBytes!{16}(Swag.makeSlice(source, samples * 2), Swag.makeSlice(target, samples * 2), samples)
+                Dpx.swapSampleBytes!{16}(source[0 until samples * 2], target[0 until samples * 2], samples)
             }
             else
             {
-                Memory.copy(target, source, samples * 2)
+                Slice.copy(target[0 until samples * 2], source[0 until samples * 2])
             }
         }
         else
@@ -311,7 +311,7 @@ func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: 
     }
 }
 
-func decodeStoredRow(layout: *const Layout, source: [*] const u8, target: [*] u8)
+func decodeStoredRow(layout: *const Layout, source: [..] const u8, target: [..] u8)
 {
     if layout.bigEndian
     {
@@ -338,7 +338,7 @@ internal impl IImageDecoder for Decoder
         // Printing density and image sense describe the codes; neither changes
         // which values are stored in the decoded image.
         var image = Image.create(layout.width, layout.height, layout.format)
-        Dpx.decodePixels(ref image, ref layout, buffer.buffer + layout.offset, ref decodeStoredRow)
+        Dpx.decodePixels(ref image, ref layout, buffer[layout.offset to], ref decodeStoredRow)
         return #move image
     }
 }

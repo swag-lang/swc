@@ -218,26 +218,16 @@ func makeDefaultMasks(bitCount: u16, compression: u32)->Masks
 
 struct Layout
 {
-    header:           Header
-    height:           s32
-    format:           PixelFormat
-    masks:            Masks
+    header: Header
+    height: s32
+    format: PixelFormat
+    masks:  Masks
     #[Swag.View]
     palette:          [..] const u8     // At least `paletteCount` entries.
     paletteEntrySize: u32
     paletteCount:     u32
     #[Swag.View]
-    data:             [..] const u8     // The pixels, up to the end of the input.
-}
-
-// Checks that `bytes` holds at least `size` bytes.
-#[Swag.Inline]
-func checkBytes(bytes: [..] const u8, size: u64) fail
-{
-    if size > bytes.count
-    {
-        fail InvalidFormatError{"invalid source buffer"}
-    }
+    data: [..] const u8     // The pixels, up to the end of the input.
 }
 
 func readLayout(buffer: [..] const u8)->Layout fail
@@ -409,7 +399,7 @@ func readLayout(buffer: [..] const u8)->Layout fail
 
     var paletteCount = bh.biClrUsed ? bh.biClrUsed : defaultPaletteCount(bh.biBitCount)
     let palette      = dataof
-    var pixelData:   u64     // Zero when the pixels follow the colors.
+    var pixelData: u64     // Zero when the pixels follow the colors.
     if hasFileHeader and bfOffBits
     {
         let declared = cast(u64, bfOffBits)

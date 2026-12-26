@@ -108,6 +108,16 @@ internal func checkBuffer(ptr, last: [*] const u8, size: u64) fail
     }
 }
 
+// Fails when `bytes` holds less than `size` bytes.
+#[Swag.Inline]
+internal func checkBytes(bytes: [..] const u8, size: u64) fail
+{
+    if size > bytes.count
+    {
+        fail InvalidFormatError{"invalid source buffer"}
+    }
+}
+
 // Runs a decoding step once per lane. Lanes must write to disjoint memory.
 internal func runLanes!{T}(work: *T, lanes: u32, step: func(*T, u32, u32) fail) fail
 {

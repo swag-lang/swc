@@ -325,6 +325,12 @@ It writes `report.md`, the profiles and an image of each scene in each language.
 compare a difference with the spread beside it. The passes whose shaders are still in GLSL alone, as listed in
 the [design](../../docs/design/shaders/README.md), run the same code twice and give the noise.
 
+### Streamed jungle fixture
+
+The [Prism jungle fixture](jungle/README.md) cooks a dense grove with full-geometry plants and
+rocks, then compares GLSL and Swag while crossing and revisiting streamed world cells. It records
+frame and pass timings, cell readiness, page turnover and residency, with an optional capture replay.
+
 ### Dense mesh scattering
 
 `prismscatter` treats each mesh of a glTF or GLB as a prototype. It shares the file-backed geometry

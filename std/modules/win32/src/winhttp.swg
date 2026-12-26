@@ -24,8 +24,11 @@ const WINHTTP_QUERY_FLAG_NUMBER                   = 0x20000000_u32
 #[Foreign("winhttp", callconv: Swag.CallConv.C)]
 {
     func WinHttpOpen(agent: LPCWSTR, accessType: DWORD, proxy, bypass: LPCWSTR, flags: DWORD)->HINTERNET
+        where result from nothing
     func WinHttpConnect(session: HINTERNET, server: LPCWSTR, port: INTERNET_PORT, reserved: DWORD)->HINTERNET
+        where result from nothing
     func WinHttpOpenRequest(connection: HINTERNET, verb, objectName, version, referrer: LPCWSTR, acceptTypes: maybe [*] const LPCWSTR, flags: DWORD)->HINTERNET
+        where result from nothing
     func WinHttpSetTimeouts(handle: HINTERNET, resolveTimeout, connectTimeout, sendTimeout, receiveTimeout: s32)->BOOL
     func WinHttpSetOption(handle: HINTERNET, option: DWORD, buffer: LPVOID, length: DWORD)->BOOL
     func WinHttpSendRequest(request: HINTERNET, headers: LPCWSTR, headersLength: DWORD, optional: LPVOID, optionalLength, totalLength: DWORD, context: DWORD_PTR)->BOOL

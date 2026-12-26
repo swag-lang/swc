@@ -37,13 +37,13 @@ internal func exportOriginalVideo(source: string, path: string, progress: maybe 
             fail Mp4.SoftwareTrimCancelledError{}
         }
 
-        let count = try input.read(ref buffer[0], buffer.count)
+        let count = try input.read(buffer.toSlice())
         if not count
         {
             break
         }
 
-        try output.writeAll(Swag.makeSlice(ref buffer[0], count))
+        try output.writeAll(buffer.toSlice()[until count])
         completed += count
         if progress
         {

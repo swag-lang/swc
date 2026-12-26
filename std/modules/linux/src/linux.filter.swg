@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global if #os == Swag.TargetOs.Linux
 #global export
 
@@ -24,7 +25,8 @@ struct sock_fprog
 {
     public
     {
-        len:    u16
+        len: u16
+        #[Swag.View]
         filter: [*] sock_filter
     }
 }

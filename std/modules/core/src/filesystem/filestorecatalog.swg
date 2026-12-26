@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace FileStore
 
@@ -71,7 +72,7 @@ impl CatalogCursor
     {
         let bytes = try .readSlice(#sizeof(Guid128))
         var value: #returntype
-        Memory.copy(ref value, bytes.buffer, #sizeof(Guid128))
+        Slice.copy(value.bytes, bytes)
         return value
     }
 
@@ -521,6 +522,7 @@ impl Catalog
     //
     // The pointer is invalidated when an upsert, removal, refresh, or rebuild changes the entry table.
     mtd const find(id: Guid128)->maybe *const CatalogEntry
+        where result from .entries
     {
         let found = .entries.tryFind(id)
         return found ? ref found.value : null
@@ -875,9 +877,10 @@ impl Catalog
         return id
     }
 
-    private mtd rewriteTags(info: *const UserInfo, tags: [..] const String) fail
+    // Gives the tags `tags` to the item `id`, which the catalogue has.
+    private mtd rewriteTags(id: Guid128, tags: [..] const String) fail
     {
-        let id   = info.id
+        let info = ref (unwrap .entries.tryFind(id)).value.info
         let path = try itemPath(.root.toString(), id)
         try updateIndexData(path.toString(), tags, info.properties.toSlice(), info.indexData.toSlice())
         try .refreshItem(id)
@@ -902,7 +905,7 @@ impl Catalog
         var tags: Array!{String}
         tags.add(entry.value.info.tags.toSlice())
         tags.add(String.from(tag))
-        try .rewriteTags(ref entry.value.info, tags.toSlice())
+        try .rewriteTags(id, tags.toSlice())
     }
 
     // Removes matching tags using the same case comparison as tag queries.
@@ -927,7 +930,7 @@ impl Catalog
             return
         }
 
-        try .rewriteTags(ref entry.value.info, tags.toSlice())
+        try .rewriteTags(id, tags.toSlice())
     }
 
     // Appends `id` to `reached` the first time it is met.

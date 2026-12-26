@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global export
 #global namespace Http
 
@@ -76,7 +77,8 @@ struct RequestOptions
         bodyReader:        maybe BodyReader             // Supplies request chunks when sending a streamed body.
         requestContext:    maybe *void                  // Borrowed state passed to `bodyReader` for this call.
         decompress:        bool                         // Asks for a compressed body and delivers its content; excludes `bodyHandler`.
-        cancellation:      maybe *Cancellation          // Borrowed request to stop, checked during this call.
+        #[Swag.View]
+        cancellation: maybe *Cancellation     // Borrowed request to stop, checked during this call.
     }
 }
 

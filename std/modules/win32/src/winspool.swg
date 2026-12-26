@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 #global if #os == Swag.TargetOs.Windows
 
@@ -89,9 +90,11 @@ struct PRINTER_INFO_4W
 {
     public
     {
+        #[Swag.View]
         pPrinterName: LPWSTR
-        pServerName:  LPWSTR
-        Attributes:   DWORD
+        #[Swag.View]
+        pServerName: LPWSTR
+        Attributes:  DWORD
     }
 }
 
@@ -99,7 +102,9 @@ struct PRINTER_INFO_5W
 {
     public
     {
-        pPrinterName:             LPWSTR
+        #[Swag.View]
+        pPrinterName: LPWSTR
+        #[Swag.View]
         pPortName:                LPWSTR
         Attributes:               DWORD
         DeviceNotSelectedTimeout: DWORD
@@ -111,7 +116,9 @@ struct PRINTER_DEFAULTSW
 {
     public
     {
-        pDatatype:     LPWSTR
+        #[Swag.View]
+        pDatatype: LPWSTR
+        #[Swag.View]
         pDevMode:      maybe *DEVMODEW
         DesiredAccess: DWORD
     }

@@ -233,6 +233,41 @@ with a 0.0786 mean error. A trial that increased fiber absorption for
 oblique TT and TRT paths changed the hair and fur errors by at most 0.0002.
 It was discarded. These are software Vulkan timings.
 
+## Detail of static fiber splines
+
+The USD importer budgets longitudinal steps from the curvature of an open
+uniform cubic B-spline when its fiber material and constant strand width
+allow it. It keeps the tube cross section and every strand selected by the
+existing density budget. The maximum second derivative along a span bounds
+the centerline error, with one eighth of the authored radius as the target
+when fewer samples are used. Animated curves and curves with authored
+varying widths, ribbon normals or texture coordinates keep fixed sampling.
+
+On the synthetic groom, the imported scene drops from 1,046,960 to 508,880
+triangles. At 480 × 225 on Swag Vulkan llvmpipe with two rasterizer threads,
+the two Release builds use the same camera and light and alternate in
+ABBA/BAAB order. Each cell is the median of four 20-frame run medians.
+
+| Lighting | GPU timeline | Shadow pass | Forward pass |
+| --- | ---: | ---: | ---: |
+| Front | 496.16 → 276.69 ms | 160.99 → 88.73 ms | 191.78 → 115.74 ms |
+| Rim | 433.35 → 247.54 ms | 186.78 → 102.97 ms | 141.46 → 92.62 ms |
+
+Against the same 512-sample Mitsuba reference the hair and fur RGB errors
+move by less than 0.0001 in both views. The 2,500-strand fox uses linear
+curves and stays at 110,576 triangles. Its images match byte for byte.
+
+A separate direct-light comparison uses the same camera and emitter positions,
+with black, non-reflecting support spheres in both engines and no sky.
+The 1,024-sample Mitsuba run separates the highlight from the support
+material. Front-lit fur still reaches 0.223 display luma at the 95th
+percentile of the common groom mask, against 0.168 in Mitsuba. Its mean RGB
+bias is +0.0141, with 0.0080 mean RGB difference between independent halves
+of the reference. Rim-lit fur reaches 0.166 against 0.159. Front-lit hair
+reaches 0.109 against 0.134. The mask requires both engines to exceed 0.02 in
+at least one display RGB channel within each groom crop. The front fur
+highlight differs even with the support's reflection removed.
+
 ## Skin shadow edge
 
 `skin_shadow.py` generates two tiny scenes with identical skin, lighting and

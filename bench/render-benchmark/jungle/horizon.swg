@@ -2,17 +2,17 @@
 
 using Core, Core.Math, Prism, Pixel
 
-private const FinestLevel   = 2
-private const CoarsestLevel = 5
-private const HorizonViews: [3] string = ["approach", "panorama", "horizon"]
+const FinestLevel = 2
+private const CoarsestLevel    = 5
+const HorizonViews: [3] string = ["approach", "panorama", "horizon"]
 
-private struct HorizonNode
+struct HorizonNode
 {
     error: f32
     visible, registered, wanted: bool
 }
 
-private struct HorizonCut
+struct HorizonCut
 {
     stream:    *WorldStreaming
     origin:    WorldCell
@@ -25,7 +25,7 @@ private struct HorizonCut
     fine:      bool
 }
 
-private impl HorizonCut
+impl HorizonCut
 {
     mtd read(side: u32, mount: WorldPackMount, path: string) fail
     {
@@ -439,7 +439,11 @@ func runHorizon(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld,
         Console.printf("view_end name=% eye_y=% distance=% cells=%\n", name, camera.position().y, camera.distance, cut.covered)
     }
 
-    if not options.horizonDetail.isEmpty()
+    if not options.horizonImpostors.isEmpty()
+    {
+        try showImpostorJunction(device, renderer, world, target, ref cut, output, options)
+    }
+    else if not options.horizonDetail.isEmpty()
     {
         try showHorizonJunction(device, renderer, world, target, ref cut, output, options)
     }

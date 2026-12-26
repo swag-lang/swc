@@ -739,7 +739,7 @@ struct RayScene
 
 impl RayScene
 {
-    const ShaderSource = #run shaderText(#include("shaders/raytrace.glsl"))
+    const ShaderSource = #run kept(String.join(TerrainMacroSource, shaderText(#include("shaders/raytrace.glsl"))))
 
     // Returns the definition that keeps one traversal in a shader that traces through
     // [[RayScene.ShaderSource]]: the ray queries with `hardware`, else the software hierarchy. A shader
@@ -2222,7 +2222,7 @@ private impl RayScene
         let record = ref renderer.materialTable[index]
         result.mappings[2].row1.w = record.textures[cast(u32, TextureSlot.Normal)].row1.w
         result.terrainLayers     = record.terrainLayers
-        result.terrainParameters = {record.terrainParameters.x, record.terrainParameters.y, 0, 0}
+        result.terrainParameters = {record.terrainParameters.x, record.terrainParameters.y, record.terrainMacro, 0}
 
         return result
     }

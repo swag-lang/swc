@@ -47,12 +47,17 @@ an organic pond and a warmer tint for mineral silt.
 For still water, set the current and wave height to zero and keep capillary slopes low.
 Shallow-water caustics estimate how the refracted sun rays spread from the capillary
 normal map and, where available, the simulated surface. They brighten and darken the
-visible submerged bed inside the water pass. Dry simulation cells do not focus the light.
+visible submerged bed inside the water pass. The shallow-water upload prepares the local
+curvature once per cell, and the capillary map supplies filtered slope differences.
+Dry simulation cells do not focus the light.
 The incoming sunlight fades with depth and suspended matter. Calm water with no capillary
 slopes produces no focusing pattern.
-The prefiltered environment supplies off-screen reflection. Screen reflection trades a
-bounded number of opaque depth taps for nearby detail. Set
-[[Prism.WaterSurface.reflectionDistance]] to zero to use the environment on its own.
+The prefiltered environment supplies off-screen reflection. Nearby detail comes from
+opaque depth along a projected ray. The trace checks the intersection in world space
+and blends to the environment near the edges of the screen and the trace distance.
+The trace reuses the surface position from rasterization and rejects zero-weight hits
+before sampling the reflection color. Set [[Prism.WaterSurface.reflectionDistance]] to
+zero to use the environment alone.
 
 Prism captures the opaque HDR scene once per view that draws water. Every body reads that
 capture, so water-to-water and transparent-object refraction are outside this model.
@@ -99,7 +104,9 @@ tracked front to fold the visible surface locally.
 Tern Inlet's `extras.prismShallows` names the world-space meshes used for its bed and holds the
 grid and boundary forcing. To capture a five-second sequence at 24 frames per second, pass
 `surf`, `beach` or `estuary` and a frame count to the preview tool.
-Use `caustics` for a closer view of the submerged shelf. The example uses Swag shaders.
+Use `caustics` for a closer view of the submerged shelf or `grazing` for a pan along the
+rocks at water level. A nonzero timing argument prints per-frame water-pass time and the
+time to advance and upload the field alongside these captures. The example uses Swag shaders.
 
 ```sh
 swc run -f tools/std/prism/water-preview.swgs -bc release \

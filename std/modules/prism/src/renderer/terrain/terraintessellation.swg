@@ -12,13 +12,32 @@ struct TerrainTessellationOptions
         seconds:     f32 = 0.3     // Duration of the geometric blend when a patch enters or leaves.
         subdivisions: u8 = 2      // One or two dyadic subdivisions per side.
         maxPatches:  u8            // Maximum simultaneously allocated patches. Zero disables refinement.
+        materialHeight: bool       // Use the terrain layers' height maps as the source of relief.
     }
 }
 
 internal const TerrainTessellationShaders = ShaderSources{
-    glslCompute: #run shaderText(#include("shaders/terraintessellation.comp")),
-    swagCompute: #run swagShader("tessellateTerrain", "terraintessellation.swg", #include("shaders/terraintessellation.swg")),
+    glslCompute: #run terrainTessellationGlsl(false),
+    swagCompute: #run kept(swagStage("tessellateTerrain", [SwagSurface, swagFile("terraintessellation.swg", #include("shaders/terraintessellation.swg"))])),
     name: "terraintessellation.comp"}
+
+internal const TerrainDetailShaders = ShaderSources{
+    glslCompute: #run terrainTessellationGlsl(true),
+    swagCompute: #run kept(swagStage("bakeTerrainDetail", [SwagSurface, swagFile("terraintessellation.swg", #include("shaders/terraintessellation.swg"))])),
+    name: "terraintessellation.detail.comp"}
+
+private func terrainTessellationGlsl(bakeDetail: bool)->string
+{
+    var code: String
+    if bakeDetail
+    {
+        code += "#define TERRAIN_BAKE_DETAIL\n"
+    }
+    code += TerrainMacroSource
+    code += shaderText(#include("../shaders/materialrecord.glsl"))
+    code += shaderText(#include("shaders/terraintessellation.comp"))
+    return kept(code)
+}
 
 private const PaintStride = 4_u64 * #sizeof(f32)
 
@@ -43,11 +62,13 @@ private struct TerrainPatch
     positions:    [2] BufferHandle
     colors:       BufferHandle
     indices:      BufferHandle
+    heights:      BufferHandle
     input:        Descriptor
     paint:        Descriptor
     outputs:      [2] Descriptor
     weights:      Descriptor
     topology:     Descriptor
+    heightEntry:  Descriptor
     vertexCount:  u32
     indexCount:   u32
     bytes:        u64
@@ -60,7 +81,7 @@ private struct TerrainPatch
 
 private impl TerrainPatch
 {
-    func create(device: IDevice, gpu: *const GpuPrimitive, request: TerrainPatchRequest, factor: u32)->TerrainPatch fail
+    func create(device: IDevice, gpu: *const GpuPrimitive, request: TerrainPatchRequest, factor: u32, materialHeight: bool)->TerrainPatch fail
     {
         let dense     = request.quads * factor
         let side      = dense + 1
@@ -88,6 +109,14 @@ private impl TerrainPatch
         result.indices  = try device.createBuffer({size: indices, usage: .Index | .Storage}, [])
         result.weights  = try device.createBufferDescriptor(result.colors, 0, colors)
         result.topology = try device.createBufferDescriptor(result.indices, 0, indices)
+        if materialHeight
+        {
+            let bytes = cast(u64, side) * side * #sizeof(f32)
+            result.heights     = try device.createBuffer({size: bytes, usage: .Storage}, [])
+            result.heightEntry = try device.createBufferDescriptor(result.heights, 0, bytes)
+            result.bytes += bytes
+        }
+
         return result
     }
 
@@ -97,6 +126,7 @@ private impl TerrainPatch
         device.destroyDescriptor(.paint)
         device.destroyDescriptor(.weights)
         device.destroyDescriptor(.topology)
+        device.destroyDescriptor(.heightEntry)
         for index in 2
         {
             device.destroyDescriptor(.outputs[index])
@@ -105,9 +135,10 @@ private impl TerrainPatch
 
         device.destroyBuffer(.colors)
         device.destroyBuffer(.indices)
+        device.destroyBuffer(.heights)
     }
 
-    mtd record(commands: *CommandList, factor: u32, relief, blend: f32)
+    mtd record(commands: *CommandList, pipeline, detailPipeline: PipelineHandle, factor: u32, relief, blend: f32, materialTable, material: u32)
     {
         let output = .drawn ^ 1
         let vertex = .positions[output]
@@ -117,14 +148,25 @@ private impl TerrainPatch
         let push   = Shading.TerrainTessellationPush{
             .input.index, .paint.index, .outputs[output].index, .weights.index, .topology.index,
             .request.quads, factor, seed, cast(u32, not .visible),
-            relief * eased, cast(f32, .request.width / (.request.quads * factor))}
+            relief * eased, cast(f32, .request.width / (.request.quads * factor)),
+            .heightEntry.index, materialTable, material}
         commands.barrier(Barrier.ofBuffer(vertex, .AnyRead, .ShaderWrite))
         if not .visible
         {
             commands.barrier(Barrier.ofBuffer(.indices, .AnyRead, .ShaderWrite))
             commands.barrier(Barrier.ofBuffer(.colors, .AnyRead, .ShaderWrite))
+            if .heights.isValid()
+            {
+                let side = .request.quads * factor + 1
+                commands.barrier(Barrier.ofBuffer(.heights, .AnyRead, .ShaderWrite))
+                commands.setPipeline(detailPipeline)
+                commands.setPushConstants(push)
+                commands.dispatch((side * side + 63) / 64)
+                commands.barrier(Barrier.ofBuffer(.heights, .ShaderWrite, .AnyRead))
+            }
         }
 
+        commands.setPipeline(pipeline)
         commands.setPushConstants(push)
         let items = not .visible ? Math.max(.vertexCount, .indexCount / 6) : .vertexCount
         commands.dispatch((items + 63) / 64)
@@ -146,16 +188,25 @@ internal struct TerrainRefinement
     wanted:   Array!{TerrainPatchRequest}
     patches:  Array!{TerrainPatch}
     pipeline: PipelineHandle
+    detailPipeline: PipelineHandle
     ticket:   SubmitTicket
 }
 
 internal impl TerrainRefinement
 {
-    func create(device: IDevice)->TerrainRefinement fail
+    func create(device: IDevice, materialHeight: bool)->TerrainRefinement fail
     {
         let pipeline = try device.createComputePipeline({shaders: TerrainTessellationShaders,
                                                          pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)})
-        return {pipeline: pipeline}
+        defer #fail device.destroyPipeline(pipeline)
+        var detail: PipelineHandle
+        if materialHeight
+        {
+            detail = try device.createComputePipeline({shaders: TerrainDetailShaders,
+                                                       pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)})
+        }
+
+        return {pipeline: pipeline, detailPipeline: detail}
     }
 
     mtd const has(tile: u64)->bool
@@ -238,16 +289,8 @@ internal impl TerrainRefinement
             return
         }
 
-        // A cooked tile has a square surface plus four strips of skirts. Derive
-        // its lattice width from the stored counts so existing packs remain usable.
-        let side = cast(u32, Math.sqrt(cast(f64, file.vertexCount) + 4)) - 2
-        if side < 3 or side > TerrainMaxQuads + 1 or cast(u64, side) * (side + 4) != file.vertexCount
-        {
-            return
-        }
-
-        let quads = side - 1
-        if file.indexCount != 6 * cast(u64, quads) * (quads + 4)
+        let quads = terrainGridQuads(file)
+        if not quads
         {
             return
         }
@@ -258,9 +301,13 @@ internal impl TerrainRefinement
         let dz   = Math.max(0, Math.max(z, -z - width))
         let dy   = Math.max(0, Math.max(cast(f64, file.bounds.min.y) - eye.y, cast(f64, eye.y) - file.bounds.max.y))
         let distance = dx * dx + dy * dy + dz * dz
-        if distance < cast(f64, radius) * radius
+        // Keep a patch across small camera moves at the radius or the allocation cutoff.
+        let retained = .has(tile)
+        let limit    = cast(f64, radius) * (retained ? 1.15 : 1)
+        if distance < limit * limit
         {
-            .wanted.add({tile, streamed.primitive, origin, distance, quads, width, file.bounds})
+            let priority = retained ? distance * 0.81 : distance
+            .wanted.add({tile, streamed.primitive, origin, priority, quads, width, file.bounds})
         }
     }
 
@@ -283,23 +330,32 @@ internal impl TerrainRefinement
         renderer.finishFrames()
         let device = renderer.device
         let factor = 1_u32 << options.subdivisions
+        let materialTable = renderer.materialBuffers[renderer.drawTableSlot].descriptor.index
         for request in .wanted where .patches.count < options.maxPatches and not .has(request.tile)
         {
+            let primitive = ref renderer.primitives[request.primitive]
+            let materialHeight = options.materialHeight and renderer.materialTable[primitive.material].terrainLayers[0] != 0
+            if materialHeight and not materialTable
+            {
+                continue
+            }
+
             let dense = request.quads * factor
             let count = cast(u64, dense + 1) * (dense + 1) + cast(u64, request.quads + 1) * 4
             let vertices = count * #sizeof(Vertex)
             let colors   = count * PaintStride
             let indices  = 6 * cast(u64, dense * dense + request.quads * 4) * #sizeof(u32)
+            let heights  = materialHeight ? cast(u64, dense + 1) * (dense + 1) * #sizeof(f32) : 0_u64
             let limit    = device.features().maxStorageBufferBytes
             let used     = renderer.meshResidentBytes()
             let budget   = renderer.meshMemoryBudget
-            if vertices > limit or colors > limit or indices > limit or
-               used >= budget or 2 * vertices + colors + indices > budget - used
+            if vertices > limit or colors > limit or indices > limit or heights > limit or
+               used >= budget or 2 * vertices + colors + indices + heights > budget - used
             {
                 continue
             }
 
-            var patch = try TerrainPatch.create(device, ref renderer.primitives[request.primitive], request, factor)
+            var patch = try TerrainPatch.create(device, primitive, request, factor, materialHeight)
             renderer.meshStreaming!.wholeBytes += patch.bytes
             .patches.add(#move patch)
         }
@@ -310,7 +366,6 @@ internal impl TerrainRefinement
         }
 
         var commands: CommandList
-        commands.setPipeline(.pipeline)
         let step = Math.min(elapsed / options.seconds, 0.25)
         var recorded = false
         // A failed submission changes no drawable buffers. Retry the same transitions.
@@ -347,7 +402,8 @@ internal impl TerrainRefinement
             let next = patch.visible ? Math.clamp(patch.blend + (wanted ? step : -step), 0.0_f32, 1.0_f32) : 0
             if not patch.visible or next != patch.blend
             {
-                patch.record(ref commands, factor, options.relief, next)
+                patch.record(ref commands, .pipeline, .detailPipeline, factor, options.relief, next,
+                             materialTable, renderer.primitives[patch.request.primitive].material)
                 recorded = true
             }
         }
@@ -401,8 +457,11 @@ internal impl TerrainRefinement
         .clear(cells)
         if .pipeline.isValid()
         {
-            (unwrap cells.renderer).device.destroyPipeline(.pipeline)
+            let device = (unwrap cells.renderer).device
+            device.destroyPipeline(.pipeline)
+            device.destroyPipeline(.detailPipeline)
             .pipeline = {}
+            .detailPipeline = {}
         }
     }
 
@@ -446,4 +505,4 @@ internal impl TerrainRefinement
 }
 
 #assert(#sizeof(Vertex) == 3 * #sizeof(Shading.F32x4))
-#assert(#sizeof(Shading.TerrainTessellationPush) == 44)
+#assert(#sizeof(Shading.TerrainTessellationPush) == 56)

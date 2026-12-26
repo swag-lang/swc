@@ -2,12 +2,20 @@ layout(local_size_x = 64) in;
 
 PRISM_BUFFER(TerrainVertices) { vec4 values[]; } PRISM_BUFFER_INSTANCE(terrainVertices);
 PRISM_BUFFER(TerrainIndices) { uint values[]; } PRISM_BUFFER_INSTANCE(terrainIndices);
+PRISM_BUFFER(TerrainHeights) { float values[]; } PRISM_BUFFER_INSTANCE(terrainHeights);
 PRISM_PUSH_CONSTANTS
 {
     uint source, paint, vertices, weights, indices;
     uint quads, factor, seed, topology;
     float amount, spacing;
+    uint heightCache, materialTable, material;
 } terrain;
+
+#define SOURCE prismBuffer(terrainVertices, terrain.source).values
+#define PAINT prismBuffer(terrainVertices, terrain.paint).values
+#define WEIGHTS prismBuffer(terrainVertices, terrain.weights).values
+#define HEIGHTS prismBuffer(terrainHeights, terrain.heightCache).values
+#define MATERIALS prismBuffer(prismMaterialTables, terrain.materialTable).records
 
 uint pebbleHash(uint x, uint z)
 {
@@ -31,7 +39,80 @@ float pebbleHeight(uint x, uint z, uint dense)
     return terrain.amount * cap * cap * (0.22 + 0.78 * float((bits >> 9) & 255u) / 255.0);
 }
 
-void terrainGridVertex(uint x, uint z, uint dense, out vec4 a, out vec4 d, out vec4 tangent)
+float terrainHeightPlane(uvec4 layers, vec4 paint, float strength, vec2 uv, vec2 dx, vec2 dy)
+{
+    const uint slot = 1u; // Metallic-roughness in the material record.
+    uv = terrainDetailUv(uv, MATERIALS[terrain.material].terrainMacro);
+    vec4 heights = vec4(0.0), relief = vec4(0.0);
+    for (int i = 0; i < 4; ++i)
+    {
+        if (layers[i] == 0u || paint[i] <= 0.0)
+            continue;
+
+        uint layer = layers[i] - 1u;
+        uvec2 ids  = MATERIALS[layer].maps[slot];
+        heights[i] = 0.5;
+        if (ids.x != 0u)
+        {
+            vec4 first  = MATERIALS[layer].textures[slot * 2u];
+            vec4 second = MATERIALS[layer].textures[slot * 2u + 1u];
+            vec2 at = vec2(dot(first.xy, uv) + first.z, dot(second.xy, uv) + second.z);
+            vec2 gx = vec2(dot(first.xy, dx), dot(second.xy, dx));
+            vec2 gy = vec2(dot(first.xy, dy), dot(second.xy, dy));
+            heights[i] = clamp(textureGrad(prismTexture2D(heightMap, ids.x, ids.y), at, gx, gy).r, 0.0, 1.0);
+            relief[i]  = heights[i];
+        }
+    }
+
+    vec4 influence = 1.0 + heights * strength;
+    vec4 weights = paint * influence * influence;
+    return dot(relief, weights) / dot(weights, vec4(1.0));
+}
+
+vec2 terrainHeightPlanar(vec3 value, int axis)
+{
+    return axis == 0 ? value.zy : axis == 1 ? value.xz : value.xy;
+}
+
+float terrainMaterialHeight(uvec4 layers, vec4 paint, vec2 parameters, vec3 point, vec3 dx, vec3 dz, vec3 axes)
+{
+    float result = 0.0;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (axes[axis] > 0.0)
+            result += axes[axis] * terrainHeightPlane(layers, paint, parameters.x,
+                terrainHeightPlanar(point, axis), terrainHeightPlanar(dx, axis), terrainHeightPlanar(dz, axis));
+    }
+    return result;
+}
+
+float terrainEdgeWeight(uint x, uint z, uint dense)
+{
+    uint edge = min(min(x, z), min(dense - x, dense - z));
+    float t = clamp((float(edge) - 1.0) / 3.0, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+float terrainHeightDetail(vec4 a, vec4 d, vec4 weights, vec2 uvStep)
+{
+    uvec4 layers = MATERIALS[terrain.material].terrainLayers;
+    vec4 paint = clamp(weights, 0.0, 1.0) * vec4(notEqual(layers, uvec4(0u)));
+    if (dot(paint, vec4(1.0)) <= 1e-6)
+        paint = vec4(1.0, 0.0, 0.0, 0.0);
+    vec2 parameters = MATERIALS[terrain.material].terrainParameters;
+    vec3 normal = vec3(a.w, d.xy);
+    vec3 square = normal * normal;
+    vec3 axes = clamp(square * square - 0.015, 0.0, 1.0);
+    float total = dot(axes, vec3(1.0));
+    axes = parameters.y == 0.0 || total <= 1e-6 ? vec3(0.0, 1.0, 0.0) : axes / total;
+    float slope = terrain.spacing * parameters.y / max(normal.y, 0.125);
+    vec3 point = vec3(d.z, a.y * parameters.y, d.w);
+    vec3 dx = vec3(uvStep.x, -normal.x * slope, 0.0);
+    vec3 dz = vec3(0.0, -normal.z * slope, uvStep.y);
+    return terrainMaterialHeight(layers, paint, parameters, point, dx, dz, axes);
+}
+
+void terrainGridBasis(uint x, uint z, out vec4 a, out vec4 d, out vec4 tangent, out vec4 weights)
 {
     uint side   = terrain.quads + 1u;
     uint factor = terrain.factor;
@@ -48,24 +129,63 @@ void terrainGridVertex(uint x, uint z, uint dense, out vec4 a, out vec4 d, out v
     float bMix  = lower ? u : 1.0 - v;
     float cMix  = lower ? v : 1.0 - u;
 
-#define SOURCE prismBuffer(terrainVertices, terrain.source).values
     a       = SOURCE[first * 3u] * aMix + SOURCE[b * 3u] * bMix + SOURCE[c * 3u] * cMix;
     d       = SOURCE[first * 3u + 1u] * aMix + SOURCE[b * 3u + 1u] * bMix + SOURCE[c * 3u + 1u] * cMix;
     tangent = SOURCE[first * 3u + 2u] * aMix + SOURCE[b * 3u + 2u] * bMix + SOURCE[c * 3u + 2u] * cMix;
 
-    if (terrain.amount > 0.0 && x > 0u && z > 0u && x < dense && z < dense)
+    weights = vec4(0.0);
+    if (terrain.topology != 0u)
+        weights = PAINT[first] * aMix + PAINT[b] * bMix + PAINT[c] * cMix;
+}
+
+#ifdef TERRAIN_BAKE_DETAIL
+void main()
+{
+    uint index = gl_GlobalInvocationID.x;
+    uint dense = terrain.quads * terrain.factor;
+    uint side  = dense + 1u;
+    if (index >= side * side)
+        return;
+
+    uint x = index % side, z = index / side;
+    float fade = terrainEdgeWeight(x, z, dense);
+    float height = 0.0;
+    if (fade > 0.0)
     {
-        a.y += pebbleHeight(x, z, dense);
-        float dx = pebbleHeight(x + 1u, z, dense) - pebbleHeight(x - 1u, z, dense);
-        float dz = pebbleHeight(x, z + 1u, dense) - pebbleHeight(x, z - 1u, dense);
-        a.w -= dx * d.x / (2.0 * terrain.spacing);
-        d.y -= dz * d.x / (2.0 * terrain.spacing);
+        vec4 a, d, tangent, weights;
+        terrainGridBasis(x, z, a, d, tangent, weights);
+        uint across = (terrain.quads + 1u) * 3u + 1u;
+        vec2 step = vec2(SOURCE[4u].z - SOURCE[1u].z, SOURCE[across].w - SOURCE[1u].w) / float(terrain.factor);
+        height = terrainHeightDetail(a, d, weights, step) * fade;
     }
 
-#define PAINT prismBuffer(terrainVertices, terrain.paint).values
-#define WEIGHTS prismBuffer(terrainVertices, terrain.weights).values
+    HEIGHTS[index] = height;
+}
+#else
+void terrainGridVertex(uint x, uint z, uint dense, out vec4 a, out vec4 d, out vec4 tangent)
+{
+    vec4 weights;
+    terrainGridBasis(x, z, a, d, tangent, weights);
+    uint side  = dense + 1u;
+    uint index = z * side + x;
     if (terrain.topology != 0u)
-        WEIGHTS[z * (dense + 1u) + x] = PAINT[first] * aMix + PAINT[b] * bMix + PAINT[c] * cMix;
+        WEIGHTS[index] = weights;
+
+    if (terrain.amount > 0.0 && x > 0u && z > 0u && x < dense && z < dense)
+    {
+        vec3 detail;
+        if (terrain.heightCache != 0u)
+            detail = vec3(HEIGHTS[index], HEIGHTS[index + 1u] - HEIGHTS[index - 1u],
+                          HEIGHTS[index + side] - HEIGHTS[index - side]) * terrain.amount;
+        else
+            detail = vec3(pebbleHeight(x, z, dense),
+                pebbleHeight(x + 1u, z, dense) - pebbleHeight(x - 1u, z, dense),
+                pebbleHeight(x, z + 1u, dense) - pebbleHeight(x, z - 1u, dense));
+
+        a.y += detail.x;
+        a.w -= detail.y * d.x / (2.0 * terrain.spacing);
+        d.y -= detail.z * d.x / (2.0 * terrain.spacing);
+    }
 }
 
 void terrainGridIndices(uint index, uint dense)
@@ -138,3 +258,4 @@ void main()
     if (terrain.topology != 0u && index < dense * dense + 4u * terrain.quads)
         terrainGridIndices(index, dense);
 }
+#endif

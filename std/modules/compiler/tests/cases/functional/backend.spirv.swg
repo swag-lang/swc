@@ -318,6 +318,24 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     Swag.require(report.count(.SelectionMerge) == 1 and report.count(.ImageFetch) == 1)
 }
 
+// A few computations run without a branch, on vectors too, and many of them keep it.
+#test
+{
+    for turns in [1_u32, 8]
+    {
+        var text = String.from("#[Swag.Shader(.Compute)] func add(push: Push)\n{\n")
+        text += "let items = Gpu.buffer!{F32x4}(0, 2, push.source)\nlet more = items[1]\nvar sum = items[0]\nif sum.w < push.scale\n{\n"
+        for turns
+        {
+            text += "sum = sum * sum + more\n"
+        }
+
+        text += "}\nGpu.buffer!{F32x4}(0, 2, push.target)[0] = sum\n}\n"
+        let report = shaders(text)
+        Swag.require(report.count(.SelectionMerge) == (turns == 1 ? 0 : 1) and report.count(.Select) == (turns == 1 ? 1 : 0))
+    }
+}
+
 // The reads of textures that do not wait for one another follow one another, whatever is computed between them.
 #test
 {

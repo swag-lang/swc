@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| `swc` | 0.1.1202 in development, commit `7e36f10d4` for `filter`, `5cd30b274` for the other rows measured last, which the text below names, `f09fc45e6` for those before them, `c564274c2` for `radix` and `median`, `5bdd56973` for `knapsack`, `dct`, `vm` and `regex`, `2a3f23dda` for `sudoku` and `raster`, `ef3caa12d` for the rest, not a published release |
+| `swc` | 0.1.1202 in development, commit `998fadcc8` for `cloth` and `bvh`, `7e36f10d4` for `filter`, `5cd30b274` for the other rows measured last, which the text below names, `f09fc45e6` for those before them, `c564274c2` for `radix` and `median`, `5bdd56973` for `knapsack`, `dct`, `vm` and `regex`, `2a3f23dda` for `sudoku` and `raster`, `ef3caa12d` for the rest, not a published release |
 | Date | December 2026 |
 | Host | Intel Xeon at 2.3 GHz, 4 virtual cores, 15 GB, Linux x86-64 |
 | Reference compilers | gcc 13.3.0, clang 18.1.3, rustc 1.97.0, Go 1.27.5 |
@@ -100,7 +100,7 @@ that much.
 | `dct` | **52** | 173 | 87 | 109 | 53 | 110 | 282 |
 | `lexer` | 210 | 264 | 265 | 250 | 244 | **205** | 242 |
 | `knapsack` | **15** | 54 | 54 | 57 | 56 | 55 | 139 |
-| `bvh` | 231 | 249 | 262 | **222** | 231 | 251 | 497 |
+| `bvh` | **254** | 290 | 291 | 258 | 262 | 281 | 534 |
 | `radix` | 469 | 584 | 503 | 519 | **468** | 679 | 716 |
 | `floyd` | **99** | 396 | 142 | 264 | 260 | 244 | 382 |
 | `stencil` | **371** | 458 | 374 | 462 | 383 | 402 | 881 |
@@ -116,7 +116,7 @@ that much.
 | `suffix` | **124** | 136 | 135 | **124** | 127 | 133 | 180 |
 | `trie` | **168** | 181 | 176 | 185 | 175 | 171 | 221 |
 | `reversi` | 119 | 188 | 140 | 119 | **112** | 121 | 213 |
-| `cloth` | 336 | 315 | 329 | 314 | 377 | **312** | 320 |
+| `cloth` | **296** | 352 | 394 | 315 | 322 | 359 | 320 |
 | `resize` | **45** | 122 | 106 | 104 | 65 | 86 | 117 |
 | `skin` | **54** | 69 | 79 | 143 | 104 | 98 | 124 |
 | `filter` | **86** | 152 | 115 | 149 | 89 | 116 | 150 |
@@ -124,8 +124,8 @@ that much.
 | `coder` | 124 | 136 | **118** | 139 | 130 | 140 | 242 |
 | `wrap` | 90 | 94 | 96 | 97 | **89** | 90 | 118 |
 
-Of these 68 rows, Swag has the best time of 48, equal ones included, and is within 3 percent on 14 more. It trails
-most on `cloth`, `reversi` and `regex`. The programs from `reversi` to `wrap` are new. Three of them made the
+Of these 68 rows, Swag has the best time of 50, equal ones included, and is within 3 percent on 14 more. It trails
+most on `reversi` and `regex`. The programs from `reversi` to `wrap` are new. Three of them made the
 compiler better, and their first times were, for Swag and the best of the others: `filter` 132 and 104, `resize` 96 and 60, `poker`
 297 and 171.
 
@@ -154,22 +154,24 @@ told by one build:
 | `regex` | 203 to 237 | 224, gcc `-O3` v3 |
 | `coder` | 106 to 120 | 105, clang `-O3` v3 |
 | `reversi` | 111 to 114 | 113, gcc `-O3` v3 |
-| `cloth` | 317 to 361 | 312, rustc `-O` |
-| `bvh` | 222 to 253 | 206, clang `-O2` |
 | `filter` | 85 to 100 | 105, clang `-O3` v3 |
+
+`cloth` and `bvh` have two speeds, with every compiler measured, so their medians say more: 378 for `cloth`, against 398 with rustc
+`-O`, and 268 for `bvh`, against 261 with clang `-O2`. They keep an addition, not a fused multiplication, in the sums
+of products that a square root waits for, which took 6 percent of the time of `cloth`.
 
 As a geometric mean, Swag takes this part of the time of the other compilers:
 
 | Rows | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
 |---|---:|---:|---:|---:|---:|---:|
 | 18 kernels | 0.61 | 0.56 | 0.61 | 0.64 | 0.60 | 0.29 |
-| 50 programs | 0.63 | 0.77 | 0.73 | 0.80 | 0.71 | 0.52 |
+| 50 programs | 0.63 | 0.77 | 0.72 | 0.80 | 0.71 | 0.52 |
 
 ### Distance to the best of the others
 
 Each row against the fastest of the six other builds, in milliseconds. A negative number means that Swag takes less time.
 
-At least 5 percent ahead, 27 rows:
+At least 5 percent ahead, 28 rows:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
@@ -200,8 +202,9 @@ At least 5 percent ahead, 27 rows:
 | `median` | 23 | 25, gcc `-O3` v3 | -8% |
 | `csv` | 165 | 178, clang `-O3` v3 | -7% |
 | `hull` | 156 | 167, clang `-O2` | -7% |
+| `cloth` | 296 | 315, clang `-O2` | -6% |
 
-From 5 percent ahead to 4 percent behind, 35 rows, where the order can change from one pass to the next:
+From 5 percent ahead to 4 percent behind, 36 rows, where the order can change from one pass to the next:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
@@ -216,6 +219,7 @@ From 5 percent ahead to 4 percent behind, 35 rows, where the order can change fr
 | `dct` | 52 | 53, clang `-O3` v3 | -2% |
 | `trie` | 168 | 171, rustc `-O` | -2% |
 | Mandelbrot, 2400x2400 | 469 | 477, clang `-O2` | -2% |
+| `bvh` | 254 | 258, clang `-O2` | -2% |
 | Trial division | 191 | 194, clang `-O2` | -2% |
 | `fft` | 99 | 100, rustc `-O` | -1% |
 | `stencil` | 371 | 374, gcc `-O3` v3 | -1% |
@@ -241,16 +245,14 @@ From 5 percent ahead to 4 percent behind, 35 rows, where the order can change fr
 | `kmeans` | 215 | 209, gcc `-O3` v3 | +3% |
 | `treap` | 282 | 274, gcc `-O3` v3 | +3% |
 
-Behind, 6 rows:
+Behind, 4 rows:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
-| `bvh` | 231 | 222, clang `-O2` | +4% |
 | `vm` | 535 | 511, rustc `-O` | +5% |
 | `coder` | 124 | 118, gcc `-O3` v3 | +5% |
 | `regex` | 205 | 193, gcc `-O3` v3 | +6% |
 | `reversi` | 119 | 112, clang `-O3` v3 | +6% |
-| `cloth` | 336 | 312, rustc `-O` | +8% |
 
 A program that the compiler was not worked on with says more than one that it was. The five programs from
 `base64` to `regex` were written for that, and measured once before any change, on the host of the time and against the usual builds: Swag was the

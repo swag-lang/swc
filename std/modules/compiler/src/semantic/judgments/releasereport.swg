@@ -66,7 +66,7 @@ struct KnownReleases
     isWrong:   Array!{bool}                       // Functions of which nothing can be said
     summaries: Array!{ReleaseSummary}             // Those of the functions, then those of the hosts
     lost:      Array!{bool}                       // Functions that always leave with an error
-    isApart:   Array!{bool}                       // Functions that check the program or find its context, and change nothing that it sees
+    isApart:   Array!{bool}                       // Functions that check the program, or look for its context or for a value, and change nothing that it sees
     states:    Array!{Swag.AtomicValue!{u32}}     // Whether each group is followed: zero, [[OpenGroup]] or [[FollowedGroup]]
     groups:    maybe *const CallGroups
     groupOf:   maybe *const Array!{u32}     // Group of each function
@@ -76,6 +76,19 @@ struct KnownReleases
 
 impl KnownReleases
 {
+    // States that a function changes nothing that the program sees.
+    mtd look(function: u32)
+    {
+        .isApart[function] = true
+        .summaries[function].isKnown = true
+    }
+
+    // Returns whether what the functions of a group release is known.
+    mtd const isFollowed(group: u32)->bool => .states[group].loadAcquire() == FollowedGroup
+
+    // Tells the other threads that it is.
+    mtd endGroup(group: u32) { .states[group].storeRelease(FollowedGroup) }
+
     mtd start(program: *Program, groups: *const CallGroups, groupOf: *const Array!{u32})
     {
         .groups  = groups
@@ -87,21 +100,16 @@ impl KnownReleases
         .isApart.resize(count)
         .uses.watchers.resize(count)
         fixReleases(program, ref .summaries)
-        for ref code, i in program.module.functions
+        for ref code, i in program.module.functions where findsContext(code)
         {
-            .isApart[i] = findsContext(code)
+            .look(cast(u32, i))
         }
 
         // The checks of the values that a call uses only look at the addresses that they receive.
         for function in borrowChecks(program)
         {
-            .isApart[function]       = true
+            .look(function)
             .uses.watchers[function] = true
-        }
-
-        for isApart, i in .isApart where isApart
-        {
-            .summaries[i].isKnown = true
         }
 
         for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
@@ -123,6 +131,7 @@ struct ReleaseFollower
 {
     program:  maybe *Program
     known:    maybe *KnownReleases
+    notes:    maybe *JudgmentNotes        // Receives what the analyses read
     findings: Array!{ReleaseFindings}     // The mistakes, those of one group being in order
 
     private
@@ -166,7 +175,7 @@ impl ReleaseFollower
         {
             .followCallees(group)
             .judge(list)
-            known.states[group].storeRelease(FollowedGroup)
+            known.endGroup(group)
         }
     }
 
@@ -181,7 +190,7 @@ impl ReleaseFollower
             {
                 let callee = known.groupOf![inst.a]
                 if callee != group and
-                   known.states[callee].loadAcquire() != FollowedGroup and
+                   not known.isFollowed(callee) and
                    .isSmall(callee)
                 {
                     .followSmall(callee)
@@ -190,34 +199,21 @@ impl ReleaseFollower
         }
     }
 
-    private mtd const isSmall(group: u32)->bool
-    {
-        const MaxSmall = 48
-        for function in .known!.groups!.groupAt(group)
-        {
-            if .program!.module.functions[function].code.count > MaxSmall
-            {
-                return false
-            }
-        }
-
-        return true
-    }
+    private mtd const isSmall(group: u32)->bool => hasSmallCode(unwrap .program, .known!.groups!.groupAt(group))
 
     // Follows a group of small functions, or waits for the thread that does.
-    private mtd followSmall(group: u32)
+    mtd followSmall(group: u32)
     {
         let known = unwrap .known
-        let state = ref known.states[group]
-        if state.compareExchange(0, OpenGroup) == 0
+        if known.states[group].compareExchange(0, OpenGroup) == 0
         {
             .followCallees(group)
             .judge(known.groups!.groupAt(group))
-            state.storeRelease(FollowedGroup)
+            known.endGroup(group)
             return
         }
 
-        while state.loadAcquire() != FollowedGroup
+        while not known.isFollowed(group)
         {
             Threading.Thread.yield()
         }
@@ -346,7 +342,13 @@ impl ReleaseFollower
         let known   = unwrap .known
         let module  = ref program.module
         .marks = program.marksOf(function)
-        return .analyzer.analyze(module, ref module.functions[function], ref .marks, ref known.summaries, ref known.lost, ref known.uses)
+        let isKnown = .analyzer.analyze(module, ref module.functions[function], ref .marks, ref known.summaries, ref known.lost, ref known.uses)
+        if .notes != null and .analyzer.asksUses
+        {
+            .notes.others.add(function)
+        }
+
+        return isKnown
     }
 
     private mtd forget()
@@ -384,6 +386,18 @@ impl ReleaseFollower
 
         summary.releases.resize(count)
     }
+}
+
+// Returns whether functions are small enough to be followed for those that call them.
+func hasSmallCode(program: *const Program, group: [..] const u32)->bool
+{
+    const MaxSmall = 48
+    for function in group where program.module.functions[function].code.count > MaxSmall
+    {
+        return false
+    }
+
+    return true
 }
 
 // Returns whether the callers of a function learn that it releases what a path leads to.

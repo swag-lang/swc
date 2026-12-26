@@ -42,7 +42,7 @@ func chooseStarts(program: *Program, module: u32, used: *HashSet!{u64}, withRuns
         isUsed.add(false)
     }
 
-    let count = program.starts.count
+    let count  = program.starts.count
     var isDone = used.isEmpty()
     while not isDone
     {
@@ -52,10 +52,7 @@ func chooseStarts(program: *Program, module: u32, used: *HashSet!{u64}, withRuns
             let index = program.starts[i].function
             let info  = ref program.functions[index]
             let other = program.units[info.unit].module
-            if other == module and last == NoValue or
-               other != NoModule and not isNeeded[other] or
-               info.kind == .Run and not withRuns or
-               program.unstarted.contains(index)
+            if other == module and last == NoValue or other != NoModule and not isNeeded[other] or info.kind == .Run and not withRuns or program.unstarted.contains(index)
             {
                 continue
             }
@@ -101,7 +98,7 @@ func chooseStarts(program: *Program, module: u32, used: *HashSet!{u64}, withRuns
 // the arguments of a generic function can bring, and those behind them. The others of the program change nothing for it.
 private func neededModules(program: *const Program, module: u32, used: *const HashSet!{u64})->Array!{bool}
 {
-    var result: #returntype
+    var result:  #returntype
     var waiting: Array!{u32}
     result.resize(program.modules.count)
     if module != NoModule
@@ -159,7 +156,7 @@ private func findStarts(program: *Program)
     let runs  = startOrder(program, .Run)
     let inits = startOrder(program, .Init)
     var order: Array!{u32}
-    var next = 0_u64
+    var next  = 0_u64
     for index in inits
     {
         while next != runs.count and moduleOf(program, runs[next]) <= moduleOf(program, index)
@@ -186,6 +183,50 @@ private func findStarts(program: *Program)
             program.starts.add(#move known[place])
         }
     }
+}
+
+// Lists now the variables of the functions that start a module and that are in `wanted`.
+//
+// What a function changes can depend on what it asks the system: it is then looked for in each program.
+func listStarts(program: *Program, wanted: *const HashSet!{u32})
+{
+    findStarts(program)
+    let asksSystem = program.asksSystem
+    var i = 0_u64
+    while i < program.starts.count
+    {
+        let start = ref program.starts[i]
+        if start.isListed or not wanted.contains(start.function)
+        {
+            i += 1
+            continue
+        }
+
+        var known: HashSet!{u32}
+        for ref it in program.starts where it.isListed
+        {
+            known.add(it.function)
+        }
+
+        let function = start.function
+        program.asksSystem = false
+        discard listStart(program, i, withRuns: true)
+        for ref it in program.starts where program.asksSystem and it.isListed and not known.contains(it.function)
+        {
+            deref it = {function: it.function}
+        }
+
+        // Writing the function can have found others, and moved it.
+        i = 0
+        while program.starts[i].function != function
+        {
+            i += 1
+        }
+
+        i += 1
+    }
+
+    program.asksSystem = asksSystem
 }
 
 private func moduleOf(program: *const Program, function: u32)->u32 => program.units[program.functions[function].unit].module

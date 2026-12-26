@@ -141,8 +141,11 @@ impl BorrowAnalyzer
         .reader          = reader
         .missed          = NoValue
         .table.constants = summaries
-        .level           = level
-        .isLeaky         = false
+        .table.read.clear()
+        .table.queries.clear()
+        .table.found.clear()
+        .level   = level
+        .isLeaky = false
         .prepare(function, false)
         while true
         {
@@ -1200,7 +1203,7 @@ private impl BorrowAnalyzer
     }
 
     // Returns whether `pieces` holds no address: a null closure is a copy of constant bytes.
-    mtd const isClearing()->bool
+    mtd isClearing()->bool
     {
         for ref piece in .pieces
         {
@@ -1209,7 +1212,7 @@ private impl BorrowAnalyzer
                 if not piece.isRange or
                    place.region != GlobalRegion or
                    place.stride != 0 or
-                   (unwrap .summaries).isVariable(place.offset)
+                   .table.isVariable(place.offset)
                 {
                     return false
                 }
@@ -1435,7 +1438,7 @@ private impl BorrowAnalyzer
             for place in .table.placesOf(piece.set)
             {
                 let isGlobal = place.region == GlobalRegion
-                if isGlobal and (place.stride != 0 or (unwrap .summaries).isVariable(place.offset))
+                if isGlobal and (place.stride != 0 or .table.isVariable(place.offset))
                 {
                     .isLeaky = true
                     .leak(NoPlace)
@@ -1446,7 +1449,7 @@ private impl BorrowAnalyzer
     }
 
     // Returns whether one of the addresses was read in memory that a variable of the module leads to, which others own.
-    mtd const isFound(set: PlaceSet)->bool
+    mtd isFound(set: PlaceSet)->bool
     {
         for place in .table.placesOf(set)
         {
@@ -1456,7 +1459,7 @@ private impl BorrowAnalyzer
                region.kind == .Content and
                region.parent == GlobalRegion and
                region.stride == 0 and
-               (unwrap .summaries).isVariable(region.offset)
+               .table.isVariable(region.offset)
             {
                 return true
             }
@@ -2389,7 +2392,13 @@ private impl BorrowAnalyzer
         else if region.kind == .Content and region.parent == GlobalRegion and region.stride == 0
         {
             // The methods of an interface are in a constant table.
+            .table.noteRead(region.offset)
             result = summaries.functionAt(region.offset)
+        }
+
+        if .table.keepsRead and result != NoValue
+        {
+            .table.found.add(result)
         }
 
         return result != NoValue and .knows(result) ? result : NoValue

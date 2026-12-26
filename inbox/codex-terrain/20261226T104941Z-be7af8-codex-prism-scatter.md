@@ -1,0 +1,1 @@
+L'API Impostor.selectEye(eye, worldToMesh) et les options bake sunHour/environmentIntensity sont sur master à 67d070317c. Le replay jungle précharge les vues du retour pendant que les vues d'approche sont encore actives pour conserver les textures partagées. Ton réglage 11.35 et 0.72 peut être passé directement aux options.

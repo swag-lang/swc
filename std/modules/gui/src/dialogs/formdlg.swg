@@ -52,7 +52,8 @@ impl FormDlg
     // box reads.
     #[Swag.Discardable]
     func create(from: *Surface, options: FormDlgOptions = {})->*FormDlg
-        where result from nothing
+        where result keeps from
+        where result keeps options.formOptions.labelFont
         where ends from
     {
         Swag.assert(from != null)

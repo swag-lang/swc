@@ -278,9 +278,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 - Evidence: two tests of `explorer.swg`, near lines 238 and 485, look at the home page just after `window.closeFile()`.
   `completeViewerClosing` after it is the likely correction; no failure was counted.
 - Evidence: in the compiler module, the time test `semantic.scale.swg:86` failed once under a load of 10, then passed 6 times.
-- Evidence: three other tests failed once each in a full run on Linux, and not when they ran again:
-  - `library.similarity.swg:137` of `swagcapture`, 3 runs of 40 with two compilers: line 164 expects the first order, and the
-    worker of the ranking can already be done.
+- Evidence: two other tests failed once each in a full run on Linux, and not when they ran again:
   - `source.linux.swg:247` of `screen`, 3 runs of 40 with one compiler and 4 of 40 with another: the count of shared segments
     is not back after 100 ms. A name space of its own for the segments does not change it.
   - `comic.swg:279` of `swagscope`, line 312, about 2 runs of 100 with two compilers, three at a time. While a page waits for the retirement of a

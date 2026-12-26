@@ -399,7 +399,7 @@ impl Toast
     // Creates a hidden toast over `parent`, which it stands centred above the foot of.
     #[Swag.Discardable]
     func create(parent: *Wnd, id: maybe WndId = null)->*Toast
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         with let result = Wnd.create!{Toast}(parent, null, {}, id)

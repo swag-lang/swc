@@ -301,7 +301,8 @@ impl FormLayoutCtrl
     // Creates an empty form layout inside `parent`.
     #[Swag.Discardable]
     func create(parent: *Wnd, options: FormLayoutOptions = {}, position: Math.Rectangle = {})->*FormLayoutCtrl
-        where result from nothing
+        where result keeps options.labelFont
+        where result keeps parent
         where ends parent.children
     {
         Swag.assert(parent != null)

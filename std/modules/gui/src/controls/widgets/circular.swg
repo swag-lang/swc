@@ -583,7 +583,7 @@ impl Circular
     // Creates a circular slider, optionally with independent range markers.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null, range = false)->*Circular
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         Swag.assert(parent != null)

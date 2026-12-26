@@ -402,7 +402,8 @@ loop, does not run. Where the code of a closure can be one that a function gave,
 
 Two shapes are still missed. Two parameters can be the same object: a closure stored in the first and run by the second is not seen
 (`tests/strict/open/memory.closure_two_params.swg`). And a caller does not know the code of a closure that a function put in a struct
-(`tests/strict/open/memory.closure_stored.swg`).
+(`tests/strict/open/memory.closure_stored.swg`). An allocator that runs such a closure is the
+same shape, at each request (`tests/strict/open/memory.allocator_runs.swg`).
 
 A closure can be called again. It can move what it owns when the value is then empty, as a `String` or an `Array`, and the next call
 finds it empty. It cannot move an `Own`: the next call would find no object there.

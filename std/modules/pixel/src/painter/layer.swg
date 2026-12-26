@@ -92,7 +92,10 @@ impl Layer
         where .paintTarget keeps painter
         where painter keeps .paintTarget
         where ends .renderer
-        where ends any Painter
+        where ends .contentTarget
+        where ends .paintTarget
+        where ends .painter
+        where ends .shadowTarget
         where ends painter
     {
         Swag.assert(not .active)
@@ -128,7 +131,6 @@ impl Layer
 
     // Ends the active off-screen recording scope.
     mtd end()
-        where ends any Painter.commandBuffer
         where ends .painter
     {
         Swag.assert(.active)
@@ -367,7 +369,7 @@ impl Layer
         where ends .painter
         where ends .renderer
         where ends .shadowTarget
-        where ends any Painter
+        where ends .contentTarget
     {
         Swag.assert(not .active)
 
@@ -449,7 +451,10 @@ impl Layer
     // borrowed painter and renderer are cleared.
     // Calling `release` on an empty layer is harmless.
     mtd release()
-        where ends any Painter
+        where ends .contentTarget
+        where ends .paintTarget
+        where ends .painter
+        where ends .shadowTarget
         where ends .renderer
     {
         let painter       = .painter
@@ -494,7 +499,10 @@ impl Layer
     // This is an alias for [[Pixel.Layer.release]], which preserves command order for an active
     // recording or ended submission and releases targets directly between submitted streams.
     mtd releaseImmediate()
-        where ends any Painter
+        where ends .contentTarget
+        where ends .paintTarget
+        where ends .painter
+        where ends .shadowTarget
         where ends .renderer
     {
         .release()

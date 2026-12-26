@@ -339,7 +339,8 @@ impl View
     // content. `owner`, or `parent` when omitted, routes its commands.
     #[Swag.Discardable]
     func create(parent: *Wnd, build: Builder, owner: maybe *Wnd = null)->*View
-        where result from nothing
+        where result keeps owner
+        where result keeps parent
         where ends any SurfaceWnd.children
         where ends any Wnd.children
         where ends owner

@@ -138,7 +138,7 @@ impl ToolDock
     // Creates an empty dock floating over `parent`.
     #[Swag.Discardable]
     func create(parent: *Wnd, id: maybe WndId = null)->*ToolDock
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         with let result = Wnd.create!{ToolDock}(parent, null, {}, id)

@@ -588,7 +588,13 @@ impl MemoryChecker
             return true
         }
 
-        .addEnded(type, place.first, place.size)
+        var hiders: u64
+        for ref hider in .endHiders
+        {
+            hiders = mixed(hiders, keyOf(ref .program!.types, hider))
+        }
+
+        .addEnded(type, place.first, place.size, hiders)
         var at = event.isStorage and not isClass ? .graph.regions[region].firstLink : NoValue
         while at != NoValue
         {
@@ -596,20 +602,21 @@ impl MemoryChecker
             at = link.next
             if link.kind == .Inside
             {
-                .addEnded(.graph.regions[.graph.find(link.region)].type, link.first, link.size)
+                .addEnded(.graph.regions[.graph.find(link.region)].type, link.first, link.size, hiders)
             }
         }
 
         return true
     }
 
-    // Notes each field that a part of an object goes through or has.
-    private mtd addEnded(type: TypeId, first, size: u64)
+    // Notes each field that a part of an object goes through or has. The number is the one of the fields that hide it: a type that many fields
+    // have is read once for them.
+    private mtd addEnded(type: TypeId, first, size, hiders: u64)
     {
         let types = ref .program!.types
         var step  = SelfPlace{types.plainOf(type), first == AnyOffset ? 0_u64 : first}
         let isAll = first == AnyOffset or size == WholeSize or types.kindOf(step.type) == .Array
-        if not .startStruct(ref step)
+        if not .startStruct(ref step) or isAll and not .silentKnown.add(mixed(mixed(hiders, step.type), WholeSize), 1)
         {
             return
         }
@@ -636,7 +643,7 @@ impl MemoryChecker
             }
 
             let start = isAll or step.offset < field.offset ? 0_u64 : step.offset - field.offset
-            .addEnded(field.type, start, isAll ? WholeSize : size)
+            .addEnded(field.type, start, isAll ? WholeSize : size, hiders)
         }
     }
 

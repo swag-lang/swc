@@ -1747,7 +1747,8 @@ impl InlineView
     }
 
     func create(owner: *View, parent: *Wnd, source: string, kind: BlockKind)->*InlineView
-        where result from nothing
+        where result keeps owner
+        where result keeps parent
         where ends owner.inlineOrder
         where ends parent.children
     {

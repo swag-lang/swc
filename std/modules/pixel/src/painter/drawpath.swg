@@ -2228,7 +2228,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
-        where ends any LinePath.polygon.points
+        where ends pathList.paths.polygon.points
     {
         .drawPathList(pathList, pen, mode, clipSegments)
     }
@@ -2360,7 +2360,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
-        where ends any LinePath.polygon.points
+        where ends pathList.paths.polygon.points
     {
         if pathList.paths.isEmpty()
         {

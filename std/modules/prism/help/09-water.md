@@ -138,6 +138,8 @@ remaining wetness fades to about 37 percent over one drying time. Use
 [[Prism.Material.wetnessResponse]] on lit, opaque terrain and rock materials to control how
 much the damp surface darkens and smooths. A response of zero leaves the material outside the
 layer. The lighting passes shade the resulting material with the normal scene lights and shadows.
+At the moving waterline, the live level confines the wet film to exposed sand and rock.
+The submerged bed contributes its regular shading to refraction through the water.
 
 The simulation supplies a world-space field of recent water contact. The material response is
 shared by the raster passes and independent of how that field is produced. Pass

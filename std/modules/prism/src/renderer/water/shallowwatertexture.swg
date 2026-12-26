@@ -50,7 +50,7 @@ impl ShallowWaterTexture
         result.flow.resize(simulation.cells.count * 2)
         if simulation.wetness.count
         {
-            result.wet.resize(simulation.wetness.count * 2)
+            result.wet.resize(simulation.wetness.count * 4)
             result.frame.wetness.elevation = grid.level
         }
 
@@ -64,7 +64,7 @@ impl ShallowWaterTexture
         {
             let wet = ref result.frame.wetness
             wet.domain     = result.frame.domain
-            wet.texture    = try device.createTexture({grid.width, grid.height, format: .Rg16Float, mipmaps: false}, bytes(result.wet.toSlice()))
+            wet.texture    = try device.createTexture({grid.width, grid.height, format: .Rgba16Float, mipmaps: false}, bytes(result.wet.toSlice()))
             wet.descriptor = try device.createTextureDescriptor(wet.texture)
         }
 
@@ -151,8 +151,11 @@ impl ShallowWaterTexture
         {
             // Premultiply the height. Filtering against dry texels should
             // reduce coverage without pulling the apparent mark toward zero.
-            .wet[i * 2]     = half((mark.x + shift) * mark.y)
-            .wet[i * 2 + 1] = half(mark.y)
+            let at = i * 4
+            .wet[at]     = half((mark.x + shift) * mark.y)
+            .wet[at + 1] = half(mark.y)
+            .wet[at + 2] = .texels[at]       // Current elevation, with the same filtering as the water.
+            .wet[at + 3] = .texels[at + 1]   // Current wet depth.
         }
     }
 

@@ -609,6 +609,7 @@ enum DiagnosticId: u16
     StrictErrNotSendable
     StrictErrSharedWrite
     StrictErrStaleValue
+    StrictErrOneValue
 }
 
 // Holds the English text of one message.
@@ -1394,6 +1395,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrNotSendable,                        "strict_err_not_sendable",                           .Error,   "this task keeps '{name}' after the end of the closure that starts it, and nothing tells the function that made the closure; [help] start the task in this function"},
     {.StrictErrNotSendable,                        "strict_err_not_sendable",                           .Error,   "nobody would owe there what another task waits for from '{param}'; [help] keep an end of a promise or of a channel in a variable, a parameter handed over, a result or a capture"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{sym}' goes to two tasks, and one of them can write it; [help] give each task its own storage, or make it atomic"},
+    {.StrictErrOneValue,                           "strict_err_one_value",                              .Error,   "'{type}' shows one value, and this slice takes more; [help] make the type '[*]', which says that there are several"},
     {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "'{sym}' is written from what an earlier lock showed of it, which another task can have changed; [help] test it again under this lock, or write 'Swag.stale(value)' where an old value is right"},
     {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "an atomic is stored from its own 'load', and another task can write it between the two; [help] use 'add', 'exchange' or 'compareExchange'"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{what}' is not reached in the same way by each access of a turn, so that two turns can meet; [help] use only the element of the index, or 'index * step + k' with 'k' below 'step'"}]

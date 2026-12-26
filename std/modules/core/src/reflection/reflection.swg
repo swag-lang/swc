@@ -396,10 +396,6 @@ private func registerTypeGraphNoLock(type: maybe typeinfo)
 // Registered types can then be found by [[Core.Reflection.typeFromCrc]] and [[Core.Reflection.typeFromName]].
 // Types exported by loaded modules are registered automatically, at the first use of the registry.
 func registerType(type: typeinfo)
-    where ends g_HashCrcToType
-    where ends g_HashNameToType
-    where ends g_AmbiguousCrcs
-    where ends g_HashKeyToType
 {
     Sync.scopedLock(ref g_HashLock)
     Memory.useProcessAllocator()

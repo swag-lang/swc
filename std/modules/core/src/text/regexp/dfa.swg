@@ -296,7 +296,6 @@ impl Dfa
     // each of them read the byte.
     mtd computeTransition(program: *const Program, stateId: u32, symbol: u64)->u32
         where ends me
-        where ends me
     {
         let index  = .indexOf(stateId)
         let offset = .stateOffset[index]
@@ -788,7 +787,6 @@ impl Dfa
     // first time it is asked. The search loops inline this; it is here for the steps that are
     // not on the hot path.
     mtd transition(program: *const Program, stateId: u32, symbol: u64)->u32
-        where ends me
         where ends me
     {
         let slot   = cast(u64, (stateId & StateIndexMask)) + symbol

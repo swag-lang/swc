@@ -1110,7 +1110,7 @@ private func textOfRaw(kind: RawKind)->string
     case .Const:   return "the write that '#unconst' opens"
     case .Slice:   return "the count of this view"
     case .Foreign: return "what a foreign function does"
-    case .Memory:  return "what these bytes are"
+    case .Memory:  return "what these bytes are, or how many,"
     case .Allocator: return "how long this allocator keeps what it gives"
     case .Bare:    return "what this function does with an address without a type"
     }

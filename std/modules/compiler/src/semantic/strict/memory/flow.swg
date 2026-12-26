@@ -31,7 +31,7 @@ struct MemoryFlow
     high:        Array!{u64}
     told:        Array!{bool}     // By bit: a read was already reported
     seen:        Array!{u32}
-    readParts: MarkTable
+    readParts:   MarkTable
     known:       RegionVisits     // The same regions
     isActive:    Array!{bool}     // By block: something ends or moves in it
     waiting:     Array!{u32}
@@ -814,14 +814,26 @@ impl MemoryChecker
             return
         }
 
+        let program = unwrap .program
+        let types   = ref program.types
+        let args    = rangeOf(ref .code!.arguments, inst.b, inst.imm)
+        if callee != NoValue and program.functions[callee].kind == .View
+        {
+            // A cast looks in what a dynamic value shows, where the address of an object can be.
+            if args.count != 0 and not .readValue(at, args[0], 0) and .isAddress(args[0])
+            {
+                let type = .graph.regions[.graph.find(.regionOf[args[0]])].type
+                .readPlace(at, args[0], 0, 8, 0, type == Native.Invalid or TypeTable.isAddress(types.kindOf(type)))
+            }
+
+            return
+        }
+
         if callee != NoValue and .signatures!.of(callee).isRuntime
         {
             return
         }
 
-        let program = unwrap .program
-        let types   = ref program.types
-        let args    = rangeOf(ref .code!.arguments, inst.b, inst.imm)
         if inst.op == .CallIndirect
         {
             discard .readValue(at, inst.a, 0)
@@ -891,7 +903,7 @@ impl MemoryChecker
             {
                 let item = .graph.words[word]
                 let next = .graph.find(item.target)
-                word = item.next
+                word         = item.next
                 .graph.steps += 1
                 if item.use == .None or k == 0 and not meets(item.offset, item.size, first, size) or .flow.known.contains(next)
                 {
@@ -937,9 +949,7 @@ impl MemoryChecker
             let link   = .graph.links[next]
             let holder = .graph.find(link.region)
             next = link.next
-            if link.kind != .Inside and link.kind != .Same or
-               link.size == WholeSize or
-               not .flow.readParts.add(mixed(mixed(holder, link.first), link.size), 1)
+            if link.kind != .Inside and link.kind != .Same or link.size == WholeSize or not .flow.readParts.add(mixed(mixed(holder, link.first), link.size), 1)
             {
                 continue
             }
@@ -952,7 +962,9 @@ impl MemoryChecker
                 let inner  = .graph.words[word]
                 let target = .graph.find(inner.target)
                 word = inner.next
-                if inner.use != .None and meets(inner.offset, inner.size, link.first, link.size) and .flow.known.add(target)
+                if inner.use != .None and
+                   meets(inner.offset, inner.size, link.first, link.size) and
+                   .flow.known.add(target)
                 {
                     .flow.seen.add(target)
                     .readRegion(at, target, 0, WholeSize, name, 0)
@@ -987,7 +999,10 @@ impl MemoryChecker
         found = found != NoValue ? found : near
         let place = .placeOfRead(at, position)
         let what  = found != NoValue ? String.from(.eventName(ref .events[found])) : String.from("this")
-        if found != NoValue and .events[found].isEntry and .events[found].callee == .index and .events[found].isGiven
+        if found != NoValue and
+           .events[found].isEntry and
+           .events[found].callee == .index and
+           .events[found].isGiven
         {
             .reportAt(.StrictErrEndedView, place, {"owner", String.from(.program!.typeName(.events[found].place.type))})
         }

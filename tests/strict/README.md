@@ -40,6 +40,7 @@ The checkers and the cases share these names. A case that needs another one adds
 | `strict_err_moved_value` | A value is read after it was moved out |
 | `strict_err_escaping_view` | A view leaves for a place that outlives what it shows |
 | `strict_err_missing_clause` | The body does what its signature does not say: `ends`, `keeps`, `drops`, `lends`, `locks`, `waits`, `on` |
+| `strict_err_one_value` | A slice of several values made from a `*T`, which shows one: a trusted block does not hide it |
 | `strict_err_wrong_result` | The result shows something else than the signature says, or the signature must say which parameter |
 | `strict_err_shared_argument` | What a call ends or lends can be reached by another of its arguments |
 | `strict_err_unmarked_pointer` | A pointer field has no mark |

@@ -347,6 +347,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: right code is refused: a variable that can have one of two closures joins what they captured, so that a call of one of them ends
   what the other captured too (`tests/strict/open/memory.two_closures.swg`). No source of `std`, `apps`, `examples`
   or `runtime` gives two closures to one variable on 2026-12-26, so this waits.
+- Evidence: when the signature of a strict function names only numbers or bytes for its result, a view of a struct in this result shows no
+  object of the caller: numbers lead to none (`memory.result_numbers.swg`). A reader with a `writeBuffer`, as the one of `ByteStream.openRead`,
+  is no longer refused after the end of another list.
 - Evidence: `result keeps y` says what a new object shows (`memory.result_keeps.swg`, `memory.result_keeps_made.swg`, `memory.result_owned.swg`).
   It is written in `gui` for `Application.addTimer`, `ListCtrl.createLine` with a parent line, `ListCtrl.setItem`, `MenuCtrl.addWidget`,
   `MenuCtrl.createBar`, `ToolDock.addTool`, `EditBox.create`, `Header.addColumn` and `Tab.addItem`. The other functions of `gui` and

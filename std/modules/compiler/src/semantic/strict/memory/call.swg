@@ -292,7 +292,13 @@ impl MemoryChecker
         {
             if args.count != 0 and .isAddress(args[0])
             {
+                .isOnlyNumbers = unit.isStrict and
+                                 (not signature.isInferred or signature.isFound) and
+                                 not isMade and
+                                 named == shown.count and
+                                 .areNumbers(shown.toSlice())
                 .showIn(.regionOf[args[0]], .shiftOf[args[0]], info.returnType, shown.toSlice(), 0)
+                .isOnlyNumbers = false
                 if isMade
                 {
                     .madeOf = NoValue
@@ -1400,6 +1406,31 @@ impl MemoryChecker
         return true
     }
 
+    // Returns whether places have only numbers, which are no part of an object that the places could lead to.
+    private mtd areNumbers(places: [..] const MemoryPlace)->bool
+    {
+        let types = ref .program!.types
+        for ref place in places
+        {
+            if place.type == Native.Invalid or
+               place.bytes != Native.Invalid or
+               TypeTable.isAggregate(types.storageKind(place.type)) or
+               .types.hasWord(place.type)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Returns whether a type is the one of a struct, which no address of a number shows.
+    private mtd isObject(type: TypeId)->bool
+    {
+        let kind = type != Native.Invalid ? .program!.types.storageKind(type) : TypeKind.Void
+        return kind == .Struct or kind == .Record
+    }
+
     // Tells what the addresses of a new value show.
     private mtd showIn(region: u32, first: u64, type: TypeId, sources: [..] const MemoryPlace, depth: u32)
     {
@@ -1415,7 +1446,13 @@ impl MemoryChecker
             let index = .graph.wordAt(region, shifted(first, word.offset), ref .types)
             if word.use != .Owned
             {
-                discard .showParts(.graph.words[index].target, word.target, .types.goalOf(word.type, word.target), sources, true)
+                // Numbers lead to no object: there is none, or a new one that has no view.
+                let shown = .graph.words[index].target
+                if not .isOnlyNumbers or not .isObject(word.target)
+                {
+                    discard .showParts(shown, word.target, .types.goalOf(word.type, word.target), sources, true)
+                }
+
                 .graph.words[index].shift = word.target != Native.Invalid ? 0_u64 : AnyOffset
                 .showBehind(.graph.words[index].target, 0, word.target, sources, 0)
             }

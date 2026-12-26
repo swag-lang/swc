@@ -259,6 +259,64 @@ impl ViewerScene
         return cast(u64, size.x * size.y)
     }
 
+    // A vacant cell has no document to remove. Choose a smaller supported board
+    // only when it can keep every document. Preserve a column when the files line up.
+    mtd const reducedLayout()->SceneLayout
+    {
+        let count = .views.count
+        if count <= 1
+        {
+            return .Single
+        }
+
+        if count <= 3
+        {
+            let columns = cast(u64, .dimensions().x)
+            for _, index in .views where .cellOf(index) % columns != .cellOf(0) % columns
+            {
+                return count == 2 ? .SideBySide : .Columns3
+            }
+
+            return .Stacked
+        }
+
+        return count <= 4 ? .Grid2 : count <= 9 ? .Grid3 : .Grid4
+    }
+
+    mtd const canReduce()->bool
+    {
+        let cells = .cellCount()
+        let count = .views.count
+        if count <= 3
+        {
+            return cells > Math.max(count, 1)
+        }
+
+        return cells > (count <= 4 ? 4 : count <= 9 ? 9 : 16)
+    }
+
+    // Pack by visible position, leaving indices, focus and follower references alone.
+    mtd reduce()
+    {
+        let layout = .reducedLayout()
+        var order: Array!{u64}
+        for cell in .cellCount()
+        {
+            let index = .viewInCell(cell)
+            if index != Swag.U64.Max
+            {
+                order.add(index)
+            }
+        }
+
+        for index, cell in order
+        {
+            .views[index].cellPlusOne = cell + 1
+        }
+
+        .layout = layout
+    }
+
     mtd packCells()
     {
         for ref view in .views
@@ -1271,7 +1329,7 @@ impl ViewerWorkspace
         }
 
         // Closing the reader leaves its linked pane available for the next file.
-        if not document.isExploring() and .explorerPaneOpen(document)
+        if not document.isExploring() and not document.home.isLocallyVisible() and .explorerPaneOpen(document)
         {
             .clearDropHighlight()
             scene.maximized = false
@@ -1304,6 +1362,17 @@ impl ViewerWorkspace
             return
         }
 
+        if .vacancy and index == Swag.U64.Max and scene.canReduce()
+        {
+            .clearDropHighlight()
+            .stopDividerDrags()
+            .dismissVacancy()
+            scene.reduce()
+            .showScene()
+            catch .primary.saveState()
+            return
+        }
+
         if scene.views.isEmpty()
         {
             .closeScene(.active)
@@ -1333,9 +1402,16 @@ impl ViewerWorkspace
         }
 
         .clearDropHighlight()
-        .retireDocument(unwrap scene.views[closing].document)
+        let document = unwrap scene.views[closing].document
+        let empty = document.home.isLocallyVisible() and document.home.isVacant()
+        .retireDocument(document)
         scene.releaseFollowers(closing)
         scene.removeView(closing)
+        if empty and scene.canReduce()
+        {
+            scene.reduce()
+        }
+
         scene.links.leader = remapClosedView(scene.links.leader, closing)
         scene.links.solo   = remapClosedView(scene.links.solo, closing)
         if scene.views.isEmpty()

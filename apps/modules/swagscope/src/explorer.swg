@@ -773,7 +773,7 @@ impl Explorer
         with .moreButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.more")
         {
             .layoutSpec.alignY = .Center
-            .setIcon(theme.icon(.More, iconSize))
+            .setIcon(me.window.scopeIcon(.PaneMenu, iconSize))
             .resize(ControlSize, ControlSize)
             .updateFlags(add: .IconOnly)
             .sigPressed += func|view = me|(_) { view.window.showPaneMenu(view.moreButton) }

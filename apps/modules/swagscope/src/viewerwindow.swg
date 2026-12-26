@@ -2006,7 +2006,7 @@ impl ViewerWindow
 
             // Trailing actions are registered from the window controls toward the title.
             result.createAppearanceChrome()
-            with result.windowMenuCaptionButton = CaptionButton.create(result.surface, .More, "scope.window.menu")
+            with result.windowMenuCaptionButton = CaptionButton.create(result.surface, .Settings, "scope.window.menu")
             {
                 .sigPressed     += func|window = result|(_) { window.captionDocument().showWindowMenu() }
                 .sigPopupClosed += func|window = result|(_) { window.recentPopupOwner?.viewerRecentClosed() }

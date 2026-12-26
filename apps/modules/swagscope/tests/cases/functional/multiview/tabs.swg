@@ -152,6 +152,10 @@ using Core, Gui, Pixel
         let scene  = unwrap workspace.scene()
         let reader = unwrap scene.views[scene.viewInCell(1)].document
         Swag.require(scene.links.explorer and workspace.explorerPaneOpen(document) and reader.home.isVacant())
+        discard host.renderSettled(ref host.surfaceWnd)
+        Swag.require(reader.home.closePane.isVisible())
+        host.clickWnd(reader.home.closePane)
+        Swag.require(scene.views.count == 1 and scene.cellCount() == 1 and scene.views[0].document == document)
     }
 }
 

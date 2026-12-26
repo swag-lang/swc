@@ -87,6 +87,19 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
                     let header = explorer.header.surfaceRect()
                     let tools  = explorer.tools.surfaceRect()
                     Swag.require(header.contains(tools))
+                    if explorer.paneForm.isLocallyVisible()
+                    {
+                        let selector = explorer.paneForm.surfaceRect()
+                        Swag.require(header.contains(selector) and selector.right() <= explorer.address.surfaceRect().x)
+                    }
+
+                    if open
+                    {
+                        let group = window.searchGroup.surfaceRect()
+                        Swag.require(header.contains(group) and group.right() <= tools.x)
+                        Swag.require(explorer.address.surfaceRect().right() <= group.x)
+                    }
+
                     Swag.require(explorer.address.surfaceRect().right() <= tools.x)
                     if explorer.searchButton.isLocallyVisible()
                     {

@@ -150,18 +150,19 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
     host.surface.surfaceToScreen(ref empty)
     Swag.require(host.dragFilesOver(left, [path]) == .Copy and workspace.dropView == 0)
     let highlight = unwrap workspace.dropHighlight
-    Swag.require(highlight.isLocallyVisible() and highlight.position == workspace.dropRect(scene, 0))
+    let zones = unwrap workspace.dropZones
+    Swag.require(not highlight.isLocallyVisible() and zones.isLocallyVisible() and zones.position == workspace.dropRect(scene, 0))
     Swag.require(host.dragFilesOver(right, [path]) == .Copy and workspace.dropView == 1)
-    Swag.require(highlight.position == workspace.dropRect(scene, 1))
+    Swag.require(zones.position == workspace.dropRect(scene, 1) and zones.hot == .Centre)
     Swag.require(workspace.activeDocument() == original)
     Swag.require(host.dragFilesOver(empty, [path]) == .Copy and workspace.dropView == 3)
-    Swag.require(highlight.position == workspace.gridCellRect(scene, 3))
+    Swag.require(not zones.isLocallyVisible() and highlight.isLocallyVisible() and highlight.position == workspace.gridCellRect(scene, 3))
     Swag.require(workspace.activeDocument() == original and scene.views.count == 3)
     Swag.require(scene.views[1].path == second)
     Swag.require(host.dragFilesOver(right, [path]) == .Copy and workspace.dropView == 1)
     host.cancelDrag()
     Swag.require(workspace.dropView == Swag.U64.Max and scene.views[1].path == second)
-    Swag.require(not highlight.isLocallyVisible())
+    Swag.require(not highlight.isLocallyVisible() and not zones.isLocallyVisible())
 
     Swag.require(host.dropFiles(right, [path]) == .Copy)
     openViews(ref host, workspace)
@@ -226,14 +227,14 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
     host.surface.surfaceToScreen(ref peer)
     let highlight = unwrap workspace.dropHighlight
     Swag.require(host.dragFilesOver(own, [file.toString()]) == .None and not highlight.isLocallyVisible())
-    Swag.require(host.dragFilesOver(peer, [file.toString()]) == .Copy and highlight.isLocallyVisible())
-    Swag.require(highlight.position == workspace.dropRect(scene, 1))
+    Swag.require(host.dragFilesOver(peer, [file.toString()]) == .Copy and not highlight.isLocallyVisible())
+    let zones = unwrap workspace.dropZones
+    Swag.require(zones.isLocallyVisible() and zones.position == workspace.dropRect(scene, 1) and zones.hot == .Centre)
     host.cancelDrag()
-    Swag.require(not highlight.isLocallyVisible())
+    Swag.require(not highlight.isLocallyVisible() and not zones.isLocallyVisible())
 }
 
-// The selected tab has the button ground. The active cell outlines its name at the start of its
-// reading line, and every cell keeps its faint reading colour and the position of its name.
+// Focus belongs to the pane edge. Only the selected form is marked inside the group.
 #test
 {
     var host: Testing.HeadlessHost
@@ -247,7 +248,6 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
     let colors = workspace.themeColors()
     let tabs   = workspace.tabs
     Swag.require(colors.tabItem_PushButtonSelectedText.contrastRatio(colors.tabItem_PushButtonSelected) >= 3.5)
-    var names: [2] f32
     for active in 2
     {
         workspace.selectView(active)
@@ -261,7 +261,9 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
             let selector = document.paneBar.form
             let marked   = index == active
             Swag.require(selector.isVisible())
-            Swag.require(isSelectorOutlined(ref image, selector) == marked)
+            let bar = document.paneBar.surfaceRect()
+            Swag.require((image.pixelColor(cast(s32, bar.horzCenter()), cast(s32, bar.y)) == colors.arc) == marked)
+            Swag.require(not isSelectorOutlined(ref image, selector))
         }
     }
 
@@ -327,7 +329,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     let line     = workspace.themeColors().line
     let previous = original.surfaceRect()
 
-    // The chosen empty cell has no name and nothing to close: it underlines its invitation.
+    // The chosen empty cell marks the invitation and offers to close the gap.
     let home  = workspace.vacancy.home
     let place = home.layout()
     let rule  = home.vacantUnderline(ref place)
@@ -349,6 +351,8 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     Swag.require(host.autoHandled and workspace.vacancy and scene.views.count == 2)
     host.keyPress(.W, .Control)
     Swag.require(not workspace.vacancy and workspace.activeDocument() == original and scene.views.count == 2)
+    Swag.require(scene.layout == .SideBySide)
+    workspace.setLayout(.Grid3)
     host.keyPress(.Down, .Alt)
     Swag.require(workspace.vacancy and workspace.vacantCell == 3)
     host.keyPress(.Up, .CtrlAlt)
@@ -975,4 +979,45 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     completeQueuedViewerFile(ref host, unwrap scene.views[1].document)
     Swag.require(workspace.scene() == scene and scene.views.count == 2)
     Swag.require(workspace.primary.isExploring() and scene.views[1].path == other)
+}
+
+// Closing an empty pane keeps the live viewer, its file and the tab.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.openScene([scopeTestFixturePath("cpp/sample.cpp")], .SideBySide)
+    openViews(ref host, workspace)
+    let document = workspace.activeDocument()
+    for layout in [SceneLayout.SideBySide, .Stacked, .Columns3, .Grid2, .Grid3]
+    {
+        workspace.setLayout(layout)
+        workspace.focusVacancy(1)
+        discard host.renderSettled(ref host.surfaceWnd)
+        let home = (unwrap workspace.vacancy).home
+        Swag.require(home.closePane.isVisible())
+        Swag.require(home.closePane.position.bottom() <= home.openButton.position.y)
+        host.clickWnd(home.closePane)
+        Swag.require(not workspace.vacancy and workspace.activeDocument() == document)
+        Swag.require(workspace.scene()!.layout == .Single and workspace.documentCount() == 1)
+    }
+}
+
+// A sparse column keeps its vertical order even when the lower file opened first.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.openScene([scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("txt/comprehensive.txt")], .Grid3)
+    openViews(ref host, workspace)
+    let scene = unwrap workspace.scene()
+    scene.views[0].cellPlusOne = 9
+    scene.views[1].cellPlusOne = 3
+    let active = workspace.activeDocument()
+    workspace.focusVacancy(0)
+    host.keyPress(.W, .Control)
+    Swag.require(scene.layout == .Stacked and scene.cellOf(0) == 1 and scene.cellOf(1) == 0)
+    Swag.require(workspace.activeDocument() == active and scene.views.count == 2)
 }

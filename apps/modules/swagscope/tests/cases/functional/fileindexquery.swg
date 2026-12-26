@@ -23,7 +23,7 @@ using Core, Swag, Gui
     expect index.begin(root)
     while index.advance() {}
 
-    func check(index: *const FileIndex.Index, text: string, expected: [..] const string)
+    func check(index: *const FileIndex.Index, text: string, expected: [..] const string, indexOrder = false)
     {
         let query = FileSearchQuery.create(text)
         let root  = index.path(0)
@@ -32,7 +32,23 @@ using Core, Swag, Gui
         Swag.require(count == expected.count and ids.count == count, text)
         for id, position in ids
         {
-            Swag.require(Path.equals(index.path(id), Path.combine(root, expected[position])), text)
+            if indexOrder
+            {
+                // Equally ranked matches follow index order, which depends on directory enumeration.
+                Swag.require(position == 0 or ids[position - 1] < id, text)
+                var found = false
+                for path in expected where Path.equals(index.path(id), Path.combine(root, path))
+                {
+                    found = true
+                    break
+                }
+
+                Swag.require(found, text)
+            }
+            else
+            {
+                Swag.require(Path.equals(index.path(id), Path.combine(root, expected[position])), text)
+            }
         }
 
         var matched: u64
@@ -55,7 +71,7 @@ using Core, Swag, Gui
     check(ref index, "bistro scene|lamp", ["Bistro/scene.glb", "Bistro/night/lamp.gltf"])
     check(ref index, "bistro .gl !night !old", ["Bistro/scene.glb"])
     check(ref index, "\"red chair\"", ["Other Models/chairs/red chair.glb"])
-    check(ref index, "*.gl?", ["Bistro/scene.glb", "Other Models/old_bistro.glb", "Other Models/chairs/red chair.glb"])
+    check(ref index, "*.gl?", ["Bistro/scene.glb", "Other Models/old_bistro.glb", "Other Models/chairs/red chair.glb"], indexOrder: true)
     check(ref index, "bistro absent", [])
 
     // Folder terms combine with the others, and keep the spaces of a pasted path.

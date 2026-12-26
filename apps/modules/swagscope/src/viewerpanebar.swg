@@ -48,8 +48,9 @@ struct PaneSelector
 
 impl PaneSelector
 {
-    const Forms     = [PaneForm.Tree, .Folder, .File]
-    const FoldWidth = 440.0     // A narrower pane, such as a cell of a grid, keeps one button.
+    const Forms      = [PaneForm.Tree, .Folder, .File]
+    const LabelWidth = 640.0
+    const FoldWidth  = 440.0     // A narrower pane, such as a cell of a grid, keeps one button.
 
     func create(parent: *Wnd, window: *ViewerWindow, id: WndId = "scope.pane.selector")->*PaneSelector
     {
@@ -87,7 +88,7 @@ impl PaneSelector
     private mtd choose(form: PaneForm)
     {
         .window.sendCommand!{PaneKindOptions}(PaneCommands.SetKind, {kind: form})
-        .refresh()
+        .refresh(.compact, .folded)
     }
 
     // Offers the three forms under the folded button.
@@ -148,6 +149,22 @@ impl PaneSelector
         .resize(x - Explorer.ControlGap, Explorer.ControlSize)
     }
 
+    // Compare the entire pane with the thresholds. A translated group gives up all its
+    // names together before it takes space reserved for the path and the actions.
+    mtd fit(width, available: f32)
+    {
+        .refresh(width < LabelWidth, width < FoldWidth)
+        if .width() > available and not .compact
+        {
+            .refresh(true)
+        }
+
+        if .width() > available and not .folded
+        {
+            .refresh(true, true)
+        }
+    }
+
     mtd width()->f32 => .position.width
 }
 
@@ -179,18 +196,19 @@ impl PaneBar
         bar.backgroundStyle = .Transparent
         bar.form            = PaneSelector.create(bar, window)
 
-        func glyph(bar: *PaneBar, icon: ThemeIcons, id: WndId)->*IconButton
+        func glyph(bar: *PaneBar, icon: Icon, id: WndId)->*IconButton
         {
             with let button = IconButton.createQuiet(bar, menu: false, id: id)
             {
-                .setIcon(bar.theme().icon(icon, themeRowIconSize(bar.themeMetrics())))
+                .setIcon(icon)
                 .resize(Explorer.ControlSize, Explorer.ControlSize)
                 .updateFlags(add: .IconOnly)
                 return button
             }
         }
 
-        bar.back = glyph(bar, .ChevronLeft, "scope.pane.back")
+        let size = themeRowIconSize(bar.themeMetrics())
+        bar.back = glyph(bar, bar.theme().icon(.ChevronLeft, size), "scope.pane.back")
         bar.back.sigPressed += func|bar|(_) { discard bar.window.runCommand(ViewerCommands.ReturnToExplorer) }
 
         with bar.address = PathBar.create(bar, "scope.pane.address")
@@ -221,9 +239,9 @@ impl PaneBar
             .sigPressed += func|window|(_) { window.showViewerChoicesMenu() }
         }
 
-        bar.more             = glyph(bar, .More, "scope.pane.more")
+        bar.more             = glyph(bar, window.scopeIcon(.PaneMenu, size), "scope.pane.more")
         bar.more.sigPressed  += func|bar|(_) { bar.window.showPaneMenu(bar.more) }
-        bar.close            = glyph(bar, .WndClose, "scope.pane.close")
+        bar.close            = glyph(bar, bar.theme().icon(.WndClose, size), "scope.pane.close")
         bar.close.sigPressed += func|bar|(_)
         {
             let window = bar.window
@@ -291,7 +309,6 @@ impl PaneBar
         }
 
         let width = .clientRect().width
-        .form.refresh(width < 600, width < PaneSelector.FoldWidth)
         let workspace = window.workspace
 
         // Among several panes, only the one the keys act on, or the one under the pointer, offers
@@ -302,6 +319,9 @@ impl PaneBar
                      not card and
                      window.activeChoiceIndex < window.choices.count
         .choices.show(chip)
+        .more.toolTip    = appStrings().scene_PaneMenu
+        .close.toolTip   = workspace ? appStrings().scene_CloseView : appStrings().ui_CloseFile
+        .choices.toolTip = appStrings().lens_ViewAs
         .more.show(acting)
         .close.show(acting)
         .back.toolTip = appStrings().cmd_ReturnToExplorer
@@ -311,6 +331,10 @@ impl PaneBar
         if chip
         {
             .refreshChip(path)
+            let reserved = 2 * Explorer.PageMargin + 2 * Explorer.HeaderGap + Explorer.CrumbMinimum +
+                           2 * (Explorer.ControlSize + Explorer.ControlGap) +
+                           (.back.isLocallyVisible() ? Explorer.ControlSize + Explorer.ControlGap : 0)
+            .choices.show(width >= reserved + .choices.position.width + Explorer.ControlSize)
         }
 
         // Linked media say how far this one stands from the others beside its name.
@@ -390,37 +414,38 @@ impl PaneBar
         let area  = .clientRect()
         let top   = Math.round((Explorer.HeaderHeight - Explorer.ControlSize) * 0.5)
         let inset = Explorer.PageMargin
-        var x     = inset
-        .form.setPosition({x, top, .form.width(), Explorer.ControlSize})
-        x += .form.width() + Explorer.HeaderGap
-        if .back.isLocallyVisible()
-        {
-            .back.setPosition({x, top, Explorer.ControlSize, Explorer.ControlSize})
-            x += Explorer.ControlSize + Explorer.ControlGap
-        }
 
         var right = area.width - inset
         for button in [.close, .more, .choices] where button.isLocallyVisible()
         {
             let width = Math.max(button.position.width, Explorer.ControlSize)
+            if right - width < inset + Explorer.ControlSize + Explorer.HeaderGap
+            {
+                button.hide()
+                continue
+            }
+
             right -= width
             button.setPosition({right, top, width, Explorer.ControlSize})
             right -= Explorer.ControlGap
         }
 
-        .address.setPosition({x, top, Math.max(right + Explorer.ControlGap - x - Explorer.HeaderGap, 0), Explorer.ControlSize})
-    }
-}
-
-impl IWnd for PaneSelector
-{
-    // In a grid, the selector of the pane the keys act on is outlined.
-    mtd impl onPaint(evt: *PaintEvent)
-    {
-        if .window.workspace?.marksActiveCell(.window) orelse false
+        right += Explorer.ControlGap - Explorer.HeaderGap
+        let back = Explorer.ControlSize + Explorer.ControlGap
+        .back.show(.back.isLocallyVisible() and right - inset >= back + Explorer.ControlSize + Explorer.HeaderGap)
+        let available = right - inset - Explorer.HeaderGap - (.back.isLocallyVisible() ? back : 0)
+        .form.fit(area.width, available - Explorer.CrumbMinimum)
+        var x = inset
+        .form.setPosition({x, top, .form.width(), Explorer.ControlSize})
+        x += .form.width() + Explorer.HeaderGap
+        if .back.isLocallyVisible()
         {
-            paintActiveCellOutline(evt.paintContext.painter, me, .clientRect())
+            .back.setPosition({x, top, Explorer.ControlSize, Explorer.ControlSize})
+            x += back
         }
+
+        .address.show(right > x)
+        .address.setPosition({x, top, Math.max(right - x, 0), Explorer.ControlSize})
     }
 }
 

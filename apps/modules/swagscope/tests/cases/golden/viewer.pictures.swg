@@ -68,6 +68,7 @@ using Core, Pixel, Gui, Viewers
         Swag.require(button.isLocallyVisible())
 
         var image = host.renderSettled(ref host.surfaceWnd)
+        checkPaneBar(window.paneBar)
         let bar   = window.paneBar.surfaceRect()
         image.crop({cast(s32, bar.x), cast(s32, bar.y), cast(s32, bar.width), cast(s32, bar.height)})
         var golden = Format.toString("viewer.return.%", Path.fileName(file.toString()) orelse "document")

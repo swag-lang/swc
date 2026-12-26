@@ -386,9 +386,34 @@ impl ViewerReadingLine
         let spacing = GroupSpacing
         var right   = client.right()
 
-        let stepping  = .fileSteps.isLocallyVisible()
-        let stepWidth = stepping ? .fileSteps.widthFor(right - client.x) : 0.0
+        // The link glyph is centred in its cell: the cell overhangs the inset, so that the glyph
+        // stands where the words of the line would start.
+        var left = client.x
+        if let link = .link where link.isLocallyVisible()
+        {
+            let cell = link.position.width
+            link.setPosition(Math.Rectangle{left - LinkOverhang, client.y + Math.round((client.height - cell) * 0.5), cell, cell}, computeLayout: false)
+            left += cell - LinkOverhang + .themeMetrics().action_Gap
+        }
+
+        for mark in [.lock, .store] where mark and mark.isLocallyVisible()
+        {
+            let cell = mark.position.width
+            mark.setPosition(Math.Rectangle{left, client.y + Math.round((client.height - cell) * 0.5), cell, cell}, computeLayout: false)
+            left += cell + .themeMetrics().action_Gap
+        }
+
+        // A viewer may yield a reading, but it must never paint over a document
+        // command, a link or the privacy marks.
         let actionGap = .themeMetrics().action_Gap
+        var reserved = left
+        for button in [.outline, .contents] where button and button.isLocallyVisible()
+        {
+            reserved += button.position.width + actionGap
+        }
+
+        let stepping  = .fileSteps.isLocallyVisible()
+        let stepWidth = stepping ? .fileSteps.widthFor(right - reserved) : 0.0
         right -= stepWidth
         var neighbor: maybe *Wnd = stepping ? cast(*Wnd, .fileSteps.previous) : null
         for i in reversed(viewers.count)
@@ -404,7 +429,8 @@ impl ViewerReadingLine
 
             let wanted = Math.min(Math.ceil(one.itf.measureContent(Math.Point{limit, client.height}).x), limit)
             let gap    = neighbor ? (joinsIconRow(one, neighbor) ? actionGap : spacing) : 0.0
-            let room   = right - client.x - gap
+            let leading = reserved > left and not hasButtonAtReadingEdge(one, trailing: false) ? spacing - actionGap : 0.0
+            let room   = right - reserved - gap - leading
             let width  = wanted <= room ? wanted : 0.0
             if width > 0
             {
@@ -430,23 +456,6 @@ impl ViewerReadingLine
         if neighbor
         {
             right = Math.max(client.x, right - (neighbor == cast(*Wnd, .fileSteps.previous) ? actionGap : spacing))
-        }
-
-        // The link glyph is centred in its cell: the cell overhangs the inset, so that the glyph
-        // stands where the words of the line would start.
-        var left = client.x
-        if let link = .link where link.isLocallyVisible()
-        {
-            let cell = link.position.width
-            link.setPosition(Math.Rectangle{left - LinkOverhang, client.y + Math.round((client.height - cell) * 0.5), cell, cell}, computeLayout: false)
-            left += cell - LinkOverhang + .themeMetrics().action_Gap
-        }
-
-        for mark in [.lock, .store] where mark and mark.isLocallyVisible()
-        {
-            let cell = mark.position.width
-            mark.setPosition(Math.Rectangle{left, client.y + Math.round((client.height - cell) * 0.5), cell, cell}, computeLayout: false)
-            left += cell + .themeMetrics().action_Gap
         }
 
         if stepping

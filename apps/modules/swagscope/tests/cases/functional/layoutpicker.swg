@@ -204,3 +204,58 @@ using Core, Gui, Pixel
     host.finishAnimations()
     Swag.require(not workspace.activeDocument().paneBar.form.folded)
 }
+
+// Sweep both directions through the transitions with a translated viewer name.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.openScene([scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("cpp/sample.cpp")], .SideBySide)
+    openViews(ref host, workspace)
+    let scene = unwrap workspace.scene()
+    registerAppStrings(ref host.app.resources)
+    defer expect host.app.setLanguage(ReferenceLanguage)
+    for language in [ReferenceLanguage, "fr"]
+    {
+        expect host.app.setLanguage(language)
+        host.notify(.LanguageChanged)
+        for width in [1440, 1280, 1278, 880, 878, 680, 678, 560, 400, 320, 960, 1600]
+        {
+            host.surfaceWnd.resize(cast(f32, width), 640)
+            host.surfaceWnd.applyLayout()
+            host.finishAnimations()
+            for view in scene.views
+            {
+                let bar = (unwrap view.document).paneBar
+                Swag.require(bar.isVisible())
+                checkPaneBar(bar)
+            }
+
+            // Isolate layout from decoding. Exercise the real names and glyphs of
+            // every registered viewer, including the longest translated names.
+            let window = workspace.activeDocument()
+            let choice = ref window.choices[window.activeChoiceIndex]
+            let original = choice.pluginIndex
+            for ref plugin, index in window.index.plugins
+            {
+                choice.pluginIndex = index
+                window.paneBar.refresh()
+                checkPaneBar(window.paneBar)
+                let chip = window.paneBar.choices
+                if chip.isLocallyVisible()
+                {
+                    Swag.require(chip.text() == plugin.displayName())
+                    Swag.require(window.paneBar.address.position.width >= Explorer.CrumbMinimum)
+                }
+            }
+
+            choice.pluginIndex = original
+            window.paneBar.refresh()
+            if language == "fr"
+            {
+                Swag.require(window.paneBar.more.toolTip == "Menu du volet")
+            }
+        }
+    }
+}

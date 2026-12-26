@@ -572,3 +572,46 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "scene.tabs.layouts.paper")
 }
+
+// The narrow side targets use matching short labels and stay inside their pane.
+// The lower target is available on a single pane only.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, light: true, width: 460, height: 440)
+    registerAppStrings(ref host.app.resources)
+    defer host.shutdown()
+    expect host.app.setLanguage("fr")
+    defer expect host.app.setLanguage(ReferenceLanguage)
+    host.notify(.LanguageChanged)
+    workspace.openScene([scopeTestFixturePath("cpp/sample.cpp")], .Single)
+    openViews(ref host, workspace)
+    let scene = unwrap workspace.scene()
+    let area  = workspace.dropRect(scene, 0)
+    let file  = scopeTestFixturePath("md/comprehensive.md")
+    for zone in [PaneDropZone.Left, .Centre, .Below, .Right]
+    {
+        var point = area.center()
+        switch zone
+        {
+        case .Left:  point.x = area.x + Explorer.PageMargin
+        case .Right: point.x = area.right() - Explorer.PageMargin
+        case .Below: point.y = area.bottom() - Explorer.PageMargin
+        default:     break
+        }
+
+        point = workspace.localToSurface(point)
+        host.surface.surfaceToScreen(ref point)
+        Swag.require(host.dragFilesOver(point, [file.toString()]) == .Copy)
+        let zones = unwrap workspace.dropZones
+        Swag.require(zones.hot == zone and zones.isLocallyVisible())
+        Swag.require(zones.labels[2] == "À gauche" and zones.labels[3] == "À droite")
+        Swag.require(zones.clientRect().contains(zones.areas[cast(u32, zone)]))
+    }
+
+    let image = host.renderSettled(ref host.surfaceWnd)
+    host.cancelDrag()
+    Swag.require(not (unwrap workspace.dropZones).isLocallyVisible())
+    assertScopeImageGolden(ref image, "scene.drop.side.paper.fr")
+}

@@ -50,6 +50,17 @@ The top bar says where the reader is. The bottom line says what is being read.
 - The top bar stays with a single pane. Over a film, and in full screen, it hides and returns
   with the viewer's own commands: both bars behave the same way.
 
+The form selector marks only the current button with the Arc selection ground and ring.
+From 640 pixels it shows all three names when they fit beside the path and actions.
+Otherwise it shows the three icons until the pane needs the folded menu.
+
+## Closing an empty pane
+
+Select an empty cell to show its close button when a smaller layout can hold every open
+document. Close View packs the remaining documents in reading order, retaining the active
+document and the links. A single column stays vertical. With one document left the pane fills
+the tab. Closing a linked reader once clears its file. Closing the empty reader removes the pane.
+
 ## Changing form
 
 | From \ to | Tree | Folder | File |

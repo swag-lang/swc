@@ -2279,6 +2279,14 @@ private impl Vectorizer
             }
         }
 
+        // Each step adds the number of iterations, known later. Nothing shares this constant.
+        let ops = .body().vectorOps
+        for i in .firstOp until cast(u32, ops.count) where ops[i].shape == .Index
+        {
+            .body().vectorOps[i].b = cast(u32, .body().vectorOps.count)
+            .body().vectorOps.add(VectorOp{shape: .Constant, type: ops[i].type, scalar: 0})
+        }
+
         .laneSize = size
         return true
     }

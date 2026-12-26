@@ -376,6 +376,8 @@ it, so discuss the contract before the code.
 - `totalpacker.swg` gives vectors to totals that a loop of one block adds side by side, such as the four of
   `loopjammer.swg`, when each of them divides: a division of two numbers takes no longer than one. It brings the operands
   together without moving any access to the memory, and gives the totals back after the loop.
+- `zerotrimmer.swg` does not clear the bytes of a variable that are written before they are read, by the instructions that
+  follow or by a loop that fills an array from one element to the next.
 - `rowpacker.swg` gives vectors to a block that does the same integer work on the four columns of a table, then on its
   diagonals, as ciphers do. It starts from the loads of four neighbors, which are rows. Four instructions that read the
   same rows in different lanes make another one, and only the order of the lanes changes between a column and a

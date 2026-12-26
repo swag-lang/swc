@@ -330,7 +330,8 @@ private impl FileLane
     {
         let span = read.beginProfile("Read streamed asset")
         defer span.finish()
-        let stream = catch .open(read.resource) as e
+        var transient: File.FileStream
+        let stream = catch .open(read.resource, read.transientFile ? ref transient : null) as e
         {
             read.setFailed(Errors.message(e))
             return
@@ -349,8 +350,14 @@ private impl FileLane
     }
 
     // Returns an open stream on `name`, keeping the last few open.
-    mtd open(name: String)->*File.FileStream fail
+    mtd open(name: String, transient: maybe *File.FileStream)->*File.FileStream fail
     {
+        if transient
+        {
+            deref transient = try File.open(name, .Open, .Read, .Read | .Delete)
+            return transient
+        }
+
         const Kept = 8_u64
         for ref file in .files where file.name == name
         {

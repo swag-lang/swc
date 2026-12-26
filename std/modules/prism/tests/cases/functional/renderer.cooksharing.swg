@@ -266,7 +266,7 @@ using Core, Prism.Vulkan
 
     gate.release()
     cache.waitPublications()
-    Swag.check(cache.stats().published == 2)
+    Swag.check(cache.stats().published == 4)
     for index in 1 until 3
     {
         let cook     = streaming.images[index].cook
@@ -318,7 +318,7 @@ using Core, Prism.Vulkan
     streaming.readDeliveries()
     Swag.check(missing.stage == .Failed and streaming.loader.state(copy.whole) == .Ready)
     cache.waitPublications()
-    Swag.check(cache.stats().published == 1 and cache.lookup(TextureCook.cooker(), copy.cook.key).isHit())
+    Swag.check(cache.stats().published == 2 and cache.lookup(TextureCook.cooker(), copy.cook.key).isHit())
 }
 
 // A changed image can still draw but cannot stand in for another file with the old content.

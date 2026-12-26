@@ -118,6 +118,12 @@ impl Index
     // Reads and parses the index of the pack file `path`.
     func load(path: string)->Index fail
     {
+        let bytes = try readPrefix(path)
+        return try parse(bytes.toSlice())
+    }
+
+    internal func readPrefix(path: string, limit = Swag.U64.Max)->Array!{u8} fail
+    {
         // A publisher may still hold the rename handle when the pack becomes visible.
         var stream = try File.open(path, .Open, .Read, .Read | .Delete)
         var header: [HeaderSize] u8
@@ -126,14 +132,20 @@ impl Index
             fail Errors.InvalidFormatError{"the pack header is truncated"}
         }
 
+        let size = try indexSize(header)
+        if size > limit
+        {
+            fail Errors.InvalidFormatError{"the pack index exceeds its size limit"}
+        }
+
         var bytes: Array!{u8}
-        bytes.resize(try indexSize(header))
+        bytes.resize(size)
         if not try stream.readExactAt(0, bytes.toSlice())
         {
             fail Errors.InvalidFormatError{"the pack index is truncated"}
         }
 
-        return try parse(bytes.toSlice())
+        return #move bytes
     }
 
     // Returns the number of sections.

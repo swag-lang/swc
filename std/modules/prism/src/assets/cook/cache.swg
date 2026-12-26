@@ -3,6 +3,9 @@
 
 using Swag, Core
 
+internal const TextureMip0CookerName = "prism-texture-mip0"
+internal const TextureMipsCookerName = "prism-texture-mips"
+
 // What a [[Prism.Cook.Cache]] may do with a tier.
 enum TierAccess
 {
@@ -394,12 +397,12 @@ impl Cache
     mtd lookup(cooker: Cooker, key: Key)->Lookup
         => .lookup(cooker, key, null)
 
-    internal mtd lookup(cooker: Cooker, key: Key, profile: maybe *StreamingPhases, coalesceTouch = false)->Lookup
+    internal mtd lookup(cooker: Cooker, key: Key, profile: maybe *StreamingPhases, coalesceTouch = false, copyShared = true)->Lookup
         where ends profile.entries
     {
         var result = Lookup{key: key}
         let name   = fileName(cooker, key)
-        let found  = .find(name, cooker.producer(), key.value64(), profile, coalesceTouch)
+        let found  = .find(name, cooker.producer(), key.value64(), profile, coalesceTouch, copyShared)
         if found.tier != Lookup.NoTier
         {
             result.path = #move found.path
@@ -873,12 +876,12 @@ internal impl Cache
     // Finds the file `name` in the readable tiers, in order; a pack is checked against `producer`
     // and `key` (zero for another kind of file). Copies a file found in a shared tier to the first
     // writable local one when the options ask for it.
-    mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null, coalesceTouch = false)->{tier: u32, path: String}
+    mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null, coalesceTouch = false, copyShared = true)->{tier: u32, path: String}
         where ends profile.entries
     {
         var result: #returntype
         result.tier = Lookup.NoTier
-        let copyTo = .copyTarget()
+        let copyTo = copyShared ? .copyTarget() : null
         for tier, index in .tiers where tier.access != .Write
         {
             let path = Path.combine(tier.path, name)
@@ -1104,6 +1107,23 @@ internal impl Cache
         return .Committed
     }
 
+    func isTextureMip0(name: string)->bool => Utf8.startsWith(name, "prism-texture-mip0-")
+
+    func evictMip0First(name: string)->bool
+        => Utf8.startsWith(name, "prism-mesh-") or Utf8.startsWith(name, "prism-hlod-")
+
+    func meshEvictionOrder(path: string)->s32
+    {
+        let name = Path.fileName(path) orelse ""
+        if isTextureMip0(name)
+        {
+            return 0
+        }
+
+        // Keep the drawable texture while there is other space a mesh can reclaim.
+        return Utf8.startsWith(name, "prism-texture-mips-") ? 2 : 1
+    }
+
     mtd noteWriteFailure(state: PublicationState)
     {
         Sync.scopedLock(ref .mutex)
@@ -1154,6 +1174,13 @@ internal impl Cache
         }
         if used > room
         {
+            // Optional detail uses spare space. Rescan first in case another process freed room.
+            if isTextureMip0(protect)
+            {
+                tier.used = used
+                return false
+            }
+
             scope
             {
                 Sync.scopedLock(ref .mutex)
@@ -1167,11 +1194,25 @@ internal impl Cache
                 }
             }
 
-            kept.sort(func(a, b: File.FileInfo)->s32 => a.lastWriteTime <=> b.lastWriteTime)
+            let mesh = evictMip0First(protect)
+            kept.sort(func|mesh|(a, b: File.FileInfo)->s32
+            {
+                if mesh
+                {
+                    let order = meshEvictionOrder(a.fullName) <=> meshEvictionOrder(b.fullName)
+                    if order
+                    {
+                        return order
+                    }
+                }
+
+                return a.lastWriteTime <=> b.lastWriteTime
+            })
             let target = budget ? Math.min(room, budget / 10 * 9) : room
             for file in kept
             {
-                if used <= target
+                // Once optional detail has made enough room, keep the remaining scene data.
+                if used <= (mesh ? room : target)
                 {
                     break
                 }

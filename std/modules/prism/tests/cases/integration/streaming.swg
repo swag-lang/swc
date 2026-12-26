@@ -482,7 +482,10 @@ func streamedSquare(path: string)->Prism.Scene
     let blocks  = gpu.features().samplesFormat(.Bc7) and gpu.features().samplesFormat(.Bc7Srgb)
     let index   = expect Streaming.Pack.Index.load(packPath)
     let texture = index.find("texture")
-    Swag.require(index.producer == TextureCook.cooker().producer() and index.partCount(texture) == 9)
+    Swag.require(index.producer == TextureCook.cooker().producer() and index.partCount(texture) == 8)
+    let detail = expect Streaming.Pack.Index.load(Path.combine(directory, Cook.Cache.fileName(TextureCook.mip0Cooker(), packKey)))
+    let mip0 = detail.find(TextureCook.Resource)
+    Swag.require(detail.producer == TextureCook.mip0Cooker().producer() and detail.partCount(mip0) == 1)
     let cook = TextureCook.create(true, blocks ? .Bc7 : .Rgba8, linearLight: true)
     Swag.require(index.key == packKey.value64())
     let source = expect Pixel.Image.decode((expect File.readAllBytes(path.toString())).toSlice())
@@ -504,7 +507,7 @@ func streamedSquare(path: string)->Prism.Scene
         let warm  = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
         let stats = renderer.imageStreamingStats()
         Swag.require(stats.changes == 3 and stats.failed == 0)
-        Swag.require(stats.mappedUploadBytes == index.resourceSize(texture))
+        Swag.require(stats.mappedUploadBytes == index.resourceSize(texture) + detail.resourceSize(mip0))
         requireSameFrame(cold, warm)
 
         // The same blocks, uploaded with the scene.

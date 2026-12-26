@@ -128,6 +128,14 @@ internal struct NormalZBinding
     entry:   Descriptor
 }
 
+internal enum TextureMip0State
+{
+    Idle
+    Lookup
+    Missing
+    Rebuild
+}
+
 // One image of the scene the renderer streams.
 internal struct StreamedImage
 {
@@ -158,6 +166,10 @@ internal struct StreamedImage
     looking:      bool                             // Whether `head` is the lookup of its cooked pack.
     packFormat:   TextureFormat                    // Format recorded in the validated pack descriptor.
     pack:         maybe *Streaming.Pack.Source     // The cooked pack its levels are read from.
+    mip0Pack:     maybe *Streaming.Pack.Source     // The optional source for level zero of a cooked chain.
+    mip0Request:  Streaming.Request                // Lookup or repair of the optional pack.
+    mip0State:    TextureMip0State
+    mip0Retried:  bool                             // Repairs happen at most once per activation.
 
     // Residency within the memory budget (imageresidency.swg).
     format:         TextureFormat     // Format of the resident levels, linear; meaningful once `formatKnown`.
@@ -179,6 +191,11 @@ internal struct StreamedImage
     handoffRefs:    u32                    // Hidden cells waiting for the first drawable data.
     residentBytes:  u64                    // GPU bytes its textures hold.
     raisedFrame:    u64                    // Frame of its last raise: among equal priorities, the oldest drops first.
+}
+
+internal impl StreamedImage
+{
+    mtd const hasMip0Work()->bool => .mip0State != .Idle and (.mip0State != .Missing or .resident < .levels.levelCount)
 }
 
 // Reads the images of a scene that the importer left in their files, and holds them until the
@@ -349,6 +366,18 @@ internal impl ImageStreaming
             .retiredPacks.add(pack)
             image.pack = null
         }
+        .retireMip0(image)
+    }
+
+    mtd retireMip0(image: *StreamedImage)
+        where .retiredPacks keeps image
+        where ends .retiredPacks
+    {
+        if let pack = image.mip0Pack
+        {
+            .retiredPacks.add(pack)
+            image.mip0Pack = null
+        }
     }
 
     mtd collectPacks()
@@ -391,6 +420,7 @@ internal impl ImageStreaming
         image.mapped.clear()
         .loader.release(image.whole)
         image.whole = {}
+        .finishMip0Request(image)
     }
 
     // Starts streaming `file` as image `index`.
@@ -597,7 +627,8 @@ internal impl ImageStreaming
         where ends image.mapped
         where ends image.requests
     {
-        image.tailFirst = tailLevel(levels.width, levels.height, levels.levelCount)
+        let first = image.pack and levels.levelCount > 1 ? 1_u32 : 0_u32
+        image.tailFirst = Math.max(first, tailLevel(levels.width, levels.height, levels.levelCount))
 
         // Finer levels wait for the plan, made later in the same pump.
         image.headSize = .loader.data(image.head).count
@@ -834,6 +865,10 @@ internal impl ImageStreaming
 
                 image.stage   = .Levels
                 image.urgency = .need(image)
+                if image.pack and image.levels.levelCount > 1 and not image.mip0Pack and not image.mip0Retried
+                {
+                    .lookupMip0(image)
+                }
                 .requestLevels(image)
             }
             else
@@ -1149,6 +1184,13 @@ impl Renderer
         streaming.loader.release(image.head)
         image.head = {}
         .releaseImageLevels(index, image)
+        if image.pack
+        {
+            // A new activation must see mips evicted or repaired since the last load.
+            streaming.retirePack(image)
+            image.levels      = {}
+            image.mip0Retried = false
+        }
         image.demand   = UnseenDemand
         image.coverage = 0
         image.stage    = .Dormant

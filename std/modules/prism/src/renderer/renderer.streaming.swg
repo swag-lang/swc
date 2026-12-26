@@ -70,7 +70,7 @@ impl Renderer
             for index in images.active.items
             {
                 let image = ref images.images[index]
-                if image.preparation or image.transfer.sequence
+                if image.preparation or image.transfer.sequence or image.hasMip0Work()
                 {
                     return false
                 }
@@ -579,6 +579,11 @@ internal impl Renderer
 
             if let plan = images.planner where plan.work.isPending() or
                                                (plan.ready and (plan.uploads.count or plan.mapped.count or plan.drops.count))
+            {
+                return true
+            }
+
+            for index in images.active.items where images.images[index].hasMip0Work()
             {
                 return true
             }

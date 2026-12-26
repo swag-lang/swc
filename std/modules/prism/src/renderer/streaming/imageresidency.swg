@@ -147,6 +147,9 @@ internal impl ImageStreaming
                     }
                 }
 
+            case .Levels:
+                .advanceMip0(image)
+
             default:
                 break
             }
@@ -191,7 +194,7 @@ internal impl ImageStreaming
         switch image.stage
         {
         case .Complete, .Failed, .Dormant: return true
-        case .Levels, .Paused: return image.resident <= image.target
+        case .Levels, .Paused: return image.resident <= image.target and image.mip0State == .Idle
         default: return false
         }
     }
@@ -363,6 +366,10 @@ internal impl ImageStreaming
             {
                 let level    = image.tailFirst - 1 - step
                 let resident = level >= image.resident
+                if level == 0 and image.pack and not image.mip0Pack and not resident
+                {
+                    break
+                }
                 if image.stage == .Paused and not resident
                 {
                     break
@@ -642,7 +649,7 @@ internal impl ImageStreaming
             // A ready prefix can still be published. Retry the failure on the next frame.
             if raise == Swag.U32.Max
             {
-                .levelsFailed(image)
+                .levelsFailed(image, first)
             }
 
         default:

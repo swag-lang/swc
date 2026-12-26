@@ -21,7 +21,7 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
     stream.reset(input)
 
     Swag.require(stream.size() == 3)
-    Swag.require(stream.currentPointer() == start)
+    Swag.require(stream.remaining().buffer == start)
     Swag.require(stream.bytePosition() == 0)
 
     Swag.require(stream.peekBits(4) == 0xA)
@@ -30,7 +30,7 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
     Swag.require(stream.readBitsUnchecked(4) == 0xC)
     Swag.require(stream.readBits(8) == 0x74)
     Swag.require(stream.readBits(8) == 0x05)
-    Swag.require(stream.currentPointer() == start + 3)
+    Swag.require(stream.remaining().buffer == start + 3)
     Swag.require(stream.isEof())
 }
 
@@ -165,7 +165,7 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
     Swag.require(stream.readBitsUnchecked(8) == 0xAA)
     stream.revert()
 
-    Swag.require(stream.currentPointer() == start + 1)
+    Swag.require(stream.remaining().buffer == start + 1)
     Swag.require(stream.readBits(8) == 0xBB)
     Swag.require(stream.readBits(8) == 0xCC)
 }
@@ -179,7 +179,7 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
 
     let expected: [3] u8 = [0x10, 0x20, 0x30]
     var bytes:    [3] u8
-    stream.readBytes(3, ref bytes[0])
+    stream.readBytes(bytes)
 
     Swag.require(Slice.equals(bytes, expected))
     Swag.require(stream.readBits(8) == 0x40)
@@ -194,13 +194,13 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
     littleEndianView.reset(input)
     let expectedDirect: [4] u8 = [0x10, 0x20, 0x30, 0x40]
     var direct:         [4] u8
-    littleEndianView.read32(ref direct[0])
+    littleEndianView.read32(direct)
     Swag.require(Slice.equals(direct, expectedDirect))
 
     var bigEndianView: Compress.BitStream
     bigEndianView.reset(input)
     var converted: [4] u8
-    bigEndianView.read32Be(ref converted[0])
+    bigEndianView.read32Be(converted)
 
     #static if BIG_ENDIAN
     {

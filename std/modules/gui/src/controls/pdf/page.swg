@@ -154,6 +154,7 @@ impl Page
     // represent. Use [[Gui.Pdf.StandardFont.textWidth]] to measure the run before placing it.
     mtd addText(text: string, x, y, size: f32, color = Color.fromArgb(Argb.Black), font = StandardFont.Helvetica)
         where ends .items
+        where drops Item
     {
         Swag.assert(size > 0 and Math.isFinite(size) and Math.isFinite(x) and Math.isFinite(y), "invalid text placement")
         with var item = Item.createText()
@@ -175,6 +176,7 @@ impl Page
     // geometry when stroking. Path coordinates and dash data are copied into the page.
     mtd addPath(path: LinePathList, fill = true, fillColor = Color.fromArgb(Argb.Black), stroke = false, strokeColor = Color.fromArgb(Argb.Black), strokeWidth = 1.0, strokeStyle: PathStrokeStyle = {})
         where ends .items
+        where drops Item
     {
         Swag.assert(fill or stroke, "path has no paint operation")
         Swag.assert(not stroke or (strokeWidth >= 0 and Math.isFinite(strokeWidth)), "invalid stroke width")
@@ -200,6 +202,7 @@ impl Page
     // points and must be positive.
     mtd addImage(image: Image, x, y, width, height: f32)
         where ends .items
+        where drops Item
     {
         Swag.assert(image.isValid(), "invalid image")
         Swag.assert(width > 0 and
@@ -250,6 +253,7 @@ impl Page
 
     // Replaces the UTF-8 content of a text item.
     mtd setText(index: u64, text: string)
+        where ends .items
     {
         Swag.assert(index < .items.count and .items[index].kind == .Text, "item is not text")
         .items[index].text = text
@@ -260,6 +264,7 @@ impl Page
 
     // Replaces the point size of a text item.
     mtd setTextSize(index: u64, size: f32)
+        where ends .items
     {
         Swag.assert(index < .items.count and .items[index].kind == .Text, "item is not text")
         Swag.assert(size > 0 and Math.isFinite(size), "invalid text size")
@@ -271,6 +276,7 @@ impl Page
 
     // Replaces the standard face a text item is written with.
     mtd setTextFont(index: u64, font: StandardFont)
+        where ends .items
     {
         Swag.assert(index < .items.count and .items[index].kind == .Text, "item is not text")
         .items[index].standardFont = font
@@ -281,6 +287,7 @@ impl Page
 
     // Replaces the transform applied to an item during rendering and writing.
     mtd setItemTransform(index: u64, transform: Transform2)
+        where ends .items
     {
         Swag.assert(index < .items.count, "item index out of range")
         Swag.assert(isFiniteTransform(transform), "invalid item transform")
@@ -312,6 +319,7 @@ impl Page
 
     // Replaces the stroke color of a path item and enables its stroke.
     mtd setPathStrokeColor(index: u64, color: Color)
+        where ends .items
     {
         Swag.assert(index < .items.count and .items[index].kind == .Path, "item is not a path")
         .decodedAllocator = null
@@ -325,6 +333,7 @@ impl Page
     //
     // A zero width is rendered as a device-pixel hairline.
     mtd setPathStrokeWidth(index: u64, width: f32)
+        where ends .items
     {
         Swag.assert(index < .items.count and .items[index].kind == .Path, "item is not a path")
         Swag.assert(width >= 0 and Math.isFinite(width), "invalid stroke width")
@@ -339,6 +348,7 @@ impl Page
     //
     // Dash lengths and phase are expressed in PDF points; the phase may be negative. An odd-length pattern is repeated once, as required by PDF, before its painted and blank intervals alternate.
     mtd setPathStrokeStyle(index: u64, style: PathStrokeStyle)
+        where ends .items
     {
         Swag.assert(index < .items.count and .items[index].kind == .Path, "item is not a path")
         Swag.assert(isValidStrokeStyle(ref style), "invalid path stroke style")
@@ -351,6 +361,8 @@ impl Page
 
     // Removes every page item while preserving the page dimensions.
     mtd clear()
+        where ends .items
+        where drops LinePathList
     {
         .decodedAllocator = null
         .items.clear()
@@ -389,6 +401,7 @@ impl Page
     // page.prepare(2.0)
     // ```
     mtd prepare(scale: f32)
+        where ends .items
     {
         if scale <= 0 or not Math.isFinite(scale) or Swag.isCancelled()
         {

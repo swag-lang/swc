@@ -500,6 +500,7 @@ public impl RichEditCtrl
 {
     // Removes the whole document, its undo history, and the selection.
     mtd clear()
+        where drops RichEditUndo
     {
         .clearUndo()
         for l in .lines
@@ -557,6 +558,7 @@ public impl RichEditCtrl
     // Replaces the complete document text and clears incompatible cursor state.
     mtd setText(text: string)
         where ends .lines
+        where drops RichEditUndo
     {
         .clear()
 
@@ -641,6 +643,7 @@ public impl RichEditCtrl
     // Call it between [[Gui.RichEditCtrl.pushUndo]] and [[Gui.RichEditCtrl.popUndo]], which
     // commit the undo record it prepares.
     mtd insertText(text: string)
+        where drops RichEditUndo
     {
         let undo = Memory.new!{RichEditUndo}()
         undo.type  = .Insert
@@ -660,6 +663,7 @@ public impl RichEditCtrl
 
     // Inserts `text` at the caret with one style index per rune from `txtStyles`.
     mtd insertText(text: string, txtStyles: Array!{u8})
+        where drops RichEditUndo
     {
         let undo = Memory.new!{RichEditUndo}()
         undo.type       = .Insert
@@ -704,6 +708,7 @@ public impl RichEditCtrl
 
     // Types `ch` at the caret, replacing the selection, as one undoable step with the runes typed next to it.
     mtd insertRune(ch: rune)
+        where drops RichEditUndo
     {
         let c = ch
         if .lines.isEmpty()
@@ -858,6 +863,7 @@ public impl RichEditCtrl
 
     // Inserts `txt` at the start of each selected line, as one undoable step.
     mtd insertBegLine(txt: string)
+        where drops RichEditUndo
     {
         var first       = true
         let insertedLen = Utf8.countRunes(cast([..] const u8, txt))
@@ -924,6 +930,7 @@ public impl RichEditCtrl
     // The removals form one undoable step. Unless `lastLine` is true, a selection within one line
     // that starts at its first column leaves the line unchanged.
     mtd deleteBegLine(txt: string, lastLine: bool)
+        where drops RichEditUndo
     {
         let arrR   = Unicode.fromUtf8(txt)
         var first  = true

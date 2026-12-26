@@ -107,6 +107,7 @@ impl Document
     // Appends a page and transfers its owned content into the document.
     mtd addPage(page: #move Page)
         where ends .pages
+        where drops Page
     {
         Swag.assert(page.width > 0 and
                     page.height > 0 and

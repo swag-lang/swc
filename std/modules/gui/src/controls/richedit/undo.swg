@@ -72,6 +72,7 @@ impl RichEditCtrl
 {
     // Clears both undo and redo history.
     mtd clearUndo()
+        where drops RichEditUndo
     {
         .undoMgr.clear()
         .toUndo.clear()

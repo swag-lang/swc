@@ -419,6 +419,8 @@ impl RichEditCtrl
 
     // Applies one of the predefined editor theme treatments.
     mtd setForm(form: RichEditForm)
+        where ends .scrollWnd.style.styleSheetColors
+        where ends .style.styleSheetColors
     {
         .form = form
         let colors = .themeColors()
@@ -605,6 +607,7 @@ impl RichEditCtrl
     // A key combination bound to a command is left to [[Gui.RichEditCtrl.keyPressed]]. Otherwise,
     // unless the editor is read-only, the lexer may consume `ch`, and the text receives it.
     mtd charPressed(key: Input.Key, ch: rune, modifiers: Input.KeyModifiers)
+        where drops RichEditUndo
     {
         var isChar = false
         if modifiers == .None and ch >= '0' and ch <= '9'

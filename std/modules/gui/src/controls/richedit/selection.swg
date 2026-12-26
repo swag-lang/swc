@@ -283,6 +283,7 @@ impl RichEditCtrl
 
     // Deletes the current selection and returns whether text was removed.
     mtd deleteSelection()
+        where drops RichEditUndo
     {
         if .isReadOnly()
         {
@@ -316,6 +317,7 @@ impl RichEditCtrl
 
     // Deletes the selection or the rune immediately before the cursor.
     mtd deleteLeft()
+        where drops RichEditUndo
     {
         .pushUndo()
 
@@ -340,6 +342,7 @@ impl RichEditCtrl
 
     // Deletes the selection or the rune immediately after the cursor.
     mtd deleteRight()
+        where drops RichEditUndo
     {
         .pushUndo()
         if .isSelectionEmpty() or (.hasSelRect and .selBeg.charPosInLine == .cursorPos.charPosInLine)
@@ -355,6 +358,7 @@ impl RichEditCtrl
     // Deletes the selection or the word immediately before the cursor.
     mtd deleteWordLeft()
         where ends .undoMgr
+        where drops RichEditUndo
     {
         .pushUndo()
         .deleteSelection()
@@ -367,6 +371,7 @@ impl RichEditCtrl
     // Deletes the selection or the word immediately after the cursor.
     mtd deleteWordRight()
         where ends .undoMgr
+        where drops RichEditUndo
     {
         .pushUndo()
         .deleteSelection()
@@ -404,6 +409,7 @@ impl RichEditCtrl
     // Replaces the selection with text from the active clipboard backend.
     mtd pasteFromClipboard()
         where ends .undoMgr
+        where drops RichEditUndo
     {
         let txt = Clipboard.getString()
         .registerClipboardFormat()
@@ -427,6 +433,7 @@ impl RichEditCtrl
 
     // Deletes every selected logical line, or the cursor line when no selection exists.
     mtd deleteLine()
+        where drops RichEditUndo
     {
         if .lines.isEmpty()
         {

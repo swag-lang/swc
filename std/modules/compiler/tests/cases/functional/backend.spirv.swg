@@ -39,6 +39,28 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     return result
 }
 
+// Two ways write a vector whose lanes a loop then reads: both have the address of its variable, which stays an address after them.
+#test
+{
+    let report = shaders("""
+            #[Swag.Shader(.Compute)]
+            func choose(push: Push)
+            {
+                let index        = Gpu.globalInvocationId().x
+                let value: F32x3 = [cast(f32, index), push.scale, 1]
+                let weights      = push.scale == 0 ? cast(F32x3, [0, 1, 0]) : value / push.scale
+                var sum          = 0_f32
+                for lane in push.count where weights[lane] > 0
+                {
+                    sum += weights[lane]
+                }
+
+                Gpu.buffer!{f32}(0, 2, push.target)[index] = sum
+            }
+        """)
+    Swag.require(report.shaders.count == 1 and report.shaders[0].name == "choose")
+}
+
 // A copied element is read at once, and a vector stays one value.
 #test
 {

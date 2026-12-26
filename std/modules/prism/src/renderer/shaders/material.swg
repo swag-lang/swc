@@ -464,9 +464,7 @@ struct SurfaceCore
     occlusion: f32       // In the material.
 }
 
-// The materials that the scene projects on its surfaces.
-//
-// Their table has a header, which places a grid of 16 by 16 cells, the range of the list of each cell, then the lists and the decals.
+// Reads the retained film and the water that still covers it through one field sample.
 private struct WetnessSource
 {
     domain: F32x4
@@ -475,7 +473,8 @@ private struct WetnessSource
 
 private func wetnessAt(sources: U32x4, place: F32x3)->f32
 {
-    var coverage = 0.0_f32
+    var coverage  = 0.0_f32
+    var immersion = 0.0_f32
     if sources.y == 0
     {
         return coverage
@@ -491,17 +490,26 @@ private func wetnessAt(sources: U32x4, place: F32x3)->f32
             continue
         }
 
-        let column = sampleTexture(cast #bit (u32, field.field.x), sources.z, uv, 0).xy
+        let column = sampleTexture(cast #bit (u32, field.field.x), sources.z, uv, 0)
         if column.y > 0.001
         {
             let height = place.y - field.field.y - column.x / column.y
             coverage = Swag.max(coverage, column.y * (1 - smoothstep(-0.035, 0.09, height)))
         }
+
+        // The film is at the air/solid interface. The live water surface
+        // supplies the reflection and refraction on a submerged bed.
+        let flooded = smoothstep(0.004, 0.008, column.w)
+        let exposed = smoothstep(-0.005, 0.022, place.y - column.z)
+        immersion = Swag.max(immersion, flooded * (1 - exposed))
     }
 
-    return coverage
+    return coverage * (1 - immersion)
 }
 
+// The materials that the scene projects on its surfaces.
+//
+// Their table has a header, which places a grid of 16 by 16 cells, the range of the list of each cell, then the lists and the decals.
 private struct Decal
 {
     depth, v, u: F32x4     // Rows of the inverse projection.

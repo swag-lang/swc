@@ -263,7 +263,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     Painter.computeLayout({0, 0, 400, 200}, ref text, format)
 
     let kept = text.chunks[0]
-    Swag.require(kept.slice == "alpha")
+    Swag.require(text.chunkText(ref kept) == "alpha")
     Swag.require(kept.shaped.glyphs.count == ("alpha").count + 1)
 
     let glyphs = kept.shaped.glyphs

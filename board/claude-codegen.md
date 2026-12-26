@@ -1,3 +1,3 @@
-updated: 20261226T055113Z
-doing: Speed of generated code: signless array indices (validated now), then regex, vm, trie
-files: ir/optimizer/guardprover, semantic/expression (index), backend/x64
+updated: 20261226T065148Z
+doing: Speed of generated code: pixels at 32-bit indices, vectors carried by loops, then bitboards; benchmark report
+files: backend/x64/{body,packer}.swg, ir/optimizer/{indexsimplifier,lanepacker,dataplacer,datalinks}.swg, bench/codegen-benchmark

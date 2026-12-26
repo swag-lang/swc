@@ -28,6 +28,16 @@ struct StrictPlace
     bytes:  TypeId     // Type of what the function gives as bytes, or `Invalid`: the caller looks for it in the place
 }
 
+// Tells which part of a parameter a function found something from.
+struct StrictOrigin
+{
+    param: u32            // Number of the parameter plus one, or zero when nothing tells it
+    part:  StrictStep     // Part of the object that it shows, or all of it
+}
+
+func isSameOrigin(left, right: *const StrictOrigin)->bool =>
+    left.param == right.param and left.part.first == right.part.first and left.part.size == right.part.size
+
 // Holds something that a function does to its callers.
 struct StrictFact
 {
@@ -39,6 +49,7 @@ struct StrictFact
     isNew:  bool            // The result is an object that the function made, which the place can have now, for the check of the clauses
     isBehind: bool          // `Keeps` is about the objects that the place shows, and not about the place
     isFar: bool             // No clause can say what `Keeps` keeps: it is further than what a name leads to
+    origin: StrictOrigin    // The only parameter that leads to the class that `Ends` ends, for the check of the clauses
 }
 
 // Tells where a variable of the module is in its data.
@@ -89,6 +100,7 @@ func tellsSame(left, right: *const StrictSignature)->bool
            fact.isNew != other.isNew or
            fact.isBehind != other.isBehind or
            fact.isFar != other.isFar or
+           not isSameOrigin(ref fact.origin, ref other.origin) or
            not samePlace(ref fact.place, ref other.place) or
            not samePlace(ref fact.source, ref other.source)
         {

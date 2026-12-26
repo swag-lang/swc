@@ -1358,7 +1358,7 @@ impl MemoryChecker
                         }
                         else
                         {
-                            .addFound(StrictFact{kind: .Ends, place: place})
+                            .addFound(StrictFact{kind: .Ends, place: place, origin: place.root == .Class ? .originOf(root) : StrictOrigin{}})
                         }
                     }
 
@@ -1474,7 +1474,7 @@ impl MemoryChecker
 
         if .isInferred()
         {
-            .addFound(StrictFact{kind: .Ends, place: place})
+            .addFound(StrictFact{kind: .Ends, place: place, origin: .originBefore(event)})
             return
         }
 
@@ -1486,6 +1486,52 @@ impl MemoryChecker
         let known = .findings!.count
         .report(.StrictErrMissingClause, event.at, {"value", String.from(.eventName(event))}, {"what", Format.toString("ends any %", .classText(ref place))})
         .keepSilent(isSilent, known)
+    }
+
+    // Returns the part of a parameter that an object was found from, for the check of the clauses.
+    private mtd const originOf(root: *const MemoryRoot)->StrictOrigin
+    {
+        let isParam = root.flags & .Param and not (root.flags & .Global) and root.index < .info!.paramCount
+        return isParam and .program!.checksClauses ? StrictOrigin{root.index + 1, {root.first, root.size}} : {}
+    }
+
+    // Returns the same for a call that ends a class of what one of its arguments leads to.
+    private mtd originBefore(event: *const MemoryEvent)->StrictOrigin
+    {
+        let value = .originValue(event)
+        if value == NoValue
+        {
+            return {}
+        }
+
+        var result: StrictOrigin
+        let part = event.origin.part
+        let isAll = part.first == AnyOffset or part.size == WholeSize
+        .climb(.regionOf[value], isAll ? .shiftOf[value] : shifted(.shiftOf[value], part.first), part.size, [], value)
+        for ref root in .climbed
+        {
+            let origin = .originOf(root)
+            if origin.param == 0 or result.param and not isSameOrigin(ref result, ref origin)
+            {
+                return {}
+            }
+
+            result = origin
+        }
+
+        return result
+    }
+
+    // Returns the argument of a call that alone leads to the class that it ends, or `NoValue`.
+    private mtd originValue(event: *const MemoryEvent)->IrValue
+    {
+        if event.origin.param == 0
+        {
+            return NoValue
+        }
+
+        let value = .argumentOf(.argumentsOf(event.at), ref .program!.functions[event.callee], event.origin.param - 1)
+        return value != NoValue and .isAddress(value) and not .isError(value) ? value : NoValue
     }
 
     // Returns whether what a call ends hangs from variables of the function, which nobody else can reach.
@@ -1502,12 +1548,15 @@ impl MemoryChecker
             return false
         }
 
-        for type in .signatures!.structs.globals where .types.reaches(type, goal)
+        // The callee said which argument leads there.
+        let origin = .originValue(event)
+        for type in .signatures!.structs.globals where origin == NoValue and .types.reaches(type, goal)
         {
             return false
         }
 
-        let args = rangeOf(ref code.arguments, inst.b, inst.imm)
+        var one: [1] IrValue = [origin]
+        let args = origin == NoValue ? rangeOf(ref code.arguments, inst.b, inst.imm) : one[0 to 0]
         .stamp += 1
         .queue.clear()
         for value in args
@@ -1518,11 +1567,15 @@ impl MemoryChecker
             }
         }
 
+        // Only a part of this argument leads there.
+        let part  = event.origin.part
+        let start = origin != NoValue and part.size != WholeSize ? shifted(.shiftOf[origin], part.first) : AnyOffset
         var isHeld: bool
         var at = 0_u64
         while at < .queue.count
         {
-            let region = .queue[at]
+            let region  = .queue[at]
+            let isStart = at == 0 and start != AnyOffset
             at     += 1
             isHeld = isHeld or .canGive(.graph.regions[region].type, goal)
             if .isOther(region, goal)
@@ -1534,12 +1587,25 @@ impl MemoryChecker
             while word != NoValue
             {
                 let item = .graph.words[word]
-                if item.offset != HeadOffset
+                if item.offset != HeadOffset and (not isStart or meets(item.offset, item.size, start, part.size))
                 {
                     .push(item.target)
                 }
 
                 word = item.next
+            }
+
+            // What a call put in a list is there by its links only.
+            var link = .graph.regions[region].firstLink
+            while link != NoValue
+            {
+                let item = .graph.links[link]
+                if item.kind != .Shown
+                {
+                    .push(item.region)
+                }
+
+                link = item.next
             }
         }
 
@@ -2959,6 +3025,7 @@ impl MemoryChecker
                                       known.isNew == fact.isNew and
                                       known.isBehind == fact.isBehind and
                                       known.isFar == fact.isFar and
+                                      isSameOrigin(ref known.origin, ref fact.origin) and
                                       samePlace(ref known.place, ref fact.place) and
                                       samePlace(ref known.source, ref fact.source)
         {

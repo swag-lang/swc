@@ -47,6 +47,7 @@ struct MemoryEvent
     isGiven:     bool                   // The caller of the function does not see it: a value that goes away at its end
     callee:      u32    = NoValue       // Function of the program that does it
     param:       u32    = NoValue       // Its parameter that the place is a part of
+    origin:      StrictOrigin           // Its only parameter that leads to the class that it ends, for the check of the clauses
     wayFirst:    u64    = AnyOffset     // Field of this parameter that shows the place, when it only shows it
     waySize:     u64
     given:       u32    = NoValue       // Parameter of the called function that receives the closure that does it

@@ -149,6 +149,34 @@ impl MeshCook
         return result
     }
 
+    // Estimate peak ordinary allocations from the declared geometry before any
+    // source ranges are queued. Scale for generated tangents that can split
+    // vertices and for both the compressed and inflated forms of a range.
+    internal func workingBytes(file: *const PrimitiveFile, paged: bool)->u64
+    {
+        func add(bytes: u64, count, stride: u64)->u64
+        {
+            return count > (Swag.U64.Max - bytes) / stride ? Swag.U64.Max : bytes + count * stride
+        }
+
+        let indices  = Math.max(file.indexCount, file.vertexCount)
+        let splits   = not file.hlod and file.recipe.tangentSet != Gltf.Missing
+        let vertices = splits ? indices : file.vertexCount
+        var bytes    = add(8 * 1024 * 1024, vertices, paged ? 256 : 320)
+        bytes = add(bytes, indices, paged ? 64 : 48)
+        for range in file.ranges
+        {
+            bytes = add(bytes, range.size, 1)
+            if range.isEncoded()
+            {
+                bytes = add(bytes, range.encoding.byteLength, 1)
+                bytes = add(bytes, range.encoding.count, Math.max(range.encoding.byteStride, 1))
+            }
+        }
+
+        return bytes
+    }
+
     // Cooks the levels of `primitive`: level zero as imported, then coarser ones while the
     // simplification halves the triangles within the error allowed.
     func cook(primitive: *const Primitive)->CookedMesh => cook(primitive, null)
@@ -559,7 +587,9 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *cons
     {
         cook.enqueuePack(cooked, dag, cache, context)
         let state = context.publication.state()
-        pagedPack = baseOnly and (state == .Pending or state == .Committed)
+        // A failed publication still delivers the decoded coarse cut. The
+        // renderer reports the receipt and keeps that cut for this activation.
+        pagedPack = baseOnly and state != .Unqueued
         if baseOnly and not pagedPack and not context.isCancelled()
         {
             complete = cookMeshHierarchy(ref cooked, dag, head, view, context)

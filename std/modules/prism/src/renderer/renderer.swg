@@ -429,6 +429,7 @@ impl Renderer
         let result = Memory.new!{Cook.Cache}()
         result.open({tiers: tiers.toSlice(),
                      localBudget: options.localBudget,
+                     cookMemoryBudget: options.cookMemoryBudget,
                      sharedTimeout: options.sharedTimeout,
                      copyShared: options.copyShared and not temporary,
                      racyWindow: options.racyWindow})

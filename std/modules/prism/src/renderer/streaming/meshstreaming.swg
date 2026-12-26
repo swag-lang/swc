@@ -304,6 +304,8 @@ internal struct StreamedMesh
     preparingHead:    Streaming.Request     // Identity of a header owned by the preparation worker.
     head:             Streaming.Request     // The first bytes of its pack, while they are read.
     request:          Streaming.Request     // Its whole geometry, decoded or cooked.
+    limitedCook:      bool                  // Draws its temporary fallback until a fresh activation.
+    waitingCook:      bool                  // No source requests hold data while admission waits.
     wholeCooking:     bool                  // Whether this request cooks the geometry.
     retriedRead:      bool                  // The whole load already retried a source failure.
     uploadRequest:    Streaming.Request
@@ -369,6 +371,7 @@ internal struct MeshStreaming
     late source:     *Streaming.FileSource
     retiredPacks:    Array!{*Streaming.Pack.Source}
     pendingPacks:    u32
+    pendingCooks:    u32
     cache:           maybe *Cook.Cache     // Where primitives are cooked; null for none. Borrowed from the renderer.
     onDemand:        bool     // Whether a primitive missing from the cache is cooked, or read whole without cooking.
     untimed:         bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
@@ -565,6 +568,7 @@ internal impl MeshStreaming
 
         .meshes.clear()
         .pendingPacks = 0
+        .pendingCooks = 0
         .active.clear()
         .owners.clear()
         .ready.clear()
@@ -624,6 +628,11 @@ internal impl MeshStreaming
     mtd begin(index: u32, stamps: maybe *Cook.SourceStamps = null)
     {
         let streamed = ref .meshes[index]
+        if streamed.limitedCook
+        {
+            streamed.limitedCook = false
+            streamed.packless    = false
+        }
         if streamed.pack and not streamed.reopen and not streamed.packless
         {
             streamed.stage = .Levels
@@ -732,7 +741,33 @@ internal impl MeshStreaming
             cook.enabled = false
         }
 
-        let verify = cooking and
+        var bytes = 0_u64
+        var limited = false
+        if cooking
+        {
+            let limit = (unwrap .cache).cookMemoryLimit()
+            bytes = MeshCook.workingBytes(file, cook.paged)
+            if bytes > limit and cook.paged
+            {
+                // The fallback is temporary. Its output never enters the full hierarchy key.
+                cook.paged   = false
+                cook.enabled = false
+                limited      = true
+                bytes        = MeshCook.workingBytes(file, false)
+            }
+            if bytes > limit
+            {
+                .waitForCook(streamed, false)
+                streamed.stage = .Failed
+                .cache.noteLimitedMeshCook()
+                reportViewCook(.activity, .Meshes, .Unavailable)
+                let error = Format.toString("Mesh cooking needs % bytes of CPU memory, exceeding its budget of % bytes", bytes, limit)
+                reportViewMeshLoadFailure(.activity, streamed.profileName.toString(), error.toString())
+                return
+            }
+        }
+
+        let verify = cooking and not limited and
                      not streamed.packless and
                      not cook.key.isEmpty() and
                      streamed.cookDigests.count == file.ranges.count
@@ -740,15 +775,35 @@ internal impl MeshStreaming
         // Join by recipe before scheduling the ranges. Physical reads still use their own locations.
         let share = verify and not retry and not backing
         .forget(streamed.request)
-        streamed.stage = .Whole
+        streamed.request = {}
+        streamed.stage   = .Whole
         if share
         {
             let joined = .loader.joinContent(cook.key.digest, streamed.requested)
             if joined.isValid()
             {
+                .waitForCook(streamed, false)
                 streamed.request = joined
                 .owners.add(joined.id(), index)
                 return
+            }
+        }
+
+        var cookMemory: Shared!{Cook.MemoryCharge}
+        if cooking
+        {
+            let cache = unwrap .cache
+            cookMemory = cache.reserveCookMemory(bytes)
+            .waitForCook(streamed, not cookMemory.hasValue())
+            if streamed.waitingCook
+            {
+                return
+            }
+
+            streamed.limitedCook = limited
+            if limited
+            {
+                cache.noteLimitedMeshCook()
             }
         }
 
@@ -783,7 +838,7 @@ internal impl MeshStreaming
                                              priority: streamed.requested,
                                              key: key,
                                              decode: decode,
-                                             profileAsset: streamed.profileName, profileType: .Mesh}
+                                             profileAsset: streamed.profileName, profileType: .Mesh, cookMemory: cookMemory}
             if retry and not backing
             {
                 .source.reopen(range.path.toString())
@@ -792,14 +847,14 @@ internal impl MeshStreaming
             ranges.add(retry ? .loader.retryRead(desc) : .loader.request(desc))
         }
 
-        var desc = Streaming.RequestDesc{priority: streamed.requested, after: ranges.toSlice(), profileAsset: streamed.profileName, profileType: .Mesh}
+        var desc = Streaming.RequestDesc{priority: streamed.requested, after: ranges.toSlice(), profileAsset: streamed.profileName, profileType: .Mesh, cookMemory: cookMemory}
         if cooking
         {
             // The cache belongs to the renderer, which waits for every decode.
             let cache    = unwrap .cache
             let activity = .activity
             trackViewCook(ref desc, activity, .Meshes, retry)
-            desc.decode = func|file, cook, cache, activity, verify|(context: *Streaming.DecodeContext) fail
+            desc.decode = func|file, cook, cache, activity, verify, limited|(context: *Streaming.DecodeContext) fail
             {
                 reportViewActivity(activity, .Meshes)
                 reportViewCook(activity, .Meshes, .Started)
@@ -811,7 +866,11 @@ internal impl MeshStreaming
                     return
                 }
 
-                reportViewCook(activity, .Meshes, cooked ? .Finished : .Failed)
+                reportViewCook(activity, .Meshes, cooked and not limited ? .Finished : .Failed)
+                if limited
+                {
+                    reportViewMeshLoadFailure(activity, "Mesh cooking", "CPU memory budget allows classic mesh levels only. The hierarchy will be retried on the next load.")
+                }
             }
         }
         else
@@ -870,10 +929,22 @@ internal impl MeshStreaming
         .loader.batch(func|streaming, index|() { streaming.releaseLoads(index) })
     }
 
+    mtd waitForCook(streamed: *StreamedMesh, waiting: bool)
+    {
+        if streamed.waitingCook == waiting
+        {
+            return
+        }
+
+        streamed.waitingCook = waiting
+        .pendingCooks = waiting ? .pendingCooks + 1 : .pendingCooks - 1
+    }
+
     mtd releaseLoads(index: u32)
         where ends .loader
     {
         let streamed = ref .meshes[index]
+        .waitForCook(streamed, false)
         .forget(streamed.head)
         .forget(streamed.request)
         streamed.head          = {}
@@ -918,8 +989,17 @@ internal impl MeshStreaming
         }
 
         .trackPublication(mesh, {})
-        if state == .Failed
+        if state == .CacheFull or state == .Failed
         {
+            if mesh.awaitingClusters or (unwrap .cache).canReopenPublication()
+            {
+                mesh.awaitingClusters = false
+                mesh.limitedCook      = true
+                reportViewCook(.activity, .Meshes, .Unavailable)
+                let message = state == .CacheFull ? "Cook cache is full. Keeping the available mesh detail until the next load." :
+                                                   "Could not write the cooked mesh. Keeping the available mesh detail until the next load."
+                reportViewMeshLoadFailure(.activity, mesh.profileName.toString(), message)
+            }
             .keepCookedLevels(index)
             return true
         }
@@ -1331,6 +1411,11 @@ internal impl MeshStreaming
         }
 
         let streamed = ref .meshes[index]
+        if streamed.stage == .Resident and streamed.limitedCook
+        {
+            return
+        }
+
         if streamed.stage == .Resident and streamed.levels.count
         {
             if streamed.target >= streamed.resident
@@ -1469,6 +1554,12 @@ internal impl MeshStreaming
             .updateLevels(index)
 
         case .Header, .Whole:
+            if streamed.waitingCook
+            {
+                .loadWhole(index, true, retry: streamed.retriedRead)
+                return
+            }
+
             let priority = .coarsePriority(streamed)
             let request  = streamed.stage == .Header ? streamed.head : streamed.request
             if request.isValid() and Math.abs(priority - streamed.requested) > PriorityStep

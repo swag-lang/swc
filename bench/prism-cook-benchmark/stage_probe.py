@@ -104,9 +104,9 @@ def instrument(tree):
          '        let benchEncode = Prism.CookBenchClock.read()\n        var bytes  = writer.finishReserved'),
         ('        if bytes.isEmpty()',
          '        benchEncode.report("encode")\n        if bytes.isEmpty()'),
-        ('            job.publication.finish(cache.putLocal(job.name.toString(), job.bytes.toSlice()))',
+        ('            job.publication.complete(cache.putLocal(job.name.toString(), job.bytes.toSlice()))',
          '            let benchWrite = Prism.CookBenchClock.read()\n'
-         '            job.publication.finish(cache.putLocal(job.name.toString(), job.bytes.toSlice()))'),
+         '            job.publication.complete(cache.putLocal(job.name.toString(), job.bytes.toSlice()))'),
         ('            cache.putShared(job.name.toString(), job.bytes.toSlice(), true)',
          '            cache.putShared(job.name.toString(), job.bytes.toSlice(), true)\n'
          '            benchWrite.report("writes")'),

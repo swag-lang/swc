@@ -284,9 +284,9 @@ internal impl ViewHudState
 
     // Raises the warnings of the budgets `memory` exceeds at `now`, and shows those held at the
     // top of the statistics panel while the HUD shows warnings.
-    mtd updateWarnings(hud: *DebugDraw.Hud, memory: RendererMemory, now: u64)
+    mtd updateWarnings(hud: *DebugDraw.Hud, memory: RendererMemory, now: u64, cook: Cook.CacheStats = {})
     {
-        .budgets.check(memory, now)
+        .budgets.check(memory, now, cook)
         let show     = .settings.visible and .settings.warnings
         let revision = show ? .budgets.revision : 0
         if revision == .shownRevision and (show or .warningsShown.isEmpty())
@@ -383,6 +383,7 @@ internal enum ViewCookEvent
     Failed        // A cook that began could not finish.
     Cancelled     // A cook stopped after its last owner released it.
     Dropped       // A queued cook was given up before it began.
+    Unavailable   // Admission or publication failed outside the running cook.
 }
 
 // Counts resource preparation for one kind of asset in the current scene.

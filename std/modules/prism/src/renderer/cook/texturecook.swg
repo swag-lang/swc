@@ -606,13 +606,43 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
 
 // Decodes a whole image file and cooks its levels, which it delivers largest first, as a
 // streamed range of levels; publishes them as the pack of `cook` in `cache` when it has a key.
-func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder)->TextureFormat fail
+func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder)->{format: TextureFormat, partial: bool} fail
     where ends cache
 {
-    let image = try Pixel.Image.decode(context.input)
+    if cook.enabled
+    {
+        try reserveTextureCook(context, cache)
+    }
+    var image = try Pixel.Image.decode(context.input)
+    let limit = cook.enabled and not cook.key.isEmpty() ? cache.localPackLimit() : 0
+    var partial = false
+    if limit
+    {
+        let smallest = cook.candidate == .Bc1 ? TextureFormat.Bc1 :
+                       cook.candidate == .Bc5 ? TextureFormat.Bc5 : cook.format
+        let curve = cook.linearLight ? ref g_SrgbTransfer : null
+        while (image.width > 1 or image.height > 1) and
+              streamedLevelBytes(smallest, cast(u32, image.width), cast(u32, image.height), smallest == .Bc5) > limit
+        {
+            if context.isCancelled()
+            {
+                return {cook.format, partial}
+            }
+            if image.pixelFormat != .RGBA8
+            {
+                image = image.convertedSamplesTo(.RGBA8)
+            }
+            image = halve(ref image, curve)
+            partial = true
+        }
+    }
+    if partial
+    {
+        cache.noteLimitedTextureCook(cacheSpace: true)
+    }
     var stored: Pixel.CompressedTextureSource
     var blocks: maybe *const Pixel.CompressedTextureSource
-    if Utf8.startsWith(context.input, "DDS ")
+    if not partial and Utf8.startsWith(context.input, "DDS ")
     {
         // A file of plain texels, or of a block format Pixel does not expose, is encoded from its image.
         catch
@@ -622,14 +652,14 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         }
     }
 
-    let cooked = try cook.cook(image, encoder, context, blocks)
+    let cooked = try cook.cook(image, partial ? null : encoder, context, blocks)
     if context.isCancelled()
     {
-        return cooked.format
+        return {cooked.format, partial}
     }
 
     deliverCookedTexture(ref context.output, cooked)
-    if cook.enabled and not cook.key.isEmpty() and not context.isCancelled()
+    if not partial and cook.enabled and not cook.key.isEmpty() and not context.isCancelled()
     {
         // A source replaced after lookup can still be displayed from the decoded bytes.
         let key     = cook.keyOf(cooked)
@@ -641,12 +671,51 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
             var writer = TextureCook.packWriter(cooked, key)
             if not context.isCancelled()
             {
-                discard cache.enqueuePublication(TextureCook.cooker(), key, ref writer, context)
+                context.publication = cache.enqueuePublication(TextureCook.cooker(), key, ref writer, context)
             }
         }
     }
 
-    return cooked.format
+    return {cooked.format, partial}
+}
+
+// A header read precedes the full pixel decode. The bound covers conversion,
+// mip filtering and copies held by publication. This worker never blocks on a cook.
+private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.Cache) fail
+{
+    let limit = cache.cookMemoryLimit()
+    if not limit or context.input.count > limit / 2
+    {
+        cache.noteLimitedTextureCook(cacheSpace: false)
+        fail Errors.BadParameterError{"texture input exceeds the CPU cook memory budget"}
+    }
+
+    let header = try Pixel.ImageReader.decode("", context.input, {decodePixels: false, decodeMetadata: false})
+    if header.info.representativeIndex >= header.info.frames.count
+    {
+        fail Errors.InvalidFormatError{"the texture has no representative image"}
+    }
+    let frame  = ref header.info.frames[header.info.representativeIndex]
+    let width  = Math.max(frame.width, header.info.canvasWidth)
+    let height = Math.max(frame.height, header.info.canvasHeight)
+    if width <= 0 or height <= 0
+    {
+        fail Errors.InvalidFormatError{"the texture has an invalid image extent"}
+    }
+    let pixels = cast(u64, width) * cast(u64, height)
+    let input  = context.input.count * 2
+    if pixels > (limit - input) / 32
+    {
+        cache.noteLimitedTextureCook(cacheSpace: false)
+        fail Errors.BadParameterError{"decoded texture exceeds the CPU cook memory budget"}
+    }
+
+    context.cookMemory = cache.reserveCookMemory(input + pixels * 32)
+    if not context.cookMemory.hasValue()
+    {
+        cache.noteLimitedTextureCook(cacheSpace: false)
+        fail Errors.BadParameterError{"CPU memory is busy with other cooks. The texture will be retried on the next load."}
+    }
 }
 
 // Reserve the entire chain before adding level zero. Even a tiny second

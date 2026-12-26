@@ -212,3 +212,29 @@ func bakerKey(seed: u64)->Cook.Key
     cache.evict()
 
 }
+
+// An oversized new revision leaves the old pack available. A succeeding
+// revision can use the space of the older result without exceeding the budget.
+#test
+{
+    let directory = CookDirectory.create("limited-revisions")
+    let tiers: [1] Cook.Tier = [{path: directory.path.toString()}]
+    let oldKey   = bakerKey(80)
+    let newKey   = bakerKey(81)
+    let hugeKey  = bakerKey(82)
+    let old      = cookPack(Baker, oldKey, testNoiseBytes(20_000, 80).toSlice())
+    let changed  = cookPack(Baker, newKey, testNoiseBytes(20_000, 81).toSlice())
+    let huge     = cookPack(Baker, hugeKey, testNoiseBytes(80_000, 82).toSlice())
+    let limit    = Math.max(old.count, changed.count)
+    var cache: Cook.Cache
+    cache.open({tiers: tiers, localBudget: limit})
+    Swag.require(cache.putLocal(Cook.Cache.fileName(Baker, oldKey), old.toSlice()) == .Committed)
+    Swag.require(cache.putLocal(Cook.Cache.fileName(Baker, hugeKey), huge.toSlice()) == .CacheFull)
+    Swag.require(cache.lookup(Baker, oldKey).isHit() and not cache.lookup(Baker, hugeKey).isHit())
+    Swag.require(cache.putLocal(Cook.Cache.fileName(Baker, newKey), changed.toSlice()) == .Committed)
+    let entries = expect cache.entries(0)
+    Swag.require(entries.count == 1 and entries[0].key == newKey and entries[0].size <= limit)
+    let stats = cache.stats()
+    Swag.require(stats.evicted == 1 and stats.localCacheFull == 1 and stats.localWriteFailures == 1)
+    Swag.require(countCookFiles(directory.path.toString(), ".tmp") == 0)
+}

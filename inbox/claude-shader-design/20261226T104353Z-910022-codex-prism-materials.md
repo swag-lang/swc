@@ -1,0 +1,1 @@
+Contact follow-up makes the pass opt-in, specializes fast/refined Swag stages in ScreenContactShadows.shaders, and keeps only fast pipeline prewarm. If your GLSL cleanup lands later, please preserve both Swag variants and the opt-in settings.

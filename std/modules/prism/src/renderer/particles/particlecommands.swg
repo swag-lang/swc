@@ -65,6 +65,37 @@ impl GpuParticleSystem
     }
 }
 
+impl Renderer
+{
+    // Registers the GPU sprite statistics command for a live view.
+    //
+    // Keep the renderer at this address until its target leaves the catalog. Invoke the command
+    // between render calls on the renderer's device thread. See [[Core.Commands.Catalog.add]]
+    // for registration errors and [[Prism.Renderer.readGpuParticleStats]] for readback errors.
+    mtd registerGpuParticleViewCommands(view: RenderViewHandle, catalog: *Commands.Catalog, target, label: string) fail
+        where ends catalog
+    {
+        if not .stateOf(view)
+        {
+            fail Errors.BadParameterError{"the renderer does not own this view"}
+        }
+
+        let bindings: [1] Commands.Binding = [
+            {spec: {name: "prism.particles.viewStats", title: "Read GPU particle statistics",
+                    description: "Reports live sprites, draw admission, rejected spawns and budget coverage for the view"},
+             invoke: func|renderer = me, view|(name, arguments, receive) fail
+             {
+                 try noParticleArguments(name, arguments)
+                 let stats = try renderer.readGpuParticleStats(view)
+                 if receive
+                 {
+                     try receive(stats)
+                 }
+             }}]
+        try catalog.add(target, label, bindings)
+    }
+}
+
 private func noParticleArguments(name: string, arguments: [..] const string) fail
 {
     if arguments.count

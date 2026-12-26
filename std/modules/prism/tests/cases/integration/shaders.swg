@@ -74,8 +74,8 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
 }
 
 // A device cooks every shader it compiles into the `shaders` directory of its cache directory.
-// That directory, as the baked tier of a device without a compiler, is all it needs to open
-// and draw; without it, such a device cannot open. Opened again on the same directory, a
+// That directory, as the baked tier of a device without a compiler, is all it needs to
+// draw; without it, such a device opens but makes no pipeline. Opened again on the same directory, a
 // device compiles nothing. A device with an empty local tier finds in a shared tier what another
 // device cooked there.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -109,7 +109,9 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     Swag.require(compilerless.stats().shaderCompiles == 0)
     closeTestDevice(compilerless)
 
-    requireError(try VulkanDevice.open({cacheDirectory: shipped, bakedShaders: empty, compileShaders: false}))
+    let bare = expect VulkanDevice.open({validation: true, cacheDirectory: shipped, bakedShaders: empty, compileShaders: false})
+    requireError(try coverColor(bare))
+    closeTestDevice(bare)
 
     let writer = expect VulkanDevice.open({validation: true, cacheDirectory: first, bakedShaders: empty, sharedShaders: shared})
     Swag.require((expect coverColor(writer)).argb == Pixel.Argb.Lime)

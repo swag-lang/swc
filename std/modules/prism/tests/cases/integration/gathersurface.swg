@@ -60,7 +60,8 @@ func gatherSurfaceResult(stage: string, cacheBytes: u64)->Array!{f32}
         let surface = TraceSurface{position: [1, 2, 3], normal: [0, 0, 1], geometric: [0, 0, 1]}
         for i in 2_u32
         {
-            push.claim({i, cells[i]}, 9, ref surface)
+            let slot = GatherSlot{i, cells[i]}
+            push.claim(ref slot, 9, ref surface)
         }
 
         let admitted = push.claimed(GatherClaims - 1)
@@ -88,7 +89,7 @@ func gatherSurfaceResult(stage: string, cacheBytes: u64)->Array!{f32}
         let diffuse = surface.scatter(ref random)
         surface.specular = 1
         let full: F32x4 = withAlpha(diffuse, surface.scatter(ref random).x)
-        push.cells()[2] = cast #bit (GatherCell, full)
+        writableAt!{F32x4}(push.extra.y)[2] = full
         """), 48)
     if result.count == 0
     {
@@ -110,7 +111,7 @@ func gatherSurfaceResult(stage: string, cacheBytes: u64)->Array!{f32}
         const B = 0.005_f32
         let result: F32x4 = [distributionGgx(a, 1) * (Pi * a * a), distributionGgx(a, nh) * (Pi * a * a),
                              ggxDistribution(1, B) * (Pi * B * B), ggxDistribution(nh, B) * (Pi * B * B)]
-        push.cells()[2] = cast #bit (GatherCell, result)
+        writableAt!{F32x4}(push.extra.y)[2] = result
         """), 48)
     if result.count == 0
     {

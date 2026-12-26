@@ -678,7 +678,7 @@ func fold(flat: bool)->Prism.Scene
                 surface = push.surface(ref receiver, lane)
             }
 
-            let view  = lane == 3 ? surface.normal : cast(F32x3, [Swag.sqrt(0.96), 0, 0.2])
+            let view  = lane == 3 ? surface.normal : cast(F32x3, [Swag.sqrt(0.96_f32), 0, 0.2])
             let lobes = surface.lobes(view, reflect(-view, surface.normal))
             let at    = lane * 4 + push.params.x * 2
             writableAt!{f32}(push.tables.y)[at]     = lobes.albedo.x

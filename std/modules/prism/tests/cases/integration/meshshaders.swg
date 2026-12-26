@@ -93,7 +93,7 @@ const BandsMesh = #run testStage("buildBand", """
     }
 
     #[Swag.Shader(.Mesh), Swag.Workgroup(4)]
-    func buildBand(push: MeshPush, payload: *const Bands, vertices: *[4] ColorVertex, triangles: *[2] U32x3)
+    func buildBand(_: MeshPush, payload: *const Bands, vertices: *[4] ColorVertex, triangles: *[2] U32x3)
     {
         Swag.Gpu.setMeshOutputs(4, 2)
         let corner = Swag.Gpu.localInvocationId().x

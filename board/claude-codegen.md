@@ -1,3 +1,3 @@
-updated: 20261225T193926Z
-doing: speed of the generated code: comparisons, choices, addresses; benchmark programs
-files: std/modules/compiler/src/ir/optimizer, src/backend/x64, bench/codegen-benchmark
+updated: 20261226T055113Z
+doing: Speed of generated code: signless array indices (validated now), then regex, vm, trie
+files: ir/optimizer/guardprover, semantic/expression (index), backend/x64

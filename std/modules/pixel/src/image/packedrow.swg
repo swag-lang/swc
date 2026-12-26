@@ -111,9 +111,22 @@ func swapRedBlue24(source: [..] const u8, destination: [..] u8)
 {
     let pixelCount = source.count / 3
     var x = 0_u64
+
+    // Each block reads four bytes after its pixels.
+    while pixelCount - x >= 18
+    {
+        let input  = source[x * 3 until x * 3 + 52]
+        let output = destination[x * 3 until x * 3 + 48]
+        Image.storeLow12(output[0 until 12], Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(input, 0), SwapRedBlue24))
+        Image.storeLow12(output[12 until 24], Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(input, 12), SwapRedBlue24))
+        Image.storeLow12(output[24 until 36], Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(input, 24), SwapRedBlue24))
+        Image.storeLow12(output[36 until 48], Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(input, 36), SwapRedBlue24))
+        x += 16
+    }
+
     while pixelCount - x >= 6
     {
-        Image.storeLow12(destination[x * 3 to], Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(source, x * 3), SwapRedBlue24))
+        Image.storeLow12(destination[x * 3 until x * 3 + 12], Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(source, x * 3), SwapRedBlue24))
         x += 4
     }
 

@@ -3,6 +3,7 @@
 //! Not supported: CUR output, PNG-compressed entries, paletted entries, and dimensions above 256.
 //! Role: This file owns container directory emission and embedded-image encoding.
 //
+#global #[Swag.StrictSafety]
 #global namespace Ico
 
 using Core, Core.Errors
@@ -17,8 +18,9 @@ internal impl IImageEncoder for Encoder
     // Encode a single image as a 32-bit BGRA DIB icon entry with an empty AND mask.
     // The alpha channel carries transparency; the AND mask is left fully opaque.
     mtd impl encode(result: *ConcatBuffer, image: Image, _: maybe any) fail
+        where ends result.firstBucket
     {
-        try appendAll(result, Swag.makeSlice(ref image, 1))
+        try appendAll(result, Slice.ofValue(ref image))
     }
 }
 
@@ -88,15 +90,14 @@ private func appendAll(result: *ConcatBuffer, images: [..] const Image) fail
     }
 
     // All offsets are relative to this icon's header.
-    let output  = result.reserveInPlace(bytes).buffer
-    let entries = cast([*] IconDirEntry, output + #sizeof(IconDir))
+    let output = result.reserveInPlace(bytes)
 
     // ICONDIR
     var dir: IconDir
     dir.reserved = 0
     dir.type     = 1
     dir.count    = cast(u16, images.count)
-    cast([*] IconDir, output)[0] = dir
+    Slice.storeAt(output, 0, dir)
 
     var offset = directoryBytes
     var index  = 0_u64
@@ -116,9 +117,8 @@ private func appendAll(result: *ConcatBuffer, images: [..] const Image) fail
             .imageOffset = cast(u32, offset)
         }
 
-        entries[index] = entry
-        let destination = output + offset
-        writeDib(destination, image)
+        Slice.storeAt(output, #sizeof(IconDir) + index * #sizeof(IconDirEntry), entry)
+        writeDib(output[offset until offset + dibBytes], image)
 
         offset += dibBytes
         index  += 1
@@ -143,7 +143,7 @@ private func dibSizeOf(image: Image)->u64
 }
 
 // Expands a packed RGB or BGR image to opaque BGRA.
-private func expandIconPixels(source: [*] const u8, destination: [*] u8, count: u64, swapRedBlue: bool)
+private func expandIconPixels(source: [..] const u8, destination: [..] u8, count: u64, swapRedBlue: bool)
 {
     const Keep = cast(Math.Simd.U8x16, [0_u8, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128])
     const Swap = cast(Math.Simd.U8x16, [2_u8, 1, 0, 128, 5, 4, 3, 128, 8, 7, 6, 128, 11, 10, 9, 128])
@@ -154,9 +154,9 @@ private func expandIconPixels(source: [*] const u8, destination: [*] u8, count: 
     // Four output pixels use 12 source bytes, but the load reads a full vector.
     while count - index >= 6
     {
-        let colors = Math.Simd.load(source + index * 3)
+        let colors = Slice.loadAt!{Math.Simd.U8x16}(source, index * 3)
         let packed = Math.Simd.shuffle(colors, shuffle) | alpha
-        Math.Simd.store(destination + index * 4, packed)
+        Slice.storeAt(destination, index * 4, packed)
         index += 4
     }
 
@@ -164,8 +164,8 @@ private func expandIconPixels(source: [*] const u8, destination: [*] u8, count: 
     let red  = 2 - blue
     for i in index until count
     {
-        let input  = source + i * 3
-        let output = destination + i * 4
+        let input  = source[i * 3 until i * 3 + 3]
+        let output = destination[i * 4 until i * 4 + 4]
         output[0] = input[blue]
         output[1] = input[1]
         output[2] = input[red]
@@ -173,7 +173,7 @@ private func expandIconPixels(source: [*] const u8, destination: [*] u8, count: 
     }
 }
 
-private func writeDib(destination: [*] u8, image: Image)
+private func writeDib(destination: [..] u8, image: Image)
 {
     let count    = cast(u64, image.width) * cast(u64, image.height)
     let xorBytes = count * 4
@@ -187,25 +187,25 @@ private func writeDib(destination: [*] u8, image: Image)
     dib.planes    = 1
     dib.bitCount  = 32
     dib.sizeImage = cast(u32, xorBytes)
-    cast([*] DibHeader, destination)[0] = dib
+    Slice.storeAt(destination, 0, dib)
 
     // The image already stores tightly packed bottom-up rows.
-    let pixels = destination + #sizeof(DibHeader)
-    let source = image.pixels.storage()
+    let pixels = destination[#sizeof(DibHeader) until #sizeof(DibHeader) + xorBytes]
+    let source = image.pixels.toSlice()
     if image.alphaMode == .Premultiplied
     {
-        PackedPixel.writeStraightAlpha8(Swag.makeSlice(source, count * 4), Swag.makeSlice(pixels, count * 4), image.pixelFormat == .RGBA8)
+        PackedPixel.writeStraightAlpha8(source, pixels, image.pixelFormat == .RGBA8)
     }
     else
     {
         switch image.pixelFormat
         {
-        case .BGRA8: Memory.copy(pixels, source, xorBytes)
-        case .RGBA8: PackedPixel.swapRedBlue32(Swag.makeSlice(source, count * 4), Swag.makeSlice(pixels, count * 4))
+        case .BGRA8: Slice.copy(pixels, source)
+        case .RGBA8: PackedPixel.swapRedBlue32(source, pixels)
         default:     expandIconPixels(source, pixels, count, image.pixelFormat == .RGB8)
         }
     }
 
     // Alpha carries transparency. Every bit of the AND mask stays clear.
-    Memory.clear(pixels + xorBytes, andBytes)
+    Slice.clear(destination[#sizeof(DibHeader) + xorBytes until #sizeof(DibHeader) + xorBytes + andBytes])
 }

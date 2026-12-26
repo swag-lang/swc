@@ -1,6 +1,7 @@
 //! Format: Alias/Wavefront Run-Length Encoded image (RLA).
 //! Supported: Active grayscale and RGB images with optional matte at integer precision up to 16 bits and 32-bit floating point.
 //! Role: Reads the active window and decodes the color and matte scanline records.
+#global #[Swag.StrictSafety]
 #global namespace Rla
 #global private
 
@@ -109,9 +110,9 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
     return {width, height, channels, cast(u64, width), format, depths, sampleBytes, tableEnd, end}
 }
 
-func readRuns(record: [..] const u8, cursor: *u64, target: [*] u8, width: u64) fail
+func readRuns(record: [..] const u8, cursor: *u64, target: [..] u8, width: u64) fail
 {
-    let input = record.buffer
+    let input = record
     var at    = deref cursor
     var out: u64
     while out < width
@@ -131,14 +132,14 @@ func readRuns(record: [..] const u8, cursor: *u64, target: [*] u8, width: u64) f
             fail InvalidFormatError{"RLA run exceeds its scanline or record"}
         }
 
-        let source = input + at
+        let source = input[at to]
         if literal
         {
-            Memory.copy(target + out, source, length)
+            Slice.copy(target[out until out + length], source[0 until length])
         }
         else
         {
-            Memory.set(target + out, source[0], length)
+            Slice.fill(target[out until out + length], source[0])
         }
 
         at  += needed
@@ -148,14 +149,14 @@ func readRuns(record: [..] const u8, cursor: *u64, target: [*] u8, width: u64) f
     deref cursor = at
 }
 
-func readChannel(bytes: [..] const u8, cursor: *u64, target: [*] u8, width: u64, depth: u8) fail
+func readChannel(bytes: [..] const u8, cursor: *u64, target: [..] u8, width: u64, depth: u8) fail
 {
     if bytes.count - deref cursor < 2
     {
         fail InvalidFormatError{"RLA scanline lacks a channel record length"}
     }
 
-    let count = cast(u64, Math.readBigEndian!{u16}(bytes.buffer + deref cursor))
+    let count = cast(u64, Math.readBigEndian!{u16}(bytes, deref cursor))
     deref cursor += 2
     if count > bytes.count - deref cursor
     {
@@ -172,7 +173,7 @@ func readChannel(bytes: [..] const u8, cursor: *u64, target: [*] u8, width: u64,
         }
 
         // IMGLIB and OpenImageIO write the floating values in native little-endian order.
-        Memory.copy(target, record.buffer, record.count)
+        Slice.copy(target[0 until record.count], record)
         return
     }
 
@@ -180,7 +181,7 @@ func readChannel(bytes: [..] const u8, cursor: *u64, target: [*] u8, width: u64,
     try readRuns(record, ref at, target, width)
     if depth > 8
     {
-        try readRuns(record, ref at, target + width, width)
+        try readRuns(record, ref at, target[width to], width)
     }
 
     if at != record.count
@@ -189,7 +190,7 @@ func readChannel(bytes: [..] const u8, cursor: *u64, target: [*] u8, width: u64,
     }
 }
 
-func normalizeBytes(plane: [*] u8, width: u64, depth: u8) fail
+func normalizeBytes(plane: [..] u8, width: u64, depth: u8) fail
 {
     let max = (1_u32 << depth) - 1
     for x in width
@@ -204,7 +205,7 @@ func normalizeBytes(plane: [*] u8, width: u64, depth: u8) fail
     }
 }
 
-func normalizeWords!{Depth: u32}(high, low: [*] const u8, destination: [*] u16, width: u64) fail
+func normalizeWords!{Depth: u32}(high, low: [..] const u8, destination: [..] u8, width: u64) fail
 {
     using Math.Simd
     const Max = (1_u32 << Depth) - 1
@@ -212,20 +213,20 @@ func normalizeWords!{Depth: u32}(high, low: [*] const u8, destination: [*] u16, 
     var observed: U16x8
     while width - x >= 16
     {
-        let msb   = load(high + x)
-        let lsb   = load(low + x)
+        let msb   = Slice.loadAt!{U8x16}(high, x)
+        let lsb   = Slice.loadAt!{U8x16}(low, x)
         let first = cast #bit(U16x8, interleaveLow(lsb, msb))
         let last  = cast #bit(U16x8, interleaveHigh(lsb, msb))
         #static if Depth == 16
         {
-            store(destination + x, first)
-            store(destination + x + 8, last)
+            Slice.storeAt(destination, x * 2, first)
+            Slice.storeAt(destination, x * 2 + 16, last)
         }
         else
         {
             observed |= first | last
-            store(destination + x, Dpx.normalizeWords!{Depth}(first))
-            store(destination + x + 8, Dpx.normalizeWords!{Depth}(last))
+            Slice.storeAt(destination, x * 2, Dpx.normalizeWords!{Depth}(first))
+            Slice.storeAt(destination, x * 2 + 16, Dpx.normalizeWords!{Depth}(last))
         }
 
         x += 16
@@ -247,13 +248,13 @@ func normalizeWords!{Depth: u32}(high, low: [*] const u8, destination: [*] u16, 
             fail InvalidFormatError{"RLA sample exceeds its declared precision"}
         }
 
-        destination[i] = cast(u16, (code * 65535 + Max / 2) / Max)
+        Slice.storeAt(destination, i * 2, cast(u16, (code * 65535 + Max / 2) / Max))
     }
 }
 
-func wordsFromPlanes(raw: [*] const u8, target: [*] u16, width: u64, depth: u8) fail
+func wordsFromPlanes(raw: [..] const u8, target: [..] u8, width: u64, depth: u8) fail
 {
-    let low = raw + width
+    let low = raw[width to]
     switch depth
     {
     case 10:
@@ -275,16 +276,16 @@ func wordsFromPlanes(raw: [*] const u8, target: [*] u16, width: u64, depth: u8) 
                 fail InvalidFormatError{"RLA sample exceeds its declared precision"}
             }
 
-            target[i] = cast(u16, (code * 65535 + max / 2) / max)
+            Slice.storeAt(target, i * 2, cast(u16, (code * 65535 + max / 2) / max))
         }
     }
 }
 
-func floatsFromPlanes(raw: [*] const u8, target: [*] f32, width: u64, depth: u8) fail
+func floatsFromPlanes(raw: [..] const u8, target: [..] u8, width: u64, depth: u8) fail
 {
     let max   = (1_u32 << depth) - 1
     let scale = 1.0_f32 / cast(f32, max)
-    let low   = raw + width
+    let low   = raw[width to]
     for i in width
     {
         let code = depth <= 8 ? cast(u32, raw[i]) : (cast(u32, raw[i]) << 8 | low[i])
@@ -293,70 +294,70 @@ func floatsFromPlanes(raw: [*] const u8, target: [*] f32, width: u64, depth: u8)
             fail InvalidFormatError{"RLA sample exceeds its declared precision"}
         }
 
-        target[i] = cast(f32, code) * scale
+        Slice.storeAt(target, i * 4, cast(f32, code) * scale)
     }
 }
 
-func packPlanes!{Bytes: u64, Channels: u64}(planes: [*] const u8, out: [*] u8, width: u64)
+func packPlanes!{Bytes: u64, Channels: u64}(planes: [..] const u8, out: [..] u8, width: u64)
 {
     using Math.Simd
     let step = width * Bytes
 
     #static if Channels == 1
     {
-        Memory.copy(out, planes, step)
+        Slice.copy(out[0 until step], planes[0 until step])
     }
     else
     {
-        let first  = planes
-        let second = first + step
-        let third  = second + step
-        let fourth = third + step
+        let first  = planes[0 until step]
+        let second = planes[step until 2 * step]
+        let third  = planes[Math.min(2_u64, Channels - 1) * step to]
+        let fourth = planes[Math.min(3_u64, Channels - 1) * step to]
         var x: u64
         while step - x >= 16
         {
-            let a   = load(first + x)
-            let b   = load(second + x)
-            let dst = out + x * Channels
+            let a   = Slice.loadAt!{U8x16}(first, x)
+            let b   = Slice.loadAt!{U8x16}(second, x)
+            let dst = out[x * Channels until (x + 16) * Channels]
             #static if Channels == 3
             {
-                PackedPixel.storeTriplets!{Bytes}(Swag.makeSlice(dst, 48), a, b, load(third + x))
+                PackedPixel.storeTriplets!{Bytes}(dst, a, b, Slice.loadAt!{U8x16}(third, x))
             }
             else if Channels == 4
             {
                 #static if Bytes == 1
                 {
-                    PackedPixel.storeQuads16(Swag.makeSlice(dst, 64), a, b, load(third + x), load(fourth + x))
+                    PackedPixel.storeQuads16(dst, a, b, Slice.loadAt!{U8x16}(third, x), Slice.loadAt!{U8x16}(fourth, x))
                 }
                 else if Bytes == 2
                 {
-                    PackedPixel.storeQuads!{U16x8, U32x4}(Swag.makeSlice(dst, 64), a, b, load(third + x), load(fourth + x))
+                    PackedPixel.storeQuads!{U16x8, U32x4}(dst, a, b, Slice.loadAt!{U8x16}(third, x), Slice.loadAt!{U8x16}(fourth, x))
                 }
                 else
                 {
-                    PackedPixel.storeQuads!{U32x4, U64x2}(Swag.makeSlice(dst, 64), a, b, load(third + x), load(fourth + x))
+                    PackedPixel.storeQuads!{U32x4, U64x2}(dst, a, b, Slice.loadAt!{U8x16}(third, x), Slice.loadAt!{U8x16}(fourth, x))
                 }
             }
             else
             {
                 #static if Bytes == 1
                 {
-                    store(dst, interleaveLow(a, b))
-                    store(dst + 16, interleaveHigh(a, b))
+                    Slice.storeAt(dst, 0, interleaveLow(a, b))
+                    Slice.storeAt(dst, 16, interleaveHigh(a, b))
                 }
                 else if Bytes == 2
                 {
                     let lo = interleaveLow(cast #bit(U16x8, a), cast #bit(U16x8, b))
                     let hi = interleaveHigh(cast #bit(U16x8, a), cast #bit(U16x8, b))
-                    store(dst, cast #bit(U8x16, lo))
-                    store(dst + 16, cast #bit(U8x16, hi))
+                    Slice.storeAt(dst, 0, cast #bit(U8x16, lo))
+                    Slice.storeAt(dst, 16, cast #bit(U8x16, hi))
                 }
                 else
                 {
                     let lo = interleaveLow(cast #bit(U32x4, a), cast #bit(U32x4, b))
                     let hi = interleaveHigh(cast #bit(U32x4, a), cast #bit(U32x4, b))
-                    store(dst, cast #bit(U8x16, lo))
-                    store(dst + 16, cast #bit(U8x16, hi))
+                    Slice.storeAt(dst, 0, cast #bit(U8x16, lo))
+                    Slice.storeAt(dst, 16, cast #bit(U8x16, hi))
                 }
             }
 
@@ -367,7 +368,9 @@ func packPlanes!{Bytes: u64, Channels: u64}(planes: [*] const u8, out: [*] u8, w
         {
             for channel in Channels
             {
-                Memory.copy(out + x * Channels + channel * Bytes, planes + channel * step + x, Bytes)
+                let at   = x * Channels + channel * Bytes
+                let from = channel * step + x
+                Slice.copy(out[at until at + Bytes], planes[from until from + Bytes])
             }
 
             x += Bytes
@@ -375,7 +378,7 @@ func packPlanes!{Bytes: u64, Channels: u64}(planes: [*] const u8, out: [*] u8, w
     }
 }
 
-func writeRow!{Bytes: u64}(planes: [*] const u8, row: [*] u8, width, channels: u64)
+func writeRow!{Bytes: u64}(planes: [..] const u8, row: [..] u8, width, channels: u64)
 {
     switch channels
     {
@@ -406,17 +409,17 @@ func readPixels(bytes: [..] const u8, image: *Image, layout: *const Layout) fail
     let limit = bytes[until layout.dataEnd]
     for y in cast(u64, layout.height)
     {
-        var offset = cast(u64, Math.readBigEndian!{u32}(bytes.buffer + HeaderSize + y * 4))
+        var offset = cast(u64, Math.readBigEndian!{u32}(bytes, HeaderSize + y * 4))
         if offset < layout.tableEnd or offset >= layout.dataEnd
         {
             fail InvalidFormatError{"RLA scanline offset is out of bounds"}
         }
 
-        let row = image.pixels.storage() + y * rowStride
+        let row = image.pixels[y * rowStride until (y + 1) * rowStride]
         for channel in layout.channels
         {
             let depth  = layout.depths[channel]
-            let target = layout.channels == 1 ? row : planes.storage() + channel * planeStride
+            let target = layout.channels == 1 ? row : planes[channel * planeStride until (channel + 1) * planeStride]
             if layout.sampleBytes == 1 or depth == 32
             {
                 try readChannel(limit, ref offset, target, width, depth)
@@ -427,14 +430,14 @@ func readPixels(bytes: [..] const u8, image: *Image, layout: *const Layout) fail
             }
             else
             {
-                try readChannel(limit, ref offset, raw.storage(), width, depth)
+                try readChannel(limit, ref offset, raw.toSlice(), width, depth)
                 if layout.sampleBytes == 2
                 {
-                    try wordsFromPlanes(raw.storage(), cast([*] u16, target), width, depth)
+                    try wordsFromPlanes(raw.toSlice(), target, width, depth)
                 }
                 else
                 {
-                    try floatsFromPlanes(raw.storage(), cast([*] f32, target), width, depth)
+                    try floatsFromPlanes(raw.toSlice(), target, width, depth)
                 }
             }
         }
@@ -446,9 +449,9 @@ func readPixels(bytes: [..] const u8, image: *Image, layout: *const Layout) fail
 
         switch layout.sampleBytes
         {
-        case 1: writeRow!{1}(planes.storage(), row, width, layout.channels)
-        case 2: writeRow!{2}(planes.storage(), row, width, layout.channels)
-        case 4: writeRow!{4}(planes.storage(), row, width, layout.channels)
+        case 1: writeRow!{1}(planes.toSlice(), row, width, layout.channels)
+        case 2: writeRow!{2}(planes.toSlice(), row, width, layout.channels)
+        case 4: writeRow!{4}(planes.toSlice(), row, width, layout.channels)
         }
     }
 }

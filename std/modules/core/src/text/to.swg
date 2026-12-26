@@ -1,6 +1,6 @@
 #global public
 #global namespace StrConv
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 // Words [[Core.StrConv.toDisplaySize]] spells a size with, English by default.
 //

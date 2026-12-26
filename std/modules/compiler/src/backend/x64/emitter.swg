@@ -176,6 +176,7 @@ struct Emitter
     hasPlaces:    bool               // Records in `map` where the code comes from
     isOpen:       bool               // Code for this process that foreign functions can call on other threads
     trap:         u32 = NoValue      // Function that native code calls to stop, if any
+    dataReach:    DataReach          // Of the function that was prepared
     map:          Native.CodeMap     // Describes native code to a debugger, and the lines of any code
 
     private
@@ -223,14 +224,14 @@ struct Emitter
         saved:      u32     // Callee-saved registers to restore
         saveBase:   s32     // Offset of the saved vector registers
         spillBase:  s32
-        homeBase:   s32          // Offset of the vectors that a loop reads there
-        incoming:   s32          // Offset of the first stack argument of the function
-        flags:      FlagTest     // What the last comparison written left in the flags
-        tested:     TestCode     // The last comparison of two registers before a branch
-        arrivals:   Array!{u32}      // Ways to each block, once [[onlyFollows]] needs them
-        zeroReg:    Reg          // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
+        homeBase:   s32             // Offset of the vectors that a loop reads there
+        incoming:   s32             // Offset of the first stack argument of the function
+        flags:      FlagTest        // What the last comparison written left in the flags
+        tested:     TestCode        // The last comparison of two registers before a branch
+        arrivals:   Array!{u32}     // Ways to each block, once [[onlyFollows]] needs them
+        zeroReg:    Reg             // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
         zeroEnd:    u32
-        equalValue: u32          // Result of the comparison of memory that the flags tell, or `NoValue`
+        equalValue: u32     // Result of the comparison of memory that the flags tell, or `NoValue`
         heldValue:  u32     // Value just written to the stack from `heldReg`, up to offset `heldEnd` of the code
         heldReg:    Reg
         heldEnd:    u32
@@ -301,6 +302,7 @@ impl Emitter
         where ends .slots
     {
         .function     = index
+        .dataReach    = {}
         .body.isFixed = .asm.isFixed
         .body.build(.module, index)
         .body.findHeld(.module)
@@ -1726,6 +1728,10 @@ private impl Emitter
         if .isNative
         {
             .asm.movImm(.abi.intArgs[2], from.function)
+            if .isPart and from.function != 0
+            {
+                .asm.fixups.add(Fixup{.asm.size() - 4, 0, 0, .Caller})
+            }
         }
         else
         {
@@ -1977,10 +1983,25 @@ private impl Emitter
 
     // Tells whether the address `disp` bytes after the start of the module data can be in an instruction with an index:
     // it must fit there.
-    mtd const isInModule(disp: s64)->bool
+    mtd isInModule(disp: s64)->bool
     {
         const LowestCode = 0x1_0000_s64
-        return .asm.isFixed and disp >= -LowestCode and disp <= cast(s64, .module.data.count)
+        if not .asm.isFixed or disp < -LowestCode
+        {
+            return false
+        }
+
+        let result = disp <= cast(s64, .module.data.count)
+        if result
+        {
+            .dataReach.farthest = Math.max(.dataReach.farthest, disp)
+        }
+        else
+        {
+            .dataReach.nearest = Math.min(.dataReach.nearest, disp)
+        }
+
+        return result
     }
 
     // Returns the memory operand for an address of the body.
@@ -2870,7 +2891,7 @@ private impl Emitter
             let target = .intTarget(inst.dst)
             let left   = .source(inst.a, R11)
             var shift: u32
-            let small = inst.form == .Checked or left.reg == NoReg ? 0_u64 : splitFactor(inst.imm, ref shift)
+            let small  = inst.form == .Checked or left.reg == NoReg ? 0_u64 : splitFactor(inst.imm, ref shift)
             if small != 0
             {
                 // Two instructions of one cycle, instead of one of three.
@@ -3258,9 +3279,15 @@ private impl Emitter
         let scratch = .abi.floatScratch
         let opcode  = cast(u8, MulAddCode) + (inst.flags & .Invert ? 5_u8 : 1) + (inst.flags & .Swapped ? 2_u8 : 0)
         let dst     = .regOf(inst.dst)
-        let factor  = (inst.flags & .MemB) ? memOperand(.addressOf(inst.c)) : .source(inst.c, scratch + 1)
+        var factor  = (inst.flags & .MemB) ? memOperand(.addressOf(inst.c)) : .source(inst.c, scratch + 1)
         var a       = .source(inst.a, scratch + 1)
         let b       = .source(inst.b, scratch)
+        if a.reg == NoReg and factor.reg != NoReg
+        {
+            // The instruction can read the second factor in memory.
+            swap(ref a, ref factor)
+        }
+
         if dst != NoReg and a.reg == dst and b.reg != NoReg
         {
             // dst = dst * factor + b
@@ -3583,7 +3610,8 @@ private impl Emitter
            count == 0 or
            count > MaxTestBytes or
            not .isInRegister(compare.a) or
-           not (compare.flags & .ImmB) and not .isInRegister(compare.b)
+           not (compare.flags & .ImmB) and
+           not .isInRegister(compare.b)
         {
             return
         }
@@ -3709,7 +3737,7 @@ private impl Emitter
         }
         else if inst.c == .equalValue
         {
-            test         = FlagTest{.Equal, .Ignored}
+            test        = FlagTest{.Equal, .Ignored}
             .equalValue = NoValue
         }
         else
@@ -5863,6 +5891,7 @@ private impl Emitter
                 mem.disp += cast(s32, VectorBytes >> (sizeLog2(op.type) - sizeLog2(op.from)))
 
             case .Spread:
+
                 // The high lanes of a half would change a total.
                 asm.vex(not .isHalfStep, .P66, .Op0F38, SpreadCodes[sizeLog2(op.from)], dst, NoReg, memOperand(mem))
                 if op.type != op.from

@@ -70,6 +70,64 @@ shaders and geometry are held fixed. This software run cannot isolate an absolut
 speedup on a physical GPU. The fiber shader combines the longitudinal and azimuthal
 exponents so each transmitted lobe uses one exponential.
 
+## Fur highlights and the rim-light timing
+
+The fiber shader now projects the emitter's angular size onto the cross section
+and widens the transmitted and internally reflected lobes. Roughness adds the
+azimuthal variance above the fit at roughness 0.5. Scaling the peak by the inverse
+width approximately preserves each lobe's energy. Each lobe still uses one
+exponential.
+
+The full Mitsuba reference and camera are the same as above. The lamp-only
+comparison uses Prism's `.direct.pam` and a Mitsuba render with `sky`, `skin`,
+`hair` and `hair_base` removed from `reference_scene`. It keeps the fur, its
+support and scattering between them. The 135 × 148 crop starts at (306, 43)
+in both engines, with 512 samples per pixel in Mitsuba. The table gives the
+fur scores before and after the azimuth change.
+
+| Lighting | Lamp-only RGB MAE | Lamp-only SSIM | Full RGB MAE | Full SSIM |
+| --- | ---: | ---: | ---: | ---: |
+| Front | 0.0580 → 0.0495 | 0.615 → 0.734 | 0.0791 → 0.0786 | 0.818 → 0.843 |
+| Rim | 0.0192 → 0.0159 | 0.795 → 0.835 | 0.0724 → 0.0710 | 0.851 → 0.856 |
+
+Front lamp-only median display luma moves from 0.056 to 0.108, against 0.121
+in Mitsuba. The 95th percentile stays at 0.405 against 0.283. A render that
+marks the support with emissive green puts 98% of the brightest 5% of pixels
+on that support. With forced local shadow tiles of 512, 1024 and 2048 texels,
+the front lamp-only 95th percentile is 0.405, 0.413 and 0.412 respectively.
+A zero normal offset at the original resolution gives 0.400. Removing the
+strands in both engines still leaves the 95th percentile of the identified
+support pixels at 0.467 in Prism and 0.315 in Mitsuba. Switching the isolated
+Mitsuba support from rough plastic to Lambertian diffuse gives 0.431 at the
+same base color. The comparison is sensitive to the support's scattering
+model. The full fur retains a positive RGB bias. Skin scores match the previous
+render. Hair's full RGB MAE moves from 0.0446 to 0.0436 in front and from
+0.0430 to 0.0441 at the rim.
+
+The previous rim-light slowdown did not repeat on lavapipe. At 480 × 225,
+the same two executables as above ran for 36 timed frames in ABBA/BAAB order
+with two rasterizer threads. The median of four run medians goes from 334 to
+322 ms for the frame and from 105 to 101 ms for forward shading. The corrected
+`-shadows false` toggle removes the shadow pass. In a separate ABBA comparison
+with 30 timed frames per run, the rim frame median moves from 371 to 232 ms
+with shadows disabled. The shadow pass alone accounts for 160 ms with shadows.
+
+The azimuth change ran in a separate ABBA comparison with 30 timed frames per
+run. Each value is the median of two run medians on the same lavapipe setup.
+
+| Lighting | Frame before → after | Forward before → after | Shadow before → after |
+| --- | ---: | ---: | ---: |
+| Front | 286 → 265 ms | 102 → 97 ms | 102 → 94 ms |
+| Rim | 360 → 323 ms | 111 → 94 ms | 162 → 148 ms |
+
+The unchanged shadow pass and, at the rim, the depth pass also run faster in
+this sample. Another interleaved comparison at the rim with shadows off used
+24 timed frames per run. Its frame median goes from 199 to 232 ms, forward from
+107 to 125 ms and depth from 81 to 94 ms. The unchanged passes vary along with
+forward shading. These software rasterizer runs do not establish a speed change
+from the azimuth correction. GLSL and Swag frames differ by at most 1/255 per
+RGB channel on these two rigs.
+
 ## Small anatomical fixtures
 
 The same benchmark driver also renders two compact inspection scenes. The fox
@@ -106,4 +164,47 @@ curl --fail --location --output "$bench/MakeHuman-base.obj" \
 "$bench/after/prismbench" "$bench/human/HumanHead.usda" "$bench/head.png" 480 500 2 \
   -target 0 0 0 -distance 0.55 -radius 0.16 -yaw 18 -pitch 7 -fov 32 \
   -sky 0.18 0.23 0.32 -sun -0.57 0.58 0.57 3.2 2.9 2.55 -samples 4
+```
+## Corneal refraction
+
+The head fixture uses a curved transmissive cornea, a matte pupil, a colored
+iris and a sclera joined around the limbus. Each eye uses 2,928 triangles.
+`prism:refractionPlane` places the receiving plane at the iris in the cornea's
+local coordinates. The renderer reuses the scene color it already captures for
+transmission. The plane changes the refracted path length in the shader.
+
+`eye_reference.py` isolates one eye with the same geometry. The fixed path and
+the planar path use the same scene, material properties and renderer. Mitsuba
+3.7.1 traces a curved rough dielectric boundary over the iris and pupil. The
+scores cover the complete image for SSIM and the projected cornea for mean
+absolute RGB error. Both cameras render 224 × 224 with 512 samples per pixel in the
+reference.
+
+| View | Cornea RGB MAE, fixed → plane | Full SSIM, fixed → plane |
+| --- | ---: | ---: |
+| Front | 0.0853 → 0.0644 | 0.873 → 0.903 |
+| Oblique, 30° | 0.0786 → 0.0626 | 0.909 → 0.931 |
+
+The full GLSL and Swag frames differ by at most one 8-bit level per RGB channel
+on lavapipe. With the sky disabled, the oblique image reaches a two-level
+maximum in three color channels.
+
+On lavapipe with LLVM 19.1.7 and two rasterizer threads, each mode ran four
+times in ABBA/BAAB order at 48 timed frames per run. The same Release executable
+used GLSL with the same render passes in both modes. These are medians of the
+run medians in milliseconds.
+
+| View | Frame, fixed → plane | Transparency, fixed → plane |
+| --- | ---: | ---: |
+| Front | 32.47 → 29.45 | 7.42 → 6.99 |
+| Oblique, 30° | 29.28 → 31.01 | 6.53 → 6.80 |
+
+The opaque pass varies in the same direction in each view. These software
+runs do not isolate the cost of the plane intersection on GPU hardware.
+
+```sh
+"$bench/organic-venv/bin/python" bench/render-benchmark/eye_reference.py \
+  --output "$bench/eyes" --driver "$bench/out/prismbench" --mode fixed --label fixed
+"$bench/organic-venv/bin/python" bench/render-benchmark/eye_reference.py \
+  --output "$bench/eyes" --driver "$bench/out/prismbench" --mode planar --label planar
 ```

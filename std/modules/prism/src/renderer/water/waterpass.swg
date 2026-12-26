@@ -253,7 +253,7 @@ impl WaterPass
         // Disperse wavelengths and directions around the wind. Limit steepness before the
         // horizontal Gerstner map folds, independent of the view and of its tessellation.
         let wind = surface.wind.lengthSquared() > 0 ? surface.wind.normalized() : Vector2{1, 0}
-        constants.wind = [wind.x, wind.y, surface.waveHeight, 0]
+        constants.wind = [wind.x, wind.y, surface.waveHeight, surface.rippleStrength]
         let across      = Vector2{-wind.y, wind.x}
         let wavelengths = [1.0_f32, 0.71, 0.49, 0.37, 0.26, 0.17]
         let weights     = [0.40_f32, 0.22, 0.15, 0.11, 0.08, 0.04]
@@ -304,7 +304,7 @@ impl IRenderPass for WaterPass
                                             sampler: .sampler, firstLevel: 0, lastLevel: .lastLevel,
                                             environment: .environment, environmentSampler: .cubeSampler,
                                             repeatSampler: .repeatSampler, detailMap: .detailMap,
-                                            simulation: .simulation.descriptor.index, gridCells: cells}
+                                            simulation: .simulation.descriptor.index, gridCells: cells, velocity: .simulation.velocityDescriptor.index}
         if .columnPass.cascades[0].isValid()
         {
             for image, band in .columnPass.cascades
@@ -395,7 +395,7 @@ internal impl Renderer
         let details = graph.importTexture("water surface detail", .water.details.texture, .ShaderRead)
         let FFT     = WaterSpectrum.supported(.device.features())
         var grids:  [2] GraphResource
-        var fields: HashTable!{u64, GraphResource}
+        var fields: HashTable!{u64, [2] GraphResource}
         for ref pass in deref water
         {
             pass.pipeline = pipeline
@@ -407,7 +407,7 @@ internal impl Renderer
                 grids[slot] = graph.importBuffer("water grid indices", pass.indexBuffer)
             }
 
-            var shallow: GraphResource
+            var shallow: [2] GraphResource
             if simulated
             {
                 let id = pass.simulation.texture.id
@@ -417,7 +417,8 @@ internal impl Renderer
                 }
                 else
                 {
-                    shallow = graph.importTexture("shallow-water state", pass.simulation.texture, .ShaderRead)
+                    shallow = [graph.importTexture("shallow-water state", pass.simulation.texture, .ShaderRead),
+                               graph.importTexture("shallow-water velocity", pass.simulation.velocity, .ShaderRead)]
                     discard fields.add(id, shallow)
                 }
             }
@@ -451,9 +452,9 @@ internal impl Renderer
                 graph.read(shaded, image)
             }
 
-            if shallow.isValid()
+            for field in shallow where field.isValid()
             {
-                graph.read(shaded, shallow)
+                graph.read(shaded, field)
             }
 
             graph.use(shaded, grids[slot], .VertexInput)

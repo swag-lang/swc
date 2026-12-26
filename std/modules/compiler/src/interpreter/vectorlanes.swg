@@ -452,6 +452,20 @@ private impl Lanes
                 .write(.I32, i, fits ? cast #bit(u32, cast(s32, value)) : 0x8000_0000)
             }
 
+        case .IntToFloat:
+            for i in count
+            {
+                .write(.I32, i, bitsOf(cast(f32, signedOf(.a(.I32, i), .I32))))
+            }
+
+        case .WidenS, .WidenU:
+            let from: IrType = selector == 4 or type == .I16 ? .I8 : .I16
+            for i in count
+            {
+                let value = .a(from, i)
+                .write(type, i, op == .WidenS ? cast #bit(u64, signedOf(value, from)) : value)
+            }
+
         default:
             if op >= .AesEncrypt
             {

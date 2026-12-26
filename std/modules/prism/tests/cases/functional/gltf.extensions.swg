@@ -55,6 +55,7 @@ const TrianglePositions = "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"
         "KHR_materials_anisotropy": {"anisotropyStrength": 0.4, "anisotropyRotation": 1.5, "anisotropyTexture": {"index": 1}},
         "KHR_materials_dispersion": {"dispersion": 0.3},
         "KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": 0.25, "diffuseTransmissionColorFactor": [0.1, 0.2, 0.3], "diffuseTransmissionColorTexture": {"index": 0}},
+        "PRISM_diffuse_transmission": {"directionality": 0.75},
         "KHR_materials_unlit": {}}},
         {"alphaMode": "BLEND"},
         {"extensions": {"KHR_materials_ior": {"ior": 1.5}, "KHR_materials_specular": {}}}]}
@@ -77,7 +78,7 @@ const TrianglePositions = "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"
     Swag.require(all.iridescence.thicknessMinimum == 200 and all.iridescence.thicknessMaximum == 800)
     Swag.require(Math.isEqualEpsilon(all.anisotropy.strength, 0.4, Tolerance) and all.anisotropy.rotation.radians == 1.5)
     Swag.require(Math.isEqualEpsilon(all.dispersion, 0.3, Tolerance))
-    Swag.require(all.diffuseTransmission.factor == 0.25)
+    Swag.require(all.diffuseTransmission.factor == 0.25 and all.diffuseTransmission.directionality == 0.75)
     requireVector(all.diffuseTransmission.color, {0.1, 0.2, 0.3})
     Swag.require(all.features() == .Unlit | .Ior | .Specular | .Clearcoat | .Sheen | .Transmission | .Volume |
                  .Iridescence | .Anisotropy | .Dispersion | .DiffuseTransmission | .TextureTransform)
@@ -101,7 +102,7 @@ const TrianglePositions = "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"
     // A blended material, and extensions present with their defaults, change nothing else.
     Swag.require(scene.materials[1].alphaMode == .Blend and scene.materials[1].features() == .None)
     Swag.require(scene.materials[2].alphaMode == .Opaque and scene.materials[2].features() == .None)
-    Swag.require(not scene.materials[2].unlit)
+    Swag.require(not scene.materials[2].unlit and scene.materials[2].diffuseTransmission.directionality == 0)
 
     Swag.require(decodeFailure(#raw """{"asset": {"version": "2.0"}, "materials": [{"alphaMode": "CLIP"}]}""") ==
                  "glTF material 0 has the unknown alpha mode \"CLIP\"")

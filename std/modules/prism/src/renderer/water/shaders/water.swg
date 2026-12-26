@@ -40,6 +40,7 @@ struct WaterPush
     detailMap:          u32
     simulation:         u32
     gridCells:          u32
+    velocity:           u32
 }
 
 struct WaterVertex
@@ -311,7 +312,7 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, o
             let edge       = Swag.min(Swag.min(hit.x, hit.y), 1 - Swag.max(hit.x, hit.y))
             let confidence = smoothstep(0.0, 0.08, edge) *
                              (1 - smoothstep(0.24, 0.9 + high * 0.035, separation)) *
-                             (1 - smoothstep(0.15, 0.32, roughness))
+                             (1 - smoothstep(0.15, 0.32, roughness)) * smoothstep(0.015, 0.085, direction.y)
             return mix(incoming, sampleTexture(push.scene, push.sampler, hit.xy).xyz, confidence)
         }
 
@@ -353,15 +354,17 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     let worldCoordinate = p + body.origin.xz
     let footprint       = Swag.max(Swag.vecLength(Swag.Gpu.dFdx(p)), Swag.vecLength(Swag.Gpu.dFdy(p)))
     let signedDepth     = body.shoreDepth(p)
-    var field: F32x4
+    var field:    F32x4
     var simulated       = 0.0_f32
+    var velocity: F32x2
     if push.simulation != 0
     {
         let flowUV = (worldCoordinate - body.shallowDomain.xy) * body.shallowDomain.zw
         simulated = body.shallowWeight(flowUV)
         if simulated > 0
         {
-            field = sampleTexture(push.simulation, push.sampler, flowUV)
+            field    = sampleTexture(push.simulation, push.sampler, flowUV)
+            velocity = sampleTexture(push.velocity, push.sampler, flowUV).xy
         }
 
         if simulated >= 0.85 and field.y < 0.008
@@ -390,9 +393,33 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     let detail         = 1 - smoothstep(0.075, 0.68, footprint)
     let micro          = sampleTexture(push.detailMap, push.repeatSampler, rippleUv, lod)
     let rough          = sampleTexture(push.detailMap, push.repeatSampler, secondUv, Swag.max(lod - 0.65, 0.0_f32))
-    let ripples        = (micro.xy * 2 - 1) * 0.21 + (rough.yx * 2 - 1) * 0.135
-    let above          = Swag.vecDot(v, vertex.normal) >= 0
-    var n              = normalize(vertex.normal + cast(F32x3, [ripples.x, 0, ripples.y]) * detail)
+    var ripples        = (micro.xy * 2 - 1) * 0.21 + (rough.yx * 2 - 1) * 0.135
+
+    // Two short backtraces in world space keep the phase continuous through bends.
+    // Suppress slopes along the current to stretch highlights downstream.
+    let speed    = Swag.vecLength(velocity)
+    let streamed = simulated * smoothstep(0.05, 0.85, speed)
+    var strands  = rough
+    if streamed > 0 and detail > 0
+    {
+        let along     = velocity / Swag.max(speed, 0.01)
+        let lanes     = worldCoordinate * 0.76
+        let clock     = body.eye.w * 0.62
+        let phase     = clock - Swag.floor(clock)
+        let alternate = phase + 0.5 - Swag.floor(phase + 0.5)
+        let blend     = 1 - Swag.abs(2 * phase - 1)
+        let travel    = velocity * (0.76 / 0.62)
+        let strandLod = Swag.max(Swag.log2(Swag.max(footprint * 128.0 * 0.76, 0.25)), 0.0_f32)
+        let first     = sampleTexture(push.detailMap, push.repeatSampler, lanes - phase * travel, strandLod)
+        let second    = sampleTexture(push.detailMap, push.repeatSampler, lanes + cast(F32x2, [0.41, 0.29]) - alternate * travel, strandLod)
+        strands = mix(second, first, blend)
+        let slope     = strands.xy * 2 - 1
+        let stretched = slope - along * (0.78 * Swag.vecDot(slope, along))
+        ripples = mix(ripples, ripples * 0.53 + 0.28 * stretched, streamed)
+    }
+
+    let above = Swag.vecDot(v, vertex.normal) >= 0
+    var n     = normalize(vertex.normal + cast(F32x3, [ripples.x, 0, ripples.y]) * (detail * body.wind.w))
     n = above ? n : -n
 
     let nv              = clamp(Swag.vecDot(n, v), 0.0_f32, 1.0_f32)
@@ -444,6 +471,11 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         }
     }
 
+    if simulated > 0 and above
+    {
+        verticalDepth = mix(verticalDepth, Swag.min(verticalDepth, field.y), simulated)
+    }
+
     let sigma         = Swag.max(body.absorption.xyz + body.scattering.xyz, splat3(0.0001))
     let opticalLength = above ? path : Swag.min(Swag.vecLength(body.eye.xyz - vertex.world), body.absorption.w)
     let transmission  = Swag.exp(-sigma * opticalLength)
@@ -455,7 +487,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         refracted += sampleTexture(push.scene, push.sampler, sampleUv).xyz * transmission * (1 + focus)
     }
 
-    let rapids     = simulated * smoothstep(0.45, 2.4, field.w)
+    let rapids     = simulated * smoothstep(0.32, 2.4, speed)
     let roughness  = clamp(body.flow.z + 0.075 * (1 - detail) + 0.042 * rapids, 0.025, 0.8)
     let reflection = reflectedWaterLight(body, push, vertex.world, -v + 2 * Swag.vecDot(v, n) * n, roughness)
     var lit        = mix(refracted, reflection, fresnel)
@@ -477,31 +509,41 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 
     if above and body.scattering.w > 0
     {
-        let crest        = smoothstep(0.14, 0.44, vertex.compression)
-        let contact      = smoothstep(0.008, 0.048, verticalDepth) * (1 - smoothstep(0.065, 0.24, verticalDepth))
-        let speed        = Swag.vecLength(body.flow.xy)
-        let downstream   = body.flow.xy / Swag.max(speed, 0.01)
-        let lateral      = cast(F32x2, [-downstream.y, downstream.x])
-        let trail: F32x2 = [Swag.vecDot(advected, lateral) * 0.42, Swag.vecDot(advected, downstream) * 0.11]
-        let streaks      = speed > 0.4 ? sampleTexture(push.detailMap, push.repeatSampler, trail, Swag.max(lod - 0.6, 0.0_f32)) : rough
-        let current      = smoothstep(0.45, 2.4, speed) * smoothstep(0.22, 0.58, streaks.w) *
-                           (0.16 + 0.40 * contact) * (1 - smoothstep(0.14, 0.75, footprint))
+        let crest         = smoothstep(0.14, 0.44, vertex.compression)
+        let contact       = smoothstep(0.008, 0.048, verticalDepth) * (1 - smoothstep(0.065, 0.24, verticalDepth))
+        let authoredSpeed = Swag.vecLength(body.flow.xy)
+        let downstream    = body.flow.xy / Swag.max(authoredSpeed, 0.01)
+        let lateral       = cast(F32x2, [-downstream.y, downstream.x])
+        let trail: F32x2  = [Swag.vecDot(advected, lateral) * 0.42, Swag.vecDot(advected, downstream) * 0.11]
+        let streaks       = authoredSpeed > 0.4 ? sampleTexture(push.detailMap, push.repeatSampler, trail, Swag.max(lod - 0.6, 0.0_f32)) : rough
+        let current       = smoothstep(0.45, 2.4, authoredSpeed) * smoothstep(0.22, 0.58, streaks.w) *
+                            (0.16 + 0.40 * contact) * (1 - smoothstep(0.14, 0.75, footprint))
 
         let bubbles     = smoothstep(0.14, 0.86, micro.z)
         let holes       = smoothstep(0.26, 0.60, rough.w)
         let lace        = mix(0.33 + 0.31 * bubbles + 0.36 * holes, 0.58, 1 - detail)
         let front       = vertex.surf * mix(0.55_f32, 1.65_f32, holes)
-        let transported = field.z * mix(0.35 + 0.48 * holes, 1.92, bubbles) + 0.055 * contact
-        let coverage    = mix((crest + 0.48 * contact + front + current) * lace, transported, simulated)
-        let foam        = clamp(coverage * body.scattering.w, 0.0, 1.0)
-        let foamLight   = 0.76 * (body.sky.xyz * 0.9 + body.sunlight.xyz * (0.24 * Swag.max(body.sunDirection.y, 0.0)))
+        let density     = 1 - Swag.exp(-field.z * body.scattering.w)
+        let cellular    = mix(micro.z, strands.z, streamed * 0.78)
+        let grain       = mix(rough.w, strands.w, streamed)
+        let clumps      = (grain - 0.50) * (0.32 + 1.18 * detail)
+        let sheet       = smoothstep(0.46, 0.85, density + clumps)
+        let threads     = smoothstep(0.49, 0.87, cellular + 0.33 * density + clumps)
+        let sparse      = smoothstep(0.055, 0.40, density)
+        let openCells   = sheet * (0.23 + 0.57 * threads) + (1 - sheet) * (0.76 * sparse * threads)
+        let coverage    = mix(0.36 * sparse, openCells, detail)
+        let transported = coverage * smoothstep(0.01, 0.050, field.y)
+        let fallback    = clamp((crest + 0.48 * contact + front + current) * lace * body.scattering.w, 0.0, 1.0)
+        let foam        = mix(fallback, transported, simulated)
+        let light       = body.sky.xyz * 0.9 + body.sunlight.xyz * (0.24 * Swag.max(body.sunDirection.y, 0.0))
+        let foamLight   = light * mix(0.76_f32, 1.13 + 0.22 * cellular, simulated)
         lit = mix(lit, foamLight, foam)
     }
 
     // A sub-centimeter film approaches the color of the lit bed at a wet edge.
     if above and verticalDepth < 0.072
     {
-        lit = mix(sampleTexture(push.scene, push.sampler, uv).xyz, lit, smoothstep(0.0, 0.072, verticalDepth))
+        lit = mix(sampleTexture(push.scene, push.sampler, uv).xyz, lit, smoothstep(0.0, mix(0.072_f32, 0.028_f32, simulated), verticalDepth))
     }
 
     return [lit, 1]

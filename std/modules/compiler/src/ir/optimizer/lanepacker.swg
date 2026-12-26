@@ -84,9 +84,17 @@ private struct LaneNode
 {
     kind:       LaneKind
     isInverted: bool     // `Mask`: every bit is set where it does not hold
+    isNarrow:   bool     // `Apart`: one load can read the integers that become these floats
     lanes:      [Lanes] u32
     operands:   [3] u32 = NoValue
     result:     u32     = NoValue
+}
+
+// A load of an integer.
+private struct NarrowLoad
+{
+    load:     u32 = NoValue     // Its place in the block, or `NoValue`
+    isSigned: bool
 }
 
 private const MinBlock = 16_u32     // Instructions of a block that is worth a look
@@ -462,7 +470,7 @@ private impl LanePacker
         isFound = isFound and
                   .measure(function, roots) >= MinGain and
                   .findLate(function, places, Math.min(roots[0], roots[2]), last) and
-                  .areReady(function, last)
+                  .areReady(function, places, last)
         if isFound
         {
             .rebuild(function, number, last, results[until Lanes / .width])
@@ -1032,7 +1040,7 @@ private impl LanePacker
     }
 
     // Tells whether each number that the vectors read is there, and the same, just before instruction `last`.
-    mtd areReady(function: *IrFunction, last: u32)->bool
+    mtd areReady(function: *IrFunction, places: [..] const KeptPlace, last: u32)->bool
     {
         for ref node in .nodes
         {
@@ -1075,7 +1083,112 @@ private impl LanePacker
             }
         }
 
+        for ref node in .nodes where node.kind == .Apart
+        {
+            node.isNarrow = .isNarrowRow(function, places, node.lanes, last)
+        }
+
         return true
+    }
+
+    // Tells whether the lanes are floats made of consecutive integers of 8, 16 or 32 bits, which stay the same from their
+    // loads to instruction `last`.
+    mtd isNarrowRow(function: *IrFunction, places: [..] const KeptPlace, lanes: [Lanes] u32, last: u32)->bool
+    {
+        let first = .narrowOf(function, lanes[0])
+        if first.load == NoValue
+        {
+            return false
+        }
+
+        if not .isFound
+        {
+            .finder.prepare(function)
+            .isFound = true
+        }
+
+        var start = first.load
+        let from  = ref function.code[.first + first.load]
+        for i in 1_u32 until .isTwice(lanes) ? 2_u32 : Lanes
+        {
+            let next = .narrowOf(function, lanes[i])
+            if next.load == NoValue or next.isSigned != first.isSigned
+            {
+                return false
+            }
+
+            let other = ref function.code[.first + next.load]
+            var bytes: u64
+            if other.type != from.type or
+               not .finder.findDistance(function, from, other, .first, .first + last, ref bytes) or
+               bytes != i * sizeOf(from.type)
+            {
+                return false
+            }
+
+            start = Math.min(start, next.load)
+        }
+
+        let place = .finder.placeOf(function, places, from)
+        for k in start until last where traitsOf(function.code[.first + k].op) & .Effect
+        {
+            // The loads wait for the last one.
+            let inst = ref function.code[.first + k]
+            if inst.op != .Store
+            {
+                return false
+            }
+
+            let other = .finder.placeOf(function, places, inst)
+            if place.object == .Unknown or
+               other.object == .Unknown or
+               (place.object == other.object and place.number == other.number)
+            {
+                return false
+            }
+        }
+
+        return .writes[from.a] == 1
+    }
+
+    // Finds the load of the block that gives the integer that becomes the float `value`.
+    mtd narrowOf(function: *IrFunction, value: u32)->NarrowLoad
+    {
+        if .homes[value] == NoValue or .writes[value] != 1
+        {
+            return {}
+        }
+
+        let convert = .instOf(function, value)
+        if (convert.op != .IntToFloatS and convert.op != .IntToFloatU) or
+           convert.type != .F32 or
+           .homes[convert.a] == NoValue or
+           .writes[convert.a] != 1
+        {
+            return {}
+        }
+
+        var from     = convert.a
+        var isSigned = convert.op == .IntToFloatS
+        let extend   = .instOf(function, from)
+        if extend.op == .ExtendS or extend.op == .ExtendU
+        {
+            // An integer of 32 bits that comes from fewer ones has the same number with a sign or not, unless it is negative.
+            if extend.type != .I32 or
+               (extend.op == .ExtendS and not isSigned) or
+               .homes[extend.a] == NoValue or
+               .writes[extend.a] != 1
+            {
+                return {}
+            }
+
+            from     = extend.a
+            isSigned = extend.op == .ExtendS
+        }
+
+        let load = .instOf(function, from)
+        let fits = load.type == .I8 or load.type == .I16 or (load.type == .I32 and isSigned)
+        return load.op == .Load and fits ? NarrowLoad{.homes[from], isSigned} : {}
     }
 }
 
@@ -1161,6 +1274,9 @@ private impl LanePacker
             case .Row:
                 let load = .instOf(function, node.lanes[0])
                 node.result = .emit(function, IrInst{op: .Load, type: .V128, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
+
+            case .Apart where node.isNarrow:
+                node.result = .widen(function, node.lanes, position)
 
             case .Apart:
                 node.result = .gather(function, node.lanes, position)
@@ -1342,6 +1458,41 @@ private impl LanePacker
 
         // The low half again, for what reads it.
         return isTwice and .width == Lanes ? .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: result, imm: result, detail: packedDetail(.UnpackLow, .I64, false), position: position}) : result
+    }
+
+    // Returns the vector of floats that the integers of a narrow row become.
+    mtd widen(function: *IrFunction, lanes: [Lanes] u32, position: u32)->u32
+    {
+        let isTwice = .isTwice(lanes)
+        let first   = .narrowOf(function, lanes[0])
+        let load    = deref .instOf(function, function.code[.first + first.load].dst)
+        let size    = sizeOf(load.type)
+        let bytes   = size * (isTwice ? 2 : Lanes)
+        var result: u32
+        if bytes == 16
+        {
+            result = .emit(function, IrInst{op: .Load, type: .V128, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
+        }
+        else
+        {
+            let type: IrType = bytes == 8 ? .I64 : bytes == 4 ? .I32 : .I16
+            let whole        = .emit(function, IrInst{op: .Load, type: type, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
+            result = .change(function, whole, packedDetail(.Splat, type, false), position)
+        }
+
+        if size < 4
+        {
+            result = .change(function, result, packedDetail(first.isSigned ? .WidenS : .WidenU, .I32, false, cast(u8, 4 / size)), position)
+        }
+
+        result = .change(function, result, packedDetail(.IntToFloat, .I32, false), position)
+        return isTwice and .width == Lanes ? .change(function, result, packedDetail(.UnpackLow, .I64, false), position) : result
+    }
+
+    // Returns the vector that an operation makes of `value` alone.
+    mtd change(function: *IrFunction, value, detail, position: u32)->u32
+    {
+        return .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: value, b: value, imm: value, detail: detail, position: position})
     }
 
     // Adds an instruction that computes a new value.
@@ -1564,7 +1715,9 @@ private impl LanePacker
 
         let gain = .measureTurns(function)
         let last = .placeOfVectors()
-        return gain >= MinGain and .findLate(function, places, 0, last) and .areReady(function, last) ? gain : Never
+        return gain >= MinGain and
+               .findLate(function, places, 0, last) and
+               .areReady(function, places, last) ? gain : Never
     }
 
     // Tells whether each value is a variable that the turns give to each other.

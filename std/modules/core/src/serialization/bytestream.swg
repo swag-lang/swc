@@ -65,8 +65,9 @@ public impl ByteStream
     // Returns whether [[Core.ByteStream.advance]], [[Core.ByteStream.readU8]], or [[Core.ByteStream.setPosition]] reached the end of the buffer.
     mtd const isEof()->bool => .eof
 
-    // Writes `val` as the host lays it out and advances past it.
+    // Writes `val`, a number or a struct of numbers, as the host lays it out and advances past it.
     mtd writeNative!{T}(val: T)
+        where Slice.isRecordValue(T)
         where ends .writeBuffer.buffer
     {
         Swag.assert(.writeBuffer != null)
@@ -77,13 +78,9 @@ public impl ByteStream
             wb.grow(.seek + #sizeof(T))
         }
 
-        #[Swag.Trusted("'grow' just made room for the value at this position")]
-        {
-            Memory.copy(wb.storage() + .seek, ref val, #sizeof(T))
-        }
-
         .seek    += #sizeof(T)
         wb.count = Math.max(wb.count, .seek)
+        Slice.storeAt(wb.toSlice(), .seek - #sizeof(T), val)
     }
 
     private mtd writeSegment(bytes: [..] const u8, sized: bool)
@@ -134,30 +131,28 @@ public impl ByteStream
     mtd writeBytes(slice: [..] const u8)
         where ends .writeBuffer.buffer => .writeSegment(slice, sized: false)
 
-    // Reads a plain-data value of type `T` laid out as the host stores it, and advances past it.
+    // Reads a value of type `T` laid out as the host stores it, and advances past it.
     //
-    // Fails with [[Core.Errors.BadParameterError]] for types that need ownership or relocation
-    // hooks. Such values cannot be reconstructed by copying their bytes.
+    // Fails with [[Core.Errors.BadParameterError]] for any other type than a number or a struct of numbers: chosen
+    // bytes would make an address, or a value that the type does not have.
     mtd readNative!{T}()->T fail
     {
-        #static if not Reflection.isPod(T)
+        #static if not Slice.isRecordValue(T)
         {
-            fail BadParameterError{"byte stream native reads require a POD type"}
+            fail BadParameterError{"byte stream native reads require a number or a struct of numbers"}
         }
-
-        if #sizeof(T) > .length() - .seek
+        else
         {
-            fail OverflowError{"byte stream overflow"}
-        }
+            let bytes = .bytes()
+            if .seek > bytes.count or #sizeof(T) > bytes.count - .seek
+            {
+                fail OverflowError{"byte stream overflow"}
+            }
 
-        var val: T
-        #[Swag.Trusted("The test above proves that the bytes of the value are left, and a plain type has nothing to build")]
-        {
-            Memory.copy(ref val, .data() + .seek, #sizeof(T))
+            let val = Slice.loadAt!{T}(bytes, .seek)
+            .seek += #sizeof(T)
+            return val
         }
-
-        .seek += #sizeof(T)
-        return val
     }
 
     // Fills `dest` with the next bytes and advances past them.

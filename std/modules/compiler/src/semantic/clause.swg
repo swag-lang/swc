@@ -14,6 +14,7 @@ enum ClauseKind: u8
     Result     // `result from <places>`: what the result shows, or `result keeps <place>`: what a new object shows
     Keeps      // `<place> keeps <parameter>`
     Ends       // `ends <place>`, `ends any <type>.<field>`
+    Apart      // `<place> apart from <parameters>`: the end of the place reaches nothing that these show
     Drops      // `drops <type>`: a value of this type can end
     Lends      // `lends <place> to <group>`, or `lends <place>` until the end of the call
     Holds      // `holds <lock>`: the caller has it
@@ -64,7 +65,7 @@ struct Clause
 {
     kind:       ClauseKind      // What it says
     node:       NodeId          // Its declaration
-    subject:    ClausePlace     // What keeps or is lent
+    subject:    ClausePlace     // What keeps, is lent or is apart
     firstPlace: u32             // First of its places in [[Compiler.Semantic.Program.clausePlaces]]
     placeCount: u32             // Number of these
     name:       NameId          // The level or the executor, whose declaration is not looked for
@@ -238,7 +239,7 @@ func readClauses(body: *Body, index: u32)
                 places.add(place)
             }
 
-            if isRefused
+            if isRefused or clause.kind == .Apart and not areOthers(body, nodes, ref clause.subject, places.toSlice())
             {
                 continue
             }
@@ -265,12 +266,65 @@ func readClauses(body: *Body, index: u32)
         clauses.add(clause)
     }
 
+    for ref clause in clauses where clause.kind == .Apart and not endsPlace(program, clauses.toSlice(), ref clause.subject)
+    {
+        body.report(.SemaErrClauseApart, tree.child(clause.node, Slot.ClauseDecl.Subject), {"sym", placeText(body, index, ref clause.subject).toString()})
+    }
+
     // Reading a place can resolve another signature, which adds its own clauses first.
     let resolved = program.function(index)
     resolved.firstClause = cast(u32, program.clauses.count)
     resolved.clauseCount = cast(u32, clauses.count)
     resolved.never       = never
     program.clauses.add(clauses.toSlice())
+}
+
+// Returns whether each place after `apart from` is a parameter, and not the one that has what ends. Reports the first other one.
+private func areOthers(body: *Body, nodes: [..] const NodeId, subject: *const ClausePlace, places: [..] const ClausePlace)->bool
+{
+    for ref place, i in places where place.root != .Param or place.fieldCount != 0 or subject.root == .Param and subject.index == place.index
+    {
+        body.report(.SemaErrClauseApart, nodes[i])
+        return false
+    }
+
+    return true
+}
+
+// Returns whether a clause `ends` names a place, or something that has it inside.
+private func endsPlace(program: *const Program, clauses: [..] const Clause, place: *const ClausePlace)->bool
+{
+    let fields = rangeOf(ref program.clauseFields, place.firstField, place.fieldCount)
+    for ref clause in clauses where clause.kind == .Ends
+    {
+        for ref ended in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+        {
+            if ended.root == place.root and
+               ended.index == place.index and
+               ended.fieldCount <= place.fieldCount and
+               Slice.equals(rangeOf(ref program.clauseFields, ended.firstField, ended.fieldCount), fields[until ended.fieldCount])
+            {
+                return true
+            }
+        }
+    }
+
+    return false
+}
+
+// Returns a place of a function as its source names it.
+private func placeText(body: *Body, index: u32, place: *const ClausePlace)->String
+{
+    let program = body.program
+    let info    = program.function(index)
+    var result  = String.from(program.names.get(place.root == .Global ? program.symbols[place.index].name : program.params[info.firstParam + place.index].name))
+    for name in rangeOf(ref program.clauseFields, place.firstField, place.fieldCount)
+    {
+        result += "."
+        result += program.names.get(name)
+    }
+
+    return result
 }
 
 // Reads a group, which has a name, clauses `ends any` and an empty body.
@@ -429,6 +483,7 @@ private func kindOfWord(word: string)->ClauseKind
     case "result": return .Result
     case "keeps":  return .Keeps
     case "ends":   return .Ends
+    case "apart":  return .Apart
     case "drops":  return .Drops
     case "lends":  return .Lends
     case "holds":  return .Holds

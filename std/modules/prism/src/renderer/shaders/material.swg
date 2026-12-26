@@ -13,7 +13,7 @@ struct MaterialConstants
     specularColor:       F32x4
     clearcoat:           F32x4          // Factor, roughness, normal scale.
     sheen:               F32x4          // Color, roughness.
-    volume:              F32x4          // Thickness, attenuation distance (zero for none), dispersion.
+    volume:              F32x4          // Thickness, attenuation distance (zero for none), dispersion, refraction plane flag.
     attenuationColor:    F32x4          // Color of white light after the attenuation distance, then the table of the decals.
     iridescence:         F32x4          // Factor, film index of refraction, thickness range in nanometers.
     anisotropy:          F32x4          // Strength, cosine and sine of the rotation.

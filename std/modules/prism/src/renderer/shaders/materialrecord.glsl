@@ -9,7 +9,7 @@ struct MaterialRecord
     vec4  specularColor;          // Specular color at normal incidence.
     vec4  clearcoat;              // Clearcoat factor, roughness, normal scale.
     vec4  sheen;                  // Sheen color, sheen roughness.
-    vec4  volume;                 // Thickness, attenuation distance (zero for none), dispersion.
+    vec4  volume;                 // Thickness, attenuation distance (zero for none), dispersion, refraction plane flag.
     vec4  attenuationColor;       // Color white light takes after the attenuation distance.
     vec4  iridescence;            // Factor, film index of refraction, thickness range in nanometers.
     vec4  anisotropy;             // Strength and rotation, then the fiber cuticle angle plus one, or zero.

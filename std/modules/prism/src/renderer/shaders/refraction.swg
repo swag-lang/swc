@@ -138,7 +138,7 @@ impl FrameConstants
             for i in 3
             {
                 let ior = layers.ior + (cast(f32, i) - 1) * spread
-                let ray = draw.refractedPath(normal, surface.view, layers.thickness, ior)
+                let ray = draw.refractedPath(normal, surface.view, layers.thickness, ior, surface.place, layers.refractionPlane)
                 lengths[i] = Swag.sqrt(Swag.vecDot(ray, ray))
                 light[i]   = .sceneThrough(surface, ray, ior, at)[i]
             }
@@ -152,7 +152,7 @@ impl FrameConstants
             return traced.xyz * tint
         }
 
-        let ray   = draw.refractedPath(normal, surface.view, layers.thickness, layers.ior)
+        let ray   = draw.refractedPath(normal, surface.view, layers.thickness, layers.ior, surface.place, layers.refractionPlane)
         var light = .sceneThrough(surface, ray, layers.ior, at)
         if key.has(SurfaceKey.Volume)
         {

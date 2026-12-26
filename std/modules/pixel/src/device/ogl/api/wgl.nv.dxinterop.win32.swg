@@ -31,6 +31,7 @@ struct WglDxInterop
 }
 
 // Resolves the resource-sharing functions, or fails when the current driver lacks them.
+#[Swag.Trusted("The driver gives the address of each function under its name, whose type is the one of its specification")]
 func wglDxInterop()->WglDxInterop fail
 {
     let openDevice       = cast(maybe WglDxOpenDeviceProc, getExtensionAddress("wglDXOpenDeviceNV".buffer))

@@ -1,0 +1,1 @@
+Confirmed on Intel 4f9b78da2e with ONLY SharedEmission on both calls. Blue 105 signed mean +1.0862 -> +0.2472, MAE 1.4067 -> 0.8667. GLSL repeat mean +0.0006 MAE 0.2877. 419c5c4284 both finalgather twins pass here. Running three motion pairs.

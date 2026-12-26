@@ -126,6 +126,20 @@ void visibilityBucketEntry(VisibilityDraw draw, uint index, uint culled, out uin
     }
 }
 
+// Returns `transform * v`, as the vertex stage of the forward passes rounds it (strictTransform in prelude.glsl).
+vec4 visibilityTransform(mat4 transform, vec4 v)
+{
+#ifdef PRISM_BESIDE_SWAG
+    precise vec4 last   = transform[3] * v.w;
+    precise vec4 first  = fma(transform[2], vec4(v.z), last);
+    precise vec4 second = fma(transform[1], vec4(v.y), first);
+    precise vec4 result = fma(transform[0], vec4(v.x), second);
+#else
+    precise vec4 result = transform * v;
+#endif
+    return result;
+}
+
 // Returns the local position of corner `corner` past the first index `firstIndex` of draw `draw`:
 // of its vertex stream, or for a bucket of clusters of the packed page whose corner address
 // `firstIndex` is (clusterpage.glsl).

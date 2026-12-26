@@ -61,13 +61,6 @@ struct ViewComposition
     }
 }
 
-// Push constants of the composition of one view.
-internal struct CompositionConstants
-{
-    region: Vector4         // Destination rectangle in clip space: corner, then size.
-    source: ColorSource     // Table entries of the view output.
-}
-
 internal struct ComposeViewsPass
 {
     display:    GraphResource
@@ -92,9 +85,9 @@ internal impl IRenderPass for ComposeViewsPass
             for view, index in .views
             {
                 let region = view.region
-                let bounds = Vector4{cast(f32, region.x) * xScale - 1, cast(f32, region.y) * yScale - 1,
-                                     cast(f32, region.width) * xScale, cast(f32, region.height) * yScale}
-                commands.setPushConstants(CompositionConstants{bounds, {.entries[index], .sampler}})
+                let bounds: Shading.F32x4 = [cast(f32, region.x) * xScale - 1, cast(f32, region.y) * yScale - 1,
+                                             cast(f32, region.width) * xScale, cast(f32, region.height) * yScale]
+                commands.setPushConstants(Shading.ComposePush{region: bounds, source: .entries[index], sampler: .sampler})
                 commands.draw(6)
             }
         }

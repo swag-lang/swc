@@ -1,0 +1,625 @@
+#global internal
+#global namespace Shading
+
+// Lights the cells of the volumetric fog: see `fog.swg`.
+
+struct FogLightPush
+{
+    view:        u32
+    depth:       u32
+    destination: u32       // Cells, or the marks of the frame for `markCells`.
+    history:     u32       // Cells of the frame before, or the image of the extinction that `markCells` writes.
+    size:        u32       // Columns across, then down from bit 16.
+    probes:      u32       // Constants of the probe volume, zero for none.
+    slices:      u32       // Slices, then fog volumes from bit 16.
+    volumes:     u32       // Descriptor of these volumes, or the texture of the extinction once `markCells` found it.
+    medium:      F32x4     // Density, base height, falloff with the height, anisotropy.
+    toward:      F32x3     // Unit direction to a light that the light data does not have.
+    far:         f32
+    illuminance: F32x3     // What this light scatters, zero for none.
+    noise:       f32
+    irradiance:  u32     // Texture of the irradiance of the sky, and the share of it that the medium scatters.
+    skyShare:    f32
+    albedo:      f32
+    blend:       f32     // Least share of the frame over its history.
+    lights:      u32     // Descriptors of the light data and of the shadow atlas.
+    atlas:       u32
+    flags:       u32       // `FogLightData` and the ones after it, then the local lights that a cell can have, from bit 8.
+    reach:       u32       // Depths of the columns.
+    wind:        F32x3     // Offset of the noise in the world.
+    probeShare:  f32       // Share of the light of the probes that the medium scatters.
+}
+
+#assert(#sizeof(FogLightPush) == 128)
+
+const FogLightData      = 1_u32      // The light data has the lights of the scene.
+const FogLightShadows   = 2_u32      // The atlas has their shadows.
+const FogLocalShadows   = 4_u32      // Local lights read theirs too.
+const FogHistory        = 8_u32      // The cells of the frame before are valid.
+const FogVirtualShadows = 16_u32     // Directional lights read their pages of the virtual shadow maps.
+const FogPagesMarked    = 32_u32     // `markCells` ran.
+
+// A fog volume: the columns that take a point to its space.
+struct FogShape
+{
+    axisX, axisY, axisZ: F32x4
+    density: f32
+    edge:    f32     // Share of the way to its center where it fades in.
+    kind:    f32     // Zero for a box, one for a sphere.
+    unused:  f32
+}
+
+private func hash(p: F32x3)->f32
+{
+    let q = p + Swag.vecDot(p, p.yzx + 33.33)
+    return fraction((q.x + q.y) * q.z)
+}
+
+private func valueNoise(p: F32x3)->f32
+{
+    // The corners of a cell of the noise only have two places on each axis.
+    let cell = Swag.floor(p)
+    let low  = fraction(cell * 0.1031)
+    let high = fraction((cell + 1) * 0.1031)
+    let part = p - cell
+    let f    = part * part * (3 - 2 * part)
+    let a    = mix(hash(low), hash([high.x, low.y, low.z]), f.x)
+    let b    = mix(hash([low.x, high.y, low.z]), hash([high.x, high.y, low.z]), f.x)
+    let c    = mix(hash([low.x, low.y, high.z]), hash([high.x, low.y, high.z]), f.x)
+    let d    = mix(hash([low.x, high.y, high.z]), hash(high), f.x)
+    return mix(mix(a, b, f.y), mix(c, d, f.y), f.z)
+}
+
+// What a cell is lit at: a point in it.
+struct FogPoint
+{
+    place:  F32x3
+    ray:    F32x3     // Unit direction from the camera.
+    across: F32x2     // Of the view, from -1 to 1.
+    depth:  f32
+}
+
+// The segment between a point and a light, in the image.
+struct FogSight
+{
+    start, step: F32x4
+    along:       f32
+}
+
+impl FogLightPush
+{
+    mtd const gridSize()->U32x2         => [.size & 0xFFFF, .size >> 16]
+    mtd const sliceCount()->u32         => .slices & 0xFFFF
+    mtd const has(flag: u32)->bool      => (.flags & flag) != 0
+    mtd const phase(cosine: f32)->f32   => fogPhase(cosine, clamp(.medium.w, -0.95_f32, 0.95_f32))
+    mtd const texels()->[*] const U32x4 => bufferAt!{U32x4}(.lights)
+
+    // Returns the point of the ray at the place `across` of the grid, at `depth`.
+    mtd const pointAt(view: *const ScreenView, across: F32x2, depth: f32)->FogPoint
+    {
+        let uv  = across / cast(F32x2, .gridSize())
+        let ray = FogRay.through(view, uv)
+        return {ray.origin + ray.toward * depth, ray.toward / ray.stretch, uv * 2 - 1, depth}
+    }
+
+    // Returns the extinction that the fog volumes add at `place`.
+    private mtd const volumeExtinction(place: F32x3)->f32
+    {
+        let point  = withAlpha(place, 1)
+        let shapes = bufferAt!{FogShape}(.volumes)
+        var result = 0.0_f32
+        for i in .slices >> 16
+        {
+            let shape    = shapes[i]
+            let at       = Swag.abs(cast(F32x3, [Swag.vecDot(point, shape.axisX), Swag.vecDot(point, shape.axisY), Swag.vecDot(point, shape.axisZ)]))
+            let distance = shape.kind < 0.5 ? Swag.max(at.x, Swag.max(at.y, at.z)) : Swag.sqrt(Swag.vecDot(at, at))
+            if distance < 1
+            {
+                result += shape.density * clamp((1 - distance) / Swag.max(shape.edge, 1e-3), 0.0_f32, 1.0_f32)
+            }
+        }
+
+        return result
+    }
+
+    // Returns the extinction of the medium at `place`: its profile with the height and the fog volumes, that two octaves of noise shape. The
+    // wind carries the finer one faster.
+    mtd const extinctionAt(place: F32x3)->f32
+    {
+        let profile = .medium.z > 0 ? .medium.x * Swag.exp(-Swag.max(place.y - .medium.y, 0) * .medium.z) : .medium.x
+        let density = profile + .volumeExtinction(place)
+        if .noise <= 0
+        {
+            return density
+        }
+
+        let coarse = valueNoise((place - .wind) * 0.19)
+        let detail = valueNoise((place - .wind * 1.7) * 0.71 + 19.17)
+        return density * mix(1.0_f32, mix(0.35_f32, 1.65_f32, coarse * 0.7 + detail * 0.3), .noise)
+    }
+
+    // Returns the light of a source that a point scatters along `ray`, by unit of extinction, after its way of `distance` through the medium.
+    //
+    // The share that the medium takes from the beam scatters once more, in every direction: dense fog stays bright.
+    private mtd const scattered(illuminance: F32x3, place, toward, ray: F32x3, distance: f32)->F32x3
+    {
+        let passing = Swag.exp(-heightOpticalDepth(.medium.xyz, place.y, toward.y, distance))
+        return illuminance * (passing * .phase(Swag.vecDot(ray, toward)) + (1 - passing) * .albedo * (0.25 / Pi))
+    }
+
+    // Reports whether the light toward `toward` reaches a point, from the depth of the image at four places on the way, as far as half the
+    // depth of the point.
+    //
+    // A surface has a thickness of a fifth of its depth: it does not shadow the medium far behind it.
+    private mtd const isSeen(view: *const ScreenView, point: *const FogPoint, toward: F32x3, jitter: f32)->bool
+    {
+        let start = transform(view.viewProjection, withAlpha(point.place, 1))
+        let step  = transform(view.viewProjection, withAlpha(toward, 0))
+        let along = -Swag.vecDot(cast(F32x3, [view.view[0].z, view.view[1].z, view.view[2].z]), toward)
+        for i in 4
+        {
+            let t        = (cast(f32, i) + jitter) * 0.25
+            let way      = point.depth * 0.5 * t * t
+            let clip     = start + step * way
+            let uv       = clip.xy / clip.w * 0.5 + 0.5
+            let distance = point.depth + along * way
+            if distance <= 0 or Swag.vecAny(uv < 0) or Swag.vecAny(uv > 1)
+            {
+                continue
+            }
+
+            let stored = sampleTexture(.depth, view.samplers.x, uv).x
+            if stored < 1
+            {
+                let blocker = view.linearDepth(stored)
+                let behind  = distance - blocker
+                if behind > Swag.max(distance * 0.025, 1e-3) and behind < blocker * 0.2
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
+    // Returns the share of the light that reaches `place` in a view of the atlas, or -1 when this view does not cover it.
+    private mtd const viewLight(index: u32, sampler: u32, place: F32x3)->f32
+    {
+        let shadow = cast(*const ShadowView, ref .texels()[bufferAt!{LightDataHeader}(.lights)[0].sections.y + index * 8])
+        let clip   = transform(shadow.toView, withAlpha(place, 1))
+        if clip.w <= 0 or clip.z < 0 or clip.z > clip.w
+        {
+            return -1
+        }
+
+        let at   = clip.xyz / clip.w
+        let rect = shadow.rect
+        if Swag.vecAny(at.xy < rect.xy) or Swag.vecAny(at.xy > rect.zw)
+        {
+            return -1
+        }
+
+        let atlas = textureAt(.atlas)
+        let f     = fraction(at.xy * cast(F32x2, Swag.Gpu.extent(atlas, 0)) - 0.5)
+        return litWeight(splat4(at.z - 1e-4), Swag.Gpu.gather(atlas, samplerAt(sampler), at.xy), tapWeights(f))
+    }
+
+    // Returns the share of a directional light that reaches a point, from the finest of its cascades that covers it.
+    private mtd const cascadeLight(light: *const LightRecord, index, sampler: u32, point: *const FogPoint)->f32
+    {
+        let count  = light.shadows.x
+        let splits = bufferAt!{LightDataHeader}(.lights)[0].splits[index]
+        if point.depth <= splits[count - 1]
+        {
+            for cascade in count
+            {
+                let lit = .viewLight(light.shadow + cascade, sampler, point.place)
+                if lit >= 0
+                {
+                    return lit
+                }
+            }
+        }
+
+        return 1
+    }
+
+    // Returns the level of the pages whose texels have the size of a cell at `depth`.
+    private mtd const pageLevel(view: *const ScreenView, pages: ShadowPages, depth: f32)->f32
+    {
+        return pages.shadow().levelOf(view.spread(depth) * 2 / (Swag.abs(view.projection.y) * cast(f32, .gridSize().y)))
+    }
+
+    // Marks the pages of the directional lights that a point reads.
+    mtd const markPages(view: *const ScreenView, point: *const FogPoint)
+    {
+        let header = bufferAt!{LightDataHeader}(.lights)
+        for light in header[0].clusterCounts.w
+        {
+            let record = header[0].directional[light].w
+            if record != 0
+            {
+                let pages = ShadowPages{.lights, record}
+                PageMarks.ofLight(.destination, light).markPoint(pages, point.place, .pageLevel(view, pages, point.depth))
+            }
+        }
+    }
+
+    // Finds the share of a directional light that reaches a point through its pages, that it marks when nothing did. Returns false when no
+    // drawn page has it.
+    private mtd const pageLight(view: *const ScreenView, light: u32, point: *const FogPoint, lit: *f32)->bool
+    {
+        let record = bufferAt!{LightDataHeader}(.lights)[0].directional[light].w
+        if record == 0
+        {
+            return false
+        }
+
+        let pages = ShadowPages{.lights, record}
+        let level = .pageLevel(view, pages, point.depth)
+        let marks = pages.shadow().marks
+        if marks != 0 and not .has(FogPagesMarked)
+        {
+            PageMarks.ofLight(marks, light).markPoint(pages, point.place, level)
+        }
+
+        return pages.pointVisibility(point.place, level, view.samplers.x, lit)
+    }
+
+    // Returns the share of a local light that reaches the point `away` from it: in the view of a spot, or in the one of the face of a cube on
+    // the longest axis. A light that shines on one side has no view behind it, where nothing gets its light.
+    private mtd const localLight(light: *const LightRecord, sampler: u32, away: F32x3)->f32
+    {
+        var index = light.shadow
+        if light.shape() != .Spot
+        {
+            let size  = Swag.abs(away)
+            let axis  = size.x >= size.y and size.x >= size.z ? 0_u32 : size.y >= size.z ? 1_u32 : 2_u32
+            let along = axis == 0 ? away.x : axis == 1 ? away.y : away.z
+            let bit   = 1_u32 << (axis * 2 + (along > 0 ? 0 : 1))
+            let faces = light.shadows.y
+            if (faces & bit) == 0
+            {
+                return 1
+            }
+
+            index += Swag.countOnes(faces & (bit - 1))
+        }
+
+        let lit = .viewLight(index, sampler, light.position.xyz + away)
+        return lit < 0 ? 1.0_f32 : lit
+    }
+
+    // Returns the light of the light data that a point scatters toward the camera, by unit of extinction.
+    mtd const sceneLight(view: *const ScreenView, point: *const FogPoint, jitter: f32)->F32x3
+    {
+        let texels  = .texels()
+        let header  = bufferAt!{LightDataHeader}(.lights)
+        let counts  = header[0].clusterCounts
+        let places  = header[0].sections
+        let sampler = view.samplers.x
+        var result  = splat3(0)
+        for i in counts.w
+        {
+            let light   = cast(*const LightRecord, ref texels[places.x + header[0].directional[i].x * 6])
+            let toward  = -light.direction
+            var visible = 0.0_f32
+            if not .has(FogVirtualShadows) or not .pageLight(view, i, point, ref visible)
+            {
+                if .has(FogLightShadows) and light.shadow != NoShadowView
+                {
+                    visible = .cascadeLight(light, i, sampler, point)
+                }
+                else
+                {
+                    visible = .isSeen(view, point, toward, jitter) ? 1 : 0
+                }
+            }
+
+            // The sun crosses the medium as far as the volume goes.
+            if visible > 0
+            {
+                result += .scattered(light.scatteredIntensity() * visible, point.place, toward, point.ray, .far)
+            }
+        }
+
+        let budget = .flags >> 8
+        if budget == 0
+        {
+            return result
+        }
+
+        // The cluster of the point.
+        let scale = header[0].clusterScale
+        let ndc   = point.across * Swag.vecSelect(view.projection.xy < 0, splat2(-1), splat2(1))
+        let tile  = cast(U32x2, clamp(Swag.floor((ndc * 0.5 + 0.5) * cast(F32x2, counts.xy)), splat2(0), cast(F32x2, counts.xy) - 1))
+        let slice = cast(u32, clamp(Swag.floor(Swag.log(Swag.max(point.depth, 1e-6)) * scale.z + scale.w), 0.0_f32, cast(f32, counts.z) - 1))
+        let index = tile.x + tile.y * counts.x + slice * counts.x * counts.y
+        let texel = texels[places.z + index / 2]
+        let range = (index & 1) == 0 ? texel.xy : texel.zw
+        for i in Swag.min(range.y, budget)
+        {
+            let place    = bufferAt!{u32}(.lights)[places.w * 4 + range.x + i]
+            let light    = cast(*const LightRecord, ref texels[places.x + place * 6])
+            let toLight  = light.position.xyz - point.place
+            let distance = Swag.sqrt(Swag.vecDot(toLight, toLight))
+            let toward   = toLight / Swag.max(distance, 1e-6)
+            var arriving = light.fogIlluminance(toward, distance)
+            if arriving.x + arriving.y + arriving.z <= 0
+            {
+                continue
+            }
+
+            if .has(FogLightShadows) and .has(FogLocalShadows) and light.shadow != NoShadowView
+            {
+                arriving *= .localLight(light, sampler, -toLight)
+            }
+
+            result += .scattered(arriving, point.place, toward, point.ray, distance)
+        }
+
+        return result
+    }
+
+    // Returns the light of the probes that a point scatters, by unit of extinction, then how much they cover it.
+    //
+    // It is the mean of the two hemispheres above and below, so that walls and roofs shade the medium that they enclose.
+    mtd const probeLight(place: F32x3)->F32x4
+    {
+        let field = ProbeField{volume: .probes, data: bufferAt!{ProbeConstants}(.probes)[0].atlases.w}
+        let light = field.gather({position: place, normal: [0, 1, 0], diffuse: [0, 1, 0], specular: [0, -1, 0], hasDiffuse: true, hasSpecular: true})
+        return withAlpha((light.irradiance + light.specular + light.sky.xyz) * (0.5 / Pi * .probeShare), light.coverage)
+    }
+
+    // Returns the light of the surroundings that a point scatters: the one of the probes, then the mean radiance of the sky, which is the
+    // first coefficient of its irradiance.
+    mtd const ambientLight(probes: F32x4)->F32x3
+    {
+        let sky = .skyShare > 0 ? fetchTexel(.irradiance, [0, 0]).xyz * (0.282095 * .skyShare) : splat3(0)
+        return mix(sky, probes.xyz, probes.w)
+    }
+
+    // Returns what the frame before had at the place of a cell, then its weight, zero when it saw nothing there.
+    mtd const previousCell(view: *const ScreenView, place: F32x3, old: *F32x4)->f32
+    {
+        let clip   = view.previousClip(place)
+        let bounds = cast #bit (F32x2, view.samplers.zw)
+        let depth  = view.previousClipDepth(clip)
+        if depth < bounds.x or depth >= bounds.y or Swag.vecAny(Swag.abs(clip.xy) > clip.w)
+        {
+            return 0
+        }
+
+        let image  = Swag.Gpu.texture3D(TableSet, TextureTable, .history)
+        let last   = Swag.Gpu.extent(image, 0) - 1
+        let across = clip.xy / clip.w * 0.5 + 0.5
+        let along  = Swag.log(Swag.max(depth, bounds.x) / bounds.x) / Swag.log(bounds.y / bounds.x)
+        let at     = cast(F32x3, [across.x, across.y, along]) * cast(F32x3, last + 1) - 0.5
+        let base   = Swag.floor(at)
+        let part   = at - base
+        let first  = cast(S32x3, base)
+        let low    = clamp(first, cast(S32x3, [0, 0, 0]), last)
+        let high   = clamp(first + 1, cast(S32x3, [0, 0, 0]), last)
+
+        // A sampler would mix the negative cells, which nothing lit, with the other ones.
+        var sum   = splat4(0)
+        var total = 0.0_f32
+        for i in 8_s32
+        {
+            let isRight = (i & 1) != 0
+            let isUpper = (i & 2) != 0
+            let isFar   = (i & 4) != 0
+            let value   = Swag.Gpu.fetch(image, [isRight ? high.x : low.x, isUpper ? high.y : low.y, isFar ? high.z : low.z])
+            let share   = (isRight ? part.x : 1 - part.x) * (isUpper ? part.y : 1 - part.y) * (isFar ? part.z : 1 - part.z)
+            let weight  = value.w >= 0 ? share : 0.0_f32
+            sum   += value * weight
+            total += weight
+        }
+
+        deref old = sum
+        return total
+    }
+}
+
+impl LightRecord
+{
+    // Returns the intensity that the fog scatters: the light can have a gain for it, in the high half of the word of its kind.
+    mtd const scatteredIntensity()->F32x3 => .intensity * (1 + cast #bit (f32, .kind & 0xFFFF0000))
+
+    // Returns the illuminance of a local light at `distance` from its center, toward which `toward` goes.
+    //
+    // A panel lights as a disk of its area seen from the front, whose solid angle has a limit even in its own cell. Another light has a least
+    // distance.
+    mtd const fogIlluminance(toward: F32x3, distance: f32)->F32x3
+    {
+        var window = .window(distance)
+        let least  = Swag.max(Swag.max(.axisX.w, .axisY.w), .position.w * 0.01)
+        var square = Swag.max(distance * distance, Swag.max(least * least, 1e-6))
+        let facing = -Swag.vecDot(.direction, toward)
+        if .shape() == .Spot
+        {
+            let cone = clamp(facing * .cone.x + .cone.y, 0.0_f32, 1.0_f32)
+            window *= cone * cone
+        }
+        else if .isFlat()
+        {
+            let area = .shape() == .Rect ? 4 * .axisX.w * .axisY.w : Pi * .axisX.w * .axisX.w
+            square = Swag.max(distance * distance + area / Pi, 1e-6)
+            window *= area * (.isTwoSided() ? Swag.abs(facing) : Swag.max(facing, 0))
+        }
+
+        return .scatteredIntensity() * (window / square)
+    }
+}
+
+// Light of the probes for each block of two by two cells of a group, and depths of its columns with a border of one, in rows of ten.
+private groupshared var BlockLight:  [16] F32x4
+private groupshared var BlockDepths: [100] f32
+
+// Returns how deep the cells of the columns from `first` to `last` of a group are seen.
+private func groupReach(first, last: U32x2)->f32
+{
+    var reach = 0.0_f32
+    for y in first.y until last.y + 3
+    {
+        for x in first.x until last.x + 3
+        {
+            reach = Swag.max(reach, BlockDepths[y * 10 + x])
+        }
+    }
+
+    return reach
+}
+
+// Lights the cells of a slice at a point that moves in each of them from frame to frame, and blends them with their history.
+//
+// `IsDilated` tells that the depths of the columns include those of their neighbors. With `OnlyMarks`, the entry only marks the pages of the
+// virtual shadow maps that the cells will read, before the frame gives them their room, and keeps the extinction for the entry that lights
+// them.
+#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
+{
+    let cell   = Swag.Gpu.globalInvocationId()
+    let local  = Swag.Gpu.localInvocationId().xy
+    let lane   = Swag.Gpu.localInvocationIndex()
+    let view   = screenView(push.view)
+    let size   = push.gridSize()
+    let count  = push.sliceCount()
+    let slices = FogSlices.of(ref view, count, push.far)
+    let frame  = cast(u32, view.camera.w)
+    let slice  = cast(f32, cell.z)
+    let start  = slices.depthOf(slice)
+    let origin = Swag.Gpu.workgroupId().xy * 8
+
+    // The sequence R2 across the column, and in depth a noise that differs from a cell to the next.
+    let across = fraction(cast(F32x2, [0.7548777, 0.5698403]) * cast(f32, frame % 1024) + 0.5)
+    let shift  = slice * cast(F32x2, [7.13, 3.71])
+    let along  = interleavedGradientNoise(cast(F32x2, cell.xy) + shift, frame)
+    #static if not IsDilated
+    {
+        let last = cast(S32x2, size) - 1
+        var i    = lane
+        while i < 100
+        {
+            let at = cast(S32x2, origin) - 1 + cast(S32x2, cast(U32x2, [i % 10, i / 10]))
+            BlockDepths[i] = fetchTexel(push.reach, clamp(at, cast(S32x2, [0, 0]), last)).x
+            i += 64
+        }
+
+        Swag.Gpu.workgroupBarrier()
+    }
+
+    // The light of the probes changes little from a cell to the next: the first invocations find it together, once for each block. The point
+    // moves in the block, and the history averages it.
+    let hasProbes = not OnlyMarks and push.probes != 0 and push.probeShare > 0
+    #static if not OnlyMarks
+    {
+        if hasProbes
+        {
+            if lane < 16
+            {
+                let corner = cast(U32x2, [lane & 3, lane >> 2]) * 2
+                let first  = origin + corner
+                var light  = splat4(0)
+                if Swag.vecAll(first < size) and cell.z < count
+                {
+                    var reach: f32
+                    #static if IsDilated
+                    {
+                        let low  = cast(S32x2, first)
+                        let high = cast(S32x2, Swag.min(first + 1, size - 1))
+                        reach = Swag.max(Swag.max(fetchTexel(push.reach, low).x, fetchTexel(push.reach, [high.x, low.y]).x),
+                                         Swag.max(fetchTexel(push.reach, [low.x, high.y]).x, fetchTexel(push.reach, high).x))
+                    }
+                    else
+                    {
+                        reach = groupReach(corner, corner + 1)
+                    }
+
+                    if start <= reach
+                    {
+                        let jitter = interleavedGradientNoise(cast(F32x2, first) + shift, frame)
+                        light = push.probeLight(push.pointAt(ref view, cast(F32x2, first) + across * 2, slices.depthOf(slice + jitter)).place)
+                    }
+                }
+
+                BlockLight[lane] = light
+            }
+
+            Swag.Gpu.workgroupBarrier()
+        }
+    }
+
+    if Swag.vecAny(cell.xy >= size) or cell.z >= count
+    {
+        return
+    }
+
+    let at    = cast(S32x3, cell)
+    let reach = IsDilated ? fetchTexel(push.reach, at.xy).x : groupReach(local, local)
+    if start > reach
+    {
+        #static if not OnlyMarks
+        {
+            Swag.Gpu.store(Swag.Gpu.image3D(TableSet, ImageTable, push.destination, .Rgba16F), at, [0, 0, 0, -1])
+        }
+
+        return
+    }
+
+    let point = push.pointAt(ref view, cast(F32x2, cell.xy) + across, slices.depthOf(slice + along))
+    var extinction: f32
+    #static if OnlyMarks
+    {
+        extinction = push.extinctionAt(point.place)
+        Swag.Gpu.store(Swag.Gpu.image3D(TableSet, ImageTable, push.history, .R32F), at, splat4(extinction))
+    }
+    else
+    {
+        extinction = push.has(FogPagesMarked) ? Swag.Gpu.fetch(Swag.Gpu.texture3D(TableSet, TextureTable, push.volumes), at).x : push.extinctionAt(point.place)
+    }
+
+    // A cell whose medium is too thin to show, as high over the fog, needs no light.
+    let facing    = -Swag.vecDot(point.ray, cast(F32x3, [view.view[0].z, view.view[1].z, view.view[2].z]))
+    let isVisible = extinction * (slices.depthOf(slice + 1) - start) > 1e-5 * Swag.max(facing, 1e-3)
+    #static if OnlyMarks
+    {
+        if isVisible and push.has(FogLightData) and push.has(FogVirtualShadows) and push.albedo > 0
+        {
+            push.markPages(ref view, ref point)
+        }
+    }
+    else
+    {
+        var light = splat3(0)
+        if isVisible and push.has(FogLightData) and push.albedo > 0
+        {
+            light = push.sceneLight(ref view, ref point, along) * push.albedo
+        }
+
+        if isVisible and push.illuminance.x + push.illuminance.y + push.illuminance.z > 0
+        {
+            let toward = normalize(push.toward)
+            if push.isSeen(ref view, ref point, toward, along)
+            {
+                light += push.illuminance * push.phase(Swag.vecDot(point.ray, toward))
+            }
+        }
+
+        light += push.ambientLight(hasProbes ? BlockLight[(local.y >> 1) * 4 + (local.x >> 1)] : splat4(0))
+        var result = Swag.min(withAlpha(light * (extinction / FogScale), extinction), splat4(FogMost))
+        if push.has(FogHistory)
+        {
+            var old: F32x4
+            let center = push.pointAt(ref view, cast(F32x2, cell.xy) + 0.5, slices.depthOf(slice + 0.5))
+            let weight = push.previousCell(ref view, center.place, ref old)
+            if weight > 0
+            {
+                result = mix(result, old / weight, weight * (1 - Swag.max(push.blend, 1.0_f32 / 32)))
+            }
+        }
+
+        Swag.Gpu.store(Swag.Gpu.image3D(TableSet, ImageTable, push.destination, .Rgba16F), at, result)
+    }
+}

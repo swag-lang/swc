@@ -1,13 +1,10 @@
 #global internal
 #global namespace Shading
 
-// The two samples of a pixel that has none.
-private const EmptyAlphaLayer = 0xFFFFFFFFFFFFFFFF_u64
-
 struct AlphaClearPush
 {
-    layers:                   u32
-    width:                    u32
+    layers: u32
+    width:  u32
     left, top, right, bottom: u32
 }
 

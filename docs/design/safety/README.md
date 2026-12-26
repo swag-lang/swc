@@ -400,6 +400,10 @@ or an `any` that owns its value states the most that the end can do, and the con
 A task is what runs on its own: a child of a `TaskGroup`, a `Task`, a partition of `parallel for`, the work of an
 `Executor`, a callback of the system on its own thread.
 
+A task, a turn of a loop, a thread and the callback of a timer start from the default allocator of the context, whoever runs
+them, and also when the loop stays on the calling thread. What they keep cannot show an arena that the block around them
+installed, and does not depend on the thread that took the work.
+
 ### What a task can reach
 
 | Storage | Who reads | Who writes |

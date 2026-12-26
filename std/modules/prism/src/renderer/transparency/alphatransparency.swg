@@ -61,23 +61,6 @@ impl IRenderPass for AlphaClearPass
     }
 }
 
-struct AlphaResolveConstants
-{
-    layers:        u32
-    weights:       u32
-    opticalDepth:  u32
-    sampler:       u32
-    region:        TransmissionRegion
-    width, height: u32
-
-    // The four descriptor indices occupy `inputs` in the same order as the fields above.
-    const ShaderLayout = """
-
-        PRISM_PUSH_CONSTANTS { uvec4 inputs; uvec4 region; uvec2 size; };
-
-        """
-}
-
 struct AlphaResolvePass
 {
     pipeline:      PipelineHandle
@@ -86,6 +69,13 @@ struct AlphaResolvePass
     target:        GraphResource
     region:        TransmissionRegion
     width, height: u32
+
+    // The push constants of the GLSL: the four descriptor indices of [[Shading.AlphaResolvePush]] occupy `inputs`.
+    const ShaderLayout = """
+
+        PRISM_PUSH_CONSTANTS { uvec4 inputs; uvec4 region; uvec2 size; };
+
+        """
 }
 
 impl IRenderPass for AlphaResolvePass
@@ -97,7 +87,7 @@ impl IRenderPass for AlphaResolvePass
         let opticalDepth = graph.textureDescriptor(.capture.opticalDepth)
         commands.resumePass(graph.target(.target))
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(AlphaResolveConstants{layers.index, weights.index, opticalDepth.index, .sampler.index, .region, .width, .height})
+        commands.setPushConstants(Shading.AlphaResolvePush{layers.index, weights.index, opticalDepth.index, .sampler.index, .region.lanes(), [.width, .height]})
         commands.draw(6)
         commands.endPass()
     }

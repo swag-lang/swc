@@ -824,13 +824,85 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `virtualpages`, records | 13235 for 15233 | 827 for 952 | Yes |
 | `virtualpages`, culling | 58158 for 89904 | 9693 for 14984 | Yes, with 87 reads for 159 |
 | `virtualpages`, tables | 1453 for 1877 | 91 for 117 | Yes |
+| `visibilityraster`, clear | 4036 for 4031 | 252 for 252 | Yes, with 14 reads and writes for 18 |
+| `visibilityraster`, merge | 1913 for 1913 | 120 for 120 | Yes |
+| `visibilityraster`, opaque | 16308 for 17164 | 2718 for 2861 | Yes, with 3447 instructions for 3961, 100 reads for 220, and on `navi21` 80 registers for 128 |
+| `visibilityraster`, masked | 39207 for 40968 | 13069 for 13656 | Yes, with 133 reads for 273. RADV unrolls the loop of a quad here and not in the reference: this is against the reference with that loop unrolled too. As it is, the reference counts 27351 and 9117 |
 | `virtualcopy`, vertex | 458 for 474 | 92 for 102 | Yes |
+| `virtualmark` | 46814 for 83292 | 3237 for 5991 | Yes, with 20 reads for 46: the marks copy the record of the light at once |
+| `volumetricfog`, depth of the columns | 12825 for 12832 | 802 for 802 | Yes |
+| `volumetricfog`, dilation of the columns | 8614 for 8609 | 538 for 538 | Yes |
+| `volumetricfog`, cells | 29641 for 39595 | 3172 for 7919 | Yes, with 51 reads for 106 and 72 registers for 144 |
+| `volumetricfog`, cells of dilated columns | 25109 for 34449 | 2555 for 6890 | Yes, with 55 reads for 110 and 72 registers for 144. It has 10 % more instructions on `navi21` |
+| `volumetricfog`, marks | 11547 for 16985 | 1175 for 1551 | Yes, with 8 reads for 30 |
+| `volumetricfog`, marks of dilated columns | 7295 for 12436 | 649 for 871 | Yes, with 8 reads for 30 |
+| `volumetricfog`, integration | 11326 for 11283 | 708 for 705 | Yes |
+| `volumetricfog`, integration of dilated columns | 4064 for 4234 | 304 for 380 | Yes |
+| full screen, vertex | 67 for 67 | 12 for 12 | Yes |
+| `copy` | 583 for 583 | 36 for 36 | Yes |
+| `sceneresolve` | 3237 for 3245 | 202 for 203 | Yes |
+| `sharpen` | 697 for 697 | 96 for 96 | Yes |
+| `postsource` | 13060 for 13140 | 1081 for 1150 | Yes |
+| `tonemap` | 1415 for 1489 | 353 for 365 | Yes |
+| `depthcopy` | 378 for 378 | 24 for 24 | Yes |
+| `background` | 626 for 662 | 64 for 66 | Yes |
+| alpha layers, resolve | 862 for 1210 | 80 for 201 | Yes |
+| view of a target, vertex | 64 for 297 | 11 for 19 | Yes here. On `navi21` the throughput is 68 for 61: the reference reads its corners in the memory |
+| lines, points, shapes, rectangles and glyphs | At most 0.9 % over | At most 0.9 % over, but 58 for 57 for a point | Yes |
+| `grid`, fragment | 397 for 498 | 168 for 206 | Yes |
+| marks, vertex and fragment | 459 for 472, 168 for 187 | 68 for 69, 41 for 49 | Yes |
+| probes of the diagnostic view, vertex and fragment | 573 for 721, 567 for 682 | 150 for 170, 139 for 143 | Yes |
+| `equirect` | 559 for 559 | 77 for 77 | Yes |
+| `specular` and `sheen` | 2567 for 2585, 4692 for 4776 | 403 for 423, 864 for 904 | Yes |
+| `irradiance` | 39881 for 60181 | 11707 for 12263 | Yes |
+| `irradiance`, from a cube | 9263 for 12520 | 3317 for 3620 | Yes, with 1110 instructions for 605: its loops are written out |
+| `brdf` | 4090 for 5273 | 1496 for 1960 | Yes, with 36 registers for 24. It runs once |
+| `forward`, vertex | 590 for 591 | 37 for 37 | Yes |
+| `forward`, depth of a mask | 638 for 665 | 40 for 42 | Yes |
+| `forward`, identity of the draw | 704 for 706 | 44 for 44 | Yes |
+| `forward`, picking | 700 for 703 | 44 for 44 | Yes |
+| `forward`, G-buffer with three maps | 1887 for 2051 | 250 for 250 | Yes. One rare set of features is 11 % over in latency, 2032 for 1831 |
+| `forward`, light through a pane in a shadow map | 2209 for 2474 | 183 for 184 | Yes |
+| `forward`, opaque, point lights | 5006 for 5019 | 675 for 760 | Yes |
+| `forward`, opaque, lights without a size | 10426 for 12716 | 1294 for 1503 | With 60 registers for 48: to time on a GPU first |
+| `forward`, opaque, every light, shadow maps | 41369 for 53774 | 10342 for 17925 | Yes, with 192 registers for 252 and 266 reads for 264 |
+| `forward`, opaque, a coat | 9809 for 10797 | 1300 for 1456 | Yes. Fibers, a sheen and a film are 2 to 4 % over in latency on `navi21`, with a better throughput |
+| `forward`, opaque, a volume that transmits | 14031 for 14763 | 1733 for 1926 | Yes. A dispersion reads the memory 51 times for 41, and is 3 % over in latency |
+| `forward`, opaque, every layer | 14599 for 15492 | 2428 for 2593 | Yes, with 96 registers for 96 |
+| `forward`, blended | 4704 for 6356 | 520 for 778 | With 1824 instructions for 1273: RADV writes a loop of the lights out |
+| `forward`, pane | 9471 for 10639 | 1359 for 1515 | With 60 registers for 48: to time on a GPU first |
+| `forward`, capture of the alpha layers | 5166 for 10528 | 619 for 1087 | Yes, with 13 reads for 65 |
+| `forward`, resolve of the visibility buffer | 15637 for 24711 | 1461 for 2570 | Yes, with 88 reads for 98 |
+| `forward`, resolve with three maps | 24905 for 52494 | 2767 for 7499 | With 142 reads for 101: the loop of the three corners is written out |
+| tiles of the resolve, vertex | 386 for 395 | 56 for 64 | Yes |
+| `visibilitydepth` | 389 for 389 | 24 for 24 | Yes |
+| `volumetricfog`, composition | 2655 for 2714 | 248 for 266 | Yes |
 | `texturecook.bc7` | 9689 for 9681 | 6328 for 6319 | Yes |
 | `probecache` | 7666 for 8322 | 737 for 762 | Yes |
 | `probeschedule` | 59741 for 89652 | 15533 for 15863 | Yes |
 | `proberelocate` | 4856 for 5696 | 607 for 712 | Yes |
 | `probeupdate`, for the irradiance | 4120 for 5109 | 1373 for 1703 | Yes, with 72 registers for 60 |
 | `probeupdate`, for the distances | 4031 for 4098 | 504 for 512 | Yes |
+| `visibilitytail`, vertices | 7099 for 8389 | 469 for 542 | Yes, with 38 reads for 40 |
+| `visibilitytail`, vertices of masked materials | 9323 for 11578 | 639 for 750 | Yes, with 44 reads for 49 and 48 registers for 36 |
+| `visibilitytail`, fragments of masked materials | 2105 for 2764 | 132 for 173 | Yes, with 10 reads for 12 |
+| Vertices of a mesh, opaque pass | 1240 for 1287 | 77 for 80 | Yes |
+| Vertices of packed pages, opaque pass | 5422 for 5739 | 339 for 359 | Yes |
+| Vertices of packed pages, four sets of coordinates and colors | 11600 for 17694 | 967 for 1769 | Yes, with 67 reads for 88 |
+| Deformed vertices, opaque pass | 12996 for 14229 | 812 for 889 | Yes |
+| Deformed vertices, G-buffer | 43539 for 46128 | 2721 for 2883 | Yes |
+| `forward.task`, opaque pass | 2615 for 7806 | 391 for 976 | Yes. The GLSL reads each level of the pyramid in a branch of its own |
+| `forward.task`, depth pass | 2450 for 3104 | 370 for 476 | Yes, with 16 reads for 30 |
+| `forward.task`, shadows | 5398 for 5543 | 675 for 693 | Yes, with 22 reads for 32 |
+| `forward.mesh`, opaque pass | 9141 for 13700 | 1143 for 1713 | Yes, with 10 reads for 11 |
+| `forward.mesh`, visibility pass | 9466 for 13935 | 1183 for 1742 | Yes, with 11 reads for 12 |
+| `forward.mesh`, shadows | 7873 for 10646 | 984 for 1331 | Yes, with 2 % less throughput on `navi21` |
+| `forward.mesh` of packed pages, opaque pass | 37582 for 41053 | 4698 for 5132 | Yes |
+| `forward.mesh` of packed pages, shadows | 18434 for 21223 | 2304 for 2653 | Yes, with 4 % less throughput on `navi21` |
+
+The lit rows compare with the GLSL that has a loop for the directional lights and one for those of the cluster, as the Swag
+versions do. With shadow maps, most of the gain comes from the search of a virtual page: only this search is in a loop, and the
+filter comes after it, once for neighbors that find their pages on different levels.
 
 These are estimates of the driver, which counts a loop that it keeps for a fixed number of turns, whatever the real one. `bloom` has fewer such loops, so its
 real gain is smaller.
@@ -859,6 +931,13 @@ whether the higher estimate is real. `bench/render-benchmark/languages.py` measu
 **The images of both versions differ by one level at most, except where a ray grazes an edge.** Such a ray hits or misses for
 a difference in the last digit of its origin. With `trace` in Swag, 13 and 24 pixels of two images of 96 by 96 change, by
 16 levels at most. A change of the last digit of the origin in the GLSL version moves 27 and 28 pixels of the same images.
+The accumulation over time has such an edge too: the history of a very bright pixel beside a dark one is kept or limited.
+With the G-buffer in Swag, 6 pixels of an image of a mirror that moves change by 28 levels at most, and so do they when the
+GLSL version moves its motion vectors by one last digit.
+
+The resolve of the visibility buffer has a second reason: the place of a pixel in a sliver depends on the last bits of the
+corners. A few pixels of an image of 96 by 96 change by 8 levels at most, and others do when only the rounding of the GLSL
+version changes.
 
 ## Risks
 

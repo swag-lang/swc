@@ -390,9 +390,9 @@ RasterTriangle classify(VisibilityDraw draw, uint instance, uint firstIndex, uin
     {
         vec3 vertex = visibilityCornerPosition(draw, firstIndex, triangle * 3u + i);
 
-        // As forward.vert, whose invariant position keeps every product apart from its sum.
-        precise vec4 world = model * vec4(vertex, 1.0);
-        precise vec4 clip  = viewProjection * world;
+        // As forward.vert, whose depth must be the same.
+        vec4 world = visibilityTransform(model, vec4(vertex, 1.0));
+        vec4 clip  = visibilityTransform(viewProjection, world);
         positions[i]    = world.xyz;
         result.clips[i] = clip;
     }

@@ -2,14 +2,6 @@
 
 using Core, Core.Math
 
-// Push constants of the transmission copy.
-struct CopyConstants
-{
-    background: Vector4         // Linear background radiance under the uncovered samples, pre-exposed.
-    sceneColor: ColorSource     // Table entries of the resolved scene color.
-    motion:     u32             // G-buffer motion for lit history, zero for transmission.
-}
-
 // Exclusive pixel bounds of the transmission area that one copy or downsample writes.
 struct TransmissionRegion
 {
@@ -79,7 +71,7 @@ struct TransmissionCopyPass
     sceneColor: GraphResource     // Resolved scene color behind the glass.
     copy:       GraphResource     // Mip-chained texture it fills.
     gbuffer:    GraphResource     // Supplies view-texture reactivity for lit history.
-    constants:  CopyConstants
+    background: Vector4           // Linear background radiance under the uncovered samples, pre-exposed.
 }
 
 impl IRenderPass for TransmissionCopyPass
@@ -99,7 +91,7 @@ impl IRenderPass for TransmissionCopyPass
                 destination: destination.index,
                 sampler: .sampler.index,
                 region: region.lanes(),
-                background: vectorOf(.constants.background)})
+                background: vectorOf(.background)})
             commands.dispatch((region.right - region.left + 7) / 8, (region.bottom - region.top + 7) / 8)
             commands.barrier({resource: .Texture, texture: copy, before: .ShaderWrite, after: .ShaderWrite, levelCount: 1})
         }
@@ -107,8 +99,8 @@ impl IRenderPass for TransmissionCopyPass
         {
             commands.beginTexturePass({copy}, {})
             commands.setPipeline(.pipeline)
-            var constants = .constants
-            constants.sceneColor = ColorSource.of(graph, .sceneColor, .sampler.index)
+            let source    = ColorSource.of(graph, .sceneColor, .sampler.index)
+            var constants = Shading.CopyPush{background: vectorOf(.background), source: source.texture, sampler: source.sampler}
             if .gbuffer.isValid()
             {
                 constants.motion = graph.colorDescriptor(.gbuffer, 1).index

@@ -1,3 +1,3 @@
-updated: 20261226T061324Z
-doing: Compiler memory and compile time: smaller tables of the semantic pass (instances asked again, kept marks, symbols, function records), then the optimizer pipeline; generated code must not change
-files: semantic/generic.swg, analysis/keptmarks.swg, semantic/symbol.swg, semantic/program.swg and the places that read the attributes and the value of a symbol; branch claude/modest-ritchie-orpoba
+updated: 20261226T064950Z
+doing: Compiler clean-up: one walk of strongly connected groups (std.compiler.116), then the small duplicates (.119); compile time and memory
+files: ir/groupwalk.swg (new), ir/optimizer/inliner.swg (CallOrder), analysis/borrowsummary.swg (CallGroups), semantic/strict/memory/held.swg (walkNear only)

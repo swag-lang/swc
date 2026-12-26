@@ -7,9 +7,11 @@ struct ImpostorSettings
 {
     public
     {
-        resolution: u32 = 128     // Square image size in texels, from 32 to 512.
-        azimuths:   u32 = 8       // Views per elevation ring, from 4 to 16.
-        elevations: u32 = 5       // Elevation rings including the horizon, 3, 5 or 7. Two polar views are added.
+        resolution: u32 = 128       // Square image size in texels, from 32 to 512.
+        azimuths:   u32 = 8         // Views per elevation ring, from 4 to 16.
+        elevations: u32 = 5         // Elevation rings including the horizon, 3, 5 or 7. Two polar views are added.
+        sunHour:    f32 = 10.25     // Local solar time for the clear-sky capture, from 6 to 18.
+        environmentIntensity: f32 = 0.65     // Linear intensity of the ambient sky, finite and nonnegative.
     }
 }
 
@@ -95,7 +97,10 @@ impl Impostor
         if mesh >= source.meshes.count or
            not layout.isValid() or
            settings.resolution < 32 or
-           settings.resolution > 512
+           settings.resolution > 512 or
+           not (settings.sunHour >= 6 and settings.sunHour <= 18) or
+           not Math.isFinite(settings.environmentIntensity) or
+           settings.environmentIntensity < 0
         {
             fail Errors.BadParameterError{"invalid impostor mesh or capture settings"}
         }
@@ -149,8 +154,8 @@ impl Impostor
         renderer.settings.samples              = 1
         renderer.settings.headlight            = 0
         renderer.settings.toneMapper           = .Clamp
-        renderer.settings.solarSky             = {hour: 10.25, atmosphere: .Clear}
-        renderer.settings.environmentIntensity = 0.65
+        renderer.settings.solarSky             = {hour: settings.sunHour, atmosphere: .Clear}
+        renderer.settings.environmentIntensity = settings.environmentIntensity
         renderer.settings.shadows.enabled      = true
         try renderer.upload(ref scene)
         let target = try device.createTarget({width: settings.resolution, height: settings.resolution})
@@ -212,6 +217,13 @@ impl Impostor
     // For orthographic views transform the camera's backward direction as a vector.
     // A zero or nonfinite direction selects the front view on the horizon.
     mtd const select(direction: Vector3)->u32 => .layout.select(direction)
+
+    // Selects a view from a perspective eye and the inverse of the instance placement.
+    //
+    // Express the eye and the placement in the same coordinate system, including after a
+    // world rebase. Reuse the inverse affine transform when selecting again for that instance.
+    mtd const selectEye(eye: Vector3, worldToMesh: Matrix4x4)->u32
+        => .select(worldToMesh.transformPoint(eye) - .layout.center)
 
     // Returns the mesh-local pivot for the capture cameras. The placed mesh keeps its original origin.
     mtd const center()->Vector3 => .layout.center

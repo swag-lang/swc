@@ -81,9 +81,9 @@ impl CodeMap
     // Forgets the rows of the function being written.
     mtd truncate(frameCount, lineCount: u64)
     {
-        .frames.count = frameCount
-        .lines.count  = lineCount
-        .isOpen       = false
+        .frames.truncate(frameCount)
+        .lines.truncate(lineCount)
+        .isOpen = false
     }
 
     mtd addFrame(row: FrameRow)

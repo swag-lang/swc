@@ -63,7 +63,7 @@ impl CodePart
     // Those that `kept` has are taken from there.
     mtd build(emitter: *Emitter, first, last: u32, kept: maybe *const KeptPieces, names: *PieceNames)
     {
-        names.list.clear()
+        names.clear()
         for function in first until last
         {
             var piece = CodePiece{function: function, firstName: names.next()}

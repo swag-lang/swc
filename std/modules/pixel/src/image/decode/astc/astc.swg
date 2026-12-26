@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: ARM ASTC texture file decoder.
 //! Supported: One two-dimensional texture, or slices stored as separate two-dimensional blocks, in every footprint
 //!            of the LDR profile.
@@ -22,7 +24,7 @@ private impl Decoder
     // Indexes the slices of the file.
     mtd index(buffer: [..] const u8, options: DecodeOptions) fail
     {
-        func readSize(bytes: [*] const u8)->u32 => bytes[0] | (cast(u32, bytes[1]) << 8) | (cast(u32, bytes[2]) << 16)
+        func readSize(bytes: [..] const u8)->u32 => bytes[0] | (cast(u32, bytes[1]) << 8) | (cast(u32, bytes[2]) << 16)
 
         if buffer.count < HeaderSize or not matchesBuiltinSignature!{Decoder}(buffer)
         {
@@ -31,9 +33,9 @@ private impl Decoder
 
         let blockWidth  = buffer[4]
         let blockHeight = buffer[5]
-        let width       = readSize(buffer.buffer + 7)
-        let height      = readSize(buffer.buffer + 10)
-        let depth       = readSize(buffer.buffer + 13)
+        let width       = readSize(buffer[7 to])
+        let height      = readSize(buffer[10 to])
+        let depth       = readSize(buffer[13 to])
         if not width or not height or not depth
         {
             fail InvalidFormatError{"ASTC dimensions are invalid"}
@@ -55,7 +57,6 @@ private impl Decoder
             fail InvalidFormatError{"ASTC block footprint is invalid"}
         }
 
-        .bytes            = buffer
         .layout.blocks    = blockWidth == 4 and blockHeight == 4 ? .ASTC4x4 : .ASTC
         .layout.footprint = {blockWidth, blockHeight}
         .layout.hasAlpha  = true
@@ -75,6 +76,7 @@ impl IImageDecoder for Decoder
     mtd impl format()->ImageFormat => {"ASTC - Adaptive Scalable Texture", ".astc"}
 
     mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
+        where ends .surfaces
     {
         try .index(buffer, options)
         return try .layout.decode(buffer, .surfaces[0], options)
@@ -84,8 +86,11 @@ impl IImageDecoder for Decoder
 impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where .bytes keeps buffer
+        where ends .surfaces
     {
         try .index(buffer, options)
+        .bytes = buffer
         return TextureFile.describe(.surfaces.toSlice())
     }
 

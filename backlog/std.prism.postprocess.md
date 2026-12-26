@@ -106,9 +106,15 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 - Evidence: on llvmpipe at 1001 × 561, the three-dial chart matches pixel for pixel in both
   languages at zero and at eight pixels of dispersion. Over 40 frames per setting and language,
   median output time goes from 5.53 to 8.90 ms in GLSL and from 5.91 to 9.15 ms in Swag.
+- Evidence: procedural film grain varies with the frame index and tapers from midtones toward
+  black and white. Both tone-map shaders apply it after the tone curve and transfer function,
+  before display quantization. It uses no extra reads or passes. A flat-field test checks the
+  mean, temporal variation and untouched coverage in both languages.
+- Evidence: on llvmpipe at 1001 × 561, the three-dial chart matches pixel for pixel in GLSL and
+  Swag with grain off and at 85 percent strength. Over 40 frames per setting and language,
+  median output time goes from 4.21 to 5.15 ms in GLSL and from 5.25 to 5.45 ms in Swag.
 - Next: compare fine silhouettes and HDR highlights against a thin-lens reference, compare the
   shutter to integrated subframes at moving silhouettes, and measure both effects on hardware.
-  Add optional film grain before tone mapping.
 - Done when: a moving camera and moving objects match an offline camera at matching focus,
   aperture and shutter settings, including at depth edges, and each optical effect can be
   toggled independently.

@@ -15,6 +15,7 @@ struct TerrainStreamingOptions
         requestsPerFrame:  u32 = 16       // Maximum new tile requests in a frame.
         pixelError:        f32 = 2        // Refinement threshold for a camera update, in pixels.
         pixelHysteresis:   f32 = 0.25     // Fraction below the pixel threshold required to coarsen.
+        geomorphSeconds:   f32            // Geometric parent-child transition in seconds. Zero uses the original cut policy.
         tessellation:      TerrainTessellationOptions   // Optional GPU detail on the finest resident tiles.
     }
 }
@@ -27,6 +28,9 @@ struct TerrainStreamingStats
         requested:   u32     // Active requests, including hidden fallbacks and pending loads.
         newRequests: u32     // Tile requests issued in the last update.
         refinedPatches: u32  // Published GPU patches with nonzero geometric detail.
+        morphingGroups: u32  // Sibling groups currently preparing or morphing.
+        morphedSplits:  u64  // Completed geometric refinements since creation or the last clear.
+        morphedMerges:  u64  // Completed geometric coarsenings since creation or the last clear.
     }
 }
 
@@ -108,6 +112,7 @@ struct TerrainStreaming
     rootReserve: u32
     stats:      TerrainStreamingStats
     refinement: TerrainRefinement
+    morph: TerrainMorph
 }
 
 impl TerrainStreaming
@@ -133,6 +138,8 @@ impl TerrainStreaming
            options.hysteresis < 0 or
            not Math.isFinite(options.transitionSeconds) or
            options.transitionSeconds < 0 or
+           not Math.isFinite(options.geomorphSeconds) or
+           options.geomorphSeconds < 0 or
            not Math.isFinite(options.pixelError) or
            options.pixelError <= 0 or
            not Math.isFinite(options.pixelHysteresis) or
@@ -160,11 +167,23 @@ impl TerrainStreaming
             refinement = try TerrainRefinement.create(renderer.device, policy.tessellation.materialHeight)
         }
 
+        var morph: TerrainMorph
+        defer #fail refinement.release(ref cells)
+        if policy.geomorphSeconds > 0 and features.compute and features.storageBuffers
+        {
+            morph = try TerrainMorph.create(renderer.device)
+        }
+
         return {cells: #move cells, options: policy, cellSize: cellSize, gridOrigin: origin,
-                rootLevel: rootLevel, viewQueue: PriorityQueue!{TerrainLodCandidate}.create(ref compareTerrainCandidates), refinement: #move refinement}
+                rootLevel: rootLevel, viewQueue: PriorityQueue!{TerrainLodCandidate}.create(ref compareTerrainCandidates),
+                refinement: #move refinement, morph: #move morph}
     }
 
-    mtd opDrop() => .refinement.release(ref .cells)
+    mtd opDrop()
+    {
+        .morph.release(ref .cells)
+        .refinement.release(ref .cells)
+    }
 
     // Rebases visible terrain without changing absolute coordinates or releasing any requests.
     //
@@ -236,7 +255,26 @@ impl TerrainStreaming
                 return false
             }
 
-            index += 1 + terrainQuadrant(cell, level) * terrainTileCount(level - 1)
+            let child = index + 1 + terrainQuadrant(cell, level) * terrainTileCount(level - 1)
+            let morph = .morph.find(tree.first + index)
+            if morph != Swag.U64.Max
+            {
+                // Both endpoint errors bound the visible surface because the child
+                // triangles partition the parent triangles. A caller without a finite
+                // tolerance still waits for the fine endpoint before accepting its LOD.
+                let parentError = index < tree.errors.count ? tree.errors[index].meters : Swag.F32.Max
+                if maxError == Swag.F32.Max or not .cells.isVisible(tree.first + child)
+                {
+                    return level <= maxLevel and parentError <= maxError
+                }
+
+                let childError = level == 1 ? 0 : child < tree.errors.count ? tree.errors[child].meters : Swag.F32.Max
+                let weight = cast(f64, terrainMorphWeight(.morph.groups[morph].share))
+                let error = (1 - weight) * parentError + weight * childError
+                return level - 1 <= maxLevel and error <= maxError
+            }
+
+            index = child
             level -= 1
         }
     }
@@ -309,7 +347,7 @@ impl TerrainStreaming
     // Chooses terrain levels using geometric error and the camera's pixel scale.
     //
     // Pass the camera relative to the render origin and the actual viewport height in pixels.
-    // Camera, depth, shadows and traced lighting switch together once the replacement is ready.
+    // The cut switches only after the replacement is ready. Set geomorphSeconds to move between surfaces.
     // Packs cooked without a geometric error index use the cell-distance policy.
     // Invalid view or time reports `BadParameterError` without changing requests.
     mtd updateView(camera: OrbitCamera, viewportHeight: u32, elapsedSeconds: f32)->TerrainStreamingStats fail
@@ -343,6 +381,7 @@ impl TerrainStreaming
         }
 
         .stats.newRequests = 0
+        .morph.begin(ref .cells)
         if .options.tessellation.maxPatches
         {
             .refinement.begin(ref .cells, .options.tessellation.relief)
@@ -442,6 +481,8 @@ impl TerrainStreaming
             .stats.refinedPatches = .refinement.detailedCount()
         }
 
+        try .morph.update(ref .cells, .options.geomorphSeconds, elapsedSeconds)
+        .stats.morphingGroups = cast(u32, .morph.groups.count)
         .stats.requested = cast(u32, .requested.count)
         return .stats
     }
@@ -452,6 +493,7 @@ impl TerrainStreaming
     // Releases every tile and resets the selection. Mounted indexes remain reusable.
     mtd clear()
     {
+        .morph.clear(ref .cells)
         .refinement.clear(ref .cells)
         .cells.clear()
         .requested.clear()
@@ -484,6 +526,12 @@ impl TerrainStreaming
         if not .requested.contains(id)
         {
             return
+        }
+
+        let group = .morph.find(id)
+        if group != Swag.U64.Max
+        {
+            .morph.remove(ref .cells, group)
         }
 
         if level
@@ -628,6 +676,13 @@ impl TerrainStreaming
             children[quadrant] = id + 1 + quadrant * stride
         }
 
+        let morph = .morph.find(id)
+        if morph != Swag.U64.Max
+        {
+            keepPatch = false
+            return .advanceMorph(morph, children, level, finer)
+        }
+
         if detail == .Detailed
         {
             let middle         = terrainChildOrigin(origin, level, 3)
@@ -686,6 +741,11 @@ impl TerrainStreaming
                 return false
             }
 
+            if try .startMorph(tree, index, children, true)
+            {
+                return false
+            }
+
             let done = .cells.advanceDetail(id, children, true, elapsed, duration)
             (unwrap .requested.tryFind(id)).value = done ? .Detailed : .Fading
             if done
@@ -706,6 +766,11 @@ impl TerrainStreaming
                 return false
             }
 
+            if try .startMorph(tree, index, children, false)
+            {
+                return false
+            }
+
             (unwrap .requested.tryFind(id)).value = .Fading
             if not .cells.advanceDetail(id, children, false, elapsed, duration)
             {
@@ -715,6 +780,87 @@ impl TerrainStreaming
             (unwrap .requested.tryFind(id)).value = .Coarse
         }
 
+        for child in children
+        {
+            .removeTile(child, level - 1)
+        }
+
+        return true
+    }
+
+    private mtd startMorph(tree: *const TerrainTree, index: u64, children: [4] u64, finer: bool)->bool fail
+    {
+        if not .morph.pipeline.isValid()
+        {
+            return false
+        }
+
+        let id = tree.first + index
+        var meshes: [4] u32
+        for child, quadrant in children
+        {
+            meshes[quadrant] = tree.meshAt(child - tree.first)
+        }
+
+        let admission = try .morph.start(ref .cells, id, tree.meshAt(index), meshes, children, finer)
+        if admission == .Started
+        {
+            (unwrap .requested.tryFind(id)).value = .Fading
+        }
+
+        // If the transient geometry does not fit, keep the current cut and retry.
+        return admission != .Unsupported
+    }
+
+    private mtd advanceMorph(index: u64, children: [4] u64, level: u8, finer: bool)->bool
+    {
+        let group = ref .morph.groups[index]
+        let id    = group.parent
+        group.fine = finer
+        if finer
+        {
+            if .cells.isVisible(id) and group.published
+            {
+                for child in children where not .cells.terrainReady(child)
+                {
+                    return false
+                }
+
+                if not .cells.trySetDetail(id, children, true, .SecondaryTextureFallbacks)
+                {
+                    return false
+                }
+
+                .morph.refreshBounds(ref .cells, group)
+            }
+
+            if group.share == 1 and not .cells.isVisible(id)
+            {
+                let published = group.published
+                .morph.remove(ref .cells, index)
+                (unwrap .requested.tryFind(id)).value = .Detailed
+                for child in children
+                {
+                    (unwrap .requested.tryFind(child)).value = .Coarse
+                }
+
+                .stats.morphedSplits += cast(u32, published)
+            }
+
+            return false
+        }
+
+        let childrenVisible = not .cells.isVisible(id)
+        if group.share > 0 or not .cells.terrainReady(id) or
+           not .cells.trySetDetail(id, children, false, .SecondaryTextureFallbacks)
+        {
+            return false
+        }
+
+        // A reversal can cancel an unpublished split without ever drawing its children.
+        .stats.morphedMerges += cast(u32, childrenVisible)
+        .morph.remove(ref .cells, index)
+        (unwrap .requested.tryFind(id)).value = .Coarse
         for child in children
         {
             .removeTile(child, level - 1)

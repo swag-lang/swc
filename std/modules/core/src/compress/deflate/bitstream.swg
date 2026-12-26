@@ -1,5 +1,6 @@
 #global public
 #global namespace Compress
+#global #[Swag.StrictSafety]
 
 // Reads little-endian bit fields from a borrowed byte slice.
 //

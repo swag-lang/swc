@@ -210,7 +210,7 @@ private func writeUncompressed(buffer: *ConcatBuffer, image: *const Image, optio
 
 private func writeStoredRawHeader(buffer: *ConcatBuffer, header: *const StoredItemHeader, width, height, size: u32)->[*] u8
 {
-    let bytes = buffer.reserveInPlace(header.size + size)
+    let bytes = buffer.reserveInPlace(header.size + size).buffer
     Memory.copy(bytes, ref header.bytes[0], header.size)
     Math.writeBigEndian!{u32}(bytes + header.patches.dimensions, width)
     Math.writeBigEndian!{u32}(bytes + header.patches.dimensions + 4, height)

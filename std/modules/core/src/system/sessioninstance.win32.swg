@@ -1,5 +1,6 @@
 #global if WINDOWS
 #global namespace Env
+#global #[Swag.StrictSafety]
 
 using Win32
 
@@ -13,11 +14,16 @@ internal impl SessionInstance
             fail Errors.BadParameterError{}
         }
 
-        let name   = Utf16.toZeroTerminated(Format.toString("Local\\Swag.%.%", id, Hash.hash64(user)))
-        let handle = try CreateMutexW(null, FALSE, name.buffer)
-        if GetLastError() == ERROR_ALREADY_EXISTS
+        let name = Utf16.toZeroTerminated(Format.toString("Local\\Swag.%.%", id, Hash.hash64(user)))
+        var handle: HANDLE
+        #[Swag.Trusted("'Utf16.toZeroTerminated' ended the name with a zero")]
         {
-            CloseHandle(handle)
+            handle = try CreateMutexW(null, FALSE, name.buffer)
+        }
+
+        if WinApi.lastError() == ERROR_ALREADY_EXISTS
+        {
+            WinApi.closeHandle(handle)
             return false
         }
 
@@ -27,7 +33,7 @@ internal impl SessionInstance
 
     mtd closeNative()
     {
-        CloseHandle(.handle)
+        WinApi.closeHandle(.handle)
         .handle = null
     }
 }

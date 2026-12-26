@@ -1,5 +1,6 @@
 #global namespace Compress.Tar
 #global public
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 
@@ -131,6 +132,33 @@ private struct Overrides
     hasModified: bool
 }
 
+impl Overrides
+{
+    // Takes the values that `found` has, and keeps the others.
+    private mtd take(found: #move Overrides)
+        where ends me
+    {
+        .hasModified = .hasModified or found.hasModified
+        if found.hasPath
+        {
+            .path    = #move found.path
+            .hasPath = true
+        }
+
+        if found.hasLinkPath
+        {
+            .linkPath    = #move found.linkPath
+            .hasLinkPath = true
+        }
+
+        if found.hasSize
+        {
+            .size    = found.size
+            .hasSize = true
+        }
+    }
+}
+
 impl Reader
 {
     // Starts a walk over `bytes`, which must outlive the reader.
@@ -201,15 +229,18 @@ impl Reader
                 continue
             }
 
-            try .readMember(header, headerSize, entry)
+            deref entry = try .readMember(headerSize)
             return true
         }
 
         return false
     }
 
-    private mtd readMember(header: [..] const u8, headerSize: u64, entry: *Entry) fail
+    // Returns the member whose header starts at the current place, and goes past it.
+    private mtd readMember(headerSize: u64)->Entry fail
+        where ends .pending
     {
+        let header       = .bytes[.at until .at + BlockSize]
         let name         = field(header[0 until 100])
         let prefix       = field(header[345 until 500])
         var path: String = name
@@ -251,7 +282,13 @@ impl Reader
             }
         }
 
-        let useHeaderTime = not .archive.hasModified and not .pending.hasModified
+        var entry: #returntype
+        readMode(header[100 until 108], ref entry)
+        if not .archive.hasModified and not .pending.hasModified
+        {
+            entry.modified = dateTime(header[136 until 148])
+        }
+
         .pending = {}
         if type == '5'
         {
@@ -265,7 +302,6 @@ impl Reader
         }
 
         let padded = try paddedSize(size, .bytes.count - dataAt)
-        deref entry      = {}
         entry.offset     = .at
         entry.dataOffset = dataAt
         entry.size       = size
@@ -274,37 +310,24 @@ impl Reader
                            type == '5' or Utf8.endsWith(path, "/") ? EntryKind.Directory : EntryKind.File
         entry.path       = #move path
         entry.linkTarget = #move target
-        readMode(header[100 until 108], entry)
-        if useHeaderTime
-        {
-            entry.modified = dateTime(header[136 until 148])
-        }
 
         .at = dataAt + padded
+        return entry
     }
 
     // Applies one extended header: to the next member, or to all the following ones.
     private mtd applyExtended(bytes: [..] const u8, isGlobal: bool) fail
+        where ends .archive
+        where ends .pending
     {
-        var found  = try parseExtended(bytes)
-        let target = isGlobal ? ref .archive : ref .pending
-        target.hasModified = target.hasModified or found.hasModified
-        if found.hasPath
+        var found = try parseExtended(bytes)
+        if isGlobal
         {
-            target.path    = #move found.path
-            target.hasPath = true
+            .archive.take(#move found)
         }
-
-        if found.hasLinkPath
+        else
         {
-            target.linkPath    = #move found.linkPath
-            target.hasLinkPath = true
-        }
-
-        if found.hasSize
-        {
-            target.size    = found.size
-            target.hasSize = true
+            .pending.take(#move found)
         }
     }
 }

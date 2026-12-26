@@ -191,7 +191,7 @@ impl FrameWork
         {
             let samples = cast(u64, plane.width) * plane.height
             plane.samples.reserve(samples)
-            plane.samples.count = samples
+            plane.samples.resizeUninitialized(samples)
             if samples
             {
                 Memory.clear(plane.samples.storage(), samples * #sizeof(s32))

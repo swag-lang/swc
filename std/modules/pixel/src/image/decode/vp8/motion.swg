@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Vp8
 
@@ -79,7 +80,7 @@ private const FirstSubblock: [4] [16] s32 = [
 
 private const SplitCounts: [4] s32 = [2, 2, 4, 16]
 
-private func readMotionComponent(partition: *Webp.Vp8Partition, probabilities: [*] const u8)->s32
+private func readMotionComponent(partition: *Webp.Vp8Partition, probabilities: [..] const u8)->s32
 {
     var value: s32
     if partition.readBit(probabilities[0])
@@ -107,8 +108,8 @@ private func readMotionComponent(partition: *Webp.Vp8Partition, probabilities: [
 
 private func readNewVector(partition: *Webp.Vp8Partition, probabilities: *const ([2] [19] u8), base: MotionVector)->MotionVector
 {
-    let y = base.y + readMotionComponent(partition, ref (deref probabilities)[0][0])
-    let x = base.x + readMotionComponent(partition, ref (deref probabilities)[1][0])
+    let y = base.y + readMotionComponent(partition, (deref probabilities)[0])
+    let x = base.x + readMotionComponent(partition, (deref probabilities)[1])
     return {y, x}
 }
 
@@ -140,7 +141,7 @@ private func readSplitVectors(partition: *Webp.Vp8Partition, probabilities: *con
             context = 1
         }
 
-        let probability = cast([*] const u8, ref SubMotionProbabilities[context][0])
+        let probability = SubMotionProbabilities[context]
         var vector      = side
         if partition.readBit(probability[0])
         {

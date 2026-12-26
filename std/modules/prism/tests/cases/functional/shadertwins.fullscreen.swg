@@ -63,7 +63,7 @@ private func scaled(factor: f32)->Array!{Vector4}
         exposure[i] = 0.5 + 0.25 * cast(f32, i)
     }
 
-    for mapper in 5_s32
+    for mapper in [ToneMapper.PbrNeutral, .Aces, .Clamp, .Agx, .AgxPunchy]
     {
         for isFull in [false, true]
         {
@@ -73,7 +73,8 @@ private func scaled(factor: f32)->Array!{Vector4}
             twins.add(exposure)
             twins.add(local.toSlice())
             twins.addTexture(Size, Size, .Rgba32Float, scene().toSlice())
-            var push = Shading.TonemapPush{background: [0.1, 0.4, 0.7, 1], toneMapper: mapper}
+            let tone = packToneAndGrain(mapper, isFull ? 0.65_f32 : 0, 7)
+            var push = Shading.TonemapPush{background: [0.1, 0.4, 0.7, 1], toneAndGrain: tone}
             if isFull
             {
                 push.bloomLevels  = 3
@@ -119,7 +120,7 @@ private func scaled(factor: f32)->Array!{Vector4}
     var twins: ShaderTwins
     twins.tolerance = 1e-4
     twins.addTexture(Width, Height, .Rgba32Float, radiance.toSlice())
-    let push = Shading.TonemapPush{toneMapper: cast(s32, ToneMapper.Clamp), effects: displayEffects(.Rgba16Float, 2)}
+    let push = Shading.TonemapPush{toneAndGrain: packToneAndGrain(.Clamp), effects: displayEffects(.Rgba16Float, 2)}
     twins.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc(), width: Width, height: Height}, push, func(push, tables)
     {
         push.source  = tables[0]
@@ -159,7 +160,7 @@ private func scaled(factor: f32)->Array!{Vector4}
     var twins: ShaderTwins
     twins.tolerance = 1e-4
     twins.addTexture(Width, Height, .Rgba32Float, radiance.toSlice())
-    let push = Shading.TonemapPush{background: [0.125, 0.25, 0.375, 0.5], toneMapper: cast(s32, ToneMapper.Clamp),
+    let push = Shading.TonemapPush{background: [0.125, 0.25, 0.375, 0.5], toneAndGrain: packToneAndGrain(.Clamp),
                                    effects: displayEffects(.Rgba16Float, 0, Amount)}
     twins.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc(), width: Width, height: Height}, push, func(push, tables)
     {
@@ -184,6 +185,73 @@ private func scaled(factor: f32)->Array!{Vector4}
     let silhouette = pixels[Row + Edge - 1]
     Swag.require(silhouette.z == silhouette.y and silhouette.w == 1)
     Swag.require(pixels[Row + Edge] == Vector4{0.125, 0.25, 0.375, 0.5})
+}
+
+// Grain changes the midtones each frame while preserving the luma of the flat field on average.
+#test
+{
+    const Width  = 64_u32
+    const Height = 32_u32
+    var radiance: Array!{Shading.F32x4}
+    for Height
+    {
+        for x in Width
+        {
+            let alpha = x < 8 ? 0.0_f32 : 1
+            let gray  = x >= 56 ? 1.0_f32 : 0.25
+            let light = x < 16 ? 0.0_f32 : gray
+            radiance.add([light, light, light, alpha])
+        }
+    }
+
+    func drawGrain(texels: [..] const Shading.F32x4, strength: f32, frame: u64)->Array!{Vector4}
+    {
+        var twins: ShaderTwins
+        twins.tolerance = 1e-4
+        twins.addTexture(Width, Height, .Rgba32Float, texels)
+        let push = Shading.TonemapPush{background: [0.125, 0.25, 0.375, 0.5], toneAndGrain: packToneAndGrain(.Clamp, strength, frame)}
+        twins.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc(), width: Width, height: Height}, push, func(push, tables)
+        {
+            push.source  = tables[0]
+            push.sampler = tables[1]
+        })
+
+        let data = cast([*] const Vector4, twins.swag[0].toSlice().buffer)
+        var pixels: Array!{Vector4}
+        pixels.add(Swag.makeSlice(data, Width * Height))
+        return pixels
+    }
+
+    let plain  = drawGrain(radiance.toSlice(), 0, 7)
+    let first  = drawGrain(radiance.toSlice(), 1, 7)
+    let second = drawGrain(radiance.toSlice(), 1, 8)
+    var total, variation: f32
+    var changed, midtones: u32
+    for i in Width * Height
+    {
+        let sample = first[i]
+        let x      = i % Width
+        if x < 16 or x >= 56
+        {
+            Swag.require(sample == plain[i] and sample == second[i])
+            continue
+        }
+
+        let delta = sample.x - plain[i].x
+        total     += delta
+        variation += Math.abs(delta)
+        midtones  += 1
+        if sample != second[i]
+        {
+            changed += 1
+        }
+
+        Swag.require(sample.x == sample.y and sample.x == sample.z and sample.w == plain[i].w)
+    }
+
+    Swag.require(changed > midtones * 3 / 4)
+    Swag.require(Math.abs(total / cast(f32, midtones)) < 0.006)
+    Swag.require(variation / cast(f32, midtones) > 0.015)
 }
 
 // The sharpening, and the halved scene that the post-processing reads.

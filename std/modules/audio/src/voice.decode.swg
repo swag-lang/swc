@@ -576,14 +576,14 @@ impl Voice
             let readStart    = .streamCurSeek
             let streamBuffer = .streamBuffer.storage()
             let codec        = unwrap .codec
-            .streamBuffer.count = try .readData(streamBuffer, StreamBufferSize)
-            .streamCurSeek      = readStart + (try codec.initialize(streamBuffer, .streamBuffer.count))
+            .streamBuffer.resizeUninitialized(try .readData(streamBuffer, StreamBufferSize))
+            .streamCurSeek = readStart + (try codec.initialize(streamBuffer, .streamBuffer.count))
         }
 
         let readStart    = .streamCurSeek
         let streamBuffer = .streamBuffer.storage()
         let codec        = .codec
-        .streamBuffer.count = try .readData(streamBuffer, StreamBufferSize)
+        .streamBuffer.resizeUninitialized(try .readData(streamBuffer, StreamBufferSize))
         let progress = try codec.decode(destBuffer, length, streamBuffer, .streamBuffer.count)
         .streamCurSeek = readStart + progress.bytesRead
         return progress.bytesWritten

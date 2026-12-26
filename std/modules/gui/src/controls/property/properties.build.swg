@@ -389,7 +389,7 @@ internal impl Properties
                     common += 1
                 }
 
-                categPath.count = common
+                categPath.truncate(common)
 
                 // Consecutive fields sharing the same category leave no new segment to
                 // create (common == segs.count); an empty 'until' range is a safety
@@ -412,8 +412,8 @@ internal impl Properties
             // it (see addCategoryHeader).
             if value.flags.has(.HasUsing) and subCateg == null
             {
-                categPath.count = 0
-                newParent       = parentItem
+                categPath.clear()
+                newParent = parentItem
             }
 
             // Decorators (Space / Header / HelpBox) go above the field, under the same parent so

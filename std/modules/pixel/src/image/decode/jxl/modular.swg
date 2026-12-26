@@ -322,7 +322,7 @@ func readTreePlane!{Weighted: bool, Rows, T}(input: *BitInput, plan: *const Resi
     }
 
     let nodes  = plan.nodes.storage()
-    let flat   = tree.nodes.storage()
+    let flat   = tree.nodes.toSlice()
     let single = predictionFor(plan, properties)
     let pixels = samples.buffer
     let values = (deref properties).buffer

@@ -18,7 +18,7 @@ public struct Xml
     internal
     {
         using source: Serialization.DocumentSource     // What it reads.
-        stackTags: Array!{string}     // Borrowed open element names.
+        stackTags:    Array!{string}     // Borrowed open element names.
     }
 }
 
@@ -429,7 +429,7 @@ public impl Xml
         var next   = skipAsciiBlanks(start, end)
         while next < end
         {
-            let width = StrConv.booleanLiteralWidth(next, end, legacy: true)
+            let width = StrConv.booleanLiteralWidth(Swag.makeSlice(next, cast(u64, end - next)), legacy: true)
 
             let suffix = next + width
             if width and (suffix == end or isAsciiBlank(deref suffix))

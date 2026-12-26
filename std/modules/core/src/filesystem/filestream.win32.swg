@@ -1,6 +1,7 @@
 #global if WINDOWS
 #global public
 #global namespace File
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Win32
 
@@ -64,12 +65,14 @@ internal impl FileStream
 
     // Reads a range on an ordinary open handle. The caller does not use the stream's cursor.
     mtd readFileRange(offset: u64, buffer: [..] u8)->bool fail
+        where locks Core
     {
         return try .readExactAt(offset, buffer)
     }
 
     // Preserve the sequential path for an ordinary handle without overlapped I/O.
     mtd readFileRangeTrackingPosition(offset: u64, buffer: [..] u8, position: *u64)->bool fail
+        where locks Core
     {
         return try .readExactFromTrackedPosition(offset, buffer, position)
     }
@@ -83,6 +86,7 @@ internal impl FileStream
 
     // Rewrites a file range and returns to the caller's known append position.
     mtd writeAllAtKeepingPosition(offset: u64, buffer: [..] const u8, resume: u64) fail
+        where locks Core
     {
         try .writeAllAt(offset, buffer)
         if offset + buffer.count != resume

@@ -304,6 +304,7 @@ public impl FontCache
     mtd copyFallback(other: *const FontCache)
         where .fallbackTypeFaces keeps other.fallbackTypeFaces
         where ends .fallbackTypeFaces
+        where .fallbackTypeFaces keeps other.fallbackTypeFaces
     {
         .setFallbackTypeFaces(other.fallbackTypeFaces.toSlice(), other.useSystemFallback)
     }

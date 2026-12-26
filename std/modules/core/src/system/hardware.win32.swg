@@ -1,6 +1,7 @@
 #global if WINDOWS
 #global public
 #global namespace Hardware
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Win32
 
@@ -12,10 +13,13 @@ func macAddress()->u64
 {
     var info:   [16] IP_ADAPTER_INFO
     var length: DWORD = #sizeof(info)
-    if GetAdaptersInfo(ref info, ref length) != 0
+    #[Swag.Trusted("The system writes no more than this count of bytes")]
     {
-        return 0
+        if GetAdaptersInfo(ref info, ref length) != 0
+        {
+            return 0
+        }
     }
 
-    return deref cast(*const u64, (ref info[0].address[0]))
+    return Math.readLittleEndian!{u64}(info[0].address)
 }

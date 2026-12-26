@@ -38,7 +38,7 @@ func readMetadataBox(view: *CodestreamView, kind: u32, body: [..] const u8)
             return
         }
 
-        source = boxWord(body.buffer)
+        source = boxWord(body)
         if source != ExifBox and source != XmpBox
         {
             return
@@ -53,7 +53,7 @@ func readMetadataBox(view: *CodestreamView, kind: u32, body: [..] const u8)
     case ExifBox:
         if plain.count >= 4
         {
-            let tiff = cast(u64, boxWord(plain.buffer)) + 4
+            let tiff = cast(u64, boxWord(plain)) + 4
             if tiff < plain.count
             {
                 view.exif.clear()
@@ -68,10 +68,11 @@ func readMetadataBox(view: *CodestreamView, kind: u32, body: [..] const u8)
 }
 
 #[Swag.Inline]
-internal func boxWord(data: [*] const u8)->u32 => Math.bigEndianToNative(cast([*] const u32, data)[0])
+internal func boxWord(data: [..] const u8)->u32 => Math.readBigEndian!{u32}(data, 0)
 
 internal func openContainer(data: [..] const u8, joined: *Array!{u8})->CodestreamView fail
     where result from data or joined
+    where ends joined.buffer
 {
     if data.count >= 2 and data[0] == 255 and data[1] == 10
     {
@@ -95,10 +96,10 @@ internal func openContainer(data: [..] const u8, joined: *Array!{u8})->Codestrea
             fail InvalidFormatError{"JPEG XL box header is truncated"}
         }
 
-        let first      = data.buffer + offset
+        let first      = data[offset to]
         var headerSize = 8_u64
         var size       = cast(u64, boxWord(first))
-        let kind       = boxWord(first + 4)
+        let kind       = boxWord(first[4 to])
         if not size
         {
             size = remain
@@ -110,7 +111,7 @@ internal func openContainer(data: [..] const u8, joined: *Array!{u8})->Codestrea
                 fail InvalidFormatError{"JPEG XL extended box size is truncated"}
             }
 
-            size       = (cast(u64, boxWord(first + 8)) << 32) | boxWord(first + 12)
+            size       = (cast(u64, boxWord(first[8 to ])) << 32) | boxWord(first[12 to])
             headerSize = 16
         }
 
@@ -142,7 +143,7 @@ internal func openContainer(data: [..] const u8, joined: *Array!{u8})->Codestrea
                 fail InvalidFormatError{"JPEG XL partial codestream is invalid or duplicated"}
             }
 
-            let index = boxWord(body.buffer)
+            let index = boxWord(body)
             if (index & 0x7FFF_FFFF) != nextPart
             {
                 fail InvalidFormatError{"JPEG XL partial codestream boxes are out of sequence"}
@@ -150,11 +151,7 @@ internal func openContainer(data: [..] const u8, joined: *Array!{u8})->Codestrea
 
             joined.add(body[4 to])
             nextPart += 1
-            if index & 0x8000_0000
-            {
-                result.bytes = joined.toSlice()
-                finished     = true
-            }
+            finished = (index & 0x8000_0000) != 0
 
         case ExifBox, XmpBox, BrotliBox:
             readMetadataBox(ref result, kind, body)
@@ -164,6 +161,11 @@ internal func openContainer(data: [..] const u8, joined: *Array!{u8})->Codestrea
         }
 
         offset += size
+    }
+
+    if nextPart
+    {
+        result.bytes = joined.toSlice()
     }
 
     if not finished or not result.bytes.count
@@ -189,11 +191,12 @@ func appendBoxHeader(output: *ConcatBuffer, kind: u32, count: u64)
         output.addBigEndian(1_u32)
         output.addBigEndian(kind)
         let size = Math.nativeToBigEndian(count + 16)
-        output.addBytes(Swag.makeSlice(cast([*] const u8, ref size), 8))
+        output.addNative(size)
     }
 }
 
 internal func writeContainer(output: *ConcatBuffer, exif, xmp: [..] const u8, codestream: *ConcatBuffer)
+    where ends output.firstBucket
 {
     output.addBytes(SignatureBox)
     output.addBytes(JxlFileType)

@@ -331,8 +331,7 @@ internal impl IImageDecoder for Decoder
             else
             {
                 var row: Array!{u8}
-                row.grow(layout.sourceStride)
-                row.count = layout.sourceStride
+                row.resizeUninitialized(layout.sourceStride)
                 for y in height
                 {
                     try reader.readRow(row.toSlice())

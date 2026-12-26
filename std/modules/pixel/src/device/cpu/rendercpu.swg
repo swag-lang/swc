@@ -8943,7 +8943,7 @@ impl RenderCpu
         if .compositeTargetAlpha and result.isValid()
         {
             let pixels = result.pixels.storage()
-            PackedPixel.writeStraightAlpha8(pixels, pixels, cast(u64, result.width) * cast(u64, result.height), false)
+            PackedPixel.writeStraightAlpha8(Swag.makeSlice(pixels, (cast(u64, result.width) * cast(u64, result.height)) * 4), Swag.makeSlice(pixels, (cast(u64, result.width) * cast(u64, result.height)) * 4), false)
         }
 
         return #move result

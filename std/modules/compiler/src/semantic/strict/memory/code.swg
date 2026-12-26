@@ -487,7 +487,17 @@ impl MemoryChecker
         }
     }
 
+    // Returns the place that an address leads to. The elements of a block have the one of the first element, as the words of a region: see
+    // [[RegionGraph.wordAt]].
     mtd placeAt(address: IrValue, offset, size: u64)->MemoryPlace
+    {
+        var result = .elementAt(address, offset, size)
+        result.first = .foldedAt(.graph.find(result.region), result.first, size)
+        return result
+    }
+
+    // Returns the same place with its own element.
+    mtd elementAt(address: IrValue, offset, size: u64)->MemoryPlace
     {
         let first  = .shiftAt(address, offset)
         let place  = .types.sharedPlace(.graph.regions[.graph.find(.regionOf[address])].type, first)
@@ -500,6 +510,19 @@ impl MemoryChecker
         }
 
         return result
+    }
+
+    // Returns where the words of a region have what one of its elements has at an offset. A part of several elements starts with the first one.
+    mtd foldedAt(region: u32, first, size: u64)->u64
+    {
+        let width = .types.sizeOf(.graph.regions[region].type)
+        if first == AnyOffset or width == 0 or first < width
+        {
+            return first
+        }
+
+        let rest = first % width
+        return size != WholeSize and size > width - rest ? 0_u64 : rest
     }
 
     // Returns whether a place is a part of a long array: what is known of it is known of all the elements together, so that writing
@@ -782,7 +805,7 @@ impl MemoryChecker
             return
         }
 
-        let source = .placeAt(from, mark.sourceOffset, mark.size)
+        let source = .elementAt(from, mark.sourceOffset, mark.size)
         .move(mark.at - 1, source, NoValue)
         if .isAddress(into)
         {
@@ -804,7 +827,9 @@ impl MemoryChecker
             place.type = isCapture ? .captureAt(source.first, source.size) : source.first == 0 ? type : .typeAt(type, source.first, source.size)
         }
 
-        .events.add(MemoryEvent{at: at, kind: .Moves, place: place, callee: callee, name: .nameOf[source.base]})
+        var folded = place
+        folded.first = .foldedAt(.graph.find(place.region), place.first, place.size)
+        .events.add(MemoryEvent{at: at, kind: .Moves, place: folded, callee: callee, name: .nameOf[source.base]})
         if place.type == Native.Invalid or .types.isLost(place.type)
         {
             .addMoved(at, ref place, place.type != Native.Invalid and not .types.hasObject(place.type))

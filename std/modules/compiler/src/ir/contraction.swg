@@ -286,9 +286,15 @@ private impl Contraction
     }
 
     // Tells whether `value` comes from the turn of `loop` before this one.
-    mtd waitsForTurn(value: IrValue, loop: LoopSpan)->bool => .isTurn[value] or .writes[value] > 1 and loop.isSet
+    mtd waitsForTurn(value: IrValue, loop: LoopSpan)->bool =>
+        value < .isTurn.count and (.isTurn[value] or .writes[value] > 1 and loop.isSet)
 
-    mtd readyOf(first: u32, value: IrValue)->u32 => .at[value] == NoValue or .at[value] < first ? 0 : .ready[value]
+    mtd readyOf(first: u32, value: IrValue)->u32
+    {
+        // The opposite that a fusion made has no place in the tables.
+        let isKnown = value < .at.count and .at[value] != NoValue and .at[value] >= first
+        return isKnown ? .ready[value] : 0
+    }
 
     // Returns the number of cycles from the start of the block to the result of `inst`.
     mtd readyAfter(function: *IrFunction, first: u32, inst: *IrInst)->u32

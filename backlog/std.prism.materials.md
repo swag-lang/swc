@@ -975,14 +975,14 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.004 — Shade skin, hair and dense translucent materials
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: solid scattering approximates diffusion with the curvature of the smooth normal.
-  Fiber materials shade direct light with reflected, transmitted and internally reflected lobes,
-  with an anisotropic environment approximation. USD curves supply the strand direction, including
-  animated curves.
-- Next: compare skin and marble against offline random-walk scattering. Implement screen-space
-  diffusion of marked diffuse light if the local approximation misses the image thresholds.
-  Compare a hair groom and dense fur against a path-traced reference, then measure the budget
-  and decide where the indirect fiber model and geometry coverage need refinement.
+- Evidence: the [organic benchmark](../bench/render-benchmark/organic.md) compares local skin
+  diffusion and the fiber lobes to Mitsuba under frontal and rim lighting. The remaining
+  discrepancies include the frontal fur highlight pattern, missing indirect transport in the
+  groom and the behavior of skin around cast-shadow boundaries. Software frame times vary
+  with depth and shadow pass times. The head and fox provide compact inspection fixtures.
+- Next: use the fuller skin and groom fixtures to judge a diffuse-only screen-space diffusion
+  pass and grazing fiber highlights. Compare marble against the same random-walk reference,
+  and measure the cost on a physical GPU at fixed resolution.
 - Done when: the skin, marble and groom scenes match offline references within the benchmark's
   image thresholds, remain stable in motion and meet the frame budget on a physical GPU.
 - Related: std.prism.materials.002, std.prism.gi.002

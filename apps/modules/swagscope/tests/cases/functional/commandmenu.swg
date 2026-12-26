@@ -61,7 +61,11 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
         {
             let item = unwrap menu.items[index]
             Swag.require(not item.separator and item.name.text == name, name)
-            Swag.require(item.popup != null, name)
+            Swag.require(item.popup != null and item.icon.isValid(), name)
+            for group in item.popup.items where group and group.popup != null
+            {
+                Swag.require(group.icon.isValid(), group.name.text)
+            }
         }
 
         let fileMenu = menu.items[0]!.popup

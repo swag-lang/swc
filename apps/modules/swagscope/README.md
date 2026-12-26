@@ -868,6 +868,11 @@ fixtures offline from a directory containing only the executable.
 and select that plugin explicitly. This optional review waits for presentable content and returns
 a nonzero exit code when a fixture is missing or a plugin cannot open it.
 
+Run the optional viewer control sweep with a Vulkan device or software driver:
+`python tools/tool.py apps test swagscope -bc release --test-tag integration.controls --run-timeout 900`.
+It opens each registered fixture in single, side-by-side and grid layouts at 780 and 1440 pixels,
+checks pointer targets and opens menus. Window close is intercepted to keep the test host alive.
+
 Realistic user journeys follow the shared plan in
 [`docs/testing/application-scenarios.md`](../../../docs/testing/application-scenarios.md): one named plan and
 one `#test` per `journeys/` file, tagged `integration.application.journey`. Scope keeps its

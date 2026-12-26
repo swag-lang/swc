@@ -427,10 +427,12 @@ impl ViewerReadingLine
                 limit = group.widthLimit()
             }
 
-            let wanted = Math.min(Math.ceil(one.itf.measureContent(Math.Point{limit, client.height}).x), limit)
             let gap    = neighbor ? (joinsIconRow(one, neighbor) ? actionGap : spacing) : 0.0
             let leading = reserved > left and not hasButtonAtReadingEdge(one, trailing: false) ? spacing - actionGap : 0.0
             let room   = right - reserved - gap - leading
+            // A strip with its own overflow menu can adapt to the actual space left.
+            let available = Math.clamp(room, 0.0, limit)
+            let wanted = Math.min(Math.ceil(one.itf.measureContent(Math.Point{available, client.height}).x), limit)
             let width  = wanted <= room ? wanted : 0.0
             if width > 0
             {

@@ -15,9 +15,6 @@ const PaneArtSize = Math.Vector2{47, 26}
 // The row of the window menu that opens the appearance sheet.
 const WindowAppearanceItem = "scope.window.appearance"
 
-// Thickness of the line marking the focused pane.
-const PaneFocusLine = 2.0
-
 // Draws the two panes of a split over a column of the add pane menu, the new one marked with a
 // cross on its side.
 func paintAddPaneArt(menu: *Wnd, painter: *Painter, rect: Math.Rectangle, left: bool)
@@ -62,7 +59,8 @@ impl PaneSelector
         {
             with let button = IconButton.createQuiet(selector, menu: false)
             {
-                .updateFlags(add: .Toggle)
+                // Clicking the current mode must not uncheck it after the command returns.
+                .updateFlags(add: .Radio)
                 .setCheckIndicator(.Frame)
                 .resize(height, height)
                 .sigPressed += func|selector, form|(_)
@@ -100,7 +98,8 @@ impl PaneSelector
         let size  = .themeMetrics().menuPopup_IconSize
         for form, index in PaneSelector.Forms
         {
-            let item = menu.addItem(names[index], PaneCommands.SetKind, .window.paneFormIcon(form, size))
+            let item = menu.addItem(names[index], PaneCommands.SetKind, .window.paneFormIcon(form, size), checked: form == .window.paneForm())
+            item.rg = .ExclusiveGroup
             setMenuArguments!{PaneKindOptions}(item, {kind: form})
         }
 
@@ -454,7 +453,7 @@ impl IWnd for PaneBar
     mtd impl onPaint(evt: *PaintEvent)
     {
         .wnd.IWnd.onPaint(evt)
-        .window.paintPaneFocusLine(evt.paintContext.painter, me)
+        .window.paintPaneFocusMark(evt.paintContext.painter, me)
     }
 
     mtd impl onResizeEvent(_: *ResizeEvent)
@@ -491,9 +490,8 @@ impl ViewerWindow
                workspace.isHoveredDocument(me)
     }
 
-    // Draws the line that marks the pane the keys act on, along the top of its bar, when the tab
-    // holds several panes.
-    mtd paintPaneFocusLine(painter: *Painter, wnd: *Wnd)
+    // Marks keyboard focus in the leading margin, clear of the mode buttons.
+    mtd paintPaneFocusMark(painter: *Painter, wnd: *Wnd)
     {
         let workspace = .workspace
         if not workspace
@@ -510,7 +508,8 @@ impl ViewerWindow
             return
         }
 
-        painter.fillRect({0, 0, wnd.position.width, PaneFocusLine}, wnd.themeColors().arc)
+        let top = Math.round((Explorer.HeaderHeight - 16) * 0.5)
+        painter.fillRoundRect({4, top, 3, 16}, 1.5, 1.5, wnd.themeColors().arc)
     }
 
     // Offers what applies to the window: the files read lately, full screen and the appearance.

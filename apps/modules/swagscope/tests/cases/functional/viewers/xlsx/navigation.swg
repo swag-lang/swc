@@ -240,3 +240,41 @@ using Core, Gui, Gui.Testing, Viewers
     host.click(cell, .Left, .Control)
     Swag.require(view.sheet == 1 and view.grid.selected.label() == "C5")
 }
+
+// A long ODS tab used to overlap Next File and put the overflow button in the adjacent cell.
+#test
+{
+    var host: HeadlessHost
+    let workspace = testWorkspace(ref host, width: 780, height: 520)
+    defer host.shutdown()
+    workspace.openScene([scopeTestFixturePath("ods/sample.ods"), scopeTestFixturePath("txt/comprehensive.txt")], .SideBySide)
+    openViews(ref host, workspace)
+    let window = unwrap workspace.scene()!.views[0].document
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let strip  = panel.sheetStrip
+    for layout in [SceneLayout.SideBySide, .Grid2]
+    {
+        workspace.setLayout(layout)
+        host.finishAnimations()
+        Swag.require(strip.more.isVisible())
+        for child in strip.children where child.isLocallyVisible()
+        {
+            let rect = child.surfaceRect()
+            let point = rect.center()
+            Swag.require(strip.surfaceRect().contains(rect))
+            Swag.require(host.surfaceWnd.windowAt(point.x, point.y) == child)
+        }
+
+        let others = strip.overflowSheets()
+        Swag.require(not others.isEmpty())
+        host.clickPopupMenuItemWhenShown(Xlsx.WorkbookCommands.Sheet)
+        host.clickWnd(strip.more)
+        host.pumpPostedEvents()
+        Swag.require(host.autoHandled and panel.sheet == others[0])
+    }
+
+    host.surfaceWnd.resize(1440, 900)
+    host.surfaceWnd.applyLayout()
+    host.finishAnimations()
+    Swag.require(not strip.more.isLocallyVisible() and strip.overflowSheets().isEmpty())
+}

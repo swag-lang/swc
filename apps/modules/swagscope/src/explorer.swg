@@ -4555,7 +4555,7 @@ impl IWnd for Explorer
     mtd impl onPaint(evt: *PaintEvent)
     {
         .wnd.IWnd.onPaint(evt)
-        .window.paintPaneFocusLine(evt.paintContext.painter, me)
+        .window.paintPaneFocusMark(evt.paintContext.painter, me)
     }
 
     mtd impl onResizeEvent(_: *ResizeEvent)

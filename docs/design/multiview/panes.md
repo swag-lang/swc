@@ -42,7 +42,7 @@ The top bar says where the reader is. The bottom line says what is being read.
   does not show, Outline when the file has one, and Add Pane, whose two columns hold the three
   forms, each glyph in its hue: tree in Arc, folder in the folder tint, file in Soft ink.
 - In a tab of several panes only the focused or hovered pane shows the chip, the pane menu and the
-  cross. The focused pane carries a 2 px Arc line on its top edge.
+  cross. The focused pane carries a 3 × 16 px Arc mark in the leading margin of its header.
 - Floating arrows that only step between files disappear. Media transports stay on the content.
 - A pane narrower than 440 pixels, such as a cell of a grid of three, shows the selector as one
   icon with a menu, at rest too. A narrow pane shortens the

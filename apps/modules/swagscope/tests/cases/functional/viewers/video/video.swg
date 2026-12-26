@@ -982,7 +982,10 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     view.describeSpeeds(ref speeds)
     host.activateOptionRowWhenShown(Film.texts().ui_OptionSpeed)
     host.thenActivateOptionRow("1.5×")
-    view.optionsButton.sigPressed.call(view.optionsButton)
+    host.moveMouse(view.optionsButton.surfaceRect().center())
+    host.finishAnimations()
+    host.clickWnd(view.optionsButton)
+    host.pumpPostedEvents()
     Swag.require(view.playbackRate == 1.5)
 }
 

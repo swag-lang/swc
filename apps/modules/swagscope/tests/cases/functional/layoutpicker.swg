@@ -200,9 +200,34 @@ using Core, Gui, Pixel
         Swag.require(bar.clientRect().width < PaneSelector.FoldWidth and bar.form.folded)
     }
 
+    let selector = workspace.activeDocument().paneBar.form
+    var inspected = false
+    host.app.sigFrame += func|host = ref host, ref inspected|(_)
+    {
+        if let menu = host.capturedPopupMenu() where not inspected
+        {
+            inspected = true
+            Swag.require(menu.items.count == 3)
+            for item, index in menu.items
+            {
+                let row = unwrap item
+                Swag.require(row.icon.isValid() and row.checked == (PaneSelector.Forms[index] == .File))
+                Swag.require(row.rg.has(.ExclusiveGroup))
+            }
+
+            Swag.require(host.dismissPopupMenu())
+        }
+    }
+
+    host.clickWnd(selector.buttons[2])
+    host.app.sigFrame.clear()
+    Swag.require(inspected and selector.buttons[2].isChecked)
+
     workspace.setLayout(.Single)
     host.finishAnimations()
     Swag.require(not workspace.activeDocument().paneBar.form.folded)
+    host.clickWnd(selector.buttons[2])
+    Swag.require(selector.buttons[2].isChecked)
 }
 
 // Sweep both directions through the transitions with a translated viewer name.

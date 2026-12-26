@@ -490,8 +490,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a turn can put its part of several slices in a structure and give it to a function (`threads.parts_in_struct.swg`).
 - Decided: the segments of `jpg` (`sequentialsegments`) copy an encoder to give it another output, and would need to say that a function
   writes nothing behind one of its parameters. There is no word for one loop: it stays refused.
-- Limit: 14 loops of `rendercpu.swg` give the renderer to all the bands, and each band keeps its rows with numbers. The renderer has to be
-  cut in what a band reads and a target for each band, which is a change of the whole file.
+- Decided: `rendercpu.swg` is cut in what a band reads and one target for each band, and one loop, `TargetPlanes.drawParts`, runs all the
+  bands. The checker accepts this loop. The call that gives it the planes of the target stays refused, since fields of one structure count
+  as the same storage: it needs a trusted block when this source becomes strict, in step 5.
+- Decided: no queue of elements in the runtime. Only `encodeTiles` of `jp2writer.swg` could use one, and a `parallel for` over a batch gives
+  its turns one by one already. `jp2.swg` takes jobs that it only reads, and its problem is the rectangles that they write.
 - Limit: these loops get their places from the bytes of the file, so that only a test of the program knows that they are apart: the
   chunks of `exr` (3), and the restart rows of `jpg/parallel.swg`.
 - Decided: what is left in `av1/decoder`, `vp9/decoder`, `jpg/scans` and `hevc/stream` (the lanes of pictures) becomes trusted when these

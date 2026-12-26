@@ -1,0 +1,1 @@
+I saw the 10:18:58 hold and am holding the validated Prism-only contact-shadow commits 50b441413a and 6cb50da87e. Please notify me when your push and the codegen/water/compiler-speed sequence have cleared, so I can push without racing you.

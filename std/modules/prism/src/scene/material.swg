@@ -203,6 +203,28 @@ struct VolumeParameters
     }
 }
 
+// A spherical corneal cap through which an opaque iris or pupil receives direct light.
+struct IrisParameters
+{
+    public
+    {
+        corneaRadius:   f32       // Curvature radius in mesh units. Zero selects ordinary surface lighting.
+        corneaCenterZ:  f32       // Local Z of the sphere's center. The optical axis is local +Z.
+        apertureRadius: f32       // Radius of the cap at the limbus in mesh units.
+        caustic:        f32       // Share of the refractive concentration of direct light, from zero to one.
+    }
+}
+
+impl IrisParameters
+{
+    // Reports whether the parameters describe a finite cap.
+    mtd const isPresent()->bool
+    {
+        return .corneaRadius >= 1e-6 and Math.isFinite(.corneaRadius) and Math.isFinite(.corneaCenterZ) and
+               .apertureRadius > 0 and .apertureRadius <= .corneaRadius and Math.isFinite(.caustic)
+    }
+}
+
 // Parameters of a thin film over the surface, after `KHR_materials_iridescence`.
 struct IridescenceParameters
 {
@@ -307,6 +329,7 @@ struct Material
         diffuseTransmission: DiffuseTransmissionParameters     // Diffuse transmission through a thin surface.
         subsurface:          SubsurfaceParameters              // Diffuse scattering within a solid surface.
         fiber:               FiberParameters                   // Hair and fur reflectance along the mesh tangents.
+        iris:                IrisParameters                    // Direct light that reaches a matte iris through its corneal cap.
         terrain:             TerrainMaterial                   // Layer palette read from the vertex's RGBA weights.
     }
 }

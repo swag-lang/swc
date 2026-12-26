@@ -1,7 +1,7 @@
 # Code generation benchmark
 
 Compares the code `swc` generates with gcc, clang, rustc and Go on eighteen small kernels and
-sixty-four programs, and the compile times with the same compilers. Every one is the same
+fifty-seven programs, and the compile times with the same compilers. Every one is the same
 algorithm written once per language under `kernels/`, with plain loops and fixed-size global data.
 Each kernel prints a checksum, which the script shows next to the reference's checksum so a wrong
 result is visible.
@@ -82,6 +82,13 @@ application would, and mixes calls, branches, tables and structs:
 | `cloth` | Moves a sheet of 9,216 knots that 36,290 links hold, over a ball: each link reads what the ones before moved |
 | `resize` | Makes an image larger 16 times: each byte mixes four others, with weights on 8 bits |
 | `skin` | Moves 40,000 vertices and their normals with the matrices of four bones each, 150 times |
+| `chacha` | Encrypts 1 MB with ChaCha20, 80 times: sums, exclusive ors and rotations of sixteen u32 |
+| `varint` | Writes 2 million differences in groups of seven bits and reads them back, ten times |
+| `sparse` | Solves four systems of 60,000 equations with conjugate gradients: a sparse matrix read by its columns |
+| `merge` | Sorts a million items of 12 bytes by merging, four times |
+| `label` | Cleans an image of a million points and finds the areas of a color, with trees of labels, 12 times |
+| `digits` | Writes a million u64 in decimal, two digits at a time, and reads them back, six times |
+| `yuv` | Turns an image of 1280x720 into brightness and halved colors, then back, 60 times |
 
 Run from a Linux checkout, with a Release `swc`. This one command measures everything that
 [the performance page](../../reference/modules/web/src/performance.md) reports:

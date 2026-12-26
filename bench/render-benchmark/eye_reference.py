@@ -26,7 +26,7 @@ LAMPS = {
 }
 
 
-def usd_scene(meshes, planar):
+def usd_scene(meshes, mode, strength):
     lamps = [f'''def SphereLight "{name}" {{
     float inputs:radius = {radius}
     float inputs:intensity = {max(power)}
@@ -35,7 +35,7 @@ def usd_scene(meshes, planar):
     uniform token[] xformOpOrder = ["xformOp:translate"]
 }}''' for name, (position, radius, power) in LAMPS.items()]
     return '\n\n'.join(['#usda 1.0\n(metersPerUnit = 1\n upAxis = "Y")',
-                        *eye_materials(planar=planar, detailed=True), *eye_prims(0, (0, 0, 0), meshes), *lamps]) + '\n'
+                        *eye_materials(planar=mode != "fixed", detailed=True, caustic={"iris": 0, "caustic": strength}.get(mode)), *eye_prims(0, (0, 0, 0), meshes), *lamps]) + '\n'
 
 
 def rgb(color):
@@ -93,11 +93,11 @@ def cornea_masks(yaw, size):
     return {"cornea": cornea, "limbus": cornea & (radius > 0.78)}
 
 
-def measure(args, folder):
+def measure(args, folder, asset):
     scores = {}
     for view, yaw in YAW.items():
         output = folder / f"{args.label}-{view}.pam"
-        command = [str(args.driver), str(folder / f"eye-{args.mode}.usda"), str(output), str(args.size), str(args.size),
+        command = [str(args.driver), str(asset), str(output), str(args.size), str(args.size),
                    str(args.frames), "-target", "0", "0", "0", "-distance", str(DISTANCE), "-radius", str(SCENE_RADIUS),
                    "-yaw", str(yaw), "-pitch", "0", "-fov", str(FOV), "-sky", *map(str, SKY), "-samples", str(args.samples),
                    "-shader-cache", str(folder / "shader-cache")]
@@ -128,7 +128,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--driver", type=Path)
     parser.add_argument("--label", default="prism")
-    parser.add_argument("--mode", choices=("planar", "fixed"), default="planar")
+    parser.add_argument("--mode", choices=("planar", "fixed", "iris", "caustic"), default="planar")
+    parser.add_argument("--caustic-strength", type=float, default=0.25, help="Strength of the direct caustic in caustic mode")
     parser.add_argument("--size", type=int, default=224)
     parser.add_argument("--spp", type=int, default=512)
     parser.add_argument("--frames", type=int, default=30)
@@ -137,6 +138,8 @@ def main():
     args = parser.parse_args()
     if min(args.size, args.frames, args.threads) < 1 or args.spp < 64:
         parser.error("size, frames and threads must be positive, and the reference needs at least 64 samples")
+    if not 0 <= args.caustic_strength <= 1:
+        parser.error("--caustic-strength must be between zero and one")
     if Path(args.label).name != args.label or args.label in ("", ".", ".."):
         parser.error("--label must be a plain file name")
     script = Path(__file__)
@@ -144,8 +147,9 @@ def main():
     folder = args.output.resolve() / f"{args.size}-{args.spp}spp-{revision}"
     folder.mkdir(parents=True, exist_ok=True)
     meshes = list(eye_meshes(detailed=True))
-    (folder / "eye-planar.usda").write_text(usd_scene(meshes, True), encoding="ascii")
-    (folder / "eye-fixed.usda").write_text(usd_scene(meshes, False), encoding="ascii")
+    suffix = f"-{args.caustic_strength}" if args.mode == "caustic" else ""
+    asset = folder / f"eye-{args.mode}{suffix}.usda"
+    asset.write_text(usd_scene(meshes, args.mode, args.caustic_strength), encoding="ascii")
     if not all((folder / f"reference-{name}{part}.png").exists()
                for name in YAW for part in ("", "-even", "-odd")):
         import drjit as dr
@@ -163,7 +167,7 @@ def main():
             print(f"reference {view} {args.spp} spp", flush=True)
     if args.driver:
         args.driver = args.driver.resolve()
-        measure(args, folder)
+        measure(args, folder, asset)
 
 
 if __name__ == "__main__":

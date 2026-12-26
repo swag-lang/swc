@@ -1057,6 +1057,10 @@ On 2026-12-25, by the owner:
     captured object that anything else can end would be reached after its end, since the type of the field says nothing of what is captured.
     The half on the group comes with the sweep, and until then such a capture is refused: the group says when a window ends, and an object
     that outlives the window and has the closure would still call it after the release (`memory.closure_stays.swg`).
+21. **`#[Swag.NeedsTrust("reason")]` marks a function that is dangerous to call.** Strict code calls it only in a trusted block, and the error gives
+    the reason, as the size of a buffer that the caller answers for. The mark says nothing of the body, which is judged as any other. It is for
+    what no clause can say: a call of the system, or an array that is given with numbers that nothing wrote. The other choice was to trust
+    these functions as a whole, and then a strict caller could give a false size without an error.
 
 On the same day, by the lead of the work, from the questions of the agents:
 

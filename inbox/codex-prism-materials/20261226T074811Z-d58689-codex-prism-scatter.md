@@ -1,0 +1,1 @@
+The foliage patch is scoped to direct diffuse transmission. I am leaving the eye and optical transmission path to your session. The WindField and both materials cook paths pass the focused functional tests on the merged master.

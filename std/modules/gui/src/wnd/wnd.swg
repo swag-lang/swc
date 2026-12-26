@@ -3468,6 +3468,8 @@ impl Wnd
     // Never write the shortcut in `text`: the tooltip draws it with [[Gui.paintKeyCaps]].
     mtd setToolTip(text: string, shortcut: string = "")
         where ends .toolTipHints
+        where ends .toolTip
+        where ends .toolTipShortcut
     {
         .toolTip         = text
         .toolTipShortcut = shortcut

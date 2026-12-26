@@ -94,6 +94,7 @@ impl Properties
 
     // Sets the requested label-column width in grid layouts; other presentations ignore it.
     mtd setNameColumnWidth(width: s32)
+        where ends any Label.name
     {
         if not .isGridLike()
         {

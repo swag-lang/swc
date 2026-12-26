@@ -162,6 +162,7 @@ impl MiniBar
 
     // Removes every item, destroying the controls, so the bar can be filled for another selection.
     mtd clear()
+        where ends .items
     {
         for item in .items where item.wnd
         {

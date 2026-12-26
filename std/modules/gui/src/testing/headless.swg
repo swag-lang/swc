@@ -732,6 +732,7 @@ impl HeadlessHost
     //
     // Call it once per edit box to fill.
     mtd withModalEdit(label, text: string)
+        where ends .autoStages
     {
         Swag.require(.autoArmed and not .autoStages.isEmpty())
         let stage = .autoStages.storage() + .autoStages.count - 1
@@ -1477,7 +1478,7 @@ impl HeadlessHost
     // The gesture goes through the same routing a native drag does, so entering and leaving are
     // derived here too: calling this twice over two windows tells the first it was left.
     mtd dragFilesOver(pt: Math.Point, files: [..] const string, allowed = DropEffect.Copy, modifiers: Input.KeyModifiers = None)->DropEffect
-        where ends .dragData.files
+        where ends .dragData
     {
         .dragData.clear()
         for f in files

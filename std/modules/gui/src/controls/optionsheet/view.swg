@@ -340,8 +340,8 @@ impl View
     #[Swag.Discardable]
     func create(parent: *Wnd, build: Builder, owner: maybe *Wnd = null)->*View
         where result from nothing
-        where ends any SurfaceWnd
-        where ends any Wnd
+        where ends any SurfaceWnd.children
+        where ends any Wnd.children
         where ends owner
         where ends parent
     {

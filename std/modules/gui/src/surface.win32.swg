@@ -1383,7 +1383,7 @@ impl Surface
 
     // Requests a close through the regular system-command event path.
     mtd requestClose()
-        where ends any Surface
+        where ends any Application.postedEvents
     {
         if not .app.renderer.needsNativeWindow()
         {
@@ -1396,7 +1396,7 @@ impl Surface
 
     // Requests minimization through the regular system-command event path.
     mtd requestMinimize()
-        where ends any Surface
+        where ends any Application.postedEvents
     {
         if not .app.renderer.needsNativeWindow()
         {
@@ -1409,7 +1409,7 @@ impl Surface
 
     // Requests maximization through the regular system-command event path.
     mtd requestMaximize()
-        where ends any Surface
+        where ends any Application.postedEvents
     {
         if not .app.renderer.needsNativeWindow()
         {
@@ -1422,7 +1422,7 @@ impl Surface
 
     // Requests restoration through the regular system-command event path.
     mtd requestRestore()
-        where ends any Surface
+        where ends any Application.postedEvents
     {
         if not .app.renderer.needsNativeWindow()
         {

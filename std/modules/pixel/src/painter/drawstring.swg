@@ -1008,8 +1008,10 @@ impl Painter
     // `underlineOpacity` attenuates decoration ink independently of the glyphs and is clamped to
     // 0–1.
     mtd drawShapedRun(left, top: f32, shaped: *ShapedRun, font: *Font, brush: Brush, under = UnderlineStyle.None, zoom = 1.0, underlineOpacity = 1.0_f32)
-        where me keeps font
-        where me keeps shaped
+        where .commandBuffer keeps font
+        where .commandBuffer keeps shaped.glyphs
+        where .updatedFontCaches keeps font
+        where .updatedFontCaches keeps shaped.glyphs
         where ends .commandBuffer
         where ends .gradientStops
         where ends .vertexBuffer
@@ -1022,8 +1024,10 @@ impl Painter
     // Effects are ignored when the resolved draw font is not MSDF.
     #[Swag.Trusted("What the reshaped copy of the run holds ends with this call, and the run of the caller keeps nothing")]
     mtd drawShapedRun(left, top: f32, shaped: *ShapedRun, font: *Font, brush: Brush, effect: TextEffect, under = UnderlineStyle.None, zoom = 1.0, underlineOpacity = 1.0_f32)
-        where me keeps font
-        where me keeps shaped
+        where .commandBuffer keeps font
+        where .commandBuffer keeps shaped.glyphs
+        where .updatedFontCaches keeps font
+        where .updatedFontCaches keeps shaped.glyphs
         where ends .commandBuffer
         where ends .gradientStops
         where ends .vertexBuffer

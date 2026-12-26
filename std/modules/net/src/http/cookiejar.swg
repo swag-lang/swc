@@ -49,9 +49,11 @@ struct CookieJar
         isPublicSuffix: maybe PublicSuffixQuery     // Refuses cookies for the registries it names.
     }
 
-    internal
+    private
     {
-        mutex:   Swag.Mutex
+        #[Swag.Level("CookieJar")]
+        mutex: Swag.Mutex
+        #[Swag.GuardedBy("mutex")]
         cookies: Array!{Cookie}     // Oldest first.
     }
 }
@@ -83,8 +85,7 @@ impl CookieJar
             cookie.hostOnly = true
         }
 
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         for ref old, index in .cookies where old.name == cookie.name and
                                              old.domain == cookie.domain and
                                              old.path == cookie.path
@@ -114,8 +115,7 @@ impl CookieJar
     // Longer paths come first, then older cookies. Expired cookies are removed.
     mtd header(target: Url.HttpTarget, now: Time.Timestamp)->String
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         .removeExpired(now)
 
         let question = Utf8.indexOf(target.path, '?')
@@ -159,16 +159,14 @@ impl CookieJar
     // Returns the number of cookies held, including expired ones not yet removed.
     mtd count()->u64
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         return .cookies.count
     }
 
     // Removes every cookie.
     mtd clear()
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         .cookies.clear()
     }
 
@@ -183,6 +181,7 @@ impl CookieJar
     }
 
     private mtd removeExpired(now: Time.Timestamp)
+        where holds .mutex
     {
         var index = .cookies.count
         while index > 0
@@ -197,6 +196,7 @@ impl CookieJar
 
     // Drops the oldest cookies so that one more of `domain` fits.
     private mtd makeRoom(domain: string)
+        where holds .mutex
     {
         var inDomain = 0_u64
         var oldest   = Swag.U64.Max

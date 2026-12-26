@@ -2,8 +2,75 @@
 #global namespace File
 
 // Encode fd + 1 so descriptor zero is distinct from the closed handle sentinel.
-internal func nativeFileHandle(descriptor: s32)->FileHandle => cast(FileHandle, cast(u64, cast(s64, descriptor) + 1))
-internal func nativeFileDescriptor(handle: FileHandle)->s32 => cast(s32, cast(s64, handle) - 1)
+internal func nativeFileHandle(descriptor: s32)->FileHandle
+{
+    #[Swag.Trusted("The address is a number, and nothing reads what it shows")]
+    {
+        return cast(FileHandle, cast(u64, cast(s64, descriptor) + 1))
+    }
+}
+
+internal func nativeFileDescriptor(handle: FileHandle)->s32
+    where never locks
+{
+    return cast(s32, cast(s64, handle) - 1)
+}
+
+// Shows `bytes` to a call that only reads them, such as `writev`.
+private func vectorOf(bytes: [..] const u8)->Linux.iovec
+{
+    #[Swag.Trusted("The C type also serves 'readv', but 'writeDescriptorVectors' only reads what it shows")]
+    {
+        return {iov_base: cast #unconst(maybe [*] void, bytes.buffer), iov_len: bytes.count}
+    }
+}
+
+// Writes what `vectors` show, each made by `vectorOf`, and gives the native result.
+private func writeDescriptorVectors(descriptor: s32, vectors: [..] const Linux.iovec)->s64
+{
+    #[Swag.Trusted("The system reads this count of vectors, and in each one the bytes of a slice")]
+    {
+        return Linux.writev(descriptor, vectors.buffer, cast(s32, vectors.count))
+    }
+}
+
+// Leaves out the first `count` bytes of `vector`, which has more.
+private func skipVectorBytes(vector: *Linux.iovec, count: u64)
+{
+    #[Swag.Trusted("The caller leaves at least one byte of the vector")]
+    {
+        vector.iov_base = cast([*] u8, unwrap vector.iov_base) + count
+    }
+
+    vector.iov_len -= count
+}
+
+// Changes the size of the file, and gives the native result.
+private func resizeDescriptor(descriptor: s32, size: u64)->s32
+{
+    #[Swag.Trusted("The call only takes numbers")]
+    {
+        return Linux.ftruncate(descriptor, cast(s64, size))
+    }
+}
+
+// Writes the data of the file to its device, and gives the native result.
+internal func flushDescriptor(descriptor: s32)->s32
+{
+    #[Swag.Trusted("The call only takes a number")]
+    {
+        return Linux.fsync(descriptor)
+    }
+}
+
+// Moves the position of the file, and gives the new one or a negative number.
+private func seekDescriptor(descriptor: s32, offset: s64, whence: s32)->s64
+{
+    #[Swag.Trusted("The call only takes numbers")]
+    {
+        return Linux.lseek(descriptor, offset, whence)
+    }
+}
 
 public impl FileStream
 {
@@ -27,9 +94,7 @@ internal impl FileStream
 {
     mtd writePrefixed(prefix, body: [..] const u8) fail
     {
-        // The C iovec type also serves readv. writev only reads the buffers.
-        var vectors: [2] Linux.iovec = [{iov_base: cast #unconst(maybe [*] void, prefix.buffer), iov_len: prefix.count},
-                                        {iov_base: cast #unconst(maybe [*] void, body.buffer), iov_len: body.count}]
+        var vectors: [2] Linux.iovec = [vectorOf(prefix), vectorOf(body)]
         try .writeVectors(vectors)
     }
 
@@ -41,7 +106,7 @@ internal impl FileStream
         var count = 0_u64
         for chunk in buffer where chunk.count
         {
-            vectors[count] = {iov_base: chunk.data, iov_len: chunk.count}
+            vectors[count] = vectorOf(bucketBytes(chunk))
             count += 1
             if count == vectors.count
             {
@@ -70,12 +135,11 @@ internal impl FileStream
             return
         }
 
-        // The C iovec type also serves readv. writev only reads the buffers.
         var vectors: [WriteSpanBatchSize] Linux.iovec
         var count = 0_u64
         for span in spans where span.count
         {
-            vectors[count] = {iov_base: cast #unconst(maybe [*] void, span.buffer), iov_len: span.count}
+            vectors[count] = vectorOf(unwrap span)
             count += 1
         }
 
@@ -88,11 +152,10 @@ internal impl FileStream
     private mtd writeVectors(vectors: [..] Linux.iovec) fail
     {
         let descriptor = nativeFileDescriptor(.handle)
-        var current    = vectors.buffer
-        var remaining  = vectors.count
-        while remaining
+        var first      = 0_u64
+        while first < vectors.count
         {
-            let written = try Errors.callLinux(.name, Linux.writev(descriptor, current, cast(s32, remaining)))
+            let written = try Errors.callLinux(.name, writeDescriptorVectors(descriptor, vectors[first until]))
             if not written
             {
                 fail Swag.SystemError{"file write stopped before all bytes were written"}
@@ -100,30 +163,28 @@ internal impl FileStream
 
             // A partial write can stop inside a bucket.
             var consumed = cast(u64, written)
-            while remaining and consumed >= current.iov_len
+            while first < vectors.count and consumed >= vectors[first].iov_len
             {
-                consumed  -= current.iov_len
-                current   += 1
-                remaining -= 1
+                consumed -= vectors[first].iov_len
+                first    += 1
             }
 
             if consumed
             {
-                current.iov_base = cast([*] u8, unwrap current.iov_base) + consumed
-                current.iov_len  -= consumed
+                skipVectorBytes(ref vectors[first], consumed)
             }
         }
     }
 
-    mtd readNative(buffer: *void, length: u32)->u32 fail
+    mtd readNative(buffer: [..] u8)->u32 fail
     {
-        let count = try Errors.callLinux(.name, Linux.read(nativeFileDescriptor(.handle), buffer, length))
+        let count = try Errors.callLinux(.name, Posix.read(nativeFileDescriptor(.handle), buffer))
         return cast(u32, count)
     }
 
-    mtd writeNative(buffer: *const void, length: u32)->u32 fail
+    mtd writeNative(buffer: [..] const u8)->u32 fail
     {
-        let count = try Errors.callLinux(.name, Linux.write(nativeFileDescriptor(.handle), buffer, length))
+        let count = try Errors.callLinux(.name, Posix.write(nativeFileDescriptor(.handle), buffer))
         return cast(u32, count)
     }
 
@@ -145,7 +206,7 @@ internal impl FileStream
         var total      = 0_u64
         while total < buffer.count
         {
-            let count = try Errors.callLinux(.name, Linux.pread(descriptor, buffer.buffer + total, buffer.count - total, cast(s64, offset + total)))
+            let count = try Errors.callLinux(.name, Posix.readAt(descriptor, buffer[total until], offset + total))
             if count == 0
             {
                 return false
@@ -196,7 +257,7 @@ internal impl FileStream
         var total      = 0_u64
         while total < buffer.count
         {
-            let written = try Errors.callLinux(.name, Linux.pwrite(descriptor, buffer.buffer + total, buffer.count - total, cast(s64, offset + total)))
+            let written = try Errors.callLinux(.name, Posix.writeAt(descriptor, buffer[total until], offset + total))
             if written == 0
             {
                 fail Swag.SystemError{"file write stopped before all bytes were written"}
@@ -210,7 +271,7 @@ internal impl FileStream
     {
         // Linux releases the descriptor even when close reports EINTR. Retrying could close
         // an unrelated descriptor another thread has just acquired under the reused number.
-        return Linux.close(nativeFileDescriptor(handle)) == 0
+        return Posix.close(nativeFileDescriptor(handle)) == 0
     }
 
     mtd closeCheckedNative(handle: FileHandle) fail
@@ -230,17 +291,17 @@ internal impl FileStream
     mtd resizeNative() fail
     {
         let position = try .positionNative()
-        try Errors.callLinux(.name, Linux.ftruncate(nativeFileDescriptor(.handle), cast(s64, position)))
+        try Errors.callLinux(.name, resizeDescriptor(nativeFileDescriptor(.handle), position))
     }
 
     mtd flushNative() fail
     {
-        try Errors.callLinux(.name, Linux.fsync(nativeFileDescriptor(.handle)))
+        try Errors.callLinux(.name, flushDescriptor(nativeFileDescriptor(.handle)))
     }
 
     mtd positionNative()->u64 fail
     {
-        let position = try Errors.callLinux(.name, Linux.lseek(nativeFileDescriptor(.handle), 0, Linux.SEEK_CUR))
+        let position = try Errors.callLinux(.name, seekDescriptor(nativeFileDescriptor(.handle), 0, Linux.SEEK_CUR))
         return cast(u64, position)
     }
 
@@ -255,7 +316,7 @@ internal impl FileStream
         }
 
         // Relative seeks retain the existing API's signed interpretation of the u64 bits.
-        let position = try Errors.callLinux(.name, Linux.lseek(nativeFileDescriptor(.handle), cast #bit (s64, offset), whence))
+        let position = try Errors.callLinux(.name, seekDescriptor(nativeFileDescriptor(.handle), cast #bit (s64, offset), whence))
         return cast(u64, position)
     }
 }

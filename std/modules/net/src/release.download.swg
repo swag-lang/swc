@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors
@@ -14,7 +15,8 @@ struct DownloadOptions
         timeoutMs:       u32 = 30 * 60 * 1000         // Timeout, see [[Net.Http.get]]: the whole transfer on Linux.
         allowUnverified: bool     // Accepts a file for which the release gives no digest.
         progress:        maybe DownloadProgress       // Called on the calling thread as bytes arrive.
-        cancellation:    maybe *Http.Cancellation     // Borrowed request to stop.
+        #[Swag.View]
+        cancellation: maybe *Http.Cancellation     // Borrowed request to stop.
     }
 }
 
@@ -45,6 +47,7 @@ private struct DownloadState
 // try Net.downloadAsset(asset, "update.zip")
 // ```
 func downloadAsset(asset: *const ReleaseAsset, destination: string, options: DownloadOptions = {}) fail
+    where ends any Http.Cancellation
 {
     if not destination.count or not asset.url.count
     {
@@ -117,7 +120,15 @@ func downloadAsset(asset: *const ReleaseAsset, destination: string, options: Dow
 
 private func writeDownload(context: maybe *void, bytes: [..] const u8)->bool
 {
-    let state = cast(*DownloadState, unwrap context)
+    #[Swag.Trusted("'downloadAsset' alone gives this handler, with the address of its state, which lasts for the request")]
+    {
+        return storeChunk(cast(*DownloadState, unwrap context), bytes)
+    }
+}
+
+// Writes and hashes one chunk, and returns false when the disk refuses it.
+private func storeChunk(state: *DownloadState, bytes: [..] const u8)->bool
+{
     catch state.file.writeAll(bytes) into state.failure
     if not state.failure.isEmpty()
     {

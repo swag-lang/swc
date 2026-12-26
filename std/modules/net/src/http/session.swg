@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Http
 
@@ -37,6 +38,7 @@ struct Client
 {
     public
     {
+        #[Swag.View]
         cookies: maybe *CookieJar     // Borrowed cookie state; without it, no cookie is kept or sent.
     }
 
@@ -90,56 +92,7 @@ impl Client
                          target.host != original.host or
                          target.port != original.port
 
-            var hop = options
-            hop.maxRedirects = 0
-            hop.headers.clear()
-            if not hasBody
-            {
-                hop.bodyReader        = null
-                hop.requestBodyLength = 0
-            }
-
-            var ownCookie = false
-            for header in options.headers
-            {
-                if leftOrigin and
-                   (isSameName(header.name, "authorization") or isSameName(header.name, "cookie"))
-                {
-                    continue
-                }
-
-                if verb != method and
-                   (isSameName(header.name, "content-type") or
-                    isSameName(header.name, "content-length") or
-                    isSameName(header.name, "transfer-encoding"))
-                {
-                    continue
-                }
-
-                ownCookie = ownCookie or isSameName(header.name, "cookie")
-                hop.headers.add(header)
-            }
-
-            var cookie: String
-            if .cookies and not ownCookie
-            {
-                cookie = .cookies.header(target, Time.Timestamp.utcNow())
-                if not cookie.isEmpty()
-                {
-                    hop.headers.add({name: "Cookie", value: cookie.toString()})
-                }
-            }
-
-            try validateHttpRequest(target.host, target.port, target.path, hop, hasBody)
-            var response = try transfer(ref .native,
-                                        target.host,
-                                        target.port,
-                                        target.path,
-                                        target.secure,
-                                        verb,
-                                        hop,
-                                        options.maxRedirects != 0)
-
+            var response = try .requestHop(target, method, verb, leftOrigin, hasBody, options)
             if .cookies
             {
                 for ref header in response.headers where isSameName(header.name.toString(), "set-cookie")
@@ -149,7 +102,7 @@ impl Client
             }
 
             if options.maxRedirects == 0 or
-               not isFollowedRedirect(response.status, ref response, verb, hop.bodyReader != null)
+               not isFollowedRedirect(response.status, ref response, verb, hasBody and options.bodyReader != null)
             {
                 return {response: #move response, url: #move address, redirects: redirects}
             }
@@ -185,5 +138,74 @@ impl Client
             current   = #move resolved
             redirects += 1
         }
+    }
+
+    // Returns the `Cookie` value of the jar for `target`, or an empty string when the caller wrote its own.
+    private mtd jarCookies(target: Url.HttpTarget, ownCookie: bool)->String
+    {
+        if .cookies and not ownCookie
+        {
+            return .cookies.header(target, Time.Timestamp.utcNow())
+        }
+
+        return {}
+    }
+
+    // Sends one of the requests that `options` need, without following a redirect.
+    //
+    // `verb` replaces the method that the caller asked for, and `leftOrigin` tells that `target`
+    // is not of the origin that the caller wrote its credentials for.
+    private mtd requestHop(target: Url.HttpTarget,
+                           method,
+                           verb: Method,
+                           leftOrigin,
+                           hasBody: bool,
+                           options: RequestOptions)->Response fail
+    {
+        var hop = options
+        hop.maxRedirects = 0
+        hop.headers.clear()
+        if not hasBody
+        {
+            hop.bodyReader        = null
+            hop.requestBodyLength = 0
+        }
+
+        var ownCookie = false
+        for header in options.headers
+        {
+            if leftOrigin and
+               (isSameName(header.name, "authorization") or isSameName(header.name, "cookie"))
+            {
+                continue
+            }
+
+            if verb != method and
+               (isSameName(header.name, "content-type") or
+                isSameName(header.name, "content-length") or
+                isSameName(header.name, "transfer-encoding"))
+            {
+                continue
+            }
+
+            ownCookie = ownCookie or isSameName(header.name, "cookie")
+            hop.headers.add(header)
+        }
+
+        let cookie = .jarCookies(target, ownCookie)
+        if not cookie.isEmpty()
+        {
+            hop.headers.add({name: "Cookie", value: cookie.toString()})
+        }
+
+        try validateHttpRequest(target.host, target.port, target.path, hop, hasBody)
+        return try transfer(ref .native,
+                            target.host,
+                            target.port,
+                            target.path,
+                            target.secure,
+                            verb,
+                            hop,
+                            options.maxRedirects != 0)
     }
 }

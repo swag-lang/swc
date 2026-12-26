@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors
@@ -101,6 +102,7 @@ func compareVersions(left: string, right: string)->s32 fail
 
 // Returns the first file of `release` whose name `accepts`, or null.
 func findAsset(release: *const Release, accepts: func||(name: string)->bool)->maybe *const ReleaseAsset
+    where result from release
 {
     for ref asset in release.assets
     {

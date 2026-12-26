@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -43,23 +44,27 @@ internal enum WebSocketSide: u8
 // Follows the fragments of the message travelling in one direction.
 internal struct WebSocketMessage
 {
-    active: bool                // More fragments are expected.
-    opcode: WebSocketOpcode     // Kind of the message, given by its first frame.
-    bytes:  u64                 // Payload bytes of its frames so far.
-    text:   Array!{u8}          // Text received so far, because a fragment may end inside a character.
+    active:       bool                // More fragments are expected.
+    opcode:       WebSocketOpcode     // Kind of the message, given by its first frame.
+    bytes:        u64                 // Payload bytes of its frames so far.
+    private text: Array!{u8}          // Text received so far, because a fragment may end inside a character.
 }
 
 // Owns a blocking WebSocket connection established with an HTTP/1.1 upgrade.
 #[Swag.NoCopy]
 struct WebSocket
 {
-    stream:    TcpStream
-    side:      WebSocketSide
-    options:   WebSocketOptions
-    reader:    Http.MessageReader
-    sending:   WebSocketMessage
-    receiving: WebSocketMessage
-    open:      bool
+    stream:  TcpStream
+    side:    WebSocketSide
+    options: WebSocketOptions
+    reader:  Http.MessageReader
+    open:    bool
+
+    private
+    {
+        sending:   WebSocketMessage
+        receiving: WebSocketMessage
+    }
 }
 
 private const WebSocketGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"

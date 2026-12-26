@@ -33,7 +33,11 @@ internal impl MappedRegion
         }
 
         var systemInfo: SYSTEM_INFO
-        GetSystemInfo(ref systemInfo)
+        #[Swag.Trusted("The system writes one structure")]
+        {
+            GetSystemInfo(ref systemInfo)
+        }
+
         let granularity   = cast(u64, systemInfo.dwAllocationGranularity)
         let alignedOffset = offset / granularity * granularity
         let prefix        = offset - alignedOffset
@@ -44,60 +48,86 @@ internal impl MappedRegion
 
         let mappedLength = length + prefix
 
-        let mapping = try CreateFileMappingW(cast(HANDLE, sourceHandle), null, protection, 0, 0, null)
+        let mapping = try createMapping(sourceHandle, protection)
         defer if not .mapHandle
         {
-            CloseHandle(mapping)
+            WinApi.closeHandle(mapping)
         }
 
-        let currentProcess = GetCurrentProcess()
-        var duplicate: HANDLE
-        try DuplicateHandle(currentProcess,
-                            cast(HANDLE, sourceHandle),
-                            currentProcess,
-                            ref duplicate,
-                            0,
-                            FALSE,
-                            DUPLICATE_SAME_ACCESS)
+        let duplicate = try duplicateHandle(sourceHandle)
         defer if not .fileHandle
         {
-            CloseHandle(duplicate)
+            WinApi.closeHandle(duplicate)
         }
 
-        let nativeView = try MapViewOfFile(mapping,
-                                           desiredAccess,
-                                           cast(DWORD, (alignedOffset >> 32)),
-                                           cast(DWORD, alignedOffset),
-                                           mappedLength)
-        defer if not .nativeView
+        #[Swag.Trusted("The system gives new pages for the prefix and the range, that only the end of this region releases")]
         {
-            discard catch UnmapViewOfFile(nativeView)
+            let nativeView = try MapViewOfFile(mapping,
+                                               desiredAccess,
+                                               cast(DWORD, (alignedOffset >> 32)),
+                                               cast(DWORD, alignedOffset),
+                                               mappedLength)
+            .nativeView = nativeView
+            .view       = cast([*] u8, unwrap nativeView) + prefix
         }
 
         .mapHandle  = cast(FileHandle, mapping)
         .fileHandle = cast(FileHandle, duplicate)
-        .nativeView = nativeView
-        .view       = cast([*] u8, unwrap nativeView) + prefix
+    }
+
+    // Makes the object of the system that maps what `sourceHandle` has open.
+    private func createMapping(sourceHandle: FileHandle, protection: DWORD)->HANDLE fail
+        where result from nothing
+    {
+        #[Swag.Trusted("The stream of the caller has its handle open")]
+        {
+            return try CreateFileMappingW(cast(HANDLE, sourceHandle), null, protection, 0, 0, null)
+        }
+    }
+
+    // Gives another handle for what `sourceHandle` has open.
+    private func duplicateHandle(sourceHandle: FileHandle)->HANDLE fail
+        where result from nothing
+    {
+        var duplicate: HANDLE
+        #[Swag.Trusted("The stream of the caller has its handle open, and the system writes one handle")]
+        {
+            let currentProcess = GetCurrentProcess()
+            try DuplicateHandle(currentProcess,
+                                cast(HANDLE, sourceHandle),
+                                currentProcess,
+                                ref duplicate,
+                                0,
+                                FALSE,
+                                DUPLICATE_SAME_ACCESS)
+        }
+
+        return duplicate
     }
 
     mtd closeNative()
+        where ends .view
     {
         if .nativeView
         {
-            discard catch UnmapViewOfFile(.nativeView)
+            #[Swag.Trusted("'mapNative' mapped these pages, and the region forgets them here")]
+            {
+                discard catch UnmapViewOfFile(.nativeView)
+            }
+
             .nativeView = null
             .view       = null
         }
 
         if .mapHandle
         {
-            CloseHandle(cast(HANDLE, .mapHandle))
+            WinApi.closeHandle(.mapHandle)
             .mapHandle = null
         }
 
         if .fileHandle
         {
-            CloseHandle(cast(HANDLE, .fileHandle))
+            WinApi.closeHandle(.fileHandle)
             .fileHandle = null
         }
 
@@ -108,14 +138,20 @@ internal impl MappedRegion
 
     mtd flushNative() fail
     {
-        try FlushViewOfFile(.view, .length)
-        catch FlushFileBuffers(cast(HANDLE, .fileHandle)) as e { try Errors.transformWinErrors(e) }
+        #[Swag.Trusted("'mapNative' mapped this range and gave this handle, and the region is open")]
+        {
+            try FlushViewOfFile(.view, .length)
+            catch FlushFileBuffers(cast(HANDLE, .fileHandle)) as e { try Errors.transformWinErrors(e) }
+        }
     }
 
     // Unlocking pages that were never locked is the documented way to remove them from the
     // working set; the call reports an error for that case, which is the outcome wanted here.
     func releasePagesNative(bytes: [..] const u8)
     {
-        discard VirtualUnlock(cast #unconst (LPVOID, bytes.buffer), bytes.count)
+        #[Swag.Trusted("The call writes nothing: the pages keep their bytes")]
+        {
+            discard VirtualUnlock(cast #unconst (LPVOID, bytes.buffer), bytes.count)
+        }
     }
 }

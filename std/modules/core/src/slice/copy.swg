@@ -1,6 +1,6 @@
 #global export
 #global namespace Slice
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Returns whether a type holds only numbers, booleans, runes and enumerations of them, in structs, arrays and vectors too: no address of any
 // kind, whose owner or whose end a copy of bytes would hide.

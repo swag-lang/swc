@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace FileIndex
 
@@ -17,8 +18,9 @@ impl VolumeProgress
     {
         .stream = try File.open(path, .OpenOrCreate, .ReadWrite, .Zero)
         var header: [3] u64
-        let bytes = Swag.makeSlice(cast([*] u8, ref header[0]), #sizeof(header))
-        if (try .stream.readExact(bytes)) and header[0] == ProgressMagic and header[1] == journal.id
+        if (try .stream.readExact(Slice.asMutableBytes(header))) and
+           header[0] == ProgressMagic and
+           header[1] == journal.id
         {
             let next = cast(s64, header[2])
             if next >= firstUsn and next <= journal.next
@@ -35,7 +37,7 @@ impl VolumeProgress
     {
         try .stream.resize(0)
         let header = [ProgressMagic, journal.id, cast(u64, journal.next)]
-        try .stream.writeAll(Swag.makeSlice(cast([*] const u8, ref header[0]), #sizeof(header)))
+        try .stream.writeAll(Slice.asBytes(header))
         .stamp = journal
     }
 
@@ -70,7 +72,7 @@ impl VolumeProgress
     mtd append(bytes: [..] const u8) fail
     {
         let length = cast(u32, bytes.count)
-        try .stream.writeAll(Swag.makeSlice(cast([*] const u8, ref length), #sizeof(length)))
+        try .stream.writeAll(Slice.asBytes([length]))
         try .stream.writeAll(bytes)
     }
 }

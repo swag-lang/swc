@@ -201,3 +201,97 @@ func buildMutationStressInput(repeats: u32)->String
     a.insertBorrowedAt(2, ref a[3])
     Swag.require(a.count == 5 and a[2] == "one" and a[3] == "two" and a[4] == "one")
 }
+
+// Growing without values keeps the first elements and the rule of 'grow', and publishes what was written in the reserve.
+#test
+{
+    var a: Array!{u32}
+    a.add([1, 2, 3])
+    a.reserve(8)
+    a.storage()[3] = 40
+    a.resizeUninitialized(4)
+    Swag.require(a.count == 4 and a.capacity == 8 and a[0] == 1 and a[2] == 3 and a[3] == 40)
+    a.resizeUninitialized(9)
+    Swag.require(a.count == 9 and a.capacity == 16 and a[0] == 1 and a[3] == 40)
+    a.resizeUninitialized(1)
+    Swag.require(a.count == 1 and a.capacity == 16 and a[0] == 1)
+    a.resizeUninitialized(0)
+    Swag.require(a.isEmpty() and a.capacity == 16)
+
+    var none: Array!{u32}
+    none.resizeUninitialized(0)
+    Swag.require(none.isEmpty() and none.buffer == null)
+}
+
+struct TruncatedDrop
+{
+    id: u32
+}
+
+impl TruncatedDrop
+{
+    mtd opDrop() { DroppedIds += .id }
+}
+
+var DroppedIds: u32
+
+// Cutting drops the elements that leave, once, and keeps the others and the buffer.
+#test
+{
+    var a: Array!{TruncatedDrop}
+    a.resize(4)
+    for ref item, i in a
+    {
+        item.id = 1_u32 << cast(u32, i)
+    }
+
+    let capacity = a.capacity
+    DroppedIds = 0
+    a.truncate(4)
+    Swag.require(DroppedIds == 0 and a.count == 4)
+    a.truncate(2)
+    Swag.require(DroppedIds == 12 and a.count == 2 and a.capacity == capacity and a[1].id == 2)
+    a.truncate(0)
+    Swag.require(DroppedIds == 15 and a.isEmpty())
+    a.free()
+    Swag.require(DroppedIds == 15)
+
+    var none: Array!{String}
+    none.truncate(0)
+    Swag.require(none.isEmpty())
+}
+
+struct SelectedAllocator
+{
+    allocationCount: u32
+    #[Swag.Align(16)]
+    storage: [256] u8
+}
+
+impl Swag.IAllocator for SelectedAllocator
+{
+    mtd impl alloc(request: *Swag.AllocatorRequest)
+    {
+        .allocationCount += 1
+        request.address  = ref .storage[0]
+    }
+
+    mtd impl realloc(request: *Swag.AllocatorRequest) { .alloc(request) }
+    mtd impl free(_: *Swag.AllocatorRequest) {}
+}
+
+// The storage comes from the selected allocator, and null gives back the one of the context.
+#test
+{
+    var probe: SelectedAllocator
+    var a:     Array!{u32}
+    a.setAllocator(probe)
+    a.add(5)
+    Swag.require(a[0] == 5 and a.buffer == cast([*] u32, ref probe.storage[0]) and probe.allocationCount == 1)
+
+    var b: Array!{u32}
+    b.setAllocator(probe)
+    b.setAllocator(null)
+    b.add(6)
+    Swag.require(b[0] == 6 and probe.allocationCount == 1)
+}

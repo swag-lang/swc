@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Http
 
@@ -27,7 +28,7 @@ impl MessageReader
     mtd readExact(stream: *TcpStream, buffer: [..] u8)->bool fail
     {
         let buffered = Math.min(buffer.count, .count - .offset)
-        Memory.copy(buffer.buffer, .input.buffer + .offset, buffered)
+        Slice.copy(buffer[until buffered], .input[.offset until .offset + buffered])
         .offset += buffered
 
         var filled = buffered
@@ -47,6 +48,7 @@ impl MessageReader
 
     // Reads one line of at most `maxBytes` bytes, without its CRLF terminator, into `line`.
     mtd readLine(stream: *TcpStream, maxBytes: u64, line: *String)->bool fail
+        where ends line.buffer
     {
         line.clear()
         var expectsLineFeed = false

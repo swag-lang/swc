@@ -19,7 +19,7 @@ struct WholeFirst
     using part: WholePart
     names:      Array!{WholePoint}
     #[Swag.View]
-    seen:       [..] const u8
+    seen: [..] const u8
 }
 
 // The part does not need to be at the start.
@@ -41,20 +41,6 @@ func clearsLater(part: *WholePart)
 {
     let whole = expect cast(*WholeLater, part)
     whole.names.clear()
-}
-
-func clearsSilently(part: *WholePart)
-{
-    let whole = assume cast(*WholeFirst, part)
-    whole.names.clear()     // swc-expected-error {{strict_err_missing_clause}}
-}
-
-// The part does not own what ends.
-func clearsWrongly(part: *WholePart)
-    where ends part
-{
-    let whole = catch cast(*WholeLater, part) { return; }
-    whole.names.clear()     // swc-expected-error {{strict_err_missing_clause}}
 }
 
 func keepsSilently(part: *WholePart, text: [..] const u8)

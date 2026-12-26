@@ -109,7 +109,8 @@ struct Emitter
     hasPlaces:    bool               // Records in `map` where the code comes from
     isOpen:       bool               // Code for this process that foreign functions can call on other threads
     trap:         u32 = NoValue      // Function that native code calls to stop, if any
-    dataReach:    DataReach          // Of the function that was prepared
+    dataReach:    DataReach          // Of the function that was prepared,
+    codeAlign:    u32                // which starts at a multiple of this, the largest of those of its loops
     map:          Native.CodeMap     // Describes native code to a debugger, and the lines of any code
 
     private
@@ -253,6 +254,12 @@ impl Emitter
         .allocator.run(.module, index, ref .body, ref abi, ref entry)
         .skipEmptyBlocks()
         .findLateBlocks()
+        .guessSizes()
+        .codeAlign = 16
+        for ref block in .body.blocks where block.isAligned and block.isShort
+        {
+            .codeAlign = Math.max(.codeAlign, .loopAlign(block))
+        }
     }
 
     // Writes the function that was prepared. It can be written several times.
@@ -279,7 +286,6 @@ impl Emitter
         let lines  = .map.lines.count
         .longJumps = false
         .farJumps.clear()
-        .guessSizes()
         .emitBody()
 
         // Write the few jumps that go too far with a longer displacement, then all of them.
@@ -313,17 +319,6 @@ impl Emitter
         {
             .map.shownPlaces.add(.slots[it.slot] + cast(s32, it.offset) - top)
         }
-    }
-
-    // Returns whether the function that was prepared has a loop that starts on a multiple of 32 bytes.
-    mtd const hasLoop()->bool
-    {
-        for ref block in .body.blocks where block.isAligned and block.isShort
-        {
-            return true
-        }
-
-        return false
     }
 
     // Returns the offset of a constant in the pool, where it is added if needed.
@@ -370,11 +365,11 @@ impl Emitter
     // Returns the size of what comes before the body of a function.
     mtd const leadSize()->u32 => .isNative ? 0 : StubSize
 
-    // Fills the code up to a place where the body of a function starts at a multiple of 16.
-    mtd alignFunction()
+    // Fills the code up to a place where the body of a function starts at a multiple of `alignment`, 16, 32 or 64.
+    mtd alignFunction(alignment: u32)
     {
-        .asm.need(64)
-        while (.asm.size() + .leadSize()) & 15
+        .asm.need(Assembler.MaxAlign)
+        while (.asm.size() + .leadSize()) & (alignment - 1)
         {
             .asm.byte(0xCC)
         }
@@ -428,6 +423,22 @@ private impl Emitter
         .bindJumps()
     }
 
+    // Returns the multiple of which the loop that starts with `block` has its place.
+    //
+    // The processor keeps the instructions that it decoded by lines of 64 bytes. A short loop that is in one of them runs
+    // faster than one that is in two.
+    mtd const loopAlign(block: *const Block)->u32
+    {
+        // An instruction can take twice the bytes that are guessed, with an address in the data.
+        const SmallGuess = 16_u32
+        if not block.isShort
+        {
+            return 16
+        }
+
+        return .reach[.body.blocks[block.loopEnd].end] - .reach[block.first] <= SmallGuess ? 32 : Assembler.MaxAlign
+    }
+
     mtd emitBlock(index: u32)
     {
         let block = .body.blocks[index]
@@ -435,7 +446,7 @@ private impl Emitter
         .codeBlock = index
         if block.isAligned
         {
-            .asm.alignLoop(block.isShort ? 32 : 16)
+            .asm.alignLoop(.loopAlign(ref block))
         }
 
         .labels[index] = .asm.size()

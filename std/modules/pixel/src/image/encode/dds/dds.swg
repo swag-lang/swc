@@ -3,17 +3,20 @@
 //! Not supported: Block compression, mipmap generation, texture arrays, cubemaps, or volumes.
 //! Role: This file serializes Pixel images using legacy DDS masks or explicit DX10 formats.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dds
 
 using Core, Core.Errors
 
 internal struct Encoder {}
 
+private const MaxHeaderWords = (HeaderSize + 20) / 4
+
 func writeHeader(result: *ConcatBuffer, image: Image, pitch, dxgi, flags, bits, redMask, greenMask, blueMask, alphaMask: u32)
+    where ends result.firstBucket
 {
-    let size   = dxgi ? HeaderSize + 20 : HeaderSize
-    let header = cast([*] u32, result.reserveInPlace(size).buffer)
-    Memory.clear(header, size)
+    let size = dxgi ? HeaderSize + 20 : HeaderSize
+    var header: [MaxHeaderWords] u32
     header[0] = Magic
     header[1] = 124
     header[2] = 0x0000100F     // CAPS, HEIGHT, WIDTH, PITCH, PIXELFORMAT.
@@ -47,6 +50,8 @@ func writeHeader(result: *ConcatBuffer, image: Image, pitch, dxgi, flags, bits, 
             header[index] = Swag.byteSwap(header[index])
         }
     }
+
+    result.addBytes(Slice.asBytes(header)[0 until size])
 }
 
 internal impl IImageEncoder for Encoder
@@ -54,6 +59,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"DDS - DirectDraw Surface", ".dds"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, _: maybe any) fail
+        where ends result.firstBucket
     {
         if not image.isValid()
         {
@@ -143,15 +149,15 @@ internal impl IImageEncoder for Encoder
         let byteCount = stride * cast(u64, image.height)
         result.grow((dxgi ? HeaderSize + 20 : HeaderSize) + byteCount)
         writeHeader(result, image, cast(u32, stride), dxgi, flags, bits, redMask, greenMask, blueMask, alphaMask)
-        let target       = result.reserveInPlace(byteCount).buffer
-        let pixels       = image.pixels.storage()
+        let target       = result.reserveInPlace(byteCount)
+        let pixels       = image.pixels.toSlice()
         let sourceStride = cast(u64, image.rowStride)
         if sourceStride == stride
         {
             for y in image.height
             {
-                let storageY = image.height - y - 1
-                Memory.copy(target + cast(u64, y) * stride, pixels + cast(u64, storageY) * stride, stride)
+                let storageY = cast(u64, image.height - y - 1)
+                Slice.copy(target[cast(u64, y) * stride until cast(u64, y + 1) * stride], pixels[storageY * stride until (storageY + 1) * stride])
             }
 
             return
@@ -159,15 +165,15 @@ internal impl IImageEncoder for Encoder
 
         for y in image.height
         {
-            let storageY = image.height - y - 1
-            let source   = pixels + cast(u64, storageY) * sourceStride
-            let output   = target + cast(u64, y) * stride
+            let storageY = cast(u64, image.height - y - 1)
+            let source   = pixels[storageY * sourceStride until (storageY + 1) * sourceStride]
+            let output   = target[cast(u64, y) * stride until cast(u64, y + 1) * stride]
             switch image.pixelFormat
             {
-            case .RGB16:  expandRgb16Alpha!{false}(source, output, width)
-            case .RGBF16: expandRgb16Alpha!{true}(source, output, width)
-            case .RGBF32: expandRgb32Alpha(source, output, width)
-            default:      Memory.copy(output, source, stride)
+            case .RGB16:  expandRgb16Alpha!{false}(source.buffer, output.buffer, width)
+            case .RGBF16: expandRgb16Alpha!{true}(source.buffer, output.buffer, width)
+            case .RGBF32: expandRgb32Alpha(source.buffer, output.buffer, width)
+            default:      Slice.copy(output, source[0 until stride])
             }
         }
     }

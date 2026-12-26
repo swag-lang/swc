@@ -9,6 +9,7 @@
 //! Not supported: Three-dimensional ASTC blocks, or integer and depth pixel formats.
 //! Role: This file validates KTX2 indices and decodes individual texture subresources.
 //
+#global #[Swag.StrictSafety]
 #global namespace Ktx2
 
 using Core, Core.Errors
@@ -135,7 +136,7 @@ func vkPixelFormat(vk: u32, format: *PixelFormat, blocks: *TextureBlocks.Format,
 
 // Four narrow scanlines occupy one vector. Keep a scalar tail for odd heights.
 #[Swag.NoInline]
-private func flipWordRows(target: [*] u32, source: [*] const u32, rows: u64)
+private func flipWordRows(target: [..] u8, source: [..] const u8, rows: u64)
 {
     using Math.Simd
 
@@ -143,13 +144,13 @@ private func flipWordRows(target: [*] u32, source: [*] const u32, rows: u64)
     var loaded: u64
     while rows - loaded >= 4
     {
-        store(target + rows - loaded - 4, permute(load(source + loaded), Reverse))
+        Slice.storeAt(target, (rows - loaded - 4) * 4, permute(Slice.loadAt!{U32x4}(source, loaded * 4), Reverse))
         loaded += 4
     }
 
     for row in loaded until rows
     {
-        target[rows - row - 1] = source[row]
+        Slice.storeAt(target, (rows - row - 1) * 4, Slice.loadAt!{u32}(source, row * 4))
     }
 }
 
@@ -161,24 +162,24 @@ func copyRows(image: *Image, source: [..] const u8, sourceTopDown: bool) fail
         fail InvalidFormatError{"KTX2 level data is truncated"}
     }
 
-    let pixels = image.pixels.storage()
+    let pixels = image.pixels.toSlice()
     if not sourceTopDown
     {
-        Memory.copy(pixels, source.buffer, required)
+        Slice.copy(pixels[0 until required], source[0 until required])
         return
     }
 
     let stride = cast(u64, image.rowStride)
     if stride == 4 and image.height >= 16
     {
-        flipWordRows(cast([*] u32, pixels), cast([*] const u32, source.buffer), cast(u64, image.height))
+        flipWordRows(pixels, source, cast(u64, image.height))
         return
     }
 
     for y in image.height
     {
         let targetY = image.height - y - 1
-        Memory.copy(pixels + cast(u64, targetY) * stride, source.buffer + cast(u64, y) * stride, stride)
+        Slice.copy(pixels[cast(u64, targetY) * stride until cast(u64, targetY + 1) * stride], source[cast(u64, y) * stride until cast(u64, y + 1) * stride])
     }
 }
 
@@ -201,9 +202,9 @@ impl Decoder
             fail InvalidFormatError{"KTX2 identifier is invalid"}
         }
 
-        let vkFormat   = Math.readLittleEndian!{u32}(buffer.buffer + 12)
-        let baseWidth  = Math.readLittleEndian!{u32}(buffer.buffer + 20)
-        let baseHeight = Math.readLittleEndian!{u32}(buffer.buffer + 24)
+        let vkFormat   = Math.readLittleEndian!{u32}(buffer, 12)
+        let baseWidth  = Math.readLittleEndian!{u32}(buffer, 20)
+        let baseHeight = Math.readLittleEndian!{u32}(buffer, 24)
         if levelIndex >= 32
         {
             fail InvalidFormatError{"KTX2 mip level is out of range"}
@@ -211,16 +212,16 @@ impl Decoder
 
         let width            = Math.max(baseWidth >> levelIndex, 1_u32)
         let height           = Math.max(baseHeight >> levelIndex, 1_u32)
-        let depth            = Math.readLittleEndian!{u32}(buffer.buffer + 28)
-        let layerCount       = Math.readLittleEndian!{u32}(buffer.buffer + 32)
-        let faceCount        = Math.readLittleEndian!{u32}(buffer.buffer + 36)
-        let levelCount       = Math.readLittleEndian!{u32}(buffer.buffer + 40)
+        let depth            = Math.readLittleEndian!{u32}(buffer, 28)
+        let layerCount       = Math.readLittleEndian!{u32}(buffer, 32)
+        let faceCount        = Math.readLittleEndian!{u32}(buffer, 36)
+        let levelCount       = Math.readLittleEndian!{u32}(buffer, 40)
         let storedLevelCount = Math.max(levelCount, 1_u32)
-        let compression      = Math.readLittleEndian!{u32}(buffer.buffer + 44)
-        let dfdOffset        = Math.readLittleEndian!{u32}(buffer.buffer + 48)
-        let dfdLength        = Math.readLittleEndian!{u32}(buffer.buffer + 52)
-        let kvdOffset        = Math.readLittleEndian!{u32}(buffer.buffer + 56)
-        let kvdLength        = Math.readLittleEndian!{u32}(buffer.buffer + 60)
+        let compression      = Math.readLittleEndian!{u32}(buffer, 44)
+        let dfdOffset        = Math.readLittleEndian!{u32}(buffer, 48)
+        let dfdLength        = Math.readLittleEndian!{u32}(buffer, 52)
+        let kvdOffset        = Math.readLittleEndian!{u32}(buffer, 56)
+        let kvdLength        = Math.readLittleEndian!{u32}(buffer, 60)
         if baseWidth == 0 or baseWidth > cast(u32, Swag.S32.Max) or baseHeight > cast(u32, Swag.S32.Max)
         {
             fail UnsupportedFormatError{"KTX2 dimensions exceed the image limits"}
@@ -245,7 +246,7 @@ impl Decoder
 
         if dfdLength < 28 or
            cast(u64, dfdOffset) + dfdLength > buffer.count or
-           Math.readLittleEndian!{u32}(buffer.buffer + dfdOffset) != dfdLength
+           Math.readLittleEndian!{u32}(buffer, dfdOffset) != dfdLength
         {
             fail InvalidFormatError{"KTX2 data format descriptor is invalid"}
         }
@@ -272,7 +273,7 @@ impl Decoder
                     fail InvalidFormatError{"KTX2 key/value length is truncated"}
                 }
 
-                let entryLength = cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + kvdPosition))
+                let entryLength = cast(u64, Math.readLittleEndian!{u32}(buffer, kvdPosition))
                 kvdPosition += 4
                 if entryLength > kvdEnd - kvdPosition
                 {
@@ -290,7 +291,7 @@ impl Decoder
                     fail InvalidFormatError{"KTX2 key/value entry has no key terminator"}
                 }
 
-                let key         = cast(string, Swag.makeSlice(buffer.buffer + kvdPosition, separator))
+                let key         = cast(string, buffer[kvdPosition until kvdPosition + separator])
                 let valueOffset = kvdPosition + separator + 1
                 let valueLength = entryLength - separator - 1
                 if key == "KTXorientation"
@@ -393,9 +394,9 @@ impl Decoder
         }
 
         let levelEntry  = HeaderSize + cast(u64, levelIndex) * 24
-        let levelOffset = Math.readLittleEndian!{u64}(buffer.buffer + levelEntry)
-        let levelLength = Math.readLittleEndian!{u64}(buffer.buffer + levelEntry + 8)
-        let rawLength   = Math.readLittleEndian!{u64}(buffer.buffer + levelEntry + 16)
+        let levelOffset = Math.readLittleEndian!{u64}(buffer, levelEntry)
+        let levelLength = Math.readLittleEndian!{u64}(buffer, levelEntry + 8)
+        let rawLength   = Math.readLittleEndian!{u64}(buffer, levelEntry + 16)
 
         // A level read apart, for streaming, comes with the metadata alone in `buffer`.
         if levelData.count and levelData.count != levelLength
@@ -448,8 +449,9 @@ impl Decoder
                                    (canExtractBlocks or blocks == .UASTC)
         let needsDecodedLevel = not compressedTarget and options.decodePixels
 
+        let channels = blocks == .UASTC ? buffer[cast(u64, dfdOffset) + 4 + 24 + 3] & 0x0F : 0_u8
         var inflated: Array!{u8}
-        var level = levelData.count ? levelData : buffer[levelOffset until levelOffset + levelLength]
+        var level    = levelData.count ? levelData : buffer[levelOffset until levelOffset + levelLength]
         if compression and (needsCompressedLevel or needsDecodedLevel)
         {
             if compression == 2
@@ -484,8 +486,7 @@ impl Decoder
                 let imageOffset = imageIndex * oneImageLength
                 let source      = level[imageOffset until imageOffset + oneImageLength]
                 let count       = oneImageLength / Uastc.BlockBytes
-                let isSrgb      = buffer[cast(u64, dfdOffset) + 4 + 10] == 2
-                let channels    = buffer[cast(u64, dfdOffset) + 4 + 24 + 3] & 0x0F
+                let isSrgb      = transfer == 2
                 let hasAlpha    = channels == UastcChannelsRgba or
                                   channels == UastcChannelsRrrg or
                                   channels == UastcChannelsRg
@@ -553,7 +554,7 @@ impl Decoder
         }
         else if packed != .None
         {
-            PackedTexels.unpack(ref result, level.buffer, cast(u64, width) * PackedTexels.texelBytes(packed), packed, sourceTopDown)
+            PackedTexels.unpack(ref result, level, cast(u64, width) * PackedTexels.texelBytes(packed), packed, sourceTopDown)
         }
         else
         {
@@ -573,16 +574,18 @@ impl IImageDecoder for Decoder
 impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where ends .frames
+        where .bytes keeps buffer
     {
         .bytes = buffer
         .frames.clear()
         var probeOptions = options
         probeOptions.decodePixels = false
         discard try .decodeImage(buffer, probeOptions)
-        let levels = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 40), 1_u32)
-        let layers = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 32), 1_u32)
-        let faces  = Math.readLittleEndian!{u32}(buffer.buffer + 36)
-        let depth  = Math.readLittleEndian!{u32}(buffer.buffer + 28)
+        let levels = Math.max(Math.readLittleEndian!{u32}(buffer, 40), 1_u32)
+        let layers = Math.max(Math.readLittleEndian!{u32}(buffer, 32), 1_u32)
+        let faces  = Math.readLittleEndian!{u32}(buffer, 36)
+        let depth  = Math.readLittleEndian!{u32}(buffer, 28)
         for level in levels
         {
             let probe  = try .decodeImage(buffer, probeOptions, level)
@@ -615,8 +618,8 @@ impl IImageSetDecoder for Decoder
 
         let frame  = ref .frames[index]
         let buffer = unwrap .bytes
-        let faces  = Math.readLittleEndian!{u32}(buffer.buffer + 36)
-        let slices = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 28) >> frame.level, 1_u32)
+        let faces  = Math.readLittleEndian!{u32}(buffer, 36)
+        let slices = Math.max(Math.readLittleEndian!{u32}(buffer, 28) >> frame.level, 1_u32)
         return try .decodeImage(buffer, options, frame.level, (cast(u64, frame.layer) * faces + frame.face) * slices + frame.depthSlice)
     }
 }
@@ -625,8 +628,8 @@ impl IImageCompressedTextureDecoder for Decoder
 {
     mtd impl readCompressed(target: *CompressedTextureSource, buffer: [..] const u8, _: u32, frame: ImageFrameInfo, options: DecodeOptions)->bool fail
     {
-        let faces  = Math.readLittleEndian!{u32}(buffer.buffer + 36)
-        let slices = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 28) >> frame.level, 1_u32)
+        let faces  = Math.readLittleEndian!{u32}(buffer, 36)
+        let slices = Math.max(Math.readLittleEndian!{u32}(buffer, 28) >> frame.level, 1_u32)
         let image  = (cast(u64, frame.layer) * faces + frame.face) * slices + frame.depthSlice
         var available: bool
         discard try .decodeImage(buffer, options, frame.level, image, compressedTarget: target, compressedReady: ref available, compressedFrame: ref frame)

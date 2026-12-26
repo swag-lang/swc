@@ -169,7 +169,7 @@ impl Xml
         var start, offset: u64
         while bytes.count - offset >= VectorSize
         {
-            let block   = Simd.load(bytes.buffer + offset)
+            let block   = Slice.loadAt!{Simd.U8x16}(bytes, offset)
             var special = Simd.bitmask((block == Simd.splat('&'_u8)) | (block == Simd.splat('<'_u8)) |
                                        (block == Simd.splat('>'_u8)) | (block == Simd.splat('"'_u8)) |
                                        (block == Simd.splat('\''_u8)) | (block == Simd.splat('\r'_u8)))
@@ -275,12 +275,8 @@ impl Xml
             tag[1] = '/'
         }
 
-        if name.count
-        {
-            Memory.copy(ref tag[prefix], name.buffer, name.count)
-        }
-
         let end = prefix + name.count
+        Slice.copy(tag[prefix until end], cast([..] const u8, name))
         tag[end] = '>'
         output.addBytes(tag[until end + 1], contiguous: false)
     }
@@ -328,7 +324,8 @@ impl Xml
         .structDepth -= 1
     }
 
-    private mtd writeNativeSequence!{NT}(data: [*] const NT, count: u64)
+    internal mtd writeNativeSequence!{NT}(values: [..] const NT)
+        where ends .output.firstBucket
     {
         #static if Reflection.isInteger(NT) or NT == bool
         {
@@ -338,30 +335,27 @@ impl Xml
                 .getOutput().addNative(' '_u8)
             }
 
-            appendPrimitiveSequence(.getOutput(), data, count, ' '_u8)
-            deref written += count
+            appendPrimitiveSequence(.getOutput(), values, ' '_u8)
+            deref written += values.count
         }
         else
         {
-            for index in count
+            for value in values
             {
-                .writeNative(data[index])
+                .writeNative(value)
             }
         }
     }
 
-    // Begins a sequence and returns whether it wrote all native values.
-    mtd beginSequence(type: maybe typeinfo, data: maybe *const void, count: u64)->bool
+    // Opens a sequence of `count` elements of the type `elementType`.
+    internal mtd enterSequence(elementType: maybe typeinfo, dynamic: bool, count: u64)
         where ends .sequenceCounts
         where ends .sequenceStructDepths
-        where ends .output.firstBucket
     {
-        let dynamicElementType = Reflection.dynamicArrayElementType(type)
-        let elementType        = dynamicElementType orelse type
         if not xmlCanWrite(elementType) or
            xmlIsStringValue(elementType) or
-           (dynamicElementType and Reflection.isStruct(elementType) and count > 0) or
-           (dynamicElementType and Reflection.dynamicArrayElementType(elementType) and count > 0)
+           (dynamic and Reflection.isStruct(elementType) and count > 0) or
+           (dynamic and Reflection.dynamicArrayElementType(elementType) and count > 0)
         {
             .unsupportedValues = true
         }
@@ -370,36 +364,6 @@ impl Xml
         let nested = not .sequenceCounts.isEmpty() and .sequenceStructDepths.back() == .structDepth
         .sequenceCounts.add(nested ? .sequenceCounts.back() : 0)
         .sequenceStructDepths.add(.structDepth)
-        if not data or not count or not elementType
-        {
-            return false
-        }
-
-        let resolved = Reflection.resolveAliases(elementType)
-        if not Reflection.isNative(resolved)
-        {
-            return false
-        }
-
-        let nativeType = assume cast(*const TypeInfoNative, resolved)
-        let source     = dynamicElementType ? (cast(*const Array!{u8}, data)).storage() : cast([*] const u8, data)
-        switch nativeType.nativeKind
-        {
-        case .Bool:       .writeNativeSequence(cast([*] const bool, source), count)
-        case .S8:         .writeNativeSequence(cast([*] const s8, source), count)
-        case .S16:        .writeNativeSequence(cast([*] const s16, source), count)
-        case .S32:        .writeNativeSequence(cast([*] const s32, source), count)
-        case .S64:        .writeNativeSequence(cast([*] const s64, source), count)
-        case .U8:         .writeNativeSequence(source, count)
-        case .U16:        .writeNativeSequence(cast([*] const u16, source), count)
-        case .U32, .Rune: .writeNativeSequence(cast([*] const u32, source), count)
-        case .U64:        .writeNativeSequence(cast([*] const u64, source), count)
-        case .F32:        .writeNativeSequence(cast([*] const f32, source), count)
-        case .F64:        .writeNativeSequence(cast([*] const f64, source), count)
-        default:          return false
-        }
-
-        return true
     }
 
     // Closes the current sequence.

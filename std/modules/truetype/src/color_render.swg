@@ -1,7 +1,7 @@
 using Swag, Core
 
 // Draws one color of an RGBA pixel over what it already holds, through a coverage mask.
-func compositeColorGlyphPixel(dst: [*] u8, color: u32, coverage: u8)
+func compositeColorGlyphPixel(dst: [..] u8, color: u32, coverage: u8)
 {
     let sourceAlpha = ((color >> 24) * coverage + 127) / 255
     if not sourceAlpha
@@ -75,7 +75,7 @@ func renderColorGlyph(face: *Face, baseGlyph: u32, paletteIndex: u16, foreground
     try loadGlyphInternal(face, baseGlyph)
     if not hasBounds
     {
-        face.glyph.setBitmap(0, 0, 0, null, .ColorRgba, 0, 0)
+        face.glyph.setBitmap(0, 0, 0, [], .ColorRgba, 0, 0)
         return
     }
 
@@ -89,8 +89,8 @@ func renderColorGlyph(face: *Face, baseGlyph: u32, paletteIndex: u16, foreground
 
     let byteCount = cast(u64, width) * rows * 4
     faceData.colorBitmapPixels.resize(byteCount)
-    let output = faceData.colorBitmapPixels.storage()
-    Memory.clear(output, byteCount)
+    let output = faceData.colorBitmapPixels.toSlice()
+    Slice.clear(output)
 
     for layer in layers
     {
@@ -111,7 +111,8 @@ func renderColorGlyph(face: *Face, baseGlyph: u32, paletteIndex: u16, foreground
             let dstRow   = (cast(u64, offsetY + row) * width + offsetX) * 4
             for column in bitmap.width
             {
-                compositeColorGlyphPixel(output + dstRow + cast(u64, column) * 4, color, coverage[column])
+                let pixel = dstRow + cast(u64, column) * 4
+                compositeColorGlyphPixel(output[pixel until pixel + 4], color, coverage[column])
             }
         }
     }

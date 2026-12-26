@@ -35,12 +35,13 @@ impl ConcatBufferBucket
     }
 
     // Makes a bucket without content that takes over the block `data`, of `size` bytes.
+    #[Swag.NeedsTrust("the block has 'size' bytes, and the allocator that frees it gave it")]
     internal func fromBlock(data: [*] u8, size: u64)->ConcatBufferBucket
         where ends data
     {
         var result: #returntype
         result.size = size
-        #[Swag.Trusted("The block changes owner: 'ends data' tells the caller that it has nothing of it any more")]
+        #[Swag.Trusted("The caller answers for the block, which changes owner: 'ends data'")]
         {
             result.data = data
         }
@@ -95,10 +96,10 @@ struct ConcatBuffer
         #[Swag.Owns]
         firstBucket: maybe *ConcatBufferBucket     // The first bucket in the chain.
         #[Swag.View]
-        curBucket: maybe *ConcatBufferBucket     // The bucket the cursor is located in.
+        curBucket: maybe *ConcatBufferBucket     // The bucket of the cursor, unless it is at the end: it is then in the last bucket.
         #[Swag.View]
         lastBucket:          maybe *ConcatBufferBucket     // The last bucket in the chain.
-        cursor:              u64                           // The number of bytes of `curBucket` before the cursor.
+        cursor:              u64                           // The number of bytes of its bucket before the cursor.
         isAtEnd:             bool = true                   // Whether the cursor is at the very end.
         embeddedFirstBucket: ConcatBufferBucket            // Embedded header for storage supplied by the caller.
         usesEmbeddedBucket:  bool                          // The first bucket header lives inside this value.
@@ -237,7 +238,6 @@ impl ConcatBuffer
     //
     // If allocation fails, the existing buckets and cursor remain unchanged.
     mtd grow(numBytes: u64)
-        where .curBucket keeps .curBucket.next
     {
         Swag.assert(.isAtEnd)
 
@@ -258,8 +258,6 @@ impl ConcatBuffer
                 nextBucket.countBefore = lastBucket.countBefore + lastBucket.count
                 nextBucket.count       = 0
 
-                // The cursor is in the last bucket: each field moves to the next one.
-                .curBucket  = .curBucket!.next
                 .lastBucket = nextBucket
                 .cursor     = 0
                 return
@@ -291,8 +289,8 @@ impl ConcatBuffer
             .firstBucket = newBucket
         }
 
-        .curBucket, .lastBucket = newBucket
-        .cursor = 0
+        .lastBucket = newBucket
+        .cursor     = 0
     }
 
     // Selects the allocator used for the buffer's storage.
@@ -348,7 +346,6 @@ impl ConcatBuffer
         let firstBucket = .firstBucket
         firstBucket.countBefore, firstBucket.count = 0
         .lastBucket = firstBucket
-        .curBucket  = firstBucket
         .cursor     = 0
 
         .isAtEnd = true
@@ -361,7 +358,7 @@ impl ConcatBuffer
         if .isAtEnd
         {
             .grow(#sizeof(T))
-            let bucket = unwrap .curBucket
+            let bucket = unwrap .lastBucket
             putNative(bucket, .cursor, ref val)
             .cursor      += #sizeof(T)
             bucket.count += #sizeof(T)
@@ -477,22 +474,14 @@ impl ConcatBuffer
         }
 
         var rest = bytes
-        for
+        while not .isAtEnd
         {
             let bucket = unwrap .curBucket
             let start  = .cursor
-            let chunk  = Math.min(rest.count, (.isAtEnd ? bucket.size : bucket.count) - start)
+            let chunk  = Math.min(rest.count, bucket.count - start)
             Slice.copy(bucket.storage()[start until start + chunk], rest[until chunk])
             .cursor = start + chunk
-            if .isAtEnd
-            {
-                bucket.count += chunk
-            }
-            else
-            {
-                .setIsAtEnd()
-            }
-
+            .setIsAtEnd()
             if chunk == rest.count
             {
                 return
@@ -508,6 +497,23 @@ impl ConcatBuffer
                 .curBucket = unwrap bucket.next
                 .cursor    = 0
             }
+        }
+
+        for
+        {
+            let bucket = unwrap .lastBucket
+            let start  = .cursor
+            let chunk  = Math.min(rest.count, bucket.size - start)
+            Slice.copy(bucket.storage()[start until start + chunk], rest[until chunk])
+            .cursor      = start + chunk
+            bucket.count += chunk
+            if chunk == rest.count
+            {
+                return
+            }
+
+            rest = rest[chunk to]
+            .grow(Math.max(.granularity, 1_u64))
         }
     }
 
@@ -535,9 +541,10 @@ impl ConcatBuffer
 
     // Returns the current write position, including after restoring an earlier position.
     mtd const position()->ConcatBufferPosition
+        where result from me
     {
         var result: #returntype
-        result.bucket = .curBucket
+        result.bucket = .isAtEnd ? .lastBucket : .curBucket
         result.offset = .cursor
         return result
     }
@@ -549,6 +556,7 @@ impl ConcatBuffer
     // existing bucket boundary merges the buffer and invalidates earlier borrowed positions and
     // slices. A zero-byte reservation does not move the cursor but may allocate on an empty buffer.
     mtd reserveInPlace(count: u64)->[..] u8
+        where result from me
         where ends .firstBucket
     {
         if .isAtEnd
@@ -648,9 +656,9 @@ impl ConcatBuffer
         }
 
         .grow(total)
-        let curBucket = unwrap .curBucket
-        .cursor         += total
-        curBucket.count += total
+        let lastBucket = unwrap .lastBucket
+        .cursor += total
+        lastBucket.count += total
     }
 
     #[Swag.Inline]
@@ -728,6 +736,8 @@ impl ConcatBuffer
     // been allocated or when several buckets hold content. The slice borrows the buffer. See
     // [[makeLinear]].
     mtd toSlice()->maybe [..] u8
+        where result from .firstBucket
+        where never writes
     {
         if not .firstBucket or .lastBucket != .firstBucket
         {
@@ -740,6 +750,8 @@ impl ConcatBuffer
 
     // Returns the content as an immutable slice when the buffer is linear, or null otherwise.
     mtd const toSlice()->maybe [..] const u8
+        where result from .firstBucket
+        where never writes
     {
         if not .firstBucket or .lastBucket != .firstBucket
         {

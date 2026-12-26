@@ -12,8 +12,10 @@ impl ConcatBuffer
     // The slice supplies capacity, not content: the buffer starts empty. Its storage must be
     // releasable through the selected allocator, which is captured from the context when unset.
     // The bucket header remains embedded; moving the buffer invalidates positions in that header.
+    #[Swag.NeedsTrust("the allocator of the buffer frees the storage of 'data', so it must have given it")]
     mtd setFirstBucket(data: [..] u8)
         where .embeddedFirstBucket.data keeps data
+        where ends data
     {
         Swag.assert(.firstBucket == null)
         if not .allocator

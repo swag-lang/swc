@@ -73,8 +73,7 @@ func readStoredFrame(source: *ByteSource, entry: SampleEntry, prefix: [..] const
     {
         // Every byte is filled below, so default-initializing a growing access unit only adds a
         // full memory pass before the source overwrites it.
-        payload.grow(totalCount)
-        payload.count = totalCount
+        payload.resizeUninitialized(totalCount)
     }
 
     if count

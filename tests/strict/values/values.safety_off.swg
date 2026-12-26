@@ -2,12 +2,13 @@
 #global private
 using Core
 
-// A test that is turned off would make a mistake silent, so that `never panics` still asks for its proof.
+// A test that is turned off would make a mistake silent, so that `never panics` still asks for its proof, and the attribute itself is refused
+// outside of trusted code.
 
 func reads(items: *[4] const u64, index: u64)->u64
     where never panics
 {
-    #[Swag.Safety(.BoundCheck, false)]
+    #[Swag.Safety(.BoundCheck, false)]     // swc-expected-error {{strict_err_untrusted_operation}}
     return (deref items)[index]     // swc-expected-error {{strict_err_effect}}
 }
 
@@ -16,17 +17,17 @@ func readsInside(items: *[4] const u64, index: u64)->u64
 
 func helper(items: *[4] const u64, index: u64)->u64
 {
-    #[Swag.Safety(.All, false)]
+    #[Swag.Safety(.All, false)]     // swc-expected-error {{strict_err_untrusted_operation}}
     {
         return (deref items)[index]
     }
 }
 
-// Right: the test always passes.
+// Right for `never panics`: the test always passes.
 func reads(items: *[4] const u64)->u64
     where never panics
 {
-    #[Swag.Safety(.BoundCheck, false)]
+    #[Swag.Safety(.BoundCheck, false)]     // swc-expected-error {{strict_err_untrusted_operation}}
     return (deref items)[2]
 }
 

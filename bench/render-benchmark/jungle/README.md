@@ -33,8 +33,10 @@ for lavapipe. `--pack` lets the portrait and motion benchmark reuse the same coo
 The timed route uses the Vulkan visibility buffer, daylight from the procedural sky, and shadows
 by default. It fixes the target size and simulation step. Screen-space lighting, traced
 reflections, GI and volumetric fog are excluded from the timed workload.
-Pass `--wind` to animate nearby plants at the fixed simulation step. The shadow pass uses the
-same moving instance transforms as the visible geometry.
+Pass `--wind` to evaluate branch bend and leaf flutter on the GPU at the fixed simulation
+step. The catalog authors responses per vegetation mesh. The visible geometry and raster
+shadows share the pose, including when a streamed level changes. The measured world update
+sets the wind clock once per frame.
 
 From the repository root, use a Release compiler and an absolute output directory outside the
 checkout. The default route goes 156 m along the trail, turns through 180 degrees and returns to

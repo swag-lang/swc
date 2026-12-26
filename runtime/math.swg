@@ -12,7 +12,7 @@
 // constant, evaluate a short minimax polynomial, and add the small parts before the large one so that a single
 // rounding matters. The constants come from 'math.tables.swg', which tools/std/math/generate-tables.py writes.
 
-#global #[Swag.StrictFloat, Swag.Safety(.All, false)]
+#global #[Swag.StrictFloat, Swag.Safety(.Overflow | .Math | .NaN, false)]
 
 namespace __Math
 {

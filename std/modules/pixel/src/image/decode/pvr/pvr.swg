@@ -412,6 +412,7 @@ impl IImageSetDecoder for Decoder
 impl IImageCompressedTextureDecoder for Decoder
 {
     mtd impl readCompressed(target: *CompressedTextureSource, buffer: [..] const u8, index: u32, _: ImageFrameInfo, _: DecodeOptions)->bool fail
+        where ends target.blocks
     {
         return try .layout.readCompressed(target, buffer, .surfaces[index])
     }

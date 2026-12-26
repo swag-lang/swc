@@ -6,20 +6,38 @@ using Core, Swag
 private const LongestDibSide = 32768_s32
 private const DibPixels      = 48 * 1024 * 1024_u64
 
-// A device-independent bitmap saved in a record. Plain pixels are read in place; a compressed bitmap is decoded once.
-struct Dib
+// How the bytes of a bitmap give its colors. A compressed bitmap is decoded once, and has no other bytes.
+struct DibShape
 {
     width:        s32
     height:       s32
     bitsPerPixel: u32
     stride:       u64
     topDown:      bool
-    pixels:       [..] const u8 = []
     palette:      [256] u32
     masks:        [3] u32
     decoded:      Image
-    encoded:      [..] const u8 = []     // The file of a compressed bitmap that a page can hold as it is.
-    mediaType:    string        = ""
+}
+
+// A device-independent bitmap saved in a record, whose pixels are read in place.
+struct Dib
+{
+    using shape: DibShape
+    #[Swag.View]
+    pixels: [..] const u8 = []
+
+    // The file of a compressed bitmap that a page can hold as it is.
+    #[Swag.View]
+    encoded: [..] const u8 = []
+    #[Swag.View]
+    mediaType: string = ""
+}
+
+// A bitmap that a brush repeats, which keeps its pixels after its record.
+struct Tile
+{
+    using shape: DibShape
+    pixels:      Array!{u8}
 }
 
 impl Dib
@@ -163,16 +181,30 @@ impl Dib
         result.pixels       = pixels
         return result
     }
+}
 
+impl Dib
+{
+    mtd const color(x, y: s32)->u32 => .shape.color(.pixels, x, y)
+}
+
+impl Tile
+{
+    mtd const color(x, y: s32)->u32       => .shape.color(.pixels.toSlice(), x, y)
+    mtd const colorCount(limit: u64)->u64 => .shape.colorCount(.pixels.toSlice(), limit)
+}
+
+impl DibShape
+{
     // The number of different colors, up to one more than `limit`.
-    mtd const colorCount(limit: u64)->u64
+    mtd const colorCount(pixels: [..] const u8, limit: u64)->u64
     {
         var seen: Array!{u32}
         for y in .height
         {
             for x in .width
             {
-                let color = .color(x, y)
+                let color = .color(pixels, x, y)
                 if not seen.contains(color)
                 {
                     seen.add(color)
@@ -187,8 +219,8 @@ impl Dib
         return seen.count
     }
 
-    // The color at a column and a row counted from the top, as `AARRGGBB`. Only 32-bit pixels carry their own alpha.
-    mtd const color(x, y: s32)->u32
+    // The color at a column and a row counted from the top, as `AARRGGBB`, from the bytes of the bitmap. Only 32-bit pixels carry their own alpha.
+    mtd const color(pixels: [..] const u8, x, y: s32)->u32
     {
         if x < 0 or y < 0 or x >= .width or y >= .height
         {
@@ -201,7 +233,7 @@ impl Dib
             return Math.make32(255, .decoded.pixels[at], .decoded.pixels[at + 1], .decoded.pixels[at + 2])
         }
 
-        let row    = .pixels[cast(u64, .topDown ? y : .height - 1 - y) * .stride until .pixels.count]
+        let row    = pixels[cast(u64, .topDown ? y : .height - 1 - y) * .stride to]
         let column = cast(u64, x)
         switch .bitsPerPixel
         {

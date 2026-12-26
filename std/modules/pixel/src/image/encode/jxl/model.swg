@@ -1,5 +1,6 @@
 //! Role: Builds the lossless JPEG XL modular encoder's residual code lengths.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -37,7 +38,7 @@ internal func residual(current, left, top, diagonal: s32)->s32
 }
 
 #[Swag.Inline]
-func sampleResidual!{T}(row, preceding: [*] const T, position, stride: u32, hasLeft, hasTop: bool)->s32
+func sampleResidual!{T}(row, preceding: [..] const T, position, stride: u32, hasLeft, hasTop: bool)->s32
 {
     let sample = cast(s32, row[position])
     let top    = hasTop ? cast(s32, preceding[position]) : 0_s32
@@ -51,7 +52,7 @@ func sampleResidual!{T}(row, preceding: [*] const T, position, stride: u32, hasL
 }
 
 #[Swag.Inline]
-internal func colorComponents!{T}(pixel: [*] const T, red, blue: u32)->[3] s32
+internal func colorComponents!{T}(pixel: [..] const T, red, blue: u32)->[3] s32
 {
     let r        = cast(s32, pixel[red])
     let g        = cast(s32, pixel[1])
@@ -82,23 +83,38 @@ func recordRun(statistics: *SampleRuns, sample: s32, count: u32)
     }
 }
 
+// Copies samples of a row, counted from the top of a picture. `first` is the position of the first one in its row.
+internal func copyRow!{T}(image: *const Image, y: u32, first: u64, target: [..] T)
+{
+    let start = cast(u64, cast(u32, image.height) - 1 - y) * cast(u64, image.rowStride) + first * #sizeof(T)
+    let bytes = Slice.asMutableBytes(target)
+    Slice.copy(bytes, image.pixels.toSlice()[start to][until bytes.count])
+}
+
 func sampleRuns!{T}(image: *const Image, channels: u32, statistics: *[4] SampleRuns)
 {
-    let stride  = cast(u64, image.rowStride) / #sizeof(T)
     let width   = cast(u32, image.width)
     let height  = cast(u32, image.height)
-    let pixels  = cast([*] const T, image.pixels.storage())
     let color   = channels >= 3
     let swapped = image.pixelFormat == PixelFormat.BGR8 or image.pixelFormat == PixelFormat.BGRA8
     let red     = swapped ? 2_u32 : 0_u32
     let blue    = 2 - red
     let step    = Math.clamp(height / 32, 1_u32, 16_u32)
+    var rows: [2] Array!{T}
+    rows[0].resizeUninitialized(cast(u64, width) * channels)
+    rows[1].resizeUninitialized(cast(u64, width) * channels)
     var y: u32
     while y < height
     {
-        let localY    = y % GroupSide
-        let row       = pixels + cast(u64, height - 1 - y) * stride
-        let preceding = localY ? row + stride : row
+        let localY = y % GroupSide
+        copyRow!{T}(image, y, 0, rows[0].toSlice())
+        if localY
+        {
+            copyRow!{T}(image, y - 1, 0, rows[1].toSlice())
+        }
+
+        let row       = rows[0].toSlice()
+        let preceding = rows[1].toSlice()
         var start: u32
         while start < width
         {
@@ -113,10 +129,10 @@ func sampleRuns!{T}(image: *const Image, channels: u32, statistics: *[4] SampleR
                 var deltas: [4] s32
                 if color
                 {
-                    let value    = colorComponents!{T}(row + position, red, blue)
-                    let top      = hasTop ? colorComponents!{T}(preceding + position, red, blue) : [0_s32, 0, 0]
-                    let left     = hasLeft ? colorComponents!{T}(row + position - channels, red, blue) : top
-                    let diagonal = hasLeft and hasTop ? colorComponents!{T}(preceding + position - channels, red, blue) : left
+                    let value    = colorComponents!{T}(row[position to], red, blue)
+                    let top      = hasTop ? colorComponents!{T}(preceding[position to], red, blue) : [0_s32, 0, 0]
+                    let left     = hasLeft ? colorComponents!{T}(row[position - channels to], red, blue) : top
+                    let diagonal = hasLeft and hasTop ? colorComponents!{T}(preceding[position - channels to], red, blue) : left
                     for c in 3
                     {
                         deltas[c] = residual(value[c], left[c], hasTop ? top[c] : left[c], diagonal[c])

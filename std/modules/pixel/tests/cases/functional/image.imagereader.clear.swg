@@ -21,12 +21,12 @@ using Swag, Core
         let output = cast([*] u8, expected.buffer)
         for x in Width
         {
-            let value = readPixelValue(input + x * 4, .RGBA8)
-            let prior = readPixelValue(canvas + x * 4, .RGBA8)
-            writePixelValue(output + x * 4, .RGBA8, ImageReader.blendOver(value, prior))
+            let value = readPixelValue(Swag.makeSlice(input + x * 4, 4), .RGBA8)
+            let prior = readPixelValue(Swag.makeSlice(canvas + x * 4, 4), .RGBA8)
+            writePixelValue(Swag.makeSlice(output + x * 4, 4), .RGBA8, ImageReader.blendOver(value, prior))
         }
 
-        ImageReader.copyOverTransparentRgba8(input, canvas, Width)
+        ImageReader.copyOverTransparentRgba8(Swag.makeSlice(input, Width * 4), Swag.makeSlice(canvas, Width * 4), Width)
         Swag.require(Memory.compare(output, canvas, Width * 4) == 0)
     }
 }

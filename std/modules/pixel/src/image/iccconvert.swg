@@ -222,12 +222,12 @@ func convertPixels(image: *Image, profile: *const Transform)
     parallel for |const shape, rows, profile, isGray| y in rows.count()
     {
         let image = ref shape
-        let row   = rows[y].buffer
+        let row   = rows[y]
         var last:  [4] f32 = [-1, -1, -1, -1]
         var color: Math.Vector3
         for x in cast(u64, image.width)
         {
-            let pixel = row + x * image.bytesPerPixel
+            let pixel = row[x * image.bytesPerPixel to][until image.bytesPerPixel]
             var value = readLogicalPixelValue(pixel, image.pixelFormat, image.alphaMode)
             let source: [4] f32 = [value.r, value.g, value.b, 0]
             if source != last

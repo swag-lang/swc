@@ -2,6 +2,7 @@
 //! Supported: Gray8, GrayAlpha8, RGB8, BGR8, RGBA8, and BGRA8 with binary alpha.
 //! Role: Writes indexed C-array XPM data with a printable, quote-safe color alphabet.
 //
+#global #[Swag.StrictSafety]
 #global namespace Xpm
 
 using Core, Core.Errors
@@ -16,7 +17,7 @@ private struct Color
 
 internal struct Encoder {}
 
-private func colorKey(format: PixelFormat, pixel: [*] const u8)->u32 fail
+private func colorKey(format: PixelFormat, pixel: [..] const u8)->u32 fail
 {
     var red, green, blue: u8
     var transparent = false
@@ -88,7 +89,7 @@ private func colorKey(format: PixelFormat, pixel: [*] const u8)->u32 fail
 private func colorHash(key: u32)->u32 => (key * #wrap 0x9E3779B9_u32) >> 1
 
 #[Inline]
-private func findColorSlot(table: [*] const u64, mask: u64, key: u32)->u64
+private func findColorSlot(table: [..] const u64, mask: u64, key: u32)->u64
 {
     var slot  = cast(u64, colorHash(key)) & mask
     var entry = table[slot]
@@ -102,11 +103,11 @@ private func findColorSlot(table: [*] const u64, mask: u64, key: u32)->u64
 }
 
 private func growColorTable(table: *Array!{u64})
+    where ends table
 {
     let oldCount = table.count
     var larger: Array!{u64}
     larger.resize(oldCount * 2)
-    Memory.clear(larger.storage(), larger.count * #sizeof(u64))
     let mask = larger.count - 1
     for index in table.count
     {
@@ -117,42 +118,44 @@ private func growColorTable(table: *Array!{u64})
         }
 
         let key  = cast(u32, entry >> 32)
-        let slot = findColorSlot(larger.storage(), mask, key)
+        let slot = findColorSlot(larger.toSlice(), mask, key)
         larger[slot] = entry
     }
 
-    table.clear()
-    table.resize(larger.count)
-    Memory.copy(table.storage(), larger.storage(), larger.count * #sizeof(u64))
+    deref table = #move larger
 }
 
 private func writeCode(result: *ConcatBuffer, index: u32, symbols: u32)
+    where ends result.firstBucket
 {
     var digits: [4] u8
     var value = index
     for digit in symbols
     {
         let at = symbols - digit - 1
-        digits[at] = SymbolAlphabet.buffer[value % cast(u32, SymbolAlphabet.count)]
+        digits[at] = SymbolAlphabet[value % cast(u32, SymbolAlphabet.count)]
         value      /= cast(u32, SymbolAlphabet.count)
     }
 
-    result.addBytes(Swag.makeSlice(digits.buffer, symbols))
+    result.addBytes(digits[until symbols])
 }
 
 private func writeHexByte(result: *ConcatBuffer, value: u8)
+    where ends result.firstBucket
 {
     const Hex = "0123456789ABCDEF"
-    result.addNative(Hex.buffer[value >> 4])
-    result.addNative(Hex.buffer[value & 15])
+    result.addNative(Hex[value >> 4])
+    result.addNative(Hex[value & 15])
 }
 
 private func writeQuoteStart(result: *ConcatBuffer)
+    where ends result.firstBucket
 {
     result.addBytes("\"")
 }
 
 private func writeQuoteEnd(result: *ConcatBuffer, comma: bool)
+    where ends result.firstBucket
 {
     result.addBytes(comma ? "\",\n" : "\"\n")
 }
@@ -162,6 +165,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"X PixMap", ".xpm;.picon"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result
     {
         if options
         {
@@ -197,23 +201,22 @@ internal impl IImageEncoder for Encoder
 
         var indexTable: Array!{u64}
         indexTable.resize(256)
-        Memory.clear(indexTable.storage(), indexTable.count * #sizeof(u64))
         var colors: Array!{Color}
-        let pixels = image.pixels.storage()
+        let pixels = image.pixels.toSlice()
         for outputY in height
         {
             let sourceY = height - outputY - 1
-            let row     = pixels + sourceY * stride
+            let row     = pixels[sourceY * stride to][until rowBytes]
             for x in width
             {
-                let key  = try colorKey(format, row + x * channels)
-                var slot = findColorSlot(indexTable.storage(), indexTable.count - 1, key)
+                let key  = try colorKey(format, row[x * channels to][until channels])
+                var slot = findColorSlot(indexTable.toSlice(), indexTable.count - 1, key)
                 if not indexTable[slot]
                 {
                     if colors.count * 2 >= indexTable.count
                     {
                         growColorTable(ref indexTable)
-                        slot = findColorSlot(indexTable.storage(), indexTable.count - 1, key)
+                        slot = findColorSlot(indexTable.toSlice(), indexTable.count - 1, key)
                     }
 
                     let colorIndex = cast(u32, colors.count)
@@ -269,12 +272,12 @@ internal impl IImageEncoder for Encoder
         for outputY in height
         {
             let sourceY = height - outputY - 1
-            let row     = pixels + sourceY * stride
+            let row     = pixels[sourceY * stride to][until rowBytes]
             writeQuoteStart(result)
             for x in width
             {
-                let key   = try colorKey(format, row + x * channels)
-                let slot  = findColorSlot(indexTable.storage(), indexTable.count - 1, key)
+                let key   = try colorKey(format, row[x * channels to][until channels])
+                let slot  = findColorSlot(indexTable.toSlice(), indexTable.count - 1, key)
                 let color = cast(u32, indexTable[slot] & 0xFFFF_FFFF) - 1
                 writeCode(result, color, symbols)
             }

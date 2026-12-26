@@ -62,7 +62,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     rich[inline].setString(ref word, cell.text, ref normal)
     word.compute()
     var checked = false
-    for ref run in word.chunks where run.slice == "unchanged"
+    for ref run in word.chunks where word.chunkText(run) == "unchanged"
     {
         Swag.require(run.hasFontStyle and run.fontStyle == .Italic and run.under == .DoubleUnderline)
         checked = true

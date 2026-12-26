@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Core
 
 impl Image
@@ -15,6 +16,7 @@ impl Image
     }
 
     mtd const doExpand(dstImage: *Image, l, t, r, b: s32, color: Color)
+        where lends dstImage
     {
         dstImage.fill(color)
 
@@ -54,11 +56,12 @@ impl Image
     // side instead. The resulting width and height must each be positive and fit in `s32`.
     public mtd expand(l, t, r, b: s32, color: Color = Color.fromArgb(Argb.White))
         where ends .pixels
+        where ends .workingBuffer
     {
         let {w: cw, h: ch} = .expandedSize(l, t, r, b)
-        .allocWorkingBuffer(cw, ch, .pixelFormat)
-        .doExpand(.safeWorkingBuffer(), l, t, r, b, color)
-        .applyWorkingBuffer()
+        var result         = .takeWorkingImage(cw, ch, .pixelFormat)
+        .doExpand(ref result, l, t, r, b, color)
+        .applyWorkingImage(ref result)
     }
 
     // Returns a copy expanded under the dimension and margin rules of [[Pixel.Image.expand]].

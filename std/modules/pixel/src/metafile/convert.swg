@@ -147,6 +147,15 @@ public func convert(bytes: [..] const u8, options: ConvertOptions = {})->Convers
 
 // Plays a metafile over the place of a device.
 internal func playMetafile(device: *Device, bytes: [..] const u8)
+    where ends device.canvas
+    where ends device.fallbacks
+    where ends device.fonts
+    where ends device.objects
+    where ends device.palette
+    where ends device.path.points
+    where ends device.path.verbs
+    where ends device.saved
+    where ends device.state
 {
     var copy: Array!{u8}
     var enhanced = bytes
@@ -180,6 +189,6 @@ internal func playMetafile(device: *Device, bytes: [..] const u8)
         return
     }
 
-    var plus = PlusPlayer.create(device)
+    var plus = PlusPlayer.create()
     playEmf(device, enhanced, ref plus)
 }

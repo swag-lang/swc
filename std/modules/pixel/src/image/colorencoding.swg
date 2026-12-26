@@ -126,6 +126,7 @@ public impl Image
     // mapping. [[Pixel.ColorEncoding.Linear]] requires a floating-point format, and
     // [[Pixel.ColorEncoding.Unspecified]] is not a target.
     mtd convertColorEncoding(encoding: ColorEncoding)
+        where lends me
     {
         Swag.assert(.isValid(), "image is invalid")
         Swag.assert(encoding != .Unspecified, "color conversion requires a known encoding")

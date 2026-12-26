@@ -17,16 +17,41 @@ const FirstBox    = 0x4A584C20_u32     // The signature of another file.
 
 const MaxMetadataBytes = 64_u64 * 1024 * 1024
 
-internal struct CodestreamView
+// A part of a file.
+internal struct ByteRange
 {
-    bytes: [..] const u8 = ""
-    exif:  Array!{u8}     // A TIFF block.
-    xmp:   Array!{u8}
-    jpeg:  [..] const u8 = ""     // What the original JPEG has beyond the picture.
+    start, count: u64
+}
+
+impl ByteRange
+{
+    #[Swag.Inline]
+    internal mtd const of(bytes: [..] const u8)->[..] const u8
+        where result from bytes
+    {
+        return bytes[.start until .start + .count]
+    }
+}
+
+internal struct Container
+{
+    codestream: ByteRange      // In the joined parts, or in the file when no part was joined.
+    jpeg:       ByteRange      // What the original JPEG has beyond the picture.
+    exif:       Array!{u8}     // A TIFF block.
+    xmp:        Array!{u8}
+}
+
+impl Container
+{
+    internal mtd const bytes(data: [..] const u8, joined: *const Array!{u8})->[..] const u8
+        where result from data or joined
+    {
+        return .codestream.of(joined.isEmpty() ? data : joined.toSlice())
+    }
 }
 
 // Keeps the metadata of a box, which can be compressed. A damaged one does not prevent reading the picture.
-func readMetadataBox(view: *CodestreamView, kind: u32, body: [..] const u8)
+func readMetadataBox(view: *Container, kind: u32, body: [..] const u8)
 {
     var source = kind
     var plain  = body
@@ -70,13 +95,18 @@ func readMetadataBox(view: *CodestreamView, kind: u32, body: [..] const u8)
 #[Swag.Inline]
 internal func boxWord(data: [..] const u8)->u32 => Math.readBigEndian!{u32}(data, 0)
 
-internal func openContainer(data: [..] const u8, joined: *Array!{u8})->CodestreamView fail
-    where result from data or joined
-    where ends joined.buffer
+internal func openContainer(data: [..] const u8, joined: *Array!{u8}, options: DecodeOptions)->Container fail
+    where ends joined
 {
+    if options.maxInputBytes and data.count > options.maxInputBytes
+    {
+        fail UnsupportedFormatError{"JPEG XL exceeds the encoded byte limit"}
+    }
+
+    joined.clear()
     if data.count >= 2 and data[0] == 255 and data[1] == 10
     {
-        return {bytes: data}
+        return {codestream: {0, data.count}}
     }
 
     if data.count < SignatureBox.count or not Slice.equals(data[until SignatureBox.count], SignatureBox)
@@ -84,7 +114,7 @@ internal func openContainer(data: [..] const u8, joined: *Array!{u8})->Codestrea
         fail InvalidFormatError{"JPEG XL file signature is invalid"}
     }
 
-    var result:   CodestreamView
+    var result:   Container
     var offset = cast(u64, SignatureBox.count)
     var nextPart: u32
     var finished: bool
@@ -125,7 +155,8 @@ internal func openContainer(data: [..] const u8, joined: *Array!{u8})->Codestrea
             break     // Readers show the first of several concatenated files.
         }
 
-        let body = data[offset + headerSize until offset + size]
+        let place = ByteRange{offset + headerSize, size - headerSize}
+        let body  = place.of(data)
         switch kind
         {
         case CompleteBox:
@@ -134,8 +165,8 @@ internal func openContainer(data: [..] const u8, joined: *Array!{u8})->Codestrea
                 fail InvalidFormatError{"JPEG XL complete codestream is empty or duplicated"}
             }
 
-            result.bytes = body
-            finished     = true
+            result.codestream = place
+            finished = true
 
         case PartialBox:
             if finished or body.count < 4
@@ -157,7 +188,7 @@ internal func openContainer(data: [..] const u8, joined: *Array!{u8})->Codestrea
             readMetadataBox(ref result, kind, body)
 
         case JpegBox:
-            result.jpeg = body
+            result.jpeg = place
         }
 
         offset += size
@@ -165,10 +196,10 @@ internal func openContainer(data: [..] const u8, joined: *Array!{u8})->Codestrea
 
     if nextPart
     {
-        result.bytes = joined.toSlice()
+        result.codestream = {0, joined.count}
     }
 
-    if not finished or not result.bytes.count
+    if not finished or not result.codestream.count
     {
         fail InvalidFormatError{"JPEG XL container has no complete codestream"}
     }

@@ -136,6 +136,21 @@ func emfSize(bytes: [..] const u8)->Spot
 // Plays the records of a 32-bit metafile over the whole canvas of `device`. With a `plus` player, its comments draw the picture, and
 // the other records only draw where it asks for them.
 func playEmf(device: *Device, bytes: [..] const u8, plus: maybe *PlusPlayer = null)
+    where ends device.canvas
+    where ends plus.objects
+    where ends plus.pending
+    where ends plus.saved
+    where ends device.canvas
+    where ends device.fallbacks
+    where ends device.fonts
+    where ends device.fallbacks
+    where ends device.objects
+    where ends device.fonts
+    where ends device.palette
+    where ends device.path.points
+    where ends device.path.verbs
+    where ends device.saved
+    where ends device.state
 {
     let header = readHeader(bytes)
     if not header.present
@@ -177,7 +192,7 @@ func playEmf(device: *Device, bytes: [..] const u8, plus: maybe *PlusPlayer = nu
         var record = RecordReader{bytes[start until start + size], 8}
         if plus and kind == 70
         {
-            plus.playComment(ref record)
+            plus.playComment(device, ref record)
         }
         else
         {
@@ -613,7 +628,7 @@ private func readTileBrush(device: *Device, record: *RecordReader, isStencil: bo
     let pixelsSize = record.readU32()
     let pixels     = record.slice(pixelsAt, pixelsSize)
     var tile       = pixels.count ? Dib.read(record.slice(headerAt, headerSize), pixels, usage == 1, device.palette.toSlice()) : Dib{}
-    device.setObject(index, MetaObject{kind: .Brush, brush: device.tileBrush(#move tile, isStencil)})
+    device.setObject(index, MetaObject{kind: .Brush, brush: device.tileBrush(ref tile, isStencil)})
 }
 
 private func readExtendedPen(device: *Device, record: *RecordReader)
@@ -978,7 +993,7 @@ private func playEmfTransfer(device: *Device, kind: u32, record: *RecordReader)
         // The mask says where each of the two operations applies, one bit for each pixel of the source.
         mask.palette[0] = 0
         mask.palette[1] = 0xFFFFFF
-        mode.mask       = ref mask
+        mode.masked     = true
         mode.maskX      -= cast(s32, Math.clamp(source.x, -1e6, 1e6))
         mode.maskY      -= cast(s32, Math.clamp(source.y, -1e6, 1e6))
         if not bitmap.isValid() and
@@ -988,7 +1003,7 @@ private func playEmfTransfer(device: *Device, kind: u32, record: *RecordReader)
             source     = {mode.maskX + source.x, mode.maskY + source.y}
             mode.maskX = 0
             mode.maskY = 0
-            device.transfer(ref mask, source.x, source.y, part.x, part.y, corners, ref mode)
+            device.transfer(ref mask, ref mask, source.x, source.y, part.x, part.y, corners, ref mode)
             return
         }
     }
@@ -998,7 +1013,7 @@ private func playEmfTransfer(device: *Device, kind: u32, record: *RecordReader)
         return
     }
 
-    device.transfer(ref bitmap, source.x, source.y, part.x, part.y, corners, ref mode)
+    device.transfer(ref bitmap, ref mask, source.x, source.y, part.x, part.y, corners, ref mode)
 }
 
 private struct GradientVertex

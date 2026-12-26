@@ -1,6 +1,7 @@
 //! Format: JPEG files that were converted to JPEG XL without loss.
 //! Role: Collects the stored coefficients and writes the original JPEG bytes again.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -55,14 +56,18 @@ impl JpegCoefficients
 
     // Prepares the restoration of the channels that are stored as a difference with the second one.
     internal mtd prepareScales(steps: [..] const s32)
+        where ends .scales
     {
-        for c in 3
+        var scales: [3] Array!{s32}
+        for ref scale, c in scales
         {
             for i in 64
             {
-                .scales[c].add((steps[64 + i] << RatioBits) / steps[c * 64 + i])
+                scale.add((steps[64 + i] << RatioBits) / steps[c * 64 + i])
             }
         }
+
+        .scales = #move scales
     }
 }
 
@@ -109,17 +114,32 @@ struct JpegCodeTable
     codes:     [256] u16
 }
 
+enum JpegCodeKind: u32
+{
+    Low
+    High
+}
+
 struct JpegWriter
 {
-    data:        *JpegData
-    frame:       *const FrameHeader
-    source:      *const JpegCoefficients
-    steps:       [..] const s32     // Quantization divisors of the three channels.
+    #[Swag.View]
+    data: *const JpegData
+
+    #[Swag.View]
+    frame: *const FrameHeader
+
+    #[Swag.View]
+    source: *const JpegCoefficients
+
+    // Quantization divisors of the three channels.
+    #[Swag.View]
+    steps: [..] const s32
+
+    padded:      u64     // Position of the next padding bit.
     output:      Array!{u8}
     pending:     u64     // Low bits not yet written.
     count:       u32     // Number of pending bits.
-    lows:        [4] JpegCodeTable
-    highs:       [4] JpegCodeTable
+    codes:       [2][4] JpegCodeTable     // By [[JpegCodeKind]], then slot.
     progressive: bool
     interval:    u32
     app, comment, gap, table, code, scan: u64     // Next element of each list.
@@ -172,23 +192,25 @@ impl JpegWriter
     }
 
     #[Swag.Inline]
-    mtd putSymbol(table: *const JpegCodeTable, symbol: u32) fail
+    mtd putSymbol(kind: JpegCodeKind, slot, symbol: u32) fail
     {
-        let size = table.sizes[symbol]
+        let table = ref .codes[cast(u32, kind)][slot]
+        let size  = table.sizes[symbol]
         if not size
         {
             fail InvalidFormatError{"JPEG reconstruction data lacks a Huffman symbol"}
         }
 
-        .putBits(table.codes[symbol], size)
+        let code = table.codes[symbol]
+        .putBits(code, size)
     }
 
     // Writes a symbol, then the sign and the magnitude that its low bits announce.
     #[Swag.Inline]
-    mtd putValue(table: *const JpegCodeTable, zeros: u32, value: s32) fail
+    mtd putValue(kind: JpegCodeKind, slot, zeros: u32, value: s32) fail
     {
         let width = 32 - Math.leadingZeros(cast(u32, Math.abs(value)))
-        try .putSymbol(table, (zeros << 4) | width)
+        try .putSymbol(kind, slot, (zeros << 4) | width)
         .putBits(cast #bit(u32, value - cast(s32, value < 0)) & ((1_u32 << width) - 1), width)
     }
 
@@ -207,14 +229,15 @@ impl JpegWriter
             return
         }
 
+        if count > .data.lastPad - .padded
+        {
+            fail InvalidFormatError{"JPEG reconstruction data lacks padding bits"}
+        }
+
         for count
         {
-            if .data.padding.offset >= .data.paddingEnd
-            {
-                fail InvalidFormatError{"JPEG reconstruction data lacks padding bits"}
-            }
-
-            .putBits(try .data.padding.read(1), 1)
+            .putBits((.data.padding[.padded >> 3] >> (.padded & 7)) & 1, 1)
+            .padded += 1
         }
     }
 
@@ -224,7 +247,7 @@ impl JpegWriter
         if .run
         {
             let width = 31 - Math.leadingZeros(.run)
-            try .putSymbol(ref .highs[.runTable], width << 4)
+            try .putSymbol(.High, .runTable, width << 4)
             .putBits(.run & ((1_u32 << width) - 1), width)
             .run = 0
         }
@@ -257,7 +280,7 @@ impl JpegWriter
     {
         for count
         {
-            try .putSymbol(ref .highs[table], 0xF0)
+            try .putSymbol(.High, table, 0xF0)
         }
     }
 
@@ -265,11 +288,11 @@ impl JpegWriter
     {
         let difference = value - .averages[component]
         .averages[component] = value
-        try .putValue(ref .lows[table], 0, difference)
+        try .putValue(.Low, table, 0, difference)
     }
 
     // Writes the first pass of the frequencies `scan` selects. A baseline scan has them all.
-    mtd putBlock(scan: *const JpegScan, slot: u32, block: [*] const s16, zeroRuns: u32) fail
+    mtd putBlock(scan: *const JpegScan, slot: u32, block: [..] const s16, zeroRuns: u32) fail
     {
         let table = scan.highTables[slot]
         if not scan.first
@@ -294,7 +317,7 @@ impl JpegWriter
 
             try .endRun()
             try .putZeroRuns(table, zeros >> 4)
-            try .putValue(ref .highs[table], zeros & 15, stored < 0 ? -level : level)
+            try .putValue(.High, table, zeros & 15, stored < 0 ? -level : level)
             zeros = 0
         }
 
@@ -320,7 +343,7 @@ impl JpegWriter
     }
 
     // Writes one more bit of the known coefficients, and the coefficients that appear with it.
-    mtd refineBlock(scan: *const JpegScan, slot: u32, block: [*] const s16) fail
+    mtd refineBlock(scan: *const JpegScan, slot: u32, block: [..] const s16) fail
     {
         if not scan.first
         {
@@ -373,7 +396,7 @@ impl JpegWriter
             }
 
             try .endRun()
-            try .putSymbol(ref .highs[table], (zeros << 4) | 1)
+            try .putSymbol(.High, table, (zeros << 4) | 1)
             .putBits(cast(u32, block[Jpg.ZigzagToTransposed[k]] > 0), 1)
             .putFlags(bits[until count])
             count = 0
@@ -404,7 +427,7 @@ impl JpegWriter
 
         for slot in scan.count
         {
-            if not scan.first and not scan.high and not .lows[scan.lowTables[slot]].isDefined or scan.last and not .highs[scan.highTables[slot]].isDefined
+            if not scan.first and not scan.high and not .codes[0][scan.lowTables[slot]].isDefined or scan.last and not .codes[1][scan.highTables[slot]].isDefined
             {
                 fail InvalidFormatError{"JPEG reconstruction scan names an undefined Huffman table"}
             }
@@ -481,13 +504,14 @@ impl JpegWriter
                 for slot in scan.count
                 {
                     let channel = channels[slot]
-                    let values  = .source.values[channel].storage()
+                    let values  = .source.values[channel].toSlice()
                     let stride  = cast(u64, .source.columns[channel])
                     for cell in wide[slot] * tall[slot]
                     {
                         let row    = cast(u64, y) * tall[slot] + cell / wide[slot]
                         let column = cast(u64, x) * wide[slot] + cell % wide[slot]
-                        let block  = values + (row * stride + column) * 64
+                        let first  = (row * stride + column) * 64
+                        let block  = values[first until first + 64]
                         if reset < scan.resets.count and scan.resets[reset] == index
                         {
                             try .endRun()
@@ -605,8 +629,7 @@ impl JpegWriter
 
     mtd writeCodes() fail
     {
-        let first = .output.count
-        .addWord(0)
+        var segment: Array!{u8}
         while true
         {
             if .code >= .data.codes.count
@@ -621,7 +644,7 @@ impl JpegWriter
                 break     // A segment without tables.
             }
 
-            .output.add(cast(u8, code.slot))
+            segment.add(cast(u8, code.slot))
             var longest = 1_u32
             for size in 1_u32 to 16 where code.counts[size]
             {
@@ -631,24 +654,24 @@ impl JpegWriter
             // The reserved code of all ones is not listed.
             for size in 1_u32 to 16
             {
-                .output.add(cast(u8, code.counts[size] - cast(u32, size == longest)))
+                segment.add(cast(u8, code.counts[size] - cast(u32, size == longest)))
             }
 
             let last = code.symbols.count - 1
             for symbol in code.symbols.toSlice()[until last]
             {
-                .output.add(cast(u8, symbol))
+                segment.add(cast(u8, symbol))
             }
 
-            let table = code.slot & 16 ? ref .highs[code.slot & 15] : ref .lows[code.slot & 15]
-            try defineCodes(table, code)
+            .codes[(code.slot >> 4) & 1][code.slot & 15] = try defineCodes(code)
             if code.isLast
             {
                 break
             }
         }
 
-        .closeSegment(first)
+        .addWord(cast(u32, segment.count) + 2)
+        .output.add(segment.toSlice())
     }
 
     mtd writeAll() fail
@@ -714,9 +737,9 @@ impl JpegWriter
 }
 
 // Assigns the codes of the listed symbols in order, shortest first.
-func defineCodes(table: *JpegCodeTable, code: *const JpegHuffmanCode) fail
+func defineCodes(code: *const JpegHuffmanCode)->JpegCodeTable fail
 {
-    deref table = {isDefined: true}
+    var table = JpegCodeTable{isDefined: true}
     var next  = 0_u32
     var index = 0_u64
     for size in 1_u32 to 16
@@ -740,10 +763,12 @@ func defineCodes(table: *JpegCodeTable, code: *const JpegHuffmanCode) fail
             index += 1
         }
     }
+
+    return table
 }
 
 // Gives the segments that share their content with the JPEG XL file their bytes.
-func completeSegments(data: *JpegData, view: *const CodestreamView, profile: [..] const u8) fail
+func completeSegments(data: *JpegData, view: *const Container, profile: [..] const u8) fail
 {
     var left = profile
     for ref app in data.apps where app.kind != .Stored
@@ -781,7 +806,7 @@ func completeSegments(data: *JpegData, view: *const CodestreamView, profile: [..
 public func hasOriginalJpeg(buffer: [..] const u8)->bool fail
 {
     var joined: Array!{u8}
-    let view = try openContainer(buffer, ref joined)
+    let view = try openContainer(buffer, ref joined, {})
     return view.jpeg.count != 0
 }
 
@@ -803,22 +828,18 @@ public func hasOriginalJpeg(buffer: [..] const u8)->bool fail
 // ```
 public func reconstructJpeg(buffer: [..] const u8, options: DecodeOptions = {})->Array!{u8} fail
 {
-    if options.maxInputBytes and buffer.count > options.maxInputBytes
-    {
-        fail UnsupportedFormatError{"JPEG XL exceeds the encoded byte limit"}
-    }
-
     var joined: Array!{u8}
-    let view = try openContainer(buffer, ref joined)
+    let view = try openContainer(buffer, ref joined, options)
     if not view.jpeg.count
     {
         fail UnsupportedFormatError{"JPEG XL file does not hold an original JPEG"}
     }
 
     var data: JpegData
-    try data.read(view.jpeg)
+    try data.read(view.jpeg.of(buffer))
+    let bytes = view.bytes(buffer, ref joined)
     var stream: Codestream
-    try stream.open(view.bytes, "", "", options)
+    try stream.open(bytes, "", "", options)
     var profile: [..] const u8 = ""
     for ref entry in stream.metadata where entry.isTag("ICC")
     {
@@ -827,7 +848,8 @@ public func reconstructJpeg(buffer: [..] const u8, options: DecodeOptions = {})-
 
     try completeSegments(ref data, ref view, profile)
     let header = ref stream.header
-    let entry  = try readFrameEntry(ref stream.input, header, false)
+    var input  = BitInput{bytes, stream.offset}
+    let entry  = try readFrameEntry(ref input, header, false)
     let frame  = ref entry.header
     if header.xyb or
        frame.kind != .Regular or
@@ -846,14 +868,14 @@ public func reconstructJpeg(buffer: [..] const u8, options: DecodeOptions = {})-
     var coefficients: JpegCoefficients
     coefficients.allocate(frame)
     var work: FrameWork
-    try work.read(header, frame, view.bytes, entry.sections.toSlice(), ref stream.playback, ref coefficients)
+    try work.read(header, frame, bytes, entry.sections.toSlice(), ref stream.playback, ref coefficients)
     let steps = work.blocks.matrices.steps.toSlice()
     if frame.color == .Direct
     {
         coefficients.offsetLow(steps)
     }
 
-    var writer = JpegWriter{ref data, frame, ref coefficients, steps}
+    var writer = JpegWriter{ref data, frame, ref coefficients, steps, data.firstPad}
     try writer.writeAll()
     return #move writer.output
 }

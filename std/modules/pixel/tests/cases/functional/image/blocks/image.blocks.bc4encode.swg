@@ -52,8 +52,13 @@ using Core
                 endpoints = [1, cast(u8, span + 1)]
             }
 
+            let words   = TextureBlocks.alphaPalette([endpoints[0], endpoints[1], 0, 0, 0, 0, 0, 0])
             var palette: [8] u8
-            TextureBlocks.alphaPalette(ref palette, endpoints.buffer)
+            for ref entry, index in palette
+            {
+                deref entry = cast(u8, (words >> (index * 8)) & 0xFF)
+            }
+
             for value in 0 to span
             {
                 var bestError = Swag.S32.Max
@@ -105,7 +110,7 @@ using Core
 
     TextureBlocks.encodeBc4Block!{8}(pixels, bytes)
     Swag.require(bytes[0] == 55 and bytes[1] == 105)
-    let bits = TextureBlocks.loadAlphaBits(bytes.buffer) >> 16
+    let bits = TextureBlocks.loadAlphaBits(bytes) >> 16
     const Codes: [8] u64 = [6, 0, 2, 3, 4, 5, 1, 7]
     for index in 16
     {

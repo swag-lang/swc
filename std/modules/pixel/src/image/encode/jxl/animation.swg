@@ -91,6 +91,8 @@ public impl AnimationWriter
         where ends any Array!{u8}
         where ends .previous
         where ends any ConcatBuffer.firstBucket
+        where ends .pending
+        where ends .sink
     {
         if .isEnded
         {
@@ -136,6 +138,8 @@ public impl AnimationWriter
     mtd end() fail
         where ends .previous
         where ends any ConcatBuffer.firstBucket
+        where ends .pending
+        where ends .sink
     {
         if .isEnded
         {
@@ -180,8 +184,7 @@ private impl AnimationWriter
             gamma: records.gamma,
             loops: .options.loopCount,
             wide: (try sampleBytes(.options.pixelFormat)) == 2,
-            animated: true,
-            profile: records.profile.toSlice()}
+            animated: true}
 
         // A profile describes gray or RGB samples, and the stored ones can differ from the image.
         const SpaceAt = 16
@@ -194,7 +197,7 @@ private impl AnimationWriter
         }
 
         var header: BitOutput
-        try writeImageHeader(ref header, ref settings)
+        try writeImageHeader(ref header, ref settings, records.profile.toSlice())
         try .sink.write(header.bytes.toSlice())
         .hasHeader = true
     }

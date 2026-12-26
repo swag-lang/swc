@@ -2,6 +2,7 @@
 //! Supported: Uncompressed Gray8 and RGB8/BGR8 images without a color map.
 //! Not supported: Alpha, indexed data, and RLE output.
 //! Role: Writes standard Sun Rasterfile headers and 16-bit-aligned rows.
+#global #[Swag.StrictSafety]
 #global namespace Ras
 
 using Core, Core.Errors
@@ -19,6 +20,7 @@ public struct EncodeOptions
 internal struct Encoder {}
 
 private func writeHeader(result: *ConcatBuffer, width, height, depth, dataLength, kind: u32)
+    where ends result.firstBucket
 {
     var words: [8] u32 = [EncoderMagic, width, height, depth, dataLength, kind, 0, 0]
     for index in words.count
@@ -26,7 +28,7 @@ private func writeHeader(result: *ConcatBuffer, width, height, depth, dataLength
         words[index] = Math.nativeToBigEndian(words[index])
     }
 
-    Memory.copy(result.reserveInPlace(EncoderHeaderSize).buffer, words.buffer, EncoderHeaderSize)
+    Slice.copy(result.reserveInPlace(EncoderHeaderSize), Slice.asBytes(words[0 to]))
 }
 
 internal impl IImageEncoder for Encoder
@@ -34,6 +36,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"RAS - Sun Rasterfile", ".ras;.sun;.sunras"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result
     {
         var encodeOptions: EncodeOptions
         if options.buffer != null
@@ -43,7 +46,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"Sun Raster encoder options must be Ras.EncodeOptions"}
             }
 
-            encodeOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
+            encodeOptions = assume cast(EncodeOptions, options)
         }
 
         if encodeOptions.rle
@@ -83,20 +86,20 @@ internal impl IImageEncoder for Encoder
                     cast(u32, rasterBytes),
                     grayscale ? 1_u32 : 3_u32)
 
-        let target = result.reserveInPlace(rasterBytes).buffer
-        Memory.set(target, 0, rasterBytes)
-        let source = image.pixels.storage()
+        let target = result.reserveInPlace(rasterBytes)
+        Slice.clear(target)
+        let source = image.pixels.toSlice()
         for y in height
         {
-            let src = source + (height - y - 1) * cast(u64, image.rowStride)
-            let dst = target + y * rowStride
+            let src = source[(height - y - 1) * cast(u64, image.rowStride) to][until rowBytes]
+            let dst = target[y * rowStride to][until rowBytes]
             if grayscale
             {
-                Memory.copy(dst, src, rowBytes)
+                Slice.copy(dst, src)
             }
             else if image.pixelFormat == .RGB8
             {
-                Memory.copy(dst, src, rowBytes)
+                Slice.copy(dst, src)
             }
             else
             {

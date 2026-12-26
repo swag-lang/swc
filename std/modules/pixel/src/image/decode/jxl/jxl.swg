@@ -1,6 +1,7 @@
 //! Format: JPEG XL codestreams and ISO/IEC 18181-2 containers.
 //! Role: Reads the bitstream, decodes frames in order, and exposes the displayed pictures.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -10,6 +11,7 @@ internal const Format: ImageFormat = {"JPEG XL", ".jxl"}
 
 internal struct BitInput
 {
+    #[Swag.View]
     source: [..] const u8 = ""
     offset: u64
 }
@@ -26,17 +28,16 @@ impl BitInput
         let phase     = cast(u32, .offset & 7)
         let need      = (phase + width + 7) >> 3
         let available = .source.count - start
-        let input     = .source.buffer + start
         var word: u64
         if available >= 8
         {
-            word = Math.littleEndianToNative(cast([*] const u64, input)[0])
+            word = Math.readLittleEndian!{u64}(.source, start)
         }
         else
         {
             for i in Math.min(available, need)
             {
-                word |= cast(u64, input[i]) << (8 * i)
+                word |= cast(u64, .source[start + i]) << (8 * i)
             }
         }
 
@@ -149,7 +150,7 @@ internal struct Codestream
     mode:     AlphaMode
     alpha:    u32     // Index of the displayed alpha extra channel.
     encoding: Pixel.ColorEncoding
-    input:    BitInput
+    offset:   u64     // Bits read before the next frame.
     metadata: Array!{ImageMetadata}
 }
 
@@ -197,11 +198,10 @@ func selectFormat(header: *const ImageHeader, stream: *Codestream) fail
 impl Codestream
 {
     internal mtd open(bytes, exif, xmp: [..] const u8, options: DecodeOptions) fail
-        where .input.source keeps bytes
-        where ends .metadata
+        where ends me
     {
-        .input  = {source: bytes}
-        .header = try readImageHeader(ref .input)
+        var input = BitInput{source: bytes}
+        .header = try readImageHeader(ref input)
         let header = ref .header
         if header.extras.count > MaximumExtraChannels
         {
@@ -230,7 +230,7 @@ impl Codestream
                 isSource = isSource and extra.kind != .Black
             }
 
-            var profile = try readIcc(ref .input, options.decodeMetadata and isSource)
+            var profile = try readIcc(ref input, options.decodeMetadata and isSource)
             if profile.count
             {
                 var entry: ImageMetadata
@@ -264,26 +264,31 @@ impl Codestream
             let gamma = Math.nativeToBigEndian(isLinear ? 100_000_u32 : (color.gamma + 50) / 100)
             var entry: ImageMetadata
             entry.tag = "gAMA"
-            entry.value.add(Swag.makeSlice(cast([*] const u8, ref gamma), 4))
+            entry.value.add(Slice.asBytes(Slice.ofValue(ref gamma)))
             .metadata.add(#move entry)
         }
 
-        try .input.align()
+        try input.align()
         if header.preview[0]
         {
-            discard try readFrameEntry(ref .input, header, true)
+            discard try readFrameEntry(ref input, header, true)
         }
+
+        .offset = input.offset
     }
 
     mtd const width()->s32  => cast(s32, .header.orientation >= 5 ? .header.height : .header.width)
     mtd const height()->s32 => cast(s32, .header.orientation >= 5 ? .header.width : .header.height)
 
     // Decodes frames until one is displayed. The picture is built only when requested.
-    mtd readPicture(wanted: bool, options: DecodeOptions)->Image fail
+    mtd readPicture(bytes: [..] const u8, wanted: bool, options: DecodeOptions)->Image fail
+        where ends .playback
     {
+        var input = BitInput{bytes, .offset}
         while true
         {
-            let entry = try readFrameEntry(ref .input, ref .header, false)
+            let entry = try readFrameEntry(ref input, ref .header, false)
+            .offset = input.offset
             let shown = entry.header.isDisplayed()
             if shown
             {
@@ -296,7 +301,7 @@ impl Codestream
             }
 
             var work: FrameWork
-            try work.read(ref .header, ref entry.header, .input.source, entry.sections.toSlice(), ref .playback)
+            try work.read(ref .header, ref entry.header, bytes, entry.sections.toSlice(), ref .playback)
             let direct = work.isDirect(ref .header, ref entry.header)
             if not direct
             {
@@ -338,33 +343,32 @@ impl Codestream
 
 internal struct Decoder
 {
-    stream:  Codestream
-    joined:  Array!{u8}
-    view:    CodestreamView
-    options: DecodeOptions
-    count:   u32     // Displayed pictures.
-    next:    u32     // Index of the next picture in the opened stream.
+    #[Swag.View]
+    source: [..] const u8 = ""
+
+    stream:    Codestream
+    joined:    Array!{u8}
+    container: Container
+    options:   DecodeOptions
+    count:     u32     // Displayed pictures.
+    next:      u32     // Index of the next picture in the opened stream.
 }
 
 impl Decoder
 {
-    mtd openStream(buffer: [..] const u8, options: DecodeOptions) fail
+    mtd const bytes()->[..] const u8
+        where result from .source or .joined
     {
-        if options.maxInputBytes and buffer.count > options.maxInputBytes
-        {
-            fail UnsupportedFormatError{"JPEG XL exceeds the encoded byte limit"}
-        }
-
-        .view    = try openContainer(buffer, ref .joined)
-        .options = options
-        try .rewind()
+        return .container.bytes(.source, ref .joined)
     }
 
     mtd rewind() fail
+        where ends .stream
     {
-        .stream = {}
+        var stream: Codestream
+        try stream.open(.bytes(), .container.exif.toSlice(), .container.xmp.toSlice(), .options)
+        .stream = #move stream
         .next   = 0
-        try .stream.open(.view.bytes, .view.exif.toSlice(), .view.xmp.toSlice(), .options)
     }
 }
 
@@ -374,16 +378,25 @@ internal impl IImageDecoder for Decoder
 
     mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
-        try .openStream(buffer, options)
-        return options.decodePixels ? try .stream.readPicture(true, options) : .stream.describe()
+        var joined: Array!{u8}
+        let container = try openContainer(buffer, ref joined, options)
+        let bytes     = container.bytes(buffer, ref joined)
+        var stream: Codestream
+        try stream.open(bytes, container.exif.toSlice(), container.xmp.toSlice(), options)
+        return options.decodePixels ? try stream.readPicture(bytes, true, options) : stream.describe()
     }
 }
 
 internal impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where ends me
+        where me keeps buffer
     {
-        try .openStream(buffer, options)
+        .source    = buffer
+        .container = try openContainer(buffer, ref .joined, options)
+        .options   = options
+        try .rewind()
         let header = ref .stream.header
         let model  = ImageFrameInfo{width: .stream.width(), height: .stream.height(), pixelFormat: .stream.format}
         var result: #returntype
@@ -397,7 +410,7 @@ internal impl IImageSetDecoder for Decoder
         result.canvasWidth  = model.width
         result.canvasHeight = model.height
         result.loopCount    = header.loops
-        var input = .stream.input
+        var input = BitInput{.bytes(), .stream.offset}
         while true
         {
             let entry = try readFrameEntry(ref input, header, false)
@@ -424,6 +437,7 @@ internal impl IImageSetDecoder for Decoder
     }
 
     mtd impl readFrame(index: u32, options: DecodeOptions)->Image fail
+        where ends .stream
     {
         if index >= .count
         {
@@ -441,13 +455,16 @@ internal impl IImageSetDecoder for Decoder
             return .stream.describe()
         }
 
+        var stream = #move .stream
+        defer .stream = #move stream
+        let bytes = .bytes()
         while .next < index
         {
-            discard try .stream.readPicture(false, options)
+            discard try stream.readPicture(bytes, false, options)
             .next += 1
         }
 
         .next += 1
-        return try .stream.readPicture(true, options)
+        return try stream.readPicture(bytes, true, options)
     }
 }

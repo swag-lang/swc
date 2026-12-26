@@ -469,6 +469,7 @@ impl VarBlocks
     }
 
     internal mtd readHighGlobal(input: *BitInput, frame: *const FrameHeader, shared: *const ResidualPlan, matrixStream: u32, jpeg: maybe *JpegCoefficients) fail
+        where ends jpeg.scales
         where ends .matrices
         where ends .natural
         where ends .passes
@@ -743,7 +744,8 @@ func reconstructBlock(blocks: *const VarBlocks, frame: *const FrameHeader, area:
         let column = x >> columnShift
         let row    = y >> rowShift
         let block  = samples[channel * size until (channel + 1) * size]
-        placeLowFrequencies(place.kind, low.row(((area.top + y) >> rowShift))[(area.left + x) >> columnShift to], low.stride, block)
+        let from   = cast(u64, (area.top + y) >> rowShift) * low.stride + ((area.left + x) >> columnShift)
+        placeLowFrequencies(place.kind, low.samples.toSlice()[from to], low.stride, block)
         invertBlock(place.kind, block, output, width, work)
         placeBlock(targets[channel], column * 8, row * 8, output, width, height)
     }

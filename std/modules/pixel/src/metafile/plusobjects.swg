@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Metafile
 
@@ -390,6 +391,7 @@ private func readPathGradient(reader: *RecordReader)->PlusBrush
 }
 
 func readPlusBrush(reader: *RecordReader)->PlusBrush
+    where result from nothing
 {
     reader.skip(4)
     switch reader.readU32()
@@ -514,6 +516,7 @@ func readPlusCap(reader: *RecordReader)->PlusCap
 }
 
 func readPlusPen(reader: *RecordReader)->PlusPen
+    where result from nothing
 {
     var result: #returntype
     reader.skip(8)
@@ -632,6 +635,7 @@ func readPlusFormat(reader: *RecordReader)->PlusFormat
 
 // Reads the rest of an object as a picture.
 func readPlusImage(reader: *RecordReader)->PlusImage
+    where result from nothing
 {
     var result: #returntype
     reader.skip(4)

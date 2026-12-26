@@ -178,7 +178,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     Painter.computeLayout({0, 0, 120, 400}, ref text, format)
 
     var longChunk: maybe *RichChunk
-    for ref c in text.chunks where c.slice.count > 20
+    for ref c in text.chunks where c.count > 20
     {
         longChunk = c
     }
@@ -228,7 +228,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     // layout starts from the whole run again.
     let glyphs = text.chunks[0].shaped.glyphs
     Swag.require(glyphs.back().glyphIndex == font.glyphIndex('\u2026'_rune))
-    Swag.require(text.chunks[0].slice == long)
+    Swag.require(text.chunkText(ref text.chunks[0]) == long)
 
     // The same run in a rectangle that holds it keeps every glyph and gains no mark.
     Painter.computeLayout(Math.Rectangle{0, 0, full + 10, 200}, ref text, format)
@@ -263,7 +263,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     Painter.computeLayout({0, 0, 400, 200}, ref text, format)
 
     let kept = text.chunks[0]
-    Swag.require(kept.slice == "alpha")
+    Swag.require(text.chunkText(ref kept) == "alpha")
     Swag.require(kept.shaped.glyphs.count == ("alpha").count + 1)
 
     let glyphs = kept.shaped.glyphs
@@ -344,7 +344,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     var alphaChunk, betaChunk, dotChunk: maybe *RichChunk
     for ref c in text.chunks
     {
-        switch c.slice
+        switch text.chunkText(c)
         {
         case "alpha": alphaChunk = c
         case "beta":  betaChunk = c

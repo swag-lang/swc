@@ -439,8 +439,8 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
             for x in image.width
             {
                 let offset   = cast(u64, y) * cast(u64, image.rowStride) + cast(u64, x) * image.bytesPerPixel
-                let actual   = readPixelValue(image.pixels.storage() + offset, image.pixelFormat)
-                let expected = readPixelValue(reference.pixels.storage() + offset, image.pixelFormat)
+                let actual   = readPixelValue(image.pixels.toSlice()[offset to], image.pixelFormat)
+                let expected = readPixelValue(reference.pixels.toSlice()[offset to], image.pixelFormat)
                 for pair in [[actual.r, expected.r], [actual.g, expected.g], [actual.b, expected.b]]
                 {
                     Swag.require(Math.abs(pair[0] - pair[1]) <= Math.abs(pair[1]) * 0.01 + 0.0001)

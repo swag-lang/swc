@@ -385,6 +385,9 @@ it, so discuss the contract before the code.
   keeps the bits when both agree and forgets them otherwise.
   They also extend an index of 32 bits before a constant is added to it, when the sum cannot wrap: the constant then goes
   in the address, and one extension serves all the accesses around an index.
+  The index of an array, a slice or a string is an error when it is negative, which `devmode` checks. The program tells
+  it with the extension of the index in `release`, which then needs no sign: the number is already extended where it is
+  computed. The index of a pointer can be negative, and keeps its sign.
 - `productnarrower.swg` then computes with 32 bits the products that used 64 bits for the test that is gone.
 - `loopguardmover.swg` tests once, before a small loop without a call, what the tests in it need for all its turns: that
   `n` is at most `cells.count` for a loop over `n` that reads `cells[i]`. When it holds, a copy of the loop without any test

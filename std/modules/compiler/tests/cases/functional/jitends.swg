@@ -145,3 +145,77 @@ private func addFilter(module: *IrModule, kind: u32)
         Swag.require(countEnds(ref module) == (kind == 1 ? 1_u32 : 2), Format.toString("kind %", kind).toString())
     }
 }
+
+// Writes a loop whose turns end with a copy of its first block, where `kind` chooses what this block computes.
+//
+// The last instruction of a turn is the jump that the copy replaces. What comes after it belongs to another way.
+private func addRepeatedTest(module: *IrModule, kind: u32)
+{
+    var b     = IrWriter.start(module, "repeated", .I64, [.I64, .I64, .I64, .I64])
+    let left  = b.value(.I64)
+    let count = b.value(.I64)
+    b.copy(left, 0)
+    b.copy(count, b.integer(.I64, 0))
+    let head = b.addBlock()
+    let turn = b.addBlock()
+    let done = b.addBlock()
+    b.jump(head)
+    b.begin(head)
+    let test = kind ? b.op(.MemEqual, .I8, left, 1, b.integer(.I64, 4)) : b.op(.LtU, .I64, count, 2)
+    let high = kind ? NoValue : b.op(.MulHigh, .I64, left, 1)
+    b.branch(test, turn, done)
+    if kind
+    {
+        // Nothing comes after the turn in the function.
+        b.begin(done)
+        b.ret(count)
+    }
+
+    b.begin(turn)
+    b.copy(count, b.op(.Add, .I64, count, b.integer(.I64, 1)))
+    b.copy(left, b.op(.Add, .I64, left, kind ? b.integer(.I64, 4) : high))
+    b.jump(head)
+    if not kind
+    {
+        // The product after the loop has the operands of the one in the copy.
+        b.begin(done)
+        b.ret(b.op(.Xor, .I64, b.op(.Mul, .I64, left, 1), high))
+    }
+}
+
+// The copy of a block does not read what comes after the jump that it replaces.
+#test
+{
+    const Start  = 0x1234_5678_9ABC_DEF0_u64
+    const Factor = 0xFEDC_BA98_7654_3210_u64
+
+    var module: IrModule
+    addRepeatedTest(ref module, 0)
+    addRepeatedTest(ref module, 1)
+    Swag.require(checkModule(module))
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref module, v)
+        for turns in [0_u64, 1, 2, 9]
+        {
+            var left    = Start
+            var product = Math.mulU64(left, Factor)
+            for turns
+            {
+                left    = left + #wrap product.hi
+                product = Math.mulU64(left, Factor)
+            }
+
+            Swag.require(variant.call(0, Start, Factor, turns, 0) == product.lo ^ product.hi)
+
+            var texts: [10] u32
+            for i in turns
+            {
+                texts[i] = 7
+            }
+
+            let wanted = 7_u32
+            Swag.require(variant.call(1, cast(u64, ref texts[0]), cast(u64, ref wanted), 0, 0) == turns)
+        }
+    }
+}

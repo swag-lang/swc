@@ -395,3 +395,104 @@ private func buildSplitLoop(first, step: s64, test: IrOp)->IrModule
         }
     }
 }
+
+// Where the same number is an index on one side of a test, and can be negative elsewhere.
+private enum Order: u8
+{
+    IndexFirst
+    IndexLast
+    TwoSides     // Each one is on its own side
+}
+
+// Reads an integer around the middle of eight ones, at a distance from -4 to 3, as an index when it is not negative.
+private func buildSharedIndex(order: Order)->IrModule
+{
+    var module: IrModule
+    var b      = IrWriter.start(ref module, "shared", .I64, [.I64, .I64, .I64, .I64])
+    let start  = b.op(.SlotAddress, .I64, b.slot(64))
+    let middle = b.op(.Add, .I64, start, b.integer(.I64, 32))
+    for i in 8
+    {
+        b.store(.I64, start, b.op(.Add, .I64, 1, b.integer(.I64, i * i + 1)), cast(u64, i) * 8)
+    }
+
+    func extend(b: *IrWriter, number: u32, isIndex: bool)->u32
+    {
+        let result = b.value(.I64)
+        b.emit({op: .ExtendS, type: .I64, dst: result, a: number, detail: isIndex ? 1 : 0})
+        return result
+    }
+
+    func read(b: *IrWriter, middle, distance: u32)->u32
+        => b.op(.Load, .I64, b.op(.Add, .I64, middle, b.op(.Shl, .I64, distance, b.integer(.I64, 3))))
+
+    let number  = b.op(.ShrS, .I32, b.op(.Shl, .I32, b.op(.Truncate, .I32, 0), b.integer(.I32, 29)), b.integer(.I32, 29))
+    let test    = b.op(.LtS, .I32, number, b.integer(.I32, 0))
+    let sum     = b.value(.I64)
+    let below   = b.addBlock()
+    let above   = b.addBlock()
+    let done    = b.addBlock()
+    let isApart = order == .TwoSides
+    let index   = order == .IndexFirst ? extend(ref b, number, true) : NoValue
+    let whole   = isApart ? NoValue : extend(ref b, number, false)
+    let last    = order == .IndexLast ? extend(ref b, number, true) : index
+    b.copy(sum, isApart ? 2 : read(ref b, middle, whole))
+    b.branch(test, below, above)
+    b.begin(below)
+    if isApart
+    {
+        b.copy(sum, b.op(.Add, .I64, sum, read(ref b, middle, extend(ref b, number, false))))
+    }
+
+    b.jump(done)
+    b.begin(above)
+    b.copy(sum, b.op(.Sub, .I64, sum, read(ref b, middle, isApart ? extend(ref b, number, true) : last)))
+    b.jump(done)
+    b.begin(done)
+    b.ret(sum)
+    return module
+}
+
+// Returns whether `module` extends a number with its sign.
+private func readsSign(module: *const IrModule)->bool
+{
+    for ref inst in module.functions[0].code where inst.op == .ExtendS
+    {
+        return true
+    }
+
+    return false
+}
+
+// An index needs no sign, and gives none to the same number elsewhere.
+#test
+{
+    for order in Order
+    {
+        let source = buildSharedIndex(order)
+        Swag.require(verifyModule(ref source).isValid())
+        for level in [OptimizationLevel.Fast, .Full]
+        {
+            var module = source
+            optimizeModule(ref module, level)
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(checkModule(ref module, ref source), Format.toString("% %", order, level).toString())
+            Swag.require(readsSign(ref module))
+        }
+    }
+}
+
+// Nothing tells the sign of the number, except that it is an index.
+#test
+{
+    for isIndex in [false, true]
+    {
+        var module: IrModule
+        var b      = IrWriter.start(ref module, "element", .I64, [.I64, .I32])
+        let number = b.value(.I64)
+        b.emit({op: .ExtendS, type: .I64, dst: number, a: 1, detail: isIndex ? 1 : 0})
+        b.ret(b.op(.Load, .I64, b.op(.Add, .I64, 0, b.op(.Shl, .I64, number, b.integer(.I64, 3)))))
+        optimizeModule(ref module, .Full)
+        Swag.require(readsSign(ref module) == not isIndex)
+    }
+}

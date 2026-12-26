@@ -17,91 +17,134 @@ func reportViews(program: *Program, workers = 0_u32)
     }
 
     resolveSummaries(program)
-    let count = program.module.functions.count
-    program.marks.resize(count)
-
-    // What a function with an error does is not known.
-    var isWrong:   Array!{bool}
-    var summaries: BorrowSummaries
-    isWrong.resize(count)
-    summaries.changers.resize(count)
-    summaries.viewers.resize(count)
-    for ref info in program.functions where info.kind == .View and info.target < count
-    {
-        summaries.viewers[info.target] = true
-    }
-
-    for ref info in program.functions where info.bodyState == .Failed and info.target < count
-    {
-        isWrong[info.target] = true
-    }
-
-    program.spare.mark(ref isWrong, false)
-
-    // The rest is only judged in a function that is finished.
-    var releases: KnownReleases
-    releases.isWrong = isWrong
-    program.spare.mark(ref releases.isWrong, true)
-
-    // The language runs those of a lifetime by itself.
-    for ref info in program.functions where info.target < count and info.hook == .Zero and canWriteReceiver(program, info)
-    {
-        summaries.changers[info.target] = true
-    }
-
-    findDroppers(program, ref summaries)
-    var order: CallGroups
-    summaries.start(ref program.module, program.relocatedPlaces())
-    fixAllocators(program, ref summaries)
-    fixForeign(program, ref summaries)
-    addStated(program, ref summaries)
-    for function in borrowChecks(program)
-    {
-        summaries.keepNothing(function, 0, 0)
-    }
-
-    let space = program.find(RootSymbol, program.names.intern("Swag"))
-    for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
-    {
-        summaries.markVariable(symbol.value.bits, program.types.get(symbol.type).size)
-    }
-
-    let keep = space != 0 ? program.find(space, program.names.intern("keepError")) : 0_u32
-    if keep != 0
-    {
-        summaries.settled = program.function(program.symbols[keep].index).target
-    }
-
-    let runtime = program.hasRuntime ? 0_u32 : runtimeScope(program)
-    for name in ["__openBorrow", "__guardWrite", "__guardRange"] where runtime != 0
-    {
-        let symbol = program.find(runtime, program.names.intern(name))
-        if symbol != 0
-        {
-            summaries.watchers.add(program.function(program.symbols[symbol].index).target)
-        }
-    }
-
-    // Threads take longer to start than a small program to analyze.
-    const MinParallelSize = 20_000_u64
-    var size = 0_u64
-    for ref code in program.module.functions
-    {
-        size += code.code.count
-    }
-
-    order.build(ref program.module, ref summaries)
-    releases.start(program, ref order, ref summaries.groupOf)
-    var schedule = GroupSchedule{
-        program: program,
-        order: ref order,
-        isWrong: ref isWrong,
-        summaries: ref summaries,
-        releases: ref releases,
-        threads: size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()}
+    var judge: ProgramJudge
+    judge.start(program)
+    var schedule = judge.schedule(program, workers)
     schedule.run()
     reportEndedViews(program)
     checkStrict(program, workers)
+}
+
+// Judges the functions of the imported modules before the sources of the program are there, and keeps in the program what
+// is found for [[reportViews]]. Nothing is reported.
+//
+// `spare` gives the memory that is only needed meanwhile.
+func judgeImports(program: *Program, workers: u32, spare: maybe Swag.IAllocator)
+{
+    // The checks that this adds to the code depend on the whole program.
+    if program.quiet != 0 or program.holdsValues
+    {
+        return
+    }
+
+    judgeValues(program, workers)
+    resolveSummaries(program)
+    let context = Swag.getContext()
+    let kept    = context.allocator
+    context.allocator = spare
+    defer context.allocator = kept
+    var judge: ProgramJudge
+    judge.start(program)
+    var schedule = judge.schedule(program, workers)
+    schedule.keep(ref program.keptJudgments, kept)
+}
+
+// What the threads that judge a program share.
+private struct ProgramJudge
+{
+    isWrong:   Array!{bool}     // What a function with an error does is not known
+    summaries: BorrowSummaries
+    releases:  KnownReleases
+    order:     CallGroups
+}
+
+private impl ProgramJudge
+{
+    // Finds what is known before any analysis, and the order of the functions.
+    mtd start(program: *Program)
+    {
+        let count     = program.module.functions.count
+        let summaries = ref .summaries
+        program.marks.resize(count)
+        .isWrong.resize(count)
+        summaries.changers.resize(count)
+        summaries.viewers.resize(count)
+        for ref info in program.functions where info.kind == .View and info.target < count
+        {
+            summaries.viewers[info.target] = true
+        }
+
+        for ref info in program.functions where info.bodyState == .Failed and info.target < count
+        {
+            .isWrong[info.target] = true
+        }
+
+        program.spare.mark(ref .isWrong, false)
+
+        // The rest is only judged in a function that is finished.
+        .releases.isWrong = .isWrong
+        program.spare.mark(ref .releases.isWrong, true)
+
+        // The language runs those of a lifetime by itself.
+        for ref info in program.functions where info.target < count and info.hook == .Zero and canWriteReceiver(program, info)
+        {
+            summaries.changers[info.target] = true
+        }
+
+        findDroppers(program, summaries)
+        summaries.start(ref program.module, program.relocatedPlaces())
+        fixAllocators(program, summaries)
+        fixForeign(program, summaries)
+        addStated(program, summaries)
+        for function in borrowChecks(program)
+        {
+            summaries.keepNothing(function, 0, 0)
+        }
+
+        let space = program.find(RootSymbol, program.names.intern("Swag"))
+        for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
+        {
+            summaries.markVariable(symbol.value.bits, program.types.get(symbol.type).size)
+        }
+
+        let keep = space != 0 ? program.find(space, program.names.intern("keepError")) : 0_u32
+        if keep != 0
+        {
+            summaries.settled = program.function(program.symbols[keep].index).target
+        }
+
+        let runtime = program.hasRuntime ? 0_u32 : runtimeScope(program)
+        for name in ["__openBorrow", "__guardWrite", "__guardRange"] where runtime != 0
+        {
+            let symbol = program.find(runtime, program.names.intern(name))
+            if symbol != 0
+            {
+                summaries.watchers.add(program.function(program.symbols[symbol].index).target)
+            }
+        }
+
+        .order.build(ref program.module, summaries)
+        .releases.start(program, ref .order, ref summaries.groupOf)
+    }
+
+    mtd schedule(program: *Program, workers: u32)->GroupSchedule
+    {
+        // Threads take longer to start than a small program to analyze.
+        const MinParallelSize = 20_000_u64
+        var size = 0_u64
+        for ref code in program.module.functions
+        {
+            size += code.code.count
+        }
+
+        return {
+            program: program,
+            order: ref .order,
+            isWrong: ref .isWrong,
+            summaries: ref .summaries,
+            releases: ref .releases,
+            threads: size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()}
+    }
 }
 
 // Finds the function that ends the receiver of each method that can write it.
@@ -164,6 +207,7 @@ struct ViewFollower
     summaries: maybe *BorrowSummaries
     analyzer:  BorrowAnalyzer
     writer:    SummaryWriter
+    notes:     maybe *JudgmentNotes     // Receives what the analyses read
     findings:  Array!{ViewFindings}     // The mistakes, those of one group being in order
 }
 
@@ -188,6 +232,7 @@ impl ViewFollower
             .analyze(first, known.levels[first])
             if .analyzer.missed == NoValue
             {
+                .note(first)
                 discard .writer.keep(known, first, ref .analyzer)
                 .keepFindings(first)
             }
@@ -229,8 +274,18 @@ impl ViewFollower
         }
     }
 
+    // Notes what the last analysis of a function read.
+    private mtd note(function: u32)
+    {
+        if .notes != null
+        {
+            .notes.add(function, ref .analyzer)
+        }
+    }
+
     mtd analyze(function: u32, level: MergeLevel)
     {
+        .analyzer.table.keepsRead = .notes != null
         let program = unwrap .program
         let known   = unwrap .summaries
         .marks = program.marksOf(function)
@@ -286,6 +341,7 @@ impl ViewFollower
                     return analyzer.missed
                 }
 
+                .note(function)
                 let isMoved = .writer.keep(summaries, function, analyzer)
                 isChanged     = isMoved or isChanged
                 doneAt[i]     = turn

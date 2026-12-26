@@ -105,7 +105,7 @@ private func mixKey(key, value: u64)->u64
     return Hash.xxHash64(Swag.makeSlice(cast([*] const u8, words.buffer), #sizeof(words)))
 }
 
-private func typeKey(program: *Program, type: TypeId)->u64
+func typeKey(program: *Program, type: TypeId)->u64
 {
     let known = program.later.texts.tryFind(type)
     if known != null
@@ -120,7 +120,7 @@ private func typeKey(program: *Program, type: TypeId)->u64
 }
 
 // Returns whether a type is made of those of the imported modules and of the language only.
-private func isImported(program: *const Program, type: TypeId)->bool
+func isImported(program: *const Program, type: TypeId)->bool
 {
     var next = type
     while next != Native.Invalid

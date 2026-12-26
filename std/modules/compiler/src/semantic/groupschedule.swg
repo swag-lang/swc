@@ -40,8 +40,8 @@ struct GroupSchedule
         isNeeded:  Array!{bool}     // By group, empty when all are analyzed
         calleesAt: Array!{u32}      // By group: its first one in `callees`
         callees:   Array!{u32}      // Groups that the functions of each group call
-        left:      u32     // Groups that are not finished
-        idle:      u32     // Threads without a group
+        left:      u32              // Groups that are not finished
+        idle:      u32              // Threads without a group
         mutex:     Swag.Mutex
         condition: Swag.Condition
     }
@@ -64,6 +64,7 @@ private struct GroupWorker
 {
     views:    ViewFollower
     releases: ReleaseFollower
+    notes:    JudgmentNotes
     taken:    Array!{u32}
     done:     Array!{u32}
     missed:   Array!{MissedGroup}
@@ -80,19 +81,9 @@ impl GroupSchedule
     // Judges the functions, and reports the mistakes in the order of the groups.
     mtd run()
     {
-        .start()
-        var workers: Array!{GroupWorker}
-        for .threads
-        {
-            workers.add(GroupWorker{
-                views: {program: .program, isWrong: .isWrong, summaries: .summaries},
-                releases: {program: .program, known: .releases}})
-        }
-
-        Driver.forEachIndex(.threads, .threads, func|me, ref workers|(index: u64)
-        {
-            me.work(ref workers[index])
-        })
+        var workers = .makeWorkers()
+        .start(ref workers[0])
+        .judgeAll(ref workers)
 
         // The workers hold the summaries.
         if let proposal = .program.proposal
@@ -103,10 +94,72 @@ impl GroupSchedule
         .reportViews(ref workers)
         .reportReleases(ref workers)
     }
+
+    // Judges all the functions without reporting anything, and keeps the results in memory of `allocator`.
+    mtd keep(result: *KeptJudgments, allocator: maybe Swag.IAllocator)
+    {
+        let isWrong = ref .releases.isWrong
+        var read: Array!{NotedPlace}
+        var workers = .makeWorkers()
+        for ref worker in workers
+        {
+            worker.views.notes    = ref worker.notes
+            worker.releases.notes = ref worker.notes
+        }
+
+        .start(null)
+        .judgeAll(ref workers)
+        for ref worker in workers
+        {
+            read.add(worker.notes.read.toSlice())
+            for function in worker.notes.others
+            {
+                isWrong[function] = true
+            }
+
+            for ref item in worker.views.findings
+            {
+                isWrong[item.function] = true
+            }
+
+            for ref item in worker.releases.findings
+            {
+                isWrong[item.function] = true
+            }
+        }
+
+        // The workers hold the summaries.
+        let context  = Swag.getContext()
+        let previous = context.allocator
+        context.allocator = allocator
+        defer context.allocator = previous
+        result.keep(.program, .order, .summaries, .releases, ref read)
+    }
 }
 
 private impl GroupSchedule
 {
+    mtd const makeWorkers()->Array!{GroupWorker}
+    {
+        var workers: #returntype
+        for .threads
+        {
+            workers.add(GroupWorker{
+                views: {program: .program, isWrong: .isWrong, summaries: .summaries},
+                releases: {program: .program, known: .releases}})
+        }
+
+        return workers
+    }
+
+    mtd judgeAll(workers: *Array!{GroupWorker})
+    {
+        Driver.forEachIndex(.threads, .threads, func|me, workers|(index: u64)
+        {
+            me.work(ref workers[index])
+        })
+    }
+
     mtd work(worker: *GroupWorker)
     {
         while .next(worker)
@@ -133,24 +186,31 @@ private impl GroupSchedule
         worker.done.add(group)
     }
 
-    // Finds what each group waits for.
-    mtd start()
+    // Chooses the groups to judge, and finds what each one waits for.
+    //
+    // `worker` judges some of them now. Without it, all the groups are chosen and wait.
+    mtd start(worker: maybe *GroupWorker)
     {
         let known = .summaries
         let count = cast(u32, .order.starts.count - 1)
+        let isAll = worker == null or not .program.isStrict or .program.proposal != null
         known.startGroups(.order)
         .left = count
+        if worker != null and (not isAll or not .program.keptJudgments.isEmpty())
+        {
+            .listCallees(count)
+            .takeKept(count, worker)
+            .chooseNeeded(count, isAll)
+        }
+
         .waits.resize(count)
         .first.resize(count)
         .size.resize(count)
         .priority.resize(count)
         .links.reserve(.order.links.count)
-        if .program.isStrict and .program.proposal == null
-        {
-            .chooseNeeded(count)
-        }
-
-        for link in .order.links where known.groupOf[link.caller] != known.groupOf[link.callee] and .needs(known.groupOf[link.caller])
+        for link in .order.links where known.groupOf[link.caller] != known.groupOf[link.callee] and
+                                       .needs(known.groupOf[link.caller]) and
+                                       not known.isEnded(known.groupOf[link.callee])
         {
             .addLink(known.groupOf[link.caller], known.groupOf[link.callee])
         }
@@ -186,8 +246,8 @@ private impl GroupSchedule
 
     mtd const needs(group: u32)->bool => .isNeeded.isEmpty() or .isNeeded[group]
 
-    // Finds the groups with a function that is not strict, and those that they lead to.
-    mtd chooseNeeded(count: u32)
+    // Lists the groups that each group calls.
+    mtd listCallees(count: u32)
     {
         let groupOf = ref .summaries.groupOf
         .calleesAt.resize(count + 1)
@@ -208,18 +268,109 @@ private impl GroupSchedule
             .calleesAt[group] -= 1
             .callees[.calleesAt[group]] = groupOf[link.callee]
         }
+    }
 
+    // Takes the results that the program kept for the functions of the imported modules.
+    //
+    // The one of a group is still good when nothing it comes from changed, and when those that it calls are good.
+    //
+    // Some functions that the compiler writes list the types of the whole program, and nearly all of the program leads to
+    // them: they are judged here, since they still do the same thing for their callers.
+    mtd takeKept(count: u32, worker: *GroupWorker)
+    {
+        let kept = ref .program.keptJudgments
+        if kept.isEmpty()
+        {
+            return
+        }
+
+        // A group comes after those that it calls.
+        var answers: Answers
+        for group in count
+        {
+            let list = .order.groupAt(group)
+            if not .canTake(group)
+            {
+                continue
+            }
+
+            if kept.fits(.program, .summaries, ref .releases.isWrong, list, ref answers)
+            {
+                kept.give(.summaries, .releases, group, list)
+            }
+            else if .listsTypes(list) and .takesAgain(group, worker)
+            {
+                .summaries.endGroup(group)
+            }
+        }
+    }
+
+    // Returns whether the results of the groups that a group calls are all taken.
+    mtd const canTake(group: u32)->bool
+    {
+        for i in .calleesAt[group] until .calleesAt[group + 1] where not .summaries.isEnded(.callees[i])
+        {
+            return false
+        }
+
+        return true
+    }
+
+    // Returns whether the functions of a group were kept, but tell the types of the program.
+    mtd const listsTypes(list: [..] const u32)->bool
+    {
+        let texts = .program.texts != 0 ? .program.function(.program.texts - 1).target : NoValue
+        for function in list where function >= .program.keptJudgments.count() or not .summaries.viewers[function] and function != texts
+        {
+            return false
+        }
+
+        return true
+    }
+
+    // Judges a group now. Returns whether the result is the one that was kept.
+    mtd takesAgain(group: u32, worker: *GroupWorker)->bool
+    {
+        let kept = ref .program.keptJudgments
+        let list = .order.groupAt(group)
+        if worker.views.follow(list) == NoValue
+        {
+            worker.releases.follow(group)
+            if kept.isFollowed(list[0]) and hasSmallCode(.program, list)
+            {
+                worker.releases.followSmall(group)
+            }
+
+            if kept.isSame(.program, .summaries, .releases, list)
+            {
+                return true
+            }
+        }
+
+        for function in list
+        {
+            .summaries.forget(function)
+        }
+
+        return false
+    }
+
+    // Finds the groups to judge that no kept result ends: those with a function that is not strict, or all of them, and those that
+    // they lead to.
+    mtd chooseNeeded(count: u32, isAll: bool)
+    {
         // A group comes after those that it calls.
         .isNeeded.resize(count)
         .left = 0
-        for group in reversed(count)
+        for group in reversed(count) where not .summaries.isEnded(group)
         {
+            .isNeeded[group] = .isNeeded[group] or isAll
             for function in .order.groupAt(group) where not isStrictCode(.program, function)
             {
                 .isNeeded[group] = true
             }
 
-            for i in .calleesAt[group] until .calleesAt[group + 1] where .isNeeded[group]
+            for i in .calleesAt[group] until .calleesAt[group + 1] where .isNeeded[group] and not .summaries.isEnded(.callees[i])
             {
                 .isNeeded[.callees[i]] = true
             }

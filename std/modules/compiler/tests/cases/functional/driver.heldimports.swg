@@ -297,3 +297,70 @@ func outputOf(work: *DriverWorkspace)->String
         Swag.require(not work.has("cache/imports/1.held.42") and work.has("cache/imports/2.held.42"))
     }
 }
+
+// Functions that lead to what they receive: by a field, by the type of a value, or after they released it.
+const Leading = """
+
+    #global public
+    struct Box { value: s32; other: maybe *s32; }
+    struct Pair { public first, second: Box; }
+    struct Owner { public block: maybe *s32; }
+    impl Owner
+    {
+    mtd opDrop() { .clear() }
+    mtd clear()
+    {
+    if .block { release(.block) }
+    .block = null
+    }
+    }
+    func release(block: *s32)
+    {
+    var request = Swag.AllocatorRequest{address: block, size: 4}
+    Swag.getContext().allocator!.free(ref request)
+    }
+    func open(box: *Box)->*s32 => ref box.value
+    func second(pair: *Pair)->*s32 => open(ref pair.second)
+    func keep(box: *Box, value: *s32) { box.other = value }
+    func inside(value: any)->maybe *s32 => catch cast(maybe *s32, value) orelse null
+    func deeper(value: any)->maybe *s32 => inside(value)
+    func copy(box: *Box)->s32 => box.value
+
+    """
+
+// Requires that the program has a mistake, told in the same words as a compiler without a cache does.
+func requireMistake(work: *DriverWorkspace, text: string, id: string, loc = #callerlocation)
+{
+    work.add("app/src/app.swg", text)
+    let actual = work.run(Command)
+    let cache  = work.options.cacheDirectory
+    work.options.cacheDirectory = ""
+    let plain = work.run(Command)
+    work.options.cacheDirectory = cache
+    Swag.require(actual == plain, Format.toString("%\n%", actual, plain), loc)
+    Swag.require(Utf8.contains(cast([..] const u8, actual), id), actual.toString(), loc)
+}
+
+// What is known of the views and of the releases of the imports is kept with them, and the program that uses it can bring its
+// own types.
+#test
+{
+    const All    = "#main { var pair: Lib.Pair; var it: Lib.Owner; Lib.keep(ref pair.first, Lib.second(ref pair)); it.block = null; Swag.print(Lib.copy(ref pair.first), Lib.deeper(3) == null) }\n"
+    const Escape = "sanity_err_borrow_escape"
+    var work = workspaceOf()
+    work.add("modules/lib/src/lib.swg", Leading)
+    discard requireSame(ref work, All)
+    let first = requireSame(ref work, String.join(All, "\n"))
+    Swag.require(first != Time.DateTime{})
+    for 2
+    {
+        requireMistake(ref work, "func f()->*s32 { var it: Lib.Box; return Lib.open(ref it) }\n#main { discard f() }\n", Escape)
+        requireMistake(ref work, "func f()->*s32 { var it: Lib.Pair; return Lib.second(ref it) }\n#main { discard f() }\n", Escape)
+        requireMistake(ref work, "func f(box: *Lib.Box) { var it = 1; Lib.keep(box, ref it) }\n#main { var it: Lib.Box; f(ref it) }\n", Escape)
+        requireMistake(ref work, "func f()->maybe *s32 { var it = 1; return Lib.deeper(it) }\n#main { discard f() }\n", Escape)
+        requireMistake(ref work, "struct Mine { a: Lib.Pair; b: s32; }\nfunc f()->maybe *s32 { var it: Mine; return Lib.deeper(it) }\n#main { discard f() }\n", Escape)
+        requireMistake(ref work, "func f(it: *Lib.Owner)->s32 { let block = it.block; it.clear(); return block ? deref block : 0 }\n#main { var it: Lib.Owner; Swag.print(f(ref it)) }\n", "sanity_err_borrow_invalidated")
+        requireMistake(ref work, "func f(block: *s32)->s32 { Lib.release(block); return deref block }\n#main { var it = 1; Swag.print(f(ref it)) }\n", "sanity_err_use_after_free")
+        Swag.require(requireSame(ref work, "struct Mine { a: Lib.Pair; b: s32; }\n#main { var it: Mine; Swag.print(Lib.deeper(it) == null, Lib.copy(ref it.a.second)) }\n") == first)
+    }
+}

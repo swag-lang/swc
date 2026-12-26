@@ -763,6 +763,12 @@ it, so discuss the contract before the code.
 - The build that writes the file has the syntax of the imports twice, so it frees the first one once it is copied. On
   Linux it then puts the file in place of the memory, whose pages only take room when something looks at them: its own
   memory goes from 1.8 to 0.95 GB for `swagscope`. Windows can only map a file at a free place, and keeps the memory.
+- The analyses of the values, the views and the releases run on the imports before the memory closes, and `KeptJudgments`
+  keeps what the last two found. What they find in a function comes from its code, from the functions that it calls and from
+  the constants that it reads, and the analyzer notes these constants. `GroupSchedule.takeKept` takes the result of a group
+  in a program where none of these changed. It is never a guess: a function with a mistake, or whose analysis asked what the whole
+  program does with a variable, is judged again. The functions that look for a type, which the compiler writes, change with
+  each program: they are judged first, and those that call them stay when their summary is still the same.
 - `BuildInputs.stateOfImports` is the key, with `placeOfCompiler`, as the memory also holds addresses of the compiler,
   which Windows can load elsewhere after a restart. The name of the memory is the hash of the `.use` file that it was made
   from: writing another one puts the memory aside. Windows refuses to delete a file that a process maps. The files that

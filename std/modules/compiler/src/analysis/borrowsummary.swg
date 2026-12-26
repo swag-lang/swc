@@ -88,6 +88,25 @@ struct CallSummary
     trapped:     [..] const TrappedWord   = []     // Addresses that are in the memory of its caller when one of its checks fails
 }
 
+impl CallSummary
+{
+    func opEquals(me, other: CallSummary)->bool
+    {
+        return .isKnown == other.isKnown and
+               .isFixed == other.isFixed and
+               .isLeaky == other.isLeaky and
+               .canTrap == other.canTrap and
+               .writes == other.writes and
+               .resultCount == other.resultCount and
+               .regions == other.regions and
+               .entries == other.entries and
+               .places == other.places and
+               .lost == other.lost and
+               .ended == other.ended and
+               .trapped == other.trapped
+    }
+}
+
 // Tells that a declaration states more of a function than its code does: that the caller finds argument `param`, or
 // the address it leads to, somewhere after the call.
 struct StatedFact
@@ -176,18 +195,31 @@ impl SummaryWriter
     mtd close()->CallSummary
     {
         var result: CallSummary = .owner
-        result.regions = .hold(ref .regions)
-        result.entries = .hold(ref .entries)
-        result.places  = .hold(ref .places)
-        result.lost    = .hold(ref .lost)
-        result.ended   = .hold(ref .ended)
-        result.trapped = .hold(ref .trapped)
+        result.regions = .hold(.regions.toSlice())
+        result.entries = .hold(.entries.toSlice())
+        result.places  = .hold(.places.toSlice())
+        result.lost    = .hold(.lost.toSlice())
+        result.ended   = .hold(.ended.toSlice())
+        result.trapped = .hold(.trapped.toSlice())
         return result
     }
 
-    private mtd hold!{T}(list: *const Array!{T})->[..] const T
+    // Returns a copy of a summary, whose lists the writer keeps.
+    mtd copy(summary: *const CallSummary)->CallSummary
     {
-        if list.isEmpty()
+        var result: CallSummary = deref summary
+        result.regions = .hold(summary.regions)
+        result.entries = .hold(summary.entries)
+        result.places  = .hold(summary.places)
+        result.lost    = .hold(summary.lost)
+        result.ended   = .hold(summary.ended)
+        result.trapped = .hold(summary.trapped)
+        return result
+    }
+
+    private mtd hold!{T}(list: [..] const T)->[..] const T
+    {
+        if list.count == 0
         {
             return []
         }
@@ -203,7 +235,7 @@ impl SummaryWriter
         let first = page.count
         page.resize(first + size)
         let target = cast([*] T, page.storage() + first)
-        Memory.copy(target, list.storage(), list.count * #sizeof(T))
+        Memory.copy(target, list.buffer, list.count * #sizeof(T))
         return Swag.makeSlice(cast([*] const T, target), list.count)
     }
 }
@@ -327,6 +359,13 @@ impl BorrowSummaries
         where ends .giving.regions
     {
         .giving.lost.add(.giving.addArgument(param))
+    }
+
+    // Forgets the analysis of a function.
+    mtd forget(function: u32)
+    {
+        .records[function] = {}
+        .levels[function]  = .Apart
     }
 
     // States that nothing is known of a function.
@@ -484,6 +523,9 @@ impl BorrowSummaries
 
         return .records[function].isKnown ? .Known : .Unknown
     }
+
+    // Returns whether an offset is in the word where the data ends.
+    mtd const isAtEnd(offset: u64)->bool => offset / 8 == (unwrap .module).data.count / 8
 
     // Returns the function whose address is at an offset of the data, or `NoValue`.
     mtd const functionAt(offset: u64)->u32
@@ -855,17 +897,14 @@ impl SummaryWriter
     // Returns whether a summary tells what the one being written does.
     private mtd const isSame(other: *const CallSummary)->bool
     {
-        return .owner.isKnown == other.isKnown and
-               .owner.isLeaky == other.isLeaky and
-               .owner.canTrap == other.canTrap and
-               .owner.writes == other.writes and
-               .owner.resultCount == other.resultCount and
-               .regions.toSlice() == other.regions and
-               .entries.toSlice() == other.entries and
-               .places.toSlice() == other.places and
-               .lost.toSlice() == other.lost and
-               .ended.toSlice() == other.ended and
-               .trapped.toSlice() == other.trapped
+        var written: CallSummary = .owner
+        written.regions = .regions.toSlice()
+        written.entries = .entries.toSlice()
+        written.places  = .places.toSlice()
+        written.lost    = .lost.toSlice()
+        written.ended   = .ended.toSlice()
+        written.trapped = .trapped.toSlice()
+        return written == deref other
     }
 }
 
@@ -894,9 +933,9 @@ struct CallLink
 // Tells where the walk is in the code of a function.
 struct CallStep
 {
-    next:  u32               // Next instruction to look at
+    next:  u32     // Next instruction to look at
     drop:  u32 = NoValue     // Function that ends the receiver of the last method called, or `NoValue`
-    table: u32               // Next method of the table that it names
+    table: u32     // Next method of the table that it names
 }
 
 // The methods of an interface that are looked for from the address of their table.

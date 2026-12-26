@@ -11,6 +11,7 @@ struct ImportUse
 {
     functions: HashSet!{u64}     // Functions whose code was written
     symbols:   HashSet!{u64}     // Types, constants and variables that were looked at
+    drops:     HashSet!{u64}     // Types whose values were ended, by [[Compiler.Semantic.typeKey]]
 }
 
 impl ImportUse
@@ -34,6 +35,16 @@ impl ImportUse
             if instanceOf(program, symbol.parent) == 0
             {
                 .symbols.add(keyOf(bases[symbol.unit], symbol.node) + symbol.token)
+            }
+        }
+
+        let name = program.names.intern("opDrop")
+        for i in program.functions.count where endsReceiver(program, ref program.functions[i], name)
+        {
+            let type = program.functions[i].receiver
+            if isImported(program, type)
+            {
+                .drops.add(typeKey(program, type))
             }
         }
     }
@@ -73,7 +84,44 @@ impl ImportUse
         }
 
         lowerNeeded(program)
+        .askDrops(program)
     }
+
+    // Writes what ends the values of the types that have methods here.
+    private mtd const askDrops(program: *Program)
+    {
+        var seen: HashSet!{TypeId}
+        var next = 0_u64
+        while next < program.functions.count
+        {
+            let type = program.functions[next].receiver
+            next += 1
+            if type != Native.Invalid and not seen.contains(type)
+            {
+                seen.add(type)
+                if .drops.contains(typeKey(program, type)) and lifetimeOf(program, type) & .Drop
+                {
+                    discard hookTarget(program, type, .Drop)
+                }
+            }
+
+            if next == program.functions.count
+            {
+                lowerNeeded(program)
+            }
+        }
+    }
+}
+
+// Returns whether a function that is written ends the values of its receiver. `name` is the one of the method that does.
+func endsReceiver(program: *const Program, info: *const FunctionInfo, name: NameId)->bool
+{
+    if info.receiver == Native.Invalid or info.target == NoValue
+    {
+        return false
+    }
+
+    return info.kind == .Hook and info.hook == .Drop or info.symbol != 0 and program.symbols[info.symbol].name == name
 }
 
 private func isKept(program: *const Program, symbol: *const Symbol)->bool

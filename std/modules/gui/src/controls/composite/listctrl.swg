@@ -3121,6 +3121,7 @@ impl ListCtrl
         where .lines keeps line.lines
         where .lines keeps line.parent
         where .turningLine keeps line
+        where .lines keeps line
     {
         if line.expanded
         {

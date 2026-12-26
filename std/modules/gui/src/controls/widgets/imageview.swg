@@ -1280,6 +1280,7 @@ impl ImageView
     mtd exchangeMovie(movie: *Movie)->bool
         where .movie keeps movie
         where movie keeps .movie
+        where movie keeps .movie.reader
         where ends .image
         where ends .movie.failureReason
         where ends .movie.frame

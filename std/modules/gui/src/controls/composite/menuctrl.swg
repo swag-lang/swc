@@ -2060,6 +2060,7 @@ public impl MenuCtrl
     #[Swag.Discardable]
     mtd addItem(name: maybe string, id: WndId, icon: Icon = {}, shortcut: maybe string = null, disabled = false, checked = false)->*PopupMenuItem
         where result keeps icon.imageList
+        where result keeps .items
         where .items keeps icon.imageList
         where ends .items
     {
@@ -2107,6 +2108,7 @@ public impl MenuCtrl
     #[Swag.Discardable]
     mtd addItem(name: MenuLabelResolver, id: WndId, icon: Icon = {}, shortcut: maybe string = null, disabled = false, checked = false)->*PopupMenuItem
         where result keeps icon.imageList
+        where result keeps .items
         where .items keeps icon.imageList
         where ends .items
     {

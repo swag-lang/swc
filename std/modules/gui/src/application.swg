@@ -1852,6 +1852,7 @@ impl Application
     // and the mark a drawn caption shows beside its title. A surface that wants another one
     // there overrides it with [[Gui.Surface.setIcon]].
     mtd setAppIcon(img: Pixel.Image)
+        where ends .appIcon
     {
         .appIcon       = img
         .appIconLoaded = false

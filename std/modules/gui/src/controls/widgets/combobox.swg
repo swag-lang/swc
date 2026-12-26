@@ -901,6 +901,7 @@ impl ComboBox
     #[Swag.Discardable]
     mtd addItem(name: maybe string, id: maybe WndId = null, icon: Icon = {}, userData0: maybe *void = null, userData1: maybe *void = null)->*ComboBoxItem
         where result keeps icon.imageList
+        where result keeps .items
         where .items keeps icon.imageList
         where ends .items
     {

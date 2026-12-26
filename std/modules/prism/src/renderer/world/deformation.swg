@@ -392,9 +392,6 @@ struct DeformedPipelineDesc
 
 impl DeformationResources
 {
-    // GLSL declarations and `deformVertex`, inserted before the forward vertex shader of a
-    // pipeline whose key has `ShaderKey.DeformedBit`.
-
     // Vertex buffer slot of the joint influences, after the plain and extra streams.
     const SkinSlot = 2_u32
 

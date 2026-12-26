@@ -148,8 +148,7 @@ enum IndexFormat
 // uploaded as one native-endian 32-bit word per texel, first channel in the lowest bits. Channels
 // a format lacks read as zero, and alpha as one.
 //
-// The GLSL qualifier of a storage image of each format is given beside it; `Rgba8Srgb` and
-// `Depth32Float` cannot be storage images ([[Prism.TextureFormat.supportsStorage]]).
+// `Rgba8Srgb` and `Depth32Float` cannot be storage images ([[Prism.TextureFormat.supportsStorage]]).
 //
 // Block-compressed formats store four-by-four texel blocks, a row of blocks per four rows of
 // texels, the last row and column of blocks covering whatever texels remain. Shaders only sample

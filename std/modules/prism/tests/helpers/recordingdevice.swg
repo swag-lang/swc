@@ -982,7 +982,7 @@ impl Prism.IDevice for RecordingDevice
             fail Swag.SystemError{"the recording device has no compute"}
         }
 
-        Swag.require(desc.shaders.glslCompute.count > 0, "a compute pipeline has no shader")
+        Swag.require(desc.shaders.compute.count > 0, "a compute pipeline has no shader")
         let id       = .add(.Pipeline)
         var recorded = RecordedPipeline{id: id, compute: true}
         .pipelines.add(#move recorded)
@@ -1426,9 +1426,9 @@ impl Prism.IDevice for RecordingDevice
     mtd impl createPipeline(desc: Prism.PipelineDesc)->Prism.PipelineHandle fail
     {
         try desc.shaders.checkName()
-        let meshed = desc.shaders.glslMesh.count > 0
-        Swag.require((desc.shaders.glslVertex.count > 0 or meshed) and desc.shaders.glslFragment.count > 0, "a pipeline has no shader")
-        Swag.require(not meshed or (.featureSet.meshShaders and not desc.shaders.glslVertex.count and not desc.attributes.count), "a mesh pipeline is created without mesh shaders, or with a vertex stage")
+        let meshed = desc.shaders.mesh.count > 0
+        Swag.require((desc.shaders.vertex.count > 0 or meshed) and desc.shaders.fragment.count > 0, "a pipeline has no shader")
+        Swag.require(not meshed or (.featureSet.meshShaders and not desc.shaders.vertex.count and not desc.attributes.count), "a mesh pipeline is created without mesh shaders, or with a vertex stage")
         Swag.require(desc.attachments.noColor or (desc.attachments.colorCount > 0 and desc.attachments.colorCount <= .featureSet.maxColorImages),
                      "a pipeline draws into more color images than the device has")
         Swag.require(desc.pushConstantBytes <= .featureSet.maxPushConstantBytes, "a pipeline has too many push constants")
@@ -1438,7 +1438,7 @@ impl Prism.IDevice for RecordingDevice
                                         depthWrite: desc.depthWrite, blend: desc.blend, depthCompare: desc.depthCompare,
                                         depthBias: desc.depthBias, slopeBias: desc.slopeBias,
                                         colorWrite: desc.colorWrite, alphaToCoverage: desc.alphaToCoverage,
-                                        fragment: String.from(desc.shaders.glslFragment), attachments: desc.attachments, mesh: meshed}
+                                        fragment: String.from(desc.shaders.fragment), attachments: desc.attachments, mesh: meshed}
         .pipelines.add(#move recorded)
         return {id}
     }

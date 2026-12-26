@@ -533,7 +533,7 @@ impl VisibilityRaster
             }
         }
 
-        .counting = true
+        .counting        = true
         .countedMaterial = material
     }
 

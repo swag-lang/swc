@@ -176,7 +176,7 @@ struct ProbeResources
     constants:  GraphResource     // The constants passed between queues during an asynchronous update.
 }
 
-// What the shaders that read the probes share in Swag, then their passes alone.
+// What the shaders that read the probes share, then their passes alone.
 const SwagProbes              = #run swagFile("probes.swg", #include("shaders/probes.swg"))
 private const SwagProbeCommon = #run swagFile("probecommon.swg", #include("shaders/probecommon.swg"))
 const SwagRadianceCache       = #run swagFile("radiancecache.swg", #include("shaders/radiancecache.swg"))

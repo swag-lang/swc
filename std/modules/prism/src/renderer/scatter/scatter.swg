@@ -93,7 +93,7 @@ func trianglesOf(mesh: *const Mesh, transform: Matrix4x4 = Matrix4x4.createIdent
 // with a low-discrepancy sequence on each triangle. When the budget is reached, the whole region
 // is thinned proportionally. Degenerate faces and zero-density regions add nothing.
 //
-// `device` optionally samples the placements in compute using its shader language. It must support
+// `device` optionally samples the placements in compute. It must support
 // compute and storage buffers and be used from its submission thread. This cooking call waits
 // for the samples before publishing the nodes. An omitted device samples on the CPU. Identical
 // inputs produce the same placements through either path. `profile`, when present, receives the

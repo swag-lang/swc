@@ -243,7 +243,7 @@ func terrainPlateau(x: f64, z: f64)->TerrainSample fail
     var region = expect TerrainRegion.open(path, 2048)
     Swag.require(region.region.remainingMeshes() == 85)
 
-    let device = expect openCpuGoldenDevice(language: .Swag)
+    let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
     let gpu:   IDevice = device
     var world: RenderWorld

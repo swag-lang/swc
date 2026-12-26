@@ -130,9 +130,7 @@ impl ClusterPagePool
 {
     const NoChunk = Swag.U32.Max
 
-    // What the shaders that read the pages insert before their code.
-
-    // The same in Swag.
+    // The file of the shaders that read the pages.
     const SwagFile = #run swagFile("clusterpage.swg", #include("../shaders/clusterpage.swg"))
 
     // Words of one chunk, and bits of the corner of a page in a corner address: the address of

@@ -9,13 +9,13 @@ struct TracedReflectionTraceConstants
     extra: [4] u32
 }
 
-// Returns the text of a pass of the traced reflections written in Swag. Call it through `#run`.
+// Returns the text of a pass of the traced reflections. Call it through `#run`.
 func reflectionShader(entry, name: string, source: [..] const u8)->string
 {
     return kept(swagStage(entry, [SwagCommon, SwagScreenSpace, SwagReflections, swagFile(name, source)]))
 }
 
-// What the passes of the traced reflections written in Swag share.
+// What the passes of the traced reflections share.
 const SwagReflections = #run swagFile("tracedreflections.swg", #include("shaders/tracedreflections.swg"))
 
 // Records the trace of the traced reflections, whose push constants are those of the traced

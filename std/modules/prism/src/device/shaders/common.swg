@@ -1,7 +1,7 @@
 #global internal
 #global namespace Shading
 
-// What every shader written in Swag starts from: the vectors, and the tables of the device.
+// What every shader starts from: the vectors, and the tables of the device.
 //
 // The files of this namespace are compiled twice. They are a part of Prism, which shares their structures and checks their
 // code. Their text is also given to the compiler that Prism holds, for each shader and each of its variants. So they

@@ -13,29 +13,29 @@
 
 struct VisibilityRasterPush
 {
-    frameRecord:    u32     // Descriptors of the frame record,
-    drawTable:      u32     // of the draw records,
-    draws:          u32     // of the draws of the visibility pass,
-    chunks:         u32     // of the draw position of each chunk,
-    work:           u32     // of the chunks that the software rasterization classifies,
-    texels:         u32     // of the 64-bit visibility buffer,
-    tail:           u32     // and of the hardware tail.
-    target:         u32     // Visibility texture of the visibility pass, for the merge.
-    depth:          u32     // Its depth.
-    width:          u32
-    height:         u32
-    workCount:      u32     // Chunks in `work`.
-    rowGroups:      u32     // Groups of one row of the dispatch.
-    smallPixels:    u32     // Pixel centers that the box of a rasterized triangle can hold.
-    culledIds:      u32     // First identifier of the instances culled on the GPU, the CPU draws, after which come the bucket records.
-    culled:         u32     // Descriptors of the culled buffer,
-    dispatch:       u32     // and of the arguments of the dispatches of the buckets.
-    buckets:        u32     // Bucket records.
-    tailCapacity:   u32     // Triangles that the hardware tail holds, after which the first group of each bucket follows.
-    bucketDispatch: u32     // Whether the dispatch rasterizes the first lists of the buckets (1) or their second ones (2).
-    materialTable:  u32     // Descriptors of the material records, whose alpha the masked draws test,
-    counters:       u32     // and of the counters of the rasterization, zero for none.
-    countedMaterial: u32    // Material to count, or all materials when set to the maximum.
+    frameRecord:     u32     // Descriptors of the frame record,
+    drawTable:       u32     // of the draw records,
+    draws:           u32     // of the draws of the visibility pass,
+    chunks:          u32     // of the draw position of each chunk,
+    work:            u32     // of the chunks that the software rasterization classifies,
+    texels:          u32     // of the 64-bit visibility buffer,
+    tail:            u32     // and of the hardware tail.
+    target:          u32     // Visibility texture of the visibility pass, for the merge.
+    depth:           u32     // Its depth.
+    width:           u32
+    height:          u32
+    workCount:       u32     // Chunks in `work`.
+    rowGroups:       u32     // Groups of one row of the dispatch.
+    smallPixels:     u32     // Pixel centers that the box of a rasterized triangle can hold.
+    culledIds:       u32     // First identifier of the instances culled on the GPU, the CPU draws, after which come the bucket records.
+    culled:          u32     // Descriptors of the culled buffer,
+    dispatch:        u32     // and of the arguments of the dispatches of the buckets.
+    buckets:         u32     // Bucket records.
+    tailCapacity:    u32     // Triangles that the hardware tail holds, after which the first group of each bucket follows.
+    bucketDispatch:  u32     // Whether the dispatch rasterizes the first lists of the buckets (1) or their second ones (2).
+    materialTable:   u32     // Descriptors of the material records, whose alpha the masked draws test,
+    counters:        u32     // and of the counters of the rasterization, zero for none.
+    countedMaterial: u32     // Material to count, or all materials when set to the maximum.
 }
 
 const RasterInvocations = 64_u32

@@ -48,7 +48,7 @@ struct TraceConstants
     let traced = expect gpu.createAccelerationStructureDescriptor(scene)
     Swag.require(traced.kind == .AccelerationStructure and traced.index == 1)
 
-    let trace = expect gpu.createComputePipeline({shaders: {glslCompute: "compute", name: "test.device.acceleration"}, pushConstantBytes: 8})
+    let trace = expect gpu.createComputePipeline({shaders: {compute: "compute", name: "test.device.acceleration"}, pushConstantBytes: 8})
     let slots: [1] RecordedSlot = [{kind: .AccelerationStructure, offset: 0}]
     device.declareSlots(trace, slots)
 

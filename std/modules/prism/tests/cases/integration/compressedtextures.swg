@@ -2,27 +2,21 @@
 
 using Core
 
-const FullScreenVertex = """
-
-    #version 450
-    void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
-
-    """
-
 // Copies texel for texel the first level of the texture its push constants name into the target.
-const FetchFragment = """
+const FetchFragment = #run testStage("fetchPixel", """
+    struct FetchPush
+    {
+        texture: u32
+    }
 
-    #version 450
-    PRISM_PUSH_CONSTANTS { uint textureIndex; } source;
-    out vec4 fragment;
-    void main() { fragment = texelFetch(prismTextures2D[source.textureIndex], ivec2(gl_FragCoord.xy), 0); }
-
-    """
+    #[Swag.Shader(.Fragment)]
+    func fetchPixel(push: FetchPush)->F32x4 => fetchTexel(push.texture, cast(S32x2, Swag.Gpu.fragmentPosition().xy))
+    """)
 
 // Creates the pipeline that copies a texture into a texture pass.
 func fetchPipeline(gpu: IDevice)->PipelineHandle
 {
-    return expect gpu.createPipeline({shaders: {FullScreenVertex, FetchFragment, name: "test.FetchFragment"}, pushConstantBytes: cast(u32, #sizeof(u32)), cullMode: .None, depthTest: false})
+    return expect gpu.createPipeline({shaders: {CoverScreenSwag, FetchFragment, name: "test.FetchFragment"}, pushConstantBytes: cast(u32, #sizeof(u32)), cullMode: .None, depthTest: false})
 }
 
 // Copies the first level of `texture` into `output` with `pipeline` and reads it back.

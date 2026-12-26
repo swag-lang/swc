@@ -2,13 +2,18 @@
 
 using Core
 
-struct ClaimConstants
+// Returns a stage that runs `body` with the push constants of the gather in `push`.
+func gatherStage(body: string)->string
 {
-    trace: TraceConstants
-    extra: [4] u32
+    const Head   = "#[Swag.Shader(.Compute), Swag.Workgroup(1)]\nfunc checkGather(push: GatherPush)\n{\n"
+    let gather   = swagFile("gathersurface.swg", #include("../../../src/renderer/screenspace/shaders/gathersurface.swg"))
+    let points   = swagFile("gatherpoint.swg", #include("../../../src/renderer/screenspace/shaders/gatherpoint.swg"))
+    let probes   = swagFile("gatherprobe.swg", #include("../../../src/renderer/screenspace/shaders/gatherprobe.swg"))
+    let files    = [SwagCommon, SwagScreenSpace, SwagProbes, probes, points, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, gather]
+    return stageOver("checkGather", files, String.join(Head, body, "\n}\n"))
 }
 
-func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
+func gatherSurfaceResult(stage: string, cacheBytes: u64)->Array!{f32}
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
@@ -23,30 +28,11 @@ func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
     let entry = expect gpu.createBufferDescriptor(cache, 0, 0)
     defer gpu.destroyDescriptor(entry)
 
-    const ScreenSource  = #include("../../../src/renderer/screenspace/shaders/screenspace.glsl")
-    const SurfaceSource = #include("../../../src/renderer/screenspace/shaders/gathersurface.glsl")
-    var shader = String.from("#version 450\n#define TRACE_PASS_EXTRA\n#define TRACE_DIFFUSE_TRANSMISSION\n")
-    shader += RayScene.ShaderSource
-    shader += cast(string, ScreenSource)
-    shader += """
-
-        uvec4 probeVolumeTexel(uint index) { return uvec4(0u); }
-        vec4 probeParams() { return vec4(0.0); }
-        uint probeLightingEdit() { return 0u; }
-        vec2 probeCascadeSpacing(uint cascade) { return vec2(1.0); }
-
-        """
-    shader += cast(string, SurfaceSource)
-    shader += "\nlayout(local_size_x = 1) in;\nvoid main() {\n"
-    shader += body
-    shader += "\n}\n"
-    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: shader, name: "test.gatherSurface"},
-                                                     pushConstantBytes: cast(u32, #sizeof(ClaimConstants))})
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: stage, name: "test.gatherSurface"},
+                                                     pushConstantBytes: cast(u32, #sizeof(Shading.GatherPush))})
     defer gpu.destroyPipeline(pipeline)
 
-    var constants: ClaimConstants
-    constants.extra[1] = entry.index
-    constants.extra[2] = 8
+    let constants = Shading.GatherPush{extra: [0, entry.index, 8, 0]}
     var commands: CommandList
     commands.barrier(Barrier.ofBuffer(cache, .AnyRead, .ShaderWrite))
     commands.setPipeline(pipeline)
@@ -63,28 +49,25 @@ func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
 #test
 {
     const CacheBytes = (131072 + 1 + 2 * 32768) * 16_u64
-    let result = gatherSurfaceResult("""
+    let result = gatherSurfaceResult(#run gatherStage("""
+        let cells    = Swag.Gpu.coherentBuffer!{U32x4}(TableSet, BufferTable, push.extra.y)
+        let previous = (5_u32 << 8) | 9
+        cells[0]           = [11, previous, 0, 0]
+        cells[1]           = [12, previous, 0, 0]
+        cells[GatherCells] = [GatherClaims - 1, 0, 0, 0]
+        Swag.Gpu.memoryBarrier(.Buffer)
 
-        const uint previous = (5u << 8u) | 9u;
-        gatherCell(0u) = uvec4(11u, previous, 0u, 0u);
-        gatherCell(1u) = uvec4(12u, previous, 0u, 0u);
-        gatherCell(GatherCells) = uvec4(GatherClaims - 1u, 0u, 0u, 0u);
+        let surface = TraceSurface{position: [1, 2, 3], normal: [0, 0, 1], geometric: [0, 0, 1]}
+        for i in 2_u32
+        {
+            push.claim({i, cells[i]}, 9, ref surface)
+        }
 
-        TraceSurface surface;
-        surface.position = vec3(1.0, 2.0, 3.0);
-        surface.normal = vec3(0.0, 0.0, 1.0);
-        surface.geometric = surface.normal;
-        gatherClaim(0u, gatherCell(0u), 9.0, surface);
-        gatherClaim(1u, gatherCell(1u), 9.0, surface);
-
-        uint cell, key;
-        TraceSurface admitted;
-        bool queued = gatherClaimed(GatherClaims - 1u, cell, key, admitted);
-        gatherCell(2u) = floatBitsToUint(vec4(queued && cell == 0u ? 1.0 : 0.0,
-        float(gatherCellAge(gatherCell(0u).y)), float(gatherCellAge(gatherCell(1u).y)),
-        float(gatherCell(1u).y & 255u)));
-
-        """, CacheBytes)
+        let admitted = push.claimed(GatherClaims - 1)
+        let isQueued = admitted.index == 0 and admitted.key == 11
+        let result: F32x4 = [isQueued ? 1.0_f32 : 0, cast(f32, push.age(cells[0].y)), cast(f32, push.age(cells[1].y)), cast(f32, cells[1].y & 255)]
+        cells[2] = cast #bit (U32x4, result)
+        """), CacheBytes)
     if result.count == 0
     {
         return
@@ -99,21 +82,14 @@ func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let result = gatherSurfaceResult("""
-
-        TraceRandom rng = traceRandom(uvec2(0), 0u, 0u);
-        TraceSurface s;
-        s.diffuseTransmission = vec4(0.0);
-        s.metallic = 0.0;
-        s.roughness = 0.5;
-        s.baseColor = vec3(0.96, 0.48, 0.24);
-        s.specular = 0.0;
-        vec3 diffuse = gatherScatter(s, rng);
-        s.specular = 1.0;
-        float full = gatherScatter(s, rng).r;
-        gatherCell(2u) = floatBitsToUint(vec4(diffuse, full));
-
-        """, 48)
+    let result = gatherSurfaceResult(#run gatherStage("""
+        var random  = TraceRandom.of([0, 0], 0, 0)
+        var surface = TraceSurface{baseColor: [0.96, 0.48, 0.24], roughness: 0.5}
+        let diffuse = surface.scatter(ref random)
+        surface.specular = 1
+        let full: F32x4 = withAlpha(diffuse, surface.scatter(ref random).x)
+        push.cells()[2] = cast #bit (GatherCell, full)
+        """), 48)
     if result.count == 0
     {
         return
@@ -128,18 +104,14 @@ func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let result = gatherSurfaceResult("""
-
-        float nh = uintBitsToFloat(floatBitsToUint(1.0) + 1u);
-        float a = traceAlpha(0.0);
-        float b = 0.005;
-        gatherCell(2u) = floatBitsToUint(vec4(
-        traceGgx(a, 1.0) * (TracePi * a * a),
-        traceGgx(a, nh) * (TracePi * a * a),
-        ggxDistribution(1.0, b) * (Pi * b * b),
-        ggxDistribution(nh, b) * (Pi * b * b)));
-
-        """, 48)
+    let result = gatherSurfaceResult(#run gatherStage("""
+        let nh = cast #bit (f32, cast #bit (u32, 1.0_f32) + 1)
+        let a  = traceAlpha(0)
+        const B = 0.005_f32
+        let result: F32x4 = [distributionGgx(a, 1) * (Pi * a * a), distributionGgx(a, nh) * (Pi * a * a),
+                             ggxDistribution(1, B) * (Pi * B * B), ggxDistribution(nh, B) * (Pi * B * B)]
+        push.cells()[2] = cast #bit (GatherCell, result)
+        """), 48)
     if result.count == 0
     {
         return

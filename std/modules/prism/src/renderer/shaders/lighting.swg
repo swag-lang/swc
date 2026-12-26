@@ -624,7 +624,7 @@ impl LitSurface
 //
 // The filter assumes a view along the normal. On rough metals the main direction moves from the mirrored ray to the normal as the lobe
 // gets wider (Frostbite). The weight of the metal keeps the Fresnel reflection of a dielectric on its ray.
-private func mirrorDirection(normal, view: F32x3, roughness, metallic: f32)->F32x3
+func mirrorDirection(normal, view: F32x3, roughness, metallic: f32)->F32x3
 {
     // The normal of a map can face away from the view: opposite directions would cancel in the blend.
     let mirrored = reflectAround(-view, normal)

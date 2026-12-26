@@ -14,7 +14,7 @@ func compileStage(text: string)->Array!{u32} fail
     let lineEnd = Utf8.indexOf(text, "\n")
     if not isSwagStage(text) or lineEnd == Swag.U64.Max
     {
-        fail Vulkan.Shader.CompileError{"a stage written in Swag starts with the name of its function"}
+        fail Vulkan.Shader.CompileError{"the text of a stage starts with the name of its function"}
     }
 
     let words = Tokenize.split(text[SwagEntryMark.count until lineEnd], " ")

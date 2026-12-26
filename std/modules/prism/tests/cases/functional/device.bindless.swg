@@ -62,7 +62,7 @@ const BindlessSlots: [2] RecordedSlot = [{kind: .Texture, offset: 0, samplerOffs
                                           pushConstantBytes: cast(u32, #sizeof(BindlessConstants)),
                                           attachments: {color: .Rgba8, samples: 1}})
     let slots: [1] RecordedSlot = [{kind: .Buffer, offset: 8}]
-    let fill = expect gpu.createComputePipeline({shaders: {glslCompute: "compute", name: "test.device.bindless"}, pushConstantBytes: cast(u32, #sizeof(BindlessConstants))})
+    let fill = expect gpu.createComputePipeline({shaders: {compute: "compute", name: "test.device.bindless"}, pushConstantBytes: cast(u32, #sizeof(BindlessConstants))})
     device.declareSlots(draw, BindlessSlots)
     device.declareSlots(fill, slots)
 
@@ -111,5 +111,5 @@ const BindlessSlots: [2] RecordedSlot = [{kind: .Texture, offset: 0, samplerOffs
     let buffer = expect gpu.createBuffer(BufferDesc{size: 16, usage: .Vertex}, [])
 
     requireError(try gpu.createBufferDescriptor(buffer, 0, 16), message: "the recording device has no storage buffers")
-    requireError(try gpu.createComputePipeline({shaders: {glslCompute: "compute", name: "test.device.bindless"}}), message: "the recording device has no compute")
+    requireError(try gpu.createComputePipeline({shaders: {compute: "compute", name: "test.device.bindless"}}), message: "the recording device has no compute")
 }

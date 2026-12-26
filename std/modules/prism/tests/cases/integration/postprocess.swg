@@ -3,19 +3,21 @@
 using Core, Core.Math
 
 // Paints `inside` over the pixels of `rect` (left, top, right, bottom) and `outside` elsewhere.
-const PaintFragment = """
-
-    #version 450
-    PRISM_PUSH_CONSTANTS { vec4 inside; vec4 outside; vec4 rect; };
-    out vec4 fragment;
-    void main()
+const PaintFragment = #run testStage("paintSquare", """
+    struct SquarePush
     {
-    vec2 p = gl_FragCoord.xy;
-    bool covered = p.x >= rect.x && p.y >= rect.y && p.x < rect.z && p.y < rect.w;
-    fragment = covered ? inside : outside;
+        inside:  F32x4
+        outside: F32x4
+        rect:    F32x4
     }
 
-    """
+    #[Swag.Shader(.Fragment)]
+    func paintSquare(push: SquarePush)->F32x4
+    {
+        let at = Swag.Gpu.fragmentPosition().xy
+        return Swag.vecAll(at >= push.rect.xy) and Swag.vecAll(at < push.rect.zw) ? push.inside : push.outside
+    }
+    """)
 
 // Push constants of `PaintFragment`.
 struct PaintConstants
@@ -48,7 +50,7 @@ impl IRenderPass for PaintPass
 // Creates the pipeline of `PaintFragment`, drawing into a 16-bit float target.
 func paintPipeline(gpu: IDevice)->PipelineHandle
 {
-    return expect gpu.createPipeline({shaders: {PostProcess.FullScreenShader, PaintFragment, name: "test.PaintFragment"},
+    return expect gpu.createPipeline({shaders: {CoverScreenSwag, PaintFragment, name: "test.PaintFragment"},
                                       cullMode: .None,
                                       depthTest: false,
                                       attachments: {color: .Rgba16Float, samples: 1},
@@ -79,7 +81,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     var lit = scene
     if settings.resolution.sharpness > 0
     {
-        expect renderer.upscaler.prepareSharpen(gpu, PostProcess.FullScreenShader)
+        expect renderer.upscaler.prepareSharpen(gpu)
         lit = renderer.upscaler.declareSharpen(graph, scene, size, size, settings.resolution.sharpness, renderer.clampEntry.index)
         recorders.add(ref renderer.upscaler.sharpen)
     }

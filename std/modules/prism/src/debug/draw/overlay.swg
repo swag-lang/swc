@@ -304,7 +304,7 @@ impl Overlay
     }
 }
 
-// Returns a stage of the debug draw shaders written in Swag.
+// Returns a stage of the debug draw shaders.
 private func debugShader(entry, name: string, source: [..] const u8)->string
 {
     return kept(swagStage(entry, [SwagCommon, #run swagFile("debug.swg", #include("shaders/debug.swg")), swagFile(name, source)]))

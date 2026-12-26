@@ -7,8 +7,8 @@ using Core.Math, Core
 // one run to the next while developing. The variable PRISM_CPU_SERIAL keeps the device on the
 // calling thread, to compare a run with the threaded one, and PRISM_CPU_UNCHECKED runs the shaders
 // without their checks, to measure the speed of a program. The device has ray queries with `rayQuery` and mesh
-// pipelines with `meshShaders`, and takes the shaders in `language`.
-func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false, language: ShaderLanguage = .Default)->*CpuDevice fail
+// pipelines with `meshShaders`.
+func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false)->*CpuDevice fail
 {
     var cache = Env.variable("PRISM_CPU_TEST_CACHE")
     if cache.isEmpty()
@@ -16,7 +16,7 @@ func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false, langua
         cache = String.from(testShaderDirectory())
     }
 
-    let result = try CpuDevice.open({cacheDirectory: cache.toString(), checkShaders: true, rayQuery: rayQuery, meshShaders: meshShaders, shaderLanguage: language})
+    let result = try CpuDevice.open({cacheDirectory: cache.toString(), checkShaders: true, rayQuery: rayQuery, meshShaders: meshShaders})
     result.threads      = Env.variable("PRISM_CPU_SERIAL").count == 0
     result.checkShaders = Env.variable("PRISM_CPU_UNCHECKED").count == 0
     return result
@@ -25,9 +25,9 @@ func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false, langua
 // Opens the CPU device that draws a golden. Its shaders run without their checks, which the tests of
 // `cpu.shaderchecks.swg` turn on: a golden states what is drawn, and the checks cost several times the
 // drawing. The rest is as in [[openCpuTestDevice]].
-func openCpuGoldenDevice(rayQuery: bool = false, language: ShaderLanguage = .Default)->*CpuDevice fail
+func openCpuGoldenDevice(rayQuery: bool = false)->*CpuDevice fail
 {
-    let result = try openCpuTestDevice(rayQuery: rayQuery, language: language)
+    let result = try openCpuTestDevice(rayQuery: rayQuery)
     result.checkShaders = false
     return result
 }

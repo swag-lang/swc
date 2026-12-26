@@ -20,7 +20,7 @@ struct GlassRefractionPass
 
 impl GlassRefractionPass
 {
-    // The pass in Swag, on a device without ray queries, then with them.
+    // The pass, on a device without ray queries, then with them.
     private const SwagSources: [2] string = [#run shaderOf(.None), #run shaderOf(.Top)]
 
     private func shaderOf(mode: Shading.TraceMode)->string

@@ -2,27 +2,24 @@
 
 using Core, Core.Math
 
-const CoverVertex = """
+const CoverVertex = #run testStage("coverDepth", """
+    struct DepthPush
+    {
+        depth: f32
+    }
 
-    #version 450
-    PRISM_PUSH_CONSTANTS { float depth; } cover;
-    void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, cover.depth, 1.0); }
+    #[Swag.Shader(.Vertex)]
+    func coverDepth(push: DepthPush)->ScreenVertex
+    {
+        let position = coverScreen().position
+        return {[position.x, position.y, push.depth, 1]}
+    }
+    """)
 
-    """
-
-const FullVertex = """
-
-    #version 450
-    void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
-
-    """
-
-const EmptyFragment = """
-
-    #version 450
-    void main() {}
-
-    """
+const EmptyFragment = #run testStage("keepDepth", """
+    #[Swag.Shader(.Fragment)]
+    func keepDepth() {}
+    """)
 
 // Push constants of the comparison shader: the table entries of the shadow map and of its
 // comparison sampler.
@@ -33,18 +30,20 @@ struct CompareConstants
 }
 
 // Compares a reference depth growing along X with a shadow map, texel for texel.
-const CompareFragment = """
-
-    #version 450
-    PRISM_PUSH_CONSTANTS { uint shadowMap; uint samplerIndex; } compare;
-    out vec4 fragment;
-    void main()
+const CompareFragment = #run testStage("compareDepth", """
+    struct ComparePush
     {
-    vec2 uv = gl_FragCoord.xy / 4.0;
-    fragment = vec4(texture(prismTexture2DShadow(compare.shadowMap, compare.samplerIndex), vec3(uv, gl_FragCoord.x / 4.0)), 0.0, 0.0, 1.0);
+        shadowMap: u32
+        sampler:   u32
     }
 
-    """
+    #[Swag.Shader(.Fragment)]
+    func compareDepth(push: ComparePush)->F32x4
+    {
+        let at = Swag.Gpu.fragmentPosition().xy / 4
+        return [Swag.Gpu.sampleCompare(textureAt(push.shadowMap), samplerAt(push.sampler), at, at.x), 0, 0, 1]
+    }
+    """)
 
 // Side of the rendered images: odd, so that the center pixel looks along the camera axis.
 const LitSize = 33_u32
@@ -203,7 +202,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
         gpu.destroySampler(sampler)
     }
 
-    let comparePipeline = expect gpu.createPipeline({shaders: {FullVertex, CompareFragment, name: "test.CompareFragment"},
+    let comparePipeline = expect gpu.createPipeline({shaders: {CoverScreenSwag, CompareFragment, name: "test.CompareFragment"},
                                                      pushConstantBytes: cast(u32, #sizeof(CompareConstants)),
                                                      cullMode: .None,
                                                      depthTest: false})
@@ -398,30 +397,27 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     Swag.require(back.r > 60 and back.g < 5 and back.b < 5)
 }
 
-// A thin leaf brightens along the transmitted direction on both shader backends.
+// A thin leaf brightens along the transmitted direction.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    for language in [ShaderLanguage.Glsl, .Swag]
-    {
-        let device = openTestDevice({shaderLanguage: language, shaderFallbacks: false})
-        defer closeTestDevice(device)
-        let gpu: IDevice = device
-        var camera       = overhead({0, 0, 0})
-        camera.pitch = Angle.fromDegrees(30)
-        let viewer                   = camera.position().normalized()
-        let sun:       [1] Light     = [{kind: .Directional, intensity: 1}]
-        let fromBelow: [1] Matrix4x4 = [Matrix4x4.createLookAt({}, viewer, {0, 1, 0}).inverted()]
-        var leaf                     = litGround(sun, fromBelow)
-        leaf.materials[0] = Material{metallic: 0, doubleSided: true, diffuseTransmission: {factor: 0.6, color: {1, 0.5, 0}}}
-        let center  = cast(s32, LitSize / 2)
-        let diffuse = expect renderLinear(gpu, ref leaf, camera, shadows: false)
-        leaf.materials[0].diffuseTransmission.directionality = 0.8
-        let forward   = expect renderLinear(gpu, ref leaf, camera, shadows: false)
-        let reference = linearRed(diffuse, center, center)
-        let received  = linearRed(forward, center, center)
-        Swag.require(reference > 0.04 and received > reference * 1.4 and received < reference * 1.85)
-    }
+    let device = openTestDevice({shaderFallbacks: false})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var camera       = overhead({0, 0, 0})
+    camera.pitch = Angle.fromDegrees(30)
+    let viewer                   = camera.position().normalized()
+    let sun:       [1] Light     = [{kind: .Directional, intensity: 1}]
+    let fromBelow: [1] Matrix4x4 = [Matrix4x4.createLookAt({}, viewer, {0, 1, 0}).inverted()]
+    var leaf                     = litGround(sun, fromBelow)
+    leaf.materials[0] = Material{metallic: 0, doubleSided: true, diffuseTransmission: {factor: 0.6, color: {1, 0.5, 0}}}
+    let center  = cast(s32, LitSize / 2)
+    let diffuse = expect renderLinear(gpu, ref leaf, camera, shadows: false)
+    leaf.materials[0].diffuseTransmission.directionality = 0.8
+    let forward   = expect renderLinear(gpu, ref leaf, camera, shadows: false)
+    let reference = linearRed(diffuse, center, center)
+    let received  = linearRed(forward, center, center)
+    Swag.require(reference > 0.04 and received > reference * 1.4 and received < reference * 1.85)
 }
 
 // Moving the camera shifts the sun's near cascades, while the point light keeps its six

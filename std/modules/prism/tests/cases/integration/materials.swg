@@ -555,30 +555,29 @@ func fold(flat: bool)->Prism.Scene
         return
     }
 
-    var code = String.from("#version 450\n")
-    code += RayScene.ShaderSource
-    code += """
-
-        layout(local_size_x = 4) in;
-        PRISM_IMAGE(rgba32f, image2D, outputImage);
-        void main()
+    let stage = #run stageOver("traceNormals", [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface], """
+        struct NormalPush
         {
-        uint i = gl_LocalInvocationID.x;
-        vec3 origin = vec3((i & 1u) == 0u ? -0.5 : 0.5, 0.2, 1.0);
-        vec3 direction = vec3(0, 0, -1);
-        TraceHit hit;
-        if (i < 2u)
-         hit = traceScene(origin, direction, 2.0, false);
-        else
-         hit = traceClosest(origin, direction, 2.0);
-        vec4 value = vec4(0.0);
-        if (hit.instance != TraceNone)
-         value = vec4(traceSurface(hit, direction).normal, 1.0);
-        imageStore(prismImage(outputImage, passTables.x), ivec2(i, 0), value);
+            scene:  TraceScene
+            tables: U32x4
+            params: U32x4
         }
 
-        """
-    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code, name: "test.secondaryNormals"},
+        #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+        func traceNormals(push: NormalPush)
+        {
+            let lane = Swag.Gpu.localInvocationId().x
+            let origin:    F32x3 = [(lane & 1) == 0 ? -0.5_f32 : 0.5, 0.2, 1]
+            let direction: F32x3 = [0, 0, -1]
+            var frame    = Tracer!{TraceMode.Top}{scene: push.scene}
+            var software = Tracer!{TraceMode.None}{scene: push.scene}
+            let hit      = lane < 2 ? frame.closest(origin, direction, 2) : software.closest(origin, direction, 2)
+            let value    = hit.isFound() ? withAlpha(push.scene.surface!{.None}(hit, direction).normal, 1) : splat4(0)
+            Swag.Gpu.store(imageAt!{.Rgba32F}(push.tables.x), [cast(s32, lane), 0], value)
+        }
+
+        """)
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: stage, name: "test.secondaryNormals"},
                                                      pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, storage: true}, [])
@@ -645,46 +644,49 @@ func fold(flat: bool)->Prism.Scene
         return
     }
 
-    var code = String.from("#version 450\n#define TRACE_PASS_EXTRA\n#define TRACE_RESTIR_HISTORY\n")
-    code += RayScene.ShaderSource
-    code += "\n#define main restirMain\n"
-    code += EmissiveLighting.Shader
-    code += """
-
-
-        #undef main
-        void main()
+    let restir = #run swagFile("restir.swg", #include("../../../src/renderer/raytracing/shaders/restir.swg"))
+    let stage  = #run stageOver("compareLobes", [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, restir], """
+        // The first pass keeps the lobes of the hit and stores its surface, whose lobes the second one reads.
+        #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+        func compareLobes(push: EmissivePush)
         {
-        uint i = gl_LocalInvocationIndex;
-        if (i >= 4u)
-         return;
-        vec3 ray = vec3(0, 0, -1);
-        TraceHit hit = traceScene(vec3(0.2, 0.1, 1.0), ray, 2.0, false);
-        if (hit.instance == TraceNone)
-        {
-         restirRecord(passTables.y, i) = uvec4(0u);
-         return;
-        }
-        TraceSurface s = traceSurface(hit, ray);
-        s.specular = i == 0u ? 0.0 : (i == 1u ? 0.5 : 1.0);
-        s.metallic = i == 3u ? 0.5 : 0.0;
-        vec3 v = i == 3u ? s.normal : vec3(sqrt(0.96), 0.0, 0.2);
-        vec3 l = reflect(-v, s.normal);
-        vec3 a, b, storedA, storedB;
-        traceEvaluateLobes(s, v, l, a, b);
-        storeSurface(passTables.x, i, true, s);
-        memoryBarrierBuffer();
-        if (!loadSurface(passTables.x, i, s))
-        {
-         restirRecord(passTables.y, i) = uvec4(0u);
-         return;
-        }
-        traceEvaluateLobes(s, v, l, storedA, storedB);
-        restirRecord(passTables.y, i) = floatBitsToUint(vec4(a.r, b.r, storedA.r, storedB.r));
+            let lane = Swag.Gpu.localInvocationId().x
+            let ray: F32x3 = [0, 0, -1]
+            var surface: TraceSurface
+            if push.params.x == 0
+            {
+                var tracer = Tracer!{TraceMode.Top}{scene: push.scene}
+                let hit    = tracer.closest([0.2, 0.1, 1], ray, 2)
+                if not hit.isFound()
+                {
+                    return
+                }
+
+                surface          = push.scene.surface!{.None}(hit, ray)
+                surface.specular = lane == 0 ? 0.0_f32 : lane == 1 ? 0.5 : 1
+                surface.metallic = lane == 3 ? 0.5_f32 : 0
+                push.store(lane, ref surface, true)
+            }
+            else
+            {
+                let receiver = push.receiver(push.tables.x, lane)
+                if not receiver.isFound
+                {
+                    return
+                }
+
+                surface = push.surface(ref receiver, lane)
+            }
+
+            let view  = lane == 3 ? surface.normal : cast(F32x3, [Swag.sqrt(0.96), 0, 0.2])
+            let lobes = surface.lobes(view, reflect(-view, surface.normal))
+            let at    = lane * 4 + push.params.x * 2
+            writableAt!{f32}(push.tables.y)[at]     = lobes.albedo.x
+            writableAt!{f32}(push.tables.y)[at + 1] = lobes.specular.x
         }
 
-        """
-    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code, name: "test.tracedLobes"},
+        """)
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: stage, name: "test.tracedLobes"},
                                                      pushConstantBytes: cast(u32, #sizeof(EmissiveLightingConstants))})
     defer gpu.destroyPipeline(pipeline)
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
@@ -702,8 +704,16 @@ func fold(flat: bool)->Prism.Scene
     constants.trace.passTables[0] = surfaces.entry.index
     constants.trace.passTables[1] = output.entry.index
     var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(surfaces.buffer, .AnyRead, .ShaderWrite))
+    commands.barrier(Barrier.ofBuffer(materials.buffer, .AnyRead, .ShaderWrite))
     commands.barrier(Barrier.ofBuffer(output.buffer, .AnyRead, .ShaderWrite))
     commands.setPipeline(pipeline)
+    commands.setPushConstants(constants)
+    commands.dispatch(1)
+    commands.barrier(Barrier.ofBuffer(surfaces.buffer, .ShaderWrite, .AnyRead))
+    commands.barrier(Barrier.ofBuffer(materials.buffer, .ShaderWrite, .AnyRead))
+    commands.barrier(Barrier.ofBuffer(output.buffer, .ShaderWrite, .ShaderWrite))
+    constants.trace.passParams[0] = 1
     commands.setPushConstants(constants)
     commands.dispatch(1)
     commands.barrier(Barrier.ofBuffer(output.buffer, .ShaderWrite, .AnyRead))

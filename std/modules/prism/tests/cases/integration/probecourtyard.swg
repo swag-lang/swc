@@ -16,39 +16,40 @@ using Core, Core.Math, Prism.Vulkan
         return
     }
 
-    const volume   = """
-
-        #version 450
-        layout(local_size_x = 1) in;
-        PRISM_PUSH_CONSTANTS { uint result; };
-        PRISM_BUFFER(Coverage) { float values[]; } PRISM_BUFFER_INSTANCE(coverage);
-        uvec4 probeVolumeTexel(uint index)
+    const Stage = #run stageOver("coverCascades", [SwagCommon, SwagProbes], """
+        struct CoverPush
         {
-        if (index == 0u)
-        return uvec4(8u, 8u, 8u, 3u);
-        return (index & 1u) != 0u ? floatBitsToUint(vec4(1.0, 1.0, 0.0, 1.0)) : uvec4(0u);
-        }
-        uvec4 probeDataTexel(uint index) { return uvec4(0u); }
-        vec4 probeSampleAtlas(uint textureIndex, uint samplerIndex, vec2 uv) { return vec4(0.0); }
-
-        """
-    const sampling = #include("../../../src/lighting/shaders/probes.glsl")
-    const dispatch = """
-
-        void main()
-        {
-        prismBuffer(coverage, result).values[0] = probeCascadeCoverage(0u, vec3(0.5, 3.0, 3.0));
-        prismBuffer(coverage, result).values[1] = probeCascadeCoverage(0u, vec3(1.0, 3.0, 3.0));
-        prismBuffer(coverage, result).values[2] = probeCascadeCoverage(0u, vec3(2.0, 3.0, 3.0));
-        prismBuffer(coverage, result).values[3] = probeCascadeCoverage(1u, vec3(0.5, 3.0, 3.0));
-        prismBuffer(coverage, result).values[4] = probeCascadeCoverage(2u, vec3(-0.5, 3.0, 3.0));
+            result: u32
+            volume: u32
         }
 
-        """
-    var shader = String.from(volume)
-    shader += cast(string, sampling)
-    shader += dispatch
-    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: shader, name: "test.probecourtyard"}, pushConstantBytes: 4})
+        #[Swag.Shader(.Compute), Swag.Workgroup(1)]
+        func coverCascades(push: CoverPush)
+        {
+            let field  = ProbeField{volume: push.volume}
+            let values = writableAt!{f32}(push.result)
+            values[0] = field.cascadeCoverage(0, [0.5, 3, 3])
+            values[1] = field.cascadeCoverage(0, [1, 3, 3])
+            values[2] = field.cascadeCoverage(0, [2, 3, 3])
+            values[3] = field.cascadeCoverage(1, [0.5, 3, 3])
+            values[4] = field.cascadeCoverage(2, [-0.5, 3, 3])
+        }
+
+        """)
+    var volume: Shading.ProbeConstants
+    volume.counts = [8, 8, 8, 3]
+    for ref cascade in volume.cascades
+    {
+        cascade.spacing        = 1
+        cascade.inverseSpacing = 1
+        cascade.baseSpacing    = 1
+    }
+
+    let constants = expect gpu.createBuffer({size: #sizeof(volume), usage: .Storage}, Swag.makeSlice(cast([*] const u8, ref volume), #sizeof(volume)))
+    defer gpu.destroyBuffer(constants)
+    let volumeEntry = expect gpu.createBufferDescriptor(constants, 0, 0)
+    defer gpu.destroyDescriptor(volumeEntry)
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: Stage, name: "test.probecourtyard"}, pushConstantBytes: 8})
     defer gpu.destroyPipeline(pipeline)
     let values = expect gpu.createBuffer({size: 20, usage: .Storage | .CopySource}, [])
     defer gpu.destroyBuffer(values)
@@ -58,7 +59,7 @@ using Core, Core.Math, Prism.Vulkan
     var commands: CommandList
     commands.barrier(Barrier.ofBuffer(values, .AnyRead, .ShaderWrite))
     commands.setPipeline(pipeline)
-    commands.setPushConstants(entry.index)
+    commands.setPushConstants([entry.index, volumeEntry.index])
     commands.dispatch(1)
     commands.barrier(Barrier.ofBuffer(values, .ShaderWrite, .AnyRead))
     discard expect submitList(gpu, ref commands)

@@ -13,7 +13,7 @@ The fit is deterministic: the same versions write the same bytes (SHA-256
 `04ed4fd8ae9dfccbdb623ae69532d0fa9feadea479f2b51d848269cc74f7cff8`).
 
 The layout, the lobe it fits (the GGX distribution with the height-correlated Smith visibility of
-`../shaders/brdf.glsl`) and the error it minimizes are described at the top of the tool. The
+`../shaders/reflectance.swg`) and the error it minimizes are described at the top of the tool. The
 file holds 64 by 64 entries of four little-endian 32-bit floats, roughness fastest: row `j` is
 the view angle whose cosine is `1 - (j / 63)^2`, column `i` the perceptual roughness `i / 63`,
 and each entry the inverse matrix divided by its middle element, as m00, m02, m20, m22.

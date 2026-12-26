@@ -111,22 +111,15 @@ func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool
     var scene = layeredPlate(ref files)
     for visibility in [false, true]
     {
-        var outputs: Array!{Pixel.Image}
-        for language in [ShaderLanguage.Glsl, .Swag]
-        {
-            let device = expect openCpuGoldenDevice(language: language)
-            defer closeCpuTestDevice(device)
-            let image = renderTerrainPalette(device, ref scene, visibility)
-            let left  = image.pixelColor(20, 32)
-            let right = image.pixelColor(59, 32)
-            let mid   = image.pixelColor(40, 32)
-            Swag.require(left.r > left.b + 24)
-            Swag.require(right.b > right.r + 24)
-            Swag.require(mid.b > mid.r + 28)
-            outputs.add(image)
-        }
-
-        Swag.require(countDifferent(outputs[0], outputs[1], 3) <= 8)
+        let device = expect openCpuGoldenDevice()
+        defer closeCpuTestDevice(device)
+        let image = renderTerrainPalette(device, ref scene, visibility)
+        let left  = image.pixelColor(20, 32)
+        let right = image.pixelColor(59, 32)
+        let mid   = image.pixelColor(40, 32)
+        Swag.require(left.r > left.b + 24)
+        Swag.require(right.b > right.r + 24)
+        Swag.require(mid.b > mid.r + 28)
     }
 
     scene.materials[0].terrain.layers[0] = 0
@@ -179,19 +172,12 @@ func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool
 
         let camera = horizontal ? OrbitCamera{target: {0, 0, 1}, pitch: Angle.fromDegrees(85), distance: 3.2, sceneRadius: 2} :
                                   OrbitCamera{target: {0, 1, 0}, distance: 3.2, sceneRadius: 2}
-        var outputs: Array!{Pixel.Image}
-        for language in [ShaderLanguage.Glsl, .Swag]
-        {
-            let device = expect openCpuGoldenDevice(language: language)
-            defer closeCpuTestDevice(device)
-            let image = renderTerrainPalette(device, ref scene, horizontal, camera, textures: 1)
-            let upper = image.pixelColor(40, 20)
-            let lower = image.pixelColor(40, 43)
-            Swag.require((upper.r > upper.b + 24 and lower.b > lower.r + 24) or
-                         (upper.b > upper.r + 24 and lower.r > lower.b + 24))
-            outputs.add(image)
-        }
-
-        Swag.require(countDifferent(outputs[0], outputs[1], 3) <= 8)
+        let device = expect openCpuGoldenDevice()
+        defer closeCpuTestDevice(device)
+        let image = renderTerrainPalette(device, ref scene, horizontal, camera, textures: 1)
+        let upper = image.pixelColor(40, 20)
+        let lower = image.pixelColor(40, 43)
+        Swag.require((upper.r > upper.b + 24 and lower.b > lower.r + 24) or
+                     (upper.b > upper.r + 24 and lower.r > lower.b + 24))
     }
 }

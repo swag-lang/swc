@@ -16,205 +16,203 @@ struct MeshPush
 
 const MeshPushBytes = cast(u32, #sizeof(MeshPush))
 
-// One triangle whose clip corners a storage buffer holds, in the pushed color.
-const TriangleMesh = """
+const MeshSource = """
 
-    #version 450
-    layout(local_size_x = 1) in;
-    layout(triangles, max_vertices = 3, max_primitives = 1) out;
-    PRISM_PUSH_CONSTANTS { vec4 color; uint entry; uint count; } push;
-    PRISM_BUFFER(MeshCorners) { vec4 corners[]; } PRISM_BUFFER_INSTANCE(meshCorners);
-    layout(location = 0) out vec4 meshColor[];
-    void main()
+    struct MeshPush
     {
-    SetMeshOutputsEXT(3, 1);
-    for (uint corner = 0u; corner < 3u; ++corner)
+        color: F32x4
+        entry: u32
+        count: u32
+    }
+
+    struct ColorVertex
     {
-    gl_MeshVerticesEXT[corner].gl_Position = prismBuffer(meshCorners, push.entry).corners[corner];
-    meshColor[corner] = push.color;
+        #[Swag.ShaderField(.Position)]
+        position: F32x4
+        color:    F32x4
     }
-    gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
+
+    // Covers the view with the three clip corners `x` and `y` of a triangle.
+    func coverCorner(index: u32)->F32x4 => [index == 1 ? 3.0_f32 : -1, index == 2 ? 3.0_f32 : -1, 0, 1]
+
+    // One triangle whose clip corners a storage buffer holds, in the pushed color.
+    #[Swag.Shader(.Mesh), Swag.Workgroup(1)]
+    func buildTriangle(push: MeshPush, vertices: *[3] ColorVertex, triangles: *[1] U32x3)
+    {
+        Swag.Gpu.setMeshOutputs(3, 1)
+        for corner in 3_u32
+        {
+            (deref vertices)[corner] = {bufferAt!{F32x4}(push.entry)[corner], push.color}
+        }
+
+        (deref triangles)[0] = [0, 1, 2]
     }
+
+    struct Bands
+    {
+        count: u32
+        row:   u32
+        rows:  u32
+    }
+
+    // Launches one mesh workgroup for each of the pushed count of bands, from each task workgroup.
+    #[Swag.Shader(.Task), Swag.Workgroup(1)]
+    func launchBands(push: MeshPush, payload: *Bands)
+    {
+        payload.count = push.count
+        payload.row   = Swag.Gpu.workgroupId().x
+        payload.rows  = Swag.Gpu.workgroupCount().x
+        Swag.Gpu.emitMeshTasks([push.count, 1, 1])
+    }
+
+    #[Swag.Shader(.Task), Swag.Workgroup(43, 3)]
+    func launchWideBands(push: MeshPush, payload: *Bands)
+    {
+        payload.count = push.count
+        Swag.Gpu.emitMeshTasks([push.count, 1, 1])
+    }
+
+    // Covers a cell of the view, its column the mesh workgroup and its row the task workgroup, with two
+    // triangles. The red channel tells the column and the green one the row.
+    #[Swag.Shader(.Mesh), Swag.Workgroup(4)]
+    func buildBands(_: MeshPush, payload: *const Bands, vertices: *[4] ColorVertex, triangles: *[2] U32x3)
+    {
+        Swag.Gpu.setMeshOutputs(4, 2)
+        let corner = Swag.Gpu.localInvocationIndex()
+        let column = Swag.Gpu.workgroupId().x
+        let x      = cast(f32, column + (corner & 1)) / cast(f32, payload.count)
+        let y      = cast(f32, payload.row + (corner >> 1)) / cast(f32, payload.rows)
+        (deref vertices)[corner] = {[x * 2 - 1, y * 2 - 1, 0, 1], [cast(f32, column + 1) / 255, cast(f32, payload.row + 1) / 255, 0, 1]}
+        if corner == 0
+        {
+            (deref triangles)[0] = [0, 1, 2]
+            (deref triangles)[1] = [1, 3, 2]
+        }
+    }
+
+    #[Swag.Shader(.Fragment)]
+    func paintColor(#[Swag.StageInput] point: ColorVertex)->F32x4 => point.color
+
+    struct TintVertex
+    {
+        #[Swag.ShaderField(.Position)]
+        position: F32x4
+        #[Swag.ShaderField(.Smooth, 0)]
+        place:    F32x2
+    }
+
+    struct TintSide
+    {
+        #[Swag.ShaderField(.PerPrimitive, 1)]
+        tint: F32x4
+    }
+
+    // Four cells side by side whose eight triangles share ten vertices, each triangle with a color of its own.
+    #[Swag.Shader(.Mesh), Swag.Workgroup(10)]
+    func buildTints(_: MeshPush, vertices: *[10] TintVertex, triangles: *[8] U32x3, sides: *[8] TintSide)
+    {
+        Swag.Gpu.setMeshOutputs(10, 8)
+        let lane = Swag.Gpu.localInvocationIndex()
+        let place: F32x2 = [cast(f32, lane >> 1) / 4, cast(f32, lane & 1)]
+        (deref vertices)[lane] = {[place.x * 2 - 1, place.y * 2 - 1, 0, 1], place}
+        if lane < 8
+        {
+            (deref triangles)[lane]  = [lane, lane + 1, lane + 2]
+            (deref sides)[lane].tint = [cast(f32, (lane >> 1) + 1) / 255, cast(f32, (lane & 1) + 1) / 255, 0, 1]
+        }
+    }
+
+    struct TintPoint
+    {
+        #[Swag.ShaderField(.Smooth, 0)]
+        place: F32x2
+        #[Swag.ShaderField(.PerPrimitive, 1)]
+        tint:  F32x4
+    }
+
+    #[Swag.Shader(.Fragment)]
+    func paintTints(#[Swag.StageInput] point: TintPoint)->F32x4 => [point.tint.x, point.tint.y, Swag.floor(point.place.x * 16) / 255, 1]
+
+    struct SmoothPoint
+    {
+        #[Swag.ShaderField(.Smooth, 0)]
+        place: F32x2
+        #[Swag.ShaderField(.Smooth, 1)]
+        tint:  F32x4
+    }
+
+    #[Swag.Shader(.Fragment)]
+    func paintSmoothTints(#[Swag.StageInput] point: SmoothPoint)->F32x4 => [point.tint.x, point.tint.y, point.place.x, 1]
+
+    struct PlainPoint
+    {
+        #[Swag.ShaderField(.Position)]
+        position: F32x4
+    }
+
+    struct NumberSide
+    {
+        #[Swag.ShaderField(.PrimitiveIndex)]
+        number: s32
+    }
+
+    // Two triangles that share their first vertex and halve the view, each with its number.
+    #[Swag.Shader(.Mesh), Swag.Workgroup(1)]
+    func buildNumbers(_: MeshPush, vertices: *[4] PlainPoint, triangles: *[2] U32x3, sides: *[2] NumberSide)
+    {
+        Swag.Gpu.setMeshOutputs(4, 2)
+        for i in 4_u32
+        {
+            (deref vertices)[i].position = [i == 1 or i == 2 ? 1.0_f32 : -1, i >= 2 ? 1.0_f32 : -1, 0, 1]
+        }
+
+        for i in 2_u32
+        {
+            (deref triangles)[i]    = [0, i + 1, i + 2]
+            (deref sides)[i].number = cast(s32, 20 + i)
+        }
+    }
+
+    #[Swag.Shader(.Fragment)]
+    func paintNumber()->F32x4 => [cast(f32, Swag.Gpu.primitiveIndex()) / 255, 0, 0, 1]
+
+    // Leaves the color of its last vertex without a value.
+    #[Swag.Shader(.Mesh), Swag.Workgroup(3)]
+    func buildUnset(_: MeshPush, vertices: *[3] ColorVertex, triangles: *[1] U32x3)
+    {
+        Swag.Gpu.setMeshOutputs(3, 1)
+        let lane = Swag.Gpu.localInvocationIndex()
+        (deref vertices)[lane].position = coverCorner(lane)
+        if lane < 2
+        {
+            (deref vertices)[lane].color = splat4(1)
+        }
+
+        (deref triangles)[0] = [0, 1, 2]
+    }
+
+    #[Swag.Shader(.Vertex)]
+    func placePlain()->ColorVertex => {coverCorner(Swag.Gpu.vertexIndex()), splat4(1)}
 
     """
 
-// Launches one mesh workgroup for each of the pushed count of bands, from each task workgroup.
-const BandsTask = """
-
-    #version 450
-    #extension GL_ARB_shader_draw_parameters : require
-    layout(local_size_x = 1) in;
-    PRISM_PUSH_CONSTANTS { vec4 color; uint entry; uint count; } push;
-    struct Bands { uint count; uint row; uint rows; uint draw; };
-    taskPayloadSharedEXT Bands bands;
-    void main()
-    {
-    bands = Bands(push.count, gl_WorkGroupID.x, gl_NumWorkGroups.x, uint(gl_DrawIDARB));
-    EmitMeshTasksEXT(push.count, 1u, 1u);
-    }
-
-    """
-
-// Covers a cell of the view, its column the mesh workgroup and its row the task workgroup, with two
-// triangles. The red channel tells the column, the green one the row and the blue one the draw.
-const BandsMesh = """
-
-    #version 450
-    layout(local_size_x = 4) in;
-    layout(triangles, max_vertices = 4, max_primitives = 2) out;
-    struct Bands { uint count; uint row; uint rows; uint draw; };
-    taskPayloadSharedEXT Bands bands;
-    layout(location = 0) out vec4 meshColor[];
-    void main()
-    {
-    SetMeshOutputsEXT(4, 2);
-    uint corner = gl_LocalInvocationID.x;
-    uvec2 cell  = uvec2(gl_WorkGroupID.x, bands.row);
-    vec2 place  = vec2(cell + uvec2(corner & 1u, corner >> 1)) / vec2(bands.count, bands.rows);
-    gl_MeshVerticesEXT[corner].gl_Position = vec4(place * 2.0 - 1.0, 0.0, 1.0);
-    meshColor[corner] = vec4(vec3(uvec3(cell, bands.draw) + 1u) / 255.0, 1.0);
-    if (corner == 0u)
-    {
-    gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
-    gl_PrimitiveTriangleIndicesEXT[1] = uvec3(1u, 3u, 2u);
-    }
-    }
-
-    """
-
-const MeshColorFragment = """
-
-    #version 450
-    layout(location = 0) in vec4 meshColor;
-    layout(location = 0) out vec4 fragment;
-    void main() { fragment = meshColor; }
-
-    """
-
-// Four cells side by side whose eight triangles share ten vertices, each triangle with a color of its
-// own, and the third cell culled.
-const TintsMesh = """
-
-    #version 450
-    layout(local_size_x = 10) in;
-    layout(triangles, max_vertices = 10, max_primitives = 8) out;
-    layout(location = 0) out vec2 meshPlace[];
-    layout(location = 1) perprimitiveEXT out vec4 meshTint[];
-    void main()
-    {
-    SetMeshOutputsEXT(10, 8);
-    uint lane = gl_LocalInvocationID.x;
-    vec2 place = vec2(float(lane >> 1) / 4.0, float(lane & 1u));
-    gl_MeshVerticesEXT[lane].gl_Position = vec4(place * 2.0 - 1.0, 0.0, 1.0);
-    meshPlace[lane] = place;
-    if (lane < 8u)
-    {
-    gl_PrimitiveTriangleIndicesEXT[lane] = uvec3(lane, lane + 1u, lane + 2u);
-    gl_MeshPrimitivesEXT[lane].gl_CullPrimitiveEXT = (lane >> 1) == 2u;
-    meshTint[lane] = vec4(float((lane >> 1) + 1u) / 255.0, float((lane & 1u) + 1u) / 255.0, 0.0, 1.0);
-    }
-    }
-
-    """
-
-const TintsFragment = """
-
-    #version 450
-    #extension GL_EXT_mesh_shader : require
-    layout(location = 0) in vec2 meshPlace;
-    layout(location = 1) perprimitiveEXT in vec4 meshTint;
-    layout(location = 0) out vec4 fragment;
-    void main() { fragment = vec4(meshTint.xy, floor(meshPlace.x * 16.0) / 255.0, 1.0); }
-
-    """
-
-// Two triangles that share their first vertex and halve the view. Each has its layer and its viewport.
-const LayersMesh = """
-
-    #version 450
-    layout(local_size_x = 1) in;
-    layout(triangles, max_vertices = 4, max_primitives = 2) out;
-    void main()
-    {
-    SetMeshOutputsEXT(4, 2);
-    for (uint i = 0u; i < 4u; ++i)
-    gl_MeshVerticesEXT[i].gl_Position = vec4(vec2(i == 1u || i == 2u, i >= 2u) * 2.0 - 1.0, 0.0, 1.0);
-    for (uint i = 0u; i < 2u; ++i)
-    {
-    gl_PrimitiveTriangleIndicesEXT[i] = uvec3(0u, i + 1u, i + 2u);
-    gl_MeshPrimitivesEXT[i].gl_PrimitiveID = int(20u + i);
-    gl_MeshPrimitivesEXT[i].gl_Layer = int(3u + i);
-    gl_MeshPrimitivesEXT[i].gl_ViewportIndex = int(7u - i);
-    }
-    }
-
-    """
-
-const LayersFragment = """
-
-    #version 450
-    layout(location = 0) out vec4 fragment;
-    void main() { fragment = vec4(vec3(gl_PrimitiveID, gl_Layer, gl_ViewportIndex) / 255.0, 1.0); }
-
-    """
-
-// The pushed count of points of one pixel, on the diagonal of a view of sixteen pixels.
-const PointsMesh = """
-
-    #version 450
-    layout(local_size_x = 1) in;
-    layout(points, max_vertices = 16, max_primitives = 16) out;
-    PRISM_PUSH_CONSTANTS { vec4 color; uint entry; uint count; } push;
-    layout(location = 0) out vec4 meshColor[];
-    void main()
-    {
-    SetMeshOutputsEXT(push.count, push.count);
-    for (uint i = 0u; i < push.count; ++i)
-    {
-    gl_MeshVerticesEXT[i].gl_Position = vec4((vec2(i) + 0.5) / 8.0 - 1.0, 0.0, 1.0);
-    gl_MeshVerticesEXT[i].gl_PointSize = 1.0;
-    gl_PrimitivePointIndicesEXT[i] = i;
-    meshColor[i] = push.color;
-    }
-    }
-
-    """
-
-// Leaves the color of its last vertex without a value.
-const UnsetMesh = """
-
-    #version 450
-    layout(local_size_x = 3) in;
-    layout(triangles, max_vertices = 3, max_primitives = 1) out;
-    layout(location = 0) out vec4 meshColor[];
-    void main()
-    {
-    SetMeshOutputsEXT(3, 1);
-    uint lane = gl_LocalInvocationID.x;
-    gl_MeshVerticesEXT[lane].gl_Position = vec4(lane == 1u ? 3.0 : -1.0, lane == 2u ? 3.0 : -1.0, 0.0, 1.0);
-    if (lane < 2u)
-    meshColor[lane] = vec4(1.0);
-    gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
-    }
-
-    """
-
-const PlainVertex = """
-
-    #version 450
-    layout(location = 0) out vec4 meshColor;
-    void main()
-    {
-    gl_Position = vec4(gl_VertexIndex == 1 ? 3.0 : -1.0, gl_VertexIndex == 2 ? 3.0 : -1.0, 0.0, 1.0);
-    meshColor = vec4(1.0);
-    }
-
-    """
+const TriangleMesh       = #run testStage("buildTriangle", MeshSource)
+const BandsTask          = #run testStage("launchBands", MeshSource)
+const WideBandsTask      = #run testStage("launchWideBands", MeshSource)
+const BandsMesh          = #run testStage("buildBands", MeshSource)
+const MeshColorFragment  = #run testStage("paintColor", MeshSource)
+const TintsMesh          = #run testStage("buildTints", MeshSource)
+const TintsFragment      = #run testStage("paintTints", MeshSource)
+const SmoothTintFragment = #run testStage("paintSmoothTints", MeshSource)
+const NumbersMesh        = #run testStage("buildNumbers", MeshSource)
+const NumbersFragment    = #run testStage("paintNumber", MeshSource)
+const UnsetMesh          = #run testStage("buildUnset", MeshSource)
+const PlainVertex        = #run testStage("placePlain", MeshSource)
 
 // Returns the description of a mesh pipeline that culls nothing.
 func meshPipeline(mesh, fragment: string, task: string = "")->PipelineDesc
 {
-    return {shaders: {glslTask: task, glslMesh: mesh, glslFragment: fragment, name: "test.cpumesh"},
+    return {shaders: {task: task, mesh: mesh, fragment: fragment, name: "test.cpumesh"},
             cullMode: .None,
             depthTest: false,
             pushConstantBytes: MeshPushBytes}
@@ -249,14 +247,14 @@ func requireColor(image: *const Pixel.Image, x, y, r, g, b: u32)
     Swag.require(color.r == r and color.g == g and color.b == b, Format.toString("pixel %, % is %, %, %", x, y, color.r, color.g, color.b))
 }
 
-// Requires that the image of a grid of `columns` by `rows` cells holds them, as the draw `draw` left them.
-func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
+// Requires that the image of a grid of `columns` by `rows` cells holds them.
+func requireCells(image: *const Pixel.Image, columns, rows: u32)
 {
     for y in 16_u32
     {
         for x in 16_u32
         {
-            requireColor(image, x, y, (2 * x + 1) * columns / 32 + 1, (2 * y + 1) * rows / 32 + 1, draw + 1)
+            requireColor(image, x, y, (2 * x + 1) * columns / 32 + 1, (2 * y + 1) * rows / 32 + 1, 0)
         }
     }
 }
@@ -282,14 +280,10 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
     discard catch gpu.createPipeline(desc) into error
     requireSays(error, "a mesh pipeline reads no vertex attribute")
 
-    var large = String.from(BandsTask)
-    large.replace("local_size_x = 1", "local_size_x = 43, local_size_y = 3")
-    discard catch gpu.createPipeline(meshPipeline(BandsMesh, MeshColorFragment, large.toString())) into error
+    discard catch gpu.createPipeline(meshPipeline(BandsMesh, MeshColorFragment, WideBandsTask)) into error
     requireSays(error, "a task workgroup has more than 128 invocations")
 
-    var smooth = String.from(TintsFragment)
-    smooth.replace("perprimitiveEXT in", "in")
-    discard catch gpu.createPipeline(meshPipeline(TintsMesh, smooth.toString())) into error
+    discard catch gpu.createPipeline(meshPipeline(TintsMesh, SmoothTintFragment)) into error
     requireSays(error, "location 1 is per primitive in one of the mesh and fragment stages only")
 }
 
@@ -316,11 +310,11 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
     // Two task workgroups, each launching four mesh workgroups.
     let push = MeshPush{count: 4}
     let grid = expect drawMeshes(gpu, target, bands, push, func||(commands: *CommandList) { commands.drawMeshTasks(2) })
-    requireCells(ref grid, 4, 2, 0)
+    requireCells(ref grid, 4, 2)
 
     // More vertices than the device hands to the rasterizer at once, in cells smaller than a pixel.
     let dense = expect drawMeshes(gpu, target, bands, {count: 112}, func||(commands: *CommandList) { commands.drawMeshTasks(176) })
-    requireCells(ref dense, 112, 176, 0)
+    requireCells(ref dense, 112, 176)
 
     // A task stage that launches nothing, and an empty grid, draw nothing.
     let none = expect drawMeshes(gpu, target, bands, {}, func||(commands: *CommandList) { commands.drawMeshTasks(2) })
@@ -328,23 +322,23 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
     let empty = expect drawMeshes(gpu, target, bands, push, func||(commands: *CommandList) { commands.drawMeshTasks(2, 0) })
     requireColor(ref empty, 8, 8, 0, 0, 255)
 
-    // Two records, sixteen bytes apart; the last draw covers the one before, and the draw index tells them.
+    // Two records, sixteen bytes apart; the last draw covers the one before.
     let records: [8] u32 = [4, 1, 1, 0, 2, 1, 1, 0]
     let counts:  [3] u32 = [0, 1, 9]
     let arguments        = expect gpu.createBuffer(BufferDesc{size: 32, usage: .Indirect}, Swag.makeSlice(cast([*] const u8, ref records[0]), 32))
     let numbers          = expect gpu.createBuffer(BufferDesc{size: 12, usage: .Indirect}, Swag.makeSlice(cast([*] const u8, ref counts[0]), 12))
     let indirect         = expect drawMeshes(gpu, target, bands, push, func|arguments|(commands: *CommandList) { commands.drawMeshTasksIndirect(arguments, 0, 2, 16) })
-    requireCells(ref indirect, 4, 2, 1)
+    requireCells(ref indirect, 4, 2)
     let zero = expect drawMeshes(gpu, target, bands, push, func|arguments, numbers|(commands: *CommandList) { commands.drawMeshTasksIndirectCount(arguments, 0, numbers, 0, 2, 16) })
     requireColor(ref zero, 8, 8, 0, 0, 255)
     let one = expect drawMeshes(gpu, target, bands, push, func|arguments, numbers|(commands: *CommandList) { commands.drawMeshTasksIndirectCount(arguments, 0, numbers, 4, 2, 16) })
-    requireCells(ref one, 4, 4, 0)
+    requireCells(ref one, 4, 4)
     let most = expect drawMeshes(gpu, target, bands, push, func|arguments, numbers|(commands: *CommandList) { commands.drawMeshTasksIndirectCount(arguments, 0, numbers, 8, 2, 16) })
-    requireCells(ref most, 4, 2, 1)
+    requireCells(ref most, 4, 2)
 }
 
 // The fragment stage reads what each primitive gives once, beside the interpolated outputs of the
-// vertices that the primitives share, and a culled primitive draws nothing.
+// vertices that the primitives share.
 #test
 {
     let device = expect openCpuTestDevice(meshShaders: true)
@@ -358,12 +352,6 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
         for x in 16_u32
         {
             let cell = x / 4
-            if cell == 2
-            {
-                requireColor(ref image, x, y, 0, 0, 255)
-                continue
-            }
-
             // The diagonal of a cell of 4 by 16 pixels goes from its top left to its bottom right. No
             // pixel center lies on it.
             let second = (2 * (x & 3) + 1) * 4 + 2 * y + 1 > 32
@@ -372,47 +360,28 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
     }
 }
 
-// The fragment stage reads the number, the layer and the viewport that the mesh stage gives each primitive.
+// The fragment stage reads the number that the mesh stage gives each primitive.
 #test
 {
     let device = expect openCpuTestDevice(meshShaders: true)
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: 16, height: 16})
-    let pipeline     = expect gpu.createPipeline(meshPipeline(LayersMesh, LayersFragment))
+    let pipeline     = expect gpu.createPipeline(meshPipeline(NumbersMesh, NumbersFragment))
     let image        = expect drawMeshes(gpu, target, pipeline, {}, func||(commands: *CommandList) { commands.drawMeshTasks(1) })
     for y in 16_u32
     {
         for x in 16_u32 where x != y
         {
             let second = y > x ? 1_u32 : 0
-            requireColor(ref image, x, y, 20 + second, 3 + second, 7 - second)
+            requireColor(ref image, x, y, 20 + second, 0, 0)
         }
     }
 
     // A mesh stage that gives no number cannot feed a fragment stage that reads it.
     var error: Swag.Error
-    discard catch gpu.createPipeline(meshPipeline(BandsMesh, LayersFragment, BandsTask)) into error
+    discard catch gpu.createPipeline(meshPipeline(BandsMesh, NumbersFragment, BandsTask)) into error
     requireSays(error, "the fragment stage reads gl_PrimitiveID, which the mesh stage does not write")
-}
-
-// A mesh stage draws points, one pixel each.
-#test
-{
-    let device = expect openCpuTestDevice(meshShaders: true)
-    defer CpuDevice.close(device)
-    let gpu: IDevice = device
-    let target       = expect gpu.createTarget({width: 16, height: 16})
-    let pipeline     = expect gpu.createPipeline(meshPipeline(PointsMesh, MeshColorFragment))
-    let image        = expect drawMeshes(gpu, target, pipeline, {color: {1, 0, 0, 1}, count: 5}, func||(commands: *CommandList) { commands.drawMeshTasks(1) })
-    for y in 16_u32
-    {
-        for x in 16_u32
-        {
-            let drawn = x == y and x < 5
-            requireColor(ref image, x, y, drawn ? 255 : 0, 0, drawn ? 0 : 255)
-        }
-    }
 }
 
 // A submission fails when a mesh stage leaves an output without a value, when a draw does not match
@@ -425,7 +394,7 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
     let target       = expect gpu.createTarget({width: 16, height: 16})
     let unset        = expect gpu.createPipeline(meshPipeline(UnsetMesh, MeshColorFragment))
     let bands        = expect gpu.createPipeline(meshPipeline(BandsMesh, MeshColorFragment, BandsTask))
-    let plain        = expect gpu.createPipeline({shaders: {glslVertex: PlainVertex, glslFragment: MeshColorFragment, name: "test.cpumesh"},
+    let plain        = expect gpu.createPipeline({shaders: {PlainVertex, MeshColorFragment, name: "test.cpumesh"},
                                                   cullMode: .None,
                                                   depthTest: false,
                                                   pushConstantBytes: MeshPushBytes})
@@ -444,5 +413,5 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
 
     // The device draws again after each of them.
     let image = expect drawMeshes(gpu, target, bands, {count: 1}, func||(commands: *CommandList) { commands.drawMeshTasks(1) })
-    requireCells(ref image, 1, 1, 0)
+    requireCells(ref image, 1, 1)
 }

@@ -211,6 +211,7 @@ impl TraceScene
                 sample.uvArea = at.footprint * Swag.abs(area[axis]) * scale * scale
             }
 
+            sample.uv = terrainDetailUv(sample.uv, material.terrainParameters.z)
             var shaded: TraceSurface
             let local  = .terrainHitPlane(ref shaded, material, paint, ref sample)
             let weight = weights[axis]
@@ -221,6 +222,7 @@ impl TraceScene
         }
 
         surface.roughness = Swag.sqrt(surface.roughness)
+        surface.baseColor *= terrainMacroGain(at.uv, material.terrainParameters.z)
         if isFlat
         {
             return mapped

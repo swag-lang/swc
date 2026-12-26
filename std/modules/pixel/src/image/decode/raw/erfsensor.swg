@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Epson ERF sensor mosaics.
 //! Supported: CFA SubIFDs with twelve-bit samples in sixteen-byte groups.
 //! Role: Unpacks the native sample values and preserves their spatial layout.
@@ -121,7 +122,7 @@ private func unpackEpsonPair(packed: u32)->u32
     return (packed >> 12) | ((packed & 0xFFF) << 16)
 }
 
-private func unpackEpsonStrip(target: [*] u16, source: [*] const u8, width, rowCount: u32) fail
+private func unpackEpsonStrip(target: [..] u16, source: [..] const u8, width, rowCount: u32) fail
 {
     using Math.Simd
     const FirstPairs = cast(U8x16, [2_u8, 1, 0, 128, 5, 4, 3, 128, 8, 7, 6, 128, 11, 10, 9, 128])
@@ -133,19 +134,19 @@ private func unpackEpsonStrip(target: [*] u16, source: [*] const u8, width, rowC
             fail EpsonSensorCancelledError{"Epson sensor decoding was cancelled"}
         }
 
-        let rowInput  = source + cast(u64, y) * groups * 16
-        let rowOutput = target + cast(u64, y) * width
+        let rowInput  = cast(u64, y) * groups * 16
+        let rowOutput = cast(u64, y) * width
         for group in groups
         {
             let input  = rowInput + cast(u64, group) * 16
             let output = rowOutput + cast(u64, group) * 10
-            let packed = cast #bit(U32x4, shuffle(load(input), FirstPairs))
+            let packed = cast #bit(U32x4, shuffle(Slice.loadAt!{U8x16}(source, input), FirstPairs))
             let pairs  = (packed >> 12) | ((packed & splat(0xFFF_u32)) << 16)
-            store(output, cast #bit(U16x8, pairs))
+            Slice.storeAt(target, output, cast #bit(U16x8, pairs))
 
             // The sixteenth byte is padding after the last two samples.
-            let tail = Math.bigEndianToNative(cast([*] const u32, input + 12)[0]) >> 8
-            cast([*] u32, output + 8)[0] = unpackEpsonPair(tail)
+            let tail = Math.bigEndianToNative(Slice.loadAt!{u32}(source, input + 12)) >> 8
+            Slice.storeAt(target, output + 8, unpackEpsonPair(tail))
         }
     }
 }
@@ -226,15 +227,13 @@ internal func decodeEpsonSensor(bytes: [..] const u8, options: DecodeOptions)->E
     if options.decodePixels
     {
         let area = cast(u64, width) * height
-        result.samples.reserve(area)
-        result.samples.count = area
-        var target = result.samples.storage()
+        var target = result.samples.emplaceSlice(area)
         for index in count
         {
             let first = try offsets.readInteger(index)
             let lines = Math.min(rows, height - index * rows)
-            try unpackEpsonStrip(target, reader.bytes.buffer + first, width, lines)
-            target += cast(u64, lines) * width
+            try unpackEpsonStrip(target, reader.bytes[first to], width, lines)
+            target = target[cast(u64, lines) * width to]
         }
     }
 

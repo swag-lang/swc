@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 impl Image
@@ -11,6 +12,7 @@ impl Image
     // Set `keepWorkingBuffer` to false for an image ready to display or export.
     public mtd orient(orientation: u32, keepWorkingBuffer = true)
         where ends .pixels
+        where lends me
     {
         switch orientation
         {

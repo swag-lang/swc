@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global export
 #global namespace Ogl
 

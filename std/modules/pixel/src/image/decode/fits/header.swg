@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: FITS header and data units.
 //! Role: Validates HDU extents and identifies the layouts of supported image arrays.
 
@@ -137,20 +138,16 @@ internal func nonnegativeInteger(value: string)->u64 fail
 
 internal func real(value: string)->f64 fail
 {
+    // FITS also writes the exponent with a 'D'.
     var expanded: Array!{u8}
-    var input = value
-    for index in value.count
+    expanded = value
+    let exponent = Math.min(Slice.findLinear(value, 'D'), Slice.findLinear(value, 'd'))
+    if exponent < value.count
     {
-        if value[index] == 'D' or value[index] == 'd'
-        {
-            expanded        = value
-            expanded[index] = 'E'
-            input           = cast(string, expanded.toSlice())
-            break
-        }
+        expanded[exponent] = 'E'
     }
 
-    let number = catch StrConv.toF64(input)
+    let number = catch StrConv.toF64(cast(string, expanded.toSlice()))
     {
         fail InvalidFormatError{"invalid FITS real header value"}
     }

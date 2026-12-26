@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Sigma Foveon X3F still-image container.
 //! Supported: JPEG preview sections, EXIF IFD1 thumbnails, and Sigma version 3 maker note previews.
 //! Role: Selects a stored image range from the directory at the end of the file.
@@ -42,7 +43,7 @@ private func selectX3fExifPreview(bytes: [..] const u8, preferredSide: u32)->Can
 
         let field = try reader.entryData(exif.makerNote, 1)
         let note  = try reader.checkedRange(field.offset, field.count)
-        if note.count < Signature.count + 2 or Memory.compare(note.buffer, Signature.buffer, Signature.count)
+        if note.count < Signature.count + 2 or not Slice.equals(note[until Signature.count], Signature)
         {
             return {}
         }

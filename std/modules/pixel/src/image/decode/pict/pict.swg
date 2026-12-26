@@ -300,7 +300,7 @@ internal impl IImageDecoder for Decoder
         for y in raster.height
         {
             let data = try cursor.takeRow(raster.prefixBytes)
-            try PackedPixel.decodePackBits(planar, rowBytes, data)
+            try PackedPixel.decodePackBits(Swag.makeSlice(planar, rowBytes), data)
             let target = image.pixels.storage() + cast(u64, raster.height - y - 1) * rowBytes
             if hasAlpha
             {

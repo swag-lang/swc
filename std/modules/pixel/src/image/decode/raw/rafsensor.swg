@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Fujifilm RAF sensor containers.
 //! Supported: Uncompressed 14-bit Bayer data of the XF10. X-Trans mosaics share the container fields.
 //! Role: Develops a half-resolution calibrated preview directly from the packed strip.
@@ -16,7 +17,7 @@ internal func hasRafSensorProfile(bytes: [..] const u8)->bool
 {
     const Model = "XF10\0"
     return bytes.count >= 108 and
-           (Memory.compare(bytes.buffer + 28, Model.buffer, Model.count) == 0 or hasRafXTransProfile(bytes))
+           (Slice.equals(bytes[28 until 28 + Model.count], Model) or hasRafXTransProfile(bytes))
 }
 
 private func readRafSensorSection(bytes: [..] const u8, header: u32)->ByteRange fail

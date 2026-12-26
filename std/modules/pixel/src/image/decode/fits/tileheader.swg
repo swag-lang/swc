@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: FITS tiled image compression metadata.
 //! Role: Identifies image rasters in binary tables and validates their tile geometry.
 
@@ -171,6 +172,7 @@ private func tableFormat(format: string)->TableFormat fail
 }
 
 internal func readTileHeader(buffer: [..] const u8, hdu: *Hdu, compression: TileCompression, rowSize, rows: u64) fail
+    where hdu.name keeps buffer
 {
     let layout     = ref hdu.layout
     var header     = TileHeader{}

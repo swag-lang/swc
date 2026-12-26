@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Describes the Unicode character map selected for a [[TrueType.Face]].
@@ -11,6 +12,7 @@ public struct CharMap
 
     public readonly
     {
+        #[Swag.View]
         late face:  *Face     // Borrowed pointer to the owning face.
         encoding:   u32       // Reserved four-byte encoding tag; currently zero.
         platformID: u16       // TrueType platform identifier.

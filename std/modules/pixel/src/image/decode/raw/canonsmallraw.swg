@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Raw
 
 using Swag, Core, Core.Errors
@@ -8,7 +9,7 @@ private struct CanonSmallChroma
 }
 
 #[Swag.Inline]
-private func readCanonSmallChroma(pair: [*] const u16)->CanonSmallChroma
+private func readCanonSmallChroma(pair: [..] const u16)->CanonSmallChroma
 {
     return {cast(s32, pair[2]) - 16384, cast(s32, pair[3]) - 16384}
 }
@@ -118,7 +119,7 @@ private func inspectCanonSmallPreview(reader: *Reader, root: *const Directory)->
     return {data: sensor.data, slices, gain, toSrgb: cameraXyzToSrgb(xyz, 1.0), orientation: sensor.orientation}
 }
 
-private func renderCanonSmallPreview(result: *Image, layout: *const CanonSmallLayout, source: [*] const u16, step: u32) fail
+private func renderCanonSmallPreview(result: *Image, layout: *const CanonSmallLayout, source: [..] const u16, step: u32) fail
 {
     using Math.Simd
 
@@ -131,17 +132,17 @@ private func renderCanonSmallPreview(result: *Image, layout: *const CanonSmallLa
         try Jpg.checkDecodeCancellation()
         let offsetY   = row * step
         let y         = offsetY + Math.min(step, height - offsetY) / 2
-        let sourceRow = source + cast(u64, y) * width * 2
-        let targetRow = result.pixels.storage() + cast(u64, rows - 1 - row) * cast(u64, result.rowStride)
+        let sourceRow = source[cast(u64, y) * width * 2 to]
+        let targetRow = result.pixels.toSlice()[cast(u64, rows - 1 - row) * cast(u64, result.rowStride) to]
         for col in cols
         {
             let offsetX = col * step
             let x       = offsetX + Math.min(step, width - offsetX) / 2
-            let pair    = sourceRow + (x & 0xFFFF_FFFE_u32) * 2
+            let pair    = sourceRow[(x & 0xFFFF_FFFE_u32) * 2 to]
             var chroma  = readCanonSmallChroma(pair)
             if x & 1 and x + 1 < width
             {
-                chroma = interpolateCanonSmallChroma(chroma, readCanonSmallChroma(pair + 4))
+                chroma = interpolateCanonSmallChroma(chroma, readCanonSmallChroma(pair[4 to]))
             }
 
             let rgb = canon40DSmallRgb(pair[x & 1], chroma, layout.gain)
@@ -150,7 +151,7 @@ private func renderCanonSmallPreview(result: *Image, layout: *const CanonSmallLa
                                                         Math.min(cast(f32, rgb[1]) * InverseWhite, 1.0),
                                                         Math.min(cast(f32, rgb[2]) * InverseWhite, 1.0)})
             let color = dngDisplayIndices(cast(F32x4, [linear.x, linear.y, linear.z, 0.0]))
-            writeDngDisplayPixel(targetRow + col * 3, color[0], color[1], color[2])
+            writeDngDisplayPixel(targetRow[col * 3 until col * 3 + 3].buffer, color[0], color[1], color[2])
         }
     }
 }
@@ -184,9 +185,9 @@ internal func developCanonSmallPreview(bytes: [..] const u8, options: DecodeOpti
     }
 
     var samples: Array!{u16}
-    samples.reserve(count * 2)
-    try decodeCanonSmallLossless(jpeg, ref layout.slices, samples.storage())
+    let decoded = samples.emplaceSlice(count * 2)
+    try decodeCanonSmallLossless(jpeg, ref layout.slices, decoded.buffer)
     result.image.allocPixels()
-    try renderCanonSmallPreview(ref result.image, ref layout, samples.storage(), step)
+    try renderCanonSmallPreview(ref result.image, ref layout, decoded, step)
     return #move result
 }

@@ -139,7 +139,16 @@ private impl VectorLowering
             at = .old(at).a
         }
 
-        return .old(at).shape == .Load and .old(at).c == NoValue
+        // Only a load keeps the sign.
+        let load = .old(at)
+        return (load.shape == .Load and load.c == NoValue) or (load.shape == .Twice and (at == index or not .old(index).isSigned))
+    }
+
+    // Returns whether the only extension of operation `index` keeps the sign.
+    mtd const isExtendedWithSign(index: u32)->bool
+    {
+        let extension = .onlyExtension(index)
+        return extension != NoValue and .old(extension).isSigned
     }
 
     mtd chooseBase()
@@ -154,7 +163,7 @@ private impl VectorLowering
                 continue
             }
 
-            if op.shape == .Load and op.c == NoValue
+            if (op.shape == .Load and op.c == NoValue) or (op.shape == .Twice and not .isExtendedWithSign(i))
             {
                 if .onlyExtension(i) == NoValue
                 {
@@ -185,7 +194,7 @@ private impl VectorLowering
         {
             let op       = .old(i)
             let size     = sizeLog2(op.type)
-            let isWide   = (op.shape == .Load or op.shape == .Store) and sizeLog2(op.from) > .base
+            let isWide   = (op.shape == .Load or op.shape == .Twice or op.shape == .Store) and sizeLog2(op.from) > .base
             let isMasked = (op.shape == .Load or op.shape == .Store) and op.c != NoValue and size > .base
             if isWide or isMasked or (op.shape == .Index and size != .base)
             {
@@ -218,7 +227,7 @@ private impl VectorLowering
             case .Widen:
                 hasSign = hasSign or op.isSigned
 
-            case .Pick, .Index, .Keep, .MulHigh:
+            case .Twice, .Pick, .Index, .Keep, .MulHigh:
                 return false
 
             default:
@@ -240,7 +249,7 @@ private impl VectorLowering
         for i in .first until .first + .count where .reads[i - .first] != 0
         {
             let op = .old(i)
-            if op.shape != .Load
+            if op.shape != .Load and op.shape != .Twice
             {
                 continue
             }
@@ -255,6 +264,7 @@ private impl VectorLowering
                 let wide    = .old(at)
                 let isFirst = plan.type == op.type
                 if (not isFirst and wide.isSigned != plan.isSigned) or
+                   (op.shape == .Twice and wide.isSigned) or
                    (.isInterleaved and sizeLog2(wide.type) > .base)
                 {
                     break
@@ -322,7 +332,7 @@ private impl VectorLowering
                     .packStore(ref op)
                 }
 
-            case .Load:
+            case .Load, .Twice:
                 op.type     = .plans[i - .first].type
                 op.isSigned = .plans[i - .first].isSigned
                 op.max      = .plans[i - .first].max
@@ -359,6 +369,7 @@ private impl VectorLowering
             }
 
             if op.shape != .Load and
+               op.shape != .Twice and
                op.shape != .Spread and
                op.shape != .Pick and
                op.shape != .Index and

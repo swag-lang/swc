@@ -21,7 +21,7 @@ struct MaterialRecord
     uvec4 terrainLayers;
     vec2  terrainParameters;
     float wetnessResponse;
-    float padding;
+    float terrainMacro;
     vec4  iris;                   // Inverse radius, axial center and limbus in radii, caustic weight.
 };
 

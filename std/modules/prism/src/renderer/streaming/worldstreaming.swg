@@ -552,6 +552,13 @@ impl WorldStreaming
     // Reports whether `id` is registered, including hidden cells and pending loads.
     mtd const contains(id: u64)->bool => .cells.contains(id)
 
+    // Reports whether a cell's instances are in the world, including during a crossfade.
+    mtd const isVisible(id: u64)->bool
+    {
+        let found = .cells.tryFind(id)
+        return found and found.value.visible
+    }
+
     // Reports whether `id` has drawable geometry and the texture data required by `readiness`.
     //
     // The default [[Prism.WorldCellReadiness.Strict]] requires resident data for every image.

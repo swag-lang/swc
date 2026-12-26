@@ -6,8 +6,10 @@ using Core, Core.Math
 // Lower mips retain the mean surface and foam coverage.
 struct WaterDetail
 {
-    texture: TextureHandle
-    entry:   Descriptor
+    texture:        TextureHandle
+    curvature:      TextureHandle
+    entry:          Descriptor
+    curvatureEntry: Descriptor
 }
 
 impl WaterDetail
@@ -24,8 +26,16 @@ impl WaterDetail
         let texels  = makeTexels()
         let texture = try device.createTexture({Size, Size, format: .Rgba8}, texels.toSlice())
         defer #fail device.destroyTexture(texture)
-        .entry   = try device.createTextureDescriptor(texture)
-        .texture = texture
+        let entry = try device.createTextureDescriptor(texture)
+        defer #fail device.destroyDescriptor(entry)
+
+        let differences = makeSlopeDifferences(texels.toSlice())
+        let curvature   = try device.createTexture({Size, Size, format: .Rgba8}, differences.toSlice())
+        defer #fail device.destroyTexture(curvature)
+        .curvatureEntry = try device.createTextureDescriptor(curvature)
+        .texture        = texture
+        .entry          = entry
+        .curvature      = curvature
     }
 
     mtd release(device: IDevice)
@@ -34,9 +44,38 @@ impl WaterDetail
         {
             device.destroyDescriptor(.entry)
             device.destroyTexture(.texture)
+            device.destroyDescriptor(.curvatureEntry)
+            device.destroyTexture(.curvature)
         }
 
         deref me = {}
+    }
+
+    // Store two forward differences of both normal channels with a bias of 128.
+    // Two texels of the 3.2 m tile match the smallest resolved caustic patch.
+    private func makeSlopeDifferences(texels: [..] const u8)->Array!{u8}
+    {
+        func difference(a, b: u8)->u8 => cast(u8, 128 + Math.clamp(cast(s32, b) - a, -127, 127))
+
+        var result: Array!{u8}
+        result.resize(texels.count)
+        for z in Size
+        {
+            let row   = z * Size
+            let north = ((z + 2) & (Size - 1)) * Size
+            for x in Size
+            {
+                let at = (row + x) * 4
+                let dx = (row + ((x + 2) & (Size - 1))) * 4
+                let dz = (north + x) * 4
+                result[at]     = difference(texels[at], texels[dx])
+                result[at + 1] = difference(texels[at + 1], texels[dx + 1])
+                result[at + 2] = difference(texels[at], texels[dz])
+                result[at + 3] = difference(texels[at + 1], texels[dz + 1])
+            }
+        }
+
+        return result
     }
 
     private func makeTexels()->Array!{u8}

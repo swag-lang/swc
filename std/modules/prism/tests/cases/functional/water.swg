@@ -245,6 +245,43 @@ func waterWetnessFrames(language: ShaderLanguage)->[4] Pixel.Image
     Swag.require(outsideTolerance < 64 and totalDelta < 3800)
 }
 
+// The water clock cannot create caustics on a sunlit surface without slopes.
+#test
+{
+    let device = expect openCpuTestDevice(language: .Swag)
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                 brdfTableSize: 16, brdfTableSamples: 16})
+    var scene = waterTestBeach()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let sunlight = Vector3{0.25, 0.94, 0.22}.normalized()
+    discard world.addLight({kind: .Directional, intensity: 3},
+                           Matrix4x4.createLookAt({}, -sunlight, {0, 1, 0}).inverted())
+
+    let target = expect gpu.createTarget({width: WaterWidth, height: WaterHeight})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{target: {0, -0.3, 2.1}, pitch: Angle.fromDegrees(52),
+                             distance: 5, sceneRadius: 16}
+    let bodies: [1] WaterSurface = [{halfSize: {8, 8}, waveHeight: 0, rippleStrength: 0, foam: 0}]
+    var views: [1] RenderView = [{view: renderer.createView(), camera: camera, target: target,
+                                  settings: cpuRenderSettings(), waterBodies: bodies}]
+    expect renderer.renderViews(ref world, views)
+    let first = expect gpu.readTarget(target)
+    views[0].waterTime = 1.65
+    expect renderer.renderViews(ref world, views)
+    let later = expect gpu.readTarget(target)
+    for y in WaterHeight
+    {
+        for x in WaterWidth
+        {
+            Swag.require(waterPixelDelta(first.pixelColor(x, y), later.pixelColor(x, y)) <= 1)
+        }
+    }
+}
+
 #test
 {
     var device: RecordingDevice

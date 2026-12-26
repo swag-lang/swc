@@ -151,6 +151,58 @@ func terrainPlanar(value: F32x3, axis: u32)->F32x2
     return axis == 0 ? value.zy : axis == 1 ? value.xz : value.xy
 }
 
+private func terrainMacroCorner(x, z, wrap, seed: u32)->f32
+{
+    var word = ((x & wrap) * 0x9E3779B9_u32) ^ ((z & wrap) * 0x85EBCA6B_u32) ^ seed
+    word = (word ^ (word >> 16)) * 0x7FEB352D_u32
+    return cast(f32, (word ^ (word >> 15)) & 65535) / 65535
+}
+
+private func terrainMacroBand(at: F32x2, wrap, seed: u32)->f32
+{
+    let floor = Swag.floor(at)
+    let x = cast #bit (u32, cast(s32, floor.x))
+    let z = cast #bit (u32, cast(s32, floor.y))
+    let f = at - floor
+    let t = f * f * (3 - 2 * f)
+    let a = terrainMacroCorner(x, z, wrap, seed)
+    let b = terrainMacroCorner(x + 1, z, wrap, seed)
+    let c = terrainMacroCorner(x, z + 1, wrap, seed)
+    let d = terrainMacroCorner(x + 1, z + 1, wrap, seed)
+    let first  = a + (b - a) * t.x
+    let second = c + (d - c) * t.x
+    return first + (second - first) * t.y
+}
+
+// Varies linear albedo across eight and thirty-two texture repeats. Both bands share a
+// 256-repeat phase so a cooked tile can wrap UVs without changing either band's value.
+func terrainMacroGain(uv: F32x2, strength: f32)->f32
+{
+    if strength <= 0
+    {
+        return 1
+    }
+
+    let phase = uv - Swag.floor(uv / 256) * 256
+    let broad = terrainMacroBand(phase / 32, 7, 87211)
+    let local = terrainMacroBand(phase / 8, 31, 17027)
+    return 1 + strength * (1.3 * broad + 0.7 * local - 1)
+}
+
+// Warps repeated surface maps with a smooth, phase-matched field.
+func terrainDetailUv(uv: F32x2, strength: f32)->F32x2
+{
+    if strength <= 0
+    {
+        return uv
+    }
+
+    let phase = (uv - Swag.floor(uv / 256) * 256) / 8
+    let u     = terrainMacroBand(phase, 31, 31039)
+    let v     = terrainMacroBand(phase, 31, 57457)
+    return uv + (cast(F32x2, [u, v]) - 0.5) * (3 * strength)
+}
+
 // Maps a projection's perturbation into the actual tangent plane of the surface.
 func terrainProjectedNormal(value, normal: F32x3, axis: u32)->F32x3
 {

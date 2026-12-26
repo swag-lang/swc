@@ -247,7 +247,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
             var integers = storedIntegers.storage()
             if tiles.compression == .Rice
             {
-                try decodeRice(integers, sampleCount, encoded, 32, tiles)
+                try decodeRice(Swag.makeSlice(integers, sampleCount * 4), encoded, 32, tiles)
             }
             else if tiles.compression == .HCompress
             {
@@ -273,7 +273,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
         }
         else if tiles.compression == .Rice and not quantized
         {
-            try decodeRice(decoded, sampleCount, encoded, layout.bitpix, tiles, nativeWords)
+            try decodeRice(Swag.makeSlice(decoded, sampleCount * bytesPerSample), encoded, layout.bitpix, tiles, nativeWords)
         }
         else if tiles.compression == .HCompress and not quantized
         {

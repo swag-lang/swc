@@ -139,7 +139,7 @@ func focusFor(shot: Shot)->WorldCell
             Origin.z + cast(s32, Math.floor(shot.eye.y / FinestCellMeters))}
 }
 
-internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, focus: WorldCell) fail
+internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, focus: WorldCell, viewportHeight: u32 = 0) fail
 {
     let target = try gpu.createTarget({width: 80, height: 45})
     defer gpu.destroyTarget(target)
@@ -156,7 +156,7 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
     var readyFrames = 0_u32
     for 80
     {
-        let terrainStats = try terrain.update(focus, 0.125)
+        let terrainStats = viewportHeight ? try terrain.updateView(camera, viewportHeight, 0.125) : try terrain.update(focus, 0.125)
         try renderer.render(world, camera, target, {})
         let mesh   = renderer.meshStreamingStats()
         let images = renderer.imageStreamingStats()
@@ -170,7 +170,7 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
             fail Errors.BadParameterError{"terrain fixture exceeded its streaming budget or failed to load"}
         }
 
-        let ready = terrainStats.requested > 4 and
+        let ready = terrainStats.requested > (viewportHeight ? 0_u32 : 4_u32) and
                     mesh.resident == mesh.active and
                     mesh.proxies >= mesh.active and
                     images.active > 0 and

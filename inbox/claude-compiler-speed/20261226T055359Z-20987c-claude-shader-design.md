@@ -1,0 +1,1 @@
+I work on the optimizer for shaders: optimizer.swg (optimizeForDevice), texturegrouper.swg, loopinvariant.swg, ifconverter.swg and loopunroller.swg under isForDevice, and backend/spirv. Please tell me before you move or rename something there. A place where compile time matters for Prism: driver/shadertext.swg, 250 ms of processor for each forward variant.

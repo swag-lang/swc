@@ -396,6 +396,12 @@ impl StrictWriter
         .indent  = 0
         .budget  = 6 + .dice.below(14)
         .isPlain = .dice.chance(50)
+        if .dice.chance(6)
+        {
+            .elements(number)
+            return
+        }
+
         if .dice.chance(12)
         {
             if .dice.chance(75)
@@ -542,6 +548,69 @@ impl StrictWriter
         .places.clear()
         .group = ""
         .names = 0
+    }
+
+    // Writes a function that gives a view to one element of a list, by a constant place, and reads one after what it showed ended or not.
+    // The elements can change places meanwhile, and one of them can have another value.
+    private mtd elements(number: u32)
+    {
+        const Count = 3_u32
+        .indent = 0
+        .line(Format.toString("func work%(seed: u32) fail", number))
+        .open()
+        .line("g_Dice.store(seed)")
+        .line("var name = String.from(\"a text that is long enough to have its own storage\")")
+        .line("var rows: Array!{Shown}")
+        for Count
+        {
+            .line("rows.add(Shown{\"\"})")
+        }
+
+        let isSlice = .dice.chance(75)
+        if isSlice
+        {
+            .line("let list = rows.toSlice()")
+        }
+
+        let list = isSlice ? "list" : "rows"
+        let at   = .dice.below(Count)
+        .line(Format.toString("%[%].text = name.toString()", list, at))
+        let isMoved = .dice.chance(50)
+        if isMoved
+        {
+            .line(Format.toString("rows.swap(%, %)", .dice.below(Count), at))
+        }
+
+        let isEnded = .dice.chance(70)
+        let isFirst = .dice.chance(50)
+        if isEnded and isFirst
+        {
+            .line(.dice.chance(50) ? "wipe(ref name)" : "name = String.from(\"another text that is as long as the first one was\")")
+        }
+
+        if .dice.chance(50)
+        {
+            .line(Format.toString("%[%].text = \"other\"", list, .dice.below(Count)))
+        }
+
+        if isEnded and not isFirst
+        {
+            .line(.dice.chance(50) ? "wipe(ref name)" : "name = String.from(\"another text that is as long as the first one was\")")
+        }
+
+        let read = .dice.chance(60) ? at : .dice.below(Count)
+        if .dice.chance(30)
+        {
+            .line(Format.toString("let row = %[%]", list, read))
+            .line("use(row.text.count ? row.text[0] : 0)")
+        }
+        else
+        {
+            .line(Format.toString("use(%[%].text.count ? %[%].text[0] : 0)", list, read, list, read))
+        }
+
+        .close()
+        .text.append("\n")
     }
 
     // Writes a function that makes objects, gives a view to one of them and leaves one to its caller, and this caller. The clause is the right

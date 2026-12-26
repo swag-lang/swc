@@ -178,13 +178,16 @@ impostors or use wind-responsive geometry. Tiles compete by frustum coverage and
 The default foreground budget is four tiles, including at most one requested geometry tile,
 with two nearby placement batches looked up ahead of the camera.
 
-Placement payloads are read asynchronously from the forest pack. Each prototype shares a padded
-KTX2 texture atlas across its views, with independently readable mip levels. Quad geometry
-streams only for the selected directions.
+Placement payloads are read asynchronously from the forest pack. Each prototype shares padded
+KTX2 albedo and normal atlases across its views, with independently readable mip levels. Depth
+meshes stream only for the selected directions. They use the source's wind response in both the
+camera and the shadow passes.
+
 The first drawable data of a pending replacement gets priority within the upload budget. A tile
 holds its place in the canopy quadtree until its replacement is drawable and its fade completes.
-Retiring tiles restore their canopy before they can merge into a coarser node. A large change
-in view direction requests a second impostor representation while the previous view is still active.
+Retiring tiles restore their canopy before they can merge into a coarser node. When the angle
+changes, the tile requests another set only if the placements select different capture views.
+The two sets overlap for a short ordered-dither fade after the replacement is ready.
 
 ```sh
 python3 bench/render-benchmark/jungle/horizon.py \
@@ -196,8 +199,8 @@ The report verifies coverage on every frame, foreground turnover, and release at
 It records placement payload bytes, geometry and texture reads, peak residency, transition
 frames, camera and shadow triangles, and Vulkan render timings for each leg. It also reports
 render and world-update times for the frames in which the camera moves. Wind and shadows
-are enabled by default. Impostor surfaces retain their baked lighting and pose. For a software
-replay, use `--allow-software --forward` and set a lower resolution and density as needed.
+are enabled by default. For a software replay, use `--allow-software --forward` and set a lower
+resolution and density as needed.
 
 ## Bake and check mesh impostors
 
@@ -208,6 +211,12 @@ color comes from a fixed sun and sky. Set `sunHour:` and `environmentIntensity:`
 the bake to a scene. Each capture is cropped to its silhouette with a border for texture
 filtering. Pass `atlas: true` to share a padded KTX2 texture across directions while keeping
 its mip levels and the quad geometry independently streamable.
+
+Pass `relight: true` to bake linear scene material data into sRGB albedo and tangent-space normal
+atlases, and reconstruct a low-poly mesh from the capture depth. A view uses two triangles when
+it is flat or up to 32 for relief. The regular masked material responds to scene lights and the
+geometry casts shadows with the source wind response. This option uses KTX2 atlas mips and
+requires a device with target texel readback.
 
 ```sh
 swc run -f tools/std/prism/impostor-bake.swgs -bc release \

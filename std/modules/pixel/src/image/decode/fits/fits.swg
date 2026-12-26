@@ -2,52 +2,53 @@
 //! Supported: One- and two-axis monochrome and conventional three-plane RGB, including Rice integer and lossless gzip tiles.
 //! Role: Selects image HDUs and decodes native Pixel samples with FITS metadata.
 
+#global #[Swag.StrictSafety]
 #global namespace Fits
 
 using Core, Core.Errors, Core.Math
 
 #[Swag.Inline]
-private func integerSample!{BitPix: s32}(data: [*] const u8)->s64
+private func integerSample!{BitPix: s32}(data: [..] const u8, offset: u64)->s64
 {
     #static switch BitPix
     {
-    case 8:  return data[0]
-    case 16: return cast #bit(s16, Math.bigEndianToNative(cast([*] const u16, data)[0]))
-    case 32: return cast #bit(s32, Math.bigEndianToNative(cast([*] const u32, data)[0]))
-    case 64: return cast #bit(s64, Math.bigEndianToNative(cast([*] const u64, data)[0]))
+    case 8:  return data[offset]
+    case 16: return cast #bit(s16, Math.readBigEndian!{u16}(data, offset))
+    case 32: return cast #bit(s32, Math.readBigEndian!{u32}(data, offset))
+    case 64: return cast #bit(s64, Math.readBigEndian!{u64}(data, offset))
     }
 }
 
 #[Swag.Safety(.NaN, false)]
-private func decodeFloats!{BitPix: s32}(result: *Image, source: [*] const u8, layout: *const Layout)
+private func decodeFloats!{BitPix: s32}(result: *Image, source: [..] const u8, layout: *const Layout)
 {
     const BytesPerSample = (BitPix < 0 ? -BitPix : BitPix) / 8
     let planes   = cast(u64, layout.planes)
-    let target   = cast([*] f32, result.pixels.storage())
+    let target   = result.pixels.toSlice()
     let hasBlank = layout.hasBlank
 
     for plane in planes
     {
-        let input = source + plane * layout.samples * BytesPerSample
+        let input = source[plane * layout.samples * BytesPerSample until (plane + 1) * layout.samples * BytesPerSample]
         for pixel in layout.samples
         {
-            let at = input + pixel * BytesPerSample
+            let at = pixel * BytesPerSample
             var value: f64
             #static if BitPix > 0
             {
-                let sample = integerSample!{BitPix}(at)
+                let sample = integerSample!{BitPix}(input, at)
                 value = hasBlank and sample == layout.blank ? Swag.F64.NaN : cast(f64, sample)
             }
             else if BitPix == -32
             {
-                value = cast(f64, cast #bit(f32, Math.bigEndianToNative(cast([*] const u32, at)[0])))
+                value = cast(f64, cast #bit(f32, Math.readBigEndian!{u32}(input, at)))
             }
             else
             {
-                value = cast #bit(f64, Math.bigEndianToNative(cast([*] const u64, at)[0]))
+                value = cast #bit(f64, Math.readBigEndian!{u64}(input, at))
             }
 
-            target[pixel * planes + plane] = cast(f32, value * layout.scale + layout.zero)
+            Slice.storeAt(target, (pixel * planes + plane) * 4, cast(f32, value * layout.scale + layout.zero))
         }
     }
 }
@@ -58,17 +59,15 @@ private func hasNativeFloats(layout: *const Layout)->bool
 }
 
 #[Swag.Safety(.NaN, false)]
-internal func decodeDoubleSamples!{Stride: u64}(target: [*] u8, source: [*] const u8, count: u64, scale, zero: f64)
+internal func decodeDoubleSamples!{Stride: u64}(target: [..] u8, source: [..] const u8, count: u64, scale, zero: f64)
 {
-    let input  = cast([*] const u64, source)
-    let output = cast([*] f32, target)
     if scale == 1 and zero == 0
     {
         // Preserve the sign of a stored zero when there is no physical rescaling.
         for index in count
         {
-            let value = cast #bit(f64, Math.bigEndianToNative(input[index]))
-            output[index * Stride] = cast(f32, value)
+            let value = cast #bit(f64, Math.readBigEndian!{u64}(source, index * 8))
+            Slice.storeAt(target, index * Stride * 4, cast(f32, value))
         }
 
         return
@@ -76,8 +75,8 @@ internal func decodeDoubleSamples!{Stride: u64}(target: [*] u8, source: [*] cons
 
     for index in count
     {
-        let value = cast #bit(f64, Math.bigEndianToNative(input[index]))
-        output[index * Stride] = cast(f32, value * scale + zero)
+        let value = cast #bit(f64, Math.readBigEndian!{u64}(source, index * 8))
+        Slice.storeAt(target, index * Stride * 4, cast(f32, value * scale + zero))
     }
 }
 
@@ -113,29 +112,29 @@ private func decodeImage(buffer: [..] const u8, layout: *const Layout, options: 
            quantizedFloats or
            nativePlioFloats(layout)
         {
-            let pixels = result.pixels.storage()
+            let pixels = result.pixels.toSlice()[until result.byteCount]
             try decodeTiles(pixels, table, layout, nativeWords, doubleTiles)
             if nativeFloats and not BIG_ENDIAN
             {
-                Dpx.swapSampleBytes!{32}(Swag.makeSlice(pixels, layout.samples * 4), Swag.makeSlice(pixels, layout.samples * 4), layout.samples)
+                Dpx.swapSampleBytes!{32}(pixels, pixels, layout.samples)
             }
         }
         else
         {
             let rawBytes = layout.samples * cast(u64, layout.planes) * cast(u64, Math.abs(layout.bitpix) / 8)
             var raster: Array!{u8}
-            raster.reserve(rawBytes)
-            try decodeTiles(raster.storage(), table, layout)
+            raster.resizeUninitialized(rawBytes)
+            try decodeTiles(raster.toSlice(), table, layout)
             if layout.tile.quantized.mode == .None
             {
-                decodeRaster(ref result, raster.storage(), layout)
+                decodeRaster(ref result, raster.toSlice(), layout)
             }
             else
             {
                 var physical = deref layout
                 physical.scale = 1
                 physical.zero  = 0
-                decodeRaster(ref result, raster.storage(), ref physical)
+                decodeRaster(ref result, raster.toSlice(), ref physical)
             }
         }
     }
@@ -148,7 +147,7 @@ private func decodeImage(buffer: [..] const u8, layout: *const Layout, options: 
         }
 
         result.allocPixels()
-        decodeRaster(ref result, buffer.buffer + layout.offset, layout)
+        decodeRaster(ref result, buffer[layout.offset to], layout)
     }
 
     if options.useDisplayRange and format == .GrayF32
@@ -159,17 +158,17 @@ private func decodeImage(buffer: [..] const u8, layout: *const Layout, options: 
     return result
 }
 
-private func decodeNativeFloats(output: [*] u8, input: [*] const u8, count, planes: u64)
+private func decodeNativeFloats(output: [..] u8, input: [..] const u8, count, planes: u64)
 {
     if planes == 1
     {
         if BIG_ENDIAN
         {
-            Memory.copy(output, input, count * 4)
+            Slice.copy(output[until count * 4], input[until count * 4])
         }
         else
         {
-            Dpx.swapSampleBytes!{32}(Swag.makeSlice(input, count * 4), Swag.makeSlice(output, count * 4), count)
+            Dpx.swapSampleBytes!{32}(input[until count * 4], output[until count * 4], count)
         }
 
         return
@@ -177,75 +176,112 @@ private func decodeNativeFloats(output: [*] u8, input: [*] const u8, count, plan
 
     using Math.Simd
     const Order = cast(U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
-    let green = input + count * 4
-    let blue  = green + count * 4
+    let red   = input[until count * 4]
+    let green = input[count * 4 until count * 8]
+    let blue  = input[count * 8 until count * 12]
     var pixel: u64
     while count - pixel >= 4
     {
-        let redWords   = load(input + pixel * 4)
-        let greenWords = load(green + pixel * 4)
-        let blueWords  = load(blue + pixel * 4)
-        PackedPixel.storeTriplets!{4}(Swag.makeSlice(output + pixel * 12, 48),
+        let redWords   = Slice.loadAt!{U8x16}(red, pixel * 4)
+        let greenWords = Slice.loadAt!{U8x16}(green, pixel * 4)
+        let blueWords  = Slice.loadAt!{U8x16}(blue, pixel * 4)
+        PackedPixel.storeTriplets!{4}(output[pixel * 12 until pixel * 12 + 48],
                                       BIG_ENDIAN ? redWords : shuffle(redWords, Order),
                                       BIG_ENDIAN ? greenWords : shuffle(greenWords, Order),
                                       BIG_ENDIAN ? blueWords : shuffle(blueWords, Order))
         pixel += 4
     }
 
-    let target     = cast([*] u32, output)
-    let redWords   = cast([*] const u32, input)
-    let greenWords = cast([*] const u32, green)
-    let blueWords  = cast([*] const u32, blue)
     for tail in pixel until count
     {
-        target[tail * 3]     = Math.bigEndianToNative(redWords[tail])
-        target[tail * 3 + 1] = Math.bigEndianToNative(greenWords[tail])
-        target[tail * 3 + 2] = Math.bigEndianToNative(blueWords[tail])
+        let target = output[tail * 12 until tail * 12 + 12]
+        Slice.storeAt(target, 0, Math.readBigEndian!{u32}(red, tail * 4))
+        Slice.storeAt(target, 4, Math.readBigEndian!{u32}(green, tail * 4))
+        Slice.storeAt(target, 8, Math.readBigEndian!{u32}(blue, tail * 4))
     }
 }
 
-private func decodeRaster(result: *Image, source: [*] const u8, layout: *const Layout)
+// Restores the unsigned 16-bit samples, which the file stores with a sign and the high byte first.
+private func decodeWords(output: [..] u8, input: [..] const u8, count, planes: u64)
 {
-    // FITS axis 2 already grows from the bottom, matching Pixel's row storage.
-    let target = result.pixels.storage()
-    let count  = layout.samples
-    switch result.pixelFormat
+    using Math.Simd
+    const Order = cast(U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])
+    const Bias  = cast(U8x16, [0_u8, 128, 0, 128, 0, 128, 0, 128, 0, 128, 0, 128, 0, 128, 0, 128])
+    var pixel: u64
+    if planes == 1
     {
-    case .Gray8:
-        Memory.copy(target, source, count)
-
-    case .RGB8:
-        let green = source + count
-        let blue  = green + count
-        var pixel = 0_u64
-        while count - pixel >= 16
+        while not BIG_ENDIAN and count - pixel >= 16
         {
-            PackedPixel.storeTriplets16(Swag.makeSlice(target + pixel * 3, 48),
-                                        Simd.load(source + pixel),
-                                        Simd.load(green + pixel),
-                                        Simd.load(blue + pixel))
+            let source = input[pixel * 2 until pixel * 2 + 32]
+            let target = output[pixel * 2 until pixel * 2 + 32]
+            Slice.storeAt(target, 0, shuffle(Slice.loadAt!{U8x16}(source, 0), Order) ^ Bias)
+            Slice.storeAt(target, 16, shuffle(Slice.loadAt!{U8x16}(source, 16), Order) ^ Bias)
             pixel += 16
         }
 
         for tail in pixel until count
         {
-            target[tail * 3]     = source[tail]
-            target[tail * 3 + 1] = green[tail]
-            target[tail * 3 + 2] = blue[tail]
+            Slice.storeAt(output, tail * 2, Math.readBigEndian!{u16}(input, tail * 2) ^ 0x8000_u16)
+        }
+
+        return
+    }
+
+    let red   = input[until count * 2]
+    let green = input[count * 2 until count * 4]
+    let blue  = input[count * 4 until count * 6]
+    while not BIG_ENDIAN and count - pixel >= 8
+    {
+        PackedPixel.storeTriplets!{2}(output[pixel * 6 until pixel * 6 + 48],
+                                      shuffle(Slice.loadAt!{U8x16}(red, pixel * 2), Order) ^ Bias,
+                                      shuffle(Slice.loadAt!{U8x16}(green, pixel * 2), Order) ^ Bias,
+                                      shuffle(Slice.loadAt!{U8x16}(blue, pixel * 2), Order) ^ Bias)
+        pixel += 8
+    }
+
+    for tail in pixel until count
+    {
+        let target = output[tail * 6 until tail * 6 + 6]
+        Slice.storeAt(target, 0, Math.readBigEndian!{u16}(red, tail * 2) ^ 0x8000_u16)
+        Slice.storeAt(target, 2, Math.readBigEndian!{u16}(green, tail * 2) ^ 0x8000_u16)
+        Slice.storeAt(target, 4, Math.readBigEndian!{u16}(blue, tail * 2) ^ 0x8000_u16)
+    }
+}
+
+private func decodeRaster(result: *Image, source: [..] const u8, layout: *const Layout)
+{
+    // FITS axis 2 already grows from the bottom, matching Pixel's row storage.
+    let target = result.pixels.toSlice()
+    let count  = layout.samples
+    switch result.pixelFormat
+    {
+    case .Gray8:
+        Slice.copy(target[until count], source[until count])
+
+    case .RGB8:
+        let red   = source[until count]
+        let green = source[count until count * 2]
+        let blue  = source[count * 2 until count * 3]
+        var pixel = 0_u64
+        while count - pixel >= 16
+        {
+            PackedPixel.storeTriplets16(target[pixel * 3 until pixel * 3 + 48],
+                                        Slice.loadAt!{Simd.U8x16}(red, pixel),
+                                        Slice.loadAt!{Simd.U8x16}(green, pixel),
+                                        Slice.loadAt!{Simd.U8x16}(blue, pixel))
+            pixel += 16
+        }
+
+        for tail in pixel until count
+        {
+            let output = target[tail * 3 until tail * 3 + 3]
+            output[0] = red[tail]
+            output[1] = green[tail]
+            output[2] = blue[tail]
         }
 
     case .Gray16, .RGB16:
-        let words  = cast([*] const u16, source)
-        let output = cast([*] u16, target)
-        let planes = cast(u64, layout.planes)
-        for plane in planes
-        {
-            let input = words + plane * count
-            for pixel in count
-            {
-                output[pixel * planes + plane] = Math.bigEndianToNative(input[pixel]) ^ 0x8000_u16
-            }
-        }
+        decodeWords(target, source, count, cast(u64, layout.planes))
 
     default:
         switch layout.bitpix
@@ -281,7 +317,7 @@ private func decodeRaster(result: *Image, source: [*] const u8, layout: *const L
             {
                 for plane in 3
                 {
-                    decodeDoubleSamples!{3}(target + plane * 4, source + plane * count * 8, count, layout.scale, layout.zero)
+                    decodeDoubleSamples!{3}(target[plane * 4 to], source[plane * count * 8 to], count, layout.scale, layout.zero)
                 }
             }
         }

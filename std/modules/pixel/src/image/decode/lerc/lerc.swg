@@ -3,6 +3,7 @@
 //! Not supported: The first generation of LERC ("CntZImage") and blobs that reuse the mask of a previous one.
 //! Role: This file reads the header, the mask and the tiles of a blob.
 //
+#global #[Swag.StrictSafety]
 #global namespace Lerc
 
 using Core, Core.Errors
@@ -206,7 +207,7 @@ private func readMask(reader: *Reader, header: Header, valid: *Array!{u8}) fail
     }
 
     valid.resize(pixels)
-    let output = valid.storage()
+    let output = valid.toSlice()
     var total  = 0_u64
     for i in pixels
     {
@@ -242,22 +243,40 @@ private func toSample!{T}(value, minimum, maximum: f64)->T
 // Decoding state of one blob with values of type `T`.
 private struct Blob!{T}
 {
-    header:  Header
-    reader:  Reader
-    samples: [*] T
-    valid:   maybe [*] const u8
-    highs:   [..] const T     // Largest value of each depth, for versions that store them.
-    low:     f64
-    high:    f64
-    values:  [MaxPackedValues] u32     // Packed values of the current tile.
+    header: Header
+    reader: Reader
+
+    #[Swag.View]
+    samples: [..] u8     // Bytes of the values, interleaved.
+
+    #[Swag.View]
+    valid: [..] const u8     // One byte per pixel, zero when it is missing. Empty when all are present.
+
+    highs:  Array!{T}     // Largest value of each depth, for versions that store them.
+    low:    f64
+    high:   f64
+    values: [MaxPackedValues] u32     // Packed values of the current tile.
 }
 
 private impl Blob
 {
     #[Swag.Inline]
-    mtd const isValid(pixel: u64)->bool => not .valid or (unwrap .valid)[pixel] != 0
+    mtd const isValid(pixel: u64)->bool => not .valid.count or .valid[pixel] != 0
 
-    mtd decode(ranges: *Array!{T}) fail
+    #[Swag.Inline]
+    mtd const sampleAt(index: u64)->T
+    {
+        return Slice.loadAt!{T}(.samples, index * #sizeof(T))
+    }
+
+    #[Swag.Inline]
+    mtd const setSampleAt(index: u64, value: T)
+    {
+        Slice.storeAt(.samples, index * #sizeof(T), value)
+    }
+
+    mtd decode() fail
+        where ends .highs
     {
         let header = ref .header
         let depth  = header.depth
@@ -266,8 +285,8 @@ private impl Blob
             return
         }
 
-        ranges.reserve(depth * 2)
-        let lows = ranges.storage()
+        var lows: Array!{T}
+        lows.resize(depth)
         for i in depth
         {
             lows[i] = toSample!{T}(header.minimum, .low, .high)
@@ -275,24 +294,25 @@ private impl Blob
 
         if header.minimum == header.maximum
         {
-            .fill(lows)
+            .fill(lows.toSlice())
             return
         }
 
         if header.version >= 4
         {
-            let highs = lows + depth
-            Slice.copy(Slice.asMutableBytes(Swag.makeSlice(lows, depth)), try .reader.take(depth * #sizeof(T)))
-            Slice.copy(Slice.asMutableBytes(Swag.makeSlice(highs, depth)), try .reader.take(depth * #sizeof(T)))
-            if Slice.equals(Swag.makeSlice(lows, depth), Swag.makeSlice(highs, depth))
+            var highs: Array!{T}
+            highs.resize(depth)
+            Slice.copy(Slice.asMutableBytes(lows.toSlice()), try .reader.take(depth * #sizeof(T)))
+            Slice.copy(Slice.asMutableBytes(highs.toSlice()), try .reader.take(depth * #sizeof(T)))
+            if Slice.equals(lows.toSlice(), highs.toSlice())
             {
-                .fill(lows)
+                .fill(lows.toSlice())
                 return
             }
 
             if depth > 1
             {
-                .highs = Swag.makeSlice(highs, depth)
+                .highs = #move highs
             }
         }
 
@@ -321,23 +341,22 @@ private impl Blob
         }
     }
 
-    mtd const fill(values: [*] const T)
+    mtd const fill(values: [..] const T)
     {
-        let depth = .header.depth
+        let bytes = Slice.asBytes(values)
         for pixel in .header.width * .header.height where .isValid(pixel)
         {
-            Memory.copy(.samples + pixel * depth, values, depth * #sizeof(T))
+            Slice.copy(.samples[pixel * bytes.count until (pixel + 1) * bytes.count], bytes)
         }
     }
 
     mtd readRaw() fail
     {
-        let depth  = .header.depth
-        let bytes  = depth * #sizeof(T)
+        let bytes  = .header.depth * #sizeof(T)
         var source = try .reader.take(.header.validCount * bytes)
         for pixel in .header.width * .header.height where .isValid(pixel)
         {
-            Memory.copy(.samples + pixel * depth, source.buffer, bytes)
+            Slice.copy(.samples[pixel * bytes until (pixel + 1) * bytes], source[until bytes])
             source = source[bytes to]
         }
     }
@@ -347,14 +366,19 @@ private impl Blob
         #static if #typeof(T) == f32 or #typeof(T) == f64
         {
             let header = ref .header
+            let pixels = header.width * header.height
+            var values: Array!{T}
+            values.resize(header.depth * pixels)
             if header.depth == 1
             {
-                try readFloats(ref .reader, Swag.makeSlice(.samples, header.width * header.height), header.width, header.height)
+                try readFloats(ref .reader, values.toSlice(), header.width, header.height)
             }
             else
             {
-                try readFloats(ref .reader, Swag.makeSlice(.samples, header.depth * header.width * header.height), header.depth, header.width * header.height)
+                try readFloats(ref .reader, values.toSlice(), header.depth, pixels)
             }
+
+            Slice.copy(.samples[until values.count * #sizeof(T)], Slice.asBytes(values.toSlice()))
         }
     }
 
@@ -366,25 +390,28 @@ private impl Blob
             let header  = ref .header
             let depth   = header.depth
             let width   = header.width
-            let samples = cast([*] u8, .samples)
+            let samples = .samples
             let offset  = #typeof(T) == s8 ? 128_u8 : 0_u8
             let count   = header.validCount * depth
             var codes: Codebook
             try codes.read(ref .reader, header.version)
             var decoded: Array!{u8}
-            decoded.reserve(count)
-            var symbols: [*] const u8 = decoded.storage()
-            try codes.decode(ref .reader, Swag.makeSlice(decoded.storage(), count))
+            decoded.resize(count)
+            try codes.decode(ref .reader, decoded.toSlice())
+            let symbols = decoded.toSlice()
+            var next    = 0_u64
             if not differences
             {
                 for pixel in width * header.height where .isValid(pixel)
                 {
+                    let values = symbols[next until next + depth]
+                    let target = samples[pixel * depth until (pixel + 1) * depth]
                     for i in depth
                     {
-                        samples[pixel * depth + i] = symbols[i] - #wrap offset
+                        target[i] = values[i] - #wrap offset
                     }
 
-                    symbols += depth
+                    next += depth
                 }
 
                 return
@@ -405,9 +432,9 @@ private impl Blob
 
                         let above     = y and not (x and .isValid(pixel - 1)) and .isValid(pixel - width)
                         let predictor = above ? samples[(pixel - width) * depth + plane] : previous
-                        previous = (symbols[0] - #wrap offset) + #wrap predictor
+                        previous = (symbols[next] - #wrap offset) + #wrap predictor
                         samples[pixel * depth + plane] = previous
-                        symbols  += 1
+                        next     += 1
                     }
                 }
             }
@@ -470,42 +497,41 @@ private impl Blob
     }
 
     // Writes a tile without missing pixels.
-    mtd const writeFullTile(origin, width, height: u64, values: [*] const u32, base, maximum: f64, difference: bool)
+    mtd const writeFullTile(origin, width, height: u64, values: [..] const u32, base, maximum: f64, difference: bool)
     {
         let depth  = .header.depth
         let stride = .header.width * depth
         let step   = .header.step
         let low    = .low
         let high   = .high
-        var source = values
         for y in height
         {
-            let row = .samples + origin + y * stride
+            let source = values[y * width until (y + 1) * width]
+            let first  = origin + y * stride
             if difference
             {
                 for x in width
                 {
-                    let target = row + x * depth
-                    let value  = base + cast(f64, source[x]) * step + cast(f64, deref (target - 1))
-                    target[0] = toSample!{T}(Math.min(value, maximum), low, high)
+                    let target = first + x * depth
+                    let value  = base + cast(f64, source[x]) * step + cast(f64, .sampleAt(target - 1))
+                    .setSampleAt(target, toSample!{T}(Math.min(value, maximum), low, high))
                 }
             }
             else if depth == 1
             {
+                let row = .samples[first * #sizeof(T) until (first + width) * #sizeof(T)]
                 for x in width
                 {
-                    row[x] = toSample!{T}(Math.min(base + cast(f64, source[x]) * step, maximum), low, high)
+                    Slice.storeAt(row, x * #sizeof(T), toSample!{T}(Math.min(base + cast(f64, source[x]) * step, maximum), low, high))
                 }
             }
             else
             {
                 for x in width
                 {
-                    row[x * depth] = toSample!{T}(Math.min(base + cast(f64, source[x]) * step, maximum), low, high)
+                    .setSampleAt(first + x * depth, toSample!{T}(Math.min(base + cast(f64, source[x]) * step, maximum), low, high))
                 }
             }
-
-            source += width
         }
     }
 
@@ -542,7 +568,7 @@ private impl Blob
                 let row = origin + y * .header.width
                 for pixel in row until row + width where .isValid(pixel)
                 {
-                    .samples[pixel * depth + plane] = try .reader.read!{T}()
+                    .setSampleAt(pixel * depth + plane, try .reader.read!{T}())
                 }
             }
 
@@ -561,9 +587,9 @@ private impl Blob
 
         let maximum = .highs.count ? cast(f64, .highs[plane]) : .header.maximum
         let step    = .header.step
-        if coding == Packed and not .valid and count == width * height
+        if coding == Packed and not .valid.count and count == width * height
         {
-            .writeFullTile(origin * depth + plane, width, height, ref .values, base, maximum, difference)
+            .writeFullTile(origin * depth + plane, width, height, .values[until width * height], base, maximum, difference)
             return
         }
 
@@ -573,7 +599,7 @@ private impl Blob
             let row = origin + y * .header.width
             for pixel in row until row + width where .isValid(pixel)
             {
-                let target = .samples + pixel * depth + plane
+                let target = pixel * depth + plane
                 var value  = base
                 if coding == Packed
                 {
@@ -588,12 +614,12 @@ private impl Blob
 
                 if difference
                 {
-                    value += cast(f64, deref (target - 1))
+                    value += cast(f64, .sampleAt(target - 1))
                 }
 
                 // Rounding can take the last quantized value past the real maximum.
                 let limited = coding == Packed or (difference and coding == Constant)
-                target[0] = toSample!{T}(limited ? Math.min(value, maximum) : value, .low, .high)
+                .setSampleAt(target, toSample!{T}(limited ? Math.min(value, maximum) : value, .low, .high))
             }
         }
     }
@@ -601,14 +627,8 @@ private impl Blob
 
 private func decodeBlob!{T}(header: Header, reader: Reader, result: *Raster, low, high: f64) fail
 {
-    var blob = Blob!{T}{header, reader, cast([*] T, result.samples.storage()), null, [], low, high}
-    if result.valid.count
-    {
-        blob.valid = result.valid.storage()
-    }
-
-    var ranges: Array!{T}
-    try blob.decode(ref ranges)
+    var blob = Blob!{T}{header: header, reader: reader, samples: result.samples.toSlice(), valid: result.valid.toSlice(), low: low, high: high}
+    try blob.decode()
 }
 
 // Decodes one blob that must have the given size and value type, and between one and `maxDepth`

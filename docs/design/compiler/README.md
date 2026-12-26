@@ -488,6 +488,10 @@ it, so discuss the contract before the code.
   block whose places in memory follow the counter is left to `vectorizer.swg`. Then two floats at once, or two and two that
   read the same values, such as the near and the far side of two boxes. In a loop of one block whose turns give floats to each
   other, such as the filters of two sounds, the variables of two or four lanes become one vector for the whole loop.
+  Lanes that start as neighbor integers of 8, 16 or 32 bits are read with one load, widened and converted together.
+- `lanestorer.swg` does the same at the other end: the lanes of a vector that go to neighbor places, as floats or as
+  integers, are converted together and stored once. The distance between two places is known from what they add and
+  multiply, however it is written, and the stores that come first move to the last one when nothing in between touches them.
 - `loopstores.swg` tells which loads a loop cannot change, from the variables that its stores are in. Such a load leaves the
   loop, and the test at its end does not need to read it again.
 - `rootpairer.swg`, in the backend, computes two square roots or two divisions of `f64` at once when they do not depend on

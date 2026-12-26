@@ -3,7 +3,8 @@
     "build": 1201,
     "step": [
         "c29c8e7ec1aab17145e564fe049050d61087cd15",
-        "238aba7f5793bccf1fc7f9743379a482bad4f51c"
+        "238aba7f5793bccf1fc7f9743379a482bad4f51c",
+        "ce14c96a12275a3e919a1f1a2ff5877fe8c87530"
     ],
     "assets": {
         "windows": {

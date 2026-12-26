@@ -3279,9 +3279,15 @@ private impl Emitter
         let scratch = .abi.floatScratch
         let opcode  = cast(u8, MulAddCode) + (inst.flags & .Invert ? 5_u8 : 1) + (inst.flags & .Swapped ? 2_u8 : 0)
         let dst     = .regOf(inst.dst)
-        let factor  = (inst.flags & .MemB) ? memOperand(.addressOf(inst.c)) : .source(inst.c, scratch + 1)
+        var factor  = (inst.flags & .MemB) ? memOperand(.addressOf(inst.c)) : .source(inst.c, scratch + 1)
         var a       = .source(inst.a, scratch + 1)
         let b       = .source(inst.b, scratch)
+        if a.reg == NoReg and factor.reg != NoReg
+        {
+            // The instruction can read the second factor in memory.
+            swap(ref a, ref factor)
+        }
+
         if dst != NoReg and a.reg == dst and b.reg != NoReg
         {
             // dst = dst * factor + b

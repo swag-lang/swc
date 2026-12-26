@@ -120,6 +120,7 @@ def main():
     parser.add_argument('--driver', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--pack', type=Path, help='Reuse this cooked fixture instead of regenerating it')
+    parser.add_argument('--still', action='store_true', help='Render the backlit portrait in both shader languages')
     parser.add_argument('--prepare-only', action='store_true', help='Generate the GLB and cook its cells')
     parser.add_argument('--width', type=int, default=1280)
     parser.add_argument('--height', type=int, default=720)
@@ -131,10 +132,13 @@ def main():
     parser.add_argument('--allow-software', action='store_true')
     parser.add_argument('--validation', action='store_true')
     parser.add_argument('--no-shadows', action='store_true')
+    parser.add_argument('--wind', action='store_true', help='Animate nearby vegetation during the motion replay')
     parser.add_argument('--capture-every', type=int, default=0, help='Save every Nth frame in a separate GLSL replay')
     args = parser.parse_args()
     if min(args.width, args.height, args.warm_frames, args.repeats) < 1 or min(args.leg_frames, args.turn_frames) < 2 or args.capture_every < 0:
         parser.error('give positive dimensions, at least two frames per path segment and at least one repeat')
+    if args.still and (args.prepare_only or args.capture_every):
+        parser.error('--still needs a render without a camera replay')
     if args.prepare_only and args.pack:
         parser.error('--prepare-only needs a new fixture')
     output = args.output.resolve()
@@ -162,15 +166,23 @@ def main():
     common = ['-width', args.width, '-height', args.height, '-mesh-error', args.mesh_error, '-leg-frames', args.leg_frames,
               '-turn-frames', args.turn_frames, '-warm-frames', args.warm_frames,
               '-allow-software', bool_text(args.allow_software), '-validation', bool_text(args.validation),
-              '-shadows', bool_text(not args.no_shadows)]
+              '-shadows', bool_text(not args.no_shadows), '-wind', bool_text(args.wind)]
     def cache_options(language):
         cache = output / 'cache' / language.lower()
         return ('-shader-cache', cache / 'shaders', '-mesh-cache', cache / 'geometry')
 
+    if args.still:
+        for language in ('Glsl', 'Swag'):
+            name = f'{language.lower()}-still'
+            print(f'Rendering the {language} portrait', flush=True)
+            execute(driver, (pack, output / name, '-still', 'true', '-language', language, *common,
+                             *cache_options(language)), output / f'{name}.log')
+        return
+
     frame_count = args.leg_frames * 2 + args.turn_frames
     results = {'fixture': info, 'pack_sha256': digest(pack), 'width': args.width, 'height': args.height,
                'leg_frames': args.leg_frames, 'turn_frames': args.turn_frames, 'warm_frames': args.warm_frames,
-               'shadows': not args.no_shadows, 'mesh_error_pixels': args.mesh_error, 'validation': args.validation, 'runs': []}
+               'shadows': not args.no_shadows, 'wind': args.wind, 'mesh_error_pixels': args.mesh_error, 'validation': args.validation, 'runs': []}
     report = output / 'report.json'
     for repeat in range(args.repeats):
         order = ('Glsl', 'Swag') if repeat % 2 == 0 else ('Swag', 'Glsl')

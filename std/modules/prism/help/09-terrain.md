@@ -36,6 +36,42 @@ Use the region index limit to bound metadata. Each tile has a skirt calculated f
 edge heights that can meet it across the cascades. Prism keeps the authored tile geometry intact
 when streaming it into the camera and shadow passes.
 
+## Paint a layered terrain material
+
+Give an opaque material a [[Prism.TerrainMaterial]] palette of up to four materials from the
+same scene. Paint their weights with [[Prism.TerrainSample.weights]] in your sampler, in RGBA
+palette order. The sampler can mix authored maps with rules for slope, elevation or drainage.
+Unpainted samples use the first layer. Use a single world-space sampler across region edges.
+
+```swag
+using Prism
+
+var scene: Scene
+scene.materials.add(Material{baseColor: {0.19, 0.22, 0.08, 1}, metallic: 0, roughness: 0.92})
+scene.materials.add(Material{baseColor: {0.32, 0.26, 0.23, 1}, metallic: 0, roughness: 0.75})
+scene.materials.add(Material{metallic: 0, terrain: {layers: [0, 1, NoMaterial, NoMaterial]}})
+
+func paintSlope(x, z: f64)->TerrainSample fail
+{
+    let rock = cast(f32, Core.Math.clamp((x - 500) / 100, 0, 1))
+    return {height: cast(f32, x * 0.1), weights: {1 - rock, rock, 0, 0}}
+}
+
+try scene.writeTerrain("valley.terrain", {0, 0}, 6, ref paintSlope, {cellSize: 64, material: 2})
+```
+
+Each layer supplies base color, tangent normal and metallic-roughness factors and maps. To let
+raised grains show through a blend, put normalized linear height in the red channel of the
+metallic-roughness map and raise [[Prism.TerrainMaterial.heightBlend]]. Zero uses the paint
+weights alone. Roughness is blended in GGX alpha space. Terrain layers use UV0. Choose texture
+transforms that repeat by whole periods across the shared lattice so the layer maps join across
+region boundaries. The same palette is sampled by raster and traced lighting, with the
+appropriate texture footprint for each pass.
+
+The terrain's layers enter streaming together when a tile requests them. Keep the referenced
+materials and their textures in the uploaded scene catalog. Cook the region again when adding
+layer paint to an existing region so its RGBA vertex values carry the new weights.
+
 ## Cook geometric displacement at several scales
 
 Set [[Prism.TerrainCookOptions.displacement]] to add a vertical offset to the terrain mesh. A

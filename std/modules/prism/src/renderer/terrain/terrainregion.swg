@@ -8,7 +8,8 @@ struct TerrainSample
     public
     {
         height: f32     // Elevation in meters along +Y.
-        tint:   Vector3 = {1, 1, 1}     // Linear RGB multiplier for the material base color.
+        tint:    Vector3 = {1, 1, 1}        // Linear RGB multiplier when the material has no layer palette.
+        weights: Vector4 = {1, 0, 0, 0}     // RGBA paint weights for the terrain material's palette.
     }
 }
 
@@ -59,6 +60,7 @@ private struct TerrainCook
 {
     options:   TerrainCookOptions
     sample:    TerrainSampler
+    layered:   bool
     rootLevel: u8
     nodes:     Array!{HlodCell}
     blocks:    Array!{HlodOutput}
@@ -79,7 +81,10 @@ private impl TerrainCook
            not Math.isFinite(point.height - .options.skirtDepth) or
            not Math.isFinite(point.tint.x) or
            not Math.isFinite(point.tint.y) or
-           not Math.isFinite(point.tint.z)
+           not Math.isFinite(point.tint.z) or
+           (.layered and (not Math.isFinite(point.weights.x) or not Math.isFinite(point.weights.y) or
+                          not Math.isFinite(point.weights.z) or not Math.isFinite(point.weights.w) or
+                          point.weights.x < 0 or point.weights.y < 0 or point.weights.z < 0 or point.weights.w < 0))
         {
             fail Errors.BadParameterError{"terrain samples must be finite"}
         }
@@ -137,7 +142,7 @@ private impl TerrainCook
                 part.positions.add({cast(f32, x), sample.height, cast(f32, z)})
                 part.normals.add({cast(f32, -riseX / norm), cast(f32, scale / norm), cast(f32, -riseZ / norm)})
                 part.tangents.add({cast(f32, scale / length), cast(f32, riseX / length), 0, -1})
-                part.colors.add({sample.tint.x, sample.tint.y, sample.tint.z, 1})
+                part.colors.add(.layered ? sample.weights : Vector4{sample.tint.x, sample.tint.y, sample.tint.z, 1})
                 coords.add({cast(f32, (cast(f64, uvX) + x) / cast(f64, period)), cast(f32, (cast(f64, uvZ) + z) / cast(f64, period))})
             }
         }
@@ -330,7 +335,13 @@ impl Scene
             fail Errors.BadParameterError{"terrain exceeds the mesh index range"}
         }
 
-        var cook = TerrainCook{options: options, sample: sample, rootLevel: level, spool: {destination: path, limit: 8 * 1024 * 1024}}
+        let layered = options.material != NoMaterial and .materials[options.material].terrain.layers[0] != NoMaterial
+        if layered
+        {
+            try .validateTerrainMaterials()
+        }
+
+        var cook = TerrainCook{options: options, sample: sample, layered: layered, rootLevel: level, spool: {destination: path, limit: 8 * 1024 * 1024}}
         cook.nodes.reserve(count)
         cook.blocks.reserve(count)
         try cook.addTile(.meshes.count, origin, level)

@@ -133,7 +133,8 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     {
         // Lift the dark materials, and keep enough shading toward the camera to read the shapes.
         let facing = Swag.abs(Swag.vecDot(normalize(normal), normalize(toCamera)))
-        return withAlpha(mix(baseColor.xyz, splat3(1), 0.18) * mix(0.72_f32, 1.0, facing), baseColor.w)
+        let color  = reader.hasTerrain() ? withAlpha(reader.terrainSurface().color, 1) : baseColor
+        return withAlpha(mix(color.xyz, splat3(1), 0.18) * mix(0.72_f32, 1.0, facing), color.w)
     }
 
     if key.has(SurfaceKey.Unlit) or (key.alphaMode() == .Blend and baseColor.w <= 0)

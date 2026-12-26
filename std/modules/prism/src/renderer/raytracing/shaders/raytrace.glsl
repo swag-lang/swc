@@ -313,7 +313,7 @@ vec3 traceTransformDirection(vec4 r0, vec4 r1, vec4 r2, vec3 d)
 // scale, specular factor), texture entries and sampler entries of the base color,
 // metallic-roughness, normal and emissive maps, the alpha cutoff, opacity map and IOR, then
 // the diffuse transmission color/factor and the texture and sampler pairs of its factor and color.
-const uint TraceMaterialStride = 23u;
+const uint TraceMaterialStride = 25u;
 const uint TraceMapBaseColor = 0u;
 const uint TraceMapMetallicRoughness = 1u;
 const uint TraceMapNormal = 2u;
@@ -1104,6 +1104,66 @@ vec4 traceHitMap(uint textureEntry, uint samplerEntry, TraceCoordinates coords, 
     return textureLod(prismTexture2D(none, textureEntry, samplerEntry), uv, level);
 }
 
+vec3 traceNormalTexel(uvec2 map, TraceCoordinates coords, uint material, uint flags, float scale)
+{
+    vec3 n = traceHitMap(map.x, map.y, coords, material, flags, TraceMapNormal).xyz * 2.0 - 1.0;
+    uint normalZ = uint(traceMaterial(material * TraceMaterialStride + 9u + TraceMapNormal * 2u).w);
+    if (normalZ != 0u)
+        n.z = traceHitMap(normalZ, map.y, coords, material, flags, TraceMapNormal).r * 2.0 - 1.0;
+    if (n.z == -1.0)
+        n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0));
+    n.xy *= scale;
+    return n;
+}
+
+vec3 traceTerrain(inout TraceSurface s, uvec4 layers, vec4 vertex, TraceCoordinates coords)
+{
+    vec4 paint = mix(vec4(0.0), clamp(vertex, 0.0, 1.0), notEqual(layers, uvec4(0u)));
+    if (dot(paint, vec4(1.0)) <= 1e-6)
+        paint = vec4(1.0, 0.0, 0.0, 0.0);
+
+    vec4 sr[4];
+    vec4 heights = vec4(0.0);
+    for (int i = 0; i < 4; ++i)
+    {
+        if (layers[i] == 0u || paint[i] <= 0.0)
+            continue;
+        uint layer = layers[i] - 1u;
+        uint tex = traceMaterialTextures(layer).y;
+        sr[i] = tex != 0u ? traceHitMap(tex, traceMaterialSamplers(layer).y, coords, layer, traceMaterialFlags(layer), TraceMapMetallicRoughness) : vec4(0.5, 1.0, 1.0, 1.0);
+        heights[i] = clamp(sr[i].r, 0.0, 1.0);
+    }
+
+    float strength = traceMaterial(s.material * TraceMaterialStride + 24u).x;
+    vec4 relief = 1.0 + heights * strength;
+    vec4 weights = paint * relief * relief;
+    weights /= dot(weights, vec4(1.0));
+    s.baseColor = vec3(0.0);
+    s.roughness = 0.0;
+    s.metallic = 0.0;
+    vec3 mapped = vec3(0.0);
+    for (int i = 0; i < 4; ++i)
+    {
+        if (weights[i] <= 0.0)
+            continue;
+        uint layer = layers[i] - 1u;
+        uint flags = traceMaterialFlags(layer);
+        uvec4 textures = traceMaterialTextures(layer);
+        uvec4 samplers = traceMaterialSamplers(layer);
+        vec4 values = traceMaterialSurface(layer);
+        vec3 color = textures.x != 0u ? traceHitMap(textures.x, samplers.x, coords, layer, flags, TraceMapBaseColor).rgb : vec3(1.0);
+        float r = clamp(sr[i].g * values.y, 0.0, 1.0);
+        vec3 n = textures.z != 0u ? traceNormalTexel(uvec2(textures.z, samplers.z), coords, layer, flags, values.z) : vec3(0.0, 0.0, 1.0);
+        s.baseColor += color * traceMaterialBase(layer).rgb * weights[i];
+        s.roughness += r * r * weights[i];
+        s.metallic += clamp(sr[i].b * values.x, 0.0, 1.0) * weights[i];
+        mapped += n * weights[i];
+    }
+    s.baseColor *= traceMaterialBase(s.material).rgb;
+    s.roughness = sqrt(s.roughness);
+    return mapped;
+}
+
 TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float footprint)
 {
     TraceSurface s;
@@ -1162,7 +1222,8 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
         uvArea = areaScale * abs(determinant(mat2(uvB - uvA, uvC - uvA)));
     }
     TraceCoordinates coords = TraceCoordinates(tri.xyz, primitive.w, weights, uv, uvArea, areaScale);
-    vec4  base      = traceMaterialBase(s.material) * traceVertexColor(tri.xyz, primitive.w, weights);
+    vec4 vertex = traceVertexColor(tri.xyz, primitive.w, weights);
+    vec4 base = traceMaterialBase(s.material) * vertex;
     vec4  surface   = traceMaterialSurface(s.material);
     uvec4 textures  = traceMaterialTextures(s.material);
     uvec4 samplers  = traceMaterialSamplers(s.material);
@@ -1186,7 +1247,14 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
         s.metallic  *= mr.b;
     }
 
-    if (textures.z != 0u)
+    uvec4 layers = floatBitsToUint(traceMaterial(s.material * TraceMaterialStride + 23u));
+    vec3 mapped = vec3(0.0, 0.0, 1.0);
+    if (layers.x != 0u)
+        mapped = traceTerrain(s, layers, vertex, coords);
+    else if (textures.z != 0u)
+        mapped = traceNormalTexel(uvec2(textures.z, samplers.z), coords, s.material, flags, surface.z);
+
+    if (textures.z != 0u || layers.x != 0u)
     {
         vec4 objectTangent = traceVertex(tri.x * 3u + 2u) * weights.x + traceVertex(tri.y * 3u + 2u) * weights.y + traceVertex(tri.z * 3u + 2u) * weights.z;
         if (dot(objectTangent.xyz, objectTangent.xyz) > 0.0)
@@ -1195,15 +1263,6 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
             tangent        = normalize(tangent - normal * dot(normal, tangent));
             // Reflection reverses the orientation of the tangent frame.
             vec3 bitangent = cross(normal, tangent) * ((objectTangent.w < 0.0) != mirrored ? -1.0 : 1.0);
-            vec3 mapped    = traceHitMap(textures.z, samplers.z, coords, s.material, flags, TraceMapNormal).xyz * 2.0 - 1.0;
-            // BC5 and its filtered BC4 Z plane share the UV transform and ray footprint.
-            uint normalZ = uint(traceMaterial(s.material * TraceMaterialStride + 9u + TraceMapNormal * 2u).w);
-            if (normalZ != 0u)
-                mapped.z = traceHitMap(normalZ, samplers.z, coords, s.material, flags, TraceMapNormal).r * 2.0 - 1.0;
-            // A two-channel map without a Z plane reads zero blue before remapping.
-            if (mapped.z == -1.0)
-                mapped.z = sqrt(max(1.0 - dot(mapped.xy, mapped.xy), 0.0));
-            mapped.xy *= surface.z;
             vec3 tilted = tangent * mapped.x + bitangent * mapped.y + normal * mapped.z;
             float length2 = dot(tilted, tilted);
             if (length2 > 1e-12)

@@ -97,6 +97,8 @@ struct MaterialRecord
     subsurfaceColor:     Vector4     // Scattering albedo, with W set when supplied.
     textures:            [TextureSlotCount] TextureMapping
     maps:                [TextureSlotCount] MaterialMap     // Set by the renderer from the textures it uploaded.
+    terrainLayers:       [4] u32                            // Material indices plus one. Zero terminates the palette.
+    terrainParameters:   Vector4                            // Height blending strength in X.
 }
 
 #assert(#sizeof(MaterialRecord) % 16 == 0)

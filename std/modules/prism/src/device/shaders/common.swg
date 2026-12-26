@@ -121,3 +121,18 @@ func encodeOctahedral(normal: F32x3)->F32x2
     let folded = n.z >= 0 ? n.xy : (1 - Swag.abs(n.yx)) * cast(F32x2, [n.x >= 0 ? 1.0_f32 : -1, n.y >= 0 ? 1.0_f32 : -1])
     return folded * 0.5 + 0.5
 }
+
+// Keeps only the authored terrain layers, with the first layer as the unpainted surface.
+func terrainPaint(paint: F32x4, layers: U32x4)->F32x4
+{
+    let weights = Swag.vecSelect(layers != 0, clamp(paint, splat4(0), splat4(1)), splat4(0))
+    return Swag.vecDot(weights, splat4(1)) > 1e-6 ? weights : cast(F32x4, [1, 0, 0, 0])
+}
+
+// Height narrows the blend around material detail. An unpainted layer contributes no weight.
+func terrainHeightWeights(paint, heights: F32x4, strength: f32)->F32x4
+{
+    let relief   = 1 + heights * strength
+    let adjusted = paint * relief * relief
+    return adjusted / Swag.vecDot(adjusted, splat4(1))
+}

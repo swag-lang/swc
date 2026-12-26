@@ -1,5 +1,6 @@
 #global namespace Hash
 #global #[Swag.Safety(.Overflow, false)]
+#global #[Swag.StrictSafety]
 
 // Computes an MD5 digest incrementally.
 //
@@ -25,20 +26,19 @@ public impl Md5
     // Call [[reset]] before reusing this value after finalization.
     mtd finalize()->Digest
     {
-        let bytes = .buffer.buffer
-        var used  = .length % BlockSize
-        bytes[used] = 0x80
-        used        += 1
+        var used = .length % BlockSize
+        .buffer[used] = 0x80
+        used += 1
         if used > LengthOffset
         {
-            Swag.memset(bytes + used, 0, BlockSize - used)
-            transform(.state, bytes)
+            Slice.clear(.buffer[used until BlockSize])
+            transform(.state, .buffer)
             used = 0
         }
 
-        Swag.memset(bytes + used, 0, LengthOffset - used)
-        Math.writeLittleEndian!{u64}(bytes + LengthOffset, .length * 8)
-        transform(.state, bytes)
+        Slice.clear(.buffer[used until LengthOffset])
+        Math.writeLittleEndian!{u64}(.buffer, LengthOffset, .length * 8)
+        transform(.state, .buffer)
         return encodeDigest(.state)
     }
 
@@ -51,16 +51,16 @@ public impl Md5
     // Includes `data` in the running digest.
     mtd update(data: [..] const u8)
     {
-        var input     = data.buffer
+        var input     = data
         var remaining = data.count
         var used      = .length % BlockSize
         .length += remaining
         if used and remaining >= BlockSize - used
         {
             let copied = BlockSize - used
-            Memory.copy(.buffer.buffer + used, input, copied)
-            transform(.state, .buffer.buffer)
-            input     += copied
+            Slice.copy(.buffer[used until used + copied], input[until copied])
+            transform(.state, .buffer)
+            input     = input[copied until]
             remaining -= copied
             used      = 0
         }
@@ -68,12 +68,12 @@ public impl Md5
         let blocks = remaining / BlockSize
         if blocks
         {
-            transform(.state, input, blocks)
-            input     += blocks * BlockSize
+            transform(.state, input[until blocks * BlockSize])
+            input     = input[blocks * BlockSize until]
             remaining -= blocks * BlockSize
         }
 
-        Memory.copy(.buffer.buffer + used, input, remaining)
+        Slice.copy(.buffer[used until used + remaining], input)
     }
 
     // Computes the MD5 digest of `buffer` in one operation.
@@ -90,13 +90,13 @@ public impl Md5
         var padded: [BlockSize * 2] u8
         if buffer.count
         {
-            Memory.copy(padded.buffer, buffer.buffer, buffer.count)
+            Slice.copy(padded[until buffer.count], buffer)
         }
 
         padded[buffer.count] = 0x80
-        let blocks = buffer.count < LengthOffset ? 1_u64 : 2_u64
-        Math.writeLittleEndian!{u64}(padded.buffer + (blocks * BlockSize - #sizeof(u64)), buffer.count * 8)
-        transform(hash.state, padded.buffer, blocks)
+        let blocks = padded[until buffer.count < LengthOffset ? BlockSize : 2 * BlockSize]
+        Math.writeLittleEndian!{u64}(blocks, blocks.count - #sizeof(u64), buffer.count * 8)
+        transform(hash.state, blocks)
         return encodeDigest(hash.state)
     }
 
@@ -150,21 +150,21 @@ impl Md5
     func ff4(a, b, c, d, x: u32, shift: u8, constant: u32)->u32 => b + Math.rol((a + x + constant) + f4(b, c, d), shift)
 
     #[Swag.Inline]
-    func loadWord(words: [*] const u32, index: u32)->u32 => Math.littleEndianToNative(words[index])
+    func loadWord(block: [..] const u8, index: u32)->u32 => Math.readLittleEndian!{u32}(block, index * #sizeof(u32))
 
-    func transform(state: [4] u32, blocks: [*] const u8, count = 1_u64)
+    func transform(state: [4] u32, blocks: [..] const u8)
     {
         var a = state[0]
         var b = state[1]
         var c = state[2]
         var d = state[3]
-        for index in count
+        for index in blocks.count / BlockSize
         {
             let startA = a
             let startB = b
             let startC = c
             let startD = d
-            let x      = cast([*] const u32, blocks + index * 64)
+            let x      = blocks[index * BlockSize until (index + 1) * BlockSize]
 
             // Round 1
             a = ff1(a, b, c, d, loadWord(x, 0), 7, 0xD76AA478)       // 1
@@ -251,12 +251,11 @@ impl Md5
     }
 
     #[Swag.Inline]
-    func encodeDigest(input: [*] const u32)->Digest
+    func encodeDigest(input: [4] u32)->Digest
     {
         using Math
         var result: #returntype
-        let words = cast([*] u32, result.buffer)
-        Simd.store(words, Math.nativeToLittleEndian(Simd.load(input)))
+        Slice.storeAt(result, 0, Math.nativeToLittleEndian(Slice.loadAt!{Simd.U32x4}(input)))
         return result
     }
 }

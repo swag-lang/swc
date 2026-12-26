@@ -65,6 +65,33 @@
         return result
         }
 
+        // What a chain of sums gives late is added, when a root, a quotient or the next turn waits for it.
+        func early(a, b, c: f64)->f64    => Swag.sqrt(a * b + c)
+        func root(a, b, c: f64)->f64     => Swag.sqrt(c * 1.0 + a * b)
+        func scaled(a, b, c: f64)->f64   => Swag.sqrt((c * 1.0 + a * b) * 1.0)
+        func quotient(a, b, c: f64)->f64 => 1 / (c * 1.0 + a * b)
+
+        func chained(a, b, c: f64)->f64
+        {
+        var result = c
+        for 1 { result = result * 1.0 + a * b; }
+        return result
+        }
+
+        func apart(a, b, c: f64)->f64
+        {
+        var result = c
+        for 1 { result = result + a * b + c * 0.0; }
+        return result
+        }
+
+        func powers(a, b, c: f64)->f64
+        {
+        var result = a
+        for 1 { result = result * b + c; }
+        return result
+        }
+
         #[Swag.StrictFloat]
         func strict(a, b, c: f64)->f64 => a * b + c
 
@@ -84,13 +111,16 @@
         Swag.print(difference(g_X, g_X, g_Y) != 0, " ", named(g_X, g_X, g_Y) != 0, " ", twice(g_X, g_X, g_Y) != 0, " ")
         Swag.print(changed(g_X, g_X, g_Y) != 0, " ", later(g_X, g_X, g_Y) != 0, " ", total(g_X, g_X, g_Y) != 0, " ")
         Swag.print(added(g_X, g_X, g_Y) != 0, " ", strict(g_X, g_X, g_Y) != 0, " ")
-        Swag.print(short(g_Short, g_Short, -1.0_f32 - 1.0 / 2048.0) != 0, " ", products(g_X, g_X, g_Y) != 0, " ", turning(g_X, g_X, g_Y) != 0)
+        Swag.print(short(g_Short, g_Short, -1.0_f32 - 1.0 / 2048.0) != 0, " ", products(g_X, g_X, g_Y) != 0, " ", turning(g_X, g_X, g_Y) != 0, " ")
+        Swag.print(early(g_X, g_X, g_Y) != 0, " ", root(g_X, g_X, g_Y) != 0, " ", scaled(g_X, g_X, g_Y) != 0, " ")
+        Swag.print(quotient(g_X, g_X, g_Y) < 1e300, " ", chained(g_X, g_X, g_Y) != 0, " ", apart(g_X, g_X, g_Y) != 0, " ")
+        Swag.print(powers(g_X, g_X, g_Y) != 0)
         }
 
         """
 
-    expectOutput(Program, "true\ntrue true true true true false false false false true false true false true", {contractsFloats: true})
-    expectOutput(Program, "true\nfalse false false false false false false false false false false false false false")
+    expectOutput(Program, "true\ntrue true true true true false false false false true false true false true true false true false false true true", {contractsFloats: true})
+    expectOutput(Program, "true\nfalse false false false false false false false false false false false false false false false false false false false false")
 }
 
 // Vectors follow the same rules, but for the total of a loop. A factor that changes after the product keeps the value

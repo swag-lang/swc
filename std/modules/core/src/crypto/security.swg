@@ -1,11 +1,12 @@
 #global public
 #global namespace Crypto
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 #[Swag.Inline]
-private func compareEdges!{T}(left, right: [*] const u8, offset: u64)->bool
+private func compareEdges!{T}(left, right: [..] const u8, offset: u64)->bool
 {
-    let head = cast([*] const T, left)[0] ^ cast([*] const T, right)[0]
-    let tail = cast([*] const T, left + offset)[0] ^ cast([*] const T, right + offset)[0]
+    let head = Slice.loadAt!{T}(left) ^ Slice.loadAt!{T}(right)
+    let tail = Slice.loadAt!{T}(left, offset) ^ Slice.loadAt!{T}(right, offset)
     return (head | tail) == 0
 }
 
@@ -27,7 +28,7 @@ func constantTimeEqual(left, right: [..] const u8)->bool
         {
             if count == 2
             {
-                return compareEdges!{u16}(left.buffer, right.buffer, 0)
+                return compareEdges!{u16}(left, right, 0)
             }
 
             if count
@@ -40,35 +41,35 @@ func constantTimeEqual(left, right: [..] const u8)->bool
 
         if count >= #sizeof(u64)
         {
-            return compareEdges!{u64}(left.buffer, right.buffer, count - #sizeof(u64))
+            return compareEdges!{u64}(left, right, count - #sizeof(u64))
         }
 
         if count >= #sizeof(u32)
         {
-            return compareEdges!{u32}(left.buffer, right.buffer, count - #sizeof(u32))
+            return compareEdges!{u32}(left, right, count - #sizeof(u32))
         }
 
-        return compareEdges!{u16}(left.buffer, right.buffer, count - #sizeof(u16))
+        return compareEdges!{u16}(left, right, count - #sizeof(u16))
     }
 
     if count <= 4 * VectorSize
     {
-        var matches = Math.Simd.load(left.buffer) == Math.Simd.load(right.buffer)
+        var matches = Slice.loadAt!{Math.Simd.U8x16}(left) == Slice.loadAt!{Math.Simd.U8x16}(right)
         if count == VectorSize
         {
             return Math.Simd.allTrue(matches)
         }
 
         let tail = count - VectorSize
-        matches &= Math.Simd.load(left.buffer + tail) == Math.Simd.load(right.buffer + tail)
+        matches &= Slice.loadAt!{Math.Simd.U8x16}(left, tail) == Slice.loadAt!{Math.Simd.U8x16}(right, tail)
         if count > 2 * VectorSize
         {
-            matches &= Math.Simd.load(left.buffer + VectorSize) == Math.Simd.load(right.buffer + VectorSize)
+            matches &= Slice.loadAt!{Math.Simd.U8x16}(left, VectorSize) == Slice.loadAt!{Math.Simd.U8x16}(right, VectorSize)
         }
 
         if count > 3 * VectorSize
         {
-            matches &= Math.Simd.load(left.buffer + 2 * VectorSize) == Math.Simd.load(right.buffer + 2 * VectorSize)
+            matches &= Slice.loadAt!{Math.Simd.U8x16}(left, 2 * VectorSize) == Slice.loadAt!{Math.Simd.U8x16}(right, 2 * VectorSize)
         }
 
         return Math.Simd.allTrue(matches)
@@ -79,18 +80,16 @@ func constantTimeEqual(left, right: [..] const u8)->bool
     var offset     = 0_u64
     while count - offset >= 4 * VectorSize
     {
-        let leftBlock  = left.buffer + offset
-        let rightBlock = right.buffer + offset
-        difference |= Math.Simd.load(leftBlock) ^ Math.Simd.load(rightBlock)
-        difference |= Math.Simd.load(leftBlock + VectorSize) ^ Math.Simd.load(rightBlock + VectorSize)
-        difference |= Math.Simd.load(leftBlock + 2 * VectorSize) ^ Math.Simd.load(rightBlock + 2 * VectorSize)
-        difference |= Math.Simd.load(leftBlock + 3 * VectorSize) ^ Math.Simd.load(rightBlock + 3 * VectorSize)
+        difference |= Slice.loadAt!{Math.Simd.U8x16}(left, offset) ^ Slice.loadAt!{Math.Simd.U8x16}(right, offset)
+        difference |= Slice.loadAt!{Math.Simd.U8x16}(left, offset + VectorSize) ^ Slice.loadAt!{Math.Simd.U8x16}(right, offset + VectorSize)
+        difference |= Slice.loadAt!{Math.Simd.U8x16}(left, offset + 2 * VectorSize) ^ Slice.loadAt!{Math.Simd.U8x16}(right, offset + 2 * VectorSize)
+        difference |= Slice.loadAt!{Math.Simd.U8x16}(left, offset + 3 * VectorSize) ^ Slice.loadAt!{Math.Simd.U8x16}(right, offset + 3 * VectorSize)
         offset     += 4 * VectorSize
     }
 
     while count - offset >= VectorSize
     {
-        difference |= Math.Simd.load(left.buffer + offset) ^ Math.Simd.load(right.buffer + offset)
+        difference |= Slice.loadAt!{Math.Simd.U8x16}(left, offset) ^ Slice.loadAt!{Math.Simd.U8x16}(right, offset)
         offset     += VectorSize
     }
 
@@ -98,7 +97,7 @@ func constantTimeEqual(left, right: [..] const u8)->bool
     if offset < count
     {
         let tail = count - VectorSize
-        difference |= Math.Simd.load(left.buffer + tail) ^ Math.Simd.load(right.buffer + tail)
+        difference |= Slice.loadAt!{Math.Simd.U8x16}(left, tail) ^ Slice.loadAt!{Math.Simd.U8x16}(right, tail)
     }
 
     return Math.Simd.allTrue(difference == zero)
@@ -109,8 +108,12 @@ func constantTimeEqual(left, right: [..] const u8)->bool
 // Unlike a plain assignment, the write is kept even when `value` is never read again.
 #[Swag.Inline]
 func secureClear!{T}(value: *T)
+    where Slice.holdsOnlyNumbers(T) and Slice.canBeZero(T)
 {
-    secureClear(Swag.makeSlice(value, 1))
+    #[Swag.Trusted("The address is the one of a value, so of a slice of one value")]
+    {
+        secureClear(Swag.makeSlice(value, 1))
+    }
 }
 
 internal func buffersOverlap(input: [..] const u8, output: [..] u8)->bool
@@ -136,8 +139,8 @@ func randomBytes(buffer: [..] u8) fail
     var done = 0_u64
     while done < buffer.count
     {
-        let chunk = cast(u32, Math.min(buffer.count - done, cast(u64, Swag.U32.Max)))
-        if not randomFillNative(buffer.buffer + done, chunk)
+        let chunk = Math.min(buffer.count - done, cast(u64, Swag.U32.Max))
+        if not randomFillNative(buffer[done until done + chunk])
         {
             fail Swag.SystemError{"the operating system cryptographic random-number generator failed"}
         }

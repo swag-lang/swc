@@ -51,7 +51,7 @@ impl HmacSha256
         let innerDigest = .inner.finishHmacInner()
         let outerDigest = .outer.finishHmacOuter!{8}(innerDigest)
         var result: #returntype
-        writeSha2Digest!{u32, 8}(outerDigest, result.buffer)
+        writeSha2Digest!{u32, 8}(outerDigest, result)
         .clear()
         return result
     }

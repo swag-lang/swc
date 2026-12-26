@@ -72,7 +72,7 @@ enum IrOp: u8
     LtF                 // d: I8 = a < b, float; false with a NaN
     LeF                 // d: I8 = a <= b, float; false with a NaN
     Select              // d = value `imm` ? a : b; the condition is an `I8`, 0 or 1
-    ExtendS             // d: T = a sign-extended from its own type
+    ExtendS             // d: T = a sign-extended from its own type; `detail` is one for an index, whose use is an error when it is negative: any other number can then be there
     ExtendU             // d: T = a zero-extended from its own type
     Truncate            // d: T = low bits of a
     IntToFloatS         // d: T = signed integer a

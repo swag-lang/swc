@@ -1198,10 +1198,11 @@ private impl ValueNumbering
 
         default:
 
-            // A float that must be rounded is not the same as one that the backend can leave exact.
-            let b       = traits & .ReadsB ? .numberOf(inst.b) : 0
-            let rounded = isRounded(inst) ? RoundedFloat : 0
-            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), b, rounded)
+            // A float that must be rounded is not the same as one that the backend can leave exact, nor an index the same
+            // as a number that can be negative.
+            let b    = traits & .ReadsB ? .numberOf(inst.b) : 0
+            let form = isRounded(inst) ? RoundedFloat : inst.op == .ExtendS ? cast(u64, inst.detail) : 0
+            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), b, form)
         }
     }
 

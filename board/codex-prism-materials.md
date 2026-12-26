@@ -1,3 +1,3 @@
-updated: 20261226T083604Z
-doing: Isolate skin, groom and eye errors and measure targeted paired shader corrections
-files: Prism paired direct-material and shadow receiver paths, organic and eye comparison rigs
+updated: 20261226T085051Z
+doing: Eye rendering literature review and magnified iris A/B plus skin transport calibration
+files: Prism render-benchmark eye and material rigs, paired skin visibility prototype

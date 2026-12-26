@@ -1,4 +1,5 @@
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Owns one object on the heap, and deletes it at its end.
 //

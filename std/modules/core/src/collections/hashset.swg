@@ -1,4 +1,5 @@
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 
@@ -282,7 +283,7 @@ impl HashSet
             }
             else
             {
-                Slice.copy(newTable, oldTable)
+                Slice.copyElements(newTable, oldTable)
             }
 
             .table = newTable.buffer
@@ -758,27 +759,5 @@ impl HashSet
                 }
             }
         }
-    }
-}
-
-impl StrConv.IConvert for HashSet
-{
-    mtd const impl convert(buf: *ConcatBuffer, convFormat: StrConv.ConvertFormat, strFormat: maybe string)
-        where ends buf.firstBucket
-    {
-        buf.addBytes("[")
-        var first = true
-        for k in me
-        {
-            if not first
-            {
-                buf.addBytes(", ")
-            }
-
-            first = false
-            StrConv.convert!{K}(buf, k, convFormat, strFormat)
-        }
-
-        buf.addBytes("]")
     }
 }

@@ -52,6 +52,7 @@ struct HashTable!{K, V}
 #[Swag.Opaque]
 struct ReversedHashTable!{K, V}
 {
+    #[Swag.View]
     source: *HashTable!{K, V}
 }
 
@@ -61,7 +62,7 @@ impl ReversedHashTable
     #[Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(key, value))
     {
-        let table  = .source.tablePtr()
+        let table  = .source.slots()
         var remain = .source.count
         scope(Up)
         for offset in .source.capacity
@@ -105,6 +106,7 @@ impl ReversedHashTable
 #[Swag.Opaque]
 struct ConstReversedHashTable!{K, V}
 {
+    #[Swag.View]
     source: *const HashTable!{K, V}
 }
 
@@ -114,7 +116,7 @@ impl ConstReversedHashTable
     #[Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(key, value))
     {
-        let table  = .source.constTablePtr()
+        let table  = .source.slots()
         var remain = .source.count
         scope(Up)
         for offset in .source.capacity
@@ -179,14 +181,70 @@ impl HashTable
         return result
     }
 
+    // Returns every slot, free and deleted ones included.
     #[Inline]
-    private mtd const tablePtr()->[*] HashTableEntry => .table orelse cast([*] HashTableEntry!{K, V}, 1_u64)
+    private mtd slots()->[..] HashTableEntry
+        where result from .table
+        where never writes
+    {
+        #[Swag.Trusted("Only this type writes the two fields: 'reserve', 'free' and the copy set them together")]
+        {
+            return Swag.makeSlice(.table, .capacity)
+        }
+    }
 
     #[Inline]
-    private mtd const constTablePtr()->[*] const HashTableEntry
+    private mtd const slots()->[..] const HashTableEntry
+        where result from .table
+        where never writes
     {
-        let table = .table orelse cast([*] HashTableEntry!{K, V}, 1_u64)
-        return cast([*] const HashTableEntry!{K, V}, table)
+        #[Swag.Trusted("Only this type writes the two fields: 'reserve', 'free' and the copy set them together")]
+        {
+            return Swag.makeSlice(cast(maybe [*] const HashTableEntry!{K, V}, .table), .capacity)
+        }
+    }
+
+    // Returns a new block of `count` free slots.
+    private func newSlots(count: u64, allocator: maybe IAllocator)->[..] HashTableEntry
+        where result from nothing
+    {
+        let size  = count * #sizeof(HashTableEntry!{K, V})
+        let block = Memory.alloc(size, allocator, #alignof(HashTableEntry!{K, V}))
+
+        // Every slot starts free, which is a zero hash.
+        #[Swag.Trusted("The block has the size of these slots, and each one gets its value here")]
+        {
+            #static if Reflection.hasDynamicStorage(HashTableEntry!{K, V})
+            {
+                Swag.init(cast([*] HashTableEntry!{K, V}, block), count)
+            }
+            else
+            {
+                Memory.clear(block, size)
+            }
+
+            return Swag.makeSlice(cast([*] HashTableEntry!{K, V}, block), count)
+        }
+    }
+
+    // Drops every entry and releases the slots, whose address stays in the table.
+    private mtd releaseSlots()
+        where ends .table
+        where drops K
+        where drops V
+        where never writes
+    {
+        // Deleted slots still hold their key and value until they are reused.
+        #static if Reflection.hasDrop(#typeof(K)) or Reflection.hasDrop(#typeof(V))
+        {
+            for ref slot in .slots() where slot.hash >= HashTable.HASH_DELETED
+            {
+                Swag.drop(ref slot.key)
+                Swag.drop(ref slot.value)
+            }
+        }
+
+        Memory.free(.table, .capacity * #sizeof(HashTableEntry!{K, V}), .allocator)
     }
 
     // Returns the number of key-value pairs in the table.
@@ -219,11 +277,15 @@ impl HashTable
 
     // Drops every entry and releases the slots.
     mtd opDrop()
+        where ends .table
         where drops K
         where drops V
         where never writes
     {
-        .free()
+        if .table
+        {
+            .releaseSlots()
+        }
     }
 
     // Replaces the content with copies of the pairs in `slice`.
@@ -272,40 +334,28 @@ impl HashTable
                 .allocator = Swag.getContext().allocator
             }
 
-            let storageBytes = .capacity * #sizeof(HashTableEntry!{K, V})
-            let oldTable     = .tablePtr()
-            let newTable     = cast([*] HashTableEntry!{K, V},
-                                    Memory.alloc(storageBytes, .allocator, #alignof(HashTableEntry!{K, V})))
-            #static if Reflection.hasDynamicStorage(HashTableEntry!{K, V})
-            {
-                Swag.init(newTable, .capacity)
-            }
-            else
-            {
-                Memory.clear(newTable, storageBytes)
-            }
-
+            let oldTable = .slots()
+            let newTable = newSlots(.capacity, .allocator)
             #static if Reflection.hasPostCopy(K) or Reflection.hasPostCopy(V)
             {
-                for i in .capacity
+                for ref slot, i in oldTable
                 {
-                    let hashVal = oldTable[i].hash
-                    if hashVal < HashTable.HASH_DELETED
+                    if slot.hash < HashTable.HASH_DELETED
                     {
                         continue
                     }
 
-                    newTable[i].hash  = hashVal
-                    newTable[i].key   = #nodrop oldTable[i].key
-                    newTable[i].value = #nodrop oldTable[i].value
+                    newTable[i].hash  = slot.hash
+                    newTable[i].key   = #nodrop slot.key
+                    newTable[i].value = #nodrop slot.value
                 }
             }
             else
             {
-                Memory.copy(newTable, oldTable, storageBytes)
+                Slice.copyElements(newTable, oldTable)
             }
 
-            .table = newTable
+            .table = newTable.buffer
         }
     }
 
@@ -345,7 +395,7 @@ impl HashTable
             return
         }
 
-        let table  = .tablePtr()
+        let table  = .slots()
         var remain = .count
         scope(Up)
         for tableIndex in .capacity
@@ -392,7 +442,7 @@ impl HashTable
             return
         }
 
-        let table  = .constTablePtr()
+        let table  = .slots()
         var remain = .count
         scope(Up)
         for tableIndex in .capacity
@@ -467,19 +517,7 @@ impl HashTable
             return
         }
 
-        let table = .tablePtr()
-
-        // Deleted slots still hold their key and value until they are reused.
-        #static if Reflection.hasDrop(#typeof(K)) or Reflection.hasDrop(#typeof(V))
-        {
-            for i in .capacity where table[i].hash >= HashTable.HASH_DELETED
-            {
-                Swag.drop(ref table[i].key)
-                Swag.drop(ref table[i].value)
-            }
-        }
-
-        Memory.free(table, .capacity * #sizeof(HashTableEntry!{K, V}), .allocator)
+        .releaseSlots()
         .table = null
         .count, .capacity, .deleted, .growThreshold = 0
     }
@@ -516,49 +554,33 @@ impl HashTable
             return
         }
 
-        let oldTable         = .table
-        let newCapacityBytes = reqCapacity * #sizeof(HashTableEntry!{K, V})
-
         if not .allocator
         {
             .allocator = Swag.getContext().allocator
         }
 
-        .table = cast([*] HashTableEntry!{K, V},
-                      Memory.alloc(newCapacityBytes, .allocator, #alignof(HashTableEntry!{K, V})))
-        .count, .deleted = 0
-        let table = .tablePtr()
-
-        // Every slot starts free, which is a zero hash.
-        #static if Reflection.hasDynamicStorage(HashTableEntry!{K, V})
-        {
-            Swag.init(table, reqCapacity)
-        }
-        else
-        {
-            Memory.clear(table, newCapacityBytes)
-        }
+        let oldTable = .slots()
+        let newTable = newSlots(reqCapacity, .allocator)
 
         // Relocate the live entries into the new slots and drop the deleted ones.
-        let oldCapacity = .capacity
-        .capacity      = reqCapacity
-        .growThreshold = reqCapacity / 2
-        let oldTablePtr = oldTable orelse cast([*] HashTableEntry!{K, V}, 1_u64)
-        for i in oldCapacity
+        for ref slot in oldTable
         {
-            let h = oldTablePtr[i].hash
-            if h >= HashTable.HASH_FIRST
+            if slot.hash >= HashTable.HASH_FIRST
             {
-                .emplaceInternal(h, ref oldTablePtr[i].key, ref oldTablePtr[i].value)
+                relocateEntry(newTable, slot.hash, ref slot.key, ref slot.value)
             }
-            else if h == HashTable.HASH_DELETED
+            else if slot.hash == HashTable.HASH_DELETED
             {
-                Swag.drop(ref oldTablePtr[i].key)
-                Swag.drop(ref oldTablePtr[i].value)
+                Swag.drop(ref slot.key)
+                Swag.drop(ref slot.value)
             }
         }
 
-        Memory.free(oldTable, oldCapacity * #sizeof(HashTableEntry!{K, V}), .allocator)
+        Memory.free(oldTable.buffer, oldTable.count * #sizeof(HashTableEntry!{K, V}), .allocator)
+        .table         = newTable.buffer
+        .capacity      = newTable.count
+        .growThreshold = newTable.count / 2
+        .deleted       = 0
     }
 
     // Returns the slot of `key`, or the slot where it would be inserted, probing linearly from `idx`.
@@ -572,7 +594,7 @@ impl HashTable
     {
         let mask  = .capacity - 1
         var index = idx
-        let table = .tablePtr()
+        let table = .slots()
 
         if not .deleted
         {
@@ -638,10 +660,23 @@ impl HashTable
         where drops K
         where drops V
     {
+        let index = .insert(key, #fwd value, updateValue)
+        return ref .slots()[index]
+    }
+
+    // Maps `key` to `value` as [[Core.HashTable.add]] does, and returns the index of the slot.
+    private mtd insert(key: K, value: #fwd V, updateValue: bool)->u64
+        where Reflection.canCopy(#typeof(K))
+        where .table.key keeps key
+        where .table.value keeps value
+        where ends .table
+        where drops K
+        where drops V
+    {
         if not .table
         {
             .grow()
-            return .add(key, #fwd value, updateValue)
+            return .insert(key, #fwd value, updateValue)
         }
 
         let hashVal = hashKey(key)
@@ -650,7 +685,7 @@ impl HashTable
         index = .getNewIndex(key, index, hashVal)
         scope
         {
-            let table = .tablePtr()
+            let table = .slots()
             if table[index].hash >= HashTable.HASH_FIRST
             {
                 if updateValue
@@ -658,7 +693,7 @@ impl HashTable
                     table[index].value = #fwd value
                 }
 
-                return table + index
+                return index
             }
         }
 
@@ -673,22 +708,22 @@ impl HashTable
                 {
                     var stagedValue: V = #fwd value
                     .grow()
-                    return .add(stagedKey, #move stagedValue, updateValue)
+                    return .insert(stagedKey, #move stagedValue, updateValue)
                 }
                 else
                 {
                     .grow()
-                    return .add(stagedKey, #fwd value, updateValue)
+                    return .insert(stagedKey, #fwd value, updateValue)
                 }
             }
             else
             {
                 .grow()
-                return .add(key, #fwd value, updateValue)
+                return .insert(key, #fwd value, updateValue)
             }
         }
 
-        let table = .tablePtr()
+        let table = .slots()
         if table[index].hash == HashTable.HASH_FREE
         {
             table[index].key   = #nodrop key
@@ -707,7 +742,7 @@ impl HashTable
 
         table[index].hash = hashVal
         .count += 1
-        return table + index
+        return index
     }
 
     // Maps a borrowed key to a copy of a borrowed value and returns the entry.
@@ -756,60 +791,35 @@ impl HashTable
         return .add(deref key, deref value, updateValue)
     }
 
-    // Relocates `key` and `value` into the table under a precomputed hash.
+    // Relocates `key` and `value` into the first free slot of `table` that the hash leads to.
     //
-    // Rehashing relocates every entry rather than copying it, so a value that owns a release
-    // travels here untouched. The key is still compared by value through getNewIndex.
-    #[Discardable]
-    private mtd emplaceInternal(hashVal: u32, key: *K, value: *V)->*HashTableEntry
-        where Reflection.canCopy(#typeof(K))
+    // The table has a free slot, no deleted one, and does not have this key. Rehashing relocates
+    // every entry rather than copying it, so a value that owns a release travels here untouched.
+    private func relocateEntry(table: [..] HashTableEntry, hashVal: u32, key: *K, value: *V)
     {
-        .grow()
-
-        var index = cast(u64, hashVal) & (.capacity - 1)
-        let table = .tablePtr()
-
-        index = .getNewIndex(deref key, index, hashVal)
-        if table[index].hash >= HashTable.HASH_FIRST
+        let mask  = table.count - 1
+        var index = cast(u64, hashVal) & mask
+        while table[index].hash != HashTable.HASH_FREE
         {
-            Swag.drop(ref table[index].value)
-            table[index].value = #relocate deref value
-            return table + index
+            index = (index + 1) & mask
         }
 
-        if table[index].hash == HashTable.HASH_FREE
-        {
-            table[index].key   = #relocate deref key
-            table[index].value = #relocate deref value
-        }
-        else
-        {
-            if table[index].hash == HashTable.HASH_DELETED
-            {
-                .deleted -= 1
-            }
-
-            Swag.drop(ref table[index].key)
-            Swag.drop(ref table[index].value)
-            table[index].key   = #relocate deref key
-            table[index].value = #relocate deref value
-        }
-
-        table[index].hash = hashVal
-        .count += 1
-        return table + index
+        table[index].key   = #relocate deref key
+        table[index].value = #relocate deref value
+        table[index].hash  = hashVal
     }
 
-    // Returns the slot holding `key`, or null when the key is absent.
+    // Returns the index of the slot holding `key`, or `U64.Max` when the key is absent.
     #[Inline]
-    private mtd const findSlot(key: K)->maybe [*] HashTableEntry
+    private mtd const findSlot(key: K)->u64
+        where never writes
     {
         // Read the slots and the capacity before hashing, which would otherwise make both reload
         // after the call.
-        let table = .table
-        if not table
+        let table = .slots()
+        if not table.count
         {
-            return null
+            return Swag.U64.Max
         }
 
         let mask    = .capacity - 1
@@ -825,12 +835,12 @@ impl HashTable
             {
                 if table[index].key == key
                 {
-                    return table + index
+                    return index
                 }
             }
             else if entryHash == HashTable.HASH_FREE
             {
-                return null
+                return Swag.U64.Max
             }
 
             index = (index + 1) & mask
@@ -843,31 +853,36 @@ impl HashTable
     // when the table grows, or when it is cleared or freed.
     mtd remove(key: K)
     {
-        let slot = .findSlot(key)
-        if not slot
+        let index = .findSlot(key)
+        if index == Swag.U64.Max
         {
             return
         }
 
-        slot[0].hash = HashTable.HASH_DELETED
-        .count       -= 1
-        .deleted     += 1
+        .slots()[index].hash = HashTable.HASH_DELETED
+        .count   -= 1
+        .deleted += 1
     }
 
     // Returns whether the table contains `key`.
-    mtd const contains(key: K)->bool => .findSlot(key) != null
+    mtd const contains(key: K)->bool => .findSlot(key) != Swag.U64.Max
 
     // Returns the entry for `key`, or null when the key is absent.
     mtd tryFind(key: K)->maybe *HashTableEntry
         where result from .table
         where never writes
     {
-        return .findSlot(key)
+        let index = .findSlot(key)
+        return index == Swag.U64.Max ? null : ref .slots()[index]
     }
 
     // Returns the entry for `key`, or null when the key is absent.
     mtd const tryFind(key: K)->maybe *const HashTableEntry
-        where result from .table => .findSlot(key)
+        where result from .table
+    {
+        let index = .findSlot(key)
+        return index == Swag.U64.Max ? null : ref .slots()[index]
+    }
 
     // Returns the entry for `key` and asserts if the key is absent.
     //
@@ -920,6 +935,7 @@ impl HashTable
         if not .table
         {
             .grow()
+            return .findOrAdd(key)
         }
 
         let hashVal = hashKey(key)
@@ -928,10 +944,10 @@ impl HashTable
         index = .getNewIndex(key, index, hashVal)
         scope
         {
-            let table = .tablePtr()
+            let table = .slots()
             if table[index].hash >= HashTable.HASH_FIRST
             {
-                return table + index
+                return ref table[index]
             }
         }
 
@@ -951,7 +967,7 @@ impl HashTable
             }
         }
 
-        let table = .tablePtr()
+        let table = .slots()
         var val: V
         if table[index].hash == HashTable.HASH_FREE
         {
@@ -967,7 +983,7 @@ impl HashTable
 
         table[index].hash = hashVal
         .count += 1
-        return table + index
+        return ref table[index]
     }
 
     // Finds or inserts a borrowed key, which may point into this table.
@@ -988,11 +1004,12 @@ impl HashTable
     mtd clear()
         where ends .table
         where drops K
+        where drops V
     {
         // Free every slot, dropping what live and deleted slots still hold.
         if .count or .deleted
         {
-            let table = .tablePtr()
+            let table = .slots()
             for i in .capacity
             {
                 let hashVal = table[i].hash
@@ -1021,31 +1038,5 @@ impl HashTable
                 }
             }
         }
-    }
-}
-
-impl StrConv.IConvert for HashTable
-{
-    mtd const impl convert(buf: *ConcatBuffer, convFmt: StrConv.ConvertFormat, strFormat: maybe string)
-        where ends buf.firstBucket
-    {
-        buf.addBytes("[")
-        var first = true
-        for k, v in me
-        {
-            if not first
-            {
-                buf.addBytes(", ")
-            }
-
-            first = false
-
-            buf.addBytes("key = ")
-            StrConv.convert!{K}(buf, k, convFmt, strFormat)
-            buf.addBytes(" value = ")
-            StrConv.convert!{V}(buf, v, convFmt, strFormat)
-        }
-
-        buf.addBytes("]")
     }
 }

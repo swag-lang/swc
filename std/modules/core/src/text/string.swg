@@ -1,4 +1,5 @@
 #global public
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 
@@ -259,6 +260,7 @@ impl String
 
     mtd opAssign!{op: Swag.Operator}(value: maybe string)
         where op == .AddAssign
+        where ends .buffer
     {
         .append(value)
     }

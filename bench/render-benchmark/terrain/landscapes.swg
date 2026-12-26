@@ -167,3 +167,42 @@ impl HeightField
         return {height, rock * blend(0.80, 1.16, mottling)}
     }
 }
+
+func reliefBand(spacing, wavelength: f32)->f32 => 1 - ramp(wavelength * 0.24, wavelength * 0.48, spacing)
+
+// The high bands disappear before they alias. Repeat the same function in the wide and ground cooks.
+func landscapeRelief(kind: Landscape, worldX, worldZ, spacing: f64)->f32
+{
+    let x      = cast(f32, worldX - cast(f64, Origin.x) * FinestCellMeters)
+    let z      = cast(f32, worldZ - cast(f64, Origin.z) * FinestCellMeters)
+    let grid   = cast(f32, spacing)
+    let bank   = Math.abs(x - (kind == .Alpine ? alpineRiver(z) : canyonRiver(z)))
+    let relief = blend(0.37, 1, ramp(100, 550, bank))
+    var offset = 0_f32
+    if let weight = reliefBand(grid, 420) where weight > 0
+    {
+        offset += 105 * weight * (ridge(x / 420, z / 530, 711) - 0.52)
+    }
+
+    if let weight = reliefBand(grid, 95) where weight > 0
+    {
+        offset += 20 * weight * (detail(x / 95, z / 72, 741) - 0.5)
+    }
+
+    if let weight = reliefBand(grid, 18) where weight > 0
+    {
+        offset += 4.5 * weight * (ridge(x / 18, z / 14, 787) - 0.5)
+    }
+
+    if let weight = reliefBand(grid, 2.8) where weight > 0
+    {
+        offset += 0.62 * weight * (detail(x / 2.8, z / 2.8, 821) - 0.5)
+    }
+
+    if let weight = reliefBand(grid, 0.68) where weight > 0
+    {
+        offset += 0.095 * weight * (noise(x / 0.68, z / 0.68, 853) - 0.5)
+    }
+
+    return offset * relief
+}

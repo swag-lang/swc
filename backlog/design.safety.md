@@ -373,17 +373,47 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   says it. The way through the owner is not followed as a part of the new object.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
-- Evidence: wrong code is accepted: a closure in a field without `Swag.View` counts as no view when the whole object is copied or given
-  (`memory.closure_in_field.swg` in `tests/strict/open`). A program without any error reads a variable that ended. To count each such field as
-  a view, except in the runtime, refuses the case and keeps every other one right. It is not possible yet for large types: the errors of `swagvault`
-  go from 17,304 to 26,715, its time grows with them, and `gui` needs more than 12 GB. A rule for what a stored closure can
-  capture would close it without this cost.
+- Evidence: a stored closure captures only values, constants and what it owns (`memory.closure_stays.swg`, `memory.closure_in_field.swg`). An
+  object that a group ends waits for the sweep: with the group alone, a program that keeps the closure after the end of the window was
+  accepted. With every source strict, 46 closures of `gui` capture an object and wait for the sweep and the group, or take a number that finds
+  the object again (`std.gui.081`), and 26 received ones need a clause or `Swag.View` on the field. `core` has 6 such places, the compiler 16
+  and `swagvault` 2.
+- Tried and left out: to count a closure in a field without `Swag.View` as a view. The errors of `swagvault` go from 17,304 to 26,715, its time
+  grows with them, and `gui` needs more than 12 GB. The rule on the captures closes the same hole without this cost.
+- Tried and left out: lists that show nothing because their field is private. With every source of `gui` strict, eight such lists take the first
+  round from 66,575 to 68,362 errors, and to hide all of them takes it from 74,517 to 108,758: an address that is hidden becomes unknown,
+  and what is unknown is refused.
+- Tried and left out: to read the body of a function of the same module where its signature says less. It saves at most 5 places of 118.
+- Evidence: right code is refused, and a prototype accepts it: a call that ends a field of `gui` refuses each window of an application that is
+  among its arguments, since the object of `gui` could show a part of this window. A part of an object that belongs to a strict struct of the
+  module, whose type is of another module, is shown only by code that this module wrote: a store, a call with `keeps`, a closure, a copy, or a
+  method that others call by its address. Without one of these the call ends nothing of it. `swagvault` goes from 1,684 to 1,630 errors and
+  `swagcapture` from 5,562 to 5,424 with every source strict. The other half is missing: what a function of `gui` received as a `*Wnd` leads
+  to this window and not to the object around it.
+- Evidence: right code is refused, and a prototype accepts it: the checker takes a pointer to a struct as one to any struct that starts with it,
+  for the elements of a block too. A block has whole elements, one after the other, so an element starts nothing larger. Without this, 172 of the
+  8,592 errors of `gui` go, all those of `drawIconText` and `paintCaption` with them.
 - Tried and left out: which part of its object a field shows. `Wnd.id` shows what `Wnd.idStorage` has, so the end of the storage of another
   field could leave it alone. Every strict case passes with this rule, of 200 lines. With every source of `gui` strict it takes away 2,066
   errors of 76,013, but only 4 of the 8,015 places that have one, because most of these places have another cause too. It takes away 91 errors
   of 25,480 in `compiler`, 140 of 26,963 in `pixel`, and none in `core` and `swagvault`. The time is the same. On top of the three rules that
   are still to be decided (a window that only its group ends, an interface that only its implementations end, a closure that only its group
   ends), it takes away 71 places of 7,302. Without any field that shows its own object, 104 would go: no better rule of this kind can do more.
+- Evidence: what stops `gui`, from three sources corrected by hand in a trial, with every source strict and prototypes of the rules that wait.
+  The check box and its two helpers went from 32 errors to none. The tab went from 102 to 76 with clauses, and to 49 with prototypes. The
+  dialogs `dialog`, `editdlg` and `messagedlg` went from 47, 27 and 44 to 22, 16 and about 40. Clauses alone do not make `gui` strict: each
+  of three rounds of them raised the number of errors of the whole module. The causes, the heaviest first by judgment, since only some have a
+  count:
+  1. `Wnd.create` ends `parent.children`, so each control that a dialog creates ends what the dialog and the control before show. This is 35
+     of the lines left in `messagedlg` (`tests/strict/open/memory.tree_views.swg`). Only the slots of the list move, not the windows.
+  2. A cache that only grows, such as the one of the fonts, ends what every window shows. No count of its own.
+  3. An object that keeps a window, such as the theme of a tab, leads to all that this window leads to. No count of its own. `Swag.Up` keeps
+     the link to a parent right, but does not say that a function leaves alone what is behind it.
+  4. Nothing says that a text lives as long as the program, such as the identifier of a command: 324 errors.
+  5. An address of the elements of a block counts as one of any struct that starts with such an element: 172 of 8,592 errors. A rule is
+     written, and not merged.
+- Next: causes 1 and 2 are one question, since a list that grows ends its block and not the objects that its elements own. Compare a word for
+  it, `ends` for the block only, and nothing written, on the same dialogs and tab. A new word is a decision of the owner of the language.
 - Related: design.safety.003, design.safety.007
 
 ### design.safety.005 — Check tasks, locks and waits in strict sources

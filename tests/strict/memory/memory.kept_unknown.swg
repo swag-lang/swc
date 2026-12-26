@@ -75,13 +75,13 @@ func ownedOne(panel: *Panel, button: *const Button)
 func keeps(button: *Button, first: *Thing)
     where button keeps first
 {
-    button.onClick = func|first|() { discard first.value; }
+    button.onClick = func|first|() { discard first.value; }     // swc-expected-error {{strict_err_stored_capture}}
 }
 
 func makes(first: *Thing)->Button
     where result from first
 {
-    return Button{func|first|() { discard first.value; }, null}
+    return Button{func|first|() { discard first.value; }, null}     // swc-expected-error {{strict_err_stored_capture}}
 }
 
 func clearsThenClicks(panel: *Panel, button: *const Button)

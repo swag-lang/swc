@@ -100,7 +100,18 @@ void main()
     vec2 worldCoordinate = p + body.origin.xz;
     float footprint = max(length(dFdx(p)), length(dFdy(p)));
     float signedDepth = shoreDepth(p);
-    if (body.shore.w > 0.0 && signedDepth < -0.14 - body.flow.w)
+    vec4 field = vec4(0.0);
+    float simulated = 0.0;
+    if (water.simulation != 0u)
+    {
+        vec2 flowUV = (worldCoordinate - body.shallowDomain.xy) * body.shallowDomain.zw;
+        simulated = shallowWeight(flowUV);
+        if (simulated > 0.0)
+            field = shallowState(flowUV);
+        if (simulated >= 0.85 && field.y < 0.008)
+            discard;
+    }
+    if (simulated <= 0.5 && body.shore.w > 0.0 && signedDepth < -0.14 - body.flow.w)
         discard;
 
     vec3 v = normalize(body.eye.xyz - waterPosition);
@@ -182,7 +193,8 @@ void main()
         refracted += waterScene(sampleUv) * transmission * (1.0 + focus);
     }
 
-    float roughness = clamp(body.flow.z + 0.075 * (1.0 - detail), 0.025, 0.8);
+    float rapids = simulated * smoothstep(0.45, 2.4, field.w);
+    float roughness = clamp(body.flow.z + 0.075 * (1.0 - detail) + 0.042 * rapids, 0.025, 0.8);
     vec3 reflection = reflectedLight(waterPosition, reflect(-v, n), roughness);
     vec3 lit = mix(refracted, reflection, fresnel);
 
@@ -219,7 +231,9 @@ void main()
         float holes = smoothstep(0.26, 0.60, rough.a);
         float lace = mix(0.33 + 0.31 * bubbles + 0.36 * holes, 0.58, 1.0 - detail);
         float front = waterSurf * mix(0.55, 1.65, holes);
-        float foam = clamp((crest + 0.48 * contact + front + current) * lace * body.scattering.w, 0.0, 1.0);
+        float transported = field.z * mix(0.35 + 0.48 * holes, 1.92, bubbles) + 0.055 * contact;
+        float coverage = mix((crest + 0.48 * contact + front + current) * lace, transported, simulated);
+        float foam = clamp(coverage * body.scattering.w, 0.0, 1.0);
         vec3 foamLight = 0.76 * (body.sky.rgb * 0.9 + body.sunlight.rgb * (0.24 * max(body.sunDirection.y, 0.0)));
         lit = mix(lit, foamLight, foam);
     }

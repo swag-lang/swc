@@ -21,6 +21,8 @@ struct WaterConstants
     waves:                 [6] F32x4
     cascadeLengths:        F32x4
     wind:                  F32x4
+    shallowDomain:         F32x4
+    shallowTexel:          F32x4
 }
 
 struct WaterPush
@@ -36,6 +38,8 @@ struct WaterPush
     displacement:       [4] u32
     repeatSampler:      u32
     detailMap:          u32
+    simulation:         u32
+    gridCells:          u32
 }
 
 struct WaterVertex
@@ -54,6 +58,12 @@ private const AirToWater = 1.0_f32 / 1.333_f32
 
 private impl WaterConstants
 {
+    mtd const shallowWeight(uv: F32x2)->f32
+    {
+        let distance = Swag.min(uv, 1 - uv) / .shallowDomain.zw
+        return smoothstep(0.0, 2.2, Swag.min(distance.x, distance.y))
+    }
+
     mtd const shoreDepth(p: F32x2)->f32 => Swag.vecDot(.shore.xy, p) * .shore.w + .shore.z
 
     // Integrate the shallow-water wavenumber along a linear beach.
@@ -100,8 +110,8 @@ private func surfWavelet(along, phase: f32)->F32x3
 #[Swag.Shader(.Vertex)]
 func placeWater(push: WaterPush)->WaterVertex
 {
-    const Cells = 32
-    const Half  = Cells / 2
+    let Cells       = cast(s32, push.gridCells)
+    let Half        = Cells / 2
     let body        = bufferAt!{WaterConstants}(push.constants)
     let id          = cast(s32, Swag.Gpu.vertexIndex())
     var grid: S32x2 = [id % (Cells + 1) - Half, id / (Cells + 1) - Half]
@@ -133,6 +143,9 @@ func placeWater(push: WaterPush)->WaterVertex
         shoal       = smoothstep(-0.15, 0.55, depth) * (1 + 0.45 * shoreWeight)
     }
 
+    let simulationUV        = (p + body.origin.xz - body.shallowDomain.xy) * body.shallowDomain.zw
+    let simulated           = push.simulation != 0 ? body.shallowWeight(simulationUV) : 0.0_f32
+    let analyticWeight      = 1 - simulated
     var displaced: F32x3    = [p.x, 0, p.y]
     var dx:        F32x3    = [1, 0, 0]
     var dz:        F32x3    = [0, 0, 1]
@@ -140,14 +153,14 @@ func placeWater(push: WaterPush)->WaterVertex
     let pixel               = body.origin.w > 0 ? Swag.max(body.origin.w, radius / 8) : spacing
     let spectral            = push.displacement[0] != 0
     var spectralCompression = 0.0_f32
-    if spectral
+    if spectral and analyticWeight > 0
     {
         let coordinate = p + body.origin.xz
         for band in 3
         {
             let patch   = band == 0 ? body.cascadeLengths.x : (band == 1 ? body.cascadeLengths.y : body.cascadeLengths.z)
             let spacing = patch / 64
-            let weight  = (1 - shoreWeight) * (1 - smoothstep(0.055, 0.13, pixel / patch))
+            let weight  = analyticWeight * (1 - shoreWeight) * (1 - smoothstep(0.055, 0.13, pixel / patch))
             if weight <= 0
             {
                 continue
@@ -165,7 +178,7 @@ func placeWater(push: WaterPush)->WaterVertex
         }
     }
 
-    let analytic = spectral ? shoreWeight : 1.0_f32
+    let analytic = (spectral ? shoreWeight : 1.0_f32) * analyticWeight
     for i in 6 where analytic > 0
     {
         let wave = body.waves[i]
@@ -188,7 +201,7 @@ func placeWater(push: WaterPush)->WaterVertex
     }
 
     var surf = 0.0_f32
-    if body.shore.w > 0 and shoreWeight > 0
+    if body.shore.w > 0 and shoreWeight > 0 and analyticWeight > 0
     {
         let phase       = body.shorePhase(p)
         let depth       = body.shoreDepth(p)
@@ -198,7 +211,7 @@ func placeWater(push: WaterPush)->WaterVertex
         let resolved    = 1 - smoothstep(1.0, 2.9, pixel * phaseSlope)
         let potential   = body.flow.w * (0.74 + 0.26 * shoreWeight)
         let surge       = Swag.min(potential, 0.14 + Swag.max(depth, 0.0) * 0.39) * shoreWeight *
-                          smoothstep(-0.15, 0.12, depth) * resolved
+                          smoothstep(-0.15, 0.12, depth) * resolved * analyticWeight
         let packet = surfWavelet(along, phase)
         displaced.y += surge * packet.x
         let slope = surge * packet.y * (phaseSlope * body.shore.xy + 0.10 * lateralAxis)
@@ -208,6 +221,18 @@ func placeWater(push: WaterPush)->WaterVertex
         let breaking = smoothstep(0.14, 0.49, potential / Swag.max(depth, 0.12))
         let wet      = smoothstep(-0.10, 0.13, depth + surge * packet.x)
         surf = packet.z * breaking * wet * resolved * (1 - smoothstep(0.45, 2.9, depth))
+    }
+
+    if simulated > 0
+    {
+        let field = sampleTexture(push.simulation, push.sampler, simulationUV)
+        let texel = body.shallowTexel.xy
+        let east  = sampleTexture(push.simulation, push.sampler, simulationUV + cast(F32x2, [texel.x, 0])).x
+        let north = sampleTexture(push.simulation, push.sampler, simulationUV + cast(F32x2, [0, texel.y])).x
+        let slope = clamp((cast(F32x2, [east, north]) - field.x) * body.shallowDomain.zw / texel, splat2(-2), splat2(2))
+        displaced.y += (field.x - body.origin.y) * simulated
+        dx.y        += slope.x * simulated
+        dz.y        += slope.y * simulated
     }
 
     let world = displaced + body.origin.xyz
@@ -328,7 +353,24 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     let worldCoordinate = p + body.origin.xz
     let footprint       = Swag.max(Swag.vecLength(Swag.Gpu.dFdx(p)), Swag.vecLength(Swag.Gpu.dFdy(p)))
     let signedDepth     = body.shoreDepth(p)
-    if body.shore.w > 0 and signedDepth < -0.14 - body.flow.w
+    var field: F32x4
+    var simulated       = 0.0_f32
+    if push.simulation != 0
+    {
+        let flowUV = (worldCoordinate - body.shallowDomain.xy) * body.shallowDomain.zw
+        simulated = body.shallowWeight(flowUV)
+        if simulated > 0
+        {
+            field = sampleTexture(push.simulation, push.sampler, flowUV)
+        }
+
+        if simulated >= 0.85 and field.y < 0.008
+        {
+            Swag.Gpu.discardFragment()
+        }
+    }
+
+    if simulated <= 0.5 and body.shore.w > 0 and signedDepth < -0.14 - body.flow.w
     {
         Swag.Gpu.discardFragment()
     }
@@ -413,7 +455,8 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         refracted += sampleTexture(push.scene, push.sampler, sampleUv).xyz * transmission * (1 + focus)
     }
 
-    let roughness  = clamp(body.flow.z + 0.075 * (1 - detail), 0.025, 0.8)
+    let rapids     = simulated * smoothstep(0.45, 2.4, field.w)
+    let roughness  = clamp(body.flow.z + 0.075 * (1 - detail) + 0.042 * rapids, 0.025, 0.8)
     let reflection = reflectedWaterLight(body, push, vertex.world, -v + 2 * Swag.vecDot(v, n) * n, roughness)
     var lit        = mix(refracted, reflection, fresnel)
     let nl         = Swag.max(Swag.vecDot(n, body.sunDirection.xyz), 0.0_f32)
@@ -444,12 +487,14 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let current      = smoothstep(0.45, 2.4, speed) * smoothstep(0.22, 0.58, streaks.w) *
                            (0.16 + 0.40 * contact) * (1 - smoothstep(0.14, 0.75, footprint))
 
-        let bubbles   = smoothstep(0.14, 0.86, micro.z)
-        let holes     = smoothstep(0.26, 0.60, rough.w)
-        let lace      = mix(0.33 + 0.31 * bubbles + 0.36 * holes, 0.58, 1 - detail)
-        let front     = vertex.surf * mix(0.55_f32, 1.65_f32, holes)
-        let foam      = clamp((crest + 0.48 * contact + front + current) * lace * body.scattering.w, 0.0, 1.0)
-        let foamLight = 0.76 * (body.sky.xyz * 0.9 + body.sunlight.xyz * (0.24 * Swag.max(body.sunDirection.y, 0.0)))
+        let bubbles     = smoothstep(0.14, 0.86, micro.z)
+        let holes       = smoothstep(0.26, 0.60, rough.w)
+        let lace        = mix(0.33 + 0.31 * bubbles + 0.36 * holes, 0.58, 1 - detail)
+        let front       = vertex.surf * mix(0.55_f32, 1.65_f32, holes)
+        let transported = field.z * mix(0.35 + 0.48 * holes, 1.92, bubbles) + 0.055 * contact
+        let coverage    = mix((crest + 0.48 * contact + front + current) * lace, transported, simulated)
+        let foam        = clamp(coverage * body.scattering.w, 0.0, 1.0)
+        let foamLight   = 0.76 * (body.sky.xyz * 0.9 + body.sunlight.xyz * (0.24 * Swag.max(body.sunDirection.y, 0.0)))
         lit = mix(lit, foamLight, foam)
     }
 

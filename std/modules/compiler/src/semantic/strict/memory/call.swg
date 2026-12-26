@@ -300,6 +300,12 @@ impl MemoryChecker
             return
         }
 
+        let given = TypeTable.isAddress(program.types.storageKind(info.returnType)) ? .types.targetOf(info.returnType) : info.returnType
+        if .types.hidesClosure(given) or .isMovedClosure(given)
+        {
+            .noteGiven(at, shown.toSlice(), callee, {region: NoValue}, false)
+        }
+
         .namedCount = named
         var isMade = signature.makesResult
         var isOld  = .isAlsoOld(callee)
@@ -1047,6 +1053,16 @@ impl MemoryChecker
         else
         {
             words.add({AnyOffset, 8, Native.Invalid, Native.Invalid, .Unknown})
+        }
+
+        let holder = .graph.regions[.graph.find(target.region)].type
+        if .types.hidesClosure(holder) or not hasClosureWord(words.toSlice()) and .types.leadsToHidden(target.type)
+        {
+            .noteGiven(at, sources, callee, target, false)
+        }
+        else if not hasClosureWord(words.toSlice())
+        {
+            .noteGiven(at, sources, callee, target, true)
         }
 
         .startShown(target.type)

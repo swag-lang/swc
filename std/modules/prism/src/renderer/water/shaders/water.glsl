@@ -18,6 +18,8 @@ struct WaterConstants
     vec4 waves[6];
     vec4 cascadeLengths;
     vec4 wind;
+    vec4 shallowDomain;
+    vec4 shallowTexel;
 };
 
 PRISM_BUFFER(WaterBuffer) { WaterConstants value; } PRISM_BUFFER_INSTANCE(waterBuffers);
@@ -34,11 +36,24 @@ PRISM_PUSH_CONSTANTS
     uvec4 displacement;
     uint repeatSampler;
     uint detailMap;
+    uint simulation;
+    uint gridCells;
 } water;
 #define body prismBuffer(waterBuffers, water.constants).value
 
 const float Tau = 6.28318530718;
 const float AirToWater = 1.0 / 1.333;
+
+float shallowWeight(vec2 uv)
+{
+    vec2 distance = min(uv, 1.0 - uv) / body.shallowDomain.zw;
+    return smoothstep(0.0, 2.2, min(distance.x, distance.y));
+}
+
+vec4 shallowState(vec2 uv)
+{
+    return textureLod(prismTexture2D(none, water.simulation, water.samplerIndex), uv, 0.0);
+}
 
 float shoreDepth(vec2 p)
 {

@@ -630,6 +630,7 @@ impl MemoryChecker
         let shared = .graph.regions[into].type != Native.Invalid and not isCapture ? into : from
         let type   = .graph.regions[shared].type
         let start  = shared == into ? target.first : source.first
+        .noteCopied(at, .graph.regions[into].type, source, target)
         if .copyClosure(at, target, source, callee)
         {
             return
@@ -722,6 +723,11 @@ impl MemoryChecker
            not .isNext(target, type, depth)
         {
             return
+        }
+
+        if .types.hasClosure(type)
+        {
+            .brought.add({target, source})
         }
 
         var words: Array!{AddressWord}

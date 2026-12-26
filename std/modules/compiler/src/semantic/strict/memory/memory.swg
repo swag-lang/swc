@@ -469,6 +469,10 @@ struct MemoryChecker
     shownFirst:  MarkTable              // By type and offset: the first region that such an address shows
     joined:      Array!{u64}            // Two regions to make one
     outerCodes:  MarkTable              // Regions that others can reach and that have a closure of the function
+    staying:     Array!{u32}            // Closures that such a region can have
+    brought:     Array!{ClosureList}    // Closures that go to another place with the list that owns them
+    hidden:      Array!{HiddenCode}     // Closures that go to a field without a mark
+    unnamed:     u32                    // The closure among the parameters that no clause names, for the last of them
 
     flow:  MemoryFlow
     split: MemorySplit
@@ -629,6 +633,8 @@ impl MemoryChecker
         .uses.clear()
         .threads.clear()
         .kept.clear()
+        .hidden.clear()
+        .brought.clear()
         .codeSearch.start()
         .keptOnce.clear()
         .captured.clear()

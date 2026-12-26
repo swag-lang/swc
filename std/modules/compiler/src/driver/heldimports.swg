@@ -337,7 +337,7 @@ private impl HeldImports
         writer.value(.state)
         writer.value(.isBarred)
         writer.value(.names)
-        for list in [ref use.functions, ref use.symbols, ref use.drops]
+        for list in [ref use.functions, ref use.symbols, ref use.drops, ref use.starts]
         {
             writer.value(list.count)
             for key in deref list
@@ -360,7 +360,7 @@ private impl HeldImports
 
         .isBarred = reader.value!{bool}()
         .names    = reader.value!{HeldNames}()
-        for list in [ref .use.functions, ref .use.symbols, ref .use.drops]
+        for list in [ref .use.functions, ref .use.symbols, ref .use.drops, ref .use.starts]
         {
             let count = reader.count()
             list.reserve(count)

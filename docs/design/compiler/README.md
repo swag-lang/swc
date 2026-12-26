@@ -769,6 +769,8 @@ it, so discuss the contract before the code.
   in a program where none of these changed. It is never a guess: a function with a mistake, or whose analysis asked what the whole
   program does with a variable, is judged again. The functions that look for a type, which the compiler writes, change with
   each program: they are judged first, and those that call them stay when their summary is still the same.
+- An expression that uses a variable of an imported module needs what gives it a value when this module starts. Finding it
+  runs these functions once. The memory of the imports also has this list, but for what asks the system something.
 - `BuildInputs.stateOfImports` is the key, with `placeOfCompiler`, as the memory also holds addresses of the compiler,
   which Windows can load elsewhere after a restart. The name of the memory is the hash of the `.use` file that it was made
   from: writing another one puts the memory aside. Windows refuses to delete a file that a process maps. The files that

@@ -124,8 +124,9 @@ impl Program
 // Finds the values of the module data that some functions refer to, those that these refer to, and so on.
 //
 // `sources` gives the function of the program that each one comes from, or `NoValue`. What is after `limit` is
-// not a value of the program. It gives the addresses that these values hold.
-func reachData(program: *Program, reached: *Array!{IrRelocation}, functions: [..] *const IrFunction, sources: [..] const u32, limit: u64)
+// not a value of the program. It gives the addresses that these values hold. Unless `withTypes` is set, what a function that
+// looks for a type names does not count, as it compares the addresses of the types without reading them.
+func reachData(program: *Program, reached: *Array!{IrRelocation}, functions: [..] *const IrFunction, sources: [..] const u32, limit: u64, withTypes = false)
     where ends program.dataMap.marks
     where ends reached
 {
@@ -137,7 +138,7 @@ func reachData(program: *Program, reached: *Array!{IrRelocation}, functions: [..
     var waiting: Array!{u32}
     for function, i in functions
     {
-        let isSearch = sources[i] != NoValue and looksForTypes(program, program.owners[sources[i]])
+        let isSearch = not withTypes and sources[i] != NoValue and looksForTypes(program, program.owners[sources[i]])
         for ref inst in function.code where inst.op == .GlobalAddress and (inst.imm < limit or sources[i] != NoValue)
         {
             if not isSearch or not program.infos.types.contains(inst.imm)

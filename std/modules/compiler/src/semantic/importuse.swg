@@ -12,6 +12,7 @@ struct ImportUse
     functions: HashSet!{u64}     // Functions whose code was written
     symbols:   HashSet!{u64}     // Types, constants and variables that were looked at
     drops:     HashSet!{u64}     // Types whose values were ended, by [[Compiler.Semantic.typeKey]]
+    starts:    HashSet!{u64}     // Functions that start a module, whose variables were listed
 }
 
 impl ImportUse
@@ -36,6 +37,12 @@ impl ImportUse
             {
                 .symbols.add(keyOf(bases[symbol.unit], symbol.node) + symbol.token)
             }
+        }
+
+        for ref start in program.starts where start.isListed
+        {
+            let info = ref program.functions[start.function]
+            .starts.add(keyOf(bases[info.unit], info.node))
         }
 
         let name = program.names.intern("opDrop")
@@ -85,6 +92,14 @@ impl ImportUse
 
         lowerNeeded(program)
         .askDrops(program)
+        var starts: HashSet!{u32}
+        for ref info, i in program.functions where info.unit < bases.count and .starts.contains(keyOf(bases[info.unit], info.node))
+        {
+            starts.add(cast(u32, i))
+        }
+
+        listStarts(program, starts)
+        lowerNeeded(program)
     }
 
     // Writes what ends the values of the types that have methods here.

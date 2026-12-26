@@ -364,3 +364,38 @@ func requireMistake(work: *DriverWorkspace, text: string, id: string, loc = #cal
         Swag.require(requireSame(ref work, "struct Mine { a: Lib.Pair; b: s32; }\n#main { var it: Mine; Swag.print(Lib.deeper(it) == null, Lib.copy(ref it.a.second)) }\n") == first)
     }
 }
+
+// A module that gives a value to its variables when it starts, with the one of another function for one of them.
+const Started = """
+
+    #global public
+    var g_Table: [4] s32
+    var g_Last:  s32
+    var g_Other: s32
+    #init { for i in 4_u32 { g_Table[i] = cast(s32, i) * 3 }; }
+    #init { g_Last = g_Table[3] + 1; }
+    #run { g_Other = 5; }
+    func at(i: u32)->s32 => g_Table[i]
+    func last()->s32 => g_Last
+    func other()->s32 => g_Other
+
+    """
+
+// What an expression needs a module to start with is known from one build to the next.
+#test
+{
+    const At    = "const X = #run Lib.at(2)\n#main { Swag.print(X, \" \") }\n"
+    const Last  = "const X = #run Lib.last()\n#main { Swag.print(X, \" \") }\n"
+    const Other = "const X = #run Lib.other() + Lib.at(1)\n#main { Swag.print(X, Lib.last(), \" \") }\n"
+    var work = workspaceOf()
+    work.add("modules/lib/src/lib.swg", Started)
+    for command in [Command, "build --module app -od out -bc release"]
+    {
+        for it in [[At, "6 "], [Last, "10 "], [At, "6 "], [Other, "810 "], [Last, "10 "], [Other, "810 "]]
+        {
+            discard requireSame(ref work, it[0], command)
+            let output = outputOf(ref work)
+            Swag.require(output == it[1], output.toString())
+        }
+    }
+}

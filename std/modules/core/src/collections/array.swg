@@ -1152,23 +1152,3 @@ impl Array
         Swag.drop(last)
     }
 }
-
-impl StrConv.IConvert for Array
-{
-    mtd const impl convert(buf: *ConcatBuffer, convFmt: StrConv.ConvertFormat, strFormat: maybe string)
-        where ends buf.firstBucket
-    {
-        buf.addBytes("[")
-        for ref value, i in .toSlice()
-        {
-            if i
-            {
-                buf.addBytes(", ")
-            }
-
-            StrConv.convert!{T}(buf, deref value, convFmt, strFormat)
-        }
-
-        buf.addBytes("]")
-    }
-}

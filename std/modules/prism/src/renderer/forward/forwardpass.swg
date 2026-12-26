@@ -94,7 +94,7 @@ struct MaterialRecord
     volume:              Vector4     // Thickness, attenuation distance (zero for none), dispersion, refraction plane flag.
     attenuationColor:    Vector4     // Color white light takes after the attenuation distance.
     iridescence:         Vector4     // Iridescence factor, film index of refraction, thickness range in nanometers.
-    anisotropy:          Vector4     // Strength and rotation, then the fiber cuticle angle plus one, or zero.
+    anisotropy:          Vector4     // Strength and rotation, then the fiber cuticle angle plus one, negated for appearance color, or zero.
     diffuseTransmission: Vector4     // Diffuse transmission color, then its factor in W.
     subsurfaceRadius:    Vector4     // Scattering lengths in world units, then the share scattered.
     subsurfaceColor:     Vector4     // Scattering albedo, with W set when supplied.
@@ -134,7 +134,7 @@ impl MaterialRecord
             result.attenuationColor = {.volume.attenuationColor.x, .volume.attenuationColor.y, .volume.attenuationColor.z, 0}
             result.iridescence      = {.iridescence.factor, .iridescence.ior, .iridescence.thicknessMinimum, .iridescence.thicknessMaximum}
             let fiber = .fiber.enabled ? 1 + Math.clamp(.fiber.cuticleTilt.radians, 0, Math.ConstF32.Pi / 18) : 0
-            result.anisotropy = {.anisotropy.strength, rotation.cos(), rotation.sin(), fiber}
+            result.anisotropy = {.anisotropy.strength, rotation.cos(), rotation.sin(), .fiber.usesReflectance ? -fiber : fiber}
             result.diffuseTransmission = {.diffuseTransmission.color.x, .diffuseTransmission.color.y, .diffuseTransmission.color.z, .diffuseTransmission.factor}
 
             let radius = .subsurface.radius

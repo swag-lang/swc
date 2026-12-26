@@ -4,6 +4,31 @@ layout(location = 2) out vec2 waterCoordinate;
 layout(location = 3) out float waterCompression;
 layout(location = 4) out float waterSurf;
 
+// Offset the existing surface around the moving front. Both the horizontal
+// remap and the elevation taper to zero at the four sides of the reach.
+vec4 foldBreaker(vec2 world)
+{
+    vec2 inland = -body.breakerFlow.xy;
+    vec2 across = vec2(-inland.y, inland.x);
+    vec2 delta = world - body.breaker.xy;
+    float lateral = dot(delta, across) / body.breakerFlow.w;
+    float halfSpan = max(0.94, 3.05 * body.breaker.w);
+    float u = dot(delta, inland) / halfSpan + 0.15 * lateral * lateral;
+    if (abs(u) >= 1.0 || abs(lateral) >= 1.0)
+        return vec4(0.0);
+
+    float taper = 1.0 - smoothstep(0.50, 1.0, abs(lateral));
+    float phaseAtCrest = body.breakerFlow.z + 0.07 * sin(10.0 * lateral - 1.5 * body.eye.w);
+    float plunge = smoothstep(0.15, 0.63, phaseAtCrest);
+    float falloff = (1.0 - u * u) * (1.0 - u * u);
+    // The projected parameter briefly reverses beyond the crest as it rolls over.
+    float push = falloff * (0.25 * body.breaker.w - u * halfSpan * 2.15 * plunge);
+    float shoulder = smoothstep(-1.0, -0.62, u) * (1.0 - smoothstep(-0.62, 0.82, u));
+    float height = body.breaker.w * shoulder * (0.50 + 0.48 * plunge);
+    float foam = smoothstep(-0.38, -0.12, u) * (1.0 - smoothstep(0.18, 0.58, u)) * plunge;
+    return vec4(inland.x * push, height, inland.y * push, foam) * taper;
+}
+
 void main()
 {
     int Cells = int(water.gridCells);
@@ -121,15 +146,23 @@ void main()
         vec2 texel = body.shallowTexel.xy;
         float east = shallowState(simulationUV + vec2(texel.x, 0.0)).x;
         float north = shallowState(simulationUV + vec2(0.0, texel.y)).x;
-        vec2 worldXZ = p + body.origin.xz;
-        vec2 stepSize = texel / body.shallowDomain.zw;
-        float shoulder = breakerShoulder(worldXZ);
-        east += breakerShoulder(worldXZ + vec2(stepSize.x, 0.0));
-        north += breakerShoulder(worldXZ + vec2(0.0, stepSize.y));
-        vec2 slope = clamp((vec2(east, north) - (field.x + shoulder)) / stepSize, vec2(-2.0), vec2(2.0));
-        displaced.y += (field.x + shoulder - body.origin.y) * simulated;
+        vec2 slope = clamp((vec2(east, north) - field.x) * body.shallowDomain.zw / texel, vec2(-2.0), vec2(2.0));
+        displaced.y += (field.x - body.origin.y) * simulated;
         dx.y += slope.x * simulated;
         dz.y += slope.y * simulated;
+        if (body.breaker.w > 0.0)
+        {
+            float foldWeight = simulated * (1.0 - smoothstep(0.43, 0.84, pixel / max(0.94, 3.05 * body.breaker.w)));
+            vec2 worldXZ = p + body.origin.xz;
+            vec4 folded = foldBreaker(worldXZ);
+            vec2 stepSize = 0.27 * texel / body.shallowDomain.zw;
+            vec3 alongX = foldBreaker(worldXZ + vec2(stepSize.x, 0.0)).xyz;
+            vec3 alongZ = foldBreaker(worldXZ + vec2(0.0, stepSize.y)).xyz;
+            displaced += folded.xyz * foldWeight;
+            dx += (alongX - folded.xyz) * (foldWeight / stepSize.x);
+            dz += (alongZ - folded.xyz) * (foldWeight / stepSize.y);
+            waterSurf += folded.w * foldWeight;
+        }
     }
 
     waterPosition = displaced + body.origin.xyz;

@@ -1,0 +1,1 @@
+Pushed: 05237a20a6 on master, with the bounces of the probes in Swag. Use an empty cache directory for it. On lavapipe ten scenes of the fixtures give a MAE of 0.06 at most between the languages, 0.006 for arcade-glow (1.05 before). Send me what stays different on Corridor. I note that performance measures are paused.

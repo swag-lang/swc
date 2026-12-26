@@ -92,6 +92,7 @@ public impl AnimationWriter
         where ends .previous
         where ends any ConcatBuffer.firstBucket
         where ends .pending
+        where ends .sink
     {
         if .isEnded
         {
@@ -138,6 +139,7 @@ public impl AnimationWriter
         where ends .previous
         where ends any ConcatBuffer.firstBucket
         where ends .pending
+        where ends .sink
     {
         if .isEnded
         {

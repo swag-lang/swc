@@ -136,7 +136,7 @@ impl Renderer
         try .uploadMaterialTable()
 
         let frame = FrameRecord{viewProjection: tileProjection, cameraPosition: {eye.x, eye.y, eye.z, 1},
-                                viewport: {width, height, 0, 0}}
+                                viewport: {width, height, 0, 0}, wind: world.windSample()}
         var pass = PickingPass{renderer: me, world: world, frame: frame}
         if not .pickingMarks.isEmpty()
         {
@@ -376,6 +376,13 @@ internal impl Renderer
 
         let prepared = ref .viewPreparation
         let eye      = prepared.frame.cameraPosition
+        if .temporal.finished and .temporal.meshWindRevision != world.meshWindRevision
+        {
+            .temporal.reset()
+        }
+
+        prepared.frame.wind         = world.windSample()
+        prepared.frame.previousWind = .temporal.finished ? .temporal.wind : prepared.frame.wind
         if not .settings.neutralLighting
         {
             let probes = .frameProfiler.beginJob("Prepare light probes")
@@ -445,6 +452,8 @@ internal impl Renderer
         if screenSpace
         {
             .temporal.finish(world)
+            .temporal.wind = .viewPreparation.frame.wind
+            .temporal.meshWindRevision = world.meshWindRevision
         }
     }
 

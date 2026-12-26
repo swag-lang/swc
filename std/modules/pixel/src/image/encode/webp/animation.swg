@@ -3,6 +3,7 @@
 //! Role: This file owns the streaming RIFF animation writer and its frame chunks.
 
 #global namespace Webp
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 

@@ -44,7 +44,7 @@ func vp8Average3(a, b, c: s32)->u8 => cast(u8, ((a + 2 * b + c + 2) / 4))
 // Bytes between two rows of the work area of a macroblock.
 const VP8_YBR_STRIDE = 32_u64
 
-func vp8Predict4(decoder: *Vp8Decoder, y, x: s32, predictor: u8)
+func vp8Predict4(decoder: *Vp8State, y, x: s32, predictor: u8)
 {
     using Math.Simd
 
@@ -261,7 +261,7 @@ func vp8Predict4(decoder: *Vp8Decoder, y, x: s32, predictor: u8)
 }
 
 // Predicts a square block of `SIZE` samples a side, either 8 or 16.
-func vp8PredictLarge!{SIZE: u64}(decoder: *Vp8Decoder, y, x: s32, predictor: u8)
+func vp8PredictLarge!{SIZE: u64}(decoder: *Vp8State, y, x: s32, predictor: u8)
 {
     using Math.Simd
 

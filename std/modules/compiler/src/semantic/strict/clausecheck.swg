@@ -722,7 +722,16 @@ private impl ClauseCheck
             {
                 // A field of the objects of a list.
                 let word = .types.wordAt(.rootOf(param.type), place.steps[0].first)
-                isSeen = .walk(.program.types.get(.program.types.plainOf(word.target)).element, place.steps[2], ref path, isEnd, false)
+                let item = .program.types.get(.program.types.plainOf(word.target)).element
+                if isEnd
+                {
+                    // A clause names a field of the list itself, and those of its objects by their type.
+                    text.append("any ")
+                    text.append(program.typeName(item))
+                    return .walk(item, place.steps[2], text, isEnd, false) and isPublicType(program, item)
+                }
+
+                isSeen = .walk(item, place.steps[2], ref path, isEnd, false)
             }
 
             if not param.isMe or path.isEmpty()

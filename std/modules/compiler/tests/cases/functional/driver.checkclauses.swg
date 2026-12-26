@@ -777,3 +777,59 @@ const Missing = [
         Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
     }
 }
+
+// What ends in the objects of a list has no name by the list: the clause names their type.
+#test
+{
+    const Listed = """
+        #global public
+        using Core
+
+        struct Item
+        {
+            public name: String
+        }
+
+        struct Menu
+        {
+            public items: ArrayPtr!{Item}
+        }
+
+        impl Menu
+        {
+            mtd clearNames()
+            {
+                for item in .items
+                {
+                    if item
+                    {
+                        item.name = {}
+                    }
+                }
+            }
+
+            mtd clearSaid()
+                where ends any Item.name
+            {
+                for item in .items
+                {
+                    if item
+                    {
+                        item.name = {}
+                    }
+                }
+            }
+        }
+        """
+
+    var work: DriverWorkspace
+    work.root = rootOfSources()
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Listed)
+    let result = work.run("sema --module m --check-clauses")
+    for text in ["'M.Menu.clearNames' does not say 'ends any Item.name', which",
+                 "sema m, 1 error"]
+    {
+        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+    }
+}

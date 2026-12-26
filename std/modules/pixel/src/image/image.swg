@@ -596,6 +596,8 @@ impl Image
         if .workingBuffer
         {
             .workingBuffer.free()
+            Memory.free(.workingBuffer, #sizeof(Array!{u8}))
+            .workingBuffer = null
         }
     }
 

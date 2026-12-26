@@ -135,10 +135,10 @@ struct Texts
 private const HexFrenchStringsName = "lang/fr/scope.hex.tweak"
 private const HexFrenchStrings     = #include("../../../datas/lang/fr/scope.hex.tweak")
 
-private var g_Texts: Texts
+private var g_Texts: Gui.TextTable!{Texts}
 
 // Returns the visible strings of the hexadecimal viewer in the active language.
-func texts()->*const Texts => ref g_Texts
+func texts()->*const Texts => g_Texts.values()
 
 // Names a row width the options offer: the window's own, or a count of bytes.
 func rowWidthName(index: u32)->string

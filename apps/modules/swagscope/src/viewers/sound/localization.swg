@@ -97,10 +97,10 @@ struct Texts
 private const FrenchStringsName = "lang/fr/scope.sound.tweak"
 private const FrenchStrings     = #include("../../../datas/lang/fr/scope.sound.tweak")
 
-private var g_Texts: Texts
+private var g_Texts: Gui.TextTable!{Texts}
 
 // Returns the visible strings of the sound viewer in the active language.
-func texts()->*const Texts => ref g_Texts
+func texts()->*const Texts => g_Texts.values()
 
 // Returns `count` followed by the noun in the form that count calls for.
 func channelCountText(count: u32)->String => Format.toString("% %", count, count == 1 ? texts().word_Channel : texts().word_Channels)

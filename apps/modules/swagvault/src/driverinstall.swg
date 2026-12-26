@@ -64,7 +64,7 @@ impl MainWindow
         else
         {
             .setStatus(.DriverInstallStopped)
-            .showError(ref appStrings().msg_WinFspInstallStopped, operationError)
+            .showError(func()->string => appStrings().msg_WinFspInstallStopped, operationError)
         }
     }
 }

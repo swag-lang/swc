@@ -151,7 +151,10 @@ func createViewer(host: Viewer.Host)
 {
     let view = Panel.create(host,
                             "scope.shortcut",
-                            ref texts().ui_Preparing,
+                            func()->string
+                            {
+                                return texts().ui_Preparing
+                            },
                             func(_)->HtmlStyle
                             {
                                 var style = HtmlStyle.theme()

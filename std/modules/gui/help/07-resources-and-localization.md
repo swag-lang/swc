@@ -72,7 +72,10 @@ struct AppStrings
     mainTitle: string = "My application"
 }
 
-var g_AppStrings: AppStrings
+private var g_AppStrings: Gui.TextTable!{AppStrings}
+
+// Returns the visible strings in the active language.
+func appStrings()->*const AppStrings => g_AppStrings.values()
 
 #main
 {
@@ -87,18 +90,19 @@ value, so a translation only carries what it changes. It is the same tweak text
 as a theme sheet, read by [[Core.File.TweakFile]]: a `string` value is the rest
 of the line as written, `#` included, and a value written between `"` keeps its
 leading blanks and decodes `\t` and `\n`.
-[[Gui.Application.setLanguage]] retargets every registered table and sends a
+[[Gui.Application.setLanguage]] gives new strings to every registered table and sends a
 `LanguageChanged` notification through every surface; command-driven controls
-pick the new wording up on their next update. Bind a label to a string-table
-field with [[Gui.Label.setLocalizedText]] so it reads the field again after each
-language change, without a label-specific notification handler:
+pick the new wording up on their next update. The former strings stay valid, so code that
+holds them, on any thread, keeps the former language until it reads the table again.
+Give a label a function with [[Gui.Label.setLocalizedText]] so it asks for its text again
+after each language change, without a label-specific notification handler:
 
 ```swag
 let cancel = Gui.Label.create(parent)
-cancel.setLocalizedText(ref Gui.strings().dlg_Cancel)
+cancel.setLocalizedText(func()->string => Gui.strings().dlg_Cancel)
 ```
 
-The table must outlive the label. Calling [[Gui.Label.setText]],
+Calling [[Gui.Label.setText]],
 [[Gui.Label.setMarkup]], or [[Gui.Label.setRichText]] replaces the bound value
 and detaches the binding; other construction-time text still needs a notification
 handler or a rebuild.

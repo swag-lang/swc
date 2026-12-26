@@ -766,20 +766,19 @@ struct AppStrings
 private const FrenchStringsName = "lang/fr/capture.tweak"
 private const FrenchStrings     = #include("../datas/lang/fr/capture.tweak")
 
-private var g_AppStrings: AppStrings
+private var g_AppStrings: Gui.TextTable!{AppStrings}
 
-// The reference English of every key, held apart from the live table.
+// The reference English of every key.
 //
-// A language switch retargets [[appStrings]], and matching an attribute literal has to keep
-// comparing against the wording the attributes declare. This table is never registered, so
-// it keeps the values the struct declares for the whole run.
-private var g_PropertyKeys: AppStrings
+// A change of language replaces what [[appStrings]] returns, and matching an attribute literal has to keep
+// comparing against the wording the attributes declare.
+private const PropertyKeys = AppStrings{}
 
 // Prefix of the fields that carry the wording of a generated property row.
 private const PropertyKeyPrefix = "prop_"
 
 // Returns the visible strings of Swag Capture in the active language.
-func appStrings()->*const AppStrings => ref g_AppStrings
+func appStrings()->*const AppStrings => g_AppStrings.values()
 
 // Returns the active wording of a string declared by a property attribute.
 //
@@ -790,8 +789,8 @@ func appStrings()->*const AppStrings => ref g_AppStrings
 func resolvePropertyText(key: string)->maybe string
 {
     let type      = assume cast(*const Swag.TypeInfoStruct, #typeof(AppStrings))
-    let reference = cast([*] const u8, ref g_PropertyKeys)
-    let active    = cast([*] const u8, ref g_AppStrings)
+    let reference = cast([*] const u8, ref PropertyKeys)
+    let active    = cast([*] const u8, appStrings())
 
     for field in unwrap type.fields where Utf8.startsWith(field.name() orelse "", PropertyKeyPrefix)
     {

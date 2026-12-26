@@ -1258,10 +1258,10 @@ struct AppStrings
 private const FrenchStringsName = "lang/fr/scope.tweak"
 private const FrenchStrings     = #include("../datas/lang/fr/scope.tweak")
 
-private var g_AppStrings: AppStrings
+private var g_AppStrings: Gui.TextTable!{AppStrings}
 
 // Returns the visible strings of Swag Scope in the active language.
-func appStrings()->*const AppStrings => ref g_AppStrings
+func appStrings()->*const AppStrings => g_AppStrings.values()
 
 // Returns the size `bytes` as a whole number of its largest unit, spelled in the active language.
 func displaySize(bytes: u64)->String

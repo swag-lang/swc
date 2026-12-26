@@ -1,4 +1,5 @@
-// Renders the Tern Inlet water fixture from six cameras and two later frames. Pass an empty shot name to render them all.
+// Renders the Tern Inlet fixture. Pass an empty shot name for the stills.
+// Pass a surf, beach or estuary shot and a frame count to capture a 24 fps shallow-water sequence.
 //   swc run -f tools/std/prism/water-preview.swgs -bc release --run-arg FIXTURE --run-arg OUTPUT --run-arg glsl
 #import("core", location: "swag@std")
 #import("pixel", location: "swag@std")
@@ -26,6 +27,100 @@ const Shots: [8] Shot = [
     {"evening",        {-11.7, 1.6, -1.5},  38,   -15, 9,   5.2,  17.0},
     {"breakers-later", {-5.6, -0.10, 0.8},  13.4, -26, 13,  4.25, 15.0},
     {"river-later",    {3.75, -0.25, -8.7}, 11.4, 163, 31,  1.61, 13.5}]
+
+const CaptureShots: [3] Shot = [
+    {"surf",    {-15.4, 0.02, 4.5},  14.0, 75,  4.8, 0, 15.0},
+    {"beach",   {-4.3, -0.10, 0.1},  13.4, -26, 15,  0, 15.0},
+    {"estuary", {3.75, -0.25, -8.7}, 11.4, 163, 31,  0, 14.0}]
+
+const CaptureRate = 24.0_f64
+
+struct Bathymetry
+{
+    grid: ShallowWaterDesc
+    bed:  Array!{f32}
+}
+
+impl Bathymetry
+{
+    mtd rasterize(a, b, c: Vector3)
+    {
+        // Sample cell centers in XZ. The highest triangle is the bed where the
+        // beach and its rocks overlap. The fixture's mesh nodes use world space.
+        let u    = Vector2{b.x - a.x, b.z - a.z}
+        let v    = Vector2{c.x - a.x, c.z - a.z}
+        let area = u.x * v.y - u.y * v.x
+        if Math.abs(area) < 1e-6
+        {
+            return
+        }
+
+        let origin = .grid.origin
+        let cell   = .grid.cellSize
+        let x0     = Math.max(0, cast(s32, Math.ceil((Math.min(a.x, Math.min(b.x, c.x)) - origin.x) / cell - 0.5)))
+        let z0     = Math.max(0, cast(s32, Math.ceil((Math.min(a.z, Math.min(b.z, c.z)) - origin.y) / cell - 0.5)))
+        let x1     = Math.min(cast(s32, .grid.width) - 1, cast(s32, Math.floor((Math.max(a.x, Math.max(b.x, c.x)) - origin.x) / cell - 0.5)))
+        let z1     = Math.min(cast(s32, .grid.height) - 1, cast(s32, Math.floor((Math.max(a.z, Math.max(b.z, c.z)) - origin.y) / cell - 0.5)))
+        for z in z0 until z1 + 1
+        {
+            let dz = origin.y + (cast(f32, z) + 0.5) * cell - a.z
+            for x in x0 until x1 + 1
+            {
+                let dx      = origin.x + (cast(f32, x) + 0.5) * cell - a.x
+                let uWeight = (dx * v.y - dz * v.x) / area
+                let vWeight = (u.x * dz - u.y * dx) / area
+                if uWeight >= -1e-5 and vWeight >= -1e-5 and uWeight + vWeight <= 1.00001
+                {
+                    let i = cast(u64, z) * .grid.width + cast(u64, x)
+                    .bed[i] = Math.max(.bed[i], a.y + uWeight * (b.y - a.y) + vWeight * (c.y - a.y))
+                }
+            }
+        }
+    }
+}
+
+struct CoastSimulation
+{
+    grid:       ShallowWaterDesc
+    bathymetry: Array!{String}
+}
+
+func coastalSimulation(scene: *const Scene, coast: *const CoastSimulation)->ShallowWater fail
+{
+    if coast.bathymetry.isEmpty() or
+       not (coast.grid.cellSize > 0) or
+       not coast.grid.width or
+       not coast.grid.height
+    {
+        fail Errors.BadParameterError{"the fixture needs a shallow-water grid and bathymetry meshes"}
+    }
+
+    var terrain = Bathymetry{grid: coast.grid}
+    terrain.bed.resize(cast(u64, terrain.grid.width) * terrain.grid.height)
+    for ref height in terrain.bed
+    {
+        deref height = -6
+    }
+
+    for ref name in coast.bathymetry
+    {
+        for ref mesh in scene.meshes where mesh.name == name
+        {
+            for ref primitive in mesh.primitives
+            {
+                for i in primitive.triangleCount()
+                {
+                    let at = i * 3
+                    terrain.rasterize(primitive.positions[primitive.indices[at]],
+                                      primitive.positions[primitive.indices[at + 1]],
+                                      primitive.positions[primitive.indices[at + 2]])
+                }
+            }
+        }
+    }
+
+    return try ShallowWater.create(terrain.grid, terrain.bed.toSlice())
+}
 
 // The fixture's clear sky includes two advected cloud layers. The sun is evaluated separately
 // as a directional light, so the panorama stays suitable for prefiltered reflections.
@@ -102,31 +197,26 @@ func inletSky(toward: Vector3, warm: f32)->Pixel.Image
 }
 
 // The fixture keeps its water parameters beside the geometry in glTF extras.
-func fixtureWater(fixture: string)->[2] WaterSurface fail
+struct WaterFixture
 {
-    struct WaterBodies
+    using extras: struct
     {
-        ocean, river: WaterSurface
-    }
-
-    struct Fixture
-    {
-        using extras: struct
+        prismWater: struct
         {
-            prismWater: WaterBodies
+            ocean, river: WaterSurface
         }
+        prismShallows: CoastSimulation
     }
-
-    let bytes   = try File.readAllBytes(fixture)
-    var decoder: Serialization.Decoder!{Serialization.Read.Json}
-    let decoded = try decoder.readAll!{Fixture}(bytes.toSlice())
-    defer Memory.delete(decoded)
-    var ocean = decoded.prismWater.ocean
-    ocean.geometry = .Ocean
-    return [ocean, decoded.prismWater.river]
 }
 
-func renderCoast(gpu: IDevice, fixture, output, chosen: string, width: u32, repeats: u32) fail
+func readWaterFixture(fixture: string)->*WaterFixture fail
+{
+    let bytes = try File.readAllBytes(fixture)
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    return try decoder.readAll!{WaterFixture}(bytes.toSlice())
+}
+
+func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, frames: u32) fail
 {
     var scene    = try Scene.load(fixture)
     var renderer = try Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
@@ -152,8 +242,65 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width: u32, repe
     settings.bloom.intensity            = 0.018
     settings.gpuOcclusion               = false
 
-    let water    = try fixtureWater(fixture)
+    let setup = try readWaterFixture(fixture)
+    defer Memory.delete(setup)
+    var water = [setup.prismWater.ocean, setup.prismWater.river]
+    water[0].geometry = .Ocean
     let sunlight = world.addLight({kind: .Directional}, Matrix4x4.createIdentity())
+    if frames > 0
+    {
+        var simulation = try coastalSimulation(ref scene, ref setup.prismShallows)
+        try simulation.advance(10.0)
+        var texture = try ShallowWaterTexture.create(gpu, ref simulation)
+        water[0].simulation       = texture.surface()
+        settings.solarSky.enabled = false
+        settings.samples          = 4
+        settings.exposure         = {0.73}
+        settings.bloom.intensity  = 0.03
+        for shot in CaptureShots where shot.name == chosen
+        {
+            let toward = (shot.name == "surf" ? Vector3{-0.91, 0.20, 0.32} : Vector3{-0.57, 0.51, 0.64}).normalized()
+            world.setLight(sunlight, {kind: .Directional, color: {1.0, 0.90, 0.75}, intensity: 3.4,
+                                      angularDiameter: Angle.fromDegrees(0.52)})
+            world.setLightTransform(sunlight, Matrix4x4.createLookAt({}, -toward, {0, 1, 0}).inverted())
+            try renderer.setEnvironment(inletSky(toward, 0.36), {cubeSize: 128, specularSize: 64, specularLowestSize: 4,
+                                                                 specularSamples: 64, irradianceSize: 16, sheenSize: 16, sheenSamples: 16})
+            try renderer.resetView(view)
+            var camera = OrbitCamera{target: shot.target, distance: shot.distance,
+                                     yaw: Angle.fromDegrees(shot.yaw), pitch: Angle.fromDegrees(shot.pitch), sceneRadius: 63}
+            var request: [1] RenderView = [{view: view, target: target, camera: camera, settings: settings,
+                                            waterBodies: water[0 until 1]}]
+            for frame in frames
+            {
+                if frame > 0
+                {
+                    var clock: Time.Stopwatch
+                    clock.start()
+                    try simulation.advance(1 / CaptureRate)
+                    try texture.update(ref simulation)
+                    if frame % 24 == 0
+                    {
+                        Console.println(Format.toString("simulation and upload % us", clock.elapsedMicroseconds()))
+                    }
+                }
+
+                camera.yaw           = Angle.fromDegrees(shot.yaw + cast(f32, frame) * 0.030)
+                request[0].camera    = camera
+                request[0].waterTime = simulation.time()
+                try renderer.renderViews(ref world, request)
+                let image = try gpu.readTarget(target)
+                let path  = Path.combine(output, Format.toString("frame-%.png", frame))
+                try image.save(path.toString())
+                if frame % 24 == 0
+                {
+                    Console.println(Format.toString("saved %", path))
+                }
+            }
+        }
+
+        return
+    }
+
     for shot in Shots where chosen == "" or chosen == shot.name
     {
         let warm   = Math.smoothstep(14.1, 17.2, shot.hour)
@@ -199,7 +346,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width: u32, repe
     let args = Env.arguments()
     if args.count < 4
     {
-        Console.println("usage water-preview fixture output glsl|swag [shot] [width] [timed frames]")
+        Console.println("usage water-preview fixture output glsl|swag [shot] [width] [timed frames] [capture frames at 24 fps]")
         Env.exit(2)
     }
 
@@ -215,6 +362,13 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width: u32, repe
     let chosen  = args.count > 4 ? args[4] : ""
     let width   = args.count > 5 ? (expect StrConv.toU32(args[5])) : 960
     let repeats = args.count > 6 ? (expect StrConv.toU32(args[6])) : 0
+    let frames  = args.count > 7 ? (expect StrConv.toU32(args[7])) : 0
+    if frames > 0 and chosen != "surf" and chosen != "beach" and chosen != "estuary"
+    {
+        Console.println("water-preview capture needs a surf, beach or estuary shot")
+        Env.exit(2)
+    }
+
     expect Directory.create(output, true)
     var issue:  Swag.Error
     var vulkan: maybe *VulkanDevice
@@ -227,7 +381,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width: u32, repe
         let gpu: *VulkanDevice = vulkan
         defer VulkanDevice.close(gpu)
         Console.println("Vulkan renderer")
-        expect renderCoast(gpu, fixture, output, chosen, width, repeats)
+        expect renderCoast(gpu, fixture, output, chosen, width, repeats, frames)
         let stats = gpu.stats()
         Console.println(Format.toString("Vulkan state mismatches %", stats.stateMismatches))
     }
@@ -236,6 +390,6 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width: u32, repe
         Console.println("Vulkan unavailable ", Errors.message(issue.value()))
         let cpu = expect CpuDevice.open({shaderLanguage: language})
         defer CpuDevice.close(cpu)
-        expect renderCoast(cpu, fixture, output, chosen, width, repeats)
+        expect renderCoast(cpu, fixture, output, chosen, width, repeats, frames)
     }
 }

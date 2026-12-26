@@ -76,7 +76,12 @@ impl TurnChecker
             if .isFirst(access, i) and .isWritten(access)
             {
                 let wrong = .wrongIn(access)
-                if wrong != NoValue
+                if wrong != NoValue and function.effects.isRunByMany(function.index)
+                {
+                    let item = ref .accesses[.firstWriteOf(access)]
+                    addFinding(findings, function, .StrictErrUntrustedOperation, item.position, {"shared", String.from(nameOfCapture(function, item.capture))})
+                }
+                else if wrong != NoValue
                 {
                     let item = ref .accesses[wrong]
                     addFinding(findings, function, .StrictErrSharedWrite, item.position, {"what", String.from(nameOfCapture(function, item.capture))})
@@ -119,7 +124,9 @@ private impl TurnChecker
         .function = function
         .origins.read(function.code, function.info, function.effects.testCalls())
         .accesses.clear()
-        .index = .findIndex()
+
+        // The numbers that several tasks give to one closure can be the same.
+        .index = function.effects.isRunByMany(function.index) ? NoValue : .findIndex()
         for ref inst, i in function.code.code
         {
             .readInst(cast(u32, i), inst)
@@ -153,6 +160,17 @@ private impl TurnChecker
         }
 
         return false
+    }
+
+    // Returns the first write to the same storage as an access.
+    mtd const firstWriteOf(access: *const TurnAccess)->u32
+    {
+        for ref item, i in .accesses where item.isWrite and item.capture == access.capture and item.isElement == access.isElement
+        {
+            return cast(u32, i)
+        }
+
+        return NoValue
     }
 
     // Returns the first access that does not have the form of the others, or `NoValue`.
@@ -317,6 +335,7 @@ private impl TurnChecker
         let capture = captureAt(function, place.offset)
         if capture != null and
            not capture.isAddress and
+           not function.effects.isManyCapture(function.index, capture.offset) and
            function.signatures.isView(function.program, capture.type)
         {
             .accesses.add({
@@ -512,6 +531,20 @@ private impl TurnChecker
     {
         let function = unwrap .function
         var form     = .formOf(address)
+        if isWrite and function.effects.isRunByMany(function.index)
+        {
+            // Several tasks can have one closure, and with it its own copy of a value.
+            let place = .origins.places.placeOf(address)
+            let isOwn = place.root == .Value and
+                        place.index + 1 == function.code.paramCount and
+                        .origins.definitionOf(place.index) == NoValue
+            let capture = isOwn ? captureAt(function, place.offset + offset) : null
+            if capture
+            {
+                form = {capture: capture.offset, isStorage: true}
+            }
+        }
+
         if not form.isStorage or isSharedCapture(function, form.capture)
         {
             return
@@ -1312,7 +1345,9 @@ private func isIndexOf(program: *const Program, info: *const FunctionInfo, type:
 // Returns whether a function gives something of a part that a splitter gave: a row of a tile, or a tile of a run.
 private func isInnerPart(program: *const Program, info: *const FunctionInfo)->bool
 {
-    return isIndexOf(program, info, "Tile") or isIndexOf(program, info, "TileRun") or isIndexOf(program, info, "RectRun")
+    return isIndexOf(program, info, "Tile") or
+           isIndexOf(program, info, "TileRun") or
+           isIndexOf(program, info, "RectRun")
 }
 
 // Returns whether a function gives the part of an index of a splitter, counted from the start.
@@ -1407,6 +1442,11 @@ private func isSharedCapture(function: *const StrictFunction, offset: u64)->bool
     }
 
     let program = function.program
-    let type    = capture.isAddress ? capture.type : program.types.get(capture.type).element
+    if function.effects.isManyCapture(function.index, offset)
+    {
+        return true
+    }
+
+    let type = capture.isAddress ? capture.type : program.types.get(capture.type).element
     return capture.reduction != .Invalid or (capture.isAddress or TypeTable.isAddress(program.types.kindOf(capture.type))) and function.effects.isShareable(program, type)
 }

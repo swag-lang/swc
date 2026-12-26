@@ -35,7 +35,7 @@ struct VisibilityRasterPush
     bucketDispatch: u32     // Whether the dispatch rasterizes the first lists of the buckets (1) or their second ones (2).
     materialTable:  u32     // Descriptors of the material records, whose alpha the masked draws test,
     counters:       u32     // and of the counters of the rasterization, zero for none.
-    countedMaterial: u32    // Material to count, or all materials when set to the maximum.
+    countedMaterial: u32 = 0xFFFFFFFF  // Material to count, or all materials when set to the maximum.
 }
 
 const RasterInvocations = 64_u32

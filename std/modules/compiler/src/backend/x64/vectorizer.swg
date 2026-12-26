@@ -2586,6 +2586,22 @@ private impl Vectorizer
             imm: .body().arguments.count - firstArgument})
     }
 
+    // Tells whether the code writes the variable at `place` by vectors of 16 bytes. A read of two that have just been
+    // written waits until both are in the cache.
+    mtd hasHalves(place: Address)->bool
+    {
+        for ref inst in .body().insts where place.kind == .Slot and inst.op == .Store and inst.type == .V128
+        {
+            let written = .body().addresses[inst.c]
+            if written.kind == .Slot and written.base == place.base
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Writes the loop over the `rounds` first iterations, and the last step up to iteration `all`.
     //
     // When `count` is another number, writes the end too, with one more step for the last iterations.
@@ -2690,6 +2706,7 @@ private impl Vectorizer
 
             let op = ref .body().vectorOps[access.op]
             op.address = .body().addAddress(place)
+            op.isSplit = op.isSplit or (isAlone and op.shape == .Load and .hasHalves(place))
             if op.shape == .Pick and op.a != NoValue and not op.offset
             {
                 .body().vectorOps[op.a].address = op.address

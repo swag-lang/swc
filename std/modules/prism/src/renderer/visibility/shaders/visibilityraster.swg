@@ -35,6 +35,7 @@ struct VisibilityRasterPush
     bucketDispatch: u32     // Whether the dispatch rasterizes the first lists of the buckets (1) or their second ones (2).
     materialTable:  u32     // Descriptors of the material records, whose alpha the masked draws test,
     counters:       u32     // and of the counters of the rasterization, zero for none.
+    countedMaterial: u32    // Material to count, or all materials when set to the maximum.
 }
 
 const RasterInvocations = 64_u32
@@ -58,14 +59,14 @@ private impl VisibilityRasterPush
 
     // Returns the word of the hardware tail where the first group of each bucket starts, opaque or masked.
     mtd const startsOf(kind: u32)->u32 => VisibilityTailHeader + .tailCapacity + kind * (.buckets + 1)
+}
 
-    // Adds to a counter of the chunks of a kind, when the frame counts.
-    mtd const count(kind, counter, value: u32)
+// Adds to a counter of the chunks of a kind, when the frame counts this draw.
+private func countRaster(entry, kind, counter, value: u32)
+{
+    if entry != 0 and value != 0
     {
-        if .counters != 0 and value != 0
-        {
-            discard Swag.Gpu.atomicAdd(ref writableAt!{u32}(.counters)[kind * CountsOfKind + counter], value)
-        }
+        discard Swag.Gpu.atomicAdd(ref writableAt!{u32}(entry)[kind * CountsOfKind + counter], value)
     }
 }
 
@@ -353,8 +354,9 @@ private func classify(push: *const VisibilityRasterPush, work: *const RasterWork
     }
 
     let draw  = ref work.draw
-    let place = ref bufferAt!{DrawConstants}(push.drawTable)[work.entry.instance]
+    let place = bufferAt!{DrawConstants}(push.drawTable)[work.entry.instance]
     let frame = frameAt(push.frameRecord)
+    let wind  = frame.wind
     let local = draw.cornersOf(work.entry.firstIndex, triangle)
     var places: [3] F32x3
     for i in 3_u32
@@ -362,7 +364,7 @@ private func classify(push: *const VisibilityRasterPush, work: *const RasterWork
         // As the vertex stage, whose depth must be the same.
         #[Swag.StrictFloat]
         {
-            let bend  = windBend(frame.wind, place.wind, place.model, local[i])
+            let bend  = windBend(wind, place.wind, place.model, local[i])
             let world = strictPlace(place.model, local[i] + bend.offset)
             places[i]       = world.xyz
             result.clips[i] = strictTransform(frame.viewProjection, world)
@@ -822,6 +824,7 @@ func rasterizeChunk!{Kind: u64}(push: VisibilityRasterPush)
     }
 
     let work   = findWork(ref push, Bin, place.group)
+    let counts = push.countedMaterial == 0xFFFFFFFF or work.draw.material == push.countedMaterial ? push.counters : 0
     let head   = classify(ref push, ref work, work.first + lane)
     var inView = head.kind == .Inside ? 1_u32 : 0
     var pixels = head.kind == .Inside ? head.pixels : 0
@@ -851,10 +854,10 @@ func rasterizeChunk!{Kind: u64}(push: VisibilityRasterPush)
     let isMeshed   = isHardware and work.draw.meshTail != 0 and push.bucketDispatch != 0
     if lane == 0 and ViewTriangles != 0
     {
-        push.count(Bin, isHardware ? CountHardwareClusters : CountComputeClusters, 1)
+        countRaster(counts, Bin, isHardware ? CountHardwareClusters : CountComputeClusters, 1)
         if isMeshed
         {
-            push.count(Bin, CountMeshClusters, 1)
+            countRaster(counts, Bin, CountMeshClusters, 1)
             appendMeshTail(ref push, ref work)
         }
     }
@@ -880,7 +883,7 @@ func rasterizeChunk!{Kind: u64}(push: VisibilityRasterPush)
         {
             let reason = triangle.kind == .Clipped ? CountClippedTriangles : isHardware ? CountClusterTriangles : CountWideTriangles
             appendTail(ref push, Bin, chunk, lane)
-            push.count(Bin, reason, 1)
+            countRaster(counts, Bin, reason, 1)
             continue
         }
 
@@ -895,7 +898,7 @@ func rasterizeChunk!{Kind: u64}(push: VisibilityRasterPush)
             drawn = fillOpaque(ref push, ref triangle, payload)
         }
 
-        push.count(Bin, CountComputeTriangles, 1)
-        push.count(Bin, CountComputePixels, drawn)
+        countRaster(counts, Bin, CountComputeTriangles, 1)
+        countRaster(counts, Bin, CountComputePixels, drawn)
     }
 }

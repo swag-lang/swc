@@ -2,14 +2,23 @@
 
 using Core, Core.Math, Prism, Pixel
 
-private const ForestOrigin = WorldCell{5_000_000, -5_000_000}
+const ForestOrigin         = WorldCell{5_000_000, -5_000_000}
 private const GroundPeriod = 4
 private const GroundCount  = GroundPeriod * GroundPeriod
-private const ProxyFirst   = PrototypeCount + GroundCount
-private const ProxyCount   = KarstMesh + 1
+const ProxyFirst           = PrototypeCount + GroundCount
+const ProxyCount           = KarstMesh + 1
 private const ViewNames: [4] string = ["ground", "canopy", "panorama", "return"]
 
-func cookForest(catalogPath, packPath: string, side: u32, density: f32) fail
+private struct ForestCrown
+{
+    position: Vector3
+    scale:    f32
+    mesh:     u32
+}
+
+#assert(#sizeof(ForestCrown) == 20)
+
+func cookForest(catalogPath, packPath: string, side: u32, density: f32, crownPath: string) fail
 {
     if side < 16 or side > 128 or side % 2 != 0 or not (density > 0 and density <= 4)
     {
@@ -40,6 +49,7 @@ func cookForest(catalogPath, packPath: string, side: u32, density: f32) fail
 
     var cells:      Array!{WorldPack.Cell}
     var placements: Array!{Array!{StreamCellPlacement}}
+    var crowns:     Array!{ForestCrown}
 
     // Reserve all owners before handing out slices of the cell payloads.
     cells.reserve(side * side)
@@ -63,7 +73,18 @@ func cookForest(catalogPath, packPath: string, side: u32, density: f32) fail
             let terrain = receivers[tile].toSlice()
             let crown   = try Scatter.cellPlacements(ref scene, terrain, canopy, {density: 0.047 * density, seed: seed})
             let cover   = try Scatter.cellPlacements(ref scene, terrain, floor, {density: 0.245 * density, seed: seed + 239})
-            let cell    = ref placements[cells.count]
+            if crownPath.count
+            {
+                let offset = Vector3{cast(f32, x + half) * CellSize, 0, cast(f32, z + half) * CellSize}
+                for ref tree in crown
+                {
+                    let position = tree.transform.transformPoint(Vector3.Zero)
+                    let axis     = Vector3{tree.transform.m[0, 0], tree.transform.m[0, 1], tree.transform.m[0, 2]}
+                    crowns.add({position + offset, axis.length(), tree.mesh})
+                }
+            }
+
+            let cell = ref placements[cells.count]
             cell.add({PrototypeCount + tile, Matrix4x4.createIdentity()})
             cell.add(crown.toSlice())
             cell.add(cover.toSlice())
@@ -79,6 +100,11 @@ func cookForest(catalogPath, packPath: string, side: u32, density: f32) fail
     }
 
     try WorldPack.write(packPath, glb.toSlice(), cells.toSlice())
+    if crownPath.count
+    {
+        discard try File.writeAllBytes(crownPath, Swag.makeSlice(cast([*] const u8, crowns.storage()), crowns.count * #sizeof(ForestCrown)))
+    }
+
     Console.printf("forest side=% cells=% cell_m=% density=% trees=% placements=% instanced_source_triangles=%\n",
                    side,
                    cells.count,
@@ -132,6 +158,19 @@ private struct ForestCell
 
 private func forestId(cell: WorldCell, level: s32)->u64 => cell.id() ^ (cast(u64, level) << 63)
 
+func forestProxyPlacements(placements: [..] StreamCellPlacement, firstMesh: u32)
+{
+    for ref placement in placements
+    {
+        let original = placement.mesh - firstMesh
+        if original < KarstMesh or original == UnderstoryMesh
+        {
+            let proxy = original == UnderstoryMesh ? KarstMesh : original
+            placement.mesh = firstMesh + ProxyFirst + proxy
+        }
+    }
+}
+
 struct ForestTravel
 {
     reader:     *WorldPackCellReader
@@ -167,15 +206,7 @@ impl ForestTravel
         placements.add(cell.positions.toSlice())
         if level == 1
         {
-            for ref placement in placements
-            {
-                let original = placement.mesh - .firstMesh
-                if original < KarstMesh or original == UnderstoryMesh
-                {
-                    let proxy = original == UnderstoryMesh ? KarstMesh : original
-                    placement.mesh = .firstMesh + ProxyFirst + proxy
-                }
-            }
+            forestProxyPlacements(placements.toSlice(), .firstMesh)
         }
 
         try .stream.prefetchCell(forestId(cell.coordinate, level), cell.coordinate, #move placements)

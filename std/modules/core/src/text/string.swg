@@ -1,4 +1,5 @@
 #global public
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 
@@ -228,15 +229,21 @@ impl String
     // Appends `value` with `+=`: a string, a rune or a byte, or a slice of them appended in order.
     mtd opAssign!{op: Swag.Operator}(value: [..] const string)
         where op == .AddAssign
+        where ends .buffer
     {
+        // Each string can be a view of this one, whose storage ends when it grows: they are all read before.
+        var added: String
         for v in value
         {
-            .append(v)
+            added.append(v)
         }
+
+        .append(added.toString())
     }
 
     mtd opAssign!{op: Swag.Operator}(value: [..] const rune)
         where op == .AddAssign
+        where ends .buffer
     {
         for v in value
         {
@@ -253,6 +260,7 @@ impl String
 
     mtd opAssign!{op: Swag.Operator}(value: maybe string)
         where op == .AddAssign
+        where ends .buffer
     {
         .append(value)
     }
@@ -305,7 +313,7 @@ impl String
         where ends .buffer
     {
         let copied = .toString()
-        .buffer            = null
+        .buffer = null
         .capacity, .length = 0
         #[Swag.Trusted("The bytes belong to the string that was copied, and this one has no storage yet that 'reserve' could end")]
         {

@@ -132,6 +132,9 @@ func identifySurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options
     return identity(input.visibilityDraw)
 }
 
+// The W lane is otherwise one in a picking pass. This mode asks the same raster for the bake payload.
+const ImpostorCaptureFlag = 2.0_f32
+
 // Stores the depth and the instance of the nearest visible surface, for the picking. Two exact halves of 16 bits keep the slot of the
 // instance through float attachments.
 #[Swag.Shader(.Fragment)]
@@ -144,13 +147,32 @@ func pickSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, g
         clipLevelFade(push.levelFade)
     }
 
-    if key.alphaMode() != .Opaque
+    let frame   = frameAt(push.frame)
+    let capture = frame.cameraPosition.w == ImpostorCaptureFlag
+    if key.alphaMode() != .Opaque or capture
     {
-        let reader = materialReader!{Key, Options}(ref input, push, frameAt(push.frame))
-        let alpha  = reader.baseColor().w
-        if key.alphaMode() == .Mask ? alpha < reader.alphaCutoff() : alpha <= 0
+        var reader = materialReader!{Key, Options}(ref input, push, frame)
+        let base   = reader.baseColor()
+        if key.alphaMode() == .Mask ? base.w < reader.alphaCutoff() : key.alphaMode() != .Opaque and base.w <= 0
         {
             Swag.Gpu.discardFragment()
+        }
+
+        if capture
+        {
+            let front  = Swag.Gpu.isFrontFacing()
+            let normal = key.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
+            reader.isFront = front
+            let shape   = surfaceFrame(normal, input.tangent, front)
+            let core    = reader.core(ref shape, base.xyz, input.place, frame.wetnessSources)
+            let encoded = encodeOctahedral(core.normal)
+
+            // Store the three sRGB bytes exactly in a float. Zero in W marks an empty texel.
+            let linear = clamp(core.baseColor, splat3(0), splat3(1))
+            let srgb   = Swag.vecSelect(linear <= 0.0031308, linear * 12.92, 1.055 * Swag.pow(linear, splat3(1 / 2.4_f32)) - 0.055)
+            let color  = cast(U32x3, Swag.round(srgb * 255))
+            let packed = color.x | color.y << 8 | color.z << 16
+            return [Swag.Gpu.fragmentPosition().z, encoded.x, encoded.y, cast(f32, packed + 1)]
         }
     }
 

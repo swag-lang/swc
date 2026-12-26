@@ -2,12 +2,13 @@
 
 using Core, Core.Math, Core.Math.Geometry, Prism
 
-private const TileWidth      = 1_u32 << FinestLevel
-private const TileCells      = TileWidth * TileWidth
-private const TileMeters     = cast(f32, TileWidth * CellSize)
-private const ForegroundLead = 2
-private const FadeSeconds    = 0.12_f32
-private const ViewRefreshDot = 0.9396926_f32     // Twenty degrees between the directions at the tile center.
+private const TileWidth        = 1_u32 << FinestLevel
+private const TileCells        = TileWidth * TileWidth
+private const TileMeters       = cast(f32, TileWidth * CellSize)
+private const ForegroundLead   = 2
+private const FadeSeconds      = 0.12_f32
+private const AngleFadeSeconds = 0.16_f32
+private const ViewRefreshDot   = 0.9781476_f32     // Twelve degrees between directions at the tile center.
 
 private struct ForestTile
 {
@@ -20,7 +21,7 @@ private struct ForestTile
     readCount:           u32
     shown, next, wanted: HorizonTier
     shownKey, nextKey:   u64
-    direction, nextDirection, predictedEye: Vector3
+    direction, nextDirection, predictedEye, shownEye, nextEye: Vector3
 }
 
 private struct ForestCandidate
@@ -244,8 +245,23 @@ impl HorizonForest
         try requestHorizonTier(cut.stream, tier, .nextKey, tile.origin, tile.placements.toSlice(), .assets, .firstMesh, eye)
         tile.nextKey       = .nextKey
         tile.next          = tier
+        tile.nextEye       = eye
         tile.nextDirection = (eye - Vector3{TileMeters * 0.5, 6, TileMeters * 0.5}).normalized()
         .nextKey           += 1
+    }
+
+    private mtd const sameViews(tile: *const ForestTile, eye: Vector3)->bool
+    {
+        for ref position in tile.placements
+        {
+            let impostor = ref .assets[position.original.mesh].impostor
+            if impostor.selectEye(tile.shownEye, position.inverse) != impostor.selectEye(eye, position.inverse)
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     mtd advance(cut: *HorizonCut, counts: *CellCounts, camera: OrbitCamera) fail
@@ -273,7 +289,17 @@ impl HorizonForest
             let canopy       = index + 1
             let local        = eye - tile.offset
             let direction    = (local - Vector3{TileMeters * 0.5, 6, TileMeters * 0.5}).normalized()
-            let angleChanged = tile.shown == .Impostors and tile.direction.dot(direction) < ViewRefreshDot
+            var angleChanged = tile.shown == .Impostors and
+                               tile.wanted == .Impostors and
+                               not tile.nextKey and
+                               tile.direction.dot(direction) < ViewRefreshDot
+            if angleChanged and .sameViews(tile, local)
+            {
+                // A tile can rotate within its existing capture set without another fade or upload.
+                tile.direction = direction
+                angleChanged   = false
+            }
+
             if tile.nextKey and not tile.fading and tile.next != tile.wanted
             {
                 if tile.next != .Canopy
@@ -316,7 +342,9 @@ impl HorizonForest
             let previous       = tile.shownKey ? tile.shownKey : canopy
             let child: [1] u64 = [tile.nextKey]
             tile.fading = true
-            if not cut.stream.advanceDetail(previous, child, true, FramePacing.FrameSeconds, FadeSeconds)
+            let angular  = tile.shown == .Impostors and tile.next == .Impostors
+            let duration = angular ? AngleFadeSeconds : FadeSeconds
+            if not cut.stream.advanceDetail(previous, child, true, FramePacing.FrameSeconds, duration)
             {
                 continue
             }
@@ -348,6 +376,7 @@ impl HorizonForest
 
             tile.shown     = tile.next
             tile.direction = tile.nextDirection
+            tile.shownEye  = tile.nextEye
             tile.shownKey  = tile.shown == .Canopy ? 0 : tile.nextKey
             tile.nextKey   = 0
             tile.fading    = false

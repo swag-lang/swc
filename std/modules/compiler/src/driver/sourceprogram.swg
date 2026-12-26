@@ -355,7 +355,7 @@ impl SourceProgram
 
         .prepareContext(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
         let options = .loweringOptions(cast(u64, ref .printed))
-        if .held.lower(ref .sources, ref .imports, options, ref .lowered)
+        if .held.lower(ref .sources, ref .imports, options, .isAlone, ref .lowered)
         {
             return
         }

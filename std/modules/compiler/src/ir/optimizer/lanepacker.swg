@@ -19,8 +19,20 @@ using Core
 // Two results that agree take the low half of a vector, and the high half repeats them. Two others can come with them,
 // when they read the same values: the near side of two boxes and their far side.
 //
-// What reads the results before the last one is ready waits for the vector. Nothing that touches memory moves over a
-// store. Every number gets the same operations, in the same order.
+// ```text
+// for each frame:
+//     left  = f(input[0], old)        [left, right] = f([input[0], input[1]], [old, last])
+//     old   = g(left)                 [old, last]   = g([left, right])
+//     right = f(input[1], last)
+//     last  = g(right)
+// ```
+//
+// The turns of a loop can also give numbers to each other, such as the filters of two sounds or of the components of a
+// color. The variables then become a vector for the whole loop. Several turns cannot run at once there, so the lanes are the
+// only ones to win.
+//
+// What reads the results before the last one is ready waits for the vector. Nothing that touches memory moves over an
+// access that can be to the same bytes. Every number gets the same operations, in the same order.
 struct LanePacker
 {
     private
@@ -41,10 +53,21 @@ struct LanePacker
         pairs:   Array!{[2] u32}     // Results that two lanes do not pay for alone
         code:    Array!{IrInst}
         packed:  Array!{IrInst}
+        outside: Array!{IrInst}       // What goes before the loop
+        turns:   Array!{LaneTurn}     // Numbers that the turns of the loop give to each other
+        finder:  PlaceFinder
+        isFound: bool     // `finder` knows the code
     }
 }
 
 private const Lanes = 4_u32
+
+private struct LaneTurn
+{
+    variable: u32
+    source:   u32     // Value that the next turn finds in it
+    copy:     u32     // The instruction that writes it
+}
 
 private enum LaneKind: u8
 {
@@ -54,6 +77,7 @@ private enum LaneKind: u8
     Same       // The bits of operand 0
     Work       // The operation of the first lane
     Mask       // The same, for a comparison: every bit of a lane is set where it holds
+    Turn       // Variables that come from the turn before, where operand 0 leaves them for the next one
 }
 
 private struct LaneNode
@@ -73,11 +97,23 @@ private const MinGain  = 8_s32
 
 impl LanePacker
 {
-    // Changes the blocks that can be, and tells whether there was one.
-    mtd run(function: *IrFunction)->bool
+    // Changes the blocks that can be, and tells whether there was one. `places` tells where the variables of the module are,
+    // and `graph` must know the loops.
+    mtd run(function: *IrFunction, places: [..] const KeptPlace, graph: *const FlowGraph)->bool
     {
         var isCounted = false
         var isChanged = false
+        for ref loop in graph.loops where hasTurns(function, loop.header)
+        {
+            if not isCounted
+            {
+                .countValues(function)
+                isCounted = true
+            }
+
+            isChanged = .packTurns(function, places, graph, loop.header) or isChanged
+        }
+
         for number in cast(u32, function.blocks.count) where hasWork(function, number)
         {
             if not isCounted
@@ -90,7 +126,7 @@ impl LanePacker
             for width in [Lanes, Lanes / 2]
             {
                 .width    = width
-                isChanged = .packBlock(function, number) or isChanged
+                isChanged = .packBlock(function, places, number) or isChanged
             }
         }
 
@@ -216,6 +252,7 @@ private impl LanePacker
 {
     mtd countValues(function: *IrFunction)
     {
+        .isFound = false
         reset(ref .homes, function.values.count, NoValue)
         reset(ref .taken, function.values.count, 0_u32)
         reset(ref .reads, function.values.count, 0_u32)
@@ -239,27 +276,20 @@ private impl LanePacker
         }
     }
 
-    mtd packBlock(function: *IrFunction, number: u32)->bool
+    mtd packBlock(function: *IrFunction, places: [..] const KeptPlace, number: u32)->bool
     {
         const MaxPacks = 16
 
         var isChanged = false
         .tried.clear()
+        .turns.clear()
         for MaxPacks
         {
             .first = function.blocks[number].first
             .count = function.blocks[number].count
             .readBlock(function)
-            let isFound = .findPack(function, number)
-            for at in .first until .first + function.blocks[number].count
-            {
-                let dst = function.code[at].dst
-                if dst != NoValue
-                {
-                    .homes[dst] = NoValue
-                }
-            }
-
+            let isFound = .findPack(function, places, number)
+            .leaveBlock(function, number)
             if not isFound
             {
                 break
@@ -269,6 +299,18 @@ private impl LanePacker
         }
 
         return isChanged
+    }
+
+    mtd leaveBlock(function: *IrFunction, number: u32)
+    {
+        for at in .first until .first + function.blocks[number].count
+        {
+            let dst = function.code[at].dst
+            if dst != NoValue
+            {
+                .homes[dst] = NoValue
+            }
+        }
     }
 
     // Finds where the values of the block are computed, and the last operations of each instruction.
@@ -318,7 +360,7 @@ private impl LanePacker
         }
     }
 
-    mtd findPack(function: *IrFunction, number: u32)->bool
+    mtd findPack(function: *IrFunction, places: [..] const KeptPlace, number: u32)->bool
     {
         .pairs.clear()
         var k = .count
@@ -352,14 +394,17 @@ private impl LanePacker
                 }
             }
 
-            if .width == Lanes and not left and inst.op != .Select and .tryPack(function, number, roots)
+            if .width == Lanes and
+               not left and
+               inst.op != .Select and
+               .tryPack(function, places, number, roots)
             {
                 return true
             }
 
             if .width == Lanes / 2 and
                left <= Lanes / 2 and
-               .packPairs(function, number, [roots[2], roots[3]])
+               .packPairs(function, places, number, [roots[2], roots[3]])
             {
                 return true
             }
@@ -371,18 +416,18 @@ private impl LanePacker
     }
 
     // Computes two results at once, alone or with two others that read the same values.
-    mtd packPairs(function: *IrFunction, number: u32, pair: [2] u32)->bool
+    mtd packPairs(function: *IrFunction, places: [..] const KeptPlace, number: u32, pair: [2] u32)->bool
     {
         const MaxPairs = 6
 
-        if .tryPack(function, number, [pair[0], pair[1], pair[0], pair[1]])
+        if .tryPack(function, places, number, [pair[0], pair[1], pair[0], pair[1]])
         {
             return true
         }
 
         for other in .pairs where other[0] != pair[1] and other[1] != pair[0] and other[1] - pair[0] < MaxReach
         {
-            if .tryPack(function, number, [pair[0], pair[1], other[0], other[1]])
+            if .tryPack(function, places, number, [pair[0], pair[1], other[0], other[1]])
             {
                 return true
             }
@@ -396,7 +441,7 @@ private impl LanePacker
         return false
     }
 
-    mtd tryPack(function: *IrFunction, number: u32, roots: [Lanes] u32)->bool
+    mtd tryPack(function: *IrFunction, places: [..] const KeptPlace, number: u32, roots: [Lanes] u32)->bool
     {
         var results: [2] u32
         var isFound = true
@@ -416,26 +461,31 @@ private impl LanePacker
         let last = Math.max(roots[1], roots[Lanes - 1])
         isFound = isFound and
                   .measure(function, roots) >= MinGain and
-                  .findLate(function, roots, last) and
+                  .findLate(function, places, Math.min(roots[0], roots[2]), last) and
                   .areReady(function, last)
         if isFound
         {
             .rebuild(function, number, last, results[until Lanes / .width])
         }
 
+        .forgetTaken()
+        return isFound
+    }
+
+    mtd forgetTaken()
+    {
         for value in .touched
         {
             .taken[value] = 0
         }
 
         .touched.clear()
-        return isFound
     }
 
     // Returns the node that holds the values `lanes`, or `NoValue`. The operands of a node come before it.
     mtd pack(function: *IrFunction, lanes: [Lanes] u32, depth: u32)->u32
     {
-        const MaxDepth = 12_u32
+        const MaxDepth = 24_u32
 
         for ref node, i in .nodes where node.kind != .Mask
         {
@@ -465,6 +515,11 @@ private impl LanePacker
             }
 
             .nodes.resize(count)
+        }
+
+        if .isTurn(lanes)
+        {
+            return .addNode(LaneNode{kind: .Turn, lanes: lanes})
         }
 
         return .addNode(LaneNode{kind: .isRow(function, lanes) ? .Row : .Apart, lanes: lanes})
@@ -782,7 +837,7 @@ private impl LanePacker
     {
         switch node.kind
         {
-        case .Same:
+        case .Same, .Turn:
             return 0
 
         case .Shared:
@@ -858,18 +913,18 @@ private impl LanePacker
 // The order.
 private impl LanePacker
 {
-    // Finds what must wait for the vectors, which take the place of the last root. Tells whether it can.
-    mtd findLate(function: *IrFunction, roots: [Lanes] u32, last: u32)->bool
+    // Finds what must wait for the vectors, which come just before instruction `last`. Tells whether it can.
+    mtd findLate(function: *IrFunction, places: [..] const KeptPlace, from, last: u32)->bool
     {
         reset(ref .isLate, .count, false)
-        for k in Math.min(roots[0], roots[2]) until last where not .isGone[k]
+        for k in from until last where not .isGone[k]
         {
             let inst   = ref function.code[.first + k]
             var isLate = false
             visitReads(function, inst)
             {
                 let home = .homes[deref operand]
-                isLate = isLate or (home != NoValue and home < k and (.isLate[home] or .isRoot(roots, home)))
+                isLate = isLate or (home != NoValue and home < k and (.isLate[home] or .isGone[home]))
             }
 
             if not isLate
@@ -877,9 +932,10 @@ private impl LanePacker
                 continue
             }
 
-            // It moves over what comes before the last root.
+            // It moves over what comes before the vectors.
             let traits = traitsOf(inst.op)
-            if traits & (.Effect | .Divides | .LoadsMemory) or
+            if inst.op == .Store ? not .canWait(function, places, k, last) :
+               traits & (.Effect | .Divides | .LoadsMemory) or
                not writesValue(inst) or
                (.writes[inst.dst] != 1 and .isUsed(function, inst.dst, k, last))
             {
@@ -903,14 +959,39 @@ private impl LanePacker
         return true
     }
 
-    func isRoot(roots: [Lanes] u32, k: u32)->bool
+    // Tells whether store `k` can move over what comes before instruction `last`.
+    mtd canWait(function: *IrFunction, places: [..] const KeptPlace, k, last: u32)->bool
     {
-        for root in roots where root == k
+        if not .isFound
         {
-            return true
+            .finder.prepare(function)
+            .isFound = true
         }
 
-        return false
+        let store = ref function.code[.first + k]
+        let place = .finder.placeOf(function, places, store)
+        for i in k + 1 until last where not .isLate[i]
+        {
+            let inst   = ref function.code[.first + i]
+            let traits = traitsOf(inst.op)
+            if inst.op != .Load and inst.op != .Store
+            {
+                if traits & (.Effect | .LoadsMemory)
+                {
+                    return false
+                }
+
+                continue
+            }
+
+            let other = .finder.placeOf(function, places, inst)
+            if not areApart(ref place, sizeOf(store.type), ref other, sizeOf(inst.type))
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     // Tells whether an instruction between `from` and `last` reads `value` or changes it.
@@ -955,7 +1036,7 @@ private impl LanePacker
     {
         for ref node in .nodes
         {
-            if node.kind == .Work or node.kind == .Same or node.kind == .Mask
+            if node.kind == .Work or node.kind == .Same or node.kind == .Mask or node.kind == .Turn
             {
                 // An operation that also stays gives its result to what comes after it: only its lanes matter here.
                 continue
@@ -966,6 +1047,12 @@ private impl LanePacker
                 let home = .homes[value]
                 if home == NoValue
                 {
+                    continue
+                }
+
+                if home >= last and .turnOf(value) != NoValue
+                {
+                    // What the turn before left, which this one does not read after it changes it.
                     continue
                 }
 
@@ -1026,14 +1113,29 @@ private impl LanePacker
             }
         }
 
-        // The other blocks keep their code.
+        .replaceBlock(function, number, NoValue)
+    }
+
+    // Gives `packed` to block `number`, and puts `outside` at the end of block `before`. The other ones keep their code.
+    mtd replaceBlock(function: *IrFunction, number, before: u32)
+    {
         .code.clear()
-        .code.reserve(function.code.count + .packed.count)
+        .code.reserve(function.code.count + .packed.count + .outside.count)
         for ref block, i in function.blocks
         {
-            let old = deref block
+            let old = function.code.toSlice()[block.first until block.first + block.count]
             block.first = cast(u32, .code.count)
-            .code.add(i == number ? .packed.toSlice() : function.code.toSlice()[old.first until old.first + old.count])
+            if i == before
+            {
+                .code.add(old[until old.count - 1])
+                .code.add(.outside.toSlice())
+                .code.add(old[old.count - 1])
+            }
+            else
+            {
+                .code.add(i == number ? .packed.toSlice() : old)
+            }
+
             block.count = cast(u32, .code.count) - block.first
         }
 
@@ -1043,10 +1145,13 @@ private impl LanePacker
 
     mtd writeNodes(function: *IrFunction, position: u32)
     {
-        for ref node in .nodes
+        for ref node in .nodes where node.result == NoValue
         {
             switch node.kind
             {
+            case .Turn:
+                break
+
             case .Same:
                 node.result = .nodes[node.operands[0]].result
 
@@ -1135,13 +1240,31 @@ private impl LanePacker
 
         default:
 
-            // The operation changes its first factor into the sum.
+            // The operation changes its first factor into the sum, and can subtract the product or the other term.
+            let addend = ref .nodes[node.operands[2]]
+            let isLess = .isNegated(function, addend)
             next.a      = b
-            next.b      = .nodes[node.operands[2]].result
-            next.detail = packedDetail(.MulAdd, .F32, false)
+            next.b      = isLess ? .nodes[addend.operands[0]].result : addend.result
+            next.detail = packedDetail(.MulAdd, .F32, false, isLess ? NegatedAddend : 0)
+            for factor, i in [ref .nodes[node.operands[0]], ref .nodes[node.operands[1]]]
+            {
+                if not isLess and .isNegated(function, factor)
+                {
+                    let opposite = .nodes[factor.operands[0]].result
+                    next.a      = i ? opposite : next.a
+                    next.imm    = i ? next.imm : opposite
+                    next.detail = packedDetail(.MulAdd, .F32, false, NegatedProduct)
+                    break
+                }
+            }
         }
 
         return .emit(function, next)
+    }
+
+    mtd isNegated(function: *IrFunction, node: *const LaneNode)->bool
+    {
+        return node.kind == .Work and .instOf(function, node.lanes[0]).op == .NegF
     }
 
     mtd writeMask(function: *IrFunction, node: *const LaneNode)->u32
@@ -1229,4 +1352,507 @@ private impl LanePacker
         .packed.backPtr().dst = value
         return value
     }
+}
+
+// Tells whether the turns of a loop of one block give several floats to each other.
+private func hasTurns(function: *IrFunction, number: u32)->bool
+{
+    let last  = function.terminatorOf(number)
+    let block = function.blocks[number]
+    if last.op != .Branch or
+       (last.a != number and last.b != number) or
+       block.count < MinBlock or
+       block.count > MaxBlock
+    {
+        return false
+    }
+
+    var copies = 0
+    for ref inst in function.code[block.first until block.first + block.count] where inst.op == .Copy and inst.type == .F32
+    {
+        copies += 1
+    }
+
+    return copies >= 2
+}
+
+// The loops.
+private impl LanePacker
+{
+    // Makes vectors of the variables of a loop of one block.
+    mtd packTurns(function: *IrFunction, places: [..] const KeptPlace, graph: *const FlowGraph, number: u32)->bool
+    {
+        const MaxPacks = 4
+
+        let before = entryOf(function, graph, number)
+        if before == NoValue
+        {
+            return false
+        }
+
+        var isChanged = false
+        for MaxPacks
+        {
+            .first = function.blocks[number].first
+            .count = function.blocks[number].count
+            .readBlock(function)
+            .findTurns(function)
+            let isPacked = .hasRecurrence(function) and .packBest(function, places, number, before)
+            if not isPacked
+            {
+                .leaveBlock(function, number)
+                break
+            }
+
+            // The code has changed.
+            reset(ref .homes, function.values.count, NoValue)
+
+            isChanged = true
+        }
+
+        return isChanged
+    }
+
+    // Finds the numbers that a turn leaves to the next one.
+    mtd findTurns(function: *IrFunction)
+    {
+        const MaxTurns = 64
+
+        .turns.clear()
+        for k in .count
+        {
+            let inst = ref function.code[.first + k]
+            if inst.op != .Copy or
+               inst.type != .F32 or
+               .homes[inst.dst] != k or
+               .homes[inst.a] == NoValue or
+               .homes[inst.a] >= k or
+               .writes[inst.a] != 1 or
+               .turns.count == MaxTurns
+            {
+                continue
+            }
+
+            // The turn only reads what it found there, and writes it once.
+            var isOther = false
+            for i in .count where i != k
+            {
+                let reader = ref function.code[.first + i]
+                isOther = isOther or reader.dst == inst.dst
+                visitReads(function, reader)
+                {
+                    isOther = isOther or (i > k and deref operand == inst.dst)
+                }
+            }
+
+            if not isOther
+            {
+                .turns.add(LaneTurn{variable: inst.dst, source: inst.a, copy: k})
+            }
+        }
+    }
+
+    // Tells whether a turn waits for the one before, for something else than a total that each turn only adds to.
+    mtd hasRecurrence(function: *IrFunction)->bool
+    {
+        for ref turn in .turns
+        {
+            for k in .count
+            {
+                let inst    = ref function.code[.first + k]
+                var isRead  = false
+                let isTotal = k == .homes[turn.source] and
+                              (inst.op == .AddF or
+                               inst.op == .SubF and
+                               inst.b != turn.variable or
+                               inst.op == .MulAddF and
+                               inst.a != turn.variable and
+                               inst.b != turn.variable or
+                               inst.op == .Select)
+                visitReads(function, inst)
+                {
+                    isRead = isRead or deref operand == turn.variable
+                }
+
+                if isRead and not isTotal and not isComparison(inst)
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Finds the variables that save the most work together, and puts them in vectors.
+    mtd packBest(function: *IrFunction, places: [..] const KeptPlace, number, before: u32)->bool
+    {
+        const MaxTries = 24
+        let count = cast(u32, .turns.count)
+        for width in [Lanes, Lanes / 2]
+        {
+            .width = width
+            for first in count
+            {
+                var best  = MinGain - 1
+                var step  = 0_u32
+                var tries = 0
+                for distance in 1_u32 until count where first + distance * (width - 1) < count and tries < MaxTries
+                {
+                    var isAlike = true
+                    for i in 1_u32 until width
+                    {
+                        isAlike = isAlike and .shapeOf(first + i * distance) == .shapeOf(first)
+                    }
+
+                    if not isAlike
+                    {
+                        continue
+                    }
+
+                    tries += 1
+                    let gain = .tryTurns(function, places, first, distance)
+                    .forgetTaken()
+                    if gain > best
+                    {
+                        best = gain
+                        step = distance
+                    }
+                }
+
+                if step
+                {
+                    discard .tryTurns(function, places, first, step)
+                    .forgetTaken()
+                    .rebuildTurns(function, number, before)
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    mtd shapeOf(turn: u32)->u64 => .shapes[.homes[.turns[turn].source]]
+
+    // Follows what the variables from `first` on, `distance` apart, are computed from, then what is computed from them.
+    // Returns the operations that the vectors save, or the smallest number when they cannot be.
+    mtd tryTurns(function: *IrFunction, places: [..] const KeptPlace, first, distance: u32)->s32
+    {
+        const Never = Swag.S32.Min
+
+        var lanes: [Lanes] u32
+        for i in Lanes
+        {
+            lanes[i] = .turns[first + i % .width * distance].variable
+        }
+
+        .nodes.clear()
+        discard .addNode(LaneNode{kind: .Turn, lanes: lanes})
+        if not .followTurns(function)
+        {
+            return Never
+        }
+
+        for k in .count where .grow(function, k)
+        {
+            if not .followTurns(function)
+            {
+                return Never
+            }
+        }
+
+        let gain = .measureTurns(function)
+        let last = .placeOfVectors()
+        return gain >= MinGain and .findLate(function, places, 0, last) and .areReady(function, last) ? gain : Never
+    }
+
+    // Tells whether each value is a variable that the turns give to each other.
+    mtd isTurn(lanes: [Lanes] u32)->bool
+    {
+        for lane in lanes where .turnOf(lane) == NoValue
+        {
+            return false
+        }
+
+        return true
+    }
+
+    mtd turnOf(value: u32)->u32
+    {
+        for ref turn, i in .turns where turn.variable == value
+        {
+            return cast(u32, i)
+        }
+
+        return NoValue
+    }
+
+    // Finds what each vector of variables becomes. Its operand can come after it.
+    mtd followTurns(function: *IrFunction)->bool
+    {
+        var i = 0_u64
+        while i < .nodes.count
+        {
+            if .nodes[i].kind == .Turn and .nodes[i].operands[0] == NoValue
+            {
+                var lanes: [Lanes] u32
+                for k in Lanes
+                {
+                    lanes[k] = .turns[.turnOf(.nodes[i].lanes[k])].source
+                }
+
+                let source = .pack(function, lanes, 0)
+                if source == NoValue or .nodes[source].kind != .Work
+                {
+                    return false
+                }
+
+                .nodes[i].operands[0] = source
+            }
+
+            i += 1
+        }
+
+        return true
+    }
+
+    // Adds the vector that instruction `k` starts, when it reads the first lane of another one and each other lane has
+    // its own reader that does the same.
+    mtd grow(function: *IrFunction, k: u32)->bool
+    {
+        let inst = ref function.code[.first + k]
+        if not isLaneWork(inst) or inst.type != .F32 or .writes[inst.dst] != 1 or .isInWork(inst.dst)
+        {
+            return false
+        }
+
+        let count = .nodes.count
+        for n in count where .nodes[n].kind == .Work and readsValue(inst, .nodes[n].lanes[0])
+        {
+            var lanes: [Lanes] u32 = NoValue
+            lanes[0] = inst.dst
+            for i in 1_u32 until Lanes
+            {
+                if i >= .width
+                {
+                    lanes[i] = lanes[i % .width]
+                    continue
+                }
+
+                for m in .count where m != k and .shapes[m] == .shapes[k]
+                {
+                    let other = ref function.code[.first + m]
+                    if lanes[i] == NoValue and
+                       other.op == inst.op and
+                       other.type == inst.type and
+                       .writes[other.dst] == 1 and
+                       readsValue(other, .nodes[n].lanes[i]) and
+                       not .isInWork(other.dst)
+                    {
+                        lanes[i] = other.dst
+                    }
+                }
+            }
+
+            if lanes[1] == NoValue or lanes[2] == NoValue or lanes[3] == NoValue
+            {
+                continue
+            }
+
+            let node = .pack(function, lanes, 0)
+            if node != NoValue and .nodes[node].kind == .Work
+            {
+                return true
+            }
+
+            .nodes.resize(count)
+        }
+
+        return false
+    }
+
+    func readsValue(inst: *const IrInst, value: u32)->bool
+    {
+        for i in operandCount(inst) where operandOf(inst, i) == value
+        {
+            return true
+        }
+
+        return false
+    }
+
+    mtd isInWork(value: u32)->bool
+    {
+        for ref node in .nodes where node.kind == .Work
+        {
+            for lane in node.lanes where lane == value
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Tells whether the lanes are the same during the whole loop, so that a vector can be made of them before it.
+    mtd isOutside(function: *IrFunction, node: *const LaneNode)->bool
+    {
+        if node.kind != .Apart and (node.kind != .Shared or .constantOf(function, node.lanes[0]) != null)
+        {
+            return false
+        }
+
+        for lane in node.lanes where .homes[lane] != NoValue
+        {
+            return false
+        }
+
+        return true
+    }
+
+    // Returns the operations that the vectors save, and tells which instructions they replace.
+    mtd measureTurns(function: *IrFunction)->s32
+    {
+        const Never = Swag.S32.Min
+
+        reset(ref .isGone, .count, false)
+        var gain = 0_s32
+        for ref node in .nodes
+        {
+            if not .isOutside(function, node)
+            {
+                gain -= .priceOf(function, node)
+            }
+
+            if node.kind != .Work and node.kind != .Same and node.kind != .Mask
+            {
+                continue
+            }
+
+            for lane in node.lanes where not .isGone[.homes[lane]]
+            {
+                gain += .remove(function, .homes[lane])
+            }
+        }
+
+        // Nothing else reads some variables, and some numbers in memory.
+        for ref node in .nodes where node.kind == .Turn or node.kind == .Row
+        {
+            for lane in node.lanes
+            {
+                let home = .homes[lane]
+                if not .isGone[home] and .taken[lane] == .reads[lane] and not .isLeaf(lane)
+                {
+                    let saved = .remove(function, home)
+                    gain += node.kind == .Row ? saved : 0
+                }
+            }
+        }
+
+        for ref node in .nodes where node.kind == .Work or node.kind == .Same or node.kind == .Mask
+        {
+            for i in .width where .taken[node.lanes[i]] != .reads[node.lanes[i]]
+            {
+                if node.kind != .Work
+                {
+                    return Never
+                }
+
+                gain -= i ? 1 : 0
+            }
+        }
+
+        return gain
+    }
+
+    // Returns the first instruction before which every number that the vectors read is there.
+    mtd placeOfVectors()->u32
+    {
+        var result = 0_u32
+        for ref node in .nodes where node.kind == .Shared or node.kind == .Apart or node.kind == .Row
+        {
+            for lane in node.lanes where .homes[lane] != NoValue and .writes[lane] == 1
+            {
+                result = Math.max(result, .homes[lane] + 1)
+            }
+        }
+
+        return result
+    }
+
+    mtd rebuildTurns(function: *IrFunction, number, before: u32)
+    {
+        let last     = .placeOfVectors()
+        let position = function.code[.first + last].position
+        .packed.clear()
+        for ref node in .nodes where node.kind == .Turn or .isOutside(function, node)
+        {
+            node.result = node.kind == .Shared ? .spread(function, node.lanes[0], position) : .gather(function, node.lanes, position)
+            if node.kind == .Turn
+            {
+                node.result = .emit(function, IrInst{op: .Copy, type: .V128, dst: NoValue, a: node.result, position: position})
+            }
+        }
+
+        swap(ref .outside, ref .packed)
+        .packed.clear()
+        for k in .count
+        {
+            if k == last
+            {
+                .writeNodes(function, position)
+                .writeLanes(position)
+                for i in last where .isLate[i]
+                {
+                    .packed.add(function.code[.first + i])
+                }
+            }
+
+            if k == .count - 1
+            {
+                for ref node in .nodes where node.kind == .Turn
+                {
+                    .packed.add(IrInst{op: .Copy, type: .V128, dst: node.result, a: .nodes[node.operands[0]].result, position: position})
+                }
+            }
+
+            if not .isGone[k] and not .isLate[k]
+            {
+                .packed.add(function.code[.first + k])
+            }
+        }
+
+        .replaceBlock(function, number, before)
+    }
+
+    // Takes out of the vectors what the rest of the code reads.
+    mtd writeLanes(position: u32)
+    {
+        for ref node in .nodes where node.kind == .Work
+        {
+            for i in .width
+            {
+                let detail = packedDetail(.Extract, .F32, false, cast(u8, i))
+                .packed.add(IrInst{op: .Packed, type: .F32, dst: node.lanes[i], a: node.result, b: node.result, imm: node.result, detail: detail, position: position})
+            }
+        }
+    }
+}
+
+// Returns the only block outside of a loop that goes to its header, when it goes nowhere else, or `NoValue`.
+private func entryOf(function: *IrFunction, graph: *const FlowGraph, header: u32)->u32
+{
+    var result = NoValue
+    for from in graph.predecessorsOf(header) where from != header
+    {
+        if result != NoValue
+        {
+            return NoValue
+        }
+
+        result = from
+    }
+
+    return result != NoValue and function.terminatorOf(result).op == .Jump ? result : NoValue
 }

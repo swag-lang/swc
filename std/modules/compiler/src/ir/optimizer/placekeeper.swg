@@ -42,12 +42,9 @@ private struct PlaceAccess
     loop:    u32     // The innermost one
     isStore: bool
     isTaken: bool
-    isFixed: bool     // At `offset`, or somewhere in the object
     type:    IrType
-    object:  PlaceObject
-    number:  u32
     base:    u32     // Value of the address of the object, then the kept place
-    offset:  u64
+    place:   MemoryPlace
 }
 
 private struct HeldPlace
@@ -152,12 +149,8 @@ private impl PlaceKeeper
         .finder.prepare(function)
         for ref access in .accesses
         {
-            let place = .finder.placeOf(function, places, ref function.code[access.at])
-            access.object  = place.object
-            access.number  = place.number
-            access.isFixed = place.isFixed
-            access.base    = place.base
-            access.offset  = place.offset
+            access.place = .finder.placeOf(function, places, ref function.code[access.at])
+            access.base  = access.place.base
         }
 
         return true
@@ -182,7 +175,7 @@ private impl PlaceKeeper
             let access = .accesses[i]
             if access.isStore or
                access.isTaken or
-               not access.isFixed or
+               not access.place.isFixed or
                isVector(access.type) or
                not isInside(graph, access.loop, loop) or
                not .isKept(graph, access, loop)
@@ -190,7 +183,7 @@ private impl PlaceKeeper
                 continue
             }
 
-            .kept.add(HeldPlace{loop, access.at, .finder.homes[access.base], access.offset, function.addValue(access.type), .landing[loop]})
+            .kept.add(HeldPlace{loop, access.at, .finder.homes[access.base], access.place.offset, function.addValue(access.type), .landing[loop]})
             .landing[loop] = cast(u32, .kept.count) - 1
             for ref other in .accesses where isInside(graph, other.loop, loop) and isSamePlace(access, other)
             {
@@ -211,22 +204,8 @@ private impl PlaceKeeper
     {
         for ref store in .accesses where store.isStore and isInside(graph, store.loop, loop)
         {
-            if store.object == .Unknown
-            {
-                return false
-            }
-
-            if isSamePlace(access, store)
-            {
-                continue
-            }
-
-            if store.object != access.object or store.number != access.number
-            {
-                continue
-            }
-
-            if not store.isFixed or not areFar(store.offset, sizeOf(store.type), access.offset, sizeOf(access.type))
+            if not isSamePlace(access, store) and
+               not areApart(ref store.place, sizeOf(store.type), ref access.place, sizeOf(access.type))
             {
                 return false
             }
@@ -238,11 +217,11 @@ private impl PlaceKeeper
 
 private func isSamePlace(a: PlaceAccess, b: *const PlaceAccess)->bool
 {
-    return a.isFixed and
-           b.isFixed and
-           a.object == b.object and
-           a.number == b.number and
-           a.offset == b.offset and
+    return a.place.isFixed and
+           b.place.isFixed and
+           a.place.object == b.place.object and
+           a.place.number == b.place.number and
+           a.place.offset == b.place.offset and
            a.type == b.type
 }
 

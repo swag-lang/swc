@@ -249,23 +249,14 @@ private impl StoreSinker
     {
         for ref other in .accesses where graph.isInLoop(other.block, loop)
         {
-            if other.place.object == .Unknown
-            {
-                return false
-            }
-
-            if other.place.object != store.place.object or other.place.number != store.place.number
-            {
-                continue
-            }
-
-            if other.place.isFixed and areFar(other.place.offset, sizeOf(other.type), store.place.offset, sizeOf(store.type))
+            if areApart(ref other.place, sizeOf(other.type), ref store.place, sizeOf(store.type))
             {
                 continue
             }
 
             if not other.isStore or
                not other.place.isFixed or
+               other.place.object != store.place.object or
                other.place.offset != store.place.offset or
                other.type != store.type
             {

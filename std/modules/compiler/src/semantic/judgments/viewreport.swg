@@ -159,6 +159,7 @@ private func fixAllocators(program: *Program, summaries: *BorrowSummaries)
 struct ViewFollower
 {
     program:   maybe *Program
+    marks:     KeptMarks     // Those of the last function analyzed
     isWrong:   maybe *const Array!{bool}
     summaries: maybe *BorrowSummaries
     analyzer:  BorrowAnalyzer
@@ -184,7 +185,7 @@ impl ViewFollower
             }
 
             known.records[first].isKnown = true
-            .analyze(first)
+            .analyze(first, known.levels[first])
             if .analyzer.missed == NoValue
             {
                 discard .writer.keep(known, first, ref .analyzer)
@@ -228,11 +229,12 @@ impl ViewFollower
         }
     }
 
-    private mtd analyze(function: u32)
+    mtd analyze(function: u32, level: MergeLevel)
     {
         let program = unwrap .program
         let known   = unwrap .summaries
-        .analyzer.analyze(ref program.module, ref program.module.functions[function], ref program.marks[function], known, known.levels[function], function)
+        .marks = program.marksOf(function)
+        .analyzer.analyze(ref program.module, ref program.module.functions[function], ref .marks, known, level, function)
     }
 
     // Analyzes functions that call each other until what they do for their callers no longer changes.
@@ -278,7 +280,7 @@ impl ViewFollower
                 }
 
                 turn += 1
-                .analyze(function)
+                .analyze(function, summaries.levels[function])
                 if analyzer.missed != NoValue
                 {
                     return analyzer.missed
@@ -303,7 +305,7 @@ impl ViewFollower
             if isChanged or hasChanges[i]
             {
                 // What was found refers to the tables of the last function.
-                .analyze(function)
+                .analyze(function, summaries.levels[function])
                 if analyzer.missed != NoValue
                 {
                     return analyzer.missed
@@ -356,7 +358,7 @@ func isRecursive(code: *const IrFunction, function: u32)->bool
 // Returns the macro that the code at a position of the source was written for, or zero.
 func expansionOf(program: *Program, function, position: u32)->u32
 {
-    let marks = ref program.marks[function]
+    let marks = program.marksOf(function)
     for ref inst, i in program.module.functions[function].code where inst.position == position
     {
         let expansion = marks.expansionAt(cast(u32, i))
@@ -386,7 +388,7 @@ func reportViewFindings(program: *Program, function: u32, findings: *const Array
         return
     }
 
-    let marks = ref program.marks[function]
+    let marks = program.marksOf(function)
     if not findings.isEmpty()
     {
         retractUnused(program, function)

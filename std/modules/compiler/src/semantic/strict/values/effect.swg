@@ -206,7 +206,7 @@ private impl EffectReader
         }
 
         .buildGraph(ref code)
-        .memory.run(ref code, ref .graph, ref writes, .program.marks[target].allocators)
+        .memory.run(ref code, ref .graph, ref writes, .program.marksOf(target).allocators)
 
         // The blocks stay, and the values are others.
         .graph.forgetValues()
@@ -456,13 +456,14 @@ private impl EffectReader
         // What a call does can read another body, with the same graph.
         var blocks = .graph.order
         blocks.sort()
+        let marks = .program!.marksOf(target)
         for index in blocks
         {
             let block = code.blocks[index]
             for at in block.first until block.first + block.count
             {
                 let inst = ref code.code[at]
-                if inst.op == .Trap and isCondition(ref .program!.marks[target], at)
+                if inst.op == .Trap and isCondition(ref marks, at)
                 {
                     continue
                 }
@@ -477,7 +478,7 @@ private impl EffectReader
                 case .Captured, .Other: effects |= .Writes
                 }
 
-                effects |= Slice.contains(.program!.marks[target].digits, at) ? .Varies : .Zero
+                effects |= Slice.contains(marks.digits, at) ? .Varies : .Zero
                 for ref given, i in .found[target].given where given.at == at and given.kind != .Passed
                 {
                     var added = .effectsOfGiven(target, given)
@@ -601,7 +602,7 @@ private impl EffectReader
         case .CallIndirect:
 
             // An allocation writes what nobody had before.
-            let marks   = ref .program!.marks[owner]
+            let marks   = .program!.marksOf(owner)
             let request = marks.requestAt(at)
             if request and request.kind == .Make
             {
@@ -712,7 +713,7 @@ private impl EffectReader
     mtd const describe(owner, at: u32, inst: *const IrInst, wrong: Effects)->String
     {
         let program = unwrap .program
-        if wrong == .Varies and Slice.contains(program.marks[owner].digits, at)
+        if wrong == .Varies and Slice.contains(program.marksOf(owner).digits, at)
         {
             return "address used as a number"
         }

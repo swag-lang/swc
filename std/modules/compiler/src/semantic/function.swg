@@ -396,7 +396,7 @@ func lowerFunction(program: *Program, index: u32)
         body.builder.trap(.Unreachable)
         body.builder.finish()
         deref ref program.module.functions[targetOf(program, index)] = #move body.builder.target
-        keepMarks(program, targetOf(program, index), ref body.builder.marks)
+        program.keepMarks(targetOf(program, index), ref body.builder.marks)
         program.function(index).bodyState = .Done
         return
     }
@@ -486,7 +486,7 @@ func lowerFunction(program: *Program, index: u32)
 
     body.builder.target.fit()
     deref ref program.module.functions[target] = #move body.builder.target
-    keepMarks(program, target, ref body.builder.marks)
+    program.keepMarks(target, ref body.builder.marks)
 
     if isClean and
        program.errors == errors and
@@ -499,17 +499,6 @@ func lowerFunction(program: *Program, index: u32)
     // One that only uses what was refused elsewhere has no error of its own, and lacks some of its code.
     let isWhole = program.errors == hadErrors and isComplete(ref program.module.functions[target])
     program.function(index).bodyState = isWhole ? .Done : .Failed
-}
-
-// Keeps what the analysis of the values reads beside the code of a function.
-private func keepMarks(program: *Program, target: u32, marks: *FunctionMarks)
-{
-    if program.marks.count <= target
-    {
-        program.marks.resize(program.module.functions.count)
-    }
-
-    deref ref program.marks[target] = KeptMarks.from(marks)
 }
 
 // Writes the code of a function, which can be done again with other variables in memory.

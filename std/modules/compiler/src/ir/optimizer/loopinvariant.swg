@@ -8,7 +8,8 @@ using Core
 // cannot trap moves, since it then runs even if the loop would not have reached it. A load also
 // needs a loop that does not write what it reads, and an address that is read in any case.
 //
-// In `(x * a) * b`, when only `x` changes, nothing can leave. Written `x * (a * b)`, a product does.
+// In `(x * a) * b`, when only `x` changes, nothing can leave. Written `x * (a * b)`, a product does. In the same way,
+// `c ? 0 : x` becomes `x & mask` when only `x` changes.
 //
 // What leaves a loop holds a register during all of its turns. A device has few of them for each invocation, and runs fewer
 // invocations at once when they need more. There a computation stays in a long loop, where it costs little beside the rest. A
@@ -73,6 +74,7 @@ impl LoopInvariantMover
             {
                 let inst = ref function.code[at]
                 .groupInvariants(function, graph, inst, block)
+                .maskSelection(function, graph, inst, block)
                 let loop = .outermostLoop(function, graph, inst, at, block, certain)
                 if traitsOf(inst.op) & .Divides
                 {
@@ -288,12 +290,13 @@ private impl LoopInvariantMover
 
     // Makes `(x op a) op b` compute `a op b` before the loop, when only `x` changes in it.
     //
-    // Sums of addresses are the work of [[Compiler.IndexSimplifier]].
+    // Sums and differences go together: `a - (b - x)` is `x + (a - b)`. Sums of addresses are the work of
+    // [[Compiler.IndexSimplifier]].
     mtd groupInvariants(function: *IrFunction, graph: *const FlowGraph, inst: *IrInst, block: u32)
     {
         switch inst.op
         {
-        case .Add:
+        case .Add, .Sub:
             if inst.type == .I64
             {
                 return
@@ -330,8 +333,9 @@ private impl LoopInvariantMover
             return
         }
 
-        let def = ref function.code[.definitions.at[inner]]
-        if def.op != inst.op or def.type != inst.type
+        let def   = ref function.code[.definitions.at[inner]]
+        let isSum = inst.op == .Add or inst.op == .Sub
+        if def.type != inst.type or (isSum ? def.op != .Add and def.op != .Sub : def.op != inst.op)
         {
             return
         }
@@ -346,31 +350,114 @@ private impl LoopInvariantMover
             return
         }
 
-        var sum = IrInst{op: inst.op, type: inst.type, a: other, b: kept, position: inst.position}
-        sum.dst = function.addValue(inst.type)
-        .home.add(loop)
+        // Each term of a sum has its sign, and at least one of `kept` and `other` is added when `changed` is subtracted.
+        let isInnerLess   = inst.op == .Sub and isFirst
+        let isKeptLess    = inst.op == .Sub and not isFirst
+        let isChangedLess = (def.op == .Sub and isOther) != isInnerLess
+        let isOtherLess   = (def.op == .Sub and not isOther) != isInnerLess
+        var group         = IrInst{op: inst.op, type: inst.type, a: other, b: kept, position: inst.position}
+        if isSum
+        {
+            group.op = isKeptLess == isOtherLess ? .Add : .Sub
+            if isOtherLess and not isKeptLess
+            {
+                swap(ref group.a, ref group.b)
+            }
+        }
+
+        group.dst = .addValue(function, inst.type, block)
+        if isChangedLess
+        {
+            inst.op = .Sub
+            inst.a  = group.dst
+            inst.b  = changed
+        }
+        else
+        {
+            if isSum
+            {
+                inst.op = isKeptLess and isOtherLess ? .Sub : .Add
+            }
+
+            inst.a = changed
+            inst.b = group.dst
+        }
+
+        let target = .outermostLoop(function, graph, ref group, NoValue, block, false)
+        if .isForDevice
+        {
+            .takeOperands(function, graph, ref group, target)
+        }
+
+        .move(graph, ref group, target)
+    }
+
+    // Makes `c ? 0 : x` clear the bits of `x`, when `c` does not change in the loop: the choice is made before it.
+    mtd maskSelection(function: *IrFunction, graph: *const FlowGraph, inst: *IrInst, block: u32)
+    {
+        if .isForDevice or
+           inst.op != .Select or
+           not isInteger(inst.type) or
+           inst.type == .I8 or
+           .definitions!.isVariable[inst.dst]
+        {
+            return
+        }
+
+        let condition = cast(u32, inst.imm)
+        let isFirst   = .isZero(function, inst.a)
+        let loop      = graph.loopOf[block]
+        if not isFirst and not .isZero(function, inst.b) or not .isInvariant(graph, condition, loop) or .isInvariant(graph, isFirst ? inst.b : inst.a, loop)
+        {
+            return
+        }
+
+        let ones = .addValue(function, inst.type, block)
+        let zero = .addValue(function, inst.type, block)
+        let mask = .addValue(function, inst.type, block)
+        var it   = IrInst{op: .Select, type: inst.type, dst: mask, a: isFirst ? zero : ones, b: isFirst ? ones : zero, imm: condition, position: inst.position}
+
+        let target = .outermostLoop(function, graph, ref it, NoValue, block, false)
+        for value in [ones, zero]
+        {
+            var constant = IrInst{op: .Const, type: inst.type, dst: value, imm: value == ones ? maskOf(inst.type) : 0, position: inst.position}
+            .move(graph, ref constant, target)
+        }
+
+        .move(graph, ref it, target)
+        deref inst = IrInst{op: .And, type: inst.type, dst: inst.dst, a: isFirst ? inst.b : inst.a, b: mask, position: inst.position}
+    }
+
+    mtd isZero(function: *const IrFunction, value: u32)->bool
+    {
+        let at = .definitions!.at[value]
+        return not .definitions.isVariable[value] and
+               at != NoValue and
+               function.code[at].op == .Const and
+               (function.code[at].imm & maskOf(function.values[value])) == 0
+    }
+
+    // Returns a new value, which an instruction that leaves the loop of `block` writes and which is read once.
+    mtd addValue(function: *IrFunction, type: IrType, block: u32)->u32
+    {
+        .home.add(NoValue)
         .firstWriter.add(NoValue)
-        .reads.add(1)
+        if .reads.count
+        {
+            .reads.add(1)
+        }
+
         if .isForDevice
         {
             .stayed.add(NoValue)
         }
 
-        .definitions.isVariable.add(false)
+        .definitions!.isVariable.add(false)
         .definitions.writes.add(1)
         .definitions.at.add(NoValue)
         .definitions.block.add(block)
         .definitions.isConstant.add(false)
-        inst.a = changed
-        inst.b = sum.dst
-
-        let target = .outermostLoop(function, graph, ref sum, NoValue, block, false)
-        if .isForDevice
-        {
-            .takeOperands(function, graph, ref sum, target)
-        }
-
-        .move(graph, ref sum, target)
+        return function.addValue(type)
     }
 
     // Tells whether `inst` is a comparison that only the end of its block reads.

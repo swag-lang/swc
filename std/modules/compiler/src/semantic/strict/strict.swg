@@ -16,7 +16,7 @@ struct StrictFunction
     index:      u32     // Number of the function in the program
     info:       *const FunctionInfo
     code:       *const IrFunction        // Its code, before the optimizer
-    marks:      *const KeptMarks         // What the code generator knows of this code
+    marks:      KeptMarks                // What the code generator knows of this code
     effects:    *const ThreadEffects     // What the calls take and wait for
 }
 
@@ -661,7 +661,7 @@ private func functionOf(program: *const Program, signatures: *StrictSignatures, 
         index: index,
         info: info,
         code: ref program.module.functions[info.target],
-        marks: ref program.marks[info.target],
+        marks: program.marksOf(info.target),
         effects: effects}
 }
 
@@ -671,7 +671,7 @@ private func leaveProven(program: *Program, list: *const Array!{u32})
     for index in list
     {
         let target = program.functions[index].target
-        let marks  = ref program.marks[target]
+        let marks  = program.marksOf(target)
         let code   = ref program.module.functions[target]
         for ref mark in marks.conditions
         {
@@ -796,7 +796,7 @@ private func readLends(program: *const Program, signatures: *const StrictSignatu
             index: index,
             info: info,
             code: ref program.module.functions[info.target],
-            marks: ref program.marks[info.target],
+            marks: program.marksOf(info.target),
             effects: effects}
         checker.readLends(ref function, ref lends)
         effects.setLends(index, ref lends)

@@ -115,6 +115,8 @@ impl HeldMemory
     }
 
     // Writes everything to a file, which only exists once it is whole. Returns whether it is there.
+    //
+    // The memory is then the one of the file, where the system allows it. Nothing can change it in the meantime.
     mtd save(path: string)->bool
     {
         Swag.assert(not .isOpen)
@@ -124,6 +126,8 @@ impl HeldMemory
             return false
         }
 
+        // Another build can replace the file as soon as it has its name.
+        followHeld(staged.path.toString(), cast(u64, me), pagesOf(.size))
         catch staged.commit(durable: false)
         {
             return false

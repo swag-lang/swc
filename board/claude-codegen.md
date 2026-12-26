@@ -1,3 +1,3 @@
-updated: 20261226T075458Z
-doing: Speed of the generated code: pack conversions pushed (7e36f10d4), next cloth and bvh
-files: ir/optimizer/lanepacker.swg, lanestorer.swg, backend/x64/packedvalue.swg
+updated: 20261226T094814Z
+doing: vectorize the loops of yuv (halved indices, stores of several lanes) and the columns of chacha
+files: backend/x64/vector*.swg, packer.swg, ir/optimizer

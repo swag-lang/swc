@@ -3,15 +3,17 @@
 
 struct WaterCapturePush
 {
-    tables:     U32x4
+    tables:     U32x4    // Scene color, depth, filtered caustics and MSAA sample count.
     background: F32x4
+    guide:      F32x4    // Reciprocal caustic extent and orthographic depth tolerance.
+    sampler:    u32
 }
 
 // Only the information the opaque receivers need from the water surfaces.
 struct WaterCausticBody
 {
     origin:        F32x4    // XZ center, elevation, and grid cell size (zero for a bounded body).
-    bounds:        F32x4    // Half extent in XY.
+    bounds:        F32x4    // Half extent in XY, clear-water extinction in Z.
     shore:         F32x4    // Offshore direction, depth at the center and slope.
     flow:          F32x4    // Current, turbidity and runup.
     wind:          F32x4    // Wind direction in XY and ripple strength in W.
@@ -94,13 +96,13 @@ private impl WaterCausticBody
 
         wet *= .coverage(receiver.xz, atWeight)
         let depth      = level - receiver.y
-        let extinction = 0.54 + .flow.z / cosSun
+        let extinction = (.bounds.z + .flow.z) / cosSun
         if wet <= 0 or depth <= 0.025 or depth * extinction >= 5.5
         {
             return {}
         }
 
-        var visibility = incoming * wet * smoothstep(0.025, 0.32, depth) * Swag.exp(-extinction * depth)
+        var visibility = incoming * wet * smoothstep(0.025, 0.28, depth) * Swag.exp(-extinction * depth)
         if visibility <= 0.004
         {
             return {}
@@ -108,7 +110,7 @@ private impl WaterCausticBody
 
         // Back-project the light from the actual receiver onto the local water
         // level. The surface and the caustic sample share the wind/current phase.
-        let source = receiver.xz + lightSlope * depth
+        var source = receiver.xz + lightSlope * depth
         var height = level
         var slopeX, slopeZ: F32x2
         var sourceWeight = 0.0_f32
@@ -121,6 +123,7 @@ private impl WaterCausticBody
                 let field = sampleTexture(.maps.x, view.sampler, uv)
                 visibility *= mix(1.0_f32, smoothstep(0.008, 0.07, field.y), sourceWeight)
                 height = mix(.origin.y, field.x, sourceWeight)
+                source += lightSlope * (height - level)
                 if visibility <= 0.004
                 {
                     return {}
@@ -168,33 +171,32 @@ private impl WaterCausticBody
 
         // Linearize Snell's law about level water. An oblique sun stretches the
         // sensitivity along its projected direction.
-        let bend       = depth * (AirToWater * sun.y / cosSun - 1)
+        let bend       = (height - receiver.y) * (AirToWater * sun.y / cosSun - 1)
         let projectedX = cast(F32x2, [1, 0]) + bend * (slopeX + Swag.vecDot(slopeX, lightSlope) * lightSlope)
         let projectedZ = cast(F32x2, [0, 1]) + bend * (slopeZ + Swag.vecDot(slopeZ, lightSlope) * lightSlope)
         let area       = projectedX.x * projectedZ.y - projectedX.y * projectedZ.x
-        // A finite source blurs the folds. Preserve the bright core of the
-        // focused patch against the broader defocused region around it.
-        const Spread2  = 0.055_f32
-        let focus      = 1 / Swag.sqrt(area * area + Spread2) - 1 / Swag.sqrt(1 + Spread2)
-        let bright     = Swag.max(focus - 0.035, 0.0_f32)
-        let contrast   = clamp(focus, -0.29, 0.0_f32) + 2.6 * bright / (1 + 0.45 * bright)
+        // A finite sun disk softens the ridge where rays converge. The
+        // surrounding defocus stays broad and weak, preserving the bed color.
+        let areaSize = Swag.abs(area)
+        let ridge    = 1 - smoothstep(0.11, 0.74, areaSize)
+        let contrast = 1.65 * ridge * ridge + 0.26 * clamp(1 - areaSize, -0.75, 0.18)
         return {[source.x, height, source.y], contrast * visibility}
     }
 }
 
 private impl WaterCausticView
 {
-    mtd const lightReceivers(at: F32x2, depth: f32, radiance: F32x3)->F32x3
+    mtd const lightReceivers(at: F32x2, depth: f32)->f32
     {
         let q         = transform(.inverseProjection, [at * .screen.xy * 2 - 1, (depth < 1 ? depth : 0.99999) * 2 - 1, 1])
         let receiver  = q.xyz / q.w
         let dx        = Swag.Gpu.dFdx(receiver.xz)
         let dy        = Swag.Gpu.dFdy(receiver.xz)
         let footprint = Swag.max(Swag.vecLength(dx), Swag.vecLength(dy))
-        let incoming  = .sun.y * .sun.w * (1 - smoothstep(0.13, 0.62, footprint))
-        if depth >= 1 or incoming <= 0.004 or Swag.vecAll(radiance <= 0)
+        let incoming  = .sun.y * .sun.w * (1 - smoothstep(0.26, 1.24, footprint))
+        if depth >= 1 or incoming <= 0.004
         {
-            return radiance
+            return 0
         }
 
         let lod    = Swag.max(Swag.log2(Swag.max(40 * footprint, 0.25)), 0.0_f32)
@@ -209,9 +211,9 @@ private impl WaterCausticView
             }
         }
 
-        if Swag.abs(selected.focus) < 0.0015
+        if Swag.abs(selected.focus) < 0.0025
         {
-            return radiance
+            return 0
         }
 
         var visible = 1.0_f32
@@ -221,7 +223,7 @@ private impl WaterCausticView
             visible = lights.directionalPointVisibility(.lightSlot, selected.source)
         }
 
-        return Swag.min(radiance * (1 + selected.focus * visible), splat3(65504))
+        return selected.focus * visible
     }
 }
 
@@ -237,30 +239,88 @@ func captureWaterScene!{Multisampled: bool, HasCaustics: bool}(push: WaterCaptur
     let pixel = Swag.Gpu.fragmentPosition().xy
     let at    = cast(S32x2, pixel)
     let scene = fetchTexel(push.tables.x, at)
-    var depth = 1.0_f32
-    if push.tables.y != 0
+    let depth = waterSceneDepth!{Multisampled}(push.tables.y, push.tables.w, at)
+    var color = scene.xyz
+    #static if HasCaustics
     {
-        if Multisampled
+        let coverage = projectedCaustic(push, pixel, depth)
+        color = Swag.min(color * (1 + coverage), splat3(65504))
+    }
+
+    color += push.background.xyz * (1 - clamp(scene.w, 0.0_f32, 1.0_f32))
+    return {radiance: [color, 1], depth: depth}
+}
+
+private func waterSceneDepth!{Multisampled: bool}(descriptor, count: u32, at: S32x2)->f32
+{
+    var depth = 1.0_f32
+    if descriptor != 0
+    {
+        #static if Multisampled
         {
-            let samples = Swag.Gpu.texture2DMultisampled(TableSet, TextureTable, push.tables.y)
-            for i in cast(s32, push.tables.w)
+            let samples = Swag.Gpu.texture2DMultisampled(TableSet, TextureTable, descriptor)
+            for i in cast(s32, count)
             {
                 depth = Swag.min(depth, Swag.Gpu.fetch(samples, at, i).x)
             }
         }
         else
         {
-            depth = fetchTexel(push.tables.y, at).x
+            depth = fetchTexel(descriptor, at).x
         }
     }
 
-    var color = scene.xyz
-    #static if HasCaustics
+    return depth
+}
+
+private func projectedCaustic(push: WaterCapturePush, pixel: F32x2, depth: f32)->f32
+{
+    let guide = 1 - depth
+    let slope = cast(F32x2, [Swag.Gpu.dFdx(guide), Swag.Gpu.dFdy(guide)])
+    if depth >= 1
     {
-        let view = bufferAt!{WaterCausticView}(push.tables.z)
-        color = view.lightReceivers(pixel, depth, color)
+        return 0
     }
 
-    color += push.background.xyz * (1 - clamp(scene.w, 0.0_f32, 1.0_f32))
-    return {radiance: [color, 1], depth: depth}
+    // Each low-resolution texel represents the lower-right sample of its
+    // 2x2 quad. Compare depth before blending so a rock cannot borrow its
+    // neighbor's caustic. One minus depth preserves half-float precision near 1.
+    let limit    = push.guide.z > 0 ? push.guide.z : Swag.max(0.024 * guide, 1e-6)
+    let pixelLo  = 0.5 * (pixel - 0.5)
+    let uv       = pixelLo * push.guide.xy
+    let field    = textureAt(push.tables.z)
+    let sampler  = samplerAt(push.sampler)
+    let depths   = Swag.Gpu.gather(field, sampler, uv, 1)
+    let f        = fraction(pixelLo - 0.5)
+    let gradient = clamp(slope, splat2(-0.65 * limit), splat2(0.65 * limit)) * 2
+    let first    = guide - Swag.vecDot(f, gradient)
+    let expected = first + cast(F32x4, [gradient.y, gradient.x + gradient.y, gradient.x, 0])
+    let valid    = Swag.vecSelect(depths > 0, clamp(1 - Swag.abs(depths - expected) / limit, splat4(0), splat4(1)), splat4(0))
+    let weights  = tapWeights(f) * valid
+    let support = Swag.vecReduceAdd(weights)
+    if support <= 0.04
+    {
+        return 0
+    }
+
+    let focus = Swag.Gpu.gather(field, sampler, uv)
+    return Swag.vecDot(focus, weights) / Swag.max(support, 0.25)
+}
+
+struct WaterCausticPush
+{
+    depth:   u32
+    samples: u32
+    view:    u32
+    extent:  U32x2
+}
+
+#[Swag.Shader(.Fragment)]
+func projectWaterCaustics!{Multisampled: bool}(push: WaterCausticPush)->F32x2
+{
+    let p     = cast(S32x2, Swag.Gpu.fragmentPosition().xy) * 2 + 1
+    let at    = Swag.min(p, cast(S32x2, push.extent) - 1)
+    let depth = waterSceneDepth!{Multisampled}(push.depth, push.samples, at)
+    let view  = bufferAt!{WaterCausticView}(push.view)
+    return [view.lightReceivers(cast(F32x2, at) + 0.5, depth), 1 - depth]
 }

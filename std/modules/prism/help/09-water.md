@@ -48,10 +48,12 @@ For still water, set the current and wave height to zero and keep capillary slop
 Water caustics reconstruct opaque receivers from scene depth and project them toward the
 sun to find the refracting patches. The directional shadow map supplies sun visibility
 at those patches. The shallow-water field rejects dry patches and limits paths through
-the bed. Its stored curvature and the capillary map estimate light focusing. Water seen
-from above and the underwater camera use the same captured caustic radiance. Depth,
-suspended matter and pixel footprint fade the effect. Calm water with no capillary slopes
-produces no focusing pattern.
+the bed. Its stored curvature and the capillary map estimate light focusing. A half-resolution
+projection is filtered against opaque depth before it enters the water scene capture, keeping
+caustics from leaking across depth edges. Water seen from above and the underwater camera
+share the captured radiance. Extinction uses the body's absorption, scattering and turbidity.
+Depth and pixel footprint fade the detail. Calm water with no capillary slopes produces no
+focusing pattern.
 The prefiltered environment supplies off-screen reflection. Nearby detail comes from
 opaque depth along a projected ray. At grazing angles Prism traces a filtered reflection
 direction and keeps the finer wave slopes for Fresnel and sun glints. It checks the

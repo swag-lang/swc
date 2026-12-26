@@ -1060,8 +1060,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   using scene depth, cached shallow-water curvature and filtered capillary derivatives.
   The directional shadow is evaluated at that patch. Dry cells, submerged bed ridges and
   turbidity limit the contribution. The surface and the underwater camera share the captured
-  radiance. A functional capture covers an underwater receiver, an offscreen shadow caster
-  and increased turbidity. The Tern Inlet preview has matched surface and underwater shots.
+  radiance. The half-resolution projection concentrates light at converging rays and resolves
+  it with opaque depth to preserve receiver boundaries. Direct light uses the body's extinction.
+  A functional capture covers an underwater receiver, an offscreen shadow caster and increased
+  turbidity. The Tern Inlet preview has matched surface and underwater shots and a continuous dive.
+- Timing: at 800×450 with four samples on Lavapipe, projection plus scene capture took a median
+  36.7 → 15.0 ms looking down from above and 19.9 → 14.3 ms from below, over 24 timed frames per shot.
 - Next: measure the capture on a hardware GPU. Account for submerged blockers outside the
   simulation bed, and evaluate a separate irradiance contribution for receiver materials.
 - Done when: caustics follow moving slopes and respect flooded geometry, shadows and

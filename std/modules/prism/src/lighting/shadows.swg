@@ -98,7 +98,7 @@ struct VirtualShadowSettings
 // of a multisampled surface whose pixel holds another surface takes the shadow of the neighbor
 // pixel nearest in depth. The light's cascades are drawn only for the passes that sample its
 // shadow where no visible surface stands: the transparent surfaces, which keep the cascades of
-// [[ShadowSettings]], and the volumetric fog, which takes a single cascade over the whole depth.
+// [[ShadowSettings]], and volumetric fog and water caustics, which take one cascade over the whole depth.
 //
 // Masked and blended surfaces cover the rays as they cover the traced passes' rays, and a clear
 // thin pane passes the light it transmits, averaged over its color. A surface that transmits

@@ -13,6 +13,7 @@ struct WaterPipelines
     medium:         [32] PipelineHandle
     capture:        [2] PipelineHandle
     captureCaustic: [2] PipelineHandle
+    projectCaustic: [2] PipelineHandle
     causticStorage: BufferHandle
     causticEntry:   Descriptor
     causticReserve: u64
@@ -31,8 +32,10 @@ impl WaterPipelines
     const CaptureFiles  = #run swagFile("watercapture.swg", #include("shaders/watercapture.swg"))
     const CaptureSwag   = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [0, 0]))
     const CaptureMsSwag = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [1, 0]))
-    const CausticSwag   = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [0, 1]))
-    const CausticMsSwag = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [1, 1]))
+    const CombineSwag   = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [0, 1]))
+    const CombineMsSwag = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [1, 1]))
+    const CausticSwag   = #run kept(swagStage("projectWaterCaustics", [SwagCommon, SwagLightShadows, CaptureFiles], [0]))
+    const CausticMsSwag = #run kept(swagStage("projectWaterCaustics", [SwagCommon, SwagLightShadows, CaptureFiles], [1]))
 
     mtd prepareSurface(device: IDevice, samples: u32)->PipelineHandle fail
     {
@@ -131,12 +134,27 @@ impl WaterPipelines
         let pipeline = caustics ? ref .captureCaustic[slot] : ref .capture[slot]
         if not pipeline.isValid()
         {
-            let fragment = caustics ? (multisampled ? CausticMsSwag : CausticSwag) : (multisampled ? CaptureMsSwag : CaptureSwag)
+            let fragment = caustics ? (multisampled ? CombineMsSwag : CombineSwag) : (multisampled ? CaptureMsSwag : CaptureSwag)
             deref pipeline = try device.createPipeline({
                 shaders: {vertex: CoverScreenSwag, fragment: fragment, name: "watercapture"},
                 cullMode: .None, depthTest: false, depthWrite: false,
                 attachments: {color: .Rgba16Float, samples: 1, depth: false, colorCount: 2, extraColors: [.R32Float, .Rgba8, .Rgba8]},
                 pushConstantBytes: cast(u32, #sizeof(Shading.WaterCapturePush))})
+        }
+
+        return deref pipeline
+    }
+
+    mtd prepareCaustics(device: IDevice, multisampled: bool)->PipelineHandle fail
+    {
+        let pipeline = ref .projectCaustic[cast(u32, multisampled)]
+        if not pipeline.isValid()
+        {
+            deref pipeline = try device.createPipeline({
+                shaders: {vertex: CoverScreenSwag, fragment: multisampled ? CausticMsSwag : CausticSwag, name: "water caustics"},
+                cullMode: .None, depthTest: false, depthWrite: false,
+                attachments: {color: .Rg16Float, samples: 1, depth: false},
+                pushConstantBytes: cast(u32, #sizeof(Shading.WaterCausticPush))})
         }
 
         return deref pipeline
@@ -187,6 +205,11 @@ impl WaterPipelines
             device.destroyPipeline(pipeline)
         }
 
+        for pipeline in .projectCaustic where pipeline.isValid()
+        {
+            device.destroyPipeline(pipeline)
+        }
+
         if .indexBuffer.isValid()
         {
             device.destroyBuffer(.indexBuffer)
@@ -207,18 +230,16 @@ impl WaterPipelines
 
 struct WaterCapturePass
 {
-    const InlineBodies = 8
-    #assert(InlineBodies * #sizeof(Shading.WaterCausticBody) <= GraphRecords.RecordBytes)
-
     pipeline:    PipelineHandle
     source:      GraphResource
     depth:       GraphResource
     colorCopy:   GraphResource
     depthCopy:   GraphResource
+    caustics:    GraphResource
     samples:     u32
     background:  Vector4
-    causticView: Shading.WaterCausticView
-    bodies:      [InlineBodies] Shading.WaterCausticBody
+    guide:       Vector4
+    sampler:     u32
 }
 
 impl IRenderPass for WaterCapturePass
@@ -227,22 +248,46 @@ impl IRenderPass for WaterCapturePass
     {
         let source = graph.textureDescriptor(.source).index
         let depth  = .depth.isValid() ? graph.depthDescriptor(.depth).index : 0
-        var caustics: u32
-        if .causticView.count
-        {
-            var view = .causticView
-            if view.bodies == 0
-            {
-                view.bodies = graph.writeRecord(commands, .bodies)
-            }
-
-            caustics = graph.writeRecord(commands, view)
-        }
-
+        let focus  = .caustics.isValid() ? graph.textureDescriptor(.caustics).index : 0
         let views: [2] TextureView = [{graph.texture(.colorCopy)}, {graph.texture(.depthCopy)}]
         commands.beginTexturePass(views, {})
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(Shading.WaterCapturePush{tables: [source, depth, caustics, .samples], background: vectorOf(.background)})
+        commands.setPushConstants(Shading.WaterCapturePush{tables: [source, depth, focus, .samples],
+                                                           background: vectorOf(.background), guide: vectorOf(.guide), sampler: .sampler})
+        commands.draw(3)
+        commands.endPass()
+    }
+}
+
+struct WaterCausticPass
+{
+    const InlineBodies = 8
+    #assert(InlineBodies * #sizeof(Shading.WaterCausticBody) <= GraphRecords.RecordBytes)
+
+    pipeline: PipelineHandle
+    depth:    GraphResource
+    output:   GraphResource
+    extent:   Shading.U32x2
+    samples:  u32
+    view:     Shading.WaterCausticView
+    bodies:   [InlineBodies] Shading.WaterCausticBody
+}
+
+impl IRenderPass for WaterCausticPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        var view = .view
+        if view.bodies == 0
+        {
+            view.bodies = graph.writeRecord(commands, .bodies)
+        }
+
+        let record = graph.writeRecord(commands, view)
+        let depth  = graph.depthDescriptor(.depth).index
+        commands.beginTexturePass([{graph.texture(.output)}], {})
+        commands.setPipeline(.pipeline)
+        commands.setPushConstants(Shading.WaterCausticPush{depth: depth, samples: .samples, view: record, extent: .extent})
         commands.draw(3)
         commands.endPass()
     }
@@ -408,7 +453,11 @@ impl WaterPass
 
     mtd const causticBody()->Shading.WaterCausticBody
     {
-        return {origin: .constants.origin, bounds: .constants.bounds, shore: .constants.shore,
+        let clearExtinction = Core.Math.Vector3{.constants.absorption.x + .constants.scattering.x,
+                                                .constants.absorption.y + .constants.scattering.y,
+                                                .constants.absorption.z + .constants.scattering.z}
+        let attenuation = Math.max(clearExtinction.dot({0.2126, 0.7152, 0.0722}), 0.10)
+        return {origin: .constants.origin, bounds: [.constants.bounds.xy, attenuation, 0], shore: .constants.shore,
                 flow: [.constants.flow.xy, .constants.suspended.w, .constants.flow.w],
                 wind: .constants.wind, shallowDomain: .constants.shallowDomain,
                 maps: [.simulation.descriptor.index, .simulation.velocityDescriptor.index, 0, 0]}
@@ -625,19 +674,6 @@ internal impl Renderer
         let samples     = depth.id == d.sceneColor.id ? d.sceneColorDesc.samples : 1
         let opaqueColor = graph.createTexture("water opaque radiance", {d.width, d.height, format: .Rgba16Float, mipmaps: false, renderable: true})
         let opaqueDepth = graph.createTexture("water opaque depth", {d.width, d.height, format: .R32Float, mipmaps: false, renderable: true})
-        let copyPass    = ref passes.waterCapture
-        deref copyPass = {source: d.sceneColor, depth: depth, colorCopy: opaqueColor, depthCopy: opaqueDepth,
-                          samples: samples, background: passes.copyPass.background}
-        let copied = graph.addPass("water scene capture")
-        graph.read(copied, d.sceneColor)
-        if depth.isValid()
-        {
-            graph.use(copied, depth, .DepthRead)
-        }
-
-        graph.write(copied, opaqueColor)
-        graph.write(copied, opaqueDepth)
-        passes.recorders.add(copyPass)
         let details   = graph.importTexture("water surface detail", .water.details.texture, .ShaderRead)
         let FFT       = WaterSpectrum.supported(.device.features())
         var grids:    [2] GraphResource
@@ -684,12 +720,35 @@ internal impl Renderer
             }
         }
 
+        var caustics: GraphResource
         if depth.isValid() and sun.live and sun.direction.y < 0 and not d.neutral
         {
-            try .declareWaterCaustics(d, copyPass, copied, water.toSlice(), sun, lightSlot)
+            caustics = try .declareWaterCaustics(d, depth, samples, water.toSlice(), sun, lightSlot)
         }
 
-        copyPass.pipeline = try .water.prepareCapture(.device, samples > 1, copyPass.causticView.count != 0)
+        let copyPass    = ref passes.waterCapture
+        let copy        = try .water.prepareCapture(.device, samples > 1, caustics.isValid())
+        deref copyPass  = {pipeline: copy, source: d.sceneColor, depth: depth, colorCopy: opaqueColor,
+                           depthCopy: opaqueDepth, samples: samples, caustics: caustics, background: passes.copyPass.background}
+        let copied = graph.addPass("water scene capture")
+        graph.read(copied, d.sceneColor)
+        if depth.isValid()
+        {
+            graph.use(copied, depth, .DepthRead)
+        }
+
+        if caustics.isValid()
+        {
+            let range = d.camera.depthRange()
+            let ortho = d.camera.isOrthographic() ? 0.09 / (range.farPlane - range.nearPlane) : 0
+            copyPass.guide   = {1 / cast(f32, (d.width + 1) / 2), 1 / cast(f32, (d.height + 1) / 2), ortho, 0}
+            copyPass.sampler = .clampEntry.index
+            graph.read(copied, caustics)
+        }
+
+        graph.write(copied, opaqueColor)
+        graph.write(copied, opaqueDepth)
+        passes.recorders.add(copyPass)
 
         if let body = immersed
         {
@@ -784,27 +843,34 @@ internal impl Renderer
         }
     }
 
-    private mtd declareWaterCaustics(d: *const ViewDraw, capture: *WaterCapturePass, copied: GraphPass,
-                                     water: [..] const WaterPass, sun: RenderLight, lightSlot: u32) fail
+    private mtd declareWaterCaustics(d: *const ViewDraw, depth: GraphResource, samples: u32,
+                                     water: [..] const WaterPass, sun: RenderLight, lightSlot: u32)->GraphResource fail
     {
+        let strength = Math.saturate(Math.max(sun.radiance.x, Math.max(sun.radiance.y, sun.radiance.z)) / 1.5)
+        if strength <= 0
+        {
+            return {}
+        }
+
         var bodies: Array!{Shading.WaterCausticBody}
-        let graph = ref .graph
         for ref pass in water where pass.constants.wind.w > 0 or pass.simulation.texture.isValid()
         {
             bodies.add(pass.causticBody())
-            for field in pass.shallow where field.isValid()
-            {
-                graph.read(copied, field)
-            }
         }
 
-        let strength = Math.saturate(Math.max(sun.radiance.x, Math.max(sun.radiance.y, sun.radiance.z)) / 1.5)
-        if bodies.isEmpty() or strength <= 0
+        if bodies.isEmpty()
         {
-            return
+            return {}
         }
 
-        with capture.causticView
+        let graph  = ref .graph
+        let passes = unwrap d.passes
+        let output = graph.createTexture("water projected caustics", {(d.width + 1) / 2, (d.height + 1) / 2,
+                                                                     format: .Rg16Float, mipmaps: false, renderable: true})
+        let pass = ref passes.waterCaustics
+        deref pass = {pipeline: try .water.prepareCaustics(.device, samples > 1), depth: depth,
+                      output: output, extent: [d.width, d.height], samples: samples}
+        with pass.view
         {
             .inverseProjection = water[0].constants.inverseViewProjection
             .sun               = [-sun.direction.x, -sun.direction.y, -sun.direction.z, strength]
@@ -815,11 +881,23 @@ internal impl Renderer
             .curvature         = me.water.details.curvatureEntry.index
         }
 
-        if bodies.count <= WaterCapturePass.InlineBodies
+        let projected = graph.addPass("water caustics")
+        graph.use(projected, depth, .DepthRead)
+        graph.write(projected, output)
+        graph.read(projected, graph.importTexture("capillary slope differences", .water.details.curvature, .ShaderRead))
+        for ref body in water where body.simulation.texture.isValid()
+        {
+            for field in body.shallow where field.isValid()
+            {
+                graph.read(projected, field)
+            }
+        }
+
+        if bodies.count <= WaterCausticPass.InlineBodies
         {
             for body, i in bodies
             {
-                capture.bodies[i] = body
+                pass.bodies[i] = body
             }
         }
         else
@@ -827,22 +905,21 @@ internal impl Renderer
             // Views submit in order. Device-memory writes follow previous draws
             // that read this buffer, and its old descriptor survives a resize.
             try .water.uploadCausticBodies(.device, bodies.toSlice())
-            capture.causticView.bodies = .water.causticEntry.index
-            graph.read(copied, graph.importBuffer("water caustic bodies", .water.causticStorage))
+            pass.view.bodies = .water.causticEntry.index
+            graph.read(projected, graph.importBuffer("water caustic bodies", .water.causticStorage))
         }
 
-        graph.read(copied, graph.importTexture("capillary slope differences", .water.details.curvature, .ShaderRead))
-        if lightSlot == Swag.U32.Max or not .lightGrid.descriptor.isValid()
+        if lightSlot != Swag.U32.Max and .lightGrid.descriptor.isValid()
         {
-            return
+            pass.view.lightData = .lightGrid.descriptor.index
+            pass.view.lightSlot = lightSlot
+            for shadow in [d.atlas, d.virtualPool] where shadow.isValid()
+            {
+                graph.read(projected, shadow)
+            }
         }
 
-        capture.causticView.lightData = .lightGrid.descriptor.index
-        capture.causticView.lightSlot = lightSlot
-        for shadow in [d.atlas, d.virtualPool] where shadow.isValid()
-        {
-            graph.read(copied, shadow)
-        }
+        passes.recorders.add(pass)
+        return output
     }
-
 }

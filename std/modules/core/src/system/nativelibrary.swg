@@ -10,15 +10,10 @@ private const SwagRuntimeHookDynamicUnload = 5_u64
 
 private func callSwagRuntimeHook(handle: *const void, stage: u64)
 {
-    let runtimeHook = nativeLibrarySymbol(handle, SwagRuntimeHookSymbol)
-    if not runtimeHook
+    // Every Swag library exports this symbol with this signature.
+    let hook = NativeLibrary.loadFrom!{func(u64, u64, u64, *const maybe string)}(handle, SwagRuntimeHookSymbol)
+    if hook
     {
-        return
-    }
-
-    #[Swag.Trusted("Every Swag library exports this symbol with this signature")]
-    {
-        let hook = cast(func(u64, u64, u64, *const maybe string), runtimeHook)
         hook(stage, Swag.getContext().runtimeTlsIdPlusOne, cast(u64, Swag.getContext().runtimeFlags), ref Swag.processInfo().args)
     }
 }
@@ -58,6 +53,41 @@ impl NativeLibrary
         }
 
         return Env.hasZeroByte(name) ? null : nativeLibrarySymbol(.handle, name)
+    }
+
+    // Resolves the exported function `name` as a function of the type `F`, or returns null when [[Core.NativeLibrary.symbol]] does.
+    //
+    // `F` must be the type that the library gives to this function: the library does not say it, and a call through
+    // another type breaks the program. The function can be called only until [[Core.NativeLibrary.close]].
+    //
+    // ```swag
+    // #[Swag.CallingConvention(.C)]
+    // alias UnaryDouble = func(f64)->f64
+    //
+    // let cosine = library.load!{UnaryDouble}("cos")
+    // ```
+    mtd const load!{F}(name: string)->maybe F => .handle ? loadFrom!{F}(.handle, name) : null
+
+    // Resolves the exported function `name` of the library that the system knows as `handle`, as [[Core.NativeLibrary.load]] does.
+    //
+    // It is for a library that this type does not own, because it was opened with other options or stays loaded.
+    // `F` must be the real type of the function, as [[Core.NativeLibrary.load]] says: nothing checks it.
+    func loadFrom!{F}(handle: *const void, name: string)->maybe F
+    {
+        #static if Reflection.resolveAliases(F).kind != .Func
+        {
+            #error("the type of an exported function must be a function")
+        }
+
+        if Env.hasZeroByte(name)
+        {
+            return null
+        }
+
+        #[Swag.Trusted("The address is the one that the library exports under this name. Nothing here proves the type F: see the documentation")]
+        {
+            return cast(maybe F, nativeLibrarySymbol(handle, name))
+        }
     }
 
     // Releases the loaded library. Repeated calls have no effect.

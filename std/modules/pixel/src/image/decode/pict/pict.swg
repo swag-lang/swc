@@ -2,6 +2,7 @@
 //! Supported: A full-frame RGB or RGBA DirectBitsRect with component PackBits.
 //! Role: Reads the picture frame and combines its planar raster into packed pixels.
 //
+#global #[Swag.StrictSafety]
 #global namespace Pict
 
 using Core, Core.Errors, Core.Math
@@ -30,13 +31,13 @@ private struct Raster
     rowsOffset:    u64
 }
 
-private func readCoordinate(source: [*] const u8)->s32 => cast(s32, cast #bit(s16, Math.readBigEndian!{u16}(source)))
+private func readCoordinate(source: [..] const u8, offset: u64)->s32 => cast(s32, cast #bit(s16, Math.readBigEndian!{u16}(source, offset)))
 
 private impl Rect
 {
-    func read(source: [*] const u8)->Rect
+    func read(source: [..] const u8)->Rect
     {
-        return {readCoordinate(source), readCoordinate(source + 2), readCoordinate(source + 4), readCoordinate(source + 6)}
+        return {readCoordinate(source, 0), readCoordinate(source, 2), readCoordinate(source, 4), readCoordinate(source, 6)}
     }
 
     mtd const matches(other: Rect)->bool
@@ -58,19 +59,20 @@ private impl Rect
 
 private impl Cursor
 {
-    mtd take(count: u64)->[*] const u8 fail
+    mtd take(count: u64)->[..] const u8 fail
+        where result from .bytes
     {
         if count > .bytes.count - .at
         {
             fail InvalidFormatError{"PICT data ends inside a picture record"}
         }
 
-        let result = .bytes.buffer + .at
+        let result = .bytes[.at until .at + count]
         .at += count
         return result
     }
 
-    mtd readWord()->u16 fail => Math.readBigEndian!{u16}(try .take(2))
+    mtd readWord()->u16 fail => Math.readBigEndian!{u16}(try .take(2), 0)
 
     mtd alignWord() fail
     {
@@ -78,23 +80,24 @@ private impl Cursor
     }
 
     mtd takeRow(prefixBytes: u64)->[..] const u8 fail
+        where result from .bytes
     {
         let prefix = try .take(prefixBytes)
-        let size   = prefixBytes == 1 ? cast(u64, prefix[0]) : cast(u64, Math.readBigEndian!{u16}(prefix))
+        let size   = prefixBytes == 1 ? cast(u64, prefix[0]) : cast(u64, Math.readBigEndian!{u16}(prefix, 0))
         if not size
         {
             fail InvalidFormatError{"PICT PackBits row is empty"}
         }
 
-        return Swag.makeSlice(try .take(size), size)
+        return try .take(size)
     }
 }
 
 private func hasVersion2(bytes: [..] const u8, offset: u64)->bool
 {
     return bytes.count >= offset + 14 and
-           Math.readBigEndian!{u16}(bytes.buffer + offset + 10) == 0x0011 and
-           Math.readBigEndian!{u16}(bytes.buffer + offset + 12) == 0x02FF
+           Math.readBigEndian!{u16}(bytes, offset + 10) == 0x0011 and
+           Math.readBigEndian!{u16}(bytes, offset + 12) == 0x02FF
 }
 
 private func hasCompleteRaster(bytes: [..] const u8, offset: u64, height: s32, prefixBytes: u64)->bool
@@ -107,8 +110,8 @@ private func hasCompleteRaster(bytes: [..] const u8, offset: u64, height: s32, p
             return false
         }
 
-        let prefix = bytes.buffer + pos
-        let size   = prefixBytes == 1 ? cast(u64, prefix[0]) : cast(u64, Math.readBigEndian!{u16}(prefix))
+        let prefix = bytes[pos until pos + prefixBytes]
+        let size   = prefixBytes == 1 ? cast(u64, prefix[0]) : cast(u64, Math.readBigEndian!{u16}(prefix, 0))
         pos += prefixBytes
         if not size or size > bytes.count - pos
         {
@@ -121,7 +124,7 @@ private func hasCompleteRaster(bytes: [..] const u8, offset: u64, height: s32, p
     pos += pos & 1
     return pos <= bytes.count and
            bytes.count - pos >= 2 and
-           Math.readBigEndian!{u16}(bytes.buffer + pos) == 0x00FF
+           Math.readBigEndian!{u16}(bytes, pos) == 0x00FF
 }
 
 private impl Raster
@@ -140,7 +143,7 @@ private impl Raster
         }
 
         let picture = try cursor.take(14)
-        let frame   = Rect.read(picture + 2)
+        let frame   = Rect.read(picture[2 to])
         let width   = frame.right - frame.left
         let height  = frame.bottom - frame.top
         if width <= 0 or height <= 0
@@ -185,24 +188,24 @@ private impl Raster
         }
 
         let pixmap   = try cursor.take(PixMapSize)
-        let rowBytes = Math.readBigEndian!{u16}(pixmap + 4)
-        let bounds   = Rect.read(pixmap + 6)
-        let channels = cast(u64, Math.readBigEndian!{u16}(pixmap + 34))
-        let mode     = Math.readBigEndian!{u16}(pixmap + 66)
+        let rowBytes = Math.readBigEndian!{u16}(pixmap, 4)
+        let bounds   = Rect.read(pixmap[6 to])
+        let channels = cast(u64, Math.readBigEndian!{u16}(pixmap, 34))
+        let mode     = Math.readBigEndian!{u16}(pixmap, 66)
         if (rowBytes & 0xC000) != 0x8000 or
-           Math.readBigEndian!{u16}(pixmap + 16) != 4 or
-           Math.readBigEndian!{u16}(pixmap + 30) != 16 or
-           Math.readBigEndian!{u16}(pixmap + 32) != 32 or
+           Math.readBigEndian!{u16}(pixmap, 16) != 4 or
+           Math.readBigEndian!{u16}(pixmap, 30) != 16 or
+           Math.readBigEndian!{u16}(pixmap, 32) != 32 or
            (channels != 3 and channels != 4) or
-           Math.readBigEndian!{u16}(pixmap + 36) != 8
+           Math.readBigEndian!{u16}(pixmap, 36) != 8
         {
             fail UnsupportedFormatError{"PICT raster requires an 8-bit RGB or RGBA component PackBits pixmap"}
         }
 
         if bounds.right - bounds.left != width or
            bounds.bottom - bounds.top != height or
-           not Rect.read(pixmap + 50).matches(bounds) or
-           not Rect.read(pixmap + 58).matches(frame) or
+           not Rect.read(pixmap[50 to]).matches(bounds) or
+           not Rect.read(pixmap[58 to]).matches(frame) or
            (mode != 0 and mode != 64)
         {
             fail UnsupportedFormatError{"PICT raster must replace the entire picture frame without scaling"}
@@ -235,26 +238,27 @@ private impl Raster
     }
 }
 
-private func writeRow!{HAS_ALPHA: bool}(source: [*] const u8, target: [*] u8, width: u64)
+private func writeRow!{HAS_ALPHA: bool}(source: [..] const u8, target: [..] u8, width: u64)
 {
     const Channels = HAS_ALPHA ? 4_u64 : 3_u64
-    let red   = source + (HAS_ALPHA ? width : 0)
-    let green = red + width
-    let blue  = green + width
+    const First    = HAS_ALPHA ? 1_u64 : 0_u64
+    let red   = source[First * width until (First + 1) * width]
+    let green = source[(First + 1) * width until (First + 2) * width]
+    let blue  = source[(First + 2) * width until (First + 3) * width]
     var x: u64
     while width - x >= 16
     {
-        let output = target + x * Channels
-        let r      = Simd.load(red + x)
-        let g      = Simd.load(green + x)
-        let b      = Simd.load(blue + x)
+        let output = target[x * Channels until (x + 16) * Channels]
+        let r      = Slice.loadAt!{Simd.U8x16}(red, x)
+        let g      = Slice.loadAt!{Simd.U8x16}(green, x)
+        let b      = Slice.loadAt!{Simd.U8x16}(blue, x)
         #static if HAS_ALPHA
         {
-            PackedPixel.storeQuads16(Swag.makeSlice(output, 64), r, g, b, Simd.load(source + x))
+            PackedPixel.storeQuads16(output, r, g, b, Slice.loadAt!{Simd.U8x16}(source, x))
         }
         else
         {
-            PackedPixel.storeTriplets16(Swag.makeSlice(output, 48), r, g, b)
+            PackedPixel.storeTriplets16(output, r, g, b)
         }
 
         x += 16
@@ -262,7 +266,7 @@ private func writeRow!{HAS_ALPHA: bool}(source: [*] const u8, target: [*] u8, wi
 
     for pixel in x until width
     {
-        let output = target + pixel * Channels
+        let output = target[pixel * Channels until (pixel + 1) * Channels]
         output[0] = red[pixel]
         output[1] = green[pixel]
         output[2] = blue[pixel]
@@ -291,17 +295,16 @@ internal impl IImageDecoder for Decoder
         }
 
         image.allocPixels()
-        let width    = cast(u64, raster.width)
-        let rowBytes = cast(u64, image.rowStride)
-        var row: Array!{u8}
-        row.grow(rowBytes)
-        let planar         = row.storage()
+        let width          = cast(u64, raster.width)
+        let rowBytes       = cast(u64, image.rowStride)
+        var row:    Array!{u8}
+        let planar         = row.emplaceSlice(rowBytes)
         var cursor: Cursor = {buffer, raster.rowsOffset}
         for y in raster.height
         {
             let data = try cursor.takeRow(raster.prefixBytes)
-            try PackedPixel.decodePackBits(Swag.makeSlice(planar, rowBytes), data)
-            let target = image.pixels.storage() + cast(u64, raster.height - y - 1) * rowBytes
+            try PackedPixel.decodePackBits(planar, data)
+            let target = image.pixels[cast(u64, raster.height - y - 1) * rowBytes until cast(u64, raster.height - y) * rowBytes]
             if hasAlpha
             {
                 writeRow!{true}(planar, target, width)

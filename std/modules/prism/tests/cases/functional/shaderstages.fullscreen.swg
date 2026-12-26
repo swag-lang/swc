@@ -79,8 +79,6 @@ private func scaled(factor: f32)->Array!{Vector4}
                 push.localGrid    = [4, 4]
                 push.post         = [0.3, 8, 8, 0.2]
                 push.contrast     = packPair(0.4, 0)
-                push.sourceWidth  = 8
-                push.sourceHeight = 8
                 push.spacing      = 2
                 push.shadowRange  = 0.2
                 push.effects      = displayEffects(.Rgba8, 1.5, 3.25)

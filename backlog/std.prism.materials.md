@@ -1237,11 +1237,11 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Tags: #feature #gpu #rendering #3d
 - Evidence: the Tern Inlet solve fits the position, height and turning phase along
   the crest. The folded surface and the impact use the same local sections. Impact
-  foam follows the water flux into the backwash. The depth-averaged surface has no
-  representation for detached droplets or bubbles under the surface.
-- Next: drive a localized particle source from the impact sections and measure
-  visible spray lifetimes and cost in the breaker shot. Use river contact to detect
-  aeration outside rapids and obstacles.
+  foam follows the water flux into the backwash. The optional spray emitter samples
+  the wet impact line and gives the particle system short-lived airborne droplets.
+- Next: measure spray and foam coverage against beach reference footage on a physical
+  GPU. Use river contact to validate that aeration stays near rapids and obstacles.
+  Couple returning droplets and subsurface bubbles to the water when collision is available.
 - Done when: a beach sequence shows an irregular plunging lip, separable spray and
   advected foam in the retreating water, and the river contact shot keeps aeration
   confined to rapids and obstacles.

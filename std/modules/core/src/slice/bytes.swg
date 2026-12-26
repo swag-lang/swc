@@ -157,3 +157,15 @@ func storeAt!{T, V}(values: [..] T, index: u64, value: V)
         cast([*] V, target)[0] = value
     }
 }
+
+// Returns the four elements of `values` whose indexes are the lanes of `indices`, all of them in range.
+#[Swag.Inline]
+func gather(values: [..] const u32, indices: Math.Simd.U32x4)->Math.Simd.U32x4
+    where never writes
+{
+    let used = values[0 to Swag.vecReduceMax(indices)].buffer
+    #[Swag.Trusted("The slice above ends with the largest index, and a lane of 32 bits has any bits")]
+    {
+        return cast #bit(Math.Simd.U32x4, Swag.vecGather(cast([*] const s32, used), indices))
+    }
+}

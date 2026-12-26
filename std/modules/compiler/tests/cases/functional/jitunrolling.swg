@@ -288,6 +288,8 @@ enum CounterUse
     Test        // `counter == 2 ? x : total`
     Address     // The element it reads
     Sum         // `x + counter`
+    Table       // `x >> table[counter]`, with a table that never changes
+    Written     // The same, with one that can
 }
 
 func addPasses(b: *IrBuilder, use: CounterUse)
@@ -334,6 +336,15 @@ func addPasses(b: *IrBuilder, use: CounterUse)
 
     case .Sum:
         item = b.binary(.Add, .I64, item, pass)
+
+    case .Table, .Written:
+        const Counts: [4] u64 = [1, 8, 7, 9]
+        let module = ref b.module
+        module.data.resize(#sizeof(Counts))
+        Memory.copy(ref module.data[0], ref Counts[0], #sizeof(Counts))
+        module.variables.add(IrVariable{0, #sizeof(Counts), 8, use == .Table})
+        let start = b.emit(.GlobalAddress, .I64, .I64)
+        item = b.binary(.ShrU, .I64, item, b.load(.I64, b.binary(.Add, .I64, start, scaled)))
     }
 
     b.copy(total, b.binary(.Add, .I64, b.binary(.Mul, .I64, total, b.constant(.I64, 31)), item))
@@ -357,13 +368,14 @@ func addPasses(b: *IrBuilder, use: CounterUse)
         let place = Format.toString("%", use)
         let check = verifyModule(ref b.module)
         Swag.require(check.isValid(), check.message.toString())
+        markConstants(ref b.module)
         var module   = b.module
         let function = ref module.functions[0]
         var graph: FlowGraph
         graph.build(function)
         graph.findLoops()
         var unroller: LoopUnroller
-        Swag.require(unroller.run(function, ref graph) == (use == .Shift or use == .Test), place.toString())
+        Swag.require(unroller.run(function, ref graph) == (use == .Shift or use == .Test or use == .Table), place.toString())
         Swag.require(checkModule(ref module, ref b.module), place.toString())
         optimizeModule(ref module, .Full)
         Swag.require(checkModule(ref module, ref b.module), place.toString())

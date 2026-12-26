@@ -32,7 +32,9 @@ struct RenderView
         settings:   RenderSettings                     // Rendering settings for this draw.
         background: Vector4                            // Display color under uncovered pixels.
         overlays:   [..] const IRenderOverlay = []     // Overlays borrowed for this draw.
-        textures:   [..] const ViewTexture    = []     // Sampled targets bound to raster materials in this draw.
+        textures:    [..] const ViewTexture    = []     // Sampled targets bound to raster materials in this draw.
+        waterBodies: [..] const WaterSurface   = []     // Water surfaces borrowed for this draw in declaration order.
+        waterTime:   f64                               // Animation time in seconds, shared by its water bodies and finite at shader precision.
     }
 }
 

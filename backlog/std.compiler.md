@@ -986,15 +986,13 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: a shared parser or a conformance test prevents drift.
 - Evidence: Markdown is parsed twice and Swag is scanned outside the lexer.
 
-### std.compiler.119 — Fold the small duplicates of swc
+### std.compiler.119 — Fold the private hashes of the optimizer
 
-- Tags: #bug #refactor #dedup #compiler
-- Next: use `NameSearch` for lexer suggestions, one integer literal reader for tags and
-  documentation, one cache checksum reader, and profile before replacing the private hashes of the
-  optimizer.
-- Done when: literals are accepted alike everywhere and no documentation constant wraps silently.
-- Evidence: tags accept a doubled or trailing underscore that the lexer rejects; `doc/constant.swg`
-  wraps.
+- Tags: #refactor #dedup #compiler
+- Evidence: `tailmerger`, `keptcode`, `valuenumbering`, `callevaluator`, `lanepacker`, `functionmerger` and
+  `dataplacer` each write their own mix of a hash, and `strict/values/memory` and `strict/memory/graph` two more.
+- Next: profile each one before a shared mix replaces it, as they run in the innermost loops.
+- Done when: one mix serves the places that lose nothing with it, and the others say why they keep theirs.
 
 ### std.compiler.110 — Stop a Windows test on a fault of the processor
 
@@ -1046,3 +1044,13 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   value in `let one: const any = values[0]` is found. Seen on 2026-12-26, in `devmode`.
 - Next: compare the type of `values[0]` with the one of `one` in `testDynamic` of `semantic/failure.swg`.
 - Done when: the three forms agree, and a test holds them.
+
+### std.compiler.125 — Convert the lanes of a pack between integers and floats
+
+- Tags: #performance #compiler
+- Evidence: `bench/codegen-benchmark/kernels/swag/filter.swg` filters two channels of 16 bits. `lanepacker.swg` computes both
+  at once, but loads, extends and converts each number alone before (`movsx`, `vcvtsi2ss`), and converts and stores each
+  one alone after (`vcvttss2si`, `mov`). At 97 ms, with clang `-O3` v3 at 91 ms, it is one of the last rows behind.
+- Next: give `IrVector` the conversion of integers of 32 bits to floats and the extension of narrow lanes, then let a pack start
+  with neighbor integers and end with their stores.
+- Done when: the loop of `filter` converts its two channels with one instruction each way, and the pixels of a float image do too.

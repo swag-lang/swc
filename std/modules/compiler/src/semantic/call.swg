@@ -2283,7 +2283,7 @@ private func checkedLike(body: *Body, function: u32)->u32
 {
     let program = body.program
     let info    = deref program.function(function)
-    let kept    = info.attributes.checks & (body.checks | info.attributes.asked | ~SafetyChecks.All)
+    let kept    = info.attributes.checks & (body.checks | program.rareOf(ref info.attributes).asked | ~SafetyChecks.All)
     let isBound = info.captureCount != 0 or info.isLambda or info.kind != .Normal or info.bodyState == .Failed
     if not (info.attributes.flags & .Inline) or isBound or kept == info.attributes.checks
     {
@@ -2695,7 +2695,7 @@ private func callForeign(body: *Body, function: u32, values: *Array!{Operand}, r
 {
     let program = body.program
     let info    = deref program.function(function)
-    let origin  = program.origins[info.attributes.foreign - 1]
+    let origin  = program.origins[program.rareOf(ref info.attributes).foreign - 1]
     if origin.convention != .C
     {
         return body.unsupported(site.node, "the call of a foreign function that does not follow the C convention")

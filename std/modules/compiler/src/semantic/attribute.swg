@@ -95,19 +95,44 @@ struct ForeignOrigin
 }
 
 // Holds the attributes of a declaration.
+//
+// Every symbol and every function has them, so that what few declarations receive is apart.
 struct Attributes
 {
-    flags:    AttributeFlags      // What the declaration alone receives
-    checks:   SafetyChecks        // Checks of its code, which the declarations inside inherit
-    asked:    SafetyChecks        // Those of them that an attribute asks for
+    flags:    AttributeFlags     // What the declaration alone receives
+    checks:   SafetyChecks       // Checks of its code, which the declarations inside inherit
+    warnings: WarningLevels      // Levels of the warnings, which the declarations inside inherit
+    uses:     u32                // Last of them in [[Compiler.Semantic.Program.attributeUses]] plus one, or zero
+    rare:     u32                // Place of the others in [[Compiler.Semantic.Program.rareAttributes]], or zero for none
+}
+
+// Holds what few declarations receive.
+struct RareAttributes
+{
+    asked:    SafetyChecks        // Checks of [[Compiler.Semantic.Attributes]] that an attribute asks for
     align:    u32                 // Least alignment, or zero
     pack:     u32                 // Largest alignment of the fields, or zero
     shares:   NameId              // Field whose place a field takes, or zero
     commutes: u32                 // Operators of `Swag.Commutative`, one bit each, or zero for all
-    warnings: WarningLevels       // Levels of the warnings, which the declarations inside inherit
     foreign:  u32                 // Place of the origin in [[Compiler.Semantic.Program.origins]] plus one, or zero
-    uses:     u32                 // Last of them in [[Compiler.Semantic.Program.attributeUses]] plus one, or zero
     usage:    AttributeTarget     // What an attribute accepts, as `Swag.AttrUsage` states it
+}
+
+impl Program
+{
+    // Returns what `attributes` holds that few declarations receive.
+    #[Swag.Inline]
+    mtd const rareOf(attributes: *const Attributes)->*const RareAttributes => ref .rareAttributes[attributes.rare]
+
+    // Returns the same to change it, for these attributes alone.
+    mtd changeRare(attributes: *Attributes)->*RareAttributes
+        where ends .rareAttributes
+    {
+        let copied = .rareAttributes[attributes.rare]
+        .rareAttributes.add(copied)
+        attributes.rare = cast(u32, .rareAttributes.count - 1)
+        return .rareAttributes.backPtr()
+    }
 }
 
 // Names what an attribute can be written in front of.
@@ -496,13 +521,14 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         result.flags &= ~(AttributeFlags.Native | .Windows)
         result.flags |= convention != .Swag ? .Native : .Zero
         result.flags |= convention == .Windows and program.system != .Windows ? .Windows : .Zero
-        if result.foreign != 0 and not program.origins[result.foreign - 1].isStated
+        let foreign = program.rareOf(result).foreign
+        if foreign != 0 and not program.origins[foreign - 1].isStated
         {
             // `Swag.Foreign` can come first. The other declarations of its scope keep what it says.
-            var origin = #copy program.origins[result.foreign - 1]
+            var origin = #copy program.origins[foreign - 1]
             origin.convention = conventionAround(result.flags)
             program.origins.add(origin)
-            result.foreign = cast(u32, program.origins.count)
+            program.changeRare(result).foreign = cast(u32, program.origins.count)
         }
 
     case .Foreign:
@@ -530,19 +556,20 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
                 continue
             }
 
-            result.commutes |= 1_u32 << number
+            program.changeRare(result).commutes |= 1_u32 << number
         }
 
     case .Align, .Pack:
         let value = list.count == 1 ? readNumber(program, unit, list[0]) : 0_u32
         isRead = value != 0 and value <= (known.effect == .Align ? 4096 : 64) and value & (value - 1) == 0
+        let rare = program.changeRare(result)
         if known.effect == .Align
         {
-            result.align = value
+            rare.align = value
         }
         else
         {
-            result.pack = value
+            rare.pack = value
         }
 
     case .Offset:
@@ -550,7 +577,7 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         if isRead
         {
             let quoted = program.tokenText(unit, tree.node(list[0]).token)
-            result.shares = program.names.intern(quoted[1 until quoted.count - 1])
+            program.changeRare(result).shares = program.names.intern(quoted[1 until quoted.count - 1])
         }
 
     case .Unsupported:
@@ -652,7 +679,7 @@ private func readForeign(program: *Program, unit: u32, list: [..] const u32, res
     }
 
     program.origins.add(origin)
-    result.foreign = cast(u32, program.origins.count)
+    program.changeRare(result).foreign = cast(u32, program.origins.count)
     return true
 }
 
@@ -709,23 +736,29 @@ private func readUsage(program: *Program, unit: u32, node: NodeId, result: *Attr
         return false
     }
 
+    var added: AttributeTarget
     switch program.tokenText(unit, lastToken(program, unit, node))
     {
-    case "Enum":              result.usage |= .Enum
-    case "EnumValue":         result.usage |= .EnumValue
-    case "StructVariable":    result.usage |= .Field
-    case "GlobalVariable":    result.usage |= .Global
-    case "Variable":          result.usage |= AttributeTarget.Field | .Global | .Local | .Parameter
-    case "Struct":            result.usage |= .Struct
-    case "Function":          result.usage |= .Function
-    case "FunctionParameter": result.usage |= .Parameter
-    case "File":              result.usage |= .File
-    case "Constant":          result.usage |= .Constant
-    case "Alias":             result.usage |= .Alias
-    case "Scope":             result.usage |= .Block
+    case "Enum":              added = .Enum
+    case "EnumValue":         added = .EnumValue
+    case "StructVariable":    added = .Field
+    case "GlobalVariable":    added = .Global
+    case "Variable":          added = AttributeTarget.Field | .Global | .Local | .Parameter
+    case "Struct":            added = .Struct
+    case "Function":          added = .Function
+    case "FunctionParameter": added = .Parameter
+    case "File":              added = .File
+    case "Constant":          added = .Constant
+    case "Alias":             added = .Alias
+    case "Scope":             added = .Block
     case "Multi":             result.flags |= .Multi
-    case "All":               result.usage |= AttributeTarget.All & ~AttributeTarget.File
+    case "All":               added = AttributeTarget.All & ~AttributeTarget.File
     default:                  return false
+    }
+
+    if added != .Zero
+    {
+        program.changeRare(result).usage |= added
     }
 
     return true
@@ -755,7 +788,13 @@ private func readSafety(program: *Program, unit: u32, list: [..] const u32, isSt
     }
 
     result.checks = isEnabled ? result.checks | what : result.checks & ~what
-    result.asked  = isEnabled ? result.asked | what : result.asked & ~what
+    let asked  = program.rareOf(result).asked
+    let wanted = isEnabled ? asked | what : asked & ~what
+    if wanted != asked
+    {
+        program.changeRare(result).asked = wanted
+    }
+
     return true
 }
 

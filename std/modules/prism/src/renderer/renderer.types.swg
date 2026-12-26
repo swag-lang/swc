@@ -244,6 +244,7 @@ internal struct ViewPassStorage
     filterPasses:  Array!{ShadowFilterPass}
     filterTargets: Array!{GraphResource}
     markDraws:     Array!{MarkDraw}
+    waterPasses:   Array!{WaterPass}
 }
 
 internal impl ViewPassStorage
@@ -258,6 +259,7 @@ internal impl ViewPassStorage
         .filterPasses.clear()
         .filterTargets.clear()
         .markDraws.clear()
+        .waterPasses.clear()
     }
 }
 
@@ -278,6 +280,7 @@ internal struct ViewPassState
     visibilityClassify:   VisibilityClassifyPass
     overlayContext:       OverlayContext
     copyPass:             TransmissionCopyPass
+    waterCapture:         WaterCapturePass
     transparentPass:      TransparentPass
     behindGlass:          TransparentPass
     overlappingBack:      TransparentPass

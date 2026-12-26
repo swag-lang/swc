@@ -136,7 +136,7 @@ struct VolumetricFogSettings
 {
     public
     {
-        enabled:       bool               // Whether the renderer integrates the medium; a frame pays for it only where a medium exists: a `density` above zero, or a fog volume in the world.
+        enabled:       bool               // Enables integration when the view has height fog, local fog or volumetric particles.
         density:       f32                // Extinction per world unit at `baseHeight`; zero leaves the medium to the world's fog volumes.
         baseHeight:    f32                // World-space height where the density is `density`.
         heightFalloff: f32     = 0.08     // Density decay above `baseHeight`; zero keeps it uniform.
@@ -153,6 +153,9 @@ struct VolumetricFogSettings
         wind:          Vector3 = {0.6, 0, 0.3}     // World units per second the noise drifts by.
         localLights:   u32     = 8        // Most point, spot and area lights each cell scatters, up to 32; zero for none.
         localShadows:  bool    = true     // Whether local lights read their shadow views in the medium.
+        particleLimit: u32     = 16       // Most visible volumetric particles per view, from 0 to 16.
+        particleSelfShadows: bool = true  // Attenuates the dominant direct light through visible particle media.
+        particleDepthSamples: u32 = 1      // Stable samples through the depth of an occupied cell, one or two.
     }
 }
 

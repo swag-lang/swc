@@ -211,6 +211,9 @@ const uint FogLightData      = 1u;    // The light data lists the scene's lights
 const uint FogLightShadows   = 2u;    // The shadow atlas holds their shadow views.
 const uint FogLocalShadows   = 4u;    // Local lights read their shadows too.
 const uint FogVirtualShadows = 16u;   // Directional lights read the pages of their virtual shadow maps.
+const uint FogParticleBins   = 64u;   // The volume buffer also holds dynamic media and bin masks.
+const uint FogParticleShadows = 128u; // Puffs attenuate the dominant direct source.
+const uint FogParticleTwoSamples = 1u << 16; // Sample particle media twice along the cell depth.
 const uint FogPagesMarked    = 32u;   // A pass before the allocation of the pages marked those the cells read.
 
 const uint FogLightDirectional = 0u;
@@ -341,7 +344,7 @@ PRISM_BUFFER(FogVolumeTexels) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(prismFogV
 // over its edge share of the way to its center.
 float volumeExtinction(vec3 position)
 {
-    uint count = pc.slices >> 16;
+    uint count = (pc.slices >> 16) & 255u;
     float result = 0.0;
     vec4 world = vec4(position, 1.0);
     for (uint i = 0u; i < count; ++i)
@@ -377,6 +380,186 @@ float valueNoise(vec3 p)
     float c = mix(hashNoise(cell + vec3(0, 0, 1)), hashNoise(cell + vec3(1, 0, 1)), f.x);
     float d = mix(hashNoise(cell + vec3(0, 1, 1)), hashNoise(cell + vec3(1, 1, 1)), f.x);
     return mix(mix(a, b, f.y), mix(c, d, f.y), f.z);
+}
+
+uint particleBinMask(uvec3 cell)
+{
+    if ((pc.lights.z & FogParticleBins) == 0u)
+        return 0u;
+    uvec2 groups = (gridSize() + 7u) / 8u;
+    uvec3 bin = cell / 8u;
+    uint index = bin.x + (bin.y + bin.z * groups.y) * groups.x;
+    uint first = ((pc.slices >> 16u) & 255u) * 4u + (pc.slices >> 24u) * 3u;
+    return floatBitsToUint(prismBuffer(prismFogVolumeBuffers, pc.volumes).texels[first + index / 4u][index % 4u]);
+}
+
+// Broad deformation carries the mass, billows reshape it, and grain erodes its exposed edges.
+float particleProfile(vec3 local, vec4 parameters, float footprint, float envelope)
+{
+    float frequency = 3.8 * parameters.y;
+    float broadWeight = 1.0 - smoothstep(0.52, 1.18, footprint * 1.85);
+    float billowWeight = 1.0 - smoothstep(0.40, 1.06, footprint * frequency);
+    float grainWeight = 1.0 - smoothstep(0.37, 1.02, footprint * frequency * 2.03);
+    if (max(broadWeight, billowWeight) <= 0.0)
+        return envelope;
+
+    vec3 seed = fract(vec3(parameters.z, parameters.w, parameters.z + parameters.w) *
+                      vec3(0.618034, 0.754878, 0.569840)) * 79.0;
+    vec3 rotated = vec3(dot(local, vec3(0.8, -0.6, 0)),
+                        dot(local, vec3(0.36, 0.48, -0.8)),
+                        dot(local, vec3(0.48, 0.64, 0.6)));
+    float warp = valueNoise(rotated * 1.39 + seed + 13.7) - 0.5;
+    vec3 warped = rotated + vec3(0.65, -0.41, 0.52) * warp;
+    float strength = parameters.x;
+    float mass = envelope;
+    if (broadWeight > 0.0)
+    {
+        float broad = valueNoise(rotated * 1.85 + seed);
+        mass += (broad - 0.54) * (1.42 * broadWeight * strength);
+    }
+    if (billowWeight > 0.0)
+    {
+        float billow = 1.0 - abs(valueNoise(warped.zxy * frequency + seed + 8.9) * 2.0 - 1.0);
+        float edge = 1.0 - smoothstep(0.40, 0.96, mass);
+        float porosity = smoothstep(0.30, 0.78, billow);
+        float influence = billowWeight * strength;
+        mass += (billow - 0.62) * (1.24 * influence) * (0.42 + 0.58 * edge);
+        mass *= mix(1.0, 0.22 + 1.10 * porosity, influence);
+    }
+    if (grainWeight > 0.0)
+    {
+        float grain = valueNoise(warped.yzx * (frequency * 2.03) + seed + 23.7);
+        float exposed = 1.0 - smoothstep(0.33, 0.86, mass);
+        mass -= max(0.64 - grain, 0.0) * (1.45 * grainWeight * strength) * exposed;
+    }
+    return clamp(mass, 0.0, min(1.0, envelope * 3.2));
+}
+
+float particleShadowDetail(vec3 local, vec4 parameters, float footprint)
+{
+    float envelope = max(1.0 - dot(local, local), 0.0);
+    return particleProfile(local, parameters, footprint, envelope) - envelope;
+}
+
+// Returns emitted RGB per meter and extinction of the puffs named by the bin.
+vec4 particleMedium(uint mask, vec3 position, float footprint)
+{
+    uint activeVolumes = mask & 0xffffu;
+    uint first = ((pc.slices >> 16u) & 255u) * 4u;
+    vec4 result = vec4(0.0);
+    while (activeVolumes != 0u)
+    {
+        uint i = uint(findLSB(activeVolumes));
+        activeVolumes &= activeVolumes - 1u;
+        uint at = first + i * 3u;
+        vec4 sphere = prismBuffer(prismFogVolumeBuffers, pc.volumes).texels[at];
+        vec3 local = (position - sphere.xyz) / sphere.w;
+        float square = dot(local, local);
+        if (square >= 1.0)
+            continue;
+        float envelope = 1.0 - square;
+        vec4 parameters = prismBuffer(prismFogVolumeBuffers, pc.volumes).texels[at + 2u];
+        float shaped = envelope;
+        if (parameters.x > 0.0)
+        {
+            shaped = particleProfile(local, parameters, footprint / sphere.w, envelope);
+        }
+        result += prismBuffer(prismFogVolumeBuffers, pc.volumes).texels[at + 1u] * (shaped * shaped);
+    }
+    return result;
+}
+
+float particlePrimitive(float u, float height)
+{
+    float square = u * u;
+    return u * (height * height - (2.0 / 3.0) * height * square + 0.2 * square * square);
+}
+
+// Integrates the smooth extinction envelope of each selected puff along one light ray.
+float particleTransmittance(vec3 position, vec3 toward, float distance)
+{
+    uint first = ((pc.slices >> 16u) & 255u) * 4u;
+    float optical = 0.0, strongest = 0.0, runnerUp = 0.0;
+    vec3 chordOrigin = vec3(0.0);
+    vec4 chordNoise = vec4(0.0);
+    float chordLength = 0.0;
+    bool refine = (pc.lights.z & FogParticleTwoSamples) != 0u;
+    for (uint i = 0u; i < (pc.slices >> 24u); ++i)
+    {
+        uint at = first + i * 3u;
+        vec4 sphere = prismBuffer(prismFogVolumeBuffers, pc.volumes).texels[at];
+        vec3 local = (position - sphere.xyz) / sphere.w;
+        float axis = dot(local, toward);
+        float height = 1.0 - max(dot(local, local) - axis * axis, 0.0);
+        if (height > 0.0)
+        {
+            float reach = sqrt(height);
+            float lo = max(-reach, axis);
+            float hi = min(reach, axis + distance / sphere.w);
+            if (hi > lo)
+            {
+                vec4 parameters = prismBuffer(prismFogVolumeBuffers, pc.volumes).texels[at + 2u];
+                float density = prismBuffer(prismFogVolumeBuffers, pc.volumes).texels[at + 1u].w * mix(1.0, 0.65, parameters.x);
+                float depth = max(particlePrimitive(hi, height) - particlePrimitive(lo, height), 0.0) * sphere.w * density;
+                optical += depth;
+                if (refine)
+                {
+                    if (depth > strongest)
+                    {
+                        runnerUp = strongest;
+                        strongest = depth;
+                        chordOrigin = local + toward * (lo - axis);
+                        chordLength = hi - lo;
+                        chordNoise = parameters;
+                    }
+                    else
+                        runnerUp = max(runnerUp, depth);
+                }
+            }
+        }
+    }
+
+    // Keep the analytic integral and refine at most one chord. Fade its detail at ties.
+    if (strongest > runnerUp && chordNoise.x > 0.0 && optical < 16.0)
+    {
+        vec3 step = toward * chordLength;
+        float footprint = chordLength * 0.25;
+        float near = particleShadowDetail(chordOrigin + step * 0.22, chordNoise, footprint);
+        float middle = particleShadowDetail(chordOrigin + step * 0.50, chordNoise, footprint);
+        float far = particleShadowDetail(chordOrigin + step * 0.78, chordNoise, footprint);
+        float correction = clamp((near + 2.0 * middle + far) * 0.75, -0.75, 1.0);
+        optical += (strongest - runnerUp) * correction;
+    }
+
+    return exp(-min(optical, 16.0));
+}
+
+struct DominantFogLight
+{
+    vec3 color;
+    vec3 toward;
+    float distance;
+    float score;
+    float runnerUp;
+    bool enabled;
+};
+
+void considerFogLight(inout DominantFogLight dominant, vec3 color, vec3 toward, float distance)
+{
+    if (dominant.enabled && distance > 1e-5)
+    {
+        float score = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        if (score > dominant.score)
+        {
+            dominant.runnerUp = dominant.score;
+            dominant.color = color;
+            dominant.toward = toward;
+            dominant.distance = distance;
+            dominant.score = score;
+        }
+        else
+            dominant.runnerUp = max(dominant.runnerUp, score);
+    }
 }
 
 // Returns the extinction of the medium at `position`: the height profile, shaped by two octaves
@@ -595,7 +778,7 @@ uint lightClusterLight(uint entry)
 
 // Returns the light that the scene's lights scatter toward the camera at `position`, per unit of
 // extinction, along the unit `ray` from the camera.
-vec3 sceneLight(ScreenView view, vec3 position, float depth, vec3 ray, float jitter)
+vec3 sceneLight(ScreenView view, vec3 position, float depth, vec3 ray, float jitter, inout DominantFogLight dominant)
 {
     float far = pc.extra.w;
     uint flags = pc.lights.z & 0xFFu;
@@ -616,10 +799,14 @@ vec3 sceneLight(ScreenView view, vec3 position, float depth, vec3 ray, float jit
         }
         // The sun crosses the medium up to the far end of the volume.
         if (visibility > 0.0)
-            result += scatteredLight(light.intensity * visibility, towardLight, ray, opticalDepth(position, towardLight, far));
+        {
+            vec3 contribution = scatteredLight(light.intensity * visibility, towardLight, ray, opticalDepth(position, towardLight, far));
+            considerFogLight(dominant, contribution * pc.ambient.z, towardLight, far);
+            result += contribution;
+        }
     }
 
-    uint budget = pc.lights.z >> 8;
+    uint budget = (pc.lights.z >> 8) & 255u;
     if (budget == 0u)
         return result;
 
@@ -640,7 +827,9 @@ vec3 sceneLight(ScreenView view, vec3 position, float depth, vec3 ray, float jit
             arriving *= localVisibility(view, light, -toLight);
         float distance = length(toLight);
         vec3 towardLight = toLight / max(distance, 1e-6);
-        result += scatteredLight(arriving, towardLight, ray, opticalDepth(position, towardLight, distance));
+        vec3 contribution = scatteredLight(arriving, towardLight, ray, opticalDepth(position, towardLight, distance));
+        considerFogLight(dominant, contribution * pc.ambient.z, towardLight, distance);
+        result += contribution;
     }
 
     return result;
@@ -761,13 +950,39 @@ void main()
 
     vec3 position = cellPosition(view, vec2(cell.xy) + across, float(cell.z) + along, near, far);
     float depth = fogSliceDepth(float(cell.z) + along, float(fogSlices()), near, far);
+    uint particleMask = particleBinMask(cell);
+    vec4 particles = vec4(0.0);
+    vec3 densityPlace = position;
+    if ((particleMask & 0xffffu) != 0u)
+    {
+        densityPlace = cellPosition(view, vec2(cell.xy) + 0.5, float(cell.z) + 0.5, near, far);
+        float centerDepth = fogSliceDepth(float(cell.z) + 0.5, float(fogSlices()), near, far);
+        float spread = isOrthographic(view) ? 1.0 : centerDepth;
+        vec2 pixelSize = (2.0 * spread) / (abs(view.projection.xy) * vec2(gridSize()));
+        float start = fogSliceDepth(float(cell.z), float(fogSlices()), near, far);
+        float end = fogSliceDepth(float(cell.z + 1u), float(fogSlices()), near, far);
+        float pixel = max(pixelSize.x, pixelSize.y);
+        float thickness = end - start;
+        if ((pc.lights.z & FogParticleTwoSamples) != 0u)
+        {
+            float footprint = max(pixel, thickness * 0.5);
+            vec3 first = cellPosition(view, vec2(cell.xy) + 0.5, float(cell.z) + 0.25, near, far);
+            vec3 second = cellPosition(view, vec2(cell.xy) + 0.5, float(cell.z) + 0.75, near, far);
+            particles = (particleMedium(particleMask, first, footprint) + particleMedium(particleMask, second, footprint)) * 0.5;
+        }
+        else
+        {
+            particles = particleMedium(particleMask, densityPlace, max(pixel, thickness));
+        }
+    }
 #ifdef FOG_MARK
-    float extinction = extinctionAt(position);
-    imageStore(prismImage(fogExtinction, pc.history), ivec3(cell), vec4(extinction));
+    float extinction = extinctionAt(position) + particles.w;
+    if ((pc.lights.z & FogParticleBins) == 0u)
+        imageStore(prismImage(fogExtinction, pc.history), ivec3(cell), vec4(extinction));
 #else
-    float extinction = (pc.lights.z & FogPagesMarked) != 0u
+    float extinction = (pc.lights.z & (FogPagesMarked | FogParticleBins)) == FogPagesMarked
         ? texelFetch(prismTextures3D[nonuniformEXT(pc.volumes)], ivec3(cell), 0).x
-        : extinctionAt(position);
+        : extinctionAt(position) + particles.w;
 #endif
     vec3 ray = normalize(-towardCamera(view, position));
 
@@ -784,23 +999,35 @@ void main()
 #endif
 
     vec3 light = vec3(0.0);
+    DominantFogLight dominant = DominantFogLight(vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0,
+                                                particles.w > 1e-5 && (pc.lights.z & FogParticleShadows) != 0u);
     if (visible && (pc.lights.z & FogLightData) != 0u && pc.ambient.z > 0.0)
-        light += sceneLight(view, position, depth, ray, along) * pc.ambient.z;
+        light += sceneLight(view, position, depth, ray, along, dominant) * pc.ambient.z;
 
     // A light the light data does not list, such as the headlight, against the visible depth.
     if (visible && dot(pc.extraRadiance.rgb, vec3(1.0)) > 0.0)
     {
         vec3 towardLight = normalize(pc.extra.xyz);
         float phase = phaseHenyeyGreenstein(dot(ray, towardLight), clamp(pc.medium.w, -0.95, 0.95));
-        light += pc.extraRadiance.rgb * (phase * screenVisibility(view, position, depth, towardLight, along));
+        vec3 contribution = pc.extraRadiance.rgb * (phase * screenVisibility(view, position, depth, towardLight, along));
+        considerFogLight(dominant, contribution, towardLight, far);
+        light += contribution;
+    }
+
+    if (dominant.score > dominant.runnerUp)
+    {
+        // Fade the one-ray shadow as two sources trade places.
+        float weight = smoothstep(0.0, 0.22, 1.0 - dominant.runnerUp / dominant.score);
+        float through = particleTransmittance(densityPlace, dominant.toward, dominant.distance);
+        light -= dominant.color * ((1.0 - through) * weight);
     }
 
     light += ambientLight(probes ? blockAmbient[block.y * 4u + block.x] : vec4(0.0));
 
     // Keep eight stops of headroom in the half-float volumes. Both history
     // and integration stay in these linear units, independently of exposure.
-    vec4 current = min(vec4(light * (extinction / 256.0), extinction), vec4(65504.0));
-    if ((pc.lights.z & FogHistory) != 0u)
+    vec4 current = min(vec4(light * (extinction / 256.0) + particles.rgb / 256.0, extinction), vec4(65504.0));
+    if ((pc.lights.z & FogHistory) != 0u && (particleMask & 0x10000u) == 0u)
     {
         vec3 center = cellPosition(view, vec2(cell.xy) + 0.5, float(cell.z) + 0.5, near, far);
         vec4 clip = view.previousViewProjection * vec4(center, 1.0);

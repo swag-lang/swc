@@ -201,6 +201,8 @@ struct TransparentPass
     background:    Vector4                 // Linear backdrop already included in the transmission copy.
     keys:          [..] const u64 = []     // A slice of the sorted transparent draws.
     color:         GraphResource           // Scene color it draws into.
+    particles:     ParticleDraws
+    gpuParticles:  GpuParticleDraws
     transmission:  GraphResource           // Copy of the opaque scene, when a draw refracts.
     opaqueDepth:   GraphResource           // Depth for rejecting foreground samples when the G-buffer exists.
     visibility:    GraphResource           // Near-field visibility of the foremost alpha-blended surfaces.
@@ -251,7 +253,7 @@ impl IRenderPass for TransparentPass
             frame.glassExit[1] = renderer.defaultEntry.index
         }
 
-        if .opaqueDepth.isValid() or .paneDepth.isValid()
+        if .opaqueDepth.isValid() or .paneDepth.isValid() or .particles.depth.isValid()
         {
             frame.transmissionDepth[1] = .opaqueDepth.isValid() ? renderer.screenSpace.nearest.index : renderer.defaultEntry.index
         }
@@ -297,8 +299,69 @@ impl IRenderPass for TransparentPass
         }
 
         let record = graph.writeRecord(commands, frame)
-        let keys   = .capture.layers.isValid() ? .keys : .keys[items.first until items.first + items.count]
-        recordDraws(renderer, .world, keys, .Transparent, commands, record)
+        let keys   = (.capture.layers.isValid() or .particles.keys.count) ? .keys : .keys[items.first until items.first + items.count]
+        if not .particles.keys.count
+        {
+            recordDraws(renderer, .world, keys, .Transparent, commands, record)
+        }
+        else
+        {
+            var push = renderer.recordedDraws.constants
+            push.frameRecord   = record
+            push.drawTable     = .particles.entry
+            push.materialIndex = .particles.depth.isValid() ? graph.depthDescriptor(.particles.depth).index : 0
+            // Particle vertices use these forward fields for the pane mask and its requested bit.
+            push.visibilityDraw = .particles.paneMasks.isValid() ? graph.bufferDescriptor(.particles.paneMasks).index : 0
+            push.drawIndex      = 1_u32 << cast(u32, .paneClip)
+            let count = .particles.keys.count
+            if .capture.layers.isValid()
+            {
+                recordDraws(renderer, .world, keys, .Transparent, commands, record)
+                .particles.record(commands, push, 0, count)
+            }
+            else
+            {
+                // Both lists use the same descending view-depth key. Batch consecutive sprites
+                // until a scene draw must be composed between them.
+                var firstSprite, firstDraw: u64
+                for key, draw in keys
+                {
+                    var end = firstSprite
+                    while end < count and (.particles.keys[end] >> 32) < (key >> 32)
+                    {
+                        end += 1
+                    }
+
+                    if end == firstSprite
+                    {
+                        continue
+                    }
+
+                    recordDraws(renderer, .world, keys[firstDraw until draw], .Transparent, commands, record)
+                    .particles.record(commands, push, firstSprite, end)
+                    firstSprite = end
+                    firstDraw   = draw
+                }
+
+                recordDraws(renderer, .world, keys[firstDraw until], .Transparent, commands, record)
+                if firstSprite < count
+                {
+                    .particles.record(commands, push, firstSprite, count)
+                }
+            }
+        }
+        if .gpuParticles.isValid()
+        {
+            var push = renderer.recordedDraws.constants
+            push.frameRecord   = record
+            push.drawTable     = graph.bufferDescriptor(.gpuParticles.records).index
+            push.materialIndex = .particles.depth.isValid() ? graph.depthDescriptor(.particles.depth).index : 0
+            push.visibilityDraw = 0
+            commands.setPipeline(.particles.pipeline)
+            commands.setPushConstants(push)
+            commands.drawIndirect(graph.buffer(.gpuParticles.arguments), 0, 1)
+        }
+
         if .unclipped.count
         {
             frame.transmissionDepth[2] = 0

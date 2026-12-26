@@ -623,3 +623,53 @@ private impl Renderer
         Swag.require(delivery.parts[0] == original.toSlice())
     }
 }
+
+// A drawable mesh whose pack is evicted keeps its levels without recooking in place.
+// A new activation may rebuild the lost pack and load the original surface again.
+#test
+{
+    var files = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeWavesDocument(ref files, 48, 0.025)
+    let scene = expect Scene.load(path, {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    var recorded: RecordingDevice
+    let device: IDevice = ref recorded
+    let target = expect device.createTarget({width: 64, height: 64})
+    defer device.destroyTarget(target)
+    var near: OrbitCamera
+    near.fit(scene.bounds())
+    var far = near
+    far.distance = 2000
+    far.sceneRadius = 2000
+
+    var activity: ViewActivityLog
+    var renderer = expect Renderer.create(device, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+    renderer.activity = ref activity
+    renderer.settings.shadows.enabled = false
+    renderer.setMeshLevelFade(0)
+    expect renderer.upload(ref scene)
+    drawMeshesUntil(ref renderer, ref world, far, target, ref levelsSettled)
+    let mesh = ref renderer.meshStreaming!.meshes[0]
+    let cache = unwrap renderer.cookCache
+    let key = mesh.cook.key
+    let pack = cache.localPath(MeshCook.cooker(), key)
+    Swag.require(mesh.pack != null and mesh.resident > 0 and mesh.resident < mesh.levels.count)
+    let published = cache.stats().published
+    let cooks = ref activity.cooks[cast(u32, ViewCook.Meshes)]
+    let cooked = cooks.cooked
+    cache.remove(MeshCook.cooker(), key)
+
+    renderer.setMeshLevelError(0)
+    drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].limitedCook)
+    Swag.require(renderer.meshStreamingStats().drawnTriangles > 0 and not File.exists(pack))
+    Swag.require(cache.stats().published == published and cooks.cooked == cooked and cooks.failed == 1)
+
+    renderer.setMeshStreamingActive(0, false)
+    renderer.setMeshStreamingActive(0, true)
+    drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].resident == 0)
+    Swag.require(not mesh.limitedCook and File.exists(pack))
+    Swag.require(cache.stats().published == published + 1 and cooks.cooked == cooked + 1)
+}

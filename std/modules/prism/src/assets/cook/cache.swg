@@ -563,6 +563,7 @@ impl Cache
                 continue
             }
 
+            Streaming.retireCookFile(path)
             Sync.scopedLock(ref .mutex)
             tier.recentHits.remove(name)
             tier.used -= Math.min(tier.used, size)
@@ -1067,7 +1068,8 @@ internal impl Cache
         let reclaim = bytes.count - Math.min(bytes.count, volume.available)
         if reclaim or (budget and tier.used > budget - bytes.count)
         {
-            if not .evictTier(tier, bytes.count, name, reclaim)
+            if not .evictTier(tier, bytes.count, name, reclaim) or
+               (reclaim and not waitForReclaimedSpace(tier.path, bytes.count))
             {
                 .noteWriteFailure(.CacheFull)
                 return .CacheFull
@@ -1104,7 +1106,34 @@ internal impl Cache
         }
 
         tier.used = tier.used - Math.min(tier.used, old.size) + bytes.count
+        if old.size
+        {
+            // The staged rename can leave the replaced inode open in a reader.
+            Streaming.retireCookFile(path)
+        }
         return .Committed
+    }
+
+    // Let local readers retire their handles before starting the staged write. A read or an
+    // external process can keep unlinked files alive longer, so admission stays bounded.
+    func waitForReclaimedSpace(path: string, bytes: u64)->bool
+    {
+        const ReclaimWaitMs = 100_u64
+        let started = monotonicMilliseconds()
+        for
+        {
+            let volume = catch Directory.volumeSpace(path) { return true }
+            if volume.available >= bytes
+            {
+                return true
+            }
+            if monotonicMilliseconds() - started >= ReclaimWaitMs
+            {
+                return false
+            }
+
+            Threading.Thread.sleep(2_ms)
+        }
     }
 
     func isTextureMip0(name: string)->bool => Utf8.startsWith(name, "prism-texture-mip0-")
@@ -1226,11 +1255,13 @@ internal impl Cache
                     continue
                 }
 
+                let name = Path.fileName(file.fullName) orelse ""
+                Streaming.retireCookFile(Path.combine(tier.path, name))
                 used -= file.size
                 .mutex.lock()
                 .counters.evicted      += 1
                 .counters.evictedBytes += file.size
-                tier.recentHits.remove(Path.fileName(file.fullName) orelse "")
+                tier.recentHits.remove(name)
                 .mutex.unlock()
             }
         }

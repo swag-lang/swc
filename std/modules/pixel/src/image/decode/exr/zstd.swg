@@ -92,8 +92,7 @@ func decodeZstdSamples(packed: [..] const u8, expected: u64, runs: [..] const Sa
         fail InvalidFormatError{"OpenEXR Zstandard chunk has an invalid decoded size"}
     }
 
-    output.grow(expected)
-    output.count = expected
+    output.resizeUninitialized(expected)
     var start: u64
     for size, group in sizes where size
     {

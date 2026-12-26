@@ -1,3 +1,3 @@
-updated: 20261226T065716Z
-doing: Official Prism jungle, paired shaders and hardware-ready benchmark; enable paged meshes from WorldPack
-files: bench/render-benchmark, Prism renderer/streaming, Prism assets/cook/cache and scatter integrations
+updated: 20261226T071630Z
+doing: Improve Prism jungle realism and verify two-sided leaf lighting
+files: bench/render-benchmark/jungle and Prism foliage material if needed

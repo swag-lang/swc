@@ -250,11 +250,11 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     var world: RenderWorld
     world.extract(ref scene)
     var terrain = try TerrainStreaming.create(ref renderer, ref world, FlightOrigin, FlightCell, FlightRoot,
-                                              {maxTiles: FlightTiles, refineDistance: 1.2, requestsPerFrame: 16})
+                                              {maxTiles: FlightTiles, refineDistance: 1.2, requestsPerFrame: 16, pixelError: 1.5})
     let mounts: [2] WorldCell = [FlightOrigin, {FlightOrigin.x, FlightOrigin.z + (1_s32 << FlightRoot)}]
     for origin, i in mounts
     {
-        let path = Path.combine(output, Format.toString("flight-region-%.terrain", i))
+        let path = Path.combine(output, Format.toString("flight-projected-%.terrain", i))
         if not File.exists(path)
         {
             try scene.writeTerrain(path, origin, FlightRoot, ref flightSample, {cellSize: FlightCell, quads: 32, material: 4,
@@ -269,8 +269,9 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     try scatter.setGridOrigin({FlightOrigin.x * 4, FlightOrigin.z * 4}, 8)
     try flightGroundCover(ref scatter)
     let initial = flightCamera(0)
-    try warmCamera(gpu, ref renderer, ref terrain, ref world, initial, flightFocus(initial))
-    let target = try gpu.createTarget({width: width, height: width * 9 / 16})
+    let height = width * 9 / 16
+    try warmCamera(gpu, ref renderer, ref terrain, ref world, initial, flightFocus(initial), height)
+    let target = try gpu.createTarget({width: width, height: height})
     defer gpu.destroyTarget(target)
     var low, high: s32
     low = Swag.S32.Max
@@ -290,7 +291,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
 
         low  = Math.min(low, focus.z >> FlightRoot)
         high = Math.max(high, focus.z >> FlightRoot)
-        let cut = try terrain.update(focus, 1.0 / 24)
+        let cut = try terrain.updateView(camera, height, 1.0 / 24)
         try renderer.render(ref world, camera, target, {})
         let meshes = renderer.meshStreamingStats()
         let images = renderer.imageStreamingStats()

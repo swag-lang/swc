@@ -63,6 +63,7 @@ private struct TerrainCook
     layered:   bool
     rootLevel: u8
     nodes:     Array!{HlodCell}
+    errors:    Array!{f32}
     blocks:    Array!{HlodOutput}
     spool:     HlodSpool
 }
@@ -267,7 +268,37 @@ private impl TerrainCook
         }
     }
 
-    mtd addTile(firstMesh: u64, origin: WorldCell, level: u8) fail
+    // A dyadic child subdivides the parent's triangles along the same diagonal.
+    // The difference between the two surfaces is linear on each child triangle,
+    // so the maximum occurs at one of its vertices. Skirts are excluded.
+    mtd const childError(parent, child: [..] const Vector3, quadrant: u32)->f64
+    {
+        let quads = .options.quads
+        let side  = quads + 1
+        let baseX = (quadrant & 1) * quads
+        let baseZ = (quadrant >> 1) * quads
+        var error: f64
+        for row in side
+        {
+            let z = baseZ + row
+            for column in side
+            {
+                let x = baseX + column
+                let a = (z >> 1) * side + (x >> 1)
+                let dx = x & 1
+                let dz = z & 1
+                let b = a + dx + dz * side
+                let lo = dx and dz ? a + 1 : a
+                let hi = dx and dz ? a + side : b
+                let height = (cast(f64, parent[lo].y) + parent[hi].y) * 0.5
+                error = Math.max(error, Math.abs(height - cast(f64, child[row * side + column].y)))
+            }
+        }
+
+        return error
+    }
+
+    mtd addTile(firstMesh: u64, origin: WorldCell, level: u8, parent: [..] const Vector3 = [], quadrant: u32 = 0)->f64 fail
     {
         let index = .nodes.count
         var node  = HlodCell{origin, level}
@@ -282,20 +313,39 @@ private impl TerrainCook
         }
 
         .nodes.add(#move node)
+        .errors.add(0)
 
         var block = HlodOutput{partCount: 1}
         block.mesh.primitives.add(try .buildTile(origin, level))
         try .spool.store(ref block)
+        let surface = #move block.mesh.primitives[0].positions
         block.mesh = {}
         .blocks.add(#move block)
 
+        var error: f64
         if level
         {
-            for quadrant in 4_u32
+            for child in 4_u32
             {
-                try .addTile(firstMesh, terrainChildOrigin(origin, level, quadrant), level - 1)
+                let bound = try .addTile(firstMesh, terrainChildOrigin(origin, level, child), level - 1, surface.toSlice(), child)
+                error = Math.max(error, bound)
             }
         }
+
+        // Round the on-disk bound up without changing the exact zero of a planar tile.
+        var stored = cast(f32, error)
+        if cast(f64, stored) < error
+        {
+            stored = cast #bit (f32, (cast #bit (u32, stored)) + 1)
+        }
+
+        if not Math.isFinite(stored)
+        {
+            fail Errors.BadParameterError{"terrain geometric error exceeds the index range"}
+        }
+
+        .errors[index] = stored
+        return error + (parent.count ? .childError(parent, surface.toSlice(), quadrant) : 0)
     }
 }
 
@@ -305,8 +355,9 @@ impl Scene
     //
     // `origin` is the minimum X and Z in finest cells. The side is `2^level` cells and
     // both coordinates must be aligned to that side. Level zero is one finest tile.
-    // Every level samples the original surface on an aligned lattice. The cook holds only a
-    // tile, the regional index and a bounded staging buffer. It publishes only a completed file.
+    // Every level samples the original surface on an aligned lattice. The cook holds a tile,
+    // its ancestor position grids, the regional index and a bounded staging buffer. It publishes
+    // only a completed file.
     // Use the same sampling settings, source and material catalog across adjacent regions.
     // The overlap below each edge accounts for the finer samples and coarser interpolants that
     // can meet it. The optional displacement uses the sampling distance of each cascade.
@@ -353,7 +404,8 @@ impl Scene
         var cook = TerrainCook{options: options, sample: sample, layered: layered, rootLevel: level, spool: {destination: path, limit: 8 * 1024 * 1024}}
         cook.nodes.reserve(count)
         cook.blocks.reserve(count)
-        try cook.addTile(.meshes.count, origin, level)
+        cook.errors.reserve(count)
+        discard try cook.addTile(.meshes.count, origin, level)
         discard try writeHlodLevel(path,
                                    options.cellSize,
                                    me,
@@ -361,8 +413,15 @@ impl Scene
                                    ref cook.blocks,
                                    options.maxIndexBytes,
                                    spool: ref cook.spool,
-                                   terrain: true)
+                                   terrainErrors: cook.errors.toSlice())
     }
+}
+
+internal struct TerrainTileError
+{
+    meters: f32
+    minY:   f32
+    maxY:   f32
 }
 
 // A terrain index prepared on a loading thread. Its geometry remains in the source file.
@@ -372,6 +431,7 @@ struct TerrainRegion
     region: HlodRegion
     origin: WorldCell
     level:  u8
+    errors: Array!{TerrainTileError}
 }
 
 impl TerrainRegion
@@ -382,7 +442,8 @@ impl TerrainRegion
     // renderer releases its catalog. I/O and malformed or incompatible index errors propagate.
     func open(path: string, cellSize: u32, maxIndexBytes: u64 = 64 * 1024 * 1024)->TerrainRegion fail
     {
-        var region = try HlodRegion.openFile(path, cellSize, maxIndexBytes, terrain: true)
+        var heights: Array!{f32}
+        var region = try HlodRegion.openFile(path, cellSize, maxIndexBytes, ref heights)
         let origin = region.nodes[0].origin
         let level  = region.nodes[0].level
         if terrainTileCount(level) != region.nodes.count
@@ -391,7 +452,15 @@ impl TerrainRegion
         }
 
         try validateTile(region.nodes.toSlice(), 0, origin, level)
-        return {#move region, origin, level}
+        var errors: Array!{TerrainTileError}
+        errors.reserve(heights.count)
+        for height, index in heights
+        {
+            let bounds = region.catalog.meshes[index].primitives[0].deferred.bounds
+            errors.add({height, bounds.min.y, bounds.max.y})
+        }
+
+        return {#move region, origin, level, errors: #move errors}
     }
 
     private func validateTile(nodes: [..] const HlodCell, index: u64, origin: WorldCell, level: u8) fail

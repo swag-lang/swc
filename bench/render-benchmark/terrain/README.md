@@ -81,11 +81,16 @@ per simulated second and accepts 12 to 360 frames. The last six frames hold the 
 streaming and probe updates. It cooks the same geometry and uses the same camera track in both
 shader languages. CPU rendering is appropriate for comparisons and regression checks.
 
-The 30-frame reference flight reached 110 requested tiles with 110 traced proxies, 11.2 MiB of
-resident geometry and 1.1 MiB of resident textures at peak. Across both 400 × 225 sequences, the
-mean absolute difference was 0.34 of 255 RGB levels per channel. A difference above eight levels
-in one or more channels occurred in 0.23% of pixels across the whole flight. The dithered terrain
-LOD fades remain visible in some single-sampled CPU frames.
+The flight refines toward a 1.5-pixel geometric error threshold. Camera, shadow and traced
+passes switch together as each replacement becomes ready, removing the ordered terrain LOD
+mask from the flight. The 30-frame reference reached 110 requested tiles with 110 traced proxies,
+11.2 MiB of resident geometry and 1.1 MiB of resident textures at peak. Across both 400 × 225
+sequences, the mean absolute difference was 0.31 of 255 RGB levels per channel. A difference
+above eight levels in at least one channel occurred in 0.12% of pixels.
+
+For a matched comparison, inspect frame 19 before and after the change. In the lower-right
+ground region (x = 226–392, y = 142–221), the count of 2 × 2 alternating luminance patterns
+with a diagonal contrast of at least 12 levels dropped from 2,641 to zero in both shaders.
 
 | View | Swag | GLSL |
 | --- | --- | --- |

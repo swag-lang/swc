@@ -5,7 +5,7 @@ using Core
 // Bindless table of a device.
 //
 // Vulkan holds the tables as partially bound, update after bind arrays of one descriptor set,
-// one binding per kind in the order of this enum, which the Prism prelude declares; Direct3D 12
+// one binding per kind in the order of this enum, which the device program of Swag declares; Direct3D 12
 // holds textures, buffers, storage textures and acceleration structures in its shader-visible
 // resource heap and samplers in its sampler heap. Shaders index them with the values of
 // [[Prism.Descriptor.index]]. A device without storage textures or ray queries has no such table.

@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Encode JPEG XR lowpass and highpass bands using the decoder's adaptive models.
 #global namespace Jxr
 
@@ -23,6 +24,7 @@ private func writeFraction(output: *BitOutput, value: s64, bits: u32, trim = 0_u
 internal impl LowContext
 {
     mtd encode!{Model: ColorModel}(output: *BitOutput, plane: *const PlaneHeader, coefficients: *const ([4][16]s64), reset, adapt: bool)
+        where ends any ConcatBuffer.firstBucket
     {
         if reset
         {
@@ -329,6 +331,7 @@ private func writeBlockPatterns!{Model: ColorModel}(state: *HighContext, output:
 internal impl HighContext
 {
     mtd encode!{Model: ColorModel}(output, flex: *BitOutput, plane: *const PlaneHeader, highs: *const ([3][16][16]s64), current: *[16]u32, left, above: maybe *const ([16]u32), prediction: HighPrediction, trim: u32, reset, adapt: bool)
+        where ends any ConcatBuffer.firstBucket
     {
         if reset
         {

@@ -1,0 +1,144 @@
+#global internal
+
+using Core, Core.Math
+
+// Traces the rays of the probes, or lights the hits that they left.
+private func traceProbes(trial: *StageTrial, shaders: ShaderSources, push: Shading.ProbeTracePush, groups: [3] u32)
+{
+    trial.run!{Shading.ProbeTracePush}(shaders, push, func(push: *Shading.ProbeTracePush, tables: [..] const u32)
+    {
+        push.volume = tables[0]
+        push.rays   = tables[1]
+        push.data   = tables[2]
+        push.cache  = push.cache != 0 ? tables[4] : 0
+        push.hits   = push.hits != 0 ? tables[5] : 0
+    }, groups)
+}
+
+// A hit that a trace leaves: its place and the ray, its normals and its sheet, then its lobes.
+private struct LeftHit
+{
+    place, facing, scatter: Shading.U32x4
+}
+
+// Requires hits, each of them from a ray of its own, on a surface that has a normal.
+private func requireHits(trial: *StageTrial)
+{
+    let bytes = trial.results[5].toSlice()
+    let first = cast([*] const Shading.U32x4, bytes.buffer)[0]
+    Swag.require(first.w > 100 and first.x == (first.w + 31) / 32, Format.toString("% hits in % groups", first.w, first.x))
+    let hits = Swag.makeSlice(cast([*] LeftHit, bytes.buffer + 16), first.w)
+    Slice.sort(hits, func(a, b) => a.place.w <=> b.place.w)
+    for i in 1 until hits.count
+    {
+        Swag.require(hits[i].place.w != hits[i - 1].place.w, "two hits have the same ray")
+    }
+}
+
+// Requires light behind the sheets, whose sums are in the data of the probes.
+private func requireSheets(trial: *StageTrial)
+{
+    let bytes  = trial.results[2].toSlice()
+    let texels = Swag.makeSlice(cast([*] const Shading.U32x4, bytes.buffer), bytes.count / 16)
+    var count, light: f64
+    for i in texels.count - 4 * Shading.SheetCells until texels.count - 2 * Shading.SheetCells where i % 2 == 0
+    {
+        count += texels[i].y
+        light += cast(f64, texels[i + 1].x) + texels[i + 1].y + texels[i + 1].z
+    }
+
+    Swag.require(light == 0 or count > 0, "light behind the sheets that no ray brings")
+}
+
+// The rays of the probes, in a scene with glass, sheets and emitters or with neither, and the pass that lights their hits. The last
+// scene is on the layers of a terrain.
+#test
+{
+    for setup in 3
+    {
+        let hasTop = setup == 1
+        let device = TracedTrial.open(hasTop)
+        defer CpuDevice.close(device)
+        let traced = TracedTrial.create(device, setup == 2 ? .Terrain : .None)
+        for kind in hasTop ? 6_u32 : 3_u32
+        {
+            // Rich, rich with the emitters for the image and the cache, plain, then the light of the hits of the two, and a trace that leaves them.
+            let isDiffuse = kind == 2 or kind == 4
+            let isLight   = kind == 3 or kind == 4
+            let isLeft    = kind == 5
+            var random: Random.Generator
+            var probes    = ProbeScene.create(false, isCentered: true)
+            probes.constant.schedule[2] = kind == 1 ? 1 : 0
+            probes.constant.schedule[3] = 0
+
+            // The probes of the plain scene have to find their place again.
+            probes.constant.schedule[1] = kind == 2 ? ProbeScene.Frame : 12
+            var hits: Array!{Shading.U32x4}
+            hits.add([0, 1, 1, 0])
+            if isLight
+            {
+                const Wanted: [6] u32 = [1, 3, 5, 7, 12, 0]
+                for i in 640_u32
+                {
+                    let place = cast #bit (Shading.U32x3, cast(Shading.F32x3, [random.nextF32(-3, 3), random.nextF32(0.02, 2), random.nextF32(-3, 3)]))
+                    let up    = (random.nextU32() & 0x3FFF) | ((random.nextU32() & 0x1FFF) << 16)
+                    let light = SoftGpu.Image.packHalf2x16({random.nextF32(), random.nextF32()})
+                    let state = (random.nextU32() & ~31_u32) | (isDiffuse ? 1_u32 : Wanted[i % 6])
+                    hits.add([place.x, place.y, place.z, (i * 2) | (i % 5 == 0 ? 0x80000000_u32 : 0)])
+                    hits.add([up, up, Shading.TraceNone, Shading.TraceNone])
+                    hits.add([light, light, light, state])
+                }
+
+                hits[0].w = 640
+            }
+
+            let constants: [1] GpuProbeVolume = [probes.constant]
+            var trial:     StageTrial
+            trial.device    = device
+            trial.add(constants)
+            trial.add(probes.rays.toSlice())
+            trial.add(probes.data.toSlice())
+            trial.add(probes.schedule.toSlice())
+            trial.addEmpty(4096 * 32)
+            if isLeft
+            {
+                hits.resize(1 + 3 * ProbeScene.Listed * ProbeScene.Rays)
+            }
+
+            trial.add(hits.toSlice())
+            probes.addAtlases(ref trial, ref random)
+            for table, i in [6_u32, 7, 8, 2]
+            {
+                trial.links.add({0, cast(u32, ProbeScene.Atlases + i), table})
+            }
+
+            trial.links.add({0, cast(u32, ProbeScene.Schedule), 3})
+            let shaders = GlobalIllumination.traceShaders(hasTop, isDiffuse, isLight)
+            let groups  = isLight ? cast([3] u32, [20, 1, 1]) : cast([3] u32, [ProbeScene.Rays / 32, ProbeScene.Listed, 1])
+            traceProbes(ref trial, shaders, {scene: traced.trace, cache: kind == 1 ? 1 : 0, hits: isLight or isLeft ? 1 : 0}, groups)
+
+            // Rays end on surfaces and in the open, and most bring light back.
+            var found, missed, lit, changed: u32
+            let texels = cast([*] const Shading.F32x4, trial.results[1].toSlice().buffer)
+            for i in ProbeScene.Listed * ProbeScene.Rays
+            {
+                let ray = texels[i * 2]
+                found   += ray.w > 0 and ray.w < 1e20 ? 1 : 0
+                missed  += ray.w > 1e20 ? 1 : 0
+                lit     += ray.x > 0.01 ? 1 : 0
+                changed += Swag.vecAny(ray != probes.rays[i * 2]) ? 1 : 0
+            }
+
+            Swag.require(found > 300 and missed > 200 and lit > 300 and changed > 300, Format.toString("kind %: % hits, % misses, % with light, % changed", kind, found, missed, lit, changed))
+            if isLeft
+            {
+                requireHits(ref trial)
+            }
+
+            if not isLight and not isDiffuse
+            {
+                requireSheets(ref trial)
+            }
+        }
+    }
+}

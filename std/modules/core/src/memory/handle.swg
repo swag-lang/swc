@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 
 // Finds an object in a [[Core.HandleTable]], or nothing once the object left the table.

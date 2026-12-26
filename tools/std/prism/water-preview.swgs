@@ -1,6 +1,6 @@
 // Renders the Tern Inlet, Alder Run and Alder Lake fixtures.
 // Pass a shot and a frame count to capture a 24 fps shallow-water sequence.
-//   swc run -f tools/std/prism/water-preview.swgs -bc release --run-arg FIXTURE --run-arg OUTPUT --run-arg glsl
+//   swc run -f tools/std/prism/water-preview.swgs -bc release --run-arg FIXTURE --run-arg OUTPUT
 #import("core", location: "swag@std")
 #import("pixel", location: "swag@std")
 #import("prism", location: "swag@std")
@@ -493,25 +493,18 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
 #main
 {
     let args = Env.arguments()
-    if args.count < 4
+    if args.count < 3
     {
-        Console.println("usage water-preview fixture output glsl|swag [shot] [width] [timed frames] [capture frames at 24 fps]")
+        Console.println("usage water-preview fixture output [shot] [width] [timed frames] [capture frames at 24 fps]")
         Env.exit(2)
     }
 
     let fixture = args[1]
     let output  = args[2]
-    if args[3] != "glsl" and args[3] != "swag"
-    {
-        Console.println("water-preview needs glsl or swag")
-        Env.exit(2)
-    }
-
-    let language: ShaderLanguage = args[3] == "swag" ? .Swag : .Glsl
-    let chosen  = args.count > 4 ? args[4] : ""
-    let width   = args.count > 5 ? (expect StrConv.toU32(args[5])) : 960
-    let repeats = args.count > 6 ? (expect StrConv.toU32(args[6])) : 0
-    let frames  = args.count > 7 ? (expect StrConv.toU32(args[7])) : 0
+    let chosen  = args.count > 3 ? args[3] : ""
+    let width   = args.count > 4 ? (expect StrConv.toU32(args[4])) : 960
+    let repeats = args.count > 5 ? (expect StrConv.toU32(args[5])) : 0
+    let frames  = args.count > 6 ? (expect StrConv.toU32(args[6])) : 0
     if frames > 0
     {
         var valid = false
@@ -532,7 +525,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
     var vulkan: maybe *VulkanDevice
     catch
     {
-        vulkan = try VulkanDevice.open({shaderFallbacks: false, shaderLanguage: language})
+        vulkan = try VulkanDevice.open({shaderFallbacks: false})
     } into issue
     if vulkan
     {
@@ -546,7 +539,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
     else
     {
         Console.println("Vulkan unavailable ", Errors.message(issue.value()))
-        let cpu = expect CpuDevice.open({shaderLanguage: language})
+        let cpu = expect CpuDevice.open()
         defer CpuDevice.close(cpu)
         expect renderCoast(cpu, fixture, output, chosen, width, repeats, frames)
     }

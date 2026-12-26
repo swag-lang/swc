@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Calibrated Sony Bayer previews when no rendered image is stored.
 //! Role: Uses the recorded crop and sensor calibration to render Bayer samples to sRGB.
 
@@ -219,16 +220,16 @@ private func renderSonyPreview(bytes: [..] const u8, sensor: *const SonySensorLa
         layout.cropY     = 0
     }
 
-    let count = try sonyPreviewSampleCount(layout.rawWidth, layout.rawHeight, options.maxDecodedBytes)
+    let count   = try sonyPreviewSampleCount(layout.rawWidth, layout.rawHeight, options.maxDecodedBytes)
     var words: Array!{u16}
     let decoded = words.emplaceSlice(count)
     if step > 1
     {
-        try unpackReducedSonySensor(bytes, sensor, crop, step, layout.width, layout.height, decoded.buffer)
+        try unpackReducedSonySensor(bytes, sensor, crop, step, layout.width, layout.height, decoded)
     }
     else
     {
-        try unpackSonySensor(bytes, sensor, decoded.buffer)
+        try unpackSonySensor(bytes, sensor, decoded)
     }
 
     let samples = Slice.asBytes(decoded)
@@ -246,10 +247,10 @@ private func renderSonyWholeSensorPreview(bytes: [..] const u8, sensor: *const S
         return #move image
     }
 
-    let count = try sonyPreviewSampleCount(layout.rawWidth, layout.rawHeight, options.maxDecodedBytes)
+    let count   = try sonyPreviewSampleCount(layout.rawWidth, layout.rawHeight, options.maxDecodedBytes)
     var words: Array!{u16}
     let decoded = words.emplaceSlice(count)
-    try unpackSonySensor(bytes, sensor, decoded.buffer)
+    try unpackSonySensor(bytes, sensor, decoded)
     let samples = Slice.asBytes(decoded)
     layout.data.length = samples.count
     return try decodeDngSensorPreview(samples, layout, options, rasterSide, progress)

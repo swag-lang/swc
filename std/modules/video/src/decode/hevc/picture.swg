@@ -213,7 +213,8 @@ impl Decoder
             .previousHeader = header
             .sliceAddrRs    = header.segmentAddress
             .sliceIndex     = cast(u32, .sliceParams.count)
-            .sliceParams.add(SliceDeblock{header.deblockingDisabled, header.loopFilterAcrossSlices, cast(s8, header.betaOffsetDiv2), cast(s8, header.tcOffsetDiv2), [pps.cbQpOffset, pps.crQpOffset]})
+            .tables.sliceParams.add(SliceDeblock{header.deblockingDisabled, header.loopFilterAcrossSlices, cast(s8, header.betaOffsetDiv2), cast(s8, header.tcOffsetDiv2), [pps.cbQpOffset, pps.crQpOffset]})
+            .sliceParams = .tables.sliceParams.toSlice()
         }
 
         .header = header
@@ -347,7 +348,8 @@ impl Decoder
         .collocatedRows  = 0
         .offsetRowActive = [false, false, false]
 
-        .sliceParams.clear()
+        .tables.sliceParams.clear()
+        .sliceParams          = []
         .sliceIndex           = 0
         .sliceAddrRs          = 0
         .saoUsed              = false
@@ -356,26 +358,26 @@ impl Decoder
         .firstPicture         = false
 
         let blocks = cast(u64, .gridWidth) * cast(u64, .gridHeight)
-        Memory.set(.predMode.storage(), ModeInter, blocks)
-        Memory.set(.intraModeY.storage(), IntraDc, blocks)
-        Memory.set(.ctDepth.storage(), 0, blocks)
-        Memory.set(.skipFlag.storage(), 0, blocks)
-        Memory.set(.cbfLuma.storage(), 0, blocks)
-        Memory.set(.edgeFlags.storage(), 0, blocks)
-        Memory.set(.qpY.storage(), 0, blocks)
+        Memory.set(.predMode.buffer, ModeInter, blocks)
+        Memory.set(.intraModeY.buffer, IntraDc, blocks)
+        Memory.set(.ctDepth.buffer, 0, blocks)
+        Memory.set(.skipFlag.buffer, 0, blocks)
+        Memory.set(.cbfLuma.buffer, 0, blocks)
+        Memory.set(.edgeFlags.buffer, 0, blocks)
+        Memory.set(.qpY.buffer, 0, blocks)
 
         if sps.saoEnabled
         {
-            .sao.resize(cast(u64, sps.sizeInCtbs))
+            .sao = sized(ref .tables.sao, cast(u64, sps.sizeInCtbs))
             for index in cast(u64, sps.sizeInCtbs)
             {
                 .sao[index] = {}
             }
         }
 
-        .ctbSliceIndex.resize(cast(u64, sps.sizeInCtbs))
-        Memory.set(.ctbSliceAddr.storage(), 0, cast(u64, sps.sizeInCtbs) * #sizeof(u32))
-        Memory.set(.ctbSliceIndex.storage(), 0, cast(u64, sps.sizeInCtbs) * #sizeof(u32))
+        .ctbSliceIndex = sized(ref .tables.ctbSliceIndex, cast(u64, sps.sizeInCtbs))
+        Memory.set(.ctbSliceAddr.buffer, 0, cast(u64, sps.sizeInCtbs) * #sizeof(u32))
+        Memory.set(.ctbSliceIndex.buffer, 0, cast(u64, sps.sizeInCtbs) * #sizeof(u32))
     }
 
     // Finishes the open picture: loop filters, edge extension, and publication.
@@ -924,59 +926,16 @@ impl Decoder
         worker.usesMissingReference = false
         worker.cuChromaQpOffset     = [0, 0]
 
-        worker.ctbRsToTs.buffer     = .ctbRsToTs.buffer
-        worker.ctbRsToTs.count      = .ctbRsToTs.count
-        worker.ctbTsToRs.buffer     = .ctbTsToRs.buffer
-        worker.ctbTsToRs.count      = .ctbTsToRs.count
-        worker.tileId.buffer        = .tileId.buffer
-        worker.tileId.count         = .tileId.count
-        worker.ctbSliceAddr.buffer  = .ctbSliceAddr.buffer
-        worker.ctbSliceAddr.count   = .ctbSliceAddr.count
-        worker.ctbSliceIndex.buffer = .ctbSliceIndex.buffer
-        worker.ctbSliceIndex.count  = .ctbSliceIndex.count
-        worker.sliceParams.buffer   = .sliceParams.buffer
-        worker.sliceParams.count    = .sliceParams.count
-        worker.predMode.buffer      = .predMode.buffer
-        worker.predMode.count       = .predMode.count
-        worker.intraModeY.buffer    = .intraModeY.buffer
-        worker.intraModeY.count     = .intraModeY.count
-        worker.ctDepth.buffer       = .ctDepth.buffer
-        worker.ctDepth.count        = .ctDepth.count
-        worker.skipFlag.buffer      = .skipFlag.buffer
-        worker.skipFlag.count       = .skipFlag.count
-        worker.qpY.buffer           = .qpY.buffer
-        worker.qpY.count            = .qpY.count
-        worker.cbfLuma.buffer       = .cbfLuma.buffer
-        worker.cbfLuma.count        = .cbfLuma.count
-        worker.motion.buffer        = .motion.buffer
-        worker.motion.count         = .motion.count
-        worker.edgeFlags.buffer     = .edgeFlags.buffer
-        worker.edgeFlags.count      = .edgeFlags.count
-        worker.sao.buffer           = .sao.buffer
-        worker.sao.count            = .sao.count
+        worker.views = .views
     }
 
-    // Removes borrowed array headers before normal Decoder destruction sees the worker.
+    // Forgets what a row decoder borrowed from the owner of the picture.
     private mtd detachWavefrontWorker(worker: *Decoder)
     {
-        worker.ctbRsToTs.buffer     = null
-        worker.ctbTsToRs.buffer     = null
-        worker.tileId.buffer        = null
-        worker.ctbSliceAddr.buffer  = null
-        worker.ctbSliceIndex.buffer = null
-        worker.sliceParams.buffer   = null
-        worker.predMode.buffer      = null
-        worker.intraModeY.buffer    = null
-        worker.ctDepth.buffer       = null
-        worker.skipFlag.buffer      = null
-        worker.qpY.buffer           = null
-        worker.cbfLuma.buffer       = null
-        worker.motion.buffer        = null
-        worker.edgeFlags.buffer     = null
-        worker.sao.buffer           = null
-        worker.current              = null
-        worker.activeSps            = null
-        worker.activePps            = null
+        worker.views     = {}
+        worker.current   = null
+        worker.activeSps = null
+        worker.activePps = null
     }
 
     // Reconstructs one row while maintaining the two-CTU WPP lead over the row below.

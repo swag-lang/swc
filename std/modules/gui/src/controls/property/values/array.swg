@@ -36,7 +36,7 @@ internal impl Properties
             .items.insertAt(insertItemIdx + i, .items[.items.count - numAddedChilds + i])
         }
 
-        .items.count -= numAddedChilds
+        .items.truncate(.items.count - numAddedChilds)
 
         .edView.moveLastChildrenTo(insertItemIdx, numAddedChilds)
 

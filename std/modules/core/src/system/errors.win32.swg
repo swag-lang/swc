@@ -1,5 +1,6 @@
 #global if WINDOWS
 #global namespace Errors
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Win32
 
@@ -20,6 +21,6 @@ func transformWinErrors(err: maybe any, val0: maybe string = null) fail
     {
     case ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND: fail Errors.FileNotFoundError{fileName: Errors.mkString(val0), nativeErrorID: sysErr.errorID}
     case ERROR_INVALID_NAME: fail Errors.InvalidFileNameError{fileName: Errors.mkString(val0), nativeErrorID: sysErr.errorID}
-    default: fail err
+    default: fail deref sysErr
     }
 }

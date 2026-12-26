@@ -13,7 +13,7 @@ using Swag, Core, Core.Errors
     let packed = packRafWords(samples)
     for value, index in samples
     {
-        Swag.require(Raw.readRafPacked!{14}(packed.storage(), index * 14) == value)
+        Swag.require(Raw.readRafPacked!{14}(packed.toSlice(), index * 14) == value)
     }
 
     let words = Swag.makeSlice(cast([*] const u8, samples.buffer), #sizeof(samples))

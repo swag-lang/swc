@@ -236,7 +236,7 @@ impl View
         .sceneMetering = owned.metering
         .sceneFog      = owned.fog
         .scene         = owned
-        .variant = NoVariant
+        .variant       = NoVariant
         .wake.signal()
     }
 
@@ -273,10 +273,13 @@ impl View
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool)->u64
     {
         Sync.scopedLock(ref .mutex)
-        .serial    += 1
-        .wanted    = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking}
-        if .settings.autoExposure.enabled and (.sceneMetering.enabled or not .sceneVolumes.isEmpty() or
-                                               camera.metering.overrideRange or camera.metering.compensation != 0)
+        .serial += 1
+        .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking}
+        if .settings.autoExposure.enabled and
+           (.sceneMetering.enabled or
+            not .sceneVolumes.isEmpty() or
+            camera.metering.overrideRange or
+            camera.metering.compensation != 0)
         {
             var meter = .sceneMetering
             if not meter.enabled
@@ -296,8 +299,8 @@ impl View
             }
 
             meter.compensation += camera.metering.compensation
-            .wanted.settings.autoExposure.minEv100      = meter.minEv100
-            .wanted.settings.autoExposure.maxEv100      = meter.maxEv100
+            .wanted.settings.autoExposure.minEv100     = meter.minEv100
+            .wanted.settings.autoExposure.maxEv100     = meter.maxEv100
             .wanted.settings.autoExposure.compensation += meter.compensation
             .wanted.settings.autoExposure.colorGain    *= meter.colorGain
             .wanted.settings.autoExposure.saturation   *= meter.saturation
@@ -331,6 +334,7 @@ impl View
             .wanted.settings.volumetricFog.horizon       = .sceneFog.horizon
             .wanted.settings.volumetricFog.noiseStrength = .sceneFog.noiseStrength
         }
+
         .requested = true
         .wake.signal()
         return .serial
@@ -1384,9 +1388,9 @@ internal func fallbacksChanged(vulkan: *VulkanDevice, swapped: *u32)->bool
 
 private func blendMetering(meter: *AutoExposure, volume: *const MeteringVolume, eye: Vector3)
 {
-    let lo = volume.bounds.min
-    let hi = volume.bounds.max
-    let closest = Vector3{Math.clamp(eye.x, lo.x, hi.x), Math.clamp(eye.y, lo.y, hi.y), Math.clamp(eye.z, lo.z, hi.z)}
+    let lo       = volume.bounds.min
+    let hi       = volume.bounds.max
+    let closest  = Vector3{Math.clamp(eye.x, lo.x, hi.x), Math.clamp(eye.y, lo.y, hi.y), Math.clamp(eye.z, lo.z, hi.z)}
     let distance = (eye - closest).length()
     if distance > volume.blend
     {
@@ -1406,9 +1410,9 @@ private func blendMetering(meter: *AutoExposure, volume: *const MeteringVolume, 
         meter.localContrast += (local.localContrast - meter.localContrast) * weight
     }
 
-    meter.shadowRange  += (local.shadowRange - meter.shadowRange) * weight
-    meter.shadowGain   += (local.shadowGain - meter.shadowGain) * weight
-    meter.shadowPower  += (local.shadowPower - meter.shadowPower) * weight
+    meter.shadowRange += (local.shadowRange - meter.shadowRange) * weight
+    meter.shadowGain  += (local.shadowGain - meter.shadowGain) * weight
+    meter.shadowPower += (local.shadowPower - meter.shadowPower) * weight
     if local.filmCurve.x > 0
     {
         meter.filmCurve += (local.filmCurve - meter.filmCurve) * weight

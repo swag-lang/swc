@@ -181,7 +181,7 @@ instances and its light alike. Skinning and morphing run in the vertex shader.
 [[Prism.EnvironmentBaker]] prefilters an equirectangular HDR image, such as a Radiance `.hdr`
 file decoded by [[Pixel.Image]], into an [[Prism.Environment]] for image-based lighting: a
 specular cube by roughness, spherical harmonics for diffuse light, and a split-sum BRDF table.
-Shaders evaluate it with [[Prism.Environment.glslSource]], after the Khronos glTF Sample Viewer.
+Shaders evaluate it after the Khronos glTF Sample Viewer.
 The renderer lights every scene this way: with a procedural neutral studio by default, or with
 the image given to [[Prism.Renderer.setEnvironment]]. Baked environments are kept on disk, keyed
 by their image, their options, the device and the filter shaders, so that a later run uploads
@@ -203,8 +203,9 @@ backends report malformed input and driver failures through `fail`.
 Both backends live under `src/device/<api>/`, and each keeps the raw machinery of its API in a
 folder of its own, so the device layer is the one place that names a graphics API:
 
-- `device/vulkan/` is the Vulkan 1.3 backend. Its native bindings and shader compiler are in
-  `device/vulkan/api/` ([[Prism.Vulkan]]).
+- `device/vulkan/` is the Vulkan 1.3 backend. Its native bindings are in
+  `device/vulkan/api/` ([[Prism.Vulkan]]). Its shaders are written in Swag, and the compiler `swc`, which
+  Prism holds, turns them into SPIR-V.
 - `device/cpu/` is the software backend. It runs on [[Prism.SoftGpu]], in `device/cpu/softgpu/`,
   with no driver and no GPU.
 
@@ -258,8 +259,8 @@ defer vki.vkDestroyInstance(instance, null)
 let devices = try Vulkan.enumerate!{VkPhysicalDevice}(func|enumerateDevices = vki.vkEnumeratePhysicalDevices, instance|(count: *u32, items: maybe [*] VkPhysicalDevice)->VkResult => enumerateDevices(instance, count, items))
 ```
 
-The [[Prism.Vulkan.Shader.Compiler]] compiles GLSL to SPIR-V. [[Prism.Vulkan.PipelineLayout.create]]
-turns a reflected [[Prism.Vulkan.Shader.Layout]] into descriptor set layouts and a pipeline layout, and
+[[Prism.Vulkan.Shader.Reflection]] reads what a SPIR-V module declares. [[Prism.Vulkan.PipelineLayout.create]]
+turns a [[Prism.Vulkan.Shader.Layout]] into descriptor set layouts and a pipeline layout, and
 [[Prism.Vulkan.descriptorType]] and [[Prism.Vulkan.shaderStages]] translate its resource kinds and stages.
 
 Commands report errors through their `VkResult`; [[Prism.Vulkan.check]] turns an error code into a
@@ -271,7 +272,7 @@ destroyed by the caller before its parent, and the [[Prism.Vulkan.Loader]] must 
 [[Prism.SoftGpu]] is a software GPU: a SPIR-V interpreter, a sampler, a rasterizer and an output merger
 written in Swag.
 
-It runs shaders without a graphics driver. A caller compiles GLSL to SPIR-V,
+It runs shaders without a graphics driver. A caller gives it SPIR-V,
 binds buffers, textures and samplers through [[Prism.SoftGpu.Spirv.IBindings]], then executes compute
 dispatches and draws. It uses [[Core.Math]] for floating-point operations and runs entirely on the
 CPU.
@@ -297,7 +298,7 @@ a future engine that cooks other kinds of assets plugs its own resource kinds in
 - [[Prism.Cook]] derives packs from sources. [[Prism.Cook.Cache]] finds a result by a key
   that hashes the content of its inputs in local, baked and shared tiers, and
   [[Prism.Cook.Graph]] cooks a hierarchy of assets, dependencies first, each key once.
-  [[Prism.ShaderCache]] cooks GLSL into SPIR-V the same way.
+  [[Prism.ShaderCache]] cooks the shaders in Swag into SPIR-V the same way.
 
 ```swag
 var memory: Prism.Streaming.MemorySource

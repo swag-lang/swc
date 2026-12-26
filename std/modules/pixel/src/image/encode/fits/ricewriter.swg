@@ -1,6 +1,7 @@
 //! Format: FITS RICE_1 tile packets.
 //! Role: Encodes modular differences in MSB-first Rice blocks.
 
+#global #[Swag.StrictSafety]
 #global namespace Fits
 #global private
 
@@ -10,7 +11,9 @@ internal const RiceWriteBlock = 32_u64
 
 internal struct TileBitWriter
 {
-    next:    [*] u8
+    #[Swag.View]
+    target:  [..] u8
+    offset:  u64
     word:    u64
     pending: u32
 }
@@ -26,8 +29,8 @@ internal impl TileBitWriter
         {
             .pending -= 32
             let ready = cast #wrap(u32, .word >> .pending)
-            cast([*] u32, .next)[0] = Math.nativeToBigEndian(ready)
-            .next += 4
+            Math.writeBigEndian(.target, .offset, ready)
+            .offset += 4
         }
     }
 
@@ -35,22 +38,22 @@ internal impl TileBitWriter
     {
         while .pending >= 8
         {
-            .pending -= 8
-            .next[0] = cast #wrap(u8, .word >> .pending)
-            .next    += 1
+            .pending         -= 8
+            .target[.offset] = cast #wrap(u8, .word >> .pending)
+            .offset          += 1
         }
 
         if .pending
         {
-            .next[0] = cast #wrap(u8, .word << (8 - .pending))
-            .next    += 1
-            .pending = 0
+            .target[.offset] = cast #wrap(u8, .word << (8 - .pending))
+            .offset          += 1
+            .pending         = 0
         }
     }
 }
 
 #[Swag.Inline]
-func sample!{Bits: u32, NativeWords: bool}(input: [*] const u8, index: u64)->u32
+func sample!{Bits: u32, NativeWords: bool}(input: [..] const u8, index: u64)->u32
 {
     #static if Bits == 8
     {
@@ -58,11 +61,11 @@ func sample!{Bits: u32, NativeWords: bool}(input: [*] const u8, index: u64)->u32
     }
     else if NativeWords
     {
-        return cast([*] const u16, input)[index]
+        return Slice.loadAt!{u16}(input, index * 2)
     }
     else
     {
-        return Math.bigEndianToNative(cast([*] const u16, input)[index])
+        return Math.readBigEndian!{u16}(input, index * 2)
     }
 }
 
@@ -78,11 +81,10 @@ func writeRice!{Bits: u32, NativeWords: bool}(output: *Array!{u8}, input: [..] c
 
     // The chosen split makes the normal form at most one byte longer per
     // block than the fixed-width differences, plus the selector for that block.
-    output.reserve(Bytes + input.count + (blocks * (SelectorBits + 8) + 7) / 8)
-    let target   = output.storage()
+    output.clear()
+    let target   = output.emplaceSlice(Bytes + input.count + (blocks * (SelectorBits + 8) + 7) / 8)
     var writer   = TileBitWriter{target}
-    let source   = input.buffer
-    var previous = sample!{Bits, NativeWords}(source, 0)
+    var previous = sample!{Bits, NativeWords}(input, 0)
 
     // The FITS unsigned offset rotates the samples modulo 65536. Only the
     // first sample needs that offset since modular differences are invariant.
@@ -96,7 +98,7 @@ func writeRice!{Bits: u32, NativeWords: bool}(output: *Array!{u8}, input: [..] c
         var sum:    u32
         for index in span
         {
-            let value = sample!{Bits, NativeWords}(source, start + index)
+            let value = sample!{Bits, NativeWords}(input, start + index)
             let delta = (value + Mask + 1 - previous) & Mask
             let code  = ((delta << 1) ^ (delta & Sign ? Mask : 0_u32)) & Mask
             mapped[index] = code
@@ -143,10 +145,11 @@ func writeRice!{Bits: u32, NativeWords: bool}(output: *Array!{u8}, input: [..] c
     }
 
     writer.finish()
-    output.count = writer.next - target
+    output.truncate(writer.offset)
 }
 
 internal func encodeRice(output: *Array!{u8}, input: [..] const u8, bits: s32, nativeWords = false)
+    where ends output.buffer
 {
     if bits == 8
     {

@@ -295,7 +295,7 @@ impl SampleLayout
         case 8:
             if predicted
             {
-                PackedPixel.restoreHorizontalDeltas(source, target, count, stride)
+                PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(source, count), Swag.makeSlice(target, count), stride)
             }
             else
             {
@@ -475,7 +475,7 @@ private impl SampleLayout
         case 8:
             if predicted
             {
-                PackedPixel.restoreHorizontalDeltas(source, words, count, stride)
+                PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(source, count), Swag.makeSlice(words, count), stride)
             }
             else
             {
@@ -547,7 +547,7 @@ private impl SampleLayout
         let sampleBytes = cast(u64, .bits) / 8
         scratch.reserve(count * sampleBytes)
         let planes = scratch.storage()
-        PackedPixel.restoreHorizontalDeltas(source, planes, count * sampleBytes, stride)
+        PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(source, count * sampleBytes), Swag.makeSlice(planes, count * sampleBytes), stride)
         for i in count
         {
             var word = 0_u64

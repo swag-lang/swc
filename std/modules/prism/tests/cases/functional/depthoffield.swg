@@ -91,72 +91,51 @@ func apertureLights(camera: OrbitCamera)->Scene
     return scene
 }
 
-// Focus and aperture affect both defocused fields, with the same result from the two shader languages.
+// Focus and aperture affect both defocused fields.
 #test
 {
     let camera = OrbitCamera{nearClip: 0.03}
     var scene  = focusCharts(camera)
     var world: RenderWorld
     world.extract(ref scene)
-    var reference: Pixel.Image
 
-    for language in [ShaderLanguage.Glsl, .Swag]
-    {
-        let device = expect openCpuTestDevice(language: language)
-        defer closeCpuTestDevice(device)
-        let gpu: IDevice = device
-        var renderer     = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 16, brdfTableSamples: 32, cook: {enabled: false}})
-        renderer.settings         = cpuRenderSettings()
-        renderer.settings.samples = 4
-        expect renderer.upload(ref scene)
-        let display = expect gpu.createTarget({width: Width, height: Height})
-        defer gpu.destroyTarget(display)
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 16, brdfTableSamples: 32, cook: {enabled: false}})
+    renderer.settings         = cpuRenderSettings()
+    renderer.settings.samples = 4
+    expect renderer.upload(ref scene)
+    let display = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(display)
 
-        expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-        let sharp    = expect gpu.readTarget(display)
-        let contrast = stripeContrast(ref sharp, 40)
-        Swag.require(contrast > 0.35)
+    expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
+    let sharp    = expect gpu.readTarget(display)
+    let contrast = stripeContrast(ref sharp, 40)
+    Swag.require(contrast > 0.35)
 
-        renderer.settings.depthOfField = {enabled: true, aperture: 64, focusDistance: 0.12}
-        expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-        let stopped = expect gpu.readTarget(display)
-        Swag.require(sharp.pixels.toSlice() == stopped.pixels.toSlice(), "subpixel defocus leaves the image intact")
+    renderer.settings.depthOfField = {enabled: true, aperture: 64, focusDistance: 0.12}
+    expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
+    let stopped = expect gpu.readTarget(display)
+    Swag.require(sharp.pixels.toSlice() == stopped.pixels.toSlice(), "subpixel defocus leaves the image intact")
 
-        renderer.settings.depthOfField.aperture = 0.85
-        expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-        let blurred = expect gpu.readTarget(display)
-        Swag.require(stripeContrast(ref blurred, 8) < contrast * 0.5, "the near chart blurs")
-        Swag.require(stripeContrast(ref blurred, 72) < contrast * 0.5, "the far chart blurs")
-        Swag.require(Math.abs(stripeContrast(ref blurred, 40) - contrast) < 0.02, "the focus plane stays sharp")
+    renderer.settings.depthOfField.aperture = 0.85
+    expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
+    let blurred = expect gpu.readTarget(display)
+    Swag.require(stripeContrast(ref blurred, 8) < contrast * 0.5, "the near chart blurs")
+    Swag.require(stripeContrast(ref blurred, 72) < contrast * 0.5, "the far chart blurs")
+    Swag.require(Math.abs(stripeContrast(ref blurred, 40) - contrast) < 0.02, "the focus plane stays sharp")
 
-        if language == .Glsl
-        {
-            reference = blurred
-        }
-        else
-        {
-            for y in Height
-            {
-                for x in Width
-                {
-                    let actual   = blurred.pixelColor(x, y)
-                    let expected = reference.pixelColor(x, y)
-                    Swag.require(Math.abs(cast(s32, actual.r) - expected.r) <= 2 and actual.a == expected.a, "the GLSL and Swag frames agree")
-                }
-            }
-        }
-
-        renderer.settings.depthOfField.focusDistance = 0.06
-        expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-        let shifted = expect gpu.readTarget(display)
-        Swag.require(stripeContrast(ref shifted, 8) > contrast * 0.95 and stripeContrast(ref shifted, 40) < contrast * 0.5)
-    }
+    renderer.settings.depthOfField.focusDistance = 0.06
+    expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
+    let shifted = expect gpu.readTarget(display)
+    Swag.require(stripeContrast(ref shifted, 8) > contrast * 0.95 and stripeContrast(ref shifted, 40) < contrast * 0.5)
 }
 
 // CoC lookup follows the G-buffer when temporal upscaling resolves the scene to a different size.
 #test
 {
-    let device = expect openCpuTestDevice(language: .Swag)
+    let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu:   IDevice = device
     let camera         = OrbitCamera{nearClip: 0.03}
@@ -191,61 +170,40 @@ func apertureLights(camera: OrbitCamera)->Scene
     Swag.require(Math.abs(stripeContrast(ref blurred, 40) - stripeContrast(ref sharp, 40)) < 0.06)
 }
 
-// An isolated source fills the interior of its wide aperture, in both depth fields and shader languages.
+// An isolated source fills the interior of its wide aperture, in both depth fields.
 #test
 {
     let camera = OrbitCamera{nearClip: 0.025, verticalFov: Angle.fromDegrees(30)}
     var scene  = apertureLights(camera)
     var world: RenderWorld
     world.extract(ref scene)
-    var reference: Pixel.Image
-    for language in [ShaderLanguage.Glsl, .Swag]
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 16, brdfTableSamples: 32, cook: {enabled: false}})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.depthOfField = {enabled: true, aperture: 1.2, focusDistance: 0.07}
+    expect renderer.upload(ref scene)
+    let display = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(display)
+    expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
+    let image = expect gpu.readTarget(display)
+    for center in [24_s32, 73]
     {
-        let device = expect openCpuTestDevice(language: language)
-        defer closeCpuTestDevice(device)
-        let gpu: IDevice = device
-        var renderer     = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 16, brdfTableSamples: 32, cook: {enabled: false}})
-        renderer.settings = cpuRenderSettings()
-        renderer.settings.depthOfField = {enabled: true, aperture: 1.2, focusDistance: 0.07}
-        expect renderer.upload(ref scene)
-        let display = expect gpu.createTarget({width: Width, height: Height})
-        defer gpu.destroyTarget(display)
-        expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-        let image = expect gpu.readTarget(display)
-        for center in [24_s32, 73]
+        var minimum = 255_u8
+        var maximum: u8
+        for y in -11_s32 to 11
         {
-            var minimum = 255_u8
-            var maximum: u8
-            for y in -11_s32 to 11
+            for x in -11_s32 to 11 where x * x + y * y <= 121
             {
-                for x in -11_s32 to 11 where x * x + y * y <= 121
-                {
-                    let value = image.pixelColor(center + x, 32 + y).r
-                    minimum = Math.min(minimum, value)
-                    maximum = Math.max(maximum, value)
-                }
-            }
-
-            Swag.require(maximum > 6 and cast(f32, minimum) >= cast(f32, maximum) * 0.72,
-                         Format.toString("Aperture at x=% has interior brightness % to %", center, minimum, maximum))
-            Swag.require(image.pixelColor(center, 3).r <= 1 and image.pixelColor(center, 61).r <= 1, "light stays inside the disk")
-        }
-
-        if language == .Glsl
-        {
-            reference = image
-        }
-        else
-        {
-            for y in Height
-            {
-                for x in Width
-                {
-                    let actual   = image.pixelColor(x, y)
-                    let expected = reference.pixelColor(x, y)
-                    Swag.require(Math.abs(cast(s32, actual.r) - expected.r) <= 2 and actual.a == expected.a, "the aperture disks agree")
-                }
+                let value = image.pixelColor(center + x, 32 + y).r
+                minimum = Math.min(minimum, value)
+                maximum = Math.max(maximum, value)
             }
         }
+
+        Swag.require(maximum > 6 and cast(f32, minimum) >= cast(f32, maximum) * 0.72,
+                     Format.toString("Aperture at x=% has interior brightness % to %", center, minimum, maximum))
+        Swag.require(image.pixelColor(center, 3).r <= 1 and image.pixelColor(center, 61).r <= 1, "light stays inside the disk")
     }
 }

@@ -712,7 +712,7 @@ private func rsaEncodeNumber(value: [64] u64, context: *RsaMontgomery)->[512] u8
 
     if context.byteCount % 8
     {
-        Math.writeBigEndian!{u32}(result.buffer, cast(u32, value[fullWords]))
+        Math.writeBigEndian!{u32}(result, 0, cast(u32, value[fullWords]))
     }
 
     return result

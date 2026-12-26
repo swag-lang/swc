@@ -3,41 +3,42 @@
 
 using Swag, Globalization
 
-// Writes an ASCII decimal magnitude backwards from `end`, with an optional minus sign.
-internal func writeAsciiDecimal(end: [*] u8, value: u64, negative: bool)->[*] u8
+// Writes an ASCII decimal magnitude at the end of `target`, with an optional minus sign, and returns the text. 20 bytes hold every one.
+internal func writeAsciiDecimal(target: [..] u8, value: u64, negative: bool)->[..] u8
+    where result from target
 {
     const DigitPairs = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
-    var current   = end
+    var current   = target.count
     var remaining = value
     while remaining >= 100
     {
         let quotient = remaining / 100
         let pair     = (remaining - quotient * 100) * 2
-        current    -= 2
-        current[0] = DigitPairs[pair]
-        current[1] = DigitPairs[pair + 1]
-        remaining  = quotient
+        current             -= 2
+        target[current]     = DigitPairs[pair]
+        target[current + 1] = DigitPairs[pair + 1]
+        remaining           = quotient
     }
 
     if remaining < 10
     {
-        current       -= 1
-        deref current = '0'_u8 + cast(u8, remaining)
+        current         -= 1
+        target[current] = '0'_u8 + cast(u8, remaining)
     }
     else
     {
-        current    -= 2
-        current[0] = DigitPairs[remaining * 2]
-        current[1] = DigitPairs[remaining * 2 + 1]
+        current             -= 2
+        target[current]     = DigitPairs[remaining * 2]
+        target[current + 1] = DigitPairs[remaining * 2 + 1]
     }
 
     if negative
     {
-        current       -= 1
-        deref current = '-'
+        current         -= 1
+        target[current] = '-'
     }
 
-    return current
+    return target[current to]
 }
 
 // Holds the default formats of the numbers a conversion writes.
@@ -466,9 +467,7 @@ func convertInt(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatIn
     if fmt.base == 10
     {
         // Decimal digits go two at a time, each pair from a division by a constant.
-        let end   = cast([*] u8, ref tmp[0]) + tmp.count
-        let start = writeAsciiDecimal(end, magnitude, false)
-        cpt = 255 - cast(u32, end - start)
+        cpt = 255 - cast(u32, writeAsciiDecimal(tmp, magnitude, false).count)
     }
     else
     {

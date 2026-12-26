@@ -1,5 +1,6 @@
 #global namespace Compress.Zip
 #global public
+#global #[Swag.StrictSafety]
 
 // Why a ZIP archive or one of its entries cannot be read.
 enum Fault

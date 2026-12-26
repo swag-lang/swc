@@ -2,9 +2,6 @@
 
 using Core, Core.Math
 
-const AlphaShaderHeader = "#version 450\n#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require\n#extension GL_EXT_shader_atomic_int64 : require\n"
-const AlphaLayerSource  = #run shaderText(#include("shaders/alphalayers.glsl"))
-
 // The fixed storage keeps two exact layers, with accumulated color and optical depth for the tail.
 struct AlphaResources
 {
@@ -69,13 +66,6 @@ struct AlphaResolvePass
     target:        GraphResource
     region:        TransmissionRegion
     width, height: u32
-
-    // The push constants of the GLSL: the four descriptor indices of [[Shading.AlphaResolvePush]] occupy `inputs`.
-    const ShaderLayout = """
-
-        PRISM_PUSH_CONSTANTS { uvec4 inputs; uvec4 region; uvec2 size; };
-
-        """
 }
 
 impl IRenderPass for AlphaResolvePass
@@ -100,7 +90,7 @@ impl Renderer
     mtd const alphaCaptureRegion(stage: *const TransparentPass, frame: *const CameraFrame)->TransmissionRegion
     {
         let full = TransmissionRegion.full(frame.width, frame.height)
-        if stage.keys.count + stage.unclipped.count > 64
+        if stage.gpuParticles.isValid() or stage.keys.count + stage.unclipped.count > 64
         {
             return full
         }
@@ -132,6 +122,23 @@ impl Renderer
         }
 
         let region = TransmissionRegion.projected(low, high, frame.width, frame.height)
-        return region.isEmpty() ? full : region
+        if not stage.particles.keys.count
+        {
+            return region.isEmpty() ? full : region
+        }
+
+        let sprites = stage.particles.region
+        if region.isEmpty()
+        {
+            return sprites.isEmpty() ? full : sprites
+        }
+
+        if sprites.isEmpty()
+        {
+            return full
+        }
+
+        return {left: Math.min(region.left, sprites.left), top: Math.min(region.top, sprites.top),
+                right: Math.max(region.right, sprites.right), bottom: Math.max(region.bottom, sprites.bottom)}
     }
 }

@@ -66,20 +66,14 @@ impl Layout
         return result
     }
 
-    // Makes every binding and the push constants visible to `stages` as well, such as the task and
-    // mesh stages of a device that shares one layout with pipelines whose stages no reflection
-    // merged covered.
-    mtd addStages(stages: StageFlags)
+    // Returns the layout of a descriptor set zero that holds `bindings`, sorted by binding, for shaders that read `pushConstants`.
+    func ofTables(bindings: [..] const Binding, pushConstants: PushConstantRange)->Layout
     {
-        for ref binding in .bindings
-        {
-            binding.stages |= stages
-        }
-
-        if .pushConstants.size
-        {
-            .pushConstants.stages |= stages
-        }
+        var result: #returntype
+        result.bindings.add(bindings)
+        result.pushConstants = pushConstants
+        result.setCount      = 1
+        return result
     }
 
     private mtd find(set, binding: u32)->maybe *Binding

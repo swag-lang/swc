@@ -134,8 +134,7 @@ func encode(bytes: [..] const u8)->String
         output[outIndex + 3] = '='
     }
 
-    result.length       = resultCount
-    output[resultCount] = 0
+    result.resizeUninitialized(resultCount)
     return result
 }
 
@@ -188,10 +187,11 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
     }
 
     var digits: [4] u8
-    var count   = 0_u32
-    var ended   = false
-    var padding = 0_u32
-    var index   = 0_u64
+    var count       = 0_u32
+    var ended       = false
+    var padding     = 0_u32
+    var index       = 0_u64
+    var outputCount = 0_u64
     while index < text.count
     {
         // Only a complete, unpadded group can take the vector path.
@@ -200,10 +200,10 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
             let block = decodeBlock(text.buffer + index)
             if block.valid
             {
-                try checkOutputLimit(result.count, 12, maxOutputBytes)
-                Simd.store(result.storage() + result.count, block.decoded)
-                result.count += 12
-                index        += 16
+                try checkOutputLimit(outputCount, 12, maxOutputBytes)
+                Simd.store(result.storage() + outputCount, block.decoded)
+                outputCount += 12
+                index       += 16
                 continue
             }
         }
@@ -252,16 +252,16 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
         count         += 1
         if count == 4
         {
-            try checkOutputLimit(result.count, 3, maxOutputBytes)
+            try checkOutputLimit(outputCount, 3, maxOutputBytes)
             let firstByte  = cast(u8, ((cast(u32, digits[0]) << 2) | (cast(u32, digits[1]) >> 4)))
             let secondByte = cast(u8, ((cast(u32, (digits[1] & 15)) << 4) | (cast(u32, digits[2]) >> 2)))
             let thirdByte  = cast(u8, ((cast(u32, (digits[2] & 3)) << 6) | digits[3]))
-            let output     = result.storage() + result.count
-            output[0]    = firstByte
-            output[1]    = secondByte
-            output[2]    = thirdByte
-            result.count += 3
-            count        = 0
+            let output     = result.storage() + outputCount
+            output[0]   = firstByte
+            output[1]   = secondByte
+            output[2]   = thirdByte
+            outputCount += 3
+            count       = 0
         }
     }
 
@@ -286,6 +286,7 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
         fail Errors.InvalidFormatError{"incomplete base64 padding"}
     }
 
+    result.resizeUninitialized(outputCount)
     if count >= 2
     {
         try checkOutputLimit(result.count, count == 2 ? 1 : 2, maxOutputBytes)

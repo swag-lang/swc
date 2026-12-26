@@ -1,5 +1,6 @@
 #global public
 #global namespace Atomic
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 #[Swag.Inline, Swag.Discardable]
 {
@@ -78,12 +79,21 @@
     func set(addr: *u64, value: u64) => Swag.atomicStore(addr, value)
 
     // Reads the integer at `addr` as one atomic access.
-    func get(addr: *const s8)->s8   => Swag.atomicLoad(cast #unconst (*s8, addr))
-    func get(addr: *const s16)->s16 => Swag.atomicLoad(cast #unconst (*s16, addr))
-    func get(addr: *const s32)->s32 => Swag.atomicLoad(cast #unconst (*s32, addr))
-    func get(addr: *const s64)->s64 => Swag.atomicLoad(cast #unconst (*s64, addr))
-    func get(addr: *const u8)->u8   => Swag.atomicLoad(cast #unconst (*u8, addr))
-    func get(addr: *const u16)->u16 => Swag.atomicLoad(cast #unconst (*u16, addr))
-    func get(addr: *const u32)->u32 => Swag.atomicLoad(cast #unconst (*u32, addr))
-    func get(addr: *const u64)->u64 => Swag.atomicLoad(cast #unconst (*u64, addr))
+    func get(addr: *const s8)->s8   => loadConst(addr)
+    func get(addr: *const s16)->s16 => loadConst(addr)
+    func get(addr: *const s32)->s32 => loadConst(addr)
+    func get(addr: *const s64)->s64 => loadConst(addr)
+    func get(addr: *const u8)->u8   => loadConst(addr)
+    func get(addr: *const u16)->u16 => loadConst(addr)
+    func get(addr: *const u32)->u32 => loadConst(addr)
+    func get(addr: *const u64)->u64 => loadConst(addr)
+}
+
+#[Swag.Inline]
+private func loadConst!{T}(addr: *const T)->T
+{
+    #[Swag.Trusted("An atomic read writes nothing")]
+    {
+        return Swag.atomicLoad(cast #unconst (*T, addr))
+    }
 }

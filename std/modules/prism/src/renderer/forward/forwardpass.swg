@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// The constants of a forward pass, as `renderer/shaders/prelude.glsl` reads them.
+// The constants of a forward pass, as `renderer/shaders/surface.swg` reads them.
 //
 // A pass writes one into the graph's records as it records ([[RenderGraph.writeRecord]]) and
 // pushes its buffer table entry with every draw ([[ForwardConstants.frameRecord]]), so the shaders
@@ -100,8 +100,8 @@ struct MaterialRecord
     subsurfaceColor:     Vector4     // Scattering albedo, with W set when supplied.
     textures:            [TextureSlotCount] TextureMapping
     maps:                [TextureSlotCount] MaterialMap     // Set by the renderer from the textures it uploaded.
-    terrainLayers:       [4] u32                            // Material indices plus one. Zero terminates the palette.
-    terrainParameters:   Vector2                            // Height blending and projection scale.
+    terrainLayers:       [4] u32     // Material indices plus one. Zero terminates the palette.
+    terrainParameters:   Vector2     // Height blending and projection scale.
     wetnessResponse:     f32
     terrainMacro:        f32
     iris:                Vector4                            // Inverse radius, axial center and limbus in radii, caustic weight.
@@ -156,9 +156,17 @@ impl MaterialRecord
             // The forward specular permutation also hosts the matte receiver behind a cornea.
             // Its other lobes belong to the separate cornea mesh.
             let iris = .iris
-            if iris.isPresent() and .alphaMode == .Opaque and .metallic == 0 and .specular.factor == 0 and
-               .transmission == 0 and .clearcoat.factor == 0 and .sheen.color == Vector3.Zero and
-               .diffuseTransmission.factor == 0 and .subsurface.factor == 0 and .iridescence.factor == 0 and not .fiber.enabled
+            if iris.isPresent() and
+               .alphaMode == .Opaque and
+               .metallic == 0 and
+               .specular.factor == 0 and
+               .transmission == 0 and
+               .clearcoat.factor == 0 and
+               .sheen.color == Vector3.Zero and
+               .diffuseTransmission.factor == 0 and
+               .subsurface.factor == 0 and
+               .iridescence.factor == 0 and
+               not .fiber.enabled
             {
                 let inverse = 1 / iris.corneaRadius
                 result.iris = {inverse, iris.corneaCenterZ * inverse, iris.apertureRadius * inverse, Math.saturate(iris.caustic)}
@@ -239,7 +247,7 @@ struct ForwardConstants
 #assert(#sizeof(FrameRecord) == #sizeof(Shading.FrameConstants))
 
 // The push constants of a deformed forward draw: its forward constants, then those of its
-// deformation, as `renderer/world/shaders/forward.deformed.vert` reads them.
+// deformation, as `renderer/shaders/deformedvertex.swg` reads them.
 struct DeformedConstants
 {
     forward: ForwardConstants
@@ -250,7 +258,7 @@ struct DeformedConstants
 
 // The push constants of a draw of a packed cluster page ([[ClusterPagePool]]): its forward
 // constants, then the storage entry of the words of the chunk that holds the page, as the paged
-// permutation of `shaders/forward.vert` reads them. The vertex offset of the draw is the corner
+// permutation of `shaders/forward.swg` reads them. The vertex offset of the draw is the corner
 // address of the page.
 struct PagedConstants
 {
@@ -628,7 +636,7 @@ impl IRenderPass for DepthPrepass
 // coverage. Its items are the draws, then the environment behind them when the settings ask for
 // it, so a pass of many draws splits into parts recorded in parallel.
 //
-// The surface is evaluated by the functions of `renderer/shaders/material.glsl`, which take the
+// The surface is evaluated by the functions of `renderer/shaders/material.swg`, which take the
 // interpolated surface attributes and return radiance and do not depend on the pass: the
 // transparent pass calls them too, and a future visibility-buffer resolve will. Lighting is the
 // prefiltered environment, which the frame record of the pass names with the light data, the

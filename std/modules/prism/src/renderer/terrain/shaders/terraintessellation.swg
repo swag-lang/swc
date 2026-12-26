@@ -195,9 +195,9 @@ private func terrainGridVertex(push: TerrainTessellationPush, x, z, dense: u32)-
 
 private func terrainGridIndices(push: TerrainTessellationPush, index, dense: u32)
 {
-    let grid     = dense * dense
-    let skirt    = index >= grid
-    let side     = dense + 1
+    let grid  = dense * dense
+    let skirt = index >= grid
+    let side  = dense + 1
     var a, b, c, d: u32
     if skirt
     {
@@ -210,12 +210,15 @@ private func terrainGridIndices(push: TerrainTessellationPush, index, dense: u32
         case 0:
             a = step
             b = step + push.factor
+
         case 1:
             a = step * side + dense
             b = a + push.factor * side
+
         case 2:
             a = last + dense - step
             b = a - push.factor
+
         default:
             a = last - step * side
             b = a - push.factor * side
@@ -261,7 +264,7 @@ func tessellateTerrain(push: TerrainTessellationPush)
         {
             let from   = base * base + index - grid
             let source = bufferAt!{F32x4}(push.source)
-            elements   = [source[from * 3], source[from * 3 + 1], source[from * 3 + 2]]
+            elements = [source[from * 3], source[from * 3 + 1], source[from * 3 + 2]]
             if push.topology != 0
             {
                 writableAt!{F32x4}(push.weights)[index] = bufferAt!{F32x4}(push.paint)[from]

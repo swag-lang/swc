@@ -190,6 +190,24 @@ func expectedInteger(op: IrOp, type: IrType, a, b: u64)->u64
     let flags = cast([*] const u8, interpreter.dataAddress())
     Swag.require(flags[4] == 1 and flags[5] == 0)
     Swag.require(module.data[4] == 0)
+
+    // An address elsewhere has other bits, whatever the part of them that a number keeps.
+    var other: Interpreter
+    for data in [1000_u64, 100_000, 3_000_000]
+    {
+        module.data.resize(data)
+        requireLoaded(ref interpreter, ref module)
+        other.standApart(ref interpreter)
+        requireLoaded(ref other, ref module)
+        Swag.require(other.call(sieve, [1000]).value == 168)
+        let a = cast(u64, interpreter.dataAddress())
+        let b = cast(u64, other.dataAddress())
+        Swag.require(a % 64 == 0 and b % 64 == 0)
+        for i in 6_u32 until 20
+        {
+            Swag.require(a >> i & 3 != b >> i & 3)
+        }
+    }
 }
 
 #test

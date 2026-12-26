@@ -1,0 +1,228 @@
+#global internal
+
+using Core
+
+// What the rays of the final gather read, in the order of the descriptors of [[StageTrial.run]].
+private enum GatherTable: u32
+{
+    View
+    Volume
+    Data
+    Cells
+    Depth
+    Normals
+    Reflectance
+    Proposals
+    Previous
+    Lengths
+    Irradiance
+    Visibility
+    Atlas
+}
+
+#[Swag.NoCopy]
+private struct GatherInputs
+{
+    gather:      GatherScene
+    probes:      ProbeScene
+    traced:      TracedTrial
+    reflectance: Array!{Shading.F32x4}
+    lengths:     Array!{Shading.F32x4}
+    proposals:   Array!{u8}
+    cells:       Array!{u8}
+}
+
+impl GatherInputs
+{
+    private func create(device: *CpuDevice, layers: TracedLayers)->GatherInputs
+    {
+        const CellBytes = (Shading.GatherCells + 1 + 2 * Shading.GatherClaims) * 16_u64
+        var result = GatherInputs{gather: GatherScene.create(), probes: ProbeScene.create(false, isCentered: true), traced: TracedTrial.create(device, layers)}
+        var random: Random.Generator
+        for result.gather.scene.depth.count
+        {
+            // Some materials do not take the light of a hit on the screen, and some receivers have a settled light.
+            let isKept = random.nextF32() < 0.9
+            result.reflectance.add([random.nextF32(), random.nextF32(), random.nextF32(), isKept ? 1.0_f32 : 0.5])
+            result.lengths.add([random.nextF32(0, 100), 0, random.nextF32() < 0.3 ? 0.5_f32 : 0.0_f32, random.nextF32() < 0.5 ? 0.0_f32 : 0.2])
+        }
+
+        result.cells.resize(CellBytes)
+        result.cells.fill(0)
+        return result
+    }
+
+    // Adds what every pass reads. `cells` and `proposals` are empty until a pass has made them.
+    private mtd const addTo(trial: *StageTrial)
+    {
+        const Width  = ScreenScene.Width
+        const Height = ScreenScene.Height
+        let views:     [1] Shading.ScreenView = [.gather.scene.view]
+        let constants: [1] GpuProbeVolume     = [.probes.constant]
+        let none:      [1] Shading.F32x4      = [[0, 0, 0, 0]]
+        var random:    Random.Generator
+        trial.device = .traced.device
+        trial.add(views)
+        trial.add(constants)
+        trial.add(.probes.data.toSlice())
+        trial.add(.cells.toSlice())
+        trial.addTexture(Width, Height, .R32Float, .gather.scene.depth.toSlice())
+        trial.addTexture(Width, Height, .Rgba32Float, .gather.scene.normals.toSlice())
+        trial.addTexture(Width, Height, .Rgba32Float, .reflectance.toSlice())
+        if .proposals.count == 0
+        {
+            trial.addTexture(1, 1, .Rgba32Float, none)
+        }
+        else
+        {
+            trial.addTexture(GatherScene.Width, GatherScene.TilesY * 10, .Rgba32Float, .proposals.toSlice())
+        }
+
+        trial.addTexture(GatherScene.Width, GatherScene.Height, .Rgba32Float, .gather.atlas.toSlice())
+        trial.addTexture(Width, Height, .Rgba32Float, .lengths.toSlice())
+        .probes.addAtlases(trial, ref random)
+        for table, i in [GatherTable.Irradiance, .Visibility]
+        {
+            trial.links.add({1, cast(u32, ProbeScene.Atlases + i), cast(u32, table)})
+        }
+
+        trial.links.add({1, cast(u32, ProbeScene.Atlases + 3), cast(u32, GatherTable.Data)})
+    }
+
+    // Returns the constants of a pass, whose descriptors [[fill]] gives.
+    private mtd const push(frame, flags: u32)->Shading.GatherPush
+    {
+        let trace = ref .traced.trace
+        return {trace.geometry, trace.world, trace.lights, params: [0, 1, 0, 0], extra: [0, 0, frame, flags]}
+    }
+
+    private func fill(push: *Shading.GatherPush, tables: [..] const u32)
+    {
+        func at(tables: [..] const u32, table: GatherTable)->u32 => tables[cast(u32, table)]
+        push.pass      = [at(tables, .View), at(tables, .Depth), at(tables, .Normals), at(tables, .Volume)]
+        push.params    = [at(tables, .Proposals), 1, at(tables, .Data), at(tables, .Lengths)]
+        push.extra.x   = at(tables, .Reflectance)
+        push.extra.y   = at(tables, .Cells)
+        push.history.x = at(tables, .Previous)
+        push.history.y = at(tables, .Atlas)
+    }
+}
+
+// Counts what the cells hold.
+private struct CellCount
+{
+    cells: u32     // Those with light.
+    count: u64     // Frames of them all.
+    light: f64     // Sum of their light.
+}
+
+private func countCells(bytes: [..] const u8)->CellCount
+{
+    var result: CellCount
+    for cell in Swag.makeSlice(cast([*] const Shading.GatherCell, bytes.buffer), Shading.GatherCells) where cell.state & 0xFF != 0
+    {
+        let light = Shading.unpackLight(cell.light)
+        result.cells += 1
+        result.count += cell.state & 0xFF
+        result.light += light.x + light.y + light.z
+    }
+
+    return result
+}
+
+// The rays of the gather and the refresh of the cells that they claim, over a few frames: the first has no light in its cells.
+#test
+{
+    for kind in 6_u32
+    {
+        let hasTop = kind & 1 != 0
+        let device = TracedTrial.open(hasTop)
+        defer CpuDevice.close(device)
+        const Layers: [3] TracedLayers = [.None, .Stacks, .Signs]
+        var inputs = GatherInputs.create(device, Layers[kind / 2])
+        inputs.placeReceivers()
+        for frame in 10_u32 to 12
+        {
+            let flags = ((frame & 1) * 2) | (frame == 10 ? 0_u32 : 1)
+            var trial: StageTrial
+            inputs.addTo(ref trial)
+            trial.addImage(GatherScene.Width, GatherScene.Height, .Rgba32Float)
+            trial.run!{Shading.GatherPush}(ScreenSpaceLighting.gatherShaders(false, false, hasTop), inputs.push(frame, flags), func(push, tables) => GatherInputs.fill(push, tables), [GatherScene.TilesX, GatherScene.TilesY, 1])
+
+            let words = cast([*] const u32, trial.results[3].toSlice().buffer)
+            let claims = words[Shading.GatherCells * 4 + (flags >> 1)]
+            Swag.require(claims > 60, Format.toString("% claims", claims))
+            var lit: u32
+            for texel in Swag.makeSlice(cast([*] const Shading.F32x4, trial.results[4].toSlice().buffer), GatherScene.Width * GatherScene.Height)
+            {
+                lit += texel.w > 0 and texel.x > 0.01 ? 1 : 0
+            }
+
+            Swag.require(lit > 400, Format.toString("% texels of the atlas have light", lit))
+
+            inputs.cells.clear()
+            inputs.cells.add(trial.results[3].toSlice())
+            var next: StageTrial
+            inputs.addTo(ref next)
+            next.addImage(GatherScene.Width, GatherScene.Height, .Rgba32Float)
+            next.run!{Shading.GatherPush}(ScreenSpaceLighting.gatherShaders(false, true, hasTop), inputs.push(frame, flags), func(push, tables) => GatherInputs.fill(push, tables), [Shading.GatherClaims / 64, 1, 1])
+            let made = countCells(next.results[3].toSlice())
+            Swag.require(made.cells > 60 and made.count >= made.cells and made.light > 20, Format.toString("% cells with the light %", made.cells, made.light))
+            inputs.cells.clear()
+            inputs.cells.add(next.results[3].toSlice())
+        }
+    }
+}
+
+impl GatherInputs
+{
+    // Places the receivers of the rays.
+    private mtd placeReceivers()
+    {
+        var trial: StageTrial
+        .addTo(ref trial)
+        trial.addImage(GatherScene.Width, GatherScene.TilesY * 10, .Rgba32Float)
+        trial.run!{Shading.GatherPush}(ScreenSpaceLighting.GatherPlaceShaders, .push(0, 0), func(push: *Shading.GatherPush, tables: [..] const u32)
+        {
+            GatherInputs.fill(push, tables)
+            push.params.x = tables[cast(u32, GatherTable.Atlas)]
+            push.extra    = [0, 0, 100, cast #bit (u32, 0.05_f32)]
+            push.history  = [push.history.x, push.pass.y, 0, Shading.GatherHistoryValid]
+        }, [GatherScene.TilesX, GatherScene.TilesY, 1])
+        .proposals.add(trial.results[4].toSlice())
+    }
+}
+
+// The two diagnostics of the probes: what the distances tell, then the same against rays.
+#test
+{
+    for hasTop in [false, true]
+    {
+        let device = TracedTrial.open(hasTop)
+        defer CpuDevice.close(device)
+        let inputs = GatherInputs.create(device, .None)
+        for checked in 2_u32 to 3
+        {
+            var trial: StageTrial
+            inputs.addTo(ref trial)
+            trial.addImage(ScreenScene.Width, ScreenScene.Height, .Rgba16Float)
+            var push = inputs.push(0, 0)
+            push.params.z = checked
+            trial.run!{Shading.GatherPush}(ScreenSpaceLighting.gatherShaders(true, false, hasTop), push, func(push: *Shading.GatherPush, tables: [..] const u32)
+            {
+                let view = push.params.z
+                GatherInputs.fill(push, tables)
+                push.params = [push.params.z, push.history.y, view, 0]
+            }, [ScreenScene.Width / 8, ScreenScene.Height / 8, 1])
+
+            var seen, hidden: u32
+            for texel in Swag.makeSlice(cast([*] const Shading.F32x4, trial.results[4].toSlice().buffer), ScreenScene.Width * ScreenScene.Height)
+            {
+                seen   += texel.z > 0.5 ? 1 : 0
+                hidden += texel.x > 0.1 ? 1 : 0
+            }
+
+            Swag.require(seen > 200 and hidden > 100, Format.toString("view %: % and %", checked, seen, hidden))
+        }
+    }
+}

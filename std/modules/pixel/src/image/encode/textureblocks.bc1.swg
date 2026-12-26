@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: opaque BC1 block compression.
 
 #global namespace TextureBlocks
@@ -72,7 +74,7 @@ private func fitBc1(colors: [..] const Vector3, low, high: Vector3)->Bc1Fit
 
 // Seeds two RGB565 endpoints with a farthest pair, then refits them to the selected palette
 // indices by least squares. The block always decodes with opaque alpha.
-func encodeBc1Block!{MEASURE: bool}(pixels: [16] u32, target: [*] u8, error: *Bc1Error, width, height: u64)
+func encodeBc1Block!{MEASURE: bool}(pixels: [16] u32, target: [..] u8, error: *Bc1Error, width, height: u64)
 {
     // Equal RGB endpoints always select index zero. Alpha is ignored for opaque BC1.
     var differences = 0_u32
@@ -90,10 +92,10 @@ func encodeBc1Block!{MEASURE: bool}(pixels: [16] u32, target: [*] u8, error: *Bc
             target[byte + 2] = target[byte]
         }
 
-        Memory.set(target + 4, 0, 4)
+        Slice.clear(target[4 until 8])
         #static if MEASURE
         {
-            let delta   = bc1Rgb(pixels[0]) - bc1Rgb(colorPalette(target, false)[0])
+            let delta   = bc1Rgb(pixels[0]) - bc1Rgb(colorPalette(target.buffer, false)[0])
             let maximum = Math.max(Math.abs(delta.x), Math.max(Math.abs(delta.y), Math.abs(delta.z)))
             error.maxChannelError = Math.max(error.maxChannelError, cast(u8, maximum))
             error.squaredError    += cast(u64, delta.lengthSquared()) * width * height
@@ -162,7 +164,7 @@ func encodeBc1Block!{MEASURE: bool}(pixels: [16] u32, target: [*] u8, error: *Bc
 
     #static if MEASURE
     {
-        measureBc1Block(pixels.buffer, target, best.indices, error, width, height)
+        measureBc1Block(pixels.buffer, target.buffer, best.indices, error, width, height)
     }
 }
 

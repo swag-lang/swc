@@ -136,7 +136,7 @@ struct VolumetricFogSettings
 {
     public
     {
-        enabled:       bool               // Whether the renderer integrates the medium; a frame pays for it only where a medium exists: a `density` above zero, or a fog volume in the world.
+        enabled:       bool               // Enables integration when the view has height fog, local fog or volumetric particles.
         density:       f32                // Extinction per world unit at `baseHeight`; zero leaves the medium to the world's fog volumes.
         baseHeight:    f32                // World-space height where the density is `density`.
         heightFalloff: f32     = 0.08     // Density decay above `baseHeight`; zero keeps it uniform.
@@ -153,6 +153,9 @@ struct VolumetricFogSettings
         wind:          Vector3 = {0.6, 0, 0.3}     // World units per second the noise drifts by.
         localLights:   u32     = 8        // Most point, spot and area lights each cell scatters, up to 32; zero for none.
         localShadows:  bool    = true     // Whether local lights read their shadow views in the medium.
+        particleLimit: u32     = 16       // Most visible volumetric particles per view, from 0 to 16.
+        particleSelfShadows: bool = true  // Attenuates the dominant direct light through visible particle media.
+        particleDepthSamples: u32 = 1      // Stable samples through the depth of an occupied cell, one or two.
     }
 }
 
@@ -179,22 +182,22 @@ struct AutoExposure
 {
     public
     {
-        enabled:         bool            // Whether the frame's exposure is metered instead of `RenderSettings.exposure`.
-        minEv100:        f32 = -4        // Darkest exposure value: scenes darker than it render darker.
-        maxEv100:        f32 = 16        // Brightest exposure value: scenes brighter than it render brighter.
-        compensation:    f32             // Stops added to the metered exposure; positive brightens.
-        localStrength:   f32 = 0.125     // Share of the local/global exposure difference applied before tone mapping, from 0 (off) to 1 (full).
-        lowPercentile:   f32 = 0.1       // Share of the darkest pixels left out of the average.
-        highPercentile:  f32 = 0.9       // Share of pixels, from the darkest, beyond which the brightest are left out.
-        saturation:      f32 = 1         // Linear color saturation before tone mapping. Zero gives gray.
-        colorGain:       Vector3 = {1, 1, 1} // Linear RGB gains after metering and before tone mapping.
-        colorPower:      Vector3 = {1, 1, 1} // Positive RGB exponents applied before the gains.
-        shadowPower:     Vector3 = {1, 1, 1} // RGB exponents at black, blended into the main correction.
-        shadowGain:      Vector3 = {1, 1, 1} // RGB gains of the shadow correction.
-        localContrast:   Vector3             // Local shadow, highlight and detail contrast about exposed middle gray. Zero uses localStrength.
-        shadowRange:     f32                 // Upper luminance of the shadow correction. Zero disables it.
-        filmCurve:       Vector3             // Optional log film slope, toe and shoulder for the neutral mapper. Zero keeps its standard curve.
-        adaptationSpeed: f32 = 2         // Rate at which the exposure follows a change, per second; zero adapts at once.
+        enabled:         bool                    // Whether the frame's exposure is metered instead of `RenderSettings.exposure`.
+        minEv100:        f32     = -4            // Darkest exposure value: scenes darker than it render darker.
+        maxEv100:        f32     = 16            // Brightest exposure value: scenes brighter than it render brighter.
+        compensation:    f32                     // Stops added to the metered exposure; positive brightens.
+        localStrength:   f32     = 0.125         // Share of the local/global exposure difference applied before tone mapping, from 0 (off) to 1 (full).
+        lowPercentile:   f32     = 0.1           // Share of the darkest pixels left out of the average.
+        highPercentile:  f32     = 0.9           // Share of pixels, from the darkest, beyond which the brightest are left out.
+        saturation:      f32     = 1             // Linear color saturation before tone mapping. Zero gives gray.
+        colorGain:       Vector3 = {1, 1, 1}     // Linear RGB gains after metering and before tone mapping.
+        colorPower:      Vector3 = {1, 1, 1}     // Positive RGB exponents applied before the gains.
+        shadowPower:     Vector3 = {1, 1, 1}     // RGB exponents at black, blended into the main correction.
+        shadowGain:      Vector3 = {1, 1, 1}     // RGB gains of the shadow correction.
+        localContrast:   Vector3                 // Local shadow, highlight and detail contrast about exposed middle gray. Zero uses localStrength.
+        shadowRange:     f32                     // Upper luminance of the shadow correction. Zero disables it.
+        filmCurve:       Vector3                 // Optional log film slope, toe and shoulder for the neutral mapper. Zero keeps its standard curve.
+        adaptationSpeed: f32     = 2             // Rate at which the exposure follows a change, per second; zero adapts at once.
     }
 }
 
@@ -349,6 +352,7 @@ struct RenderSettings
         motionBlur:   MotionBlurSettings       // Optional shutter blur of camera and surface motion.
         vignetteStops: f32                      // Optical falloff at the sensor corners in stops, from 0 to 4. Zero disables it.
         chromaticAberration: f32                // Red and blue displacement from green at each corner, in output pixels from 0 to 8. Zero disables it.
+        filmGrain:    f32                       // Strength of the animated monochrome grain on the tone-mapped scene, from 0 to 1. Zero disables it.
         #[Gui.Properties.Category("Environment")]
         background:           BackgroundMode = .Color     // What shows where no surface is drawn.
         environmentIntensity: f32 = 1     // Scale of the environment's radiance, linear.

@@ -410,6 +410,17 @@ impl MemoryChecker
             discard flow.indexed.add(.graph.find(.regionOf[value]))
         }
 
+        // So are the ones where an element has a constant place after the first one.
+        for ref inst in code.code where (inst.op == .Load or inst.op == .Store) and .isAddress(inst.a)
+        {
+            let region = .graph.find(.regionOf[inst.a])
+            let first  = .shiftAt(inst.a, inst.imm)
+            if first != .foldedAt(region, first, 1)
+            {
+                discard flow.indexed.add(region)
+            }
+        }
+
         .findCases()
         .keepNewObjects()
         flow.isOuter.clear()
@@ -440,10 +451,7 @@ impl MemoryChecker
     }
 
     // Returns whether a region is one place only, so that writing it replaces what was there.
-    private mtd isAlone(region: u32)->bool
-    {
-        return .graph.isOne(region)
-    }
+    private mtd isAlone(region: u32)->bool => .graph.isOne(region) and not .flow.indexed.contains(region)
 
     private mtd applyEvents(at: u32, isEntry: bool)
     {
@@ -633,7 +641,7 @@ impl MemoryChecker
         }
 
         let region = .graph.find(.regionOf[address])
-        let first  = .placeAt(address, offset, size).first
+        let first  = .elementAt(address, offset, size).first
         if .isShared(region, first, size)
         {
             return
@@ -772,7 +780,7 @@ impl MemoryChecker
         }
 
         let region = .graph.find(.regionOf[address])
-        let place  = .placeAt(address, offset, size)
+        let place  = .elementAt(address, offset, size)
         .readRegion(at, region, place.first, place.size, .nameOf[address], position, hasAddress)
     }
 
@@ -792,12 +800,13 @@ impl MemoryChecker
         }
 
         let isOutlined = .graph.regions[region].outline != NoValue
+        let start      = .foldedAt(region, first, size)
         var word       = .graph.regions[region].firstWord
         while word != NoValue and hasAddress
         {
             let item = ref .graph.words[word]
             if .flow.isSet(.flow.firstWord + word) and
-               meets(item.offset, item.size, first, size) and
+               meets(item.offset, item.size, start, size) and
                item.use != .Owned and
                item.use != .None
             {
@@ -828,12 +837,13 @@ impl MemoryChecker
     // Adds the bits of a place to the state of the argument that leads there.
     private mtd gather(region: u32, first, size: u64)
     {
-        let start = .flow.gathered * .flow.width
-        var word  = .graph.regions[region].firstWord
+        let start  = .flow.gathered * .flow.width
+        let folded = .foldedAt(region, first, size)
+        var word   = .graph.regions[region].firstWord
         while word != NoValue
         {
             let item = ref .graph.words[word]
-            if item.use != .Owned and item.use != .None and meets(item.offset, item.size, first, size)
+            if item.use != .Owned and item.use != .None and meets(item.offset, item.size, folded, size)
             {
                 let bit = .flow.firstWord + word
                 .flow.reached[start + bit / 64] |= 1_u64 << (bit % 64)

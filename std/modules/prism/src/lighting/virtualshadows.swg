@@ -263,9 +263,9 @@ enum VirtualCounter: u32
 // windows, a light dropped, turned or whose depth range changed, and the pages the instances
 // changed since the frame before touch, those of the instances whose streamed levels of detail or
 // clusters came or left. The GPU does the rest in the same frame, in the state it keeps across
-// frames (shaders/virtualpages.comp): it frees the pages out of their window and makes the
+// frames (shaders/virtualpages.swg): it frees the pages out of their window and makes the
 // invalidated ones stale, the depth of the frame marks the pages it samples
-// (shaders/virtualmark.comp), each marked page is cached when drawn and valid, any other one takes
+// (shaders/virtualmark.swg), each marked page is cached when drawn and valid, any other one takes
 // a physical page, a free one or the one asked for the longest ago, the coarsest level first, so
 // that a full pool never evicts a page the frame samples, and the page tables of the light data
 // follow.
@@ -353,7 +353,7 @@ struct VirtualShadowMaps
     stagingRows:   u32
     frames:        Array!{VirtualFrameSlot}
     markPipeline:  PipelineHandle
-    pagePipelines: [7] PipelineHandle     // Per mode of shaders/virtualpages.comp.
+    pagePipelines: [7] PipelineHandle     // Per mode of shaders/virtualpages.swg.
     copyPipeline:  PipelineHandle
     filterCopy:    PipelineHandle     // The copy of the tiles of the filter pools.
     marking:       bool     // Whether the current frame marks the pages it samples.
@@ -395,8 +395,6 @@ impl VirtualShadowMaps
     const NoSlot       = Swag.U32.Max
     const NoGroup      = Swag.U32.Max
     const Drawn        = Shading.PageDrawn
-    const Static       = Shading.PageStatic
-    const Redraw       = Shading.PageRedraw
     const MovingSlot   = Shading.MovingSlot
     const RedrawnSlot  = Shading.RedrawnSlot
     const RecordTexels = Shading.VirtualRecordTexels
@@ -416,18 +414,14 @@ impl VirtualShadowMaps
     const StagingColumns = 16_u32
     const RecordWords    = cast(u32, GraphRecords.RecordBytes / 4)
 
-    // The state of the GPU, in words (shaders/virtualpages.comp).
+    // The state of the GPU, in words (shaders/virtualpages.swg).
     const PoolCapacity  = Shading.VirtualPool
-    const ListCapacity  = PoolCapacity
     const Groups        = Shading.VirtualGroups
     const GroupCounters = cast(u32, #offsetof(Shading.VirtualCounters.groups) / 4)
     const CounterWords  = cast(u32, #sizeof(Shading.VirtualCounters) / 4)
-    const Entries       = cast(u32, #offsetof(Shading.VirtualState.entries) / 4)
     const Pages         = cast(u32, #offsetof(Shading.VirtualState.pages) / 4)
     const Counters      = cast(u32, #offsetof(Shading.VirtualState.counters) / 4)
-    const Misses        = cast(u32, #offsetof(Shading.VirtualState.misses) / 4)
     const Requests      = cast(u32, #offsetof(Shading.VirtualState.requests) / 4)
-    const Victims       = cast(u32, #offsetof(Shading.VirtualState.victims) / 4)
     const Slots         = cast(u32, #offsetof(Shading.VirtualState.slots) / 4)
     const StateWords    = cast(u32, #sizeof(Shading.VirtualState) / 4)
 
@@ -446,16 +440,13 @@ impl VirtualShadowMaps
     const MaxPieces        = 8_u32      // Pieces a moving instance's box is cut in at most to invalidate the pages along it.
     const MaxDeferred      = 64_u64     // Rectangles a level keeps waiting for its turn before they merge.
 
-    const MarkSource = #run shaderText(#include("shaders/virtualmark.comp"))
-    const PageSource = #run shaderText(#include("shaders/virtualpages.comp"))
-    const CopySource = #run shaderText(#include("shaders/virtualcopy.glsl"))
-    const PageModes: [7] string = ["VIRTUAL_CLEAR", "VIRTUAL_UPDATE", "VIRTUAL_REQUEST", "VIRTUAL_ALLOCATE", "VIRTUAL_SLOTS", "VIRTUAL_TABLES", "VIRTUAL_CULL"]
-
-    // The same stages in Swag.
     private const SwagState = #run swagFile("virtualstate.swg", #include("shaders/virtualstate.swg"))
     private const SwagMark  = #run swagMark()
-    private const SwagModes: [7] string = #run [swagMode("clearPages"), swagMode("updatePages"), swagMode("requestPages"), swagMode("allocatePages"),
-                                                swagMode("fillSlots"), swagMode("writePageTables"), swagMode("cullSlots")]
+
+    // The passes over the pages, in the order they run.
+    const PageModeCount = 7
+    private const SwagModes: [PageModeCount] string = #run [swagMode("clearPages"), swagMode("updatePages"), swagMode("requestPages"), swagMode("allocatePages"),
+                                                            swagMode("fillSlots"), swagMode("writePageTables"), swagMode("cullSlots")]
     private const SwagPlaces: [2] string = #run [swagCopy("placeCopy", [PageTexels]), swagCopy("placeCopy", [FilterTexels])]
     private const SwagCopies: [2] string = #run [swagCopy("copyPageDepth"), swagCopy("copyPageTint")]
 
@@ -486,86 +477,6 @@ impl VirtualShadowMaps
 
     // Returns the most page slots a frame of `settings` records.
     func slotLimit(settings: VirtualShadowSettings)->u32 => Math.min(settings.pagesPerFrame, MaxSlots)
-
-    // Returns the source of the pipeline of mode `mode` of shaders/virtualpages.comp, or of a stage
-    // of the copy, `VIRTUAL_COPY_VERTEX` or `VIRTUAL_COPY_FRAGMENT`, with the layout constants; the
-    // copy of the filter pools when `filters`.
-    func pageSource(mode: string, copy = false, filters = false)->String
-    {
-        var result = String.from("#version 450\n#define ")
-        result += mode
-        result += "\n"
-        if filters
-        {
-            result += "#define VIRTUAL_COPY_FILTERS\n"
-        }
-
-        result += Format.toString("#define VSM_MAX_LIGHTS %u\n#define VSM_MAX_LEVELS %u\n#define VSM_LEVEL_PAGES %u\n#define VSM_PAGES_ACROSS %\n",
-                                  MaxLights,
-                                  MaxLevels,
-                                  LevelPages,
-                                  PagesAcross)
-        result += Format.toString("#define VSM_PAGE_TEXELS %\n#define VSM_PAGE_INTERIOR %\n#define VSM_MARK_BITS %u\n#define VSM_TABLE_TEXELS %u\n#define VSM_RECORD_TEXELS %u\n#define VSM_FILTER_TEXELS %\n",
-                                  PageTexels,
-                                  PageInterior,
-                                  MarkBits,
-                                  TableTexels,
-                                  RecordTexels,
-                                  FilterTexels)
-        result += Format.toString("#define VSM_ENTRIES %u\n#define VSM_PAGES %u\n#define VSM_COUNTERS %u\n#define VSM_GROUP_COUNTERS %u\n#define VSM_MISSES %u\n",
-                                  Entries,
-                                  Pages,
-                                  Counters,
-                                  GroupCounters,
-                                  Misses)
-        result += Format.toString("#define VSM_REQUESTS %u\n#define VSM_VICTIMS %u\n#define VSM_SLOTS %u\n#define VSM_LIST_CAPACITY %u\n#define VSM_MAX_SLOTS %u\n",
-                                  Requests,
-                                  Victims,
-                                  Slots,
-                                  ListCapacity,
-                                  MaxSlots)
-        result += Format.toString("#define VSM_RECORD_WORDS %u\n#define VSM_DRAWN %u\n#define VSM_STATIC %u\n#define VSM_REDRAW %u\n#define VSM_MOVING_SLOT %u\n#define VSM_HEADER_WORDS %u\n#define VSM_LIGHT_WORDS %u\n#define VSM_RESET %u\n#define VSM_STALE %u\n#define VSM_REDRAW_LIGHT %u\n",
-                                  RecordWords,
-                                  Drawn,
-                                  Static,
-                                  Redraw,
-                                  MovingSlot,
-                                  HeaderWords,
-                                  LightWords,
-                                  ResetLight,
-                                  StaleLight,
-                                  RedrawLight)
-        result += Format.toString("#define VSM_GROUP_WORD %u\n#define VSM_MATRIX_WORD %u\n#define VSM_EARLIER_WORD %u\n#define VSM_INVERSE_WORD %u\n", GroupWord, MatrixWord, EarlierWord, InverseWord)
-        result += Format.toString("#define VSM_COUNT_STALE %u\n#define VSM_COUNT_REDRAWN %u\n#define VSM_REDRAWN_SLOT %u\n",
-                                  cast(u32, VirtualCounter.Stale),
-                                  cast(u32, VirtualCounter.Redrawn),
-                                  RedrawnSlot)
-        result += Format.toString("#define VSM_COUNT_REQUESTED %u\n#define VSM_COUNT_CACHED %u\n#define VSM_COUNT_DRAWN %u\n#define VSM_COUNT_INVALIDATED %u\n#define VSM_COUNT_EVICTED %u\n",
-                                  cast(u32, VirtualCounter.Requested),
-                                  cast(u32, VirtualCounter.Cached),
-                                  cast(u32, VirtualCounter.Drawn),
-                                  cast(u32, VirtualCounter.Invalidated),
-                                  cast(u32, VirtualCounter.Evicted))
-        result += Format.toString("#define VSM_COUNT_RESIDENT %u\n#define VSM_COUNT_AVAILABLE %u\n#define VSM_COUNT_UNPLACED %u\n#define VSM_COUNT_OUTSIDE %u\n",
-                                  cast(u32, VirtualCounter.Resident),
-                                  cast(u32, VirtualCounter.Available),
-                                  cast(u32, VirtualCounter.Unplaced),
-                                  cast(u32, VirtualCounter.Outside))
-        result += Format.toString("#define VSM_COUNT_VIEW_DRAWS %u\n#define VSM_COUNT_CASTER_DRAWS %u\n#define VSM_COUNT_DRAWING_SLOTS %u\n#define VSM_COUNT_POOL_USED %u\n#define VSM_COUNT_SHORT %u\n",
-                                  cast(u32, VirtualCounter.ViewDraws),
-                                  cast(u32, VirtualCounter.CasterDraws),
-                                  cast(u32, VirtualCounter.DrawingSlots),
-                                  cast(u32, VirtualCounter.PoolUsed),
-                                  cast(u32, VirtualCounter.Short))
-        result += Format.toString("#define VSM_CULL_HEADER %u\n#define VSM_CULL_SLOT_WORDS %u\n#define VSM_TEMPLATE_WORDS %u\n#define VSM_NO_VIEW %u\n", CullHeader, CullSlotWords, TemplateWords, NoView)
-        if mode == "VIRTUAL_CULL"
-        {
-            result += ClusterPagePool.Source
-        }
-
-        result += copy ? CopySource : PageSource
-        return result
-    }
 
     // Creates the pool of `settings` on `device`, again when its size changed, which drops every page.
     mtd prepare(device: IDevice, settings: VirtualShadowSettings) fail
@@ -610,56 +521,28 @@ impl VirtualShadowMaps
             return
         }
 
-        let mark = markSource()
-        device.prepareComputePipeline(markDesc(cast(string, mark)))
-        for mode, index in PageModes
+        device.prepareComputePipeline(markDesc())
+        for mode in PageModeCount
         {
-            let source = pageSource(mode)
-            device.prepareComputePipeline(pageDesc(cast(string, source), index))
+            device.prepareComputePipeline(pageDesc(mode))
         }
 
-        for filters in 2
+        for filters in [false, true]
         {
-            let vertex   = pageSource("VIRTUAL_COPY_VERTEX", true, filters == 1)
-            let fragment = pageSource("VIRTUAL_COPY_FRAGMENT", true, filters == 1)
-            device.preparePipeline(copyDesc(cast(string, vertex), cast(string, fragment), filters == 1))
+            device.preparePipeline(copyDesc(filters))
         }
     }
 
-    // Returns the source of the pass that marks the pages the depth of a frame asks for.
-    func markSource()->String
+    // Returns the pipeline of the marks.
+    func markDesc()->ComputePipelineDesc
     {
-        var result = String.from("#version 450\n#define PRISM_LIGHTS\n#define PRISM_VIRTUAL_MARKS\n")
-        result += """
-
-            PRISM_PUSH_CONSTANTS
-            {
-             uint lightDataIndex;
-             uint depthIndex;
-             uint samplerIndex;
-             uint marksIndex;
-             uvec4 size;
-             mat4 inverseViewProjection;
-            } prismPush;
-            #define PRISM_PUSH_DECLARED 1
-
-
-            """
-        result += LightGrid.glslSource()
-        result += MarkSource
-        return result
+        return {shaders: markShaders(), pushConstantBytes: cast(u32, #sizeof(Shading.VirtualMarkPush))}
     }
 
-    // Returns the pipeline of the marks from their `source`.
-    func markDesc(source: string)->ComputePipelineDesc
+    // Returns the stage of the marks.
+    func markShaders()->ShaderSources
     {
-        return {shaders: markShaders(source), pushConstantBytes: cast(u32, #sizeof(Shading.VirtualMarkPush))}
-    }
-
-    // Returns the two texts of the marks, whose GLSL is `source`.
-    func markShaders(source: string)->ShaderSources
-    {
-        return {glslCompute: source, swagCompute: SwagMark, name: "virtualshadows.mark"}
+        return {compute: SwagMark, name: "virtualshadows.mark"}
     }
 
     private func swagMark()->string
@@ -668,10 +551,10 @@ impl VirtualShadowMaps
         return kept(swagStage("markVisiblePages", files))
     }
 
-    // Returns the pipeline of a mode of the pages, by its place in [[PageModes]], from its GLSL `source`.
-    func pageDesc(source: string, mode: u64)->ComputePipelineDesc
+    // Returns the pipeline of a mode of the pages, by its place in `SwagModes`.
+    func pageDesc(mode: u64)->ComputePipelineDesc
     {
-        return {shaders: {glslCompute: source, swagCompute: SwagModes[mode], name: "virtualshadows.page"}, pushConstantBytes: cast(u32, #sizeof(Shading.VirtualPagesPush))}
+        return {shaders: {compute: SwagModes[mode], name: "virtualshadows.page"}, pushConstantBytes: cast(u32, #sizeof(Shading.VirtualPagesPush))}
     }
 
     private func swagMode(entry: string)->string
@@ -686,12 +569,11 @@ impl VirtualShadowMaps
 
     // Returns the pipeline that copies the staging tiles into the depth pool, or into the filter
     // pools when `filters`.
-    func copyDesc(vertex, fragment: string, filters: bool)->PipelineDesc
-        where result from vertex or fragment
+    func copyDesc(filters: bool)->PipelineDesc
     {
         if filters
         {
-            return {shaders: {vertex, fragment, swagVertex: SwagPlaces[1], swagFragment: SwagCopies[1], name: "virtualshadows.copy"},
+            return {shaders: {vertex: SwagPlaces[1], fragment: SwagCopies[1], name: "virtualshadows.copy"},
                     cullMode: .None,
                     depthCompare: .Always,
                     depthWrite: false,
@@ -699,7 +581,7 @@ impl VirtualShadowMaps
                     pushConstantBytes: 32}
         }
 
-        return {shaders: {vertex, fragment, swagVertex: SwagPlaces[0], swagFragment: SwagCopies[0], name: "virtualshadows.copy"},
+        return {shaders: {vertex: SwagPlaces[0], fragment: SwagCopies[0], name: "virtualshadows.copy"},
                 cullMode: .None,
                 depthCompare: .Always,
                 colorWrite: false,
@@ -714,28 +596,22 @@ impl VirtualShadowMaps
     {
         if not .markPipeline.isValid()
         {
-            let source = markSource()
-            .markPipeline = try device.createComputePipeline(markDesc(cast(string, source)))
+            .markPipeline = try device.createComputePipeline(markDesc())
         }
 
-        for mode, index in PageModes where not .pagePipelines[index].isValid()
+        for mode in PageModeCount where not .pagePipelines[mode].isValid()
         {
-            let source = pageSource(mode)
-            .pagePipelines[index] = try device.createComputePipeline(pageDesc(cast(string, source), index))
+            .pagePipelines[mode] = try device.createComputePipeline(pageDesc(mode))
         }
 
         if not .copyPipeline.isValid()
         {
-            let vertex   = pageSource("VIRTUAL_COPY_VERTEX", true)
-            let fragment = pageSource("VIRTUAL_COPY_FRAGMENT", true)
-            .copyPipeline = try device.createPipeline(copyDesc(cast(string, vertex), cast(string, fragment), false))
+            .copyPipeline = try device.createPipeline(copyDesc(false))
         }
 
         if not .filterCopy.isValid()
         {
-            let vertex   = pageSource("VIRTUAL_COPY_VERTEX", true, true)
-            let fragment = pageSource("VIRTUAL_COPY_FRAGMENT", true, true)
-            .filterCopy = try device.createPipeline(copyDesc(cast(string, vertex), cast(string, fragment), true))
+            .filterCopy = try device.createPipeline(copyDesc(true))
         }
 
         if not .state.isValid()
@@ -1311,9 +1187,9 @@ impl VirtualShadowMaps
     // Returns the tile of the staging texture page slot `slot` draws into.
     func stagingTile(slot: u32)->AtlasTile => {(slot % StagingColumns) * PageTexels, (slot / StagingColumns) * PageTexels, PageTexels}
 
-    // Appends to `words` the record of the light of slot `slot`, as shaders/lights.glsl reads it,
+    // Appends to `words` the record of the light of slot `slot`, as shaders/lights.swg reads it,
     // and returns its first texel in `words`. The page tables of its levels, which the GPU writes
-    // each frame (shaders/virtualpages.comp), follow one another from texel `tables` of `words`.
+    // each frame (shaders/virtualpages.swg), follow one another from texel `tables` of `words`.
     mtd const writeRecord(slot: u32, words: *Array!{u32}, settings: ShadowSettings, tables: u32)->u32
         where ends words
     {
@@ -1413,7 +1289,7 @@ internal impl VirtualShadowMaps
     }
 
     // Returns the pages of level `level` of `light` the depth of a frame seen by `camera` may ask
-    // for, as shaders/virtualmark.comp marks them: a pixel marks the level of its footprint, the
+    // for, as shaders/virtualmark.swg marks them: a pixel marks the level of its footprint, the
     // levels up to `reach` coarser, all within two texels. Its pixels lie between the distances
     // whose footprints are of that level and of `reach` levels finer, nearer still for the finest
     // levels, which the pixels nearer than the finest level's footprint mark too. The `lateReach`
@@ -2040,7 +1916,7 @@ private impl VirtualShadowMaps
         }
     }
 
-    // Writes the input of the frame (shaders/virtualpages.comp) into `input`, but the templates of
+    // Writes the input of the frame (shaders/virtualpages.swg) into `input`, but the templates of
     // the frame records, which follow it, and what [[VirtualShadowMaps.capture]] knows: the
     // templates the slots take and whether the late marks are valid.
     mtd writeInput()
@@ -2411,7 +2287,7 @@ impl VirtualPagePass
         commands.draw(.slots * 6)
     }
 
-    // Records a dispatch of `groups` workgroups of mode `mode` of shaders/virtualpages.comp.
+    // Records a dispatch of `groups` workgroups of mode `mode` of shaders/virtualpages.swg.
     mtd const dispatchPages!{T}(commands: *CommandList, mode: u32, groups: u32, push: T)
         where ends commands.commands
     {

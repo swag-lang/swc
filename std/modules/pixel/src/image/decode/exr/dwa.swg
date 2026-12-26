@@ -609,8 +609,7 @@ func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const Chunk
     try inflateDwa(ref scratch.zlib, averageGroup, header.dcCount * 2, ref scratch.unpacked)
     undoZipPredictor(scratch.unpacked.toSlice(), ref work.averages)
 
-    scratch.reordered.grow(expected)
-    scratch.reordered.count = expected
+    scratch.reordered.resizeUninitialized(expected)
     let output = scratch.reordered.storage()
     var stream: DwaDctStream = {coefficients: work.coefficients.toSlice(), averages: work.averages.toSlice()}
 

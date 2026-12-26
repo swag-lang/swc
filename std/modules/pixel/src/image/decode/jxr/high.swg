@@ -1,4 +1,5 @@
 //! Highpass block patterns, entropy coding, and prediction. ITU-T T.832 §§8.7.17–19 and 9.6.3.
+#global #[Swag.StrictSafety]
 #global namespace Jxr
 
 using Swag, Core, Core.Errors
@@ -127,19 +128,19 @@ internal enum HighPrediction
 // Select the scan with predicted quantized LP coefficients, as used by JPEG XR writers.
 internal func highPredictor(low: *const ([4][16]s64), plane: *const PlaneHeader)->HighPrediction
 {
-    let luma        = ref (deref low)[0]
-    var horizontal  = (Math.abs((deref luma)[1]) + Math.abs((deref luma)[2]) + Math.abs((deref luma)[3]))
-    var vertical    = (Math.abs((deref luma)[4]) + Math.abs((deref luma)[8]) + Math.abs((deref luma)[12]))
+    let luma        = (deref low)[0][0 to]
+    var horizontal  = (Math.abs(luma[1]) + Math.abs(luma[2]) + Math.abs(luma[3]))
+    var vertical    = (Math.abs(luma[4]) + Math.abs(luma[8]) + Math.abs(luma[12]))
     let chromaCount = plane.model == .Channels ? 1_u8 : Math.min(plane.channels, 3_u8)
     for component in 1 until chromaCount
     {
-        let chroma = ref (deref low)[component]
-        horizontal += Math.abs((deref chroma)[1])
-        vertical   += Math.abs((deref chroma)[subsampled(plane.model) ? 2 : 4])
+        let chroma = (deref low)[component][0 to]
+        horizontal += Math.abs(chroma[1])
+        vertical   += Math.abs(chroma[subsampled(plane.model) ? 2 : 4])
         if plane.model == .Yuv422
         {
-            horizontal += Math.abs((deref chroma)[5])
-            vertical   += Math.abs((deref chroma)[6])
+            horizontal += Math.abs(chroma[5])
+            vertical   += Math.abs(chroma[6])
         }
     }
 
@@ -283,7 +284,7 @@ internal impl HighContext
             let direct        = keep and bits <= effectiveTrim
             let quantizer     = direct ? step << bits : step
             let bound         = 0x7FFFFFFF_s64 / quantizer
-            let blocks        = ref block.coefficients[keep ? component : 0]
+            let blocks        = block.coefficients[keep ? component : 0][0 to]
             let pattern       = block.pattern[component]
             let width         = blockColumns(plane.model, component)
             let blockCount    = width * blockRows(plane.model, component)
@@ -298,7 +299,7 @@ internal impl HighContext
                 let index = width == 4 ? BlockOrder[encodedIndex] : encodedIndex
                 if direct
                 {
-                    count[group] += try .levels.decode!{true, s32}(input, group, 1, scan, ref (deref blocks)[index], quantizer, bound)
+                    count[group] += try .levels.decode!{true, s32}(input, group, 1, scan, ref blocks[index], quantizer, bound)
                     block.active[component] |= 1_u32 << index
                     continue
                 }
@@ -329,7 +330,7 @@ internal impl HighContext
                         fail InvalidFormatError{"JPEG XR highpass coefficient exceeds the supported range"}
                     }
 
-                    (deref blocks)[index][coefficient] = cast(s32, value * step)
+                    blocks[index][coefficient] = cast(s32, value * step)
                 }
             }
 
@@ -348,13 +349,13 @@ internal impl HighContext
                     for axis in 1 until 4
                     {
                         let offset    = axis * (horizontal ? 4 : 1)
-                        let predicted = cast(s64, (deref blocks)[index][offset]) + (deref blocks)[index - stride][offset]
+                        let predicted = cast(s64, blocks[index][offset]) + blocks[index - stride][offset]
                         if predicted < -0x7FFFFFFF_s64 or predicted > 0x7FFFFFFF_s64
                         {
                             fail InvalidFormatError{"JPEG XR predicted highpass coefficient exceeds the supported range"}
                         }
 
-                        (deref blocks)[index][offset] = cast(s32, predicted)
+                        blocks[index][offset] = cast(s32, predicted)
                         if predicted
                         {
                             block.active[component] |= 1_u32 << index

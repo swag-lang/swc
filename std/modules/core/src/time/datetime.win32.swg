@@ -1,5 +1,6 @@
 #global if WINDOWS
 #global namespace Time
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Win32
 
@@ -17,10 +18,13 @@ internal func dateTimeFromSystem(systemTime: SYSTEMTIME)->DateTime
 internal func readWallClock(kind: WallClockKind)->DateTime
 {
     var systemTime: SYSTEMTIME
-    switch kind
+    #[Swag.Trusted("The system writes one time")]
     {
-    case .Utc:   GetSystemTime(ref systemTime)
-    case .Local: GetLocalTime(ref systemTime)
+        switch kind
+        {
+        case .Utc:   GetSystemTime(ref systemTime)
+        case .Local: GetLocalTime(ref systemTime)
+        }
     }
 
     return dateTimeFromSystem(systemTime)
@@ -38,9 +42,12 @@ internal func localWallClock(utc: DateTime)->DateTime
     universal.wMilliseconds = utc.millisecond
 
     var local: SYSTEMTIME
-    if not SystemTimeToTzSpecificLocalTime(null, ref universal, ref local)
+    #[Swag.Trusted("The system reads one time and writes another one")]
     {
-        return utc
+        if not SystemTimeToTzSpecificLocalTime(null, ref universal, ref local)
+        {
+            return utc
+        }
     }
 
     return dateTimeFromSystem(local)

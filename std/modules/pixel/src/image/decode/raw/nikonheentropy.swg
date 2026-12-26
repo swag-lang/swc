@@ -372,7 +372,7 @@ internal func unpackNikonHeSlice(bytes: [..] const u8, layout: *const NikonHeLay
 {
     var storage: Array!{u8}
     storage.reserve(layout.groups)
-    storage.count = layout.groups
+    storage.resizeUninitialized(layout.groups)
     var state = NikonHePrecinct{groups: storage.storage()}
     let count = Math.min(layout.sliceRows, layout.height / 2 - firstRow)
     var offset: u64

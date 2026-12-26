@@ -252,7 +252,7 @@ private func encodeWindows1252(source: [..] const u8)->Array!{u8} fail
         left   -= eat
     }
 
-    result.count = cast(u64, target - start)
+    result.resizeUninitialized(cast(u64, target - start))
     return result
 }
 
@@ -428,7 +428,7 @@ private func appendWideUtf8!{Unit, Swapped: bool}(output: *Array!{u8}, source: [
         left         -= decoded.eat
     }
 
-    output.count += #sizeof(Unit) * cast(u64, target - start)
+    output.resizeUninitialized(output.count + #sizeof(Unit) * cast(u64, target - start))
 }
 
 #[Swag.Inline]
@@ -583,8 +583,7 @@ private func appendWindows1252(result: *String, bytes: [..] const u8)
         offset += length
     }
 
-    destination[written] = 0
-    result.length        += written
+    result.resizeUninitialized(result.length + written)
 }
 
 // Stops at a byte that could begin a valid UTF-8 scalar.
@@ -689,8 +688,7 @@ internal func repairUtf8(bytes: [..] const u8, firstInvalid: u64)->String
             }
 
             Memory.copy(output, ref Replacements[0], (count % ReplacementCount) * 3)
-            result.length     = newLength
-            target[newLength] = 0
+            result.resizeUninitialized(newLength)
         }
 
         valid = Utf8.validPrefixLength(Swag.makeSlice(cursor, cast(u64, end - cursor)))

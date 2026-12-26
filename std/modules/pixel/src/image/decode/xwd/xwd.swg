@@ -3,6 +3,7 @@
 //! Not supported: XY pixmaps, nonzero scanline offsets, and DirectColor lookup ramps.
 //! Role: Validates the big-endian header and converts padded rows to packed pixels.
 //
+#global #[Swag.StrictSafety]
 #global namespace Xwd
 
 using Core, Core.Errors
@@ -174,7 +175,7 @@ private impl Header
                 (.red.mask == 255 and .blue.mask == 0xFF0000))
     }
 
-    mtd const writeRgbWordRow(source: [*] const u8, target: [*] u8)
+    mtd const writeRgbWordRow(source: [..] const u8, target: [..] u8)
     {
         using Math.Simd
 
@@ -188,28 +189,27 @@ private impl Header
         var x         = 0_u64
         while width - x >= 4
         {
-            Image.storeLow12(target + x * 3, shuffle(load(source + x * 4), positions))
+            Image.storeLow12(target[x * 3 until x * 3 + 12], shuffle(Slice.loadAt!{U8x16}(source, x * 4), positions))
             x += 4
         }
 
         while x < width
         {
-            let input  = source + x * 4
-            let output = target + x * 3
-            output[0] = input[red]
-            output[1] = input[first + 1]
-            output[2] = input[blue]
+            let output = target[x * 3 until x * 3 + 3]
+            output[0] = source[x * 4 + red]
+            output[1] = source[x * 4 + first + 1]
+            output[2] = source[x * 4 + blue]
             x         += 1
         }
     }
 
-    mtd const writeMaskedRow(source: [*] const u8, target: [*] u8)
+    mtd const writeMaskedRow(source: [..] const u8, target: [..] u8)
     {
-        var input  = source
-        var output = target
-        for .width
+        for x in cast(u64, .width)
         {
-            var word = 0_u32
+            let input  = source[x * .pixelBytes until (x + 1) * .pixelBytes]
+            let output = target[x * 3 until x * 3 + 3]
+            var word   = 0_u32
             if .bigEndian
             {
                 for byte in .pixelBytes
@@ -228,8 +228,6 @@ private impl Header
             output[0] = .red.sample(word)
             output[1] = .green.sample(word)
             output[2] = .blue.sample(word)
-            input     += .pixelBytes
-            output    += 3
         }
     }
 }
@@ -242,13 +240,13 @@ private struct Palette
 
 private impl Palette
 {
-    func read(source: [*] const u8, count: u32)->Palette fail
+    func read(source: [..] const u8, count: u32)->Palette fail
     {
         var result: Palette
         for entry in count
         {
-            let item  = source + entry * ColorSize
-            let index = Math.readBigEndian!{u32}(item)
+            let item  = source[cast(u64, entry) * ColorSize to]
+            let index = Math.readBigEndian!{u32}(item, 0)
             if index >= 256 or result.present[index]
             {
                 fail InvalidFormatError{"XWD color table contains an invalid or repeated index"}
@@ -256,8 +254,7 @@ private impl Palette
 
             for channel in 3
             {
-                let rgb   = item + 4 + channel * 2
-                let value = (cast(u32, rgb[0]) << 8) | rgb[1]
+                let value = (cast(u32, item[4 + channel * 2]) << 8) | item[5 + channel * 2]
                 result.colors[index][channel] = cast(u8, (value + 128) / 257)
             }
 
@@ -267,7 +264,7 @@ private impl Palette
         return result
     }
 
-    mtd const writeRow(source: [*] const u8, target: [*] u8, width: s32) fail
+    mtd const writeRow(source: [..] const u8, target: [..] u8, width: s32) fail
     {
         for x in width
         {
@@ -307,20 +304,21 @@ internal impl IImageDecoder for Decoder
         var palette: Palette
         if header.indexed
         {
-            palette = try Palette.read(buffer.buffer + header.colorsOffset, header.colors)
+            palette = try Palette.read(buffer[header.colorsOffset to], header.colors)
         }
 
         image.allocPixels()
-        let raster = buffer.buffer + header.pixelsOffset
+        let raster = buffer[header.pixelsOffset to]
 
         // XWD scanlines are top-down, while Image stores the bottom row first.
         for y in header.height
         {
-            let source = raster + cast(u64, y) * header.stride
-            let target = image.pixels.storage() + cast(u64, header.height - 1 - y) * cast(u64, image.rowStride)
+            let source = raster[cast(u64, y) * header.stride to]
+            let first  = cast(u64, header.height - 1 - y) * cast(u64, image.rowStride)
+            let target = image.pixels[first until first + cast(u64, image.rowStride)]
             if copyTriplet
             {
-                Memory.copy(target, source, cast(u64, image.rowStride))
+                Slice.copy(target, source[0 until target.count])
             }
             else if unpackWord
             {

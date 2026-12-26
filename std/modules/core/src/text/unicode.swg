@@ -73,22 +73,15 @@ public
 // byte of an invalid sequence decodes to [[Core.Utf8.RuneError]].
 public func fromUtf8(dest: [..] rune, src: [..] const u8)->u32
 {
-    var count     = 0_u32
-    var srcPtr    = src.buffer
-    var destPtr   = dest.buffer
-    var srcLength = src.count
-
-    var {c, eat} = Utf8.decodeRune(src)
-    while eat != 0
+    var count    = 0_u32
+    var position = 0_u64
+    while position < src.count
     {
+        let {c, eat} = Utf8.decodeRune(src[position to])
         Swag.assert(count != dest.count, "destination buffer is too small")
-
-        deref destPtr  = c
-        destPtr, count += 1
-
-        srcPtr    += eat
-        srcLength -= eat
-        {c, eat}  = Utf8.decodeRune(Swag.makeSlice(srcPtr, srcLength))
+        dest[count] = c
+        count       += 1
+        position    += eat
     }
 
     return count
@@ -98,8 +91,8 @@ public func fromUtf8(dest: [..] rune, src: [..] const u8)->u32
 public func fromUtf8(src: [..] const u8)->Array!{rune}
 {
     var result: #returntype
-    result.reserve(src.count)
-    result.count = fromUtf8(Swag.makeSlice(result.buffer, src.count), src)
+    result.resize(src.count)
+    result.truncate(fromUtf8(result.toSlice(), src))
     return result
 }
 
@@ -139,7 +132,6 @@ func compare(src, dst: [..] const rune, ignoreCase = false, len: u64 = 0)->s32
     var result: s32
     if ignoreCase
     {
-        #[Swag.Safety(.BoundCheck, false)]
         for i in minLen
         {
             let c1 = toLower(src[i])
@@ -152,7 +144,10 @@ func compare(src, dst: [..] const rune, ignoreCase = false, len: u64 = 0)->s32
     }
     else
     {
-        result = Memory.compare(src.buffer, dst.buffer, minLen * #sizeof(rune))
+        #[Swag.Trusted("The two slices have at least 'minLen' runes, their smaller count")]
+        {
+            result = Memory.compare(src.buffer, dst.buffer, minLen * #sizeof(rune))
+        }
     }
 
     if result != 0

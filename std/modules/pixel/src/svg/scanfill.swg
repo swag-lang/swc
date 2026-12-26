@@ -501,7 +501,7 @@ private impl ScanFill
                 let path = contours[index]
                 if not path.polygon.points.allocator
                 {
-                    path.polygon.points.allocator = allocator
+                    path.polygon.points.setAllocator(allocator)
                 }
 
                 if path.polygon.points.allocator == allocator

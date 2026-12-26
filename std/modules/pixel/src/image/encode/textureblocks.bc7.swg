@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: BC7 block compression.
 //! Supported: RGBA8 images, in modes 1, 3, 5, 6 and 7.
 //! Role: This file fits one BC7 block per four-by-four texels, for textures cooked for a GPU.
@@ -149,13 +151,13 @@ func bc7Anchor(partition, subset: s32)->s32
 
 // Returns the interpolation weights of indices of `bits` bits.
 #[Swag.Inline]
-func bc7EncodeWeights(bits: s32)->[*] const s32
+func bc7EncodeWeights(bits: s32)->[..] const s32
 {
     switch bits
     {
-    case 2:  return Bc7EncodeWeights2.buffer
-    case 3:  return Bc7EncodeWeights3.buffer
-    default: return Bc7EncodeWeights4.buffer
+    case 2:  return Bc7EncodeWeights2
+    case 3:  return Bc7EncodeWeights3
+    default: return Bc7EncodeWeights4
     }
 }
 
@@ -324,7 +326,7 @@ impl Bc7Block
             var rg, ba: [2] Simd.S16x8
             for group in steps / 4
             {
-                let w       = Simd.load(weights + group * 4)
+                let w       = Slice.loadAt!{Simd.S32x4}(weights, group * 4)
                 let factors = Simd.permute(Simd.packSigned(w, w), Repeat)
                 rg[group] = (Simd.permute(start, Rg) * 64 + Simd.permute(direction, Rg) * factors + 32) >> 6
                 ba[group] = (Simd.permute(start, Ba) * 64 + Simd.permute(direction, Ba) * factors + 32) >> 6
@@ -742,7 +744,7 @@ impl Bc7Block
 }
 
 // Packs a uniform block as mode 6 with identical endpoints and zero indices.
-func writeUniformBc7(color: u32, target: [*] u8)
+func writeUniformBc7(color: u32, target: [..] u8)
 {
     let alpha  = color >> 24
     var parity = 0_u64
@@ -759,12 +761,12 @@ func writeUniformBc7(color: u32, target: [*] u8)
         bits[0] |= (code | (code << 7)) << (7 + channel * 14)
     }
 
-    Memory.copy(target, bits.buffer, #sizeof(bits))
+    Slice.storeAt(target, 0, bits)
 }
 
 // Fits one BC7 block to sixteen RGBA8 texels, given as packed words with red lowest, in the mode
 // of least error among those its content suits, and writes it to `target`.
-func encodeBc7Block(pixels: [16] u32, target: [*] u8)
+func encodeBc7Block(pixels: [16] u32, target: [..] u8)
 {
     let first   = pixels[0]
     var uniform = true
@@ -850,7 +852,7 @@ func encodeBc7Block(pixels: [16] u32, target: [*] u8)
 
 // Mode 6 has a fixed layout. Its parity bits straddle the word boundary,
 // and the short first index puts all remaining indices on nibble boundaries.
-private func writeMode6(block: Bc7Candidate, target: [*] u8)
+private func writeMode6(block: Bc7Candidate, target: [..] u8)
 {
     let endpoints     = ref block.subsets[0]
     var bits: [2] u64 = [64 | (cast(u64, endpoints.lowBit) << 63), cast(u64, endpoints.highBit)]
@@ -866,12 +868,12 @@ private func writeMode6(block: Bc7Candidate, target: [*] u8)
         bits[1] |= cast(u64, block.indices[texel]) << (texel * 4)
     }
 
-    Memory.copy(target, bits.buffer, #sizeof(bits))
+    Slice.storeAt(target, 0, bits)
 }
 
 // Packs a block in its mode: the mode bits, the partition or the rotation, the endpoints channel
 // by channel, the parity bits, then the indices, one bit shorter at each anchor texel.
-func writeBc7Block(block: Bc7Candidate, target: [*] u8)
+func writeBc7Block(block: Bc7Candidate, target: [..] u8)
 {
     var bits: [2] u64
     var position = 0_u32
@@ -972,5 +974,5 @@ func writeBc7Block(block: Bc7Candidate, target: [*] u8)
         }
     }
 
-    Memory.copy(target, bits.buffer, #sizeof(bits))
+    Slice.storeAt(target, 0, bits)
 }

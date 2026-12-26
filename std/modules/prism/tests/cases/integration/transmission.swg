@@ -5,7 +5,7 @@ using Core, Core.Math
 // Adds to `scene` a square of `halfSize` facing +Z, at depth `z`, drawn with material
 // `material`, under a node moved by `translation`, turned by `angle` radians around Y and scaled
 // by `scale`. Its texture coordinates run from 0 on the left to 1 on the right.
-func addSquare(scene: *Prism.Scene, halfSize, z: f32, material: u32, angle: f32 = 0, scale: f32 = 1, translation: Vector3 = {})
+internal func addSquare(scene: *Prism.Scene, halfSize, z: f32, material: u32, angle: f32 = 0, scale: f32 = 1, translation: Vector3 = {})
 {
     var primitive: Prism.Primitive
     let corners:   [4] Vector3 = [{-halfSize, -halfSize, z}, {halfSize, -halfSize, z}, {halfSize, halfSize, z}, {-halfSize, halfSize, z}]
@@ -56,7 +56,7 @@ func refractingScene(slab: Prism.Material, angle: f32 = 0, scale: f32 = 1)->Pris
 }
 
 // Returns a camera three units in front of the origin, looking at it along -Z.
-func frontCamera()->Prism.OrbitCamera
+internal func frontCamera()->Prism.OrbitCamera
 {
     var result: #returntype
     result.distance    = 3

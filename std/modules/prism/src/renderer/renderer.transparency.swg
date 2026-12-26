@@ -142,11 +142,11 @@ internal impl Renderer
 
     // Separated pane bounds need only one shading pass. Compare the projected draw bounds
     // directly for small groups, and use conservative grid occupancy for many panes.
-    mtd const paneOverlap(world: *const RenderWorld, panes, blends: [..] const u64, viewProjection: Matrix4x4, width, height: u32)->TransmissionRegion
+    mtd const paneOverlap(world: *const RenderWorld, panes, blends: [..] const u64, viewProjection: Matrix4x4, width, height: u32, particles = 0_u64)->TransmissionRegion
     {
         // Keep pane depth storage within 8 MiB. Mixed views have two depth images and a
         // geometry budget for both the rear pane and the alpha that needs another capture.
-        let mixed      = blends.count != 0
+        let mixed      = blends.count != 0 or particles != 0
         let maxPixels  = (mixed ? 1_u64 : 2_u64) * 1024 * 1024
         let maxIndices = (mixed ? 64_u64 : 32_u64) * 1024 * 3
         if panes.count < 2 or cast(u64, width) * height > maxPixels
@@ -154,7 +154,7 @@ internal impl Renderer
             return {}
         }
 
-        var indices = 0_u64
+        var indices = particles * 6
         for group in [panes, blends]
         {
             for key in group
@@ -292,8 +292,8 @@ internal impl Renderer
     }
 
     // Finds the transmissive draws and the sorted prefix entirely behind their world bounds.
-    mtd const transmissionDraws(world: *const RenderWorld, eye, forward: Vector3, bounds: maybe *Bounds)
-        ->{needed: bool, backgroundDraws: u32, glossy: bool}
+    mtd const transmissionDraws(world: *const RenderWorld, eye, forward: Vector3, bounds: maybe *Bounds, particles = false)
+        ->{needed: bool, backgroundDraws: u32, glossy: bool, farthest: f32}
     {
         let absForward = forward.absolute()
         var first      = .transparentKeys.count
@@ -309,9 +309,9 @@ internal impl Renderer
             }
 
             first = Math.min(first, position)
-            if first == 0 and not bounds
+            if first == 0 and not bounds and not particles
             {
-                return {true, 0, false}
+                return {true, 0, false, 0}
             }
 
             let box = world.boxes[.drawItems[index].instance]
@@ -322,7 +322,7 @@ internal impl Renderer
                 glossy = glossy or .rayScene.materials[primitive.material].surface.y > GlassReflectionPass.GlossyThreshold
             }
 
-            if first != 0
+            if first != 0 or particles
             {
                 let farDepth = box.isEmpty() ? Swag.F32.Max : (box.center - eye).dot(forward) + box.extent.dot(absForward)
                 farthest = Math.max(farthest, farDepth)
@@ -331,7 +331,7 @@ internal impl Renderer
 
         if first == .transparentKeys.count
         {
-            return {false, 0, false}
+            return {false, 0, false, 0}
         }
 
         var backgroundDraws = 0_u32
@@ -348,6 +348,6 @@ internal impl Renderer
             backgroundDraws += 1
         }
 
-        return {true, backgroundDraws, glossy}
+        return {true, backgroundDraws, glossy, farthest}
     }
 }

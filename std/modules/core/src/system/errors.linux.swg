@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Errors
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Fails with the domain error matching the Linux `errno` value `error`.
 //
@@ -9,7 +10,12 @@
 public func failLinuxError(error: s32, path: maybe string = null) fail
     where never locks
 {
-    let message = mkString(cast(string, cast(cstring, Linux.strerror(error))))
+    var message: maybe string
+    #[Swag.Trusted("The system gives a text that ends with a zero, and that lasts until the next call of this thread")]
+    {
+        message = mkString(cast(string, cast(cstring, Linux.strerror(error))))
+    }
+
     switch error
     {
     case Linux.ENOENT, Linux.ENOTDIR: fail FileNotFoundError{message, fileName: mkString(path), nativeErrorID: cast(u64, error)}

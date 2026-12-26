@@ -257,7 +257,7 @@ func writeRaster(output: [*] u8, image: *const Image, layout: WriteLayout)
             }
             else
             {
-                Dpx.swapSampleBytes!{32}(input, output, count)
+                Dpx.swapSampleBytes!{32}(Swag.makeSlice(input, count * 4), Swag.makeSlice(output, count * 4), count)
             }
         }
 
@@ -286,7 +286,7 @@ func writeUncompressed(buffer: *ConcatBuffer, image: *const Image, layout: Write
         fail UnsupportedFormatError{"FITS image exceeds the file size range"}
     }
 
-    let target = buffer.reserveInPlace(WriteBlockBytes + image.byteCount + padding)
+    let target = buffer.reserveInPlace(WriteBlockBytes + image.byteCount + padding).buffer
     writePrimary(target, image, layout)
     let pixels = target + WriteBlockBytes
     writeRaster(pixels, image, layout)
@@ -581,7 +581,7 @@ impl GzipTileWriter
         if raster.shuffled or raster.nativeBitpix
         {
             .prepared.reserve(source.count)
-            .prepared.count = source.count
+            .prepared.resizeUninitialized(source.count)
             let output = .prepared.storage()
             switch raster.nativeBitpix
             {
@@ -741,7 +741,7 @@ func writeTiled(buffer: *ConcatBuffer, image: *const Image, layout: WriteLayout,
                         tiles > (cast(u64, S32.Max) - image.byteCount * heapFactor) / tileOverhead
     let descriptorBytes = wide ? 16_u64 : 8_u64
     let tableBytes      = tiles * descriptorBytes
-    let header          = buffer.reserveInPlace(2 * WriteBlockBytes + tableBytes)
+    let header          = buffer.reserveInPlace(2 * WriteBlockBytes + tableBytes).buffer
     let entries         = header + 2 * WriteBlockBytes
     writeEmptyPrimary(header)
     let heapStart = buffer.count()
@@ -756,7 +756,7 @@ func writeTiled(buffer: *ConcatBuffer, image: *const Image, layout: WriteLayout,
     if not packed and (not gray or (layout.bitpix != 8 and not nativeBitpix))
     {
         prepared.reserve(image.byteCount)
-        prepared.count = image.byteCount
+        prepared.resizeUninitialized(image.byteCount)
         writeRaster(prepared.storage(), image, layout)
         raster = prepared.toSlice()
     }
@@ -782,7 +782,7 @@ func writeTiled(buffer: *ConcatBuffer, image: *const Image, layout: WriteLayout,
                 }
                 else
                 {
-                    try encodePlio(ref packet, tile.data, tile.rows * nativeRaster.width, layout.planes, bytes)
+                    try encodePlio(ref packet, Swag.makeSlice(tile.data, tile.rows * nativeRaster.width * layout.planes * bytes), tile.rows * nativeRaster.width, layout.planes, bytes)
                     let payload = Swag.makeSlice(cast([*] const u8, packet.storage()), packet.count * 2)
                     try appendTile(buffer, descriptor, heapStart, payload, wide, 2)
                 }
@@ -818,7 +818,7 @@ func writeTiled(buffer: *ConcatBuffer, image: *const Image, layout: WriteLayout,
     let padding = writePadding(tableBytes + heapBytes)
     if padding
     {
-        Memory.set(buffer.reserveInPlace(padding), 0, padding)
+        Slice.fill(buffer.reserveInPlace(padding), 0)
     }
 }
 
@@ -839,6 +839,7 @@ internal impl IImageEncoder for Encoder
     }
 
     mtd impl encode(buffer: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends buffer.firstBucket
     {
         var settings: EncodeOptions
         if options

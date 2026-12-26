@@ -422,7 +422,7 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
         }
 
-        if desc.shaders.glslMesh.count
+        if desc.shaders.mesh.count
         {
             return try .createMeshPipeline(desc)
         }
@@ -433,10 +433,10 @@ impl IDevice for VulkanDevice
         }
 
         var state          = try .pipelineState(desc)
-        let vertexText     = try .stageText(desc.shaders.text(.Vertex, .shaderLanguage))
-        let fragmentText   = try .stageText(desc.shaders.text(.Fragment, .shaderLanguage))
-        let vertexSource   = .stageSource(vertexText, .Vertex, "vertex")
-        let fragmentSource = .stageSource(fragmentText, .Fragment, "fragment")
+        let vertexText     = try stageText(desc.shaders.vertex)
+        let fragmentText   = try stageText(desc.shaders.fragment)
+        let vertexSource   = stageSource(vertexText, .Vertex, "vertex")
+        let fragmentSource = stageSource(fragmentText, .Fragment, "fragment")
 
         // A pipeline prepared from the same stages and state was built off this thread.
         var prepared = .takePrepared(false, preparedKey(vertexText, fragmentText, desc.shaders.name), ref state)
@@ -456,13 +456,13 @@ impl IDevice for VulkanDevice
         {
             var fallback = false
             if .options.shaderFallbacks and
-               desc.fallback.glslVertex.count and
-               desc.fallback.glslFragment.count
+               desc.fallback.vertex.count and
+               desc.fallback.fragment.count
             {
-                let baseVertexText   = try .stageText(desc.fallback.text(.Vertex, .shaderLanguage))
-                let baseFragmentText = try .stageText(desc.fallback.text(.Fragment, .shaderLanguage))
-                var baseVertex       = .shaderCache.find(.stageSource(baseVertexText, .Vertex, "fallback-vertex"))
-                var baseFragment     = .shaderCache.find(.stageSource(baseFragmentText, .Fragment, "fallback-fragment"))
+                let baseVertexText   = try stageText(desc.fallback.vertex)
+                let baseFragmentText = try stageText(desc.fallback.fragment)
+                var baseVertex       = .shaderCache.find(stageSource(baseVertexText, .Vertex, "fallback-vertex"))
+                var baseFragment     = .shaderCache.find(stageSource(baseFragmentText, .Fragment, "fallback-fragment"))
                 if baseVertex.origin != .Missing and baseFragment.origin != .Missing
                 {
                     vertex   = #move baseVertex
@@ -506,7 +506,7 @@ impl IDevice for VulkanDevice
         }
 
         // A pipeline prepared from the same stage was built off this thread.
-        let text     = try .stageText(desc.shaders.text(.Compute, .shaderLanguage))
+        let text     = try stageText(desc.shaders.compute)
         var prepared = .takePrepared(true, preparedKey(text, "", desc.shaders.name), null)
         if prepared.found
         {
@@ -515,7 +515,7 @@ impl IDevice for VulkanDevice
 
         let cookingWork = .beginPipelineWork("Create compute pipeline")
         defer cookingWork.finish(asset: desc.shaders.name)
-        let words = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
+        let words = try .loadStage(stageSource(text, .Compute, "compute"), desc.shaders.name)
         return .addPipeline(try .buildComputePipeline(words, desc.shaders.name))
     }
 
@@ -1213,13 +1213,13 @@ internal impl VulkanDevice
         defer cookingWork.finish(asset: desc.shaders.name)
         let state = try .pipelineState(desc)
         var task: Array!{u32}
-        if desc.shaders.glslTask.count
+        if desc.shaders.task.count
         {
-            task = try .loadStage(.stageSource(try .meshStageText(desc.shaders.text(.Task, .shaderLanguage)), .Task, "task"), desc.shaders.name)
+            task = try .loadStage(stageSource(try .meshStageText(desc.shaders.task), .Task, "task"), desc.shaders.name)
         }
 
-        var mesh     = try .loadStage(.stageSource(try .meshStageText(desc.shaders.text(.Mesh, .shaderLanguage)), .Mesh, "mesh"), desc.shaders.name)
-        var fragment = try .loadStage(.stageSource(try .stageText(desc.shaders.text(.Fragment, .shaderLanguage)), .Fragment, "fragment"), desc.shaders.name)
+        var mesh     = try .loadStage(stageSource(try .meshStageText(desc.shaders.mesh), .Mesh, "mesh"), desc.shaders.name)
+        var fragment = try .loadStage(stageSource(try stageText(desc.shaders.fragment), .Fragment, "fragment"), desc.shaders.name)
         var pipeline = try .buildMeshPipeline(state, ref task, ref mesh, ref fragment)
         return .addPipeline(#move pipeline)
     }

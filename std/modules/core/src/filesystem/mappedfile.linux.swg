@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace File
+#global #[Swag.StrictSafety]
 
 // Copies at most `count` bytes from the position of `input` to the one of `output`, and gives the native result.
 private func sendBytes(output, input: s32, count: u64)->s64

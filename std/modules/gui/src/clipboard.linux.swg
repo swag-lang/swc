@@ -298,13 +298,13 @@ namespace LinuxSelection
 
         with var transfer: Transfer
         {
-            .requestor       = request.requestor
-            .property        = property
-            .target          = request.target
-            .type            = payload.type ? payload.type : request.target
-            .format          = payload.format
-            .deadline        = Time.monotonicMilliseconds() + TimeoutMs
-            .bytes.allocator = service.allocator
+            .requestor = request.requestor
+            .property  = property
+            .target    = request.target
+            .type      = payload.type ? payload.type : request.target
+            .format    = payload.format
+            .deadline  = Time.monotonicMilliseconds() + TimeoutMs
+            .bytes.setAllocator(service.allocator)
             .bytes.add(payload.bytes.toSlice())
         }
 
@@ -510,10 +510,10 @@ namespace LinuxSelection
         }
 
         service.allocator = Swag.getContext().defaultAllocator orelse Swag.getContext().allocator
-        service.payloads.allocator       = service.allocator
-        service.transfers.allocator      = service.allocator
-        service.requests.allocator       = service.allocator
-        service.clientMessages.allocator = service.allocator
+        service.payloads.setAllocator(service.allocator)
+        service.transfers.setAllocator(service.allocator)
+        service.requests.setAllocator(service.allocator)
+        service.clientMessages.setAllocator(service.allocator)
         try service.thread.init(ref serviceThread, tempAllocSize: 0)
         service.thread.context.allocator        = service.allocator
         service.thread.context.defaultAllocator = service.allocator
@@ -710,7 +710,7 @@ namespace LinuxSelection
             // Adding one format preserves an existing owner's other formats. Gather before
             // taking ownership; a changing owner or an unbounded transfer leaves it untouched.
             var inherited: Array!{Payload}
-            inherited.allocator = service.allocator
+            inherited.setAllocator(service.allocator)
             var total    = bytes.count
             let deadline = Time.monotonicMilliseconds() + TimeoutMs
             if previous
@@ -753,11 +753,11 @@ namespace LinuxSelection
                     total += value.bytes.count
                     with var item: Payload
                     {
-                        .selection       = selection
-                        .target          = offered
-                        .type            = value.type
-                        .format          = value.format
-                        .bytes.allocator = service.allocator
+                        .selection = selection
+                        .target    = offered
+                        .type      = value.type
+                        .format    = value.format
+                        .bytes.setAllocator(service.allocator)
                         .bytes.add(value.bytes.toSlice())
                     }
 
@@ -788,7 +788,7 @@ namespace LinuxSelection
         {
             service.payloads.add({selection, target})
             payload = service.payloads.backPtr()
-            payload.bytes.allocator = service.allocator
+            payload.bytes.setAllocator(service.allocator)
         }
 
         payload.type     = target
@@ -942,11 +942,11 @@ namespace Clipboard
         let allocator = Swag.getContext().defaultAllocator orelse Swag.getContext().allocator
         if not g_FormatNames.allocator
         {
-            g_FormatNames.allocator = allocator
+            g_FormatNames.setAllocator(allocator)
         }
 
         var saved: String
-        saved.allocator = g_FormatNames.allocator
+        saved.setAllocator(g_FormatNames.allocator)
         saved = name
         g_FormatNames.add(#move saved)
         return g_FormatNames.count
@@ -1335,7 +1335,7 @@ namespace Clipboard
 
             // Decode each `file://` line; comments and other schemes are skipped.
             let bytes = value.bytes.toSlice()
-            var i = 0_u64
+            var i     = 0_u64
             while i < bytes.count
             {
                 var lineEnd = i

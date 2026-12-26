@@ -1,5 +1,6 @@
 //! Format: Kodak 65000 predictive and absolute sample blocks.
 
+#global #[Swag.StrictSafety]
 #global namespace Raw
 
 using Swag, Core, Core.Errors
@@ -8,17 +9,17 @@ internal const KodakBlockSamples = 768_u32
 internal const KodakPackedFlag   = 0x80000000_u32
 
 // Eight absolute codes occupy six 16-bit words. Their upper nibbles hold the first pair.
-private func unpackKodakAbsolute(source: [*] const u8, values: [*] s16, count: u32, littleEndian: bool)
+private func unpackKodakAbsolute(source: [..] const u8, values: [..] s16, count: u32, littleEndian: bool)
 {
     for group in (count + 7) / 8
     {
         let first = group * 8
-        let words = source + cast(u64, group) * 12
+        let words = source[cast(u64, group) * 12 to]
         var upperEven, upperOdd: u32
         for pair in 3
         {
-            let a = Tiff.rd16(words + pair * 4, littleEndian)
-            let b = Tiff.rd16(words + pair * 4 + 2, littleEndian)
+            let a = Tiff.rd16(words, pair * 4, littleEndian)
+            let b = Tiff.rd16(words, pair * 4 + 2, littleEndian)
             upperEven                    = (upperEven << 4) | (a >> 12)
             upperOdd                     = (upperOdd << 4) | (b >> 12)
             values[first + 2 + pair * 2] = cast(s16, a & 4095)
@@ -32,7 +33,9 @@ private func unpackKodakAbsolute(source: [*] const u8, values: [*] s16, count: u
 
 private struct KodakDifferences
 {
-    source: [*] const u8
+    #[Swag.View]
+    source: [..] const u8
+    offset: u64
     word:   u64
     bits:   u32
 }
@@ -49,18 +52,17 @@ private func kodakDifference(word: u64, count: u32)->s16
 private impl KodakDifferences
 {
     #[Swag.Inline]
-    mtd readPair(code: u32, target: [*] s16)
+    mtd readPair(code: u32, target: [..] s16)
     {
         let first    = code & 15
         let second   = code >> 4
         let pairBits = first + second
         if .bits < pairBits
         {
-            let native = deref cast(*const u32, .source)
-            let raw    = Core.BIG_ENDIAN ? Math.byteSwap(native) : native
-            let next   = ((raw & 0x00FF00FF) << 8) | ((raw >> 8) & 0x00FF00FF)
+            let raw  = Math.readLittleEndian!{u32}(.source, .offset)
+            let next = ((raw & 0x00FF00FF) << 8) | ((raw >> 8) & 0x00FF00FF)
             .word   |= cast(u64, next) << .bits
-            .source += 4
+            .offset += 4
             .bits   += 32
         }
 
@@ -73,7 +75,7 @@ private impl KodakDifferences
 }
 
 // Width codes above twelve identify a block of absolute samples.
-private func kodakPayloadBits(header: [*] const u8, count: u32)->s32
+private func kodakPayloadBits(header: [..] const u8, count: u32)->s32
 {
     const NibbleMask = 0x0F0F0F0F0F0F0F0F_u64
     const LimitBias  = 0x0303030303030303_u64
@@ -83,7 +85,7 @@ private func kodakPayloadBits(header: [*] const u8, count: u32)->s32
     var result: s32
     for group in groups
     {
-        let packed = deref cast(*const u64, header + group * 8)
+        let packed = Slice.loadAt!{u64}(header, group * 8)
         let low    = packed & NibbleMask
         let high   = (packed >> 4) & NibbleMask
 
@@ -119,13 +121,13 @@ internal func unpackKodakBlock(data: [..] const u8, count: u32, output: [..] s16
 {
     let padded = (count + 3) & ~3_u32
     let header = padded / 2
-    let target = output[until padded].buffer
+    let target = output[until padded]
     if data.count < header
     {
         fail InvalidFormatError{"Kodak preview has a truncated block header"}
     }
 
-    let payload  = packed ? -1_s32 : kodakPayloadBits(data.buffer, header)
+    let payload  = packed ? -1_s32 : kodakPayloadBits(data, header)
     let absolute = payload < 0
     if indexed and not packed and absolute
     {
@@ -141,7 +143,7 @@ internal func unpackKodakBlock(data: [..] const u8, count: u32, output: [..] s16
             fail InvalidFormatError{"Kodak preview has a truncated absolute block"}
         }
 
-        unpackKodakAbsolute(data.buffer, target, padded, littleEndian)
+        unpackKodakAbsolute(data, target, padded, littleEndian)
         return {bytes, true}
     }
 
@@ -153,17 +155,17 @@ internal func unpackKodakBlock(data: [..] const u8, count: u32, output: [..] s16
         fail InvalidFormatError{"Kodak preview has a truncated predictive block"}
     }
 
-    var differences = KodakDifferences{source: data.buffer + header + prefix}
+    var differences = KodakDifferences{source: data, offset: header + prefix}
     if prefix
     {
-        differences.word = Tiff.rd16(data.buffer + header, false)
+        differences.word = Tiff.rd16(data, header, false)
         differences.bits = 16
     }
 
     for pair in header
     {
         let code = cast(u32, data[pair])
-        differences.readPair(code, target + 2 * pair)
+        differences.readPair(code, target[2 * pair to])
     }
 
     return {bytes, false}

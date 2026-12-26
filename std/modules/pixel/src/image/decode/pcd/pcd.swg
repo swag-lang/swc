@@ -2,6 +2,7 @@
 //! Supported: Image Pac levels through 16Base, Overview Pac albums, all rotations, and PhotoYCC color.
 //! Role: Reconstructs interleaved luma and chroma directly into a packed RGB image.
 //
+#global #[Swag.StrictSafety]
 #global namespace Pcd
 
 using Swag, Core, Core.Errors
@@ -36,8 +37,8 @@ internal struct Decoder
 
 private struct TargetRow
 {
-    pixels: [*] u8
-    step:   s64
+    first: s64     // Offset of the first pixel in the image storage.
+    step:  s64
 }
 
 private const TransferBits    = 19
@@ -80,45 +81,47 @@ private const BlueCb   = #run contribution(2.2179000, 156, false)
 private const Transfer = #run createTransfer()
 
 #[Swag.Inline]
-private func writePixel(out: [*] u8, y, cb, cr: u32)
+private func writePixel(output: [..] u8, at: s64, y, cb, cr: u32)
 {
+    let out  = output[cast(u64, at) until cast(u64, at) + 3]
     let luma = Luma[y]
     out[0] = Transfer[(luma + RedCr[cr]) >> TransferBits]
     out[1] = Transfer[(luma + GreenCb[cb] + GreenCr[cr]) >> TransferBits]
     out[2] = Transfer[(luma + BlueCb[cb]) >> TransferBits]
 }
 
-private func targetRow(output: [*] u8, y, width, height: u64, rotation: u32)->TargetRow
+private func targetRow(y, width, height: u64, rotation: u32)->TargetRow
 {
     // Image storage starts at the bottom, so rotation writing can begin in any corner.
     switch rotation
     {
-    case 1:  return {output + y * 3, cast(s64, height * 3)}
-    case 2:  return {output + (y * width + width - 1) * 3, -3}
-    case 3:  return {output + ((width - 1) * height + height - 1 - y) * 3, -cast(s64, height * 3)}
-    default: return {output + (height - 1 - y) * width * 3, 3}
+    case 1:  return {cast(s64, y * 3), cast(s64, height * 3)}
+    case 2:  return {cast(s64, (y * width + width - 1) * 3), -3}
+    case 3:  return {cast(s64, ((width - 1) * height + height - 1 - y) * 3), -cast(s64, height * 3)}
+    default: return {cast(s64, (height - 1 - y) * width * 3), 3}
     }
 }
 
-private func decodeBase(source: [*] const u8, width, height: u64, output: [*] u8, rotation: u32)
+private func decodeBase(source: [..] const u8, width, height: u64, output: [..] u8, rotation: u32)
 {
     let chromaWidth  = width / 2
     let chromaHeight = height / 2
     let groupStride  = width * 3
     for group in chromaHeight
     {
-        let current   = source + group * groupStride
-        let next      = current + (group + 1 < chromaHeight ? groupStride : 0)
-        let y0        = current
-        let y1        = current + width
-        let cb0       = current + width * 2
-        let cr0       = cb0 + chromaWidth
-        let cb1       = next + width * 2
-        let cr1       = cb1 + chromaWidth
-        let top       = targetRow(output, group * 2, width, height, rotation)
-        let bottom    = targetRow(output, group * 2 + 1, width, height, rotation)
-        var dstTop    = top.pixels
-        var dstBottom = bottom.pixels
+        let current   = source[group * groupStride until (group + 1) * groupStride]
+        let below     = Math.min(group + 1, chromaHeight - 1)
+        let next      = source[below * groupStride until (below + 1) * groupStride]
+        let y0        = current[until width]
+        let y1        = current[width until width * 2]
+        let cb0       = current[width * 2 until width * 2 + chromaWidth]
+        let cr0       = current[width * 2 + chromaWidth to]
+        let cb1       = next[width * 2 until width * 2 + chromaWidth]
+        let cr1       = next[width * 2 + chromaWidth to]
+        let top       = targetRow(group * 2, width, height, rotation)
+        let bottom    = targetRow(group * 2 + 1, width, height, rotation)
+        var dstTop    = top.first
+        var dstBottom = bottom.first
         for x in chromaWidth
         {
             let right = Math.min(x + 1, chromaWidth - 1)
@@ -134,10 +137,10 @@ private func decodeBase(source: [*] const u8, width, height: u64, output: [*] u8
 
             // Chroma samples coincide with even column/row pixels. The odd rows and columns
             // interpolate the available neighbors with one rounding, clamping at the far edges.
-            writePixel(dstTop, y0[px], cb, cr)
-            writePixel(dstTop + top.step, y0[px + 1], (cb + cbR + 1) >> 1, (cr + crR + 1) >> 1)
-            writePixel(dstBottom, y1[px], (cb + cbD + 1) >> 1, (cr + crD + 1) >> 1)
-            writePixel(dstBottom + bottom.step, y1[px + 1], (cb + cbR + cbD + cbDR + 2) >> 2, (cr + crR + crD + crDR + 2) >> 2)
+            writePixel(output, dstTop, y0[px], cb, cr)
+            writePixel(output, dstTop + top.step, y0[px + 1], (cb + cbR + 1) >> 1, (cr + crR + 1) >> 1)
+            writePixel(output, dstBottom, y1[px], (cb + cbD + 1) >> 1, (cr + crD + 1) >> 1)
+            writePixel(output, dstBottom + bottom.step, y1[px + 1], (cb + cbR + cbD + cbDR + 2) >> 2, (cr + crR + crD + crDR + 2) >> 2)
             if right != x
             {
                 dstTop    += top.step * 2
@@ -199,7 +202,7 @@ private impl Catalog
             try .checkExtent(buffer.count)
             let packed = try readEnhanced(buffer, index)
             var image  = Image.create(width, height, .RGB8)
-            decodeBase(packed.storage(), level.width, level.height, image.pixels.storage(), rotation)
+            decodeBase(packed.toSlice(), level.width, level.height, image.pixels.toSlice(), rotation)
             return #move image
         }
 
@@ -211,7 +214,7 @@ private impl Catalog
         }
 
         var image = Image.create(width, height, .RGB8)
-        decodeBase(buffer.buffer + start, level.width, level.height, image.pixels.storage(), rotation)
+        decodeBase(buffer[start until start + frameBytes], level.width, level.height, image.pixels.toSlice(), rotation)
         return #move image
     }
 
@@ -243,6 +246,7 @@ internal impl IImageDecoder for Decoder
 internal impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where .bytes keeps buffer
     {
         let catalog = try readCatalog(buffer)
         try options.checkFrameCount(catalog.count)

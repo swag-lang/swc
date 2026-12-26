@@ -1,0 +1,216 @@
+#global private
+
+using Core, Core.Math
+
+// A resident pool follows the CPU simulation through fog and two panes, beside a CPU ribbon.
+// Different cameras use the same step. Clearing, expiration and re-emission reuse the pool.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.GpuParticleSystem.isSupported(gpu) or not gpu.features().sampledDepth or
+       not Prism.ScreenSpaceLighting.supports(gpu.features()) or not gpu.features().volumeTextures
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect particleRenderer(gpu)
+    renderer.settings.screenSpace.temporal.jitter      = false
+    renderer.settings.screenSpace.antiAliasing.enabled = false
+    renderer.settings.screenSpace.occlusion.enabled    = false
+    renderer.settings.screenSpace.reflections.enabled  = false
+    renderer.settings.volumetricFog = {enabled: true, density: 0.08, maxDistance: 12, tileSize: 8, slices: 32,
+                                       ambient: 0, temporalBlend: 0, noiseStrength: 0}
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
+    scene.materials.add(Prism.Material{baseColor: {0.1, 1, 1, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+    scene.materials.add(Prism.Material{baseColor: {1, 0.1, 1, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+    addSquare(ref scene, 4, -2, 0)
+    addSquare(ref scene, 0.9, -0.24, 1)
+    addSquare(ref scene, 0.9, 0.24, 2)
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+
+    let targetA = expect gpu.createTarget({width: 129, height: 129})
+    defer gpu.destroyTarget(targetA)
+    let targetB = expect gpu.createTarget({width: 129, height: 129})
+    defer gpu.destroyTarget(targetB)
+    let viewA = renderer.createView()
+    defer renderer.destroyView(viewA)
+    let viewB = renderer.createView()
+    defer renderer.destroyView(viewB)
+
+    const Capacity = 512_u32
+    var system = expect Prism.GpuParticleSystem.create(gpu, Capacity)
+    var cpu    = expect Prism.ParticleSystem.create(5)
+    let spawns: [5] Prism.ParticleSpawn = [
+        {sprite: {position: {-0.42, 0, -0.55}, radius: 0.20, emission: 3}, velocity: {0.25, 0.1, 0}, lifetime: 2, radiusScale: 1.4},
+        {sprite: {position: {0, 0, 0}, radius: 0.16, emission: 3},        velocity: {0.12, 0.1, 0}, lifetime: 2, radiusScale: 1.3},
+        {sprite: {position: {0.29, 0, 0.52}, radius: 0.13, emission: 3},   velocity: {0.08, 0.1, 0}, lifetime: 2, radiusScale: 1.2},
+        {sprite: {position: {100, 0, 0}, radius: 0.15, emission: 3}, lifetime: 2},
+        {sprite: {position: {-0.6, 0.4, 0.52}, radius: 0.15, emission: 3}, lifetime: 0.1}]
+    let trail: [2] Prism.ParticleTrailPoint = [{position: {-0.67, -0.28, -0.7}, radius: 0.055},
+                                              {position: {0.69, -0.28, 0.68}, radius: 0.055}]
+    let trails: [1] Prism.ParticleTrailStrip = [{points: trail, emission: 1}]
+    var requests: [2] Prism.RenderView = [
+        {view: viewA, target: targetA, camera: frontCamera(), settings: renderer.settings, particleTrails: trails},
+        {view: viewB, target: targetB, camera: frontCamera(), settings: renderer.settings, particleTrails: trails}]
+    requests[1].camera.target.x += 0.2
+    let wind = expect Prism.WindField{velocity: {0.1, -0.05, 0}, gustSpeed: 0.06}.prepareSample(0, 0, 0, 0.3)
+    let acceleration = Vector3{0, -0.08, 0}
+    for ref spawn in spawns
+    {
+        Swag.require(expect cpu.emit(deref spawn))
+    }
+
+    expect cpu.advance(0.25, wind, 0.8, acceleration)
+    expect system.advance(0.25, wind, 0.8, acceleration, spawns)
+    for ref request in requests
+    {
+        request.gpuParticles = ref system
+    }
+
+    expect renderer.renderViews(ref world, requests)
+    let computedA = expect gpu.readTarget(targetA)
+    let computedB = expect gpu.readTarget(targetB)
+
+    for ref request in requests
+    {
+        request.gpuParticles = null
+        request.particles = cpu.sprites()
+    }
+
+    expect renderer.renderViews(ref world, requests)
+    let referenceA = expect gpu.readTarget(targetA)
+    let referenceB = expect gpu.readTarget(targetB)
+    for y in 129_s32
+    {
+        for x in 129_s32
+        {
+            requireParticleColor(computedA.pixelColor(x, y), referenceA.pixelColor(x, y))
+            requireParticleColor(computedB.pixelColor(x, y), referenceB.pixelColor(x, y))
+        }
+    }
+
+    // With no new spawns, expiration produces an indirect draw with zero vertices.
+    expect system.advance(2, wind, 0, {})
+    requests[0].particles = []
+    requests[0].gpuParticles = ref system
+    expect renderer.renderViews(ref world, requests[0 until 1])
+    let expired = expect gpu.readTarget(targetA)
+    Swag.require(changedParticlePixels(ref computedA, ref expired, 38, 57) > 8, "expected a sprite behind both panes")
+    Swag.require(changedParticlePixels(ref computedA, ref expired, 58, 73) > 8, "expected a sprite between the panes")
+    Swag.require(changedParticlePixels(ref computedA, ref expired, 74, 94) > 8, "expected a sprite in front of both panes")
+
+    var catalog: Commands.Catalog
+    expect system.registerCommands(ref catalog, "gpu", "GPU sprite pool")
+    var capacity: u32
+    expect catalog.run("gpu", "prism.particles.capacity", [], func|ref capacity|(value) fail
+    {
+        capacity = try cast(u32, value)
+    })
+    Swag.require(capacity == Capacity)
+    expect catalog.run("gpu", "prism.particles.clear")
+    expect system.advance(0, wind, 0, {}, spawns[2 until 3])
+    expect renderer.renderViews(ref world, requests[0 until 1])
+    let restarted = expect gpu.readTarget(targetA)
+    Swag.require(changedParticlePixels(ref restarted, ref expired, 74, 94) > 8, "expected a sprite in front of both panes")
+    Swag.require(changedParticlePixels(ref restarted, ref expired, 38, 57) == 0)
+
+    requests[0].settings.neutralLighting = true
+    requireError(try renderer.renderViews(ref world, requests[0 until 1]), Errors.BadParameterError)
+}
+
+func requireParticleColor(a, b: Pixel.Color)
+{
+    Swag.require(Math.abs(cast(s32, a.r) - b.r) <= 2 and
+                 Math.abs(cast(s32, a.g) - b.g) <= 2 and
+                 Math.abs(cast(s32, a.b) - b.b) <= 2)
+}
+
+// Ignoring changes within two output levels keeps the sample robust to float rounding.
+func changedParticlePixels(a, b: *const Pixel.Image, left, right: s32)->u32
+{
+    var changed = 0_u32
+    for y in 53_s32 until 74_s32
+    {
+        for x in left until right
+        {
+            let first  = a.pixelColor(x, y)
+            let second = b.pixelColor(x, y)
+            if Math.abs(cast(s32, first.r) - second.r) > 2 or
+               Math.abs(cast(s32, first.g) - second.g) > 2 or
+               Math.abs(cast(s32, first.b) - second.b) > 2
+            {
+                changed += 1
+            }
+        }
+    }
+
+    return changed
+}
+
+// A burst overflows a full pool just as one resident expires. The surviving sprites
+// include a sprite emitted from the second workgroup. The first eligible spawn takes the space.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.GpuParticleSystem.isSupported(gpu)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect particleRenderer(gpu)
+    renderer.settings.screenSpace.temporal.jitter      = false
+    renderer.settings.screenSpace.antiAliasing.enabled = false
+    renderer.settings.screenSpace.occlusion.enabled    = false
+    renderer.settings.screenSpace.reflections.enabled  = false
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
+    addSquare(ref scene, 4, -2, 0)
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+
+    let target = expect gpu.createTarget({width: 129, height: 129})
+    defer gpu.destroyTarget(target)
+    let view = renderer.createView()
+    defer renderer.destroyView(view)
+    const Capacity = 65_u32
+    var system = expect Prism.GpuParticleSystem.create(gpu, Capacity)
+    var fill: [Capacity] Prism.ParticleSpawn
+    for ref spawn in fill
+    {
+        spawn.sprite.position.x = 100
+    }
+
+    fill[0] = {sprite: {position: {0, 0, 0}, radius: 0.13, color: {0, 1, 0, 1}, emission: 4}, lifetime: 0.1}
+    fill[Capacity - 1] = {sprite: {position: {-0.42, 0, -0.5}, radius: 0.15, color: {1, 0, 0, 1}, emission: 4}}
+    expect system.advance(0, {}, 0, {}, fill)
+
+    let request = Prism.RenderView{view: view, target: target, camera: frontCamera(), settings: renderer.settings,
+                                   gpuParticles: ref system}
+    expect renderer.renderViews(ref world, [request])
+    let filled = expect gpu.readTarget(target)
+    Swag.require(filled.pixelColor(46, 64).r > 140 and filled.pixelColor(64, 64).g > 140)
+
+    let burst: [3] Prism.ParticleSpawn = [
+        {sprite: {position: {0, 0, 0}, radius: 0.13, color: {0, 1, 0, 1}, emission: 4}, lifetime: 0.1},
+        {sprite: {position: {0, 0, 0}, radius: 0.13, color: {0, 0, 1, 1}, emission: 4}},
+        {sprite: {position: {0.29, 0, 0.52}, radius: 0.14, color: {0, 1, 0, 1}, emission: 4}}]
+    expect system.advance(0.2, {}, 0, {}, burst)
+    expect renderer.renderViews(ref world, [request])
+    let recycled = expect gpu.readTarget(target)
+    let center   = recycled.pixelColor(64, 64)
+    Swag.require(recycled.pixelColor(46, 64).r > 140, "the overflow must preserve resident sprites")
+    Swag.require(center.b > 140 and center.g < 30, "the first eligible spawn must replace the expired sprite")
+    Swag.require(recycled.pixelColor(82, 64).g < 30, "the excess spawn must be dropped")
+}

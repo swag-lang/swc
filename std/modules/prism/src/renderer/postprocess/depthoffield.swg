@@ -23,16 +23,11 @@ struct DepthOfField
 
 impl DepthOfField
 {
-    private const Body                      = #run shaderText(#include("shaders/depthoffield.comp"))
     private const Shader                    = #run swagFile("depthoffield.swg", #include("shaders/depthoffield.swg"))
     private const PrefilterSwag             = #run kept(swagStage("prepareDefocus", [SwagCommon, Shader], [0_u64]))
     private const PrefilterMultisampledSwag = #run kept(swagStage("prepareDefocus", [SwagCommon, Shader], [1_u64]))
     private const GatherSwag                = #run kept(swagStage("gatherDefocus", [SwagCommon, Shader]))
     private const ComposeSwag               = #run kept(swagStage("composeDefocus", [SwagCommon, Shader]))
-    private const PrefilterGlsl             = #run kept(ScreenSpaceLighting.source(Body, "#define DOF_PREFILTER\n"))
-    private const PrefilterMultisampledGlsl = #run kept(ScreenSpaceLighting.source(Body, "#define DOF_PREFILTER\n#define DOF_MSAA\n"))
-    private const GatherGlsl                = #run kept(ScreenSpaceLighting.source(Body, "#define DOF_GATHER\n"))
-    private const ComposeGlsl               = #run kept(ScreenSpaceLighting.source(Body, "#define DOF_COMPOSE\n"))
 
     // One optical radius for each unit of (1 - focus / object depth), in half-resolution pixels.
     func optics(settings: DepthOfFieldSettings, projection: Matrix4x4, outputHeight: u32)->Shading.F32x4
@@ -71,12 +66,11 @@ impl DepthOfField
     {
         switch stage
         {
-        case .Prefilter: return {glslCompute: multisampled ? PrefilterMultisampledGlsl : PrefilterGlsl,
-                                 swagCompute: multisampled ? PrefilterMultisampledSwag : PrefilterSwag,
+        case .Prefilter: return {compute: multisampled ? PrefilterMultisampledSwag : PrefilterSwag,
                                  name: multisampled ? "depthoffield.prefilter.msaa.comp" : "depthoffield.prefilter.comp"}
 
-        case .Gather:  return {glslCompute: GatherGlsl, swagCompute: GatherSwag, name: "depthoffield.gather.comp"}
-        case .Compose: return {glslCompute: ComposeGlsl, swagCompute: ComposeSwag, name: "depthoffield.compose.comp"}
+        case .Gather:  return {compute: GatherSwag, name: "depthoffield.gather.comp"}
+        case .Compose: return {compute: ComposeSwag, name: "depthoffield.compose.comp"}
         }
     }
 

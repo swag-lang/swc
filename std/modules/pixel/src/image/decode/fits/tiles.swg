@@ -70,7 +70,7 @@ private func unshuffleTile(output, input: [*] u8, count, planeSamples, bytesPerS
         let fourth = third + planeSamples
         while count - pixel >= 16
         {
-            PackedPixel.storeQuads16(output + pixel * 4, load(input + pixel), load(second + pixel), load(third + pixel), load(fourth + pixel))
+            PackedPixel.storeQuads16(Swag.makeSlice(output + pixel * 4, 64), load(input + pixel), load(second + pixel), load(third + pixel), load(fourth + pixel))
             pixel += 16
         }
     }
@@ -94,9 +94,9 @@ private func unshuffleTile(output, input: [*] u8, count, planeSamples, bytesPerS
             let seventhBytes = load(seventh + pixel)
             let eighthBytes  = load(eighth + pixel)
             let target       = output + pixel * 8
-            PackedPixel.storeQuads!{U16x8, U32x4}(target, interleaveLow(firstBytes, secondBytes), interleaveLow(thirdBytes, fourthBytes),
+            PackedPixel.storeQuads!{U16x8, U32x4}(Swag.makeSlice(target, 64), interleaveLow(firstBytes, secondBytes), interleaveLow(thirdBytes, fourthBytes),
                                                   interleaveLow(fifthBytes, sixthBytes), interleaveLow(seventhBytes, eighthBytes))
-            PackedPixel.storeQuads!{U16x8, U32x4}(target + 64, interleaveHigh(firstBytes, secondBytes), interleaveHigh(thirdBytes, fourthBytes),
+            PackedPixel.storeQuads!{U16x8, U32x4}(Swag.makeSlice(target + 64, 64), interleaveHigh(firstBytes, secondBytes), interleaveHigh(thirdBytes, fourthBytes),
                                                   interleaveHigh(fifthBytes, sixthBytes), interleaveHigh(seventhBytes, eighthBytes))
             pixel += 16
         }
@@ -255,7 +255,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
             }
             else if tiles.compression == .Plio
             {
-                try decodePlio(integers, sampleCount, encoded, 4, false, false)
+                try decodePlio(Swag.makeSlice(integers, sampleCount * 4), sampleCount, encoded, 4, false, false)
             }
             else
             {
@@ -268,8 +268,8 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
                 }
             }
 
-            let entry = data.buffer + row * tiles.rowSize
-            try reconstructQuantized(decoded, integers, sampleCount, entry, row, layout, quantizedFloats)
+            let entry = data[row * tiles.rowSize until (row + 1) * tiles.rowSize]
+            try reconstructQuantized(Swag.makeSlice(decoded, sampleCount * (quantizedFloats ? 4 : bytesPerSample)), Swag.makeSlice(integers, sampleCount * 4), entry, row, layout, quantizedFloats)
         }
         else if tiles.compression == .Rice and not quantized
         {
@@ -281,7 +281,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
         }
         else if tiles.compression == .Plio and not quantized
         {
-            try decodePlio(decoded, sampleCount, encoded, bytesPerSample, tiles.plioUnsigned, nativeWords, plioFloats)
+            try decodePlio(Swag.makeSlice(decoded, decodedBytes), sampleCount, encoded, bytesPerSample, tiles.plioUnsigned, nativeWords, plioFloats)
         }
         else
         {
@@ -312,7 +312,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
                 try unpackGzipTile(ref gzip, decoded, decodedBytes, packet)
                 if quantizedFloats and not BIG_ENDIAN
                 {
-                    Dpx.swapSampleBytes!{32}(decoded, decoded, sampleCount)
+                    Dpx.swapSampleBytes!{32}(Swag.makeSlice(decoded, sampleCount * 4), Swag.makeSlice(decoded, sampleCount * 4), sampleCount)
                 }
             }
         }
@@ -366,6 +366,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
 }
 
 internal func decodeTiles(target: [*] u8, data: [..] const u8, layout: *const Layout, nativeWords = false, doubleTiles = false) fail
+    where lends target
 {
     const MaxWorkers      = 4_u32
     const MinEncodedBytes = 512_u64 * 1024

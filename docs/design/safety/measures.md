@@ -288,6 +288,7 @@ form was counted there for the whole command, together with the ends in a chain:
 | 2026-12-26 | Threads: rectangles over a buffer, closures that several tasks can run, the wait of a `Task.take` that returns a structure | 3,779, 3,781 | 11,894, 11,896 | 12,597, 12,599 | 39,308, 39,288 |
 | 2026-12-26 | Memory: a stored closure captures only what outlives it | 3,933, 3,940 | 13,565, 13,600 | 12,133, 12,141 | 53,817, 53,912 |
 | 2026-12-26 | Threads: the level of an allocator, containers that never lock whatever their values do at their end, calls that never return | 3,704, 3,712 | 15,407, 15,428 | 12,179, 12,190 | 53,463, 53,464 |
+| 2026-12-26 | Threads: loops whose body can fail, `lends` that says less than the body does, closures that several tasks can run | 3,914, 3,919 | 16,460, 16,462 | 14,718, 14,719 | 74,638, 74,638 |
 
 The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
 `clock.swgs`, and leave 2,160 functions out of its program. With the second, `strictwatch` with 25 seeds accepts no fault, and refuses
@@ -355,6 +356,22 @@ one thread, every source strict: `core` 6,828 to 7,043 million instructions, `sw
 design.safety.004 says where the 19% come from, and how it is paid back. Before the last corrections, which add 2% to `core` and 1% to `swagvault`,
 the compiler went from 30,428 to 31,250, and `gui` from 4,039 to 4,369 MB and from 13.5 to 14.3 s; both were not measured again.
 `strictwatch` with 25 seeds accepts no fault, and refuses 4,346 of the right programs for 8,422 accepted.
+
+**The moves that callers assume, and the elements of a block**, both changes together. The whole command `sema --module <module> -bc release --rebuild -j 1`
+in a compiler built with `-bc release --debug`, under `callgrind`, with every source strict and without the text of the errors (`SWC_ALL_STRICT` and
+`SWC_QUIET`, two switches that are not in this repository). The figures above have this text, which is some 400 million instructions in `core`: they
+cannot be compared with these. In millions of instructions, before and after:
+
+| Module | Whole command | `checkStrict` alone |
+| --- | --- | --- |
+| `core` | 6,640 / 6,671 | 1,754 / 1,778 |
+| the compiler | 32,128 / 32,219 | 20,541 / 20,629 |
+| `swagvault` | 28,123 / 27,757 | 14,200 / 13,831 |
+| `gui` | 154,977 / not counted | 133,031 / not counted |
+
+Time of two runs each, in ms: `gui` 16,313 and 16,969 before, 16,544 and 16,641 after; the compiler 3,761 and 3,956, then 3,825 and 3,951; `swagvault`
+3,488 and 3,828, then 3,270 and 3,363. With every source strict, the errors go from 3,186 to 3,169 in `core`, 1,659 to 1,588 in `swagvault` and
+9,255 to 9,233 in the compiler.
 
 ## 6. The three checkers, on the code of today
 

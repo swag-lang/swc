@@ -1,5 +1,6 @@
 #global if WINDOWS
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 using Win32, Win32.XInput, Core.Errors
 
@@ -24,8 +25,13 @@ private func rawButtons(buttons: u16)->RawGamepadButtons
 
 func readRawGamepadState(padIndex: u32)->RawGamepadState fail
 {
-    var state: XINPUT_STATE
-    let status = XInputGetState(padIndex, ref state)
+    var state:  XINPUT_STATE
+    var status: DWORD
+    #[Swag.Trusted("The system writes one state")]
+    {
+        status = XInputGetState(padIndex, ref state)
+    }
+
     switch status
     {
     case ERROR_SUCCESS: break

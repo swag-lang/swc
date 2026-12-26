@@ -487,8 +487,7 @@ internal impl Watcher
             try Errors.failLinuxError(Linux.errno())
         }
 
-        state.buffer.reserve(.options.bufferSize)
-        state.buffer.count = .options.bufferSize
+        state.buffer.resize(.options.bufferSize)
         state.clock.start()
         try state.addWatchTree(.options, .root.toString())
         state.rootDescriptor = state.directories[0].descriptor

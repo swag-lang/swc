@@ -42,17 +42,18 @@ impl SaoPicture
         .decoder.current   = ref .frame
         .decoder.saoUsed   = true
         let blocks = cast(u64, .sps.sizeInCtbs)
-        .decoder.sao.resize(blocks)
-        .decoder.ctbRsToTs.resize(blocks)
-        .decoder.tileId.resize(blocks)
-        .decoder.ctbSliceAddr.resize(blocks)
-        .decoder.ctbSliceIndex.resize(blocks)
+        .decoder.sao           = Hevc.Decoder.sized(ref .decoder.tables.sao, blocks)
+        .decoder.ctbRsToTs     = Hevc.Decoder.sized(ref .decoder.tables.ctbRsToTs, blocks)
+        .decoder.tileId        = Hevc.Decoder.sized(ref .decoder.tables.tileId, blocks)
+        .decoder.ctbSliceAddr  = Hevc.Decoder.sized(ref .decoder.tables.ctbSliceAddr, blocks)
+        .decoder.ctbSliceIndex = Hevc.Decoder.sized(ref .decoder.tables.ctbSliceIndex, blocks)
         for block in blocks
         {
             .decoder.ctbRsToTs[block] = cast(u32, block)
         }
 
-        .decoder.sliceParams.add(Hevc.SliceDeblock{false, true, 0, 0})
+        .decoder.tables.sliceParams.add(Hevc.SliceDeblock{false, true, 0, 0})
+        .decoder.sliceParams = .decoder.tables.sliceParams.toSlice()
     }
 
     mtd enableEdge(block: u32, kind: u8)
@@ -101,7 +102,8 @@ impl SaoPicture
     {
         var picture: SaoPicture
         picture.initialize()
-        picture.decoder.sliceParams.add(Hevc.SliceDeblock{false, acrossSlices, 0, 0})
+        picture.decoder.tables.sliceParams.add(Hevc.SliceDeblock{false, acrossSlices, 0, 0})
+        picture.decoder.sliceParams = picture.decoder.tables.sliceParams.toSlice()
         for block in 1 until 4
         {
             picture.decoder.ctbSliceAddr[block]  = 1
@@ -122,7 +124,8 @@ impl SaoPicture
     {
         var picture: SaoPicture
         picture.initialize()
-        picture.decoder.sliceParams.add(Hevc.SliceDeblock{false, acrossSlices, 0, 0})
+        picture.decoder.tables.sliceParams.add(Hevc.SliceDeblock{false, acrossSlices, 0, 0})
+        picture.decoder.sliceParams = picture.decoder.tables.sliceParams.toSlice()
         for block in 1 until 4
         {
             picture.decoder.ctbSliceAddr[block]  = 1
@@ -141,7 +144,8 @@ impl SaoPicture
 {
     var picture: SaoPicture
     picture.initialize()
-    picture.decoder.sliceParams.add(Hevc.SliceDeblock{false, false, 0, 0})
+    picture.decoder.tables.sliceParams.add(Hevc.SliceDeblock{false, false, 0, 0})
+    picture.decoder.sliceParams = picture.decoder.tables.sliceParams.toSlice()
     for block in 1 until 4
     {
         picture.decoder.ctbSliceAddr[block]  = 1

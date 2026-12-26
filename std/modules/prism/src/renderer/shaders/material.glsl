@@ -539,6 +539,7 @@ PRISM_BUFFER(WetnessSources) { WetnessSource sources[]; } PRISM_BUFFER_INSTANCE(
 float wetnessAt(uvec4 sources, vec3 position)
 {
     float coverage = 0.0;
+    float immersion = 0.0;
     for (uint i = 0u; i < sources.y; ++i)
     {
         WetnessSource field = prismBuffer(prismWetnessTables, sources.x).sources[i];
@@ -546,14 +547,20 @@ float wetnessAt(uvec4 sources, vec3 position)
         if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
             continue;
 
-        vec2 column = textureLod(prismTexture2D(none, floatBitsToUint(field.field.x), sources.z), uv, 0.0).rg;
+        vec4 column = textureLod(prismTexture2D(none, floatBitsToUint(field.field.x), sources.z), uv, 0.0);
         if (column.y > 0.001)
         {
             float height = position.y - field.field.y - column.x / column.y;
             coverage = max(coverage, column.y * (1.0 - smoothstep(-0.035, 0.09, height)));
         }
+
+        // The film is at the air/solid interface. The live water surface
+        // supplies the reflection and refraction on a submerged bed.
+        float flooded = smoothstep(0.004, 0.008, column.w);
+        float exposed = smoothstep(-0.005, 0.022, position.y - column.z);
+        immersion = max(immersion, flooded * (1.0 - exposed));
     }
-    return coverage;
+    return coverage * (1.0 - immersion);
 }
 
 // Grid origin, scale, cell counts, 3D cell ranges, inverse projection rows and ordered cell lists.

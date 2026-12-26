@@ -336,8 +336,9 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
 {
     let options = SurfaceOptions{Options}
     let frame   = frameAt(push.frame)
-    let draw    = ref bufferAt!{DrawConstants}(push.drawTable)[given.instance]
-    let bend    = windBend(frame.wind, draw.wind, draw.model, input.position)
+    let draw    = bufferAt!{DrawConstants}(push.drawTable)[given.instance]
+    let wind    = frame.wind
+    let bend    = windBend(wind, draw.wind, draw.model, input.position)
     var world, clip: F32x4
     #[Swag.StrictFloat]
     {

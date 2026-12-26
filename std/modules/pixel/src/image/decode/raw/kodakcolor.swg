@@ -177,7 +177,7 @@ private impl KodakRows
         let width   = .preview.width
         var block   = cast(u64, first) * blocksPerRow
         let indexed = .index.count != 0
-        var cursor  = indexed and block ? Tiff.rd32(.index.buffer + (block - 1) * 4, .preview.littleEndian) & ~KodakPackedFlag : 0_u32
+        var cursor  = indexed and block ? Tiff.rd32(.index, (block - 1) * 4, .preview.littleEndian) & ~KodakPackedFlag : 0_u32
         var values: [KodakBlockSamples] s16
         for band in first until end
         {
@@ -191,12 +191,12 @@ private impl KodakRows
             let target = output.buffer + (end * rowsPerBlock - 1 - row) * stride
             if layout == .RgbWord
             {
-                let source = .source.buffer + cast(u64, row) * stride * 2
+                let source = .source[cast(u64, row) * stride * 2 until]
                 for x in width
                 {
-                    let pixel = source + x * 6
-                    .color.write!{false}(target + x * 3, Tiff.rd16(pixel, .preview.littleEndian),
-                                         Tiff.rd16(pixel + 2, .preview.littleEndian), Tiff.rd16(pixel + 4, .preview.littleEndian))
+                    let pixel = cast(u64, x) * 6
+                    .color.write!{false}(target + x * 3, Tiff.rd16(source, pixel, .preview.littleEndian),
+                                         Tiff.rd16(source, pixel + 2, .preview.littleEndian), Tiff.rd16(source, pixel + 4, .preview.littleEndian))
                 }
 
                 continue
@@ -207,7 +207,7 @@ private impl KodakRows
             {
                 let x          = column * blockWidth
                 let pixels     = Math.min(width - x, blockWidth)
-                let descriptor = indexed ? Tiff.rd32(.index.buffer + block * 4, .preview.littleEndian) : 0_u32
+                let descriptor = indexed ? Tiff.rd32(.index, block * 4, .preview.littleEndian) : 0_u32
                 let limit      = indexed ? descriptor & ~KodakPackedFlag : .source.count
                 if cursor >= limit or limit > .source.count
                 {
@@ -217,7 +217,7 @@ private impl KodakRows
                 let bytes   = .source[cursor until limit]
                 let decoded = try unpackKodakBlock(bytes,
                                                    pixels * 3,
-                                                   values.buffer,
+                                                   values,
                                                    .preview.littleEndian,
                                                    indexed,
                                                    (descriptor & KodakPackedFlag) != 0)

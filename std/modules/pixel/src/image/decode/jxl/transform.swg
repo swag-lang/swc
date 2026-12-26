@@ -1,6 +1,7 @@
 //! Format: JPEG XL variable-size inverse transforms.
 //! Role: Turns dequantized coefficients of every block shape into samples.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -33,97 +34,89 @@ func buildInverseFactors()->[254] f32
 const InverseFactors: [254] f32 = #run buildInverseFactors()
 const Root2 = 1.41421356237_f32
 
-// Transforms four or eight columns at a time. `N` is a power of two up to 256.
-func inverseColumns!{N: u32, V}(source: [*] const f32, sourceStride: u32, target: [*] f32, targetStride: u32)
+// Transforms the columns of vectors in place. `N` is a power of two from four to 256.
+func inverseVectors!{N: u32, V}(values: *[N] V)
 {
-    const Lanes = cast(u32, #sizeof(V) / #sizeof(f32))
-
-    #[Swag.Inline]
-    func load(from: [*] const f32)->V => cast([*] const V, from)[0]
-
-    #[Swag.Inline]
-    func store(into: [*] f32, value: V) { cast([*] V, into)[0] = value; }
-
     #static switch N
     {
-    case 1:
-        store(target, load(source))
-
-    case 2:
-        let a = load(source)
-        let b = load(source + sourceStride)
-        store(target, a + b)
-        store(target + targetStride, a - b)
-
     case 4:
 
         // The two halves of length two are expanded in place, which keeps them in registers.
-        let first  = load(source)
-        let second = load(source + sourceStride)
-        let third  = load(source + 2 * sourceStride)
-        let fourth = load(source + 3 * sourceStride)
+        let first  = (deref values)[0]
+        let second = (deref values)[1]
+        let third  = (deref values)[2]
+        let fourth = (deref values)[3]
         let start  = second * Root2
         let rest   = fourth + second
         let a      = first + third
         let b      = first - third
         let c      = (start + rest) * InverseFactors[0]
         let d      = (start - rest) * InverseFactors[1]
-        store(target, a + c)
-        store(target + targetStride, b + d)
-        store(target + 2 * targetStride, b - d)
-        store(target + 3 * targetStride, a - c)
+        (deref values)[0] = a + c
+        (deref values)[1] = b + d
+        (deref values)[2] = b - d
+        (deref values)[3] = a - c
 
     default:
         const Half = N / 2
-        var work: [N * Lanes] f32
-        let even = work.buffer
-        let odd  = even + Half * Lanes
-        for i in Half
-        {
-            store(even + i * Lanes, load(source + 2 * i * sourceStride))
-        }
-
-        var previous = load(source + sourceStride)
-        store(odd, previous * Root2)
+        var even, odd: [Half] V
+        var previous = (deref values)[1]
+        even[0] = (deref values)[0]
+        odd[0]  = previous * Root2
         for i in 1 until Half
         {
-            let value = load(source + (2 * i + 1) * sourceStride)
-            store(odd + i * Lanes, value + previous)
+            let value = (deref values)[2 * i + 1]
+            even[i]  = (deref values)[2 * i]
+            odd[i]   = value + previous
             previous = value
         }
 
-        inverseColumns!{Half, V}(even, Lanes, even, Lanes)
-        inverseColumns!{Half, V}(odd, Lanes, odd, Lanes)
+        inverseVectors!{Half, V}(ref even)
+        inverseVectors!{Half, V}(ref odd)
         for i in Half
         {
-            let a = load(even + i * Lanes)
-            let b = load(odd + i * Lanes) * InverseFactors[Half - 2 + i]
-            store(target + i * targetStride, a + b)
-            store(target + (N - 1 - i) * targetStride, a - b)
+            let a = even[i]
+            let b = odd[i] * InverseFactors[Half - 2 + i]
+            (deref values)[i]         = a + b
+            (deref values)[N - 1 - i] = a - b
         }
     }
 }
 
-// Every width is a power of two from four to 256.
-func inverseLines(length, width: u32, source: [*] const f32, sourceStride: u32, target: [*] f32, targetStride: u32)
+// Transforms the columns from `x`, one for each lane of `V`.
+func inverseColumns!{N: u32, V}(source: [..] const f32, sourceStride: u32, target: [..] f32, targetStride, x: u32)
 {
-    func run!{V}(length, width: u32, source: [*] const f32, sourceStride: u32, target: [*] f32, targetStride: u32)
+    var values: [N] V
+    for i in N
+    {
+        values[i] = Slice.loadAt!{V}(source, x + i * sourceStride)
+    }
+
+    inverseVectors!{N, V}(ref values)
+    for i in N
+    {
+        Slice.storeAt(target, x + i * targetStride, values[i])
+    }
+}
+
+// Every width is a power of two from four to 256.
+func inverseLines(length, width: u32, source: [..] const f32, sourceStride: u32, target: [..] f32, targetStride: u32)
+{
+    func run!{V}(length, width: u32, source: [..] const f32, sourceStride: u32, target: [..] f32, targetStride: u32)
     {
         const Lanes = cast(u32, #sizeof(V) / #sizeof(f32))
         var x: u32
         while x < width
         {
-            let from   = source + x
-            let output = target + x
             switch length
             {
-            case 4:   inverseColumns!{4, V}(from, sourceStride, output, targetStride)
-            case 8:   inverseColumns!{8, V}(from, sourceStride, output, targetStride)
-            case 16:  inverseColumns!{16, V}(from, sourceStride, output, targetStride)
-            case 32:  inverseColumns!{32, V}(from, sourceStride, output, targetStride)
-            case 64:  inverseColumns!{64, V}(from, sourceStride, output, targetStride)
-            case 128: inverseColumns!{128, V}(from, sourceStride, output, targetStride)
-            default:  inverseColumns!{256, V}(from, sourceStride, output, targetStride)
+            case 4:   inverseColumns!{4, V}(source, sourceStride, target, targetStride, x)
+            case 8:   inverseColumns!{8, V}(source, sourceStride, target, targetStride, x)
+            case 16:  inverseColumns!{16, V}(source, sourceStride, target, targetStride, x)
+            case 32:  inverseColumns!{32, V}(source, sourceStride, target, targetStride, x)
+            case 64:  inverseColumns!{64, V}(source, sourceStride, target, targetStride, x)
+            case 128: inverseColumns!{128, V}(source, sourceStride, target, targetStride, x)
+            default:  inverseColumns!{256, V}(source, sourceStride, target, targetStride, x)
             }
 
             x += Lanes
@@ -141,16 +134,18 @@ func inverseLines(length, width: u32, source: [*] const f32, sourceStride: u32, 
 }
 
 // Transposes a dense matrix whose sides are multiples of four.
-func transpose(source: [*] const f32, rows, columns: u32, target: [*] f32)
+func transpose(source: [..] const f32, rows, columns: u32, target: [..] f32)
 {
+    #[Swag.Inline]
+    func load(source: [..] const f32, at, apart: u32)->U32x8 =>
+        join(Slice.loadAt!{U32x4}(source, at), Slice.loadAt!{U32x4}(source, at + apart))
+
     if rows & 7 or columns & 7
     {
         transposeSmall(source, rows, columns, target)
         return
     }
 
-    let words  = cast([*] const u32, source)
-    let output = cast([*] u32, target)
     for blockY in rows / 8
     {
         for column in columns / 4
@@ -158,26 +153,25 @@ func transpose(source: [*] const f32, rows, columns: u32, target: [*] f32)
             // Each half of a vector transposes four rows of four columns.
             let x     = column * 4
             let y     = blockY * 8
-            let first = words + y * columns + x
-            let last  = first + 4 * columns
-            let row0  = join(Simd.load(first), Simd.load(last))
-            let row1  = join(Simd.load(first + columns), Simd.load(last + columns))
-            let row2  = join(Simd.load(first + 2 * columns), Simd.load(last + 2 * columns))
-            let row3  = join(Simd.load(first + 3 * columns), Simd.load(last + 3 * columns))
+            let from  = y * columns + x
+            let row0  = load(source, from, 4 * columns)
+            let row1  = load(source, from + columns, 4 * columns)
+            let row2  = load(source, from + 2 * columns, 4 * columns)
+            let row3  = load(source, from + 3 * columns, 4 * columns)
             let pair0 = cast #bit(U64x4, interleaveLow(row0, row1))
             let pair1 = cast #bit(U64x4, interleaveLow(row2, row3))
             let pair2 = cast #bit(U64x4, interleaveHigh(row0, row1))
             let pair3 = cast #bit(U64x4, interleaveHigh(row2, row3))
-            let into  = output + x * rows + y
-            Simd.store(into, cast #bit(U32x8, interleaveLow(pair0, pair1)))
-            Simd.store(into + rows, cast #bit(U32x8, interleaveHigh(pair0, pair1)))
-            Simd.store(into + 2 * rows, cast #bit(U32x8, interleaveLow(pair2, pair3)))
-            Simd.store(into + 3 * rows, cast #bit(U32x8, interleaveHigh(pair2, pair3)))
+            let into  = x * rows + y
+            Slice.storeAt(target, into, cast #bit(F32x8, interleaveLow(pair0, pair1)))
+            Slice.storeAt(target, into + rows, cast #bit(F32x8, interleaveHigh(pair0, pair1)))
+            Slice.storeAt(target, into + 2 * rows, cast #bit(F32x8, interleaveLow(pair2, pair3)))
+            Slice.storeAt(target, into + 3 * rows, cast #bit(F32x8, interleaveHigh(pair2, pair3)))
         }
     }
 }
 
-func transposeSmall(source: [*] const f32, rows, columns: u32, target: [*] f32)
+func transposeSmall(source: [..] const f32, rows, columns: u32, target: [..] f32)
 {
     var y: u32
     while y < rows
@@ -188,13 +182,13 @@ func transposeSmall(source: [*] const f32, rows, columns: u32, target: [*] f32)
             var block: [4] U32x4
             for i in 4_u32
             {
-                block[i] = cast #bit(U32x4, Simd.load(source + (y + i) * columns + x))
+                block[i] = Slice.loadAt!{U32x4}(source, (y + i) * columns + x)
             }
 
             Simd.transpose4x4(ref block)
             for i in 4_u32
             {
-                Simd.store(target + (x + i) * rows + y, cast #bit(F32x4, block[i]))
+                Slice.storeAt(target, (x + i) * rows + y, cast #bit(F32x4, block[i]))
             }
 
             x += 4
@@ -205,7 +199,7 @@ func transposeSmall(source: [*] const f32, rows, columns: u32, target: [*] f32)
 }
 
 // Coefficients lie with their longer side along each line. Square and tall blocks are therefore transposed.
-func inverseCosine(coefficients: [*] f32, rows, columns: u32, target: [*] f32, stride: u32, scratch: [*] f32)
+func inverseCosine(coefficients: [..] f32, rows, columns: u32, target: [..] f32, stride: u32, scratch: [..] f32)
 {
     if rows < columns
     {
@@ -256,7 +250,7 @@ const CornerBasis: [16][16] f32 = [
     [0, 0, 0.1135498731, -0.074175046, 0, 0.1940289303, -0.4351904965, 0.2191868484,
      0.1135498731, -0.4351904965, 0.5550443809, -0.2546827712, -0.074175046, 0.2191868484, -0.2546827712, 0.1135498731]]
 
-func invertCorner(source: [*] const f32, target: [*] f32, stride, corner: u32, scratch: [*] f32)
+func invertCorner(source: [..] const f32, target: [..] f32, stride, corner: u32, scratch: [..] f32)
 {
     let right  = corner & 1
     let bottom = corner >> 1
@@ -288,16 +282,16 @@ func invertCorner(source: [*] const f32, target: [*] f32, stride, corner: u32, s
         block[i] = i ? source[i / 4 * 16 + (i & 3) * 2 + 1] : mean - source[1]
     }
 
-    inverseCosine(block.buffer, 4, 4, target + bottom * 4 * stride + (right ? 0 : 4), stride, scratch)
+    inverseCosine(block[0 to], 4, 4, target[bottom * 4 * stride + (right ? 0_u32 : 4_u32) to], stride, scratch)
     for i in 32_u32
     {
         block[i] = i ? source[i / 8 * 16 + 8 + (i & 7)] : source[0] - source[8]
     }
 
-    inverseCosine(block.buffer, 4, 8, target + (bottom ? 0 : 4) * stride, stride, scratch)
+    inverseCosine(block[0 to], 4, 8, target[(bottom ? 0_u32 : 4_u32) * stride to], stride, scratch)
 }
 
-func invertPairs(source: [*] const f32, target: [*] f32, stride: u32)
+func invertPairs(source: [..] const f32, target: [..] f32, stride: u32)
 {
     var values: [64] f32
     for i in 64_u32
@@ -338,7 +332,7 @@ func invertPairs(source: [*] const f32, target: [*] f32, stride: u32)
 }
 
 // Splits the block in quarters, each with its own average.
-func quarterMeans(source: [*] const f32)->[4] f32
+func quarterMeans(source: [..] const f32)->[4] f32
 {
     let a = source[0]
     let b = source[1]
@@ -347,14 +341,14 @@ func quarterMeans(source: [*] const f32)->[4] f32
     return [a + b + c + d, a + b - c - d, a - b + c - d, a - b - c + d]
 }
 
-func invertQuarters(source: [*] const f32, target: [*] f32, stride: u32, cosine: bool, scratch: [*] f32)
+func invertQuarters(source: [..] const f32, target: [..] f32, stride: u32, cosine: bool, scratch: [..] f32)
 {
     let means = quarterMeans(source)
     for quarter in 4_u32
     {
         let x      = quarter & 1
         let y      = quarter >> 1
-        let output = target + y * 4 * stride + x * 4
+        let output = target[y * 4 * stride + x * 4 to]
         var block: [16] f32
         for i in 1 until 16_u32
         {
@@ -364,7 +358,7 @@ func invertQuarters(source: [*] const f32, target: [*] f32, stride: u32, cosine:
         if cosine
         {
             block[0] = means[quarter]
-            inverseCosine(block.buffer, 4, 4, output, stride, scratch)
+            inverseCosine(block[0 to], 4, 4, output, stride, scratch)
             continue
         }
 
@@ -385,7 +379,7 @@ func invertQuarters(source: [*] const f32, target: [*] f32, stride: u32, cosine:
     }
 }
 
-func invertHalves(source: [*] const f32, target: [*] f32, stride: u32, tall: bool, scratch: [*] f32)
+func invertHalves(source: [..] const f32, target: [..] f32, stride: u32, tall: bool, scratch: [..] f32)
 {
     for half in 2_u32
     {
@@ -398,16 +392,16 @@ func invertHalves(source: [*] const f32, target: [*] f32, stride: u32, tall: boo
 
         if tall
         {
-            inverseCosine(block.buffer, 8, 4, target + half * 4, stride, scratch)
+            inverseCosine(block[0 to], 8, 4, target[half * 4 to], stride, scratch)
         }
         else
         {
-            inverseCosine(block.buffer, 4, 8, target + half * 4 * stride, stride, scratch)
+            inverseCosine(block[0 to], 4, 8, target[half * 4 * stride to], stride, scratch)
         }
     }
 }
 
-internal func invertBlock(kind: u32, coefficients, target: [*] f32, stride: u32, scratch: [*] f32)
+internal func invertBlock(kind: u32, coefficients, target: [..] f32, stride: u32, scratch: [..] f32)
 {
     switch kind
     {
@@ -483,7 +477,7 @@ const ForwardBasis:   [32 * 64] f32 = #run buildForwardBasis()
 const ResampleScales: [64] f32      = #run buildResampleScales()
 
 // Replaces the lowest frequencies of a block by those of the averages it covers.
-internal func placeLowFrequencies(kind: u32, low: [*] const f32, lowStride: u32, coefficients: [*] f32)
+internal func placeLowFrequencies(kind: u32, low: [..] const f32, lowStride: u32, coefficients: [..] f32)
 {
     let shape   = BlockShapes[kind]
     let columns = cast(u32, shape.columns)

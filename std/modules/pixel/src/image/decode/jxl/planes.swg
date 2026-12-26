@@ -1,6 +1,7 @@
 //! Format: JPEG XL modular images.
 //! Role: Reads any arrangement of integer planes and reverses its declared transforms.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -50,6 +51,7 @@ impl ModularImage
 
     // Reads the group header, applies every transform to the plane layout, and returns whether the shared tree is used.
     internal mtd readLayout(input: *BitInput)->bool fail
+        where ends .planes
         where ends .steps
     {
         let sharesTree = try input.read(1) != 0
@@ -106,6 +108,8 @@ impl ModularImage
     }
 
     mtd readPaletteStep(input: *BitInput) fail
+        where ends .planes
+        where ends .steps
     {
         let first     = try input.tier(ChannelTiers)
         let count     = try input.tier(PaletteChannels)
@@ -125,6 +129,8 @@ impl ModularImage
     }
 
     mtd readSqueezeStep(input: *BitInput) fail
+        where ends .planes
+        where ends .steps
     {
         if .metaCount >= .planes.count
         {
@@ -146,6 +152,7 @@ impl ModularImage
     }
 
     mtd splitPlanes(step: SqueezeStep) fail
+        where ends .planes
     {
         let end = cast(u64, step.first) + step.count
         if not step.count or end > .planes.count or .planes.count + step.count > MaximumModularPlanes
@@ -194,8 +201,38 @@ impl ModularImage
         }
     }
 
+    // Reads one plane, which can be predicted from the ones before it.
+    mtd readPlaneAt(input: *BitInput, plan: *const ResidualPlan, run: *ResidualRun, index, stream, capacity: u32) fail
+        where ends .planes
+    {
+        let width  = .planes[index].width
+        let height = .planes[index].height
+        var values: Array!{s32}
+        values.resizeUninitialized(cast(u64, width) * height)
+        var references: ReferencePlanes = [[], [], [], []]
+        var before = index
+        var count:      u32
+        while before and count < plan.references
+        {
+            before -= 1
+            let source = ref .planes[before]
+            if source.width == width and
+               source.height == height and
+               source.horizontalShift == .planes[index].horizontalShift and
+               source.verticalShift == .planes[index].verticalShift
+            {
+                references[count] = source.samples.toSlice()
+                count += 1
+            }
+        }
+
+        try readPlane(input, plan, run, values.toSlice(), width, height, index, stream, capacity, ref .weights, ref references, .wide)
+        .planes[index].samples = #move values
+    }
+
     // Reads the leading planes that fit within a side limit. Returns the first plane left to later sections.
     internal mtd readPlanes(input: *BitInput, shared: *const ResidualPlan, sharesTree: bool, stream, sideLimit: u32)->u32 fail
+        where ends .planes
     {
         var end:           u32
         var capacity:      u64
@@ -233,29 +270,9 @@ impl ModularImage
         let plan    = try selectGroupTree(input, shared, ref local, sharesTree, samples)
         var run     = ResidualRun{state: try beginEntropy(input, ref plan.coding)}
         run.init(ref plan.coding, samples, distanceWidth)
-        for ref plane, index in .planes.toSlice()[until end] where plane.width and plane.height
+        for index in end where .planes[index].width and .planes[index].height
         {
-            let area = cast(u64, plane.width) * plane.height
-            plane.samples.reserve(area)
-            plane.samples.resizeUninitialized(area)
-            var references: ReferencePlanes
-            var before = cast(u32, index)
-            var count:      u32
-            while before and count < plan.references
-            {
-                before -= 1
-                let source = ref .planes[before]
-                if source.width == plane.width and
-                   source.height == plane.height and
-                   source.horizontalShift == plane.horizontalShift and
-                   source.verticalShift == plane.verticalShift
-                {
-                    references[count] = source.samples.storage()
-                    count += 1
-                }
-            }
-
-            try readPlane(input, plan, ref run, plane.samples.toSlice(), plane.width, plane.height, cast(u32, index), stream, samples, ref .weights, ref references, .wide)
+            try .readPlaneAt(input, plan, ref run, cast(u32, index), stream, samples)
         }
 
         try finishEntropy(run.state, ref plan.coding)
@@ -263,6 +280,8 @@ impl ModularImage
     }
 
     internal mtd read(input: *BitInput, shared: *const ResidualPlan, stream: u32) fail
+        where ends .planes
+        where ends .steps
     {
         if .planes.count
         {
@@ -274,6 +293,8 @@ impl ModularImage
 
     // Reverses every transform, leaving the planes declared before the group header.
     internal mtd restore() fail
+        where ends .planes
+        where ends .steps
     {
         var index = .steps.count
         while index
@@ -282,26 +303,35 @@ impl ModularImage
             let step = ref .steps[index]
             switch step.kind
             {
-            case .Color:
-                let first = ref .planes[step.first]
-                reverseColor(ref first.samples,
-                             ref .planes[step.first + 1].samples,
-                             ref .planes[step.first + 2].samples,
-                             step.value,
-                             cast(u64, first.width) * first.height)
-
-            case .Palette:
-                try .restorePalette(step)
-
-            case .Squeeze:
-                try .restoreSqueezes(step.squeezes.toSlice())
+            case .Color:   .restoreColor(step)
+            case .Palette: try .restorePalette(step)
+            case .Squeeze: try .restoreSqueezes(step.squeezes.toSlice())
             }
         }
 
         .steps.clear()
     }
 
+    mtd restoreColor(step: *const ModularStep)
+        where ends .planes
+    {
+        // The three planes are taken out, then come back in the order that the permutation gives.
+        var first  = #move .planes[step.first].samples
+        var second = #move .planes[step.first + 1].samples
+        var third  = #move .planes[step.first + 2].samples
+        reverseColor(first.toSlice(), second.toSlice(), third.toSlice(), step.value)
+        let permutation = step.value / 7
+        var channels: [3] Array!{s32}
+        channels[permutation % 3]                         = #move first
+        channels[(permutation + 1 + permutation / 3) % 3] = #move second
+        channels[(permutation + 2 - permutation / 3) % 3] = #move third
+        .planes[step.first].samples                       = #move channels[0]
+        .planes[step.first + 1].samples                   = #move channels[1]
+        .planes[step.first + 2].samples                   = #move channels[2]
+    }
+
     mtd restorePalette(step: *const ModularStep) fail
+        where ends .planes
     {
         let table   = #move .planes[0]
         let target  = step.first + 1
@@ -312,7 +342,6 @@ impl ModularImage
         for component in step.count
         {
             var plane = ModularPlane{width, height, .planes[target].horizontalShift, .planes[target].verticalShift}
-            plane.samples.reserve(area)
             plane.samples.resizeUninitialized(area)
             if area
             {
@@ -320,12 +349,12 @@ impl ModularImage
                 let colors = table.samples.toSlice()[start until start + step.value]
                 if .wide
                 {
-                    try restorePalettePlane!{WideWeightedRows, s64}(plane.samples.toSlice(), indices.storage(), colors, step,
+                    try restorePalettePlane!{WideWeightedRows, s64}(plane.samples.toSlice(), indices.toSlice(), colors, step,
                                                                     width, height, component, .depth, ref .weights)
                 }
                 else
                 {
-                    try restorePalettePlane!{WeightedRows, s32}(plane.samples.toSlice(), indices.storage(), colors, step,
+                    try restorePalettePlane!{WeightedRows, s32}(plane.samples.toSlice(), indices.toSlice(), colors, step,
                                                                 width, height, component, .depth, ref .weights)
                 }
             }
@@ -345,6 +374,7 @@ impl ModularImage
     }
 
     mtd restoreSqueezes(squeezes: [..] const SqueezeStep) fail
+        where ends .planes
     {
         var index = squeezes.count
         while index
@@ -359,15 +389,15 @@ impl ModularImage
 
             for i in step.count
             {
+                let detail = #move .planes[offset + i]
                 let mean   = ref .planes[step.first + i]
-                let detail = ref .planes[offset + i]
                 if .wide
                 {
-                    try restoreSqueezed!{s64}(mean, detail, step.horizontal)
+                    try restoreSqueezed!{s64}(mean, ref detail, step.horizontal)
                 }
                 else
                 {
-                    try restoreSqueezed!{s32}(mean, detail, step.horizontal)
+                    try restoreSqueezed!{s32}(mean, ref detail, step.horizontal)
                 }
             }
 

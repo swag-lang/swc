@@ -1,12 +1,15 @@
 //! Role: Expands Nikon HE significance, code group, coefficient and sign sub-packets.
 
+#global #[Swag.StrictSafety]
 #global namespace Raw
 
 using Swag, Core, Core.Errors
 
 private struct NikonHeBits
 {
-    source:   [..] const u8
+    #[Swag.View]
+    source: [..] const u8 = []
+
     position: u64
 }
 
@@ -19,8 +22,7 @@ private impl NikonHeBits
         let offset = .position & 7
         if .source.count - at >= 8
         {
-            let word = cast([*] const u64, .source.buffer + at)[0]
-            return Math.bigEndianToNative(word) << #wrap offset
+            return Math.readBigEndian!{u64}(.source, at) << #wrap offset
         }
 
         var word: u64
@@ -99,11 +101,10 @@ private struct NikonHePrecinct
     modes:    [NikonHeBands] u8
     levels:   [NikonHeBands] s32
     previous: [NikonHeBands] s32
-    groups:   [*] u8
     row:      u32
 }
 
-private func readNikonHeNibbles(codes: *NikonHeBits, groups: [*] u8, count: u32) fail
+private func readNikonHeNibbles(codes: *NikonHeBits, groups: [..] u8, count: u32) fail
 {
     using Math.Simd
 
@@ -114,46 +115,47 @@ private func readNikonHeNibbles(codes: *NikonHeBits, groups: [*] u8, count: u32)
         fail InvalidFormatError{"Nikon HE code group sub-packet is truncated"}
     }
 
-    var source = codes.source.buffer + (start >> 3)
+    let source = codes.source[start >> 3 to]
+    var at: u64
 
     // A previous band can consume a high nibble in the first source byte.
-    var written: u32
+    var written: u64
     if count and start & 4
     {
         groups[0] = source[0] & 15
-        source    += 1
+        at        = 1
         written   = 1
     }
 
     let mask = splat(15_u8)
     while count - written >= 16
     {
-        let word  = deref cast(*const u64, source)
+        let word  = Slice.loadAt!{u64}(source, at)
         let bytes = cast #bit(U8x16, cast(U64x2, [word, 0_u64]))
         let high  = cast #bit(U8x16, cast #bit(U16x8, bytes) >> 4) & mask
-        store(groups + written, interleaveLow(high, bytes & mask))
-        source  += 8
+        Slice.storeAt(groups, written, interleaveLow(high, bytes & mask))
+        at      += 8
         written += 16
     }
 
     while count - written >= 2
     {
-        let packed = source[0]
+        let packed = source[at]
         groups[written]     = packed >> 4
         groups[written + 1] = packed & 15
-        source              += 1
+        at                  += 1
         written             += 2
     }
 
     if written < count
     {
-        groups[written] = source[0] >> 4
+        groups[written] = source[at] >> 4
     }
 
     codes.position += size
 }
 
-private func readNikonHeGroups(flags, codes: *NikonHeBits, groups: [*] u8, count: u32, mode: u8, level, aboveLevel: s32, hasAbove, raw: bool, layout: *const NikonHeLayout) fail
+private func readNikonHeGroups(flags, codes: *NikonHeBits, groups: [..] u8, count: u32, mode: u8, level, aboveLevel: s32, hasAbove, raw: bool, layout: *const NikonHeLayout) fail
 {
     if raw and count >= 32 and layout.rawBits == 4 and layout.maxGroup >= 15
     {
@@ -247,22 +249,22 @@ private func heBuildReplications()->[16] HeReplicatedBits
 
 private const HeReplications = #run heBuildReplications()
 
-private func readNikonHeCoefficients!{Uniform: bool}(content, signs: *NikonHeBits, target: [*] s32, groups: [*] const u8, band: *const NikonHeBand, level: s32, layout: *const NikonHeLayout) fail
+private func readNikonHeCoefficients!{Uniform: bool}(content, signs: *NikonHeBits, target: [..] s32, groups: [..] const u8, band: *const NikonHeBand, level: s32, layout: *const NikonHeLayout) fail
 {
     for group in band.groups
     {
         let width  = Math.min(4_u32, band.width - group * 4)
-        let output = target + group * 4
+        let output = target[group * 4 until group * 4 + width]
         let planes = cast(s32, groups[group]) - level
         if planes <= 0
         {
             if width == 4
             {
-                Math.Simd.store(output, Math.Simd.splat(0_s32))
+                Slice.storeAt(target, group * 4, Math.Simd.splat(0_s32))
             }
             else
             {
-                Memory.clear(output, cast(u64, width) * #sizeof(s32))
+                Slice.clear(output)
             }
 
             continue
@@ -303,7 +305,7 @@ private func readNikonHeCoefficients!{Uniform: bool}(content, signs: *NikonHeBit
     }
 }
 
-private func unpackNikonHePacket(input: [..] const u8, layout: *const NikonHeLayout, state: *NikonHePrecinct, packetIndex: u32, planes: [*] s32, hasPrevious: bool)->u64 fail
+private func unpackNikonHePacket(input: [..] const u8, layout: *const NikonHeLayout, state: *NikonHePrecinct, packetIndex: u32, planes: Swag.Tile!{s32}, groups: [..] u8, hasPrevious: bool)->u64 fail
 {
     if input.count < 7
     {
@@ -347,33 +349,36 @@ private func unpackNikonHePacket(input: [..] const u8, layout: *const NikonHeLay
     let component = packetIndex & 3
     let second    = packetIndex >= 4
     let hasAbove  = hasPrevious or (second and component == 2)
-    let row       = planes + (cast(u64, component) * layout.height + state.row + (packetIndex >> 2)) * layout.width
+    let start     = cast(u64, state.row + (packetIndex >> 2)) * layout.width
+    let row       = planes[component][start until start + layout.width]
     for index in first until last
     {
-        let band   = ref layout.bands[index]
-        let level  = state.levels[index]
-        let groups = state.groups + band.groupOffset
-        try readNikonHeGroups(ref flags, ref codes, groups, band.groups, state.modes[index], level, state.previous[index], hasAbove, raw, layout)
+        let band       = ref layout.bands[index]
+        let level      = state.levels[index]
+        let codeGroups = groups[band.groupOffset until band.groupOffset + band.groups]
+        let target     = row[band.column until band.column + band.width]
+        try readNikonHeGroups(ref flags, ref codes, codeGroups, band.groups, state.modes[index], level, state.previous[index], hasAbove, raw, layout)
         state.previous[index] = level
         if layout.uniform
         {
-            try readNikonHeCoefficients!{true}(ref content, ref signs, row + band.column, groups, band, level, layout)
+            try readNikonHeCoefficients!{true}(ref content, ref signs, target, codeGroups, band, level, layout)
         }
         else
         {
-            try readNikonHeCoefficients!{false}(ref content, ref signs, row + band.column, groups, band, level, layout)
+            try readNikonHeCoefficients!{false}(ref content, ref signs, target, codeGroups, band, level, layout)
         }
     }
 
     return end
 }
 
-internal func unpackNikonHeSlice(bytes: [..] const u8, layout: *const NikonHeLayout, firstRow: u32, planes: [*] s32) fail
+// Expands the slice whose first precinct is `firstRow` of the picture. `planes` holds a run of rows for each component, from the
+// precinct `runRow`.
+internal func unpackNikonHeSlice(bytes: [..] const u8, layout: *const NikonHeLayout, firstRow, runRow: u32, planes: Swag.Tile!{s32}) fail
 {
     var storage: Array!{u8}
-    storage.reserve(layout.groups)
     storage.resizeUninitialized(layout.groups)
-    var state = NikonHePrecinct{groups: storage.storage()}
+    var state:  NikonHePrecinct
     let count = Math.min(layout.sliceRows, layout.height / 2 - firstRow)
     var offset: u64
     for row in count
@@ -384,11 +389,11 @@ internal func unpackNikonHeSlice(bytes: [..] const u8, layout: *const NikonHeLay
         }
 
         // Frame validation has already bounded this precinct and its declared body.
-        let data   = bytes.buffer + offset
+        let data   = bytes[offset to]
         let size   = (cast(u64, data[0]) << 16) | (cast(u64, data[1]) << 8) | data[2]
         let quant  = cast(s32, data[3])
         let refine = cast(s32, data[4])
-        state.row = (firstRow + row) * 2
+        state.row = (firstRow - runRow + row) * 2
         for index in NikonHeBands
         {
             let band  = ref layout.bands[index]
@@ -402,7 +407,7 @@ internal func unpackNikonHeSlice(bytes: [..] const u8, layout: *const NikonHeLay
         offset += NikonHePrecinctHeader
         for packetIndex in 8_u32
         {
-            offset += try unpackNikonHePacket(bytes[offset until end], layout, ref state, packetIndex, planes, row != 0)
+            offset += try unpackNikonHePacket(bytes[offset until end], layout, ref state, packetIndex, planes, storage.toSlice(), row != 0)
         }
 
         offset = end

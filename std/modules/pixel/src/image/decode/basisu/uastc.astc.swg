@@ -146,7 +146,7 @@ func putSequence(target: *AstcBits, position: u64, codes: [..] const u8, count, 
 
 // Transcodes one UASTC block, checked with [[isValidBlock]], into one ASTC 4x4 block at `target`.
 #[Swag.Safety(.Overflow, false)]
-func transcodeAstc(source: [*] const u8, target: [..] u8)
+func transcodeAstc(source: [..] const u8, target: [..] u8)
 {
     var unpacked = unpackPacked(source)
     let mode     = unpacked.mode
@@ -269,7 +269,7 @@ func transcodeBlocksAstc(source: [..] const u8, count: u64)->Array!{u8} fail
     let target = result.toSlice()
     for block in count
     {
-        let blockSource = source.buffer + block * BlockBytes
+        let blockSource = source[block * BlockBytes until (block + 1) * BlockBytes]
         if not isValidBlock(blockSource)
         {
             fail InvalidFormatError{"UASTC block has an undefined mode or partition pattern"}

@@ -1,14 +1,13 @@
 //! Format: JPEG XL reconstruction filters.
 //! Role: Applies the smoothing kernel, the edge-preserving filter, and chroma upsampling.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 #global #[Swag.Safety(.NaN, false)]
 
 using Core.Math.Simd, Core.Math
 using Swag, Core
-
-internal alias ColorPlanes = [3] FloatPlane
 
 enum FilterStage
 {
@@ -24,14 +23,25 @@ internal const InverseSigmaNumerator = -1.1715728752538099024_f32
 
 struct FilterWork
 {
-    stage:   FilterStage
-    filter:  *const FrameFilter
-    planes:  *ColorPlanes
+    stage: FilterStage
+
+    #[Swag.View]
+    filter: *const FrameFilter
+
+    #[Swag.View]
     sigma:   *const FloatPlane
     kernels: [3][3] f32
+
+    // Rows around each lane, copied before any lane changes them.
+    #[Swag.View]
+    rings: [..] const ([3] RowRing) = []
 }
 
-alias RingRows = [3][7] [*] const f32
+// Rows of each plane from top to bottom. The sample 0 comes after `RingPadding` mirrored ones.
+alias RingRows = [3][7] [..] const f32
+
+#[Swag.Inline]
+func loadAt(line: [..] const f32, x: u32)->F32x4 => Slice.loadAt!{F32x4}(line, x)
 
 const BorderDistance: [2][8] u8 = [[1, 0, 0, 0, 0, 0, 0, 1], [1, 1, 1, 1, 1, 1, 1, 1]]
 
@@ -41,23 +51,24 @@ func edgeWeight(distance, strength: F32x4)->F32x4
     return Math.max(distance * strength + Simd.splat(1_f32), Simd.splat(0_f32))
 }
 
-func smoothRow(work: *const FilterWork, rows: *const RingRows, y, width: u32)
+func smoothRow(work: *const FilterWork, colors: *const ColorRows, rows: *const RingRows, y, width: u32)
 {
     for c in 3_u32
     {
         let top    = (deref rows)[c][0]
         let middle = (deref rows)[c][1]
         let bottom = (deref rows)[c][2]
-        let target = (deref work.planes)[c].row(y)
+        let target = colors.row(c, y)
         let center = Simd.splat(work.kernels[c][0])
         let side   = Simd.splat(work.kernels[c][1])
         let corner = Simd.splat(work.kernels[c][2])
         var x: u32
         while x < width
         {
-            let sides   = Simd.load(middle + x - 1) + Simd.load(middle + x + 1) + Simd.load(top + x) + Simd.load(bottom + x)
-            let corners = Simd.load(top + x - 1) + Simd.load(top + x + 1) + Simd.load(bottom + x - 1) + Simd.load(bottom + x + 1)
-            Simd.store(target + x, Simd.load(middle + x) * center + sides * side + corners * corner)
+            let at      = x + RingPadding
+            let sides   = loadAt(middle, at - 1) + loadAt(middle, at + 1) + loadAt(top, at) + loadAt(bottom, at)
+            let corners = loadAt(top, at - 1) + loadAt(top, at + 1) + loadAt(bottom, at - 1) + loadAt(bottom, at + 1)
+            Slice.storeAt(target, x, loadAt(middle, at) * center + sides * side + corners * corner)
             x += 4
         }
     }
@@ -70,17 +81,17 @@ struct EdgeSum
 }
 
 #[Swag.Inline]
-func accumulate(sum: *EdgeSum, rows: *const RingRows, line: u32, x: s32, weight: F32x4)
+func accumulate(sum: *EdgeSum, rows: *const RingRows, line, x: u32, weight: F32x4)
 {
     sum.weight += weight
     for c in 3_u32
     {
-        sum.colors[c] += weight * Simd.load((deref rows)[c][line] + x)
+        sum.colors[c] += weight * loadAt((deref rows)[c][line], x)
     }
 }
 
 #[Swag.Inline]
-func difference(a, b: [*] const f32)->F32x4 => Math.abs(Simd.load(a) - Simd.load(b))
+func difference(a: [..] const f32, x: u32, b: [..] const f32, y: u32)->F32x4 => Math.abs(loadAt(a, x) - loadAt(b, y))
 
 func filterWide(sum: *EdgeSum, rows: *const RingRows, x: u32, scales: *const ([3] F32x4), strength: F32x4)
 {
@@ -97,9 +108,8 @@ func filterWide(sum: *EdgeSum, rows: *const RingRows, x: u32, scales: *const ([3
             for step in Cross
             {
                 let line = 3 + cast(s32, step[0])
-                let a    = (deref rows)[c][line] + x + step[1]
-                let b    = (deref rows)[c][line + dy] + x + step[1] + dx
-                partial += difference(a, b)
+                let at   = cast(s32, x) + step[1]
+                partial += difference((deref rows)[c][line], cast(u32, at), (deref rows)[c][line + dy], cast(u32, at + dx))
             }
 
             distance += partial * (deref scales)[c]
@@ -109,7 +119,7 @@ func filterWide(sum: *EdgeSum, rows: *const RingRows, x: u32, scales: *const ([3
         sum.weight += weight
         for c in 3_u32
         {
-            sum.colors[c] += weight * Simd.load((deref rows)[c][3 + dy] + x + dx)
+            sum.colors[c] += weight * loadAt((deref rows)[c][3 + dy], cast(u32, cast(s32, x) + dx))
         }
     }
 }
@@ -120,31 +130,30 @@ func filterCross(sum: *EdgeSum, rows: *const RingRows, x: u32, scales: *const ([
     for c in 3_u32
     {
         // Each distance compares two crosses of five samples. Neighboring crosses share differences.
-        let a           = (deref rows)[c][0] + x
-        let b           = (deref rows)[c][1] + x
-        let m           = (deref rows)[c][2] + x
-        let d           = (deref rows)[c][3] + x
-        let e           = (deref rows)[c][4] + x
-        let middleUp    = difference(m, b)
-        let middleDown  = difference(m, d)
-        let middleLeft  = difference(m, m - 1)
-        let middleRight = difference(m, m + 1)
+        let a           = (deref rows)[c][0]
+        let b           = (deref rows)[c][1]
+        let m           = (deref rows)[c][2]
+        let d           = (deref rows)[c][3]
+        let e           = (deref rows)[c][4]
+        let middleUp    = difference(m, x, b, x)
+        let middleDown  = difference(m, x, d, x)
+        let middleLeft  = difference(m, x, m, x - 1)
+        let middleRight = difference(m, x, m, x + 1)
         let scale       = (deref scales)[c]
-        let upSum       = difference(a, b) + difference(b - 1, m - 1) + middleUp + difference(b + 1, m + 1) + middleDown
-        let downSum     = difference(e, d) + difference(d - 1, m - 1) + middleDown + difference(d + 1, m + 1) + middleUp
-        let leftSum     = difference(b - 1, b) + difference(m - 2, m - 1) + middleLeft + middleRight + difference(d - 1, d)
-        let rightSum    = difference(b + 1, b) + difference(m + 2, m + 1) + middleRight + middleLeft + difference(d + 1, d)
+        let upSum       = difference(a, x, b, x) + difference(b, x - 1, m, x - 1) + middleUp + difference(b, x + 1, m, x + 1) + middleDown
+        let downSum     = difference(e, x, d, x) + difference(d, x - 1, m, x - 1) + middleDown + difference(d, x + 1, m, x + 1) + middleUp
+        let leftSum     = difference(b, x - 1, b, x) + difference(m, x - 2, m, x - 1) + middleLeft + middleRight + difference(d, x - 1, d, x)
+        let rightSum    = difference(b, x + 1, b, x) + difference(m, x + 2, m, x + 1) + middleRight + middleLeft + difference(d, x + 1, d, x)
         up    += upSum * scale
         down  += downSum * scale
         left  += leftSum * scale
         right += rightSum * scale
     }
 
-    let center = cast(s32, x)
-    accumulate(sum, rows, 1, center, edgeWeight(up, strength))
-    accumulate(sum, rows, 2, center - 1, edgeWeight(left, strength))
-    accumulate(sum, rows, 2, center + 1, edgeWeight(right, strength))
-    accumulate(sum, rows, 3, center, edgeWeight(down, strength))
+    accumulate(sum, rows, 1, x, edgeWeight(up, strength))
+    accumulate(sum, rows, 2, x - 1, edgeWeight(left, strength))
+    accumulate(sum, rows, 2, x + 1, edgeWeight(right, strength))
+    accumulate(sum, rows, 3, x, edgeWeight(down, strength))
 }
 
 #[Swag.Inline]
@@ -157,8 +166,8 @@ func filterNear(sum: *EdgeSum, rows: *const RingRows, x: u32, scales: *const ([3
         var near:     [3] F32x4
         for c in 3_u32
         {
-            near[c]  = Simd.load((deref rows)[c][offset[0]] + x + offset[1])
-            distance += Math.abs(near[c] - Simd.load((deref rows)[c][1] + x)) * (deref scales)[c]
+            near[c]  = loadAt((deref rows)[c][offset[0]], cast(u32, cast(s32, x) + offset[1]))
+            distance += Math.abs(near[c] - loadAt((deref rows)[c][1], x)) * (deref scales)[c]
         }
 
         let weight = edgeWeight(distance, strength)
@@ -170,7 +179,7 @@ func filterNear(sum: *EdgeSum, rows: *const RingRows, x: u32, scales: *const ([3
     }
 }
 
-func filterEdgeRow!{Stage: FilterStage}(work: *const FilterWork, rows: *const RingRows, y, width: u32)
+func filterEdgeRow!{Stage: FilterStage}(work: *const FilterWork, colors: *const ColorRows, rows: *const RingRows, y, width: u32)
 {
     const Border = Stage == .WideEdge ? 3_u32 : (Stage == .CrossEdge ? 2_u32 : 1_u32)
     let filter = work.filter
@@ -184,108 +193,96 @@ func filterEdgeRow!{Stage: FilterStage}(work: *const FilterWork, rows: *const Ri
 
     let scales: [3] F32x4 = [Simd.splat(filter.channelScale[0]), Simd.splat(filter.channelScale[1]), Simd.splat(filter.channelScale[2])]
     let sigma = work.sigma.row(y / 8)
+    let red   = colors.row(0, y)
+    let green = colors.row(1, y)
+    let blue  = colors.row(2, y)
     let one   = Simd.splat(1_f32)
     var x:      u32
     while x < width
     {
+        let at      = x + RingPadding
         let inverse = sigma[x / 8]
         if inverse < MinimumInverseSigma
         {
-            for c in 3_u32
-            {
-                Simd.store((deref work.planes)[c].row(y) + x, Simd.load((deref rows)[c][Border] + x))
-            }
-
+            Slice.storeAt(red, x, loadAt((deref rows)[0][Border], at))
+            Slice.storeAt(green, x, loadAt((deref rows)[1][Border], at))
+            Slice.storeAt(blue, x, loadAt((deref rows)[2][Border], at))
             x += 4
             continue
         }
 
-        let strength = Simd.load(factors.buffer + (x & 7)) * Simd.splat(inverse)
+        let strength = Slice.loadAt!{F32x4}(factors, x & 7) * Simd.splat(inverse)
         var sum      = EdgeSum{weight: one}
         for c in 3_u32
         {
-            sum.colors[c] = Simd.load((deref rows)[c][Border] + x)
+            sum.colors[c] = loadAt((deref rows)[c][Border], at)
         }
 
         #static switch Stage
         {
-        case .WideEdge:  filterWide(ref sum, rows, x, ref scales, strength)
-        case .CrossEdge: filterCross(ref sum, rows, x, ref scales, strength)
-        default:         filterNear(ref sum, rows, x, ref scales, strength)
+        case .WideEdge:  filterWide(ref sum, rows, at, ref scales, strength)
+        case .CrossEdge: filterCross(ref sum, rows, at, ref scales, strength)
+        default:         filterNear(ref sum, rows, at, ref scales, strength)
         }
 
         let scale = one / sum.weight
-        for c in 3_u32
-        {
-            Simd.store((deref work.planes)[c].row(y) + x, sum.colors[c] * scale)
-        }
-
+        Slice.storeAt(red, x, sum.colors[0] * scale)
+        Slice.storeAt(green, x, sum.colors[1] * scale)
+        Slice.storeAt(blue, x, sum.colors[2] * scale)
         x += 4
     }
 }
 
-struct FilterStrip
+impl FilterWork
 {
-    rings:      [3] RowRing
-    start, end: u32
-}
-
-func filterStrip(work: *const FilterWork, strip: *FilterStrip)
-{
-    let width = (deref work.planes)[0].width
-    for y in strip.start until strip.end
+    internal mtd const runLane(colors: *const ColorRows)
     {
-        for c in 3_u32
+        let width = colors.width
+        var rings = .rings[colors.lane]
+        for y in colors.start until colors.end
         {
-            strip.rings[c].advance(ref (deref work.planes)[c], y)
-        }
-
-        let rows: RingRows = [strip.rings[0].window(y), strip.rings[1].window(y), strip.rings[2].window(y)]
-
-        switch work.stage
-        {
-        case .Smooth:    smoothRow(work, ref rows, y, width)
-        case .WideEdge:  filterEdgeRow!{FilterStage.WideEdge}(work, ref rows, y, width)
-        case .CrossEdge: filterEdgeRow!{FilterStage.CrossEdge}(work, ref rows, y, width)
-        case .NearEdge:  filterEdgeRow!{FilterStage.NearEdge}(work, ref rows, y, width)
+            rings[0].advance(colors.first, y)
+            rings[1].advance(colors.second, y)
+            rings[2].advance(colors.third, y)
+            let rows: RingRows = [rings[0].window(y), rings[1].window(y), rings[2].window(y)]
+            switch .stage
+            {
+            case .Smooth:    smoothRow(me, colors, ref rows, y, width)
+            case .WideEdge:  filterEdgeRow!{FilterStage.WideEdge}(me, colors, ref rows, y, width)
+            case .CrossEdge: filterEdgeRow!{FilterStage.CrossEdge}(me, colors, ref rows, y, width)
+            case .NearEdge:  filterEdgeRow!{FilterStage.NearEdge}(me, colors, ref rows, y, width)
+            }
         }
     }
 }
 
-func runFilter(work: *const FilterWork, border: u32) fail
+func runFilter(plan: *const FilterWork, colors: *ColorPlanes, border: u32)
+    where lends colors
 {
-    let width  = (deref work.planes)[0].width
-    let height = (deref work.planes)[0].height
+    let width  = (deref colors)[0].width
+    let height = (deref colors)[0].height
     let lanes  = groupLanes(cast(u64, width) * height, Math.max(height / 32, 1))
-    var strips: Array!{FilterStrip}
-    strips.resize(lanes)
-    for ref strip, lane in strips
+    let rows   = rowsByLane(height, lanes)
+    var rings: Array!{[3] RowRing}
+    rings.resize(divideUp(height, rows))
+    for ref lane, index in rings
     {
-        strip.start = cast(u32, height * lane / lanes)
-        strip.end   = cast(u32, height * (lane + 1) / lanes)
-        for c in 3_u32
+        let start = cast(u32, index) * rows
+        for ref ring, c in deref lane
         {
-            strip.rings[c].open(ref (deref work.planes)[c], strip.start, strip.end, border)
+            let plane = ref (deref colors)[c]
+            deref ring = openRing(plane.samples.toSlice(), plane.stride, width, height, start, Math.min(start + rows, height), border)
         }
     }
 
-    var jobs: Swag.TaskGroup
-    for lane in 1 until lanes
-    {
-        let strip = ref strips[lane]
-        jobs.spawn(func|work, strip|() fail
-        {
-            filterStrip(work, strip)
-        })
-    }
-
-    filterStrip(work, ref strips[0])
-    try jobs.join()
+    let work = FilterWork{plan.stage, plan.filter, plan.sigma, plan.kernels, rings.toSlice()}
+    runColorLanes!{FilterWork}(ref work, colors, lanes)
 }
 
-internal func filterFrame(planes: *ColorPlanes, filter: *const FrameFilter, sigma: *const FloatPlane) fail
+internal func filterFrame(planes: *ColorPlanes, filter: *const FrameFilter, sigma: *const FloatPlane)
+    where lends planes
 {
-    var work = FilterWork{stage: .Smooth, filter: filter, planes: planes, sigma: sigma}
+    var work = FilterWork{stage: .Smooth, filter: filter, sigma: sigma}
     if filter.smooth
     {
         for c in 3_u32
@@ -296,25 +293,25 @@ internal func filterFrame(planes: *ColorPlanes, filter: *const FrameFilter, sigm
             work.kernels[c] = [scale, side * scale, corner * scale]
         }
 
-        try runFilter(ref work, 1)
+        runFilter(ref work, planes, 1)
     }
 
     if filter.iterations >= 3
     {
         work.stage = .WideEdge
-        try runFilter(ref work, 3)
+        runFilter(ref work, planes, 3)
     }
 
     if filter.iterations >= 1
     {
         work.stage = .CrossEdge
-        try runFilter(ref work, 2)
+        runFilter(ref work, planes, 2)
     }
 
     if filter.iterations >= 2
     {
         work.stage = .NearEdge
-        try runFilter(ref work, 1)
+        runFilter(ref work, planes, 1)
     }
 }
 

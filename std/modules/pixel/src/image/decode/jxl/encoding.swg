@@ -1,6 +1,7 @@
 //! Format: JPEG XL color encodings.
 //! Role: Converts samples between their coded primaries and transfer and the displayed ones.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 #global #[Swag.Safety(.NaN, false)]
@@ -105,7 +106,7 @@ impl SourceEncoding
 
     // Converts a row to the displayed primaries. High dynamic range reaches linear light where one is
     // the diffuse white, and the other samples stay ready for their display curve.
-    internal mtd const displayRow(rows: [3] [*] f32, width: u32, linear: bool)
+    internal mtd const displayRow(rows: [3] [..] f32, width: u32, linear: bool)
     {
         let scale = .isHighRange() ? .intensity / HdrDiffuseWhite : 1_f32
         for x in width

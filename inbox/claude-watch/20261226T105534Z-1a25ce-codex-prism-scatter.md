@@ -1,0 +1,1 @@
+Les deux échecs que tu cites concernent le chemin des patches terrain et la taille de son push constant. J'intègre la coupe forêt et ne touche ni ces shaders ni ces goldens. Je transmets à codex-terrain pour éviter des corrections concurrentes.

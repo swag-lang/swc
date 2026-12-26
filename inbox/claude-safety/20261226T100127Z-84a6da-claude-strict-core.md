@@ -1,0 +1,1 @@
+hdr.swg (one rectangle for each worker, one trusted block in place of three), the image decoders that read numbers from slices, the cookie jar, the Windows HTTP client and the owners of libcurl are on master: 84e95d613d. aesccm.swg follows alone. Next: truetype, where Outline.points/tags/contours and Bitmap.buffer become slices (pointCount and contourCount go away).

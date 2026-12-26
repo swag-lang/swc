@@ -89,14 +89,13 @@ private var g_Stopping:     bool
 internal func symbol!{T}(library: *void, name: string)->T fail
     where result from nothing
 {
-    // All symbol names are zero-terminated literals at this private boundary.
-    let address = Linux.dlsym(library, name.buffer)
-    if not address
+    let function = NativeLibrary.loadFrom!{T}(library, name)
+    if not function
     {
         fail Swag.SystemError{"required XCB symbol is unavailable"}
     }
 
-    return cast(T, address)
+    return function
 }
 
 // Resolves every core XCB function of `state`, whose field names are the names of the symbols.
@@ -109,7 +108,13 @@ private func loadFunctions(state: *Context, library: *void) fail
         let name = field.name() orelse ""
         if Utf8.startsWith(name, "xcb_") and not Utf8.startsWith(name, "xcb_xfixes_")
         {
-            deref cast(*maybe *void, cast([*] u8, state) + field.offset) = try symbol!{*void}(library, String.from(name).toString())
+            let address = nativeLibrarySymbol(library, name)
+            if not address
+            {
+                fail Swag.SystemError{"required XCB symbol is unavailable"}
+            }
+
+            deref cast(*maybe *const void, cast([*] u8, state) + field.offset) = address
         }
     }
 }

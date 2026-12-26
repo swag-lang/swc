@@ -35,13 +35,13 @@ private impl DesktopRegistration
     {
         func symbol!{T}(handle: *void, name: string)->T fail
         {
-            let pointer = Linux.dlsym(handle, String.from(name).storage())
-            if not pointer
+            let function = NativeLibrary.loadFrom!{T}(handle, name)
+            if not function
             {
                 fail Swag.SystemError{"a required GIO desktop integration symbol is unavailable"}
             }
 
-            return cast(T, pointer)
+            return function
         }
 
         var result: #returntype

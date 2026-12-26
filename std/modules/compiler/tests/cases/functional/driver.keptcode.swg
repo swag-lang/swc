@@ -315,3 +315,22 @@ func countReused(work: *const DriverWorkspace, text: string)->{made, reused: u64
     Swag.require(countReused(ref work, replaced(text, "g_Left += n;", "g_Left += n * 2;")).made == 2)
     Swag.require(countReused(ref work, replaced(text, "p.x + p.y", "p.x * p.y")).made == 2)
 }
+
+// The file is written again as soon as what it does not have holds much of the code, even in a single function.
+#test
+{
+    var work: DriverWorkspace
+    work.add("compiler", "1")
+    var text = String.from("var g_Values: [6000] u32\n#[Swag.NoInline]\nfunc fill(n: u32)\n{\n")
+    for i in 6000
+    {
+        text += Format.toString("    g_Values[%] = n ^ %\n", i, i * 3 + 1)
+    }
+
+    text += "}\n#main { fill(7); }\n"
+    let next = replaced(text, "g_Values[7] = n ^ 22", "g_Values[7] = n ^ 23")
+    discard countReused(ref work, text)
+    discard countWritten(ref work, text)
+    Swag.require(countReused(ref work, next).made == 1 and countWritten(ref work, next) != 0)
+    Swag.require(countReused(ref work, next).made == 0 and countWritten(ref work, next) <= 2)
+}

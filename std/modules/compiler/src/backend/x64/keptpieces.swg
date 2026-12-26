@@ -380,16 +380,19 @@ impl KeptPieces
         where .parts keeps parts
         where ends .entries
     {
-        // Code that is written again takes little time, until there is much of it.
-        var count, left: u64
+        // Every build writes the same functions again until then. The file takes about as long as two of them take for this
+        // share of the code.
+        const Share = 32_u64
+        const Least = 0x4000_u64     // Bytes that take no time, in a small module
+        var size, left: u64
         for ref part in parts
         {
-            count += part.pieces.count
-            left  += part.written
+            .made += part.written
+            size  += part.room.code
+            left  += part.size
         }
 
-        .made = left
-        if .entries.count != 0 and left < 64 + count / 32
+        if .entries.count != 0 and left < Math.max(size / Share, Least)
         {
             return
         }

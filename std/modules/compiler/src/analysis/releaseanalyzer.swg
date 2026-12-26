@@ -26,8 +26,8 @@ private struct ReleaseName
     offset: u64
 }
 
-// Number of hashes of the names, a power of two.
-private const NameHashes = 512_u32
+// Number of hashes of the first names, a power of two.
+private const FirstHashes = 64_u64
 
 private func hashOf(name: ReleaseName)->u32
 {
@@ -35,7 +35,7 @@ private func hashOf(name: ReleaseName)->u32
     var hash = cast(u32, cast(u8, name.kind)) + #wrap name.parent * #wrap Prime
     hash = (hash ^ name.index) * #wrap Prime
     hash = (hash ^ cast #wrap (u32, name.offset)) * #wrap Prime
-    return hash >> 23
+    return hash >> 8
 }
 
 // Names that always exist, by index.
@@ -48,9 +48,9 @@ private const GlobalName   = 3_u32
 private struct NamedValue
 {
     name:    u32
-    offset:  u64
     isLoose: bool     // The offset is not known
     canNull: bool     // On some paths it is null in place of this
+    offset:  u64
 }
 
 impl NamedValue
@@ -63,7 +63,7 @@ impl NamedValue
                .canNull == other.canNull
     }
 
-    mtd const after(offset: u64)->NamedValue => .isLoose ? me : {.name, .offset + #wrap offset, false, .canNull}
+    mtd const after(offset: u64)->NamedValue => .isLoose ? me : {name: .name, canNull: .canNull, offset: .offset + #wrap offset}
     mtd const isNull()->bool => .name == NumberName and .offset == 0 and not .isLoose
 }
 
@@ -98,14 +98,50 @@ private struct ReleasedBlock
     isOwned:  bool     // The value that owned it released it, and any view of it ended then
 }
 
+// Tells the stack variables and the parameters whose address something else can have, one bit for each.
+private struct ExposedPlaces
+{
+    bits: Array!{u64}     // Those of the stack variables are the even ones
+}
+
+private impl ExposedPlaces
+{
+    mtd const hasSlot(index: u32)->bool  => .has(index * 2)
+    mtd const hasParam(index: u32)->bool => .has(index * 2 + 1)
+    mtd addSlot(index: u32) { .add(index * 2) }
+    mtd addParam(index: u32) { .add(index * 2 + 1) }
+
+    mtd const has(place: u32)->bool => place / 64 < .bits.count and .bits[place / 64] >> (place % 64) & 1 != 0
+
+    mtd add(place: u32)
+    {
+        .bits.growResize(place / 64 + 1)
+        .bits[place / 64] |= 1_u64 << (place % 64)
+    }
+
+    // Adds those of another set. Returns whether there was a new one.
+    mtd addAll(other: *const ExposedPlaces)->bool
+    {
+        .bits.growResize(other.bits.count)
+        var isNew = false
+        for bits, i in other.bits where bits & ~.bits[i] != 0
+        {
+            .bits[i] |= bits
+            isNew    = true
+        }
+
+        return isNew
+    }
+}
+
 // Holds what is known at one place of a function, on every path that reaches it.
 private struct ReleaseFacts
 {
     words:    Array!{NamedWord}
     released: Array!{ReleasedBlock}
     writes:   Array!{WrittenBytes}
-    exposed:  Array!{u32}     // Stack variables whose address something else can have
-    isWild:   bool            // Anything outside of the function can have been written
+    exposed:  ExposedPlaces
+    isWild:   bool     // Anything outside of the function can have been written
     isSet:    bool
 }
 
@@ -116,7 +152,7 @@ impl ReleaseFacts
         .words.clear()
         .released.clear()
         .writes.clear()
-        .exposed.clear()
+        .exposed.bits.clear()
         .isWild = false
         .isSet  = false
     }
@@ -127,7 +163,7 @@ impl ReleaseFacts
         .words.add(other.words.toSlice())
         .released.add(other.released.toSlice())
         .writes.add(other.writes.toSlice())
-        .exposed.add(other.exposed.toSlice())
+        .exposed.bits.add(other.exposed.bits.toSlice())
         .isWild = other.isWild
         .isSet  = true
     }
@@ -323,7 +359,7 @@ struct ReleaseAnalyzer
 {
     findings: Array!{ReleaseFinding}     // Mistakes of the last function
     summary:  ReleaseSummary             // What it does for its callers
-    asksUses: bool     // The analysis depends on what the whole module does with its variables
+    asked:    Array!{AskedWrite}         // What the analysis asked of [[VariableUses]]
 
     private
     {
@@ -337,7 +373,7 @@ struct ReleaseAnalyzer
         graph:     FlowGraph
         names:     Array!{ReleaseName}
         sameHash:  Array!{u32}            // Another name with the same hash plus one, or zero, for each name
-        lastNamed: [NameHashes] u32       // Last name of each hash plus one, or zero
+        lastNamed: Array!{u32}            // Last name of each hash plus one, or zero, more of them than names
         fixed:     Array!{NamedValue}     // Value of each register that one instruction writes
         isMany:    Array!{bool}           // Whether several ones write it
         tested:    Array!{NullTest}       // What each condition says
@@ -354,6 +390,13 @@ struct ReleaseAnalyzer
         nextTouch: u64
         given:     Array!{NamedValue}
     }
+}
+
+// Asks whether a call to `function` can write a variable of the module.
+struct AskedWrite
+{
+    function: u32     // As in [[VariableUses.isLeftBy]]
+    offset:   u64
 }
 
 // Tells that a condition holds when a value is null, or when it is not.
@@ -383,7 +426,7 @@ impl ReleaseAnalyzer
         .marks     = marks
         .summaries = summaries
         .lost      = lost
-        .asksUses  = false
+        .asked.clear()
         .prepare()
         for MaxVisits
         {
@@ -413,7 +456,7 @@ private impl ReleaseAnalyzer
         .graph.buildOrder(function)
         .names.clear()
         .sameHash.clear()
-        Memory.clear(ref .lastNamed, #sizeof(.lastNamed))
+        reset(ref .lastNamed, FirstHashes, 0_u32)
         for kind in [NameKind.Unknown, NameKind.Number, NameKind.Register, NameKind.Global]
         {
             discard .nameOf({kind: kind})
@@ -447,8 +490,8 @@ private impl ReleaseAnalyzer
     // Returns the index of a name.
     mtd nameOf(wanted: ReleaseName)->u32
     {
-        let last = ref .lastNamed[hashOf(wanted)]
-        var at   = deref last
+        let hash = hashOf(wanted)
+        var at   = .lastNamed[hash & (.lastNamed.count - 1)]
         while at != 0
         {
             let known = ref .names[at - 1]
@@ -463,10 +506,28 @@ private impl ReleaseAnalyzer
             at = .sameHash[at - 1]
         }
 
+        if .names.count == .lastNamed.count
+        {
+            reset(ref .lastNamed, .names.count * 4, 0_u32)
+            for name, i in .names
+            {
+                .link(cast(u32, i), hashOf(name))
+            }
+        }
+
+        let index = cast(u32, .names.count)
         .names.add(wanted)
-        .sameHash.add(deref last)
-        deref last = cast(u32, .names.count)
-        return cast(u32, .names.count - 1)
+        .sameHash.add(0)
+        .link(index, hash)
+        return index
+    }
+
+    // Finds a name by its hash from now on.
+    mtd link(index, hash: u32)
+    {
+        let last = ref .lastNamed[hash & (.lastNamed.count - 1)]
+        .sameHash[index] = deref last
+        deref last       = index + 1
     }
 
     mtd visit()
@@ -592,13 +653,20 @@ private impl ReleaseAnalyzer
             }
 
             hint = found + 1
+            if word.value == other.words[found].value
+            {
+                facts.words[kept] = word
+                kept += 1
+                continue
+            }
+
             let stale = .staleOf(facts, other, word.value, other.words[found].value)
             if stale.name != UnknownName
             {
                 isLess     = isLess or word.value != stale
                 word.value = stale
             }
-            else if word.value != other.words[found].value
+            else
             {
                 let met = NamedValue{name: .nameOf({.Meet, word.name, block, word.offset})}
                 isLess = isLess or word.value != met
@@ -661,13 +729,7 @@ private impl ReleaseAnalyzer
         }
 
         isLess = isLess or facts.isWild != wild or facts.writes.count != count
-        for slot in other.exposed where not facts.exposed.contains(slot)
-        {
-            isLess = true
-            facts.exposed.add(slot)
-        }
-
-        return isLess
+        return facts.exposed.addAll(ref other.exposed) or isLess
     }
 
     // Adds the words that only `other` holds, where the field that `facts` never wrote led to a block that both released.
@@ -697,7 +759,7 @@ private impl ReleaseAnalyzer
     // Returns what the function found in a word when it started, when `facts` never wrote it, and released what it leads to.
     mtd const firstOf(facts: *const ReleaseFacts, word: NamedWord)->NamedValue
     {
-        if facts.released.isEmpty() or not .isFirstIn(facts, {word.name, word.offset})
+        if facts.released.isEmpty() or not .isFirstIn(facts, {name: word.name, offset: word.offset})
         {
             return {}
         }
@@ -908,7 +970,7 @@ private impl ReleaseAnalyzer
         if a.kind == .Slot or b.kind == .Slot
         {
             let isLocal = (a.kind == .Slot or a.kind == .Global) and (b.kind == .Slot or b.kind == .Global)
-            return not isLocal and .now.exposed.contains(a.kind == .Slot ? a.index : b.index)
+            return not isLocal and .now.exposed.hasSlot(a.kind == .Slot ? a.index : b.index)
         }
 
         return true
@@ -936,7 +998,7 @@ private impl ReleaseAnalyzer
         {
             .now.addWrite({place.name, place.offset, place.isLoose ? 0_u64 : size})
         }
-        else if .now.exposed.contains(.names[place.name].index)
+        else if .now.exposed.hasSlot(.names[place.name].index)
         {
             .now.addWrite({place.name, place.offset, 0})
         }
@@ -955,7 +1017,7 @@ private impl ReleaseAnalyzer
                 continue
             }
 
-            .asksUses = true
+            .asked.add({function, word.offset})
             if (unwrap .uses).isLeftBy(unwrap .module, function, word.offset)
             {
                 kept.add(word)
@@ -1032,20 +1094,14 @@ private impl ReleaseAnalyzer
         let name = .names[value.name]
         if name.kind == .Slot
         {
-            if not .now.exposed.contains(name.index)
-            {
-                .now.exposed.add(name.index)
-            }
+            .now.exposed.addSlot(name.index)
         }
-        else if name.kind == .Parameter and not .now.exposed.contains(ExposedParam | name.index)
+        else if name.kind == .Parameter
         {
-            .now.exposed.add(ExposedParam | name.index)
+            .now.exposed.addParam(name.index)
         }
     }
 }
-
-// Marks a parameter among the stack variables that are exposed.
-private const ExposedParam = 0x8000_0000_u32
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Instructions
@@ -1163,7 +1219,7 @@ private impl ReleaseAnalyzer
         switch inst.op
         {
         case .Const:
-            .setValue(inst.dst, {NumberName, inst.imm})
+            .setValue(inst.dst, {name: NumberName, offset: inst.imm})
 
         case .Copy:
             if inst.dst != inst.a
@@ -1207,10 +1263,10 @@ private impl ReleaseAnalyzer
             .setValue(inst.dst, a == .valueOf(inst.b) ? a : {})
 
         case .SlotAddress:
-            .setValue(inst.dst, {.nameOf({kind: .Slot, index: inst.a}), inst.imm})
+            .setValue(inst.dst, {name: .nameOf({kind: .Slot, index: inst.a}), offset: inst.imm})
 
         case .GlobalAddress:
-            .setValue(inst.dst, {GlobalName, inst.imm})
+            .setValue(inst.dst, {name: GlobalName, offset: inst.imm})
 
         case .Load:
             let place = .valueOf(inst.a).after(inst.imm)
@@ -1263,7 +1319,7 @@ private impl ReleaseAnalyzer
             .setValue(inst.dst, {})
 
         case .Vector:
-            .forget({.valueOf(inst.a).name, 0, true}, 0)
+            .forget({name: .valueOf(inst.a).name, isLoose: true}, 0)
 
         case .Call, .CallIndirect, .CallHost:
             .call(inst)
@@ -1285,7 +1341,7 @@ private impl ReleaseAnalyzer
 
         if isLess
         {
-            return a.name == UnknownName or a.name == NumberName ? {} : {a.name, 0, true}
+            return a.name == UnknownName or a.name == NumberName ? {} : {name: a.name, isLoose: true}
         }
 
         if a.name == NumberName and not a.isLoose
@@ -1299,7 +1355,7 @@ private impl ReleaseAnalyzer
             let kind = .kindOf(item.name)
             if kind == .Slot or kind == .Global or item.name != UnknownName and .now.stateOf(item.name) != null
             {
-                return {item.name, 0, true}
+                return {name: item.name, isLoose: true}
             }
         }
 
@@ -1406,7 +1462,7 @@ private impl ReleaseAnalyzer
         {
             for value in .given
             {
-                .forget({value.name, 0, true}, 0)
+                .forget({name: value.name, isLoose: true}, 0)
             }
 
             .forgetAll(function)
@@ -1414,7 +1470,7 @@ private impl ReleaseAnalyzer
 
         for ref write, i in known.writes
         {
-            .forget(write.size == 0 ? {places[i].name, 0, true} : places[i].after(write.offset), write.size)
+            .forget(write.size == 0 ? {name: places[i].name, isLoose: true} : places[i].after(write.offset), write.size)
         }
 
         for ref word in kept
@@ -1547,9 +1603,9 @@ private impl ReleaseAnalyzer
         }
 
         .findStale()
-        for item in .leaving.exposed where item & ExposedParam
+        for i in (unwrap .function).paramCount where .leaving.exposed.hasParam(i)
         {
-            .summary.exposed.add(item & ~ExposedParam)
+            .summary.exposed.add(i)
         }
 
         .summary.isFresh = .result.name != UnknownName and .kindOf(.result.name) == .Fresh
@@ -1576,7 +1632,7 @@ private impl ReleaseAnalyzer
             let index = .leaving.find(first.parent, first.offset)
             var path: ReleasePath
             if index == .leaving.words.count or
-               .isFirstIn(ref .leaving, {first.parent, first.offset}) or
+               .isFirstIn(ref .leaving, {name: first.parent, offset: first.offset}) or
                not .describe(first.parent, ref path)
             {
                 continue

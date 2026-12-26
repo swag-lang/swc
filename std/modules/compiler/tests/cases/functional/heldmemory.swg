@@ -109,5 +109,10 @@ struct HeldItem
     Swag.require(Driver.HeldMemory.read(half, key) == null)
     let last = unwrap Driver.HeldMemory.read(path, key)
     defer last.drop()
-    Swag.require(cast(*HeldItem, unwrap last.content()).next!.items.count == 10000)
+    let items = ref cast(*HeldItem, unwrap last.content()).next!.items
+    Swag.require(items.count == 10000)
+
+    // Room for one more item is enough to leave the pages of the file, even where the block has that room.
+    items.reserve(items.capacity + 1)
+    Swag.require(not last.holds(cast(u64, items.storage())) and items.count == 10000 and items[9999] == 9999)
 }

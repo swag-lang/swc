@@ -112,11 +112,6 @@ impl GroupSchedule
         for ref worker in workers
         {
             read.add(worker.notes.read.toSlice())
-            for function in worker.notes.others
-            {
-                isWrong[function] = true
-            }
-
             for ref item in worker.views.findings
             {
                 isWrong[item.function] = true
@@ -297,7 +292,7 @@ private impl GroupSchedule
                 continue
             }
 
-            if kept.fits(.program, .summaries, ref .releases.isWrong, list, ref answers)
+            if kept.fits(.program, .summaries, .releases, list, ref answers)
             {
                 kept.give(.summaries, .releases, group, list)
             }

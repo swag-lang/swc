@@ -589,7 +589,7 @@
         "waveHeight": 0.018,
         "roughness": 0.084,
         "rippleStrength": 0.88,
-        "foam": 1.26,
+        "foam": 0.62,
         "reflectionDistance": 14
       }
     },
@@ -611,7 +611,7 @@
           "inwardSpeed": 1.32,
           "amplitude": 0.075,
           "period": 4.3,
-          "foam": 0.11
+          "foam": 0.025
         },
         "south": {
           "open": true,

@@ -398,6 +398,32 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     Swag.require(back.r > 60 and back.g < 5 and back.b < 5)
 }
 
+// A thin leaf brightens along the transmitted direction on both shader backends.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    for language in [ShaderLanguage.Glsl, .Swag]
+    {
+        let device = openTestDevice({shaderLanguage: language, shaderFallbacks: false})
+        defer closeTestDevice(device)
+        let gpu: IDevice = device
+        var camera       = overhead({0, 0, 0})
+        camera.pitch = Angle.fromDegrees(30)
+        let viewer                   = camera.position().normalized()
+        let sun:       [1] Light     = [{kind: .Directional, intensity: 1}]
+        let fromBelow: [1] Matrix4x4 = [Matrix4x4.createLookAt({}, viewer, {0, 1, 0}).inverted()]
+        var leaf                     = litGround(sun, fromBelow)
+        leaf.materials[0] = Material{metallic: 0, doubleSided: true, diffuseTransmission: {factor: 0.6, color: {1, 0.5, 0}}}
+        let center  = cast(s32, LitSize / 2)
+        let diffuse = expect renderLinear(gpu, ref leaf, camera, shadows: false)
+        leaf.materials[0].diffuseTransmission.directionality = 0.8
+        let forward   = expect renderLinear(gpu, ref leaf, camera, shadows: false)
+        let reference = linearRed(diffuse, center, center)
+        let received  = linearRed(forward, center, center)
+        Swag.require(reference > 0.04 and received > reference * 1.4 and received < reference * 1.85)
+    }
+}
+
 // Moving the camera shifts the sun's near cascades, while the point light keeps its six
 // tiles. A partial redraw must preserve their depths through the render graph transition.
 #[Swag.TestTag("integration.renderer.vulkan")]

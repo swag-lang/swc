@@ -324,6 +324,7 @@ struct RenderWorld
     nodeRefreshes:    Array!{u64}      // Value of `refreshes` when each node was last placed.
     refreshes:        u64              // Refreshes since the extraction.
 
+    windField:        WindField
     lights:           WorldLights         // Lights placed by nodes or added, see `lights.swg`.
     fogVolumes:       WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
     lightingRevision: u64                 // Identifies the current light and fog volume state.

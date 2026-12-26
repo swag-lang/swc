@@ -172,6 +172,7 @@ internal struct Optimizer
     lifted:    LoadLifter
     columns:   ColumnPacker
     totals:    TotalPacker
+    table:     RowPacker
     signs:     SignFlipper
     lanes:     LanePacker
     ends:      LaneStorer
@@ -878,6 +879,15 @@ internal impl Optimizer
         .reusePlaces(module, function)
         .graph.build(function)
         .graph.findLoops()
+        if .table.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
         if .places.run(function, .plan.places.toSlice(), ref .graph)
         {
             .graph.forgetValues()

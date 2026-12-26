@@ -1,6 +1,6 @@
 #global namespace Hash
 #global #[Swag.Safety(.Overflow, false)]
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 // Computes an MD5 digest incrementally.
 //

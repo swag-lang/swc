@@ -442,7 +442,7 @@ impl IDevice for VulkanDevice
         var prepared = .takePrepared(false, preparedKey(vertexText, fragmentText, desc.shaders.name), ref state)
         if prepared.found
         {
-            return .addPipeline(#move prepared.pipeline)
+            return .trackShaders(.addPipeline(#move prepared.pipeline), desc.shaders)
         }
 
         let cookingWork = .beginPipelineWork("Create graphics pipeline")
@@ -494,7 +494,7 @@ impl IDevice for VulkanDevice
             .queueCook(handle.id, #move state, vertexText, fragmentText)
         }
 
-        return handle
+        return .trackShaders(handle, desc.shaders)
     }
 
     mtd impl createComputePipeline(desc: ComputePipelineDesc)->PipelineHandle fail
@@ -510,19 +510,20 @@ impl IDevice for VulkanDevice
         var prepared = .takePrepared(true, preparedKey(text, "", desc.shaders.name), null)
         if prepared.found
         {
-            return .addPipeline(#move prepared.pipeline)
+            return .trackShaders(.addPipeline(#move prepared.pipeline), desc.shaders)
         }
 
         let cookingWork = .beginPipelineWork("Create compute pipeline")
         defer cookingWork.finish(asset: desc.shaders.name)
         let words = try .loadStage(stageSource(text, .Compute, "compute"), desc.shaders.name)
-        return .addPipeline(try .buildComputePipeline(words, desc.shaders.name))
+        return .trackShaders(.addPipeline(try .buildComputePipeline(words, desc.shaders.name)), desc.shaders)
     }
 
     mtd impl destroyPipeline(pipeline: PipelineHandle)
     {
         let owned = catch .pipeline(pipeline) { return; }
         .cancelCook(pipeline.id)
+        .reload?.forget(pipeline.id)
         .discardPipeline(owned)
         deref owned = {}
     }
@@ -725,6 +726,11 @@ impl IDevice for VulkanDevice
 
     mtd impl submit(desc: SubmitDesc)->SubmitTicket fail
     {
+        if let reload = .reload
+        {
+            .pollShaderReload(reload)
+        }
+
         // Pipelines whose shaders cooked take the place of their fallback before any list reads them.
         .swapCooked()
 
@@ -1221,7 +1227,7 @@ internal impl VulkanDevice
         var mesh     = try .loadStage(stageSource(try .meshStageText(desc.shaders.mesh), .Mesh, "mesh"), desc.shaders.name)
         var fragment = try .loadStage(stageSource(try stageText(desc.shaders.fragment), .Fragment, "fragment"), desc.shaders.name)
         var pipeline = try .buildMeshPipeline(state, ref task, ref mesh, ref fragment)
-        return .addPipeline(#move pipeline)
+        return .trackShaders(.addPipeline(#move pipeline), desc.shaders)
     }
 
     mtd destroyPipelineNow(pipeline: *VulkanPipeline)

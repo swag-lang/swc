@@ -32,6 +32,7 @@ struct VulkanDeviceOptions
         bakedShaders:    string = ""       // Shaders baked with the program, a read-only cook tier; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
         sharedShaders:   string = ""       // Shared tier of cooked shaders, read and written, such as a directory on a network volume; empty for none.
         compileShaders:  bool   = true     // Whether shaders that no tier holds are compiled; off, only the tiers answer.
+        shaderSources:   string = ""       // Folder of the module Prism, `std/modules/prism`, for who writes its shaders: the device draws with a file as soon as it is saved. Empty for the `SWAG_PRISM_SHADER_SOURCES` variable, else none is watched.
         shaderFallbacks: bool   = true     // Whether a pipeline whose shaders no tier holds draws with its fallback while they cook; off, they compile at once, as a frame read back must be exact.
 
         // Maximum bytes of Vulkan device memory this device may allocate. Zero allows any size.
@@ -182,6 +183,8 @@ struct VulkanDevice
     cookJobs:          Array!{*VulkanCookJob}
     waitingCooks:      Array!{*VulkanCookJob}     // Cooks no lane took yet, oldest first.
     preparedJobs:      Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the lanes, until a creation takes them.
+
+    reload: maybe *VulkanShaderReload     // The shader files watched for changes, null unless the options name them.
 
     // The bindless tables: one descriptor set bound by every command buffer.
     bindless:     PipelineLayout     // Layout of set zero and the push constants.
@@ -339,6 +342,7 @@ impl VulkanDevice
     {
         .releaseAccelerationWarmup()
         .stopCooking()
+        .closeShaderReload()
         if .device != cast(VkDevice, 0)
         {
             .proxyExecutor.close()
@@ -969,6 +973,7 @@ internal impl VulkanDevice
         .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders})
         .pipelineLaneLimit = VulkanPipelineLane.defaultCount()
         .imageExecutor.start("Prism Upload")
+        .openShaderReload()
     }
 
     mtd createPipelineCache(data: [..] const u8) fail

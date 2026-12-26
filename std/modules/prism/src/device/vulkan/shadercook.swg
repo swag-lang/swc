@@ -55,6 +55,7 @@ struct VulkanCookJob
     essential:  bool           // The draw cannot use a material fallback before this cook.
     work:       Swag.Work      // Runs the cook on a pipeline lane.
     queuedNs:   u64
+    reloaded:   Array!{ReloadedStage}     // The stages of a pipeline whose shader files changed, in place of those above.
 }
 
 struct VulkanShaderText
@@ -154,6 +155,18 @@ impl VulkanCookJob
         defer endViewPipeline(activity, ticket, .error.isEmpty())
         if not .built
         {
+            if not .reloaded.isEmpty()
+            {
+                .result = catch device.buildReloaded(me) as failure
+                {
+                    .error.capture(failure)
+                    return
+                }
+
+                .built = true
+                return
+            }
+
             var stages = catch .loadStages(device) as failure
             {
                 .stageError = true
@@ -418,9 +431,9 @@ impl VulkanDevice
 
     // Take only a completed result. A miss never waits on the worker
     // and never falls through to synchronous compilation.
-    mtd adoptCompute(desc: ComputePipelineDesc)->PipelineHandle => .adoptPrepared(.queueComputePipeline(desc))
+    mtd adoptCompute(desc: ComputePipelineDesc)->PipelineHandle => .trackShaders(.adoptPrepared(.queueComputePipeline(desc)), desc.shaders)
 
-    mtd adoptGraphics(desc: PipelineDesc)->PipelineHandle => .adoptPrepared(.queueGraphicsPipeline(desc))
+    mtd adoptGraphics(desc: PipelineDesc)->PipelineHandle => .trackShaders(.adoptPrepared(.queueGraphicsPipeline(desc)), desc.shaders)
 
     private mtd adoptPrepared(job: maybe *VulkanPreparedPipeline)->PipelineHandle
     {
@@ -757,7 +770,7 @@ impl VulkanDevice
         .submitMaterialCook(job)
     }
 
-    private mtd submitMaterialCook(job: *VulkanCookJob)
+    mtd submitMaterialCook(job: *VulkanCookJob)
     {
         reportViewCook(.shaderCache.viewActivity, .Pipelines, .Queued)
         job.queuedNs = .pipelineProfile ? snapshotNow() : 0
@@ -811,10 +824,19 @@ impl VulkanDevice
                     continue
                 }
 
+                if not job.reloaded.isEmpty()
+                {
+                    .endReload(job)
+                }
+
                 .discardPipeline(owned)
                 deref owned = #move job.result
                 job.built   = false
                 .counters.swappedPipelines += 1
+            }
+            else if not job.reloaded.isEmpty()
+            {
+                .endReload(job)
             }
             else if not job.error.isEmpty()
             {
@@ -871,7 +893,7 @@ impl VulkanDevice
         let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
         .pipelines[id - 1].live = true
         .queueCook(id, #move state, vertex, fragment, deferred: true, fallback: fallback, task: task, mesh: mesh, essential: essential)
-        return {id}
+        return .trackShaders({id}, desc.shaders)
     }
 
     // A render pass may use this handle once its cook has been published.

@@ -13,6 +13,7 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
 - `memory.swg`: the sub-allocator of device memory.
 - `resources.swg`: resource records, retirement, garbage, transient memory and upload commands.
 - `stagecompiler.swg`: the compilation of a stage by the embedded `swc`.
+- `shaderreload.swg`: the reload of the shader files of a developer.
 - `pipelines.swg`: shader compilation, binding checks, pipeline variants and the
   bindless tables.
 - `commands.swg`: state tracking, barriers and the translation of a `CommandList`.
@@ -75,6 +76,11 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   frames that are read back and must be exact: the test devices and views turn it off. The renderer gives each material permutation the neutral permutation of
   its pass as fallback (`ShaderKey.fallback`). It samples base colors and alpha coverage from the
   same material and vertex data as the specialized pipeline.
+- `VulkanDeviceOptions.shaderSources`, else the `SWAG_PRISM_SHADER_SOURCES` variable, makes a device follow
+  the shader files of the sources of Prism. It then remembers the files of each live pipeline. A thread reads the
+  folder after a change, `submit` gives the pipelines that hold a changed file to the lanes, and the result takes
+  the place of the former pipeline as a cooked one does. What is compiled this way is published to no tier.
+  Without the option, `reload` is null and nothing is remembered.
 - `VulkanDevice.preparePipeline` and `prepareComputePipeline` build a pipeline on a pipeline lane
   ahead of its creation: its stages are found or compiled (compilations on different
   threads run in parallel), then the driver builds it.

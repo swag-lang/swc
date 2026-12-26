@@ -700,6 +700,24 @@ A stage in Swag is one text: a line that names the function and the bits of its 
 - **It is not a sandbox.** The device program refuses what a shader cannot do, but the shader is one that the program
   chose to load.
 
+### Reload
+
+With `VulkanDeviceOptions.shaderSources`, or `SWAG_PRISM_SHADER_SOURCES`, a device draws with the shader files of a folder as
+soon as they are saved. A stage is already a text cut into named files, compiled on a lane, so a reload only makes this text again
+and gives it to a lane.
+
+- **The text finds the file.** The names in a stage are not always those on the disk. The file is the one whose text, once
+  embedded, is equal. For a file edited since the build, it is the one with a fitting name and the most lines in
+  common. The program embeds nothing for this.
+- **The host does not change.** The structures and the constants of a shader file are also compiled into the renderer.
+  A lane compares the push constants, the groups and the attributes of the new stage with those of the embedded text, and
+  refuses what differs. SPIR-V does not tell which records of a buffer the renderer fills, so a structure that changed is only
+  pointed out.
+- **No tier gets the result.** The words found in a tier are used, such as when an edit is undone, but those of an edit stay in
+  the process.
+- **It costs nothing when it is off.** The device then has a null pointer, tested once per submission and once per pipeline
+  created or destroyed.
+
 ### The cost of a cook
 
 Time in one process, once warm, on one thread:

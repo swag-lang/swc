@@ -78,6 +78,8 @@ struct View
     activity:          ViewActivityLog
     snapshot:          ProfileSnapshot
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
+    reloadMutex:       Swag.Mutex                     // Guards `reloading`.
+    reloading:         maybe *VulkanDevice            // The device of the worker while it watches shader files.
     firstPresentation: Swag.AtomicFlag                // The presenter has drawn a frame from this device.
     handoffMutex:      Swag.Mutex                     // Guards `handoff`; the worker holds it while it receives.
     handoff:           maybe *WorldHandoff            // Where frames take their world from; null to extract it from the scene.
@@ -674,6 +676,26 @@ impl View
                 bc1: .activity.bc1, bc5: .activity.bc5}
     }
 
+    // Returns what the device of the view did of the shader files it watches ([[Prism.VulkanDeviceOptions.shaderSources]]).
+    //
+    // With `rescan`, reads the files first, for a folder whose changes the system does not report. The next frame drawn starts
+    // to build the pipelines of the changed ones.
+    mtd shaderReload(rescan: bool = false)->ShaderReloadStatus
+    {
+        Sync.scopedLock(ref .reloadMutex)
+        if let device = .reloading
+        {
+            if rescan
+            {
+                device.rescanShaders()
+            }
+
+            return device.shaderReload()
+        }
+
+        return {}
+    }
+
     // Returns the memory of the device, and what the streamed geometry and images hold against
     // their budgets, when the last frame completed. Empty until a frame completed.
     mtd memoryReport()->RendererMemory
@@ -844,6 +866,18 @@ internal impl View
         let vulkan = assume cast(*VulkanDevice, device)
 
         vulkan.shaderCache.viewActivity = activity
+        if vulkan.reload
+        {
+            Sync.scopedLock(ref view.reloadMutex)
+            view.reloading = vulkan
+        }
+
+        defer
+        {
+            Sync.scopedLock(ref view.reloadMutex)
+            view.reloading = null
+        }
+
         let rendererStart = snapshotNow()
         var renderer      = catch Renderer.create(device, {deferMaterialPipelines: view.fallbacks}) as error
         {

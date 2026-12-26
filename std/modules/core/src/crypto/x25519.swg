@@ -1,6 +1,6 @@
 #global public
 #global namespace Crypto
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global #[Swag.Safety(.Overflow, false)]
 
 // Size in bytes of an X25519 private or public key and shared secret.

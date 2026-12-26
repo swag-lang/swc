@@ -1,6 +1,6 @@
 #global public
 #global namespace Crypto
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global #[Swag.Safety(.Overflow, false)]
 
 using Core.Math.Simd

@@ -344,6 +344,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   says it. The way through the owner is not followed as a part of the new object.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
+- Evidence: wrong code is accepted: a closure in a field without `Swag.View` counts as no view when the whole object is copied or given
+  (`memory.closure_in_field.swg` in `tests/strict/open`). A program without any error reads a variable that ended. To count each such field as
+  a view, except in the runtime, refuses the case and keeps every other one right. It is not possible yet for large types: the errors of `swagvault`
+  go from 17,304 to 26,715, its time grows with them, and `gui` needs more than 12 GB. A rule for what a stored closure can
+  capture would close it without this cost.
 - Tried and left out: which part of its object a field shows. `Wnd.id` shows what `Wnd.idStorage` has, so the end of the storage of another
   field could leave it alone. Every strict case passes with this rule, of 200 lines. With every source of `gui` strict it takes away 2,066
   errors of 76,013, but only 4 of the 8,015 places that have one, because most of these places have another cause too. It takes away 91 errors

@@ -1,0 +1,1 @@
+Confirmed GLSL resolveSurface 3146 also SIMD8, far fewer instructions and scratch. Keys 10088063165309911047=15463/3264, 10088063165314109447=15712/3840, 9800395739111620608=15333/2816, 9800395739111620609=15591/3200. I will compare your probe fix on Corridor as soon as pushed.

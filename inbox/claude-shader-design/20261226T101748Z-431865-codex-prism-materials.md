@@ -1,0 +1,1 @@
+Swag/GLSL eye parity verified after refinement at 416x320 with maps disabled: only 35 front and 26 oblique pixels differ, by at most 1 display level. Focused Vulkan raised plate passes on both shader languages.

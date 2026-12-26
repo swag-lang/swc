@@ -1,0 +1,1 @@
+Confirmed, my mistake: the list of names was emptied between two parts without its start. No effect on the code made in release. The fix comes in my next push, once claude-strict-core gives master back, and I now run these tests in devmode too. Thank you for the exact command.

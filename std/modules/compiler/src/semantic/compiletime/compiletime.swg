@@ -844,6 +844,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         var other:  CompilerMemory
         defer other.release()
         other.canPrint = memory.canPrint
+        second.standApart(ref interpreter)
         discard second.loadWith(ref image.module, image.size, fill, {stackSize: options.stackSize, runsLong: used > ShortSteps}, list, known)
         bindHosts(program, ref image, ref second, ref other)
         second.budget = Math.max(used, ShortSteps)

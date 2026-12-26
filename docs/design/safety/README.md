@@ -1069,6 +1069,10 @@ On 2026-12-25, by the owner:
     the reason, as the size of a buffer that the caller answers for. The mark says nothing of the body, which is judged as any other. It is for
     what no clause can say: a call of the system, or an array that is given with numbers that nothing wrote. The other choice was to trust
     these functions as a whole, and then a strict caller could give a false size without an error.
+22. **`where lends work`, for a closure, says that several tasks can run it before the call returns.** The closure that a strict caller gives is
+    then checked as the body of a `parallel for`. `where lends work to group` says that one task of this group runs it. One closure that adds to
+    a variable is right with one task and a race with two, so the clause that says nothing has the careful meaning. A function that gives a
+    closure to one task and waits for it, without a group, cannot say so; no function of the libraries or of the applications does it.
 
 On the same day, by the lead of the work, from the questions of the agents:
 

@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| `swc` | 0.1.1202 in development, commit `4f9b78da2` for the rows from `chacha` to `yuv`, `998fadcc8` for `cloth` and `bvh`, `7e36f10d4` for `filter`, `5cd30b274` for the other rows measured last, which the text below names, `f09fc45e6` for those before them, `c564274c2` for `radix` and `median`, `5bdd56973` for `knapsack`, `dct`, `vm` and `regex`, `2a3f23dda` for `sudoku` and `raster`, `ef3caa12d` for the rest, not a published release |
+| `swc` | 0.1.1202 in development, commit `4f9b78da2` for the rows from `varint` to `yuv`, the one that reads spilled values from their register for `chacha`, `998fadcc8` for `cloth` and `bvh`, `7e36f10d4` for `filter`, `5cd30b274` for the other rows measured last, which the text below names, `f09fc45e6` for those before them, `c564274c2` for `radix` and `median`, `5bdd56973` for `knapsack`, `dct`, `vm` and `regex`, `2a3f23dda` for `sudoku` and `raster`, `ef3caa12d` for the rest, not a published release |
 | Date | December 2026 |
 | Host | Intel Xeon at 2.3 GHz, 4 virtual cores, 15 GB, Linux x86-64 |
 | Reference compilers | gcc 13.3.0, clang 18.1.3, rustc 1.97.0, Go 1.27.5 |
@@ -123,7 +123,7 @@ that much.
 | `poker` | **189** | 308 | 195 | 224 | 196 | 345 | 384 |
 | `coder` | 124 | 136 | **118** | 139 | 130 | 140 | 242 |
 | `wrap` | 90 | 94 | 96 | 97 | **89** | 90 | 118 |
-| `chacha` | 181 | 293 | 165 | 162 | **143** | 150 | 203 |
+| `chacha` | 155 | 258 | 166 | 128 | **112** | 140 | 159 |
 | `varint` | **331** | 350 | 338 | 361 | 362 | 370 | 476 |
 | `sparse` | 184 | 172 | 164 | **158** | 167 | 188 | 304 |
 | `merge` | 442 | 449 | **438** | 515 | 516 | 447 | 483 |
@@ -132,8 +132,9 @@ that much.
 | `yuv` | 242 | 281 | 227 | 252 | **117** | 253 | 370 |
 
 Of these 75 rows, Swag has the best time of 52, equal ones included, and is within 3 percent on 15 more. It trails
-most on `yuv`, `chacha`, `digits` and `sparse`, which are among the seven new programs, from `chacha` to `yuv`: the
-compiler was not worked on with them yet. The programs from `reversi` to `wrap` are the ones before. Three of them made the
+most on `yuv`, `chacha`, `digits` and `sparse`, which are among the seven new programs, from `chacha` to `yuv`: two
+loops of `yuv` are not turned into vectors, nor are the four columns of `chacha`. `sparse` and `digits` depend on the place
+of their code, as told below. The programs from `reversi` to `wrap` are the ones before. Three of them made the
 compiler better, and their first times were, for Swag and the best of the others: `filter` 132 and 104, `resize` 96 and 60, `poker`
 297 and 171.
 
@@ -163,6 +164,8 @@ told by one build:
 | `coder` | 106 to 120 | 105, clang `-O3` v3 |
 | `reversi` | 111 to 114 | 113, gcc `-O3` v3 |
 | `filter` | 85 to 100 | 105, clang `-O3` v3 |
+| `sparse` | 156 to 185 | 156, clang `-O2` |
+| `digits` | 210 to 261 | 208, gcc `-O2` |
 
 `cloth` and `bvh` have two speeds, with every compiler measured, so their medians say more: 378 for `cloth`, against 398 with rustc
 `-O`, and 268 for `bvh`, against 261 with clang `-O2`. They keep an addition, not a fused multiplication, in the sums
@@ -173,7 +176,7 @@ As a geometric mean, Swag takes this part of the time of the other compilers:
 | Rows | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
 |---|---:|---:|---:|---:|---:|---:|
 | 18 kernels | 0.61 | 0.56 | 0.61 | 0.64 | 0.60 | 0.29 |
-| 57 programs | 0.65 | 0.80 | 0.75 | 0.83 | 0.74 | 0.54 |
+| 57 programs | 0.65 | 0.79 | 0.75 | 0.83 | 0.74 | 0.54 |
 
 ### Distance to the best of the others
 
@@ -266,7 +269,7 @@ Behind, 8 rows:
 | `reversi` | 119 | 112, clang `-O3` v3 | +6% |
 | `sparse` | 184 | 158, clang `-O2` | +16% |
 | `digits` | 261 | 210, gcc `-O2` | +24% |
-| `chacha` | 181 | 143, clang `-O3` v3 | +27% |
+| `chacha` | 155 | 112, clang `-O3` v3 | +38% |
 | `yuv` | 242 | 117, clang `-O3` v3 | +107% |
 
 A program that the compiler was not worked on with says more than one that it was. The five programs from

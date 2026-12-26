@@ -5198,7 +5198,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">readTrackSupport</span>(fileName: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Video_Matroska_TrackSupport">TrackSupport</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Video_Mp4_copyRanges" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Mp4.copyRanges</span> <a class="api-item-permalink" href="#Video_Mp4_copyRanges" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/video/src/encode/mp4/fragmented.cut.swg#L357">src</a></div>
+<div class="api-item api-item-func"><span id="Video_Mp4_copyRanges" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Mp4.copyRanges</span> <a class="api-item-permalink" href="#Video_Mp4_copyRanges" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/video/src/encode/mp4/fragmented.cut.swg#L349">src</a></div>
 <p>Copies key-frame-aligned H.264 ranges with every AAC-LC track from a fragmented MP4.</p>
 <p>Video packets remain byte-identical and their clocks are joined exactly. AAC packets also stay byte-identical; cut boundaries are rounded to whole 1024-sample access units. Rounding uses the cumulative output time, so it does not drift with the number of cuts. Where a source track covers a cut, the first selected AAC packet may start up to half an access unit from its source boundary. While sound remains available, the output audio end stays within half an access unit of the video end; a source track that ends early remains shorter. Whole AAC packets can include sound just outside a requested range. Empty or late-starting audio tracks remain separate. The destination is replaced only after the copy completes. Validation scans fragment headers; copying scans them again. Memory holds the requested ranges and tracks, one fragment, one encoded payload, and the writer's buffering limits, independent of recording duration.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">copyRanges</span>(sourceFileName, targetFileName: <span class="STpe">string</span>, ranges: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Video_Mp4_VideoPacketRange">VideoPacketRange</a></span>, options: <span class="SCst"><a href="#Video_Mp4_FragmentedOptions">FragmentedOptions</a></span> = {}) <span class="SKwd">fail</span></span></div>
@@ -6190,7 +6190,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1202</div>
 </footer>
 </section>
 </main>

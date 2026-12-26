@@ -1092,7 +1092,7 @@ private impl ThreadEffects
             }
 
             .steps.backPtr().at = Swag.U32.Max
-            item.level = info.kind == .Normal and info.attributes.foreign == 0 ? AnyLevel : item.level
+            item.level = info.kind == .Normal and program.rareOf(ref info.attributes).foreign == 0 ? AnyLevel : item.level
             return
         }
 

@@ -193,7 +193,7 @@ func mayFail() fail
 func inAClosure(giver: #move Swag.Promise!{u32})->Swag.MovedFunc!{func||()}
 {
     // The type of a closure does not say what it captured.
-    return func|#move giver|() { giver.give(1); }     // swc-expected-error {{strict_err_not_sendable}}
+    return func|#move giver|() { giver.give(1); }     // swc-expected-error {{strict_err_not_sendable}} {{strict_err_stored_capture}}
 }
 
 // Right: its end gives the value on each path.

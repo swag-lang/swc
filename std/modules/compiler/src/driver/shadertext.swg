@@ -3,6 +3,12 @@
 
 using Core
 
+// Version of the code that the compiler generates for shaders.
+//
+// Raise it with every change that gives other words to a shader, an optimization as well as a correction: the caches then
+// compile their shaders again. The test of the reference shaders in `driver.shadertext.swg` fails when it is forgotten.
+const ShaderVersion = 2_u32
+
 // Holds one source of a [[Compiler.Driver.ShaderText]].
 struct ShaderPiece
 {
@@ -31,10 +37,11 @@ struct ShaderText
 
 impl ShaderText
 {
-    // Names the compiler and the code it generates, for the keys of caches of shaders.
+    // Names the code that the compiler generates for shaders, for the keys of the caches that keep it.
     //
-    // The number at its end is raised by a change that corrects the words of a shader, so that the caches compile again.
-    func identity()->String => Format.toString("swc/%.%.%/1", CompilerVersion, CompilerRevision, CompilerBuildNum)
+    // It follows [[Compiler.Driver.ShaderVersion]] alone: another compiler that gives the same shaders has the same name, and
+    // the caches keep what they hold.
+    func identity()->String => Format.toString("swc-shaders/%", ShaderVersion)
 
     // Parses the sources, replacing the previous ones. Their text is copied.
     //

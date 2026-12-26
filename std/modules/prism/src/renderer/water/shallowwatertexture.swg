@@ -1,0 +1,128 @@
+#global public
+
+using Core, Core.Math
+
+// Borrows a simulated surface from a [[Prism.ShallowWaterTexture]] on the renderer's device.
+//
+// It refers to the texture's latest upload and expires when the owner is dropped. Use a
+// zero value for a [[Prism.WaterSurface]] driven entirely by its analytic waves.
+#[Swag.Opaque]
+struct ShallowWaterFrame
+{
+    texture:    TextureHandle
+    descriptor: Descriptor
+    domain:     Vector4     // Minimum world XZ followed by reciprocal extent.
+    cells:      Vector2     // Reciprocal grid dimensions.
+}
+
+// Owns a device texture for the elevation, wet depth, foam and speed of a
+// [[Prism.ShallowWater]] simulation. The device must outlive the texture.
+#[Swag.Opaque, Swag.NoCopy]
+struct ShallowWaterTexture
+{
+    device:   IDevice
+    frame:    ShallowWaterFrame
+    width:    u32
+    height:   u32
+    origin:   Vector2
+    cellSize: f32
+    texels:   Array!{u16}
+}
+
+impl ShallowWaterTexture
+{
+    // Allocates a texture on the device and uploads the current simulation state.
+    // Fails if the device cannot allocate or upload the texture.
+    func create(device: IDevice, simulation: *const ShallowWater)->ShallowWaterTexture fail
+    {
+        let grid   = simulation.desc
+        var result = ShallowWaterTexture{device: device}
+        result.width    = grid.width
+        result.height   = grid.height
+        result.origin   = grid.origin
+        result.cellSize = grid.cellSize
+        result.texels.resize(simulation.cells.count * 4)
+        result.writeTexels(simulation)
+        result.frame.texture    = try device.createTexture({grid.width, grid.height, format: .Rgba16Float, mipmaps: false}, result.bytes())
+        result.frame.descriptor = try device.createTextureDescriptor(result.frame.texture)
+        result.frame.cells      = {1 / cast(f32, grid.width), 1 / cast(f32, grid.height)}
+        return result
+    }
+
+    // Replaces the texture with the current simulation state before the next draw.
+    // The grid origin, dimensions and cell size must match those used to create the texture.
+    mtd update(simulation: *const ShallowWater) fail
+    {
+        let grid = simulation.desc
+        if not .frame.texture.isValid() or
+           grid.width != .width or
+           grid.height != .height or
+           grid.origin != .origin or
+           grid.cellSize != .cellSize
+        {
+            fail Errors.BadParameterError{"shallow-water texture needs its original grid geometry"}
+        }
+
+        .writeTexels(simulation)
+        try .device.writeTexture({.frame.texture}, .bytes())
+    }
+
+    // Borrows the latest uploaded surface for a [[Prism.WaterSurface]].
+    mtd const surface()->ShallowWaterFrame => .frame
+
+    private mtd opDrop()
+    {
+        if .frame.texture.isValid()
+        {
+            .device.destroyDescriptor(.frame.descriptor)
+            .device.destroyTexture(.frame.texture)
+        }
+    }
+
+    private mtd writeTexels(simulation: *const ShallowWater)
+    {
+        let grid = simulation.desc
+        .frame.domain = {grid.origin.x, grid.origin.y, 1 / (cast(f32, grid.width) * grid.cellSize),
+                         1 / (cast(f32, grid.height) * grid.cellSize)}
+        for cell, i in simulation.cells
+        {
+            let at     = i * 4
+            let bed    = simulation.bed[i]
+            let height = cell.x > 0.003 ? bed + cell.x : dryElevation(simulation, i)
+            let speed  = Math.sqrt(cell.y * cell.y + cell.z * cell.z) / Math.max(cell.x, 0.018)
+            .texels[at]     = half(height)
+            .texels[at + 1] = half(cell.x)
+            .texels[at + 2] = half(cell.w / Math.max(cell.x, 0.00001))
+            .texels[at + 3] = half(speed)
+        }
+    }
+
+    // Extend the height of the wet surface just into dry cells. Interpolating
+    // against the tops of obstacles would pull the water mesh up their walls.
+    private func dryElevation(simulation: *const ShallowWater, i: u64)->f32
+    {
+        let width  = cast(u64, simulation.desc.width)
+        let x      = i % width
+        let west   = x > 0 ? i - 1 : i
+        let east   = x + 1 < width ? i + 1 : i
+        let north  = i >= width ? i - width : i
+        let south  = i + width < simulation.cells.count ? i + width : i
+        var height = 0.0_f32
+        var count  = 0_u32
+        for at in [west, east, north, south] where simulation.cells[at].x > 0.003
+        {
+            height += simulation.bed[at] + simulation.cells[at].x
+            count  += 1
+        }
+
+        let surface = count > 0 ? height / cast(f32, count) : simulation.desc.level
+        return Math.min(surface, simulation.bed[i])
+    }
+
+    private mtd const bytes()->[..] const u8
+    {
+        return Swag.makeSlice(cast([*] const u8, .texels.toSlice().buffer), .texels.count * #sizeof(u16))
+    }
+
+    private func half(value: f32)->u16 => cast(u16, CpuTexel.floatToHalf(Math.clamp(value, -65504, 65504)))
+}

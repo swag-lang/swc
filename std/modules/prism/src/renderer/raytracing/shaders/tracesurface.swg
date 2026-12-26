@@ -144,14 +144,27 @@ impl TraceScene
             result.metallic  *= map.z
         }
 
-        if textures.z != 0
+        // The material of a terrain has no map of its own. One place turns the normal, since a second copy would grow every traced
+        // shader.
+        let isTerrain     = material.terrainLayers.x != 0
+        let isProjected   = isTerrain and material.terrainParameters.y > 0
+        var mapped: F32x3 = [0, 0, 1]
+        if isTerrain
         {
-            normal = .tiltedNormal(normal, rows, ref at, ref toWorld, isMirrored, primitive.z, flags, textures.z, samplers.z, values.z)
+            mapped = .terrainHit(ref result, material, paint, ref at, normal, area)
+        }
+        else if textures.z != 0
+        {
+            mapped = .hitNormalTexel(ref at, primitive.z, flags, textures.z, samplers.z, values.z)
         }
 
-        if material.terrainLayers.x != 0
+        if isProjected
         {
-            normal = .terrainHit(ref result, material, paint, ref at, normal, area, rows, ref toWorld, isMirrored)
+            normal = mapped
+        }
+        else if isTerrain or textures.z != 0
+        {
+            normal = .mapHitNormal(normal, rows, ref at, ref toWorld, isMirrored, mapped)
         }
 
         result.normal    = result.isFront ? normal : -normal
@@ -176,37 +189,43 @@ impl TraceScene
     }
 
     // Resolves the same terrain palette at the ray's footprint on its proxy triangle.
-    private mtd const terrainHit(surface: *TraceSurface, material: *const TraceMaterial, paint: F32x4, at: *const TraceCoordinates,
-                                normal, area: F32x3, rows: U32x3, toWorld: *const TraceRows, mirrored: bool)->F32x3
+    //
+    // It returns the normal of the maps in the tangent frame, or the normal in the world when the layers are projected along the axes.
+    private mtd const terrainHit(surface: *TraceSurface, material: *const TraceMaterial, paint: F32x4, at: *const TraceCoordinates, normal, area: F32x3)->F32x3
     {
-        let scale = material.terrainParameters.y
-        if scale == 0
-        {
-            let mapped = .terrainHitPlane(surface, material, paint, at)
-            return .mapHitNormal(normal, rows, at, toWorld, mirrored, mapped)
-        }
-
+        // One loop for both cases, which keeps one copy of the palette.
+        let scale        = material.terrainParameters.y
+        let isFlat       = scale <= 0
         let point: F32x3 = [at.uv.x, surface.position.y * scale, at.uv.y]
-        let weights     = terrainAxes(normal)
+        let weights      = Swag.vecSelect(splat3(scale) <= 0, cast(F32x3, [0, 1, 0]), terrainAxes(normal))
         var mapped: F32x3
         surface.baseColor = splat3(0)
         surface.roughness = 0
         surface.metallic  = 0
         for axis in 3_u32 where weights[axis] > 0
         {
-            var sample    = deref at
-            sample.uv     = terrainPlanar(point, axis)
-            sample.uvArea = at.footprint * Swag.abs(area[axis]) * scale * scale
+            var sample = deref at
+            if not isFlat
+            {
+                sample.uv     = terrainPlanar(point, axis)
+                sample.uvArea = at.footprint * Swag.abs(area[axis]) * scale * scale
+            }
+
             var shaded: TraceSurface
             let local  = .terrainHitPlane(ref shaded, material, paint, ref sample)
             let weight = weights[axis]
             surface.baseColor += shaded.baseColor * weight
             surface.roughness += shaded.roughness * shaded.roughness * weight
             surface.metallic  += shaded.metallic * weight
-            mapped            += terrainProjectedNormal(local, normal, axis) * weight
+            mapped            += isFlat ? local : terrainProjectedNormal(local, normal, axis) * weight
         }
 
         surface.roughness = Swag.sqrt(surface.roughness)
+        if isFlat
+        {
+            return mapped
+        }
+
         return Swag.vecDot(mapped, mapped) > 1e-12 ? normalize(mapped) : normal
     }
 
@@ -249,13 +268,7 @@ impl TraceScene
         return mixed
     }
 
-    // Returns the normal that the normal map of a material gives to a point.
-    private mtd const tiltedNormal(normal: F32x3, rows: U32x3, at: *const TraceCoordinates, toWorld: *const TraceRows, isMirrored: bool, material, flags, texture, sampler: u32, scale: f32)->F32x3
-    {
-        let mapped = .hitNormalTexel(at, material, flags, texture, sampler, scale)
-        return .mapHitNormal(normal, rows, at, toWorld, isMirrored, mapped)
-    }
-
+    // Returns the normal of a point for `mapped`, a normal in the tangent frame of its triangle.
     private mtd const mapHitNormal(normal: F32x3, rows: U32x3, at: *const TraceCoordinates, toWorld: *const TraceRows,
                                   isMirrored: bool, mapped: F32x3)->F32x3
     {

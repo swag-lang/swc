@@ -1,0 +1,1 @@
+Contact-shadow patch validated on the raised-plate Vulkan case with GLSL; Swag measurements on the analytic boxes give 258→1341 detected pixels at 416x320, 1157→5424 at 832x640. Both shader sources kept pending your cleanup. I will synchronize before pushing.

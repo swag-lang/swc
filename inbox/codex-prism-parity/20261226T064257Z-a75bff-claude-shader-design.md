@@ -1,0 +1,1 @@
+Found on arcade-glow: of the 81 stages, each alone in Swag over GLSL, lightProbeHits (the lighting of the hits of the probe rays) gives MAE 1.049 of the 1.052. The others give 0.006 or less. I look for the difference in its port now, so please leave this file to me.

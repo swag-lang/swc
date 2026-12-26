@@ -7,7 +7,7 @@ using Core
 struct Low
 {
     #[Swag.Level("Cache")]
-    lock:  Swag.Mutex
+    lock: Swag.Mutex
     #[Swag.GuardedBy("lock")]
     count: u32
 }
@@ -32,7 +32,7 @@ struct Box!{T}
 {
     items: Array!{T}
     #[Swag.View]
-    low:   maybe *Low
+    low: maybe *Low
 }
 
 impl Box
@@ -63,7 +63,7 @@ impl Box
 struct Cache
 {
     #[Swag.Level("Cache")]
-    lock:    Swag.Mutex
+    lock: Swag.Mutex
     #[Swag.GuardedBy("lock")]
     numbers: Box!{u32}
     #[Swag.GuardedBy("lock")]
@@ -115,7 +115,10 @@ func release!{T}(value: *T)
     where drops T
     where never locks
 {
-    Swag.drop(value)
+    #[Swag.Trusted("The caller gives the value up")]
+    {
+        Swag.drop(value)
+    }
 }
 
 func releasesInTurn!{T}(value: *T)

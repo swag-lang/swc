@@ -11,7 +11,7 @@ struct Limits
 
 struct Loud
 {
-    text:   String
+    text: String
     #[Swag.View]
     limits: *Limits
 }
@@ -32,7 +32,10 @@ func releases!{T}(value: *T)
     where drops T
     where never writes
 {
-    Swag.drop(value)
+    #[Swag.Trusted("The caller gives the value up")]
+    {
+        Swag.drop(value)
+    }
 }
 
 func releasesAndCounts!{T}(value: *T, limits: *Limits)
@@ -40,7 +43,10 @@ func releasesAndCounts!{T}(value: *T, limits: *Limits)
     where drops T
     where never writes
 {
-    Swag.drop(value)
+    #[Swag.Trusted("The caller gives the value up")]
+    {
+        Swag.drop(value)
+    }
     limits.count += 1     // swc-expected-error {{strict_err_effect}}
 }
 
@@ -50,8 +56,11 @@ func releasesAnother!{T}(value: *T, thing: *Thing)
     where drops T
     where never writes
 {
-    Swag.drop(value)
-    Swag.drop(thing)     // swc-expected-error {{strict_err_effect}}
+    #[Swag.Trusted("The caller gives the value up")]
+    {
+        Swag.drop(value)
+        Swag.drop(thing)     // swc-expected-error {{strict_err_effect}}
+    }
 }
 
 // Right: `drops T` tells that any value of this type can end.
@@ -59,7 +68,10 @@ func releasesInSilence!{T}(value: *T)
     where drops T
     where never writes
 {
-    Swag.drop(value)
+    #[Swag.Trusted("The caller gives the value up")]
+    {
+        Swag.drop(value)
+    }
 }
 
 func readsWhatEnded(value: *Thing)->u64

@@ -25,7 +25,10 @@ func endsInPlace(holder: *Holder)
     where ends holder
     where never writes
 {
-    Swag.drop(holder)     // swc-expected-error {{strict_err_effect}}
+    #[Swag.Trusted("The caller gives the value up")]
+    {
+        Swag.drop(holder)     // swc-expected-error {{strict_err_effect}}
+    }
 }
 
 struct Counted

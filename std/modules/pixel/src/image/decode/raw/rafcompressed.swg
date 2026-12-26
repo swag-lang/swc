@@ -117,14 +117,13 @@ private struct RafContext
 
 private struct RafStrip
 {
-    bytes:   [..] const u8
-    next:    u64     // Input position. It passes the end when the reader supplies zero bytes.
-    buffer:  u64     // Available bits occupy the high end. Lower bits can already hold the input that follows them.
-    count:   u32
-    bits:    u32
-    maximum: s32
-    #[Swag.View]
-    levels:   [*] const s8     // Quantized gradient, indexed from the zero difference.
+    bytes:    [..] const u8
+    next:     u64     // Input position. It passes the end when the reader supplies zero bytes.
+    buffer:   u64     // Available bits occupy the high end. Lower bits can already hold the input that follows them.
+    count:    u32
+    bits:     u32
+    maximum:  s32
+    levels:   [..] const s8     // Quantized gradient of each difference from `-maximum` to `maximum`.
     contexts: [6 * RafGradientLevels] RafContext     // Three row kinds of early entries, then of in-between entries.
     lines:    [RafLines * RafLineStride] u16
 }
@@ -216,11 +215,10 @@ private impl RafStrip
         return result
     }
 
-    #[Swag.Trusted("'levels' shows the middle of '2 * maximum + 1' entries, and two samples differ by 'maximum' at most. The gradient is 40 at most, below 'RafGradientLevels'")]
     #[Swag.Inline]
-    mtd readSample(contexts: [*] RafContext, prediction, first, second: s32)->u16 fail
+    mtd readSample(contexts: [..] RafContext, prediction, first, second: s32)->u16 fail
     {
-        let gradient = 9 * cast(s32, .levels[first]) + cast(s32, .levels[second])
+        let gradient = 9 * cast(s32, .levels[.maximum + first]) + cast(s32, .levels[.maximum + second])
         let residual = try .readResidual(ref contexts[Math.abs(gradient)])
         let sample   = gradient < 0 ? prediction - residual : prediction + residual
 
@@ -228,16 +226,16 @@ private impl RafStrip
         return cast(u16, sample & .maximum)
     }
 
-    // Reconstructs an entry from the lines above, before its two neighbors are known.
-    #[Swag.Trusted("'readGroup' gives a cell of a line of 'RafSchedule', which are all 2 or more: two lines are above, and each line has a border on both sides")]
+    // Reconstructs the entry `position` of a line from the lines above, before its two neighbors are known.
     #[Swag.Inline]
-    mtd readEven(cell: [*] u16, contexts: [*] RafContext, coded: bool) fail
+    mtd readEven(line, position: u32, contexts: [..] RafContext, coded: bool) fail
     {
-        let above     = cell - RafLineStride
-        let north     = cast(s32, above[0])
-        let northWest = cast(s32, (above - 1)[0])
-        let northEast = cast(s32, above[1])
-        let far       = cast(s32, (above - RafLineStride)[0])
+        let cell      = line * RafLineStride + 1 + position
+        let above     = .lines[cell - RafLineStride - 1 until cell - RafLineStride + 2]
+        let north     = cast(s32, above[1])
+        let northWest = cast(s32, above[0])
+        let northEast = cast(s32, above[2])
+        let far       = cast(s32, .lines[cell - 2 * RafLineStride])
         let west      = Math.abs(northWest - north)
         let east      = Math.abs(northEast - north)
         let vertical  = Math.abs(far - north)
@@ -255,33 +253,33 @@ private impl RafStrip
             sum += northEast + northWest
         }
 
-        cell[0] = coded ? try .readSample(contexts, sum >> 2, north - far, northWest - north) : cast(u16, sum >> 2)
+        .lines[cell] = coded ? try .readSample(contexts, sum >> 2, north - far, northWest - north) : cast(u16, sum >> 2)
     }
 
-    // Reconstructs an entry between two known neighbors.
-    #[Swag.Trusted("'readGroup' gives a cell of a line of 'RafSchedule', which are all 2 or more: a line is above, and each line has a border on both sides")]
+    // Reconstructs the entry `position` of a line between two known neighbors.
     #[Swag.Inline]
-    mtd readOdd(cell: [*] u16, contexts: [*] RafContext) fail
+    mtd readOdd(line, position: u32, contexts: [..] RafContext) fail
     {
-        let above     = cell - RafLineStride
-        let north     = cast(s32, above[0])
-        let northWest = cast(s32, (above - 1)[0])
-        let northEast = cast(s32, above[1])
-        let left      = cast(s32, (cell - 1)[0])
-        let sides     = left + cast(s32, cell[1])
+        let cell      = line * RafLineStride + 1 + position
+        let above     = .lines[cell - RafLineStride - 1 until cell - RafLineStride + 2]
+        let current   = .lines[cell - 1 until cell + 2]
+        let north     = cast(s32, above[1])
+        let northWest = cast(s32, above[0])
+        let northEast = cast(s32, above[2])
+        let left      = cast(s32, current[0])
+        let sides     = left + cast(s32, current[2])
         let extremum  = north > Math.max(northWest, northEast) or north < Math.min(northWest, northEast)
-        cell[0] = try .readSample(contexts, extremum ? (sides + 2 * north) >> 2 : sides >> 1, north - northWest, northWest - left)
+        current[1] = try .readSample(contexts, extremum ? (sides + 2 * north) >> 2 : sides >> 1, north - northWest, northWest - left)
     }
 
+    // Gives a line its border entries, which continue the line above.
     #[Swag.Inline]
-    mtd openLine(line: u32)->[*] u16
+    mtd openLine(line: u32)
     {
-        // The border entries continue the line above.
         let above = (line - 1) * RafLineStride
         let first = line * RafLineStride
         .lines[first] = .lines[above + 1]
         .lines[first + RafLineSamples + 1] = .lines[above + RafLineSamples]
-        return .lines.buffer + first + 1
     }
 
     mtd readGroup() fail
@@ -291,26 +289,27 @@ private impl RafStrip
         const Pairs = RafLineSamples / 2
         for row in 6
         {
-            let first     = RafSchedule[row, 0]
-            let second    = RafSchedule[row, 1]
-            let firstRow  = .openLine(first.line)
-            let secondRow = .openLine(second.line)
-            let even      = .contexts.buffer + row % 3 * RafGradientLevels
-            let odd       = even + 3 * RafGradientLevels
+            let first  = RafSchedule[row, 0]
+            let second = RafSchedule[row, 1]
+            let kind   = row % 3 * RafGradientLevels
+            let even   = .contexts[kind until kind + RafGradientLevels]
+            let odd    = .contexts[kind + 3 * RafGradientLevels until kind + 4 * RafGradientLevels]
+            .openLine(first.line)
+            .openLine(second.line)
             for pair in Pairs + Lag
             {
                 if pair < Pairs
                 {
                     let position = pair * 2
-                    try .readEven(firstRow + position, even, first.coded[pair & 1])
-                    try .readEven(secondRow + position, even, second.coded[pair & 1])
+                    try .readEven(first.line, position, even, first.coded[pair & 1])
+                    try .readEven(second.line, position, even, second.coded[pair & 1])
                 }
 
                 if pair >= Lag
                 {
                     let position = (pair - Lag) * 2 + 1
-                    try .readOdd(firstRow + position, odd)
-                    try .readOdd(secondRow + position, odd)
+                    try .readOdd(first.line, position, odd)
+                    try .readOdd(second.line, position, odd)
                 }
             }
         }
@@ -322,13 +321,12 @@ private impl RafStrip
     }
 
     // Scatters the dense lines to the mosaic, then keeps the last two lines of each color.
-    #[Swag.Trusted("Each row of the tile has 'width' samples, and 'column' stays below it")]
     mtd storeGroup(output: Swag.Tile!{u16}, top: u64)
     {
         let columns = cast(u32, output.width())
         for row in RafGroupRows
         {
-            let target = output[top + row].buffer
+            let target = output[top + row]
             var offsets: [6] u32
             for column in 6
             {
@@ -348,8 +346,9 @@ private impl RafStrip
 
         for color in 3
         {
-            let first = .lines.buffer + RafFirstLine[color] * RafLineStride
-            Memory.copy(first, first + RafNewLines[color] * RafLineStride, 2 * RafLineStride * #sizeof(u16))
+            let first = RafFirstLine[color] * RafLineStride
+            let last  = first + RafNewLines[color] * RafLineStride
+            Slice.copy(.lines[first until first + 2 * RafLineStride], .lines[last until last + 2 * RafLineStride])
         }
     }
 }
@@ -367,7 +366,7 @@ private impl RafDecodeWork
     {
         let maximum = cast(s32, (1_u32 << .bits) - 1)
         var strip   = RafStrip{bytes: .bytes[range.offset until range.offset + range.length], bits: .bits, maximum: maximum,
-                               levels: .levels.storage() + maximum}
+                               levels: .levels.toSlice()}
         let total = Math.max(cast(s32, ((1_u32 << .bits) + 32) >> 6), 2)
         for ref context in strip.contexts
         {

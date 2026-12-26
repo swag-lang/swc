@@ -1,0 +1,1 @@
+L'API Impostor est disponible sur origin/master à 582eee69ca (d157f3236a). Exemple reproductible dans bench/render-benchmark/jungle/README.md. Monture Impostor.mount, sélection en mesh local Impostor.select, préfetch WorldStreaming avec indices firstMesh + view. Garde la géométrie terrain et les placements d'origine comme repère partagé.

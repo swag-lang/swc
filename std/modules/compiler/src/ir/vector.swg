@@ -58,6 +58,9 @@ enum IrVector: u8
     Trunc              // t = a rounded toward zero
     Abs                // t = absolute value of a, wrapping; up to 32 bits
     TruncToInt         // Signed 32-bit integers from 32-bit floats, toward zero; the least one when they do not fit
+    IntToFloat         // 32-bit floats from signed 32-bit integers
+    WidenS             // The first lanes of a, whose width is the one of t divided by 2 or by 4, which `selector` tells, keeping the sign
+    WidenU             // The same, filling with zeros
     RotateRight        // t = a with each lane turned right by `selector` bits, which are fewer than it has; 32 or 64 bits
     SignMask           // The 32-bit integer at t has the sign of each lane of a; 8, 32 or 64 bits
     Select             // Each byte of t is the one of a when its high bit was set, and the one of b otherwise; for floats, each lane
@@ -169,21 +172,22 @@ func acceptsLanes(op: IrVector, type: IrType)->bool
     let isInt   = type >= .I8 and type <= .I64
     switch op
     {
-    case .Add, .Sub, .Eq, .Gt, .Splat, .Select:                 return isInt or isFloat
-    case .Mul:                                                  return type == .I16 or type == .I32 or isFloat
-    case .Div, .Ge, .Ne, .Sqrt, .Floor, .Ceil, .Trunc, .MulAdd: return isFloat
-    case .MulHighU, .MulHighS, .MulHighRound:                   return type == .I16
-    case .AddSatU, .AddSatS, .SubSatU, .SubSatS, .AverageU:     return type == .I8 or type == .I16
-    case .MinU, .MaxU, .Abs:                                    return isInt and type != .I64
-    case .MinS, .MaxS:                                          return isInt and type != .I64 or isFloat
-    case .Shl, .ShrU:                                           return isInt and type != .I8
-    case .ShrS, .PackU, .PackS:                                 return type == .I16 or type == .I32
-    case .SignMask:                                             return type == .I8 or type == .I32 or type == .I64
-    case .TruncToInt, .PermuteLanes, .PickHalves, .Blend:       return type == .I32
-    case .RotateRight:                                          return type == .I32 or type == .I64
-    case .MulAdd52Low, .MulAdd52High:                           return type == .I64
-    case .Extract, .Insert, .Constant:                          return false
-    default:                                                    return isInt
+    case .Add, .Sub, .Eq, .Gt, .Splat, .Select:                        return isInt or isFloat
+    case .Mul:                                                         return type == .I16 or type == .I32 or isFloat
+    case .Div, .Ge, .Ne, .Sqrt, .Floor, .Ceil, .Trunc, .MulAdd:        return isFloat
+    case .MulHighU, .MulHighS, .MulHighRound:                          return type == .I16
+    case .AddSatU, .AddSatS, .SubSatU, .SubSatS, .AverageU:            return type == .I8 or type == .I16
+    case .MinU, .MaxU, .Abs:                                           return isInt and type != .I64
+    case .MinS, .MaxS:                                                 return isInt and type != .I64 or isFloat
+    case .Shl, .ShrU:                                                  return isInt and type != .I8
+    case .ShrS, .PackU, .PackS:                                        return type == .I16 or type == .I32
+    case .SignMask:                                                    return type == .I8 or type == .I32 or type == .I64
+    case .WidenS, .WidenU:                                             return type == .I16 or type == .I32
+    case .TruncToInt, .IntToFloat, .PermuteLanes, .PickHalves, .Blend: return type == .I32
+    case .RotateRight:                                                 return type == .I32 or type == .I64
+    case .MulAdd52Low, .MulAdd52High:                                  return type == .I64
+    case .Extract, .Insert, .Constant:                                 return false
+    default:                                                           return isInt
     }
 }
 

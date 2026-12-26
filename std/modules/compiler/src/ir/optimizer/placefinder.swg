@@ -25,6 +25,20 @@ struct MemoryPlace
     offset:  u64
 }
 
+// `value * scale`, a part of an address.
+private struct AddressTerm
+{
+    value: u32
+    scale: u64
+}
+
+private struct AddressSum
+{
+    terms:  [6] AddressTerm
+    count:  u32
+    offset: u64
+}
+
 impl PlaceFinder
 {
     mtd prepare(function: *IrFunction)
@@ -110,6 +124,92 @@ impl PlaceFinder
         }
 
         return result
+    }
+
+    // Finds how many bytes separate the place of `from` from the one of `into`, two loads or stores of the block that starts with
+    // instruction `first`. Tells whether it is known.
+    //
+    // ```text
+    // [x + i * 4]        [x + ((i * 2 + 1) << 1)]        2 bytes
+    // ```
+    //
+    // A value that changes in the block, before instruction `last`, is not the same for both.
+    mtd findDistance(function: *IrFunction, from, into: *const IrInst, first, last: u32, bytes: *u64)->bool
+    {
+        var sum: AddressSum
+        if not .addTerms(function, ref sum, into.a, 1, first, 0) or
+           not .addTerms(function, ref sum, from.a, 0 - #wrap 1_u64, first, 0)
+        {
+            return false
+        }
+
+        for term in sum.terms[until sum.count]
+        {
+            if term.scale != 0
+            {
+                return false
+            }
+
+            if .homes[term.value] != NoValue
+            {
+                continue
+            }
+
+            for at in first until last where function.code[at].dst == term.value
+            {
+                return false
+            }
+        }
+
+        deref bytes = (sum.offset + #wrap into.imm) - #wrap from.imm
+        return true
+    }
+
+    // Adds `value * scale` to `sum`, and tells whether there is a place for its terms.
+    mtd addTerms(function: *IrFunction, sum: *AddressSum, value: u32, scale: u64, first, depth: u32)->bool
+    {
+        const MaxDepth = 8_u32
+
+        let home = .homes[value]
+        let def  = home != NoValue ? ref function.code[home] : null
+        if def and def.op == .Const
+        {
+            sum.offset = sum.offset + #wrap def.imm * #wrap scale
+            return true
+        }
+
+        // What another block computes can come from older values.
+        if def and home >= first and def.type == .I64 and depth < MaxDepth
+        {
+            if def.op == .Add
+            {
+                return .addTerms(function, sum, def.a, scale, first, depth + 1) and
+                       .addTerms(function, sum, def.b, scale, first, depth + 1)
+            }
+
+            let count = def.op == .Shl or def.op == .Mul ? .homes[def.b] : NoValue
+            if count != NoValue and function.code[count].op == .Const
+            {
+                let number = function.code[count].imm
+                let factor = def.op == .Mul ? number : 1_u64 << cast(u32, number & 63)
+                return .addTerms(function, sum, def.a, scale * #wrap factor, first, depth + 1)
+            }
+        }
+
+        for ref term in sum.terms[until sum.count] where term.value == value
+        {
+            term.scale = term.scale + #wrap scale
+            return true
+        }
+
+        if sum.count == sum.terms.count
+        {
+            return false
+        }
+
+        sum.terms[sum.count] = AddressTerm{value, scale}
+        sum.count += 1
+        return true
     }
 
     // Tells whether `value` is a constant, which it adds to `offset`, and a number of 32 bits without a sign, or a

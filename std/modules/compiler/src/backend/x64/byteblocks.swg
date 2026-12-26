@@ -1,0 +1,492 @@
+#global internal
+#global namespace X64
+
+using Core
+
+// Copies, clears and compares ranges of bytes.
+private impl Emitter
+{
+    mtd emitMemCopy(inst: *const Inst)
+    {
+        if inst.imm > MaxInlineBytes
+        {
+            .emitLargeCopy(inst)
+            return
+        }
+
+        var offset = 0_u32
+        let count  = cast(u32, inst.imm)
+        let isWide = .isWideMove(inst)
+        for k in (isWide ? 0 : 1) until 6
+        {
+            let size = 32_u32 >> k
+            while offset + size <= count
+            {
+                .copyPiece(inst, offset, size)
+                offset += size
+            }
+
+            // Finish with a piece that overlaps the previous one.
+            if offset < count and count >= size
+            {
+                .copyPiece(inst, count - size, size)
+                offset = count
+            }
+        }
+
+        if isWide
+        {
+            .endWideMove()
+        }
+    }
+
+    // Tells whether an instruction works on 32 bytes at a time in place.
+    //
+    // It is the case for constants and zeros only: what the program has just written comes from narrower stores, which
+    // a wide load would wait for.
+    mtd const isWideMove(inst: *const Inst)->bool
+    {
+        return (inst.op == .MemZero or inst.op == .MemCopy and .body.addresses[inst.a].kind == .Data) and
+               inst.imm >= VectorBytes and
+               inst.imm <= MaxInlineBytes and
+               not .body.hasWide and
+               .body.vectorLoops.isEmpty()
+    }
+
+    // Clears the high half of the registers, unless the next instruction does it.
+    mtd endWideMove()
+    {
+        // The place of an instruction is not known in the copy of a block.
+        let end = .isCopying ? 0 : .body.blocks[.codeBlock].end
+        for i in .current + 1 until Math.max(end, .current + 1) where .body.insts[i].op != .Nop
+        {
+            if .isWideMove(ref .body.insts[i])
+            {
+                return
+            }
+
+            break
+        }
+
+        .asm.clearHighVectors()
+    }
+
+    mtd copyPiece(inst: *const Inst, offset, size: u32)
+    {
+        let scratch = .abi.floatScratch
+        var from    = .addressOf(inst.a)
+        from.disp += cast(s32, offset)
+        switch size
+        {
+        case 32: .asm.vex(true, .None, .Op0F, 0x10, scratch, NoReg, memOperand(from))
+        case 16: .asm.loadVector(scratch, from)
+        case 8:  .asm.movFloat(true, scratch, memOperand(from))
+        case 4:  .asm.movFloat(false, scratch, memOperand(from))
+        default: .asm.loadZero(size == 2 ? 1 : 0, R10, from)
+        }
+
+        // The second address may need the register that holds a small piece.
+        let isKept = size <= 2 and .needsBothScratch(inst.c)
+        if isKept
+        {
+            .asm.movToFloat(false, scratch, regOperand(R10))
+        }
+
+        var into = .addressOf(inst.c)
+        into.disp += cast(s32, offset)
+        if isKept
+        {
+            .asm.movFromFloat(false, regOperand(R10), scratch)
+        }
+
+        switch size
+        {
+        case 32: .asm.vex(true, .None, .Op0F, 0x11, scratch, NoReg, memOperand(into))
+        case 16: .asm.storeVector(into, scratch)
+        case 8:  .asm.storeFloat(true, into, scratch)
+        case 4:  .asm.storeFloat(false, into, scratch)
+        default: .asm.store(size == 2 ? 1 : 0, into, R10)
+        }
+    }
+
+    // Copies or clears 128 bytes or more, 32 at a time: the string instructions take long to start. `Rdi` is the
+    // place to write, `Rsi` the one to read, and `Rcx` the number of bytes.
+    mtd emitMoveBytes(isCopy: bool)
+    {
+        let asm     = ref .asm
+        let scratch = .abi.floatScratch
+
+        #[Swag.Macro]
+        func move(asm: *Assembler, scratch: Reg, isCopy: bool, index: Reg)
+        {
+            for i in 4
+            {
+                let disp = cast(s32, i * VectorBytes)
+                if isCopy
+                {
+                    asm.vex(true, .None, .Op0F, 0x10, scratch, NoReg, memOperand(Mem{base: Rsi, index: index, disp: disp}))
+                }
+
+                asm.vex(true, .None, .Op0F, 0x11, scratch, NoReg, memOperand(Mem{base: Rdi, index: index, disp: disp}))
+            }
+        }
+
+        if isCopy
+        {
+            asm.lea(true, Rsi, Mem{base: Rsi, index: Rcx, disp: -cast(s32, MoveBlockBytes)})
+        }
+        else
+        {
+            .clearVector(scratch)
+        }
+
+        asm.lea(true, Rdi, Mem{base: Rdi, index: Rcx, disp: -cast(s32, MoveBlockBytes)})
+        asm.op(0, 0xF7, 0x48, 3, regOperand(Rcx))
+        asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, MoveBlockBytes))
+        let start = asm.size()
+        move(asm, scratch, isCopy, Rcx)
+        asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, MoveBlockBytes))
+        let end = asm.skipIf(.Less)
+        asm.code.storage()[end - 1] = cast #bit (u8, cast(s8, cast(s32, start) - cast(s32, end)))
+
+        // The last block overlaps what is already done.
+        move(asm, scratch, isCopy, NoReg)
+        asm.clearHighVectors()
+    }
+
+    // Copies or clears `size` bytes, whose places are in the registers of [[emitMoveBytes]].
+    mtd emitVectorMove(size: u64, isCopy: bool)
+    {
+        .asm.movImm(Rcx, size)
+        if .isNative
+        {
+            .asm.callTo(.Label, cast(u8, isCopy ? Routine.Copy : Routine.Clear))
+        }
+        else
+        {
+            .emitMoveBytes(isCopy)
+        }
+    }
+
+    mtd emitLargeCopy(inst: *const Inst)
+    {
+        let asm     = ref .asm
+        let scratch = .abi.floatScratch
+        asm.lea(true, R10, .addressOf(inst.c))
+        asm.movToFloat(true, scratch, regOperand(R10))
+        asm.lea(true, Rsi, .addressOf(inst.a))
+        asm.movFromFloat(true, regOperand(Rdi), scratch)
+        if inst.imm <= MaxVectorBytes
+        {
+            .emitVectorMove(inst.imm, true)
+            return
+        }
+
+        asm.movImm(Rcx, inst.imm / 8)
+        asm.byte(0xF3)
+        asm.byte(0x48)
+        asm.byte(0xA5)
+
+        let rest = cast(s32, inst.imm & 7)
+        if rest
+        {
+            asm.loadZero(3, R10, Mem{base: Rsi, disp: rest - 8})
+            asm.store(3, Mem{base: Rdi, disp: rest - 8}, R10)
+        }
+    }
+
+    // Compares two ranges with the widest pieces that fit, the last one over the end of the one before.
+    // `Rsi` and `Rdi` hold the ranges, and `Rcx` their size when it is not known.
+    mtd emitMemEqual(inst: *const Inst, at: u32)
+    {
+        const MaxUnrolled = 4 * VectorBytes
+
+        let asm     = ref .asm
+        let isKnown = cast(bool, inst.flags & .ImmB)
+        .load(R10, inst.a)
+        .load(R11, inst.b)
+        if not isKnown
+        {
+            .load(Rcx, inst.c)
+        }
+
+        asm.mov(true, Rsi, R10)
+        asm.mov(true, Rdi, R11)
+        if isKnown
+        {
+            let size = inst.imm
+            if size > MaxUnrolled
+            {
+                let last = cast(s64, size - VectorBytes)
+                asm.movImm(Rcx, cast #bit (u64, -last))
+                .addTo(Rsi, last)
+                .addTo(Rdi, last)
+                .patchHere(.emitEqualVectors())
+            }
+            else if size >= VectorBytes
+            {
+                .emitEqualMask(R10, true, 0)
+                var at = cast(s32, VectorBytes)
+                while at < cast(s32, size)
+                {
+                    .emitEqualMask(R11, true, Swag.min(at, cast(s32, size - VectorBytes)))
+                    asm.alu(.And, false, R10, regOperand(R11))
+                    at += cast(s32, VectorBytes)
+                }
+
+                asm.aluImm(.Cmp, false, regOperand(R10), -1)
+            }
+            else if not size
+            {
+                asm.alu(.Cmp, true, Rcx, regOperand(Rcx))
+            }
+            else
+            {
+                var log2 = 4_u8
+                while log2 and (1_u64 << log2) > size
+                {
+                    log2 -= 1
+                }
+
+                .emitEqualEnds(log2, Mem{base: Rsi, disp: cast(s32, size) - (1 << log2)}, Mem{base: Rdi, disp: cast(s32, size) - (1 << log2)})
+            }
+        }
+        else if .isNative
+        {
+            asm.callTo(.Label, cast(u8, Routine.Equal))
+        }
+        else
+        {
+            .emitEqualBytes()
+        }
+
+        if isKnown and inst.imm >= VectorBytes
+        {
+            asm.clearHighVectors()
+        }
+
+        if .isTestedNext(inst, at)
+        {
+            .equalValue = inst.dst
+            if .body.values[inst.dst].uses == 1
+            {
+                return
+            }
+        }
+
+        let target = .intTarget(inst.dst)
+        asm.setcc(.Equal, target)
+        asm.extend(false, 0, false, target, regOperand(target))
+        .storePlace(inst.dst, target)
+    }
+
+    // Returns whether the branch that ends the block can read the flags that `inst`, at `at`, leaves.
+    mtd const isTestedNext(inst: *const Inst, at: u32)->bool
+    {
+        // The place of an instruction is not known in the copy of a block.
+        if .isCopying or not .allocator.transfers.isEmpty() and .allocator.transferOf[.block] != NoValue
+        {
+            return false
+        }
+
+        var next = at + 1
+        while .body.insts[next].op == .Nop and .body.insts[next].flags == .Zero
+        {
+            next += 1
+        }
+
+        let last = ref .body.insts[next]
+        return last.op == .Branch and
+               not (last.flags & .Fused) and
+               last.form == .None and
+               last.a != last.b and
+               last.c == inst.dst
+    }
+
+    // Compares `Rcx` bytes at `Rsi` and `Rdi`, and tells by the zero flag whether they are the same.
+    mtd emitEqualBytes()
+    {
+        let asm = ref .asm
+        asm.aluImm(.Cmp, true, regOperand(Rcx), cast(s32, VectorBytes))
+        let isSmall = asm.skipIf(.Below)
+        asm.lea(true, Rsi, Mem{base: Rsi, index: Rcx, disp: -cast(s32, VectorBytes)})
+        asm.lea(true, Rdi, Mem{base: Rdi, index: Rcx, disp: -cast(s32, VectorBytes)})
+        asm.op(0, 0xF7, 0x48, 3, regOperand(Rcx))
+        asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, VectorBytes))
+        .patchHere(.emitEqualVectors())
+        asm.clearHighVectors()
+        asm.byte(0xE9)
+        asm.dword(0)
+        let done = asm.size()
+        asm.bind(isSmall)
+        var ends: [5] u32
+        for k in 5
+        {
+            let log2 = cast(u8, 4 - k)
+            let size = 1_s32 << log2
+            asm.aluImm(.Cmp, true, regOperand(Rcx), size)
+            let next = asm.skipIf(.Below)
+            .emitEqualEnds(log2, Mem{base: Rsi, index: Rcx, disp: -size}, Mem{base: Rdi, index: Rcx, disp: -size})
+            asm.byte(0xE9)
+            asm.dword(0)
+            ends[k] = asm.size()
+            asm.bind(next)
+        }
+
+        // Nothing to compare.
+        asm.alu(.Cmp, true, Rcx, regOperand(Rcx))
+        for end in ends
+        {
+            .patchHere(end)
+        }
+
+        .patchHere(done)
+    }
+
+    mtd patchHere(end: u32) { .patch(end, .asm.size()) }
+
+    mtd addTo(reg: Reg, amount: s64)
+    {
+        if amount <= Swag.S32.Max
+        {
+            .asm.aluImm(.Add, true, regOperand(reg), cast(s32, amount))
+        }
+        else
+        {
+            .asm.movImm(R10, cast #bit (u64, amount))
+            .asm.alu(.Add, true, reg, regOperand(R10))
+        }
+    }
+
+    // Compares vectors up to the last ones, at `Rsi` and `Rdi`. `Rcx` is the offset of the first ones from
+    // them, zero or less. Returns the jump to take when two of them differ; the flags tell it.
+    mtd emitEqualVectors()->u32
+    {
+        let asm   = ref .asm
+        let start = asm.size()
+        .emitEqualMask(R10, true, 0, Rcx)
+        asm.aluImm(.Cmp, false, regOperand(R10), -1)
+        asm.byte(0x0F)
+        asm.byte(0x80 | cast(u8, Cond.NotEqual))
+        asm.dword(0)
+        let differs = asm.size()
+        asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, VectorBytes))
+        let end = asm.skipIf(.Less)
+        asm.code.storage()[end - 1] = cast #bit (u8, cast(s8, cast(s32, start) - cast(s32, end)))
+        .emitEqualMask(R10, true, 0)
+        asm.aluImm(.Cmp, false, regOperand(R10), -1)
+        return differs
+    }
+
+    // Sets one bit of `dst` for each byte that is the same.
+    mtd emitEqualMask(dst: Reg, isWide: bool, disp: s32, index: Reg = NoReg)
+    {
+        .emitEqualMask(dst, isWide, Mem{base: Rsi, index: index, disp: disp}, Mem{base: Rdi, index: index, disp: disp})
+    }
+
+    mtd emitEqualMask(dst: Reg, isWide: bool, left, right: Mem)
+    {
+        let scratch = .abi.floatScratch
+        .asm.vex(isWide, .None, .Op0F, 0x10, scratch, NoReg, memOperand(left))
+        .asm.vex(isWide, .P66, .Op0F, 0x74, scratch, scratch, memOperand(right))
+        .asm.vex(isWide, .P66, .Op0F, 0xD7, dst, NoReg, regOperand(scratch))
+    }
+
+    // Compares `1 << log2` bytes at the start of the ranges and at `left` and `right`.
+    mtd emitEqualEnds(log2: u8, left, right: Mem)
+    {
+        let asm = ref .asm
+        if log2 == 4
+        {
+            .emitEqualMask(R10, false, 0)
+            .emitEqualMask(R11, false, left, right)
+            asm.alu(.And, false, R10, regOperand(R11))
+            asm.aluImm(.Cmp, false, regOperand(R10), 0xFFFF)
+            return
+        }
+
+        asm.loadZero(log2, R10, Mem{base: Rsi})
+        asm.loadZero(log2, R11, left)
+        asm.loadZero(log2, Rsi, Mem{base: Rdi})
+        asm.loadZero(log2, Rcx, right)
+        asm.alu(.Xor, true, R10, regOperand(Rsi))
+        asm.alu(.Xor, true, R11, regOperand(Rcx))
+        asm.alu(.Or, true, R10, regOperand(R11))
+    }
+
+    mtd emitMemZero(inst: *const Inst)
+    {
+        let asm = ref .asm
+        var mem = .addressOf(inst.c)
+        if inst.imm > MaxInlineBytes and inst.imm <= MaxVectorBytes
+        {
+            asm.lea(true, Rdi, mem)
+            .emitVectorMove(inst.imm, false)
+            return
+        }
+
+        if inst.imm > MaxInlineBytes
+        {
+            asm.lea(true, Rdi, mem)
+            asm.movImm(Rax, 0)
+            asm.movImm(Rcx, inst.imm / 8)
+            asm.byte(0xF3)
+            asm.byte(0x48)
+            asm.byte(0xAB)
+
+            let rest = cast(s32, inst.imm & 7)
+            if rest
+            {
+                asm.store(3, Mem{base: Rdi, disp: rest - 8}, Rax)
+            }
+
+            return
+        }
+
+        let scratch = .abi.floatScratch
+        let first   = mem.disp
+        let count   = cast(u32, inst.imm)
+        if count >= 16
+        {
+            asm.clearFloat(scratch)
+        }
+
+        func clear(asm: *Assembler, mem: Mem, size: u32, scratch: Reg)
+        {
+            switch size
+            {
+            case 32: asm.vex(true, .None, .Op0F, 0x11, scratch, NoReg, memOperand(mem))
+            case 16: asm.storeVector(mem, scratch)
+            case 8:  asm.storeImm(3, mem, 0)
+            case 4:  asm.storeImm(2, mem, 0)
+            case 2:  asm.storeImm(1, mem, 0)
+            default: asm.storeImm(0, mem, 0)
+            }
+        }
+
+        var offset = 0_u32
+        let isWide = .isWideMove(inst)
+        for k in (isWide ? 0 : 1) until 6
+        {
+            let size = 32_u32 >> k
+            while offset + size <= count
+            {
+                mem.disp = first + cast(s32, offset)
+                clear(asm, mem, size, scratch)
+                offset += size
+            }
+
+            if offset < count and count >= size
+            {
+                mem.disp = first + cast(s32, count - size)
+                clear(asm, mem, size, scratch)
+                offset = count
+            }
+        }
+
+        if isWide
+        {
+            .endWideMove()
+        }
+    }
+}

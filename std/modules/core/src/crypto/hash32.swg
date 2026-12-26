@@ -152,6 +152,10 @@ public func hash32!{T}(value: T)->u32
     {
         return hashInteger32(value)
     }
+    else if Reflection.isPointer(T)
+    {
+        return cast(u32, murmur3(cast(u64, value)))
+    }
     else if #sizeof(T) == 8
     {
         return cast(u32, murmur3(cast #bit (u64, value)))

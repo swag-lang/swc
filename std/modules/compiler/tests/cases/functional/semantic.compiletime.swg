@@ -822,3 +822,45 @@
             """
     expectOutput(source, "20190\n")
 }
+
+// A long evaluation that lacks a function gets those of the types that it names, then all of them.
+#test
+{
+    let source =
+        #raw """
+            interface IStep { mtd step(n: u64)->u64; }
+            struct First { a: u64 = 3 }
+            struct Second { a: u64 = 5 }
+            struct Third { a: u64 = 7 }
+            impl IStep for First { mtd impl step(n: u64)->u64 => .a + n }
+            impl IStep for Second { mtd impl step(n: u64)->u64 => .a * n }
+            impl IStep for Third { mtd impl step(n: u64)->u64 => .a - n }
+            func waste()->u64
+            {
+            var total = 0_u64
+            for i in 200_000_u64 { total += i & 1; }
+            return total
+            }
+            func all()->u64
+            {
+            var one: First
+            var two: Second
+            var three: Third
+            let steps: [3] IStep = [one, two, three]
+            var total = 0_u64
+            for item in steps { total += waste() + item.step(2); }
+            return total
+            }
+            func make!{T}()->u64
+            {
+            var zone: [8] u64
+            let info = assume cast(*const Swag.TypeInfoStruct, #typeof(T))
+            info.opInit!(ref zone)
+            return waste() + zone[0]
+            }
+            const Total = #run all()
+            const Made = #run make!{First}() + make!{Second}() + make!{Third}()
+            #main { Swag.print(Total, " ", Made, "\n") }
+            """
+    expectOutput(source, "300020 300015\n")
+}

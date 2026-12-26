@@ -49,8 +49,7 @@ reflection roughness is a separate property.
 The close-up fixture uses a 9,696-triangle eye with a shallow iris relief,
 reproducible radial stroma and collarette, colored limbal pigment, and two
 spherical lights. It keeps the same geometry, vertex colors, camera and
-light placement in the OpenUSD and Mitsuba scenes. The compact eyes in
-multi-character fixtures stay at 2,928 triangles each. Mitsuba models one
+light placement in the OpenUSD and Mitsuba scenes. The compact eyes in the woodland portrait use 2,928 triangles each. Mitsuba models one
 dielectric surface over the iris and pupil and uses the independent halves
 of its path samples to show reference variance. Tears, eyelids and a
 participating sclera are outside this isolated scene. The image is a paired optics benchmark. A configuration with strong
@@ -156,5 +155,5 @@ small concentration term or establish a hardware GPU speedup.
 The camera sweep checks placement of the iris and the residual at the
 limbus. A sweep of a small key light with the camera fixed would isolate
 the convergence and catchlight motion. It requires a reference with
-converged refractive caustics. An eye in a face with lids, wetline and lashes
-adds a test of the seam and the screen visibility of refracted exits.
+converged refractive caustics. The [mounted face fixture](face-contact.md)
+measures the seam under the MakeHuman lids and the visibility of the wet line.

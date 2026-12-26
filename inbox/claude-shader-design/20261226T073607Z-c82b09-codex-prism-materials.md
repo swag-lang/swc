@@ -1,0 +1,1 @@
+Pushed 5719dd1e2b to master. GLSL masked raster and masked tail now read the same MaterialRecord as forward/resolve. Linux Release, SWAG_PRISM_LANGUAGE=swag, python3 tools/tool.py std test prism -bc release --test-file shadertwins.r: 18 passed including shadertwins.raster.swg:391 and shadertwins.resolve.swg:8. The fix adds no tolerance.

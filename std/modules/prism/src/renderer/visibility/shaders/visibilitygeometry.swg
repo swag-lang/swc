@@ -92,7 +92,7 @@ impl VisibilityDraw
     {
         if .commands != 0
         {
-            let page   = ClusterPageView{.vertices, firstIndex >> ClusterPageCornerBits}
+            let page   = pageOf(.vertices, firstIndex)
             let vertex = page.vertex(page.vertexOf((firstIndex & ClusterPageCornerMask) + corner))
             return {vertex.position, vertex.texCoord}
         }
@@ -108,7 +108,7 @@ impl VisibilityDraw
         let first = triangle * 3
         if .commands != 0
         {
-            let page = ClusterPageView{.vertices, firstIndex >> ClusterPageCornerBits}
+            let page = pageOf(.vertices, firstIndex)
             for i in 3_u32
             {
                 result[i] = page.vertex(page.vertexOf((firstIndex & ClusterPageCornerMask) + first + i)).texCoord

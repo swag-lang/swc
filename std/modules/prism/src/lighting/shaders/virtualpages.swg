@@ -1162,7 +1162,7 @@ private impl VirtualCullPush
         }
 
         // The box of the positions of the page of the cluster, moved by the transform of its instance.
-        let page   = ClusterPageView{job.chunk, cut[job.arguments + draw * 5 + 3] >> ClusterPageCornerBits}.box()
+        let page   = pageOf(job.chunk, cut[job.arguments + draw * 5 + 3]).box()
         let model  = bufferAt!{F32x4}(.header().models)
         let center = 0.5 * (page.low + page.high)
         let extent = 0.5 * (page.high - page.low)

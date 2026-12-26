@@ -2,27 +2,10 @@
 
 using Core, Core.Math
 
-// Head of a packed cluster page, followed by its indices, its vertices and its second stream
-// ([[ClusterPage]]). Every field is a 32-bit word, as the shaders read it (`shaders/clusterpage.swg`).
-struct ClusterPageHead
-{
-    counts:      u32         // Vertices in the low 16 bits, triangles in the high 16 bits.
-    layout:      u32         // Bits of each position axis and of each texture coordinate, then the flags ([[ClusterPage.Tangents]]...).
-    vertexBits:  u32         // Bits of one vertex in the low 16 bits, then those of each normal coordinate and of each tangent coordinate, 8 bits each.
-    exponents:   u32         // Exponents of the position step, then of the coordinate step, signed 8 bits each.
-    positionMin: [3] s32     // Smallest grid position of its vertices on each axis.
-    texCoordMin: [2] s32     // Smallest grid coordinate of its vertices.
-    indexStart:  u32         // Word of the page where its indices start,
-    vertexStart: u32         // its vertices,
-    extraStart:  u32         // and its second stream.
-    words:       u32         // Words of the page.
-    texelScales: [2] f32     // Units per local unit of the first two coordinate sets ([[StreamedGeometry.texelScales]]).
-    reserved:    u32
-}
+// Head of a packed cluster page, followed by its indices, its vertices and its second stream ([[ClusterPage]]), as the shaders read it.
+alias ClusterPageHead = Shading.ClusterPageHead
 
-#assert(#sizeof(ClusterPageHead) == 64 and
-        #sizeof(Shading.ClusterPageHead) == 64 and
-        #offsetof(ClusterPageHead.words) == #offsetof(Shading.ClusterPageHead.words))
+#assert(#sizeof(ClusterPageHead) == 64)
 
 // The grid every cluster page of a primitive quantizes to: positions are whole multiples of
 // `2^positionExponent` local units, texture coordinates of `2^texCoordExponent`, those of each
@@ -109,7 +92,7 @@ impl ClusterGrid
             for index in floats
             {
                 let value = cast(f64, view.extras[vertex * floats + index])
-                let field = ClusterPage.extraField(view.extraSets, index)
+                let field = Shading.extraField(view.extraSets, index)
                 if field < ClusterPage.ColorField
                 {
                     sets[field / 2] = Math.max(sets[field / 2], Math.abs(value))
@@ -163,8 +146,8 @@ impl ClusterGrid
     // step of it, as long as its grid coordinate is a float, below 2^24 steps.
     func onGrid(value: f32, exponent: s32)->f32
     {
-        let scale = cast(f64, ClusterPage.powerOfTwo(-exponent))
-        return cast(f32, snap(value * scale)) * ClusterPage.powerOfTwo(exponent)
+        let scale = cast(f64, Shading.powerOfTwo(-exponent))
+        return cast(f32, snap(value * scale)) * Shading.powerOfTwo(exponent)
     }
 
     // Returns the first texture coordinates a page decodes `texCoord` to.
@@ -185,8 +168,8 @@ impl ClusterGrid
     // Returns the position a page decodes `position` to.
     mtd const position(position: Vector3)->Vector3
     {
-        let scale = cast(f64, ClusterPage.powerOfTwo(-.positionExponent))
-        let step  = ClusterPage.powerOfTwo(.positionExponent)
+        let scale = cast(f64, Shading.powerOfTwo(-.positionExponent))
+        let step  = Shading.powerOfTwo(.positionExponent)
         return {cast(f32, snap(position.x * scale)) * step, cast(f32, snap(position.y * scale)) * step, cast(f32, snap(position.z * scale)) * step}
     }
 
@@ -251,18 +234,18 @@ namespace ClusterPage
 {
     // Flags of `ClusterPageHead.layout`, above the five bits of each position axis and of each
     // texture coordinate.
-    const Tangents      = 1_u32 << 25     // The vertices have tangents.
-    const WideIndices   = 1_u32 << 26     // The indices take 16 bits.
-    const Colors        = 1_u32 << 27     // The second stream holds a color after the coordinate sets.
-    const FlatNormals   = 1_u32 << 28     // The primitive has no normals of its own ([[StreamedGeometry.flatNormals]]).
-    const ExtraSetShift = 29_u32          // Coordinate sets after the first in the second stream, 2 bits.
+    const Tangents      = Shading.ClusterPageView.HasTangents        // The vertices have tangents.
+    const WideIndices   = Shading.ClusterPageView.HasWideIndices     // The indices take 16 bits.
+    const Colors        = Shading.ClusterPageView.HasColors          // The second stream holds a color after the coordinate sets.
+    const FlatNormals   = Shading.ClusterPageView.HasFlatNormals     // The primitive has no normals of its own ([[StreamedGeometry.flatNormals]]).
+    const ExtraSetShift = Shading.ClusterPageView.ExtraSetShift      // Coordinate sets after the first in the second stream, 2 bits.
 
     const NormalBits  = 12_u32
     const TangentBits = 12_u32
 
     // Fields of the second stream: six coordinates of further sets, then four color channels.
     const ExtraFields    = 10_u32
-    const ColorField     = 6_u32
+    const ColorField     = Shading.ClusterPageView.ColorField
     const ExtraHeadWords = 4_u32 + ExtraFields
 
     #assert(#sizeof(Shading.ClusterPageExtraHead) == ExtraHeadWords * 4)
@@ -280,31 +263,6 @@ namespace ClusterPage
     // with a color when `colors`.
     func extraFloatsOf(sets: u32, colors: bool)->u32 => sets * 2 + (colors ? 4 : 0)
 
-    // Returns the field of float `index` of a vertex of a second stream of `sets` further sets.
-    func extraField(sets: u32, index: u32)->u32 => index < sets * 2 ? index : ColorField + index - sets * 2
-
-    // Returns the bits of field `field` of the second stream whose head starts at `head`.
-    func extraFieldBits(head: [..] const u32, field: u32)->u32
-    {
-        if field < ColorField
-        {
-            return (head[0] >> (field * 5)) & 31
-        }
-
-        return (head[1] >> ((field - ColorField) * 5)) & 31
-    }
-
-    // Returns the exponent of the step of field `field` of the second stream whose head starts at `head`.
-    func extraExponent(head: [..] const u32, field: u32)->s32
-    {
-        if field < ColorField
-        {
-            return signedByte(head[2] >> ((field / 2) * 8))
-        }
-
-        return signedByte(head[3] >> ((field - ColorField) * 8))
-    }
-
     // Returns the bits of field `field` of `layout`: the position axes 0 to 2, then the texture
     // coordinates 3 and 4.
     func fieldBits(layout: u32, field: u32)->u32 => (layout >> (field * 5)) & 31
@@ -321,12 +279,6 @@ namespace ClusterPage
         return result
     }
 
-    // Returns the low byte of `value` as a signed number.
-    func signedByte(value: u32)->s32 => cast(s32, (value & 0xFF) ^ 0x80) - 0x80
-
-    // Returns the float `2^exponent`, exactly.
-    func powerOfTwo(exponent: s32)->f32 => cast #bit (f32, cast(u32, exponent + 127) << 23)
-
     // Appends to `output` the page of the cluster drawn by `view.indices` over the local vertices
     // `vertexOf` of `view`, under `head`, on `grid`.
     func encode(output: *Array!{u8}, head: StreamedGeometry, view: GeometryView, vertexOf: [..] const u32, grid: ClusterGrid)
@@ -338,8 +290,8 @@ namespace ClusterPage
         Swag.assert(stride == extraFloatsOf(head.extraSets, head.hasColors), "a second stream disagrees with its head")
 
         // The grid positions and coordinates of the vertices, and their smallest and largest.
-        let positionScale = cast(f64, powerOfTwo(-grid.positionExponent))
-        let texCoordScale = cast(f64, powerOfTwo(-grid.texCoordExponent))
+        let positionScale = cast(f64, Shading.powerOfTwo(-grid.positionExponent))
+        let texCoordScale = cast(f64, Shading.powerOfTwo(-grid.texCoordExponent))
         var fields: Array!{s32}
         fields.resize(count * 5)
         var low:  [5] s32 = [Swag.S32.Max, Swag.S32.Max, Swag.S32.Max, Swag.S32.Max, Swag.S32.Max]
@@ -479,8 +431,8 @@ namespace ClusterPage
         {
             for index in stride
             {
-                let field   = extraField(sets, cast(u32, index))
-                let scale   = cast(f64, powerOfTwo(-grid.extraExponent(field)))
+                let field   = Shading.extraField(sets, cast(u32, index))
+                let scale   = cast(f64, Shading.powerOfTwo(-grid.extraExponent(field)))
                 let snapped = ClusterGrid.snap(view.extras[vertex * stride + index] * scale)
                 fields[local * ExtraFields + field] = snapped
                 low[field]  = Math.min(low[field], snapped)
@@ -525,7 +477,7 @@ namespace ClusterPage
         {
             for field in ExtraFields
             {
-                writer.put(cast(u32, fields[local * ExtraFields + field] - low[field]), extraFieldBits(head, field))
+                writer.put(cast(u32, fields[local * ExtraFields + field] - low[field]), Shading.widthOf(cast(*const Shading.ClusterPageExtraHead, ref head), field))
             }
         }
 
@@ -548,8 +500,8 @@ namespace ClusterPage
         let wide       = (result.layout & WideIndices) != 0
         let indexWords = (triangles * 3 * (wide ? 2 : 1) + 3) / 4
         let bits       = vertexBitsOf(result.layout)
-        let exponent   = signedByte(result.exponents)
-        let texCoords  = signedByte(result.exponents >> 8)
+        let exponent   = Shading.signedByte(result.exponents, 0)
+        let texCoords  = Shading.signedByte(result.exponents, 8)
         if count > MaxVertices or
            (count > 256) != wide or
            result.words * 4 != data.count or
@@ -577,11 +529,11 @@ namespace ClusterPage
             }
         }
 
-        let words = Swag.makeSlice(cast([*] const u32, data.buffer), data.count / 4)
-        try checkExtras(words, result)
+        let view = viewOf(data)
+        try checkExtras(view, result)
         for corner in triangles * 3
         {
-            if indexOf(words, result.layout, corner) >= count
+            if view.vertexOf(cast(u32, corner)) >= count
             {
                 fail Errors.InvalidFormatError{"a cluster page indexes a vertex it does not hold"}
             }
@@ -590,9 +542,11 @@ namespace ClusterPage
         return result
     }
 
-    // Checks that the second stream of the page whose words are `words` and whose head is `page`
-    // is one [[encodeExtras]] writes, and that it ends the page.
-    private func checkExtras(words: [..] const u32, page: ClusterPageHead) fail
+    // Returns what the shaders read the page `data` with.
+    func viewOf(data: [..] const u8)->Shading.ClusterPageView => {cast([*] const u32, data.buffer), 0}
+
+    // Checks that the second stream of the page `view` whose head is `page` is one [[encodeExtras]] writes, and that it ends the page.
+    private func checkExtras(view: Shading.ClusterPageView, page: ClusterPageHead) fail
     {
         let sets   = (page.layout >> ExtraSetShift) & 3
         let colors = (page.layout & Colors) != 0
@@ -611,16 +565,16 @@ namespace ClusterPage
             fail Errors.InvalidFormatError{"a cluster page holds an invalid layout"}
         }
 
-        let head  = words[page.extraStart until page.extraStart + ExtraHeadWords]
+        let head  = view.extraHead()
         let count = cast(u64, page.counts & 0xFFFF)
-        let bits  = head[1] >> 20
+        let bits  = head.colorBits >> 20
         var sum   = 0_u32
         for field in ExtraFields
         {
             let present  = field < ColorField ? field / 2 < sets : colors
-            let width    = extraFieldBits(head, field)
-            let exponent = extraExponent(head, field)
-            let base     = cast #bit (s32, head[4 + field])
+            let width    = Shading.widthOf(head, field)
+            let exponent = Shading.exponentOf(head, field)
+            let base     = head.smallest[field]
             if (not present and (width != 0 or exponent != 0 or base != 0)) or
                width > 31 or
                exponent < -126 or
@@ -633,7 +587,7 @@ namespace ClusterPage
             sum += width
         }
 
-        let unused = (head[0] >> 30) | (head[2] >> 24)
+        let unused = (head.coordinateBits >> 30) | (head.setExponents >> 24)
         if sum != bits or
            unused != 0 or
            page.words != page.extraStart + ExtraHeadWords + (count * bits + 31) / 32
@@ -650,9 +604,8 @@ namespace ClusterPage
     func widened(data: [..] const u8)->Array!{u8}
     {
         var result: #returntype
-        let source = Swag.makeSlice(cast([*] const u32, data.buffer), data.count / 4)
-        var head:   ClusterPageHead
-        Memory.copy(ref head, data.buffer, #sizeof(ClusterPageHead))
+        let view = viewOf(data)
+        var head = deref view.head()
         if head.layout & WideIndices
         {
             return result
@@ -665,12 +618,12 @@ namespace ClusterPage
         let words = cast([*] u32, result.storage())
         for word in (count + 1) / 2
         {
-            let first  = cast(u64, word) * 2
-            let second = first + 1 < count ? indexOf(source, head.layout, first + 1) : 0
-            words[HeadWords + word] = indexOf(source, head.layout, first) | (second << 16)
+            let first  = word * 2
+            let second = first + 1 < count ? view.vertexOf(first + 1) : 0
+            words[HeadWords + word] = view.vertexOf(first) | (second << 16)
         }
 
-        Memory.copy(words + head.vertexStart + added, source.buffer + head.vertexStart, cast(u64, head.words - head.vertexStart) * 4)
+        Memory.copy(words + head.vertexStart + added, view.words + head.vertexStart, cast(u64, head.words - head.vertexStart) * 4)
         head.layout      |= WideIndices
         head.vertexStart += added
         head.extraStart  += added
@@ -679,36 +632,25 @@ namespace ClusterPage
         return result
     }
 
-    // Returns index `corner` of the page whose words are `words` and whose layout is `layout`.
-    func indexOf(words: [..] const u32, layout: u32, corner: u64)->u32
-    {
-        if layout & WideIndices
-        {
-            return (words[HeadWords + corner / 2] >> cast(u32, (corner % 2) * 16)) & 0xFFFF
-        }
-
-        return (words[HeadWords + corner / 4] >> cast(u32, (corner % 4) * 8)) & 0xFF
-    }
-
     // Returns the streams of the page `data`, decoded as the shaders decode them.
     func decode(data: [..] const u8)->ClusterGeometry fail
     {
         var result: #returntype
         let page  = try check(data)
-        let words = Swag.makeSlice(cast([*] const u32, data.buffer), data.count / 4)
+        let view  = viewOf(data)
         let count = cast(u64, page.counts & 0xFFFF)
         let extra = cast(u64, extraFloats(page.layout))
         result.vertices.resize(count)
         result.indices.resize(cast(u64, page.counts >> 16) * 3)
         for ref index, corner in result.indices
         {
-            deref index = indexOf(words, page.layout, corner)
+            deref index = view.vertexOf(cast(u32, corner))
         }
 
         var box: Bounds
         for ref vertex, local in result.vertices
         {
-            deref vertex = vertexOf(words, page, cast(u32, local))
+            deref vertex = vertexOf(view, cast(u32, local))
             box.add(vertex.position)
         }
 
@@ -717,7 +659,7 @@ namespace ClusterPage
             result.extras.reserve(count * extra)
             for local in count
             {
-                extrasOf(ref result.extras, words, page, cast(u32, local))
+                extrasOf(ref result.extras, view, cast(u32, local))
             }
         }
 
@@ -732,50 +674,31 @@ namespace ClusterPage
         return result
     }
 
-    // Returns vertex `local` of the page whose words are `words` and whose head is `page`.
-    func vertexOf(words: [..] const u32, page: ClusterPageHead, local: u32)->Vertex
+    // Returns vertex `local` of a page.
+    private func vertexOf(view: Shading.ClusterPageView, local: u32)->Vertex
     {
-        var result: #returntype
-        var reader = BitReader{words: words, bit: cast(u64, page.vertexStart) * 32 + cast(u64, local) * (page.vertexBits & 0xFFFF)}
-        let step   = powerOfTwo(signedByte(page.exponents))
-        result.position.x = cast(f32, page.positionMin[0] + cast(s32, reader.take(fieldBits(page.layout, 0)))) * step
-        result.position.y = cast(f32, page.positionMin[1] + cast(s32, reader.take(fieldBits(page.layout, 1)))) * step
-        result.position.z = cast(f32, page.positionMin[2] + cast(s32, reader.take(fieldBits(page.layout, 2)))) * step
-        let normalU = reader.take(NormalBits)
-        let normalV = reader.take(NormalBits)
-        result.normal = fromOctahedral(normalU, normalV, NormalBits)
-        if page.layout & Tangents
-        {
-            let tangentU = reader.take(TangentBits)
-            let tangentV = reader.take(TangentBits)
-            let tangent  = fromOctahedral(tangentU, tangentV, TangentBits)
-            result.tangent = {tangent.x, tangent.y, tangent.z, reader.take(1) ? -1 : 1}
-        }
-
-        let texCoordStep = powerOfTwo(signedByte(page.exponents >> 8))
-        result.texCoord.x = cast(f32, page.texCoordMin[0] + cast(s32, reader.take(fieldBits(page.layout, 3)))) * texCoordStep
-        result.texCoord.y = cast(f32, page.texCoordMin[1] + cast(s32, reader.take(fieldBits(page.layout, 4)))) * texCoordStep
-        return result
+        let vertex = view.vertex(local)
+        return {position: {vertex.position.x, vertex.position.y, vertex.position.z},
+                normal: {vertex.normal.x, vertex.normal.y, vertex.normal.z},
+                texCoord: {vertex.texCoord.x, vertex.texCoord.y},
+                tangent: {vertex.tangent.x, vertex.tangent.y, vertex.tangent.z, vertex.tangent.w}}
     }
 
-    // Appends to `output` the floats of vertex `local` of the second stream of the page whose
-    // words are `words` and whose head is `page`, as `clusterPageExtra` decodes them.
-    func extrasOf(output: *Array!{f32}, words: [..] const u32, page: ClusterPageHead, local: u32)
+    // Appends to `output` the floats of vertex `local` of the second stream of a page.
+    private func extrasOf(output: *Array!{f32}, view: Shading.ClusterPageView, local: u32)
         where ends output
     {
-        let head   = words[page.extraStart until page.extraStart + ExtraHeadWords]
-        let sets   = (page.layout >> ExtraSetShift) & 3
-        var reader = BitReader{words: words, bit: cast(u64, page.extraStart + ExtraHeadWords) * 32 + cast(u64, local) * (head[1] >> 20)}
+        let layout = view.head().layout
+        var stream = view.extraOf(local)
         var values: [ExtraFields] f32
         for field in ExtraFields
         {
-            let grid = cast #bit (s32, head[4 + field]) + cast(s32, reader.take(extraFieldBits(head, field)))
-            values[field] = cast(f32, grid) * powerOfTwo(extraExponent(head, field))
+            values[field] = stream.read(field)
         }
 
-        for index in extraFloats(page.layout)
+        for index in extraFloats(layout)
         {
-            output.add(values[extraField(sets, index)])
+            output.add(values[Shading.extraField((layout >> ExtraSetShift) & 3, index)])
         }
     }
 
@@ -825,15 +748,8 @@ namespace ClusterPage
     // Returns the unit direction of the octahedral coordinates `u` and `v` of `bits` each.
     func fromOctahedral(u, v, bits: u32)->Vector3
     {
-        let scale = cast(f32, (1_u32 << bits) - 1)
-        var x     = cast(f32, u) / scale * 2 - 1
-        var y     = cast(f32, v) / scale * 2 - 1
-        let z     = 1 - Math.abs(x) - Math.abs(y)
-        let t     = Math.max(-z, 0)
-        x += x >= 0 ? -t : t
-        y += y >= 0 ? -t : t
-        let result = Vector3{x, y, z}
-        return result * (1 / result.length())
+        let direction = Shading.unfoldDirection(u, v, bits)
+        return {direction.x, direction.y, direction.z}
     }
 
     // Writes fields of up to 32 bits after one another into words.
@@ -872,35 +788,6 @@ namespace ClusterPage
 
             .bits   = 0
             .filled = 0
-        }
-    }
-
-    // Reads the fields a [[BitWriter]] wrote.
-    private struct BitReader
-    {
-        words: [..] const u32
-        bit:   u64
-    }
-
-    private impl BitReader
-    {
-        mtd take(count: u32)->u32
-        {
-            if not count
-            {
-                return 0
-            }
-
-            let word  = .bit >> 5
-            let shift = .bit & 31
-            var value = cast(u64, .words[word]) >> shift
-            if shift + count > 32
-            {
-                value |= cast(u64, .words[word + 1]) << (32 - shift)
-            }
-
-            .bit += count
-            return cast(u32, value & ((1_u64 << count) - 1))
         }
     }
 }

@@ -317,7 +317,7 @@ namespace MeshPageCook
 
         // Boxes grow by a step of the grid, so their spheres by less than two: each sphere grows
         // by two steps and still encloses those of its children.
-        let step = ClusterPage.powerOfTwo(grid.positionExponent)
+        let step = Shading.powerOfTwo(grid.positionExponent)
         var result: #returntype
         var order:  Array!{u32}
         result.grid = grid
@@ -995,7 +995,7 @@ namespace MeshPageCook
         var view = source
         view.indices = remapped[0 until indices.count]
         ClusterPage.encode(output, head, view, vertexOf[0 until count], grid)
-        let step = ClusterPage.powerOfTwo(grid.positionExponent)
+        let step = Shading.powerOfTwo(grid.positionExponent)
         result.min -= Vector3{step, step, step}
         result.max += Vector3{step, step, step}
         return result

@@ -100,7 +100,7 @@ func resolveSurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x
     var inputs: [3] SurfaceInput!{Key, Options}
     if draw.commands != 0
     {
-        let page = ClusterPageView{draw.vertices, seen.z >> ClusterPageCornerBits}
+        let page = pageOf(draw.vertices, seen.z)
         for ref input, i in inputs
         {
             deref input = pagedInput!{Key, Options}(ref page, page.vertexOf((seen.z & ClusterPageCornerMask) + cast(u32, i)))

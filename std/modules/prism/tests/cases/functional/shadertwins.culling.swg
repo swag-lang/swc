@@ -67,6 +67,9 @@ impl CullScene
             {
                 result.records.add([0, 0, 0, 0])
             }
+
+            // The wind moves one in five past its box.
+            result.records.add([0, 0, slot % 5 == 0 ? 0.3_f32 : 0, slot % 5 == 0 ? 0.1_f32 : 0])
         }
 
         // The planes of the frustum from the rows of the transform.

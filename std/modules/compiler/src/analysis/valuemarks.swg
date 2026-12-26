@@ -486,10 +486,20 @@ impl FunctionMarks
             item.at = places[item.at]
         }
 
-        for ref item in .strict where item.kind != .Place
+        for ref item in .strict
         {
-            item.first = item.kind == .Use ? item.first : places[item.first]
-            item.last  = places[item.last]
+            switch #complete item.kind
+            {
+            case .Scope, .Trusted:
+                item.first = places[item.first]
+                item.last  = places[item.last]
+
+            case .Use:
+                item.last = places[item.last]
+
+            case .Place, .Level, .Thread:
+                break     // Only a value
+            }
         }
 
         for ref item in .contexts

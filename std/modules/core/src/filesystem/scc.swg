@@ -1472,7 +1472,7 @@ impl Writer
         var checksum: Hash.Crc32
         for bucket in header where bucket.count
         {
-            checksum.update(File.bucketBytes(bucket))
+            checksum.update(bucket.bytes())
         }
 
         // Only a mutable chunk needs a reader that knows the current minor version.

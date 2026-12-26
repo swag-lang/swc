@@ -164,7 +164,7 @@ private func writeDatastream(sink: *ByteSink, png: *const ConcatBuffer) fail
         let skip = SignatureBytes - Math.min(bucket.countBefore, SignatureBytes)
         if bucket.count > skip
         {
-            try sink.write(Swag.makeSlice((unwrap bucket.data) + skip, bucket.count - skip))
+            try sink.write(bucket.bytes()[skip to])
         }
     }
 }

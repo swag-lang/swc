@@ -1402,7 +1402,7 @@ private func writeImageStream!{Channel, Model: ColorModel}(output: *ConcatBuffer
             let packet = ref packets[tile * bands + band]
             for ref bucket in deref packet where bucket.count
             {
-                output.addBytes(Swag.makeSlice(bucket.data, bucket.count), false)
+                output.addBytes(bucket.bytes(), false)
             }
 
             packet.release()

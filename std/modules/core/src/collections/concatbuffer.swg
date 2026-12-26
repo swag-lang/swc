@@ -1,4 +1,5 @@
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // One memory block in the bucket chain of a [[Core.ConcatBuffer]].
 struct ConcatBufferBucket
@@ -15,15 +16,61 @@ struct ConcatBufferBucket
     }
 }
 
-// A cursor position in a [[Core.ConcatBuffer]], made of a bucket and an address inside it.
+impl ConcatBufferBucket
+{
+    // Returns the bytes written in this bucket.
+    //
+    // The slice borrows the bucket: a call that releases or merges the buckets of the buffer ends it.
+    mtd const bytes()->[..] const u8
+        where result from .data
+        where never writes => .storage()[until .count]
+
+    // Returns the storage of this bucket, which does not own it any more.
+    internal mtd takeStorage()->maybe [*] u8
+        where result from .data
+    {
+        let data = .data
+        .data = null
+        return data
+    }
+
+    // Makes a bucket without content that takes over the block `data`, of `size` bytes.
+    internal func fromBlock(data: [*] u8, size: u64)->ConcatBufferBucket
+        where ends data
+    {
+        var result: #returntype
+        result.size = size
+        #[Swag.Trusted("The block changes owner: 'ends data' tells the caller that it has nothing of it any more")]
+        {
+            result.data = data
+        }
+
+        return result
+    }
+
+    // Returns all the bytes that this bucket has room for: the ones written, then the ones that nothing gave a value to.
+    #[Swag.Inline]
+    internal mtd const storage()->[..] u8
+        where result from .data
+        where never writes
+    {
+        #[Swag.Trusted("Only 'ConcatBuffer' writes the two fields, and always together")]
+        {
+            return Swag.makeSlice(.data, .size)
+        }
+    }
+}
+
+// A cursor position in a [[Core.ConcatBuffer]], made of a bucket and an offset inside it.
 //
 // A default position designates the beginning of the buffer.
 struct ConcatBufferPosition
 {
     public readonly
     {
-        bucket:  maybe *ConcatBufferBucket     // The bucket containing the position.
-        pointer: maybe [*] u8     // The exact memory address of the position.
+        #[Swag.View]
+        bucket: maybe *ConcatBufferBucket     // The bucket containing the position.
+        offset: u64     // The number of bytes of the bucket before the position.
     }
 }
 
@@ -46,10 +93,12 @@ struct ConcatBuffer
     private
     {
         #[Swag.Owns]
-        firstBucket:         maybe *ConcatBufferBucket     // The first bucket in the chain.
-        curBucket:           maybe *ConcatBufferBucket     // The bucket the cursor is located in.
+        firstBucket: maybe *ConcatBufferBucket     // The first bucket in the chain.
+        #[Swag.View]
+        curBucket: maybe *ConcatBufferBucket     // The bucket the cursor is located in.
+        #[Swag.View]
         lastBucket:          maybe *ConcatBufferBucket     // The last bucket in the chain.
-        currentSP:           maybe [*] u8                  // The cursor inside `curBucket`.
+        cursor:              u64                           // The number of bytes of `curBucket` before the cursor.
         isAtEnd:             bool = true                   // Whether the cursor is at the very end.
         embeddedFirstBucket: ConcatBufferBucket            // Embedded header for storage supplied by the caller.
         usesEmbeddedBucket:  bool                          // The first bucket header lives inside this value.
@@ -60,6 +109,7 @@ struct ConcatBuffer
 #[Swag.Opaque]
 struct ReversedConcatBuffer
 {
+    #[Swag.View]
     source: *const ConcatBuffer
 }
 
@@ -119,7 +169,7 @@ impl ConcatBuffer
             let leftBucket  = unwrap left
             let rightBucket = unwrap right
             let length      = Math.min(leftBucket.count - leftOffset, rightBucket.count - rightOffset)
-            if length and Memory.compare(unwrap leftBucket.data + leftOffset, unwrap rightBucket.data + rightOffset, length) != 0
+            if leftBucket.bytes()[leftOffset until leftOffset + length] != rightBucket.bytes()[rightOffset until rightOffset + length]
             {
                 return false
             }
@@ -145,30 +195,10 @@ impl ConcatBuffer
 
     // Ensures all allocated memory is freed when the buffer goes out of scope.
     mtd opDrop()
+        where ends .firstBucket
         where never writes
     {
-        .release()
-    }
-
-    // Rebinds an embedded bucket header after ownership moves to another value.
-    mtd opPostMove()
-    {
-        if not .usesEmbeddedBucket
-        {
-            return
-        }
-
-        let previousFirst = .firstBucket
-        .firstBucket = ref .embeddedFirstBucket
-        if .curBucket == previousFirst
-        {
-            .curBucket = .firstBucket
-        }
-
-        if .lastBucket == previousFirst
-        {
-            .lastBucket = .firstBucket
-        }
+        .freeBuckets()
     }
 
     // Visits the active buckets from the first to the last, binding `bucket` to each bucket's address.
@@ -207,18 +237,16 @@ impl ConcatBuffer
     //
     // If allocation fails, the existing buckets and cursor remain unchanged.
     mtd grow(numBytes: u64)
+        where .curBucket keeps .curBucket.next
     {
         Swag.assert(.isAtEnd)
 
         if .lastBucket
         {
             let lastBucket = .lastBucket
-            let currentSP  = unwrap .currentSP
-            let data       = unwrap lastBucket.data
 
             // Enough room in the last bucket
-            let seek = cast(u64, (currentSP - data))
-            if numBytes <= lastBucket.size - seek
+            if numBytes <= lastBucket.size - .cursor
             {
                 return
             }
@@ -230,8 +258,10 @@ impl ConcatBuffer
                 nextBucket.countBefore = lastBucket.countBefore + lastBucket.count
                 nextBucket.count       = 0
 
-                .curBucket, .lastBucket = nextBucket
-                .currentSP = nextBucket.data
+                // The cursor is in the last bucket: each field moves to the next one.
+                .curBucket  = .curBucket!.next
+                .lastBucket = nextBucket
+                .cursor     = 0
                 return
             }
         }
@@ -244,10 +274,10 @@ impl ConcatBuffer
 
         // The data comes first: when it cannot be allocated, nothing has changed yet.
         let bsize     = Math.max(.granularity, numBytes)
-        let data      = Memory.alloc(bsize, .allocator)
+        let data      = newBlock(bsize, .allocator)
         let newBucket = Memory.new!{ConcatBufferBucket}(.allocator)
-        newBucket.data        = data
-        newBucket.size        = bsize
+        newBucket.data        = data.buffer
+        newBucket.size        = data.count
         newBucket.countBefore = .count()
 
         if .lastBucket
@@ -262,7 +292,7 @@ impl ConcatBuffer
         }
 
         .curBucket, .lastBucket = newBucket
-        .currentSP = newBucket.data
+        .cursor = 0
     }
 
     // Selects the allocator used for the buffer's storage.
@@ -296,19 +326,7 @@ impl ConcatBuffer
             return
         }
 
-        var ptr = .firstBucket
-        while ptr
-        {
-            let bucket  = ptr
-            let nextPtr = bucket.next
-            Memory.free(bucket.data, bucket.size, .allocator)
-            if bucket != ref .embeddedFirstBucket
-            {
-                Memory.free(bucket, #sizeof(ConcatBufferBucket), .allocator)
-            }
-
-            ptr = nextPtr
-        }
+        .freeBuckets()
 
         let allocator   = .allocator
         let granularity = .granularity
@@ -328,43 +346,61 @@ impl ConcatBuffer
         }
 
         let firstBucket = .firstBucket
-        .curBucket, .lastBucket = firstBucket
-        .currentSP = firstBucket.data
         firstBucket.countBefore, firstBucket.count = 0
-        .isAtEnd   = true
+        .lastBucket = firstBucket
+        .curBucket  = firstBucket
+        .cursor     = 0
+
+        .isAtEnd = true
     }
 
     // Writes the bytes of the native value `val` at the cursor, overwriting or extending the buffer as needed.
     mtd addNative!{T}(val: T)
         where ends .firstBucket
     {
-        if not .isAtEnd
-        {
-            let curBucket = unwrap .curBucket
-            let currentSP = unwrap .currentSP
-            let data      = unwrap curBucket.data
-
-            // A value that does not fit in the current bucket is split with the next one.
-            if #sizeof(T) > curBucket.count or
-               currentSP > data + curBucket.count - #sizeof(T)
-            {
-                var v = val
-                .addBytes(Swag.makeSlice(cast([*] u8, ref v), #sizeof(T)), false)
-                return
-            }
-
-            Memory.copy(currentSP, ref val, #sizeof(T))
-            .currentSP += #sizeof(T)
-            .setIsAtEnd()
-        }
-        else
+        if .isAtEnd
         {
             .grow(#sizeof(T))
-            let curBucket = unwrap .curBucket
-            let currentSP = unwrap .currentSP
-            Memory.copy(currentSP, ref val, #sizeof(T))
-            .currentSP      += #sizeof(T)
-            curBucket.count += #sizeof(T)
+            let bucket = unwrap .curBucket
+            putNative(bucket, .cursor, ref val)
+            .cursor      += #sizeof(T)
+            bucket.count += #sizeof(T)
+            return
+        }
+
+        // A value that does not fit in the current bucket is split with the next one.
+        let bucket = unwrap .curBucket
+        if #sizeof(T) > bucket.count - .cursor
+        {
+            .addBytes(nativeBytes(ref val), false)
+            return
+        }
+
+        putNative(bucket, .cursor, ref val)
+        .cursor += #sizeof(T)
+        .setIsAtEnd()
+    }
+
+    // Returns the bytes of a value, in the byte order of the target.
+    #[Swag.Inline]
+    private func nativeBytes!{T}(value: *const T)->[..] const u8
+        where result from value
+        where never writes
+    {
+        #[Swag.Trusted("The value has this size, and any byte of it can be read")]
+        {
+            return Swag.makeSlice(cast([*] const u8, value), #sizeof(T))
+        }
+    }
+
+    // Copies the bytes of a value to the offset `offset` of `bucket`, which has room for them.
+    #[Swag.Inline]
+    private func putNative!{T}(bucket: *ConcatBufferBucket, offset: u64, value: *const T)
+    {
+        let place = bucket.storage()[offset until offset + #sizeof(T)]
+        #[Swag.Trusted("The slice has room for the bytes of the value")]
+        {
+            Memory.copy(place.buffer, value, #sizeof(T))
         }
     }
 
@@ -392,7 +428,7 @@ impl ConcatBuffer
     mtd addStruct!{T}(val: T)
         where ends .firstBucket
     {
-        .addBytes(Swag.makeSlice(cast([*] const u8, ref val), #sizeof(T)))
+        .addBytes(nativeBytes(ref val))
     }
 
     // Writes `bytes` at the cursor, overwriting existing bytes and extending the buffer as needed.
@@ -403,62 +439,66 @@ impl ConcatBuffer
     mtd addBytes(bytes: maybe [..] const u8, contiguous = true)
         where ends .firstBucket
     {
-        var num = bytes.count
-        if not num
+        if not bytes.count
         {
             return
         }
 
-        Swag.assert(num <= Swag.U64.Max - offsetOf(.position()))
+        let rest = unwrap bytes
+        Swag.assert(rest.count <= Swag.U64.Max - offsetOf(.position()))
 
         // Appending preserves existing bytes. Overwriting may change or release the source.
-        if not .isAtEnd
+        if not .isAtEnd and .shows(rest)
         {
-            for bucket in me
-            {
-                if bytes.buffer >= bucket.data and bytes.buffer < bucket.data + bucket.count
-                {
-                    var copy: Array!{u8}
-                    copy.setAllocator(.allocator)
-                    copy.add(bytes)
-                    .addBytes(copy.toSlice(), contiguous)
-                    return
-                }
-            }
-        }
-
-        var slicePtr = bytes!.buffer
-        if contiguous
-        {
-            Slice.copy(.reserveInPlace(num), bytes)
+            var copy: Array!{u8}
+            copy.setAllocator(.allocator)
+            copy.add(rest)
+            .addBytes(copy.toSlice(), contiguous)
             return
         }
 
+        if contiguous
+        {
+            Slice.copy(.reserveInPlace(rest.count), rest)
+            return
+        }
+
+        .addParts(rest)
+    }
+
+    // Writes `bytes`, which are not bytes of this buffer that an overwrite can change, in as many buckets as it takes.
+    #[Swag.Inline]
+    private mtd addParts(bytes: [..] const u8)
+        where ends .firstBucket
+    {
         if not .lastBucket
         {
             .grow(1)
         }
 
-        while num
+        var rest = bytes
+        for
         {
-            let bucket    = unwrap .curBucket
-            let offset    = cast(u64, (.currentSP - bucket.data))
-            let available = (.isAtEnd ? bucket.size : bucket.count) - offset
-            let chunk     = Math.min(num, available)
-            Memory.copy(unwrap .currentSP, slicePtr, chunk)
+            let bucket = unwrap .curBucket
+            let start  = .cursor
+            let chunk  = Math.min(rest.count, (.isAtEnd ? bucket.size : bucket.count) - start)
+            Slice.copy(bucket.storage()[start until start + chunk], rest[until chunk])
+            .cursor = start + chunk
             if .isAtEnd
             {
                 bucket.count += chunk
             }
+            else
+            {
+                .setIsAtEnd()
+            }
 
-            .currentSP, slicePtr += chunk
-            num -= chunk
-            .setIsAtEnd()
-            if not num
+            if chunk == rest.count
             {
                 return
             }
 
+            rest = rest[chunk to]
             if .isAtEnd
             {
                 .grow(Math.max(.granularity, 1_u64))
@@ -466,30 +506,39 @@ impl ConcatBuffer
             else
             {
                 .curBucket = unwrap bucket.next
-                .currentSP = .curBucket.data
+                .cursor    = 0
             }
         }
+    }
+
+    // Returns whether `bytes` starts in the bytes of this buffer.
+    private mtd const shows(bytes: [..] const u8)->bool
+    {
+        let address = cast(u64, bytes.buffer)
+        for bucket in me
+        {
+            let start = cast(u64, bucket.data)
+            if address >= start and address < start + bucket.count
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Returns the absolute byte offset represented by `position`.
     func offsetOf(position: ConcatBufferPosition)->u64
     {
-        if not position.bucket
-        {
-            return 0
-        }
-
-        let bucket         = position.bucket
-        let offsetInBucket = cast(u64, (position.pointer - bucket.data))
-        return bucket.countBefore + offsetInBucket
+        return position.bucket ? position.bucket.countBefore + position.offset : 0
     }
 
     // Returns the current write position, including after restoring an earlier position.
     mtd const position()->ConcatBufferPosition
     {
         var result: #returntype
-        result.bucket  = .curBucket
-        result.pointer = .currentSP
+        result.bucket = .curBucket
+        result.offset = .cursor
         return result
     }
 
@@ -510,23 +559,22 @@ impl ConcatBuffer
                 .grow(Math.max(count, 1_u64))
             }
 
-            let result = unwrap .currentSP
             let bucket = unwrap .lastBucket
-            .currentSP   += count
+            let start  = .cursor
+            .cursor      += count
             bucket.count += count
-            return Swag.makeSlice(result, count)
+            return bucket.storage()[start until start + count]
         }
 
         let bucket = unwrap .curBucket
-        let offset = cast(u64, (.currentSP - bucket.data))
-        if count <= bucket.count - offset or
-           (.curBucket == .lastBucket and count <= bucket.size - offset)
+        let start  = .cursor
+        if count <= bucket.count - start or
+           (.curBucket == .lastBucket and count <= bucket.size - start)
         {
-            let result = unwrap .currentSP
-            .currentSP   += count
-            bucket.count = Math.max(bucket.count, offset + count)
+            .cursor      += count
+            bucket.count = Math.max(bucket.count, .cursor)
             .setIsAtEnd()
-            return Swag.makeSlice(result, count)
+            return bucket.storage()[start until start + count]
         }
 
         let position = offsetOf(.position())
@@ -534,11 +582,10 @@ impl ConcatBuffer
         let end = position + count
         .rebuildLinear(Math.max(.count(), end))
         let firstBucket = unwrap .firstBucket
-        let result      = unwrap firstBucket.data + position
         firstBucket.count = Math.max(firstBucket.count, end)
-        .currentSP        = result + count
+        .cursor = end
         .setIsAtEnd()
-        return Swag.makeSlice(result, count)
+        return firstBucket.storage()[position until end]
     }
 
     // Replaces the bytes of the buffer that start at `offset`, which must all be written already.
@@ -559,7 +606,7 @@ impl ConcatBuffer
             if at < bucket.count
             {
                 let count = Math.min(bucket.count - at, bytes.count - written)
-                Slice.copy(Swag.makeSlice(unwrap bucket.data, bucket.count)[at until at + count], bytes[written until written + count])
+                Slice.copy(bucket.storage()[at until at + count], bytes[written until written + count])
                 written += count
             }
 
@@ -580,11 +627,10 @@ impl ConcatBuffer
         while not .isAtEnd
         {
             let curBucket = unwrap .curBucket
-            let seek      = cast(u64, (.currentSP - curBucket.data))
-            let available = curBucket.count - seek
+            let available = curBucket.count - .cursor
             if total <= available
             {
-                .currentSP += total
+                .cursor += total
                 .setIsAtEnd()
                 return
             }
@@ -592,18 +638,18 @@ impl ConcatBuffer
             total -= available
             if curBucket == .lastBucket
             {
-                .currentSP = curBucket.data + curBucket.count
-                .isAtEnd   = true
+                .cursor  = curBucket.count
+                .isAtEnd = true
                 break
             }
 
             .curBucket = unwrap curBucket.next
-            .currentSP = .curBucket.data
+            .cursor    = 0
         }
 
         .grow(total)
         let curBucket = unwrap .curBucket
-        .currentSP      += total
+        .cursor         += total
         curBucket.count += total
     }
 
@@ -611,13 +657,36 @@ impl ConcatBuffer
     private mtd setIsAtEnd()
     {
         let lastBucket = unwrap .lastBucket
-        .isAtEnd = .curBucket == .lastBucket and .currentSP == lastBucket.data + lastBucket.count
+        .isAtEnd = .curBucket == .lastBucket and .cursor == lastBucket.count
+    }
+
+    // Moves the cursor to `position`, and panics when no bucket of this buffer has it. With `isEnd`, its bucket becomes the last one.
+    private mtd seek(position: ConcatBufferPosition, isEnd: bool)
+    {
+        var bucket = .firstBucket
+        while bucket and bucket != position.bucket
+        {
+            bucket = bucket.next
+        }
+
+        if not bucket or position.offset > bucket.size
+        {
+            Swag.panic("the position is not in this buffer", #curlocation)
+        }
+
+        .curBucket = bucket
+        .cursor    = position.offset
+        if isEnd
+        {
+            .lastBucket  = bucket
+            bucket.count = position.offset
+        }
     }
 
     // Restores a position borrowed from this buffer; a default position selects its beginning.
+    //
+    // A position that is not in this buffer panics.
     mtd setPosition(position: ConcatBufferPosition)
-        where .curBucket keeps position
-        where .currentSP keeps position
     {
         if not position.bucket
         {
@@ -626,24 +695,21 @@ impl ConcatBuffer
                 return
             }
 
-            let firstBucket = .firstBucket
-            .curBucket = firstBucket
-            .currentSP = firstBucket.data
+            .curBucket = .firstBucket
+            .cursor    = 0
         }
         else
         {
-            .curBucket = position.bucket
-            .currentSP = position.pointer
+            .seek(position, isEnd: false)
         }
 
         .setIsAtEnd()
     }
 
     // Truncates at a borrowed position; a default position clears the buffer and retains storage.
+    //
+    // A position that is not in this buffer panics.
     mtd truncate(position: ConcatBufferPosition)
-        where .curBucket keeps position
-        where .currentSP keeps position
-        where .lastBucket keeps position
     {
         if not position.bucket
         {
@@ -651,11 +717,8 @@ impl ConcatBuffer
         }
         else
         {
-            let bucket = position.bucket
-            .curBucket, .lastBucket = bucket
-            .currentSP   = position.pointer
-            bucket.count = cast(u64, (position.pointer - bucket.data))
-            .isAtEnd     = true
+            .seek(position, isEnd: true)
+            .isAtEnd = true
         }
     }
 
@@ -672,7 +735,7 @@ impl ConcatBuffer
         }
 
         let firstBucket = .firstBucket
-        return Swag.makeSlice(firstBucket.data, firstBucket.count)
+        return firstBucket.storage()[until firstBucket.count]
     }
 
     // Returns the content as an immutable slice when the buffer is linear, or null otherwise.
@@ -684,30 +747,7 @@ impl ConcatBuffer
         }
 
         let firstBucket = .firstBucket
-        return Swag.makeSlice(cast(maybe [*] const u8, firstBucket.data), firstBucket.count)
-    }
-
-    // Initializes the buffer by taking ownership of the storage of `data` as its first bucket.
-    //
-    // The slice supplies capacity, not content: the buffer starts empty. Its storage must be
-    // releasable through the selected allocator, which is captured from the context when unset.
-    // The bucket header remains embedded; moving the buffer invalidates positions in that header.
-    mtd setFirstBucket(data: [..] u8)
-        where .currentSP keeps data
-        where .embeddedFirstBucket.data keeps data
-    {
-        Swag.assert(.firstBucket == null)
-        if not .allocator
-        {
-            .allocator = Swag.getContext().allocator
-        }
-
-        Swag.init(ref .embeddedFirstBucket, 1)
-        .embeddedFirstBucket.data = data.buffer
-        .embeddedFirstBucket.size = data.count
-        .usesEmbeddedBucket       = true
-        .firstBucket, .lastBucket, .curBucket = ref .embeddedFirstBucket
-        .currentSP = .embeddedFirstBucket.data
+        return firstBucket.bytes()
     }
 
     // Converts the buffer to a [[Core.String]] by copying its content.
@@ -727,7 +767,7 @@ impl ConcatBuffer
 
         for bucket in me
         {
-            result.append(Swag.makeString(bucket.data, bucket.count))
+            result.append(cast(string, bucket.bytes()))
         }
 
         return result
@@ -744,70 +784,10 @@ impl ConcatBuffer
         result.reserve(.count())
         for bucket in me
         {
-            result.add(Swag.makeSlice(bucket.data, bucket.count))
+            result.add(bucket.bytes())
         }
 
         return result
-    }
-
-    private mtd takeLinearStorage()->{ data: [*] u8, count: u64, capacity: u64 }
-    {
-        // Only the storage of a linear buffer can be taken whole.
-        Swag.assert(.lastBucket == .firstBucket)
-
-        let firstBucket = unwrap .firstBucket
-        let data        = unwrap firstBucket.data
-        let count       = firstBucket.count
-        let capacity    = firstBucket.size
-
-        // Transfer the bytes, then release the header and any buckets retained by clear().
-        firstBucket.data = null
-        .release()
-
-        return {data: data, count: count, capacity: capacity}
-    }
-
-    // Returns an owned string, transferring a single heap bucket when possible.
-    //
-    // Transferring storage leaves the buffer empty and reusable and invalidates its borrows.
-    // Storage grows when needed to satisfy String capacity and null-termination requirements.
-    // Multiple active buckets or an embedded first bucket are copied, leaving the buffer intact.
-    // A buffer without allocated storage returns an empty string.
-    mtd moveToString()->String
-        where ends .firstBucket
-    {
-        if not .firstBucket
-        {
-            return {}
-        }
-
-        // We can only steal the storage when the buffer owns a single heap bucket.
-        if .lastBucket != .firstBucket or .firstBucket == ref .embeddedFirstBucket
-        {
-            return .toString(.allocator)
-        }
-
-        // Take the single heap bucket as the string's storage.
-        let storage = .takeLinearStorage()
-        return String.fromStorage(.allocator, storage.data, storage.count, storage.capacity)
-    }
-
-    // Returns one owned byte array, transferring a single heap bucket when possible.
-    //
-    // A null `alloc` selects the current context allocator. A transfer empties the
-    // buffer and invalidates its borrows. Multiple buckets, embedded storage, or a
-    // different allocator require a copy and leave the source unchanged.
-    mtd moveToArray(alloc: maybe Swag.IAllocator = null)->Array!{u8}
-        where ends .firstBucket
-    {
-        let target = alloc ? alloc : Swag.getContext().allocator
-        if not .count() or .lastBucket != .firstBucket or .usesEmbeddedBucket or .allocator != target
-        {
-            return .toArray(alloc)
-        }
-
-        let storage = .takeLinearStorage()
-        return Array!{u8}.fromStorage(unwrap target, storage.data, storage.count, storage.capacity)
     }
 
     // Merges all buckets into one contiguous bucket.
@@ -833,30 +813,39 @@ impl ConcatBuffer
         .rebuildLinear(total)
     }
 
+    // Returns a new block of `size` bytes, that nothing gave a value to.
+    private func newBlock(size: u64, allocator: maybe Swag.IAllocator)->[..] u8
+        where result from nothing
+    {
+        let block = Memory.alloc(size, allocator)
+        #[Swag.Trusted("The block has this size")]
+        {
+            return Swag.makeSlice(cast([*] u8, block), size)
+        }
+    }
+
     private mtd rebuildLinear(capacity: u64)
     {
         let total = .count()
         Swag.assert(capacity >= total)
-        let newData = cast([*] u8, Memory.alloc(capacity, .allocator))
+        let newData = newBlock(capacity, .allocator)
 
         // Copy the active bytes before releasing any bucket.
-        var destination = newData
-        for bucket in me where bucket.count
+        for bucket in me
         {
-            Memory.copy(destination, unwrap bucket.data, bucket.count)
-            destination += bucket.count
+            Slice.copy(newData[bucket.countBefore until bucket.countBefore + bucket.count], bucket.bytes())
         }
 
-        Swag.assert(destination == newData + total)
         .release()
 
         // Install the contiguous storage as the sole active bucket.
-        .firstBucket            = Memory.new!{ConcatBufferBucket}(.allocator)
-        .firstBucket.data       = newData
-        .firstBucket.size       = capacity
-        .firstBucket.count      = total
-        .curBucket, .lastBucket = .firstBucket
-        .currentSP              = .firstBucket.data + .firstBucket.count
-        .isAtEnd                = true
+        let bucket = Memory.new!{ConcatBufferBucket}(.allocator)
+        bucket.data  = newData.buffer
+        bucket.size  = capacity
+        bucket.count = total
+        .firstBucket = bucket
+        .curBucket, .lastBucket = bucket
+        .cursor      = total
+        .isAtEnd     = true
     }
 }

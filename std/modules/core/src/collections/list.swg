@@ -295,6 +295,8 @@ impl List
 
     // Unlinks and deletes `node`, which must belong to this list.
     mtd remove(node: *ListEntry)
+        where node.next keeps node.prev
+        where node.prev keeps node.next
         where ends node
         where drops ListEntry
     {

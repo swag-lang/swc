@@ -1,2 +1,41 @@
 # Clauses that public functions do not say, although the check finds them in their bodies: see tools/clauses.py.
 # module | function | clause | reason
+
+# Moves inside one parameter that the check cannot tell from true ones: design.safety.004.
+core | Core.Slice.sort | values keeps values.value | 'values keeps values' says it
+core | HashTable.add | .table keeps value.fields.buffer | '.table.value keeps value' says it
+pixel | Pixel.BackdropEffect.draw | painter.tess keeps painter | the tessellator only links its own triangles and edges
+pixel | Pixel.ImageCanvas.toImage | .painter.tess keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.ImageCanvas.toImage | .painter.tess.edgeEvent.constrainedEdge keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.ImageCanvas.toImage | .painter.tess.edges keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.ImageCanvas.toImage | .painter.tess.freeEdges keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.ImageCanvas.toImage | .painter.tess.freeTriangles keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.MathExpression.measure | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.drawMath | .tess keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.Painter.drawMath | font keeps font | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.drawMathCenter | .tess keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.Painter.drawMathCenter | font keeps font | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.drawMathLatex | font keeps font | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.drawString | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.drawStringCenter | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.drawStringWithColorGlyphs | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.drawTexture | .tess keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.Painter.elideString | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.elideStringMiddle | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.fillCircle | .tess keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.Painter.fillEllipse | .tess keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.Painter.fillPath | .tess keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.Painter.fillPolygon | .tess keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.Painter.fillRect | .tess keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.Painter.fillRoundRect | .tess keeps me | the tessellator only links its own triangles and edges
+pixel | Pixel.Painter.fillShadow | too large | it has had too many places since the moves inside one parameter are followed
+pixel | Pixel.Painter.measureString | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.measureStringSnapped | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Painter.shapeRun | font keeps font | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
+pixel | Pixel.Svg.Drawing.paint | painter.tess keeps painter | the tessellator only links its own triangles and edges
+pixel | Pixel.Svg.Drawing.parse | ends any LinePath.polygon.points | only the paths of the new drawing change
+pixel | Pixel.Svg.Drawing.parse | ends text | the function that loads the images only reads the document
+pixel | Pixel.Svg.Drawing.parseVector | ends any LinePath.polygon.points | only the paths of the new drawing change
+pixel | Pixel.Svg.Drawing.parseVector | ends text | the function that loads the images only reads the document
+pixel | Pixel.Svg.Drawing.parseWithRasterResolver | ends any LinePath.polygon.points | only the paths of the new drawing change
+pixel | Pixel.Svg.Drawing.parseWithRasterResolver | ends text | the function that loads the images only reads the document

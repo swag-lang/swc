@@ -349,9 +349,7 @@ private impl Model
                 fail InvalidFormatError{"LZMA match runs past the declared size"}
             }
 
-            output.grow(output.count + length)
-            copyLzMatch(output.storage() + output.count, cast(u64, .rep0) + 1, length)
-            output.count += length
+            appendLzMatch(output, cast(u64, .rep0) + 1, length)
         }
 
         return false

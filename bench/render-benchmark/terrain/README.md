@@ -86,20 +86,56 @@ to six patches with four times as many samples along each side. Each generated p
 on the original terrain and blends in up to 14 cm of relief. The camera and shadows share
 the refined mesh. GI retains the streamed terrain proxies.
 
-The 30-frame CPU reference reached 110 requested tiles, 110 traced proxies and five published
+The earlier 30-frame forward CPU reference reached 110 requested tiles, 110 traced proxies and five published
 patches with raised relief. Peak residency was 22.0 MiB of geometry and 1.1 MiB of textures.
 At the final pose the camera drew 408,900 triangles, up from 345,156 with the streamed cut
 alone. Across the two 400 × 225 sequences, the mean absolute difference was 0.006 of 255 RGB
 levels per channel. A difference above eight levels in at least one channel occurred in
 0.007% of pixels.
 
-Set `SWAG_PRISM_TERRAIN_VULKAN=1` to run the same flight on Vulkan. Use a separate output
-directory for each backend and language. Set `SWAG_PRISM_VALIDATION=1` when the Khronos
-validation layer is installed. Set `SWAG_PRISM_TERRAIN_TESSELLATION=0` for the
-streamed-cut baseline on the same camera track. A 12-frame Vulkan run at 160 × 90 with
-lavapipe and validation enabled completed in both languages. At the final pose, shadow draws
-counted 1,597,860 triangles with refinement and 1,402,020 with the streamed cut alone. The mean
-RGB difference between languages was 1.24 of 255 levels with refinement and 1.21 for the baseline.
+### Compare visibility rasterizers
+
+The flight selects compute rasterization when supported. To reproduce an explicit comparison,
+run these commands for each shader language in separate output directories:
+
+```sh
+for shader in swag glsl; do
+  for mode in hardware compute; do
+    SWAG_PRISM_TERRAIN_VULKAN=1 SWAG_PRISM_TERRAIN_RASTER="$mode" \
+      "$output/bin/terrainviews" "$output/flight-$mode-$shader" flight 400 "$shader" 30
+  done
+done
+```
+
+The `hardware` and `compute` modes use the same camera, streamed cut, tessellation, sun
+shadows, probe GI, and fog. Both shade the separate visibility buffer. Compute rasterizes
+the small triangle groups and falls back to graphics rasterization for larger or clipped
+triangles. Explicit modes require the requested device capabilities. Use `forward` to reproduce
+the original forward path, or `SWAG_PRISM_TERRAIN_TESSELLATION=0` to test the original tile
+geometry. Set `SWAG_PRISM_VALIDATION=1` when the Khronos validation layer is installed.
+
+The compute run counts only the terrain material. `terrain_compute` counts triangles
+rasterized on the compute path, `terrain_samples` includes overdraw, and `terrain_tail`
+counts triangles sent to the indexed graphics fallback. The flight requires compute work
+and covered samples at the landing.
+
+The reference captures use the Vulkan backend with Mesa lavapipe and Khronos validation.
+Each mode renders 30 frames at 400 × 225 on the same camera track. The streaming requests
+remain asynchronous, so frames at the same camera pose can receive different tile cuts.
+The last six frames hold the camera at the landing for a more stable comparison.
+
+Both compute runs ended with 22,140 terrain triangles and 37,852 covered samples in compute,
+plus 3,551 terrain triangles sent to the graphics fallback. At the landing the scene had
+110 requested terrain tiles, 110 traced proxies, and more than 1.6 million shadow triangles.
+Peak residency was 24.2 MiB for geometry and 1.1 MiB for textures, with six refined patches.
+The mean absolute RGB error between Swag and GLSL in compute was 0.56 of 255 levels over
+the flight and 0.39 over the final six frames. Across those six frames, 0.049% of pixels
+differed by more than eight levels in any channel.
+
+Over the same six frames, the graphics-to-compute mean difference was 0.53 levels in GLSL
+and 4.74 levels in Swag. The last graphics frame in Swag drew 478,788 camera triangles with
+six refined patches. The other three runs drew 445,764 camera triangles with three patches.
+The comparison therefore includes differences in the resident geometry as well as rasterization.
 
 | View | Swag | GLSL |
 | --- | --- | --- |

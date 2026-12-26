@@ -153,6 +153,8 @@ func writeSourceFixture(name: string, count: u64)->String
     var source = ByteSource.openMemory(bytes)
 
     requireError(try source.readNative!{String}(), BadParameterError)
+    requireError(try source.readNative!{maybe *u8}(), BadParameterError)
+    requireError(try source.readNative!{maybe [..] u8}(), BadParameterError)
     Swag.require(source.position() == 0 and source.remaining() == bytes.count)
 }
 

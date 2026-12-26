@@ -7,14 +7,14 @@ using Win32
 // Deletes a file on Windows, reporting an OS failure through a filesystem error.
 internal func deleteNative(fullName: string) fail
 {
-    let winPath = Utf16.toZeroTerminated(fullName)
+    let winPath = try Path.nativePath(fullName)
     catch DeleteFileW(winPath.buffer) as e { try Errors.transformWinErrors(e, fullName) }
 }
 
 internal func moveNative(newName, oldName: string, replace = true) fail
 {
-    let winOld = Utf16.toZeroTerminated(oldName)
-    let winNew = Utf16.toZeroTerminated(newName)
+    let winOld = try Path.nativePath(oldName)
+    let winNew = try Path.nativePath(newName)
     let flags  = MOVEFILE_COPY_ALLOWED | (replace ? MOVEFILE_REPLACE_EXISTING : 0)
     catch MoveFileExW(winOld.buffer, winNew.buffer, flags) as e
     {
@@ -32,15 +32,6 @@ private func replaceSharedFile(destination: string, oldName: [..] const u16)->bo
     catch
     {
         let target = Utf16.toZeroTerminated(try Path.absolute(destination))
-        let bytes  = (target.count - 1) * #sizeof(WCHAR)
-        let size   = #sizeof(FILE_RENAME_INFO) + bytes
-        let buffer = Memory.alloc(size)
-        defer Memory.free(buffer, size)
-        let info = cast(*FILE_RENAME_INFO, buffer)
-        info.Flags          = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS
-        info.RootDirectory  = null
-        info.FileNameLength = cast(u32, bytes)
-        Memory.copy(ref info.FileName[0], unwrap target.buffer, bytes + #sizeof(WCHAR))
 
         let handle = try CreateFileW(oldName.buffer,
                                      DELETE,
@@ -49,18 +40,37 @@ private func replaceSharedFile(destination: string, oldName: [..] const u16)->bo
                                      OPEN_EXISTING,
                                      FILE_FLAG_BACKUP_SEMANTICS,
                                      null)
-        defer CloseHandle(handle)
-        try SetFileInformationByHandle(handle, .FileRenameInfoEx, buffer, cast(u32, size))
+        defer WinApi.closeHandle(handle)
+        try renameHandle(handle, target.toSlice())
         return true
     }
 
     return false
 }
 
+// Renames what `handle` has open to `target`, which ends with a zero, even when readers have the file of this name open.
+private func renameHandle(handle: HANDLE, target: [..] const u16) fail
+{
+    let bytes = (target.count - 1) * #sizeof(WCHAR)
+    let size  = #sizeof(FILE_RENAME_INFO) + bytes
+
+    #[Swag.Trusted("The block has room for the structure, whose name has one character, and for the others")]
+    {
+        let buffer = Memory.alloc(size)
+        defer Memory.free(buffer, size)
+        let info = cast(*FILE_RENAME_INFO, buffer)
+        info.Flags          = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS
+        info.RootDirectory  = null
+        info.FileNameLength = cast(u32, bytes)
+        Memory.copy(ref info.FileName[0], target.buffer, bytes + #sizeof(WCHAR))
+        try SetFileInformationByHandle(handle, .FileRenameInfoEx, buffer, cast(u32, size))
+    }
+}
+
 // Opens an existing file exclusively and sets its modification time to the current UTC time.
 internal func touchNative(fullName: string) fail
 {
-    let winPath = Utf16.toZeroTerminated(fullName)
+    let winPath = try Path.nativePath(fullName)
 
     let handle = catch CreateFileW(winPath.buffer,
                                    FILE_WRITE_ATTRIBUTES,
@@ -74,13 +84,16 @@ internal func touchNative(fullName: string) fail
         fail e
     }
 
-    defer CloseHandle(handle)
+    defer WinApi.closeHandle(handle)
 
     var fileTime:   FILETIME
     var systemTime: SYSTEMTIME
-    GetSystemTime(ref systemTime)
-    try SystemTimeToFileTime(ref systemTime, ref fileTime)
-    try SetFileTime(handle, null, null, ref fileTime)
+    #[Swag.Trusted("The system writes one time, then reads one with the handle open")]
+    {
+        GetSystemTime(ref systemTime)
+        try SystemTimeToFileTime(ref systemTime, ref fileTime)
+        try SetFileTime(handle, null, null, ref fileTime)
+    }
 }
 
 // Returns whether `fullName` names an existing file.
@@ -98,7 +111,7 @@ func exists(fullName: string)->bool
         return false
     }
 
-    let winPath    = Utf16.toZeroTerminated(fullName)
+    let winPath    = catch Path.nativePath(fullName) { return false }
     let attributes = catch GetFileAttributesW(winPath.buffer) { return false }
     if attributes == 0xFFFFFFFF
     {
@@ -110,6 +123,7 @@ func exists(fullName: string)->bool
 
 // Opens a Windows file handle with the requested mode, access, and sharing policy.
 internal func openNative(fullName: string, mode: FileMode, access: FileAccess, share: FileShare)->FileHandle fail
+    where result from nothing
 {
     var creationMode: DWORD
     switch mode
@@ -158,7 +172,7 @@ internal func openNative(fullName: string, mode: FileMode, access: FileAccess, s
         securityPtr             = ref security
     }
 
-    let winPath = Utf16.toZeroTerminated(fullName)
+    let winPath = try Path.nativePath(fullName)
     let handle  = catch CreateFileW(winPath.buffer,
                                     desiredAccess,
                                     shareMode,
@@ -175,18 +189,19 @@ internal func openNative(fullName: string, mode: FileMode, access: FileAccess, s
 }
 
 internal func openReadRegularNative(fullName: string)->FileHandle fail
+    where result from nothing
 {
     scope
     {
         let metadata = try openMetadataHandleNative(fullName)
-        defer discard CloseHandle(metadata)
+        defer WinApi.closeHandle(metadata)
         discard try regularFileBasicNative(metadata)
     }
 
     let handle = try openNative(fullName, .Open, .Read, .ReadWrite | .Delete)
     catch { discard try regularFileBasicNative(handle) } as error
     {
-        discard CloseHandle(handle)
+        WinApi.closeHandle(handle)
         fail error
     }
 

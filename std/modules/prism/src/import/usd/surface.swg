@@ -12,6 +12,7 @@ private const GltfPbrId         = "ND_gltf_pbr_surfaceshader"
 // Custom attributes of a material that hold what OpenPBR has no input for. The exporter writes them
 // beside its OpenPBR network, constant or connected to a texture like the inputs of a shader.
 const ThicknessAttribute        = "prism:thickness"              // Thickness of the volume, in the units of the prim.
+const RefractionPlaneAttribute  = "prism:refractionPlane"        // Stops the projected transmission ray at local Z = 0.
 const AttenuationColorAttribute = "prism:attenuationColor"       // Color of the volume alone, when the base color tints it too.
 const AnisotropyAttribute       = "prism:anisotropy"             // Direction and strength of the highlights, as glTF stores them.
 const FiberCuticleAttribute     = "prism:fiberCuticleTilt"       // Inclination in degrees, present for the fiber model.
@@ -43,6 +44,7 @@ struct Surface
     iridescence:              Signal
     filmThickness:            Signal     // In nanometers.
     thickness:                Signal     // Of the volume behind the surface, in the units of the prim.
+    refractionPlane:          bool
     anisotropyMap:            Signal     // Direction in RG and strength in B, as glTF stores them.
     diffuseTransmission:      Signal
     diffuseTransmissionColor: Signal  = {offset: [1, 1, 1, 1]}
@@ -272,7 +274,8 @@ impl Surface
         let absorption  = graph.evaluate(material, AttenuationColorAttribute, 0)
         let isAbsorbing = not isThin and depth > 0
         result.transmission = graph.scalarInput(prim, "transmission_weight", 0)
-        result.thickness    = graph.evaluate(material, ThicknessAttribute, 0).component(0)
+        result.thickness       = graph.evaluate(material, ThicknessAttribute, 0).component(0)
+        result.refractionPlane = graph.builder.stage.prims[material].numberAt(RefractionPlaneAttribute, graph.code, 0) != 0
         if result.transmission.isTextured() or
            result.transmission.offset[0] > 0 or
            graph.varies(prim, "transmission_weight")

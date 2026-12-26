@@ -118,6 +118,7 @@ internal func memoryFileInfo(name: string, result: *FileInfo)->bool
 }
 
 internal func openMemoryStream(name: string, data: *const MemoryFileData)->FileStream
+    where result from nothing
 {
     var result: #returntype
     result.open(name, null, true, false, true)

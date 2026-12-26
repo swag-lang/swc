@@ -24,7 +24,7 @@ func info(fullName: string)->FileInfo fail
 
     var attributes: WIN32_FILE_ATTRIBUTE_DATA
 
-    let winPath = Utf16.toZeroTerminated(fullName)
+    let winPath = try Path.nativePath(fullName)
     catch GetFileAttributesExW(winPath.buffer, GET_FILEEX_INFO_LEVELS.GetFileExInfoStandard, ref attributes) as e
     {
         try Errors.transformWinErrors(e, fullName)

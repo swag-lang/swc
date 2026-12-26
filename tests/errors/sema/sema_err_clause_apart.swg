@@ -53,7 +53,3 @@ func unknown(page: *Page)
 {
     discard page
 }
-
-#main
-{
-}

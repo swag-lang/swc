@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Directory
 
@@ -91,7 +92,8 @@ struct Watcher
         options: WatchOptions     // Scope, filter, and buffer policy fixed at creation.
     }
 
-    internal native: maybe *void
+    #[Swag.Owns]
+    internal native: maybe *WatcherNative     // State of the host, made by `openNative`.
 }
 
 // Starts watching `root` with the default options.
@@ -133,6 +135,7 @@ impl Watcher
 
     // Releases the watcher and cancels an outstanding read.
     mtd opDrop()
+        where ends .native
     {
         .close()
     }

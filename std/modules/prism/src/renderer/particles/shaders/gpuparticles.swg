@@ -1,14 +1,25 @@
 #global internal
 #global namespace Shading
 
+const GpuParticleGroup         = 64_u32
+const GpuParticleSurvivors     = 0_u32
+const GpuParticleEmitted       = 1_u32
+const GpuParticleDispatchWord  = 2_u32
+const GpuParticleControlWords  = GpuParticleDispatchWord + 3
+
 // The first three vectors match the sprite draw record. In simulation, effect.zw
-// hold the final radius and the remaining lifetime, which is zero for a free slot.
+// hold the final radius and remaining lifetime.
 struct GpuParticleState
 {
     sphere:   F32x4
     color:    F32x4
     effect:   F32x4
     velocity: F32x4
+}
+
+struct GpuParticleReset
+{
+    counts: u32
 }
 
 struct GpuParticleStep
@@ -18,53 +29,72 @@ struct GpuParticleStep
     seconds:      f32
     dragStep:     f32
     capacity:     u32
-    initialize:   u32
-    state:        u32
-    spawns:       u32
-    firstSpawn:   u32
+    input:        u32
+    inputCounts:  u32
+    output:       u32
+    outputCounts: u32
     spawnCount:   u32
 }
 
 struct GpuParticleCull
 {
     projection: Columns4x4
-    capacity:   u32
     state:      u32
+    counts:     u32
     records:    u32
     arguments:  u32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+private func liveParticleCount(descriptor: u32)->u32
+{
+    let counts = bufferAt!{u32}(descriptor)
+    return counts[GpuParticleSurvivors] + counts[GpuParticleEmitted]
+}
+
+#[Swag.Shader(.Compute), Swag.Workgroup(1)]
+func resetGpuParticlePool(push: GpuParticleReset)
+{
+    let counts = writableAt!{u32}(push.counts)
+    counts[GpuParticleSurvivors]        = 0
+    counts[GpuParticleEmitted]          = 0
+    counts[GpuParticleDispatchWord]    = 0
+    counts[GpuParticleDispatchWord + 1] = 1
+    counts[GpuParticleDispatchWord + 2] = 1
+}
+
+#[Swag.Shader(.Compute), Swag.Workgroup(GpuParticleGroup)]
 func stepGpuParticles(push: GpuParticleStep)
 {
     let id = Swag.Gpu.globalInvocationId().x
-    if id >= push.capacity
+    let emitting = push.spawnCount != 0
+    let counts   = writableAt!{u32}(push.outputCounts)
+    var base: u32
+    var limit: u32
+    if emitting
+    {
+        // The survivor pass has finished before emission. Its count stays fixed
+        // through this dispatch, so the accepted prefix is independent of lane order.
+        base  = counts[GpuParticleSurvivors]
+        limit = Swag.min(push.spawnCount, push.capacity - base)
+    }
+    else
+    {
+        limit = liveParticleCount(push.inputCounts)
+    }
+
+    if id >= limit
     {
         return
     }
 
-    var particle: GpuParticleState
-    let spawn = (id + push.capacity - push.firstSpawn) % push.capacity
-    let state = writableAt!{GpuParticleState}(push.state)
-    if spawn < push.spawnCount
-    {
-        particle = bufferAt!{GpuParticleState}(push.spawns)[spawn]
-    }
-    else if push.initialize == 0
-    {
-        particle = state[id]
-        if particle.effect.w <= 0
-        {
-            return
-        }
-    }
-
+    var particle = bufferAt!{GpuParticleState}(push.input)[id]
     let remaining = particle.effect.w - push.seconds
     if remaining <= 0
     {
-        particle.effect.w = 0
+        return
     }
-    else if push.seconds > 0
+
+    if push.seconds > 0
     {
         var velocity = particle.velocity.xyz + push.acceleration.xyz * push.seconds
         if push.dragStep > 0
@@ -75,18 +105,26 @@ func stepGpuParticles(push: GpuParticleStep)
         let position = particle.sphere.xyz + velocity * push.seconds
         let ratio    = remaining / particle.effect.w
         let radius   = particle.sphere.w * ratio + particle.effect.z * (1 - ratio)
+        if not (Swag.abs(position.x) <= Swag.F32.Max and Swag.abs(position.y) <= Swag.F32.Max and
+                Swag.abs(position.z) <= Swag.F32.Max and radius > 0 and radius <= Swag.F32.Max)
+        {
+            return
+        }
+
         particle.velocity = withAlpha(velocity, 0)
         particle.sphere   = withAlpha(position, radius)
         particle.color.w *= ratio
         particle.effect.w = remaining
-        if not (Swag.abs(position.x) <= Swag.F32.Max and Swag.abs(position.y) <= Swag.F32.Max and
-                Swag.abs(position.z) <= Swag.F32.Max and radius > 0 and radius <= Swag.F32.Max)
-        {
-            particle.effect.w = 0
-        }
     }
 
-    state[id] = particle
+    let counter = emitting ? GpuParticleEmitted : GpuParticleSurvivors
+    let slot    = base + Swag.Gpu.atomicAdd(ref counts[counter], 1)
+    writableAt!{GpuParticleState}(push.output)[slot] = particle
+    if slot % GpuParticleGroup == 0
+    {
+        // One slot publishes the indirect size of each group the live list reaches.
+        discard Swag.Gpu.atomicMax(ref counts[GpuParticleDispatchWord], slot / GpuParticleGroup + 1)
+    }
 }
 
 #[Swag.Shader(.Compute), Swag.Workgroup(1)]
@@ -107,17 +145,17 @@ private func particleOutside(plane: F32x4, sphere: F32x4)->bool
     return value < -reach
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader(.Compute), Swag.Workgroup(GpuParticleGroup)]
 func compactGpuParticles(push: GpuParticleCull)
 {
     let id = Swag.Gpu.globalInvocationId().x
-    if id >= push.capacity
+    if id >= liveParticleCount(push.counts)
     {
         return
     }
 
     let particle = bufferAt!{GpuParticleState}(push.state)[id]
-    if particle.effect.w <= 0 or particle.color.w <= 0
+    if particle.color.w <= 0
     {
         return
     }

@@ -1009,17 +1009,17 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   median alpha work from 472 to 358 ms on llvmpipe including their compute cost. Hardware
   timings are pending.
   The GPU sprite pool retains simulation state and compacts a visible indirect draw per view.
-  It shares lighting, probes, fog and pane depth with the CPU path. It requires ordered alpha,
-  visits the reserved slots, replaces them in circular order, and counts the reserved capacity
-  toward the second pane's geometry budget.
+  It reclaims expired slots before admitting spawns. Simulation and view culling dispatch from
+  GPU live counts. It requires ordered alpha and counts the reserved capacity toward the
+  second pane's geometry budget.
   CPU puffs inject extinction and emission into the fog grid with a 16-volume limit, filtered
   multiband noise and a dominant-light self-shadow approximation.
 - Next: capture active passes and fallback reasons while replaying 0 to 512 ribbons at two widths
   with one and two views. Cover 720p, native 1080p and dynamic resolution. Collect warmed GPU pass
   timings, CPU preparation and upload costs, and transient memory before setting the 1080p pane
   budget. Hardware profiling is deferred.
-  - Reclaim live slots, add effect bounds, counts and coverage budgets, and cover views that use
-    sorted transparency. Compare CPU and GPU crossover at controlled emitter and camera counts.
+  - Add effect bounds, counters for live, visible and dropped sprites, and coverage budgets.
+    Add a path for views that use sorted transparency. Compare CPU and GPU crossover at controlled emitter and camera counts.
     Keep shader variants per output and material family.
   - Add reusable emitter assets with curves, bursts, seeds, exposed parameters and preview.
     Extend the outputs with textured sprites, flipbooks, meshes, ribbon UVs and particle motion

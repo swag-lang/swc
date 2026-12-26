@@ -13,17 +13,18 @@ struct GpuParticleSystem
     internal
     {
         device:      maybe *VulkanDevice
-        state:       GpuParticleBuffer
+        lists:       [2] GpuParticleList
+        active:      u32
         capacity:    u32
         initialized: bool
     }
 
     private
     {
-        pipeline:   PipelineHandle
-        firstSpawn: u32
-        frames:     FrameRing
-        uploads:    [FrameRing.MaxFramesInFlight] GpuParticleBuffer
+        reset:    PipelineHandle
+        pipeline: PipelineHandle
+        frames:   FrameRing
+        uploads:  [FrameRing.MaxFramesInFlight] GpuParticleBuffer
     }
 }
 
@@ -67,18 +68,26 @@ impl GpuParticleSystem
 
         result.capacity = capacity
         result.frames   = FrameRing.create()
-        result.state    = try GpuParticleBuffer.create(device, bytes, .Device)
+        for ref list in result.lists
+        {
+            list.records = try GpuParticleBuffer.create(device, bytes, .Device)
+            list.counts  = try GpuParticleBuffer.create(device, Shading.GpuParticleControlWords * #sizeof(u32),
+                                                       .Device, .Storage | .Indirect)
+        }
+
+        result.reset    = try gpuParticlePipeline(device, GpuParticleResetSource, "particle-pool-reset", #sizeof(Shading.GpuParticleReset))
         result.pipeline = try gpuParticlePipeline(device, GpuParticleStepSource, "particle-simulation", #sizeof(Shading.GpuParticleStep))
         return #move result
     }
 
     // Enqueues a simulation step with a batch of new sprites, sampled wind and acceleration.
     //
-    // Spawns enter before the step. Each spawn takes the next slot in the circular pool and
-    // replaces its previous occupant, if any. Pass zero seconds to emit without aging.
-    // The device sees only the spawn batch. It retains the particle state between calls, and
-    // the caller may reuse the spawn slice when this call returns. Spawn upload slots may wait
-    // for a previous use when the device falls behind.
+    // The step ages resident sprites and reclaims those that expire before admitting spawns.
+    // The GPU admits the first new sprites that fit, in batch order. Sprites whose lifetime
+    // ends within the step are skipped. Pass zero seconds to emit without aging.
+    // The caller uploads the spawn batch and may reuse its slice when this call returns.
+    // The simulation state stays on the device. Spawn upload slots may wait for a previous use
+    // when the device falls behind.
     //
     // Time is in seconds, drag is the response to air velocity per second, and acceleration
     // is in meters per second squared. Use the same render-world origin for the spawns and
@@ -93,26 +102,31 @@ impl GpuParticleSystem
         }
 
         try validateParticleStep(seconds, drag, acceleration)
+        var spawnCount = 0_u64
         for ref spawn in spawns
         {
             discard try spawn.finalRadius()
+            if spawn.lifetime > seconds
+            {
+                spawnCount += 1
+            }
         }
 
-        if not spawns.count and (not .initialized or seconds == 0)
+        if not spawnCount and (not .initialized or seconds == 0)
         {
             return
         }
 
         let device: IDevice = .device
         var upload: Descriptor
-        if spawns.count
+        if spawnCount
         {
             let slot    = try .frames.begin(device)
             let staging = ref .uploads[slot]
-            let size    = spawns.count * #sizeof(Shading.GpuParticleState)
+            let size    = spawnCount * #sizeof(Shading.GpuParticleState)
             if staging.size < size
             {
-                let count = Math.min(cast(u64, .capacity), Math.max(256_u64, 1_u64 << (64 - Math.leadingZeros(spawns.count - 1))))
+                let count = Math.min(cast(u64, .capacity), Math.max(256_u64, 1_u64 << (64 - Math.leadingZeros(spawnCount - 1))))
                 let grown = try GpuParticleBuffer.create(device, count * #sizeof(Shading.GpuParticleState), .Upload)
                 staging.release(device)
                 deref staging = grown
@@ -120,7 +134,8 @@ impl GpuParticleSystem
 
             let bytes   = try device.mapBuffer(staging.buffer)
             let records = cast([*] Shading.GpuParticleState, bytes.buffer)
-            for ref spawn, index in spawns
+            var index = 0_u64
+            for ref spawn in spawns where spawn.lifetime > seconds
             {
                 let sprite   = ref spawn.sprite
                 let velocity = spawn.velocity
@@ -128,37 +143,67 @@ impl GpuParticleSystem
                                   [sprite.color.x, sprite.color.y, sprite.color.z, sprite.color.w],
                                   [sprite.emission, sprite.softDistance, sprite.radius * spawn.radiusScale, spawn.lifetime],
                                   [velocity.x, velocity.y, velocity.z, 0]}
+                index += 1
             }
 
             try device.flushBuffer(staging.buffer, 0, size)
             upload = staging.descriptor
         }
 
+        let next   = 1 - .active
+        let input  = ref .lists[.active]
+        let output = ref .lists[next]
         let sample = deref cast(*const Shading.WindSample, cast(*const void, ref wind))
-        let push   = Shading.GpuParticleStep{sample, [acceleration.x, acceleration.y, acceleration.z, 0],
-                                            seconds, Math.min(drag * seconds, 1), .capacity, .initialized ? 0 : 1,
-                                            .state.descriptor.index, upload.index, .firstSpawn, cast(u32, spawns.count)}
+        var push   = Shading.GpuParticleStep{sample, [acceleration.x, acceleration.y, acceleration.z, 0],
+                                            seconds, Math.min(drag * seconds, 1), .capacity,
+                                            input.records.descriptor.index, input.counts.descriptor.index,
+                                            output.records.descriptor.index, output.counts.descriptor.index}
         var commands: CommandList
-        commands.barrier(Barrier.ofBuffer(.state.buffer, .AnyRead, .ShaderWrite))
+        commands.barriers([Barrier.ofBuffer(output.records.buffer, .AnyRead, .ShaderWrite),
+                           Barrier.ofBuffer(output.counts.buffer, .AnyRead, .ShaderWrite)])
+        commands.setPipeline(.reset)
+        commands.setPushConstants(Shading.GpuParticleReset{push.outputCounts})
+        commands.dispatch(1)
+        let countsWritten = Barrier.ofBuffer(output.counts.buffer, .ShaderWrite, .ShaderWrite)
+        commands.barrier(countsWritten)
+
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(push)
-        commands.dispatch((.capacity + 63) / 64)
-        commands.barrier(Barrier.ofBuffer(.state.buffer, .ShaderWrite, .AnyRead))
+        if .initialized
+        {
+            commands.setPushConstants(push)
+            commands.dispatchIndirect(input.counts.buffer, GpuParticleDispatchOffset)
+        }
+
+        if spawnCount
+        {
+            if .initialized
+            {
+                commands.barriers([Barrier.ofBuffer(output.records.buffer, .ShaderWrite, .ShaderWrite), countsWritten])
+            }
+
+            push.input      = upload.index
+            push.spawnCount = cast(u32, spawnCount)
+            commands.setPushConstants(push)
+            let group = Shading.GpuParticleGroup
+            commands.dispatch((push.spawnCount + group - 1) / group)
+        }
+
+        commands.barriers([Barrier.ofBuffer(output.records.buffer, .ShaderWrite, .AnyRead),
+                           Barrier.ofBuffer(output.counts.buffer, .ShaderWrite, .AnyRead)])
         let ticket = try device.submit({lists: [ref commands]})
-        if spawns.count
+        if spawnCount
         {
             .frames.track(ticket)
         }
 
+        .active      = next
         .initialized = true
-        .firstSpawn  = (.firstSpawn + cast(u32, spawns.count)) % .capacity
     }
 
     // Discards the sprites for subsequent draws and steps. Already submitted views can finish.
     mtd clear()
     {
         .initialized = false
-        .firstSpawn  = 0
     }
 
     // Releases the storage and pipeline while the device is live, also done at scope exit.
@@ -175,8 +220,14 @@ impl GpuParticleSystem
                 upload.release(device)
             }
 
-            .state.release(device)
+            for ref list in .lists
+            {
+                list.records.release(device)
+                list.counts.release(device)
+            }
+
             device.destroyPipeline(.pipeline)
+            device.destroyPipeline(.reset)
             .device      = null
             .capacity    = 0
             .initialized = false
@@ -194,6 +245,12 @@ impl GpuParticleSystem
     }
 }
 
+internal struct GpuParticleList
+{
+    records: GpuParticleBuffer
+    counts:  GpuParticleBuffer
+}
+
 internal struct GpuParticleBuffer
 {
     buffer:     BufferHandle
@@ -203,9 +260,9 @@ internal struct GpuParticleBuffer
 
 internal impl GpuParticleBuffer
 {
-    func create(device: IDevice, size: u64, memory: MemoryKind)->GpuParticleBuffer fail
+    func create(device: IDevice, size: u64, memory: MemoryKind, usage: BufferUsage = .Storage)->GpuParticleBuffer fail
     {
-        let buffer = try device.createBuffer({size, usage: .Storage, memory}, [])
+        let buffer = try device.createBuffer({size, usage, memory}, [])
         defer #fail device.destroyBuffer(buffer)
         let descriptor = try device.createBufferDescriptor(buffer, 0, 0)
         return {buffer, descriptor, size}
@@ -229,6 +286,8 @@ internal impl GpuParticleBuffer
 internal const GpuParticleWindSource = #run swagFile("windfield.swg", #include("../shaders/windfield.swg"))
 internal const ParticleRecordSource  = #run swagFile("particlerecord.swg", #include("shaders/particlerecord.swg"))
 internal const GpuParticleSource     = #run swagFile("gpuparticles.swg", #include("shaders/gpuparticles.swg"))
+internal const GpuParticleDispatchOffset = cast(u64, Shading.GpuParticleDispatchWord) * #sizeof(u32)
+private const GpuParticleResetSource = #run kept(swagStage("resetGpuParticlePool", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
 private const GpuParticleStepSource  = #run kept(swagStage("stepGpuParticles", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
 
 internal func gpuParticlePipeline(device: IDevice, source, name: string, pushBytes: u32)->PipelineHandle fail

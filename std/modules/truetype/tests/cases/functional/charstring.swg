@@ -235,3 +235,69 @@ using Swag, Core
     Swag.require(expect type2CharstringWidth(ref font, 2) == 60.5)
     Swag.require(expect type2CharstringWidth(ref font, 3) == 60)
 }
+
+// Returns a charstring of `segments` runs of 24 lines each, which ends with `ending`.
+private func buildLineCharstring(segments: u32, ending: [..] const u8)->Array!{u8}
+{
+    var code: #returntype
+    code.add([139, 139, CharstringOp.RMoveTo])
+    for segments
+    {
+        for 24
+        {
+            code.add([140, 140])
+        }
+
+        code.add(CharstringOp.RLineTo)
+    }
+
+    code.add(ending)
+    return code
+}
+
+// Returns a CFF font whose only named glyph is `A`, drawn by the charstring.
+private func oneGlyphCff(code: [..] const u8)->CffFont
+{
+    var font: #returntype
+    font.block = code
+    font.charStrings.data       = code
+    font.charStrings.itemCount  = 2
+    font.charStrings.offsetSize = 4
+    font.glyphNames.entries.add(".notdef")
+    font.glyphNames.entries.add("A")
+    return font
+}
+
+private func bigOffsets(count: u64)->[12] u8
+{
+    var bytes: #returntype
+    Math.writeBigEndian!{u32}(bytes, 0, 1)
+    Math.writeBigEndian!{u32}(bytes, 4, 1)
+    Math.writeBigEndian!{u32}(bytes, 8, cast(u32, count) + 1)
+    return bytes
+}
+
+// A malformed charstring fails: one with more points than a contour can name, and one that has itself as a part.
+#test
+{
+    func failsToRun(font: *CffFont)
+    {
+        var faceData: FaceImpl
+        faceData.unitsPerEm = 1000
+        var builder = OutlineBuilder.create(ref faceData, 16, 16, 1000)
+        requireError(try runType2Charstring(font, 1, ref builder))
+    }
+
+    let long        = buildLineCharstring(1400, [CharstringOp.EndChar])
+    let longOffsets = bigOffsets(long.count)
+    var longFont    = oneGlyphCff(long.toSlice())
+    longFont.charStrings.offsets = longOffsets
+    failsToRun(ref longFont)
+
+    // The four operands of `endchar` are an offset and the codes of the two parts, which are both `A`.
+    let circle        = buildLineCharstring(1, [139, 139, 204, 204, CharstringOp.EndChar])
+    let circleOffsets = bigOffsets(circle.count)
+    var circleFont    = oneGlyphCff(circle.toSlice())
+    circleFont.charStrings.offsets = circleOffsets
+    failsToRun(ref circleFont)
+}

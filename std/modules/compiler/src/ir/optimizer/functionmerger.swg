@@ -68,13 +68,6 @@ private struct FunctionMerger
     first:          Array!{u32}     // Index of the first call of each one, then their number
 }
 
-#[Swag.Inline]
-private func mix(hash, value: u64)->u64
-{
-    let product = (hash ^ value) * #wrap 0x9E37_79B9_7F4A_7C15
-    return product ^ (product >> 29)
-}
-
 private impl FunctionMerger
 {
     // All the code is read once.
@@ -156,11 +149,11 @@ private impl FunctionMerger
 
     func hashOf(function: *const IrFunction)->u64
     {
-        var hash = mix(function.code.count, function.values.count | function.blocks.count << 32)
+        var hash = mixHash(function.code.count, function.values.count | function.blocks.count << 32)
         for ref inst in function.code
         {
-            hash = mix(hash, cast(u64, cast(u8, inst.op)) | cast(u64, inst.dst) << 32)
-            hash = mix(hash, (cast(u64, inst.op == .Call ? 0_u32 : inst.a) << 32 | inst.b) ^ (inst.imm * #wrap 31))
+            hash = mixHash(hash, cast(u64, cast(u8, inst.op)) | cast(u64, inst.dst) << 32)
+            hash = mixHash(hash, (cast(u64, inst.op == .Call ? 0_u32 : inst.a) << 32 | inst.b) ^ (inst.imm * #wrap 31))
         }
 
         return hash
@@ -184,7 +177,7 @@ private impl FunctionMerger
             var hash = .hashes[i]
             for call in .first[place] until .first[place + 1]
             {
-                hash = mix(hash, .target(call, i))
+                hash = mixHash(hash, .target(call, i))
             }
 
             let entry = known.tryFind(hash)

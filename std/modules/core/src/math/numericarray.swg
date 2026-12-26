@@ -82,7 +82,7 @@ impl NumericArray
     }
 
     // Sets every component to `what`.
-    #[Safety(.BoundCheck, false), FullInit]
+    #[FullInit]
     mtd opSet(what: T)
     {
         for i in N
@@ -92,7 +92,7 @@ impl NumericArray
     }
 
     // Copies the components from `what`, which must hold exactly `N` values.
-    #[Safety(.BoundCheck, false), FullInit]
+    #[FullInit]
     mtd opSet(what: [..] const T)
     {
         Swag.assert(what.count == N)
@@ -103,7 +103,6 @@ impl NumericArray
     }
 
     // Creates an array from exactly `N` component values.
-    #[Safety(.BoundCheck, false)]
     func from(values: T...)->NumericArray
     {
         var result: #returntype
@@ -112,7 +111,6 @@ impl NumericArray
     }
 
     // Sets the components from `values`, which must hold exactly `N` values.
-    #[Safety(.BoundCheck, false)]
     mtd set(values: T...)
     {
         Swag.assert(values.count == N)
@@ -123,7 +121,6 @@ impl NumericArray
     }
 
     // Multiplies every component by `value1`, then adds `value2`, in place.
-    #[Safety(.BoundCheck, false)]
     mtd mulAdd(value1, value2: T)
     {
         for i in N
@@ -133,7 +130,6 @@ impl NumericArray
     }
 
     // Multiplies every component by the matching component of `value1`, then adds the matching component of `value2`, in place.
-    #[Safety(.BoundCheck, false)]
     mtd mulAdd(value1, value2: NumericArray)
     {
         for i in N

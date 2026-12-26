@@ -1329,6 +1329,7 @@ internal namespace Win32Priv
 
     // Opens an existing named file mapping. Fails when the name is absent or access is denied.
     func OpenFileMappingW(dwDesiredAccess: DWORD, bInheritHandle: BOOL, lpName: LPCWSTR)->HANDLE fail
+        where result from nothing
     {
         let result = Win32Priv.OpenFileMappingW(dwDesiredAccess, bInheritHandle, lpName)
         if not result
@@ -1340,6 +1341,7 @@ internal namespace Win32Priv
     }
 
     func MapViewOfFile(hFileMappingObject: HANDLE, dwDesiredAccess: DWORD, dwFileOffsetHigh: DWORD, dwFileOffsetLow: DWORD, dwNumberOfBytesToMap: SIZE_T)->LPVOID fail
+        where result from nothing
     {
         let result = Win32Priv.MapViewOfFile(hFileMappingObject, dwDesiredAccess, dwFileOffsetHigh, dwFileOffsetLow, dwNumberOfBytesToMap)
         if not result

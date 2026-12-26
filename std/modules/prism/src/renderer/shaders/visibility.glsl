@@ -136,9 +136,15 @@ bool resolveVisibility()
             vertex.tangent  = visibilityVec4(draw.vertices, base + 8u);
         }
 
-        vec4 world     = record.model * vec4(vertex.position, 1.0);
+        WindBend bend  = windBend(prismFrame.wind, record.wind, record.model, vertex.position);
+        vec4 world     = strictTransform(record.model, vec4(vertex.position + bend.offset, 1.0));
         positions[i]   = world.xyz;
-        clips[i]       = viewProjection * world;
+        clips[i]       = strictTransform(viewProjection, world);
+        if (record.wind.z + record.wind.w > 0.0)
+        {
+            vertex.normal = windNormal(bend, vertex.normal);
+            vertex.tangent.xyz = windTangent(bend, vertex.tangent.xyz);
+        }
         normals[i]     = drawNormal(record, vertex.normal);
         coordinates[i] = vertex.texCoord;
         float handedness = record.normalMatrix[1].w < 0.0 ? -vertex.tangent.w : vertex.tangent.w;

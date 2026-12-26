@@ -417,7 +417,10 @@ internal struct ShadowMaps
     allocator:        ShadowAtlas
     views:            Array!{ShadowView}     // Views of the frame, then views kept for their storage.
     viewCount:        u64
-    retainedViews:    u64     // Valid prefix of the previous layout, zero after the casters change.
+    windActive:       bool     // Whether the views drew with an active wind.
+    windRevision:     u64      // Time and origin of the wind that the retained views drew.
+    meshWindRevision: u64      // Mesh responses that the retained views drew.
+    retainedViews:    u64      // Valid prefix of the previous layout, zero after the casters change.
     requests:         Array!{ShadowRequest}
     cullViews:        Array!{u64}     // Views whose tiles need to be drawn again.
     cullBatches:      Array!{Array!{DrawItem}}     // Casters kept by each parallel job.

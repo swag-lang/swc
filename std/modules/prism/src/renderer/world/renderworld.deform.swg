@@ -97,7 +97,7 @@ impl RenderWorld
         }
 
         .localBoxes[slot] = local
-        .boxes[slot]      = local.transformed(.transforms[slot])
+        .boxes[slot]      = .windBox(local, slot).transformed(.transforms[slot])
         .logChange(slot)
     }
 

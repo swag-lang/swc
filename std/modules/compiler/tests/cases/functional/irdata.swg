@@ -399,3 +399,69 @@ func placesOf(module: *IrModule, numbers: [..] const u8, targets: [..] const u64
         }
     }
 }
+
+// Adds a constant that only holds addresses, and returns its place.
+func addTable(module: *IrModule, targets: [..] const u64)->u64
+{
+    let offset = Memory.align(module.data.count, 8)
+    let size   = targets.count * 8
+    module.data.resize(offset + size + 1)
+    module.variables.add(IrVariable{offset, size + 1, 8, true})
+    for target, i in targets
+    {
+        module.relocations.add(IrRelocation{offset + i * 8, false, target})
+    }
+
+    return offset
+}
+
+// Equal constants have one place, however many addresses they hold, and a different one does not prevent it.
+#test
+{
+    const Count = 100_u64
+    var module: IrModule
+    module.data.resize(65)
+    module.variables.add(IrVariable{0, 65, 8, false})
+    for i in 64_u64
+    {
+        module.data[i] = cast(u8, i + 1)
+    }
+
+    var targets: Array!{u64}
+    for i in Count
+    {
+        targets.add(i * 8 % 64)
+    }
+
+    var places: Array!{u64}
+    places.add(addTable(ref module, targets.toSlice()))
+    places.add(addTable(ref module, targets.toSlice()))
+    targets[Count - 1] = 1
+    places.add(addTable(ref module, targets.toSlice()))
+    for 2
+    {
+        places.add(addTable(ref module, [8, 16, 24]))
+        places.add(addTable(ref module, [16, 8, 24]))
+        places.add(addTable(ref module, [24, 16, 8]))
+    }
+
+    var b   = IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64])
+    var sum = b.integer(.I64, 0)
+    for place, i in places
+    {
+        for k in i < 3 ? Count : 3
+        {
+            let address = b.op(.Load, .I64, b.op(.GlobalAddress, .I64, imm: place + k * 8))
+            let value   = b.op(.ExtendU, .I64, b.op(.Load, .I8, address))
+            sum = b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 31)), value)
+        }
+    }
+
+    b.store(.I8, b.op(.GlobalAddress, .I64, imm: 0), b.op(.Truncate, .I8, sum))
+    b.ret(sum)
+    let source = module
+    Swag.require(verifyModule(ref source).isValid())
+    discard placeData(ref module)
+    Swag.require(module.relocations.count == Count * 2 + 9)
+    Swag.require(isSame(ref module, ref source))
+}

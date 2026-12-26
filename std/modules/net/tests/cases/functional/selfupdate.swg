@@ -116,3 +116,50 @@ func servePackage(_: *const Threading.Thread)
     Swag.require(not Directory.exists(Path.combine(folder, ".update")))
     thread.wait()
 }
+
+// The steps can overlap, as when an interface looks for a version while a worker still does: each one works on its own copy of the state.
+#test
+{
+    const ChecksPerThread = 2000
+
+    func checkAgain(thread: *const Threading.Thread)
+    {
+        let steps = cast(*const Env.UpdateSteps, unwrap thread.userParam)
+        let check = unwrap steps.check
+        for ChecksPerThread
+        {
+            Swag.require((expect check()) == "1.1.0")
+        }
+    }
+
+    let folder = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-selfupdate-%", Guid128.random()))
+    expect Directory.create(folder)
+    defer discard catch Directory.delete(folder.toString(), recurse: true)
+    expect File.writeAllText(Path.combine(folder, "files.txt"), "files.txt\n")
+
+    let source = func||()->Release fail
+    {
+        var release: Release
+        release.version = "1.1.0"
+        var asset: ReleaseAsset
+        asset.name = PackageName
+        asset.name += #cfg == "devmode" ? "-devmode" : ""
+        asset.name += PackageEnd
+        release.assets.add(#move asset)
+        return release
+    }
+
+    var steps = selfUpdate({source: source, application: "app", installed: "1.0.0", directory: folder.toString()})
+    Swag.require(steps.available)
+    var threads: [4] Threading.Thread
+    for ref thread in threads
+    {
+        expect thread.init(ref checkAgain, ref steps)
+        expect thread.start()
+    }
+
+    for ref thread in threads
+    {
+        thread.wait()
+    }
+}

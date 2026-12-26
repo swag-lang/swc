@@ -1,4 +1,5 @@
 #global public
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 
@@ -16,15 +17,16 @@ struct ByteSink
 {
     internal
     {
-        stream:       File.FileStream          // Open file, when the sink writes to a file.
-        buffer:       maybe *ConcatBuffer      // Borrowed destination, when the sink writes to memory.
-        origin:       ConcatBufferPosition     // Cursor the borrowed buffer held when the sink took it.
-        fileName:     String                   // File the sink writes, empty for a memory sink.
-        pending:      Array!{u8}               // Storage for bytes not yet handed to the file. `pendingCount` tracks the bytes written here.
-        pendingCount: u64                      // Number of valid bytes in the write window.
-        written:      u64                      // Total number of bytes accepted by this sink.
-        isFile:       bool                     // Whether the sink writes to `stream`.
-        failed:       bool                     // Whether a file operation failed after I/O began.
+        stream: File.FileStream     // Open file, when the sink writes to a file.
+        #[Swag.View]
+        buffer:       maybe *ConcatBuffer     // Borrowed destination, when the sink writes to memory.
+        origin:       u64            // Count of bytes that the borrowed buffer held when the sink took it.
+        fileName:     String         // File the sink writes, empty for a memory sink.
+        pending:      Array!{u8}     // Storage for bytes not yet handed to the file. `pendingCount` tracks the bytes written here.
+        pendingCount: u64            // Number of valid bytes in the write window.
+        written:      u64            // Total number of bytes accepted by this sink.
+        isFile:       bool           // Whether the sink writes to `stream`.
+        failed:       bool           // Whether a file operation failed after I/O began.
     }
 }
 
@@ -83,7 +85,7 @@ impl ByteSink
         with var result: #returntype
         {
             .buffer = buffer
-            .origin = buffer.position()
+            .origin = buffer.count()
         }
 
         return result
@@ -125,7 +127,7 @@ impl ByteSink
         // Large payloads go straight to the file. Pending bytes can share the same transfer.
         if count >= WindowSize
         {
-            let prefix = .pendingCount ? Swag.makeSlice(.pending.storage(), .pendingCount) : null
+            let prefix = .pendingCount ? .pendingBytes() : null
             try .writeFileAll(bytes, prefix)
             .pendingCount = 0
             .written      += count
@@ -133,13 +135,17 @@ impl ByteSink
         }
 
         let destination = try .prepareFileWrite(count)
-        Memory.copy(destination, bytes.buffer, count)
+        Slice.copy(destination, bytes)
         .pendingCount += count
         .written      += count
     }
 
+    // Returns the bytes that the file does not have yet.
+    private mtd pendingBytes()->[..] u8 => Slice.reservedBytes(ref .pending)[until .pendingCount]
+
+    // Returns the next `count` bytes of the window, which is written first when it has no room for them.
     #[Swag.Inline]
-    private mtd prepareFileWrite(count: u64)->[*] u8 fail
+    private mtd prepareFileWrite(count: u64)->[..] u8 fail
     {
         if .pendingCount + count > WindowSize
         {
@@ -151,16 +157,16 @@ impl ByteSink
             .pending.reserve(WindowSize)
         }
 
-        return .pending.storage() + .pendingCount
+        return Slice.reservedBytes(ref .pending)[.pendingCount until .pendingCount + count]
     }
 
-    // Appends space for `count` bytes and returns their address in a memory sink.
+    // Appends space for `count` bytes and returns it in a memory sink.
     //
     // The destination buffer owns the returned bytes. Fill them before the next sink operation
     // or before reading the destination. A successful reservation advances `position` by `count`.
     // An open file sink and a zero-byte reservation return null and preserve the position.
     // An overflowing memory reservation fails with [[Core.Errors.OverflowError]] before appending.
-    mtd reserveMemory(count: u64)->maybe [*] u8 fail
+    mtd reserveMemory(count: u64)->maybe [..] u8 fail
         where ends .buffer.firstBucket
     {
         try .requireOpen()
@@ -177,7 +183,10 @@ impl ByteSink
 
         let reserved = buffer.reserveInPlace(count)
         .written += count
-        return reserved
+        #[Swag.Trusted("The buffer reserved this count of bytes")]
+        {
+            return Swag.makeSlice(reserved, count)
+        }
     }
 
     // Appends the bytes of `text` to the stream.
@@ -203,14 +212,16 @@ impl ByteSink
     // This is the write for a binary layout declared as a struct, or for an integer whose byte
     // order is the host's. Use [[Core.ByteSink.writeLittleEndian]] or
     // [[Core.ByteSink.writeBigEndian]] for a persisted or transmitted integer.
+    // Fails with [[Core.Errors.BadParameterError]] for any other type than a number or a struct of
+    // numbers, which another program could not read back.
     mtd writeNative!{T}(value: T) fail
         where ends .pending
         where ends .buffer.firstBucket
         where ends .stream
     {
-        #static if not Reflection.isPod(T)
+        #static if not Slice.isRecordValue(T)
         {
-            fail BadParameterError{"byte sink native writes require a POD type"}
+            fail BadParameterError{"byte sink native writes require a number or a struct of numbers"}
         }
         else if #sizeof(T) and #sizeof(T) <= 8
         {
@@ -220,7 +231,7 @@ impl ByteSink
             if .isFile
             {
                 let destination = try .prepareFileWrite(Size)
-                Memory.copy(destination, ref value, Size)
+                Slice.storeAt(destination, 0, value)
                 .pendingCount += Size
             }
             else
@@ -232,8 +243,9 @@ impl ByteSink
         }
         else
         {
-            var stored = value
-            try .write(Swag.makeSlice(cast([*] const u8, ref stored), #sizeof(T)))
+            var stored: [#sizeof(T)] u8
+            Slice.storeAt(stored, 0, value)
+            try .write(stored)
         }
     }
 
@@ -287,10 +299,14 @@ impl ByteSink
         {
             let target = unwrap .buffer
             let resume = target.position()
-            target.setPosition(.origin)
-            target.advance(offset)
+            target.setPosition({})
+            target.advance(.origin + offset)
             target.addBytes(bytes, contiguous: false)
-            target.setPosition(resume)
+            #[Swag.Trusted("The patch stays inside the bytes that the buffer has, so that no storage of it moved")]
+            {
+                target.setPosition(resume)
+            }
+
             return
         }
 
@@ -306,9 +322,8 @@ impl ByteSink
 
         if committed < count
         {
-            Memory.copy(.pending.storage() + (offset + committed - pendingStart),
-                        bytes.buffer + committed,
-                        count - committed)
+            let start = offset + committed - pendingStart
+            Slice.copy(.pendingBytes()[start until start + count - committed], bytes[committed until])
         }
     }
 
@@ -326,7 +341,7 @@ impl ByteSink
             return
         }
 
-        try .writeFileAll(Swag.makeSlice(.pending.storage(), .pendingCount))
+        try .writeFileAll(.pendingBytes())
         .pendingCount = 0
     }
 

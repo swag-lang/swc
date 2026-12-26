@@ -10,10 +10,11 @@ private func percentDecode(uri: string)->String fail
 }
 
 // Extensions the importer reads itself, whatever decoders are registered.
-private const BuiltinExtensions: [23] string = [
+private const BuiltinExtensions: [24] string = [
     "PRISM_lighting",
     "PRISM_decals",
     "PRISM_diffuse_transmission",
+    "PRISM_mesh_wind",
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
     "KHR_materials_specular",
@@ -1471,6 +1472,13 @@ impl Parser
             var imported: Mesh
             imported.name    = mesh.name
             imported.weights = mesh.weights
+            let wind = mesh.extensions.PRISM_mesh_wind
+            imported.wind = {wind.branchBend, wind.leafFlutter}
+            if not imported.wind.isValid()
+            {
+                fail invalidError("glTF mesh % wind needs finite nonnegative offsets", meshIndex)
+            }
+
             for primitive, primitiveIndex in mesh.primitives
             {
                 let user = Format.toString("mesh % primitive %", meshIndex, primitiveIndex)

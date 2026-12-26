@@ -743,6 +743,11 @@ function, remove `const`, make a `Swag.IAllocator` from an object, which can rel
 The text says why the block is right, for the next reader. A `[*] T` can be moved and kept without it, and the bytes of a number can be read
 one by one.
 
+Only trusted code can turn off a test on which the memory depends, with `Swag.Safety(.BoundCheck, false)` or another value but `.Overflow`, `.Math`,
+`.NaN` and `.Assert`. These four only leave a wrong number, and an index that comes from it still has its own test or its own proof. The attribute
+decides, and not the tests of the build: each configuration refuses the same sources. The block then answers for the inline functions that
+it calls too, since they lose the same tests.
+
 A field of type `*void` in a strict source shows nothing, and needs no mark: it can stay after the end of what is there. In exchange,
 each way to make something of it again is one of these operations: a cast to another type, a slice, `Swag.makeAny`,
 `Swag.makeInterface`, a copy, a clear or a comparison of bytes, the call of a foreign function, and the call of

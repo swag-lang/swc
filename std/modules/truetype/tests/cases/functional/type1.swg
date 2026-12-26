@@ -265,3 +265,31 @@ func buildBinaryType1Fixture(firstCipher: [4] const u8,
         }
     }
 }
+
+// A malformed glyph that is composed of itself fails, and so does one with more points than a contour can name.
+#test
+{
+    var faceData: FaceImpl
+    faceData.unitsPerEm = 1000
+    var builder = OutlineBuilder.create(ref faceData, 16, 16, 1000)
+
+    // The five operands of `seac` are a side bearing, an offset and the codes of the two parts, which are both `A`.
+    var font: Type1Font
+    font.codeBytes.add([139, 139, CharstringOp.Hsbw, 139, 139, 139, 204, 204, CharstringOp.Escape, 6])
+    font.charstrings.resize(2)
+    font.charstrings[1] = {offset: 0, length: cast(u32, font.codeBytes.count)}
+    font.nameToGid.add("A", 1)
+    requireError(try runType1Charstring(ref font, 1, ref builder))
+
+    var long: Array!{u8}
+    long.add([139, 139, CharstringOp.Hsbw, 139, 139, CharstringOp.RMoveTo])
+    for 40_000
+    {
+        long.add([140, 140, CharstringOp.RLineTo])
+    }
+
+    long.add([CharstringOp.ClosePath, CharstringOp.EndChar])
+    font.charstrings[1] = {offset: 0, length: cast(u32, long.count)}
+    font.codeBytes      = #move long
+    requireError(try runType1Charstring(ref font, 1, ref builder))
+}

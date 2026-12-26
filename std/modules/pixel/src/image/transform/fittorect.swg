@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Core
 
 public impl Image
@@ -9,6 +10,7 @@ public impl Image
     // the requested dimensions.
     mtd fitInside(width, height: s32, mode = ResizeMode.Bicubic)
         where ends .pixels
+        where ends .workingBuffer
     {
         Swag.assert(width > 0 and height > 0)
         let targetAspect = width / cast(f32, height)
@@ -44,6 +46,7 @@ public impl Image
     mtd cover(width, height: s32, mode = ResizeMode.Bicubic)
         where ends .pixels
         where lends me
+        where ends .workingBuffer
     {
         Swag.assert(width > 0 and height > 0)
         let targetAspect = width / cast(f32, height)

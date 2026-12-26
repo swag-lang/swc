@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Seattle FilmWorks SFW image decoder.
 //! Supported: The main baseline JPEG image in compressed SFW94 containers, including abbreviated Huffman tables.
 //! Not supported: SFW93, uncompressed SFW94, SFW98, and PWP photo albums.
@@ -115,20 +117,19 @@ private func restoreJpeg(buffer: [..] const u8, decodePixels: bool)->Array!{u8} 
         jpeg = buffer[Magic.count + relativeStart to]
     }
 
-    let source = jpeg.buffer
     var offset = 2_u64
     var output: Array!{u8}
     output.reserve(768)
     output.add([0xFF_u8, 0xD8])
     while jpeg.count - offset >= 4
     {
-        if source[offset] != 0xFF
+        if jpeg[offset] != 0xFF
         {
             fail InvalidFormatError{"invalid SFW JPEG marker prefix"}
         }
 
-        let marker     = try jpegMarker(source[offset + 1])
-        let length     = (cast(u64, source[offset + 2]) << 8) | source[offset + 3]
+        let marker     = try jpegMarker(jpeg[offset + 1])
+        let length     = (cast(u64, jpeg[offset + 2]) << 8) | jpeg[offset + 3]
         let nextMarker = offset + length + 2
         if length < 2 or nextMarker > jpeg.count
         {
@@ -145,7 +146,7 @@ private func restoreJpeg(buffer: [..] const u8, decodePixels: bool)->Array!{u8} 
                 fail InvalidFormatError{"invalid SFW JPEG application header"}
             }
 
-            Memory.copy(output.storage() + writeOffset + 4, JfifIdentifier.buffer, JfifIdentifier.count)
+            Slice.copy(output.toSlice()[writeOffset + 4 to][until JfifIdentifier.count], JfifIdentifier)
         }
 
         offset = nextMarker
@@ -189,16 +190,15 @@ private func flipRows(image: *Image)
     let stride = cast(u64, image.rowStride)
     var row: Array!{u8}
     row.resize(stride)
-    let tmp   = row.storage()
-    var first = image.pixels.storage()
-    var last  = first + cast(u64, image.height - 1) * stride
-    for rows
+    let bytes = image.pixels.toSlice()
+    let saved = row.toSlice()
+    for index in rows
     {
-        Memory.copy(tmp, first, stride)
-        Memory.copy(first, last, stride)
-        Memory.copy(last, tmp, stride)
-        first += stride
-        last  -= stride
+        let first = bytes[index * stride to][until stride]
+        let last  = bytes[(cast(u64, image.height) - 1 - index) * stride to][until stride]
+        Slice.copy(saved, first)
+        Slice.copy(first, last)
+        Slice.copy(last, saved)
     }
 }
 

@@ -262,11 +262,10 @@ impl ImageHistogram
             }
 
             let stored = cast(u64, image.height - 1 - (area.y + row))
-            var source = image.pixels.storage() + stored * cast(u64, image.rowStride) + cast(u64, area.x) * bytes
-            for area.width
+            let source = image.pixels.toSlice()[stored * cast(u64, image.rowStride) + cast(u64, area.x) * bytes to][until cast(u64, area.width) * bytes]
+            for column in cast(u64, area.width)
             {
-                let value = readLogicalPixelValue(source, format, mode)
-                source += bytes
+                let value = readLogicalPixelValue(source[column * bytes to][until bytes], format, mode)
                 if isFloat and
                    not (Math.isFinite(value.r) and
                         Math.isFinite(value.g) and
@@ -339,18 +338,16 @@ impl Image
             }
 
             let stored = cast(u64, .height - 1 - (area.y + row))
-            var source = .pixels.storage() + stored * cast(u64, .rowStride) + cast(u64, area.x) * bytes
-            for area.width
+            let source = .pixels.toSlice()[stored * cast(u64, .rowStride) + cast(u64, area.x) * bytes to][until cast(u64, area.width) * bytes]
+            for column in cast(u64, area.width)
             {
-                let value   = readLogicalPixelValue(source, .pixelFormat, .alphaMode)
+                let value   = readLogicalPixelValue(source[column * bytes to][until bytes], .pixelFormat, .alphaMode)
                 let samples = [value.r, value.g, value.b, value.a]
                 for sample in samples where Math.isFinite(sample)
                 {
                     result.minimum = Math.min(result.minimum, sample)
                     result.maximum = Math.max(result.maximum, sample)
                 }
-
-                source += bytes
             }
         }
 

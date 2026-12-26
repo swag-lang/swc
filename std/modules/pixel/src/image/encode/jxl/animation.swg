@@ -91,6 +91,7 @@ public impl AnimationWriter
         where ends any Array!{u8}
         where ends .previous
         where ends any ConcatBuffer.firstBucket
+        where ends .pending
     {
         if .isEnded
         {
@@ -136,6 +137,7 @@ public impl AnimationWriter
     mtd end() fail
         where ends .previous
         where ends any ConcatBuffer.firstBucket
+        where ends .pending
     {
         if .isEnded
         {

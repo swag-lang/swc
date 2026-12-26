@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Core
 
 public impl Image
@@ -54,6 +55,6 @@ public impl Image
             }
         }
 
-        .applyColorLuts(ref channel0Lut[0], ref channel1Lut[0], ref channel2Lut[0])
+        .applyColorLuts(ref channel0Lut, ref channel1Lut, ref channel2Lut)
     }
 }

@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Core
 
 struct FillGradient4Context
@@ -38,9 +39,10 @@ public impl Image
         #[Swag.Mixin]
         mtd doIt!{PF: PixelFormat}()
         {
-            var pix = .pixels.buffer
+            let bytes = .pixels.toSlice()
             for x in .width
             {
+                let pix     = bytes[cast(u64, x) * .bytesPerPixel to][until .bytesPerPixel]
                 let factor0 = .width > 1 ? x / cast(f32, (.width - 1)) : 0
                 let b       = cast(u8, Math.lerp(cast(f32, color0.b), cast(f32, color1.b), factor0))
                 let g       = cast(u8, Math.lerp(cast(f32, color0.g), cast(f32, color1.g), factor0))
@@ -51,8 +53,7 @@ public impl Image
                     a = cast(u8, Math.lerp(cast(f32, color0.a), cast(f32, color1.a), factor0))
                 }
 
-                convertToRGBA8!{PF}(cast([*] u8, unwrap pix), r, g, b, a)
-                pix += .bytesPerPixel
+                convertToRGBA8!{PF}(pix, r, g, b, a)
             }
         }
 

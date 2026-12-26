@@ -30,14 +30,14 @@ public impl Image
             .visitVectorBytes() #code(block, _)
             {
                 let invertMask = cast(Math.Simd.U8x16, [255_u8, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0])
-                Math.Simd.store(block, Math.Simd.load(block) ^ invertMask)
+                Slice.storeAt(block, 0, Slice.loadAt!{Math.Simd.U8x16}(block, 0) ^ invertMask)
             }
         }
         else
         {
             .visitVectorBytes() #code(block, _)
             {
-                Math.Simd.store(block, Math.Simd.load(block) ^ Math.Simd.splat(255_u8))
+                Slice.storeAt(block, 0, Slice.loadAt!{Math.Simd.U8x16}(block, 0) ^ Math.Simd.splat(255_u8))
             }
         }
 

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 public impl Image
@@ -50,18 +52,18 @@ public impl Image
         {
             let alphaValue = cast(*u8, unwrap data)
             let alphaWord  = cast(u32, deref alphaValue) << 24
-            let pixels     = Math.Simd.load(cast([*] u32, block))
-            Math.Simd.store(cast([*] u32, block), (pixels & Math.Simd.splat(0x00FF_FFFF_u32)) | Math.Simd.splat(alphaWord))
+            let pixels     = Slice.loadAt!{Math.Simd.U32x4}(block, 0)
+            Slice.storeAt(block, 0, (pixels & Math.Simd.splat(0x00FF_FFFF_u32)) | Math.Simd.splat(alphaWord))
         }
 
         let alphaWord = cast(u32, value) << 24
-        let pixels    = cast([*] u32, .pixels.storage())
-        let count     = .byteCount / 4
-        var offset    = (.byteCount - .byteCount % 16) / 4
+        let pixels    = .pixels.toSlice()
+        let count     = .byteCount & ~3_u64
+        var offset    = .byteCount & ~15_u64
         while offset < count
         {
-            pixels[offset] = (pixels[offset] & 0x00FF_FFFF) | alphaWord
-            offset         += 1
+            Slice.storeAt(pixels, offset, (Slice.loadAt!{u32}(pixels, offset) & 0x00FF_FFFF) | alphaWord)
+            offset += 4
         }
     }
 
@@ -70,6 +72,7 @@ public impl Image
     // `value` selects what is written, and `color` is the byte used by
     // [[Pixel.Image.ChannelValueMode.Color]]. Alpha is skipped for a format without alpha.
     mtd setChannel(mode: ChannelMode, value: ChannelValueMode, color: u8 = 0)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {
@@ -170,18 +173,18 @@ public impl Image
                 let params      = cast(*#decltype(context), unwrap data)
                 let channelMask = Math.Simd.splat(params.mask)
                 let replacement = cast #bit(Math.Simd.U32x4, Math.Simd.splat(params.color))
-                let pixels      = Math.Simd.load(cast([*] u32, block))
-                Math.Simd.store(cast([*] u32, block), (pixels & ~channelMask) | (replacement & channelMask))
+                let pixels      = Slice.loadAt!{Math.Simd.U32x4}(block, 0)
+                Slice.storeAt(block, 0, (pixels & ~channelMask) | (replacement & channelMask))
             }
 
-            let pixels = cast([*] u32, .pixels.storage())
-            let count  = .byteCount / 4
+            let pixels = .pixels.toSlice()
+            let count  = .byteCount & ~3_u64
             let word   = cast(u32, color) * 0x0101_0101
-            var offset = (.byteCount - .byteCount % 16) / 4
+            var offset = .byteCount & ~15_u64
             while offset < count
             {
-                pixels[offset] = (pixels[offset] & ~mask) | (word & mask)
-                offset         += 1
+                Slice.storeAt(pixels, offset, (Slice.loadAt!{u32}(pixels, offset) & ~mask) | (word & mask))
+                offset += 4
             }
 
             return
@@ -196,9 +199,10 @@ public impl Image
             let source = value
             let fixed  = color
             let size   = cast(u64, image.bytesPerPixel)
-            var pix    = rows[row].buffer
-            for image.width
+            let bytes  = rows[row]
+            for column in cast(u64, image.width)
             {
+                let pix = bytes[column * size to][until size]
                 var channelValue: u8
                 switch #complete source
                 {
@@ -228,8 +232,6 @@ public impl Image
                 {
                     pix[3] = channelValue
                 }
-
-                pix += size
             }
         }
     }

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 impl Image
@@ -9,25 +11,26 @@ impl Image
             Swag.panic("cannot flip an invalid image", #curlocation)
         }
 
-        let source   = .pixels.storage()
+        let source   = .pixels.toSlice()
         let target   = destination.storedRows()
         let height   = cast(u64, .height)
         let rowBytes = cast(u64, .rowStride)
         parallel for |source, target, height, rowBytes| row in target.count()
         {
             let reversed = height - row - 1
-            Memory.copy(target[row].buffer, source + reversed * rowBytes, rowBytes)
+            Slice.copy(target[row], source[reversed * rowBytes to][until rowBytes])
         }
     }
 
     // Flips the image upside down, in place.
     public mtd flip()
         where ends .pixels
+        where ends .workingBuffer
     {
         Swag.assert(.pixels.buffer != null)
-        .allocWorkingBuffer()
-        .doFlip(.safeWorkingBuffer())
-        .applyWorkingBuffer()
+        var result = .takeWorkingImage()
+        .doFlip(ref result)
+        .applyWorkingImage(ref result)
     }
 
     // Returns an upside-down copy of the image.

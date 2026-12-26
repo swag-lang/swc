@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 public impl Image
@@ -118,9 +120,10 @@ public impl Image
             }
 
         case .HueHorz:
-            var pix = .pixels.storage()
+            let bytes = .pixels.toSlice()
             for x in .width
             {
+                let pix     = bytes[cast(u64, x) * .bytesPerPixel to][until .bytesPerPixel]
                 let factor0 = x / cast(f32, .width)
                 let col     = Color.fromHsl(factor0, 1, 0.5)
                 if swapRB
@@ -140,8 +143,6 @@ public impl Image
                 {
                     pix[3] = 255
                 }
-
-                pix += .bytesPerPixel
             }
 
             .repeatFirstRow()
@@ -174,9 +175,10 @@ public impl Image
             }
 
         case .SaturationHorz:
-            var pix = .pixels.storage()
+            let bytes = .pixels.toSlice()
             for x in .width
             {
+                let pix     = bytes[cast(u64, x) * .bytesPerPixel to][until .bytesPerPixel]
                 let factor0 = x / cast(f32, .width)
                 let col     = Color.fromHsl(hsl.h, factor0, 0.5)
                 if swapRB
@@ -196,8 +198,6 @@ public impl Image
                 {
                     pix[3] = 255
                 }
-
-                pix += .bytesPerPixel
             }
 
             .repeatFirstRow()
@@ -230,9 +230,10 @@ public impl Image
             }
 
         case .LightnessHorz:
-            var pix = .pixels.storage()
+            let bytes = .pixels.toSlice()
             for x in .width
             {
+                let pix     = bytes[cast(u64, x) * .bytesPerPixel to][until .bytesPerPixel]
                 let factor0 = x / cast(f32, .width)
                 let col     = Color.fromHsl(hsl.h, hsl.s, factor0)
                 if swapRB
@@ -252,8 +253,6 @@ public impl Image
                 {
                     pix[3] = 255
                 }
-
-                pix += .bytesPerPixel
             }
 
             .repeatFirstRow()

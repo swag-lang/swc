@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Core
 
 public impl Image
@@ -35,7 +36,6 @@ public impl Image
             channelLut[i] = cast(u8, Math.clamp(((cast(f32, i) - 128.0) * level) + 128.0, 0.0, 255.0))
         }
 
-        let table = cast([*] const u8, ref channelLut[0])
-        .applyColorLuts(table, table, table)
+        .applyColorLuts(ref channelLut, ref channelLut, ref channelLut)
     }
 }

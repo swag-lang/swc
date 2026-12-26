@@ -52,9 +52,9 @@ internal func decodeHuffmanDictionary(input: *ByteStream, flags: u16, pixelBudge
 
     let heightRanges = heightTable ? cast([..] const HuffmanRange, HuffmanB5) : cast([..] const HuffmanRange, HuffmanB4)
     let widthRanges  = widthTable ? cast([..] const HuffmanRange, HuffmanB3) : cast([..] const HuffmanRange, HuffmanB2)
-    let heights      = #move try HuffmanTable.compile(heightRanges)
-    let widths       = #move try HuffmanTable.compile(widthRanges)
-    let sizes        = #move try HuffmanTable.compile(HuffmanB1)
+    let heights      = try HuffmanTable.compile(heightRanges)
+    let widths       = try HuffmanTable.compile(widthRanges)
+    let sizes        = try HuffmanTable.compile(HuffmanB1)
     var bits         = HuffmanBits{input.remainingBytes()}
     let limit        = Math.min(deref pixelBudget, DecodeOptions{}.maxPixels)
     var remaining    = limit
@@ -178,7 +178,7 @@ private func readSymbolIdTable(bits: *HuffmanBits, count: u64)->HuffmanTable fai
         length.base   = cast(s64, index)
     }
 
-    let runs = #move try HuffmanTable.compile(lengths)
+    let runs = try HuffmanTable.compile(lengths)
     var ids: Array!{HuffmanRange}
     ids.reserve(count)
     while ids.count < count
@@ -271,9 +271,9 @@ public func decodeHuffmanTextRegion(segment: [..] const u8, width, height: u32, 
     let firstRanges                               = firstCode ? cast([..] const HuffmanRange, HuffmanB7) : cast([..] const HuffmanRange, HuffmanB6)
     let columnRanges: [3] [..] const HuffmanRange = [HuffmanB8, HuffmanB9, HuffmanB10]
     let stripRanges:  [3] [..] const HuffmanRange = [HuffmanB11, HuffmanB12, HuffmanB13]
-    let firstColumns                              = #move try HuffmanTable.compile(firstRanges)
-    let columns                                   = #move try HuffmanTable.compile(columnRanges[columnCode])
-    let strips                                    = #move try HuffmanTable.compile(stripRanges[stripCode])
+    let firstColumns                              = try HuffmanTable.compile(firstRanges)
+    let columns                                   = try HuffmanTable.compile(columnRanges[columnCode])
+    let strips                                    = try HuffmanTable.compile(stripRanges[stripCode])
     var bits                                      = HuffmanBits{input.remainingBytes()}
     let ids                                       = #move try readSymbolIdTable(ref bits, symbols.count)
     let rowBits                                   = cast(u32, (flags >> 2) & 3)

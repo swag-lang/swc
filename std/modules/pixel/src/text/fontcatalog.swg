@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, TrueType
 
 // One file-backed face in a [[Pixel.FontCatalog]].
@@ -189,7 +191,11 @@ public impl FontCatalog
     }
 
     // Restores the stable order after files were appended.
-    internal mtd sortFaces() => .entries.sort(ref compareFontCatalogFaces)
+    internal mtd sortFaces()
+        where ends .entries
+    {
+        .entries.sort(ref compareFontCatalogFaces)
+    }
 
     // Adds supported font files from a directory tree and returns the number of faces added.
     //

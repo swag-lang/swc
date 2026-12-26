@@ -409,8 +409,9 @@ impl ImageReader
     mtd clearRectangle(frame: ImageFrameInfo)
     {
         let bottom = .canvas.height - frame.y - frame.height
-        let stride = .canvas.rowStride
-        let target = .canvas.pixels.storage() + cast(u64, bottom) * cast(u64, stride) + cast(u64, frame.x) * .canvas.bytesPerPixel
+        let stride = cast(u64, .canvas.rowStride)
+        let size   = cast(u64, .canvas.bytesPerPixel)
+        let target = .canvas.pixels.toSlice()[cast(u64, bottom) * stride + cast(u64, frame.x) * size to]
         let color  = .info.background
         if .canvas.pixelFormat == .RGBA8
         {
@@ -418,10 +419,10 @@ impl ImageReader
                          (cast(u32, color.b) << 16) | (cast(u32, color.a) << 24)
             for y in frame.height
             {
-                let row = cast([*] u32, (target + cast(u64, y) * cast(u64, stride)))
-                for x in frame.width
+                let row = target[cast(u64, y) * stride to][until cast(u64, frame.width) * 4]
+                for x in row.count / 4
                 {
-                    row[x] = packed
+                    Slice.storeAt(row, x * 4, packed)
                 }
             }
 
@@ -431,10 +432,10 @@ impl ImageReader
         let value = .canvas.sampleValue(color)
         for y in frame.height
         {
-            let row = target + cast(u64, y) * cast(u64, stride)
+            let row = target[cast(u64, y) * stride to][until cast(u64, frame.width) * size]
             for x in frame.width
             {
-                writePixelValue(row + cast(u64, x) * .canvas.bytesPerPixel, .canvas.pixelFormat, value)
+                writePixelValue(row[cast(u64, x) * size to][until size], .canvas.pixelFormat, value)
             }
         }
     }
@@ -577,28 +578,26 @@ impl ImageReader
                (((alpha + 127) / 255) << 24)
     }
 
-    func blendRgba8Row(source: [*] const u8, target: [*] u8, width: s32)
+    func blendRgba8Row(source: [..] const u8, target: [..] u8, width: u64)
     {
-        let input   = cast([*] const u32, source)
-        let output  = cast([*] u32, target)
         let zero    = Math.Simd.splat(0_u32)
         let maximum = Math.Simd.splat(255_u32)
-        var x       = 0
+        var x: u64
         while width - x >= 4
         {
-            let colors = Math.Simd.load(input + x)
+            let colors = Slice.loadAt!{Math.Simd.U32x4}(source, x * 4)
             let alpha  = colors >> 24
             let opaque = alpha == maximum
-            let behind = Math.Simd.load(output + x)
+            let behind = Slice.loadAt!{Math.Simd.U32x4}(target, x * 4)
             if Math.Simd.bitmask(opaque | (alpha == zero)) == 0xF
             {
                 // A transparent source retains visible destination colors and clears hidden RGB.
                 let visible = (behind >> 24) != zero
-                Math.Simd.store(output + x, (colors & opaque) | (behind & visible & ~opaque))
+                Slice.storeAt(target, x * 4, (colors & opaque) | (behind & visible & ~opaque))
             }
             else
             {
-                Math.Simd.store(output + x, blendRgba8Lanes(colors, behind))
+                Slice.storeAt(target, x * 4, blendRgba8Lanes(colors, behind))
             }
 
             x += 4
@@ -606,29 +605,27 @@ impl ImageReader
 
         for pixel in x until width
         {
-            output[pixel] = blendRgba8Pixel(input[pixel], output[pixel])
+            Slice.storeAt(target, pixel * 4, blendRgba8Pixel(Slice.loadAt!{u32}(source, pixel * 4), Slice.loadAt!{u32}(target, pixel * 4)))
         }
     }
 
     // Source-over on clear pixels only needs to discard RGB for fully transparent source pixels.
-    func copyOverTransparentRgba8(source: [*] const u8, target: [*] u8, width: s32)
+    func copyOverTransparentRgba8(source: [..] const u8, target: [..] u8, width: u64)
     {
         using Math.Simd
-        let input  = cast([*] const u32, source)
-        let output = cast([*] u32, target)
-        let zero   = splat(0_u32)
-        var x      = 0
+        let zero = splat(0_u32)
+        var x: u64
         while width - x >= 4
         {
-            let colors = load(input + x)
-            store(output + x, colors & ((colors >> 24) != zero))
+            let colors = Slice.loadAt!{U32x4}(source, x * 4)
+            Slice.storeAt(target, x * 4, colors & ((colors >> 24) != zero))
             x += 4
         }
 
         for pixel in x until width
         {
-            let color = input[pixel]
-            output[pixel] = color >> 24 ? color : 0
+            let color = Slice.loadAt!{u32}(source, pixel * 4)
+            Slice.storeAt(target, pixel * 4, color >> 24 ? color : 0_u32)
         }
     }
 
@@ -643,27 +640,29 @@ impl ImageReader
         }
 
         let bottom       = .canvas.height - frame.y - frame.height
-        let stride       = .canvas.rowStride
-        let start        = .canvas.pixels.storage() + cast(u64, bottom) * cast(u64, stride) + cast(u64, frame.x) * .canvas.bytesPerPixel
-        let pixels       = image.pixels.storage()
+        let stride       = cast(u64, .canvas.rowStride)
+        let size         = cast(u64, .canvas.bytesPerPixel)
+        let width        = cast(u64, frame.width)
+        let start        = .canvas.pixels.toSlice()[cast(u64, bottom) * stride + cast(u64, frame.x) * size to]
+        let pixels       = image.pixels.toSlice()
         let packedCanvas = .canvas.pixelFormat == .RGBA8 and image.alphaMode == .Straight
         for y in frame.height
         {
-            let source = pixels + cast(u64, y) * cast(u64, image.rowStride)
-            let target = start + cast(u64, y) * cast(u64, stride)
+            let source = pixels[cast(u64, y) * cast(u64, image.rowStride) to][until image.rowStride]
+            let target = start[cast(u64, y) * stride to][until width * size]
             if packedCanvas and image.pixelFormat == .RGBA8
             {
                 if frame.blend == .Replace
                 {
-                    Memory.copy(target, source, cast(u64, image.rowStride))
+                    Slice.copy(target, source)
                 }
                 else if transparentBackground
                 {
-                    copyOverTransparentRgba8(source, target, frame.width)
+                    copyOverTransparentRgba8(source, target, width)
                 }
                 else
                 {
-                    blendRgba8Row(source, target, frame.width)
+                    blendRgba8Row(source, target, width)
                 }
 
                 continue
@@ -671,14 +670,14 @@ impl ImageReader
 
             if packedCanvas and image.pixelFormat == .RGB8
             {
-                expandRgb8Alpha(source, target, cast(u64, frame.width), false)
+                expandRgb8Alpha(source, target, width, false)
                 continue
             }
 
-            for x in frame.width
+            for x in width
             {
-                let input  = source + cast(u64, x) * image.bytesPerPixel
-                let output = target + cast(u64, x) * .canvas.bytesPerPixel
+                let input  = source[x * image.bytesPerPixel to][until image.bytesPerPixel]
+                let output = target[x * size to][until size]
                 var value  = readLogicalPixelValue(input, image.pixelFormat, image.alphaMode)
                 if encodes
                 {

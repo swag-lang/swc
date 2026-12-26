@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace TextureBlocks
 
 using Core, Core.Math
@@ -7,6 +8,8 @@ using Core, Core.Math
 // Texels past the right or bottom edge repeat the last column or row. Runs of `RunBlocks` blocks
 // are encoded in parallel. With `BLUE`, `blue` receives the BC4 blocks of the third channel.
 func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE: bool = false}(image: *const Image, output: [..] u8, error: maybe *Bc1Error = null, blue: [..] u8 = [])
+    where lends blue
+    where lends output
 {
     const RunBlocks  = 64_u64
     const BlockBytes = (FORMAT == .BC1 or FORMAT == .BC4) ? 8_u64 : 16_u64
@@ -15,7 +18,7 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
     let columns = (width + 3) / 4
     let rows    = (height + 3) / 4
     let stride  = cast(u64, image.rowStride)
-    let pixels  = image.pixels.storage()
+    let pixels  = image.pixels.toSlice()
     let count   = columns * rows
     let runs    = (count + RunBlocks - 1) / RunBlocks
     let blocks  = Swag.partsOf(output[until count * BlockBytes], RunBlocks * BlockBytes)
@@ -27,7 +30,7 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
     }
 
     let runErrors = errors.toSlice()
-    let grid      = {pixels: cast([*] const u8, pixels), width: width, height: height, columns: columns, stride: stride}
+    let grid      = {pixels: cast([..] const u8, pixels), width: width, height: height, columns: columns, stride: stride}
     parallel for |const grid, const blocks, const blues, runErrors| run in blocks.count()
     {
         let pixels   = grid.pixels
@@ -51,16 +54,16 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
             for y in 4
             {
                 let top    = Math.min(row * 4 + y, height - 1)
-                let source = cast([*] const u32, pixels + (height - 1 - top) * stride)
+                let source = pixels[(height - 1 - top) * stride to][until width * 4]
                 if column * 4 + 4 <= width
                 {
-                    Simd.store(texels.buffer + y * 4, Simd.load(source + column * 4))
+                    Slice.storeAt(texels[0 to], y * 4, Slice.loadAt!{Simd.U32x4}(source, column * 16))
                     continue
                 }
 
                 for x in 4
                 {
-                    texels[y * 4 + x] = source[Math.min(column * 4 + x, width - 1)]
+                    texels[y * 4 + x] = Slice.loadAt!{u32}(source, Math.min(column * 4 + x, width - 1) * 4)
                 }
             }
 

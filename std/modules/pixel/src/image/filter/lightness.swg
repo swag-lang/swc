@@ -39,15 +39,15 @@ public impl Image
                 let params     = cast(*#decltype(context), unwrap data)
                 let adjustment = Math.Simd.splat(params.adjustment)
                 let alphaMask  = cast(Math.Simd.U8x16, [0_u8, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255])
-                let values     = Math.Simd.load(block)
+                let values     = Slice.loadAt!{Math.Simd.U8x16}(block, 0)
                 let adjusted   = Math.Simd.addSaturating(values, adjustment)
                 if params.keepAlpha
                 {
-                    Math.Simd.store(block, (values & alphaMask) | (adjusted & ~alphaMask))
+                    Slice.storeAt(block, 0, (values & alphaMask) | (adjusted & ~alphaMask))
                 }
                 else
                 {
-                    Math.Simd.store(block, adjusted)
+                    Slice.storeAt(block, 0, adjusted)
                 }
             }
         }
@@ -58,15 +58,15 @@ public impl Image
                 let params     = cast(*#decltype(context), unwrap data)
                 let adjustment = Math.Simd.splat(params.adjustment)
                 let alphaMask  = cast(Math.Simd.U8x16, [0_u8, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255])
-                let values     = Math.Simd.load(block)
+                let values     = Slice.loadAt!{Math.Simd.U8x16}(block, 0)
                 let adjusted   = Math.Simd.subSaturating(values, adjustment)
                 if params.keepAlpha
                 {
-                    Math.Simd.store(block, (values & alphaMask) | (adjusted & ~alphaMask))
+                    Slice.storeAt(block, 0, (values & alphaMask) | (adjusted & ~alphaMask))
                 }
                 else
                 {
-                    Math.Simd.store(block, adjusted)
+                    Slice.storeAt(block, 0, adjusted)
                 }
             }
         }

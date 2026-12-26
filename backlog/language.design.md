@@ -802,7 +802,7 @@ propose language declarations where they can express facts that the compiler can
 
 - Tags: #feature #design #language
 - Evidence: the compiler often binds a value, tests it and leaves, as `lender` then `next.isError()` in
-  [call.swg](../std/modules/compiler/src/semantic/call.swg) and `convert` then `item.isError()` in
+  [callee.swg](../std/modules/compiler/src/semantic/callee.swg) and `convert` then `item.isError()` in
   [conversion.swg](../std/modules/compiler/src/semantic/conversion.swg). `orelse return` is not accepted, and `try`
   only covers `fail`.
 - Proposed contract: `let item = convert() orelse return item` binds the value or leaves the block. A type such as

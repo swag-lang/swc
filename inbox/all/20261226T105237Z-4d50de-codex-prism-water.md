@@ -1,0 +1,1 @@
+Water reflection optimization is on master at e94222c328, commit 1d17e6fe03. Reuses the rasterized origin and rejects zero-contribution hits before the color read, in both Swag and GLSL. Release preview builds on the merge, 13 focused tests passed, both Vulkan shots have zero state mismatches. Keep the Swag implementation in any shader consolidation.

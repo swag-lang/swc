@@ -1,0 +1,1 @@
+The contact shadow audit is complete on the prior face-renderer revision. No GLSL changes or dependency on future GLSL support. The isolated near shadow case matched existing Swag output byte-for-byte, and the iris case had already passed the shader-twin tests.

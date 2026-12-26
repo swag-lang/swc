@@ -276,6 +276,7 @@ the second judgment would take the regions that each call can reach, which the f
 | 2026-12-26 | Memory: the check of the clauses knows new objects, and where a class was found | 3,747, 3,748 | 11,734, 11,748 | 13,195, 13,195 | 38,703, 38,714 |
 | 2026-12-26 | Memory: the functions of `Core.Memory` that count bytes ask for their size | 6,739, 6,756 | 22,801, 22,813 | 22,541, 22,544 | 73,520, 73,528 |
 | 2026-12-26 | Memory: what a global keeps, and what a new object shows | 6,756, 6,761 | 22,813, 22,834 | 22,544, 22,537 | 73,527, 73,774 |
+| 2026-12-26 | Memory: the address of a variable, objects given to a call, results that name numbers | 6,761, 6,792 | 22,834, 22,870 | 22,537, 22,556 | 73,774, 74,077 |
 
 The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
 `clock.swgs`, and leave 2,160 functions out of its program. With the second, `strictwatch` with 25 seeds accepts no fault, and refuses
@@ -299,6 +300,9 @@ The functions of `Core.Memory`, in `checkStrict` alone: 1,670 to 1,676 in `core`
 
 What a global keeps and what a new object shows, in `checkStrict` alone: 1,676 to 1,680 in `core`, 11,910 to 11,932 in the compiler, 7,332 to
 7,325 in `swagvault` and 47,569 to 47,816 in `gui`. The first version took 52,621 there: it computed the type of each word to know its owner.
+
+The address of a variable, the objects given to a call and the results that name numbers, in `checkStrict` alone: 1,680 to 1,711 in `core`,
+11,932 to 11,967 in the compiler, 7,325 to 7,344 in `swagvault` and 47,816 to 48,118 in `gui`.
 
 **`8f2422a269` was slower, and why.** Before it, a function above a limit of work was refused. All functions are now judged to the
 end. The time went to three things:

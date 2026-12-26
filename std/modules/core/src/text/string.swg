@@ -248,10 +248,7 @@ impl String
         where op == .AddAssign
         where ends .buffer
     {
-        for v in value
-        {
-            .append(v)
-        }
+        .append(cast(string, value))
     }
 
     mtd opAssign!{op: Swag.Operator}(value: maybe string)

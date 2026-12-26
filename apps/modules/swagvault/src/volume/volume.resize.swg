@@ -23,6 +23,8 @@ impl Volume
         where ends .metadataTouched
         where ends .removed
         where ends .touched
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         try .requireWritable()
         if .file.base or .file.protectedEnd
@@ -104,6 +106,8 @@ impl Volume
         where ends .metadataTouched
         where ends .removed
         where ends .touched
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         try .requireWritable()
         if .file.base or .file.protectedEnd
@@ -160,6 +164,8 @@ impl Volume
         where ends .metadataTouched
         where ends .removed
         where ends .touched
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         if requestedSize > .containerSize
         {
@@ -197,6 +203,7 @@ impl Volume
     mtd relocateBelow(node: *Node, limit: u64, plain: [..] u8, progress: maybe *VolumeProgress, moved: u64)->u64 fail
         where ends any Node.blocks
         where ends .blocks.free
+        where lends plain
     {
         var result = moved
         var updated: Array!{BlockMapping}
@@ -259,6 +266,8 @@ impl Volume
         where ends .metadataTouched
         where ends .removed
         where ends .touched
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         try .requireWritable()
         if .file.base or .file.protectedEnd

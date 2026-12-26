@@ -123,6 +123,8 @@ impl Volume
         where ends .metadataTouched
         where ends .removed
         where ends .touched
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         try .requireWritable()
         if .file.base and (not replacement.count or (try HiddenLocator.opensOuter(ref .file.stream, replacement)))
@@ -201,6 +203,8 @@ impl Volume
         where ends .metadataTouched
         where ends .removed
         where ends .touched
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         try .requireWritable()
         if .file.base and (not additional.count or (try HiddenLocator.opensOuter(ref .file.stream, additional)))
@@ -246,6 +250,8 @@ impl Volume
         where ends .metadataTouched
         where ends .removed
         where ends .touched
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         try .requireWritable()
         let index = try .findKeySlot(password)

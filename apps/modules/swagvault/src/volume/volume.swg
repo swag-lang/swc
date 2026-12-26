@@ -1,19 +1,18 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // Bounds one encrypted host transfer. Large enough to amortize system calls and small enough to
 // keep temporary ciphertext away from the heap's large-allocation path.
 const MaximumIoBatchBlocks = 256_u64
 
-// One run of consecutive blocks sealed or opened in parallel, one block per job.
+// What failed in one run of consecutive blocks sealed or opened in parallel, one block per job.
 struct CryptoBatch
 {
-    keys:        *const Crypto.Keys
-    physical:    u64            // Container block of the first record.
-    records:     [..] u8        // Sealed records, `BlockRecordSize` bytes each.
-    plain:       [..] u8        // Plain blocks, `BlockSize` bytes each.
+    #[Swag.GuardedBy("errorLock")]
     error:       Swag.Error     // Owns the first failure a job reported until the joining caller raises it.
     errorLock:   Swag.Mutex
-    invalidTags: s32     // Number of records that failed authentication.
+    invalidTags: Swag.AtomicValue!{s32}     // Number of records that failed authentication.
 }
 
 impl CryptoBatch
@@ -216,8 +215,9 @@ func camouflageSize(logicalSize: u64, avoidedSize = 0_u64)->u64 fail
         fail volumeError(.InvalidInput)
     }
 
-    var random = 0_u64
-    try Core.Crypto.randomBytes(Swag.makeSlice(cast([*] u8, ref random), #sizeof(random)))
+    var randomBytes: [8] u8
+    try Core.Crypto.randomBytes(randomBytes)
+    let random = Math.readLittleEndian!{u64}(randomBytes, 0)
     let range  = maximum - minimum + 1
     var result = logicalSize + minimum + random % range
     if result == avoidedSize
@@ -280,12 +280,15 @@ impl Volume
     // Checkpoints pending changes, closes the file, and wipes every key the volume holds.
     // Closing a closed volume only wipes again.
     mtd close()
+        where ends .file.stream
         where ends .blocks.free
         where ends .blocks.deferredFree
         where ends .metadataPages
         where ends .metadataTouched
         where ends .removed
         where ends .touched
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         if .file.isOpen()
         {
@@ -306,6 +309,9 @@ impl Volume
         where ends .metadataTouched
         where ends .removed
         where ends .touched
+        where ends .file.stream
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         .close()
     }

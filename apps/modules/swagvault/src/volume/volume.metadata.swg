@@ -94,6 +94,11 @@ impl Volume
         where ends .metadataPages
         where ends .blocks.deferredFree
         where ends .nodes
+        where ends .label
+        where ends .nodeLookup.byId
+        where ends .nodeLookup.byParent
+        where ends .nodeLookup.childLists
+        where ends .nodeLookup.siblings
     {
         var reader = ByteStream.openRead(plain)
         .sequence     = try readHeaderPrefix(ref reader)
@@ -218,6 +223,10 @@ impl Volume
     // Reads the node table out of a decrypted metadata image.
     mtd loadNodes(image: [..] const u8) fail
         where ends .nodes
+        where ends .nodeLookup.byId
+        where ends .nodeLookup.byParent
+        where ends .nodeLookup.childLists
+        where ends .nodeLookup.siblings
     {
         var reader    = ByteStream.openRead(image)
         let nodeCount = try reader.readLittleEndian!{u64}()
@@ -343,6 +352,8 @@ impl Volume
         where ends .metadataTouched
         where ends .removed
         where ends .touched
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         try .requireWritable()
         if not .dirty
@@ -454,7 +465,7 @@ impl Volume
 
         var locator = try Crypto.recordLocator(.keys.locator, locatorKind, recordId)
         defer Core.Crypto.secureClear(locator)
-        Swag.memcpy(record.storage(), ref locator[0], HeaderLocatorCheckSize)
+        Slice.copy(record[until HeaderLocatorCheckSize], locator[until HeaderLocatorCheckSize])
         Crypto.store32(record[HeaderLocatorCheckSize until HeaderLocatorCheckSize + 4], cast(u32, plain.count) ^ Crypto.load32(locator[HeaderLocatorCheckSize until HeaderLocatorCheckSize + 4]))
 
         let nonce      = record[Crypto.RecordLocatorSize until HeaderRecordPrefixSize]
@@ -532,6 +543,7 @@ impl Volume
     mtd touch(id: u64)
         where ends .touched
         where ends .metadataTouched
+        where ends .touchedSet
     {
         .dirty = true
         if .metadataTouchedSet.contains(id)
@@ -557,6 +569,7 @@ impl Volume
     // Records a namespace, attribute, or timestamp change without serializing the file's data map.
     mtd touchMetadata(id: u64)
         where ends .metadataTouched
+        where ends .metadataTouchedSet
     {
         .dirty = true
         if .touchedSet.contains(id) or .metadataTouchedSet.contains(id)
@@ -617,6 +630,8 @@ impl Volume
         where ends .metadataTouched
         where ends .removed
         where ends .touched
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         .touched.clear()
         .touchedSet.clear()
@@ -644,6 +659,8 @@ impl Volume
         where ends .metadataTouched
         where ends .removed
         where ends .touched
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         try .requireWritable()
         if not .dirty
@@ -724,6 +741,11 @@ impl Volume
     // 256 stale records left behind by earlier checkpoints.
     mtd replayJournal() fail
         where ends .nodes
+        where ends .label
+        where ends .nodeLookup.byId
+        where ends .nodeLookup.byParent
+        where ends .nodeLookup.childLists
+        where ends .nodeLookup.siblings
     {
         #static if #command == Swag.CompilerCommand.Test
         {
@@ -775,6 +797,11 @@ impl Volume
     // Replays one journal record: removes, replaces, and patches the nodes it names.
     mtd applyJournal(record: *const JournalRecord) fail
         where ends .nodes
+        where ends .label
+        where ends .nodeLookup.byId
+        where ends .nodeLookup.byParent
+        where ends .nodeLookup.childLists
+        where ends .nodeLookup.siblings
     {
         for id in record.removed
         {

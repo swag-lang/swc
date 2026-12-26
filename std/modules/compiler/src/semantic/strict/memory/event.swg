@@ -1386,7 +1386,179 @@ impl MemoryChecker
 
                 break
             }
+
+            if isFound
+            {
+                .addFurther(ref event)
+            }
         }
+    }
+
+    // Tells what an event ends in the objects of a chain: the function follows it, and its callers only know the first one by its place.
+    private mtd addFurther(event: *const MemoryEvent)
+    {
+        let base    = event.place.base
+        let isFirst = base != NoValue and .paramOf(.sourceOf(base), 0) != NoValue
+        if isFirst or event.place.region == NoValue or not .isInCircle(.graph.find(event.place.region))
+        {
+            return
+        }
+
+        var place: StrictPlace
+        .nameEnded(event, MemoryRoot{shown: event.place.region}, ref place)
+        if place.root == .Class and place.type != Native.Invalid and not .addSecond(event, place.type)
+        {
+            .addFound(StrictFact{kind: .Ends, place: place})
+        }
+    }
+
+    // Tells what an event ends in the object that a field of a parameter shows, or in a parameter that this field received, and returns whether
+    // it can be nothing else.
+    private mtd addSecond(event: *const MemoryEvent, type: TypeId)->bool
+    {
+        const MaxStores = 8_u64
+        let isCalled = event.wayFirst != AnyOffset
+        let way      = isCalled ? MemoryPlace{region: event.wayRegion, first: event.wayAt, size: 8, base: event.wayBase} : .wayOf(event.place.base, 0)
+        if way.base == NoValue or
+           way.first == AnyOffset or
+           event.place.first == AnyOffset or
+           event.place.size == WholeSize or
+           .isShared(way.region, way.first, way.size)
+        {
+            return false
+        }
+
+        // An object that the function made only shows what it received.
+        let owner = .paramOf(.sourceOf(way.base), 0)
+        if owner == NoValue and not .isNewObject(way.base)
+        {
+            return false
+        }
+
+        let region = .graph.find(way.region)
+        var given: Array!{u32}
+        for ref store in .stores where .graph.find(store.target.region) == region and
+                                       meets(store.target.first, store.target.size, way.first, way.size)
+        {
+            var origin = NoSource
+            if store.callee != NoValue
+            {
+                origin = store.named
+            }
+            else if store.base != NoValue and store.first == 0
+            {
+                origin = .sourceOf(store.base)
+            }
+
+            let param = origin != NoSource ? .paramOf(origin, 0) : NoValue
+            if param == NoValue or given.count == MaxStores
+            {
+                return false
+            }
+
+            given.add(param)
+        }
+
+        let part = StrictStep{event.place.first, event.place.size}
+        for param in given
+        {
+            var place = StrictPlace{root: .Param, index: param, type: type, count: 1}
+            place.steps[0] = part
+            .addFound(StrictFact{kind: .Ends, place: place})
+        }
+
+        if owner != NoValue
+        {
+            var place = StrictPlace{root: .Param, index: owner, type: type, count: 2}
+            place.steps[0] = {way.first, way.size}
+            place.steps[1] = part
+            .addFound(StrictFact{kind: .Ends, place: place})
+        }
+
+        return true
+    }
+
+    // Returns the field of a parameter that a value was read from, directly or by a variable that receives one value, or a place without a base.
+    private mtd wayOf(value: u32, depth: u32)->MemoryPlace
+    {
+        const MaxDepth = 4_u32
+        if value == NoValue or depth > MaxDepth or not .isAddress(value)
+        {
+            return {}
+        }
+
+        .findWriters()
+        let base = .sourceValue(value)
+        let at   = .writers[base]
+        if .writes[base] != 1 or at == NoValue
+        {
+            return {}
+        }
+
+        let inst = ref .code!.code[at]
+        if inst.op != .Load or .shiftOf[base] != 0 or not .isAddress(inst.a)
+        {
+            return {}
+        }
+
+        let place = .placeAt(inst.a, inst.imm, 8)
+        if place.base != NoValue and .paramOf(.sourceOf(place.base), 0) != NoValue
+        {
+            return place
+        }
+
+        let owner = .graph.find(place.region)
+        if .graph.regions[owner].flags != .Local or not .graph.isOne(owner) or place.first == AnyOffset
+        {
+            return {}
+        }
+
+        var from = NoValue
+        for ref store in .stores where .graph.find(store.target.region) == owner and meets(store.target.first, store.target.size, place.first, 8)
+        {
+            if from != NoValue or store.base == NoValue or store.callee != NoValue
+            {
+                return {}
+            }
+
+            from = store.base
+        }
+
+        return .wayOf(from, depth + 1)
+    }
+
+    // Returns whether the addresses of an object lead to another one of the same region.
+    private mtd isInCircle(region: u32)->bool
+    {
+        const MaxRegions = 32_u64
+        .stamp += 1
+        .queue.clear()
+        .queue.add(region)
+        var at = 0_u64
+        while at < .queue.count and at < MaxRegions
+        {
+            var word = .graph.regions[.queue[at]].firstWord
+            at += 1
+            while word != NoValue
+            {
+                let item = .graph.words[word]
+                word         = item.next
+                .graph.steps += 1
+                if item.use == .None or item.use == .Owned
+                {
+                    continue
+                }
+
+                if .graph.find(item.target) == region
+                {
+                    return true
+                }
+
+                .push(item.target)
+            }
+        }
+
+        return false
     }
 
     // Returns whether the parameter or the global that a place was found from owns this place, rather than shows it.

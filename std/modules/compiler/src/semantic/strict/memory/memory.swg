@@ -50,6 +50,9 @@ struct MemoryEvent
     origin:      StrictOrigin           // Its only parameter that leads to the class that it ends, for the check of the clauses
     wayFirst:    u64    = AnyOffset     // Field of this parameter that shows the place, when it only shows it
     waySize:     u64
+    wayBase:     u32    = NoValue       // Value that has this field
+    wayRegion:   u32    = NoValue
+    wayAt:       u64    = AnyOffset     // Where in this region
     given:       u32    = NoValue       // Parameter of the called function that receives the closure that does it
     closure:     u32    = NoValue       // Region that has the closure that does it
     closureAt:   u64                    // Where in this region

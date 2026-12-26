@@ -649,14 +649,16 @@ impl MemoryChecker
             way = place.steps[0]
         }
 
-        let param = isWay ? place.index : NoValue
+        let param  = isWay ? place.index : NoValue
+        let holder = isWay ? params[place.index] : MemoryPlace{}
+        let wayAt  = isWay ? shifted(holder.first, way.first) : AnyOffset
         if place.count == 2 and found.type == Native.Invalid
         {
             let shown = ref .graph.regions[.graph.find(found.region)]
             if shown.flags != .Fixed and not shown.isEmpty
             {
                 .events.add(MemoryEvent{at: at, kind: .Ends, place: {region: found.region, type: shown.type}, callee: callee, effect: .effect,
-                                        param: param, wayFirst: way.first, waySize: way.size})
+                                        param: param, wayFirst: way.first, waySize: way.size, wayBase: holder.base, wayRegion: holder.region, wayAt: wayAt})
             }
 
             return
@@ -673,7 +675,7 @@ impl MemoryChecker
                 let shown = MemoryPlace{region: word.target, type: .types.targetOf(found.type)}
                 let kind  = program.types.kindOf(shown.type)
                 .events.add(MemoryEvent{at: at, kind: .Ends, place: shown, isStorage: kind != .Struct and kind != .Record, callee: callee, effect: .effect,
-                                        param: param, wayFirst: way.first, waySize: way.size})
+                                        param: param, wayFirst: way.first, waySize: way.size, wayBase: holder.base, wayRegion: holder.region, wayAt: wayAt})
                 return
             }
         }
@@ -701,6 +703,9 @@ impl MemoryChecker
             param: place.root == .Param and .effect == NoValue ? place.index : NoValue,
             wayFirst: way.first,
             waySize: way.size,
+            wayBase: holder.base,
+            wayRegion: holder.region,
+            wayAt: wayAt,
             effect: .effect,
             capture: capture.first,
             captureSize: capture.size})

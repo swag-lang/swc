@@ -474,33 +474,42 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     var sampleUv      = uv
     var path          = body.absorption.w
     var verticalDepth = path
+    var solidDistance = path
     var causticPoint  = worldCoordinate
-    if push.depth != 0 and fresnel < 0.999
+    if push.depth != 0 and (above or fresnel < 0.999)
     {
         let stored = waterDepth(body, push.depth, uv)
         if stored < 1
         {
-            let bottom = body.toWorld(uv, stored)
-            verticalDepth = Swag.abs(bottom.y - vertex.world.y)
+            let bottom     = body.toWorld(uv, stored)
+            let separation = vertex.world.y - bottom.y
+            verticalDepth = above ? Swag.max(separation, 0.0_f32) : Swag.abs(separation)
             causticPoint  = bottom.xz
-            path          = Swag.min(Swag.vecLength(bottom - vertex.world), path)
-            let travel = Swag.min(0.9 * verticalDepth / Swag.max(Swag.abs(direction.y), 0.15), 4.0)
-            let clip   = transform(body.viewProjection, [vertex.world + direction * travel, 1])
-            if clip.w > 0
+            solidDistance = Swag.vecLength(bottom - vertex.world)
+            path          = Swag.min(solidDistance, path)
+            if fresnel < 0.999 and verticalDepth > 0.018
             {
-                let candidate = waterScreen(clip)
+                let travel    = Swag.min(0.9 * verticalDepth / Swag.max(Swag.abs(direction.y), 0.15), 4.0)
+                let clip      = transform(body.viewProjection, [vertex.world + direction * travel, 1])
+                let candidate = clip.w > 0 ? waterScreen(clip) : splat3(-1.0)
                 if insideWaterView(candidate)
                 {
                     let sampled = waterDepth(body, push.depth, candidate.xy)
                     if sampled < 1
                     {
                         let receiver = body.toWorld(candidate.xy, sampled)
-                        if Swag.vecDot(receiver - vertex.world, n) < -0.004
+                        let beneath  = vertex.world.y - receiver.y
+                        if (not above or beneath > 0) and Swag.vecDot(receiver - vertex.world, n) < -0.004
                         {
                             let border     = Swag.min(Swag.min(candidate.x, candidate.y), 1 - Swag.max(candidate.x, candidate.y))
                             let gap        = Swag.vecDot(receiver - vertex.world, direction) - travel
                             let continuity = smoothstep(-0.14, 0.10, gap) * (1 - smoothstep(0.23, 1.35, gap))
-                            let weight     = smoothstep(0.0, 0.025, border) * smoothstep(0.018, 0.16, verticalDepth) * continuity
+                            var weight     = smoothstep(0.0, 0.025, border) * smoothstep(0.018, 0.16, verticalDepth) * continuity
+                            if above
+                            {
+                                weight *= smoothstep(0.0, 0.09, beneath)
+                            }
+
                             sampleUv     = mix(uv, candidate.xy, weight)
                             causticPoint = mix(causticPoint, receiver.xz, weight)
                             path         = mix(path, Swag.min(body.absorption.w, Swag.vecLength(receiver - vertex.world)), weight)
@@ -550,7 +559,8 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     if above and body.scattering.w > 0
     {
         let crest         = smoothstep(0.14, 0.44, vertex.compression)
-        let contact       = smoothstep(0.008, 0.048, verticalDepth) * (1 - smoothstep(0.065, 0.24, verticalDepth))
+        let contact       = smoothstep(0.008, 0.048, verticalDepth) * (1 - smoothstep(0.065, 0.24, verticalDepth)) *
+                            (1 - smoothstep(0.18, 0.65, solidDistance))
         let authoredSpeed = Swag.vecLength(body.flow.xy)
         let downstream    = body.flow.xy / Swag.max(authoredSpeed, 0.01)
         let lateral       = cast(F32x2, [-downstream.y, downstream.x])
@@ -566,25 +576,29 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let density     = 1 - Swag.exp(-field.z * body.scattering.w)
         let cellular    = mix(micro.z, strands.z, streamed * 0.78)
         let grain       = mix(rough.w, strands.w, streamed)
-        let clumps      = (grain - 0.50) * (0.32 + 1.18 * detail)
-        let sheet       = smoothstep(0.46, 0.85, density + clumps)
-        let threads     = smoothstep(0.49, 0.87, cellular + 0.33 * density + clumps)
-        let sparse      = smoothstep(0.055, 0.40, density)
-        let openCells   = sheet * (0.23 + 0.57 * threads) + (1 - sheet) * (0.76 * sparse * threads)
-        let coverage    = mix(0.36 * sparse, openCells, detail)
+        // The texture redistributes foam inside the transported envelope.
+        let sparse      = smoothstep(0.035, 0.46, density)
+        let clumps      = (grain - 0.50) * (0.22 + 0.62 * detail)
+        let sheet       = sparse * smoothstep(0.35, 0.78, density + clumps)
+        let threads     = smoothstep(0.48, 0.86, cellular + 0.32 * density + clumps)
+        let openCells   = sheet * (0.25 + 0.55 * threads) + (1 - sheet) * (0.62 * sparse * threads)
+        let coverage    = mix(sparse * (0.15 + 0.21 * sheet), openCells, detail)
         let breaking    = vertex.surf * mix(0.50_f32, 0.98_f32, cellular)
         let transported = Swag.max(coverage, breaking) * smoothstep(0.01, 0.050, field.y)
-        let fallback    = clamp((crest + 0.48 * contact + front + current) * lace * body.scattering.w, 0.0, 1.0)
+        let contactFoam = 0.48 * contact * Swag.max(crest, smoothstep(0.45, 1.8, authoredSpeed))
+        let fallback    = clamp((crest + contactFoam + front + current) * lace * body.scattering.w, 0.0, 1.0)
         let foam        = mix(fallback, transported, simulated)
         let light       = body.sky.xyz * 0.9 + body.sunlight.xyz * (0.24 * Swag.max(body.sunDirection.y, 0.0))
-        let foamLight   = light * mix(0.76_f32, 1.13 + 0.22 * cellular, simulated)
+        let foamLight   = light * mix(0.76_f32, 0.98 + 0.16 * cellular, simulated)
         lit = mix(lit, foamLight, foam)
     }
 
-    // A sub-centimeter film approaches the color of the lit bed at a wet edge.
-    if above and verticalDepth < 0.072
+    // At a real intersection, the optical film thins into the solid. A low
+    // viewing angle can see a shallow bed through a long stretch of water.
+    let filmDepth = Swag.max(verticalDepth, 0.20 * solidDistance)
+    if above and filmDepth < 0.072
     {
-        lit = mix(sampleTexture(push.scene, push.sampler, uv).xyz, lit, smoothstep(0.0, mix(0.072_f32, 0.028_f32, simulated), verticalDepth))
+        lit = mix(sampleTexture(push.scene, push.sampler, uv).xyz, lit, smoothstep(0.0, mix(0.072_f32, 0.028_f32, simulated), filmDepth))
     }
 
     return [lit, 1]

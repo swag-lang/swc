@@ -929,7 +929,9 @@ internal namespace Win32Priv
         func CreateFileMappingW(hFile: HANDLE, lpFileMappingAttributes: maybe *SECURITY_ATTRIBUTES, flProtect: DWORD, dwMaximumSizeHigh: DWORD, dwMaximumSizeLow: DWORD, lpName: LPCWSTR)->HANDLE
             where result from nothing
         func OpenFileMappingW(dwDesiredAccess: DWORD, bInheritHandle: BOOL, lpName: LPCWSTR)->HANDLE
+            where result from nothing
         func MapViewOfFile(hFileMappingObject: HANDLE, dwDesiredAccess: DWORD, dwFileOffsetHigh: DWORD, dwFileOffsetLow: DWORD, dwNumberOfBytesToMap: SIZE_T)->LPVOID
+            where result from nothing
         func UnmapViewOfFile(lpBaseAddress: LPCVOID)->BOOL
         func FlushViewOfFile(lpBaseAddress: LPCVOID, dwNumberOfBytesToFlush: SIZE_T)->BOOL
         func DuplicateHandle(hSourceProcessHandle: HANDLE, hSourceHandle: HANDLE, hTargetProcessHandle: HANDLE, lpTargetHandle: *HANDLE, dwDesiredAccess: DWORD, bInheritHandle: BOOL, dwOptions: DWORD)->BOOL
@@ -982,8 +984,8 @@ internal namespace Win32Priv
 }
 
 // Who calls these functions answers for what the arguments show and for how much of it there is, as with the
-// functions of the system that receive them.
-#[Inline, Trusted("The arguments go unchanged to the function of the system with this name")]
+// functions of the system that receive them: this source stays out of the strict ones, so that a strict caller says it.
+#[Inline]
 {
     func AllocConsole() fail
     {

@@ -69,6 +69,7 @@ private struct ShallowWaterFlux
     transfer:     Vector4
     nearPressure: f32
     farPressure:  f32
+    wallFoam:     f32     // Positive on the near side, negative on the far side.
 }
 
 private impl ShallowWater
@@ -85,13 +86,41 @@ private impl ShallowWater
         return {cell.y * scale, cell.z * scale}
     }
 
-    func flux(left, right: Vector4, leftBed, rightBed: f32, axis: u32)->ShallowWaterFlux
+    func flux(left, right: Vector4, leftBed, rightBed, cellSize: f32, axis: u32)->ShallowWaterFlux
     {
         // Reconstruct against the higher face bed. The two pressure corrections
         // produce balanced fluxes at a lake at rest, including dry banks.
         let bed       = Math.max(leftBed, rightBed)
         let h0        = Math.clamp(left.x + (leftBed - bed), 0.0, left.x)
         let h1        = Math.clamp(right.x + (rightBed - bed), 0.0, right.x)
+        if h0 == 0 and h1 == 0
+        {
+            // Reflect the incident momentum at an exposed step. The reflected
+            // state has no mass or tangential flux through the solid face.
+            let nearWet = left.x > right.x
+            let wet     = nearWet ? left : right
+            if wet.x <= Dry
+            {
+                return {}
+            }
+
+            let slope    = Math.abs(leftBed - rightBed) / cellSize
+            let wall     = Math.smoothstep(0.38, 1.15, slope)
+            let resting  = (0.5 * Gravity) * wet.x * wet.x
+            let outward  = nearWet ? 1.0_f32 : -1.0_f32
+            let momentum = axis == 0 ? wet.y : wet.z
+            let closing  = outward * momentum / Math.max(wet.x, Thin)
+            let incident = Math.max(closing, 0.0)
+            let wave     = Math.sqrt(Gravity * wet.x)
+            let pressure = Math.max(resting + wet.x * closing * (wave + 2 * incident) * wall, 0.0)
+
+            // Aerate the incoming side, then transport this foam with the same
+            // mass flux as the rest of the surface tracer.
+            let churn = Math.smoothstep(0.25, 1.30, incident) * Math.smoothstep(0.018, 0.085, wet.x)
+            let foam  = wet.x * incident * churn * wall
+            return {{}, nearWet ? pressure : 0.0_f32, nearWet ? 0.0_f32 : pressure, outward * foam}
+        }
+
         let u0        = velocity(left)
         let u1        = velocity(right)
         let q0        = u0 * h0
@@ -119,7 +148,7 @@ private impl ShallowWater
         let upstream = flow.x >= 0 ? left : right
         flow.w = flow.x * upstream.w / Math.max(upstream.x, Dry)
         return {flow, (0.5 * Gravity) * (left.x * left.x - h0 * h0),
-                (0.5 * Gravity) * (right.x * right.x - h1 * h1)}
+                (0.5 * Gravity) * (right.x * right.x - h1 * h1), 0}
     }
 
     func corrected(value: Vector4, pressure: f32, axis: u32)->Vector4
@@ -186,19 +215,25 @@ private impl ShallowWater
             let at       = alongOrigin + (cast(f32, along) + 0.5) * .desc.cellSize
             var i        = along * alongStride
             let first    = exterior(start, .cells[i], .bed[i], at, phase0, 1, axis)
-            let entrance = flux(first, .cells[i], .bed[i], .bed[i], axis)
+            let entrance = flux(first, .cells[i], .bed[i], .bed[i], .desc.cellSize, axis)
             .next[i] += corrected(entrance.transfer, entrance.farPressure, axis) * scale
             for _ in lineCount - 1
             {
                 let j    = i + lineStride
-                let face = flux(.cells[i], .cells[j], .bed[i], .bed[j], axis)
+                let face = flux(.cells[i], .cells[j], .bed[i], .bed[j], .desc.cellSize, axis)
                 .next[i] -= corrected(face.transfer, face.nearPressure, axis) * scale
                 .next[j] += corrected(face.transfer, face.farPressure, axis) * scale
+                if face.wallFoam != 0
+                {
+                    let wet = face.wallFoam > 0 ? i : j
+                    .next[wet].w += Math.abs(face.wallFoam) * scale
+                }
+
                 i        = j
             }
 
             let last = exterior(stop, .cells[i], .bed[i], at, phase1, -1, axis)
-            let exit = flux(.cells[i], last, .bed[i], .bed[i], axis)
+            let exit = flux(.cells[i], last, .bed[i], .bed[i], .desc.cellSize, axis)
             .next[i] -= corrected(exit.transfer, exit.nearPressure, axis) * scale
         }
     }

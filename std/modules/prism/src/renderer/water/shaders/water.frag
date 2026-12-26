@@ -170,33 +170,39 @@ void main()
     vec2 sampleUv = uv;
     float path = body.absorption.w;
     float verticalDepth = path;
+    float solidDistance = path;
     vec2 causticPoint = worldCoordinate;
-    if (water.depth != 0u && fresnel < 0.999)
+    if (water.depth != 0u && (above || fresnel < 0.999))
     {
         float stored = depthAt(uv);
         if (stored < 1.0)
         {
             vec3 bottom = toWorld(uv, stored);
-            verticalDepth = abs(bottom.y - waterPosition.y);
+            float separation = waterPosition.y - bottom.y;
+            verticalDepth = above ? max(separation, 0.0) : abs(separation);
             causticPoint = bottom.xz;
-            path = min(length(bottom - waterPosition), path);
-            float travel = min(0.9 * verticalDepth / max(abs(direction.y), 0.15), 4.0);
-            vec4 clip = body.viewProjection * vec4(waterPosition + direction * travel, 1.0);
-            if (clip.w > 0.0)
+            solidDistance = length(bottom - waterPosition);
+            path = min(solidDistance, path);
+            if (fresnel < 0.999 && verticalDepth > 0.018)
             {
-                vec3 candidate = toScreen(clip);
+                float travel = min(0.9 * verticalDepth / max(abs(direction.y), 0.15), 4.0);
+                vec4 clip = body.viewProjection * vec4(waterPosition + direction * travel, 1.0);
+                vec3 candidate = clip.w > 0.0 ? toScreen(clip) : vec3(-1.0);
                 if (insideWaterView(candidate))
                 {
                     float sampled = depthAt(candidate.xy);
                     if (sampled < 1.0)
                     {
                         vec3 receiver = toWorld(candidate.xy, sampled);
-                        if (dot(receiver - waterPosition, n) < -0.004)
+                        float beneath = waterPosition.y - receiver.y;
+                        if ((!above || beneath > 0.0) && dot(receiver - waterPosition, n) < -0.004)
                         {
                             float border = min(min(candidate.x, candidate.y), 1.0 - max(candidate.x, candidate.y));
                             float gap = dot(receiver - waterPosition, direction) - travel;
                             float continuity = smoothstep(-0.14, 0.10, gap) * (1.0 - smoothstep(0.23, 1.35, gap));
                             float weight = smoothstep(0.0, 0.025, border) * smoothstep(0.018, 0.16, verticalDepth) * continuity;
+                            if (above)
+                                weight *= smoothstep(0.0, 0.09, beneath);
                             sampleUv = mix(uv, candidate.xy, weight);
                             causticPoint = mix(causticPoint, receiver.xz, weight);
                             path = mix(path, min(body.absorption.w, length(receiver - waterPosition)), weight);
@@ -245,7 +251,8 @@ void main()
     if (above && body.scattering.w > 0.0)
     {
         float crest = smoothstep(0.14, 0.44, waterCompression);
-        float contact = smoothstep(0.008, 0.048, verticalDepth) * (1.0 - smoothstep(0.065, 0.24, verticalDepth));
+        float contact = smoothstep(0.008, 0.048, verticalDepth) * (1.0 - smoothstep(0.065, 0.24, verticalDepth))
+                      * (1.0 - smoothstep(0.18, 0.65, solidDistance));
         float authoredSpeed = length(body.flow.xy);
         vec2 downstream = body.flow.xy / max(authoredSpeed, 0.01);
         vec2 lateral = vec2(-downstream.y, downstream.x);
@@ -263,24 +270,28 @@ void main()
         float density = 1.0 - exp(-field.z * body.scattering.w);
         float cellular = mix(micro.b, strands.b, streamed * 0.78);
         float grain = mix(rough.a, strands.a, streamed);
-        float clumps = (grain - 0.50) * (0.32 + 1.18 * detail);
-        float sheet = smoothstep(0.46, 0.85, density + clumps);
-        float threads = smoothstep(0.49, 0.87, cellular + 0.33 * density + clumps);
-        float sparse = smoothstep(0.055, 0.40, density);
-        float openCells = sheet * (0.23 + 0.57 * threads) + (1.0 - sheet) * (0.76 * sparse * threads);
-        float coverage = mix(0.36 * sparse, openCells, detail);
+        // The texture redistributes foam inside the transported envelope.
+        float sparse = smoothstep(0.035, 0.46, density);
+        float clumps = (grain - 0.50) * (0.22 + 0.62 * detail);
+        float sheet = sparse * smoothstep(0.35, 0.78, density + clumps);
+        float threads = smoothstep(0.48, 0.86, cellular + 0.32 * density + clumps);
+        float openCells = sheet * (0.25 + 0.55 * threads) + (1.0 - sheet) * (0.62 * sparse * threads);
+        float coverage = mix(sparse * (0.15 + 0.21 * sheet), openCells, detail);
         float breaking = waterSurf * mix(0.50, 0.98, cellular);
         float transported = max(coverage, breaking) * smoothstep(0.01, 0.050, field.y);
-        float fallback = clamp((crest + 0.48 * contact + front + current) * lace * body.scattering.w, 0.0, 1.0);
+        float contactFoam = 0.48 * contact * max(crest, smoothstep(0.45, 1.8, authoredSpeed));
+        float fallback = clamp((crest + contactFoam + front + current) * lace * body.scattering.w, 0.0, 1.0);
         float foam = mix(fallback, transported, simulated);
         vec3 light = body.sky.rgb * 0.9 + body.sunlight.rgb * (0.24 * max(body.sunDirection.y, 0.0));
-        vec3 foamLight = light * mix(0.76, 1.13 + 0.22 * cellular, simulated);
+        vec3 foamLight = light * mix(0.76, 0.98 + 0.16 * cellular, simulated);
         lit = mix(lit, foamLight, foam);
     }
 
-    // A sub-centimeter film approaches the color of the lit bed at a wet edge.
-    if (above && verticalDepth < 0.072)
-        lit = mix(waterScene(uv), lit, smoothstep(0.0, mix(0.072, 0.028, simulated), verticalDepth));
+    // At a real intersection, the optical film thins into the solid. A low
+    // viewing angle can see a shallow bed through a long stretch of water.
+    float filmDepth = max(verticalDepth, 0.20 * solidDistance);
+    if (above && filmDepth < 0.072)
+        lit = mix(waterScene(uv), lit, smoothstep(0.0, mix(0.072, 0.028, simulated), filmDepth));
 
     fragment = vec4(lit, 1.0);
 }

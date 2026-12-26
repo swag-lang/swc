@@ -22,7 +22,7 @@ func waterTestBeach()->Scene
     return result
 }
 
-func waterTestFrames(language: ShaderLanguage)->[6] Pixel.Image
+func waterTestFrames(language: ShaderLanguage)->[8] Pixel.Image
 {
     let device = expect openCpuTestDevice(language: language)
     defer closeCpuTestDevice(device)
@@ -88,6 +88,15 @@ func waterTestFrames(language: ShaderLanguage)->[6] Pixel.Image
     expect renderer.renderViews(ref world, views)
     Swag.require(livePasses(ref renderer, "water surface") == 1)
     result[5] = expect gpu.readTarget(target)
+
+    var calm = expect ShallowWater.create(desc, bed)
+    expect texture.update(ref calm)
+    bodies[0] = {halfSize: {3, 3}, simulation: texture.surface(), waveHeight: 0, foam: 0}
+    expect renderer.renderViews(ref world, views)
+    result[6] = expect gpu.readTarget(target)
+    bodies[0].foam = 2.5
+    expect renderer.renderViews(ref world, views)
+    result[7] = expect gpu.readTarget(target)
     return result
 }
 
@@ -117,6 +126,8 @@ func waterPixelDelta(a, b: Pixel.Color)->s32
             changedOcean      += waterPixelDelta(dry, ocean) > 8 ? 1 : 0
             changedSimulation += waterPixelDelta(ocean, glsl[4].pixelColor(x, y)) > 8 ? 1 : 0
             changedCrest      += waterPixelDelta(glsl[4].pixelColor(x, y), glsl[5].pixelColor(x, y)) > 8 ? 1 : 0
+            Swag.require(waterPixelDelta(glsl[6].pixelColor(x, y), glsl[7].pixelColor(x, y)) <= 1)
+            Swag.require(waterPixelDelta(swag[6].pixelColor(x, y), swag[7].pixelColor(x, y)) <= 1)
             if dry.r > 150 and dry.g < 30 and dry.b < 30 and waterPixelDelta(dry, river) <= 1
             {
                 retainedPost += 1

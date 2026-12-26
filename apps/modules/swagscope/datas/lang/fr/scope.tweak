@@ -1134,6 +1134,12 @@ help_CollapseAll  Refermer tous les dossiers ouverts de l’arbre.
 help_TreeFiles  Afficher ou masquer les fichiers de l’arbre des dossiers.
 help_ViewAs  Choisir la visionneuse qui lit le fichier.
 help_ToggleSection  Masquer ou afficher les lignes d’une section de l’arbre.
+help_ThumbnailCaptions Afficher le nom de chaque fichier sous sa vignette, ou l’image seule.
+help_BoardAutomatic Choisir l’organisation des vignettes d’après le contenu du dossier.
+help_BoardGrid Disposer les vignettes en grille régulière.
+help_BoardPosters Disposer les vignettes en affiches verticales, pour les films.
+help_BoardCovers Disposer les vignettes en pochettes carrées, pour la musique.
+help_PinFolder Épingler le dossier dans les emplacements, ou retirer son épingle.
 help_MovePinUp  Monter un dossier épinglé d’une place.
 help_MovePinDown  Descendre un dossier épinglé d’une place.
 help_MovePinTo  Déplacer un dossier épinglé dans sa section.

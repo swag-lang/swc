@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global public
 
 // Owns immutable bytes shared by copies of this value.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global public
 #global namespace Utf16
 
@@ -110,7 +111,11 @@ func fromUtf8(dest: [..] u16, src: [..] const u8)->u64
 func fromUtf8(src: [..] const u8)->Array!{u16}
 {
     var result: #returntype
-    result.resize(fromUtf8(result.emplaceSlice(2 * src.count), src))
+    #[Swag.Trusted("The conversion writes the units that it counts, and the others leave the array before anything reads them")]
+    {
+        result.truncate(fromUtf8(result.emplaceSlice(2 * src.count), src))
+    }
+
     return result
 }
 
@@ -133,7 +138,11 @@ func fromUnicode(dest: [..] u16, src: [..] const rune)->u64
 func fromUnicode(src: [..] const rune)->Array!{u16}
 {
     var result: #returntype
-    result.resize(fromUnicode(result.emplaceSlice(2 * src.count), src))
+    #[Swag.Trusted("The conversion writes the units that it counts, and the others leave the array before anything reads them")]
+    {
+        result.truncate(fromUnicode(result.emplaceSlice(2 * src.count), src))
+    }
+
     return result
 }
 
@@ -141,10 +150,14 @@ func fromUnicode(src: [..] const rune)->Array!{u16}
 func toZeroTerminated(src: string)->Array!{u16}
 {
     var result: #returntype
-    let units   = result.emplaceSlice(2 * src.count + 1)
-    let written = fromUtf8(units, src)
-    units[written] = 0
-    result.resize(written + 1)
+    #[Swag.Trusted("The conversion writes the units that it counts, and the others leave the array before anything reads them")]
+    {
+        let units   = result.emplaceSlice(2 * src.count + 1)
+        let written = fromUtf8(units, src)
+        units[written] = 0
+        result.truncate(written + 1)
+    }
+
     return result
 }
 

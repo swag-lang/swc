@@ -1,4 +1,4 @@
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global public
 #global namespace StrConv
 

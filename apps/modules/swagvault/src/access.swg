@@ -82,8 +82,8 @@ private func hashKeyFile(hash: *Core.Hash.Blake2b, path: string, progress: maybe
     var digests: [KeyFileBatchSize / KeyFileChunkSize * KeyFileDigestSize] u8
     defer Core.Crypto.secureClear(digests)
 
-    // The turns only ask whether to stop.
-    let watched: maybe *const VolumeProgress = progress
+    // The turns only ask whether to stop, so they share the flag and not the tracker.
+    let stopped: maybe *const u8 = progress ? progress.cancelFlag() : null
     var done = 0_u64
     while done < size
     {
@@ -97,9 +97,13 @@ private func hashKeyFile(hash: *Core.Hash.Blake2b, path: string, progress: maybe
         let data  = buffer[until length]
         let count = (length + KeyFileChunkSize - 1) / KeyFileChunkSize
         let slots = Swag.partsOf(digests[until count * KeyFileDigestSize], KeyFileDigestSize)
-        try parallel for |data, slots, watched| chunk in count
+        try parallel for |data, slots, stopped| chunk in count
         {
-            try requireAccessRunning(watched)
+            if stopped and Atomic.get(stopped) != 0
+            {
+                fail volumeError(.Canceled)
+            }
+
             let first = chunk * KeyFileChunkSize
             let end   = Math.min(first + KeyFileChunkSize, data.count)
             try Core.Hash.Blake2b.compute(data[first until end], slots[chunk])

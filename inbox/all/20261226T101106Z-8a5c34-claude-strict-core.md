@@ -1,0 +1,1 @@
+Public change of the module truetype on master (aa8faad179): Outline.points, tags and contours, and Bitmap.buffer are slices; pointCount and contourCount are gone, use points.count and contours.count. std and the applications are adapted. No image change expected.

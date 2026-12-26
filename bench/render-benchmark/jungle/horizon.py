@@ -262,7 +262,6 @@ def main():
     parser.add_argument('--adaptive-only', action='store_true')
     parser.add_argument('--validation', action='store_true')
     parser.add_argument('--junction', action='store_true', help='Capture the transition to detailed trees after the adaptive replay')
-    parser.add_argument('--language', choices=('Glsl', 'Swag'), action='append', help='Select a shader mode, repeat for both')
     args = parser.parse_args()
     if min(args.width, args.height) < 1 or not 4 <= args.frames <= 360 or not 0 < args.error < math.inf:
         parser.error('give positive dimensions, 4 to 360 frames and a positive finite error')
@@ -293,28 +292,24 @@ def main():
               '-allow-software', str(args.allow_software).lower())
     report = output / 'report.json'
     modes = ('adaptive',) if args.adaptive_only else ('fine', 'adaptive')
-    languages = tuple(dict.fromkeys(args.language or ('Glsl', 'Swag')))
     for mode in modes:
-        for language in languages if mode == modes[0] else languages[::-1]:
-            print(f'Rendering {mode} canopy {language}', flush=True)
-            prefix = output / f'{mode}-{language.lower()}'
-            cache = output / 'cache' / language.lower()
-            junction = ('-horizon-detail', output / 'forest.swagpack') if args.junction and mode == 'adaptive' else ()
-            log = execute(driver, (pack, prefix, '-language', language, '-horizon-fine', str(mode == 'fine').lower(),
-                                   '-mesh-cache', cache / 'geometry', '-shader-cache', cache / 'shaders', *common, *junction),
-                          prefix.with_suffix('.log'))
-            measured = read_views(log, prefix, args.frames, args.side, not args.no_shadows, args.allow_software)
-            if junction:
-                stats, = records(log, 'junction')
-                image = prefix.with_name(f'{prefix.name}-junction.png')
-                if not image.is_file():
-                    raise ValueError(f'{prefix.name} did not save its detailed junction')
-                measured['junction'] = {key: int(value) for key, value in stats.items()}
-                measured['junction']['image'] = image.name
-            if measured['language'] != language:
-                raise ValueError(f'{prefix.name} selected {measured["language"]}')
-            result['runs'].append({'cut': mode, **measured})
-            report.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+        print(f'Rendering {mode} canopy', flush=True)
+        prefix = output / mode
+        cache = output / 'cache'
+        junction = ('-horizon-detail', output / 'forest.swagpack') if args.junction and mode == 'adaptive' else ()
+        log = execute(driver, (pack, prefix, '-horizon-fine', str(mode == 'fine').lower(),
+                               '-mesh-cache', cache / 'geometry', '-shader-cache', cache / 'shaders', *common, *junction),
+                      prefix.with_suffix('.log'))
+        measured = read_views(log, prefix, args.frames, args.side, not args.no_shadows, args.allow_software)
+        if junction:
+            stats, = records(log, 'junction')
+            image = prefix.with_name(f'{prefix.name}-junction.png')
+            if not image.is_file():
+                raise ValueError(f'{prefix.name} did not save its detailed junction')
+            measured['junction'] = {key: int(value) for key, value in stats.items()}
+            measured['junction']['image'] = image.name
+        result['runs'].append({'cut': mode, **measured})
+        report.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     print(report)
 
 

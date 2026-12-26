@@ -395,8 +395,6 @@ impl VirtualShadowMaps
     const NoSlot       = Swag.U32.Max
     const NoGroup      = Swag.U32.Max
     const Drawn        = Shading.PageDrawn
-    const Static       = Shading.PageStatic
-    const Redraw       = Shading.PageRedraw
     const MovingSlot   = Shading.MovingSlot
     const RedrawnSlot  = Shading.RedrawnSlot
     const RecordTexels = Shading.VirtualRecordTexels
@@ -418,16 +416,12 @@ impl VirtualShadowMaps
 
     // The state of the GPU, in words (shaders/virtualpages.swg).
     const PoolCapacity  = Shading.VirtualPool
-    const ListCapacity  = PoolCapacity
     const Groups        = Shading.VirtualGroups
     const GroupCounters = cast(u32, #offsetof(Shading.VirtualCounters.groups) / 4)
     const CounterWords  = cast(u32, #sizeof(Shading.VirtualCounters) / 4)
-    const Entries       = cast(u32, #offsetof(Shading.VirtualState.entries) / 4)
     const Pages         = cast(u32, #offsetof(Shading.VirtualState.pages) / 4)
     const Counters      = cast(u32, #offsetof(Shading.VirtualState.counters) / 4)
-    const Misses        = cast(u32, #offsetof(Shading.VirtualState.misses) / 4)
     const Requests      = cast(u32, #offsetof(Shading.VirtualState.requests) / 4)
-    const Victims       = cast(u32, #offsetof(Shading.VirtualState.victims) / 4)
     const Slots         = cast(u32, #offsetof(Shading.VirtualState.slots) / 4)
     const StateWords    = cast(u32, #sizeof(Shading.VirtualState) / 4)
 

@@ -1,24 +1,18 @@
 # SPIR-V fixtures of SoftGpu.Spirv
 
 Every `.spv` file here is checked in. After changing a source, compile its module again in one of the
-three ways below. A module has the name of its source unless a table says otherwise.
-
-## With the compiler of Prism
-
-This is the way of every GLSL source that the next section does not list:
-
-    swc run -f <repository>/tools/std/prism/shaders/compile-shader.swgs -bc release --run-arg reduce.comp --run-arg reduce.spv
-
-`image-sample-2d.frag` is the exception: it writes ten outputs and the compiler accepts eight, so
-its module cannot be compiled again from the source as it is. `faults.comp` and `faults.frag` give
-`faults-comp.spv` and `faults-frag.spv`, and keep their debug information: add `--run-arg debug`.
+two ways below. The GLSL is only there to make them: Prism has no other GLSL and no compiler for it. A module has the name of its source unless a table says otherwise.
 
 ## With glslangValidator
 
-These sources use features of the language that the compiler of Prism may not accept. They need Khronos
-glslang 11 or later, which finds the stage in the extension:
+It needs Khronos glslang 11 or later, which finds the stage in the extension:
 
     glslangValidator -V --target-env vulkan1.3 lanestart.comp -o lanestart.spv
+
+`faults.comp` and `faults.frag` give `faults-comp.spv` and `faults-frag.spv`, with `-g`. The words of a module that an
+older compiler made may change with glslang, so run its tests again.
+
+These modules come from glslang already:
 
 - Compute: `buffer-reference`, `buffer-reference-fault`, `device-address`, `double`, `double-storage`, `half`,
   `half-storage`, `image-atomic`, `image-atomic-fault`, `image-int64`, `lanestart`, `lanestart-rayquery`,

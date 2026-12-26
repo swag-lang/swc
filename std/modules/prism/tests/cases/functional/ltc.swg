@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// The GGX lobe times the cosine, f(v, l) n.l, around the normal +Z, as brdf.glsl evaluates it.
+// The GGX lobe times the cosine, f(v, l) n.l, around the normal +Z, as reflectance.swg evaluates it.
 func ggxCosine(v, l: Vector3, alpha: f32)->f32
 {
     let nl = l.z

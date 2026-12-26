@@ -200,6 +200,22 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     requireMatrix(renderer.drawTable().records[instance.slot].model, Matrix4x4.createTranslation({4, 5, 6}), 0)
 }
 
+// The variant of a surface shader, as the text of its fragment stage names it.
+struct SurfaceVariant
+{
+    key:     ShaderKey
+    options: Shading.SurfaceOptions
+}
+
+func variantOf(fragment: string)->SurfaceVariant
+{
+    let line = Tokenize.split(fragment[0 until Utf8.indexOf(fragment, "\n")], " ")
+    Swag.require(line.count == 4, "a surface shader has two arguments")
+    return {{(expect StrConv.parseU64(line[2])).value}, {(expect StrConv.parseU64(line[3])).value}}
+}
+
+func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.textureMask() >> cast(u32, slot)) & 1 == 1
+
 // Each image gets one texture per role materials read it in, sRGB for colors and linear for
 // data; a material binds only the textures it has, each with the device sampler of its glTF
 // sampler, and its shader is compiled for exactly those textures.
@@ -278,11 +294,11 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(draws[0].samplers[unit(.Emissive)] == draws[1].samplers[unit(.BaseColor)])
 
     // Each shader reads only the maps of its material.
-    let mappedShader  = device.pipeline(draws[0].pipeline).fragment
-    let partialShader = device.pipeline(draws[1].pipeline).fragment
-    Swag.require(mappedShader.contains("#define HAS_BASE_COLOR_MAP\n") and mappedShader.contains("#define HAS_NORMAL_MAP\n"))
-    Swag.require(mappedShader.contains("#define HAS_EMISSIVE_MAP\n") and not mappedShader.contains("#define HAS_OCCLUSION_MAP\n"))
-    Swag.require(partialShader.contains("#define HAS_OCCLUSION_MAP\n") and not partialShader.contains("#define HAS_METALLIC_ROUGHNESS_MAP\n"))
+    let mappedShader  = variantOf(device.pipeline(draws[0].pipeline).fragment)
+    let partialShader = variantOf(device.pipeline(draws[1].pipeline).fragment)
+    Swag.require(hasMap(mappedShader, .BaseColor) and hasMap(mappedShader, .Normal))
+    Swag.require(hasMap(mappedShader, .Emissive) and not hasMap(mappedShader, .Occlusion))
+    Swag.require(hasMap(partialShader, .Occlusion) and not hasMap(partialShader, .MetallicRoughness))
 
     Swag.require(materialRecord(device, draws[0]).surface.z == 0.5)
     Swag.require(materialRecord(device, draws[1]).surface.z == 0.7)
@@ -601,7 +617,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
                  masked.depthWrite and
                  not masked.colorWrite and
                  masked.alphaToCoverage)
-    Swag.require(masked.fragment.contains("#define ALPHA_MASK\n"))
+    Swag.require(variantOf(masked.fragment).key.alphaMode() == .Mask)
 
     let shaded = drawsOf(passes[1])
     Swag.require(shaded.count == 2)
@@ -618,7 +634,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(blended.count == 1)
     let over = device.pipeline(blended[0].pipeline)
     Swag.require(over.blend == .Alpha and over.depthTest and not over.depthWrite)
-    Swag.require(over.fragment.contains("#define ALPHA_BLEND\n"))
+    Swag.require(variantOf(over.fragment).key.alphaMode() == .Blend)
 
     // Without multisampling, a mask discards below the cutoff instead.
     renderer.settings.samples = 1
@@ -663,10 +679,7 @@ func passTarget(pass: RecordedSubmission)->TargetHandle
     Swag.require(resolve.attachments.color == .Rgba16Float and
                  resolve.attachments.samples == 1 and
                  not resolve.attachments.depth)
-    Swag.require(resolve.fragment.contains("PRISM_PUSH_CONSTANTS { uint samples; } resolve;"))
-    Swag.require(resolve.fragment.contains("texelFetch(prismTexture2DMS(resolve.samples), texel, i)"))
-    Swag.require(resolve.fragment.contains("alpha > 0.0 ? alpha / (alpha + luma) : 0.0"))
-    Swag.require(resolve.fragment.contains("weighted += vec4(value.rgb, alpha) * weight"))
+    Swag.require(resolve.fragment.startsWith("//@swag resolveScene\n"))
 
     var read   = false
     let output = passes.back()
@@ -815,7 +828,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
 
     let refracted = drawsOf(passes[3])
     Swag.require(bound and refracted.count == 1)
-    Swag.require(device.pipeline(refracted[0].pipeline).fragment.contains("#define MATERIAL_TRANSMISSION\n"))
+    Swag.require(variantOf(device.pipeline(refracted[0].pipeline).fragment).key.features() & .Transmission)
 
     // Without a transmissive surface, no copy is made.
     scene.materials[1].transmission = 0
@@ -856,19 +869,18 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     let plain  = device.pipeline(draws[0].pipeline)
     let coated = device.pipeline(draws[2].pipeline)
     Swag.require(draws[1].pipeline == plain.id and coated.id != plain.id)
-    Swag.require(coated.fragment.contains("#define MATERIAL_CLEARCOAT\n"))
-    Swag.require(not plain.fragment.contains("#define MATERIAL_CLEARCOAT\n"))
+    Swag.require(variantOf(coated.fragment).key.features() & .Clearcoat)
+    Swag.require(not (variantOf(plain.fragment).key.features() & .Clearcoat))
 
     render(ref device, ref renderer, ref scene)
     Swag.require(device.liveCount() == created)
 
     // Toggling shadow maps selects a shader per view, even after the pipelines are cached.
-    const NoShadowMaps = "#define PRISM_NO_SHADOW_MAPS\n"
-    Swag.require(not plain.fragment.contains(NoShadowMaps))
+    Swag.require(not variantOf(plain.fragment).options.has(Shading.SurfaceOptions.NoShadowMaps))
     renderer.settings.shadows.enabled = false
     render(ref device, ref renderer, ref scene)
     let unshadowed = device.pipeline(recordedDraws(device)[0].pipeline)
-    Swag.require(unshadowed.fragment.contains(NoShadowMaps))
+    Swag.require(variantOf(unshadowed.fragment).options.has(Shading.SurfaceOptions.NoShadowMaps))
 
     renderer.settings.shadows.enabled = true
     render(ref device, ref renderer, ref scene)
@@ -889,23 +901,23 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     renderer.settings.solarSky.enabled = false
     renderer.settings.shadows.enabled  = false
 
-    const PointLightsOnly = "#define PRISM_POINT_LIGHTS_ONLY\n"
+    const PointsOnly = Shading.SurfaceOptions.PointsOnly
     render(ref device, ref renderer, ref scene)
     let pointPipeline = recordedDraws(device)[0].pipeline
-    Swag.require(device.pipeline(pointPipeline).fragment.contains(PointLightsOnly))
+    Swag.require(variantOf(device.pipeline(pointPipeline).fragment).options.has(PointsOnly))
 
     scene.lights[0].kind = .Spot
     render(ref device, ref renderer, ref scene)
-    Swag.require(not device.pipeline(recordedDraws(device)[0].pipeline).fragment.contains(PointLightsOnly))
+    Swag.require(not variantOf(device.pipeline(recordedDraws(device)[0].pipeline).fragment).options.has(PointsOnly))
 
     scene.lights[0] = Light{kind: .Point, radius: 0.1}
     render(ref device, ref renderer, ref scene)
-    Swag.require(not device.pipeline(recordedDraws(device)[0].pipeline).fragment.contains(PointLightsOnly))
+    Swag.require(not variantOf(device.pipeline(recordedDraws(device)[0].pipeline).fragment).options.has(PointsOnly))
 
     scene.lights[0].radius = 0
     renderer.settings.shadows.enabled = true
     render(ref device, ref renderer, ref scene)
-    Swag.require(not device.pipeline(recordedDraws(device)[0].pipeline).fragment.contains(PointLightsOnly))
+    Swag.require(not variantOf(device.pipeline(recordedDraws(device)[0].pipeline).fragment).options.has(PointsOnly))
 
     renderer.settings.shadows.enabled = false
     render(ref device, ref renderer, ref scene)

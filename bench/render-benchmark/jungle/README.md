@@ -5,8 +5,7 @@ layered limestone outcrops and through three stands of trees, palms, ferns and m
 The 45 independently read world cells share 16 original meshes. Broadleaf trees use 98,268
 triangles each, palms 47,556, ferns 18,700, rocks 11,520 and the karst mesh 32,400. Creepers add
 53,460 triangles per mesh. The placement cook distributes 17,207 instances, including ferns on
-exposed shelves, broad-leaf rosettes near the trail and fallen wood. Both shader modes use the
-same geometry and cell lists.
+exposed shelves, broad-leaf rosettes near the trail and fallen wood.
 
 `fixture.py` builds a self-contained GLB with no downloads or Python dependencies beyond the
 standard library. Authored leaf pigments and vein masks share a texture. Its RGB describes
@@ -23,12 +22,11 @@ are removed. Dense meshes use Prism's regular paged geometry path.
 
 ## Render the backlit portrait
 
-Build the driver as shown below, then pass `--still` to capture `glsl-still.png` and
-`swag-still.png`. Both use a fixed exposure, an AgX curve, low morning sunlight, shadows and
+Build the driver as shown below, then pass `--still` to capture `still.png`. It uses a fixed exposure, an AgX curve, low morning sunlight, shadows and
 height fog. The view looks from below the canopy toward a limestone tower. Use `--allow-software`
 for lavapipe. `--pack` lets the portrait and motion benchmark reuse the same cooked catalog.
 
-## Run the paired benchmark
+## Run the benchmark
 
 The timed route uses the Vulkan visibility buffer, daylight from the procedural sky, and shadows
 by default. It fixes the target size and simulation step. Screen-space lighting, traced
@@ -40,8 +38,7 @@ sets the wind clock once per frame.
 
 From the repository root, use a Release compiler and an absolute output directory outside the
 checkout. The default route goes 156 m along the trail, turns through 180 degrees and returns to
-its starting point. It measures 324 motion frames per run at 1280 × 720, with two runs per language
-in alternating order. Use a fresh directory when changing the compiler or measuring cold caches.
+its starting point. It measures 324 motion frames per run at 1280 × 720, in two runs. Use a fresh directory when changing the compiler or measuring cold caches.
 
 ```sh
 export SWAG_PATH="$PWD"
@@ -57,10 +54,8 @@ Vulkan driver must be selected. Leave the graphics device idle before measuring.
 the device identity and rejects known software adapters without `--allow-software`. Keep software
 smoke results separate from hardware results. To send a fixture to another machine, first use
 `--prepare-only`, then supply the copied `jungle.swagpack` with `--pack`. Match its SHA-256, the
-resolution, the camera route and the render settings across machines. The shader and geometry cook
-caches are separate for each language. Within a language the next run reuses that language's caches.
-The report records whether each cache already had files. Pipelines with no Swag implementation use
-their normal GLSL stages in both modes. See the [shader design](../../../docs/design/shaders/README.md).
+resolution, the camera route and the render settings across machines. The next run reuses the shader
+and geometry cook caches, and the report records whether each cache already had files.
 
 The report records the full motion interval and rejects missing GPU samples. The per-frame GPU
 interval runs from the first pass to the last and is distinct from CPU render time and host
@@ -74,7 +69,7 @@ for a particular comparison.
 
 `report.json` holds the run summaries. The adjacent logs hold the individual frames and cell events.
 Each run writes the backlit portrait outside the measured interval. Use
-`--capture-every 1` for an additional GLSL replay with a PNG for each camera frame. Image readback is
+`--capture-every 1` for an additional replay with a PNG for each camera frame. Image readback is
 restricted to that replay and the final still. `--validation` runs with the Vulkan validation layer.
 For a short software run, use `--allow-software --width 480 --height 270 --mesh-error 6
 --leg-frames 24 --turn-frames 8 --warm-frames 16 --repeats 1 --no-shadows`.
@@ -96,7 +91,7 @@ The driver travels from the ground to the canopy and an aerial panorama, then re
 initial ground window. The default windows hold 25, 81 and 289 visible cells. The driver queues
 the placement reads for the current and upcoming views, including a ring around each, on a shared
 `WorldPackCellReader`. It registers and reveals ready cells in bounded batches. The final half of
-each view holds the camera at its destination. Both shader languages use the same fixed wind clock.
+each view holds the camera at its destination. The wind clock is fixed.
 The forest is placed around absolute coordinates of approximately 120 million meters and rendered
 relative to its local origin.
 
@@ -114,8 +109,8 @@ per-view render percentiles both over the full interval and over the stationary 
 every visible cell ready. It tests that the views draw geometry, settle within the configured
 logical budgets, keep matching visible instance counts across pack sizes and release all streamed geometry
 and textures on teardown. Geometry pages may remain cached during the replay. The pack, logs
-and four images per run are under the output directory. Shader and geometry caches are shared
-by runs of each language, and the report records their presence before each run.
+and four images per run are under the output directory. The runs share the
+shader and geometry caches, and the report records their presence before each run.
 
 Wind and two 1024-texel directional shadow cascades are enabled by default. For a smaller software check, pass
 `--allow-software --sides 128 --window 1 --frames-per-view 8 --warm-frames 8
@@ -142,12 +137,11 @@ python3 bench/render-benchmark/jungle/horizon.py \
   --driver "$bench/out/prismjungle" --output "$bench/horizon" --side 128
 ```
 
-The paired runs compare the finest canopy tiles everywhere with the adaptive cut. Both cover
-the same 3,072 m square, use the same camera path, and render it in GLSL and Swag. Wind and two
+The two runs compare the finest canopy tiles everywhere with the adaptive cut. Both cover
+the same 3,072 m square, and use the same camera path. Wind and two
 directional shadow cascades are on. `report.json` records camera distance, selected tile counts,
 camera and shadow triangles, Vulkan allocation and render and streaming times. The stationary
-timings use frames with a completed cut. Use `--adaptive-only` to run just the adaptive pair, and
-`--language Swag` to select one shader mode.
+timings use frames with a completed cut. Use `--adaptive-only` to run just the adaptive cut.
 For a software run, pass `--allow-software --validation --width 256 --height 144 --frames 16 --error 1`.
 
 Add `--junction` to capture a closer view after the adaptive run. It mounts the detailed forest

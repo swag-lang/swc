@@ -220,13 +220,20 @@ impl MemoryChecker
 
                     let owner = .ownerOf(cast(u32, holder - .flow.firstWord))
                     .graph.steps += 1
-                    if owner != NoValue and .isOnlyMade(owner)
+                    if owner != NoValue and (.isOnlyMade(owner) or .isResultAlone(owner))
                     {
                         fresh.add(holder, owner)
                     }
                 }
             }
         }
+    }
+
+    // Returns whether a region is only the place of the result: it shows nothing on a way that fails, or before the function gives it something.
+    private mtd const isResultAlone(region: u32)->bool
+    {
+        let item = ref .graph.regions[region]
+        return item.flags == .Result and not item.isMixed and not item.isLost and not item.isLoose
     }
 
     // Returns whether all the objects that a region stands for were made by the function, or are storage of its variables, and nothing of its

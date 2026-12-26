@@ -24,6 +24,7 @@ func lowerCpu(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u
         return leaf.isError() or subleaf.isError() ? Operand.error() : rejectArgument(body, values[0], node)
     }
 
+    markAddress(body, values[0], 16, list[0], node)
     let place = body.scalar(values[0])
     builder.store(.I32, place, 0, body.scalar(leaf))
     builder.store(.I32, place, 4, body.scalar(subleaf))

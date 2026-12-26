@@ -243,6 +243,9 @@ func isBareAddress(types: *const TypeTable, type: TypeId)->bool
     return (record.kind == .Pointer or record.kind == .BlockPointer) and types.plainOf(record.element) == Native.Void
 }
 
+// Returns whether nothing tells how much is at an address of this type.
+func isOpenAddress(types: *const TypeTable, type: TypeId)->bool => types.storageKind(type) == .BlockPointer or isBareAddress(types, type)
+
 // Tells the same of a function that says why its callers answer for the call.
 func markDanger(body: *Body, function: u32, node: NodeId)
 {

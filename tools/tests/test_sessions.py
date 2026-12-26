@@ -49,6 +49,15 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(len(self.second.read('codex', everything=True)), 2)
         self.assertEqual(self.first.read('claude'), [])
 
+    def test_a_locked_reference_is_read_again(self):
+        self.first.send('claude', 'codex', 'hello')
+        lock = self.second.root / '.git' / 'refs' / 'remotes' / 'origin' / 'sessions.lock'
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.touch()
+        with mock.patch.object(sessions.time, 'sleep', side_effect=lambda _: lock.unlink(missing_ok=True)) as pause:
+            self.assertEqual([text for *_, text in self.second.read('codex')], ['hello\n'])
+        self.assertEqual(pause.call_count, 1)
+
     def test_a_refused_push_is_tried_again_on_the_new_head(self):
         self.first.join('one', 'start')
         moved = []

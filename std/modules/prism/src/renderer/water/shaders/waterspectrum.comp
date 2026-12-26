@@ -1,0 +1,116 @@
+layout(local_size_x = 64) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uvec4 tables;
+    vec4 domain;
+    vec4 wind;
+    vec4 current;
+} fft;
+
+PRISM_BUFFER(WaterFourierBuffer) { vec4 values[]; } PRISM_BUFFER_INSTANCE(fourierBuffers);
+PRISM_IMAGE(rgba16f, image2D, waterImages);
+
+shared vec4 butterfly[64];
+
+const float Tau = 6.28318530718;
+
+uint scramble(uint x)
+{
+    x = (x ^ (x >> 16u)) * 0x7feb352du;
+    x = (x ^ (x >> 15u)) * 0x846ca68bu;
+    return x ^ (x >> 16u);
+}
+
+vec2 complexProduct(vec2 a, vec2 b)
+{
+    return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+}
+
+vec2 unitComplex(float angle)
+{
+    return vec2(cos(angle), sin(angle));
+}
+
+vec2 randomAmplitude(uvec2 cell, uint cascade)
+{
+    uint seed = cell.x + 64u * (cell.y + cascade * 64u);
+    float uniformValue = (float(scramble(seed + 519u) >> 8u) + 1.0) / 16777217.0;
+    float angle = float(scramble(seed + 97813u) >> 8u) * (Tau / 16777216.0);
+    return sqrt(-2.0 * log(uniformValue)) * unitComplex(angle);
+}
+
+vec4 oceanFrequency(uvec2 cell, uint cascade)
+{
+    if (all(equal(cell, uvec2(0))) || any(equal(cell, uvec2(32))))
+        return vec4(0.0);
+
+    ivec2 signedCell = ivec2((cell + 32u) & 63u) - 32;
+    float step = Tau / fft.domain[cascade];
+    vec2 k = vec2(signedCell) * step;
+    float lengthK = length(k);
+    float peak = Tau / fft.current.z;
+    float q = lengthK / peak;
+    float cutLow = smoothstep(1.5, 2.5, q);
+    float cutHigh = smoothstep(6.0, 10.0, q);
+    float band = cascade == 0u ? 1.0 - cutLow : (cascade == 1u ? cutLow * (1.0 - cutHigh) : cutHigh);
+    if (band <= 0.0)
+        return vec4(0.0);
+
+    vec2 direction = k / lengthK;
+    float facing = dot(fft.wind.xy, direction);
+    float forwardWeight = max(facing, 0.0);
+    float reverseWeight = max(-facing, 0.0);
+    float q2 = q * q;
+    float energy = fft.wind.w * 0.35 * step / peak * exp(-0.65 / (q2 * q2)) * sqrt(band) / q2;
+    vec2 h0 = randomAmplitude(cell, cascade) * energy * (0.18 + 0.82 * forwardWeight * forwardWeight);
+    vec2 other = randomAmplitude((64u - cell) & 63u, cascade) * energy * (0.18 + 0.82 * reverseWeight * reverseWeight);
+    vec2 rotation = unitComplex(-sqrt(9.80665 * lengthK) * fft.wind.z);
+    vec2 h = complexProduct(h0, rotation) + complexProduct(other, rotation) * vec2(1.0, -1.0);
+    h = complexProduct(h, unitComplex(-dot(k, fft.current.xy) * fft.wind.z));
+
+    // Two complex transforms recover four real channels. The imaginary partner
+    // of height is horizontal X displacement. The second transform packs Z and
+    // the negative horizontal divergence, which predicts whitecap formation.
+    float chop = fft.domain.w;
+    vec2 zCompression = vec2(-lengthK, direction.y) * chop;
+    return vec4(h * (1.0 - direction.x * chop), complexProduct(h, zCompression));
+}
+
+void main()
+{
+    uint lane = gl_LocalInvocationID.x;
+    uint line = gl_WorkGroupID.x;
+    uint band = gl_WorkGroupID.y;
+    uint reversed = bitfieldReverse(lane) >> 26u;
+    uint base = band * 4096u;
+#ifdef WATER_FFT_COLUMNS
+    vec4 value = prismBuffer(fourierBuffers, fft.tables.x).values[base + line * 64u + reversed];
+#else
+    vec4 value = oceanFrequency(uvec2(reversed, line), band);
+#endif
+    butterfly[lane] = value;
+    barrier();
+
+    // Inverse radix-2 DIT. Each lane keeps its sum while shared memory is
+    // recycled for the next stage.
+    for (uint halfSize = 1u; halfSize < 64u; halfSize <<= 1u)
+    {
+        uint j = lane & (halfSize - 1u);
+        uint first = (lane & ~(halfSize * 2u - 1u)) + j;
+        vec4 a = butterfly[first];
+        vec4 b = butterfly[first + halfSize];
+        vec2 rotation = unitComplex(Tau * float(j) / float(2u * halfSize));
+        vec4 pair = vec4(complexProduct(b.xy, rotation), complexProduct(b.zw, rotation));
+        value = (lane & halfSize) == 0u ? a + pair : a - pair;
+        barrier();
+        butterfly[lane] = value;
+        barrier();
+    }
+
+#ifdef WATER_FFT_COLUMNS
+    imageStore(prismImage(waterImages, fft.tables[band + 1u]), ivec2(line, lane), vec4(value.y, value.x, value.z, value.w));
+#else
+    prismBuffer(fourierBuffers, fft.tables.x).values[base + lane * 64u + line] = value;
+#endif
+}

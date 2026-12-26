@@ -1074,7 +1074,7 @@ private func suggestArgument(argument: string)->String
         }
     }
 
-    var search = Semantic.NameSearch{text: argument}
+    var search = NameSearch{text: argument}
     for ref name in names
     {
         search.add(name.toString())
@@ -1086,7 +1086,7 @@ private func suggestArgument(argument: string)->String
 // Returns the help that names the choice closest to a mistyped one, or nothing.
 private func suggestionOf(value: string, choices: [..] const string)->String
 {
-    var search = Semantic.NameSearch{text: value}
+    var search = NameSearch{text: value}
     for choice in choices
     {
         search.add(choice)

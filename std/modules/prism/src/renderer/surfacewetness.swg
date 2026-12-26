@@ -6,11 +6,12 @@ using Core, Core.Math
 //
 // It refers to the producer's latest upload and expires when that producer is
 // dropped. A zero value contributes no moisture. Water registers its field
-// automatically when drawn as a [[Prism.WaterSurface]].
+// automatically when drawn as a [[Prism.WaterSurface]]. Its current level
+// limits the retained wet film to surfaces exposed to air.
 #[Swag.Opaque]
 struct SurfaceWetnessField
 {
-    texture:    TextureHandle
+    texture:    TextureHandle  // Premultiplied mark height, film coverage, live water elevation and depth.
     descriptor: Descriptor
     domain:     Vector4     // Minimum world XZ followed by reciprocal extent.
     elevation:  f32         // Reference for the coverage-premultiplied height in the red channel.

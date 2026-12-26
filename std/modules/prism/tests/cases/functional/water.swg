@@ -111,7 +111,7 @@ func waterPixelDelta(a, b: Pixel.Color)->s32
                     Math.max(Math.abs(cast(s32, a.g) - b.g), Math.abs(cast(s32, a.b) - b.b)))
 }
 
-func waterWetnessFrames(language: ShaderLanguage)->[3] Pixel.Image
+func waterWetnessFrames(language: ShaderLanguage)->[4] Pixel.Image
 {
     let device = expect openCpuTestDevice(language: language)
     defer closeCpuTestDevice(device)
@@ -141,12 +141,7 @@ func waterWetnessFrames(language: ShaderLanguage)->[3] Pixel.Image
     }
 
     var simulation = expect ShallowWater.create({width: 20, height: 20, origin: {-5, -3}, cellSize: 0.5,
-                                                 level: 0.35, dryingTime: 0.5}, bed)
-    for ref cell in simulation.cells
-    {
-        deref cell = {}
-    }
-
+                                                 level: 0.75, dryingTime: 0.5}, bed)
     var texture = expect ShallowWaterTexture.create(gpu, ref simulation)
     let fields = [texture.surfaceWetness()]
     views[0].wetnessFields = fields
@@ -154,10 +149,19 @@ func waterWetnessFrames(language: ShaderLanguage)->[3] Pixel.Image
     Swag.require(livePasses(ref renderer, "water surface") == 0)
     result[1] = expect gpu.readTarget(target)
 
-    expect simulation.advance(6)
+    for ref cell in simulation.cells
+    {
+        deref cell = {}
+    }
+
     expect texture.update(ref simulation)
     expect renderer.renderViews(ref world, views)
     result[2] = expect gpu.readTarget(target)
+
+    expect simulation.advance(6)
+    expect texture.update(ref simulation)
+    expect renderer.renderViews(ref world, views)
+    result[3] = expect gpu.readTarget(target)
     return result
 }
 
@@ -173,15 +177,17 @@ func waterWetnessFrames(language: ShaderLanguage)->[3] Pixel.Image
         for x in WaterWidth
         {
             let dry = glsl[0].pixelColor(x, y)
-            let wet = glsl[1].pixelColor(x, y)
+            let wet = glsl[2].pixelColor(x, y)
             changed += waterPixelDelta(dry, wet) > 4 ? 1 : 0
-            parity += waterPixelDelta(wet, swag[1].pixelColor(x, y)) > 4 ? 1 : 0
+            parity += waterPixelDelta(wet, swag[2].pixelColor(x, y)) > 4 ? 1 : 0
             if dry.r > 150 and dry.g < 30 and dry.b < 30 and waterPixelDelta(dry, wet) <= 1
             {
                 keptPost += 1
             }
 
-            Swag.require(waterPixelDelta(dry, glsl[2].pixelColor(x, y)) <= 1)
+            Swag.require(waterPixelDelta(dry, glsl[1].pixelColor(x, y)) <= 1)
+            Swag.require(waterPixelDelta(swag[0].pixelColor(x, y), swag[1].pixelColor(x, y)) <= 1)
+            Swag.require(waterPixelDelta(dry, glsl[3].pixelColor(x, y)) <= 1)
         }
     }
 

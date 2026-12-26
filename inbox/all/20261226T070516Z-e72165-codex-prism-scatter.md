@@ -1,0 +1,1 @@
+Pushed c01d601063 on master. Prism now supports deterministic mesh scattering and streamable cell placement lists. WorldPack dense GLB primitives use the paged path, with GLSL and Swag Vulkan integration passing on lavapipe. I preserved terrain\x27s cook exclusion when merging 6df255dad6. The separate jungle fixture and moving benchmark are being validated now.

@@ -128,6 +128,7 @@ struct ReleaseFollower
     private
     {
         analyzer: ReleaseAnalyzer
+        marks:    KeptMarks     // Those of the last function analyzed
         judged:   Array!{u32}
         doneAt:   Array!{u32}
         movedAt:  Array!{u32}
@@ -157,7 +158,7 @@ impl ReleaseFollower
         {
             for function in list
             {
-                known.lost[function] = alwaysFails(ref program.module.functions[function], ref program.marks[function])
+                known.lost[function] = alwaysFails(ref program.module.functions[function], program.marksOf(function).failures)
             }
         }
 
@@ -226,7 +227,7 @@ impl ReleaseFollower
     private mtd const releasesSome(function: u32)->bool
     {
         let program = unwrap .program
-        for ref request in program.marks[function].requests where request.kind == .Release
+        for ref request in program.marksOf(function).requests where request.kind == .Release
         {
             return true
         }
@@ -344,7 +345,8 @@ impl ReleaseFollower
         let program = unwrap .program
         let known   = unwrap .known
         let module  = ref program.module
-        return .analyzer.analyze(module, ref module.functions[function], ref program.marks[function], ref known.summaries, ref known.lost, ref known.uses)
+        .marks = program.marksOf(function)
+        return .analyzer.analyze(module, ref module.functions[function], ref .marks, ref known.summaries, ref known.lost, ref known.uses)
     }
 
     private mtd forget()
@@ -460,14 +462,14 @@ private func typeOfParam(program: *Program, function, wanted: u32)->TypeId
 }
 
 // Returns whether a function always leaves with an error.
-private func alwaysFails(code: *const IrFunction, marks: *const KeptMarks)->bool
+private func alwaysFails(code: *const IrFunction, failures: [..] const u32)->bool
 {
-    if marks.failures.count == 0
+    if failures.count == 0
     {
         return false
     }
 
-    for ref inst, i in code.code where inst.op == .Return and not Slice.contains(marks.failures, cast(u32, i))
+    for ref inst, i in code.code where inst.op == .Return and not Slice.contains(failures, cast(u32, i))
     {
         return false
     }
@@ -542,7 +544,7 @@ private func noteAt(program: *Program, id: DiagnosticId, position: u32, name = "
 // Returns the name of a stack variable, and where the source gives it.
 private func nameOfSlot(program: *Program, function, slot: u32)->{text: string, position: u32}
 {
-    let marks = ref program.marks[function]
+    let marks = program.marksOf(function)
     for ref inst in program.module.functions[function].code where slot != NoValue and inst.op == .SlotAddress and inst.a == slot
     {
         for ref mark in marks.places where mark.value == inst.dst and mark.name != 0

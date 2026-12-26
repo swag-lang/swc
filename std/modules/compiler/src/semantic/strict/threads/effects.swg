@@ -621,7 +621,7 @@ impl ThreadEffects
     mtd const ofIndirect(program: *const Program, function, at: u32)->ThreadEffect
     {
         // The allocators belong to the runtime, whoever writes them.
-        let marks = ref program.marks[program.functions[function].target]
+        let marks = program.marksOf(program.functions[function].target)
         if marks.requestAt(at)
         {
             return {level: .request}
@@ -833,7 +833,7 @@ impl ThreadEffects
     mtd const levelOfLock(program: *const Program, function: u32, places: *const ThreadPlaces, lock: IrValue)->u32
     {
         let info   = ref program.functions[function]
-        let marks  = ref program.marks[info.target]
+        let marks  = program.marksOf(info.target)
         let module = moduleOf(program, info.unit)
         let place  = places.placeOf(lock)
         if place.root == .Global
@@ -900,7 +900,7 @@ private impl ThreadEffects
         .firstError = cast(u32, .ends.count)
         for function in functions
         {
-            for ref mark in program.marks[program.functions[function].target].leaves
+            for ref mark in program.marksOf(program.functions[function].target).leaves
             {
                 let type = mark.type
                 if mark.isBoxed or
@@ -1218,7 +1218,7 @@ private impl ThreadEffects
     mtd const executorIn(program: *const Program, function: u32)->SymbolId
     {
         let target = program.functions[function].target
-        for ref mark in program.marks[target].fields
+        for ref mark in program.marksOf(target).fields
         {
             let bound = .executors.boundOf(program, mark.uses)
             if bound != 0

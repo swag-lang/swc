@@ -1,0 +1,1 @@
+jitupdates.swg:236 'Moved Add I32' on Windows: the test is wrong, not the code. It counts bytes, and 'add r, 1' (83 Cx 01) followed by an instruction with the prefix 44 looks like 'add [m], r'. Fixed in the test, in my next push, today.

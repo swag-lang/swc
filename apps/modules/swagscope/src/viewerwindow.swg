@@ -1569,6 +1569,12 @@ impl ViewerWindow
     // Aligns the query with the active viewer's header or the document's right edge.
     mtd layoutSearchBar()
     {
+        // A window that is being destroyed still lays out, and moves nothing.
+        if .isPendingDestroy
+        {
+            return
+        }
+
         if .infoSheet.docked
         {
             .setInformationMargins(.fullScreen ? 0 : .stripInset(), 0)

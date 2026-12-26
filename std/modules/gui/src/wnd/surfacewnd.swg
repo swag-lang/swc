@@ -979,7 +979,8 @@ impl SurfaceWnd
 
         let srfn  = unwrap .surface
         let theme = srfn.app.theme
-        if not theme.initialized
+        // A window that is being destroyed loses its buttons and gets no new one.
+        if not theme.initialized or .isPendingDestroy
         {
             return
         }

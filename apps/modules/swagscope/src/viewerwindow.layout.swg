@@ -305,7 +305,8 @@ impl ViewerWindow
     // document, then shows what the lane holds.
     mtd placeInformation()
     {
-        if .infoSheet == null
+        // A window that is being destroyed still lays out, and moves nothing.
+        if .infoSheet == null or .isPendingDestroy
         {
             return
         }

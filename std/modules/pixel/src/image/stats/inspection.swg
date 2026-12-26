@@ -124,11 +124,12 @@ impl Image
         let rows = result.storedRows()
         parallel for |source, rows, const inspection| rowIndex in rows.count()
         {
-            var input  = source.pixels.storage() + rowIndex * cast(u64, source.rowStride)
+            let size   = cast(u64, source.bytesPerPixel)
+            let input  = source.pixels.toSlice()[rowIndex * cast(u64, source.rowStride) to][until source.rowStride]
             let output = rows[rowIndex]
             for column in cast(u64, source.width)
             {
-                var value = readLogicalPixelValue(input, source.pixelFormat, source.alphaMode)
+                var value = readLogicalPixelValue(input[column * size to][until size], source.pixelFormat, source.alphaMode)
                 if source.pixelFormat.isFloat()
                 {
                     // An undefined sample is shown as black, as the renderer shows it.
@@ -140,7 +141,6 @@ impl Image
                 output[column * 4 + 1] = color.g
                 output[column * 4 + 2] = color.b
                 output[column * 4 + 3] = color.a
-                input += source.bytesPerPixel
             }
         }
 

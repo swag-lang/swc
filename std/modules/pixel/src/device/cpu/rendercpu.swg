@@ -425,7 +425,7 @@ private impl TargetPlanes
     mtd const color(x, y: s32)->Color
     {
         let format = .layout.pixelFormat
-        let pixel  = .pixels.buffer + .pixelRow(y) + cast(u64, x) * .layout.bytesPerPixel
+        let pixel  = .pixels[.pixelRow(y) + cast(u64, x) * .layout.bytesPerPixel to][until .layout.bytesPerPixel]
         if .layout.alphaMode == .Straight
         {
             switch format
@@ -443,7 +443,7 @@ private impl TargetPlanes
 
     mtd const setColor(x, y: s32, color: Color)
     {
-        writeColor(.pixels.buffer + .pixelRow(y) + cast(u64, x) * .layout.bytesPerPixel, .layout.pixelFormat, .layout.alphaMode, color)
+        writeColor(.pixels[.pixelRow(y) + cast(u64, x) * .layout.bytesPerPixel to][until .layout.bytesPerPixel], .layout.pixelFormat, .layout.alphaMode, color)
     }
 }
 
@@ -575,7 +575,7 @@ private impl FontFrame
 }
 
 // Writes a color in a pixel of any packed format.
-private func writeColor(pixel: [*] u8, format: PixelFormat, alphaMode: AlphaMode, color: Color)
+private func writeColor(pixel: [..] u8, format: PixelFormat, alphaMode: AlphaMode, color: Color)
 {
     switch #complete format
     {
@@ -1209,7 +1209,7 @@ private impl RasterState
     func writePixel(image: *Image, x, y: s32, color: Color)
     {
         let storageY = image.height - y - 1
-        let pixel    = image.pixels.storage() + cast(u64, (storageY * image.rowStride + x * image.bytesPerPixel))
+        let pixel    = image.pixels.toSlice()[cast(u64, (storageY * image.rowStride + x * image.bytesPerPixel)) to][until image.bytesPerPixel]
         writeColor(pixel, image.pixelFormat, image.alphaMode, color)
     }
 

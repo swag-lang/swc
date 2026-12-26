@@ -60,10 +60,10 @@ public impl Image
         .visitVectorBytes(ref replacement) #code(block, data)
         {
             let replacementWord = cast(*u32, unwrap data)
-            let pixels          = Math.Simd.load(cast([*] u32, block))
+            let pixels          = Slice.loadAt!{Math.Simd.U32x4}(block, 0)
             let replaceMask     = (pixels & Math.Simd.splat(0xFF00_0000_u32)) == Math.Simd.splat(0_u32)
             let result          = (pixels & ~replaceMask) | (Math.Simd.splat(deref replacementWord) & replaceMask)
-            Math.Simd.store(cast([*] u32, block), result)
+            Slice.storeAt(block, 0, result)
         }
 
         let pixels = .pixels.toSlice()

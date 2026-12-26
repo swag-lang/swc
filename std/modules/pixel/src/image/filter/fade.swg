@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Core
 
 public impl Image
@@ -8,6 +9,7 @@ public impl Image
     // `factor` is expected in [0, 1], from the original image at zero to `color` at one.
     // Alpha is unchanged.
     mtd fade(color: Color, factor: f32 = 0.5)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {
@@ -54,6 +56,6 @@ public impl Image
             }
         }
 
-        .applyColorLuts(ref channel0Lut[0], ref channel1Lut[0], ref channel2Lut[0])
+        .applyColorLuts(ref channel0Lut, ref channel1Lut, ref channel2Lut)
     }
 }

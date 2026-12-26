@@ -592,6 +592,7 @@ impl Decoder
 {
     mtd decodeSurface(buffer: [..] const u8, options: DecodeOptions, selected: u32 = 0, collect = false, compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null)->Image fail
         where ends .frames
+        where ends compressedTarget.blocks
     {
         if compressedReady
         {
@@ -1061,6 +1062,7 @@ impl IImageCompressedTextureDecoder for Decoder
 {
     mtd impl readCompressed(target: *CompressedTextureSource, buffer: [..] const u8, index: u32, _: ImageFrameInfo, options: DecodeOptions)->bool fail
         where ends .frames
+        where ends target.blocks
     {
         var probeOptions = options
         probeOptions.decodePixels = false

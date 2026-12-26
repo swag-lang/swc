@@ -12,16 +12,16 @@ private func referenceHalfSize(source: *const Image)->Image
         for x in result.width
         {
             let x0      = cast(u64, x * 2) * source.bytesPerPixel
-            let p0      = readPixelValue(row0 + x0, source.pixelFormat)
-            let p1      = readPixelValue(row0 + x0 + source.bytesPerPixel, source.pixelFormat)
-            let p2      = readPixelValue(row1 + x0, source.pixelFormat)
-            let p3      = readPixelValue(row1 + x0 + source.bytesPerPixel, source.pixelFormat)
+            let p0      = readPixelValue(Swag.makeSlice(row0 + x0, source.bytesPerPixel), source.pixelFormat)
+            let p1      = readPixelValue(Swag.makeSlice(row0 + x0 + source.bytesPerPixel, source.bytesPerPixel), source.pixelFormat)
+            let p2      = readPixelValue(Swag.makeSlice(row1 + x0, source.bytesPerPixel), source.pixelFormat)
+            let p3      = readPixelValue(Swag.makeSlice(row1 + x0 + source.bytesPerPixel, source.bytesPerPixel), source.pixelFormat)
             let average = PixelValue{
                 (p0.r + p1.r + p2.r + p3.r) * 0.25,
                 (p0.g + p1.g + p2.g + p3.g) * 0.25,
                 (p0.b + p1.b + p2.b + p3.b) * 0.25,
                 (p0.a + p1.a + p2.a + p3.a) * 0.25}
-            writePixelValue(targetRow + cast(u64, x) * result.bytesPerPixel, result.pixelFormat, average)
+            writePixelValue(Swag.makeSlice(targetRow + cast(u64, x) * result.bytesPerPixel, result.bytesPerPixel), result.pixelFormat, average)
         }
     }
 

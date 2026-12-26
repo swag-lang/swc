@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 private const GrayChannel0_32 = [0_u8, 4, 8, 12, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128]
@@ -15,6 +17,7 @@ public impl Image
     //
     // `factor` is clamped to [0, 1], from the original image at zero to full grayscale at one.
     mtd grayscale(factor: f32 = 1)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {
@@ -48,7 +51,7 @@ public impl Image
             let rows  = .storedRows()
             parallel for |const image, rows| row in rows.count()
             {
-                let rowPixels = rows[row].buffer
+                let rowPixels = rows[row]
                 let blueFirst = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
                 let weight0   = blueFirst ? 19_u16 : 54_u16
                 let weight2   = blueFirst ? 54_u16 : 19_u16
@@ -60,15 +63,15 @@ public impl Image
 
                 if image.bytesPerPixel == 4
                 {
-                    let shuffle0  = Math.Simd.load(GrayChannel0_32.buffer)
-                    let shuffle1  = Math.Simd.load(GrayChannel1_32.buffer)
-                    let shuffle2  = Math.Simd.load(GrayChannel2_32.buffer)
-                    let output    = Math.Simd.load(GrayOutput32.buffer)
+                    let shuffle0  = cast(Math.Simd.U8x16, GrayChannel0_32)
+                    let shuffle1  = cast(Math.Simd.U8x16, GrayChannel1_32)
+                    let shuffle2  = cast(Math.Simd.U8x16, GrayChannel2_32)
+                    let output    = cast(Math.Simd.U8x16, GrayOutput32)
                     let alphaMask = cast(Math.Simd.U8x16, [0_u8, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255])
                     while image.width - x >= 4
                     {
-                        let block    = rowPixels + cast(u64, x) * 4
-                        let pixels   = Math.Simd.load(block)
+                        let block    = rowPixels[cast(u64, x) * 4 to][until 16]
+                        let pixels   = Slice.loadAt!{Math.Simd.U8x16}(block, 0)
                         let channel0 = Math.Simd.widenLow(Math.Simd.shuffle(pixels, shuffle0))
                         let channel1 = Math.Simd.widenLow(Math.Simd.shuffle(pixels, shuffle1))
                         let channel2 = Math.Simd.widenLow(Math.Simd.shuffle(pixels, shuffle2))
@@ -76,20 +79,20 @@ public impl Image
                         let gray16   = weighted >> 8
                         let gray8    = Math.Simd.packUnsigned(cast #bit(Math.Simd.S16x8, gray16), zeros)
                         let result   = Math.Simd.shuffle(gray8, output)
-                        Math.Simd.store(block, result | (pixels & alphaMask))
+                        Slice.storeAt(block, 0, result | (pixels & alphaMask))
                         x += 4
                     }
                 }
                 else
                 {
-                    let shuffle0 = Math.Simd.load(GrayChannel0_24.buffer)
-                    let shuffle1 = Math.Simd.load(GrayChannel1_24.buffer)
-                    let shuffle2 = Math.Simd.load(GrayChannel2_24.buffer)
-                    let output   = Math.Simd.load(GrayOutput24.buffer)
+                    let shuffle0 = cast(Math.Simd.U8x16, GrayChannel0_24)
+                    let shuffle1 = cast(Math.Simd.U8x16, GrayChannel1_24)
+                    let shuffle2 = cast(Math.Simd.U8x16, GrayChannel2_24)
+                    let output   = cast(Math.Simd.U8x16, GrayOutput24)
                     while image.width - x >= 6
                     {
-                        let block    = rowPixels + cast(u64, x) * 3
-                        let pixels   = Math.Simd.load(block)
+                        let block    = rowPixels[cast(u64, x) * 3 to][until 16]
+                        let pixels   = Slice.loadAt!{Math.Simd.U8x16}(block, 0)
                         let channel0 = Math.Simd.widenLow(Math.Simd.shuffle(pixels, shuffle0))
                         let channel1 = Math.Simd.widenLow(Math.Simd.shuffle(pixels, shuffle1))
                         let channel2 = Math.Simd.widenLow(Math.Simd.shuffle(pixels, shuffle2))
@@ -97,14 +100,14 @@ public impl Image
                         let gray16   = weighted >> 8
                         let gray8    = Math.Simd.packUnsigned(cast #bit(Math.Simd.S16x8, gray16), zeros)
                         let result   = Math.Simd.shuffle(gray8, output)
-                        Image.storeLow12(Swag.makeSlice(block, 12), result)
+                        Image.storeLow12(block[until 12], result)
                         x += 4
                     }
                 }
 
                 while x < image.width
                 {
-                    let pixel    = rowPixels + cast(u64, x) * image.bytesPerPixel
+                    let pixel    = rowPixels[cast(u64, x) * image.bytesPerPixel to][until image.bytesPerPixel]
                     let weighted = pixel[0] * cast(s32, weight0) +
                                    pixel[1] * 183_s32 +
                                    pixel[2] * cast(s32, weight2)

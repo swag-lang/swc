@@ -170,9 +170,9 @@ internal impl IImageEncoder for Encoder
             let output   = target[cast(u64, y) * stride until cast(u64, y + 1) * stride]
             switch image.pixelFormat
             {
-            case .RGB16:  expandRgb16Alpha!{false}(source.buffer, output.buffer, width)
-            case .RGBF16: expandRgb16Alpha!{true}(source.buffer, output.buffer, width)
-            case .RGBF32: expandRgb32Alpha(source.buffer, output.buffer, width)
+            case .RGB16:  expandRgb16Alpha!{false}(source, output, width)
+            case .RGBF16: expandRgb16Alpha!{true}(source, output, width)
+            case .RGBF32: expandRgb32Alpha(source, output, width)
             default:      Slice.copy(output, source[0 until stride])
             }
         }

@@ -87,10 +87,10 @@ impl Image
         let rows    = .storedRows()
         parallel for |const image, rows, oldMode, newMode| row in rows.count()
         {
-            let pixels = rows[row].buffer
+            let pixels = rows[row]
             for x in image.width
             {
-                let pixel = pixels + cast(u64, x) * image.bytesPerPixel
+                let pixel = pixels[cast(u64, x) * image.bytesPerPixel to][until image.bytesPerPixel]
                 writeLogicalPixelValue(pixel, image.pixelFormat, newMode, readLogicalPixelValue(pixel, image.pixelFormat, oldMode))
             }
         }

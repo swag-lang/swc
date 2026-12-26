@@ -1,10 +1,12 @@
 #global #[Swag.StrictSafety]
+
 using Core
 
 public impl Image
 {
     // Sets every pixel to `color`.
     mtd fill(color: Color)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {
@@ -17,7 +19,7 @@ public impl Image
             let layout = .layout()
             let size   = cast(u64, layout.bytesPerPixel)
             let row    = .pixels.toSlice()[until size * cast(u64, layout.width)]
-            writeLogicalPixelValue(row.buffer, layout.pixelFormat, layout.alphaMode, .sampleValue(color))
+            writeLogicalPixelValue(row, layout.pixelFormat, layout.alphaMode, .sampleValue(color))
             for column in 1 until cast(u64, layout.width)
             {
                 Slice.copy(row[column * size until (column + 1) * size], row[until size])
@@ -39,11 +41,11 @@ public impl Image
         #[Swag.Mixin]
         mtd fillFirstLine!{PF: PixelFormat}()
         {
-            var pix = .pixels.buffer
-            for .width
+            let bytes = .pixels.toSlice()
+            for x in cast(u64, .width)
             {
-                convertToRGBA8!{PF}(cast([*] u8, unwrap pix), color.r, color.g, color.b, color.a)
-                pix += .bytesPerPixel
+                let pix = bytes[x * .bytesPerPixel to][until .bytesPerPixel]
+                convertToRGBA8!{PF}(pix, color.r, color.g, color.b, color.a)
             }
         }
 

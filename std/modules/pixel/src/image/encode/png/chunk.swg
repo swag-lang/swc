@@ -8,7 +8,7 @@
 using Core
 
 internal func writeFramedChunk(sink: *ByteSink, kind: [4] const u8, payload: [..] const u8, prefix: [..] const u8 = "") fail
-    where ends any ConcatBuffer.firstBucket
+    where ends sink.buffer.firstBucket
     where ends sink.pending
     where ends sink.stream
 {

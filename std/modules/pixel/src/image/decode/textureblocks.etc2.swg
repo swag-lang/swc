@@ -4,6 +4,7 @@
 //!            block precedes the color block.
 //! Role: This file reconstructs the sixteen texels of one ETC2 color block and its EAC alpha block.
 //
+#global #[Swag.StrictSafety]
 #global namespace TextureBlocks
 
 using Core, Core.Math
@@ -113,7 +114,7 @@ private func paintEtc2Colors(pixels: *[16] u32, selectors: u32, colors: [4] u32)
 }
 
 // Widens the eight bytes of an ETC2 color block, most significant first.
-private func etcBytes(source: [*] const u8)->[8] u32
+private func etcBytes(source: [..] const u8)->[8] u32
 {
     var result: #returntype
     for index in 8
@@ -190,10 +191,10 @@ private func decodeEtc2Planar(b: [8] u32, pixels: *[16] u32)
 // With `PunchThrough`, every block is differential, and its mode bit tells instead whether the
 // block is opaque. The third selector of any other block is transparent black.
 #[Swag.NoInline]
-func decodeEtc2Block!{PunchThrough: bool = false}(source: [*] const u8, pixels: *[16] u32)
+func decodeEtc2Block!{PunchThrough: bool = false}(source: [..] const u8, pixels: *[16] u32)
 {
     let b         = etcBytes(source)
-    let selectors = Math.make32(source[4], source[5], source[6], source[7])
+    let selectors = Math.readBigEndian!{u32}(source, 4)
     let marked    = (b[3] & 2) != 0
     if not PunchThrough and not marked
     {
@@ -253,7 +254,7 @@ func decodeEtc2Block!{PunchThrough: bool = false}(source: [*] const u8, pixels: 
 // The 48 selector bits are big-endian, three per texel, with texels running down each column
 // from the most significant end. A zero multiplier gives every texel the base value.
 #[Swag.NoInline]
-func decodeEacAlpha(source: [*] const u8, pixels: *[16] u32)
+func decodeEacAlpha(source: [..] const u8, pixels: *[16] u32)
 {
     let base       = cast(s32, source[0])
     let multiplier = cast(s32, source[1] >> 4)

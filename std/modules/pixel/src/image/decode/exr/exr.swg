@@ -7,6 +7,7 @@
 //!            Deep parts are flattened from the nearest sample to the farthest.
 //! Role: This file reconstructs high-dynamic-range channels into half/full-float Pixel images.
 //
+#global #[Swag.StrictSafety]
 #global namespace Exr
 
 using Core, Core.Errors, Core.Math

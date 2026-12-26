@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 impl Image
@@ -19,10 +21,10 @@ impl Image
     private const TurnPack       = cast(Math.Simd.U8x16, [0_u8, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 128, 128, 128, 128])
 
     #[Swag.Inline]
-    private func loadTurnPixels!{ColorBytes: u64}(source: [*] const u8, unpack: Math.Simd.U8x16)->Math.Simd.U32x4
+    private func loadTurnPixels!{ColorBytes: u64}(source: [..] const u8, offset: u64, unpack: Math.Simd.U8x16)->Math.Simd.U32x4
     {
         using Math.Simd
-        let value = load(source)
+        let value = Slice.loadAt!{U8x16}(source, offset)
         #static if ColorBytes == 3
         {
             return cast #bit(U32x4, shuffle(value, unpack))
@@ -34,27 +36,27 @@ impl Image
     }
 
     #[Swag.Inline]
-    private func storeTurnPixels!{ColorBytes: u64}(target: [*] u8, value: Math.Simd.U32x4)
+    private func storeTurnPixels!{ColorBytes: u64}(target: [..] u8, offset: u64, value: Math.Simd.U32x4)
     {
         using Math.Simd
         #static if ColorBytes == 3
         {
-            storeLow12(Swag.makeSlice(target, 12), shuffle(cast #bit(U8x16, value), TurnPack))
+            storeLow12(target[offset to][until 12], shuffle(cast #bit(U8x16, value), TurnPack))
         }
         else
         {
-            store(cast([*] u32, target), value)
+            Slice.storeAt(target, offset, value)
         }
     }
 
     #[Swag.Inline]
-    private func turnPixelBlock!{ColorBytes: u64, ReverseSourceX: bool}(source, target: [*] u8, offset: s64, sourceStep: s64, targetStep: u64, unpack: Math.Simd.U8x16)
+    private func turnPixelBlock!{ColorBytes: u64, ReverseSourceX: bool}(source: [..] const u8, target: [..] u8, offset: s64, sourceStep: s64, write: u64, targetStep: u64, unpack: Math.Simd.U8x16)
     {
         using Math.Simd
-        let a      = loadTurnPixels!{ColorBytes}(source + cast(u64, offset), unpack)
-        let b      = loadTurnPixels!{ColorBytes}(source + cast(u64, offset + sourceStep), unpack)
-        let c      = loadTurnPixels!{ColorBytes}(source + cast(u64, offset + sourceStep * 2), unpack)
-        let d      = loadTurnPixels!{ColorBytes}(source + cast(u64, offset + sourceStep * 3), unpack)
+        let a      = loadTurnPixels!{ColorBytes}(source, cast(u64, offset), unpack)
+        let b      = loadTurnPixels!{ColorBytes}(source, cast(u64, offset + sourceStep), unpack)
+        let c      = loadTurnPixels!{ColorBytes}(source, cast(u64, offset + sourceStep * 2), unpack)
+        let d      = loadTurnPixels!{ColorBytes}(source, cast(u64, offset + sourceStep * 3), unpack)
         let ab0    = cast #bit(U64x2, interleaveLow(a, b))
         let ab1    = cast #bit(U64x2, interleaveHigh(a, b))
         let cd0    = cast #bit(U64x2, interleaveLow(c, d))
@@ -65,21 +67,20 @@ impl Image
         let fourth = cast #bit(U32x4, interleaveHigh(ab1, cd1))
         #static if ReverseSourceX
         {
-            storeTurnPixels!{ColorBytes}(target, fourth)
-            storeTurnPixels!{ColorBytes}(target + targetStep, third)
-            storeTurnPixels!{ColorBytes}(target + targetStep * 2, second)
-            storeTurnPixels!{ColorBytes}(target + targetStep * 3, first)
+            storeTurnPixels!{ColorBytes}(target, write, fourth)
+            storeTurnPixels!{ColorBytes}(target, write + targetStep, third)
+            storeTurnPixels!{ColorBytes}(target, write + targetStep * 2, second)
+            storeTurnPixels!{ColorBytes}(target, write + targetStep * 3, first)
         }
         else
         {
-            storeTurnPixels!{ColorBytes}(target, first)
-            storeTurnPixels!{ColorBytes}(target + targetStep, second)
-            storeTurnPixels!{ColorBytes}(target + targetStep * 2, third)
-            storeTurnPixels!{ColorBytes}(target + targetStep * 3, fourth)
+            storeTurnPixels!{ColorBytes}(target, write, first)
+            storeTurnPixels!{ColorBytes}(target, write + targetStep, second)
+            storeTurnPixels!{ColorBytes}(target, write + targetStep * 2, third)
+            storeTurnPixels!{ColorBytes}(target, write + targetStep * 3, fourth)
         }
     }
 
-    #[Swag.Safety(.All, false)]
     private mtd const turnRowBand!{ColorBytes: u64, ReverseSourceX: bool, ReverseSourceY: bool}(target: [..] u8, top: u64)
     {
         // The image and the turned one have their sides exchanged.
@@ -88,7 +89,7 @@ impl Image
         let sourceHeight = cast(u64, .height)
         let sourceStride = cast(u64, .rowStride)
         let targetStride = width * ColorBytes
-        let source       = .pixels.storage()
+        let source       = .pixels.toSlice()
         let step         = ReverseSourceY ? -cast(s64, sourceStride) : cast(s64, sourceStride)
         let rows         = target.count / targetStride
 
@@ -105,7 +106,7 @@ impl Image
                 let sourceX = ReverseSourceX ? sourceWidth - y - 4 : y
                 let sourceY = ReverseSourceY ? sourceHeight - 1 - left : left
                 var read    = cast(s64, sourceY * sourceStride + sourceX * ColorBytes)
-                var write   = target.buffer + rowGroup * 4 * targetStride + left * ColorBytes
+                var write   = rowGroup * 4 * targetStride + left * ColorBytes
                 var unpack: Math.Simd.U8x16
                 #static if ColorBytes == 3
                 {
@@ -123,7 +124,7 @@ impl Image
 
                 for fullColumns / 4
                 {
-                    turnPixelBlock!{ColorBytes, ReverseSourceX}(source, write, read, step, targetStride, unpack)
+                    turnPixelBlock!{ColorBytes, ReverseSourceX}(source, target, read, step, write, targetStride, unpack)
                     read  += step * 4
                     write += ColorBytes * 4
                 }
@@ -140,10 +141,10 @@ impl Image
                     let sourceX = ReverseSourceX ? sourceWidth - 1 - y : y
                     let sourceY = ReverseSourceY ? sourceHeight - 1 - left - first : left + first
                     var read    = cast(s64, sourceY * sourceStride + sourceX * ColorBytes)
-                    var write   = target.buffer + row * targetStride + (left + first) * ColorBytes
+                    var write   = row * targetStride + (left + first) * ColorBytes
                     for columns - first
                     {
-                        copyPixelDirect!{cast(u8, ColorBytes * 8)}(write, source + cast(u64, read))
+                        Slice.copy(target[write to][until ColorBytes], source[cast(u64, read) to][until ColorBytes])
                         read  += step
                         write += ColorBytes
                     }
@@ -153,6 +154,8 @@ impl Image
     }
 
     private mtd const doQuarterTurn!{ColorBytes: u64, ReverseSourceX: bool, ReverseSourceY: bool}(dstImage: *Image)
+        where lends me
+        where lends dstImage
     {
         let bands = Swag.partsOf(dstImage.pixels.toSlice(), QuarterTurnTile * cast(u64, dstImage.rowStride))
         if .byteCount >= ParallelTurnMinBytes and bands.count() > 1
@@ -175,6 +178,8 @@ impl Image
 
     // A mirrored quarter turn reverses both source axes, or reads both forward.
     private mtd transposePacked!{ReverseAxes: bool}()->bool
+        where ends .pixels
+        where ends .workingBuffer
     {
         if .bytesPerPixel != 3 and .bytesPerPixel != 4
         {
@@ -182,57 +187,59 @@ impl Image
         }
 
         Swag.assert(.pixels.buffer != null)
-        .allocWorkingBuffer(.height, .width, .pixelFormat)
-        let target = .safeWorkingBuffer()
+        var target = .takeWorkingImage(.height, .width, .pixelFormat)
         if .bytesPerPixel == 3
         {
-            .doQuarterTurn!{3, ReverseAxes, ReverseAxes}(target)
+            .doQuarterTurn!{3, ReverseAxes, ReverseAxes}(ref target)
         }
         else
         {
-            .doQuarterTurn!{4, ReverseAxes, ReverseAxes}(target)
+            .doQuarterTurn!{4, ReverseAxes, ReverseAxes}(ref target)
         }
 
-        .applyWorkingBuffer()
+        .applyWorkingImage(ref target)
         return true
     }
 
     #[Swag.Inline]
-    private func reverseTurnPixels!{ColorBytes: u64}(source: [*] const u8, target: [*] u8, count: u64)
+    private func reverseTurnPixels!{ColorBytes: u64}(source: [..] const u8, target: [..] u8)
     {
         #static if ColorBytes == 3
         {
-            PackedPixel.reverseBgr24Row(Swag.makeSlice(source, count * 3), Swag.makeSlice(target, count * 3))
+            PackedPixel.reverseBgr24Row(source, target)
         }
         else
         {
-            PackedPixel.reverseBgra32Row(Swag.makeSlice(source, count * 4), Swag.makeSlice(target, count * 4))
+            PackedPixel.reverseBgra32Row(source, target)
         }
     }
 
     private mtd const doHalfTurn!{ColorBytes: u64}(dstImage: *Image)
+        where lends me
+        where lends dstImage
     {
         const ChunkPixels = 64 * 1024
-        let pixels = .byteCount / ColorBytes
-        let source = .pixels.storage()
+        let count  = .byteCount / ColorBytes * ColorBytes
+        let source = .pixels.toSlice()[until count]
+        let target = dstImage.pixels.toSlice()[until count]
         if .byteCount < ParallelTurnMinBytes
         {
-            reverseTurnPixels!{ColorBytes}(source, dstImage.pixels.storage(), pixels)
+            reverseTurnPixels!{ColorBytes}(source, target)
             return
         }
 
         // A half turn reverses the order of every pixel in the packed buffer.
-        let chunks = Swag.partsOf(dstImage.pixels.toSlice()[until pixels * ColorBytes], ChunkPixels * ColorBytes)
-        parallel for |source, chunks, pixels| chunk in chunks.count()
+        let chunks = Swag.partsOf(target, ChunkPixels * ColorBytes)
+        parallel for |source, chunks| chunk in chunks.count()
         {
-            let target = chunks[chunk]
-            let start  = chunk * ChunkPixels
-            let count  = target.count / ColorBytes
-            reverseTurnPixels!{ColorBytes}(source + (pixels - start - count) * ColorBytes, target.buffer, count)
+            let part = chunks[chunk]
+            reverseTurnPixels!{ColorBytes}(source[source.count - chunk * ChunkPixels * ColorBytes - part.count to][until part.count], part)
         }
     }
 
     private mtd const doPackedTurn!{ColorBytes: u64}(dstImage: *Image, angle: Rotation)
+        where lends me
+        where lends dstImage
     {
         switch angle
         {
@@ -242,8 +249,9 @@ impl Image
         }
     }
 
-    #[Swag.Safety(.All, false)]
     mtd const doTurn(dstImage: *Image, angle: Rotation)
+        where lends me
+        where lends dstImage
     {
         switch .bytesPerPixel
         {
@@ -275,27 +283,21 @@ impl Image
                 ny = srcImage.height - x - 1
             }
 
-            let pixSrc = srcImage.pixels.storage() + cast(u64, nx) * srcImage.bytesPerPixel + cast(u64, ny) * cast(u64, srcImage.rowStride)
-            Memory.copy(pix, pixSrc, srcImage.bytesPerPixel)
+            let pixSrc = srcImage.pixels.toSlice()[cast(u64, nx) * srcImage.bytesPerPixel + cast(u64, ny) * cast(u64, srcImage.rowStride) to]
+            Slice.copy(pix, pixSrc[until pix.count])
         }
     }
 
     // Rotates the image clockwise by a predefined angle.
     public mtd rotate(angle: Rotation)
         where ends .pixels
+        where ends .workingBuffer
     {
         Swag.assert(.pixels.buffer != null)
-        if angle == .HalfTurn
-        {
-            .allocWorkingBuffer()
-        }
-        else
-        {
-            .allocWorkingBuffer(.height, .width, .pixelFormat)
-        }
-
-        .doTurn(.safeWorkingBuffer(), angle)
-        .applyWorkingBuffer()
+        let half   = angle == .HalfTurn
+        var result = .takeWorkingImage(half ? .width : .height, half ? .height : .width, .pixelFormat)
+        .doTurn(ref result, angle)
+        .applyWorkingImage(ref result)
     }
 
     // Returns a clockwise-rotated copy of the image.

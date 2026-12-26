@@ -2,6 +2,7 @@
 //! Supported: Signed BC4 and BC5, and unsigned and signed EAC R11 and RG11 blocks.
 //! Role: This file reconstructs 16-bit or half-float samples from blocks of eight interpolated values.
 //
+#global #[Swag.StrictSafety]
 #global namespace TextureBlocks
 
 using Core, Core.Math
@@ -21,13 +22,13 @@ func isTwoChannelSampleFormat(format: Format)->bool => format == .BC5Signed or f
 
 // The lowest code duplicates the value of its successor, which keeps the range symmetric.
 #[Swag.Inline]
-func readSignedByte(source: [*] const u8)->s32 => Math.max(cast(s32, cast #bit(s8, source[0])), -127)
+func readSignedByte(source: [..] const u8)->s32 => Math.max(cast(s32, cast #bit(s8, source[0])), -127)
 
 // Computes the eight values of a signed BC4 block as half floats.
-func signedAlphaPalette(source: [*] const u8)->[8] u16
+func signedAlphaPalette(source: [..] const u8)->[8] u16
 {
     let first  = readSignedByte(source)
-    let second = readSignedByte(source + 1)
+    let second = readSignedByte(source[1 to])
 
     // The stored codes select the layout, so -127 followed by -128 still uses eight levels.
     let steps = cast #bit(s8, source[0]) > cast #bit(s8, source[1]) ? 7_s32 : 5
@@ -50,7 +51,7 @@ func signedAlphaPalette(source: [*] const u8)->[8] u16
 }
 
 // Computes the eight values of an EAC block, as half floats when signed and as UNORM16 otherwise.
-func eacPalette!{Signed: bool}(source: [*] const u8)->[8] u16
+func eacPalette!{Signed: bool}(source: [..] const u8)->[8] u16
 {
     let multiplier = cast(s32, source[1] >> 4)
     let table      = source[1] & 15
@@ -75,7 +76,7 @@ func eacPalette!{Signed: bool}(source: [*] const u8)->[8] u16
     return result
 }
 
-func decodeSampleBlock!{FMT: Format}(source: [*] const u8, samples: *[16] u16)
+func decodeSampleBlock!{FMT: Format}(source: [..] const u8, samples: *[16] u16)
 {
     #static if FMT == .BC4Signed or FMT == .BC5Signed
     {
@@ -98,47 +99,47 @@ func decodeSampleBlock!{FMT: Format}(source: [*] const u8, samples: *[16] u16)
     }
 }
 
-func decodeSampleRange!{FMT: Format}(image: *Image, source: [*] const u8, columns, first, end: u64, sourceTopDown: bool)
+func decodeSampleRange!{FMT: Format}(pixels: [..] u8, shape: *const BlockShape, source: [..] const u8)
 {
     const Pair     = isTwoChannelSampleFormat(FMT)
     const Channels = Pair ? 3_u64 : 1
     const OneBlock = Pair ? 2 * SampleBlockBytes : SampleBlockBytes
-    let width  = cast(u64, image.width)
-    let height = cast(u64, image.height)
-    let stride = cast(u64, image.rowStride)
-    let pixels = image.pixels.storage()
-    for blockY in first until end
+    let width   = shape.width
+    let columns = shape.columns
+    let stride  = shape.stride
+    let height  = pixels.count / stride
+    for blockY in (height + 3) / 4
     {
         let firstY    = blockY * 4
         let countY    = Math.min(4_u64, height - firstY)
-        let sourceRow = source + blockY * columns * OneBlock
+        let sourceRow = source[blockY * columns * OneBlock to][until columns * OneBlock]
         for blockX in columns
         {
             let firstX = blockX * 4
             let countX = Math.min(4_u64, width - firstX)
-            let block  = sourceRow + blockX * OneBlock
+            let block  = sourceRow[blockX * OneBlock to][until OneBlock]
             var red, green: [16] u16
             decodeSampleBlock!{FMT}(block, ref red)
             #static if Pair
             {
-                decodeSampleBlock!{FMT}(block + SampleBlockBytes, ref green)
+                decodeSampleBlock!{FMT}(block[SampleBlockBytes to], ref green)
             }
 
             for row in countY
             {
-                let y      = sourceTopDown ? height - 1 - firstY - row : firstY + row
-                let target = cast([*] u16, pixels + y * stride) + firstX * Channels
+                let y      = shape.topDown ? height - 1 - firstY - row : firstY + row
+                let target = pixels[y * stride + firstX * Channels * 2 to][until countX * Channels * 2]
                 for x in countX
                 {
                     #static if Pair
                     {
-                        target[x * 3]     = red[row * 4 + x]
-                        target[x * 3 + 1] = green[row * 4 + x]
-                        target[x * 3 + 2] = 0
+                        Slice.storeAt(target, x * 6, red[row * 4 + x])
+                        Slice.storeAt(target, x * 6 + 2, green[row * 4 + x])
+                        Slice.storeAt(target, x * 6 + 4, 0_u16)
                     }
                     else
                     {
-                        target[x] = red[row * 4 + x]
+                        Slice.storeAt(target, x * 2, red[row * 4 + x])
                     }
                 }
             }

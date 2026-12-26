@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Math
 
 // Each sample line holds sorted pairs of crossings for its surviving intervals.
@@ -20,12 +22,14 @@ internal impl ScanIntersection
 
     mtd intersect(scratch: *ScanScratch, crossings: [..] ScanSample, evenOdd, first: bool)->bool
         where ends .merged
+        where ends .rows
         where ends scratch.keys
         where ends scratch.order
         where ends scratch.reordered
         where ends scratch.sorted
     {
         func appendInterval(row: *Array!{Crossing}, left, right: f32)
+            where ends row
         {
             // Adjacent spans are one interval, even when the input winding changed between them.
             if row.count and row[row.count - 1].x == left

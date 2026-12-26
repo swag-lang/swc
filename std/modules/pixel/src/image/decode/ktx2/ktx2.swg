@@ -186,6 +186,7 @@ func copyRows(image: *Image, source: [..] const u8, sourceTopDown: bool) fail
 impl Decoder
 {
     mtd decodeImage(buffer: [..] const u8, options: DecodeOptions, levelIndex: u32 = 0, imageIndex: u64 = 0, compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null, compressedFrame: maybe *const ImageFrameInfo = null, levelData: [..] const u8 = "")->Image fail
+        where ends compressedTarget.blocks
     {
         if compressedReady
         {
@@ -627,6 +628,7 @@ impl IImageSetDecoder for Decoder
 impl IImageCompressedTextureDecoder for Decoder
 {
     mtd impl readCompressed(target: *CompressedTextureSource, buffer: [..] const u8, _: u32, frame: ImageFrameInfo, options: DecodeOptions)->bool fail
+        where ends target.blocks
     {
         let faces  = Math.readLittleEndian!{u32}(buffer, 36)
         let slices = Math.max(Math.readLittleEndian!{u32}(buffer, 28) >> frame.level, 1_u32)

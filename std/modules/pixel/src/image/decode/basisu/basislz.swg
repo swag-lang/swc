@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: BasisLZ supercompression of KTX2 textures.
 //! Supported: ETC1S images of every level, layer and face, with or without an alpha slice.
 //! Not supported: 3D textures and video P-frames.
@@ -183,6 +184,7 @@ func decodeKtx2(file: [..] const u8,
                 compressedTarget: maybe *CompressedTextureSource = null,
                 compressedFrame: maybe *const ImageFrameInfo = null,
                 levelData: [..] const u8 = "")->Image fail
+    where ends compressedTarget.blocks
 {
     let vkFormat   = Math.readLittleEndian!{u32}(file, 12)
     let baseWidth  = Math.readLittleEndian!{u32}(file, 20)

@@ -122,7 +122,7 @@ private func bc7Weights(bits: u32)->[..] const u8
     return bits == 3 ? BlockWeights3[to] : BlockWeights4[to]
 }
 
-private func decodeBc7Mode6(low, high: u64, output: [*] u32)
+private func decodeBc7Mode6(low, high: u64, output: [..] u32)
 {
     using Math.Simd
 
@@ -146,16 +146,16 @@ private func decodeBc7Mode6(low, high: u64, output: [*] u32)
     let weights = shuffle(cast(U8x16, BlockWeights4), indices)
     let first8  = widenLow(weights)
     let second8 = widenHigh(weights)
-    store(output, interpolateBc7(left, right, widenLow(first8)))
-    store(output + 4, interpolateBc7(left, right, widenHigh(first8)))
-    store(output + 8, interpolateBc7(left, right, widenLow(second8)))
-    store(output + 12, interpolateBc7(left, right, widenHigh(second8)))
+    Slice.storeAt(output, 0, interpolateBc7(left, right, widenLow(first8)))
+    Slice.storeAt(output, 4, interpolateBc7(left, right, widenHigh(first8)))
+    Slice.storeAt(output, 8, interpolateBc7(left, right, widenLow(second8)))
+    Slice.storeAt(output, 12, interpolateBc7(left, right, widenHigh(second8)))
 }
 
 #[Swag.NoInline]
-func decodeBc7Block(source: [*] const u8, pixels: *[16] u32)
+func decodeBc7Block(source: [..] const u8, pixels: *[16] u32)
 {
-    var bits = BlockBits{loadAlphaBits(source), loadAlphaBits(source + 8)}
+    var bits = BlockBits{loadAlphaBits(source), loadAlphaBits(source[8 to])}
     let mask = cast #wrap(u8, bits.low)
     if not mask
     {
@@ -166,7 +166,7 @@ func decodeBc7Block(source: [*] const u8, pixels: *[16] u32)
 
     if (mask & 127) == 64
     {
-        decodeBc7Mode6(bits.low, bits.high, cast([*] u32, pixels))
+        decodeBc7Mode6(bits.low, bits.high, (deref pixels)[to])
         return
     }
 

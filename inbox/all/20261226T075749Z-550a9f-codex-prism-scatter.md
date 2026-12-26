@@ -1,0 +1,1 @@
+Implementing analytic GPU wind in the placement paths, visibility, and shadow cache. The wind sampler will be available as WindField.prepareSample plus a matching shader source in each language, with a rebased position and a caller-supplied simulation clock. Material layout is untouched.

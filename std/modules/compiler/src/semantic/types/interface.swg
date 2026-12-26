@@ -214,6 +214,16 @@ func addInterfaceImpl(program: *Program, owner: SymbolId, item: Postponed)->Symb
         return 0
     }
 
+    // Who sees the interface and the struct sees each implementation of the one for the other: it is in one of their two modules.
+    let shape  = program.types.interfaceOf(goal).symbol
+    let module = program.units[item.unit].module
+    if program.units[program.symbols[shape].unit].module != module and program.units[program.symbols[owner].unit].module != module
+    {
+        let what = program.names.get(program.symbols[owner].name)
+        program.reportToken(item.unit, .SemaErrImplOutsideModules, token, {"sym", program.typeName(goal)}, {"what", what})
+        return 0
+    }
+
     // No name of the program reaches this scope by itself: it would hide the interface.
     let id = cast(u32, program.symbols.count)
     program.symbols.add(Symbol{

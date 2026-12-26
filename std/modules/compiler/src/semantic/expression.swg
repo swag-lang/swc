@@ -1317,7 +1317,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             continue
         }
 
-        let isOwner = not field.isPrivate and not field.isReadOnly or reachesHidden(body, subject.type)
+        let isOwner = canWrite(body, subject.type, ref field)
         if field.isPrivate and not isOwner
         {
             return body.reject(.SemaErrFieldPrivate, node, {"sym", text}, {"type", program.typeName(subject.type)})
@@ -1363,7 +1363,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             result.flags |= .Trailing
         }
 
-        if field.isReadOnly and not isOwner
+        if not isOwner
         {
             result.flags &= ~OperandFlags.Mutable
             result.flags |= .Guarded

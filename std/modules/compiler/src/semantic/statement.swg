@@ -448,9 +448,12 @@ private func lowerAttributed(body: *Body, node: NodeId)
 
     let first = body.builder.target.code.count
     let uses  = body.localUses
+    let trust = body.isTrusted
+    body.isTrusted = trust or read.flags & .Trusted != .Zero
     body.localUses = isLocal and body.builder.isStrict ? read.uses : 0
     lowerStatement(body, tree.child(node, Slot.AttributeList.Body))
     body.localUses = uses
+    body.isTrusted = trust
     if isRounded
     {
         roundFloats(body.builder.target.code.toSlice()[first until body.builder.target.code.count])

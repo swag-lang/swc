@@ -1155,6 +1155,11 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         stored.type = from.element
     }
 
+    if decided.step == .Retype and not acceptsFields(body, value.type, target, node)
+    {
+        return Operand.error()
+    }
+
     if decided.step == .Retype and
        TypeTable.isAddress(from.kind) and
        TypeTable.isInteger(body.program.types.storageKind(target))
@@ -1960,9 +1965,10 @@ private func convertFields(body: *Body, value: Operand, target: TypeId, node: No
     {
         let field = deref ref program.types.fields[layout.firstField + i]
         let other = deref ref program.types.fields[findField(ref program.types, source, field.name)]
-        if (field.isPrivate or field.isReadOnly) and not reachesHidden(body, target) or isForeign(body, ref layout, ref field)
+        if not canWrite(body, target, ref field) or isForeign(body, ref layout, ref field)
         {
-            return body.reject(.SemaErrStructCastFieldAccess, node, {"requested-type", program.typeName(target)}, {"value", program.names.get(field.name)})
+            reportKept(body, .SemaErrStructCastFieldAccess, node, target, ref field)
+            return Operand.error()
         }
 
         let context = CastContext{role: .Field, name: field.name, callee: layout.name}

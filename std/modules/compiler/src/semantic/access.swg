@@ -68,6 +68,85 @@ func reachesHidden(body: *Body, type: TypeId)->bool
     return owner == 0 or body.receiver == type and not isOfOther(body, owner) or isInsideType(body, owner)
 }
 
+// Returns whether the code of `body` can write a field of the struct `type`, where it sees this field.
+func canWrite(body: *Body, type: TypeId, field: *const Field)->bool
+{
+    let isKept = field.isPrivate or field.isReadOnly or body.builder.isStrict and isOfBlock(body, type, field)
+    return not isKept or reachesHidden(body, type)
+}
+
+// Returns whether strict code leaves a field to the functions of its type: the address of a block without a bound, a number beside it, which can
+// tell how much is there, or the interface that can release it. The trusted code of the type believes them.
+func isOfBlock(body: *Body, type: TypeId, field: *const Field)->bool
+{
+    let types = ref body.program.types
+    let kind  = types.storageKind(field.type)
+    if body.isTrusted or
+       not body.program.units[body.unit].isStrict or
+       kind != .BlockPointer and
+       kind != .Interface and
+       not TypeTable.isInteger(kind)
+    {
+        return false
+    }
+
+    return findBlock(types, type) != 0
+}
+
+// Refuses the write of a field that the code of `body` cannot write, with `id` when its declaration says so.
+func reportKept(body: *Body, id: DiagnosticId, node: NodeId, type: TypeId, field: *const Field)
+{
+    let program = body.program
+    let name    = program.names.get(field.name)
+    if not field.isPrivate and not field.isReadOnly and isOfBlock(body, type, field)
+    {
+        let block = program.names.get(findBlock(ref program.types, type))
+        body.report(.StrictErrUntrustedOperation, node, {"sym", name}, {"type", program.typeName(type)}, {"value", block})
+    }
+    else if id == .SemaErrFieldReadonly
+    {
+        body.report(id, node, {"sym", name}, {"type", program.typeName(type)})
+    }
+    else
+    {
+        body.report(id, node, {"requested-type", program.typeName(type)}, {"value", name})
+    }
+}
+
+// Returns whether a struct can be taken as it is for another one, and refuses it when the code cannot write each field of this one.
+func acceptsFields(body: *Body, source, target: TypeId, node: NodeId)->bool
+{
+    let types = ref body.program.types
+    if types.plainOf(source) == types.plainOf(target) or types.kindOf(source) != .Struct or types.kindOf(target) != .Struct
+    {
+        return true
+    }
+
+    let layout = types.structOf(target)
+    for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount)
+    {
+        if not canWrite(body, target, field) or isForeign(body, layout, field)
+        {
+            reportKept(body, .SemaErrStructCastFieldAccess, node, target, field)
+            return false
+        }
+    }
+
+    return true
+}
+
+// Returns the name of the first field of a struct that shows a block without a bound, or zero.
+func findBlock(types: *const TypeTable, type: TypeId)->NameId
+{
+    let layout = types.structOf(type)
+    for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount) where types.storageKind(field.type) == .BlockPointer
+    {
+        return field.name
+    }
+
+    return 0
+}
+
 // ------------------------------------------------------------------------------------------------
 // Private names
 

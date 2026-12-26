@@ -189,6 +189,7 @@ struct Body
     isWindows:      bool                         // They follow the one of Windows, for a program of another system
     warnings:       WarningLevels                // Levels that the attributes around give to the warnings
     isStrictFloat:  bool                         // `Swag.StrictFloat` holds around, which the declarations inherit
+    isTrusted:      bool                         // `Swag.Trusted` holds around
     localUses:      u32                          // Attributes of the variables being declared, as `uses` of [[Compiler.Semantic.Attributes]]
     resultAddress:  IrValue        = NoValue     // Where to write a result that lives in memory
     errorAddress:   IrValue        = NoValue     // Where to write the error of a function that can fail

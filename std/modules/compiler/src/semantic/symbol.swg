@@ -119,6 +119,7 @@ struct FunctionInfo
     isLambda:       bool              // A function value, which has no name
     isClosure:      bool              // A function value that receives what it captured
     canCapture:     bool              // A function value that could capture the variables around
+    isInTrusted:    bool              // A function value written in trusted code
     hasConstraints: bool              // Has a `where`
     hasConditions:  bool              // A part of it depends on the arguments, and each call tests it. Known once `verdict` is
     isRightShape:   bool              // An operator was told what it is

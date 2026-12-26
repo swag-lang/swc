@@ -1189,9 +1189,16 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
     if target.flags & .Guarded and tree.kindOf(node) == .MemberAccessExpr
     {
         let owner = settle(body, evaluateQuietly(body, tree.slot(node, 0)), node)
-        let field = program.names.get(body.nameOf(tree.slot(node, 1)))
         let type  = owner.isValue() ? followPointer(body, owner, node).type : target.type
-        return body.reject(.SemaErrFieldReadonly, node, {"sym", field}, {"type", program.typeName(type)})
+        let name  = body.nameOf(tree.slot(node, 1))
+        let index = program.types.kindOf(type) == .Struct ? findField(ref program.types, deref program.types.structOf(type), name) : NoValue
+        if index != NoValue
+        {
+            reportKept(body, .SemaErrFieldReadonly, node, type, deref ref program.types.fields[index])
+            return Operand.error()
+        }
+
+        return body.reject(.SemaErrFieldReadonly, node, {"sym", program.names.get(name)}, {"type", program.typeName(type)})
     }
 
     let held = readOnlyCapture(body, target, node)

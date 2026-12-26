@@ -186,10 +186,11 @@ impl Array
             return
         }
 
-        let elements = .toSlice()
-        for visitIdx in elements.count
+        let buffer = unwrap .buffer
+
+        for visitIdx in .count
         {
-            let element = ref elements[visitIdx]
+            let element = buffer + visitIdx
             #static if ptr
             {
                 #inject(stmt, item = cast(*T, element), index = visitIdx)
@@ -200,7 +201,7 @@ impl Array
             }
             else
             {
-                #inject(stmt, item = deref element, index = visitIdx)
+                #inject(stmt, item = element[0], index = visitIdx)
             }
         }
     }
@@ -214,10 +215,11 @@ impl Array
             return
         }
 
-        let elements = .toSlice()
-        for visitIdx in elements.count
+        let buffer = cast([*] const T, unwrap .buffer)
+
+        for visitIdx in .count
         {
-            let element = ref elements[visitIdx]
+            let element = buffer + visitIdx
             #static if ptr
             {
                 #inject(stmt, item = cast(*const T, element), index = visitIdx)
@@ -228,7 +230,7 @@ impl Array
             }
             else
             {
-                #inject(stmt, item = deref element, index = visitIdx)
+                #inject(stmt, item = element[0], index = visitIdx)
             }
         }
     }

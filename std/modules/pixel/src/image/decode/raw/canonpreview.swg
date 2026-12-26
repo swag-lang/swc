@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Calibrated Canon CR2 Bayer previews when no rendered image is stored.
 
 #global namespace Raw
@@ -162,9 +163,9 @@ internal func developCanonPreview(bytes: [..] const u8, options: DecodeOptions, 
         }
 
         var words: Array!{u16}
-        words.reserve(count)
-        discard try decodeCanonLossless(jpeg, ref sensor.slices, words.storage())
-        let pixels = Swag.makeSlice(cast([*] const u8, words.storage()), count * 2)
+        let samples = words.emplaceSlice(count)
+        discard try decodeCanonLossless(jpeg, ref sensor.slices, samples.buffer)
+        let pixels = Slice.asBytes(samples)
         layout.data.length = pixels.count
         image = try decodeDngSensorPreview(pixels, ref layout, options, rasterSide, progress)
     }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global #[Swag.Safety(.NaN, false)]
 
 using Swag, Core

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -40,33 +41,19 @@ impl ImageMetadata
             return sigCmp
         }
 
-        let tagCount = Math.min(.tag.count, other.tag.count)
-        if tagCount
+        let tagCmp = compareBytes(.tag.toSlice(), other.tag.toSlice())
+        return tagCmp ? tagCmp : compareBytes(.value.toSlice(), other.value.toSlice())
+    }
+
+    // Compares two byte strings lexicographically: a prefix comes before what it starts.
+    private func compareBytes(left, right: [..] const u8)->s32
+    {
+        for index in Math.min(left.count, right.count) where left[index] != right[index]
         {
-            let tagCmp = Memory.compare(.tag.storage(), other.tag.storage(), tagCount)
-            if tagCmp
-            {
-                return tagCmp
-            }
+            return left[index] <=> right[index]
         }
 
-        let tagLenCmp = .tag.count <=> other.tag.count
-        if tagLenCmp
-        {
-            return tagLenCmp
-        }
-
-        let valueCount = Math.min(.value.count, other.value.count)
-        if valueCount
-        {
-            let valueCmp = Memory.compare(.value.storage(), other.value.storage(), valueCount)
-            if valueCmp
-            {
-                return valueCmp
-            }
-        }
-
-        return .value.count <=> other.value.count
+        return left.count <=> right.count
     }
 
     // Reports whether the tag exactly matches `val`, including its length.

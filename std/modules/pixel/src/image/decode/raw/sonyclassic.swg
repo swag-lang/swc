@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Column-predicted Sony ARW Bayer samples.
 //! Role: Expands the camera's fixed Huffman stream in sensor order.
 
@@ -81,7 +82,7 @@ private impl SonyClassicBits
 
         if .bytes.count - .next >= 8
         {
-            let word = deref cast(*const u64, .bytes.buffer + .next)
+            let word = Slice.loadAt!{u64}(.bytes, .next)
             .bits  = .bits | ((Math.bigEndianToNative(word) & 0xFFFFFFFFFFFF0000_u64) >> .count)
             .count += 48
             .next  += 6
@@ -144,13 +145,12 @@ private impl SonyClassicBits
     }
 }
 
-internal func unpackSonyClassic(bytes: [..] const u8, width, height: u32, target: [*] u16) fail
+internal func unpackSonyClassic(bytes: [..] const u8, width, height: u32, target: [..] u16) fail
 {
     const GroupColumns = 32_u32
     var stream = SonyClassicBits{bytes: bytes}
     var pad: Array!{u16}
-    pad.reserve(cast(u64, Math.min(GroupColumns, width)) * height)
-    let scratch = pad.storage()
+    let scratch = pad.emplaceSlice(cast(u64, Math.min(GroupColumns, width)) * height)
     var sample: s32
     var end     = width
     while end
@@ -168,7 +168,7 @@ internal func unpackSonyClassic(bytes: [..] const u8, width, height: u32, target
 
             for parity in 2_u32
             {
-                var destination = scratch + parity * columns + (columns - index - 1)
+                var destination = cast(u64, parity * columns + (columns - index - 1))
                 for height / 2
                 {
                     sample += try stream.difference()
@@ -177,16 +177,17 @@ internal func unpackSonyClassic(bytes: [..] const u8, width, height: u32, target
                         fail InvalidFormatError{"Sony ARW predictor exceeds twelve bits"}
                     }
 
-                    deref destination = cast(u16, sample)
-                    destination       += columns * 2
+                    scratch[destination] = cast(u16, sample)
+                    destination          += columns * 2
                 }
             }
         }
 
         // Keeping a narrow set of columns together makes the final writes contiguous per row.
-        for row in height
+        for row in cast(u64, height)
         {
-            Memory.copy(target + cast(u64, row) * width + first, scratch + cast(u64, row) * columns, cast(u64, columns) * 2)
+            let start = row * width + first
+            Slice.copy(target[start until start + columns], scratch[row * columns until (row + 1) * columns])
         }
 
         end = first

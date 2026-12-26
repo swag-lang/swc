@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 
 using Swag, Core
@@ -14,12 +15,18 @@ private struct FontReadPart
     ok:    bool
 }
 
-private func readPositionalPart(fd: s32, offset: u64, destination: [*] u8, length: u64)->FontReadPart
+private func readPositionalPart(fd: s32, offset: u64, destination: [..] u8)->FontReadPart
 {
     var position = 0_u64
-    while position < length
+    while position < destination.count
     {
-        let read = Linux.pread(fd, destination + position, length - position, cast(s64, offset + position))
+        let rest = destination[position to]
+        var read: s64
+        #[Swag.Trusted("The system writes at most the bytes of 'rest'")]
+        {
+            read = Linux.pread(fd, rest.buffer, rest.count, cast(s64, offset + position))
+        }
+
         if read > 0
         {
             position += cast(u64, read)
@@ -43,29 +50,20 @@ private func readPositionalPart(fd: s32, offset: u64, destination: [*] u8, lengt
 // Positional reads share the descriptor and write disjoint ranges of an owned buffer.
 // A read error requests the ordinary stream path and its platform diagnostics.
 func readParallelFontRange(stream: *File.FileStream, offset: u64, buffer: [..] u8, workers: u32)->{count: u64, ok: bool} fail
+    where lends buffer
 {
-    let fd          = try stream.nativeFileDescriptor()
-    let destination = buffer.buffer
-    let length      = buffer.count
-    let partSize    = Memory.align(length / workers, 4096)
+    let fd       = try stream.nativeFileDescriptor()
+    let partSize = Memory.align(buffer.count / workers, 4096)
+    let targets  = Swag.partsOf(buffer, partSize)
     var parts: [MaxParallelFontReads] FontReadPart
-    var group: Swag.TaskGroup
-    for index in 1 until workers
+    parallel for |const fd, const offset, const partSize, const targets, ref parts| index in targets.count()
     {
-        let start = index * partSize
-        let size  = index + 1 == workers ? length - start : partSize
-        group.spawn(func|fd, offset, destination, start, size, index, ref parts|()
-        {
-            parts[index] = readPositionalPart(fd, offset + start, destination + start, size)
-        })
+        parts[index] = readPositionalPart(fd, offset + index * partSize, targets[index])
     }
-
-    parts[0] = readPositionalPart(fd, offset, destination, partSize)
-    group.wait()
 
     // Return the contiguous prefix in file order, as a single stream read does.
     var result = 0_u64
-    for index in workers
+    for index in targets.count()
     {
         if not parts[index].ok
         {

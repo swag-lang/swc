@@ -142,7 +142,7 @@ private func readNikonHeLayout(bytes: [..] const u8, width, height: u32, firstSl
         {
         case 0xFF50:
             const Signature = "CONTACT_INTOPIX_"
-            vendor = payload.count >= Signature.count and Memory.compare(payload.buffer, Signature.buffer, Signature.count) == 0
+            vendor = payload.count >= Signature.count and Slice.equals(payload[until Signature.count], Signature)
 
         case 0xFF12:
             picture = payload

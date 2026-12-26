@@ -370,14 +370,21 @@ impl FileStream
         let target = Math.min(maxBytes, fileSize - start)
         var result: #returntype
         result.reserve(target + 1)
-        let buffer = Slice.reservedBytes(ref result)
-        let count  = try .readImpl(buffer[until target], exact: true)
+        while result.length < target
+        {
+            if not try .appendTo(ref result, target - result.length)
+            {
+                break
+            }
+        }
+
+        let count = result.length
         if not count
         {
             return {}
         }
 
-        let accepted = Utf8.validPrefixLength(buffer[until count])
+        let accepted = Utf8.validPrefixLength(result.toSlice())
         if not accepted or count - accepted > 3
         {
             try .seek(.Begin, start)
@@ -390,8 +397,7 @@ impl FileStream
             try .seek(.Begin, start + accepted)
         }
 
-        buffer[accepted] = 0
-        result.length    = accepted
+        result.truncate(accepted)
         return result
     }
 

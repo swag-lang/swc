@@ -184,12 +184,12 @@ private func decodeReferenceSlot(bytes: [..] const u8)->ReferenceSlotValue fail
     }
 
     result.present  = true
-    result.sequence = Math.readLittleEndian!{u64}(bytes.buffer)
+    result.sequence = Math.readLittleEndian!{u64}(bytes, 0)
     result.state    = bytes[8]
     if not result.sequence or
        (result.state != ReferenceSlotActive and result.state != ReferenceSlotRemoved) or
-       Math.readLittleEndian!{u32}(bytes.buffer + 56) != Hash.Crc32.compute(bytes[until 56]) or
-       Math.readLittleEndian!{u32}(bytes.buffer + 60) != 0 or
+       Math.readLittleEndian!{u32}(bytes, 56) != Hash.Crc32.compute(bytes[until 56]) or
+       Math.readLittleEndian!{u32}(bytes, 60) != 0 or
        not isZero(bytes[9 until 16])
     {
         return result
@@ -201,7 +201,7 @@ private func decodeReferenceSlot(bytes: [..] const u8)->ReferenceSlotValue fail
         result.reference.chunkId.bytes[index]  = bytes[32 + index]
     }
 
-    result.reference.byteOffset = Math.readLittleEndian!{u64}(bytes.buffer + 48)
+    result.reference.byteOffset = Math.readLittleEndian!{u64}(bytes, 48)
     if result.reference.targetId.isNull() or
        result.reference.chunkId.isNull() or
        result.reference.byteOffset > Swag.U64.Max - 16
@@ -263,15 +263,15 @@ private func decodeReferenceStore(bytes: [..] const u8)->DecodedReferenceStore f
         fail InvalidFormatError{"File Store reference store header is invalid"}
     }
 
-    let version = Math.readLittleEndian!{u32}(bytes.buffer + 8)
+    let version = Math.readLittleEndian!{u32}(bytes, 8)
     if version != ReferenceStoreVersion
     {
         fail InvalidVersion{wantedVersion: ReferenceStoreVersion, foundVersion: version}
     }
 
-    let capacity = cast(u64, Math.readLittleEndian!{u32}(bytes.buffer + 12))
+    let capacity = cast(u64, Math.readLittleEndian!{u32}(bytes, 12))
     if capacity > MaximumReferenceSlots or
-       Hash.Crc32.compute(bytes[until 16]) != Math.readLittleEndian!{u32}(bytes.buffer + 16)
+       Hash.Crc32.compute(bytes[until 16]) != Math.readLittleEndian!{u32}(bytes, 16)
     {
         fail InvalidFormatError{"File Store reference store checksum or capacity is invalid"}
     }

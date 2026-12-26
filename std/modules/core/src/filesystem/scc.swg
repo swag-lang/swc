@@ -1612,24 +1612,24 @@ impl Reader
             fail InvalidFormatError{"file does not contain an SCC signature"}
         }
 
-        if Math.readLittleEndian!{u32}(prefix.buffer + 12) or Math.readLittleEndian!{u32}(prefix.buffer + 28)
+        if Math.readLittleEndian!{u32}(prefix, 12) or Math.readLittleEndian!{u32}(prefix, 28)
         {
             fail UnsupportedFormatError{"SCC prefix contains unsupported flags"}
         }
 
-        let major = Math.readLittleEndian!{u16}(prefix.buffer + 8)
+        let major = Math.readLittleEndian!{u16}(prefix, 8)
         if major != FormatMajor
         {
             fail InvalidVersion{wantedVersion: FormatMajor, foundVersion: major}
         }
 
-        let minor = Math.readLittleEndian!{u16}(prefix.buffer + 10)
+        let minor = Math.readLittleEndian!{u16}(prefix, 10)
         if minor > FormatMinor
         {
             fail InvalidVersion{wantedVersion: FormatMinor, foundVersion: minor}
         }
 
-        let headerSize = Math.readLittleEndian!{u64}(prefix.buffer + 16)
+        let headerSize = Math.readLittleEndian!{u64}(prefix, 16)
         if headerSize > limits.maxHeaderSize
         {
             fail OverflowError{"SCC header exceeds the configured size limit"}
@@ -1648,7 +1648,7 @@ impl Reader
             fail InvalidFormatError{"SCC header is truncated"}
         }
 
-        if Hash.Crc32.compute(headerBytes.toSlice()) != Math.readLittleEndian!{u32}(prefix.buffer + 24)
+        if Hash.Crc32.compute(headerBytes.toSlice()) != Math.readLittleEndian!{u32}(prefix, 24)
         {
             fail InvalidFormatError{"SCC header checksum does not match its bytes"}
         }
@@ -1814,10 +1814,12 @@ impl Reader
             fail BadParameterError{"SCC reader has no open file"}
         }
 
-        // A successful positioned read fills the whole buffer.
         var result: #returntype
-        result.reserve(info.storedSize)
-        result.count = info.storedSize
+        #[Swag.Trusted("The positioned read fills all the bytes, or this function fails without giving them")]
+        {
+            discard result.emplaceSlice(info.storedSize)
+        }
+
         if not (try .stream.readFileRange(info.offset, result.toSlice()))
         {
             fail InvalidFormatError{"SCC chunk payload is truncated"}

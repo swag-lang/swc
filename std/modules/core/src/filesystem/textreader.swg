@@ -35,8 +35,8 @@ impl TextReader
     {
         .byteSeek = 0
         .buffer.clear()
-        .buffer.count = try .stream.read(Slice.reservedBytes(ref .buffer))
-        .sizeHint     = .buffer.count ? .sizeHint - Math.min(.sizeHint, .buffer.count) : 0
+        discard try .stream.appendTo(ref .buffer, .buffer.capacity)
+        .sizeHint = .buffer.count ? .sizeHint - Math.min(.sizeHint, .buffer.count) : 0
         if not .checkPreamble
         {
             return
@@ -48,15 +48,14 @@ impl TextReader
               .buffer.count < Bom.count and
               Slice.equals(.buffer.toSlice(), Bom[until .buffer.count])
         {
-            let count = try .stream.read(Slice.reservedBytes(ref .buffer)[.buffer.count until Bom.count])
+            let count = try .stream.appendTo(ref .buffer, Bom.count - .buffer.count)
             if not count
             {
                 .sizeHint = 0
                 break
             }
 
-            .buffer.count += count
-            .sizeHint     -= Math.min(.sizeHint, count)
+            .sizeHint -= Math.min(.sizeHint, count)
         }
 
         .checkPreamble = false
@@ -163,7 +162,7 @@ public impl TextReader
                 cursor += 1
             }
 
-            deref result += cast(string, content[segmentBegin until cursor])
+            result.append(cast(string, content[segmentBegin until cursor]))
 
             // The line continues in the next refill; at end of file it ends here.
             if cursor == content.count

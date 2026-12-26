@@ -227,7 +227,7 @@ func readAllText(fullName: string, normalizeEol = false)->String fail
 
 private func normalizeFileEol(text: *String)
 {
-    let bytes  = Slice.reservedBytes(text)
+    let bytes  = text.toSlice()
     let end    = text.length
     var source = 0_u64
     var target = 0_u64
@@ -255,9 +255,9 @@ private func normalizeFileEol(text: *String)
         }
     }
 
-    text.length   = target
-    bytes[target] = 0
-    if bytes[target - 1] != '\n'
+    let isEnded = bytes[target - 1] == '\n'
+    text.truncate(target)
+    if not isEnded
     {
         text.append('\n'_u8)
     }
@@ -312,27 +312,23 @@ private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, le
     let window = count ? WindowSize : Math.clamp(length, 256_u64, WindowSize)
     var buffer: Array!{u8}
     buffer.reserve(window)
-    let storage = Slice.reservedBytes(ref buffer)[until window]
-    Slice.copy(storage[until count], probe[until count])
-    count += try stream.read(storage[count until])
+    buffer.add(probe[until count])
+    discard try stream.appendTo(ref buffer, window - count)
     var result: String
-    if not count
+    if not buffer.count
     {
         return result
     }
 
-    while count < bomLength
+    while buffer.count < bomLength
     {
-        let extra = try stream.read(storage[count until])
-        if not extra
+        if not try stream.appendTo(ref buffer, window - buffer.count)
         {
             break
         }
-
-        count += extra
     }
 
-    var start = Text.hasBom(storage[until count], encoding) ? bomLength : 0_u64
+    var start = Text.hasBom(buffer.toSlice(), encoding) ? bomLength : 0_u64
     if length > window
     {
         // Reserve the worst case for a bounded size hint so normal files need one allocation.
@@ -346,17 +342,18 @@ private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, le
 
     while true
     {
-        let content  = storage[start until count]
+        let storage  = buffer.toSlice()
+        let content  = storage[start until]
         let complete = Text.completeEncodedPrefix(content, encoding)
         Text.appendEncodedUnits(ref result, content[until complete], encoding)
         let carry = content.count - complete
         Slice.copyOverlapping(storage[until carry], content[complete until])
-        let next = try stream.read(storage[carry until])
-        if not next
+        buffer.truncate(carry)
+        if not try stream.appendTo(ref buffer, window - carry)
         {
             if carry
             {
-                let tail = Text.decode(storage[until carry], encoding)
+                let tail = Text.decode(buffer.toSlice(), encoding)
                 result.append(tail.toString())
             }
 
@@ -364,7 +361,6 @@ private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, le
         }
 
         start = 0
-        count = carry + next
     }
 }
 
@@ -445,7 +441,7 @@ private func readWholeUtf8(fullName: string, strict: bool, extraBytes = 0_u64)->
         {
             let count = content.count
             Slice.copyOverlapping(bytes[until count], content)
-            setLength(ref result, count)
+            result.truncate(count)
         }
     }
 
@@ -459,16 +455,6 @@ private func readWholeFile!{Buffer}(fullName: string, output: *Buffer, maxBytes:
     try readRemainingFile(ref stream, output, cast([..] const u8, ""), length, maxBytes, extraBytes)
 }
 
-// Raises the count of `output` to the bytes that were read in its reserved storage.
-private func setLength(output: *Array!{u8}, count: u64) { output.count = count; }
-
-// Raises the length of `output` to the bytes that were read in its reserved storage, and puts the final zero after them.
-private func setLength(output: *String, count: u64)
-{
-    Slice.reservedBytes(output)[count] = 0
-    output.length = count
-}
-
 // Reads a buffered prefix and then the physical stream tail into the same owned output.
 internal func readRemainingFile!{Buffer}(stream: *FileStream, output: *Buffer, prefix: [..] const u8, length, maxBytes: u64, extraBytes = 0_u64) fail
     where ends output
@@ -480,25 +466,26 @@ internal func readRemainingFile!{Buffer}(stream: *FileStream, output: *Buffer, p
         fail OverflowError{"file size exceeds the byte limit"}
     }
 
-    var count = 0_u64
+    output.truncate(0)
     if length or prefix.count
     {
         output.reserve(prefix.count + length + reserved)
-        let storage = Slice.reservedBytes(output)
-        Slice.copy(storage[until prefix.count], prefix)
-        count = prefix.count
-        if length
+        #[Swag.Trusted("The prefix covers all the new bytes")]
         {
-            count += try stream.read(storage[count until count + length])
+            Slice.copy(output.emplaceSlice(prefix.count), prefix)
         }
 
-        setLength(output, count)
+        if length
+        {
+            discard try stream.appendTo(output, length)
+        }
     }
 
     // Read a block first: some zero-size pseudo-files expose their contents only when the
     // caller's initial buffer can hold the complete response.
     while true
     {
+        let count = output.toSlice().count
         if count == limit
         {
             var byte: [1] u8
@@ -517,12 +504,8 @@ internal func readRemainingFile!{Buffer}(stream: *FileStream, output: *Buffer, p
             output.reserve(count + growth + reserved)
         }
 
-        let end  = Math.min(output.capacity - reserved, limit)
-        let read = try stream.read(Slice.reservedBytes(output)[count until end])
-        count += read
-        setLength(output, count)
-
-        if not read
+        let end = Math.min(output.capacity - reserved, limit)
+        if not try stream.appendTo(output, end - count)
         {
             break
         }

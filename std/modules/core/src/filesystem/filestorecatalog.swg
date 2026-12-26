@@ -42,7 +42,7 @@ impl CatalogCursor
     private mtd readLittleEndian!{T}()->T fail
     {
         let bytes = try .readSlice(#sizeof(T))
-        return Math.readLittleEndian!{T}(bytes.buffer)
+        return Math.readLittleEndian!{T}(bytes, 0)
     }
 
     private mtd readFlag()->bool fail
@@ -271,8 +271,8 @@ private func catalogWriteRecord(stream: *File.FileStream,
     var header:   [4] u8
     var checksum: [4] u8
     let crc = Hash.Crc32.compute(payload.toSlice())
-    Math.writeLittleEndian!{u32}(header.buffer, cast(u32, payload.count))
-    Math.writeLittleEndian!{u32}(checksum.buffer, crc)
+    Math.writeLittleEndian!{u32}(header, 0, cast(u32, payload.count))
+    Math.writeLittleEndian!{u32}(checksum, 0, crc)
 
     try stream.writeAll(header)
     try stream.writeAll(payload.toSlice())

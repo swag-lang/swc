@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// Sets the distance and admission budgets for a terrain clipmap.
+// Sets the LOD and admission budgets for a stream of terrain tiles.
 struct TerrainStreamingOptions
 {
     public
@@ -10,9 +10,11 @@ struct TerrainStreamingOptions
         regionRadius:      u8  = 1        // Coarsest regions kept on each side of the camera's region.
         refineDistance:    f32 = 1.5      // Refine within this many tile widths of the tile's bounds.
         hysteresis:        f32 = 0.5      // Extra tile widths retained after making a tile detailed.
-        transitionSeconds: f32 = 0.25     // Duration of the complementary camera transition.
+        transitionSeconds: f32            // Optional dither duration for the cell-based update, in seconds.
         maxTiles:          u32 = 256      // Maximum requested tiles, including hidden fallbacks.
-        requestsPerFrame:  u32 = 16       // Maximum new tile requests in a call to update.
+        requestsPerFrame:  u32 = 16       // Maximum new tile requests in a frame.
+        pixelError:        f32 = 2        // Refinement threshold for a camera update, in pixels.
+        pixelHysteresis:   f32 = 0.25     // Fraction below the pixel threshold required to coarsen.
     }
 }
 
@@ -39,6 +41,14 @@ private struct TerrainTree
     origin: WorldCell
     first:  u64
     nodes:  Array!{HlodCell}
+    errors: Array!{TerrainTileError}
+}
+
+private struct TerrainLodView
+{
+    eye:          Vector3
+    pixelScale:   f64
+    orthographic: bool
 }
 
 // Streams nested terrain levels into the same render world as static and dynamic scene objects.
@@ -53,6 +63,7 @@ struct TerrainStreaming
     cells:     WorldStreaming
     options:   TerrainStreamingOptions
     cellSize:  u32
+    gridOrigin: WorldCell
     rootLevel: u8
     nextId:    u64 = 1
     trees:     HashTable!{u64, TerrainTree}
@@ -84,21 +95,29 @@ impl TerrainStreaming
            not Math.isFinite(options.hysteresis) or
            options.hysteresis < 0 or
            not Math.isFinite(options.transitionSeconds) or
-           options.transitionSeconds < 0
+           options.transitionSeconds < 0 or
+           not Math.isFinite(options.pixelError) or
+           options.pixelError <= 0 or
+           not Math.isFinite(options.pixelHysteresis) or
+           options.pixelHysteresis < 0 or options.pixelHysteresis >= 1
         {
             fail Errors.BadParameterError{"invalid terrain streaming grid or budgets"}
         }
 
         var cells = try WorldStreaming.create(renderer, world)
         try cells.setGridOrigin(origin, cellSize)
-        return {cells: #move cells, options: options, cellSize: cellSize, rootLevel: rootLevel}
+        return {cells: #move cells, options: options, cellSize: cellSize, gridOrigin: origin, rootLevel: rootLevel}
     }
 
     // Rebases visible terrain without changing absolute coordinates or releasing any requests.
     //
     // Shift other systems and the camera to the same origin. History resets follow
     // [[Prism.WorldStreaming.setGridOrigin]].
-    mtd setGridOrigin(origin: WorldCell) fail => try .cells.setGridOrigin(origin, .cellSize)
+    mtd setGridOrigin(origin: WorldCell) fail
+    {
+        try .cells.setGridOrigin(origin, .cellSize)
+        .gridOrigin = origin
+    }
 
     // Registers a prepared region without reading its geometry or creating tile instances.
     //
@@ -131,7 +150,7 @@ impl TerrainStreaming
             return false
         }
 
-        var tree = TerrainTree{origin: region.origin, first: .nextId, nodes: #move nodes}
+        var tree = TerrainTree{origin: region.origin, first: .nextId, nodes: #move nodes, errors: #move region.errors}
         .nextId += count
         discard .trees.add(key, #move tree)
         return true
@@ -142,13 +161,46 @@ impl TerrainStreaming
     // Each tile owns one mesh and primitive. Errors follow [[Prism.WorldStreaming.reserveHlod]].
     mtd reserveTiles(count: u32) fail => try .cells.reserveHlod(count, count)
 
-    // Updates requests and LOD selection around the camera's absolute finest cell.
+    // Updates requests and chooses levels by distance from an absolute finest cell.
     //
-    // Call once between renders. Start with coarse coverage, then finer groups as their
-    // resources become drawable. Release regions outside the coarse window. Use an elapsed time
-    // at least as large as the configured transition duration to make a cut immediate.
-    // Invalid time reports `BadParameterError` without changing the resident set.
+    // Call once between renders. Coarse coverage appears first, followed by finer groups
+    // as their resources become drawable. Regions outside the coarse window are released.
+    // See [[Prism.TerrainStreaming.updateView]] for camera-dependent selection.
     mtd update(focus: WorldCell, elapsedSeconds: f32)->TerrainStreamingStats fail
+    {
+        return try .updateCut(focus, elapsedSeconds, null)
+    }
+
+    // Chooses terrain levels using geometric error and the camera's pixel scale.
+    //
+    // Pass the camera relative to the render origin and the actual viewport height in pixels.
+    // Camera, depth, shadows and traced lighting switch together once the replacement is ready.
+    // Packs cooked without a geometric error index use the cell-distance policy.
+    // Invalid view or time reports `BadParameterError` without changing requests.
+    mtd updateView(camera: OrbitCamera, viewportHeight: u32, elapsedSeconds: f32)->TerrainStreamingStats fail
+    {
+        let eye          = camera.position()
+        let orthographic = camera.isOrthographic()
+        let halfHeight   = camera.halfHeightAt(1)
+        let fov          = camera.verticalFov.radians
+        if not viewportHeight or not eye.isFinite() or not Math.isFinite(halfHeight) or halfHeight <= 0 or
+           (not orthographic and not (fov > 0 and fov < ConstF32.Pi))
+        {
+            fail Errors.BadParameterError{"invalid terrain view"}
+        }
+
+        let x = cast(f64, .gridOrigin.x) + Math.floor(cast(f64, eye.x) / .cellSize)
+        let z = cast(f64, .gridOrigin.z) + Math.floor(cast(f64, eye.z) / .cellSize)
+        if x < Swag.S32.Min or x > Swag.S32.Max or z < Swag.S32.Min or z > Swag.S32.Max
+        {
+            fail Errors.BadParameterError{"terrain view is outside the finest grid"}
+        }
+
+        let view = TerrainLodView{eye, cast(f64, viewportHeight) * 0.5 / halfHeight, orthographic}
+        return try .updateCut({cast(s32, x), cast(s32, z)}, elapsedSeconds, ref view)
+    }
+
+    private mtd updateCut(focus: WorldCell, elapsedSeconds: f32, view: maybe *const TerrainLodView)->TerrainStreamingStats fail
     {
         if not Math.isFinite(elapsedSeconds) or elapsedSeconds < 0
         {
@@ -228,7 +280,7 @@ impl TerrainStreaming
                         root.value = .Coarse
                     }
 
-                    discard try .advance(tree, 0, tile, .rootLevel, focus, elapsedSeconds, true)
+                    discard try .advance(tree, 0, tile, .rootLevel, focus, elapsedSeconds, true, view)
                 }
             }
         }
@@ -299,9 +351,32 @@ impl TerrainStreaming
         return cast(f64, Math.max(x, z)) < cast(f64, width) * (cast(f64, .options.refineDistance) + cast(f64, extra))
     }
 
-    // Returns true when this subtree has collapsed to the tile itself. A parent and its
-    // grandchildren never fade together, so all passes can use one consistent hierarchy cut.
-    private mtd advance(tree: *const TerrainTree, index: u64, origin: WorldCell, level: u8, focus: WorldCell, elapsed: f32, refine: bool)->bool fail
+    private mtd const wantsViewChildren(tile: TerrainTileError, origin: WorldCell, level: u8, detail: TerrainDetail, view: *const TerrainLodView)->bool
+    {
+        let size  = cast(f64, .cellSize)
+        let width = size * cast(f64, 1_u32 << level)
+        let x     = cast(f64, cast(s64, origin.x) - .gridOrigin.x) * size - view.eye.x
+        let z     = cast(f64, cast(s64, origin.z) - .gridOrigin.z) * size - view.eye.z
+        let dx    = Math.max(0, Math.max(x, -x - width))
+        let dz    = Math.max(0, Math.max(z, -z - width))
+        let dy    = Math.max(0, Math.max(cast(f64, tile.minY) - tile.meters - view.eye.y,
+                                        cast(f64, view.eye.y) - tile.maxY - tile.meters))
+        let distance  = Math.sqrt(dx * dx + dy * dy + dz * dz)
+        let retention = detail == .Coarse ? 1_f64 : 1 - cast(f64, .options.pixelHysteresis)
+
+        // Preserve the fine paint lattice near the eye even on a perfectly flat surface.
+        if distance < size / retention
+        {
+            return true
+        }
+
+        let divisor = view.orthographic ? 1 : distance
+        return cast(f64, tile.meters) * view.pixelScale > cast(f64, .options.pixelError) * retention * divisor
+    }
+
+    // Returns true when the subtree has collapsed to its own tile. Collapse grandchildren
+    // before replacing a whole sibling group so every pass retains a complete cut.
+    private mtd advance(tree: *const TerrainTree, index: u64, origin: WorldCell, level: u8, focus: WorldCell, elapsed: f32, refine: bool, view: maybe *const TerrainLodView)->bool fail
     {
         if not level
         {
@@ -310,7 +385,10 @@ impl TerrainStreaming
 
         let id     = tree.first + index
         let detail = (unwrap .requested.tryFind(id)).value
-        let finer  = refine and .wantsChildren(origin, level, focus, detail)
+        let finer = refine and
+                    (view and tree.errors.count ? .wantsViewChildren(tree.errors[index], origin, level, detail, view) :
+                                                  .wantsChildren(origin, level, focus, detail))
+        let duration = view ? 0 : .options.transitionSeconds
         let stride = terrainTileCount(level - 1)
         var children: [4] u64
         for quadrant in 4
@@ -330,7 +408,7 @@ impl TerrainStreaming
             for quadrant in order
             {
                 let child = children[quadrant] - tree.first
-                let done  = try .advance(tree, child, terrainChildOrigin(origin, level, quadrant), level - 1, focus, elapsed, finer)
+                let done  = try .advance(tree, child, terrainChildOrigin(origin, level, quadrant), level - 1, focus, elapsed, finer, view)
                 collapsed = collapsed and done
             }
 
@@ -368,7 +446,7 @@ impl TerrainStreaming
                 return true
             }
 
-            let done = .cells.advanceDetail(id, children, true, elapsed, .options.transitionSeconds)
+            let done = .cells.advanceDetail(id, children, true, elapsed, duration)
             (unwrap .requested.tryFind(id)).value = done ? .Detailed : .Fading
             if done
             {
@@ -389,7 +467,7 @@ impl TerrainStreaming
             }
 
             (unwrap .requested.tryFind(id)).value = .Fading
-            if not .cells.advanceDetail(id, children, false, elapsed, .options.transitionSeconds)
+            if not .cells.advanceDetail(id, children, false, elapsed, duration)
             {
                 return false
             }

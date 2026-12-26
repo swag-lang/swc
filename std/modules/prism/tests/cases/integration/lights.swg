@@ -1229,9 +1229,14 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let shortRay = expect gpu.readTarget(target)
         renderer.settings.contactShadows.maxDistance = 0.5
+        renderer.settings.contactShadows.viewFraction = 0.01
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let scaledRay = expect gpu.readTarget(target)
+        renderer.settings.contactShadows.viewFraction = 0
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let longRay = expect gpu.readTarget(target)
         let lit     = linearRed(shortRay, x, y)
+        Swag.require(Math.abs(linearRed(scaledRay, x, y) - lit) < 0.005, "the contact ray exceeded its view-relative reach")
         Swag.require(lit > 0.1 and Math.abs(linearRed(longRay, x, y) / lit - 0.3) < 0.04)
         Swag.require(Math.abs(linearRed(longRay, openX, openY) - linearRed(shortRay, openX, openY)) < 0.005)
     }

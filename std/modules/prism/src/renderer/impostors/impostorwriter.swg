@@ -1,0 +1,209 @@
+using Core, Core.Math
+
+internal struct ImpostorWriter
+{
+    views:     ConcatBuffer
+    accessors: ConcatBuffer
+    binary:    ConcatBuffer
+    count:     u32
+}
+
+impl ImpostorWriter
+{
+    mtd begin()
+    {
+        let uv:      [4] Vector2 = [{0, 1}, {1, 1}, {1, 0}, {0, 0}]
+        let indices: [6] u16     = [0, 1, 2, 0, 2, 3]
+        let uvView               = .writeView(Swag.makeSlice(cast([*] const u8, uv), #sizeof(uv)), 0)
+        let indexView            = .writeView(Slice.asBytes!{u16}(indices), 1)
+        Format.append(ref .accessors,
+                      """{"bufferView":%,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":%,"componentType":5123,"count":6,"type":"SCALAR"}""",
+                      uvView,
+                      indexView)
+    }
+
+    mtd add(quad: [4] Vector3, png: [..] const u8)
+    {
+        var bounds: Bounds
+        for point in quad
+        {
+            bounds.add(point)
+        }
+
+        let positionView = .writeView(Swag.makeSlice(cast([*] const u8, quad), #sizeof(quad)), 2 + .count * 2)
+        discard .writeView(png, positionView + 1)
+        Format.append(ref .accessors,
+                      """,{"bufferView":%,"componentType":5126,"count":4,"type":"VEC3","min":[%,%,%],"max":[%,%,%]}""",
+                      positionView,
+                      bounds.min.x,
+                      bounds.min.y,
+                      bounds.min.z,
+                      bounds.max.x,
+                      bounds.max.y,
+                      bounds.max.z)
+        .count += 1
+    }
+
+    private mtd writeView(bytes: [..] const u8, index: u32)->u32
+    {
+        if index
+        {
+            .views.addNative(','_u8)
+        }
+
+        Format.append(ref .views, """{"buffer":0,"byteOffset":%,"byteLength":%}""", .binary.count(), bytes.count)
+        .binary.addBytes(bytes, false)
+        for (4 - bytes.count % 4) % 4
+        {
+            .binary.addNative(0_u8)
+        }
+
+        return index
+    }
+
+    mtd save(path: string, layout: ImpostorLayout) fail
+    {
+        var json: ConcatBuffer
+        Format.append(ref json,
+                      """{"asset":{"version":"2.0"},"extensionsUsed":["KHR_materials_unlit"],"buffers":[{"byteLength":%}],"bufferViews":[""",
+                      .binary.count())
+        .views.makeLinear()
+        .accessors.makeLinear()
+        json.addBytes(.views.toSlice())
+        Format.append(ref json, """],"accessors":[""")
+        json.addBytes(.accessors.toSlice())
+
+        let sections: [4] string = ["images", "textures", "materials", "meshes"]
+        for section in sections
+        {
+            Format.append(ref json, """],"%":[""", section)
+            for view in .count
+            {
+                if view
+                {
+                    json.addNative(','_u8)
+                }
+
+                switch section
+                {
+                case "images":   Format.append(ref json, """{"bufferView":%,"mimeType":"image/png"}""", 3 + view * 2)
+                case "textures": Format.append(ref json, """{"sampler":0,"source":%}""", view)
+
+                case "materials": Format.append(ref json,
+                                                """{"alphaMode":"MASK","doubleSided":true,"extensions":{"KHR_materials_unlit":{}},"pbrMetallicRoughness":{"baseColorTexture":{"index":%}}}""",
+                                                view)
+
+                case "meshes": Format.append(ref json,
+                                             """{"primitives":[{"attributes":{"POSITION":%,"TEXCOORD_0":0},"indices":1,"material":%}]}""",
+                                             2 + view,
+                                             view)
+                }
+            }
+        }
+
+        Format.append(ref json, """],"samplers":[{"wrapS":33071,"wrapT":33071,"minFilter":9987,"magFilter":9729}],"scenes":[{}],"scene":0}""")
+        for (4 - json.count() % 4) % 4
+        {
+            json.addNative(' '_u8)
+        }
+
+        let header: [5] u32 = [0x46546C67, 2, cast(u32, 28 + json.count() + .binary.count()),
+                               cast(u32, json.count()), 0x4E4F534A]
+        let bin: [2] u32 = [cast(u32, .binary.count()), 0x004E4942]
+        json.makeLinear()
+        .binary.makeLinear()
+        let parts: [4] [..] const u8 = [Slice.asBytes!{u32}(header), json.toSlice() orelse [],
+                                        Slice.asBytes!{u32}(bin), .binary.toSlice() orelse []]
+        let descriptor = Swag.makeSlice(cast([*] const u8, ref layout), #sizeof(ImpostorLayout))
+        var key        = Hash.xxHash64(descriptor)
+        for part in parts
+        {
+            key = Hash.xxHash64(part, key)
+        }
+
+        var pack = Streaming.Pack.Writer.create(WorldPack.Producer, key)
+        pack.add(0, WorldPack.Resource, parts, descriptor)
+        try pack.save(path)
+    }
+}
+
+// Crop in texel space and move the four quad vertices to the same pixel boundaries.
+internal func cropImpostor(image: *Pixel.Image, camera: OrbitCamera)->[4] Vector3
+{
+    var left   = image.width
+    var right  = 0_s32
+    var bottom = image.height
+    var top    = 0_s32
+    for y in 0 until image.height
+    {
+        for x in 0 until image.width where image.pixels[cast(u64, y * image.rowStride + x * 4 + 3)]
+        {
+            left   = Math.min(left, x)
+            right  = Math.max(right, x + 1)
+            bottom = Math.min(bottom, y)
+            top    = Math.max(top, y + 1)
+        }
+    }
+
+    if right == 0
+    {
+        // A one-sided mesh can have a fully transparent view.
+        left   = image.width / 2
+        right  = left + 1
+        bottom = image.height / 2
+        top    = bottom + 1
+    }
+
+    left   = Math.max(0, left - 2)
+    right  = Math.min(image.width, right + 2)
+    bottom = Math.max(0, bottom - 2)
+    top    = Math.min(image.height, top + 2)
+    let axes = camera.axes()
+    let x    = axes.right * camera.halfHeight
+    let y    = axes.up * camera.halfHeight
+    let low  = camera.target - x - y + x * (2 * cast(f32, left) / cast(f32, image.width)) +
+               y * (2 * cast(f32, bottom) / cast(f32, image.height))
+    let width  = x * (2 * cast(f32, right - left) / cast(f32, image.width))
+    let height = y * (2 * cast(f32, top - bottom) / cast(f32, image.height))
+    image.crop(left, image.height - top, right - left, top - bottom)
+    return [low, low + width, low + width + height, low + height]
+}
+
+// Fill the hidden RGB nearest a silhouette to keep bilinear filtering from adding dark fringes.
+// A small fixed radius leaves the mask byte untouched and works for both PNG and cooked mips.
+internal func padImpostorColor(image: *Pixel.Image)
+{
+    let pixels = image.pixels.toSlice()
+    let width  = image.width
+    let height = image.height
+    let stride = image.rowStride
+    for y in 0 until height
+    {
+        for x in 0 until width
+        {
+            let at = cast(u64, y * stride + x * 4)
+            if pixels[at + 3]
+            {
+                continue
+            }
+
+            var best = 5_s32
+            var from = at
+            for dy in Math.max(-2, -y) until Math.min(3, height - y)
+            {
+                for dx in Math.max(-2, -x) until Math.min(3, width - x)
+                {
+                    let distance = dx * dx + dy * dy
+                    let neighbor = cast(u64, (y + dy) * stride + (x + dx) * 4)
+                    if distance < best and pixels[neighbor + 3]
+                    {
+                        best = distance
+                        from = neighbor
+                    }
+                }
+            }
+
+            Slice.copy(pixels[at until at + 3], pixels[from until from + 3])
+        }
+    }
+}

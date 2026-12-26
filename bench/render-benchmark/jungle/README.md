@@ -148,4 +148,50 @@ Add `--junction` to capture a closer view after the adaptive run. It mounts the 
 pack, requests the 16 original cells under one 96 m canopy tile and replaces that tile with the
 ready cells through `WorldStreaming.advanceDetail`. The surrounding canopy cut stays visible.
 The capture and transition are outside the horizon measurements. The baked canopy is a height
-field for long views. Isolated crown silhouettes at intermediate distances need impostor assets.
+field for long views. Directional impostors preserve individual silhouettes at intermediate distances.
+
+## Bake and check mesh impostors
+
+The same baker handles the broadleaf at mesh 0 and the mossy rock at mesh 3 in the generated
+forest catalog. The default pack contains 42 views from eight azimuths, five elevation rings
+and two poles. Each view is two triangles and an independently streamed texture. The baked
+color comes from a fixed sun and sky. Each capture is cropped to its silhouette with a border
+for texture filtering.
+
+```sh
+swc run -f tools/std/prism/impostor-bake.swgs -bc release \
+  --run-arg source: --run-arg /tmp/forest.glb --run-arg mesh: --run-arg 3 \
+  --run-arg output: --run-arg /tmp/rock.swagpack
+
+swc run -f bench/render-benchmark/jungle/impostor.swgs -bc release \
+  --run-arg /tmp/forest.glb --run-arg 3 --run-arg /tmp/rock
+```
+
+Generate the input catalog with the forest fixture above. Change the index to 0 for the
+broadleaf. The check bakes the asset, mounts it, requests the selected view and verifies the
+silhouette after streaming. The previous view stays available until the replacement finishes
+loading. The check then blends them with the standard world-streaming fade and writes
+source and impostor PNGs for five views, including an angle between captures, a view near
+the upper pole and a view with one quarter of the close view's projected height. The log
+gives source triangle counts, silhouette intersection over union, time to cell readiness
+and resident streamed image bytes.
+
+For a load check, pass two previously baked packs to the grid scenario. It places 16,384
+billboards by default in 16 groups and switches all of them between two camera headings.
+Append a grid side such as `--run-arg 512` for 262,144 billboards. The previous
+views stay present until the new views are ready. Each completed cut requests two images,
+regardless of the number of placements. The log records camera and shadow triangles, image
+residency and frames to readiness.
+
+```sh
+swc run -f bench/render-benchmark/jungle/impostor.swgs -bc release \
+  --run-arg grid --run-arg /tmp/tree.swagpack --run-arg /tmp/rock.swagpack --run-arg /tmp/impostors
+```
+
+To place an impostor, mount it with `Impostor.mount`. Use the placement's inverse transform
+to express the eye in mesh space, subtract the capture center and pass the direction to
+`Impostor.select`. Use the chosen index relative to the mount's first mesh and keep the
+source instance transform. Prefetch the replacement cell and wait for its geometry and
+texture before switching. Packs can be shared across cells and between vegetation and
+other scene objects. The view selection uses the nearest capture. Depth-aware angular blending,
+runtime relighting and a shadow representation with volume remain open.

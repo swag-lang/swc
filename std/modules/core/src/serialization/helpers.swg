@@ -682,6 +682,23 @@ internal func putVarint(destination: [*] u8, value: u64)->u64
     return width + 1
 }
 
+// Writes `value` at the start of `destination` as a varint, an unsigned LEB128 integer, and returns the number of bytes written.
+#[Swag.Inline]
+internal func putVarint(destination: [..] u8, value: u64)->u64
+{
+    var current = value
+    var width: u64
+    while current >= 0x80
+    {
+        destination[width] = cast(u8, (current & 0x7F) | 0x80)
+        width   += 1
+        current >>= 7
+    }
+
+    destination[width] = cast(u8, current)
+    return width + 1
+}
+
 // Returns whether a field, or its type, opts out of serialization.
 #[Swag.NoDoc]
 public func isExcludedField(field: *const Swag.TypeField)->bool

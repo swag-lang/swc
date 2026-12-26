@@ -28,7 +28,7 @@ private func checkBmp16Masks(masks: Bmp.Masks)
     }
 
     let decoder = Bmp.prepareRowDecoder16(masks)
-    Bmp.decode16Row(source.storage() + 1, actual.storage() + 3, Pixels, ref decoder)
+    Bmp.decode16Row(source.toSlice()[1 to], actual.toSlice()[3 to], Pixels, ref decoder)
     for i in actual.count
     {
         Swag.require(actual[i] == expected[i])
@@ -878,8 +878,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
                 words[2 * level + 1] = boundary << shift
             }
 
-            let src = cast([*] const u8, ref words[0])
-            expect Bmp.decode32(ref image, src, src + #sizeof(#typeof(words)), masks, false)
+            expect Bmp.decode32(ref image, Slice.asBytes(words), masks, false)
             for i in Samples
             {
                 let color = image.pixelColor(cast(s32, i), 0)

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Jbig2
 
 using Core, Core.Errors
@@ -175,7 +176,8 @@ public func decodeSymbolDictionary(segment: [..] const u8, pixelBudget: *u64, de
             }
 
             remaining -= area
-            let bitmap = bitmaps.emplaceInitAddress()
+            bitmaps.add({})
+            let bitmap = ref bitmaps[bitmaps.count - 1]
             bitmap.width  = cast(u32, width)
             bitmap.height = cast(u32, height)
             if template == 0
@@ -234,7 +236,7 @@ public func decodeSymbolDictionary(segment: [..] const u8, pixelBudget: *u64, de
 }
 
 // The signed placement can straddle an edge of the region. Operate only on overlapping samples.
-internal func stampSymbol(target: [*] u8, stride: u64, width, height: u32, symbol: *const SymbolBitmap, x, y: s64, op: u8)
+internal func stampSymbol(target: [..] u8, stride: u64, width, height: u32, symbol: *const SymbolBitmap, x, y: s64, op: u8)
 {
     let left   = Math.max(0_s64, x)
     let top    = Math.max(0_s64, y)
@@ -248,8 +250,8 @@ internal func stampSymbol(target: [*] u8, stride: u64, width, height: u32, symbo
     let sourceStride = (cast(u64, symbol.width) + 7) / 8
     for row in top until bottom
     {
-        let source = symbol.samples.storage() + cast(u64, row - y) * sourceStride
-        let dest   = target + cast(u64, row) * stride
+        let source = symbol.samples.toSlice()[cast(u64, row - y) * sourceStride to]
+        let dest   = target[cast(u64, row) * stride to]
         for column in left until right
         {
             let at     = cast(u64, column - x)
@@ -321,7 +323,7 @@ public func decodeArithmeticTextRegion(segment: [..] const u8, width, height: u3
     result.resize(stride * height)
     if flags & 0x0200
     {
-        Memory.set(result.storage(), 0xFF, result.count)
+        Slice.fill(result.toSlice(), 0xFF_u8)
     }
 
     if not count
@@ -375,7 +377,7 @@ public func decodeArithmeticTextRegion(segment: [..] const u8, width, height: u3
             remaining -= area
             let anchorY = strip * stripSize + row
             let top     = bottomLeft ? anchorY - cast(s64, symbol.height) + 1 : anchorY
-            stampSymbol(result.storage(), stride, width, height, symbol, x, top, op)
+            stampSymbol(result.toSlice(), stride, width, height, symbol, x, top, op)
             instances += 1
             let delta = readInteger(ref coder, ref columns)
             if delta == OutOfBand

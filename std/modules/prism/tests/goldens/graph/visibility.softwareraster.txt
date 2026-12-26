@@ -29,7 +29,7 @@ passes
   pass 1 "visibility raster" Compute, queue Graphics
     uses culled instances:IndirectArgument, culled instances:StorageRead, visibility texels:StorageWrite, visibility tail:StorageWrite, visibility raster dispatch:StorageWrite
     dispatches 1 (groups 64), indirect dispatches 2
-    push constants 3, bytes 264, sizes 88
+    push constants 3, bytes 276, sizes 92
     P3: 1 dispatches
     P4: 1 dispatches
     P5: 1 dispatches
@@ -56,7 +56,7 @@ passes
   pass 3 "visibility merge" Compute, queue Graphics
     uses visibility buffer:Sampled, visibility buffer:DepthRead, visibility texels:StorageWrite
     dispatches 1 (groups 64), indirect dispatches 0
-    push constants 1, bytes 88, sizes 88
+    push constants 1, bytes 92, sizes 92
     P8: 1 dispatches
     barriers 3
       visibility buffer ColorTarget->ShaderRead stages All->Compute

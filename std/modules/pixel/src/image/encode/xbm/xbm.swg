@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: X BitMap (XBM) source encoder.
 //! Supported: Monochrome output thresholded from Gray8 pixels.
 //! Role: Writes LSB-first, byte-padded rows as an X11 C initializer.
@@ -13,6 +15,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"XBM - X BitMap", ".xbm"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result.firstBucket
     {
         if options
         {
@@ -38,10 +41,10 @@ internal impl IImageEncoder for Encoder
         let rowBytes = (cast(u64, width) + 7) / 8
         Format.append(result, "#define swag_width %\n#define swag_height %\nstatic unsigned char swag_bits[] = {\n", width, height)
 
-        let source = image.pixels.storage()
+        let source = image.pixels.toSlice()
         for y in height
         {
-            let row = source + cast(u64, height - y - 1) * cast(u64, image.rowStride)
+            let row = source[cast(u64, height - y - 1) * cast(u64, image.rowStride) to]
             result.addBytes("    ")
             for byteIndex in rowBytes
             {

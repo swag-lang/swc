@@ -387,7 +387,7 @@ const PackedFormats: [18] PixelFormat = [
     }
 
     var expected = image.pixels
-    PackedPixel.writeStraightAlpha8(expected.storage(), expected.storage(), count, false)
+    PackedPixel.writeStraightAlpha8(Swag.makeSlice(expected.storage(), count * 4), Swag.makeSlice(expected.storage(), count * 4), false)
     image.convertAlphaTo(.Straight)
     Swag.require(image.alphaMode == .Straight)
     Swag.require(Memory.compare(image.pixels.storage(), expected.storage(), image.byteCount) == 0)

@@ -54,7 +54,7 @@ func payloadOffset(read: ReadAt, fileSize: u64, entry: *const Entry)->u64 fail
 
     // The digest covers the stored name, whatever the caller shows for it.
     let digest = Hash.Sha256.compute(fields.toSlice()[until nameLength])
-    if Memory.compare(digest.buffer, entry.nameDigest.buffer, #sizeof(Hash.Sha256.Digest))
+    if digest != entry.nameDigest
     {
         fail ZipError.from(.LocalName)
     }

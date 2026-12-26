@@ -131,3 +131,44 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
         }
     }
 }
+
+// The same with a byte, in a loop whose few turns are known: too few for vectors of bytes.
+#test
+{
+    for type in [IrType.I32, .I64]
+    {
+        for turns in 1_u64 until 20
+        {
+            var module: IrModule
+            var b     = IrWriter.start(ref module, "loop", .I64, [.I64, .I64, .I64])
+            let index = b.value(type)
+            let size  = cast(u64, sizeOf(type))
+            b.copy(index, b.integer(type, 0))
+            let loop = b.addBlock()
+            let done = b.addBlock()
+            b.jump(loop)
+            b.begin(loop)
+            let place = b.op(.Mul, .I64, type == .I64 ? index : b.op(.ExtendU, .I64, index), b.integer(.I64, cast(s64, size)))
+            let added = b.op(.ExtendU, type, b.op(.Load, .I8, 0, imm: 7))
+            let next  = b.op(.Add, type, index, b.integer(type, 1))
+            b.store(type, b.op(.Add, .I64, 1, place), b.op(.Add, type, b.op(.Mul, type, index, b.integer(type, 8)), added))
+            b.copy(index, next)
+            b.branch(b.op(.LtU, type, next, b.integer(type, cast(s64, turns))), loop, done)
+            b.begin(done)
+            b.ret(0)
+            let program = expect JitProgram.compile(ref module)
+            var from, into: [160] u8
+            for i in 160
+            {
+                from[i] = cast(u8, i ^ 5)
+            }
+
+            discard cast(Loop, program.address(0))(ref from, ref into, 0)
+            for i in 160_u64
+            {
+                let k = i / size
+                Swag.require(into[i] == (i % size == 0 and k < turns ? cast(u8, k * 8 + 2) : 0), Format.toString("% turns of %, byte %", turns, type, i).toString())
+            }
+        }
+    }
+}

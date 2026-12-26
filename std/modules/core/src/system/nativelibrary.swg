@@ -1,4 +1,5 @@
 #global public
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 
@@ -15,8 +16,11 @@ private func callSwagRuntimeHook(handle: *const void, stage: u64)
         return
     }
 
-    let hook = cast(func(u64, u64, u64, *const maybe string), runtimeHook)
-    hook(stage, Swag.getContext().runtimeTlsIdPlusOne, cast(u64, Swag.getContext().runtimeFlags), ref Swag.processInfo().args)
+    #[Swag.Trusted("Every Swag library exports this symbol with this signature")]
+    {
+        let hook = cast(func(u64, u64, u64, *const maybe string), runtimeHook)
+        hook(stage, Swag.getContext().runtimeTlsIdPlusOne, cast(u64, Swag.getContext().runtimeFlags), ref Swag.processInfo().args)
+    }
 }
 
 // Owns one dynamically loaded native library.
@@ -27,6 +31,7 @@ private func callSwagRuntimeHook(handle: *const void, stage: u64)
 #[Swag.NoCopy]
 struct NativeLibrary
 {
+    #[Swag.Owns]
     internal handle: maybe *const void     // Platform module handle, or null while closed.
 }
 
@@ -34,6 +39,7 @@ impl NativeLibrary
 {
     // Closes the library and invalidates every symbol address borrowed from it.
     mtd opDrop()
+        where ends .handle
     {
         .close()
     }
@@ -60,6 +66,7 @@ impl NativeLibrary
     // blocks before unloading when no static or dynamic owner remains. Every address returned by
     // [[Core.NativeLibrary.symbol]] becomes invalid.
     mtd close()
+        where ends .handle
     {
         if not .handle
         {

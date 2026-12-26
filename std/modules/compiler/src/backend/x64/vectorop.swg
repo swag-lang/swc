@@ -77,7 +77,7 @@ struct VectorOp
     from:     IrType     // Type of a lane in memory
     isSigned: bool       // `Load`: the extension keeps the sign; `MulHigh`: the lanes are signed; `Keep`: it changes the lanes whose mask is not set
     isRead:   bool       // Another operation has it as an operand
-    isSplit:  bool       // `Accumulator`: the start counts once, not in every lane; without `scalar`, it is zero
+    isSplit:  bool       // `Accumulator`: the start counts once, not in every lane; without `scalar`, it is zero; `Load`: from two halves
     isMax:    bool       // `Accumulator` of a search: the greatest element wins
     isLast:   bool       // `Accumulator` of a search: the last of equal elements wins
     isMask:   bool       // Each lane is all ones or all zeros

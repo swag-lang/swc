@@ -211,7 +211,7 @@ func decodeIndexedDib!{BIT_COUNT: u16, CHECK_INDEX: bool}(result: *Image, palett
 
         for i in x until width
         {
-            let index = PackedPixel.indexAt(source, BIT_COUNT, i)
+            let index = PackedPixel.indexAt(Swag.makeSlice(source, cast(u64, i) + 1), BIT_COUNT, i)
             if CHECK_INDEX and index >= paletteCount
             {
                 fail InvalidFormatError{"invalid palette index"}
@@ -271,8 +271,7 @@ func decodeDib(result: *Image, dib: DibHeader, src, last: [*] const u8) fail
     {
         // A nonzero alpha byte means native alpha. The older all-zero
         // layout takes its transparency from the AND mask.
-        let pixels = cast([*] const u32, xorData)
-        if not hasAndMask or PackedPixel.hasPacked32Alpha(pixels, cast(u64, width) * cast(u64, height))
+        if not hasAndMask or PackedPixel.hasPacked32Alpha(Swag.makeSlice(xorData, cast(u64, width) * cast(u64, height) * 4))
         {
             Memory.copy(result.pixels.storage(), xorData, result.byteCount)
         }
@@ -345,7 +344,7 @@ func decodeDib(result: *Image, dib: DibHeader, src, last: [*] const u8) fail
         let target = output + y * width
         for x in width
         {
-            let index = PackedPixel.indexAt(xorRow, dib.bitCount, x)
+            let index = PackedPixel.indexAt(Swag.makeSlice(xorRow, cast(u64, x) + 1), dib.bitCount, x)
             if index >= paletteCount
             {
                 fail InvalidFormatError{"invalid palette index"}

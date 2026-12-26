@@ -43,7 +43,7 @@ public func x86(data: [..] u8)
         let top = data[at + 4]
         if test86(top) and AllowedStatus[(previousMask >> 1) & 7] and (previousMask >> 1) < 0x10
         {
-            var source = Math.readLittleEndian!{u32}(data.buffer + at + 1)
+            var source = Math.readLittleEndian!{u32}(data, at + 1)
             var dest   = 0_u32
             while true
             {
@@ -65,7 +65,7 @@ public func x86(data: [..] u8)
 
             // The top byte extends the sign of a 25-bit offset.
             let sign = (dest >> 24) & 1
-            Math.writeLittleEndian!{u32}(data.buffer + at + 1, (dest & 0x00FF_FFFF) | (sign * 0xFF00_0000))
+            Math.writeLittleEndian!{u32}(data, at + 1, (dest & 0x00FF_FFFF) | (sign * 0xFF00_0000))
             at += 5
             previousMask = 0
         }
@@ -87,11 +87,11 @@ public func arm(data: [..] u8)
     var at = 0_u64
     while at + 4 <= data.count
     {
-        let word = Math.readLittleEndian!{u32}(data.buffer + at)
+        let word = Math.readLittleEndian!{u32}(data, at)
         if (word >> 24) == 0xEB
         {
             let dest = ((word << 2) - #wrap (cast #wrap (u32, at) + #wrap 8)) >> 2
-            Math.writeLittleEndian!{u32}(data.buffer + at, 0xEB00_0000 | (dest & 0x00FF_FFFF))
+            Math.writeLittleEndian!{u32}(data, at, 0xEB00_0000 | (dest & 0x00FF_FFFF))
         }
 
         at += 4
@@ -105,13 +105,13 @@ public func armThumb(data: [..] u8)
     while at + 4 <= data.count
     {
         // Each half word holds eleven bits of the target.
-        let pair = Math.readLittleEndian!{u32}(data.buffer + at)
+        let pair = Math.readLittleEndian!{u32}(data, at)
         if (pair & 0xF800_F800) == 0xF800_F000
         {
             let source = ((pair & 0x7FF) << 11) | ((pair >> 16) & 0x7FF)
             let dest   = ((source << 1) - #wrap (cast #wrap (u32, at) + #wrap 4)) >> 1
             let link   = 0xF800_F000 | ((dest >> 11) & 0x7FF) | ((dest & 0x7FF) << 16)
-            Math.writeLittleEndian!{u32}(data.buffer + at, link)
+            Math.writeLittleEndian!{u32}(data, at, link)
             at += 2
         }
 
@@ -126,11 +126,11 @@ public func powerPc(data: [..] u8)
     var at = 0_u64
     while at + 4 <= data.count
     {
-        let word = Math.readBigEndian!{u32}(data.buffer + at)
+        let word = Math.readBigEndian!{u32}(data, at)
         if (word & ~TargetMask) == 0x4800_0001
         {
             let dest = (word & TargetMask) - #wrap cast #wrap (u32, at)
-            Math.writeBigEndian!{u32}(data.buffer + at, 0x4800_0001 | (dest & TargetMask))
+            Math.writeBigEndian!{u32}(data, at, 0x4800_0001 | (dest & TargetMask))
         }
 
         at += 4
@@ -144,12 +144,12 @@ public func sparc(data: [..] u8)
     while at + 4 <= data.count
     {
         // The filter converts only the targets whose top bits extend a sign.
-        let word = Math.readBigEndian!{u32}(data.buffer + at)
+        let word = Math.readBigEndian!{u32}(data, at)
         if (word >> 22) == 0x100 or (word >> 22) == 0x1FF
         {
             let dest = ((word << 2) - #wrap cast #wrap (u32, at)) >> 2
             let sign = (0_u32 - #wrap ((dest >> 22) & 1)) << 22
-            Math.writeBigEndian!{u32}(data.buffer + at, 0x4000_0000 | (sign & 0x3FFF_FFFF) | (dest & 0x3F_FFFF))
+            Math.writeBigEndian!{u32}(data, at, 0x4000_0000 | (sign & 0x3FFF_FFFF) | (dest & 0x3F_FFFF))
         }
 
         at += 4
@@ -162,12 +162,12 @@ public func arm64(data: [..] u8)
     var at = 0_u64
     while at + 4 <= data.count
     {
-        let word     = Math.readLittleEndian!{u32}(data.buffer + at)
+        let word     = Math.readLittleEndian!{u32}(data, at)
         let position = cast #wrap (u32, at)
         if (word >> 26) == 0x25
         {
             let dest = word - (position >> 2)
-            Math.writeLittleEndian!{u32}(data.buffer + at, 0x9400_0000 | (dest & 0x03FF_FFFF))
+            Math.writeLittleEndian!{u32}(data, at, 0x9400_0000 | (dest & 0x03FF_FFFF))
         }
         else if (word & 0x9F00_0000) == 0x9000_0000
         {
@@ -177,7 +177,7 @@ public func arm64(data: [..] u8)
                 let dest = source - #wrap (position >> 12)
                 let sign = (0_u32 - #wrap (dest & 0x20000)) & 0xE0_0000
                 let page = (word & 0x9000_001F) | ((dest & 3) << 29) | ((dest & 0x3FFFC) << 3) | sign
-                Math.writeLittleEndian!{u32}(data.buffer + at, page)
+                Math.writeLittleEndian!{u32}(data, at, page)
             }
         }
 

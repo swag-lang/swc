@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 public impl Image
@@ -69,7 +71,7 @@ public impl Image
             }
         }
 
-        let pixels = .pixels.storage()
+        let pixels = .pixels.toSlice()
         var offset = .byteCount & ~15_u64
         while offset < .byteCount
         {

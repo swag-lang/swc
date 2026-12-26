@@ -73,14 +73,29 @@ public impl ByteStream
         Swag.assert(.writeBuffer != null)
 
         let wb = unwrap .writeBuffer
-        if .seek + #sizeof(T) > wb.count
-        {
-            wb.grow(.seek + #sizeof(T))
-        }
+        .growTo(.seek + #sizeof(T))
+        Slice.storeAt(wb.toSlice(), .seek, val)
+        .seek += #sizeof(T)
+    }
 
-        .seek    += #sizeof(T)
-        wb.count = Math.max(wb.count, .seek)
-        Slice.storeAt(wb.toSlice(), .seek - #sizeof(T), val)
+    // Makes the buffer reach `end`, which is past the position, when it is shorter. The caller writes all the bytes from the position to `end`.
+    #[Swag.Inline]
+    private mtd growTo(end: u64)
+        where ends .writeBuffer.buffer
+    {
+        let wb = unwrap .writeBuffer
+        if end > wb.count
+        {
+            if .seek > wb.count
+            {
+                wb.resize(.seek)
+            }
+
+            #[Swag.Trusted("The new bytes start at the position at the earliest, and each method that calls this writes from there to 'end' before it returns")]
+            {
+                discard wb.emplaceSlice(end - wb.count)
+            }
+        }
     }
 
     private mtd writeSegment(bytes: [..] const u8, sized: bool)
@@ -103,8 +118,7 @@ public impl ByteStream
         let borrowed     = count and wb.buffer and source >= wb.buffer and source < wb.buffer + wb.count
         let sourceOffset = borrowed ? cast(u64, source - wb.buffer) : 0
         let end          = .seek + prefix + count
-        wb.grow(end)
-        wb.count = Math.max(wb.count, end)
+        .growTo(end)
         let buffer      = wb.toSlice()
         let destination = buffer[.seek until end]
         if borrowed
@@ -202,10 +216,9 @@ public impl ByteStream
         let width = Serialization.varintWidth(value)
         let end   = .seek + width
         let bytes = unwrap .writeBuffer
-        bytes.grow(end)
-        discard Serialization.putVarint(bytes.storage() + .seek, value)
-        .seek       = end
-        bytes.count = Math.max(bytes.count, end)
+        .growTo(end)
+        discard Serialization.putVarint(bytes.toSlice()[.seek until], value)
+        .seek = end
     }
 
     // Reads an unsigned LEB128 varint written by [[Core.ByteStream.writeVarint]].

@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 // Stores the X11 snapshot embedded by KeyboardState; use Keyboard for portable queries.
 //
@@ -52,7 +53,7 @@ private func keysymRune(symbol: u32)->rune
 // Returns the modifier bit that NumLock is bound to, or zero.
 //
 // It can be bound to any modifier slot, so the current mapping of the server is what tells.
-private func numLockModifier(context: *LinuxDesktop.Context, setup: Linux.xcb_setup_t, symbols: [*] const u32, columns: u8)->u16
+private func numLockModifier(context: *LinuxDesktop.Context, setup: Linux.xcb_setup_t, symbols: [..] const u32, columns: u8)->u16
 {
     let connection = unwrap context.connection
     let modifiers  = context.xcb_get_modifier_mapping_reply(connection, context.xcb_get_modifier_mapping(connection), null)
@@ -61,7 +62,14 @@ private func numLockModifier(context: *LinuxDesktop.Context, setup: Linux.xcb_se
         return 0
     }
 
-    defer Linux.free(modifiers)
+    defer
+    {
+        #[Swag.Trusted("The server library gave this reply, and nothing uses it after this scope")]
+        {
+            Linux.free(modifiers)
+        }
+    }
+
     let count  = cast(u32, modifiers.keycodes_per_modifier) * 8
     let length = context.xcb_get_modifier_mapping_keycodes_length(modifiers)
     if length < 0 or cast(u32, length) < count
@@ -69,7 +77,12 @@ private func numLockModifier(context: *LinuxDesktop.Context, setup: Linux.xcb_se
         return 0
     }
 
-    let codes = context.xcb_get_modifier_mapping_keycodes(modifiers)
+    var codes: [..] const u8
+    #[Swag.Trusted("The library says that the reply has 'length' codes, and nothing uses them after it")]
+    {
+        codes = Swag.makeSlice(context.xcb_get_modifier_mapping_keycodes(modifiers), length)
+    }
+
     var result: u16
     for index in count
     {
@@ -93,8 +106,8 @@ impl KeyboardStateNative
 {
     internal mtd updateNative()
     {
-        Memory.clear(ref .nativePressed, #sizeof(.nativePressed))
-        Memory.clear(ref .nativeRunes, #sizeof(.nativeRunes))
+        Slice.clear(.nativePressed)
+        Slice.clear(.nativeRunes)
         let context    = catch LinuxDesktop.ensure() { return; }
         let connection = unwrap context.connection
         let setup      = context.xcb_get_setup(connection)
@@ -110,7 +123,14 @@ impl KeyboardStateNative
             return
         }
 
-        defer Linux.free(keys)
+        defer
+        {
+            #[Swag.Trusted("The server library gave this reply, and nothing uses it after this scope")]
+            {
+                Linux.free(keys)
+            }
+        }
+
         let mapping = context.xcb_get_keyboard_mapping_reply(connection,
                                                              context.xcb_get_keyboard_mapping(connection, setup.min_keycode, cast(u8, count)),
                                                              null)
@@ -119,7 +139,14 @@ impl KeyboardStateNative
             return
         }
 
-        defer Linux.free(mapping)
+        defer
+        {
+            #[Swag.Trusted("The server library gave this reply, and nothing uses it after this scope")]
+            {
+                Linux.free(mapping)
+            }
+        }
+
         let columns = mapping.keysyms_per_keycode
         let length  = context.xcb_get_keyboard_mapping_keysyms_length(mapping)
         if columns == 0 or length < 0 or cast(u32, length) < count * columns
@@ -127,13 +154,21 @@ impl KeyboardStateNative
             return
         }
 
-        let symbols = context.xcb_get_keyboard_mapping_keysyms(mapping)
+        var symbols: [..] const u32
+        #[Swag.Trusted("The library says that the reply has 'length' symbols, and nothing uses them after it")]
+        {
+            symbols = Swag.makeSlice(context.xcb_get_keyboard_mapping_keysyms(mapping), length)
+        }
+
         var mask: u16
         let pointer = context.xcb_query_pointer_reply(connection, context.xcb_query_pointer(connection, context.screen.root), null)
         if pointer
         {
             mask = pointer.mask
-            Linux.free(pointer)
+            #[Swag.Trusted("The server library gave this reply, and nothing uses it after this")]
+            {
+                Linux.free(pointer)
+            }
         }
 
         let numLockMask = numLockModifier(context, deref setup, symbols, columns)

@@ -90,7 +90,7 @@ using Core
             pixels[index] = cast(u32, (sample << 16) | index)
         }
 
-        TextureBlocks.encodeBc4Block!{16}(pixels, bytes.buffer)
+        TextureBlocks.encodeBc4Block!{16}(pixels, bytes)
         Swag.require(bytes[0] == sample and bytes[1] == sample)
         for index in 2 until 8
         {
@@ -103,7 +103,7 @@ using Core
         pixels[index] = cast(u32, Values[index % 8]) << 8
     }
 
-    TextureBlocks.encodeBc4Block!{8}(pixels, bytes.buffer)
+    TextureBlocks.encodeBc4Block!{8}(pixels, bytes)
     Swag.require(bytes[0] == 55 and bytes[1] == 105)
     let bits = TextureBlocks.loadAlphaBits(bytes.buffer) >> 16
     const Codes: [8] u64 = [6, 0, 2, 3, 4, 5, 1, 7]

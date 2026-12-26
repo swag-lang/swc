@@ -5,7 +5,8 @@ using Core
 // Shortens the clearing of a stack variable whose first or last bytes are written before they are read.
 //
 // A structure is cleared as a whole, then receives a copy or its fields: only what no write covers has to
-// be cleared. The search stays in one block, up to the first instruction that can read the variable.
+// be cleared. The search stays in one block, up to the first instruction that can read the variable, and goes on in the
+// loop that follows when it has a single block: an array is often declared, then filled from its first element on.
 struct ZeroTrimmer
 {
     private
@@ -33,6 +34,12 @@ private struct ZeroTrim
     first, count: u64     // Bytes left to clear
 }
 
+// Bytes that a loop writes, from the first one of the clearing.
+private struct LoopFill
+{
+    first, end: s64
+}
+
 private const UnitBytes = 8_u64
 private const MaxUnits  = 64_u64
 private const MaxSteps  = 64_u32     // Instructions visited after each clearing
@@ -58,7 +65,7 @@ impl ZeroTrimmer
         {
             for at in block.first until block.first + block.count where function.code[at].op == .MemZero
             {
-                .trim(function, at, block.first + block.count)
+                .trim(function, at, block)
             }
         }
 
@@ -167,30 +174,49 @@ private impl ZeroTrimmer
     }
 
     // Finds what the writes after the clearing at `at` leave to clear.
-    mtd trim(function: *IrFunction, at, end: u32)
+    mtd trim(function: *IrFunction, at: u32, block: *const IrBlock)
     {
+        let end   = block.first + block.count
         let zero  = function.code[at]
         let place = .places[zero.a]
-        let units = zero.imm / UnitBytes
-        if place.slot == NoValue or
-           not place.isKnown or
-           units == 0 or
-           units > MaxUnits or
-           zero.imm % UnitBytes != 0
+
+        // Without units, only a loop that writes all the bytes matters.
+        let isCut = zero.imm % UnitBytes != 0 or zero.imm > MaxUnits * UnitBytes
+        let units = isCut ? 0 : zero.imm / UnitBytes
+        if place.slot == NoValue or not place.isKnown
         {
             return
         }
 
-        let all     = Swag.U64.Max >> (MaxUnits - units)
         var covered = 0_u64
-        for i in at + 1 until Swag.min(end, at + 1 + MaxSteps)
+        var i       = at + 1
+        while i < Swag.min(end, at + 1 + MaxSteps) and .follow(ref function.code[i], place, units, ref covered)
         {
-            if not .follow(ref function.code[i], place, units, ref covered)
+            i += 1
+        }
+
+        var fill: LoopFill
+        if i == end - 1 and function.code[i].op == .Jump
+        {
+            fill = .fillOf(function, function.code[i].a, block, place)
+            if fill.first <= 0 and fill.end >= cast(s64, zero.imm)
             {
-                break
+                .trims.add({at, 0, 0})
+                return
             }
         }
 
+        if units == 0
+        {
+            return
+        }
+
+        if fill.end > fill.first
+        {
+            covered |= unitsBetween(fill.first, fill.end, units)
+        }
+
+        let all  = Swag.U64.Max >> (MaxUnits - units)
         let left = all & ~covered
         if left == 0
         {
@@ -254,14 +280,158 @@ private impl ZeroTrimmer
         }
 
         let start = target.offset + #wrap cast #bit (s64, step) - #wrap place.offset
-        if start < 0 or start >= cast(s64, units * UnitBytes)
+        return unitsBetween(start, start + #wrap cast(s64, size), units)
+    }
+
+    // Returns the bytes that the loop at `header` writes after `before`, which goes there. All its turns write the next
+    // element, and none reads the variable at `place`.
+    mtd fillOf(function: *IrFunction, header: u32, before: *const IrBlock, place: SlotPlace)->LoopFill
+    {
+        const MaxTurns = 1_u64 << 20
+
+        // The loop counts by one up to a constant.
+        let block = function.blocks[header]
+        let end   = block.first + block.count
+        let last  = function.code[end - 1]
+        if last.op != .Branch or last.a != header or last.b == header
         {
-            return 0
+            return LoopFill{}
         }
 
-        let first = (cast(u64, start) + UnitBytes - 1) / UnitBytes
-        let last  = Swag.min((cast(u64, start) + size) / UnitBytes, units)
-        return last <= first ? 0 : (Swag.U64.Max >> (MaxUnits - (last - first))) << cast(u32, first)
+        let test = .instOf(function, last.dst, block.first, end)
+        if test == null or
+           not (test.op == .LtU or test.op == .LtS or test.op == .Ne) or
+           sizeOf(test.type) < 4
+        {
+            return LoopFill{}
+        }
+
+        let sum   = .instOf(function, test.a, block.first, end)
+        let limit = .constantOf(function, test.b)
+        if sum == null or sum.op != .Add or .constantOf(function, sum.b) != 1 or limit > MaxTurns
+        {
+            return LoopFill{}
+        }
+
+        let index = sum.a
+        let from  = .lastWrite(function, index, before.first, before.first + before.count)
+        let next  = .lastWrite(function, index, block.first, end)
+        if from == NoValue or
+           next == NoValue or
+           function.code[next].op != .Copy or
+           function.code[next].a != test.a
+        {
+            return LoopFill{}
+        }
+
+        let first = function.code[from].op == .Copy ? .constantOf(function, function.code[from].a) : Swag.U64.Max
+        if first >= limit
+        {
+            return LoopFill{}
+        }
+
+        // A single instruction writes the counter, and the addresses read it before that.
+        var fill:    LoopFill
+        var ignored: u64
+        for at in block.first until end - 1
+        {
+            let inst = ref function.code[at]
+            if not .follow(inst, place, 0, ref ignored) or
+               writesValue(inst) and
+               inst.dst == index and
+               at != next
+            {
+                return LoopFill{}
+            }
+
+            if inst.op != .Store
+            {
+                continue
+            }
+
+            let address = .instOf(function, inst.a, block.first, next)
+            if address == null or address.op != .Add
+            {
+                continue
+            }
+
+            for isSwapped in [false, true]
+            {
+                let base = .places[isSwapped ? address.b : address.a]
+                let size = cast(s64, sizeOf(inst.type))
+                let step = .stepOf(function, isSwapped ? address.a : address.b, index, block.first, next)
+                if base.slot != place.slot or not base.isKnown or step == 0 or step > size
+                {
+                    continue
+                }
+
+                let start = base.offset + #wrap cast #bit (s64, inst.imm) - #wrap place.offset
+                fill = LoopFill{start + #wrap cast(s64, first) * step, start + #wrap cast(s64, limit - 1) * step + #wrap size}
+            }
+        }
+
+        return fill
+    }
+
+    // Returns the only instruction that writes `value`, when it is one of those from `first` until `end`.
+    mtd instOf(function: *IrFunction, value, first, end: u32)->maybe *const IrInst
+    {
+        let at = .definitions!.at[value]
+        return .definitions.isVariable[value] or at == NoValue or at < first or at >= end ? null : ref function.code[at]
+    }
+
+    // Returns the number that `value` always is, or the largest one.
+    mtd constantOf(function: *IrFunction, value: u32)->u64
+    {
+        let inst = .instOf(function, value, 0, cast(u32, function.code.count))
+        return inst != null and inst.op == .Const ? inst.imm : Swag.U64.Max
+    }
+
+    mtd lastWrite(function: *IrFunction, value, first, end: u32)->u32
+    {
+        var result = NoValue
+        for at in first until end where writesValue(ref function.code[at]) and function.code[at].dst == value
+        {
+            result = at
+        }
+
+        return result
+    }
+
+    // Returns how much `offset` grows when `index` grows by one, or zero when it is not a product of it. What computes it
+    // is from `first` until `end`.
+    mtd stepOf(function: *IrFunction, offset, index, first, end: u32)->s64
+    {
+        const MaxStep = 1024
+
+        var step  = 1_s64
+        var value = offset
+        while value != index
+        {
+            let inst = .instOf(function, value, first, end)
+            if inst == null
+            {
+                return 0
+            }
+
+            let factor = inst.op == .Shl or inst.op == .Mul ? .constantOf(function, inst.b) : 0
+            switch inst.op
+            {
+            case .ExtendU, .ExtendS:           break
+            case .Shl where factor < 10:       step <<= cast(u32, factor)
+            case .Mul where factor <= MaxStep: step *= cast(s64, factor)
+            default: return 0
+            }
+
+            if step > MaxStep
+            {
+                return 0
+            }
+
+            value = inst.a
+        }
+
+        return step
     }
 
     mtd rewrite(function: *IrFunction)
@@ -303,8 +473,21 @@ private impl ZeroTrimmer
     }
 }
 
+// Returns the units among the `units` first ones that the bytes from `first` until `end` cover entirely.
+private func unitsBetween(first, end: s64, units: u64)->u64
+{
+    if first < 0 or end <= first or first >= cast(s64, units * UnitBytes)
+    {
+        return 0
+    }
+
+    let start = (cast(u64, first) + UnitBytes - 1) / UnitBytes
+    let last  = Swag.min(cast(u64, end) / UnitBytes, units)
+    return last <= start ? 0 : (Swag.U64.Max >> (MaxUnits - (last - start))) << cast(u32, start)
+}
+
 // Tells whether a write can follow a clearing in `function`, before anything is built.
-func hasZeroToTrim(function: *IrFunction)->bool
+func hasZeroToTrim(function: *const IrFunction)->bool
 {
     if function.slots.count == 0
     {
@@ -329,7 +512,7 @@ func hasZeroToTrim(function: *IrFunction)->bool
         }
 
         steps -= 1
-        if inst.op == .Store or inst.op == .MemCopy
+        if inst.op == .Store or inst.op == .MemCopy or inst.op == .Jump
         {
             return true
         }

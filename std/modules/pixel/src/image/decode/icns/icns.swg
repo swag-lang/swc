@@ -358,7 +358,7 @@ impl Decoder
             let target = result.pixels.storage() + cast(u64, kind.height - 1 - y) * cast(u64, result.rowStride)
             for x in kind.width
             {
-                let index = PackedPixel.indexAt(source, bits, x)
+                let index = PackedPixel.indexAt(Swag.makeSlice(source, cast(u64, x) + 1), bits, x)
                 let color = bits == 8 ? systemColor(index) : bits == 4 ? StandardColors[index] : index ? 0_u32 : 0xFFFFFF_u32
                 let pixel = target + 4 * cast(u64, x)
                 pixel[0] = cast(u8, color >> 16)
@@ -457,7 +457,7 @@ impl Decoder
             let target = result.pixels.storage() + cast(u64, kind.height - 1 - y) * cast(u64, result.rowStride)
             for x in kind.width
             {
-                target[4 * cast(u64, x) + 3] = PackedPixel.indexAt(source, 1, x) ? 255_u8 : 0_u8
+                target[4 * cast(u64, x) + 3] = PackedPixel.indexAt(Swag.makeSlice(source, cast(u64, x) + 1), 1, x) ? 255_u8 : 0_u8
             }
         }
 

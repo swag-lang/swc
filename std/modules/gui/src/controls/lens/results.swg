@@ -213,6 +213,7 @@ impl Section
     // Ends the strip of pictures with a link: `text`, such as "Library →", runs `run` when chosen.
     mtd setLink(text: string, run: func||())
         where .linkRun keeps run
+        where ends .link
     {
         .link    = text
         .linkRun = run

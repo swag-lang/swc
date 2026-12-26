@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global public
 
 using Core, Gui
@@ -271,10 +273,10 @@ struct AppStrings
 private const FrenchStringsName = "lang/fr/vault.tweak"
 private const FrenchStrings     = #include("../datas/lang/fr/vault.tweak")
 
-private var g_AppStrings: AppStrings
+private var g_AppStrings: Gui.TextTable!{AppStrings}
 
 // Returns the visible strings of Swag Vault in the active language.
-func appStrings()->*const AppStrings => ref g_AppStrings
+func appStrings()->*const AppStrings => g_AppStrings.values()
 
 // Registers the Swag Vault string table and its embedded translations.
 func registerAppStrings(bundle: *Core.Resources.Bundle)

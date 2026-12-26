@@ -407,7 +407,6 @@ impl PasswordEdit
 
     // Clears the plaintext and visible mask, optionally emitting [[Gui.PasswordEdit.sigChanged]].
     mtd clear(notify = true)
-        where ends any Application.hookOnEvent
         where ends any EditBox.children
     {
         .setRevealed(false)

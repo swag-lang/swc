@@ -37,10 +37,11 @@ struct MemoryFresh
         entries:  Array!{u64}          // By block
         waiting:  Array!{u32}
         now:      u64
-        next:     u64     // Next act
-        partOf:  Array!{u64}     // By region: the variables that it can be, or be a part of, one bit for each followed field
-        shown:   u64             // Those that an address leads to through such a region
-        found:   Array!{u32}     // Regions that a call found
+        next:     u64              // Next act
+        partOf:   Array!{u64}      // By region: the variables that it can be, or be a part of, one bit for each followed field
+        shown:    u64              // Those that an address leads to through such a region
+        found:    Array!{u32}      // Regions that a call found
+        ended:    RegionVisits     // Those of the events that were met
     }
 }
 
@@ -123,6 +124,7 @@ impl MemoryChecker
             .readFreshAt(cast(u32, i), false)
         }
 
+        .followMade()
         if fresh.holders.isEmpty()
         {
             return
@@ -144,6 +146,91 @@ impl MemoryChecker
         .followFresh()
     }
 
+    // Follows the fields that an event would end, in the objects that only the function has: they show nothing until something is put there.
+    private mtd followMade()
+    {
+        let fresh = ref .flow.fresh
+        fresh.ended.start(.graph.regions.count)
+        for ref event in .events
+        {
+            for region in .endedBy(event) where fresh.ended.add(region)
+            {
+                for h in .flow.holderStart[region] until .flow.holderStart[region + 1]
+                {
+                    let holder = .flow.holders[h]
+                    if holder < .flow.firstWord or fresh.numberOf[holder] != NoNumber
+                    {
+                        continue
+                    }
+
+                    let owner = .ownerOf(cast(u32, holder - .flow.firstWord))
+                    .graph.steps += 1
+                    if owner != NoValue and .isOnlyMade(owner)
+                    {
+                        fresh.add(holder, owner)
+                    }
+                }
+            }
+        }
+    }
+
+    // Returns whether all the objects that a region stands for were made by the function, or are storage of its variables, and nothing of its
+    // caller shows one.
+    private mtd isOnlyMade(region: u32)->bool
+    {
+        let item = ref .graph.regions[region]
+        if item.flags != .Zero or
+           item.isMixed or
+           item.isLost or
+           item.isLoose or
+           item.firstAlias != NoValue
+        {
+            return false
+        }
+
+        if not .hasRoots
+        {
+            .readRoots()
+        }
+
+        return .rootsOf[2 * region] != 0 and
+               (.rootsOf[2 * region] | .rootsOf[2 * region + 1]) & ~(MadeBit | OwnBit) == 0
+    }
+
+    // Returns the followed fields of the objects that the function made, one bit for each.
+    private mtd const fieldsOfMade()->u64
+    {
+        var result: u64
+        for region, i in .flow.fresh.regionOf where region != NoValue and .graph.regions[region].flags == .Zero
+        {
+            result |= 1_u64 << i
+        }
+
+        return result
+    }
+
+    // Returns whether the object that a call gives shows nothing that the caller knows.
+    private mtd givesEmpty(callee: u32)->bool
+    {
+        let signature = callee != NoValue ? .signatures!.of(callee) : null
+        if signature == null or signature.needsResult or signature.isInferred and not signature.isFound
+        {
+            return false
+        }
+
+        for ref clause in signature.clauses where clause.kind == .Result and clause.placeCount != 0
+        {
+            return false
+        }
+
+        for ref fact in signature.found where fact.kind == .Result
+        {
+            return false
+        }
+
+        return signature.hasResult or signature.isInferred or signature.result == 0
+    }
+
     private mtd followFresh()
     {
         let code  = unwrap .code
@@ -153,7 +240,7 @@ impl MemoryChecker
         {
             // What a function receives can show anything.
             let region  = fresh.regionOf[i]
-            let isLocal = region == NoValue ? holder >= code.paramCount : .graph.regions[region].flags == .Local or .graph.regions[region].flags == .Result
+            let isLocal = region == NoValue ? holder >= code.paramCount : not (.graph.regions[region].flags & ~(RegionFlags.Local | .Result))
             fresh.entries[0] |= isLocal ? 0_u64 : 1_u64 << i
         }
 
@@ -236,6 +323,11 @@ impl MemoryChecker
             if inst.dst != NoValue
             {
                 .giveValue(at, inst.dst, .Loose, 0, isActing)
+                if isActing and .isAddress(inst.dst) and not .givesEmpty(.callees[at])
+                {
+                    // It can lead to other new objects, which have views too.
+                    .loosen(at, .fieldsOfMade())
+                }
             }
 
         default:
@@ -374,8 +466,8 @@ impl MemoryChecker
                 while next != NoValue
                 {
                     let link = .graph.links[next]
-                    fields |= link.kind != .Shown ? fresh.partOf[.graph.find(link.region)] : 0_u64
-                    next = link.next
+                    fields       |= link.kind != .Shown ? fresh.partOf[.graph.find(link.region)] : 0_u64
+                    next         = link.next
                     .graph.steps += 1
                 }
 
@@ -432,7 +524,7 @@ impl MemoryChecker
     // A call can write in the variables that it receives, and in those that something else shows.
     private mtd loosenCall(at: u32, inst: *const IrInst)
     {
-        let fresh = ref .flow.fresh
+        let fresh     = ref .flow.fresh
         let givesView = .canGiveView(.callees[at])
         var passed    = fresh.shown
         for value in rangeOf(ref .code!.arguments, inst.b, inst.imm) where .isAddress(value)
@@ -507,7 +599,7 @@ impl MemoryChecker
         }
 
         let isKnown = .listTypes(region)
-        let info = ref .program!.functions[callee]
+        let info    = ref .program!.functions[callee]
         for ref param in rangeOf(ref .program.params, info.firstParam, info.paramCount)
         {
             let target = .types.targetOf(param.type)

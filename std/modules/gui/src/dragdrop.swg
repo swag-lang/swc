@@ -66,6 +66,7 @@ impl DragContent
     // make them answers an empty slice from then on, which is what a target reads as a file it was
     // offered and cannot have.
     mtd data()->[..] const u8
+        where ends .bytes
     {
         if not .produced
         {
@@ -158,6 +159,7 @@ impl DragData
     // The first call decodes and every later one returns the same value. A payload that fails to
     // decode answers `null` from then on. The image belongs to this payload and dies with it.
     mtd image()->maybe *Pixel.Image
+        where ends .imageValue
     {
         if not .imageDecoded
         {
@@ -218,10 +220,12 @@ impl DragData
     // Returns the content of the offered file at `index`, producing it if that has not happened.
     //
     // The slice borrows the payload. See [[Gui.DragContent.data]].
-    mtd contentData(index: u64)->[..] const u8 => .contents[index].data()
+    mtd contentData(index: u64)->[..] const u8
+        where ends .contents => .contents[index].data()
 
     // Replaces the text of the payload.
     mtd setText(value: String)
+        where ends .text
     {
         .text = value
     }
@@ -231,6 +235,7 @@ impl DragData
     // `name` only has to carry the extension that names the encoding, `"drag.png"` for PNG bytes
     // or `"drag.bmp"` for a device-independent bitmap. Nothing is decoded here.
     mtd setImage(name: string, bytes: [..] const u8)
+        where ends .imageValue
     {
         .setImage(name, bytes, func(fileName: string, input: [..] const u8)->Pixel.Image fail => try Pixel.Image.decode(fileName, input))
     }
@@ -252,6 +257,7 @@ impl DragData
     // form, and one that ends over nothing asks for nothing at all. The picture itself is what
     // the platform layer derives the bitmap forms from, so those cost nothing either.
     mtd setImage(image: Pixel.Image)
+        where ends .imageValue
     {
         .imageBytes.clear()
         .imageDecoder = null

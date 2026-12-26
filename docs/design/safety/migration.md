@@ -132,6 +132,20 @@ that it read.
 **Gate for each checker:** the corpus passes, no hole known, no correct function of the pilot refused without an entry
 that says why, and the limits of speed held.
 
+**The sources of the pilot.** `swagvault` has 65 sources. The gate counts 48 of them, and 17 become strict in step 5, when a library
+takes the code of the system that they have:
+
+| Sources of `apps/modules/swagvault/src` | Why they wait |
+| --- | --- |
+| `fuse/callbacks.linux`, `fuse/mount.linux` | They receive and call the functions of FUSE, with addresses that the system gives |
+| `winfsp/abi`, `bridge`, `callbacks`, `guardian`, `install`, `mount`, `mountedvolume`, `mountpoints`, `runtime`, all `win32` | The same with WinFsp and its process |
+| `session/sessionwatch.linux`, `autounmount.win32` | They listen to the session, by D-Bus and by the messages of Windows |
+| `launchrequest.linux`, `launchrequest.win32`, `volume/volumestorage.linux` | They call the system with handles and addresses |
+| `mounting` | It waits for the code of the system under its lock |
+
+On 2026-12-26, 26 of the 48 are strict. `volume/volume.metadata` waits for `bytestream` of `core`, and `mcp` for an encoder that owns its
+output. The other 20 are the windows. They wait for `gui`, and for the rule of `design.safety.004` on a part that another module declares.
+
 `std.compiler.050`, which removes the tests that a loop repeats, belongs to Values. It started with step 1.
 
 ### Step 3: runtime and core

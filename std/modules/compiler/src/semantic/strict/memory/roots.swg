@@ -107,6 +107,11 @@ impl MemoryChecker
         }
 
         let region = .graph.find(store.source)
+        if goal.flags & .Param and (.rootsOf[2 * region] | .rootsOf[2 * region + 1]) & GlobalBit != 0
+        {
+            return true
+        }
+
         for isShown in 2_u32
         {
             let bits = .rootsOf[2 * region + isShown] & ~(OwnBit | MadeBit | GlobalBit)

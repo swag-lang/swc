@@ -525,7 +525,7 @@ struct Texts
 private const BinaryFrenchStringsName = "lang/fr/scope.binary.tweak"
 private const BinaryFrenchStrings     = #include("../../../datas/lang/fr/scope.binary.tweak")
 
-private var g_Texts: Texts
+private var g_Texts: Gui.TextTable!{Texts}
 
 // A decoder keeps the language snapshot it started with even when the GUI changes language while
 // it is running. Only a borrowed pointer lives in TLS; the owning viewer waits for the worker
@@ -536,7 +536,7 @@ tls private var g_TextsOverride: maybe *const Texts
 //
 // A background decoder reads the snapshot its thread selected; every other caller reads the active
 // language.
-func texts()->*const Texts => g_TextsOverride orelse ref g_Texts
+func texts()->*const Texts => g_TextsOverride orelse g_Texts.values()
 
 // Makes `texts` the table [[texts]] returns on the calling thread.
 //

@@ -1404,6 +1404,7 @@ impl Wnd
     // Returns `None` at once when `data` offers nothing, or when the window has no native surface,
     // which is what a headless test gets.
     mtd startDrag(data: *DragData, allowed = DropEffect.Copy, picture: maybe *const Pixel.Image = null)->DropEffect
+        where ends data.imageValue
     {
         let surface = .surface
         if not surface or not surface.app.renderer.needsNativeWindow()

@@ -1036,6 +1036,8 @@ impl MenuCtrl
     //
     // The label, icon, shortcut, and flags an answer updates replace those of the item.
     public mtd updateState()
+        where ends any PopupMenuItem.name
+        where ends any PopupMenuItem.shortcut
     {
         var layoutChanged = false
         for i in .items
@@ -1326,6 +1328,7 @@ impl MenuCtrl
 
     // Recomputes the size of a popup menu and the position of each of its items.
     public mtd computeLayoutPopup()
+        where ends any PopupMenuItem.name
     {
         let metrics = .themeMetrics()
 
@@ -1933,7 +1936,6 @@ public impl MenuCtrl
     func createPopup(parent: *Wnd, id: maybe WndId = null, owner: maybe *Wnd = null)->*MenuCtrl
         where result keeps owner
         where result keeps parent
-        where ends any SurfaceWnd.children
         where ends any Wnd.children
     {
         Swag.assert(parent != null)
@@ -1985,6 +1987,8 @@ public impl MenuCtrl
 
     // Removes one item and invalidates cached menu layout.
     mtd removeItemAt(index: u32)
+        where ends .items
+        where drops PopupMenuItem
     {
         Swag.assert(index < .items.count, "menu item index is out of range")
         .hideSubVisible()
@@ -2004,6 +2008,8 @@ public impl MenuCtrl
 
     // Removes every command, submenu entry, and separator.
     mtd clear()
+        where ends .items
+        where drops PopupMenuItem
     {
         if .items.isEmpty()
         {
@@ -2053,6 +2059,9 @@ public impl MenuCtrl
     // Copies both the label and identifier, so temporary filesystem entries can fill a menu.
     #[Swag.Discardable]
     mtd addItem(name: maybe string, id: WndId, icon: Icon = {}, shortcut: maybe string = null, disabled = false, checked = false)->*PopupMenuItem
+        where result keeps icon.imageList
+        where result keeps .items
+        where .items keeps icon.imageList
         where ends .items
     {
         with let mitem = me.items.allocate()
@@ -2098,6 +2107,9 @@ public impl MenuCtrl
     // [[Gui.MenuLabelResolver]].
     #[Swag.Discardable]
     mtd addItem(name: MenuLabelResolver, id: WndId, icon: Icon = {}, shortcut: maybe string = null, disabled = false, checked = false)->*PopupMenuItem
+        where result keeps icon.imageList
+        where result keeps .items
+        where .items keeps icon.imageList
         where ends .items
     {
         with let mitem = .addItem(name(), id, icon, shortcut, disabled, checked)

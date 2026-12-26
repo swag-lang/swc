@@ -50,19 +50,19 @@ impl MainWindow
         let path = .createPath.text()
         if path.count == 0
         {
-            .showError(ref appStrings().msg_ChooseCreateFile)
+            .showError(func()->string => appStrings().msg_ChooseCreateFile)
             return
         }
 
         if File.exists(path)
         {
-            .showError(ref appStrings().msg_FileExists)
+            .showError(func()->string => appStrings().msg_FileExists)
             return
         }
 
         if not Core.Crypto.constantTimeEqual(.createPassword.bytes(), .confirmPassword.bytes())
         {
-            .showError(ref appStrings().msg_PasswordMismatch)
+            .showError(func()->string => appStrings().msg_PasswordMismatch)
             return
         }
 
@@ -75,7 +75,7 @@ impl MainWindow
 
         if size.bytes < MinimumSize
         {
-            .showError(ref appStrings().msg_SizeMinimum, number: MinimumSizeMiB)
+            .showError(func()->string => appStrings().msg_SizeMinimum, number: MinimumSizeMiB)
             return
         }
 
@@ -139,7 +139,7 @@ impl MainWindow
 
         if not Core.Crypto.constantTimeEqual(fields.password.bytes(), fields.confirm.bytes())
         {
-            .showError(ref appStrings().msg_PasswordMismatch)
+            .showError(func()->string => appStrings().msg_PasswordMismatch)
             return
         }
 
@@ -161,7 +161,7 @@ impl MainWindow
         .operation.hiddenAccess.setInputs(fields.password.bytes(), fields.keyFiles.paths.toSlice())
         if not .operation.hiddenAccess.isProtected()
         {
-            .showError(ref appStrings().msg_PasswordRequired)
+            .showError(func()->string => appStrings().msg_PasswordRequired)
             return
         }
 
@@ -195,7 +195,7 @@ impl MainWindow
         .operation.hiddenAccess.setInputs(fields.password.bytes(), fields.keyFiles.paths.toSlice())
         if not .operation.hiddenAccess.isProtected()
         {
-            .showError(ref appStrings().msg_PasswordRequired)
+            .showError(func()->string => appStrings().msg_PasswordRequired)
             return false
         }
 
@@ -241,20 +241,20 @@ impl MainWindow
         let path = String.from(.chosenLockedPath())
         if path.isEmpty()
         {
-            .showError(ref appStrings().msg_ChooseExisting)
+            .showError(func()->string => appStrings().msg_ChooseExisting)
             return
         }
 
         if .isMounted(path)
         {
-            .showError(ref appStrings().msg_AlreadyMounted)
+            .showError(func()->string => appStrings().msg_AlreadyMounted)
             return
         }
 
         let mountPoint = .selectedMountPoint()
         if mountPoint.isEmpty()
         {
-            .showError(ref appStrings().msg_NoDriveLetter)
+            .showError(func()->string => appStrings().msg_NoDriveLetter)
             return
         }
 
@@ -356,7 +356,7 @@ impl MainWindow
 
         if .isMounted(.chosenPath)
         {
-            .showError(ref appStrings().msg_UnmountFirst)
+            .showError(func()->string => appStrings().msg_UnmountFirst)
             return false
         }
 
@@ -387,7 +387,7 @@ impl MainWindow
 
         if not Core.Crypto.constantTimeEqual(fields.replacement.bytes(), fields.confirm.bytes())
         {
-            .showError(ref appStrings().msg_PasswordMismatch)
+            .showError(func()->string => appStrings().msg_PasswordMismatch)
             return
         }
 
@@ -446,7 +446,7 @@ impl MainWindow
         let path = String.from(.chosenPath)
         if not File.exists(path)
         {
-            .showError(ref appStrings().msg_ChooseExisting)
+            .showError(func()->string => appStrings().msg_ChooseExisting)
             return
         }
 
@@ -753,7 +753,7 @@ impl MainWindow
         }
         else if operationError != null
         {
-            .showError(ref appStrings().msg_CreateFailed, operationError)
+            .showError(func()->string => appStrings().msg_CreateFailed, operationError)
             .setStatus(.CreateStopped)
             .showPage(hidden ? .List : .Create)
         }
@@ -785,7 +785,7 @@ impl MainWindow
             // the reader with a stack of them before the window is even readable.
             if not .operation.fromStartup and not .operation.securityStopped
             {
-                .showError(ref appStrings().msg_MountFailed, operationError, shortTitle: true)
+                .showError(func()->string => appStrings().msg_MountFailed, operationError, shortTitle: true)
             }
 
             .setStatus(.operation.securityStopped ? .AutoUnmounted : .MountStopped)
@@ -868,7 +868,7 @@ impl MainWindow
             {
                 .statusDrive = Format.toString("%", .mountedDrives.drives.count)
                 .setStatus(retained ? .UnmountStopped : .UnmountSyncStopped)
-                .showError(retained ? ref appStrings().msg_UnmountFailed : ref appStrings().msg_UnmountSyncStopped, operationError)
+                .showError(retained ? func()->string => appStrings().msg_UnmountFailed : func()->string => appStrings().msg_UnmountSyncStopped, operationError)
             }
         }
         else
@@ -890,7 +890,7 @@ impl MainWindow
         }
         else if operationError != null
         {
-            .showError(ref appStrings().msg_ResizeFailed, operationError)
+            .showError(func()->string => appStrings().msg_ResizeFailed, operationError)
             .setStatus(.ResizeStopped)
         }
         else if .operation.camouflageOnly
@@ -912,7 +912,7 @@ impl MainWindow
         if operationError != null
         {
             let keyFiles = .operation.accessChange == .KeyFiles
-            .showError(keyFiles ? ref appStrings().msg_KeyFilesFailed : ref appStrings().msg_PasswordFailed, operationError)
+            .showError(keyFiles ? func()->string => appStrings().msg_KeyFilesFailed : func()->string => appStrings().msg_PasswordFailed, operationError)
             .setStatus(keyFiles ? .KeyFilesStopped : .PasswordStopped)
         }
         else

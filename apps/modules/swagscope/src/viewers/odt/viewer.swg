@@ -54,7 +54,7 @@ func createViewer(host: Viewer.Host)
         return style
     }
 
-    let view = Panel.create(host, "scope.odt", ref texts().ui_Preparing, ref readingStyle, loadOpening: ref Document.loadOpening)
+    let view = Panel.create(host, "scope.odt", func()->string => texts().ui_Preparing, ref readingStyle, loadOpening: ref Document.loadOpening)
     view.openLinks     = true
     view.commandPrefix = "scope.odt."
     view.lensSource    = func(page, entries) { describeChangeReview(page, entries, ReviewCommands) }

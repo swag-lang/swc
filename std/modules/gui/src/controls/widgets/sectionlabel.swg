@@ -76,6 +76,7 @@ impl SectionLabel
 
     // Replaces the words of the label.
     mtd setText(text: string)
+        where ends .text
     {
         .text = text
         .invalidate()

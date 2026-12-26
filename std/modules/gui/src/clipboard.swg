@@ -67,6 +67,7 @@ public func hasTypedValue(type: typeinfo)->bool
 // from a payload that [[Gui.Clipboard.addTypedValue]] published for that same type.
 // A `string` is not supported and answers `false`.
 public func getTypedValue(value: *void, type: typeinfo)->bool
+    where ends value
 {
     if not hasTypedValue(type)
     {

@@ -738,8 +738,6 @@ impl Theme
 
     // Creates the interface font family at `size`.
     mtd createDefaultFontFamily(size: u32)->FontFamily
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
     {
         var result: #returntype
         result.regular    = .fonts.createFont(.res.defaultTypeFaceR, size)
@@ -753,8 +751,6 @@ impl Theme
 
     // Creates the serif family used by document text that asks for a serif face.
     mtd createDefaultSerifFont(size: u32, style = FontFamilyStyle.Regular, mode = FontRenderMode.Auto)->*Font
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
     {
         switch #complete style
         {
@@ -774,8 +770,6 @@ impl Theme
     // family still carries, which sets one word of a line in another typeface at another size,
     // and lands it on another optical center than the words beside it.
     mtd createDefaultFontFamilyFs(size: u32)->FontFamily
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
     {
         var result: #returntype
         result.regular    = .fonts.createFont(.res.defaultFsTypeFaceR, size)
@@ -794,8 +788,6 @@ impl Theme
     // [[Pixel.TextEffect]] outline or shadow needs `.Msdf`: an automatic font draws bitmap
     // glyphs at small sizes, and bitmap glyphs ignore every effect.
     mtd createDefaultFont(size: u32, style = FontFamilyStyle.Regular, mode = FontRenderMode.Auto)->*Font
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
     {
         switch #complete style
         {
@@ -812,16 +804,12 @@ impl Theme
     // the face of a text drawn on a picture; the theme keeps it with its own fonts.
     //
     // See [[Gui.Theme.createDefaultFont]] for `mode`.
-    mtd createFont(typeFace: *TypeFace, size: u32, mode = FontRenderMode.Auto)->*Font
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches => .fonts.createFont(typeFace, size, mode)
+    mtd createFont(typeFace: *TypeFace, size: u32, mode = FontRenderMode.Auto)->*Font => .fonts.createFont(typeFace, size, mode)
 
     // Creates the `style` face of the fixed-width font at `size`, rasterized as `mode` asks.
     //
     // See [[Gui.Theme.createDefaultFont]].
     mtd createDefaultFontFs(size: u32, style = FontFamilyStyle.Regular, mode = FontRenderMode.Auto)->*Font
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
     {
         switch #complete style
         {

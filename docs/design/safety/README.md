@@ -201,7 +201,7 @@ mtd const at(index: u64)->*const T
 | --- | --- |
 | `result from <place> or <place>`, `result from nothing` | The result of a method shows its receiver, the one of a function its only view parameter. With several, the clause is required |
 | `result keeps <place>` | The line above stays as it is. With this clause alone, the result is a new object, tied to these places only |
-| `<place> keeps <parameter>`, or a field of one | The call keeps nothing |
+| `<place> keeps <parameter>`, a field of one, or a variable of the program | The call keeps nothing |
 | `ends <place>` | The call ends nothing. A `const` receiver cannot have it |
 | `ends any <type>`, `ends any <type>.<field>` | The call ends no object of this type, and no such field, that others can show |
 | `ends <group>` | The same, for all that the group lists |

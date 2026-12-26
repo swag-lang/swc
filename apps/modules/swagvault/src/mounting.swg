@@ -37,6 +37,7 @@ impl MountedVault
     // `readOnly` mounts a drive nothing can change. A non-empty `protectionPassword` authenticates
     // the hidden volume, so writes into its region are refused for as long as this mount lives.
     mtd open(path: string, password: [..] const u8, destination: string, readOnly = false, protectionPassword: [..] const u8 = "") fail
+        where ends .privacy
     {
         Swag.assert(.handle == null)
         .handle = try mountVaultNative(path, password, destination, readOnly, protectionPassword)
@@ -61,8 +62,7 @@ impl MountedVault
     // backend; callers inspect handle to distinguish that result from a retained mount.
     mtd close(force = false) fail
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         if not .handle
         {
             return
@@ -79,16 +79,14 @@ impl MountedVault
     // Publishes the current UI policy without changing the mount or its open files.
     mtd setPrivateMode(privateMode: bool)
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         .privacy.setPrivateMode(privateMode)
     }
 
     // Returns the capacity the live mount currently exposes.
     mtd space()->MountedVaultSpace
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         if not .handle
         {
             return {}

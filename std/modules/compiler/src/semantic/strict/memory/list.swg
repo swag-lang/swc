@@ -281,7 +281,7 @@ impl MemoryChecker
         }
 
         .releasedItems.add(region)
-        if .outside[list] == OnlyLocal
+        if .reachAt(list, event) == OnlyLocal
         {
             return
         }
@@ -289,7 +289,7 @@ impl MemoryChecker
         .graph.steps += .graph.regions.count / 4
         for i in .graph.regions.count where .graph.ups[i] == i and i != region and not .graph.regions[i].isShowing
         {
-            if .outside[i] + .outside[list] > 2 and .endsRegion(type, cast(u32, i), true)
+            if .reachAt(cast(u32, i), event) + .reachAt(list, event) > 2 and .endsRegion(type, cast(u32, i), true)
             {
                 .releasedItems.add(cast(u32, i))
                 .push(cast(u32, i))

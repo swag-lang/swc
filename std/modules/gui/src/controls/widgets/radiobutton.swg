@@ -125,7 +125,6 @@ impl RadioButton
     //
     // Selecting a grouped button clears its selected siblings.
     mtd setChecked(checked: bool)
-        where ends any Application.animator.animations
     {
         if .checked == checked
         {

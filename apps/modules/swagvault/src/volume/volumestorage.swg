@@ -26,8 +26,15 @@ impl VolumeStorage
         .stream.close()
     }
 
-    mtd flush() fail { try .stream.flush() }
-    mtd size()->u64 fail => .base ? .limit : try .stream.size()
+    mtd flush() fail
+        where never locks
+    {
+        try .stream.flush()
+    }
+
+    mtd size()->u64 fail
+        where locks Core
+            => .base ? .limit : try .stream.size()
 
     // Resizes the host; hidden and protected views cannot.
     mtd resize(size: u64) fail
@@ -42,6 +49,7 @@ impl VolumeStorage
 
     // Reads `bytes` at `offset` in the range; false when they would cross its end.
     mtd readExactAt(offset: u64, bytes: [..] u8)->bool fail
+        where locks Core
     {
         let size = try .size()
         if offset > size or bytes.count > size - offset
@@ -55,6 +63,7 @@ impl VolumeStorage
     // Writes `bytes` at `offset` in the range. A write reaching a protected hidden volume trips the
     // protection, which then refuses every write until unmount.
     mtd writeAllAt(offset: u64, bytes: [..] const u8) fail
+        where locks Core
     {
         let size = try .size()
         if offset > size or bytes.count > size - offset

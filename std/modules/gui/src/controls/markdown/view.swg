@@ -2115,7 +2115,6 @@ impl View
 
     // Empties the selection.
     mtd clearSelection()
-        where ends any Application.animator.animations
         where ends any Painter
     {
         let range = .selectionRange()
@@ -2912,7 +2911,6 @@ internal impl View
 
     // Starts a selection drag at one position of one text view.
     mtd beginSelection(view: *InlineView, offset: u64)
-        where ends any Application.animator.animations
         where ends any Painter
     {
         // Retained windows still paint, but their reading-order indices belong to the old

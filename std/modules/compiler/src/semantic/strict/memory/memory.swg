@@ -374,6 +374,7 @@ struct MemoryChecker
     climbs:       RegionVisits
     followed:     RegionVisits     // By region, twice, with one more behind a view: those whose links the search followed
     isNarrow:     bool     // Only what a clause names is looked for, and not what it leads to
+    isAtField:    bool     // The field that keeps shows the object that is named, and none that this one leads to
     climbGoal:    ClimbGoal
     nearest:      Array!{MemoryRoot}
     nearestSeen:  MarkTable
@@ -401,6 +402,9 @@ struct MemoryChecker
     climbed:      Array!{MemoryRoot}
     outside:      Array!{u8}      // By region, as [[Compiler.Semantic.OnlyLocal]] and the next ones tell
     lentOut:      Array!{u32}     // Variables of the function that it writes where others can read
+    madeOut:      Array!{MadeOut}     // By region, who can reach it by an object that the function made and stored elsewhere; empty without one
+    storedLinks:  Array!{RegionLink}     // The ones that tell where the function stored such an object, `next` being the place
+    sharing:      Array!{u32}     // Calls that can find such an object and write its address elsewhere
     leadingStart: Array!{u32}
     hasLeading:   bool            // It is the one of the function
     leading:      Array!{u32}
@@ -760,7 +764,7 @@ impl MemoryChecker
         {
             for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
             {
-                let place = placeOf(program, info, written)
+                let place = placeOfEnd(program, info, written)
                 if place.root == .Class
                 {
                     .classes.add(place)

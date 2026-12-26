@@ -243,6 +243,7 @@ impl PalettePicker
 
     // Removes every color and clears the selection without notification.
     mtd clear()
+        where ends .colors
     {
         .colors.clear()
         .itemRects.clear()

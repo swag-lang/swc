@@ -421,6 +421,10 @@ impl Toast
     // A valid `icon` replaces the glyph of the tone. One without a color of its own is drawn in
     // the badge of the tone; one with a color, such as [[Gui.Application.appIconAt]], stands alone.
     mtd show(message: string, detail: string = "", tone = ToastTone.Done, action: string = "", icon: Icon = {})
+        where .icon keeps icon.imageList
+        where ends .action
+        where ends .detail
+        where ends .message
     {
         .icon = icon
         .present(message, detail, tone, action, false)
@@ -497,7 +501,6 @@ impl Toast
     // Takes the toast away now, with the floating departure.
     mtd dismiss()
         where ends any Application.animator.animations
-        where ends any Application.timersToDelete
     {
         .cancelTimer()
         .hovered = false

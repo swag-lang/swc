@@ -37,6 +37,7 @@ impl Volume
 {
     // Navigation through the node lookup; each returns null when there is no such node.
     mtd nodeById(id: u64)->maybe *Node
+        where result from .nodes
     {
         let index = .nodeLookup.nodePosition(id)
         return index != Swag.U64.Max ? ref .nodes[index] : null
@@ -118,6 +119,7 @@ impl Volume
         where ends .touched
         where ends .metadataTouched
         where ends .nodeLookup
+        where ends .touchedSet
     {
         try .requireWritable()
         if not .nextNodeId
@@ -196,6 +198,8 @@ impl Volume
         where ends .metadataPages
         where ends .removed
         where ends .nodeLookup
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         let result = try .createNodePending(path, directory, attributes, security)
         try .commit()
@@ -227,6 +231,8 @@ impl Volume
         where ends .blocks.free
         where ends .metadataTouched
         where ends .metadataPages
+        where ends .metadataTouchedSet
+        where ends .touchedSet
     {
         try .requireWritable()
         if id == RootNodeId
@@ -334,7 +340,7 @@ impl Volume
 
             let existingId    = existing.id
             let existingIndex = .nodeIndex(existingId)
-            var blocks = #move .nodes[existingIndex].blocks
+            var blocks        = #move .nodes[existingIndex].blocks
             .freeNodeBlocks(existingId, #move blocks)
             .removeNodeAt(existingIndex)
             .drop(existingId)

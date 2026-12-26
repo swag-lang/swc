@@ -55,7 +55,7 @@ struct Label
     }
 
     letterSpacing:       f32
-    localizedTextSource: maybe *const string = null     // Borrowed catalog field refreshed on language changes.
+    localizedTextSource: maybe func()->string = null     // Gives the text again after a change of language.
 
     // Rich-text chunk under the mouse, tracked so a link can be hovered and clicked.
     hotChunk:   maybe *RichChunk
@@ -313,6 +313,7 @@ impl Label
 {
     // Sets the extra spacing inserted between glyphs, in logical pixels.
     mtd setLetterSpacing(spacing: f32)
+        where ends .name
     {
         .letterSpacing = spacing
         .invalidate()
@@ -430,6 +431,7 @@ impl Label
     //
     // No character of `text` is interpreted, so outside text is safe as it is.
     mtd setText(text: maybe string)
+        where ends .name
     {
         .localizedTextSource = null
         if .name.isPlain() and .name == (text orelse "")
@@ -441,15 +443,13 @@ impl Label
         .textChanged()
     }
 
-    // Binds the label to a string-table field that the active language retargets.
+    // Binds the label to a text that follows the active language.
     //
-    // `source` is borrowed for the label's lifetime and must point to a field in a table that
-    // remains alive that long. A later call to [[Gui.Label.setText]], [[Gui.Label.setMarkup]],
-    // or [[Gui.Label.setRichText]] detaches the binding.
-    mtd setLocalizedText(source: *const string)
-        where .localizedTextSource keeps source
+    // `source` returns the text, such as a field of [[Gui.strings]], and is called again after each change of language. A later
+    // call to [[Gui.Label.setText]], [[Gui.Label.setMarkup]], or [[Gui.Label.setRichText]] detaches the binding.
+    mtd setLocalizedText(source: func()->string)
+        where ends .name
     {
-        Swag.assert(source != null, "localized text source is required")
         .localizedTextSource = source
         .refreshLocalizedText()
     }
@@ -468,6 +468,8 @@ impl Label
 
     // Replaces the displayed text with a copy of the styled runs of `text`.
     mtd setRichText(text: RichString)
+        where .name keeps text.chunks
+        where ends .name
     {
         .localizedTextSource = null
         .name = text
@@ -482,7 +484,7 @@ impl Label
             return
         }
 
-        .name.set(deref .localizedTextSource)
+        .name.set(.localizedTextSource())
         .textChanged()
     }
 
@@ -502,6 +504,7 @@ impl Label
 
     // Enables or disables only the rich-text links, preserving the paragraph's text emphasis.
     mtd setLinksEnabled(enabled: bool)
+        where ends .name
     {
         .linksEnabled = enabled
         if .hotChunk
@@ -591,6 +594,7 @@ impl Label
 
     // Adds and removes label options, then updates layout and presentation.
     mtd updateFlags(add: LabelFlags = .None, remove = LabelFlags.None)
+        where ends .name
     {
         var newFlags = .flags
         newFlags.add(add)
@@ -639,6 +643,7 @@ impl Label
     // [[Gui.LabelFlags.Ellipsis]] to have the last kept line end with an ellipsis, so a reader
     // sees that something was left out rather than a sentence that appears to end there.
     mtd setMaxLines(count: u32)
+        where ends .name
     {
         if .maxLines == count
         {
@@ -656,6 +661,7 @@ impl Label
     // Negative values are clamped to zero. Measurement, painting, and automatic height use
     // the same gap; changing it invalidates the parent layout as well.
     mtd setLineGap(gap: s32)
+        where ends .name
     {
         let value = Math.max(gap, 0)
         if .lineGap == value
@@ -671,6 +677,7 @@ impl Label
 
     // Changes text alignment and updates automatic height when needed.
     mtd setTextAlignment(horizontal: StringHorzAlignment, vertical: StringVertAlignment)
+        where ends .name
     {
         if .textHorizontalAlignment == horizontal and .textVerticalAlignment == vertical
         {
@@ -685,12 +692,14 @@ impl Label
 
     // Changes horizontal text alignment.
     mtd setTextHorizontalAlignment(alignment: StringHorzAlignment)
+        where ends .name
     {
         .setTextAlignment(alignment, .textVerticalAlignment)
     }
 
     // Changes vertical text alignment.
     mtd setTextVerticalAlignment(alignment: StringVertAlignment)
+        where ends .name
     {
         .setTextAlignment(.textHorizontalAlignment, alignment)
     }
@@ -722,6 +731,7 @@ impl Label
 
     // Changes text insets and updates automatic height when needed.
     mtd setTextPadding(padding: Math.Vector4)
+        where ends .name
     {
         if .textPadding == padding
         {
@@ -736,6 +746,7 @@ impl Label
 
     // Changes icon insets and updates layout and automatic height.
     mtd setIconPadding(padding: Math.Vector4)
+        where ends .name
     {
         if .iconPadding == padding
         {
@@ -751,6 +762,8 @@ impl Label
     // Changes the displayed icon and updates layout and automatic height.
     mtd setIcon(icon: Icon)
         where .icon.imageList keeps icon
+        where .icon keeps icon.imageList
+        where ends .name
     {
         .icon = icon
         .invalidate()
@@ -781,6 +794,7 @@ impl Label
     // to read the right `position.height` back straight away. The method has no effect
     // unless `AutoHeight` is active.
     mtd updateAutomaticHeight()
+        where ends .name
     {
         if not .flags.has(.AutoHeight)
         {

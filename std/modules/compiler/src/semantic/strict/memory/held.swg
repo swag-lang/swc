@@ -264,7 +264,7 @@ impl MemoryChecker
             let region = ways.popBack()
             let item   = ref .graph.regions[region]
             .graph.steps += 1
-            .isOwnFound = .isOwnFound and .outside[region] == OnlyLocal
+            .isOwnFound = .isOwnFound and .reachAtCall(region, at) == OnlyLocal
             .isAllFound = item.isVaried or item.type != Native.Invalid and .types.isOpaque(item.type)
             var word = item.firstWord
             while word != NoValue

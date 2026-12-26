@@ -180,6 +180,7 @@ impl HintLine
 
     // Sets the faint mono reading that leads the line, or removes it with `null`.
     mtd setReading(reading: maybe string)
+        where ends .reading
     {
         .reading = reading orelse ""
         .relayout()

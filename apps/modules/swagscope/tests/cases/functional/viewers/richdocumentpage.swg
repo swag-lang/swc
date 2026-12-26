@@ -45,7 +45,7 @@ private var g_Preparing: string = "Preparing"
 
 private func createStagedPage(host: Viewer.Host)
 {
-    let page = StagedPage.create(host, "staged", ref g_Preparing, func(_) => HtmlStyle.theme(), withOutline: false, loadOpening: ref StagedDocument.loadOpening)
+    let page = StagedPage.create(host, "staged", func()->string => g_Preparing, func(_) => HtmlStyle.theme(), withOutline: false, loadOpening: ref StagedDocument.loadOpening)
     page.dockStyle = .Center
 }
 

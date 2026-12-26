@@ -500,7 +500,13 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
     default:      return result
     }
 
-    var isStarted: bool
+    // The value of a parameter leads to the object, and a variable has to be read first.
+    var isStarted = place.root == .Global and place.fieldCount != 0 and TypeTable.isAddress(types.kindOf(item))
+    if isStarted
+    {
+        result.steps[0] = {0, 8}
+    }
+
     for name in rangeOf(ref program.clauseFields, place.firstField, place.fieldCount)
     {
         if TypeTable.isAddress(types.kindOf(item))
@@ -548,6 +554,23 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
     }
 
     result.count += isStarted ? 1 : 0
+    return result
+}
+
+// Finds the part of an object that ends by a clause. A variable that is an address names the object that it shows, as a parameter does.
+func placeOfEnd(program: *const Program, info: *const FunctionInfo, written: *const ClausePlace)->StrictPlace
+{
+    var result = placeOf(program, info, written)
+    let types  = ref program.types
+    let type   = result.root == .Global ? types.plainOf(result.type) : Native.Invalid
+    if result.count == 0 and type != Native.Invalid and TypeTable.isAddress(types.kindOf(type))
+    {
+        result.steps[0] = {0, 8}
+        result.steps[1] = {0, WholeSize}
+        result.count    = 2
+        result.type     = types.plainOf(types.get(type).element)
+    }
+
     return result
 }
 

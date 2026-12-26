@@ -102,6 +102,7 @@ impl Button
     // Replaces the displayed icon and repaints the button.
     mtd setIcon(icon: Icon)
         where .icon.imageList keeps icon
+        where .icon keeps icon.imageList
     {
         if .icon == icon
         {

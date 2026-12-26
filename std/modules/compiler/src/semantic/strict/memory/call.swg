@@ -194,7 +194,7 @@ impl MemoryChecker
         {
             for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
             {
-                let place = placeOf(program, info, written)
+                let place = placeOfEnd(program, info, written)
                 .addEnd(at, callee, ref place, params.toSlice(), isDropping)
             }
         }
@@ -232,8 +232,10 @@ impl MemoryChecker
                     // The clause names what is kept, and not what this leads to.
                     source.isValue = isGenericValue(program, info, ref place)
                     .isNarrow      = true
+                    .isAtField     = program.checksClauses and subject.count != 0 and place.count == 0 and program.types.storageKind(target.type) == .Pointer
                     .keep(at, target, [source], callee, subject.count != 0 ? KeptAt.Both : KeptAt.Any)
-                    .isNarrow = false
+                    .isNarrow  = false
+                    .isAtField = false
                 }
             }
         }
@@ -244,7 +246,16 @@ impl MemoryChecker
             let source = .resolve(ref fact.source, params.toSlice())
             if source.region != NoValue and target.region != NoValue
             {
+                .isAtField = program.checksClauses and
+                             fact.place.count != 0 and
+                             fact.source.count == 0 and
+                             program.types.storageKind(target.type) == .Pointer and
+                             not fact.isFar and
+                             not fact.isMade and
+                             not fact.isBehind and
+                             not info.isClosure
                 .keep(at, target, [source], callee, info.isClosure ? KeptAt.Any : fact.isBehind ? KeptAt.Object : fact.place.count != 0 ? KeptAt.Place : KeptAt.Any)
+                .isAtField = false
                 if fact.isMade
                 {
                     .madeOf = NoValue
@@ -273,9 +284,19 @@ impl MemoryChecker
 
         .namedCount = named
         var isMade = signature.makesResult
-        for ref fact in signature.found where fact.kind == .Result and fact.isMade
+        var isOld  = .isAlsoOld(callee)
+        for ref fact in signature.found where fact.kind == .Result
         {
-            isMade = true
+            isMade = isMade or fact.isMade
+            isOld  = isOld or not fact.isMade
+        }
+
+        if isMade and
+           not isOld and
+           not (program.types.get(program.types.plainOf(info.returnType)).flags & .Const)
+        {
+            // Nobody else has the new object, whatever it shows.
+            .gives.add(at)
         }
 
         if isStored
@@ -442,7 +463,10 @@ impl MemoryChecker
 
             if .types.hasView(param.type)
             {
-                for k in info.paramCount where k != i
+                // What the check found in the body tells where the value went.
+                let signature = .signatures!.of(callee)
+                let isTold    = .program.checksClauses and signature.isInferred and signature.isFound
+                for k in info.paramCount where k != i and not isTold
                 {
                     let other = ref .program.params[info.firstParam + k]
                     let kind  = types.kindOf(types.plainOf(other.type))
@@ -1526,7 +1550,9 @@ impl MemoryChecker
 
         for ref source in sources where (type == Native.Invalid or isByte(type)) and source.bytes != Native.Invalid
         {
-            .graph.addType(.graph.find(region), source.bytes)
+            let shown = .graph.find(region)
+            .graph.addType(shown, source.bytes)
+            .graph.regions[shown].isTold = true
         }
 
         for part in parts where not .graph.isOver()
@@ -1542,7 +1568,6 @@ impl MemoryChecker
         return true
     }
 
-    // Lists the regions that an address of a type can show in a place, or through it.
     // Returns whether a type is a number, or a fixed array of them: a callee can give their bytes.
     private mtd const areNumbers(type: TypeId)->bool
     {
@@ -1644,6 +1669,7 @@ impl MemoryChecker
         return true
     }
 
+    // Lists the regions that an address of a type can show in a place, or through it.
     private mtd addParts(source: MemoryPlace, type: TypeId, parts: *Array!{ShownPart})
     {
         if source.bytes != Native.Invalid
@@ -1692,7 +1718,13 @@ impl MemoryChecker
                              source.type == (type == TextBytes ? Native.U8 : type) and
                              source.size == WholeSize and
                              not .types.ownsInside(source.type, type)
-                parts.add({source.region, source.first, source.size, isSame})
+                // A clause names the object itself: another one of its type that it owns or shows has its own name.
+                let isNamed = .isAtField and
+                              source.type != Native.Invalid and
+                              source.type == type and
+                              source.first == 0 and
+                              source.size == types.sizeOf(type)
+                parts.add({source.region, source.first, source.size, isSame or isNamed})
             }
         }
 

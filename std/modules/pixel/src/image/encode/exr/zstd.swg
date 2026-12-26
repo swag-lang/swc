@@ -18,20 +18,19 @@ private func splitRuns!{T}(source: [..] const u8, planes: [..] const ChunkPlane,
         return
     }
 
-    let size  = Math.nativeToLittleEndian(samples * #sizeof(T))
     let start = output.count
     output.resize(start + 8 + samples * #sizeof(T))
-    Memory.copy(output.storage() + start, ref size, 8)
-    var target = output.storage() + start + 8
+    Math.writeLittleEndian(output.toSlice(), start, samples * #sizeof(T))
+    var target = output.toSlice()[start + 8 to]
     for row in rows
     {
         for ref plane in planes where plane.sampleBytes == #sizeof(T)
         {
-            let input = cast([*] const T, source.buffer + plane.offset + row * plane.stride)
+            let input = source[plane.offset + row * plane.stride to]
             var previous: T
             for x in plane.width
             {
-                let value      = Math.littleEndianToNative(input[x])
+                let value      = Math.readLittleEndian!{T}(input, x * #sizeof(T))
                 let difference = value - #wrap previous
                 previous = value
                 for byte in #sizeof(T)
@@ -40,12 +39,13 @@ private func splitRuns!{T}(source: [..] const u8, planes: [..] const ChunkPlane,
                 }
             }
 
-            target += plane.width
+            target = target[plane.width to]
         }
     }
 }
 
 func encodeZstdSamples(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, scratch: *CompressScratch)
+    where ends scratch.bytes
 {
     var stream: Array!{u8}
     splitRuns!{u16}(source, planes, rows, ref stream)
@@ -56,6 +56,6 @@ func encodeZstdSamples(source: [..] const u8, planes: [..] const ChunkPlane, row
         Math.nativeToLittleEndian(2_u64 | (cast(u64, ZstdDifferences) << 32)),
         Math.nativeToLittleEndian(frame.count), 0]
     scratch.bytes.resize(ZstdHeaderBytes)
-    Memory.copy(scratch.bytes.storage(), ref header, ZstdHeaderBytes)
+    Slice.copy(scratch.bytes.toSlice(), Slice.asBytes(header)[until ZstdHeaderBytes])
     scratch.bytes.add(frame.toSlice())
 }

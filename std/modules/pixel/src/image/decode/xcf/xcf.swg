@@ -42,28 +42,29 @@ internal struct Layout
 
 internal struct Layer
 {
-    width, height:   s32
-    x, y:            s32
-    kind:            u32
-    mode:            u32
-    compSpace:       s32
-    blendSpace:      s32
-    compMode:        s32
-    opacity:         f32  = 1
-    visible:         bool = true
-    applyMask:       bool = true
-    showMask:        bool
-    hasFloatAlpha:   bool
-    hasEffects:      bool
-    lockPosition:    bool
-    lockAlpha:       bool
-    group:           bool
-    itemPath:        maybe [..] const u8
-    depth:           u64
-    sibling:         u32
-    subtreeEnd:      u64
-    fileOffset:      u64
-    floatingTarget:  u64
+    width, height:  s32
+    x, y:           s32
+    kind:           u32
+    mode:           u32
+    compSpace:      s32
+    blendSpace:     s32
+    compMode:       s32
+    opacity:        f32  = 1
+    visible:        bool = true
+    applyMask:      bool = true
+    showMask:       bool
+    hasFloatAlpha:  bool
+    hasEffects:     bool
+    lockPosition:   bool
+    lockAlpha:      bool
+    group:          bool
+    itemPath:       maybe [..] const u8
+    depth:          u64
+    sibling:        u32
+    subtreeEnd:     u64
+    fileOffset:     u64
+    floatingTarget: u64
+    #[Swag.View]
     floating:        maybe *const Layer
     floatingMask:    bool
     selection:       u64
@@ -74,22 +75,23 @@ internal struct Layer
 }
 
 #[Swag.Inline]
-internal func read16(source: [*] const u8)->u32 => (cast(u32, source[0]) << 8) | source[1]
+internal func read16(source: [..] const u8, offset: u64 = 0)->u32 => Math.readBigEndian!{u16}(source, offset)
 
 #[Swag.Inline]
-internal func read32(source: [*] const u8)->u32 => (read16(source) << 16) | read16(source + 2)
+internal func read32(source: [..] const u8, offset: u64 = 0)->u32 => Math.readBigEndian!{u32}(source, offset)
 
 internal impl Input
 {
     #[Swag.Inline]
-    mtd take(count: u64)->[*] const u8 fail
+    mtd take(count: u64)->[..] const u8 fail
+        where result from .bytes
     {
         if count > .bytes.count - .at
         {
             fail InvalidFormatError{"XCF data ends inside a record"}
         }
 
-        let output = .bytes.buffer + .at
+        let output = .bytes[.at until .at + count]
         .at += count
         return output
     }
@@ -99,7 +101,7 @@ internal impl Input
     mtd offset(width: u64)->u64 fail
     {
         let src   = try .take(width)
-        let value = width == 4 ? cast(u64, read32(src)) : (cast(u64, read32(src)) << 32) | read32(src + 4)
+        let value = width == 4 ? cast(u64, read32(src)) : (cast(u64, read32(src)) << 32) | read32(src, 4)
         if value and value >= .bytes.count
         {
             fail InvalidFormatError{"XCF offset is outside the file"}
@@ -112,13 +114,13 @@ internal impl Input
     {
         let pair  = try .take(8)
         let kind  = read32(pair)
-        let count = cast(u64, read32(pair + 4))
+        let count = cast(u64, read32(pair, 4))
         if not kind and count
         {
             fail InvalidFormatError{"XCF property list terminator has a payload"}
         }
 
-        return {kind, Swag.makeSlice(try .take(count), count)}
+        return {kind, try .take(count)}
     }
 
     mtd skipName() fail
@@ -135,7 +137,7 @@ private func propertyWord(bytes: [..] const u8)->u32 fail
         fail InvalidFormatError{"XCF property is shorter than its value"}
     }
 
-    return read32(bytes.buffer)
+    return read32(bytes)
 }
 
 private func dimension(size: u32)->s32 fail
@@ -198,16 +200,16 @@ internal impl Layout
     func read(bytes: [..] const u8)->Layout fail
     {
         var input: Input = {bytes: bytes}
-        let header       = Swag.makeSlice(try input.take(26), 26)
+        let header       = try input.take(26)
         let version      = try readVersion(header)
-        if version > 23 or read32(header.buffer + 22) > 2
+        if version > 23 or read32(header, 22) > 2
         {
             fail UnsupportedFormatError{"unsupported XCF version or base color model"}
         }
 
         var result: Layout
-        result.width         = try dimension(read32(header.buffer + 14))
-        result.height        = try dimension(read32(header.buffer + 18))
+        result.width         = try dimension(read32(header, 14))
+        result.height        = try dimension(read32(header, 18))
         result.offsetBytes   = version >= 11 ? 8 : 4
         result.hasEffectList = version >= 20
         if version >= 4
@@ -215,7 +217,7 @@ internal impl Layout
             let precision = try input.word()
             if version == 4 ? precision != 0 : (precision != 100 and precision != 150 and precision != 175)
             {
-                if version < 12 or read32(header.buffer + 22) == 2
+                if version < 12 or read32(header, 22) == 2
                 {
                     fail UnsupportedFormatError{"unsupported XCF channel precision"}
                 }
@@ -272,7 +274,7 @@ internal impl Layout
                 }
 
                 result.colors = size
-                Memory.copy(result.palette.buffer, property.data.buffer + 4, size * 3)
+                Slice.copy(Slice.asMutableBytes(result.palette)[until size * 3], property.data[4 until 4 + size * 3])
 
             case 17:
                 if property.data.count != 1 or property.data[0] > 2
@@ -316,8 +318,8 @@ private impl Layer
                     fail InvalidFormatError{"invalid XCF floating selection property"}
                 }
 
-                let data = property.data.buffer
-                result.floatingTarget = layout.offsetBytes == 4 ? cast(u64, read32(data)) : (cast(u64, read32(data)) << 32) | read32(data + 4)
+                let data = property.data
+                result.floatingTarget = layout.offsetBytes == 4 ? cast(u64, read32(data)) : (cast(u64, read32(data)) << 32) | read32(data, 4)
                 if not result.floatingTarget or result.floatingTarget >= bytes.count
                 {
                     fail InvalidFormatError{"XCF floating selection has an invalid target offset"}
@@ -364,8 +366,8 @@ private impl Layer
                     fail InvalidFormatError{"XCF layer offsets are truncated"}
                 }
 
-                result.x = cast #bit(s32, read32(property.data.buffer))
-                result.y = cast #bit(s32, read32(property.data.buffer + 4))
+                result.x = cast #bit(s32, read32(property.data))
+                result.y = cast #bit(s32, read32(property.data, 4))
 
             case 33:
                 result.opacity = cast #bit(f32, try propertyWord(property.data))
@@ -424,13 +426,13 @@ private func linkLayerGroups(layers: *Array!{Layer}) fail
         {
             for ancestor in depth
             {
-                if read32(path.buffer + ancestor * 4) != layers[parents[ancestor]].sibling
+                if read32(path, ancestor * 4) != layers[parents[ancestor]].sibling
                 {
                     fail InvalidFormatError{"XCF layer path references a different parent"}
                 }
             }
 
-            if read32(path.buffer + depth * 4) != childIndex[depth]
+            if read32(path, depth * 4) != childIndex[depth]
             {
                 fail InvalidFormatError{"XCF layer path is out of group order"}
             }

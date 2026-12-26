@@ -274,7 +274,7 @@ impl Decoder
         #assert(TopEdges & 0xFF == EdgeTransformTop | EdgePredictionTop)
 
         let origin = .blockIndex(0, cast(s32, y))
-        let flags  = .edgeFlags.storage() + origin
+        let flags  = .edgeFlags.buffer + origin
         let mask   = vertical ? LeftEdges : TopEdges
         let width  = cast(u64, .gridWidth)
         var column = 0_u64

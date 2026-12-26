@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: X BitMap, stored as a C array.
 //! Supported: X11 byte arrays and X10 word arrays with LSB-first rows.
 //! Role: Reads bitmap dimensions and integer initializers into Gray8 storage.
@@ -115,7 +117,7 @@ impl Tokens
         try .skipSpacing()
         if .source.count - .offset >= 5
         {
-            let at = .source.buffer + .offset
+            let at = .source[.offset until .offset + 5]
             if at[0] == '0' and (at[1] | 32) == 'x' and at[4] == ','
             {
                 let high = HexDigits[at[2]]
@@ -309,7 +311,7 @@ impl IImageDecoder for Decoder
         var separator = ""
         for row in header.height
         {
-            var target = image.pixels.storage() + cast(u64, (header.height - row - 1)) * header.width
+            var target = image.pixels.toSlice()[cast(u64, (header.height - row - 1)) * header.width to]
             for index in valuesPerRow
             {
                 let item = try tokens.readInitializer()
@@ -319,13 +321,13 @@ impl IImageDecoder for Decoder
                 }
 
                 let count = Math.min(header.valueBits, header.width - index * header.valueBits)
-                Memory.copy(target, ref MonoPixels[item.value & 255][0], Math.min(count, 8))
+                Slice.copy(target[until Math.min(count, 8)], MonoPixels[item.value & 255][until Math.min(count, 8)])
                 if count > 8
                 {
-                    Memory.copy(target + 8, ref MonoPixels[item.value >> 8][0], count - 8)
+                    Slice.copy(target[8 until count], MonoPixels[item.value >> 8][until count - 8])
                 }
 
-                target    += count
+                target    = target[count to]
                 separator = item.separator
                 if separator != "," and (row + 1 != header.height or index + 1 != valuesPerRow)
                 {

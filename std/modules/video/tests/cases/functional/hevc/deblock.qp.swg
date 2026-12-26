@@ -46,16 +46,17 @@ impl DeblockQpPicture
             }
         }
 
-        .decoder.activeSps  = ref .sps
-        .decoder.activePps  = ref .pps
-        .decoder.current    = ref .frame
-        .decoder.gridWidth  = 8
-        .decoder.gridHeight = 8
-        .decoder.edgeFlags.resize(64)
-        .decoder.predMode.resize(64)
-        .decoder.qpY.resize(64)
-        .decoder.ctbSliceIndex.resize(1)
-        .decoder.sliceParams.add(Hevc.SliceDeblock{false, true, betaOffset, 0})
+        .decoder.activeSps     = ref .sps
+        .decoder.activePps     = ref .pps
+        .decoder.current       = ref .frame
+        .decoder.gridWidth     = 8
+        .decoder.gridHeight    = 8
+        .decoder.edgeFlags     = Hevc.Decoder.sized(ref .decoder.tables.edgeFlags, 64)
+        .decoder.predMode      = Hevc.Decoder.sized(ref .decoder.tables.predMode, 64)
+        .decoder.qpY           = Hevc.Decoder.sized(ref .decoder.tables.qpY, 64)
+        .decoder.ctbSliceIndex = Hevc.Decoder.sized(ref .decoder.tables.ctbSliceIndex, 1)
+        .decoder.tables.sliceParams.add(Hevc.SliceDeblock{false, true, betaOffset, 0})
+        .decoder.sliceParams = .decoder.tables.sliceParams.toSlice()
 
         let x = vertical ? edge : 8
         let y = vertical ? 8 : edge

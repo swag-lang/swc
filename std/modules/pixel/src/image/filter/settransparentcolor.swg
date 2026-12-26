@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 public impl Image
@@ -16,6 +18,7 @@ public impl Image
     //
     // A format without an alpha channel has no fully transparent pixel and is left as is.
     mtd setTransparentColor(color: Color)
+        where lends me
     {
         if not .pixelFormat.hasAlpha() or not .pixelFormat.isPacked()
         {
@@ -63,17 +66,16 @@ public impl Image
             Math.Simd.store(cast([*] u32, block), result)
         }
 
-        let pixels = cast([*] u32, .pixels.storage())
-        let count  = .byteCount / 4
-        var offset = (.byteCount - .byteCount % 16) / 4
-        while offset < count
+        let pixels = .pixels.toSlice()
+        var offset = .byteCount & ~15_u64
+        while offset < .byteCount
         {
-            if pixels[offset] >> 24 == 0
+            if Slice.loadAt!{u32}(pixels, offset) >> 24 == 0
             {
-                pixels[offset] = replacement
+                Slice.storeAt(pixels, offset, replacement)
             }
 
-            offset += 1
+            offset += 4
         }
     }
 }

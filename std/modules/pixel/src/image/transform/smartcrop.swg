@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 impl Image
@@ -11,8 +13,11 @@ impl Image
 
     internal struct ScoreCtx
     {
-        iiS:     *Array!{f32}     // Integral image of saliency values (blurred/combined)
-        iiT:     *Array!{f32}     // Integral image of rule-of-thirds weights
+        #[Swag.View]
+        iiS: *Array!{f32}     // Integral image of saliency values (blurred/combined)
+        #[Swag.View]
+        iiT: *Array!{f32}     // Integral image of rule-of-thirds weights
+        #[Swag.View]
         iiE:     *Array!{f32}     // Integral image of edge distance values (high away from edges)
         w, h:    s32
         imgArea: f32
@@ -167,6 +172,8 @@ impl Image
 
     // Build luminance & saturation once (used by saliency and, indirectly, edge)
     mtd const extractLumSat(lum: *Array!{f32}, sat: *Array!{f32})
+        where lends lum
+        where lends sat
     {
         let image = me
         let width = Math.max(cast(u64, .width), 1)

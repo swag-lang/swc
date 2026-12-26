@@ -1,5 +1,6 @@
 #global if WINDOWS
 #global namespace Env
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Win32
 
@@ -20,41 +21,44 @@ internal func findRunArgument(name: string)->{ found: bool, value: String }
         return result
     }
 
-    var scan = GetCommandLineA()
-    if not scan
+    var line = ""
+    #[Swag.Trusted("The system ends the text with a zero, and keeps it until the process ends")]
     {
-        return result
+        let scan = GetCommandLineA()
+        if scan
+        {
+            line = cast(string, cast(cstring, cast #unconst ([*] u8, scan)))
+        }
     }
 
-    var cursor = scan
-    while deref cursor
+    var cursor = 0_u64
+    while cursor < line.count
     {
-        while deref cursor == ' '
+        while cursor < line.count and line[cursor] == ' '
         {
             cursor += 1
         }
 
-        if deref cursor == 0
+        if cursor == line.count
         {
             break
         }
 
         // Tokens are separated by spaces, and a quoted token may contain them.
-        var quoted = false
-        if deref cursor == '"'
+        let quoted = line[cursor] == '"'
+        if quoted
         {
-            quoted = true
             cursor += 1
         }
 
         let start = cursor
-        while deref cursor and (quoted ? deref cursor != '"' : deref cursor != ' ')
+        while cursor < line.count and line[cursor] != (quoted ? '"' : ' ')
         {
             cursor += 1
         }
 
-        let token = cast(string, Swag.makeSlice(start, cast(u64, (cursor - start))))
-        if deref cursor
+        let token = line[start until cursor]
+        if cursor < line.count
         {
             cursor += 1
         }
@@ -87,11 +91,15 @@ internal func absolutePath(path: string)->String
     let winPath = Utf16.toZeroTerminated(path)
 
     var arr16: Array!{u16}
-    arr16.reserve(cast(u64, MaxLength) + 1)
 
     // Only the returned length decides: the call does not clear the thread's last error, so a
     // stale one would send an otherwise successful resolution down the fallback path.
-    let written = catch GetFullPathNameW(winPath.buffer, MaxLength, arr16.buffer, null) { return "" }
+    var written: DWORD
+    #[Swag.Trusted("'Utf16.toZeroTerminated' ended the path with a zero. The system writes at most this count of units, and the array only keeps the ones that it wrote")]
+    {
+        discard arr16.emplaceSlice(MaxLength)
+        written = catch GetFullPathNameW(winPath.buffer, MaxLength, arr16.buffer, null) { return "" }
+    }
 
     // A failed canonicalization must never become a literal prefix accepted by containment.
     if written == 0 or written >= MaxLength
@@ -99,8 +107,8 @@ internal func absolutePath(path: string)->String
         return ""
     }
 
-    arr16.count = written
-    result      = Utf8.fromUtf16(arr16.toSlice())
+    arr16.truncate(written)
+    result = Utf8.fromUtf16(arr16.toSlice())
     Path.normalize(ref result)
     return result
 }

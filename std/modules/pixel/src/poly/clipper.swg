@@ -921,7 +921,7 @@ impl Transform
         deref res = y
         while .scanBeamList.count and y == .scanBeamList.back()
         {
-            .scanBeamList.count -= 1
+            .scanBeamList.removeBack()
         }
 
         return true

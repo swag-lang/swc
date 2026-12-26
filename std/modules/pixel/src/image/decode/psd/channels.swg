@@ -122,30 +122,32 @@ impl ChannelResources
 
     // Fills the name, the color and the role of the extra channel `index`.
     mtd const describe(index: u32, inks: maybe *const Icc.Transform, frame: *ImageFrameInfo)
+        where ends frame.name
     {
-        frame.name = .name(index)
         let offset = cast(u64, index) * .displaySize
         if .displays.count < 13 or offset > .displays.count - 13
         {
+            frame.name = .name(index)
             return
         }
 
-        let record = .displays.buffer + offset
+        let record = .displays[offset until offset + 13]
         let state  = ref frame.channelState
         state.color    = readDisplayColor(record, inks)
-        state.opacity  = Math.min(cast(f32, Math.readBigEndian!{u16}(record + 10)) / 100, 1)
+        state.opacity  = Math.min(cast(f32, Math.readBigEndian!{u16}(record, 10)) / 100, 1)
         state.isInk    = record[12] == UseInk
         state.isMasked = record[12] == UseMasked
+        frame.name     = .name(index)
     }
 }
 
 // Converts the color of a channel record. An unknown color book gives black.
-private func readDisplayColor(record: [*] const u8, inks: maybe *const Icc.Transform)->Color
+private func readDisplayColor(record: [..] const u8, inks: maybe *const Icc.Transform)->Color
 {
-    let words = [Math.readBigEndian!{u16}(record + 2), Math.readBigEndian!{u16}(record + 4),
-                 Math.readBigEndian!{u16}(record + 6), Math.readBigEndian!{u16}(record + 8)]
+    let words = [Math.readBigEndian!{u16}(record, 2), Math.readBigEndian!{u16}(record, 4),
+                 Math.readBigEndian!{u16}(record, 6), Math.readBigEndian!{u16}(record, 8)]
     const FullScale = 65535_f32
-    switch Math.readBigEndian!{u16}(record)
+    switch Math.readBigEndian!{u16}(record, 0)
     {
     case ColorRgb:
         return Color.fromRgbF32(cast(f32, words[0]) / FullScale, cast(f32, words[1]) / FullScale, cast(f32, words[2]) / FullScale)

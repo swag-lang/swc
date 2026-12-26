@@ -83,7 +83,7 @@ private func addSplitPart(result: *Array!{string}, value: string, removeEmpty: b
 func split(src: string, separator: u8, maxSplit: u32 = 0, removeEmpty = true)->Array!{string}
 {
     let bytes: [1] u8 = [separator]
-    return split(src, cast(string, Swag.makeSlice(ref bytes[0], 1)), maxSplit, removeEmpty)
+    return split(src, cast(string, bytes), maxSplit, removeEmpty)
 }
 
 // Splits `src` at each occurrence of `separator`, like the byte overload.
@@ -220,7 +220,7 @@ func sliceToDelimiter(source: string, delimiter: u8, startByteIndex = 0_u64, inc
 {
     if startByteIndex >= source.count
     {
-        return Swag.makeString(source.buffer, 0)
+        return source[source.count to]
     }
 
     let delimiters: [1] u8 = [delimiter]

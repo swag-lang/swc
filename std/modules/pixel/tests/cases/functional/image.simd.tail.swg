@@ -236,7 +236,7 @@ private func simdTailCheckConversion(srcPf, dstPf: PixelFormat, width: s32)
             }
             else
             {
-                PackedPixel.swapRedBlue32Row(source.storage() + 1, actual.storage() + 3, pixelCount)
+                PackedPixel.swapRedBlue32(Swag.makeSlice(source.storage() + 1, pixelCount * 4), Swag.makeSlice(actual.storage() + 3, pixelCount * 4))
             }
 
             for i in actual.count

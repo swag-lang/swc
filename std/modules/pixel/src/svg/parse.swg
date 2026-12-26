@@ -12912,7 +12912,7 @@ impl Drawing
                 {
                     if not path.polygon.points.allocator
                     {
-                        path.polygon.points.allocator = allocator
+                        path.polygon.points.setAllocator(allocator)
                     }
 
                     path.flattenPoints(.Normal, scale)

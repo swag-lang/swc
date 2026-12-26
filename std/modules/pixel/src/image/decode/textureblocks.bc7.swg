@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: BC7 block decompression for DDS and KTX2.
 //! Supported: All eight BC7 UNORM and SRGB modes, with packed RGBA8 output.
 //! Role: This file extracts BC7 endpoints and indices and reconstructs each block.
@@ -110,14 +112,14 @@ private func interpolateBc7!{T}(first, second, weight: T)->T
     return ((redBlue >> 6) & Channels) | (((greenAlpha >> 6) & Channels) << 8)
 }
 
-private func bc7Weights(bits: u32)->[*] const u8
+private func bc7Weights(bits: u32)->[..] const u8
 {
     if bits == 2
     {
-        return Bc7Weights2.buffer
+        return Bc7Weights2
     }
 
-    return bits == 3 ? BlockWeights3.buffer : BlockWeights4.buffer
+    return bits == 3 ? BlockWeights3[to] : BlockWeights4[to]
 }
 
 private func decodeBc7Mode6(low, high: u64, output: [*] u32)
@@ -158,7 +160,7 @@ func decodeBc7Block(source: [*] const u8, pixels: *[16] u32)
     if not mask
     {
         // The reserved all-zero mode decodes to transparent black.
-        Memory.clear(cast([*] u8, pixels), 64)
+        Slice.clear((deref pixels)[to])
         return
     }
 

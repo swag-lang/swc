@@ -3,6 +3,7 @@
 //! Not supported: Interlaced output and partial alpha; animations are written by [[Gif.AnimationWriter]].
 //! Role: This file owns encoder state and top-level GIF emission.
 //
+#global #[Swag.StrictSafety]
 #global namespace Gif
 
 using Swag, Core, Core.Errors
@@ -43,16 +44,14 @@ private
 // Encodes a single GIF image using a generated palette and LZW compression.
 internal struct Encoder {}
 
-impl Encoder
-{
-    func writeU16(result: *ConcatBuffer, value: u16) => result.addLittleEndian(value)
-}
+impl Encoder {}
 
 internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"GIF - Graphics Interchange Format", ".gif"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, _: maybe any) fail
+        where ends result.firstBucket
     {
         if image.width <= 0 or
            image.height <= 0 or
@@ -98,8 +97,8 @@ internal impl IImageEncoder for Encoder
         let packed = 0x80_u8 | ((palette.tableBits - 1) << 4) | (palette.tableBits - 1)
 
         result.addBytes("GIF89a")
-        Encoder.writeU16(result, cast(u16, image.width))
-        Encoder.writeU16(result, cast(u16, image.height))
+        result.addLittleEndian(cast(u16, image.width))
+        result.addLittleEndian(cast(u16, image.height))
         result.addNative(packed)
         result.addNative(0_u8)
         result.addNative(0_u8)
@@ -111,16 +110,16 @@ internal impl IImageEncoder for Encoder
             result.addNative(0xF9_u8)
             result.addNative(0x04_u8)
             result.addNative(0x01_u8)
-            Encoder.writeU16(result, 0)
+            result.addLittleEndian(0_u16)
             result.addNative(cast(u8, palette.transparentIndex))
             result.addNative(0_u8)
         }
 
         result.addNative(0x2C_u8)
-        Encoder.writeU16(result, 0)
-        Encoder.writeU16(result, 0)
-        Encoder.writeU16(result, cast(u16, image.width))
-        Encoder.writeU16(result, cast(u16, image.height))
+        result.addLittleEndian(0_u16)
+        result.addLittleEndian(0_u16)
+        result.addLittleEndian(cast(u16, image.width))
+        result.addLittleEndian(cast(u16, image.height))
         result.addNative(0_u8)
         result.addNative(palette.lzwMinCodeSize)
 
@@ -131,7 +130,7 @@ internal impl IImageEncoder for Encoder
         }
         else if fullGray
         {
-            compressed = lzwCompressGray(palette.indexes.toSlice(), ref literals[0])
+            compressed = lzwCompressGray(palette.indexes.toSlice(), literals)
         }
         else
         {

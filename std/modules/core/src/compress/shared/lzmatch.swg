@@ -369,6 +369,7 @@ func appendLzMatch(result: *Array!{u8}, distance, length: u64)
 // Returns whether `input` shares bytes with the storage of `result`, spare capacity included.
 #[Swag.Inline]
 func overlapsStorage(result: *const Array!{u8}, input: [..] const u8)->bool
+    where never locks
 {
     #[Swag.Trusted("The storage of the array has this capacity, and the test only compares addresses")]
     {
@@ -382,6 +383,7 @@ func canUseWorkers()->bool => Swag.workerCount() > 1 and Memory.workerAllocator(
 
 #[Swag.Inline]
 func lzBuffersOverlap(output, input: [..] const u8)->bool
+    where never locks
 {
     return output.count != 0 and
            input.count != 0 and

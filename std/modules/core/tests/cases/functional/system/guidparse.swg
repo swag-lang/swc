@@ -26,3 +26,12 @@ using Swag
     Swag.require(not Guid128.tryParse("00112233-4455-6677-8899-aabbccddeefg", ref guid128))
     Swag.require(guid128 == expected)
 }
+
+// The bytes of an identifier make the same identifier again.
+#test
+{
+    let id   = expect Guid128.parse("00112233-4455-6677-8899-aabbccddeeff")
+    let same = Guid128.fromBytes([0_u8, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF])
+    Swag.require(same == id)
+    Swag.require(Guid128.fromBytes(id.bytes) == id)
+}

@@ -1,4 +1,5 @@
 #global public
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Core.Errors, Swag
 
@@ -46,7 +47,7 @@ internal func nextTimestampedGuidKey(nowMilliseconds: u64, lastMilliseconds: *u6
 internal func seedGuidGenerator(generator: *Random.MersenneTwister64)
 {
     var entropy: [4] u64
-    catch Crypto.randomBytes(Swag.makeSlice(cast([*] u8, ref entropy), #sizeof(entropy)))
+    catch Crypto.randomBytes(Slice.asMutableBytes(entropy))
 
     var seed: [7] u64
     for word, index in entropy
@@ -233,5 +234,10 @@ impl StrConv.IConvert for Guid64
 // Hashes the 8 bytes of a [[Core.Guid64]] with CRC-32, so it can key a hash table or a set.
 impl Hash.IHash32 for Guid64
 {
-    mtd const impl compute()->u32 => Hash.Crc32.compute(Swag.makeSlice(cast([*] const u8, ref .value), #sizeof(u64)))
+    mtd const impl compute()->u32
+    {
+        var bytes: [8] u8
+        Slice.storeAt(bytes, 0, .value)
+        return Hash.Crc32.compute(bytes)
+    }
 }

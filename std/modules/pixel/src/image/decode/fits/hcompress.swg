@@ -458,7 +458,7 @@ internal func decodeHCompress(codec: *HCompressDecoder, target: [*] u8, width, h
     codec.coefficients.reserve(count)
     let coefficients = codec.coefficients.storage()
     Memory.clear(coefficients, count * 8)
-    var bits      = TileBits{packet.buffer + HeaderSize, packet.buffer + packet.count}
+    var bits      = TileBits{packet[HeaderSize to]}
     let lowWidth  = (width + 1) / 2
     let lowHeight = (height + 1) / 2
     let lowRows   = lowHeight * width

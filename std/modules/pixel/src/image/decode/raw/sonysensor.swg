@@ -1,6 +1,7 @@
 //! Format: Sony camera sensor mosaics in TIFF strips and tiles.
 //! Role: Reads supported Bayer samples and preserves their stored sensor geometry.
 
+#global #[Swag.StrictSafety]
 #global namespace Raw
 
 using Swag, Core, Core.Errors
@@ -315,11 +316,11 @@ private func linearizeSonyValues(values: Math.Simd.U16x8, curve: *const SonyCurv
 }
 
 #[Swag.Inline]
-private func unpackSonyPacket(packet: [*] const u8, curve: *const SonyCurve)->SonyPacket fail
+private func unpackSonyPacket(packet: [..] const u8, curve: *const SonyCurve)->SonyPacket fail
 {
     using Math.Simd
 
-    let word  = Tiff.rd32(packet, true)
+    let word  = Tiff.rd32(packet, 0, true)
     let top   = word & 2047
     let low   = (word >> 11) & 2047
     let topAt = (word >> 22) & 15
@@ -337,7 +338,7 @@ private func unpackSonyPacket(packet: [*] const u8, curve: *const SonyCurve)->So
     const SecondPositions = cast(U16x8, [8_u16, 9, 10, 11, 12, 13, 14, 15])
 
     // Align each seven-bit residual with the high bits of its lane.
-    let encoded    = load(packet)
+    let encoded    = Slice.loadAt!{U8x16}(packet, 0)
     let first      = (cast #bit(U16x8, shuffle(encoded, FirstBytes)) * FirstShift) >> 9
     let second     = (cast #bit(U16x8, shuffle(encoded, SecondBytes)) * SecondShift) >> 9
     let delta      = packUnsigned(cast #bit(S16x8, first), cast #bit(S16x8, second))
@@ -355,18 +356,18 @@ private func unpackSonyPacket(packet: [*] const u8, curve: *const SonyCurve)->So
 }
 
 #[Swag.Inline]
-private func unpackSonyRow(source: [*] const u8, target: [*] u16, width: u64, curve: *const SonyCurve) fail
+private func unpackSonyRow(source: [..] const u8, target: [..] u16, width: u64, curve: *const SonyCurve) fail
 {
     using Math.Simd
     for column in width / 32
     {
         let at   = column * 32
-        let even = try unpackSonyPacket(source + at, curve)
-        let odd  = try unpackSonyPacket(source + at + 16, curve)
-        store(target + at, interleaveLow(even.first, odd.first))
-        store(target + at + 8, interleaveHigh(even.first, odd.first))
-        store(target + at + 16, interleaveLow(even.second, odd.second))
-        store(target + at + 24, interleaveHigh(even.second, odd.second))
+        let even = try unpackSonyPacket(source[at to], curve)
+        let odd  = try unpackSonyPacket(source[at + 16 to], curve)
+        Slice.storeAt(target, at, interleaveLow(even.first, odd.first))
+        Slice.storeAt(target, at + 8, interleaveHigh(even.first, odd.first))
+        Slice.storeAt(target, at + 16, interleaveLow(even.second, odd.second))
+        Slice.storeAt(target, at + 24, interleaveHigh(even.second, odd.second))
     }
 }
 
@@ -381,14 +382,14 @@ private func unpackSonyTileRun(bytes: [..] const u8, layout: *const SonySensorLa
     }
 }
 
-private func unpackSonyTiles(bytes: [..] const u8, layout: *const SonySensorLayout, target: [*] u16) fail
+private func unpackSonyTiles(bytes: [..] const u8, layout: *const SonySensorLayout, target: [..] u16) fail
 {
     const MinParallelSamples = 1_000_000_u64
     const MaxWorkers         = 4_u32
     let count   = cast(u32, layout.tiles.ranges.count)
     let samples = cast(u64, layout.width) * layout.height
     let workers = Math.min(count, Math.min(MaxWorkers, Swag.workerCount()))
-    let tiles   = Swag.tilesOf(Swag.makeSlice(target, samples), layout.width, layout.tiles.tileWidth, layout.tiles.rows)
+    let tiles   = Swag.tilesOf(target[until samples], layout.width, layout.tiles.tileWidth, layout.tiles.rows)
     if workers < 2 or samples < MinParallelSamples
     {
         try unpackSonyTileRun(bytes, layout, tiles.runs(1)[0])
@@ -410,7 +411,7 @@ private func unpackSonyTiles(bytes: [..] const u8, layout: *const SonySensorLayo
     try tasks.join()
 }
 
-private func unpackSonyRows(source: [*] const u8, target: [*] u16, width: u64, curve: *const SonyCurve, first, last: u32) fail
+private func unpackSonyRows(source: [..] const u8, target: [..] u16, width: u64, curve: *const SonyCurve, first, last: u32) fail
 {
     for row in first until last
     {
@@ -420,23 +421,26 @@ private func unpackSonyRows(source: [*] const u8, target: [*] u16, width: u64, c
         }
 
         let at = cast(u64, row) * width
-        try unpackSonyRow(source + at, target + at, width, curve)
+        try unpackSonyRow(source[at to], target[cast(u64, row - first) * width to], width, curve)
     }
 }
 
-internal func unpackSonySensor(bytes: [..] const u8, layout: *const SonySensorLayout, target: [*] u16) fail
+internal func unpackSonySensor(bytes: [..] const u8, layout: *const SonySensorLayout, target: [..] u16) fail
+    where lends bytes
+    where lends target
+    where lends layout
 {
     if layout.srf
     {
         let source = bytes[layout.data.offset until layout.data.offset + layout.data.length]
-        try unpackSonySrfWords(source, layout.srfSeed, target)
+        try unpackSonySrfWords(source, layout.srfSeed, target[until source.count / 2])
         return
     }
 
     if layout.classic
     {
         let source = bytes[layout.data.offset until layout.data.offset + layout.data.length]
-        try unpackSonyClassic(source, layout.width, layout.height, Swag.makeSlice(target, cast(u64, layout.width) * layout.height))
+        try unpackSonyClassic(source, layout.width, layout.height, target[until cast(u64, layout.width) * layout.height])
         return
     }
 
@@ -447,14 +451,14 @@ internal func unpackSonySensor(bytes: [..] const u8, layout: *const SonySensorLa
             fail SonyDecodeCancelledError{"Sony ARW decoding was cancelled"}
         }
 
-        let source = bytes.buffer + layout.data.offset
+        let source = bytes[layout.data.offset until layout.data.offset + layout.data.length]
         if layout.bigEndianWords != (Math.bigEndianToNative(1_u16) == 1)
         {
-            Dpx.swapSampleBytes!{16}(source, cast([*] u8, target), layout.data.length / 2)
+            Dpx.swapSampleBytes!{16}(source, Slice.asMutableBytes(target), layout.data.length / 2)
         }
         else
         {
-            Memory.copy(target, source, layout.data.length)
+            Slice.copy(Slice.asMutableBytes(target)[until source.count], source)
         }
 
         return
@@ -470,7 +474,7 @@ internal func unpackSonySensor(bytes: [..] const u8, layout: *const SonySensorLa
     const MaxWorkers         = 4_u32
     let curve   = buildSonyCurve(ref layout.curveBounds)
     let profile = ref curve
-    let source  = bytes.buffer + layout.data.offset
+    let source  = bytes[layout.data.offset until layout.data.offset + layout.data.length]
     let width   = cast(u64, layout.width)
     let height  = layout.height
     let workers = width * height >= MinParallelSamples ? Math.min(height, Math.min(MaxWorkers, Swag.workerCount())) : 1_u32
@@ -481,15 +485,16 @@ internal func unpackSonySensor(bytes: [..] const u8, layout: *const SonySensorLa
     }
 
     // The row bands share the read-only curve and write disjoint output ranges.
-    let rows = (height + workers - 1) / workers
+    var bands = Swag.lanesOf(target[until width * height], width, workers)
     var tasks: Swag.TaskGroup
-    for lane in (height + rows - 1) / rows
+    for lane in bands.count()
     {
-        let first = lane * rows
-        let last  = Math.min(height, first + rows)
-        tasks.spawn(func|source, target, width, profile, first, last|() fail
+        let band  = bands.take()
+        let first = cast(u32, bands.firstRow(lane))
+        let last  = first + cast(u32, band.count / width)
+        tasks.spawn(func|source, band, width, profile, first, last|() fail
         {
-            try unpackSonyRows(source, target, width, profile, first, last)
+            try unpackSonyRows(source, band, width, profile, first, last)
         })
     }
 
@@ -498,14 +503,13 @@ internal func unpackSonySensor(bytes: [..] const u8, layout: *const SonySensorLa
 
 // Collect the central Bayer cells of the reduced raster directly from its packed rows.
 // A single raw row is reused, and rows outside those cells are never expanded.
-internal func unpackReducedSonySensor(bytes: [..] const u8, sensor: *const SonySensorLayout, crop: *const DngSensorPreview, step, width, height: u32, target: [*] u16) fail
+internal func unpackReducedSonySensor(bytes: [..] const u8, sensor: *const SonySensorLayout, crop: *const DngSensorPreview, step, width, height: u32, target: [..] u16) fail
 {
-    let curve = buildSonyCurve(ref sensor.curveBounds)
-    let first = bytes.buffer + sensor.data.offset
-    let pitch = cast(u64, sensor.width)
+    let curve     = buildSonyCurve(ref sensor.curveBounds)
+    let first     = bytes[sensor.data.offset until sensor.data.offset + sensor.data.length]
+    let pitch     = cast(u64, sensor.width)
     var scratch: Array!{u16}
-    scratch.reserve(pitch)
-    let samples   = scratch.storage()
+    let samples   = scratch.emplaceSlice(pitch)
     var output    = target
     let firstX    = crop.cropX + 2 * (step / 2)
     let lastX     = (width - 1) * step
@@ -522,21 +526,21 @@ internal func unpackReducedSonySensor(bytes: [..] const u8, sensor: *const SonyS
         let sourceY = crop.cropY + 2 * cellY
         for dy in 2_u32
         {
-            let source = first + cast(u64, sourceY + dy) * pitch
+            let source = first[cast(u64, sourceY + dy) * pitch to]
             try unpackSonyRow(source, samples, pitch, ref curve)
             var sourceX = firstX
             for width - 1
             {
                 output[0] = samples[sourceX]
                 output[1] = samples[sourceX + 1]
-                output    += 2
+                output    = output[2 to]
                 sourceX   += 2 * step
             }
 
             // A partial region at the right edge can select a different center.
             output[0] = samples[lastCellX]
             output[1] = samples[lastCellX + 1]
-            output    += 2
+            output    = output[2 to]
         }
     }
 }
@@ -555,8 +559,8 @@ internal func decodeSonySensor(bytes: [..] const u8, options: DecodeOptions)->So
     {
         let count = cast(u64, layout.width) * layout.height
         result.samples.reserve(count)
-        result.samples.count = count
-        try unpackSonySensor(bytes, ref layout, result.samples.storage())
+        result.samples.resizeUninitialized(count)
+        try unpackSonySensor(bytes, ref layout, result.samples.toSlice())
     }
 
     return #move result

@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 // Returns the cursor in physical X11 desktop pixels, or zero without an available display.
 public func mousePosition()->Math.Point
@@ -12,7 +13,14 @@ public func mousePosition()->Math.Point
         return {}
     }
 
-    defer Linux.free(reply)
+    defer
+    {
+        #[Swag.Trusted("The server library gave this reply, and nothing uses it after this scope")]
+        {
+            Linux.free(reply)
+        }
+    }
+
     if not reply.same_screen
     {
         return {}

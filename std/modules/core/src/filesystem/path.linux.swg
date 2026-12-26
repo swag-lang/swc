@@ -1,6 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global public
 #global namespace Path
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 internal func nativePath(path: string)->String fail
 {

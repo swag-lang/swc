@@ -122,8 +122,7 @@ impl Decoder
         var bits       = LzwBits{cursor: start, blockEnd: start}
 
         let frameSize = cast(u32, indexed.storedWidth) * indexed.storedHeight
-        .frame.grow(frameSize)
-        .frame.count = frameSize
+        .frame.resizeUninitialized(frameSize)
         let frame = .frame.storage()
 
         let clear       = 1 << minKeySize
@@ -330,7 +329,7 @@ impl Decoder
 
         // A packed word may extend past the end of the final one- to three-byte phrase.
         .frame.grow(cast(u64, frameSize) + 3)
-        .frame.count = frameSize
+        .frame.resizeUninitialized(frameSize)
         let frame = .frame.storage()
 
         let clear       = 1 << minKeySize

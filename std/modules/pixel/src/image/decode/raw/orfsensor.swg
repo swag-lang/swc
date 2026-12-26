@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Predictive 12-bit and interlaced packed 12-bit sensor data in Olympus ORF files.
 //! Role: Exposes native sensor mosaics and develops supported cameras when only a thumbnail is stored.
 
@@ -124,7 +126,7 @@ private struct OlympusCarryState
 }
 
 #[Swag.Inline]
-private func decodeOlympusParitySample(reader: *OlympusBitReader, table: [4096] const u16, state: *OlympusCarryState, rowLine, northLine: [*] u16, row, col: u32) fail
+private func decodeOlympusParitySample(reader: *OlympusBitReader, table: [4096] const u16, state: *OlympusCarryState, rowLine, northLine: [..] u16, row, col: u32) fail
 {
     let i     = state.count < 3 ? 2_u32 : 0_u32
     var nbits = 2 + i
@@ -255,8 +257,8 @@ private func decodeOlympusSensor(bytes: [..] const u8, options: DecodeOptions)->
 
     let count = cast(u64, width) * height
     result.samples.reserve(count)
-    result.samples.count = count
-    let target = result.samples.storage()
+    result.samples.resizeUninitialized(count)
+    let target = result.samples.toSlice()
     var table: [4096] u16
     table[0] = 0x0C0C
     var entry = 0_u32
@@ -273,8 +275,8 @@ private func decodeOlympusSensor(bytes: [..] const u8, options: DecodeOptions)->
     var bits = OlympusBitReader{bytes: source, bit: 56}
     for row in height
     {
-        let rowLine   = target + cast(u64, row) * width
-        let northLine = row >= 2 ? rowLine - cast(u64, 2) * width : target
+        let rowLine   = target[cast(u64, row) * width until cast(u64, row + 1) * width]
+        let northLine = row >= 2 ? target[cast(u64, row - 2) * width until cast(u64, row - 1) * width] : target
         var carryEven = OlympusCarryState{}
         var carryOdd  = OlympusCarryState{}
         for pair in width >> 1
@@ -477,7 +479,7 @@ internal func inspectOrfSensorPreview(bytes: [..] const u8, directory, orientati
     const Signature: [6] u8 = ['O', 'L', 'Y', 'M', 'P', 0]
     if field.count < 14 or
        field.offset + 8 > Swag.U32.Max or
-       Memory.compare(bytes.buffer + field.offset, Signature.buffer, Signature.count)
+       not Slice.equals(bytes[field.offset until field.offset + Signature.count], Signature)
     {
         fail UnsupportedFormatError{"ORF sensor preview needs a legacy Olympus maker note"}
     }

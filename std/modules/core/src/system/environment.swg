@@ -64,7 +64,8 @@ func isWebUrl(url: string)->bool
 }
 
 // Native calls read text up to its terminator, so a zero byte would cut it short.
-internal func hasZeroByte(text: string)->bool => Utf8.contains(cast([..] const u8, text), 0_u8)
+internal func hasZeroByte(text: string)->bool
+    where never locks => Utf8.contains(cast([..] const u8, text), 0_u8)
 
 // Identifies a well-known operating-system directory.
 enum SpecialDirectory

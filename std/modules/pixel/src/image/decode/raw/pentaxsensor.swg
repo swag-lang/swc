@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Pentax Electronic File TIFF containers with Huffman-coded Bayer data.
 //! Role: Exposes the original single-shot sensor mosaic and its orientation.
 
@@ -79,8 +81,8 @@ internal func readPentaxSensorNote(reader: *Reader, root: *const Directory)->Rea
         fail InvalidFormatError{"Pentax PEF maker note header is truncated"}
     }
 
-    let signature = reader.bytes.buffer + field.offset
-    if Memory.compare(signature, Signature.buffer, Signature.count)
+    let signature = reader.bytes[field.offset to]
+    if not Slice.equals(signature[until Signature.count], Signature)
     {
         fail UnsupportedFormatError{"Pentax PEF maker note has an unsupported signature"}
     }
@@ -163,7 +165,7 @@ internal func inspectPentaxSensor(reader: *Reader, root: *const Directory)->Pent
             orientation: orientation ? orientation : 1, cfa, noteLittleEndian: note.littleEndian}
 }
 
-internal func unpackPentaxSensor(bytes: [..] const u8, layout: *const PentaxSensorLayout, target: [*] u16) fail
+internal func unpackPentaxSensor(bytes: [..] const u8, layout: *const PentaxSensorLayout, target: [..] u16) fail
 {
     let data = layout.data
     let book = layout.codebook
@@ -189,9 +191,7 @@ internal func decodePentaxSensor(bytes: [..] const u8, options: DecodeOptions)->
     if options.decodePixels
     {
         let count = cast(u64, layout.width) * layout.height
-        result.samples.reserve(count)
-        try unpackPentaxSensor(bytes, ref layout, result.samples.storage())
-        result.samples.count = count
+        try unpackPentaxSensor(bytes, ref layout, result.samples.emplaceSlice(count))
     }
 
     return #move result

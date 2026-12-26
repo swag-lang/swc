@@ -85,13 +85,13 @@ impl Encoder
     }
 
     func resetPaletteResult(data: *PaletteData, pixelCount: u64)
+        where ends data.indexes
     {
         data.count            = 0
         data.tableBits        = 0
         data.lzwMinCodeSize   = 0
         data.transparentIndex = -1
-        data.indexes.grow(pixelCount)
-        data.indexes.count = pixelCount
+        data.indexes.resizeUninitialized(pixelCount)
         Memory.clear(ref data.colors, #sizeof(data.colors))
     }
 
@@ -168,14 +168,14 @@ impl Encoder
             let last = pixels + (count - 1) * 3
             if deref cast(*const u16, last) != deref cast(*const u16, pixels) or
                last[2] != pixels[2] or
-               PackedPixel.countSame24(pixels, pixels + 3, count - 1) != count - 1
+               PackedPixel.countSame24(Swag.makeSlice(pixels, 3), Swag.makeSlice(pixels + 3, (count - 1) * 3)) != count - 1
             {
                 return false
             }
 
         default:
             let words = cast([*] const u32, pixels)
-            if words[0] != words[count - 1] or PackedPixel.countSame32(pixels, pixels + 4, count - 1) != count - 1
+            if words[0] != words[count - 1] or PackedPixel.countSame32(Swag.makeSlice(pixels, 4), Swag.makeSlice(pixels + 4, (count - 1) * 4)) != count - 1
             {
                 let mask = transparent ? 0x80000000_u32 : 0x80FFFFFF_u32
                 if not allMaskedSamplesEqual!
@@ -206,6 +206,7 @@ impl Encoder
     // Once an initial part of the image used every gray value, it determines the entire
     // palette. The image bytes can serve as dictionary literals, translated on emission.
     func tryBuildFullGrayPalette(data: *PaletteData, image: Image, order: *[256] u8)->bool
+        where ends data.indexes
     {
         let first     = image.pixels.storage() + cast(u64, image.height - 1) * cast(u64, image.rowStride)
         var seen:  [256] bool
@@ -246,8 +247,7 @@ impl Encoder
         }
 
         data.count = count
-        data.indexes.grow(image.byteCount)
-        data.indexes.count = image.byteCount
+        data.indexes.resizeUninitialized(image.byteCount)
         var destination = data.indexes.storage()
         for y in image.height
         {
@@ -261,6 +261,7 @@ impl Encoder
     }
 
     func tryBuildExactPalettePacked!{PixelBytes: u8, ReverseChannels: bool}(data: *PaletteData, image: PalettePixels, hasTransparent: bool)->bool
+        where ends data.indexes
     {
         let pixelCount = cast(u64, image.width) * cast(u64, image.height)
         resetPaletteResult(data, pixelCount)
@@ -357,6 +358,7 @@ impl Encoder
     }
 
     func tryBuildExactPalette(data: *PaletteData, image: PalettePixels, hasTransparent: bool)->bool
+        where ends data.indexes
     {
         switch image.pixelFormat
         {
@@ -535,6 +537,7 @@ impl Encoder
     }
 
     func buildQuantizedPalette!{T}(data: *PaletteData, image: PalettePixels, hasTransparent, dither: bool)
+        where ends data.indexes
     {
         let pixelCount = cast(u64, image.width) * cast(u64, image.height)
         resetPaletteResult(data, pixelCount)
@@ -855,9 +858,10 @@ impl Encoder
     }
 
     func writeColorTable(result: *ConcatBuffer, palette: PaletteData)
+        where ends result.firstBucket
     {
         let tableSize = 1_u32 << palette.tableBits
-        var output    = result.reserveInPlace(cast(u64, tableSize) * 3)
+        var output    = result.reserveInPlace(cast(u64, tableSize) * 3).buffer
         for i in palette.count
         {
             let color = palette.colors[i]

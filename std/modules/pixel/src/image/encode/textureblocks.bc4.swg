@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: unsigned BC4 block compression.
 //! Role: Encodes one channel of one four-by-four block.
 
@@ -73,7 +75,7 @@ private func fitBc4Inner!{SHIFT: u32}(pixels: [16] u32, low, high: u8)->{bits: u
 
 // Writes the channel at bit offset `SHIFT` as one BC4 block, fitting an eight-value palette and, when there are extremes,
 // considering the palette that reserves two entries for 0 and 255.
-func encodeBc4Block!{SHIFT: u32}(pixels: [16] u32, target: [*] u8)
+func encodeBc4Block!{SHIFT: u32}(pixels: [16] u32, target: [..] u8)
 {
     let a      = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer) >> SHIFT) & 255)
     let b      = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer + 4) >> SHIFT) & 255)

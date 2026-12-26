@@ -1,14 +1,17 @@
 #global if #os == Swag.TargetOs.Linux
 #global public
 #global namespace File
+#global #[Swag.StrictSafety]
 
 internal func nativeMetadataAt(directory: s32, name: string, flags = Linux.AT_SYMLINK_NOFOLLOW)->Linux.Structs.statx fail
+    where never locks
 {
     let native = try Path.nativePath(name)
     return try queryNativeMetadata(directory, ref native, name, flags)
 }
 
 internal func nativeMetadataForDescriptor(descriptor: s32)->Linux.Structs.statx fail
+    where never locks
 {
     let empty = String.from("")
     return try queryNativeMetadata(descriptor, ref empty, "", Linux.AT_EMPTY_PATH)

@@ -135,8 +135,8 @@ impl Decoder
             .markExactBlocks(x0, y0, nCbS)
         }
 
-        .fillBlocks(.ctDepth.storage(), x0, y0, nCbS, cast(u8, depth))
-        .fillBlocks(.skipFlag.storage(), x0, y0, nCbS, skip ? 1_u8 : 0_u8)
+        .fillBlocks(.ctDepth.buffer, x0, y0, nCbS, cast(u8, depth))
+        .fillBlocks(.skipFlag.buffer, x0, y0, nCbS, skip ? 1_u8 : 0_u8)
 
         // A coding block boundary is a transform block boundary and a prediction block boundary
         // whatever the unit turns out to hold, clauses 8.7.2.2 and 8.7.2.3. A unit that codes no
@@ -145,8 +145,8 @@ impl Decoder
 
         if skip
         {
-            .fillBlocks(.predMode.storage(), x0, y0, nCbS, ModeSkip)
-            .fillBlocks(.intraModeY.storage(), x0, y0, nCbS, IntraDc)
+            .fillBlocks(.predMode.buffer, x0, y0, nCbS, ModeSkip)
+            .fillBlocks(.intraModeY.buffer, x0, y0, nCbS, IntraDc)
             var mergeIdx = 0_u32
             if header.maxNumMergeCand > 1
             {
@@ -172,7 +172,7 @@ impl Decoder
             partMode = .readPartMode(isIntra, log2CbSize, sps)
         }
 
-        .fillBlocks(.predMode.storage(), x0, y0, nCbS, isIntra ? ModeIntra : ModeInter)
+        .fillBlocks(.predMode.buffer, x0, y0, nCbS, isIntra ? ModeIntra : ModeInter)
         if isIntra and
            partMode == Part2Nx2N and
            sps.pcmEnabled and
@@ -201,7 +201,7 @@ impl Decoder
     private mtd markExactBlocks(x0, y0, size: s32)
     {
         let blocks = cast(u64, size) >> MinBlockLog2
-        let origin = .edgeFlags.storage() + .blockIndex(x0, y0)
+        let origin = .edgeFlags.buffer + .blockIndex(x0, y0)
         for row in blocks
         {
             for column in blocks
@@ -259,7 +259,7 @@ impl Decoder
             .markExactBlocks(x0, y0, size)
         }
 
-        .fillBlocks(.intraModeY.storage(), x0, y0, size, IntraDc)
+        .fillBlocks(.intraModeY.buffer, x0, y0, size, IntraDc)
         .finishCodingUnit(x0, y0, size)
     }
 
@@ -320,7 +320,7 @@ impl Decoder
                 let x    = x0 + cast(s32, i) * pbSize
                 let y    = y0 + cast(s32, j) * pbSize
                 modes[slot] = .deriveIntraLumaMode(x, y, candidate[slot])
-                .fillBlocks(.intraModeY.storage(), x, y, pbSize, modes[slot])
+                .fillBlocks(.intraModeY.buffer, x, y, pbSize, modes[slot])
             }
         }
 
@@ -456,7 +456,7 @@ impl Decoder
         let half    = nCbS >> 1
         let quarter = nCbS >> 2
 
-        .fillBlocks(.intraModeY.storage(), x0, y0, nCbS, IntraDc)
+        .fillBlocks(.intraModeY.buffer, x0, y0, nCbS, IntraDc)
 
         var merge2Nx2N = false
         switch partMode
@@ -760,7 +760,7 @@ impl Decoder
     // Records the quantization parameter of a finished coding unit over the blocks it covers.
     private mtd finishCodingUnit(x0, y0, nCbS: s32)
     {
-        .fillBlocks(cast([*] u8, .qpY.storage()), x0, y0, nCbS, cast #bit(u8, cast(s8, .currentQp)))
+        .fillBlocks(cast([*] u8, .qpY.buffer), x0, y0, nCbS, cast #bit(u8, cast(s8, .currentQp)))
         .qpYPrev = .currentQp
     }
 
@@ -1091,7 +1091,7 @@ impl Decoder
     // Records whether one transform block held luma coefficients, which the loop filter reads.
     private mtd cbfLumaAt(x0, y0, size: s32, coded: bool)
     {
-        .fillBlocks(.cbfLuma.storage(), x0, y0, size, coded ? 1_u8 : 0_u8)
+        .fillBlocks(.cbfLuma.buffer, x0, y0, size, coded ? 1_u8 : 0_u8)
     }
 
     // Writes one value over every four-sample block a square region covers.

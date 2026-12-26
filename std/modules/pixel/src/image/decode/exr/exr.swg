@@ -364,8 +364,7 @@ func restoreZipPlanes(data: [..] u8)
 
 func undoZipPredictor(data: [..] u8, reordered: *Array!{u8})
 {
-    reordered.grow(data.count)
-    reordered.count = data.count
+    reordered.resizeUninitialized(data.count)
     if not data.count
     {
         return
@@ -466,7 +465,7 @@ func decodeRleScanline(packed: [..] const u8, expected: u64, decoded: *Array!{u8
         fail InvalidFormatError{"OpenEXR RLE scanline has an invalid decoded size"}
     }
 
-    decoded.count = expected
+    decoded.resizeUninitialized(expected)
 }
 
 #[Swag.Inline]
@@ -531,16 +530,16 @@ func writePackedColorRow!{T, ALPHA: bool}(source: [*] const u8, offsets: [4] u64
             let a = loadColorSamples!{T}(source + offsets[3] + offset)
             #static if T == u16
             {
-                PackedPixel.storeQuads!{Simd.U16x8, Simd.U32x4}(dst, r, g, b, a)
+                PackedPixel.storeQuads!{Simd.U16x8, Simd.U32x4}(Swag.makeSlice(dst, 64), r, g, b, a)
             }
             else
             {
-                PackedPixel.storeQuads!{Simd.U32x4, Simd.U64x2}(dst, r, g, b, a)
+                PackedPixel.storeQuads!{Simd.U32x4, Simd.U64x2}(Swag.makeSlice(dst, 64), r, g, b, a)
             }
         }
         else
         {
-            PackedPixel.storeTriplets!{SampleBytes}(dst, r, g, b)
+            PackedPixel.storeTriplets!{SampleBytes}(Swag.makeSlice(dst, 48), r, g, b)
         }
 
         x += BlockPixels
@@ -651,12 +650,12 @@ func writeMixedColorRow!{ALPHA: bool}(source: [*] const u8, offsets, sampleBytes
         #static if ALPHA
         {
             let a = loadMixedColorSamples(alphaInput, alphaBytes)
-            PackedPixel.storeQuads!{Simd.U32x4, Simd.U64x2}(dst, r, g, b, a)
+            PackedPixel.storeQuads!{Simd.U32x4, Simd.U64x2}(Swag.makeSlice(dst, 64), r, g, b, a)
             alphaInput += alphaStep
         }
         else
         {
-            PackedPixel.storeTriplets!{4}(dst, r, g, b)
+            PackedPixel.storeTriplets!{4}(Swag.makeSlice(dst, 48), r, g, b)
         }
 
         redInput   += redStep

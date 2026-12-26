@@ -202,7 +202,7 @@ private func buildNikonHeCurve(layout: *const NikonHeLayout)->Array!{s32}
 {
     var result: Array!{s32}
     result.reserve(65536)
-    result.count = 65536
+    result.resizeUninitialized(65536)
     let table = result.storage()
     for index in 65_536
     {
@@ -292,7 +292,7 @@ private func restoreNikonComponent(plane: [*] s32, width, height: u32, widths: *
     var scratch: Array!{s32}
     let capacity = width + (width + 1) / 2
     scratch.reserve(capacity)
-    scratch.count = capacity
+    scratch.resizeUninitialized(capacity)
     let target = scratch.storage()
     let even   = target + width
     for y in height

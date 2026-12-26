@@ -136,10 +136,10 @@ impl Matrix4x4
     {
         // Each row of the result sums the rows of `other`, weighted by one row of this matrix.
         var result: #returntype
-        let first  = Simd.load(ref other.m[0, 0])
-        let second = Simd.load(ref other.m[1, 0])
-        let third  = Simd.load(ref other.m[2, 0])
-        let fourth = Simd.load(ref other.m[3, 0])
+        let first  = Slice.loadAt!{Simd.F32x4}(other.m[0])
+        let second = Slice.loadAt!{Simd.F32x4}(other.m[1])
+        let third  = Slice.loadAt!{Simd.F32x4}(other.m[2])
+        let fourth = Slice.loadAt!{Simd.F32x4}(other.m[3])
         for row in 4
         {
             var sum = Simd.splat(0_f32)
@@ -147,7 +147,7 @@ impl Matrix4x4
             sum += Simd.splat(.m[row, 1]) * second
             sum += Simd.splat(.m[row, 2]) * third
             sum += Simd.splat(.m[row, 3]) * fourth
-            Simd.store(ref result.m[row, 0], sum)
+            Slice.storeAt(result.m[row], 0, sum)
         }
 
         return result

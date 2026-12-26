@@ -329,9 +329,9 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     var buffer: ConcatBuffer
     buffer.setBucketSize(4)
     let first = buffer.reserveInPlace(4)
-    Memory.copy(first, "abcd".buffer, 4)
+    Slice.copy(first, "abcd")
     let second = buffer.reserveInPlace(8)
-    Memory.copy(second, "efghijkl".buffer, 8)
+    Slice.copy(second, "efghijkl")
     Swag.require(buffer.count() == 12)
     Swag.require(buffer.toString() == "abcdefghijkl")
 }
@@ -346,7 +346,7 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     buffer.addBytes("efgh")
     buffer.setPosition(saved)
     let writable = buffer.reserveInPlace(8)
-    Memory.copy(writable, "12345678".buffer, 8)
+    Slice.copy(writable, "12345678")
     Swag.require(buffer.count() == 10)
     Swag.require(ConcatBuffer.offsetOf(buffer.position()) == 10)
     Swag.require(buffer.toString() == "ab12345678")
@@ -560,7 +560,7 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     buffer.setPosition({})
     buffer.advance(1)
     let bytes = buffer.reserveInPlace(3)
-    Memory.copy(bytes, "xyz".buffer, 3)
+    Slice.copy(bytes, "xyz")
     Swag.require(buffer.position().bucket == first)
     Swag.require(buffer.toString() == "axyz")
     let saved = buffer.position()
@@ -618,4 +618,46 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     buffer.addBigEndian(0x01020304_u32)
     Swag.require(buffer.count() == Expected.count)
     Swag.require(Slice.equals(buffer.toSlice()![4 until 8], Expected[8 until 12]))
+}
+
+#test
+{
+    // Bytes are replaced in place, inside a bucket and across two of them, and the cursor stays at the end.
+    var buffer: ConcatBuffer
+    buffer.granularity = 8
+    var expected: Array!{u8}
+    for value in 1_u8 to 40
+    {
+        buffer.addNative(value)
+        expected.add(value)
+    }
+
+    var buckets: u64
+    for _ in buffer
+    {
+        buckets += 1
+    }
+
+    Swag.require(buckets > 1)
+    for offset in [0_u64, 5, 30, 37]
+    {
+        let bytes: [3] u8 = [100, 101, 102]
+        buffer.overwrite(offset, bytes)
+        Slice.copy(expected[offset until offset + 3], bytes)
+        Swag.require(buffer.count() == 40)
+        Swag.require(Slice.equals(buffer.toArray().toSlice(), expected.toSlice()))
+    }
+
+    var all: Array!{u8}
+    all.resize(40)
+    buffer.overwrite(0, all.toSlice())
+    Swag.require(Slice.equals(buffer.toArray().toSlice(), all.toSlice()))
+
+    // Nothing to replace is valid, also in an empty buffer and at the end.
+    buffer.overwrite(40, [])
+    var empty: ConcatBuffer
+    empty.overwrite(0, [])
+
+    buffer.addNative(9_u8)
+    Swag.require(buffer.count() == 41 and buffer.toArray()[40] == 9)
 }

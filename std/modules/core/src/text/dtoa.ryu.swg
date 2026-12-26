@@ -201,7 +201,7 @@ private func ryuDigits(d: *DecimalSlice, lower, central, upper: u64, c0, cup: bo
     else
     {
         // Emit the high part, then the low part after it.
-        let digits = d.d.buffer
+        let digits = d.d
         var n      = 9_u64
         var v      = cast(u32, chi)
         while v >= 100
@@ -226,7 +226,7 @@ private func ryuDigits(d: *DecimalSlice, lower, central, upper: u64, c0, cup: bo
             digits[n] = cast(u8, v) + '0'
         }
 
-        d.d  = Swag.makeSlice(d.d.buffer + n, d.d.count - n)
+        d.d  = digits[n to]
         d.nd = cast(s64, 9 - n)
         ryuDigits32(d, llo, clo, ulo, c0, cup, d.nd + 8)
     }
@@ -246,7 +246,7 @@ private func ryuDigits(d: *DecimalSlice, lower, central, upper: u64, c0, cup: bo
 
     if lead
     {
-        d.d  = Swag.makeSlice(d.d.buffer + lead, d.d.count - lead)
+        d.d  = d.d[lead to]
         d.nd -= cast(s64, lead)
         d.dp -= cast(s64, lead)
     }
@@ -310,7 +310,7 @@ private func ryuDigits32(d: *DecimalSlice, lowerp, centralp, upperp: u32, c0p, c
     }
 
     // The number ends at a known index: fill the digits backwards.
-    let digits = d.d.buffer
+    let digits = d.d
     let start  = d.nd
     let end    = endIndex - trimmed
     var v      = central

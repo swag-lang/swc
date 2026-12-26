@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Jbig2
 
 using Core, Core.Errors
@@ -65,15 +66,16 @@ internal func decodeStandardBitmap!{Template: u32}(coder: *Mq.Decoder, contexts:
     var typical: u32
     for y in height
     {
-        let row      = result.storage() + cast(u64, y) * stride
-        let previous = y ? row - stride : blank.storage()
-        let older    = y > 1 ? row - 2 * stride : blank.storage()
+        let at       = cast(u64, y) * stride
+        let row      = result.toSlice()[at until at + stride]
+        let previous = y ? result.toSlice()[at - stride until at] : blank.toSlice()
+        let older    = y > 1 ? result.toSlice()[at - 2 * stride until at - stride] : blank.toSlice()
         if prediction
         {
             typical ^= coder.read(ref contexts[Layout.typicalLine])
             if typical
             {
-                Memory.copy(row, previous, stride)
+                Slice.copy(row, previous)
                 continue
             }
         }
@@ -108,7 +110,7 @@ internal func decodeStandardBitmap!{Template: u32}(coder: *Mq.Decoder, contexts:
             var packed: u8
             for bits
             {
-                let bit = coder.read(ref contexts.buffer[context])
+                let bit = coder.read(ref contexts[context])
                 packed = (packed << 1) | cast(u8, bit)
                 let upperBit  = (cast(u32, upper) >> (15 - OlderShift)) & OlderBit
                 let middleBit = (cast(u32, middle) >> (15 - Layout.leftWidth)) & PreviousBit

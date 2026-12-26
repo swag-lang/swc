@@ -231,7 +231,7 @@ impl Encoder
         .crc.update(chunkType)
         .currentChunk.crc = .crc.value()
 
-        return stream.reserveInPlace(chunkLength)
+        return stream.reserveInPlace(chunkLength).buffer
     }
 
     mtd finishChunk()

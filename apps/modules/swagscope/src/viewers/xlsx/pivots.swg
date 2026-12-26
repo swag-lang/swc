@@ -830,8 +830,8 @@ impl SavedPivot
                 if text.count
                 {
                     let storage = .generated.reserveInPlace(text.count)
-                    Memory.copy(storage, text.buffer, text.count)
-                    cell.text = Swag.makeString(storage, text.count)
+                    Slice.copy(storage, text)
+                    cell.text = cast(string, storage)
                 }
 
                 cell.number       = value

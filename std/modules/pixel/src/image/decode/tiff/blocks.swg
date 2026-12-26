@@ -641,7 +641,7 @@ private impl BlockReader
                 for y in unitRows
                 {
                     let offset = y * rowBytes
-                    PackedPixel.restoreHorizontalDeltas(units + offset, scratch.row.storage() + offset, rowBytes, 3)
+                    PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(units + offset, rowBytes), Swag.makeSlice(scratch.row.storage() + offset, rowBytes), 3)
                 }
             }
 
@@ -735,7 +735,7 @@ private impl BlockReader
         if predicted and (palette or samples == 2)
         {
             scratch.row.reserve(count * samples)
-            PackedPixel.restoreHorizontalDeltas(source, scratch.row.storage(), count * samples, samples)
+            PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(source, count * samples), Swag.makeSlice(scratch.row.storage(), count * samples), samples)
             samplesAt = scratch.row.storage()
         }
 
@@ -747,7 +747,7 @@ private impl BlockReader
         {
             if predicted
             {
-                PackedPixel.restoreHorizontalDeltas(samplesAt, target, count * samples, samples)
+                PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(samplesAt, count * samples), Swag.makeSlice(target, count * samples), samples)
             }
             else
             {

@@ -1,5 +1,6 @@
 #global public
 #global namespace Resources
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 
@@ -60,7 +61,7 @@ impl Bundle
         where .embedded keeps bytes
         where ends .embedded
     {
-        .setEmbedded({name, bytes, false, 0})
+        .setEmbedded(name, bytes, false, 0)
     }
 
     // Registers zlib-compressed compile-time bytes as the fallback provider for `name`.
@@ -71,18 +72,22 @@ impl Bundle
         where .embedded keeps bytes
         where ends .embedded
     {
-        .setEmbedded({name, bytes, true, uncompressedSize})
+        .setEmbedded(name, bytes, true, uncompressedSize)
     }
 
-    private mtd setEmbedded(resource: EmbeddedResource)
+    private mtd setEmbedded(name: string, bytes: [..] const u8, zlibCompressed: bool, uncompressedSize: u64)
+        where .embedded keeps bytes
+        where ends .embedded
     {
-        for ref entry in .embedded where entry.name == resource.name
+        for ref entry in .embedded where entry.name == name
         {
-            deref entry = resource
+            entry.bytes = bytes
+            entry.zlibCompressed   = zlibCompressed
+            entry.uncompressedSize = uncompressedSize
             return
         }
 
-        .embedded.add(resource)
+        .embedded.add({name, bytes, zlibCompressed, uncompressedSize})
     }
 
     // Returns whether `name` resolves through any provider.

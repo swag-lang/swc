@@ -1,5 +1,6 @@
 #global if WINDOWS
 #global namespace WinApi
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Win32
 

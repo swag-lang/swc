@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Pentax PEF predictive Huffman strips.
 //! Role: Expands the camera's stored Bayer samples using the codebook in its AOC note.
 
@@ -102,7 +104,7 @@ private impl PentaxBits
 
         if .bytes.count - .next >= 8
         {
-            let word = deref cast(*const u64, .bytes.buffer + .next)
+            let word = Slice.loadAt!{u64}(.bytes, .next)
             .bits  |= (Math.bigEndianToNative(word) & 0xFFFF_FFFF_FFFF_0000_u64) >> .count
             .next  += 6
             .count += 48
@@ -149,7 +151,7 @@ private impl PentaxBits
     }
 }
 
-private func unpackPentaxEntropy!{Lookahead: u32}(bytes, codebook: [..] const u8, littleEndian: bool, width, height, bits: u32, target: [*] u16) fail
+private func unpackPentaxEntropy!{Lookahead: u32}(bytes, codebook: [..] const u8, littleEndian: bool, width, height, bits: u32, target: [..] u16) fail
 {
     var table: PentaxLookup
     try buildPentaxLookup!{Lookahead}(ref table, codebook, littleEndian)
@@ -172,7 +174,7 @@ private func unpackPentaxEntropy!{Lookahead: u32}(bytes, codebook: [..] const u8
         }
 
         previous[parity] = [first, second]
-        let line = target + cast(u64, row) * width
+        let line = target[cast(u64, row) * width until cast(u64, row + 1) * width]
         line[0] = cast(u16, first)
         line[1] = cast(u16, second)
         for pair in 1 until width / 2
@@ -201,7 +203,7 @@ private func unpackPentaxEntropy!{Lookahead: u32}(bytes, codebook: [..] const u8
     }
 }
 
-internal func unpackPentaxHuffman(bytes, codebook: [..] const u8, littleEndian: bool, width, height, bits: u32, target: [*] u16) fail
+internal func unpackPentaxHuffman(bytes, codebook: [..] const u8, littleEndian: bool, width, height, bits: u32, target: [..] u16) fail
 {
     // The wider lookahead also resolves the common seven-bit differences in 14-bit captures.
     if bits == 14

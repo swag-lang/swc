@@ -1148,7 +1148,7 @@ impl RecentWnd
             let back = unwrap .recentView.items.back()
             .captureCache.invalidate(back.file)
             .recentView.items.destroy(back)
-            .recentView.items.count -= 1
+            .recentView.items.removeBack()
         }
 
         .invalidate()

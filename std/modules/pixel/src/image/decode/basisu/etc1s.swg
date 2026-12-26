@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: ETC1S, the BasisLZ codec of Basis Universal textures.
 //! Supported: Global endpoint and selector codebooks, Huffman-coded RGB and alpha slices, and
 //!            their reconstruction to RGBA8.
@@ -102,6 +104,10 @@ impl Etc1sCodebook
     }
 
     mtd decodeTables(data: [..] const u8) fail
+        where ends .deltaEndpointModel
+        where ends .endpointPredModel
+        where ends .selectorModel
+        where ends .selectorRleModel
     {
         var reader = BitReader{source: data}
         .endpointPredModel   = try reader.readTable()
@@ -412,7 +418,7 @@ impl Etc1sCodebook
         let width   = cast(u32, image.width)
         let height  = cast(u32, image.height)
         let stride  = cast(u64, image.rowStride)
-        let pixels  = image.pixels.storage()
+        let pixels  = image.pixels.toSlice()
         let blocksY = cast(u32, blocks.count / blocksX)
         for blockY in blocksY
         {
@@ -437,7 +443,7 @@ impl Etc1sCodebook
                     // Each selector row byte picks four palette words.
                     let shuffle = TextureBlocks.ColorRowShuffles[(selector >> (y * 8)) & 0xFF]
                     var colors  = cast #bit(Simd.U32x4, Simd.shuffle(palette, shuffle))
-                    let target  = cast([*] u32, pixels + rowOffsets[y]) + blockX * 4
+                    let target  = rowOffsets[y] + blockX * 16
                     if alpha
                     {
                         // The green of the alpha slice moves to the alpha byte of each word.
@@ -448,17 +454,18 @@ impl Etc1sCodebook
                     {
                         if alpha
                         {
-                            colors |= Simd.load(target) & 0x00FFFFFF_u32
+                            colors |= Slice.loadAt!{Simd.U32x4}(pixels, target) & 0x00FFFFFF_u32
                         }
 
-                        Simd.store(target, colors)
+                        Slice.storeAt(pixels, target, colors)
                         continue
                     }
 
                     let words = cast([4] u32, colors)
                     for x in columnCount
                     {
-                        target[x] = alpha ? (target[x] & 0x00FFFFFF) | words[x] : words[x]
+                        let kept = alpha ? Slice.loadAt!{u32}(pixels, target + x * 4) & 0x00FFFFFF : 0_u32
+                        Slice.storeAt(pixels, target + x * 4, kept | words[x])
                     }
                 }
             }

@@ -1613,7 +1613,7 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
     }
 
     result.grow(Math.max(cast(u64, minimumCapacity), byteCount))
-    result.count = byteCount
+    result.resizeUninitialized(byteCount)
     let output    = cast([*] u8, result.storage())
     let groupData = groups.storage()
 
@@ -2159,8 +2159,7 @@ func losslessInverseColorIndexing(transform: *LosslessTransform, pixels: *Array!
     let valueMask    = (1_u32 << bitsPerPixel) - 1
     let byteCount    = 4_u64 * cast(u64, width) * cast(u64, height)
     var decoded: Array!{u8}
-    decoded.grow(byteCount)
-    decoded.count = byteCount
+    decoded.resizeUninitialized(byteCount)
     let target = cast([*] u32, decoded.storage())
 
     let usePairs = transform.bits < 3 and width >= 8 and byteCount >= 32768

@@ -1,6 +1,7 @@
 //! Format: FITS PLIO_1 pixel-list tiles.
 //! Role: Expands IRAF mask runs and their nonnegative 24-bit labels.
 
+#global #[Swag.StrictSafety]
 #global namespace Fits
 
 using Swag, Core, Core.Errors
@@ -47,37 +48,37 @@ private func plioValue!{Sample, NativeWords: bool}(value: u32, unsigned: bool)->
 }
 
 #[Swag.Inline]
-private func fillPlio!{Sample}(target: [*] Sample, count: u64, value: Sample)
+private func fillPlio!{Sample}(target: [..] u8, value: Sample)
 {
     #static if Sample == u8
     {
-        Memory.set(target, value, count)
+        Slice.fill(target, value)
     }
     else
     {
         if value == 0
         {
-            Memory.clear(target, count * #sizeof(Sample))
+            Slice.clear(target)
         }
         else
         {
-            for index in count
+            for index in target.count / #sizeof(Sample)
             {
-                target[index] = value
+                Slice.storeAt(target, index * #sizeof(Sample), value)
             }
         }
     }
 }
 
-private func decodePlioWords!{Sample, NativeWords: bool}(target: [*] Sample, count: u64, packet: [..] const u8, unsigned: bool) fail
+private func decodePlioWords!{Sample, NativeWords: bool}(target: [..] u8, count: u64, packet: [..] const u8, unsigned: bool) fail
 {
     if packet.count < 6
     {
         fail InvalidFormatError{"FITS PLIO line list is truncated"}
     }
 
-    let words     = cast([*] const u16, packet.buffer)
-    let signature = Math.bigEndianToNative(words[2])
+    let words     = packet[until packet.count & ~1_u64]
+    let signature = Math.readBigEndian!{u16}(words, 2 * 2)
     var first     = 3_u64
     var end       = cast(u64, signature)
     if signature & 0x8000 or not signature
@@ -87,9 +88,9 @@ private func decodePlioWords!{Sample, NativeWords: bool}(target: [*] Sample, cou
             fail InvalidFormatError{"FITS PLIO line list header is invalid"}
         }
 
-        first = Math.bigEndianToNative(words[1])
-        let lower = Math.bigEndianToNative(words[3])
-        let upper = Math.bigEndianToNative(words[4])
+        first = Math.readBigEndian!{u16}(words, 1 * 2)
+        let lower = Math.readBigEndian!{u16}(words, 3 * 2)
+        let upper = Math.readBigEndian!{u16}(words, 4 * 2)
         if first < 7 or lower > S16.Max or upper > S16.Max
         {
             fail InvalidFormatError{"FITS PLIO extended line list length is invalid"}
@@ -109,7 +110,7 @@ private func decodePlioWords!{Sample, NativeWords: bool}(target: [*] Sample, cou
     var word  = first
     while word < end and cursor < count
     {
-        let command = Math.bigEndianToNative(words[word])
+        let command = Math.readBigEndian!{u16}(words, word * 2)
         let opcode  = command >> 12
         let n       = cast(u64, command & 4095)
         word += 1
@@ -119,18 +120,18 @@ private func decodePlioWords!{Sample, NativeWords: bool}(target: [*] Sample, cou
             let run = Math.min(n, count - cursor)
             if run
             {
-                let output = target + cursor
+                let output = target[cursor * #sizeof(Sample) until (cursor + run) * #sizeof(Sample)]
                 if opcode == 4
                 {
                     let value = try plioValue!{Sample, NativeWords}(cast(u32, label), unsigned)
-                    fillPlio(output, run, value)
+                    fillPlio(output, value)
                 }
                 else
                 {
-                    fillPlio(output, run, zero)
+                    fillPlio(output, zero)
                     if opcode == 5 and run == n
                     {
-                        output[run - 1] = try plioValue!{Sample, NativeWords}(cast(u32, label), unsigned)
+                        Slice.storeAt(output, (run - 1) * #sizeof(Sample), try plioValue!{Sample, NativeWords}(cast(u32, label), unsigned))
                     }
                 }
 
@@ -143,7 +144,7 @@ private func decodePlioWords!{Sample, NativeWords: bool}(target: [*] Sample, cou
                 fail InvalidFormatError{"FITS PLIO absolute label is truncated"}
             }
 
-            let upper = Math.bigEndianToNative(words[word])
+            let upper = Math.readBigEndian!{u16}(words, word * 2)
             if upper > 4095
             {
                 fail InvalidFormatError{"FITS PLIO absolute label exceeds 24 bits"}
@@ -162,8 +163,8 @@ private func decodePlioWords!{Sample, NativeWords: bool}(target: [*] Sample, cou
 
             if opcode >= 6
             {
-                target[cursor] = try plioValue!{Sample, NativeWords}(cast(u32, label), unsigned)
-                cursor         += 1
+                Slice.storeAt(target, cursor * #sizeof(Sample), try plioValue!{Sample, NativeWords}(cast(u32, label), unsigned))
+                cursor += 1
             }
 
         default:
@@ -174,7 +175,7 @@ private func decodePlioWords!{Sample, NativeWords: bool}(target: [*] Sample, cou
     if cursor < count
     {
         // Unlisted trailing pixels are unmasked.
-        fillPlio(target + cursor, count - cursor, zero)
+        fillPlio(target[cursor * #sizeof(Sample) until count * #sizeof(Sample)], zero)
     }
 }
 
@@ -188,7 +189,7 @@ internal func nativePlioFloats(layout: *const Layout)->bool
            not layout.hasBlank
 }
 
-internal func decodePlio(target: [*] u8, count: u64, packet: [..] const u8, wordBytes: u64, unsigned, nativeWords: bool, floatWords = false) fail
+internal func decodePlio(target: [..] u8, count: u64, packet: [..] const u8, wordBytes: u64, unsigned, nativeWords: bool, floatWords = false) fail
 {
     switch wordBytes
     {
@@ -196,24 +197,23 @@ internal func decodePlio(target: [*] u8, count: u64, packet: [..] const u8, word
         try decodePlioWords!{u8, false}(target, count, packet, false)
 
     case 2:
-        let words = cast([*] u16, target)
         if nativeWords
         {
-            try decodePlioWords!{u16, true}(words, count, packet, true)
+            try decodePlioWords!{u16, true}(target, count, packet, true)
         }
         else
         {
-            try decodePlioWords!{u16, false}(words, count, packet, unsigned)
+            try decodePlioWords!{u16, false}(target, count, packet, unsigned)
         }
 
     default:
         if floatWords
         {
-            try decodePlioWords!{f32, false}(cast([*] f32, target), count, packet, false)
+            try decodePlioWords!{f32, false}(target, count, packet, false)
         }
         else
         {
-            try decodePlioWords!{u32, false}(cast([*] u32, target), count, packet, false)
+            try decodePlioWords!{u32, false}(target, count, packet, false)
         }
     }
 }

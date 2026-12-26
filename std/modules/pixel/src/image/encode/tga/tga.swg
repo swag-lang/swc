@@ -3,6 +3,7 @@
 //! Not supported: Mapped, color-corrected, and non-true-color output.
 //! Role: This file owns TGA header emission, packet writing, and top-level encoding.
 //
+#global #[Swag.StrictSafety]
 #global namespace Tga
 
 using Core, Core.Errors
@@ -17,7 +18,7 @@ public struct EncodeOptions
 }
 
 #[Swag.Inline]
-private func writeTgaPixel(target: [*] u8, src: [*] const u8, pixelFormat: PixelFormat)
+private func writeTgaPixel(target: [..] u8, src: [..] const u8, pixelFormat: PixelFormat)
 {
     switch pixelFormat
     {
@@ -25,11 +26,11 @@ private func writeTgaPixel(target: [*] u8, src: [*] const u8, pixelFormat: Pixel
         target[0] = src[0]
 
     case .BGR8:
-        deref cast(*u16, target) = deref cast(*const u16, src)
+        Slice.storeAt(target, 0, Slice.loadAt!{u16}(src, 0))
         target[2] = src[2]
 
     case .BGRA8:
-        deref cast(*u32, target) = deref cast(*const u32, src)
+        Slice.storeAt(target, 0, Slice.loadAt!{u32}(src, 0))
 
     case .RGB8:
         target[0] = src[2]
@@ -48,27 +49,27 @@ private func writeTgaPixel(target: [*] u8, src: [*] const u8, pixelFormat: Pixel
 }
 
 #[Swag.Inline]
-func sameTgaPixel(left, right: [*] const u8, bytesPerPixel: u64)->bool
+func sameTgaPixel(source: [..] const u8, left, right, bytesPerPixel: u64)->bool
 {
     if bytesPerPixel == 1
     {
-        return left[0] == right[0]
+        return source[left] == source[right]
     }
 
     if bytesPerPixel == 4
     {
-        return deref cast(*const u32, left) == deref cast(*const u32, right)
+        return Slice.loadAt!{u32}(source, left) == Slice.loadAt!{u32}(source, right)
     }
 
-    return deref cast(*const u16, left) == deref cast(*const u16, right) and left[2] == right[2]
+    return Slice.loadAt!{u16}(source, left) == Slice.loadAt!{u16}(source, right) and source[left + 2] == source[right + 2]
 }
 
-func tgaRunLength(src: [*] const u8, index, rowEnd, bytesPerPixel: u64)->u64
+func tgaRunLength(src: [..] const u8, index, rowEnd, bytesPerPixel: u64)->u64
 {
     var result: #returntype = 1
-    let first = src + index * bytesPerPixel
+    let first = index * bytesPerPixel
     let limit = Math.min(128_u64, rowEnd - index)
-    if limit == 1 or not sameTgaPixel(first, first + bytesPerPixel, bytesPerPixel)
+    if limit == 1 or not sameTgaPixel(src, first, first + bytesPerPixel, bytesPerPixel)
     {
         return result
     }
@@ -77,14 +78,14 @@ func tgaRunLength(src: [*] const u8, index, rowEnd, bytesPerPixel: u64)->u64
     let remaining = limit - result
     if bytesPerPixel == 4
     {
-        result += PackedPixel.countSame32(first, first + result * 4, remaining)
+        result += PackedPixel.countSame32(src[first until first + 4], src[first + result * 4 until first + (result + remaining) * 4])
         return result
     }
 
     // Short repeats use scalar comparisons; longer ones pay for the vector pattern once.
     while result < limit and (bytesPerPixel == 1 or result < 6)
     {
-        if not sameTgaPixel(first, first + result * bytesPerPixel, bytesPerPixel)
+        if not sameTgaPixel(src, first, first + result * bytesPerPixel, bytesPerPixel)
         {
             return result
         }
@@ -94,13 +95,13 @@ func tgaRunLength(src: [*] const u8, index, rowEnd, bytesPerPixel: u64)->u64
 
     if result < limit and bytesPerPixel == 3
     {
-        result += PackedPixel.countSame24(first, first + result * 3, limit - result)
+        result += PackedPixel.countSame24(src[first until first + 3], src[first + result * 3 until first + limit * 3])
     }
 
     return result
 }
 
-private func nextTgaRawEnd(source: [*] const u8, first, packetEnd, rowEnd, bytesPerPixel: u64)->u64
+private func nextTgaRawEnd(source: [..] const u8, first, packetEnd, rowEnd, bytesPerPixel: u64)->u64
 {
     using Math.Simd
 
@@ -113,10 +114,9 @@ private func nextTgaRawEnd(source: [*] const u8, first, packetEnd, rowEnd, bytes
     var x = first
     if bytesPerPixel == 4
     {
-        let pixels = cast([*] const u32, source)
         while end - x >= 4
         {
-            let matches = bitmask(load(pixels + x) == load(pixels + x + 1))
+            let matches = bitmask(Slice.loadAt!{U32x4}(source, x * 4) == Slice.loadAt!{U32x4}(source, x * 4 + 4))
             if matches
             {
                 return x + Math.trailingZeros(matches)
@@ -130,8 +130,8 @@ private func nextTgaRawEnd(source: [*] const u8, first, packetEnd, rowEnd, bytes
         // Matching triplets leave bits 0, 3, 6, or 9 set after combining the byte masks.
         while end - x >= 6
         {
-            let at      = source + x * 3
-            let matches = bitmask(load(at) == load(at + 3))
+            let at      = x * 3
+            let matches = bitmask(Slice.loadAt!{U8x16}(source, at) == Slice.loadAt!{U8x16}(source, at + 3))
             let pairs   = matches & (matches >> 1) & (matches >> 2) & 0x249
             if pairs
             {
@@ -144,8 +144,8 @@ private func nextTgaRawEnd(source: [*] const u8, first, packetEnd, rowEnd, bytes
 
     for i in x until end
     {
-        let pixel = source + i * bytesPerPixel
-        if sameTgaPixel(pixel, pixel + bytesPerPixel, bytesPerPixel)
+        let pixel = i * bytesPerPixel
+        if sameTgaPixel(source, pixel, pixel + bytesPerPixel, bytesPerPixel)
         {
             return i
         }
@@ -155,8 +155,9 @@ private func nextTgaRawEnd(source: [*] const u8, first, packetEnd, rowEnd, bytes
 }
 
 func writeTgaRle(result: *ConcatBuffer, image: Image)
+    where ends result.firstBucket
 {
-    let src = cast([*] const u8, image.pixels.storage())
+    let src = image.pixels.toSlice()
     let bytesPerPixel = cast(u64, image.bytesPerPixel)
     const BucketBytes = 32 * 1024
     result.setBucketSize(Math.min(image.byteCount + 128, cast(u64, BucketBytes)))
@@ -175,7 +176,7 @@ func writeTgaRle(result: *ConcatBuffer, image: Image)
             {
                 let packet = result.reserveInPlace(1 + bytesPerPixel)
                 packet[0] = cast(u8, (0x80 | (runLength - 1)))
-                writeTgaPixel(packet + 1, src + index * bytesPerPixel, image.pixelFormat)
+                writeTgaPixel(packet[1 to], src[index * bytesPerPixel to], image.pixelFormat)
                 index += runLength
                 continue
             }
@@ -186,15 +187,15 @@ func writeTgaRle(result: *ConcatBuffer, image: Image)
 
             let rawCount  = index - rawStart
             let rawSize   = rawCount * bytesPerPixel
-            let rawSource = src + rawStart * bytesPerPixel
+            let rawSource = src[rawStart * bytesPerPixel until rawStart * bytesPerPixel + rawSize]
             let packet    = result.reserveInPlace(1 + rawSize)
             packet[0] = cast(u8, (rawCount - 1))
-            let target = packet + 1
+            let target = packet[1 to]
             switch image.pixelFormat
             {
-            case .Gray8, .BGR8, .BGRA8: Memory.copy(target, rawSource, rawSize)
-            case .RGB8:  PackedPixel.swapRedBlue24Row(rawSource, target, rawCount)
-            case .RGBA8: PackedPixel.swapRedBlue32Row(rawSource, target, rawCount)
+            case .Gray8, .BGR8, .BGRA8: Slice.copy(target, rawSource)
+            case .RGB8:  PackedPixel.swapRedBlue24(rawSource, target)
+            case .RGBA8: PackedPixel.swapRedBlue32(rawSource, target)
             default:     unreachable
             }
         }
@@ -206,6 +207,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"TGA - Truevision Targa", ".tga;.icb;.vda;.vst"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result.firstBucket
     {
         var userOptions: EncodeOptions
         if options.buffer != null
@@ -215,7 +217,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"TGA encoder options must be Tga.EncodeOptions"}
             }
 
-            userOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
+            userOptions = assume cast(EncodeOptions, options)
         }
 
         if image.width <= 0 or image.height <= 0 or not image.pixels.buffer
@@ -267,7 +269,7 @@ internal impl IImageEncoder for Encoder
             return
         }
 
-        let src           = cast([*] const u8, image.pixels.storage())
+        let src           = image.pixels.toSlice()
         let bytesPerPixel = cast(u64, image.bytesPerPixel)
         let pixelCount    = cast(u64, image.width) * cast(u64, image.height)
 
@@ -286,11 +288,11 @@ internal impl IImageEncoder for Encoder
         let converted = result.reserveInPlace(pixelCount * bytesPerPixel)
         if image.pixelFormat == .RGB8
         {
-            PackedPixel.swapRedBlue24Row(src, converted, pixelCount)
+            PackedPixel.swapRedBlue24(src[0 until pixelCount * 3], converted)
         }
         else
         {
-            PackedPixel.swapRedBlue32Row(src, converted, pixelCount)
+            PackedPixel.swapRedBlue32(src[0 until pixelCount * 4], converted)
         }
     }
 }

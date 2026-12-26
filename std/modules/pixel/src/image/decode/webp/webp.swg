@@ -368,8 +368,7 @@ func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8}
             return source + 1
         }
 
-        alpha.grow(pixelCount)
-        alpha.count = pixelCount
+        alpha.resizeUninitialized(pixelCount)
         Memory.copy(cast([*] u8, alpha.storage()), source + 1, pixelCount)
 
     case 1:
@@ -384,8 +383,7 @@ func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8}
         var reader = LosslessBitReader{ptr: source + 1, last: source + container.alpha.size}
         var rgba: Array!{u8}
         try losslessDecodeStream(ref reader, ref rgba, width, height)
-        alpha.grow(pixelCount)
-        alpha.count = pixelCount
+        alpha.resizeUninitialized(pixelCount)
 
         const GreenBytes = cast(U8x16, [1_u8, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
         let alphaData = alpha.storage()

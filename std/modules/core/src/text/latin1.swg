@@ -87,9 +87,9 @@ using Swag
     }
 }
 
-private func spaceMaskAt(data: [*] const u8)->u32
+private func spaceMaskAt(bytes: [..] const u8, offset: u64)->u32
 {
-    let value    = Math.Simd.load(data)
+    let value    = Slice.loadAt!{Math.Simd.U8x16}(bytes, offset)
     let controls = (value >= Math.Simd.splat(9_u8)) & (value <= Math.Simd.splat(13_u8))
     return Math.Simd.bitmask(controls | (value == Math.Simd.splat(32_u8)))
 }
@@ -103,12 +103,11 @@ private func isEncodedSpace(first, last: u8)->bool => first == 0xC2 and (last ==
 internal func firstNonSpace(buffer: [..] const u8, includeLatin1 = true)->u64
 {
     const VectorSize = #sizeof(Math.Simd.U8x16)
-    let data   = buffer.buffer
     let count  = buffer.count
     var offset = 0_u64
     while count - offset >= VectorSize
     {
-        let mask = spaceMaskAt(data + offset)
+        let mask = spaceMaskAt(buffer, offset)
         if mask != 0xFFFF
         {
             offset += Math.trailingZeros((~mask) & 0xFFFF)
@@ -120,11 +119,11 @@ internal func firstNonSpace(buffer: [..] const u8, includeLatin1 = true)->u64
 
     while offset < count
     {
-        if isAsciiSpace(data[offset])
+        if isAsciiSpace(buffer[offset])
         {
             offset += 1
         }
-        else if includeLatin1 and count - offset >= 2 and isEncodedSpace(data[offset], data[offset + 1])
+        else if includeLatin1 and count - offset >= 2 and isEncodedSpace(buffer[offset], buffer[offset + 1])
         {
             offset += 2
         }
@@ -141,12 +140,11 @@ internal func firstNonSpace(buffer: [..] const u8, includeLatin1 = true)->u64
 internal func lastNonSpace(buffer: [..] const u8, includeLatin1 = true)->u64
 {
     const VectorSize = #sizeof(Math.Simd.U8x16)
-    let data   = buffer.buffer
     var offset = buffer.count
     while offset >= VectorSize
     {
         let block = offset - VectorSize
-        let mask  = spaceMaskAt(data + block)
+        let mask  = spaceMaskAt(buffer, block)
         if mask != 0xFFFF
         {
             offset = block + 32 - Math.leadingZeros((~mask) & 0xFFFF)
@@ -158,11 +156,11 @@ internal func lastNonSpace(buffer: [..] const u8, includeLatin1 = true)->u64
 
     while offset
     {
-        if isAsciiSpace(data[offset - 1])
+        if isAsciiSpace(buffer[offset - 1])
         {
             offset -= 1
         }
-        else if includeLatin1 and offset >= 2 and isEncodedSpace(data[offset - 2], data[offset - 1])
+        else if includeLatin1 and offset >= 2 and isEncodedSpace(buffer[offset - 2], buffer[offset - 1])
         {
             offset -= 2
         }
@@ -188,14 +186,14 @@ func makeUpper(buffer: [..] u8)
     var offset     = 0_u64
     while buffer.count - offset >= VectorSize
     {
-        let value = Math.Simd.load(buffer.buffer + offset)
+        let value = Slice.loadAt!{Math.Simd.U8x16}(buffer, offset)
         if Math.Simd.anyTrue(value >= Math.Simd.splat(0x80_u8))
         {
             break
         }
 
         let mask = (value >= asciiFirst) & (value <= asciiLast)
-        Math.Simd.store(buffer.buffer + offset, value - (mask & caseBit))
+        Slice.storeAt(buffer, offset, value - (mask & caseBit))
         offset += VectorSize
     }
 
@@ -222,13 +220,13 @@ func makeLower(buffer: [..] u8)
     var offset = 0_u64
     while buffer.count - offset >= VectorSize
     {
-        let value = Math.Simd.load(buffer.buffer + offset)
+        let value = Slice.loadAt!{Math.Simd.U8x16}(buffer, offset)
         if Math.Simd.anyTrue(value >= Math.Simd.splat(0x80_u8))
         {
             break
         }
 
-        Math.Simd.store(buffer.buffer + offset, toLowerUtf8(value))
+        Slice.storeAt(buffer, offset, toLowerUtf8(value))
         offset += VectorSize
     }
 
@@ -291,8 +289,8 @@ func compare(src, dst: [..] const u8, ignoreCase = false)->s32
         var offset = 0_u64
         while minLen - offset >= VectorSize
         {
-            let raw1 = Math.Simd.load(src.buffer + offset)
-            let raw2 = Math.Simd.load(dst.buffer + offset)
+            let raw1 = Slice.loadAt!{Math.Simd.U8x16}(src, offset)
+            let raw2 = Slice.loadAt!{Math.Simd.U8x16}(dst, offset)
             if Math.Simd.bitmask(raw1 == raw2) == 0xFFFF
             {
                 offset += VectorSize
@@ -318,7 +316,6 @@ func compare(src, dst: [..] const u8, ignoreCase = false)->s32
             offset += VectorSize
         }
 
-        #[Swag.Safety(.BoundCheck, false)]
         for i in offset until minLen
         {
             let c1 = lowerUtf8Byte(src, i)
@@ -332,7 +329,10 @@ func compare(src, dst: [..] const u8, ignoreCase = false)->s32
     }
     else
     {
-        result = Memory.compare(src.buffer, dst.buffer, minLen)
+        #[Swag.Trusted("The two slices have at least 'minLen' bytes, their smaller count")]
+        {
+            result = Memory.compare(src.buffer, dst.buffer, minLen)
+        }
     }
 
     if result != 0

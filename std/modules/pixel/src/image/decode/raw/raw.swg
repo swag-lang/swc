@@ -79,6 +79,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // Fails with a file access error, `InvalidFormatError` for malformed data, or
 // `UnsupportedFormatError` if the container or its previews cannot be decoded.
 public func loadPreview(fileName: string, options: DecodeOptions = {}, preferredSide: u32 = 0, rasterSide: u32 = 0)->Preview fail
+    where waits
 {
     return try loadCameraPreview(fileName, options, preferredSide, rasterSide, {})
 }
@@ -92,6 +93,7 @@ public func loadPreview(fileName: string, options: DecodeOptions = {}, preferred
 // A zero side disables early delivery.
 // The returned [[Pixel.Raw.Preview]] has the same dimensions and pixels as [[Pixel.Raw.loadPreview]].
 public func loadPreviewWithProgress(fileName: string, progress: SensorPreviewProgress, options: DecodeOptions = {})->Preview fail
+    where waits
 {
     return try loadCameraPreview(fileName, options, 0, 0, progress)
 }
@@ -446,6 +448,7 @@ internal impl Reader
     }
 
     mtd consider(range: ByteRange, orientation: u32, interchange: bool) fail
+        where ends .candidate
     {
         let bytes = try .checkedRange(range.offset, range.length)
         if range.length > Swag.S32.Max
@@ -494,6 +497,7 @@ internal impl Reader
     }
 
     mtd considerStrips(offsetField, lengthField: u64, orientation: u32) fail
+        where ends .candidate
     {
         let offsets = try .values(offsetField)
         let lengths = try .values(lengthField)
@@ -542,6 +546,7 @@ internal impl Reader
     }
 
     mtd considerNoteJpeg(note: *const Reader, fileOffset, offset, length: u64, orientation: u32) fail
+        where ends .candidate
     {
         if not offset and not length
         {
@@ -558,6 +563,7 @@ internal impl Reader
     }
 
     mtd considerNikonPreview(entry: u64, orientation: u32) fail
+        where ends .candidate
     {
         const Signature: [7] u8 = ['N', 'i', 'k', 'o', 'n', 0, 2]
         if .read16(entry + 2) != 7
@@ -570,7 +576,7 @@ internal impl Reader
             return
         }
 
-        if field.count < Signature.count or Memory.compare(.bytes.buffer + field.offset, Signature.buffer, Signature.count)
+        if field.count < Signature.count or not Slice.equals(.bytes[field.offset until field.offset + Signature.count], Signature)
         {
             return
         }
@@ -612,6 +618,7 @@ internal impl Reader
     }
 
     mtd considerPentaxPreview(entry: u64, orientation: u32) fail
+        where ends .candidate
     {
         const Signature: [4] u8 = ['A', 'O', 'C', 0]
         if .read16(entry + 2) != 7
@@ -624,7 +631,7 @@ internal impl Reader
             return
         }
 
-        if field.count < Signature.count or Memory.compare(.bytes.buffer + field.offset, Signature.buffer, Signature.count)
+        if field.count < Signature.count or not Slice.equals(.bytes[field.offset until field.offset + Signature.count], Signature)
         {
             return
         }
@@ -662,6 +669,7 @@ internal impl Reader
     }
 
     mtd considerSamsungPreview(entry: u64, orientation: u32) fail
+        where ends .candidate
     {
         if .read16(entry + 2) != 7
         {
@@ -686,7 +694,7 @@ internal impl Reader
            note.read16(2) != 1 or
            note.read16(4) != 7 or
            note.read32(6) != Version.count or
-           Memory.compare(bytes.buffer + 10, Version.buffer, Version.count)
+           not Slice.equals(bytes[10 until 10 + Version.count], Version)
         {
             return
         }
@@ -726,6 +734,7 @@ internal impl Reader
     }
 
     mtd considerRicohPreview(entry: u64, orientation: u32) fail
+        where ends .candidate
     {
         const Signature: [6] u8 = ['R', 'I', 'C', 'O', 'H', 0]
         if .read16(entry + 2) != 1
@@ -738,7 +747,7 @@ internal impl Reader
             return
         }
 
-        if field.count < Signature.count or Memory.compare(.bytes.buffer + field.offset, Signature.buffer, Signature.count)
+        if field.count < Signature.count or not Slice.equals(.bytes[field.offset until field.offset + Signature.count], Signature)
         {
             return
         }
@@ -765,6 +774,7 @@ internal impl Reader
     }
 
     mtd considerOrfPreview(entry: u64, orientation: u32) fail
+        where ends .candidate
     {
         if .read16(entry + 2) != 7
         {
@@ -777,6 +787,9 @@ internal impl Reader
 
     mtd visit(offset: u32, directory: Directory) fail
         where ends .stack
+        where ends .candidate
+        where ends .tiffRgbPreview
+        where ends .visits
     {
         if .visits.count >= 1024
         {
@@ -916,6 +929,9 @@ internal impl Reader
 
     mtd walk(offset: u32, directory: Directory) fail
         where ends .stack
+        where ends .visits
+        where ends .candidate
+        where ends .tiffRgbPreview
     {
         try .visit(offset, directory)
         while .stack.count
@@ -989,7 +1005,7 @@ private func nikonJpegEnd(bytes: [..] const u8)->u64
     const PaddingLimit = 512 * 1024
     var end        = bytes.count
     let lowerBound = end - Math.min(end, PaddingLimit)
-    while end - lowerBound >= 8 and deref cast(*const u64, bytes.buffer + end - 8) == Swag.U64.Max
+    while end - lowerBound >= 8 and Slice.loadAt!{u64}(bytes, end - 8) == Swag.U64.Max
     {
         end -= 8
     }
@@ -1012,11 +1028,10 @@ private func findJpegEntropyMarker(bytes: [..] const u8, start: u64)->u64
     var cursor = start
     while bytes.count - cursor > 2 * Width
     {
-        let block    = bytes.buffer + cursor
-        let low      = cast([*] const Block, block)[0]
-        let lowNext  = cast([*] const Block, block + 1)[0]
-        let high     = cast([*] const Block, block + Width)[0]
-        let highNext = cast([*] const Block, block + Width + 1)[0]
+        let low      = Slice.loadAt!{Block}(bytes, cursor)
+        let lowNext  = Slice.loadAt!{Block}(bytes, cursor + 1)
+        let high     = Slice.loadAt!{Block}(bytes, cursor + Width)
+        let highNext = Slice.loadAt!{Block}(bytes, cursor + Width + 1)
         let lowMask  = Swag.vecMask((low == prefix) & (lowNext != zero))
         let highMask = Swag.vecMask((high == prefix) & (highNext != zero))
         let mask     = cast(u64, lowMask) | (cast(u64, highMask) << Width)
@@ -1085,7 +1100,7 @@ private func jpegStreamEnd(bytes: [..] const u8)->u64
             return 0
         }
 
-        let length = cast(u64, Tiff.rd16(bytes.buffer + cursor, false))
+        let length = cast(u64, Tiff.rd16(bytes, cursor, false))
         if length < 2 or length > bytes.count - cursor
         {
             return 0
@@ -1127,7 +1142,7 @@ internal func inspectJpeg(bytes: [..] const u8, expectedStartByte = 0xFF_u8, kee
             break
         }
 
-        let length  = cast(u64, Tiff.rd16(bytes.buffer + cursor + 1, false))
+        let length  = cast(u64, Tiff.rd16(bytes, cursor + 1, false))
         let segment = cursor + 1
         if length < 2 or length > bytes.count - segment
         {
@@ -1158,8 +1173,8 @@ internal func inspectJpeg(bytes: [..] const u8, expectedStartByte = 0xFF_u8, kee
                 return {}
             }
 
-            result.width  = Tiff.rd16(bytes.buffer + payload + 3, false)
-            result.height = Tiff.rd16(bytes.buffer + payload + 1, false)
+            result.width  = Tiff.rd16(bytes, payload + 3, false)
+            result.height = Tiff.rd16(bytes, payload + 1, false)
             let components = bytes[payload + 5]
             if not result.width or not result.height or length != 8 + cast(u64, components) * 3
             {
@@ -1178,7 +1193,7 @@ internal func inspectJpeg(bytes: [..] const u8, expectedStartByte = 0xFF_u8, kee
         else if marker == 0xE1 and
                 length >= 8 and
                 not result.exif.length and
-                Memory.compare(bytes.buffer + payload, ExifSignature.buffer, ExifSignature.count) == 0
+                Slice.equals(bytes[payload until payload + ExifSignature.count], ExifSignature)
         {
             result.exif = {payload + 6, length - 8}
         }
@@ -1533,11 +1548,12 @@ private func decodePreview(bytes: [..] const u8, options: DecodeOptions, preferr
         fail InvalidFormatError{"camera RAW preview is outside the file"}
     }
 
-    var jpeg = bytes[offset until offset + length]
+    let stored = bytes[offset until offset + length]
+    var jpeg   = stored
     var repaired: Array!{u8}
     if selected.repairJpegStart
     {
-        repaired.add(jpeg)
+        repaired.add(stored)
         repaired[0] = 0xFF
         jpeg        = repaired.toSlice()
     }

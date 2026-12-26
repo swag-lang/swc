@@ -1,11 +1,16 @@
 #global if #os == Swag.TargetOs.Linux
 #global public
 #global namespace Env
+#global #[Swag.StrictSafety]
 
-private func nativeProcess(handle: ProcessHandle)->*LinuxProcessState => cast #unconst (*LinuxProcessState, unwrap handle)
-
-private func processPipeDescriptor(handle: ProcessHandle)->s32 => cast(s32, cast(u64, handle) - 1)
-private func processPipeHandle(fd: s32)->ProcessHandle         => cast(ProcessHandle, cast(u64, fd) + 1)
+private func nativeProcess(handle: ProcessHandle)->*LinuxProcessState
+    where result from handle
+{
+    #[Swag.Trusted("The handle of a process is the state that 'startProcessNative' made")]
+    {
+        return cast #unconst (*LinuxProcessState, unwrap handle)
+    }
+}
 
 private func closeProcessPipe(handle: *ProcessHandle)
 {
@@ -14,11 +19,38 @@ private func closeProcessPipe(handle: *ProcessHandle)
         return
     }
 
-    let fd = processPipeDescriptor(deref handle)
+    let fd = File.nativeFileDescriptor(deref handle)
     deref handle = null
 
     // Linux releases the descriptor even when close reports EINTR; never retry a reused number.
-    discard Linux.close(fd)
+    Posix.close(fd)
+}
+
+// Reads at most the bytes of `destination`, and gives the native result.
+private func readBytes(descriptor: s32, destination: [..] u8)->s64
+{
+    #[Swag.Trusted("The system writes no more than the bytes of the slice")]
+    {
+        return Linux.read(descriptor, destination.buffer, destination.count)
+    }
+}
+
+// Writes the start of `bytes`, and gives the native result.
+private func writeBytes(descriptor: s32, bytes: [..] const u8)->s64
+{
+    #[Swag.Trusted("The system reads no more than the bytes of the slice")]
+    {
+        return Linux.write(descriptor, bytes.buffer, bytes.count)
+    }
+}
+
+// Runs one command of `fcntl` whose argument is a number, or none, and gives the native result.
+private func control(descriptor, command: s32, argument = 0_s32)->s32
+{
+    #[Swag.Trusted("The commands of this file take a number and give one")]
+    {
+        return Linux.fcntl(descriptor, command, argument)
+    }
 }
 
 private func readProcessPipe(pipe: *ProcessHandle, destination: [..] u8)->u64 fail
@@ -28,10 +60,10 @@ private func readProcessPipe(pipe: *ProcessHandle, destination: [..] u8)->u64 fa
         return 0
     }
 
-    let descriptor = processPipeDescriptor(deref pipe)
+    let descriptor = File.nativeFileDescriptor(deref pipe)
     for
     {
-        let count = Linux.read(descriptor, destination.buffer, destination.count)
+        let count = readBytes(descriptor, destination)
         if count >= 0
         {
             if count == 0
@@ -73,41 +105,91 @@ private func prepareProcessStream(actions: *Linux.posix_spawn_file_actions_t, re
 
     if redirection == .Discard
     {
-        try checkSpawnError(Linux.posix_spawn_file_actions_addopen(actions,
-                                                                   target,
-                                                                   "/dev/null".buffer,
-                                                                   target == 0 ? Linux.O_RDONLY : Linux.O_WRONLY,
-                                                                   0))
+        #[Swag.Trusted("The actions are initialized, and a literal ends with a zero")]
+        {
+            try checkSpawnError(Linux.posix_spawn_file_actions_addopen(actions,
+                                                                       target,
+                                                                       "/dev/null".buffer,
+                                                                       target == 0 ? Linux.O_RDONLY : Linux.O_WRONLY,
+                                                                       0))
+        }
+
         return
     }
 
     var pipes: [2] s32
-    try Errors.callLinux(null, Linux.pipe2(pipes.buffer, Linux.O_CLOEXEC))
+    #[Swag.Trusted("The system writes two numbers")]
+    {
+        try Errors.callLinux(null, Linux.pipe2(pipes.buffer, Linux.O_CLOEXEC))
+    }
 
-    deref parentEnd = processPipeHandle(pipes[target == 0 ? 1 : 0])
-    deref childEnd  = processPipeHandle(pipes[target == 0 ? 0 : 1])
+    deref parentEnd = File.nativeFileHandle(pipes[target == 0 ? 1 : 0])
+    deref childEnd  = File.nativeFileHandle(pipes[target == 0 ? 0 : 1])
 
     // A caller may have closed fd 0/1/2. Keep sources out of the dup2 destination range.
     func normalize(handle: *ProcessHandle) fail
     {
-        let fd = processPipeDescriptor(deref handle)
+        let fd = File.nativeFileDescriptor(deref handle)
         if fd >= 3
         {
             return
         }
 
-        let replacement = try Errors.callLinux(null, Linux.fcntl(fd, Linux.F_DUPFD_CLOEXEC, 3_s32))
+        let replacement = try Errors.callLinux(null, control(fd, Linux.F_DUPFD_CLOEXEC, 3))
         closeProcessPipe(handle)
-        deref handle = processPipeHandle(cast(s32, replacement))
+        deref handle = File.nativeFileHandle(cast(s32, replacement))
     }
 
     try normalize(parentEnd)
     try normalize(childEnd)
-    let parent = processPipeDescriptor(deref parentEnd)
-    let flags  = cast(s32, try Errors.callLinux(null, Linux.fcntl(parent, Linux.F_GETFL)))
-    try Errors.callLinux(null, Linux.fcntl(parent, Linux.F_SETFL, flags | Linux.O_NONBLOCK))
+    let parent = File.nativeFileDescriptor(deref parentEnd)
+    let flags  = cast(s32, try Errors.callLinux(null, control(parent, Linux.F_GETFL)))
+    try Errors.callLinux(null, control(parent, Linux.F_SETFL, flags | Linux.O_NONBLOCK))
 
-    try checkSpawnError(Linux.posix_spawn_file_actions_adddup2(actions, processPipeDescriptor(deref childEnd), target))
+    #[Swag.Trusted("The actions are initialized, and the call only keeps two numbers")]
+    {
+        try checkSpawnError(Linux.posix_spawn_file_actions_adddup2(actions, File.nativeFileDescriptor(deref childEnd), target))
+    }
+}
+
+// Starts the program that the first text of `arguments` names, and gives its number to `pid`.
+//
+// The child gets the texts of `environment`, or the environment of this process.
+private func spawnProgram(pid: *s32, arguments: [..] String, environment: [..] String, inheritEnvironment: bool, actions: *Linux.posix_spawn_file_actions_t) fail
+{
+    // The system reads a list of texts as addresses that a null one ends.
+    func addAddresses(table: *Array!{maybe [*] u8}, texts: [..] String)
+        where table keeps texts
+        where ends table
+    {
+        table.reserve(texts.count + 1)
+        for ref text in texts
+        {
+            table.add(text.storage())
+        }
+
+        table.add(cast(maybe [*] u8, null))
+    }
+
+    Swag.assert(arguments.count)
+    #[Swag.Trusted("A zero ends each text, a null address each table, and nothing changes them before the call returns")]
+    {
+        var argv, envp: Array!{maybe [*] u8}
+        addAddresses(ref argv, arguments)
+        var nativeEnvironment: maybe [*] const maybe [*] u8
+        if inheritEnvironment
+        {
+            let address = try nativeEnvironmentAddress()
+            nativeEnvironment = deref address
+        }
+        else
+        {
+            addAddresses(ref envp, environment)
+            nativeEnvironment = envp.storage()
+        }
+
+        try checkSpawnError(Linux.posix_spawnp(pid, arguments[0].storage(), actions, null, argv.storage(), nativeEnvironment))
+    }
 }
 
 internal func startProcessNative(info: StartInfo)->Process fail
@@ -127,46 +209,37 @@ internal func startProcessNative(info: StartInfo)->Process fail
         }
     }
 
-    var argv: Array!{maybe [*] u8}
-    for ref argument in arguments
-    {
-        argv.add(argument.storage())
-    }
-
-    argv.add(cast(maybe [*] u8, null))
-
-    var environment:       Array!{String}
-    var envp:              Array!{maybe [*] u8}
-    var nativeEnvironment: maybe [*] const maybe [*] u8
+    var environment: Array!{String}
     if info.environment
     {
         for name, value in info.environment.variables
         {
             environment.add(Format.toString("%=%", name.toString(), value.toString()))
         }
-
-        for ref entry in environment
-        {
-            envp.add(entry.storage())
-        }
-
-        envp.add(cast(maybe [*] u8, null))
-        nativeEnvironment = envp.storage()
-    }
-    else
-    {
-        let address = try nativeEnvironmentAddress()
-        nativeEnvironment = deref address
     }
 
     var actions: Linux.posix_spawn_file_actions_t
-    try checkSpawnError(Linux.posix_spawn_file_actions_init(ref actions))
-    defer discard Linux.posix_spawn_file_actions_destroy(ref actions)
+    #[Swag.Trusted("The system starts the actions")]
+    {
+        try checkSpawnError(Linux.posix_spawn_file_actions_init(ref actions))
+    }
+
+    defer
+    {
+        #[Swag.Trusted("The actions are started, and end here")]
+        {
+            discard Linux.posix_spawn_file_actions_destroy(ref actions)
+        }
+    }
+
     var directory: String
     if info.workingDirectory
     {
         directory = String.from(info.workingDirectory)
-        try checkSpawnError(Linux.posix_spawn_file_actions_addchdir_np(ref actions, directory.storage()))
+        #[Swag.Trusted("A zero ends the text of a 'String', and the actions keep a copy")]
+        {
+            try checkSpawnError(Linux.posix_spawn_file_actions_addchdir_np(ref actions, directory.storage()))
+        }
     }
 
     var result: #returntype
@@ -178,20 +251,58 @@ internal func startProcessNative(info: StartInfo)->Process fail
     try prepareProcessStream(ref actions, info.standardOutput, 1, ref result.outputPipe, ref childOutput)
     try prepareProcessStream(ref actions, info.standardError, 2, ref result.errorPipe, ref childError)
 
-    let memory = Linux.calloc(1, #sizeof(LinuxProcessState))
-    if not memory
-    {
-        try Errors.failLinuxError(Linux.ENOMEM)
-    }
-
-    let state = cast(*LinuxProcessState, unwrap memory)
-    defer #fail Linux.free(state)
+    let state = try createProcessState()
+    defer #fail freeProcessState(state)
 
     // Start the reaper before spawning, so no later close needs to allocate or start a thread.
     try ensureProcessReaperNative()
-    try checkSpawnError(Linux.posix_spawnp(ref state.pid, arguments[0].storage(), ref actions, null, argv.storage(), nativeEnvironment))
+    try spawnProgram(ref state.pid, arguments.toSlice(), environment.toSlice(), not info.environment, ref actions)
     result.handle    = state
     result.processId = cast(u64, state.pid)
+    return result
+}
+
+// Gives the count of bytes that a pipe has ready, and returns the native result.
+private func countAvailable(descriptor: s32, count: *s32)->s32
+{
+    #[Swag.Trusted("This request writes one number")]
+    {
+        return Linux.ioctl(descriptor, Linux.FIONREAD, count)
+    }
+}
+
+// Returns what `pipe` can give at once, at most `limit` bytes, and closes a pipe that ends.
+internal func drainProcessPipe(pipe: *ProcessHandle, limit: u64)->String
+{
+    var result: #returntype
+    if not deref pipe
+    {
+        return result
+    }
+
+    let fd = File.nativeFileDescriptor(deref pipe)
+    var available: s32
+    catch Errors.callLinux(null, countAvailable(fd, ref available))
+    {
+        closeProcessPipe(pipe)
+        return result
+    }
+
+    // Probe an empty pipe once to distinguish EOF from temporarily unavailable data.
+    var remaining = Math.min(Math.max(cast(u64, available), 1_u64), limit)
+    var buffer: [4096] u8
+    while remaining != 0
+    {
+        let count = catch readProcessPipe(pipe, buffer[until Math.min(remaining, buffer.count)]) { return result }
+        if count == 0
+        {
+            return result
+        }
+
+        result.append(cast(string, buffer[until count]))
+        remaining -= count
+    }
+
     return result
 }
 
@@ -230,38 +341,6 @@ impl Process
         return count
     }
 
-    internal mtd drainPipeNative(pipe: *ProcessHandle, text: *String, limit: u64)
-        where ends text
-    {
-        if not deref pipe
-        {
-            return
-        }
-
-        let fd = processPipeDescriptor(deref pipe)
-        var available: s32
-        catch Errors.callLinux(null, Linux.ioctl(fd, Linux.FIONREAD, ref available))
-        {
-            closeProcessPipe(pipe)
-            return
-        }
-
-        // Probe an empty pipe once to distinguish EOF from temporarily unavailable data.
-        var remaining = Math.min(Math.max(cast(u64, available), 1_u64), limit)
-        var buffer: [4096] u8
-        while remaining != 0
-        {
-            let count = catch readProcessPipe(pipe, buffer[until Math.min(remaining, buffer.count)]) { return; }
-            if count == 0
-            {
-                return
-            }
-
-            text.append(cast(string, buffer[until count]))
-            remaining -= count
-        }
-    }
-
     internal mtd pollExitNative(milliseconds: u32) fail
     {
         let state    = nativeProcess(.handle)
@@ -270,7 +349,7 @@ impl Process
         for
         {
             var status: s32
-            let result = try Errors.callLinux(null, Linux.waitpid(state.pid, ref status, blocking ? 0 : Linux.WNOHANG))
+            let result = try Errors.callLinux(null, waitChild(state.pid, ref status, blocking ? 0 : Linux.WNOHANG))
             if result > 0 and hasProcessEnded(status)
             {
                 state.pid = 0
@@ -309,7 +388,10 @@ impl Process
             return
         }
 
-        try Errors.callLinux(null, Linux.kill(nativeProcess(.handle).pid, Linux.SIGKILL))
+        #[Swag.Trusted("The call takes two numbers")]
+        {
+            try Errors.callLinux(null, Linux.kill(nativeProcess(.handle).pid, Linux.SIGKILL))
+        }
     }
 
     // Returns false: Linux does not yet implement the process-tree accounting contract.
@@ -345,13 +427,13 @@ impl Process
             fail Errors.BadParameterError{"standard input is not redirected to a pipe"}
         }
 
-        let fd = processPipeDescriptor(.inputPipe)
+        let fd = File.nativeFileDescriptor(.inputPipe)
         var signals: BrokenPipeGuard
         try checkSpawnError(signals.begin())
         var offset = 0_u64
         while offset < data.count
         {
-            let written = Linux.write(fd, data.buffer + offset, Math.min(data.count - offset, 0x7FFFF000_u64))
+            let written = writeBytes(fd, data[offset until offset + Math.min(data.count - offset, 0x7FFFF000_u64)])
             if written < 0
             {
                 let error = Linux.errno()

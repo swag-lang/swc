@@ -783,7 +783,7 @@ impl SoundFile
 
         let wanted = Math.min(count, .dataSize - offset)
         result.reserve(wanted)
-        let target = Swag.makeSlice(result.storage(), wanted)
+        let target = result.emplaceSlice(wanted)
         if not .packets.isEmpty()
         {
             var source        = try .openSource(.ReadWrite)
@@ -816,7 +816,7 @@ impl SoundFile
                     }
                     else
                     {
-                        Memory.set(result.storage() + written, pcmSilence(.encoding), readSize)
+                        Slice.fill(part, pcmSilence(.encoding))
                     }
 
                     written       += readSize
@@ -830,13 +830,13 @@ impl SoundFile
                 }
             }
 
-            result.count = written
+            result.truncate(written)
             return result
         }
 
         if .isDataPreloaded()
         {
-            Memory.copy(result.storage(), .data.storage() + offset, wanted)
+            Slice.copy(target, .data.toSlice()[offset until offset + wanted])
         }
         else
         {
@@ -845,7 +845,6 @@ impl SoundFile
             try source.readExact(target)
         }
 
-        result.count = wanted
         return result
     }
 

@@ -1,4 +1,5 @@
 //! Forward overlap lifting, corresponding to the inverse filters in ITU-T T.832.
+#global #[Swag.StrictSafety]
 #global namespace Jxr
 
 using Swag, Core
@@ -77,7 +78,7 @@ private func prefilterCenter(values: *[16]s64)
 }
 
 #[Swag.Inline]
-private func prefilterEdge(values: [*]s64, i, j, k: u64)
+private func prefilterEdge(values: [..] s64, i, j, k: u64)
 {
     var a = values[0] + values[k]
     var b = values[i] + values[j]
@@ -102,47 +103,47 @@ private func prefilterEdge(values: [*]s64, i, j, k: u64)
     values[k] = d
 }
 
-internal func prefilterRegion(values: [*]s64, width, height: u64)
+internal func prefilterRegion(values: [..] s64, width, height: u64)
 {
     let lastRow = (height - 2) * width
     prefilterEdge(values, 1, width, width + 1)
-    prefilterEdge(values + width - 2, 1, width, width + 1)
-    prefilterEdge(values + lastRow, 1, width, width + 1)
-    prefilterEdge(values + lastRow + width - 2, 1, width, width + 1)
+    prefilterEdge(values[width - 2 to], 1, width, width + 1)
+    prefilterEdge(values[lastRow to], 1, width, width + 1)
+    prefilterEdge(values[lastRow + width - 2 to], 1, width, width + 1)
 
     let across = width / 4 - 1
     for y in height / 4 - 1
     {
-        let row = values + (y * 4 + 2) * width
+        let row = values[(y * 4 + 2) * width to]
         for x in across
         {
-            let start = row + x * 4 + 2
+            let start = row[x * 4 + 2 to]
             var group: [16]s64
             for blockRow in 4
             {
-                Memory.copy(group.buffer + blockRow * 4, start + blockRow * width, 4 * #sizeof(s64))
+                Slice.copy(group[blockRow * 4 until blockRow * 4 + 4], start[blockRow * width until blockRow * width + 4])
             }
 
             prefilterCenter(ref group)
             for blockRow in 4
             {
-                Memory.copy(start + blockRow * width, group.buffer + blockRow * 4, 4 * #sizeof(s64))
+                Slice.copy(start[blockRow * width until blockRow * width + 4], group[blockRow * 4 until blockRow * 4 + 4])
             }
         }
 
         prefilterEdge(row, width, 2 * width, 3 * width)
-        prefilterEdge(row + 1, width, 2 * width, 3 * width)
-        prefilterEdge(row + width - 2, width, 2 * width, 3 * width)
-        prefilterEdge(row + width - 1, width, 2 * width, 3 * width)
+        prefilterEdge(row[1 to], width, 2 * width, 3 * width)
+        prefilterEdge(row[width - 2 to], width, 2 * width, 3 * width)
+        prefilterEdge(row[width - 1 to], width, 2 * width, 3 * width)
     }
 
     for x in across
     {
-        let top    = values + x * 4 + 2
-        let bottom = top + lastRow
+        let top    = values[x * 4 + 2 to]
+        let bottom = top[lastRow to]
         prefilterEdge(top, 1, 2, 3)
-        prefilterEdge(top + width, 1, 2, 3)
+        prefilterEdge(top[width to], 1, 2, 3)
         prefilterEdge(bottom, 1, 2, 3)
-        prefilterEdge(bottom + width, 1, 2, 3)
+        prefilterEdge(bottom[width to], 1, 2, 3)
     }
 }

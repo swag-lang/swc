@@ -1,20 +1,21 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 #global namespace Slice
 
 using Math
 
-private func findByte(values: [*] const u8, count: u64, value: u8)->u64
+private func findByte(values: [..] const u8, value: u8)->u64
 {
     const VectorSize = #sizeof(Simd.U8x16)
+    let count  = values.count
     let needle = Simd.splat(value)
     var offset = 0_u64
     while count - offset >= 4 * VectorSize
     {
-        let block    = values + offset
-        let matches0 = Simd.bitmask(Simd.load(block) == needle)
-        let matches1 = Simd.bitmask(Simd.load(block + VectorSize) == needle)
-        let matches2 = Simd.bitmask(Simd.load(block + 2 * VectorSize) == needle)
-        let matches3 = Simd.bitmask(Simd.load(block + 3 * VectorSize) == needle)
+        let matches0 = Simd.bitmask(loadAt!{Simd.U8x16}(values, offset) == needle)
+        let matches1 = Simd.bitmask(loadAt!{Simd.U8x16}(values, offset + VectorSize) == needle)
+        let matches2 = Simd.bitmask(loadAt!{Simd.U8x16}(values, offset + 2 * VectorSize) == needle)
+        let matches3 = Simd.bitmask(loadAt!{Simd.U8x16}(values, offset + 3 * VectorSize) == needle)
 
         if matches0
         {
@@ -42,7 +43,7 @@ private func findByte(values: [*] const u8, count: u64, value: u8)->u64
     // Finish with whole vectors, then individual bytes.
     while count - offset >= VectorSize
     {
-        let matches = Simd.bitmask(Simd.load(values + offset) == needle)
+        let matches = Simd.bitmask(loadAt!{Simd.U8x16}(values, offset) == needle)
         if matches
         {
             return offset + Math.trailingZeros(matches)
@@ -65,13 +66,13 @@ private func findByte(values: [*] const u8, count: u64, value: u8)->u64
 }
 
 #[Swag.Inline]
-private func verifyByteCandidates(values, subslice: [*] const u8, subCount, baseOffset: u64, candidateMask: u32)->u64
+private func verifyByteCandidates(values, subslice: [..] const u8, baseOffset: u64, candidateMask: u32)->u64
 {
     var mask = candidateMask
     while mask
     {
         let offset = baseOffset + Math.trailingZeros(mask)
-        if Memory.compare(values + offset, subslice, subCount) == 0
+        if equals(values[offset until offset + subslice.count], subslice)
         {
             return offset
         }
@@ -132,7 +133,7 @@ func findLinear(values: maybe [..] const u8, value: u8)->u64
         return Swag.U64.Max
     }
 
-    return findByte(values!.buffer, count, value)
+    return findByte(unwrap values, value)
 }
 
 func findLinear!{T, V}(values: maybe [..] const T, value: V)->u64
@@ -162,11 +163,9 @@ func findSubslice(values, subslice: [..] const u8)->u64
         return Swag.U64.Max
     }
 
-    let valueData = values.buffer
-    let subData   = subslice.buffer
     if subCount == 1
     {
-        return findByte(valueData, valueCount, subData[0])
+        return findByte(values, subslice[0])
     }
 
     // A start is a candidate only when both its first and its last byte match. Testing the
@@ -174,17 +173,17 @@ func findSubslice(values, subslice: [..] const u8)->u64
     const VectorSize = #sizeof(Simd.U8x16)
     let lastByte       = subCount - 1
     let candidateCount = valueCount - lastByte
-    let firstNeedle    = Simd.splat(subData[0])
-    let lastNeedle     = Simd.splat(subData[lastByte])
+    let firstNeedle    = Simd.splat(subslice[0])
+    let lastNeedle     = Simd.splat(subslice[lastByte])
     var offset         = 0_u64
     while candidateCount - offset >= VectorSize
     {
-        let firstMatches = Simd.load(valueData + offset) == firstNeedle
-        let lastMatches  = Simd.load(valueData + offset + lastByte) == lastNeedle
+        let firstMatches = loadAt!{Simd.U8x16}(values, offset) == firstNeedle
+        let lastMatches  = loadAt!{Simd.U8x16}(values, offset + lastByte) == lastNeedle
         let mask         = Simd.bitmask(firstMatches & lastMatches)
         if mask
         {
-            let result = verifyByteCandidates(valueData, subData, subCount, offset, mask)
+            let result = verifyByteCandidates(values, subslice, offset, mask)
             if result != Swag.U64.Max
             {
                 return result
@@ -196,9 +195,9 @@ func findSubslice(values, subslice: [..] const u8)->u64
 
     while offset < candidateCount
     {
-        if valueData[offset] == subData[0] and
-           valueData[offset + lastByte] == subData[lastByte] and
-           Memory.compare(valueData + offset, subData, subCount) == 0
+        if values[offset] == subslice[0] and
+           values[offset + lastByte] == subslice[lastByte] and
+           equals(values[offset until offset + subCount], subslice)
         {
             return offset
         }
@@ -282,7 +281,10 @@ func equals(dst, src: maybe [..] const u8)->bool
         return true
     }
 
-    return Memory.compare(dst!.buffer, src!.buffer, dst.count) == 0
+    #[Swag.Trusted("The two slices have the same count of bytes")]
+    {
+        return Memory.compare(dst!.buffer, src!.buffer, dst.count) == 0
+    }
 }
 
 #[Swag.ConstExpr]

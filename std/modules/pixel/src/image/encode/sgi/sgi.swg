@@ -2,6 +2,7 @@
 //! Supported: 8- and 16-bit Gray, RGB, and RGBA channels, stored verbatim or in RLE rows.
 //! Role: Writes SGI file headers, bottom-up channel planes, and optional RLE row tables.
 
+#global #[Swag.StrictSafety]
 #global namespace Sgi
 
 using Core, Core.Errors, Core.Math
@@ -30,6 +31,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"SGI - Silicon Graphics RGB", ".sgi;.rgb;.rgba;.bw"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result.firstBucket
     {
         var settings: EncodeOptions
         if options.buffer != null
@@ -39,7 +41,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"SGI encoder options must be Sgi.EncodeOptions"}
             }
 
-            settings = deref cast(*const EncodeOptions, unwrap options.buffer)
+            settings = assume cast(EncodeOptions, options)
         }
 
         if settings.storage != .Raw and settings.storage != .Rle
@@ -55,33 +57,32 @@ internal impl IImageEncoder for Encoder
         let compressed = settings.storage == .Rle
         switch image.pixelFormat
         {
-        case .Gray8:         try writeImage!{u8, 1}(result, ref image, compressed)
-        case .Gray16:        try writeImage!{u16, 1}(result, ref image, compressed)
-        case .RGB8, .BGR8:   try writeImage!{u8, 3}(result, ref image, compressed)
-        case .RGB16:         try writeImage!{u16, 3}(result, ref image, compressed)
-        case .RGBA8, .BGRA8: try writeImage!{u8, 4}(result, ref image, compressed)
-        case .RGBA16:        try writeImage!{u16, 4}(result, ref image, compressed)
+        case .Gray8:         try writeImage!{u8, Simd.U8x16, 1}(result, ref image, compressed)
+        case .Gray16:        try writeImage!{u16, Simd.U16x8, 1}(result, ref image, compressed)
+        case .RGB8, .BGR8:   try writeImage!{u8, Simd.U8x16, 3}(result, ref image, compressed)
+        case .RGB16:         try writeImage!{u16, Simd.U16x8, 3}(result, ref image, compressed)
+        case .RGBA8, .BGRA8: try writeImage!{u8, Simd.U8x16, 4}(result, ref image, compressed)
+        case .RGBA16:        try writeImage!{u16, Simd.U16x8, 4}(result, ref image, compressed)
         default:             fail UnsupportedFormatError{"SGI encoder supports eight- and sixteen-bit grayscale, RGB, and RGBA images"}
         }
     }
 }
 
-private func writeHeader(header: [*] u8, width, height: u16, channels, sampleBytes: u8, compressed: bool)
+private func writeHeader(header: [..] u8, width, height: u16, channels, sampleBytes: u8, compressed: bool)
 {
-    Memory.clear(header, HeaderBytes)
-    let words = cast([*] u16, header)
-    words[0]  = Math.nativeToBigEndian(FileMagic)
+    Slice.clear(header[0 until HeaderBytes])
+    Math.writeBigEndian(header, 0, FileMagic)
     header[2] = cast(u8, compressed)
     header[3] = sampleBytes
 
     // Grayscale remains a two-dimensional image when it contains only one row.
     let dimensions = channels > 1 ? 3_u16 : 2_u16
-    words[2] = Math.nativeToBigEndian(dimensions)
-    words[3] = Math.nativeToBigEndian(width)
-    words[4] = Math.nativeToBigEndian(height)
-    words[5] = Math.nativeToBigEndian(cast(u16, channels))
+    Math.writeBigEndian(header, 4, dimensions)
+    Math.writeBigEndian(header, 6, width)
+    Math.writeBigEndian(header, 8, height)
+    Math.writeBigEndian(header, 10, cast(u16, channels))
     let maximum = sampleBytes == 1 ? 255_u32 : 65535_u32
-    cast([*] u32, header + 16)[0] = Math.nativeToBigEndian(maximum)
+    Math.writeBigEndian(header, 16, maximum)
 }
 
 #[Swag.Inline]
@@ -98,16 +99,19 @@ private func packetWord!{Sample}(value: u8)->Sample
 }
 
 #[Swag.Inline]
-private func literalEnd!{Sample}(source: [*] const Sample, first, stop, width: u64)->u64
+private func sampleAt!{Sample}(source: [..] const u8, index: u64)->Sample => Slice.loadAt!{Sample}(source, index * #sizeof(Sample))
+
+#[Swag.Inline]
+private func literalEnd!{Sample, Vector}(source: [..] const u8, first, stop, width: u64)->u64
 {
     const Lanes = 16 / #sizeof(Sample)
     let last   = Math.min(stop, width > 2 ? width - 2 : 0)
     var cursor = first
     while cursor + Lanes <= last
     {
-        let values  = Simd.load(source + cursor)
-        let next    = Simd.load(source + cursor + 1)
-        let third   = Simd.load(source + cursor + 2)
+        let values  = Slice.loadAt!{Vector}(source, cursor * #sizeof(Sample))
+        let next    = Slice.loadAt!{Vector}(source, (cursor + 1) * #sizeof(Sample))
+        let third   = Slice.loadAt!{Vector}(source, (cursor + 2) * #sizeof(Sample))
         let triples = Simd.bitmask(cast #bit(Simd.U8x16, (values == next) & (values == third)))
         if triples
         {
@@ -119,7 +123,7 @@ private func literalEnd!{Sample}(source: [*] const Sample, first, stop, width: u
 
     while cursor < last
     {
-        if source[cursor] == source[cursor + 1] and source[cursor] == source[cursor + 2]
+        if sampleAt!{Sample}(source, cursor) == sampleAt!{Sample}(source, cursor + 1) and sampleAt!{Sample}(source, cursor) == sampleAt!{Sample}(source, cursor + 2)
         {
             return cursor
         }
@@ -131,14 +135,14 @@ private func literalEnd!{Sample}(source: [*] const Sample, first, stop, width: u
 }
 
 #[Swag.Inline]
-private func repeatEnd!{Sample}(source: [*] const Sample, first, stop: u64, sample: Sample)->u64
+private func repeatEnd!{Sample, Vector}(source: [..] const u8, first, stop: u64, sample: Sample)->u64
 {
     const Lanes = 16 / #sizeof(Sample)
     let repeated = Simd.splat(sample)
     var cursor   = first
     while cursor + Lanes <= stop
     {
-        let values  = Simd.load(source + cursor)
+        let values  = Slice.loadAt!{Vector}(source, cursor * #sizeof(Sample))
         let changed = Simd.bitmask(cast #bit(Simd.U8x16, values != repeated))
         if changed
         {
@@ -148,7 +152,7 @@ private func repeatEnd!{Sample}(source: [*] const Sample, first, stop: u64, samp
         cursor += Lanes
     }
 
-    while cursor < stop and source[cursor] == sample
+    while cursor < stop and sampleAt!{Sample}(source, cursor) == sample
     {
         cursor += 1
     }
@@ -156,7 +160,7 @@ private func repeatEnd!{Sample}(source: [*] const Sample, first, stop: u64, samp
     return cursor
 }
 
-private func encodeScanline!{Sample}(destination: [*] Sample, source: [*] const Sample, width: u64)->u64
+private func encodeScanline!{Sample, Vector}(destination: [..] u8, source: [..] const u8, width: u64)->u64
 {
     var output, cursor: u64
     while cursor < width
@@ -165,27 +169,30 @@ private func encodeScanline!{Sample}(destination: [*] Sample, source: [*] const 
         let stop  = Math.min(first + PacketLimit, width)
         cursor += 1
         if cursor + 1 < width and
-           source[first] == source[cursor] and
-           source[first] == source[cursor + 1]
+           sampleAt!{Sample}(source, first) == sampleAt!{Sample}(source, cursor) and
+           sampleAt!{Sample}(source, first) == sampleAt!{Sample}(source, cursor + 1)
         {
-            cursor = repeatEnd!{Sample}(source, cursor + 2, stop, source[first])
+            cursor = repeatEnd!{Sample, Vector}(source, cursor + 2, stop, sampleAt!{Sample}(source, first))
 
-            destination[output]     = packetWord!{Sample}(cast(u8, cursor - first))
-            destination[output + 1] = source[first]
+            Slice.storeAt(destination, (output) * #sizeof(Sample), packetWord!{Sample}(cast(u8, cursor - first)))
+            Slice.storeAt(destination, (output + 1) * #sizeof(Sample), sampleAt!{Sample}(source, first))
             output += 2
         }
         else
         {
-            cursor = literalEnd!{Sample}(source, cursor, stop, width)
+            cursor = literalEnd!{Sample, Vector}(source, cursor, stop, width)
 
             let count = cursor - first
-            destination[output] = packetWord!{Sample}(0x80 | cast(u8, count))
-            Memory.copy(destination + output + 1, source + first, count * #sizeof(Sample))
+            Slice.storeAt(destination, (output) * #sizeof(Sample), packetWord!{Sample}(0x80 | cast(u8, count)))
+            let bytes = count * #sizeof(Sample)
+            let at    = (output + 1) * #sizeof(Sample)
+            let from  = first * #sizeof(Sample)
+            Slice.copy(destination[at until at + bytes], source[from until from + bytes])
             output += count + 1
         }
     }
 
-    destination[output] = 0
+    Slice.storeAt(destination, output * #sizeof(Sample), cast(Sample, 0))
     return (output + 1) * #sizeof(Sample)
 }
 
@@ -211,11 +218,11 @@ private func gatherMasks!{Channels: u64, SampleBytes: u64}()->[Channels][Channel
     return result
 }
 
-private func gatherScanline!{Sample, Channels: u64}(destination: [*] Sample, source: [*] const Sample, width, component: u64)
+private func gatherScanline!{Sample, Vector, Channels: u64}(destination: [..] u8, source: [..] const u8, width, component: u64)
 {
     #static if Channels == 1 and #sizeof(Sample) == 1
     {
-        Memory.copy(destination, source, width)
+        Slice.copy(destination[0 until width], source[0 until width])
     }
     else
     {
@@ -224,7 +231,7 @@ private func gatherScanline!{Sample, Channels: u64}(destination: [*] Sample, sou
         {
             while width - x >= 8
             {
-                Simd.store(destination + x, Math.nativeToBigEndian(Simd.load(source + x)))
+                Slice.storeAt(destination, x * 2, Math.nativeToBigEndian(Slice.loadAt!{Vector}(source, x * 2)))
                 x += 8
             }
         }
@@ -235,23 +242,23 @@ private func gatherScanline!{Sample, Channels: u64}(destination: [*] Sample, sou
             let masks = Masks[component]
             while width - x >= Lanes
             {
-                let input  = cast([*] const u8, source + x * Channels)
-                let first  = Simd.shuffle(Simd.load(input), masks[0])
-                let second = Simd.shuffle(Simd.load(input + 16), masks[1])
-                let third  = Simd.shuffle(Simd.load(input + 32), masks[2])
+                let input  = x * Channels * #sizeof(Sample)
+                let first  = Simd.shuffle(Slice.loadAt!{Simd.U8x16}(source, input), masks[0])
+                let second = Simd.shuffle(Slice.loadAt!{Simd.U8x16}(source, input + 16), masks[1])
+                let third  = Simd.shuffle(Slice.loadAt!{Simd.U8x16}(source, input + 32), masks[2])
                 var packed = first | second | third
                 #static if Channels == 4
                 {
-                    packed |= Simd.shuffle(Simd.load(input + 48), masks[3])
+                    packed |= Simd.shuffle(Slice.loadAt!{Simd.U8x16}(source, input + 48), masks[3])
                 }
 
                 #static if #sizeof(Sample) == 1
                 {
-                    Simd.store(destination + x, packed)
+                    Slice.storeAt(destination, x, packed)
                 }
                 else
                 {
-                    Simd.store(destination + x, Math.nativeToBigEndian(cast #bit(Simd.U16x8, packed)))
+                    Slice.storeAt(destination, x * 2, Math.nativeToBigEndian(cast #bit(Simd.U16x8, packed)))
                 }
 
                 x += Lanes
@@ -260,20 +267,20 @@ private func gatherScanline!{Sample, Channels: u64}(destination: [*] Sample, sou
 
         for pixel in x until width
         {
-            let value = source[pixel * Channels + component]
+            let value = sampleAt!{Sample}(source, pixel * Channels + component)
             #static if #sizeof(Sample) == 1
             {
-                destination[pixel] = value
+                Slice.storeAt(destination, (pixel) * #sizeof(Sample), value)
             }
             else
             {
-                destination[pixel] = Math.nativeToBigEndian(value)
+                Slice.storeAt(destination, (pixel) * #sizeof(Sample), Math.nativeToBigEndian(value))
             }
         }
     }
 }
 
-private func writeImage!{Sample, Channels: u64}(result: *ConcatBuffer, image: *const Image, compressed: bool) fail
+private func writeImage!{Sample, Vector, Channels: u64}(result: *ConcatBuffer, image: *const Image, compressed: bool) fail
 {
     const SampleBytes = #sizeof(Sample)
     let width    = cast(u64, image.width)
@@ -281,22 +288,24 @@ private func writeImage!{Sample, Channels: u64}(result: *ConcatBuffer, image: *c
     let rowCount = height * Channels
     let initial  = result.count()
     let prefix   = HeaderBytes + (compressed ? 8 * rowCount : image.byteCount)
+    let table    = result.count() + HeaderBytes
     let header   = result.reserveInPlace(prefix)
     writeHeader(header, cast(u16, width), cast(u16, height), Channels, SampleBytes, compressed)
-    let pixels    = cast([*] const Sample, image.pixels.storage())
+    let pixels    = image.pixels.toSlice()
+    let rowBytes  = width * SampleBytes
     let blueFirst = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
 
     if not compressed
     {
-        let planes = cast([*] Sample, header + HeaderBytes)
+        let planes = header[HeaderBytes to]
         for channel in Channels
         {
             let component = blueFirst and channel < 3 ? 2 - channel : channel
-            let plane     = planes + channel * width * height
             for row in height
             {
-                let scanline = pixels + row * width * Channels
-                gatherScanline!{Sample, Channels}(plane + row * width, scanline, width, component)
+                let scanline = pixels[row * rowBytes * Channels until (row + 1) * rowBytes * Channels]
+                let at       = (channel * height + row) * rowBytes
+                gatherScanline!{Sample, Vector, Channels}(planes[at until at + rowBytes], scanline, width, component)
             }
         }
 
@@ -306,22 +315,24 @@ private func writeImage!{Sample, Channels: u64}(result: *ConcatBuffer, image: *c
     let granularity = result.granularity
     result.granularity = Math.max(granularity, 64_u64 * 1024)
     defer { result.granularity = granularity }
-    let offsets = cast([*] u32, header + HeaderBytes)
-    let lengths = offsets + rowCount
-    var scratch: Array!{Sample}
+
+    // The table of offsets, then the table of lengths, known once every row is written.
+    var tables: Array!{u8}
+    tables.resize(8 * rowCount)
+    var scratch: Array!{u8}
 
     // One planar row, followed by space for up to two packet words per sample and a terminator.
-    scratch.grow(3 * width + 1)
-    let plane  = scratch.storage()
-    let packet = plane + width
+    scratch.resizeUninitialized((3 * width + 1) * SampleBytes)
+    let plane  = scratch[0 until rowBytes]
+    let packet = scratch[rowBytes to]
     for channel in Channels
     {
         let component = blueFirst and channel < 3 ? 2 - channel : channel
         for row in height
         {
-            let scanline = pixels + row * width * Channels
-            gatherScanline!{Sample, Channels}(plane, scanline, width, component)
-            let size  = encodeScanline!{Sample}(packet, plane, width)
+            let scanline = pixels[row * rowBytes * Channels until (row + 1) * rowBytes * Channels]
+            gatherScanline!{Sample, Vector, Channels}(plane, scanline, width, component)
+            let size  = encodeScanline!{Sample, Vector}(packet, plane, width)
             let start = result.count() - initial
             if start + size > Swag.U32.Max
             {
@@ -329,9 +340,11 @@ private func writeImage!{Sample, Channels: u64}(result: *ConcatBuffer, image: *c
             }
 
             let index = channel * height + row
-            offsets[index] = Math.nativeToBigEndian(cast(u32, start))
-            lengths[index] = Math.nativeToBigEndian(cast(u32, size))
-            result.addBytes(Swag.makeSlice(cast([*] const u8, packet), size), contiguous: false)
+            Math.writeBigEndian(tables.toSlice(), index * 4, cast(u32, start))
+            Math.writeBigEndian(tables.toSlice(), (rowCount + index) * 4, cast(u32, size))
+            result.addBytes(packet[0 until size], contiguous: false)
         }
     }
+
+    result.overwrite(table, tables.toSlice())
 }

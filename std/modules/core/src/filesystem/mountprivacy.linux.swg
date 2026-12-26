@@ -1,6 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global public
 #global namespace File
+#global #[Swag.StrictSafety]
 
 internal func mountPrivacyPathNative(path: string)->String => Env.absolutePath(path)
 
@@ -73,7 +74,8 @@ private func unmapPublication(data: maybe *MountPrivacyData)
     }
 }
 
-internal func privacySharedName(channel: string)->String => Format.toString("/%.%", channel, processAccount())
+internal func privacySharedName(channel: string)->String
+    where never locks => Format.toString("/%.%", channel, processAccount())
 
 internal impl MountPrivacyPublisher
 {

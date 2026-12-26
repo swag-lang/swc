@@ -2,8 +2,8 @@
 
 using Core, Core.Math
 
-// The repeatable slopes and foam cells shared by water bodies. Lower mips turn
-// capillary slopes into the mean surface and preserve the foam's mean coverage.
+// The repeatable capillary slopes and porous foam shared by water bodies.
+// Lower mips retain the mean surface and foam coverage.
 struct WaterDetail
 {
     texture: TextureHandle
@@ -75,40 +75,18 @@ impl WaterDetail
             }
         }
 
-        const Cells = 24
-
-        // Search the periodic neighbors of each cell and keep the two closest seeds.
         for y in Size
         {
             for x in Size
             {
-                let p      = Vector2{cast(f32, x) * Cells / Size, cast(f32, y) * Cells / Size}
-                let cx     = cast(s32, Math.floor(p.x))
-                let cy     = cast(s32, Math.floor(p.y))
-                var first  = Swag.F32.Max
-                var second = first
-                for j in -1 to 1
-                {
-                    for i in -1 to 1
-                    {
-                        let u = cast(u32, (cx + i + Cells) % Cells)
-                        let v = cast(u32, (cy + j + Cells) % Cells)
-
-                        // A power-of-two hash period does not constrain the cells' tile period.
-                        let point = Vector2{cast(f32, cx + i) + 0.10 + random(u, v, 32, 9331) * 0.80,
-                                            cast(f32, cy + j) + 0.10 + random(u, v, 32, 19733) * 0.80}
-                        let distance = (point - p).lengthSquared()
-                        if distance < first
-                        {
-                            second = first
-                            first  = distance
-                        }
-                        else
-                        {
-                            second = Math.min(second, distance)
-                        }
-                    }
-                }
+                // Warped, overlapping patches break up the foam at several scales.
+                let p      = Vector2{cast(f32, x) / Size, cast(f32, y) / Size}
+                let warp   = Vector2{noise(p * 8, 8, 3271), noise(p * 8, 8, 5911)}
+                let q      = p + warp * 0.19
+                let lobes  = noise(q * 16, 16, 9331)
+                let pores  = noise(q * 32, 32, 19733)
+                let grains = noise(q * 64, 64, 24781)
+                let foam   = Math.smoothstep(0.25, 0.76, 0.60 * lobes + 0.27 * pores + 0.13 * grains)
 
                 let left   = heights[y * Size + ((x + Size - 1) & (Size - 1))]
                 let right  = heights[y * Size + ((x + 1) & (Size - 1))]
@@ -117,7 +95,7 @@ impl WaterDetail
                 let texel  = (y * Size + x) * 4
                 result[texel]     = byte(0.5 + (right - left) * 3.2)
                 result[texel + 1] = byte(0.5 + (bottom - top) * 3.2)
-                result[texel + 2] = byte(1 - Math.clamp((second - first) * 3.8, 0, 1))
+                result[texel + 2] = byte(foam)
                 result[texel + 3] = byte(heights[y * Size + x])
             }
         }

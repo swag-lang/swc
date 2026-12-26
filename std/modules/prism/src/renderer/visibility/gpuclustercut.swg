@@ -2864,7 +2864,7 @@ impl Renderer
         }
 
         // The seeding of each primitive, with its buckets, and what its instances may take.
-        var seeds:         ClusterSeeding
+        var seeds = ClusterSeeding{drawTable: table.buffer.descriptor.index}
         var shadowRecords: Array!{ClusterSeedShadow}
         var gateWords:     Array!{u32}
         var feedback:      Array!{ClusterCasterFeedback}
@@ -2873,8 +2873,7 @@ impl Renderer
             culling.seeds.resize(.primitives.count)
             var visibility: Array!{u32}
             visibility.resize(.meshFirst.count - 1)
-            seeds.slots     = world.slotCount()
-            seeds.drawTable = table.buffer.descriptor.index
+            seeds.slots = world.slotCount()
             var ungatedSeeds, ungatedPool = 0_u64
             for mesh in .meshFirst.count - 1
             {

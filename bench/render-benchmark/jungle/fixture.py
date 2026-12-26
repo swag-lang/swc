@@ -405,6 +405,7 @@ class Catalog:
         self.data = bytearray()
         self.doc = {'asset': {'version': '2.0', 'generator': 'Prism Jungle Fixture'}, 'scene': 0,
                     'scenes': [{'nodes': []}], 'nodes': [], 'meshes': [], 'materials': [],
+                    'extensionsUsed': [],
                     'images': [], 'textures': [], 'bufferViews': [], 'accessors': []}
 
     def view(self, data):
@@ -453,7 +454,9 @@ class Catalog:
         if transmission:
             extension = 'KHR_materials_diffuse_transmission'
             directional_extension = 'PRISM_diffuse_transmission'
-            self.doc['extensionsUsed'] = [extension, directional_extension]
+            for key in (extension, directional_extension):
+                if key not in self.doc['extensionsUsed']:
+                    self.doc['extensionsUsed'].append(key)
             # The RGB describes leaf pigment; alpha attenuates transmission at the veins.
             transmitted = [min(1.0, value * scale) for value, scale in zip(color, (1.38, 1.24, 0.67))]
             material['extensions'] = {extension: {'diffuseTransmissionFactor': transmission,
@@ -464,7 +467,7 @@ class Catalog:
         self.doc['materials'].append(material)
         return len(self.doc['materials']) - 1
 
-    def mesh(self, name, surfaces):
+    def mesh(self, name, surfaces, wind=None):
         primitives = []
         for surface, material in surfaces:
             attributes = {'POSITION': self.accessor(surface.positions, 'VEC3', bounds=True),
@@ -473,7 +476,13 @@ class Catalog:
                           'COLOR_0': self.accessor(surface.colors, 'VEC4', 5121, normalized=True)}
             primitives.append({'attributes': attributes, 'indices': self.accessor(surface.indices, 'SCALAR', 5125),
                                'material': material})
-        self.doc['meshes'].append({'name': name, 'primitives': primitives})
+        mesh = {'name': name, 'primitives': primitives}
+        if wind:
+            extension = 'PRISM_mesh_wind'
+            if extension not in self.doc['extensionsUsed']:
+                self.doc['extensionsUsed'].append(extension)
+            mesh['extensions'] = {extension: {'branchBend': wind[0], 'leafFlutter': wind[1]}}
+        self.doc['meshes'].append(mesh)
         self.doc['nodes'].append({'name': name, 'mesh': len(self.doc['meshes']) - 1})
 
     def save(self, output):
@@ -504,11 +513,11 @@ def generate(output):
         stone = catalog.material(f'{name} stone', 'rock', (0.29, 0.287, 0.24), variant)
         ground_materials.append(catalog.material(f'{name} litter', 'soil', (0.32, 0.275, 0.211), variant))
         wood, leaves = broadleaf(rng, variant)
-        catalog.mesh(f'{name} broadleaf', [(wood, bark), (leaves, canopy)])
+        catalog.mesh(f'{name} broadleaf', [(wood, bark), (leaves, canopy)], wind=(0.52, 0.035))
         stem, leaves = pinnate(rng, variant, palm=True)
-        catalog.mesh(f'{name} palm', [(stem, palm_bark), (leaves, palm_leaf)])
+        catalog.mesh(f'{name} palm', [(stem, palm_bark), (leaves, palm_leaf)], wind=(0.37, 0.042))
         stem, leaves = pinnate(rng, variant, palm=False)
-        catalog.mesh(f'{name} fern', [(stem, fern_leaf), (leaves, fern_leaf)])
+        catalog.mesh(f'{name} fern', [(stem, fern_leaf), (leaves, fern_leaf)], wind=(0.16, 0.026))
         catalog.mesh(f'{name} mossy rock', [(rock(variant), stone)])
     limestone = catalog.material('Layered limestone', 'rock', (0.49, 0.465, 0.405), 21, roughness=0.91)
     ivy = catalog.material('Limestone creepers', 'leaf', (0.115, 0.245, 0.067), 22,
@@ -519,7 +528,7 @@ def generate(output):
     waxy = catalog.material('Waxy understory', 'leaf', (0.112, 0.234, 0.092), 25,
                             transmission=0.36, roughness=0.35)
     bark = catalog.material('Weathered deadfall', 'bark', (0.35, 0.28, 0.194), 28, roughness=0.95)
-    catalog.mesh('Broad understory rosette', [(understory(), waxy)])
+    catalog.mesh('Broad understory rosette', [(understory(), waxy)], wind=(0.18, 0.034))
     catalog.mesh('Deadfall', [(deadfall(), bark)])
     for column in range(COLUMNS):
         for row in ROWS:

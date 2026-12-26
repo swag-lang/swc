@@ -146,6 +146,34 @@ private struct SetWindArguments
     gustWavelength: f32 = 24
 }
 
+private struct SetMeshWindArguments
+{
+    mesh:        u32
+    branchBend:  f32
+    leafFlutter: f32
+}
+
+private struct MeshWindArguments
+{
+    mesh: u32
+}
+
+private const SetMeshWindCommand = Commands.Spec{
+    name: "prism.world.wind.mesh.set",
+    title: "Set Mesh Wind",
+    description: "Set the GPU vertex wind response of a catalog mesh",
+    argumentHelp: "Pass mesh: as the catalog index and branchBend: and leafFlutter: as peak offsets in mesh units",
+    argumentType: SetMeshWindArguments,
+    argumentRequired: true}
+
+private const MeshWindCommand = Commands.Spec{
+    name: "prism.world.wind.mesh.get",
+    title: "Read Mesh Wind",
+    description: "Read the branch bend and leaf flutter of a catalog mesh",
+    argumentHelp: "Pass mesh: as the catalog index",
+    argumentType: MeshWindArguments,
+    argumentRequired: true}
+
 private struct SampleWindArguments
 {
     x, y, z: f64
@@ -226,7 +254,26 @@ impl WorldStreaming
         let renderer = unwrap .renderer
         let hasStats = renderer.device is VulkanDevice
         let world    = unwrap .world
-        let bindings: [5] Commands.Binding = [
+        let bindings: [7] Commands.Binding = [
+            {spec: SetMeshWindCommand, invoke: func|world|(_, arguments, receive) fail
+                {
+                    var input: SetMeshWindArguments
+                    discard try Commands.parse(ref input, arguments)
+                    try world.setMeshWind(input.mesh, {input.branchBend, input.leafFlutter})
+                    if receive
+                    {
+                        try receive(world.meshWindResponse(input.mesh))
+                    }
+                }},
+            {spec: MeshWindCommand, invoke: func|world|(_, arguments, receive) fail
+                {
+                    var input: MeshWindArguments
+                    discard try Commands.parse(ref input, arguments)
+                    if receive
+                    {
+                        try receive(world.meshWindResponse(input.mesh))
+                    }
+                }},
             {spec: SetWindCommand, invoke: func|world|(_, arguments, receive) fail
                 {
                     var input: SetWindArguments
@@ -343,6 +390,7 @@ impl WorldStreaming
         .origin   = origin
         .cellSize = cellSize
         let world = unwrap .world
+        world.setWindOrigin(cast(f64, origin.x) * cellSize, cast(f64, origin.z) * cellSize)
         for ref id, cell in .cells
         {
             discard deref id

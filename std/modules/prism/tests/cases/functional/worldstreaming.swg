@@ -94,7 +94,7 @@ impl Streaming.ISource for CatalogReadSource
     cells.setVisible(1, true)
     var commands: Commands.Catalog
     expect cells.registerCommands(ref commands, "world", "Test World")
-    Swag.require(commands.entries("world").count == 5)
+    Swag.require(commands.entries("world").count == 7)
     expect commands.run("world", "prism.world.wind.set", ["x: 4", "z: 2"])
     Swag.require(world.wind().velocity == Vector3{4, 0, 2})
     requireError(try commands.run("world", "prism.world.wind.set", ["gustPeriod: 0"]))
@@ -108,6 +108,17 @@ impl Streaming.ISource for CatalogReadSource
         }
     })
     Swag.require(sampled == Vector3{4, 0, 2})
+    expect commands.run("world", "prism.world.wind.mesh.set", ["mesh: 1", "branchBend: 0.25", "leafFlutter: 0.05"])
+    requireError(try commands.run("world", "prism.world.wind.mesh.set", ["mesh: 1", "branchBend: -1"]))
+    var meshWind: MeshWind
+    expect commands.run("world", "prism.world.wind.mesh.get", ["mesh: 1"], func|ref meshWind|(value) fail
+    {
+        if value is MeshWind as result
+        {
+            meshWind = deref result
+        }
+    })
+    Swag.require(meshWind.branchBend == 0.25 and meshWind.leafFlutter == 0.05)
     requireError(try commands.run("world", WorldStreaming.MountPack.name, ["path: "]))
     requireError(try commands.run("world", WorldStreaming.ReserveHlod.name, ["meshes: 8", "primitives: 4"]))
     var accepted: HlodReservation

@@ -85,3 +85,7 @@ frames put the frame-time change between −2.75% and +0.85%. The forward pass
 ranged from −2.04% to +2.25%. These timings characterize this software device.
 The existing organic fixture produced an identical front image when rendered
 with its original transmittance color.
+
+A 1,024-sample Cycles replay and a 512-sample Mitsuba replay measured 0.838 and
+0.801 in the same backlit region. Changing the offline sample budget moved the
+percentile by less than 0.003 in each renderer.

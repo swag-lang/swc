@@ -122,6 +122,15 @@ func wmfSize(bytes: [..] const u8)->Spot
 
 // Plays the records of a 16-bit metafile over the whole canvas of `device`.
 func playWmf(device: *Device, bytes: [..] const u8)
+    where ends device.canvas
+    where ends device.fallbacks
+    where ends device.fonts
+    where ends device.objects
+    where ends device.palette
+    where ends device.path.points
+    where ends device.path.verbs
+    where ends device.saved
+    where ends device.state
 {
     let frame = readFrame(bytes)
     if not frame.present
@@ -320,13 +329,13 @@ private func playWmfRecord(device: *Device, function: u16, record: *RecordReader
         let style = record.readU16()
         let usage = record.readU16()
         var tile  = Dib.read(record.slice(record.at, record.remaining()), [], usage == 1, device.palette.toSlice())
-        device.addObject(MetaObject{kind: .Brush, brush: device.tileBrush(#move tile, style == 3)})
+        device.addObject(MetaObject{kind: .Brush, brush: device.tileBrush(ref tile, style == 3)})
 
     case 0x01F9:
         let header = record.slice(0, 10)
         record.skip(32)
         var tile = readDeviceBitmap(device, header, record.slice(record.at, record.remaining()))
-        device.addObject(MetaObject{kind: .Brush, brush: device.tileBrush(#move tile, true)})
+        device.addObject(MetaObject{kind: .Brush, brush: device.tileBrush(ref tile, true)})
 
     case 0x06FF:
         device.addObject(readRegion(record))
@@ -447,7 +456,7 @@ private func playWmfRecord(device: *Device, function: u16, record: *RecordReader
         let bitmap = Dib.read(record.slice(record.at, record.remaining()), [], usage == 1, device.palette.toSlice())
         let part   = Math.min(size.y, count)
         let target = Box{from.x, from.y, from.x + size.x, from.y + part}
-        device.transferBox(ref bitmap, source.x, bitmap.height - source.y - part, size.x, part, target, Transfer{})
+        device.transferBox(ref bitmap, ref bitmap, source.x, bitmap.height - source.y - part, size.x, part, target, Transfer{})
 
     // Records that change nothing here: hints for the device, palette changes and printer escapes.
     case 0x0035, 0x0037, 0x0103, 0x0105, 0x0107, 0x0139, 0x0149, 0x0231, 0x0436, 0x0626:
@@ -750,7 +759,7 @@ private func playTransfer(device: *Device, function: u16, record: *RecordReader)
 
     // `StretchDIB` counts the rows of the source from the bottom of the bitmap.
     let top = function == 0x0F43 and not bitmap.topDown ? bitmap.height - source.y - part.y : source.y
-    device.transferBox(ref bitmap, source.x, top, part.x, part.y, box, Transfer{code: code})
+    device.transferBox(ref bitmap, ref bitmap, source.x, top, part.x, part.y, box, Transfer{code: code})
 }
 
 // The 32-bit metafile that the comments of a 16-bit one carry in pieces, or nothing when a piece is missing.

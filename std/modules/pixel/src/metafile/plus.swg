@@ -40,7 +40,6 @@ private struct SavedPlusState
 // Plays the records that the comments of a 32-bit metafile hold.
 struct PlusPlayer
 {
-    device:       *Device
     sharesDevice: bool = true     // The other records draw too.
     started:      bool
     dpiX:         f64  = 96
@@ -157,14 +156,12 @@ func inspectPlus(bytes: [..] const u8)->PlusContent
 
 impl PlusPlayer
 {
-    func create(device: *Device)->PlusPlayer
+    func create()->PlusPlayer
     {
-        var result = PlusPlayer{device: device}
+        var result = PlusPlayer{}
         result.objects.resize(ObjectCount)
         return result
     }
-
-    mtd leaveOut(part: Omission) => .device.canvas.leaveOut(part)
 
     // From the coordinates of a record to the canvas.
     mtd const transform()->Matrix => .state.world.followedBy(.state.page).followedBy(.state.container)
@@ -183,7 +180,13 @@ impl PlusPlayer
     }
 
     // Plays the records of a comment that holds some.
-    mtd playComment(record: *RecordReader)
+    mtd playComment(device: *Device, record: *RecordReader)
+        where ends .objects
+        where ends .pending
+        where ends .saved
+        where ends device.canvas
+        where ends device.fallbacks
+        where ends device.fonts
     {
         let used = Math.min(cast(u64, record.readU32()), record.remaining())
         if used < 4 or record.readU32() != CommentMark
@@ -195,7 +198,7 @@ impl PlusPlayer
         var records = PlusRecordReader{record.slice(record.at, used - 4)}
         while records.next()
         {
-            let canvas = ref .device.canvas
+            let canvas = ref device.canvas
             if canvas.isExhausted()
             {
                 return
@@ -205,7 +208,7 @@ impl PlusPlayer
             canvas.spend(8)
             if records.kind == 0x4001
             {
-                .start(records.data)
+                .start(device, records.data)
                 continue
             }
 
@@ -217,15 +220,15 @@ impl PlusPlayer
             // Drawing through GDI ends at the next record.
             .sharesDevice = records.kind == 0x4004
             var data = RecordReader{records.data}
-            .playRecord(records.kind, records.flags, ref data)
+            .playRecord(device, records.kind, records.flags, ref data)
             if data.short
             {
-                .leaveOut(.Damage)
+                device.leaveOut(.Damage)
             }
         }
     }
 
-    private mtd start(data: [..] const u8)
+    private mtd start(device: *Device, data: [..] const u8)
     {
         var reader = RecordReader{data, 8}
         let across = cast(f64, reader.readU32())
@@ -235,9 +238,9 @@ impl PlusPlayer
         .started         = true
         .sharesDevice    = false
         .state           = {}
-        .state.container = .device.toCanvas
-        .state.whole     = .device.whole
-        .state.clip      = .device.whole
+        .state.container = device.toCanvas
+        .state.whole     = device.whole
+        .state.clip      = device.whole
     }
 
     // An object of the wanted kind, or nothing.
@@ -253,7 +256,9 @@ impl PlusPlayer
     }
 
     // The brush of a fill record, whose number is a color when the first flag says so.
-    private mtd brushOf(flags, value: u32, solid: *PlusBrush)->maybe *PlusBrush
+    private mtd brushOf(device: *Device, flags, value: u32, solid: *PlusBrush)->maybe *PlusBrush
+        where result from solid or me
+        where ends solid
     {
         if flags & 0x8000
         {
@@ -264,14 +269,14 @@ impl PlusPlayer
         let object = .find(value, .Brush)
         if not object
         {
-            .leaveOut(.Damage)
+            device.leaveOut(.Damage)
             return null
         }
 
         return ref object.brush
     }
 
-    private mtd defineObject(flags: u32, data: *RecordReader)
+    private mtd defineObject(device: *Device, flags: u32, data: *RecordReader)
     {
         const Continues = 0x8000
 
@@ -287,7 +292,7 @@ impl PlusPlayer
         if .pending.count and .pendingKind != place
         {
             .pending.clear()
-            .leaveOut(.Damage)
+            device.leaveOut(.Damage)
         }
 
         if flags & Continues
@@ -299,7 +304,7 @@ impl PlusPlayer
         if .pending.count + data.remaining() > ObjectLimit
         {
             .pending.clear()
-            .leaveOut(.Limit)
+            device.leaveOut(.Limit)
             return
         }
 
@@ -309,7 +314,7 @@ impl PlusPlayer
             return
         }
 
-        .device.canvas.spend(.pending.count / 16)
+        device.canvas.spend(.pending.count / 16)
         .objects[index] = readPlusObject(ObjectKinds[Math.min(cast(u64, kind), ObjectKinds.count - 1)], #move .pending)
         .pending        = {}
         if .objects[index].kind == .Empty
@@ -318,13 +323,13 @@ impl PlusPlayer
         }
     }
 
-    private mtd playRecord(kind, flags: u32, data: *RecordReader)
+    private mtd playRecord(device: *Device, kind, flags: u32, data: *RecordReader)
     {
         let state = ref .state
         switch kind
         {
         case 0x4008:
-            .defineObject(flags, data)
+            .defineObject(device, flags, data)
 
         // Fills.
         case 0x4009:
@@ -332,35 +337,35 @@ impl PlusPlayer
             var outline: Outline
             outline.addClosed(state.clip.box.corners())
             var brush = PlusBrush{color: color}
-            .fill(ref outline, false, ref brush)
+            .fill(device, ref outline, false, ref brush)
 
         case 0x400A, 0x400C, 0x400E, 0x4010, 0x4013, 0x4014, 0x4016:
-            .playFill(kind, flags, data)
+            .playFill(device, kind, flags, data)
 
         // Lines.
         case 0x400B, 0x400D, 0x400F, 0x4011, 0x4012, 0x4015, 0x4017, 0x4018, 0x4019:
-            .playStroke(kind, flags, data)
+            .playStroke(device, kind, flags, data)
 
         case 0x401A, 0x401B:
-            .playImage(kind == 0x401B, flags, data)
+            .playImage(device, kind == 0x401B, flags, data)
 
         case 0x401C:
-            .playString(flags, data)
+            .playString(device, flags, data)
 
         case 0x4036:
-            .playDriverString(flags, data)
+            .playDriverString(device, flags, data)
 
         // State.
         case 0x4023:
             .copiesSource = (flags & 0xFF) == 1
 
         case 0x4025, 0x4028:
-            .save(data.readU32())
+            .save(device, data.readU32())
 
         case 0x4027:
             let target = data.readPlusBox(false)
             let source = data.readPlusBox(false)
-            .save(data.readU32())
+            .save(device, data.readU32())
             .openContainer(target, source, flags & 0xFF)
 
         case 0x4026, 0x4029:
@@ -401,45 +406,45 @@ impl PlusPlayer
             var outline: Outline
             shape.addClosed(data.readPlusBox(false).corners())
             outline.append(ref shape, .transform())
-            .combineClip(.device.canvas.regionOf(ref outline, false), flags >> 8)
+            .combineClip(device, device.canvas.regionOf(ref outline, false), flags >> 8)
 
         case 0x4033:
             let object = .find(flags, .Path)
             if not object
             {
-                .leaveOut(.Damage)
+                device.leaveOut(.Damage)
                 return
             }
 
             var outline: Outline
             outline.append(ref object.path, .transform())
-            .combineClip(.device.canvas.regionOf(ref outline, true), flags >> 8)
+            .combineClip(device, device.canvas.regionOf(ref outline, true), flags >> 8)
 
         case 0x4034:
-            .combineClip(.regionAt(flags), flags >> 8)
+            .combineClip(device, .regionAt(device, flags), flags >> 8)
 
         case 0x4035:
             let move  = data.readRealPoint()
             let place = .transform()
             let from  = place.apply({})
             let last  = place.apply(move)
-            state.clip = .device.canvas.movedClip(ref state.clip, last.x - from.x, last.y - from.y)
+            state.clip = device.canvas.movedClip(ref state.clip, last.x - from.x, last.y - from.y)
 
         // An effect belongs to the next picture.
         case 0x4038:
-            .leaveOut(.Effect)
+            device.leaveOut(.Effect)
 
         // Records that change nothing here: comments, the end, access to GDI and the quality of the rendering.
         case 0x4002, 0x4003, 0x4004, 0x401D, 0x401E, 0x401F, 0x4020, 0x4021, 0x4022, 0x4024:
             break
 
         default:
-            .leaveOut(.Record)
+            device.leaveOut(.Record)
         }
 
         if not .transform().isBounded()
         {
-            .leaveOut(.Damage)
+            device.leaveOut(.Damage)
             state.world = {}
         }
     }
@@ -453,11 +458,11 @@ impl PlusPlayer
         .state.world = flags & 0x2000 ? .state.world.followedBy(matrix) : matrix.followedBy(.state.world)
     }
 
-    private mtd save(index: u32)
+    private mtd save(device: *Device, index: u32)
     {
         if .saved.count >= SavedLimit
         {
-            .leaveOut(.Limit)
+            device.leaveOut(.Limit)
             return
         }
 
@@ -503,9 +508,9 @@ impl PlusPlayer
         .state.whole = .state.clip
     }
 
-    private mtd combineClip(region: Clip, mode: u32)
+    private mtd combineClip(device: *Device, region: Clip, mode: u32)
     {
-        let canvas = ref .device.canvas
+        let canvas = ref device.canvas
         let state  = ref .state
         switch mode & 15
         {
@@ -515,35 +520,36 @@ impl PlusPlayer
         case 3:  state.clip = canvas.combine(state.clip, region, .Xor)
         case 4:  state.clip = canvas.combine(state.clip, region, .Diff)
         case 5:  state.clip = canvas.combine(region, state.clip, .Diff)
-        default: .leaveOut(.Damage)
+        default: device.leaveOut(.Damage)
         }
     }
 
     // The area of a region object under the current transform.
-    private mtd regionAt(index: u32)->Clip
+    private mtd regionAt(device: *Device, index: u32)->Clip
     {
         let object = .find(index, .Region)
         if not object
         {
-            .leaveOut(.Damage)
-            return .device.canvas.wholeClip()
+            device.leaveOut(.Damage)
+            return device.canvas.wholeClip()
         }
 
         var reader = RecordReader{object.bytes.toSlice(), 8}
-        let result = .readRegion(ref reader, 0)
+        let result = .readRegion(device, ref reader, 0)
         if reader.short
         {
-            .leaveOut(.Damage)
+            device.leaveOut(.Damage)
         }
 
         return result
     }
 
-    private mtd readRegion(reader: *RecordReader, depth: u32)->Clip
+    private mtd readRegion(device: *Device, reader: *RecordReader, depth: u32)->Clip
+        where ends device.canvas
     {
         const DepthLimit = 64
 
-        let canvas = ref .device.canvas
+        let canvas = ref device.canvas
         let kind   = reader.readU32()
         if reader.short or depth > DepthLimit or canvas.isExhausted()
         {
@@ -555,8 +561,8 @@ impl PlusPlayer
         switch kind
         {
         case 1, 2, 3, 4, 5:
-            let first = .readRegion(reader, depth + 1)
-            let last  = .readRegion(reader, depth + 1)
+            let first = .readRegion(device, reader, depth + 1)
+            let last  = .readRegion(device, reader, depth + 1)
             switch kind
             {
             case 1:  return canvas.combine(first, last, .And)
@@ -674,11 +680,11 @@ impl PlusPlayer
         }
     }
 
-    private mtd playFill(kind, flags: u32, data: *RecordReader)
+    private mtd playFill(device: *Device, kind, flags: u32, data: *RecordReader)
     {
         var solid: PlusBrush
         let compact = (flags & 0x4000) != 0
-        let brush   = .brushOf(flags, data.readU32(), ref solid)
+        let brush   = .brushOf(device, flags, data.readU32(), ref solid)
         if not brush
         {
             return
@@ -704,12 +710,12 @@ impl PlusPlayer
             .addPie(ref shape.outline, data.readPlusBox(compact), start, sweep)
 
         case 0x4013:
-            let region = .regionAt(flags)
+            let region = .regionAt(device, flags)
             let clip   = .state.clip
-            .state.clip = .device.canvas.combine(clip, region, .And)
+            .state.clip = device.canvas.combine(clip, region, .And)
             var outline: Outline
             outline.addClosed(region.box.corners())
-            .fill(ref outline, false, brush)
+            .fill(device, ref outline, false, brush)
             .state.clip = clip
             return
 
@@ -717,7 +723,7 @@ impl PlusPlayer
             let object = .find(flags, .Path)
             if not object
             {
-                .leaveOut(.Damage)
+                device.leaveOut(.Damage)
                 return
             }
 
@@ -740,7 +746,7 @@ impl PlusPlayer
 
         var outline: Outline
         outline.append(ref shape.outline, .transform())
-        .fill(ref outline, shape.evenOdd, brush)
+        .fill(device, ref outline, shape.evenOdd, brush)
     }
 
     private mtd addPie(outline: *Outline, box: Box, start, sweep: f64)
@@ -750,7 +756,7 @@ impl PlusPlayer
         outline.close()
     }
 
-    private mtd playStroke(kind, flags: u32, data: *RecordReader)
+    private mtd playStroke(device: *Device, kind, flags: u32, data: *RecordReader)
     {
         let compact  = (flags & 0x4000) != 0
         var outline: Outline
@@ -790,7 +796,7 @@ impl PlusPlayer
             let object = .find(flags, .Path)
             if not object
             {
-                .leaveOut(.Damage)
+                device.leaveOut(.Damage)
                 return
             }
 
@@ -837,20 +843,20 @@ impl PlusPlayer
         let object = .find(penIndex, .Pen)
         if not object
         {
-            .leaveOut(.Damage)
+            device.leaveOut(.Damage)
             return
         }
 
-        .stroke(ref outline, ref object.pen)
+        .stroke(device, ref outline, ref object.pen)
     }
 }
 
 // Lines.
 impl PlusPlayer
 {
-    private mtd stroke(outline: *const Outline, pen: *PlusPen)
+    private mtd stroke(device: *Device, outline: *const Outline, pen: *PlusPen)
     {
-        let canvas = ref .device.canvas
+        let canvas = ref device.canvas
         let place  = .transform()
         let size   = pen.unit == 0 ? place.scale() : .unitSize(pen.unit) * .state.container.scale()
         let width  = Math.min(Math.max(pen.width * pen.scale * size, canvas.thinnest), 20_000.0)
@@ -880,10 +886,10 @@ impl PlusPlayer
             drawn = cappedLine(ref drawn, pen, width, ref caps, ref lines)
         }
 
-        let {paint, isExact} = .plainPaint(ref pen.brush)
+        let {paint, isExact} = .plainPaint(device, ref pen.brush)
         if not isExact or pen.simplified
         {
-            .leaveOut(.Pen)
+            device.leaveOut(.Pen)
         }
 
         canvas.draw(ref drawn, false, null, ref paint, ref style, ref .state.clip)
@@ -996,7 +1002,7 @@ private func placeCap(cap: *const PlusCap, points: [..] const Spot, atEnd: bool,
 // Pictures.
 impl PlusPlayer
 {
-    private mtd playImage(skewed: bool, flags: u32, data: *RecordReader)
+    private mtd playImage(device: *Device, skewed: bool, flags: u32, data: *RecordReader)
     {
         data.skip(8)
         let source = data.readPlusBox(false)
@@ -1021,7 +1027,7 @@ impl PlusPlayer
         let object = .find(flags, .Image)
         if not object
         {
-            .leaveOut(.Damage)
+            device.leaveOut(.Damage)
             return
         }
 
@@ -1040,21 +1046,21 @@ impl PlusPlayer
         let image = ref object.image
         if image.isMetafile
         {
-            .playEmbedded(image, unit)
+            .playEmbedded(device, image, unit)
         }
         else if image.grid.pixels.count
         {
-            .drawPart(image, source, unit)
+            .drawPart(device, image, source, unit)
         }
         else
         {
-            .leaveOut(.Bitmap)
+            device.leaveOut(.Bitmap)
         }
     }
 
-    private mtd drawPart(image: *const PlusImage, source: Box, unit: Matrix)
+    private mtd drawPart(device: *Device, image: *const PlusImage, source: Box, unit: Matrix)
     {
-        let canvas = ref .device.canvas
+        let canvas = ref device.canvas
         let left   = cast(s32, Math.clamp(Math.floor(Math.min(source.left, source.right)), 0.0, cast(f64, image.width)))
         let top    = cast(s32, Math.clamp(Math.floor(Math.min(source.top, source.bottom)), 0.0, cast(f64, image.height)))
         let right  = cast(s32, Math.clamp(Math.ceil(Math.max(source.left, source.right)), 0.0, cast(f64, image.width)))
@@ -1109,11 +1115,11 @@ impl PlusPlayer
     }
 
     // Plays a metafile inside this one, over the unit square that `unit` places.
-    private mtd playEmbedded(image: *const PlusImage, unit: Matrix)
+    private mtd playEmbedded(device: *Device, image: *const PlusImage, unit: Matrix)
     {
-        if .device.depth >= EmbeddingLimit
+        if device.depth >= EmbeddingLimit
         {
-            .leaveOut(.Limit)
+            device.leaveOut(.Limit)
             return
         }
 
@@ -1121,9 +1127,10 @@ impl PlusPlayer
         var outline: Outline
         square.addClosed(Box{0, 0, 1, 1}.corners())
         outline.append(ref square, unit)
-        let canvas = ref .device.canvas
+        let canvas = ref device.canvas
         let clip   = canvas.combine(.state.clip, canvas.regionOf(ref outline, false), .And)
-        var inner  = Device{typeFace: .device.typeFace, decodeText: .device.decodeText, placement: unit, depth: .device.depth + 1}
+        var inner  = Device{typeFace: device.typeFace, decodeText: device.decodeText, placement: unit, depth: device.depth + 1}
+        let kept   = canvas.tiles.count
         Core.swap(ref inner.canvas, canvas)
         inner.whole      = clip
         inner.state.clip = clip
@@ -1132,5 +1139,6 @@ impl PlusPlayer
 
         // The bitmaps of the inner picture go away with it.
         canvas.patterns.clear()
+        canvas.tiles.truncate(kept)
     }
 }

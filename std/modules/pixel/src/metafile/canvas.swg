@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Metafile
 
@@ -153,9 +154,9 @@ struct Paint
     hatchOpaque: bool         // The space between the lines takes `hatchPaper`, and is transparent otherwise.
     hatchPaper:  u32
     paperAlpha:  u32 = 255
-    bits:        u64     // Another hatch, as eight rows of eight pixels from the top left corner on.
-    tile:        maybe *const Dib     // A bitmap that repeats from the origin of the picture.
-    server:      u32     // A gradient or a pattern of the drawing, which wins over the color.
+    bits:        u64          // Another hatch, as eight rows of eight pixels from the top left corner on.
+    tile:        s32 = -1     // The index among the tiles of the canvas of a bitmap that repeats from the origin of the picture.
+    server:      u32          // A gradient or a pattern of the drawing, which wins over the color.
 }
 
 // How the pixels of a bitmap combine with the picture.
@@ -167,8 +168,8 @@ struct Transfer
     ownAlpha: bool     // The source is multiplied by its own alpha.
     keyed:    bool     // Leave out the source pixels of color `key`.
     key:      u32
-    mask:     maybe *const Dib     // Where it is black, `backCode` applies in place of `code`.
-    maskX:    s32     // From a pixel of the source to that of the mask.
+    masked:   bool     // `backCode` applies in place of `code` where the mask is black.
+    maskX:    s32      // From a pixel of the source to that of the mask.
     maskY:    s32
     backCode: u32
 }
@@ -275,7 +276,7 @@ private struct NamedPattern
     alpha:      u32
     paperAlpha: u32
     hasPaper:   bool
-    tile:       u64     // The address of the bitmap, which only tells it from the others.
+    tile:       s32
     name:       u32
 }
 
@@ -300,6 +301,7 @@ struct Canvas
     layers:        Array!{ClipLayer}
     boxes:         Array!{NamedBox}
     patterns:      Array!{NamedPattern}
+    tiles:         Array!{Tile}
     opened:        Clip
     openGroups:    u32
     names:         u32
@@ -349,6 +351,7 @@ impl Canvas
 
 // Writes a number without exponent, with at most `digits` decimals.
 func appendNumber(output: *String, value: f64, digits: u32 = 3)
+    where ends output.buffer
 {
     const Powers: [?] u64 = [1, 10, 100, 1000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000]
     if not Math.isFinite(value)
@@ -415,6 +418,7 @@ private func appendReference(output: *String, kind: string, name: u32)
 }
 
 func appendMatrix(output: *String, matrix: Matrix)
+    where ends output.buffer
 {
     output.append("matrix(")
     for value, index in [matrix.m11, matrix.m12, matrix.m21, matrix.m22, matrix.dx, matrix.dy]
@@ -785,6 +789,9 @@ impl Canvas
         where ends .boxes
         where ends .layers
         where ends .patterns
+        where ends .body
+        where ends .defs
+        where ends .transfer.changes
     {
         if outline.points.count < 2 or not .begin(clip)
         {
@@ -795,7 +802,7 @@ impl Canvas
 
         // A large tile is a picture that the outline clips.
         var filled = fill
-        if let paint = fill where paint.tile != null and not .isSmallTile(paint.tile)
+        if let paint = fill where paint.tile >= 0 and not .isSmallTile(paint.tile)
         {
             .drawTiled(outline, evenOdd, paint, clip)
             .openClip(clip)
@@ -835,6 +842,9 @@ impl Canvas
         where ends .boxes
         where ends .layers
         where ends .patterns
+        where ends .body
+        where ends .defs
+        where ends .transfer.changes
     {
         .draw(outline, evenOdd, ref paint, null, null, clip)
     }
@@ -902,7 +912,7 @@ impl Canvas
         var color  = paint.color
         var alpha  = paint.alpha
         var server = paint.server
-        if paint.hatch >= 0 or paint.bits or paint.tile
+        if paint.hatch >= 0 or paint.bits or paint.tile >= 0
         {
             server = .patternName(paint)
             if paint.code != Rop.PatternCopy
@@ -993,16 +1003,19 @@ private func hatchRuns(bits: u64)->String
 // Patterns.
 impl Canvas
 {
-    private mtd const isSmallTile(tile: *const Dib)->bool => tile.width * tile.height <= SmallTilePixels and tile.colorCount(8) <= 8
+    private mtd const isSmallTile(index: s32)->bool
+    {
+        let tile = ref .tiles[cast(u64, index)]
+        return tile.width * tile.height <= SmallTilePixels and tile.colorCount(8) <= 8
+    }
 
     private mtd patternName(paint: *const Paint)->u32
     {
-        let address = paint.tile ? cast(u64, paint.tile) : 0_u64
         for ref known in .patterns
         {
             if known.hatch == paint.hatch and
                known.bits == paint.bits and
-               known.tile == address and
+               known.tile == paint.tile and
                known.alpha == paint.alpha and
                known.ink == paint.color and
                known.hasPaper == paint.hatchOpaque and
@@ -1013,14 +1026,15 @@ impl Canvas
         }
 
         let name = .nextName()
-        let tile = paint.tile
-        .openPattern(name, (tile ? tile.width : 8) * .unit, (tile ? tile.height : 8) * .unit)
-        if tile
+        if paint.tile >= 0
         {
+            let tile = ref .tiles[cast(u64, paint.tile)]
+            .openPattern(name, tile.width * .unit, tile.height * .unit)
             .writeTilePixels(tile)
         }
         else
         {
+            .openPattern(name, 8 * .unit, 8 * .unit)
             if paint.hatchOpaque
             {
                 .writeRun(paint.hatchPaper, paint.paperAlpha, "M0 0H8V8H0Z")
@@ -1042,12 +1056,13 @@ impl Canvas
             .patterns.clear()
         }
 
-        .patterns.add(NamedPattern{paint.hatch, paint.bits, paint.color, paint.hatchPaper, paint.alpha, paint.paperAlpha, paint.hatchOpaque, address, name})
+        .patterns.add(NamedPattern{paint.hatch, paint.bits, paint.color, paint.hatchPaper, paint.alpha, paint.paperAlpha, paint.hatchOpaque, paint.tile, name})
         return name
     }
 
     // Defines a gradient between two points and returns its name as a `server` of paints.
     mtd linearGradient(from, last: Spot, stops: [..] const ColorStop, transform: Matrix, spread: Spread)->u32
+        where ends .defs
     {
         if .muted
         {
@@ -1161,7 +1176,7 @@ impl Canvas
 
     // Writes the pixels of a small bitmap as runs of one color. The color of the first pixel covers the whole
     // tile below the others, which leaves fewer seams.
-    private mtd writeTilePixels(tile: *const Dib)
+    private mtd writeTilePixels(tile: *const Tile)
     {
         .spend(cast(u64, tile.width * tile.height * 8))
         let ground = tile.color(0, 0) & 0xFFFFFF
@@ -1229,7 +1244,7 @@ impl Canvas
     // Repeats a bitmap over the box of an outline, and shows it through the outline.
     private mtd drawTiled(outline: *const Outline, evenOdd: bool, paint: *const Paint, clip: *const Clip)
     {
-        let tile = unwrap paint.tile
+        let tile = ref .tiles[cast(u64, paint.tile)]
         let area = outline.bounds().intersected(clip.box)
         if area.isEmpty()
         {
@@ -1244,7 +1259,7 @@ impl Canvas
         {
             .leaveOut(.Brush)
             var plain = deref paint
-            plain.tile  = null
+            plain.tile  = -1
             plain.color = tile.color(0, 0) & 0xFFFFFF
             .fill(outline, evenOdd, plain, clip)
             return
@@ -1277,6 +1292,9 @@ impl Canvas
     mtd drawThrough(outline: *const Outline, evenOdd: bool, image: *PixelGrid, place: Matrix, clip: *const Clip)
         where ends .boxes
         where ends .layers
+        where ends .body
+        where ends .defs
+        where ends .transfer.changes
     {
         let shown = .combine(deref clip, .regionOf(outline, evenOdd), .And)
         if .begin(ref shown)
@@ -1415,6 +1433,9 @@ impl Canvas
 
     mtd drawImage(image: *const PixelGrid, place: Matrix, opacity: u32, clip: *const Clip)
         where ends .boxes
+        where ends .body
+        where ends .defs
+        where ends .transfer.changes
     {
         if opacity and .begin(clip)
         {
@@ -1424,6 +1445,9 @@ impl Canvas
 
     mtd drawEncoded(bytes: [..] const u8, mediaType: string, width, height: s32, place: Matrix, clip: *const Clip)
         where ends .boxes
+        where ends .body
+        where ends .defs
+        where ends .transfer.changes
     {
         if .begin(clip)
         {
@@ -1434,6 +1458,9 @@ impl Canvas
     // Draws an area of a bitmap with its opacity, or without the pixels of one color.
     mtd drawBlended(bitmap: *const Dib, area: [4] s32, mode: *const Transfer, place: Matrix, clip: *const Clip)
         where ends .boxes
+        where ends .body
+        where ends .defs
+        where ends .transfer.changes
     {
         let width  = area[2] - area[0]
         let height = area[3] - area[1]
@@ -1463,10 +1490,12 @@ impl Canvas
     }
 
     // Combines an area of a bitmap with the picture. `area` holds its left, top, right and bottom pixels, and `place`
-    // takes the pixels of the area to the drawing.
-    mtd transferBitmap(bitmap: *const Dib, area: [4] s32, mode: *const Transfer, pattern: u32, place: Matrix, clip: *const Clip)
+    // takes the pixels of the area to the drawing. `mask` counts only when `mode` says so.
+    mtd transferBitmap(bitmap, mask: *const Dib, area: [4] s32, mode: *const Transfer, pattern: u32, place: Matrix, clip: *const Clip)
         where ends .boxes
         where ends .transfer.changes
+        where ends .body
+        where ends .defs
     {
         let width  = area[2] - area[0]
         let height = area[3] - area[1]
@@ -1499,7 +1528,7 @@ impl Canvas
             for x in area[0] until area[2]
             {
                 var code = mode.code
-                if let mask = mode.mask where mask.color(x + mode.maskX, y + mode.maskY) & 0xFFFFFF == 0
+                if mode.masked and mask.color(x + mode.maskX, y + mode.maskY) & 0xFFFFFF == 0
                 {
                     code = mode.backCode
                 }
@@ -1514,6 +1543,9 @@ impl Canvas
     // Draws the bitmap that waits for others.
     mtd flush()
         where ends .boxes
+        where ends .body
+        where ends .transfer.changes
+        where ends .defs
     {
         if not .transfer.waits
         {
@@ -1548,6 +1580,9 @@ impl Canvas
     // The whole document.
     mtd finish(naturalWidth, naturalHeight: f64)->String
         where ends .boxes
+        where ends .body
+        where ends .transfer.changes
+        where ends .defs
     {
         .flush()
         .closeGroups()

@@ -23,6 +23,7 @@ private namespace PlusFormatFlag
 // A font of GDI+ with its measures, in the coordinates of a record.
 private struct PlusFace
 {
+    #[Swag.View]
     late face:       *TypeFace
     em:              f64
     ascent, descent: f64
@@ -32,6 +33,7 @@ private struct PlusFace
 
 private struct PlusLetter
 {
+    #[Swag.View]
     face:     maybe *TypeFace
     glyph:    u32
     advance:  f64
@@ -43,31 +45,31 @@ private struct PlusLetter
 impl PlusPlayer
 {
     // Finds the face of a font object. Returns false when nothing can stand in for it.
-    private mtd openFace(index: u32, result: *PlusFace)->bool
+    private mtd openFace(device: *Device, index: u32, result: *PlusFace)->bool
     {
         let object = .find(index, .Font)
         if not object
         {
-            .leaveOut(.Damage)
+            device.leaveOut(.Damage)
             return false
         }
 
         let font   = ref object.font
         let bold   = (font.style & PlusStyle.Bold) != 0
         let italic = (font.style & PlusStyle.Italic) != 0
-        let face   = .device.resolveFace(font.family.toString(), bold, italic, false)
+        let face   = device.resolveFace(font.family.toString(), bold, italic, false)
         if not face
         {
-            .leaveOut(.Font)
+            device.leaveOut(.Font)
             return false
         }
 
         // The size of a font in the unit of the world or of the page follows the transform. Any other is a length.
-        let measures = .device.measures(face)
+        let measures = device.measures(face)
         let size     = font.unit > 2 ? font.size * .unitSize(font.unit) / Math.max(.state.unit, 1e-9) : font.size
         if not Math.isFinite(size) or size <= 0
         {
-            .leaveOut(.Damage)
+            device.leaveOut(.Damage)
             return false
         }
 
@@ -80,39 +82,42 @@ impl PlusPlayer
         return true
     }
 
-    private mtd letterOf(code: u32, face: *const PlusFace)->PlusLetter
+    private mtd letterOf(device: *Device, code: u32, face: *const PlusFace)->PlusLetter
     {
         var result = PlusLetter{isSpace: code == 0x20 or code == 0x09}
-        result.face = .device.faceFor(code, face.face)
+        result.face = device.faceFor(code, face.face)
         if let owner = result.face
         {
-            let font = .device.measures(owner)
+            let font = device.measures(owner)
             result.glyph   = font.glyphIndex(cast(rune, code))
             result.advance = cast(f64, catch font.referenceGlyphAdvance(result.glyph) orelse 0) / GlyphSize * face.em
         }
         else if code > 0x20
         {
-            .leaveOut(.Character)
+            device.leaveOut(.Character)
         }
 
         return result
     }
 
     // Fills a box of the coordinates of a record.
-    private mtd fillBar(box: Box, brush: *PlusBrush)
+    private mtd fillBar(device: *Device, box: Box, brush: *PlusBrush)
     {
         var shape:   Outline
         var outline: Outline
         shape.addClosed(box.corners())
         outline.append(ref shape, .transform())
-        .fill(ref outline, false, brush)
+        .fill(device, ref outline, false, brush)
     }
 
     // Lays text out in a box, as GDI+ does with a string format.
-    mtd playString(flags: u32, data: *RecordReader)
+    mtd playString(device: *Device, flags: u32, data: *RecordReader)
+        where ends device.canvas
+        where ends device.fonts
+        where ends device.fallbacks
     {
         var solid: PlusBrush
-        let brush = .brushOf(flags, data.readU32(), ref solid)
+        let brush = .brushOf(device, flags, data.readU32(), ref solid)
         if not brush
         {
             return
@@ -128,14 +133,14 @@ impl PlusPlayer
         }
 
         var face: PlusFace
-        if data.short or not .openFace(flags, ref face)
+        if data.short or not .openFace(device, flags, ref face)
         {
             return
         }
 
         if format.flags & PlusFormatFlag.Vertical
         {
-            .leaveOut(.Effect)
+            device.leaveOut(.Effect)
         }
 
         // The units, the end of each paragraph being a line feed.
@@ -166,7 +171,7 @@ impl PlusPlayer
             }
             else if code >= 0x20 or code == '\t'_rune
             {
-                var letter = .letterOf(code, ref face)
+                var letter = .letterOf(device, code, ref face)
                 letter.isMarked = isMarked and format.hotkey == 1
                 letter.advance  *= format.tracking
                 lines.backPtr().letters.add(letter)
@@ -216,18 +221,18 @@ impl PlusPlayer
                 .addLetter(ref ink, letter, ref face, at, baseline, .transform())
                 if letter.isMarked
                 {
-                    .fillBar(underlineOf(at, letter.advance, baseline, face.em), brush)
+                    .fillBar(device, underlineOf(at, letter.advance, baseline, face.em), brush)
                 }
 
                 at += letter.advance
             }
 
-            .drawBars(ref face, left, width, baseline, brush)
+            .drawBars(device, ref face, left, width, baseline, brush)
         }
 
         if not ink.isEmpty()
         {
-            .fill(ref ink, false, brush)
+            .fill(device, ref ink, false, brush)
         }
     }
 
@@ -240,28 +245,31 @@ impl PlusPlayer
         }
     }
 
-    private mtd drawBars(face: *const PlusFace, left, width, baseline: f64, brush: *PlusBrush)
+    private mtd drawBars(device: *Device, face: *const PlusFace, left, width, baseline: f64, brush: *PlusBrush)
     {
         if face.underline
         {
-            .fillBar(underlineOf(left, width, baseline, face.em), brush)
+            .fillBar(device, underlineOf(left, width, baseline, face.em), brush)
         }
 
         if face.struck
         {
-            .fillBar({left, baseline - face.em * 0.28, left + width, baseline - face.em * 0.22}, brush)
+            .fillBar(device, {left, baseline - face.em * 0.28, left + width, baseline - face.em * 0.22}, brush)
         }
     }
 
     // Draws characters or glyphs at stated positions.
-    mtd playDriverString(flags: u32, data: *RecordReader)
+    mtd playDriverString(device: *Device, flags: u32, data: *RecordReader)
+        where ends device.canvas
+        where ends device.fonts
+        where ends device.fallbacks
     {
         const Characters   = 1_u32
         const VerticalText = 2_u32
         const FirstOnly    = 4_u32
 
         var solid: PlusBrush
-        let brush = .brushOf(flags, data.readU32(), ref solid)
+        let brush = .brushOf(device, flags, data.readU32(), ref solid)
         if not brush
         {
             return
@@ -273,25 +281,25 @@ impl PlusPlayer
         var face: PlusFace
         if data.short or count > CharacterLimit or count * 10 > data.remaining()
         {
-            .leaveOut(.Damage)
+            device.leaveOut(.Damage)
             return
         }
 
-        if not .openFace(flags, ref face)
+        if not .openFace(device, flags, ref face)
         {
             return
         }
 
         if options & VerticalText
         {
-            .leaveOut(.Effect)
+            device.leaveOut(.Effect)
         }
 
         let wanted = .find(flags, .Font)!.font.family
         if not (options & Characters) and Utf8.compare(face.face.familyName(), wanted, .Latin1NoCase) != 0
         {
             // Glyph numbers mean nothing in a font that stands in for the named one.
-            .leaveOut(.Font)
+            device.leaveOut(.Font)
             return
         }
 
@@ -327,13 +335,13 @@ impl PlusPlayer
             var letter: PlusLetter
             if options & Characters
             {
-                letter = .letterOf(code, ref face)
+                letter = .letterOf(device, code, ref face)
             }
             else
             {
                 letter.face    = face.face
                 letter.glyph   = code
-                letter.advance = cast(f64, catch .device.measures(face.face).referenceGlyphAdvance(code) orelse 0) / GlyphSize * face.em
+                letter.advance = cast(f64, catch device.measures(face.face).referenceGlyphAdvance(code) orelse 0) / GlyphSize * face.em
             }
 
             if index == 0 or not (options & FirstOnly)
@@ -350,12 +358,12 @@ impl PlusPlayer
 
         if not ink.isEmpty()
         {
-            .fill(ref ink, false, brush)
+            .fill(device, ref ink, false, brush)
         }
 
         if (face.underline or face.struck) and places.count
         {
-            .drawBars(ref face, places[0].x, at.x - places[0].x, places[0].y, brush)
+            .drawBars(device, ref face, places[0].x, at.x - places[0].x, places[0].y, brush)
         }
     }
 }

@@ -204,6 +204,14 @@ private func markedMatch(window: *ViewerWindow)->Math.Rectangle
     Swag.require(Utf8.contains(window.searchCountLabel.toolTip, Pptx.texts().ui_SearchIncomplete))
 }
 
+// A reader that holds the worker of a search until the search is cancelled, then reads the deck.
+private struct HeldReader
+{
+    read:    ReadSearchText
+    reading: Swag.AtomicValue!{u32}
+    ended:   Swag.AtomicValue!{u32}
+}
+
 // Closing the window lets go of a deck that a search still reads.
 #test
 {
@@ -213,12 +221,32 @@ private func markedMatch(window: *ViewerWindow)->Math.Rectangle
     {
         var host: Testing.HeadlessHost
         let window = framedViewerWindow(ref host, file, false)
-        defer host.shutdown()
+        let view   = assume cast(*Pptx.Panel, window.currentView)
+        var held   = HeldReader{read: unwrap view.search.nextReader}
+        view.search.nextReader = func|held = ref held|(cursor, text)->bool
+        {
+            held.reading.store(1)
+            while not Swag.isCancelled()
+            {
+                Threading.Thread.yield()
+            }
+
+            let more = held.read(cursor, text)
+            held.ended.store(1)
+            return more
+        }
+
         window.showSearch()
         window.searchBox.setText("number")
         host.fireTimer(window.searchTimer)
-        let view = assume cast(*Pptx.Panel, window.currentView)
+        Threading.waitUntil("the search to read the deck", func|held = ref held|()->bool => held.reading.load() != 0)
         Swag.require(window.searchTimer != null and view.search.owner != null)
+
+        // The view waits for its worker, which reads the deck once more, before it goes.
+        window.destroy()
+        host.pump()
+        Swag.require(held.ended.load() != 0)
+        host.shutdown()
     }
 }
 

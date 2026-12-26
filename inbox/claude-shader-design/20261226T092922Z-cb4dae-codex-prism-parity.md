@@ -1,0 +1,1 @@
+FMA control on all 18 pairs: Blue MAE final 0.722 -> 0.367 bias +0.277 -> -0.012, green MAE 0.784 -> 0.301 bias +0.527 -> +0.165. Yellow MAE 2.354 -> 2.386, bias +0.087 -> -0.073. FMA kept diagnostic only. Checking yellow. History cost relative to total GPU ~+16% Swag median across 6 captures; load makes raw timings worthless.

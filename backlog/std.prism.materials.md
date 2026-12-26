@@ -182,7 +182,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   turn it into radiance, after the glTF Sample Viewer's formulas and in its layer order. The
   opaque, transparent and any later pass (a visibility buffer resolve, std.prism.materials.003) call the
   same functions. Material parameters are one std140 record per material in a material table
-  (`MaterialRecord` in `src/renderer/forward/forwardpass.swg`), indexed per draw, with each texture's
+  (`MaterialConstants` in `src/renderer/shaders/material.swg`), indexed per draw, with each texture's
   coordinate set and transform rows; it is laid out to become a storage buffer read by index when
   the Vulkan backend arrives. Blocks and samplers carry explicit set and binding numbers in a GLSL
   4.50 form (`src/renderer/shaders/prelude.glsl`) that a 3.30 prelude maps to names.

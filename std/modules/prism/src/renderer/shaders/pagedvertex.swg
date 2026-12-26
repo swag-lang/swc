@@ -1,7 +1,7 @@
 #global internal
 #global namespace Shading
 
-// The push constants of a draw of a packed page of clusters, with the bytes of [[Prism.PagedConstants]].
+// The push constants of a draw of a packed page of clusters.
 struct PagedPush
 {
     forward: ForwardPush

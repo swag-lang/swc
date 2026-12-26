@@ -1,8 +1,7 @@
 #global internal
 #global namespace Shading
 
-// The fog over the opaque surfaces of a frame.
-
+// The push constants of the fog over the opaque surfaces of a frame.
 struct FogComposePush
 {
     fog:           u32     // The integrated volume.

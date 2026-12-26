@@ -52,7 +52,7 @@ using Core, Core.Math
         camera.fit({{-5, -5, -5}, {5, 5, 5}})
         let matrix = camera.viewMatrix().multiplied(camera.projectionMatrix(1.5))
         var push   = Shading.CullPush{viewport: [640, 360, 0.1, 0], count: Blocks, first: 3, shapes: Shapes, placement: placement}
-        push.viewProjection = deref cast(*const Shading.Columns4x4, ref matrix)
+        push.viewProjection = columnsOf(matrix)
         trial.run(DebugDraw.CullRecorder.Shaders,
                       push,
                       func||(push, tables)

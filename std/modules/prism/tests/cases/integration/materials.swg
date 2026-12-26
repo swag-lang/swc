@@ -578,7 +578,7 @@ func fold(flat: bool)->Prism.Scene
 
         """)
     let pipeline = expect gpu.createComputePipeline({shaders: {compute: stage, name: "test.secondaryNormals"},
-                                                     pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+                                                     pushConstantBytes: cast(u32, #sizeof(TestTracePush))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, storage: true}, [])
     defer gpu.destroyTexture(output)
@@ -609,8 +609,7 @@ func fold(flat: bool)->Prism.Scene
         {
             scene.nodes[0].scale.x = mirrored == 0 ? 1 : -1
             discard expect drawn(gpu, ref renderer, ref scene)
-            var constants = renderer.rayScene.constants()
-            constants.passTables[0] = destination.index
+            let constants = TestTracePush{scene: renderer.rayScene.tables(), tables: [destination.index, 0, 0, 0]}
             var commands: CommandList
             commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ShaderWrite))
             commands.setPipeline(pipeline)
@@ -687,7 +686,7 @@ func fold(flat: bool)->Prism.Scene
 
         """)
     let pipeline = expect gpu.createComputePipeline({shaders: {compute: stage, name: "test.tracedLobes"},
-                                                     pushConstantBytes: cast(u32, #sizeof(EmissiveLightingConstants))})
+                                                     pushConstantBytes: cast(u32, #sizeof(Shading.EmissivePush))})
     defer gpu.destroyPipeline(pipeline)
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled       = true
@@ -700,9 +699,9 @@ func fold(flat: bool)->Prism.Scene
     defer materials.release(gpu)
     var output = expect EmissiveBuffer.create(gpu, 64)
     defer output.release(gpu)
-    var constants = EmissiveLightingConstants{trace: renderer.rayScene.constants(), materials: materials.entry.index}
-    constants.trace.passTables[0] = surfaces.entry.index
-    constants.trace.passTables[1] = output.entry.index
+    var constants = Shading.EmissivePush{scene: renderer.rayScene.tables(), materials: materials.entry.index}
+    constants.tables.x = surfaces.entry.index
+    constants.tables.y = output.entry.index
     var commands: CommandList
     commands.barrier(Barrier.ofBuffer(surfaces.buffer, .AnyRead, .ShaderWrite))
     commands.barrier(Barrier.ofBuffer(materials.buffer, .AnyRead, .ShaderWrite))
@@ -713,7 +712,7 @@ func fold(flat: bool)->Prism.Scene
     commands.barrier(Barrier.ofBuffer(surfaces.buffer, .ShaderWrite, .AnyRead))
     commands.barrier(Barrier.ofBuffer(materials.buffer, .ShaderWrite, .AnyRead))
     commands.barrier(Barrier.ofBuffer(output.buffer, .ShaderWrite, .ShaderWrite))
-    constants.trace.passParams[0] = 1
+    constants.params.x = 1
     commands.setPushConstants(constants)
     commands.dispatch(1)
     commands.barrier(Barrier.ofBuffer(output.buffer, .ShaderWrite, .AnyRead))

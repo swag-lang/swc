@@ -2,25 +2,6 @@
 
 using Core, Core.Math, Core.Math.Geometry
 
-// Push constants of the composite variant of `shaders/fog.swg`.
-struct FogComposeConstants
-{
-    fog:           u32
-    depth:         u32
-    view:          u32
-    slices:        u32
-    size:          [2] u32
-    far:           f32
-    exposure:      f32
-    medium:        Vector4     // Density, base height, height falloff, anisotropy.
-    extra:         Vector4     // Unit direction toward a light outside the light data, then the horizon, zero for none.
-    extraRadiance: Vector4     // Scattered share of that light's illuminance, zero for none.
-    ambient:       Vector4     // Irradiance texture entry as bits, scattered share of its average radiance, of the lights.
-    lights:        [4] u32     // Light data entry, unused, flags, unused.
-}
-
-#assert(#sizeof(FogComposeConstants) == #sizeof(Shading.FogComposePush))
-
 #assert(#sizeof(Shading.FogShape) == FogVolumeTexels * #sizeof(Vector4))
 
 // The compute pipelines of the fog, by their place in [[ScreenSpaceLighting.fogPipelines]].
@@ -132,8 +113,8 @@ struct FogFrame
 struct IntegratedFog
 {
     volume: GraphResource     // The integrated volume; invalid without fog.
-    words:  [4] u32           // [[FrameRecord.fogVolume]], without the volume's entry, which the pass records.
-    view:   Vector4           // [[FrameRecord.fogView]].
+    words:  Shading.U32x4     // [[Shading.FrameConstants.fogVolume]], without the volume's entry, which the pass records.
+    view:   Vector4           // [[Shading.FrameConstants.fogView]].
 }
 
 impl IntegratedFog
@@ -146,7 +127,7 @@ impl IntegratedFog
 struct FogComposePass
 {
     pipeline:  PipelineHandle
-    constants: FogComposeConstants
+    constants: Shading.FogComposePush
     fog:       GraphResource     // The integrated volume.
     gbuffer:   GraphResource     // The G-buffer, whose depth places each pixel in the volume.
     target:    GraphResource     // The scene color.
@@ -277,10 +258,10 @@ impl ScreenSpaceLighting
 
         .fogCompose = {pipeline: .fogComposePipeline, fog: integrated, gbuffer: gbuffer, target: sceneColor,
                        constants: {view: .viewDescriptor.index, slices: slices, size: [width, height], far: far, exposure: lighting.exposure,
-                                   medium: medium,
-                                   extra: {lighting.towardLight.x, lighting.towardLight.y, lighting.towardLight.z, Math.max(settings.horizon, 0)},
-                                   extraRadiance: {extra.x, extra.y, extra.z, 0},
-                                   ambient: {cast #bit (f32, entry), ambient, albedo, 0},
+                                   medium: vectorOf(medium),
+                                   extra: [lighting.towardLight.x, lighting.towardLight.y, lighting.towardLight.z, Math.max(settings.horizon, 0)],
+                                   extraRadiance: [extra.x, extra.y, extra.z, 0],
+                                   ambient: [cast #bit (f32, entry), ambient, albedo, 0],
                                    lights: [lighting.lightData, 0, flags, 0]}}
         let composing = graph.addPass("volumetric fog composite")
         graph.read(composing, integrated)

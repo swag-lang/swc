@@ -17,16 +17,13 @@ struct WindField
 
 // A wind field prepared for positions relative to a supplied origin and one simulation time.
 //
-// Use its four Vector4 values as a shader buffer record. The shader declarations returned by
+// Use its four vectors as a shader buffer record. The shader declarations returned by
 // [[Prism.WindSample.shaderSource]] use the same order and size.
 struct WindSample
 {
     internal
     {
-        mean:      Vector4
-        direction: Vector4
-        along:     Vector4
-        across:    Vector4
+        values: Shading.WindSample
     }
 }
 
@@ -37,8 +34,7 @@ impl WindSample
     // Returns air velocity in meters per second at a position relative to the prepared origin.
     mtd const sample(position: Vector3)->Vector3
     {
-        let wind = Shading.WindSample{vectorOf(.mean), vectorOf(.direction), vectorOf(.along), vectorOf(.across)}
-        return vector3Of(Shading.sampleWind(wind, vectorOf(position)))
+        return vector3Of(Shading.sampleWind(.values, vectorOf(position)))
     }
 
     // Returns the text of the shader file that samples the same air, with `Shading.WindSample` and
@@ -113,12 +109,12 @@ internal impl WindField
 
     mtd const prepareSampleFinite(x, y, z, seconds: f64)->WindSample
     {
-        let gust   = .gustSpeed
-        var result = WindSample{mean: {.velocity.x, .velocity.y, .velocity.z, gust}}
-        result.direction.w = cast(f32, cycles(seconds * 3.2) * Math.ConstF64.TwoPi)
+        let gust    = .gustSpeed
+        let turning = cast(f32, cycles(seconds * 3.2) * Math.ConstF64.TwoPi)
+        var values  = Shading.WindSample{mean: [.velocity.x, .velocity.y, .velocity.z, gust], direction: [0, 0, 0, turning]}
         if gust == 0
         {
-            return result
+            return {values}
         }
 
         let direction = .velocity.normalized()
@@ -131,12 +127,10 @@ internal impl WindField
         let sidePhase = cast(f32, cycles(lateral) * Math.ConstF64.TwoPi)
         let wave      = direction * spatial
         let crossWave = across * (spatial / 1.7)
-        result.direction.x = direction.x
-        result.direction.y = direction.y
-        result.direction.z = direction.z
-        result.along       = {wave.x, wave.y, wave.z, phase}
-        result.across      = {crossWave.x, 0, crossWave.z, sidePhase}
-        return result
+        values.direction = [direction.x, direction.y, direction.z, turning]
+        values.along     = [wave.x, wave.y, wave.z, phase]
+        values.across    = [crossWave.x, 0, crossWave.z, sidePhase]
+        return {values}
     }
 
     private func cycles(value: f64)->f64 => Math.isFinite(value) ? value - Math.floor(value) : 0

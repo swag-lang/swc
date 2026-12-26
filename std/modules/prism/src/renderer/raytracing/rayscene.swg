@@ -96,7 +96,7 @@ struct TracedMaterial
     transmissionMaps:  [4] u32     // Factor texture and sampler, then color texture and sampler.
     mappings:          [7] TextureMapping
     volumeAbsorption:  Vector4     // Attenuation color and distance in world units, zero distance for none.
-    terrainLayers:     [4] u32
+    terrainLayers:     Shading.U32x4
     terrainParameters: Vector4
 }
 
@@ -341,40 +341,9 @@ struct TracedDirectionalLight
     light: TracedLight
 }
 
-// Per-frame constants of the traced passes, in std430 layout.
-struct TraceFrameData
+impl Shading.TraceFrame
 {
-    inverseViewProjection:  Matrix4x4
-    viewProjection:         Matrix4x4
-    previousViewProjection: Matrix4x4
-    environmentRotation:    Matrix4x4     // Turns world directions into environment directions.
-    cameraPosition:         Vector4       // Exposure scale in W.
-    environment:            Vector4       // Intensity, then cube, sampler and BRDF table entries packed as bits.
-    counts:                 [4] u32       // Emissive triangles, all punctual lights, directional prefix, then the flags of the frame.
-    topAddress:             [2] u32       // Low and high words of the top-level device address, zero for none.
-    jitterStep:             Vector2       // Change of the sub-pixel offset of the image since the previous frame, in pixels.
-    lens:                   Vector4       // Near plane and depth range of an orthographic view, zero in perspective.
-}
-
-impl TraceFrameData
-{
-    // Flags of `counts`, with the values of `tracescene.swg`.
-    const EmittersLitFlag    = 2_u32      // The emissive pass lights the surfaces of the image, and the probes leave this light out.
-    const PanoramaFlag       = 8_u32      // The frame uses an explicit sky panorama.
-    const SparseEmittersFlag = 4_u32      // Cosine rays seldom find the emitting surfaces.
-    const MixedEmittersFlag  = 16_u32     // Bright sources share the hemisphere with much dimmer panels.
-
-    mtd const hasTop()->bool => .topAddress[0] != 0 or .topAddress[1] != 0
-}
-
-// Push constants of the traced compute passes: the tables of `shaders/tracescene.swg`.
-struct TraceConstants
-{
-    sceneTables: [4] u32     // Primitive nodes, vertices, triangles, primitives.
-    worldTables: [4] u32     // Instance nodes, instances, materials, frame constants.
-    lightTables: [4] u32     // Emissive triangles, their alias table, punctual lights and vertex page shift.
-    passTables:  [4] u32
-    passParams:  [4] u32     // Width and height of the frame, frame or sample index, flags.
+    mtd const hasTop()->bool => .top != 0
 }
 
 // Items a leaf of a hierarchy holds at most, and the depth at which a branch stops splitting.
@@ -703,7 +672,7 @@ struct RayScene
     punctualReady:      bool
     frameDirectionals:  Array!{TracedDirectionalLight}
     frameLocalLights:   Array!{TracedLight}
-    frame:              TraceFrameData
+    frame:              Shading.TraceFrame
 
     // GPU copies. The probe trace shares the bindless tables with graphics ray passes and
     // streaming uploads. Its queue waits for the graphics handoff and any submitted uploads.
@@ -993,7 +962,7 @@ impl RayScene
     // Prepares the instance hierarchy and lights of `world` and assembles the frame constants.
     // `headlight` lights a world without any punctual lights. [[writeFrame]] publishes the
     // constants once the traversal has been selected.
-    mtd prepareFrame(device: IDevice, world: *const RenderWorld, frame: TraceFrameData, environment: *const Environment, cubeSampler: SamplerHandle, brdfTable: TextureHandle, headlight: TracedLight, sun: RenderLight) fail
+    mtd prepareFrame(device: IDevice, world: *const RenderWorld, frame: Shading.TraceFrame, environment: *const Environment, cubeSampler: SamplerHandle, brdfTable: TextureHandle, headlight: TracedLight, sun: RenderLight) fail
     {
         Swag.assert(.uploaded, "upload a scene before tracing it")
         .frame = frame
@@ -1004,11 +973,11 @@ impl RayScene
         .frame.counts = [cast(u32, .lightWeights.count), .punctualCounts[0], .punctualCounts[1], frame.counts[3]]
         if .sparseEmitters and not .lightWeights.isEmpty()
         {
-            .frame.counts[3] |= TraceFrameData.SparseEmittersFlag
+            .frame.counts[3] |= Shading.FrameSparseEmitters
         }
         else if .mixedEmitters and not .lightWeights.isEmpty()
         {
-            .frame.counts[3] |= TraceFrameData.MixedEmittersFlag
+            .frame.counts[3] |= Shading.FrameMixedEmitters
         }
 
         try .prepareEnvironment(device, environment, cubeSampler)
@@ -1020,8 +989,8 @@ impl RayScene
             .brdfDescriptor = descriptor
         }
 
-        .frame.environmentRotation = environment.uniforms().rotation
-        .frame.environment         = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), cast #bit (f32, .brdfDescriptor.index)}
+        .frame.environmentRotation = columnsOf(environment.uniforms().rotation)
+        .frame.environment         = [environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), cast #bit (f32, .brdfDescriptor.index)]
     }
 
     // Camera motion affects the shared light table only when the view supplies its headlight.
@@ -1102,8 +1071,8 @@ impl RayScene
     // software hierarchy.
     mtd writeFrame(device: IDevice, top: u64) fail
     {
-        .frame.topAddress = [cast(u32, top & 0xFFFFFFFF), cast(u32, top >> 32)]
-        let frameElements = Swag.makeSlice(cast([*] const Vector4, cast(*const void, ref .frame)), #sizeof(TraceFrameData) / #sizeof(Vector4))
+        .frame.top = top
+        let frameElements = Swag.makeSlice(cast([*] const Vector4, cast(*const void, ref .frame)), #sizeof(Shading.TraceFrame) / #sizeof(Vector4))
         try .frameArray.write(device, frameElements)
     }
 
@@ -1118,16 +1087,12 @@ impl RayScene
         return false
     }
 
-    // Returns the tables of `shaders/tracescene.swg` for this frame.
-    mtd const constants()->TraceConstants
-    {
-        var result: #returntype
-        result.sceneTables = [.blasNodeArray.descriptor.index, .vertexArray.binding(), .triangleArray.descriptor.index, .primitiveArray.descriptor.index]
-        result.worldTables = [.tlasNodeArray.descriptor.index, .instanceArray.descriptor.index, .materialArray.descriptor.index, .frameArray.descriptor.index]
-        result.lightTables = [.lightArray.descriptor.index, .lightTableArray.descriptor.index,
-                              .punctualArray.descriptor.index, .vertexArray.pageShift]
-        return result
-    }
+    // Returns the tables that the shaders of this frame trace with.
+    mtd const tables()->Shading.TraceScene
+        =>
+    {geometry: [.blasNodeArray.descriptor.index, .vertexArray.binding(), .triangleArray.descriptor.index, .primitiveArray.descriptor.index],
+     world: [.tlasNodeArray.descriptor.index, .instanceArray.descriptor.index, .materialArray.descriptor.index, .frameArray.descriptor.index],
+     lights: [.lightArray.descriptor.index, .lightTableArray.descriptor.index, .punctualArray.descriptor.index, .vertexArray.pageShift]}
 }
 
 internal impl RayScene
@@ -2136,8 +2101,8 @@ private impl RayScene
         if result.flags & AlphaFlags
         {
             let map = renderer.materials[index].maps[cast(u32, TextureSlot.Opacity)]
-            result.opacityTexture = map.texture
-            result.opacitySampler = map.sampler
+            result.opacityTexture = map.x
+            result.opacitySampler = map.y
         }
 
         if not material.unlit and material.transmission > 0
@@ -2190,8 +2155,8 @@ private impl RayScene
             for slot, i in slots
             {
                 let map = renderer.materials[index].maps[cast(u32, slot)]
-                result.transmissionMaps[i * 2]     = map.texture
-                result.transmissionMaps[i * 2 + 1] = map.sampler
+                result.transmissionMaps[i * 2]     = map.x
+                result.transmissionMaps[i * 2 + 1] = map.y
             }
         }
 
@@ -2199,8 +2164,8 @@ private impl RayScene
         for slot, i in slots
         {
             let map = renderer.materials[index].maps[cast(u32, slot)]
-            result.textures[i] = map.texture
-            result.samplers[i] = map.sampler
+            result.textures[i] = map.x
+            result.samplers[i] = map.y
         }
 
         let mappedSlots: [7] TextureSlot = [.BaseColor, .MetallicRoughness, .Normal, .Emissive, .Opacity, .DiffuseTransmission, .DiffuseTransmissionColor]
@@ -2215,7 +2180,7 @@ private impl RayScene
         }
 
         let record = ref renderer.materialTable[index]
-        result.mappings[2].row1.w = record.textures[cast(u32, TextureSlot.Normal)].row1.w
+        result.mappings[2].row1.w = record.mappings[cast(u32, TextureSlot.Normal) * 2 + 1].w
         result.terrainLayers      = record.terrainLayers
         result.terrainParameters  = {record.terrainParameters.x, record.terrainParameters.y, record.terrainMacro, 0}
 

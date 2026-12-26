@@ -2,13 +2,6 @@
 
 using Core, Core.Math
 
-// Push constants of the opaque scene traversal. Glass uses its own layout.
-struct TracedReflectionTraceConstants
-{
-    trace: TraceConstants
-    extra: [4] u32
-}
-
 // Returns the text of a pass of the traced reflections. Call it through `#run`.
 func reflectionShader(entry, name: string, source: [..] const u8)->string
 {
@@ -18,12 +11,12 @@ func reflectionShader(entry, name: string, source: [..] const u8)->string
 // What the passes of the traced reflections share.
 const SwagReflections = #run swagFile("tracedreflections.swg", #include("shaders/tracedreflections.swg"))
 
-// Records the trace of the traced reflections, whose push constants are those of the traced
-// scene; the descriptors of the graph's resources are filled when it records.
+// Records the trace of the traced reflections, 
+// whose descriptors of the graph's resources are filled when it records.
 struct TracedReflectionTrace
 {
     pipeline:  PipelineHandle
-    constants: TraceConstants
+    constants: Shading.ReflectionTracePush
     gbuffer:   GraphResource
     misses:    GraphResource
     rays:      GraphResource
@@ -36,14 +29,14 @@ impl IRenderPass for TracedReflectionTrace
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         var constants = .constants
-        constants.passTables[1] = graph.depthDescriptor(.gbuffer).index
-        constants.passTables[2] = graph.colorDescriptor(.gbuffer, 0).index
-        constants.passParams[0] = graph.storageDescriptor(.rays).index
-        constants.passParams[1] = graph.storageDescriptor(.radiance).index
-        constants.passParams[3] = .cache.isValid() ? graph.bufferDescriptor(.cache).index : Swag.U32.Max
+        constants.depth    = graph.depthDescriptor(.gbuffer).index
+        constants.normals  = graph.colorDescriptor(.gbuffer, 0).index
+        constants.rays     = graph.storageDescriptor(.rays).index
+        constants.radiance = graph.storageDescriptor(.radiance).index
+        constants.cache    = .cache.isValid() ? graph.bufferDescriptor(.cache).index : Shading.NoCache
+        constants.misses   = graph.bufferDescriptor(.misses).index
         commands.setPipeline(.pipeline)
-        let misses = graph.bufferDescriptor(.misses).index
-        commands.setPushConstants(TracedReflectionTraceConstants{trace: constants, extra: [misses, 0, 0, 0]})
+        commands.setPushConstants(constants)
         commands.dispatchIndirect(graph.buffer(.misses), 0)
     }
 }
@@ -94,7 +87,7 @@ impl TracedReflections
 
     private func traceDesc(hardware: bool)->ComputePipelineDesc
     {
-        return {shaders: traceShaders(hardware), pushConstantBytes: cast(u32, #sizeof(TracedReflectionTraceConstants))}
+        return {shaders: traceShaders(hardware), pushConstantBytes: cast(u32, #sizeof(Shading.ReflectionTracePush))}
     }
 
     // Returns the stage of the trace.
@@ -105,7 +98,7 @@ impl TracedReflections
 
     private func glassDesc(device: IDevice)->ComputePipelineDesc
     {
-        return {shaders: glassShaders(device.features().rayQuery), pushConstantBytes: cast(u32, #sizeof(GlassReflectionConstants))}
+        return {shaders: glassShaders(device.features().rayQuery), pushConstantBytes: cast(u32, #sizeof(Shading.GlassTracePush))}
     }
 
     // Returns the stage of the reflections of the glass.
@@ -334,7 +327,7 @@ impl TracedReflections
     }
 
     // Declares the screen trace, scene traversal and reconstruction into the view graph.
-    mtd declare(graph: *RenderGraph, screen: *ScreenSpaceLighting, settings: ScreenSpaceSettings, hzb, lit: GraphResource, trace: TraceConstants, top: GraphResource, probes: ProbeResources, probeVolume: u32, cache: GraphResource, width, height: u32)->GraphResource
+    mtd declare(graph: *RenderGraph, screen: *ScreenSpaceLighting, settings: ScreenSpaceSettings, hzb, lit: GraphResource, scene: Shading.TraceScene, top: GraphResource, probes: ProbeResources, probeVolume: u32, cache: GraphResource, width, height: u32)->GraphResource
         where ends .dispatches
         where ends graph
     {
@@ -384,9 +377,7 @@ impl TracedReflections
         graph.write(candidates, rays)
         graph.write(candidates, radiance)
 
-        .trace = TracedReflectionTrace{pipeline: .traceFor(top.isValid()), constants: trace, gbuffer: gbuffer, misses: misses, rays: rays, radiance: radiance, cache: cache}
-        .trace.constants.passTables = [view, 0, 0, parameters]
-        .trace.constants.passParams = [0, 0, probeVolume, 0]
+        .trace = TracedReflectionTrace{pipeline: .traceFor(top.isValid()), constants: {scene: scene, view: view, parameters: parameters, probeVolume: probeVolume}, gbuffer: gbuffer, misses: misses, rays: rays, radiance: radiance, cache: cache}
         let traced = graph.addPass("traced reflection trace", .Compute)
         graph.read(traced, gbuffer)
         graph.use(traced, gbuffer, .DepthRead)

@@ -16,6 +16,14 @@ func testStage(entry, source: string, arguments: [..] const u64 = [], files: [..
     return kept(swagStage(entry, texts.toSlice(), arguments))
 }
 
+// The push constants of a test stage that traces the scene of a renderer: `RowPush` and `NormalPush` in their texts.
+struct TestTracePush
+{
+    scene:  Shading.TraceScene
+    tables: Shading.U32x4
+    params: Shading.U32x4
+}
+
 // Returns the text of a stage `entry` that goes on with the last one of `files`, so that a test reaches what this file keeps for itself.
 //
 // Call it through `#run`.

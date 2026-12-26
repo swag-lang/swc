@@ -365,7 +365,7 @@ internal impl Renderer
             // The headlight stands in for punctual lighting in a world without any lights.
             if renderer.lighting and not neutral and renderer.lightGrid.lightCount()
             {
-                uniforms.lightColor = {}
+                uniforms.lightColor = [0, 0, 0, 0]
             }
 
             let mark = profiler.beginJob("traced scene")

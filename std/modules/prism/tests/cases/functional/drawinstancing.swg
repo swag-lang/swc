@@ -30,15 +30,15 @@ using Core, Core.Math
 
     // The shading pass draws the four places at once.
     let pass      = device.lastPassInto(.Rgba16Float)
-    var constants: ForwardConstants
+    var constants: Shading.ForwardPush
     var draws     = 0
     var instances = 0_u32
     for command in pass.commands
     {
         switch command.kind
         {
-        case .SetPushConstants where command.dataSize == #sizeof(ForwardConstants):
-            Memory.copy(ref constants, (unwrap pass.uniforms.buffer) + command.dataOffset, #sizeof(ForwardConstants))
+        case .SetPushConstants where command.dataSize == #sizeof(Shading.ForwardPush):
+            Memory.copy(ref constants, (unwrap pass.uniforms.buffer) + command.dataOffset, #sizeof(Shading.ForwardPush))
 
         case .DrawIndexed:
             draws     += 1
@@ -56,12 +56,12 @@ using Core, Core.Math
     let buffer = device.tables[cast(u32, DescriptorKind.Buffer)][constants.drawSlots].id
     Swag.require(buffer != 0)
     let bytes = device.contents[buffer - 1]
-    Swag.require((cast(u64, constants.drawIndex) + Places) * #sizeof(u32) <= bytes.count)
+    Swag.require((cast(u64, constants.draw) + Places) * #sizeof(u32) <= bytes.count)
     var seen: [4] bool
     for position in Places
     {
         var slot: u32
-        Memory.copy(ref slot, (unwrap bytes.buffer) + (cast(u64, constants.drawIndex) + position) * #sizeof(u32), #sizeof(u32))
+        Memory.copy(ref slot, (unwrap bytes.buffer) + (cast(u64, constants.draw) + position) * #sizeof(u32), #sizeof(u32))
         var found = false
         for node in Places
         {
@@ -84,7 +84,7 @@ using Core, Core.Math
     {
         device.featureSet.indirectCount = placed
         var commands: CommandList
-        recordDraws(ref renderer, ref world, renderer.recordedDraws.keys, .Opaque, ref commands, 1, constants.drawIndex, gate: gate)
+        recordDraws(ref renderer, ref world, renderer.recordedDraws.keys, .Opaque, ref commands, 1, constants.draw, gate: gate)
         var gated: Array!{Command}
         for command in commands.commands where command.kind == .DrawIndexedIndirect
         {
@@ -98,9 +98,9 @@ using Core, Core.Math
             Swag.require(command.offset == gate.offset + position * DrawGate.ArgumentBytes)
         }
 
-        Memory.copy(ref constants, unwrap commands.data.buffer, #sizeof(ForwardConstants))
+        Memory.copy(ref constants, unwrap commands.data.buffer, #sizeof(Shading.ForwardPush))
         Swag.require((constants.drawSlots != 0) == placed)
-        Swag.require(not placed or constants.drawIndex == 0)
+        Swag.require(not placed or constants.draw == 0)
     }
 }
 
@@ -162,13 +162,13 @@ using Core, Core.Math
     let leftRecord   = renderer.drawTable().records[left.slot].deformation
     let rightRecord  = renderer.drawTable().records[right.slot].deformation
     let mirrorRecord = renderer.drawTable().records[mirrored.slot].deformation
-    Swag.require(leftRecord == [0, 1, 3, 2])
-    Swag.require(rightRecord == [4, 2, 10, 1])
-    Swag.require(mirrorRecord == [11, 1, 14, 1])
+    Swag.require(Swag.vecAll(leftRecord == [0, 1, 3, 2]))
+    Swag.require(Swag.vecAll(rightRecord == [4, 2, 10, 1]))
+    Swag.require(Swag.vecAll(mirrorRecord == [11, 1, 14, 1]))
 
     world.remove(right)
     let replacement = world.addDeformed(0, middle, jointCount: 4, weightCount: 5)
     Swag.require(replacement.slot == right.slot)
     expect renderer.render(ref world, camera, target, {})
-    Swag.require(renderer.drawTable().records[replacement.slot].deformation == [15, 4, 27, 5])
+    Swag.require(Swag.vecAll(renderer.drawTable().records[replacement.slot].deformation == [15, 4, 27, 5]))
 }

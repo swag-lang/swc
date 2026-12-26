@@ -1,7 +1,7 @@
 #global internal
 #global namespace Shading
 
-// The push constants of [[traceTransparentVisibility]], with the bytes of `TraceConstants`.
+// The push constants of [[traceTransparentVisibility]].
 struct TransparentVisibilityPush
 {
     scene:       TraceScene
@@ -14,8 +14,8 @@ struct TransparentVisibilityPush
     flags:       u32     // [[VisibilityGuarded]] and [[VisibilityTemporal]].
 }
 
-private const VisibilityGuarded  = 1_u32     // Simplified geometries are traced: see [[Tracer.guard]].
-private const VisibilityTemporal = 2_u32     // The filter keeps the light of the past frames.
+const VisibilityGuarded  = 1_u32     // Simplified geometries are traced: see [[Tracer.guard]].
+const VisibilityTemporal = 2_u32     // The filter keeps the light of the past frames.
 
 // The two blended surfaces that a pixel sees first.
 private struct Receivers

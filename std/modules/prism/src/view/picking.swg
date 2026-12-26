@@ -106,7 +106,7 @@ internal struct PickingPass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
-    frame:    FrameRecord
+    frame:    Shading.FrameConstants
     target:   GraphResource
     marks:    [..] const MarkDraw = []     // Marks of the view, borrowed until the pass is recorded.
     markView: MarkView

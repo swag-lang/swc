@@ -71,7 +71,7 @@ impl ProbeDebug
         }
 
         .color     = color
-        .constants = {viewProjection: deref cast(*const Shading.Columns4x4, ref viewProjection), volume: probes.probeVolumeIndex(), view: cast(u32, view), exposure: exposure, radius: SphereRadius}
+        .constants = {viewProjection: columnsOf(viewProjection), volume: probes.probeVolumeIndex(), view: cast(u32, view), exposure: exposure, radius: SphereRadius}
         .vertices  = 3
         if view == .Probes or view == .ProbeState
         {

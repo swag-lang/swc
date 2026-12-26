@@ -320,7 +320,7 @@ struct WaterPass
 
 impl WaterPass
 {
-    func of(surface: *const WaterSurface, d: *const ViewDraw, environment: EnvironmentRecord, sun: RenderLight)->WaterPass
+    func of(surface: *const WaterSurface, d: *const ViewDraw, environment: Shading.EnvironmentConstants, sun: RenderLight)->WaterPass
     {
         let exposure = d.frame.exposure.x
         var center   = surface.center
@@ -368,9 +368,9 @@ impl WaterPass
 
         let constants = ref result.constants
         let suspended = surface.turbidityTint * surface.turbidity
-        constants.viewProjection        = columns(d.frame.viewProjection)
-        constants.inverseViewProjection = columns(d.frame.inverseViewProjection)
-        constants.environmentRotation   = columns(environment.rotation)
+        constants.viewProjection        = d.frame.viewProjection
+        constants.inverseViewProjection = d.frame.inverseViewProjection
+        constants.environmentRotation   = environment.rotation
         constants.eye                   = [d.eye.x, d.eye.y, d.eye.z, cast(f32, d.request.waterTime)]
         constants.origin                = [center.x, surface.elevation, center.y, baseCell]
         constants.shallowDomain         = vectorOf(surface.simulation.domain)
@@ -502,14 +502,6 @@ impl WaterPass
         let delta = eye.y - surface.elevation
         return {delta <= span, Math.abs(delta) <= span}
     }
-
-    private func columns(matrix: Matrix4x4)->Shading.Columns4x4
-    {
-        return [[matrix.m[0, 0], matrix.m[0, 1], matrix.m[0, 2], matrix.m[0, 3]],
-                [matrix.m[1, 0], matrix.m[1, 1], matrix.m[1, 2], matrix.m[1, 3]],
-                [matrix.m[2, 0], matrix.m[2, 1], matrix.m[2, 2], matrix.m[2, 3]],
-                [matrix.m[3, 0], matrix.m[3, 1], matrix.m[3, 2], matrix.m[3, 3]]]
-    }
 }
 
 impl WaterPass
@@ -621,7 +613,7 @@ internal impl Renderer
 
         let passes      = unwrap d.passes
         let water       = ref passes.waterPasses
-        let planes      = CullPlanes.from(d.frame.viewProjection)
+        let planes      = CullPlanes.from(matrixOf(d.frame.viewProjection))
         let environment = .baker.record(unwrap .frameEnvironment)
         var sun         = .frameSun()
         var lightSlot   = Swag.U32.Max

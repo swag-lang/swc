@@ -471,7 +471,7 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
             let blue  = device.texture(image.normalZ.texture.id)
             let xy    = device.texture(renderer.dataTextures[index].id)
             Swag.require(blue.format == .Bc4 and xy.format == .Bc5 and blue.levels == xy.levels)
-            Swag.require(renderer.materialTable[index].textures[Normal].row1.w == cast(f32, image.normalZ.entry.index))
+            Swag.require(renderer.materialTable[index].mappings[Normal * 2 + 1].w == cast(f32, image.normalZ.entry.index))
             var bytes = 0_u64
             for level in blue.levels
             {
@@ -481,7 +481,7 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
             Swag.require(image.residentBytes == bytes)
         }
 
-        Swag.require(renderer.materialTable[3].textures[Normal].row1.w == 0)
+        Swag.require(renderer.materialTable[3].mappings[Normal * 2 + 1].w == 0)
         if pass
         {
             let normal   = streamed(ref renderer, 2)
@@ -490,7 +490,7 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
             Swag.require(expect renderer.lowerResidency(unwrap renderer.imageStreaming, 2, normal))
             Swag.require(normal.resident == 1 and normal.normalZ.texture.id != previous.id)
             Swag.require(device.texture(normal.normalZ.texture.id).width == 68)
-            Swag.require(renderer.materialTable[2].textures[Normal].row1.w == cast(f32, normal.normalZ.entry.index))
+            Swag.require(renderer.materialTable[2].mappings[Normal * 2 + 1].w == cast(f32, normal.normalZ.entry.index))
             drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 6)
             Swag.require(device.texture(normal.normalZ.texture.id).width == 137)
 
@@ -498,13 +498,13 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
             let normalBytes = normal.residentBytes
             renderer.setImageStreamingActive(2, false)
             Swag.require(not normal.normalZ.texture.isValid())
-            Swag.require(renderer.materialTable[2].textures[Normal].row1.w == 0)
+            Swag.require(renderer.materialTable[2].mappings[Normal * 2 + 1].w == 0)
             Swag.require(renderer.imageStreamingStats().resident == resident - normalBytes)
 
             renderer.setImageStreamingActive(2, true)
             drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 6)
             Swag.require(device.texture(normal.normalZ.texture.id).width == 137)
-            Swag.require(renderer.materialTable[2].textures[Normal].row1.w == cast(f32, normal.normalZ.entry.index))
+            Swag.require(renderer.materialTable[2].mappings[Normal * 2 + 1].w == cast(f32, normal.normalZ.entry.index))
         }
     }
 }
@@ -755,7 +755,7 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
         let write = device.bufferWrites[index]
         if write.buffer == table
         {
-            Swag.require(write.offset % #sizeof(MaterialRecord) == 0 and write.offset + write.size <= 2 * #sizeof(MaterialRecord))
+            Swag.require(write.offset % #sizeof(Shading.MaterialConstants) == 0 and write.offset + write.size <= 2 * #sizeof(Shading.MaterialConstants))
             result[0] += 1
         }
         else if write.buffer == traced
@@ -818,7 +818,7 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     Swag.require(renderer.colorEntries[1].index == waiting)
     Swag.require(renderer.rayScene.materials[0].textures[0] == renderer.colorEntries[0].index)
     Swag.require(renderer.rayScene.materials[0].textures[2] == renderer.dataEntries[0].index)
-    Swag.require(renderer.materialTable[0].maps[cast(u32, TextureSlot.Normal)].texture == renderer.dataEntries[0].index)
+    Swag.require(renderer.materialTable[0].maps[cast(u32, TextureSlot.Normal)].x == renderer.dataEntries[0].index)
 
     expect renderer.pumpImages()
     Swag.require(streaming.changes == 2 and streaming.residentBytes == 4 * TailBytes)

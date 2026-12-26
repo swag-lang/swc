@@ -436,7 +436,7 @@ impl IRenderOverlay for Overlay
         {
             .buffer              = cull ? slot.culled : slot.buffer
             .argsOffset          = cull ? 0 : slot.argsOffset()
-            .push.viewProjection = deref cast(*const Shading.Columns4x4, ref context.viewProjection)
+            .push.viewProjection = columnsOf(context.viewProjection)
             .push.eye            = [context.eye.x, context.eye.y, context.eye.z, clip]
             .push.viewport       = [cast(f32, context.width), cast(f32, context.height), 1, 1 / Math.max(context.exposure, 1e-6)]
             .push.edges          = me.library.edges.index
@@ -463,7 +463,7 @@ impl IRenderOverlay for Overlay
             output = graph.importBuffer("debug draw arguments", slot.culled)
             with ref .culler
             {
-                .push.viewProjection = deref cast(*const Shading.Columns4x4, ref context.viewProjection)
+                .push.viewProjection = columnsOf(context.viewProjection)
                 .push.viewport       = [cast(f32, context.width), cast(f32, context.height), clip, 0]
                 .push.ranges         = me.library.table.index
                 .push.args           = slot.culledTable.index

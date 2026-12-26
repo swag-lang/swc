@@ -184,7 +184,7 @@ func runFrame(bench: *PageBench, eye: Vector3 = {0, 2, 5}, direction: Vector3 = 
     Memory.copy(lateWords.buffer, bench.lateMarks.toSlice().buffer, bench.lateMarks.count * 4)
     expect gpu.flushBuffer(bench.lateUpload, 0, bench.lateMarks.count * 4)
 
-    let slot = expect maps.capture(gpu, 0, FrameRecord{})
+    let slot = expect maps.capture(gpu, 0, Shading.FrameConstants{})
     writeSlotTable(bench, slot)
     let pass = maps.pagePass(slot, bench.lightEntry.index, .Mark)
     var list: CommandList

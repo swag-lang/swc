@@ -2,28 +2,11 @@
 
 using Core.Math, Core
 
-struct TransparentVisibilityFilterConstants
-{
-    clipToPrevious:     Matrix4x4
-    source:             u32
-    destination:        u32
-    previous:           u32
-    previousPlacements: u32
-    placements:         u32
-    depthScale:         f32
-    depthOffset:        f32
-    reach:              f32
-    lens:               Vector4     // Near plane and depth range of an orthographic view, then those of the previous one.
-}
-
-#assert(#sizeof(TransparentVisibilityFilterConstants) == #sizeof(Shading.TransparentFilterPush))
-#assert(#sizeof(TraceConstants) == #sizeof(Shading.TransparentVisibilityPush))
-
 // Shares a bounded grid of indirect visibility samples among the alpha-blended draws.
 struct TransparentVisibilityPass
 {
     pipeline:  PipelineHandle
-    constants: TraceConstants
+    constants: Shading.TransparentVisibilityPush
     output:    GraphResource
 }
 
@@ -44,7 +27,7 @@ impl TransparentVisibilityPass
     {
         const Swag = #run traceSwag()
         return {shaders: {compute: Swag, name: "transparentvisibility.comp"},
-                pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.TransparentVisibilityPush))}
     }
 
     func filterDesc()->ComputePipelineDesc
@@ -68,24 +51,26 @@ impl TransparentVisibilityPass
         // Keep the grid aligned to the full view. The extra texel in the scaled region
         // includes the neighboring samples read by the forward pass at each edge.
         let cells = region.downsampled(width, height, columns, rows)
-        let flags = (proxyGuard ? 1_u32 : 0) | (temporal ? 2_u32 : 0)
-        .constants.passParams    = [columns, rows, frame, flags]
-        .constants.passTables[1] = cast #bit (u32, reach)
-        .constants.passTables[2] = cells.left | (cells.top << 16)
-        .constants.passTables[3] = cells.right | (cells.bottom << 16)
+        let flags = (proxyGuard ? Shading.VisibilityGuarded : 0) | (temporal ? Shading.VisibilityTemporal : 0)
+        .constants.size  = [columns, rows]
+        .constants.frame = frame
+        .constants.flags = flags
+        .constants.reach = reach
+        .constants.low   = cells.left | (cells.top << 16)
+        .constants.high  = cells.right | (cells.bottom << 16)
         let pass = graph.addPass("transparent indirect visibility", .Compute)
         graph.read(pass, top)
         graph.write(pass, .output)
     }
 
-    mtd filter(graph: *RenderGraph, pipeline: PipelineHandle, constants: TransparentVisibilityFilterConstants, temporal, previous: bool, dispatch: *ScreenDispatch)->GraphResource
+    mtd filter(graph: *RenderGraph, pipeline: PipelineHandle, constants: Shading.TransparentFilterPush, temporal, previous: bool, dispatch: *ScreenDispatch)->GraphResource
         where ends graph
     {
-        let width  = .constants.passParams[0]
-        let height = .constants.passParams[1]
+        let width  = .constants.size.x
+        let height = .constants.size.y
         let desc   = TextureDesc{width, height, format: .Rgba32Float, storage: true}
         deref dispatch = ScreenDispatch.of(pipeline, constants, width, height)
-        dispatch.bind(#offsetof(TransparentVisibilityFilterConstants.source), .output, .Texture)
+        dispatch.bind(#offsetof(Shading.TransparentFilterPush.source), .output, .Texture)
         let pass = graph.addPass("transparent visibility filter", .Compute)
         graph.read(pass, .output)
 
@@ -97,15 +82,15 @@ impl TransparentVisibilityPass
                                                  {width, height, format: .Rg32Float, storage: true})
             output = history.current
             graph.write(pass, placements.current)
-            dispatch.bind(#offsetof(TransparentVisibilityFilterConstants.placements), placements.current, .Storage)
+            dispatch.bind(#offsetof(Shading.TransparentFilterPush.placements), placements.current, .Storage)
             if previous and
                graph.isHistoryValid(history.previous) and
                graph.isHistoryValid(placements.previous)
             {
                 graph.read(pass, history.previous)
                 graph.read(pass, placements.previous)
-                dispatch.bind(#offsetof(TransparentVisibilityFilterConstants.previous), history.previous, .Texture)
-                dispatch.bind(#offsetof(TransparentVisibilityFilterConstants.previousPlacements), placements.previous, .Texture)
+                dispatch.bind(#offsetof(Shading.TransparentFilterPush.previous), history.previous, .Texture)
+                dispatch.bind(#offsetof(Shading.TransparentFilterPush.previousPlacements), placements.previous, .Texture)
             }
         }
         else
@@ -113,7 +98,7 @@ impl TransparentVisibilityPass
             output = graph.createTexture("transparent visibility filtered", desc)
         }
 
-        dispatch.bind(#offsetof(TransparentVisibilityFilterConstants.destination), output, .Storage)
+        dispatch.bind(#offsetof(Shading.TransparentFilterPush.destination), output, .Storage)
         graph.write(pass, output)
         return output
     }
@@ -124,9 +109,9 @@ impl IRenderPass for TransparentVisibilityPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         var constants = .constants
-        constants.passTables[0] = graph.storageDescriptor(.output).index
+        constants.destination = graph.storageDescriptor(.output).index
         commands.setPipeline(.pipeline)
         commands.setPushConstants(constants)
-        commands.dispatch((constants.passParams[0] + 7) / 8, (constants.passParams[1] + 7) / 8)
+        commands.dispatch((constants.size.x + 7) / 8, (constants.size.y + 7) / 8)
     }
 }

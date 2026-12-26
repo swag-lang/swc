@@ -38,7 +38,7 @@ internal const PipelineSlots = 4 * (cast(u32, ShadingPass.VisibilityResolve) + 1
 // What the passes read for one material.
 internal struct GpuMaterial
 {
-    maps:            [TextureSlotCount] MaterialMap     // Table entries of each slot's texture and sampler.
+    maps:            [TextureSlotCount] Shading.U32x2     // Table entries of each slot's texture and sampler.
     key:             u64      // Shader key bits of the material.
     viewTextures:    u64      // Texture slot bits overridden by the current view.
     transparent:     bool     // Whether it is drawn by the transparent pass.
@@ -54,8 +54,8 @@ internal struct DrawPipelines
     shading:        u32                             // In the pass that shades it.
     gbuffer:        u32                             // In the G-buffer pass for opaque and masked draws, when the frame has one.
     level:          u32                             // Entry of `Renderer.meshLevels` it draws, `NoLevel` for the buffers of its primitive.
-    fade:           f32                             // Its share of a crossfade between two levels, as `ForwardConstants.levelFade` takes it.
-    casterOffset:   f32                             // How far a caster moves away from the light, as `ForwardConstants.casterOffset` takes it.
+    fade:           f32                             // Its share of a crossfade between two levels, as `Shading.ForwardPush.levelFade` takes it.
+    casterOffset:   f32                             // How far a caster moves away from the light, as `Shading.ForwardPush.casterOffset` takes it.
     picking:        u32 = PipelineCache.Missing     // In the optional editor pass.
     visibility:     u32 = PipelineCache.Missing     // In the visibility buffer, for opaque and masked draws, when the frame has one.
     resolve:        u32 = PipelineCache.Missing     // In the resolve of the visibility buffer that shades it, instead of the forward pass.
@@ -204,10 +204,10 @@ internal struct ShaderTexts
 // What the preparation of a view hands to the job that draws its passes.
 internal struct ViewPreparation
 {
-    frame:           FrameRecord     // The frame's record, completed by the traced scene's job.
-    lightingBounds:  Bounds          // What the probes and the shadows enclose.
-    lightView:       LightView       // The camera as the light grid sees it.
-    lightsJob:       ProfileJob      // The profile mark of the light jobs.
+    frame:           Shading.FrameConstants     // The frame's record, completed by the traced scene's job.
+    lightingBounds:  Bounds         // What the probes and the shadows enclose.
+    lightView:       LightView      // The camera as the light grid sees it.
+    lightsJob:       ProfileJob     // The profile mark of the light jobs.
     mipBias:         f32
     shadowViews:     u64     // Shadow views planned for the frame.
     streamingMeshes: bool

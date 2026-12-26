@@ -111,10 +111,10 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
             indices = true
 
         case .SetPushConstants:
-            var pushed: ForwardConstants
-            Memory.copy(ref pushed, (unwrap passes[1].uniforms.buffer) + command.dataOffset, #sizeof(ForwardConstants))
-            Swag.require(pushed.frameRecord != 0 and (frameRecord == 0 or pushed.frameRecord == frameRecord))
-            frameRecord = pushed.frameRecord
+            var pushed: Shading.ForwardPush
+            Memory.copy(ref pushed, (unwrap passes[1].uniforms.buffer) + command.dataOffset, #sizeof(Shading.ForwardPush))
+            Swag.require(pushed.frame != 0 and (frameRecord == 0 or pushed.frame == frameRecord))
+            frameRecord = pushed.frame
             constants   = true
 
         case .DrawIndexed:

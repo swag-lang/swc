@@ -746,12 +746,12 @@ impl RecordingDevice
     mtd const frameRecordOf(pass: RecordedSubmission)->Array!{u8}
     {
         var result: #returntype
-        for command in pass.commands where command.kind == .SetPushConstants and command.dataSize >= #sizeof(Prism.ForwardConstants)
+        for command in pass.commands where command.kind == .SetPushConstants and command.dataSize >= #sizeof(Prism.Shading.ForwardPush)
         {
-            let pushed = cast(*const Prism.ForwardConstants, ref pass.uniforms[command.dataOffset])
-            let entry  = .tables[cast(u32, Prism.DescriptorKind.Buffer)][pushed.frameRecord]
+            let pushed = cast(*const Prism.Shading.ForwardPush, ref pass.uniforms[command.dataOffset])
+            let entry  = .tables[cast(u32, Prism.DescriptorKind.Buffer)][pushed.frame]
             let bytes  = .contents[entry.id - 1].toSlice()
-            result.add(bytes[entry.offset until entry.offset + #sizeof(Prism.FrameRecord)])
+            result.add(bytes[entry.offset until entry.offset + #sizeof(Prism.Shading.FrameConstants)])
             return result
         }
 

@@ -518,7 +518,7 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
     let pipelines = renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline  = Swag.U32.Max
     var constants = renderer.recordedDraws.constants
-    constants.frameRecord  = frameRecord
+    constants.frame        = frameRecord
     constants.drawSlots    = cut.entry
     constants.levelFade    = 0
     constants.casterOffset = 0
@@ -538,13 +538,13 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
         {
             renderer.meshPipelines.bind(commands, bucket.meshPipeline)
             pipeline = Swag.U32.Max
-            var push = MeshForwardConstants{forward: constants}
-            push.forward.materialIndex = gpu.material
-            push.forward.drawIndex     = bucket.position
-            push.forward.drawSlots     = 0
-            push.clusters              = [cut.entry, bucket.arguments, bucket.capacity, bucket.count]
-            push.cut                   = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
-            push.occlusion[0]          = counts.isValid() ? 1 : 0     // Enables packed cluster bounds testing against a virtual page.
+            var push = Shading.MeshletPush{forward: constants}
+            push.forward.material  = gpu.material
+            push.forward.draw      = bucket.position
+            push.forward.drawSlots = 0
+            push.clusters          = [cut.entry, bucket.arguments, bucket.capacity, bucket.count]
+            push.cut               = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
+            push.occlusion[0]      = counts.isValid() ? 1 : 0     // Enables packed cluster bounds testing against a virtual page.
             if binBase and bucket.pageBin != NoLevel
             {
                 let bin = binBase + bucket.pageBin
@@ -574,8 +574,8 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
             pipeline = bucket.pipeline
         }
 
-        constants.drawIndex     = bucket.position
-        constants.materialIndex = gpu.material
+        constants.draw     = bucket.position
+        constants.material = gpu.material
         if bucket.level != NoLevel
         {
             let level = ref renderer.meshLevels[bucket.level]
@@ -592,7 +592,7 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
         {
             // Each caster is one draw of the indices of its page.
             commands.setIndexBuffer(renderer.clusterPages.chunks[bucket.chunk].words, .U16)
-            commands.setPushConstants(PagedConstants{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
+            commands.setPushConstants(Shading.PagedPush{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
         }
 
         if counts.isValid() and bucket.capacity == 1
@@ -622,7 +622,7 @@ func recordShadowCulledDraws(renderer: *const Renderer, draws: ShadowCulledDraws
     let pipelines = renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline  = Swag.U32.Max
     var constants = renderer.recordedDraws.constants
-    constants.frameRecord  = frameRecord
+    constants.frame        = frameRecord
     constants.drawSlots    = draws.entry
     constants.levelFade    = 0
     constants.casterOffset = 0
@@ -642,17 +642,17 @@ func recordShadowCulledDraws(renderer: *const Renderer, draws: ShadowCulledDraws
         }
 
         commands.setIndexBuffer(gpu.indices, .U32)
-        constants.materialIndex = gpu.material
+        constants.material = gpu.material
         if gate.isValid()
         {
-            constants.drawIndex = 0
+            constants.draw      = 0
             constants.drawSlots = gate.entry
             commands.setPushConstants(constants)
             commands.drawIndexedIndirect(gate.buffer, gate.offset + bucket.index * DrawGate.ArgumentBytes, 1)
             continue
         }
 
-        constants.drawIndex = draws.position + bucket.offset
+        constants.draw = draws.position + bucket.offset
         commands.setPushConstants(constants)
         commands.drawIndexedIndirect(draws.buffer, cast(u64, draws.arguments + bucket.index * cast(u32, GpuCulling.ArgumentWords)) * #sizeof(u32), 1)
     }

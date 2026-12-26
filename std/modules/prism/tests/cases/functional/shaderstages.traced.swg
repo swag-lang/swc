@@ -50,7 +50,7 @@ private const SceneHeight = ScreenScene.Height
         let device    = TracedTrial.open(kind & 1 != 0)
         defer CpuDevice.close(device)
         let traced = TracedTrial.create(device)
-        Swag.require(traced.renderer.rayScene.frame.counts[0] != 0 and traced.renderer.rayScene.frame.counts[3] & TraceFrameData.EmittersLitFlag != 0)
+        Swag.require(traced.renderer.rayScene.frame.counts[0] != 0 and traced.renderer.rayScene.frame.counts[3] & Shading.FrameEmittersLit != 0)
         let scene  = ScreenScene.create(kind == 2)
         var probes = ProbeScene.create(false, isCentered: true)
         let views:      [1] Shading.ScreenView = [scene.view]

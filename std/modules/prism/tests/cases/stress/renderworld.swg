@@ -97,7 +97,7 @@ func instanceGrid()->Scene
         for slot in moved
         {
             let instance = world.instanceOf(slot)
-            requireMatrix(renderer.drawTable().records[instance.slot].model, world.transforms[instance.slot], 0)
+            requireMatrix(matrixOf(renderer.drawTable().records[instance.slot].model), world.transforms[instance.slot], 0)
             requireMatrix(renderer.temporal.previousTransforms[instance.slot], world.transforms[instance.slot], 0)
         }
     }

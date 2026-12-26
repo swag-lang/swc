@@ -25,7 +25,7 @@ struct GBufferPass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
-    frame:    FrameRecord
+    frame:    Shading.FrameConstants
     temporal: GBufferTemporal
     gbuffer:  GraphResource
     second:   bool     // Whether it draws the second lists of the buckets alone.
@@ -47,8 +47,8 @@ impl IRenderPass for GBufferPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
         var frame = .frame
-        frame.unjitteredViewProjection = .temporal.unjitteredViewProjection
-        frame.previousViewProjection   = .temporal.previousViewProjection
+        frame.unjitteredViewProjection = columnsOf(.temporal.unjitteredViewProjection)
+        frame.previousViewProjection   = columnsOf(.temporal.previousViewProjection)
         frame.previousTransforms       = [.renderer.previousTransforms.buffer.descriptor.index, 0, 0, 0]
         if .second
         {

@@ -51,10 +51,7 @@ struct ShadowReceiver
 
 // Points of a disk, along the golden angle. Every receiver has the same ones, so that a moving camera does not change what they read.
 private const DiskPoints = 16_u32
-private const ShadowDisk: [DiskPoints] F32x2 = [[0.176777, 0], [-0.225772, 0.206826], [0.034558, -0.393771], [0.284571, 0.371173],
-                                                [-0.522223, -0.092374], [0.494695, -0.314685], [-0.165466, 0.615525], [-0.315561, -0.607594],
-                                                [0.684642, 0.250030], [-0.712256, 0.294009], [0.343355, -0.733729], [0.253730, 0.808932],
-                                                [-0.764746, -0.443186], [0.897134, -0.197232], [-0.547507, 0.778772], [-0.126487, -0.976090]]
+private const ShadowDisk: [DiskPoints] F32x2 = #run goldenDisk!{DiskPoints}()
 
 // Weight that a search finds when all its points are behind casters, but for their rounding.
 const Umbra = 15.999_f32
@@ -173,8 +170,10 @@ impl ShadowReceiver
         return .isPerspective ? 1 / line : line
     }
 
-    // Returns the radius in texels of the penumbra of a caster at the distance `blocker`, on the receiver.
-    private mtd const penumbra(receiver, blocker, radius: f32)->f32
+    // Returns the radius in texels of the penumbra of a caster at the distance `blocker`, on a receiver at the distance `receiver`, for a
+    // light of radius `radius`: see [[LightRecord.shadowRadius]]. In perspective, it is the disk of the light seen from the receiver
+    // through the plane of the caster.
+    mtd const penumbra(receiver, blocker, radius: f32)->f32
     {
         let spread = Swag.max(receiver - blocker, 0) * radius
         return .isPerspective ? spread / (Swag.max(blocker, 1e-6) * .texelSize * Swag.max(receiver, 1e-6)) : spread / .texelSize

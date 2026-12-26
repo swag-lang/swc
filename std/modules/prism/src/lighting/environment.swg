@@ -56,23 +56,6 @@ struct EnvironmentUniforms
     }
 }
 
-// What the shaders read of an environment, as
-// [[Prism.EnvironmentBaker.record]] returns it: its constants, then the table entries of its maps.
-//
-// A shader declares its fields as `environmentRotation`, `environmentParams`,
-// `environmentMaps` and `environmentSamplers`, from a buffer or from push constants. In a
-// storage buffer, its layout is the same in std140 and std430.
-struct EnvironmentRecord
-{
-    public
-    {
-        rotation: Matrix4x4     // Turns world directions into environment directions.
-        params:   Vector4       // Intensity, levels of the specular cube, levels of the sheen cube, zero.
-        maps:     [4] u32       // Texture table entries of the specular cube, the irradiance, the BRDF table and the sheen cube.
-        samplers: [4] u32       // Sampler table entries of the cube sampler and of the table sampler, then zeros.
-    }
-}
-
 // Lighting from a distant environment, prefiltered for physically based image-based lighting.
 //
 // An environment holds four textures of one device, created by [[Prism.EnvironmentBaker.bake]]:
@@ -84,9 +67,8 @@ struct EnvironmentRecord
 // - `irradiance`, nine spherical-harmonic coefficients of the light a Lambertian surface reflects,
 //   one per texel of a row, in an RGBA32 float texture.
 //
-// [[Prism.EnvironmentBaker.record]] supplies the environment and BRDF table entries read by
-// the shaders. The environment borrows the device, which must outlive it,
-// and releases its textures when dropped.
+// The environment borrows the device, which must outlive it, and releases its textures when
+// dropped.
 #[Swag.NoCopy]
 struct Environment
 {
@@ -460,13 +442,12 @@ internal impl EnvironmentBaker
 
 impl EnvironmentBaker
 {
-    // Returns what the shaders read of `environment`: its
-    // orientation and intensity, then the table entries of its maps and of the samplers of this
-    // baker, which outlive neither of them.
-    mtd const record(environment: *const Environment)->EnvironmentRecord
+    // Returns what the shaders read of `environment`: its orientation and intensity, then the table
+    // entries of its maps and of the samplers of this baker, which outlive neither of them.
+    internal mtd const record(environment: *const Environment)->Shading.EnvironmentConstants
     {
         let uniforms = environment.uniforms()
-        return {uniforms.rotation, uniforms.params,
+        return {columnsOf(uniforms.rotation), vectorOf(uniforms.params),
                 [environment.specular.entry.index, environment.irradianceEntry.index, .brdfEntry.index, environment.sheen.entry.index],
                 [.cubeEntry.index, .tableEntry.index, 0, 0]}
     }

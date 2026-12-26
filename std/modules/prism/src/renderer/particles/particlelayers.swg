@@ -72,8 +72,8 @@ impl Renderer
         let classify = graph.addPass("particle pane masks", .Compute)
         graph.read(classify, tiles)
         graph.write(classify, masks)
-        let projection = deref cast(*const Shading.Columns4x4, ref d.frame.viewProjection)
-        let push = Shading.ParticlePaneMaskPush{projection: projection, size: [d.width, d.height], count: count, records: draws.entry}
+        let projection = d.frame.viewProjection
+        let push       = Shading.ParticlePaneMaskPush{projection: projection, size: [d.width, d.height], count: count, records: draws.entry}
         passes.particlePaneMasks = {.particlePipelines.paneMasks, tiles, masks, push}
         passes.recorders.add(ref passes.particlePaneMasks)
         return masks

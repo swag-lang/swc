@@ -236,7 +236,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   With it, the renderer uploads only the range of draw records that changed since the last frame
   (`ElementArray.writeAt`), and the forward and transparent passes bind the light textures with
   `LightGrid.bindTextures`, without the `LightConstants` push that every draw's
-  `ForwardConstants` overrides.
+  `ForwardPush` overrides.
   Guards: `tests/cases/functional/commandlist.parallel.swg` (part ranges, suspended and resumed
   lists, barriers in the first and last part, draws in order) and
   `tests/cases/integration/encoding.swg` (a pass split in four on a 4x multisampled target gives

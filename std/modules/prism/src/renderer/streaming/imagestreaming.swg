@@ -1654,15 +1654,15 @@ internal impl Renderer
             let material = binding.material
             let pass     = isColorSlot(slot) ? 0 : 1
             let entry    = .slotEntry(replacements[pass].entry, slot)
-            .materials[material].maps[slot].texture        = entry
-            .materialTable[material].maps[slot].texture    = entry
-            .materialTable[material].textures[slot].row1.w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
+            .materials[material].maps[slot].x     = entry
+            .materialTable[material].maps[slot].x = entry
+            .materialTable[material].mappings[slot * 2 + 1].w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
             .markMaterial(material)
             .retextureCaster(material, slot)
 
             if .rayScene.uploaded
             {
-                .rayScene.retexture(material, slot, entry, .materialTable[material].textures[slot].row1.w)
+                .rayScene.retexture(material, slot, entry, .materialTable[material].mappings[slot * 2 + 1].w)
             }
         }
 

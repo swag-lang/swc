@@ -759,25 +759,6 @@ internal impl ShadowMaps
         return {-2 / a, (b + 1) / a}
     }
 
-    // Returns the radius in texels of the penumbra a caster at distance `blocker` from the light
-    // casts on a receiver at distance `receiver`, as the soft shadow filter sizes it.
-    //
-    // `radius` is the light's shadow radius in meters, and `texelSize` the world size of a texel
-    // of the view at distance one. For an orthographic view of a directional light, `radius` is
-    // the tangent of the sun's angular radius and `texelSize` the world size of a texel.
-    func penumbraTexels(receiver, blocker, radius, texelSize: f32, perspective: bool)->f32
-    {
-        let gap = Math.max(receiver - blocker, 0)
-        if perspective
-        {
-            // The light's disk seen from the receiver through the caster's plane, in texels of
-            // the receiver's depth.
-            return radius * gap / (Math.max(blocker, 1e-6) * texelSize * Math.max(receiver, 1e-6))
-        }
-
-        return gap * radius / texelSize
-    }
-
     // Returns the cube faces around `light`, a bit each in the order +X, -X, +Y, -Y, +Z, -Z, that
     // see a point it lights: all six, but a one-sided light leaves dark the faces wholly behind
     // its plane, which passes through the apex of every face.

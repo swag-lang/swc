@@ -346,7 +346,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
             switch command.kind
             {
             case .SetPushConstants:
-                frame = frame or cast(*const ForwardConstants, ref submission.uniforms[command.dataOffset]).frameRecord != 0
+                frame = frame or cast(*const Shading.ForwardPush, ref submission.uniforms[command.dataOffset]).frame != 0
 
             case .SetPipeline:
                 let pipeline = device.pipeline(command.pipeline.id)
@@ -429,17 +429,20 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
 // and vanishes where they touch or the receiver is nearer than the caster.
 #test
 {
+    let lamp = Shading.ShadowReceiver{texelSize: 0.005, isPerspective: true}
+
     // A light of radius 10 cm, a caster at 2 m and a receiver at 4 m: the penumbra has a radius
     // of 10 cm at the receiver, 2.5 cm at distance one, five texels of 5 mm.
-    Swag.require(Math.abs(ShadowMaps.penumbraTexels(4, 2, 0.1, 0.005, true) - 5) < 1e-4)
-    Swag.require(ShadowMaps.penumbraTexels(2, 2, 0.1, 0.005, true) == 0)
-    Swag.require(ShadowMaps.penumbraTexels(1, 2, 0.1, 0.005, true) == 0)
-    Swag.require(ShadowMaps.penumbraTexels(4, 1, 0.1, 0.005, true) > ShadowMaps.penumbraTexels(4, 2, 0.1, 0.005, true))
-    Swag.require(ShadowMaps.penumbraTexels(4, 2, 0.2, 0.005, true) > ShadowMaps.penumbraTexels(4, 2, 0.1, 0.005, true))
+    Swag.require(Math.abs(lamp.penumbra(4, 2, 0.1) - 5) < 1e-4)
+    Swag.require(lamp.penumbra(2, 2, 0.1) == 0)
+    Swag.require(lamp.penumbra(1, 2, 0.1) == 0)
+    Swag.require(lamp.penumbra(4, 1, 0.1) > lamp.penumbra(4, 2, 0.1))
+    Swag.require(lamp.penumbra(4, 2, 0.2) > lamp.penumbra(4, 2, 0.1))
 
     // The sun, half a degree wide, behind a caster 3 m above the ground, in texels of 2 cm.
     let tangent = Math.tan(Math.toRadians(cast(f32, 0.25)))
-    Swag.require(Math.abs(ShadowMaps.penumbraTexels(13, 10, tangent, 0.02, false) - 3 * tangent / 0.02) < 1e-5)
+    let sun     = Shading.ShadowReceiver{texelSize: 0.02}
+    Swag.require(Math.abs(sun.penumbra(13, 10, tangent) - 3 * tangent / 0.02) < 1e-5)
 }
 
 // Every local light with a size but a spot takes six views, as a point light does, but for the

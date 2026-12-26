@@ -945,7 +945,7 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
     let draws     = ref renderer.recordedDraws
     var pipeline  = Swag.U32.Max
     var constants = draws.constants
-    constants.frameRecord  = frameRecord
+    constants.frame        = frameRecord
     constants.drawSlots    = draws.culled.entry
     constants.levelFade    = 0
     constants.casterOffset = 0
@@ -1022,8 +1022,8 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
                 }
 
                 commands.setIndexBuffer(level.indices, .U32)
-                constants.drawIndex      = bucket.position
-                constants.materialIndex  = gpu.material
+                constants.draw           = bucket.position
+                constants.material       = gpu.material
                 constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
                 commands.setPushConstants(constants)
                 commands.drawIndexedIndirectCount(draws.culled.buffer, cast(u64, bucket.arguments) * #sizeof(u32), draws.culled.buffer, cast(u64, bucket.count) * #sizeof(u32), bucket.capacity)
@@ -1038,10 +1038,10 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
 
                 // A draw of a second list names the place of the cluster in the first list as its
                 // first instance, whose slot and identifier it takes.
-                constants.drawIndex      = bucket.position
-                constants.materialIndex  = gpu.material
+                constants.draw           = bucket.position
+                constants.material       = gpu.material
                 constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
-                commands.setPushConstants(PagedConstants{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
+                commands.setPushConstants(Shading.PagedPush{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
                 let arguments = cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32)
                 let count     = cast(u64, second ? bucket.secondCount : bucket.count) * #sizeof(u32)
                 commands.drawIndexedIndirectCount(draws.culled.buffer, arguments, draws.culled.buffer, count, bucket.capacity)
@@ -1055,8 +1055,8 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
             }
 
             commands.setIndexBuffer(gpu.indices, .U32)
-            constants.drawIndex      = second ? bucket.secondPosition : bucket.position
-            constants.materialIndex  = gpu.material
+            constants.draw           = second ? bucket.secondPosition : bucket.position
+            constants.material       = gpu.material
             constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry + (second ? draws.culled.entries : 0)
             commands.setPushConstants(constants)
             commands.drawIndexedIndirect(draws.culled.buffer, cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32), 1)

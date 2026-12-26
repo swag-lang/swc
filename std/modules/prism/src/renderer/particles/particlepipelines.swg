@@ -24,7 +24,7 @@ impl ParticlePipelines
             let shaders = Renderer.particleShaders(capture)
             var desc    = PipelineDesc{shaders: {shaders.vertex, shaders.fragment, name: "particle"},
                                        cullMode: .None,
-                                       depthWrite: false, blend: .Alpha, pushConstantBytes: #sizeof(ForwardConstants),
+                                       depthWrite: false, blend: .Alpha, pushConstantBytes: #sizeof(Shading.ForwardPush),
                                        attachments: {color: .Rgba16Float, samples: samples}}
             if capture
             {

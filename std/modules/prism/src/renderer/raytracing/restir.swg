@@ -110,7 +110,7 @@ impl EmissiveLighting
         let variant = device.features().rayQuery ? 1_u32 : 0_u32
         let swag    = pass == 0 ? DrawSwag[variant] : pass == 1 ? ShadeSwag[variant] : FilterSwag
         let names: [PassCount] string = ["restir.draw", "restir.shade", "restir.filter"]
-        return {shaders: {compute: swag, name: names[pass]}, pushConstantBytes: cast(u32, #sizeof(EmissiveLightingConstants))}
+        return {shaders: {compute: swag, name: names[pass]}, pushConstantBytes: cast(u32, #sizeof(Shading.EmissivePush))}
     }
 
     // Compiles the passes on `device`.
@@ -215,22 +215,22 @@ impl EmissiveLighting
         let light   = .light.entry.index
         for ref pass, i in .passes
         {
-            pass.pipeline                   = .pipelines[i]
-            pass.constants.trace            = scene.constants()
-            pass.constants.trace.passParams = [width, height, .frame, current.reservoirs.entry.index]
-            pass.constants.extra            = [last.filtered.entry.index, current.filtered.entry.index, light, 0]
-            pass.constants.previousSize     = last.size
-            pass.constants.materials        = .materials.entry.index
-            pass.groupsX                    = (width + 7) / 8
-            pass.groupsY                    = (height + 7) / 8
+            pass.pipeline               = .pipelines[i]
+            pass.constants.scene        = scene.tables()
+            pass.constants.params       = [width, height, .frame, current.reservoirs.entry.index]
+            pass.constants.extra        = [last.filtered.entry.index, current.filtered.entry.index, light, 0]
+            pass.constants.previousSize = [last.size[0], last.size[1]]
+            pass.constants.materials    = .materials.entry.index
+            pass.groupsX                = (width + 7) / 8
+            pass.groupsY                = (height + 7) / 8
         }
 
-        .passes[0].constants.trace.passTables = [current.surfaces.entry.index, last.surfaces.entry.index, last.reservoirs.entry.index, 0]
-        .passes[1].constants.trace.passTables = [current.surfaces.entry.index, light, current.reservoirs.entry.index, 0]
-        .passes[1].groupsX                    = (width + 15) / 16     // One pixel in two of each row.
-        .passes[2].constants.trace.passTables = [current.surfaces.entry.index, last.surfaces.entry.index, .radianceEntry(), 0]
-        .previousViewProjection               = viewProjection
-        .previousJitter                       = jitter
+        .passes[0].constants.tables = [current.surfaces.entry.index, last.surfaces.entry.index, last.reservoirs.entry.index, 0]
+        .passes[1].constants.tables = [current.surfaces.entry.index, light, current.reservoirs.entry.index, 0]
+        .passes[1].groupsX          = (width + 15) / 16     // One pixel in two of each row.
+        .passes[2].constants.tables = [current.surfaces.entry.index, last.surfaces.entry.index, .radianceEntry(), 0]
+        .previousViewProjection     = viewProjection
+        .previousJitter             = jitter
         .frame += 1
     }
 
@@ -239,16 +239,16 @@ impl EmissiveLighting
 
     // Returns how far the sub-pixel offset `jitter`, in clip units, moved since the previous frame, in
     // pixels of the previous image.
-    mtd const jitterStep(jitter: Vector2)->Vector2
+    mtd const jitterStep(jitter: Vector2)->Shading.F32x2
     {
         if not .frame
         {
-            return {}
+            return [0, 0]
         }
 
         let size = .history[.current].size
         let step = (.previousJitter - jitter) * 0.5
-        return {step.x * cast(f32, size[0]), step.y * cast(f32, size[1])}
+        return [step.x * cast(f32, size[0]), step.y * cast(f32, size[1])]
     }
 
     // Returns the buffers of the frame that `advance` started, each before the one it alternates with.
@@ -276,20 +276,11 @@ impl EmissiveLighting
     }
 }
 
-// Push constants of `shaders/restir.swg`.
-struct EmissiveLightingConstants
-{
-    trace:        TraceConstants
-    extra:        [4] u32     // Filtered light of the previous frame and of this one, then the light to filter. First dispatch: the G-buffer.
-    previousSize: [2] u32
-    materials:    u32
-}
-
 // Records one dispatch of the emissive lighting.
 struct EmissiveLightingPass
 {
     pipeline:  PipelineHandle
-    constants: EmissiveLightingConstants
+    constants: Shading.EmissivePush
     gbuffer:   GraphResource     // G-buffer the first dispatch reads its surfaces from, if any.
     groupsX:   u32
     groupsY:   u32

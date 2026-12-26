@@ -512,7 +512,7 @@ internal impl Renderer
     // traced scene for its trace unless the emissive lighting, when `prepared`, already did.
     // Returns whether the probes are traced: when the volume is on and the scene was uploaded for
     // tracing, which needs the settings to ask for the volume before the upload.
-    mtd prepareProbeTracing(world: *const RenderWorld, frame: FrameRecord, toLight: Vector3, prepared: bool)->bool fail
+    mtd prepareProbeTracing(world: *const RenderWorld, frame: Shading.FrameConstants, toLight: Vector3, prepared: bool)->bool fail
     {
         if not .globalIllumination.active
         {
@@ -527,11 +527,11 @@ internal impl Renderer
 
         if not prepared
         {
-            var traced: TraceFrameData
+            var traced: Shading.TraceFrame
             traced.viewProjection         = frame.viewProjection
             traced.inverseViewProjection  = frame.inverseViewProjection
             traced.previousViewProjection = frame.viewProjection
-            traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+            traced.cameraPosition         = [frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale]
             traced.lens = frame.lens
             try .prepareTracedFrame(world, traced, toLight)
         }
@@ -566,7 +566,7 @@ internal impl Renderer
     // `frame`, and the traced scene for their trace unless the emissive lighting or the probes,
     // when `prepared`, already did. Returns whether the frame traces them: when the settings ask
     // for them, the device can, and the scene was uploaded for tracing.
-    mtd prepareReflectionTracing(world: *const RenderWorld, frame: FrameRecord, toLight: Vector3, prepared: bool, width, height: u32)->bool fail
+    mtd prepareReflectionTracing(world: *const RenderWorld, frame: Shading.FrameConstants, toLight: Vector3, prepared: bool, width, height: u32)->bool fail
     {
         if not .tracesReflections()
         {
@@ -575,11 +575,11 @@ internal impl Renderer
 
         if not prepared
         {
-            var traced: TraceFrameData
+            var traced: Shading.TraceFrame
             traced.viewProjection         = frame.viewProjection
             traced.inverseViewProjection  = frame.inverseViewProjection
             traced.previousViewProjection = frame.viewProjection
-            traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+            traced.cameraPosition         = [frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale]
             traced.lens = frame.lens
             try .prepareTracedFrame(world, traced, toLight)
         }
@@ -602,7 +602,7 @@ internal impl Renderer
     // Prepares the emissive lighting of a frame seen through `frame` with the sub-pixel offset `jitter`,
     // whose headlight shines toward -`toLight`. Returns whether the frame runs it: when the settings ask for it and the
     // traced scene holds emissive triangles.
-    mtd prepareEmissiveLighting(world: *const RenderWorld, frame: FrameRecord, jitter: Vector2, toLight: Vector3, width, height: u32)->bool fail
+    mtd prepareEmissiveLighting(world: *const RenderWorld, frame: Shading.FrameConstants, jitter: Vector2, toLight: Vector3, width, height: u32)->bool fail
     {
         if not .tracesEmissive()
         {
@@ -610,13 +610,13 @@ internal impl Renderer
             return false
         }
 
-        var traced: TraceFrameData
+        var traced: Shading.TraceFrame
         traced.viewProjection         = frame.viewProjection
         traced.inverseViewProjection  = frame.inverseViewProjection
-        traced.previousViewProjection = .emissiveLighting.previous(frame.viewProjection)
+        traced.previousViewProjection = columnsOf(.emissiveLighting.previous(matrixOf(frame.viewProjection)))
         traced.jitterStep             = .emissiveLighting.jitterStep(jitter)
-        traced.counts[3]              = TraceFrameData.EmittersLitFlag
-        traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+        traced.counts[3]              = Shading.FrameEmittersLit
+        traced.cameraPosition         = [frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale]
         traced.lens                   = frame.lens
         try .prepareTracedFrame(world, traced, toLight)
         if .awaitsStreamedAcceleration()
@@ -647,7 +647,7 @@ internal impl Renderer
         }
 
         try .emissiveLighting.prepare(.device, width, height)
-        .emissiveLighting.advance(ref .rayScene, frame.viewProjection, jitter)
+        .emissiveLighting.advance(ref .rayScene, matrixOf(frame.viewProjection), jitter)
         return true
     }
 }
@@ -771,7 +771,7 @@ private impl Renderer
     // Prepares the traced scene for a frame seen through `traced`, whose headlight shines toward
     // -`toLight`: its instances and lights, and on a device with ray queries its top level, which
     // the frame constants then name.
-    internal mtd prepareTracedFrame(world: *const RenderWorld, traced: TraceFrameData, toLight: Vector3) fail
+    internal mtd prepareTracedFrame(world: *const RenderWorld, traced: Shading.TraceFrame, toLight: Vector3) fail
     {
         var headlight: TracedLight
         headlight.direction = -toLight
@@ -780,7 +780,7 @@ private impl Renderer
         var frame = traced
         if .panoramaSelected and .frameEnvironment == .environment
         {
-            frame.counts[3] |= TraceFrameData.PanoramaFlag
+            frame.counts[3] |= Shading.FramePanorama
         }
 
         try .rayScene.prepareFrame(.device, world, frame, unwrap .frameEnvironment, .clampSampler, .baker.brdfTable, headlight, .frameSun())

@@ -13,7 +13,7 @@ const MeshletTriangles = 64_u32
 const MeshletVertices  = 192_u32
 const ClusterMeshlets  = 3_u32
 
-// The push constants of a run, with the bytes of [[Prism.MeshForwardConstants]].
+// The push constants of a run.
 struct MeshletPush
 {
     forward: ForwardPush
@@ -34,7 +34,7 @@ struct MeshletPush
 
 #assert(#sizeof(MeshletPush) == 96)
 
-// A cluster of a run, with the bytes of [[Prism.MeshClusterRecord]].
+// A cluster of a run.
 struct MeshCluster
 {
     instance:    u32     // Draw record.

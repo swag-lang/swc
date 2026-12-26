@@ -112,5 +112,20 @@ func vectorOf(value: Vector3)->Shading.F32x3 => [value.x, value.y, value.z]
 func vector3Of(value: Shading.F32x3)->Vector3 => {value.x, value.y, value.z}
 func vector4Of(value: Shading.F32x4)->Vector4 => {value.x, value.y, value.z, value.w}
 
+// Returns a matrix as the shaders have it, whose columns are the rows of a matrix for row vectors, and the other way.
+func columnsOf(matrix: Matrix4x4)->Shading.Columns4x4
+{
+    var result: #returntype
+    Memory.copy(ref result, ref matrix, #sizeof(Matrix4x4))
+    return result
+}
+
+func matrixOf(columns: Shading.Columns4x4)->Matrix4x4
+{
+    var result: #returntype
+    Memory.copy(ref result, ref columns, #sizeof(Matrix4x4))
+    return result
+}
+
 // Returns whether a text names the function of a stage first.
 func isSwagStage(text: string)->bool => Utf8.startsWith(text, SwagEntryMark)

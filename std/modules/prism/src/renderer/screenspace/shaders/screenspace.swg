@@ -22,7 +22,7 @@ struct ScreenView
     jitter:                 F32x4          // Offset of this frame's projection in clip units, then the previous one's.
     camera:                 F32x4          // World position of the camera, then the frame index.
     exposure:               F32x4          // Exposure of this frame, of the previous one, their ratio and the previous clear depth.
-    samplers:               U32x4          // Nearest and linear clamped samplers, in the sampler table.
+    samplers:               U32x4          // Nearest and linear clamped samplers, then the previous fog bounds in float bits.
     lens:                   F32x4          // Near plane and depth range of an orthographic view, then those of the previous one; zero ranges in perspective.
 }
 

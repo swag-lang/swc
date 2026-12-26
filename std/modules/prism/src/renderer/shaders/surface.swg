@@ -216,13 +216,13 @@ struct SurfaceVertex!{Key: u64, Options: u64}
     }
 }
 
-// The transforms and the deformation of a draw, with the bytes of [[Prism.DrawRecord]].
+// The transforms and the deformation of a draw.
 struct DrawConstants
 {
     model:       Columns4x4
     normals:     [3] F32x4     // Columns. In W: whether the model has an inverse, then the side of the tangent frame.
-    deformation: U32x4
-    wind:        F32x4
+    deformation: U32x4         // First joint element, joint count, first weight element, weight count.
+    wind:        F32x4         // Base height, inverse height, bend of the branches, flutter of the leaves.
 }
 
 private func isZero(v: F32x3)->bool => Swag.vecAll(v == 0)

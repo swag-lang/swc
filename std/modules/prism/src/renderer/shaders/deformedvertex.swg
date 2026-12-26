@@ -1,7 +1,7 @@
 #global internal
 #global namespace Shading
 
-// The push constants of a draw that its morph targets and its joints deform, with the bytes of [[Prism.DeformedConstants]].
+// The push constants of a draw that its morph targets and its joints deform.
 //
 // What deforms the vertices is in buffers of four floats: the array of the frame, with the joint matrices of each instance, three
 // columns each, then its morph weights, four in each element; the offsets of the morph targets of the mesh; and its joint influences

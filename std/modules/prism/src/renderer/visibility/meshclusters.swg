@@ -2,36 +2,6 @@
 
 using Core, Core.Math
 
-// One cluster drawn through the mesh stages, as `renderer/shaders/meshlets.swg` reads it, at the
-// position of its draw in the frame's opaque draws.
-struct MeshClusterRecord
-{
-    instance:      u32     // Draw record of its instance.
-    vertices:      u32     // Buffer table entry of the first vertex stream of its page.
-    indices:       u32     // Buffer table entry of the indices of its page.
-    extras:        u32     // Buffer table entry of the second vertex stream, zero for none.
-    firstIndex:    u32
-    triangleCount: u32
-    extraFloats:   u32     // Floats per vertex of the second stream.
-    unused:        u32
-    center:        Vector4     // Center of its box in the primitive's space.
-    extent:        Vector4     // Half edges of the box, negative when it has none: never culled.
-    cone:          Vector4     // Normal cone of its triangles ([[CookedCluster.cone]]); a zero axis for none.
-}
-
-#assert(#sizeof(MeshClusterRecord) == 5 * #sizeof(Vector4))
-
-// The push constants of a run of clusters drawn through the mesh stages: the forward constants,
-// then the table of the frame's clusters, the record of the first cluster of the run and its
-// length.
-struct MeshForwardConstants
-{
-    forward:   ForwardConstants
-    clusters:  [4] u32
-    cut:       [4] u32     // For the draws of a bucket of the GPU cut: see [[recordCutClusters]]; zero otherwise.
-    occlusion: [4] u32     // The depth pyramid the task stage tests the clusters against ([[MeshOcclusion]]); zero for none.
-}
-
 // The depth pyramid of the frame's first phase of occlusion ([[GpuCulling]]), which the task stage
 // of the opaque forward pass tests the clusters of the CPU cut against: its texture and sampler
 // table entries, its levels, then the width and height of the depth it reduces, 16 bits each.
@@ -46,8 +16,6 @@ struct MeshOcclusion
     levels:  u32
     size:    u32
 }
-
-#assert(#sizeof(MeshForwardConstants) <= 128)
 
 // Draws the clusters of the cut through task and mesh stages instead of indexed draws
 // (std.prism.012), behind [[Prism.RenderSettings.meshShaders]].
@@ -93,7 +61,7 @@ struct MeshClusterBuffer
 {
     buffer:      BufferHandle
     descriptor:  Descriptor
-    records:     [..] MeshClusterRecord = []
+    records:     [..] Shading.MeshCluster = []
     capacity:    u64
     pages:       Array!{BufferHandle}     // Buffers of the pages the frame draws.
     descriptors: Array!{Descriptor}       // Their storage entries, in the same order.
@@ -111,7 +79,7 @@ impl MeshClusterTable
 
     // Returns `count` writable records of the table of frame slot `slot`, whose work is complete,
     // after releasing the storage entries that slot's last frame made.
-    mtd begin(device: IDevice, slot: u32, count: u64)->[..] MeshClusterRecord fail
+    mtd begin(device: IDevice, slot: u32, count: u64)->[..] Shading.MeshCluster fail
         where ends .buffers
     {
         .entry = 0
@@ -138,10 +106,10 @@ impl MeshClusterTable
         {
             table.release(device)
             let capacity = Math.max(count + count / 2, 256)
-            table.buffer     = try device.createBuffer(BufferDesc{size: capacity * #sizeof(MeshClusterRecord), usage: .Storage, memory: .Upload}, [])
+            table.buffer     = try device.createBuffer(BufferDesc{size: capacity * #sizeof(Shading.MeshCluster), usage: .Storage, memory: .Upload}, [])
             table.descriptor = try device.createBufferDescriptor(table.buffer, 0, 0)
             var bytes = try device.mapBuffer(table.buffer)
-            table.records  = Swag.makeSlice(cast([*] MeshClusterRecord, bytes.buffer), capacity)
+            table.records  = Swag.makeSlice(cast([*] Shading.MeshCluster, bytes.buffer), capacity)
             table.capacity = capacity
         }
 
@@ -174,7 +142,7 @@ impl MeshClusterTable
     {
         if count
         {
-            try device.flushBuffer(.buffers[slot].buffer, 0, count * #sizeof(MeshClusterRecord))
+            try device.flushBuffer(.buffers[slot].buffer, 0, count * #sizeof(Shading.MeshCluster))
         }
     }
 
@@ -326,11 +294,11 @@ impl Renderer
                                  indices: level.packed ? 0 : try .meshClusters.pageEntry(.device, slot, level.indices),
                                  extras: try .meshClusters.pageEntry(.device, slot, level.extras),
                                  firstIndex: level.packed ? level.page : level.firstIndex,
-                                 triangleCount: level.indexCount / 3,
+                                 triangles: level.indexCount / 3,
                                  extraFloats: gpu.extraStride / cast(u32, #sizeof(f32)),
-                                 center: {box.center.x, box.center.y, box.center.z, 0},
-                                 extent: {box.extent.x, box.extent.y, box.extent.z, 0},
-                                 cone: level.cone}
+                                 center: [box.center.x, box.center.y, box.center.z, 0],
+                                 extent: [box.extent.x, box.extent.y, box.extent.z, 0],
+                                 cone: vectorOf(level.cone)}
             .meshRuns += 1
         }
 
@@ -350,7 +318,7 @@ func meshTaskCapacity(device: IDevice)->u64
 // `position` is the position of `keys[first]` in the frame's opaque draws, where the run's first
 // record lies in the frame's cluster table. `occlusion` is the pyramid the task stage of the
 // opaque pass tests the clusters against, zero for none.
-func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: u64, pass: ShadingPass, constants: ForwardConstants, position: u32, commands: *CommandList, occlusion: MeshOcclusion)->u64
+func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: u64, pass: ShadingPass, constants: Shading.ForwardPush, position: u32, commands: *CommandList, occlusion: MeshOcclusion)->u64
     where ends commands.commands
 {
     let draws = ref renderer.recordedDraws
@@ -369,14 +337,14 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
     }
 
     let count = cast(u32, next - first)
-    var push  = MeshForwardConstants{forward: constants}
-    push.forward.materialIndex = material
-    push.forward.drawIndex     = 0
-    push.forward.drawSlots     = 0
-    push.forward.levelFade     = 0
-    push.forward.casterOffset  = 0
-    push.clusters              = [draws.meshClusters, position, count, renderer.meshClusters.counted.index]
-    push.occlusion             = [occlusion.texture, occlusion.sampler, occlusion.levels, occlusion.size]
+    var push  = Shading.MeshletPush{forward: constants}
+    push.forward.material     = material
+    push.forward.draw         = 0
+    push.forward.drawSlots    = 0
+    push.forward.levelFade    = 0
+    push.forward.casterOffset = 0
+    push.clusters             = [draws.meshClusters, position, count, renderer.meshClusters.counted.index]
+    push.occlusion            = [occlusion.texture, occlusion.sampler, occlusion.levels, occlusion.size]
     commands.setPushConstants(push)
     commands.drawMeshTasks(1 + (count - 1) / MeshClusterTable.TaskClusters)
     return next - first
@@ -394,15 +362,15 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
 // which the second phase of occlusion fills. The visibility pass names each cluster by the
 // identifier of the bucket's first draw, `constants.visibilityDraw`, plus its place in the first
 // list.
-func recordCutClusters(renderer: *const Renderer, bucket: CullBucket, constants: ForwardConstants, commands: *CommandList, second = false)
+func recordCutClusters(renderer: *const Renderer, bucket: CullBucket, constants: Shading.ForwardPush, commands: *CommandList, second = false)
     where ends commands.commands
 {
     let draws = ref renderer.recordedDraws
     let gpu   = ref renderer.primitives[bucket.primitive]
-    var push  = MeshForwardConstants{forward: constants}
-    push.forward.materialIndex = gpu.material
+    var push  = Shading.MeshletPush{forward: constants}
+    push.forward.material = gpu.material
     let count = second ? bucket.secondCount : bucket.count
-    push.forward.drawIndex = second ? bucket.secondPosition : bucket.position
+    push.forward.draw      = second ? bucket.secondPosition : bucket.position
     push.forward.drawSlots = 0
     push.clusters          = [draws.culled.entry, second ? bucket.secondArguments : bucket.arguments, bucket.capacity, count]
     push.cut               = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]

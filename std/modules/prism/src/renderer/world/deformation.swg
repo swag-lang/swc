@@ -261,15 +261,6 @@ struct SkinVertex
     weights: Vector4     // Weights; with those of the other sets they add up to one.
 }
 
-// The per-draw constants of the deformed pipeline, pushed after the forward constants ([[DeformedConstants]]).
-struct DeformUniforms
-{
-    range:   [4] s32     // The instance's range for a single draw. For an instanced draw, only the primitive's skin flag and morph count.
-    layout:  [4] s32     // Vertex count, elements per vertex and target, normal and tangent element or -1.
-    buffers: [4] u32     // Buffer table entries of the frame's array, of the morph offsets, of the previous frame's array, and of the further influences.
-    skin:    [4] s32     // Influence sets past the first, the elements the previous frame's array holds, then unused.
-}
-
 // One skinned instance of a frame whose joint poses the palette pass completes, as
 // `shaders/jointpalette.swg` reads it.
 struct PaletteRecord
@@ -288,7 +279,7 @@ struct GpuDeformation
     extraSets:   s32     // Influence sets in `influences`.
     offsets:     ElementArray     // Morph offsets, target by target, vertex by vertex.
     targetCount: s32
-    layout:      [4] s32     // As `DeformUniforms.layout`.
+    layout:      Shading.S32x4     // As `Shading.DeformedPush.morphs`.
 }
 
 // What the renderer keeps to draw skinned and morphed primitives: the per-primitive data of the
@@ -416,7 +407,7 @@ impl DeformationResources
         storage.attributes.add(VertexAttribute{location: 9, format: .Float4, slot: SkinSlot, offset: cast(u32, #offsetof(SkinVertex.weights))})
         var result = desc
         result.attributes        = storage.attributes.toSlice()
-        result.pushConstantBytes = cast(u32, #sizeof(DeformedConstants))
+        result.pushConstantBytes = cast(u32, #sizeof(Shading.DeformedPush))
         return result
     }
 
@@ -657,9 +648,9 @@ impl DeformationResources
     }
 
     // Records the vertex buffer of a deformed draw of primitive `primitive` by instance `slot` of
-    // `world`, whose plain vertex buffer is `vertices`, and returns the constants the draw pushes,
-    // which read the arrays of `frame`. Instanced draws read their ranges from the draw table.
-    mtd const bind(commands: *CommandList, world: *const RenderWorld, slot: u32, primitive: u32, vertices: BufferHandle, instanced: bool, frame: DeformationFrame)->DeformUniforms
+    // `world`, whose plain vertex buffer is `vertices`, and returns the constants the draw pushes
+    // after its forward ones, which read the arrays of `frame`. Instanced draws read their ranges from the draw table.
+    mtd const bind(commands: *CommandList, world: *const RenderWorld, slot: u32, primitive: u32, vertices: BufferHandle, instanced: bool, frame: DeformationFrame)->Shading.DeformedPush
         where ends commands.commands
     {
         let gpu = ref .primitives[primitive]
@@ -669,7 +660,7 @@ impl DeformationResources
         let skinned = gpu.skin.isValid()
         commands.setVertexBuffer(SkinSlot, skinned ? gpu.skin : vertices, cast(u32, skinned ? #sizeof(SkinVertex) : #sizeof(Vertex)))
         let targetCount = gpu.offsets.count ? gpu.targetCount : 0
-        var uniforms: DeformUniforms
+        var uniforms: #returntype
         if instanced
         {
             uniforms.range = [0, skinned ? 1 : 0, 0, targetCount]
@@ -681,7 +672,7 @@ impl DeformationResources
                               cast(s32, range.weights), Math.min(targetCount, cast(s32, world.weightCounts[slot]))]
         }
 
-        uniforms.layout  = gpu.layout
+        uniforms.morphs  = gpu.layout
         uniforms.buffers = [frame.frame, gpu.offsets.descriptor.index, frame.previous, gpu.influences.descriptor.index]
         uniforms.skin    = [skinned ? gpu.extraSets : 0, cast(s32, frame.shared), 0, 0]
         return uniforms

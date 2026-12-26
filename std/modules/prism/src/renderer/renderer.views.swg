@@ -496,7 +496,7 @@ private impl Renderer
             .enteredView.bound += 1
             .materials[material].viewTextures   |= 1_u64 << slot
             .materialTable[material].emissive.w = cast(f32, .materials[material].viewTextures)
-            .materialTable[material].maps[slot] = {found.value.index, .clampEntry.index}
+            .materialTable[material].maps[slot] = [found.value.index, .clampEntry.index]
             .markMaterial(material)
         }
 

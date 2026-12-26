@@ -2,24 +2,6 @@
 
 using Core, Core.Math
 
-// The view of a frame as the screen-space passes read it, one record of a storage buffer, in the
-// std430 layout of `ScreenView` in `shaders/screenspace.swg`.
-struct ScreenView
-{
-    viewProjection:         Matrix4x4     // World to clip, jittered as the frame draws.
-    inverseViewProjection:  Matrix4x4
-    view:                   Matrix4x4     // World to view.
-    inverseView:            Matrix4x4
-    previousViewProjection: Matrix4x4     // World to clip of the previous frame, without jitter.
-    projection:             Vector4       // Scales of view X and Y to clip, then the depth terms m22 and m32.
-    viewport:               Vector4       // Width and height of the frame, then their inverses.
-    jitter:                 Vector4       // Offset of this frame's projection in clip units, then the previous one's.
-    camera:                 Vector4       // World position of the camera, then the frame index.
-    exposure:               Vector4       // Exposure of this frame, of the previous one, and their ratio.
-    samplers:               [4] u32       // Nearest and linear clamped samplers, then the previous fog bounds as bits.
-    lens:                   Vector4       // Near plane and depth range of an orthographic view, then those of the previous one; zero ranges in perspective.
-}
-
 // The signal of a temporal pass determines its filter and storage inputs at compilation.
 enum ScreenTemporalSignal
 {
@@ -58,9 +40,9 @@ impl ScreenLightingInputs
 {
     // Returns the `screenTextures` of the frame constants: the entries of the inputs in the
     // texture table, then the sampler, zero for what the frame does not compute.
-    mtd const textures(graph: *const RenderGraph)->[4] u32
+    mtd const textures(graph: *const RenderGraph)->Shading.U32x4
     {
-        var result: [4] u32
+        var result: Shading.U32x4
         if not .occlusion.isValid() and
            not .reflections.isValid() and
            not .diffuse.isValid() and
@@ -71,38 +53,38 @@ impl ScreenLightingInputs
 
         if .occlusion.isValid()
         {
-            result[0] = graph.textureDescriptor(.occlusion).index
+            result.x = graph.textureDescriptor(.occlusion).index
         }
 
         if .reflections.isValid()
         {
-            result[1] = graph.textureDescriptor(.reflections).index
+            result.y = graph.textureDescriptor(.reflections).index
         }
 
         if .diffuse.isValid()
         {
-            result[2] = graph.textureDescriptor(.diffuse).index
+            result.z = graph.textureDescriptor(.diffuse).index
         }
 
-        result[3] = .sampler
+        result.w = .sampler
         return result
     }
 
     // Returns the contact-shadow texture descriptor, its directional-light slot, one when it is
     // the traced shadow, and the final gather's temporal state descriptor when present.
-    mtd const contactTexture(graph: *const RenderGraph)->[4] u32
+    mtd const contactTexture(graph: *const RenderGraph)->Shading.U32x4
     {
-        var result: [4] u32
+        var result: Shading.U32x4
         if .contactShadows.isValid()
         {
-            result[0] = graph.textureDescriptor(.contactShadows).index
-            result[1] = .contactLightSlot
-            result[2] = .tracedShadow ? 1 : 0
+            result.x = graph.textureDescriptor(.contactShadows).index
+            result.y = .contactLightSlot
+            result.z = .tracedShadow ? 1 : 0
         }
 
         if .gatherState.isValid()
         {
-            result[3] = graph.textureDescriptor(.gatherState).index
+            result.w = graph.textureDescriptor(.gatherState).index
         }
 
         return result
@@ -122,29 +104,21 @@ struct ReflectionInputs
 // Software traversal needs only the tables. Ray queries also read the top level.
 struct ScreenTracing
 {
-    active:    bool
-    constants: TraceConstants
-    top:       GraphResource
+    active: bool
+    scene:  Shading.TraceScene
+    top:    GraphResource
 }
 
 // The traced scene of a frame as the shadow of one directional light traces it, in place of its
-// shadow map ([[Prism.TracedShadowSettings]]): the constants of its tables, its top level, invalid
+// shadow map ([[Prism.TracedShadowSettings]]): its tables, its top level, invalid
 // without ray queries, and the light's direction and size.
 struct ScreenShadowTracing
 {
     active:    bool
-    constants: TraceConstants
+    scene:     Shading.TraceScene
     top:       GraphResource
     toward:    Vector3     // Unit direction from a surface toward the light.
     sinRadius: f32         // Sine of the angular radius of the light's disk.
-}
-
-// Push constants of `shaders/tracedshadow.swg`: those of the traced scene, then the direction
-// toward the light and the sine of its angular radius, as bits.
-struct TracedShadowConstants
-{
-    trace: TraceConstants
-    extra: [4] u32
 }
 
 // Only the active renderer owns these immutable pipelines. Logical views exchange
@@ -268,8 +242,6 @@ struct ScreenSpaceLighting
     shadowReach:            f32         // Maximum ray distance of the previous traced shadow.
     shadowSinRadius:        f32         // Sine of the previous traced light's angular radius.
 }
-
-#assert(#sizeof(ScreenView) == #sizeof(Shading.ScreenView))
 
 const SwagScreenSpace = #run swagFile("screenspace.swg", #include("shaders/screenspace.swg"))
 
@@ -416,7 +388,7 @@ impl ScreenSpaceLighting
         return {shaders: {vertex: CoverScreenSwag, fragment: FogComposeSwag, name: "volumetricfog.compose"},
                 cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
                 attachments: {color: .Rgba16Float},
-                pushConstantBytes: cast(u32, #sizeof(FogComposeConstants))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.FogComposePush))}
     }
 
     // Returns the description of the pass that copies the depth of a single-sampled frame.
@@ -504,8 +476,8 @@ impl ScreenSpaceLighting
         .linearSampler  = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge})
         .nearest        = try device.createSamplerDescriptor(.nearestSampler)
         .linear         = try device.createSamplerDescriptor(.linearSampler)
-        .views          = try device.createBuffer(BufferDesc{size: #sizeof(ScreenView), usage: .Storage}, [])
-        .viewDescriptor = try device.createBufferDescriptor(.views, 0, #sizeof(ScreenView))
+        .views          = try device.createBuffer(BufferDesc{size: #sizeof(Shading.ScreenView), usage: .Storage}, [])
+        .viewDescriptor = try device.createBufferDescriptor(.views, 0, #sizeof(Shading.ScreenView))
         .prepared       = true
     }
 
@@ -877,11 +849,11 @@ impl ScreenSpaceLighting
 
     // Reflections can run without GI. Track the lights, the environment and the other inputs
     // of their light independently of the probe schedule and of camera motion.
-    mtd updateReflectionAge(world: *const RenderWorld, environment: *const EnvironmentRecord, sun: RenderLight, inputs: ReflectionInputs)
+    mtd updateReflectionAge(world: *const RenderWorld, environment: *const Shading.EnvironmentConstants, sun: RenderLight, inputs: ReflectionInputs)
     {
         let records = world.lights.records.toSlice()
         let lights  = Swag.makeSlice(cast([*] const u8, records.buffer), records.count * #sizeof(RenderLight))
-        let sky     = Swag.makeSlice(cast([*] const u8, environment), #sizeof(EnvironmentRecord))
+        let sky     = Swag.makeSlice(cast([*] const u8, environment), #sizeof(Shading.EnvironmentConstants))
         let direct  = Swag.makeSlice(cast([*] const u8, ref sun), #sizeof(RenderLight))
         let others  = Swag.makeSlice(cast([*] const u8, ref inputs), #sizeof(ReflectionInputs))
         let hash    = Hash.xxHash64(lights, Hash.xxHash64(sky, Hash.xxHash64(direct, Hash.xxHash64(others))))
@@ -893,20 +865,20 @@ impl ScreenSpaceLighting
     // with, `view` and `projection` the camera's, unjittered.
     mtd writeView(device: IDevice, temporal: *const TemporalState, viewProjection, view, projection: Matrix4x4, eye: Vector3) fail
     {
-        var record: ScreenView
-        record.viewProjection         = viewProjection
-        record.inverseViewProjection  = viewProjection.inverted()
-        record.view                   = view
-        record.inverseView            = view.inverted()
-        record.previousViewProjection = temporal.previousViewProjection
-        record.projection             = {projection.m[0, 0], projection.m[1, 1], projection.m[2, 2], projection.m[3, 2]}
-        record.viewport               = {cast(f32, temporal.width), cast(f32, temporal.height), 1 / cast(f32, temporal.width), 1 / cast(f32, temporal.height)}
-        record.jitter                 = {temporal.jitter.x, temporal.jitter.y, temporal.previousJitter.x, temporal.previousJitter.y}
-        record.camera                 = {eye.x, eye.y, eye.z, cast(f32, temporal.frameIndex % 65536)}
-        record.exposure               = {temporal.exposure, temporal.previousExposure, temporal.exposure / Math.max(temporal.previousExposure, 1e-8), .clearDepth}
+        var record: Shading.ScreenView
+        record.viewProjection         = columnsOf(viewProjection)
+        record.inverseViewProjection  = columnsOf(viewProjection.inverted())
+        record.view                   = columnsOf(view)
+        record.inverseView            = columnsOf(view.inverted())
+        record.previousViewProjection = columnsOf(temporal.previousViewProjection)
+        record.projection             = [projection.m[0, 0], projection.m[1, 1], projection.m[2, 2], projection.m[3, 2]]
+        record.viewport               = [cast(f32, temporal.width), cast(f32, temporal.height), 1 / cast(f32, temporal.width), 1 / cast(f32, temporal.height)]
+        record.jitter                 = [temporal.jitter.x, temporal.jitter.y, temporal.previousJitter.x, temporal.previousJitter.y]
+        record.camera                 = [eye.x, eye.y, eye.z, cast(f32, temporal.frameIndex % 65536)]
+        record.exposure               = [temporal.exposure, temporal.previousExposure, temporal.exposure / Math.max(temporal.previousExposure, 1e-8), .clearDepth]
         record.samplers               = [.nearest.index, .linear.index, cast #bit (u32, .fogBounds.x), cast #bit (u32, .fogBounds.y)]
-        record.lens                   = {temporal.lens.x, temporal.lens.y, temporal.previousLens.x, temporal.previousLens.y}
-        try device.writeBuffer(.views, 0, Swag.makeSlice(cast([*] const u8, ref record), #sizeof(ScreenView)))
+        record.lens                   = [temporal.lens.x, temporal.lens.y, temporal.previousLens.x, temporal.previousLens.y]
+        try device.writeBuffer(.views, 0, Swag.makeSlice(cast([*] const u8, ref record), #sizeof(Shading.ScreenView)))
         .clearDepth = temporal.lens.y != 0 ? temporal.lens.x + temporal.lens.y : record.projection.w / (1 + record.projection.z)
     }
 
@@ -1311,16 +1283,15 @@ impl ScreenSpaceLighting
         let size      = signalSize(settings.resolution, width, height)
         let reach     = Math.max(settings.distance, 0)
         let raw       = graph.createTexture("traced shadow", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
-        var constants = TracedShadowConstants{trace: tracing.constants}
-        constants.trace.passTables = [.viewDescriptor.index, 0, 0, 0]
-        constants.trace.passParams = [size.width | (size.height << 16), Math.clamp(settings.rays, 1, 16) | (size.scale << 8), cast #bit (u32, reach), 0]
-        constants.extra = [cast #bit (u32, tracing.toward.x), cast #bit (u32, tracing.toward.y), cast #bit (u32, tracing.toward.z), cast #bit (u32, tracing.sinRadius)]
-
-        let tables   = #offsetof(TracedShadowConstants.trace) + #offsetof(TraceConstants.passTables)
+        let constants = Shading.TracedShadowPush{scene: tracing.scene, view: .viewDescriptor.index,
+                                                 size: size.width | (size.height << 16),
+                                                 rays: Math.clamp(settings.rays, 1, 16) | (size.scale << 8),
+                                                 reach: reach,
+                                                 toward: [tracing.toward.x, tracing.toward.y, tracing.toward.z, tracing.sinRadius]}
         var dispatch = ScreenDispatch.of(.tracedShadowPipeline, constants, size.width, size.height)
-        dispatch.bind(tables + 4, .gbuffer, .Depth)
-        dispatch.bind(tables + 8, .gbuffer, .Color, 0)
-        dispatch.bind(tables + 12, raw, .Storage)
+        dispatch.bind(#offsetof(Shading.TracedShadowPush.depth), .gbuffer, .Depth)
+        dispatch.bind(#offsetof(Shading.TracedShadowPush.normals), .gbuffer, .Color, 0)
+        dispatch.bind(#offsetof(Shading.TracedShadowPush.destination), raw, .Storage)
         let pass = graph.addPass("traced shadow", .Compute)
         .readGBuffer(graph, pass)
         if tracing.top.isValid()
@@ -1512,13 +1483,14 @@ private impl ScreenSpaceLighting
     // scene, in the layout of `shaders/tracedocclusion.swg`.
     mtd tracedOcclusion(occlusion: AmbientOcclusionSettings, raw: GraphResource, size: {width: u32, height: u32, scale: u32})->ScreenDispatch
     {
-        var constants = .occlusionTracing.constants
-        constants.passTables = [.viewDescriptor.index, 0, 0, cast #bit (u32, occlusion.radius)]
-        constants.passParams = [0, size.width | (size.height << 16), cast #bit (u32, Math.clamp(occlusion.falloff, 0.01, 1)), Math.clamp(occlusion.rays, 1, 255) | (size.scale << 8)]
+        let constants = Shading.TracedOcclusionPush{scene: .occlusionTracing.scene, view: .viewDescriptor.index, radius: occlusion.radius,
+                                                    size: size.width | (size.height << 16),
+                                                    falloff: Math.clamp(occlusion.falloff, 0.01, 1),
+                                                    rays: Math.clamp(occlusion.rays, 1, 255) | (size.scale << 8)}
         var result = ScreenDispatch.of(.tracedOcclusionPipeline, constants, size.width, size.height)
-        result.bind(#offsetof(TraceConstants.passTables) + 4, .gbuffer, .Depth)
-        result.bind(#offsetof(TraceConstants.passTables) + 8, .gbuffer, .Color, 0)
-        result.bind(#offsetof(TraceConstants.passParams), raw, .Storage)
+        result.bind(#offsetof(Shading.TracedOcclusionPush.depth), .gbuffer, .Depth)
+        result.bind(#offsetof(Shading.TracedOcclusionPush.normals), .gbuffer, .Color, 0)
+        result.bind(#offsetof(Shading.TracedOcclusionPush.destination), raw, .Storage)
         return result
     }
 
@@ -1532,13 +1504,13 @@ private impl ScreenSpaceLighting
         let size      = signalSize(verify ? .Full : settings.diffuse.resolution, width, height)
         let name      = verify ? "probe visibility diagnostics" : "adaptive final gather"
         let raw       = graph.createTexture(name, {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
-        var constants = .gatherTracing.constants
-        constants.passTables = [.viewDescriptor.index, 0, 0, .probes.volume]
-        constants.passParams = verify ? [.probes.data, 0, cast(u32, mode), 0] : [0, size.scale, .probes.data, 0]
+        let scene     = .gatherTracing.scene
+        let constants = Shading.GatherPush{scene.geometry, scene.world, scene.lights, [.viewDescriptor.index, 0, 0, .probes.volume],
+                                           verify ? cast(Shading.U32x4, [.probes.data, 0, cast(u32, mode), 0]) : [0, size.scale, .probes.data, 0]}
         let pipeline = verify ? .verifyPipeline : .gatherPipeline
         var dispatch = ScreenDispatch.of(pipeline, constants, width, height)
-        dispatch.bind(#offsetof(TraceConstants.passTables) + 4, .gbuffer, .Depth)
-        dispatch.bind(#offsetof(TraceConstants.passTables) + 8, .gbuffer, .Color, 0)
+        dispatch.bind(#offsetof(Shading.GatherPush.pass) + 4, .gbuffer, .Depth)
+        dispatch.bind(#offsetof(Shading.GatherPush.pass) + 8, .gbuffer, .Color, 0)
         if verify
         {
             let pass = graph.addPass(name, .Compute)
@@ -1552,7 +1524,7 @@ private impl ScreenSpaceLighting
             graph.read(pass, .probes.resources.visibility)
             graph.read(pass, .probes.resources.data)
             graph.write(pass, raw)
-            dispatch.bind(#offsetof(TraceConstants.passParams) + 4, raw, .Storage)
+            dispatch.bind(#offsetof(Shading.GatherPush.params) + 4, raw, .Storage)
             .dispatches.add(dispatch)
             .diagnostics = raw
             return {{}, {}}
@@ -1563,8 +1535,8 @@ private impl ScreenSpaceLighting
         dispatch.groupsY = (height + 15) / 16 + 1
 
         // Four adaptive probes per tile. See atlasCell in gatherprobe.swg.
-        const Extra   = #sizeof(TraceConstants)
-        const History = Extra + 16
+        const Extra   = #offsetof(Shading.GatherPush.extra)
+        const History = #offsetof(Shading.GatherPush.history)
         let atlas     = graph.createReprojectedHistory("screen probe history", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 13, format: .Rgba32Float, mipmaps: false, storage: true})
         let proposals = graph.createTexture("screen probe proposals", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 10, format: .Rgba32Float, mipmaps: false, storage: true})
 
@@ -1574,9 +1546,9 @@ private impl ScreenSpaceLighting
         var prepareProbes = ScreenDispatch.of(.gatherPlacementPipeline, constants, width, height)
         prepareProbes.groupsX = dispatch.groupsX
         prepareProbes.groupsY = dispatch.groupsY
-        prepareProbes.bind(#offsetof(TraceConstants.passTables) + 4, .gbuffer, .Depth)
-        prepareProbes.bind(#offsetof(TraceConstants.passTables) + 8, .gbuffer, .Color, 0)
-        prepareProbes.bind(#offsetof(TraceConstants.passParams), proposals, .Storage)
+        prepareProbes.bind(#offsetof(Shading.GatherPush.pass) + 4, .gbuffer, .Depth)
+        prepareProbes.bind(#offsetof(Shading.GatherPush.pass) + 8, .gbuffer, .Color, 0)
+        prepareProbes.bind(#offsetof(Shading.GatherPush.params), proposals, .Storage)
         .readGBuffer(graph, placement)
         graph.read(placement, .probes.resources.irradiance)
         graph.read(placement, .probes.resources.visibility)
@@ -1587,7 +1559,7 @@ private impl ScreenSpaceLighting
         {
             prepareProbes.constants[History / 4 + 3] = 1 | (Math.min(.probes.age, 32) << 2)
             prepareProbes.bind(History, atlas.previous, .Texture)
-            prepareProbes.bind(#offsetof(TraceConstants.passParams) + 12, state.previous, .Texture)
+            prepareProbes.bind(#offsetof(Shading.GatherPush.params) + 12, state.previous, .Texture)
             graph.read(placement, atlas.previous)
             graph.read(placement, state.previous)
             if .cut.isValid()
@@ -1630,12 +1602,11 @@ private impl ScreenSpaceLighting
         graph.read(pass, .probes.resources.data)
         if .previousDepthValid and graph.isHistoryValid(state.previous)
         {
-            dispatch.bind(#offsetof(TraceConstants.passParams) + 12, state.previous, .Texture)
+            dispatch.bind(#offsetof(Shading.GatherPush.params) + 12, state.previous, .Texture)
             graph.read(pass, state.previous)
         }
 
-        // passExtra in tracerays.swg follows TraceConstants. Importing the persistent buffer
-        // orders storage reads and writes across dispatches, including frames in flight.
+        // Importing the persistent buffer orders storage reads and writes across dispatches, including frames in flight.
         if graph.resources[.gbuffer.id - 1].desc.colorCount >= 3
         {
             dispatch.bind(Extra, .gbuffer, .Color, 2)
@@ -1656,7 +1627,7 @@ private impl ScreenSpaceLighting
             graph.read(pass, atlas.previous)
         }
 
-        dispatch.bind(#offsetof(TraceConstants.passParams), proposals, .Texture)
+        dispatch.bind(#offsetof(Shading.GatherPush.params), proposals, .Texture)
         graph.read(pass, proposals)
         .dispatches.add(dispatch)
 

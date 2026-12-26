@@ -123,7 +123,7 @@ struct Renderer
     explicitImageStreams:                HashSet!{u32}                // Images active through the renderer independently of cells.
     meshFirst:                           Array!{u32}                  // First primitive of each mesh in `primitives`, then their count.
     materials:                           Array!{GpuMaterial}          // Each scene material, then the default material.
-    materialTable:                       Array!{MaterialRecord}       // Shader parameters of each material, indexed like `materials`.
+    materialTable:                       Array!{Shading.MaterialConstants}     // Shader parameters of each material, indexed like `materials`.
     marks:                               SceneMarks                   // Points and lines of the scene, drawn apart from its triangles.
     animatedMaterials:                   Array!{AnimatedMaterial}     // Materials the clips of the uploaded scene change.
     variant:                             u32  = NoVariant             // Material variant `primitives` show.
@@ -732,7 +732,7 @@ internal impl Renderer
                 meshClusters: .meshFrame ? .meshClusters.entry : 0}
     }
 
-    mtd const forwardConstants()->ForwardConstants
+    mtd const forwardConstants()->Shading.ForwardPush
     {
         var result: #returntype
         result.drawTable     = .drawTables[.drawTableSlot].buffer.descriptor.index

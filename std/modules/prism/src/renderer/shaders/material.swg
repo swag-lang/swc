@@ -3,11 +3,11 @@
 
 // What the forward passes read of a glTF material, after the Khronos glTF Sample Viewer (source/shaders/material_info.glsl).
 
-// The material of a draw, with the bytes of [[Prism.MaterialRecord]].
+// The material of a draw: one record of the material table, which a draw names in its push constants, so another material binds nothing.
 struct MaterialConstants
 {
     baseColor:           F32x4          // Linear color and opacity.
-    emissive:            F32x4          // Radiance, then the maps that show a view, a bit each.
+    emissive:            F32x4          // Emitted radiance, then the maps that show a view, a bit each: they hold display-encoded colors.
     surface:             F32x4          // Metallic, roughness, normal scale, occlusion strength.
     dielectric:          F32x4          // Index of refraction, specular factor, alpha cutoff, transmission.
     specularColor:       F32x4          // Dielectric specular color, parallax depth.
@@ -16,17 +16,17 @@ struct MaterialConstants
     volume:              F32x4          // Thickness, attenuation distance (zero for none), dispersion, refraction plane flag.
     attenuationColor:    F32x4          // Color of white light after the attenuation distance, then the table of the decals.
     iridescence:         F32x4          // Factor, film index of refraction, thickness range in nanometers.
-    anisotropy:          F32x4          // Strength, cosine and sine of the rotation.
+    anisotropy:          F32x4          // Strength, cosine and sine of the rotation, then the angle of the cuticle of a fiber plus one, negated for an appearance color, or zero.
     diffuseTransmission: F32x4          // Color, factor.
     subsurfaceRadius:    F32x4          // World-space RGB lengths, then the share scattered.
-    subsurfaceColor:     F32x4          // Linear scattering albedo when W is set.
-    mappings:            [40] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W.
+    subsurfaceColor:     F32x4          // Scattering albedo, then one when the material gives it.
+    mappings:            [40] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W and the texture of the cooked normal Z in the second one, zero for none.
     maps:                [20] U32x2     // Texture and sampler of each map.
-    terrainLayers:       U32x4
-    terrainParameters:   F32x2     // Terrain height blend and projection scale.
-    wetnessResponse:     f32
-    terrainMacro:        f32
-    iris:                F32x4     // Inverse radius, axial center and limbus in radii, caustic weight.
+    terrainLayers:       U32x4          // Records of the layers of a terrain plus one. Zero ends them.
+    terrainParameters:   F32x2          // Terrain height blend and projection scale.
+    wetnessResponse:     f32            // How much the projected wetness changes the surface.
+    terrainMacro:        f32            // Large variation that hides the tiles of a terrain.
+    iris:                F32x4          // Inverse radius, axial center and limbus in radii, caustic weight.
 }
 
 // Returns a perceptual roughness widened by the variation of the unit normal across the pixel, whose derivatives are `dx` and `dy`, so

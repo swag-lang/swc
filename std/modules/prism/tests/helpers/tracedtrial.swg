@@ -95,12 +95,8 @@ impl TracedTrial
             expect result.renderer.render(ref result.world, camera, result.target, {0, 0, 0, 1})
         }
 
-        let tables = result.renderer.rayScene.constants()
         Swag.require(result.renderer.rayScene.frame.hasTop() == gpu.features().rayQuery)
-        result.trace = {
-            [tables.sceneTables[0], tables.sceneTables[1], tables.sceneTables[2], tables.sceneTables[3]],
-            [tables.worldTables[0], tables.worldTables[1], tables.worldTables[2], tables.worldTables[3]],
-            [tables.lightTables[0], tables.lightTables[1], tables.lightTables[2], tables.lightTables[3]]}
+        result.trace = result.renderer.rayScene.tables()
         return result
     }
 

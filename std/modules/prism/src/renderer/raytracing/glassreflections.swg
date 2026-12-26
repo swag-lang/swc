@@ -2,15 +2,6 @@
 
 using Core, Core.Math, Swag
 
-struct GlassReflectionConstants
-{
-    trace:       TraceConstants
-    localLights: u32
-    sampleFrame: u32
-    view:        u32
-    motion:      u32
-}
-
 struct GlassReflectionFilter
 {
     color: GraphResource
@@ -113,7 +104,7 @@ impl GlassReflectionLights
 struct GlassReflectionPass
 {
     pipeline:  PipelineHandle
-    constants: GlassReflectionConstants
+    constants: Shading.GlassTracePush
     output:    GraphResource
     motion:    GraphResource
     extent:    [2] u32
@@ -211,13 +202,15 @@ impl GlassReflectionPass
         let bottom = (region[0] >> 16) / 8 * 8
         let right  = Math.min(((region[1] & 0xFFFF) + 7) / 8 * 8, columns)
         let topRow = Math.min(((region[1] >> 16) + 7) / 8 * 8, rows)
-        .extent                        = [right - left, topRow - bottom]
-        .grid                          = [left | (bottom << 16), columns | (rows << 16)]
-        .output                        = graph.createTexture("glass reflections", {width: .extent[0], height: .extent[1], format: .Rgba16Float, mipmaps: false, storage: true})
-        .constants.trace.passParams    = [columns, rows, volume, region[0]]
-        .constants.trace.passTables[1] = cast #bit (u32, settings.distance)
-        .constants.trace.passTables[2] = cast #bit (u32, Math.min(settings.maxRoughness, MaxRoughness))
-        .constants.trace.passTables[3] = region[1]
+        .extent                 = [right - left, topRow - bottom]
+        .grid                   = [left | (bottom << 16), columns | (rows << 16)]
+        .output                 = graph.createTexture("glass reflections", {width: .extent[0], height: .extent[1], format: .Rgba16Float, mipmaps: false, storage: true})
+        .constants.size         = [columns, rows]
+        .constants.probeVolume  = volume
+        .constants.reach        = settings.distance
+        .constants.maxRoughness = Math.min(settings.maxRoughness, MaxRoughness)
+        .constants.low          = region[0]
+        .constants.high         = region[1]
         let pass = graph.addPass("glass reflections", .Compute)
         if top.isValid()
         {
@@ -301,7 +294,7 @@ impl IRenderPass for GlassReflectionPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         var constants = .constants
-        constants.trace.passTables[0] = graph.storageDescriptor(.output).index
+        constants.destination = graph.storageDescriptor(.output).index
         if .motion.isValid()
         {
             constants.motion = graph.storageDescriptor(.motion).index

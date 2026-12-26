@@ -9,12 +9,6 @@ using Core
 #assert(cast(u32, Shading.SurfaceMap.Opacity) == cast(u32, TextureSlot.Opacity))
 #assert(cast(u64, Shading.SurfacePass.VisibilityResolve) == cast(u64, ShadingPass.VisibilityResolve))
 #assert(cast(u32, Shading.SurfaceAlpha.Blend) == cast(u32, AlphaMode.Blend))
-#assert(#sizeof(Shading.MaterialConstants) == #sizeof(MaterialRecord))
-#assert(#sizeof(Shading.DrawConstants) == #sizeof(DrawRecord))
-#assert(#sizeof(Shading.PagedPush) == #sizeof(PagedConstants))
-#assert(#sizeof(Shading.DeformedPush) == #sizeof(DeformedConstants))
-#assert(#sizeof(Shading.MeshletPush) == #sizeof(MeshForwardConstants))
-#assert(#sizeof(Shading.MeshCluster) == #sizeof(MeshClusterRecord))
 #assert(Shading.TaskClusters == MeshClusterTable.TaskClusters)
 
 // The files of the forward passes.

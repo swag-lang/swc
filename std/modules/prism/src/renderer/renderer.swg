@@ -356,6 +356,7 @@ impl Renderer
     {
         var result: EnvironmentBakerOptions
         result.cache = options.cook.environments ? cache : null
+        result.cookMemoryBudget = options.cook.cookMemoryBudget
         if options.brdfTableSize
         {
             result.brdfTableSize = options.brdfTableSize

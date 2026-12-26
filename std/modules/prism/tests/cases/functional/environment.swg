@@ -195,3 +195,24 @@ func blackImage(width, height: s32)->Pixel.Image
     let forward = Matrix4x4.createTRS({}, environment.rotation, {1, 1, 1})
     Swag.require(rotated.transformDirection(forward.transformDirection({1, 0, 0})).isEqualEpsilon({1, 0, 0}, Tolerance))
 }
+
+// Bakes without a cache still share the active asset-cook budget. A refusal
+// happens before the bake creates or submits any new work on the device.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    const Limit = 4 * 1024 * 1024_u64
+    var baker = expect EnvironmentBaker.create(gpu, {brdfTableSize: 8, brdfTableSamples: 4, cookMemoryBudget: Limit})
+    var cache: Cook.Cache
+    cache.open({cookMemoryBudget: Limit})
+    var competing = cache.reserveCookMemory(Limit)
+    let before = device.submissions.count
+    let image = constantImage({1, 1, 1})
+    let options = EnvironmentOptions{cubeSize: 8, specularSize: 8, sheenSize: 8, irradianceSize: 4}
+    requireError(try baker.bake(image, options), Cook.MemoryBudgetError)
+    Swag.require(device.submissions.count == before)
+    competing = {}
+    let result = expect baker.bake(image, options)
+    Swag.require(result.radiance.size == 8 and cache.reserveCookMemory(Limit).hasValue())
+}

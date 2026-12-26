@@ -296,7 +296,7 @@ impl Graph
             // Each step queues what it settles; nothing else runs on this thread.
             for
             {
-                let revision = .cache.cookMemoryRevision.load()
+                let revision = .cache.cookMemoryVersion()
                 .resumeMemory(revision)
                 let ready = .takeReady()
                 if ready.isEmpty()
@@ -321,14 +321,14 @@ impl Graph
         let graph = me
         for
         {
-            .resumeMemory(.cache.cookMemoryRevision.load())
+            .resumeMemory(.cache.cookMemoryVersion())
             .startReady()
             var done = false
             helpUntil(func|graph, ref done|()->bool
             {
                 Sync.scopedLock(ref graph.mutex)
                 done = graph.remaining == 0
-                return done or graph.memoryReady(graph.cache.cookMemoryRevision.load())
+                return done or graph.memoryReady(graph.cache.cookMemoryVersion())
             })
             if done
             {
@@ -818,7 +818,7 @@ internal impl Graph
             .cache.noteLimitedCook()
             fail Errors.BadParameterError{"asset cooking exceeds the CPU memory budget"}
         }
-        let revision = .cache.cookMemoryRevision.load()
+        let revision = .cache.cookMemoryVersion()
         let memory   = .cache.reserveCookMemory(working)
         if not memory.hasValue()
         {

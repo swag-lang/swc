@@ -100,7 +100,7 @@ struct CookOptions
         shared:        string = ""                         // Shared tier, searched after the local one; empty for none.
         sharedAccess:  Cook.TierAccess = .ReadWrite        // Whether the shared tier is read, written, or both.
         copyShared:    bool   = true                       // Whether a result found in the shared tier is copied to the local one, or read where it lies.
-        cookMemoryBudget: u64 = 4 * 1024 * 1024 * 1024_u64 // Estimated CPU memory available to cooks using the renderer cache. Zero admits no cold cooks.
+        cookMemoryBudget: u64 = Cook.DefaultMemoryBudget // Estimated CPU cook workspace. Concurrent asset cooks share the smallest of their configured budgets.
         localBudget:   u64    = 4 * 1024 * 1024 * 1024     // Bytes of packs and manifests in the local tier. Older results make room before a write. Zero removes the bound.
         sharedTimeout: u32    = 2000                       // Milliseconds a lookup waits for the shared tier.
         racyWindow:    u32    = 2000                       // Milliseconds after its last change during which a file is hashed again at each run: file systems, network ones above all, keep coarse modification times.

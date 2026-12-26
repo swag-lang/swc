@@ -28,7 +28,7 @@ struct CacheOptions
     public
     {
         tiers:         [..] const Tier = []     // Where results are kept, looked up in order; none keeps nothing.
-        cookMemoryBudget: u64 = 4 * 1024 * 1024 * 1024_u64 // Estimated in-flight cook bytes per cache. Zero admits no cold cooks.
+        cookMemoryBudget: u64 = DefaultMemoryBudget // CPU cook workspace. The smallest budget of active asset cooks bounds their aggregate. Zero admits no asset work.
         localBudget:   u64  = 4 * 1024 * 1024 * 1024     // Bytes of packs and manifests per writable local tier. Older results make room before a write. Zero removes the bound.
         sharedTimeout: u32  = 2000              // Milliseconds a lookup waits for a shared tier before it counts as a miss.
         sharedRetry:   u32  = 30_000            // Milliseconds a shared tier is skipped after it timed out.
@@ -36,6 +36,10 @@ struct CacheOptions
         verifySources: bool                     // Whether every input is hashed each time, rather than trusted to the source index while its file is unchanged.
         racyWindow:    u32  = 2000              // Milliseconds a source must be older than for its digest to be remembered (the precision of write times).
     }
+
+    // Device shader compilation is a prerequisite of asset work. Its own
+    // cache budget must not await the asset whose draw needs the compiler.
+    internal devicePrerequisite: bool
 }
 
 // Counters of a [[Prism.Cook.Cache]].
@@ -452,10 +456,12 @@ impl Cache
 
     internal mtd reserveCookMemory(bytes: u64)->Shared!{MemoryCharge}
     {
+        let shared = not .options.devicePrerequisite
+        let limit  = .cookMemoryLimit()
         scope
         {
             Sync.scopedLock(ref .mutex)
-            if bytes > .options.cookMemoryBudget - .counters.cookMemoryReserved
+            if not bytes or bytes > limit - .counters.cookMemoryReserved or (shared and not claimProcessCookMemory(bytes, limit))
             {
                 return {}
             }
@@ -464,7 +470,7 @@ impl Cache
             .counters.cookMemoryPeak = Math.max(.counters.cookMemoryPeak, .counters.cookMemoryReserved)
         }
 
-        return Shared!{MemoryCharge}.create({cache: me, bytes: bytes})
+        return Shared!{MemoryCharge}.create({cache: me, bytes: bytes, processLimit: shared ? limit : 0})
     }
 
     internal mtd const localPackLimit()->u64
@@ -510,8 +516,17 @@ impl Cache
         .cookMemoryChange.wakeAll()
     }
 
+    internal mtd const cookMemoryVersion()->u64
+        => .options.devicePrerequisite ? .cookMemoryRevision.load() : processCookMemoryVersion()
+
     internal mtd waitCookMemoryChange(revision: u64)
     {
+        if not .options.devicePrerequisite
+        {
+            waitProcessCookMemoryChange(revision)
+            return
+        }
+
         Sync.scopedLock(ref .mutex)
         while .cookMemoryRevision.load() == revision
         {

@@ -20,6 +20,7 @@ struct EnvironmentBakerOptions
     public
     {
         brdfTableSize:    u32 = 256     // Side of the split-sum BRDF table, in texels.
+        cookMemoryBudget: u64 = Cook.DefaultMemoryBudget // CPU workspace for bakes without a cache, shared with concurrent asset cooks.
         brdfTableSamples: u32 = 512     // GGX samples integrated per texel of the table.
         cache:            maybe *Cook.Cache = null     // Cook cache where the baker keeps what it computes, to read it back instead of computing it again; null keeps nothing. It must outlive the baker.
     }
@@ -207,6 +208,7 @@ struct EnvironmentBaker
     device:              IDevice
     internal activity:   maybe *ViewActivityLog
     cache:               EnvironmentCache
+    cookMemoryBudget:    u64
     environmentSeed:     u64     // Hash of the device and the filter shaders, which every environment depends on.
     equirectPipeline:    PipelineHandle
     specularPipeline:    PipelineHandle
@@ -287,6 +289,7 @@ impl EnvironmentBaker
 
         var result = EnvironmentBaker{device: device}
         result.cache.cook      = options.cache
+        result.cookMemoryBudget = options.cookMemoryBudget
         result.environmentSeed = sourcesHash(identity, filterSources)
 
         result.equirectPipeline   = try result.createPass(EquirectSwag, name: "equirect.frag")
@@ -349,6 +352,7 @@ impl EnvironmentBaker
     // textures are ready for the commands submitted after this call. With one, an environment
     // found there is read and uploaded instead of baked, and one that is not is baked, then read
     // back from the device, which waits for it, and written there.
+    // Fails with [[Prism.Cook.MemoryBudgetError]] when the shared CPU cook workspace is busy or too small.
     mtd bake(image: Pixel.Image, options: EnvironmentOptions = {})->Environment fail => try .bakeImage(image, options, .cache.enabled())
 }
 
@@ -375,6 +379,15 @@ internal impl EnvironmentBaker
             {
                 cubeSize *= 2
             }
+        }
+
+        let texels = cast(u64, image.width) * cast(u64, image.height)
+        let bytes  = environmentWorkingBytes(texels, cubeSize, options, cache)
+        let memory = .reserveBake(bytes)
+        if not memory.hasValue()
+        {
+            .refuseBake(bytes)
+            fail Cook.MemoryBudgetError{"the environment could not reserve CPU cook memory"}
         }
 
         var key: Cook.Key
@@ -433,7 +446,7 @@ internal impl EnvironmentBaker
         discard try .device.submit(SubmitDesc{lists: lists})
         if cache
         {
-            .writeEnvironment(key, result, options.format)
+            .writeEnvironment(key, result, options.format, memory)
         }
 
         return result
@@ -713,12 +726,51 @@ internal impl EnvironmentBaker
         return result
     }
 
+    // Allow room for staging the panorama, the software device's cubes,
+    // readback, compression and the publication buffer. A full chain fits
+    // within eight base faces per cube, including its six faces.
+    func environmentWorkingBytes(pixels: u64, cubeSize: u32, options: EnvironmentOptions, cache: bool)->u64
+    {
+        let radiance = cast(u64, cubeSize)
+        let specular = cast(u64, Math.min(options.specularSize, cubeSize))
+        let sheen    = cast(u64, Math.min(options.sheenSize, cubeSize))
+        let perTexel = cast(u64, options.format.bytesPerTexel()) * (cache ? 48 : 16)
+        var bytes    = Cook.addWorkingBytes(1024 * 1024, pixels, 32)
+        bytes = Cook.addWorkingBytes(bytes, radiance * radiance, perTexel)
+        bytes = Cook.addWorkingBytes(bytes, specular * specular, perTexel)
+        return Cook.addWorkingBytes(bytes, sheen * sheen, perTexel)
+    }
+
+    mtd reserveBake(bytes: u64)->Shared!{Cook.MemoryCharge}
+    {
+        if let cache = .cache.cook
+        {
+            return cache.reserveCookMemory(bytes)
+        }
+        return Cook.reserveProcessCookMemory(bytes, .cookMemoryBudget)
+    }
+
+    mtd refuseBake(bytes: u64)
+    {
+        .cache.cook?.noteLimitedCook()
+        reportViewCook(.activity, .Environment, .Unavailable)
+        let reason = Format.toString("Environment bake could not reserve % of CPU cook memory. The current lighting stays active.", formatBytes(bytes))
+        reportViewCookProblem(.activity, .Environment, "Environment", reason.toString())
+    }
+
     // Creates the BRDF table, read from the cache under `key` or integrated with `samples` per texel.
     mtd createBrdfTable(size, samples: u32, key: Cook.Key) fail
     {
-        let desc   = TextureDesc{width: size, height: size, format: .Rgba16Float, mipmaps: false, renderable: true}
+        let desc    = TextureDesc{width: size, height: size, format: .Rgba16Float, mipmaps: false, renderable: true}
+        let pixels  = cast(u64, size) * size
+        let memory  = .reserveBake(Cook.addWorkingBytes(64 * 1024, pixels, 48))
+        if not memory.hasValue()
+        {
+            .cache.cook?.noteLimitedCook()
+            fail Cook.MemoryBudgetError{"the BRDF table could not reserve CPU cook memory"}
+        }
         let cached = .cache.read(.BrdfTable, key)
-        if cached.count == cast(u64, size) * size * desc.format.bytesPerTexel()
+        if cached.count == pixels * desc.format.bytesPerTexel()
         {
             .brdfTable = try .device.createTexture(desc, cached.toSlice())
             return
@@ -750,7 +802,7 @@ internal impl EnvironmentBaker
                 return
             }
 
-            .cache.write(.BrdfTable, key, #move payload)
+            .cache.write(.BrdfTable, key, #move payload, memory)
         }
     }
 
@@ -806,7 +858,7 @@ internal impl EnvironmentBaker
 
     // Reads `environment`, whose cubes are in `format`, back from the device and writes it to the
     // cache under `key`; does nothing when the device cannot read it back.
-    mtd writeEnvironment(key: Cook.Key, environment: *const Environment, format: TextureFormat)
+    mtd writeEnvironment(key: Cook.Key, environment: *const Environment, format: TextureFormat, memory: Shared!{Cook.MemoryCharge})
         where ends .cache
     {
         let cubes:   [3] CubeMap = [environment.radiance, environment.specular, environment.sheen]
@@ -832,7 +884,7 @@ internal impl EnvironmentBaker
             }
         }
 
-        .cache.write(.Environment, key, #move payload)
+        .cache.write(.Environment, key, #move payload, memory)
     }
 }
 

@@ -51,26 +51,6 @@ impl Publication
     }
 }
 
-// Shared by source requests, the cooked delivery and the queued pack. The
-// cache outlives its own writes and the loader that borrows it.
-#[Swag.NoCopy]
-struct MemoryCharge
-{
-    cache: maybe *Cache
-    bytes: u64
-}
-
-impl MemoryCharge
-{
-    mtd opDrop()
-    {
-        if let cache = .cache
-        {
-            cache.releaseCookMemory(.bytes)
-        }
-    }
-}
-
 struct PackWrite
 {
     name:        String

@@ -83,12 +83,10 @@ func waterTestFrames(language: ShaderLanguage)->[6] Pixel.Image
     Swag.require(renderer.water.shallowIndices.isValid())
     Swag.require(livePasses(ref renderer, "water surface") == 1)
     result[4] = expect gpu.readTarget(target)
-    Swag.require(livePasses(ref renderer, "water breaker lip") == 0)
 
     bodies[0].breaker = {center: {1.4, 3.6}, halfWidth: 2.2, elevation: 0.05, height: 0.7, speed: 1.24, plunge: 0.87}
     expect renderer.renderViews(ref world, views)
-    Swag.require(livePasses(ref renderer, "water breaker lip") == 1)
-    Swag.require(livePasses(ref renderer, "water breaker spray") == 1)
+    Swag.require(livePasses(ref renderer, "water surface") == 1)
     result[5] = expect gpu.readTarget(target)
     return result
 }

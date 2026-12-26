@@ -402,14 +402,12 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                         {
                             if let stats = renderer.frameStats(view) where stats.gpuTimed
                             {
-                                Console.println(Format.toString("breaker-render % % % % % % %",
+                                Console.println(Format.toString("breaker-render % % % % %",
                                                                 mode,
                                                                 i - 3,
                                                                 elapsed,
                                                                 stats.gpuMs,
-                                                                stats.passMs("water surface"),
-                                                                stats.passMs("water breaker lip"),
-                                                                stats.passMs("water breaker spray")))
+                                                                stats.passMs("water surface")))
                             }
                             else
                             {

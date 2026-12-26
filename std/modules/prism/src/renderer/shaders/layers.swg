@@ -21,6 +21,7 @@ struct SurfaceLayers
     ior:                   f32
     thickness:             f32     // Of the volume behind it.
     dispersion:            f32
+    refractionPlane:       bool
     medium:                F32x3     // White light after `reach` in the volume.
     reach:                 f32       // Zero for a clear volume.
     scatter:               f32       // Share of the light that spreads through the sheet.
@@ -112,10 +113,11 @@ impl MaterialReader
         if .key.has(SurfaceKey.Volume)
         {
             let values = .material.volume
-            result.thickness  = values.x * .read(.Thickness).y
-            result.reach      = values.y
-            result.dispersion = values.z
-            result.medium     = .material.attenuationColor.xyz
+            result.thickness       = values.x * .read(.Thickness).y
+            result.reach           = values.y
+            result.dispersion      = values.z
+            result.refractionPlane = values.w > 0
+            result.medium          = .material.attenuationColor.xyz
         }
 
         if .key.has(SurfaceKey.DiffuseTransmission)

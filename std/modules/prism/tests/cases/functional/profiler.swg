@@ -88,8 +88,13 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     var device: RecordingDevice
     device.featureSet.timestamps = false
     let gpu: IDevice = ref device
+    var observed: Array!{u64}
     var profiler     = FrameProfiler.create(func|ref now|()->u64 => now)
     defer profiler.release(gpu)
+    profiler.setFrameObserver(func|ref observed|(stats: *const FrameStats)
+    {
+        observed.add(stats.frameIndex)
+    })
 
     let first = profiler.beginJob("first")
     now = 2 * Millisecond
@@ -110,6 +115,11 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     let stats = profiler.frameStats()
     Swag.require(stats.jobsMs == 9 and stats.waitMs == 2 and stats.cpuMs == 9)
     Swag.require(stats.criticalPathMs == 7)
+    Swag.require(observed.count == 1 and observed[0] == 0)
+    profiler.setFrameObserver(null)
+    profiler.beginFrame(gpu, 0)
+    profiler.endFrame(gpu, [])
+    Swag.require(observed.count == 1)
 }
 
 // Converting individual nanosecond intervals to milliseconds before summing can

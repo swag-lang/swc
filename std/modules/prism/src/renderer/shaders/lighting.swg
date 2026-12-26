@@ -275,11 +275,11 @@ func diffusedCosine(facing: f32, width: F32x3)->F32x3
 }
 
 // A normalized longitudinal Gaussian widened by the apparent size of the emitter.
-private func fiberLobe(angle, width, variance: f32)->f32
+private func fiberLobe(angle, width, variance, azimuth: f32)->f32
 {
     let inverse = 1 / Swag.sqrt(width * width + variance)
     let offset  = angle * inverse
-    return 0.19947114 * inverse * Swag.exp(-0.5 * offset * offset)
+    return 0.19947114 * inverse * Swag.exp(azimuth - 0.5 * offset * offset)
 }
 
 impl LitSurface
@@ -310,9 +310,9 @@ impl LitSurface
         let variance    = 0.25 * light.radius * light.radius
         let tint        = clamp(.core.baseColor, splat3(0), splat3(1))
         let pass        = 0.97 * (1 - inside) * (1 - inside)
-        let reflected   = fresnel * fiberLobe(longitudinal + 2 * tilt, width, variance) * (0.25 * Swag.sqrt(0.5 + 0.5 * cosAzimuth))
-        let transmitted = pass * fiberLobe(longitudinal - tilt, 0.5 * width, variance) * Swag.exp(-3.65 * cosAzimuth - 3.98)
-        let bounced     = pass * inside * fiberLobe(longitudinal - 4 * tilt, 2 * width, variance) * Swag.exp(17 * cosAzimuth - 16.78)
+        let reflected   = fresnel * fiberLobe(longitudinal + 2 * tilt, width, variance, 0) * (0.25 * Swag.sqrt(0.5 + 0.5 * cosAzimuth))
+        let transmitted = pass * fiberLobe(longitudinal - tilt, 0.5 * width, variance, -3.65 * cosAzimuth - 3.98)
+        let bounced     = pass * inside * fiberLobe(longitudinal - 4 * tilt, 2 * width, variance, 17 * cosAzimuth - 16.78)
 
         // Convert from longitudinal angle to projected solid angle. A finite fiber footprint bounds
         // the concentration near its axis, and a share of the light spreads over the groom.
@@ -696,8 +696,14 @@ impl LitSurface
         }
 
         let around = withAlpha(probes.irradiance, probes.coverage)
-        let albedo = .key.has(SurfaceKey.DiffuseTransmission) and .layers.subsurface > 0 ?
+        var albedo = .key.has(SurfaceKey.DiffuseTransmission) and .layers.subsurface > 0 ?
                      mix(core.baseColor, .layers.subsurfaceColor, .layers.subsurface) : core.baseColor
+        if .key.has(SurfaceKey.Fiber) and .layers.fiberTilt > 0
+        {
+            // Approximate the return through a neighboring fiber in the broad reflected light.
+            albedo *= clamp(core.baseColor, splat3(0), splat3(1))
+        }
+
         var diffuse = diffuseLight(sky, .bentNormal, around, core.occlusion) * albedo
         if isBlended and screen.openness < 1
         {

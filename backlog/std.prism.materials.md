@@ -1059,9 +1059,11 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   double precision for shared sampling in groom and cloth shaders.
   The [forest scale load test](../bench/render-benchmark/jungle/README.md#forest-scale-load-test)
   replays ground, canopy and aerial views on packs up to 16,384 cells and 2.77 million placements.
-  In a lavapipe run with wind and without shadows, the wide view had 13,814 active instances.
-  The Vulkan allocator reserved substantially more memory in that view than the geometry and
-  image residency counters charged to their budgets.
+  The wide view holds 13,814 active instances. Open leaf borders limit automatically cooked
+  simplification, so the forest fixture uses authored distant geometry with the same leaf and
+  wind placement. Its paired lavapipe replay without shadows counted up to 7.39 million camera
+  triangles and reserved 274 MiB after bounding the raster tail. Measure how this transfers
+  to imported vegetation without authored distant geometry and to hardware with shadows.
 - Next: author independent vertex and joint weights for stiffer trunks and finer branch
   attachment, connect strand drag, and measure animated shadows, traced proxies and allocator
   pressure from wider forest views on hardware.

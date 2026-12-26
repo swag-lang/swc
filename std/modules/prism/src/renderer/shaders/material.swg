@@ -26,6 +26,7 @@ struct MaterialConstants
     terrainParameters:   F32x2          // Terrain height blend and projection scale.
     wetnessResponse:     f32
     padding:             f32
+    iris:                F32x4          // Inverse radius, axial center and limbus in radii, caustic weight.
 }
 
 // Returns a perceptual roughness widened by the variation of the unit normal across the pixel, whose derivatives are `dx` and `dy`, so

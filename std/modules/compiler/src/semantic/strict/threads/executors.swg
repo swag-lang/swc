@@ -32,7 +32,8 @@ impl ThreadExecutors
     {
         for ref symbol, i in program.symbols where symbol.kind == .Global and symbol.state == .Done and isExecutor(program, symbol.type)
         {
-            .items.add({cast(u32, i), levels.levelOf(program, symbol.attributes.uses, moduleOf(program, symbol.unit))})
+            let stated = levels.statedForWait(program, symbol.attributes.uses)
+            .items.add({cast(u32, i), stated == NoLevel ? levels.bottomOf(moduleOf(program, symbol.unit)) : stated})
         }
 
         let word = program.names.intern("BoundTo")

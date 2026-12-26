@@ -153,3 +153,35 @@ using Core, Core.Math
     scene.materials[1] = list[0]
     twins.compare(ref scene, settings, strays: 256, peak: 16)
 }
+
+// Only the diffuse receiver bends and concentrates the incident light through the authored cap.
+#test
+{
+    let first  = openTwin(.Glsl)
+    let second = openTwin(.Swag)
+    defer CpuDevice.close(first)
+    defer CpuDevice.close(second)
+    var glsl     = expect createLightingRenderer(first)
+    var swag     = expect createLightingRenderer(second)
+    var twins    = LightTwins{[first, second], [ref glsl, ref swag]}
+    let settings = openSettings()
+
+    var scene = layeredScene()
+    var receiver = primitiveOf(1)
+    addQuad(ref receiver, {-0.8, -0.8, 0}, {1.6, 0, 0}, {0, 1.6, 0})
+    scene.meshes[0].primitives[1] = #move receiver
+    let iris = ref scene.materials[1]
+    iris.specular.factor = 0
+    iris.ior = 1.376
+
+    let exposed = expect renderImage(first, ref glsl, ref scene, lightingCamera(), settings, 96, 1)
+    iris.iris = {corneaRadius: 1.5, corneaCenterZ: -0.4, apertureRadius: 1.0, caustic: 0}
+    let refracted = expect renderImage(first, ref glsl, ref scene, lightingCamera(), settings, 96, 1)
+    Swag.require(differ(ref exposed, ref refracted))
+    twins.compare(ref scene, settings, strays: 12)
+
+    iris.iris.caustic = 1
+    let focused = expect renderImage(first, ref glsl, ref scene, lightingCamera(), settings, 96, 1)
+    Swag.require(differ(ref refracted, ref focused))
+    twins.compare(ref scene, settings, strays: 12)
+}

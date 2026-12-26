@@ -22,6 +22,7 @@ struct MaterialRecord
     vec2  terrainParameters;
     float wetnessResponse;
     float padding;
+    vec4  iris;                   // Inverse radius, axial center and limbus in radii, caustic weight.
 };
 
 PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANCE(prismMaterialTables);

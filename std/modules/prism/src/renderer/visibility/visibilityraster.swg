@@ -74,8 +74,8 @@ impl VisibilityRasterFrame
 // its first list holds, those of an instance or cluster together. The pass that empties the buffer
 // counts the chunks of the instances and clusters the lists hold and writes the arguments of two
 // indirect dispatches of one group per chunk, one for the opaque buckets and one for the masked
-// ones, which follow the dispatches of the CPU draws. A frame takes the chunks of buckets up to
-// `MaxBucketTriangles` triangles, the room of their tail; the other buckets keep the hardware.
+// ones, which follow the dispatches of the CPU draws. A frame admits software draws and buckets
+// while their combined hardware tail fits. Other draws use conventional hardware rasterization.
 // The triangles of the buckets that join the tail are named by their identifiers ([[VisibilityPass]]).
 //
 // With occlusion in the forward path, the second lists are rasterized the same way, after the
@@ -106,7 +106,6 @@ struct VisibilityRaster
     tailCapacity:       u64                    // Triangles of the chunks of `work` and of the first lists of the buckets.
     secondTailCapacity: u64                    // Triangles of the second lists of the buckets.
     bucketChunkCount:   u64                    // Chunks of the buckets.
-    bucketTail:         u64                    // Triangles of the tails of the buckets.
     bucketChunk:        u32                    // First chunk of the buckets, after those of the CPU draws.
     buckets:            u32                    // Bucket records of the frame.
     meshTails:          Array!{u32}            // For each bucket of the frame, its list in the mesh tail plus one, zero for none ([[VisibilityDraw.meshTail]]).
@@ -167,8 +166,8 @@ impl VisibilityRaster
     // Groups of one row of a dispatch, below the 65,535 every device takes.
     const RowGroups = Shading.RasterRowGroups
 
-    // Triangles the chunks of the buckets of a frame hold at most, which bounds their tail.
-    const MaxBucketTriangles = 1_u64 << 22
+    // Bounds the hardware tail across CPU draws and both phases of the GPU buckets.
+    const MaxTailTriangles = 1_u64 << 22
 
     // Words of a list of the mesh tail before its clusters: the arguments of its task draw, then
     // the count of its clusters (`shaders/visibilitydraws.glsl`).
@@ -241,7 +240,6 @@ impl VisibilityRaster
         .tailCapacity       = 0
         .secondTailCapacity = 0
         .bucketChunkCount   = 0
-        .bucketTail         = 0
         .bucketChunk        = 0
         .buckets            = 0
         .meshTailWords      = 0
@@ -261,17 +259,15 @@ impl VisibilityRaster
         let first      = .chunkWords.count + .bucketChunkCount
         if not count or
            first + count > MaxChunks or
-           .bucketTriangles() + tail * (second ? 2 : 1) > MaxBucketTriangles
+           not .fitsTail(tail * (second ? 2 : 1))
         {
             return Swag.U32.Max
         }
 
         .bucketChunkCount += count
-        .bucketTail       += tail
         .tailCapacity     += tail
         if second
         {
-            .bucketTail         += tail
             .secondTailCapacity += tail
         }
 
@@ -287,8 +283,7 @@ impl VisibilityRaster
         return result
     }
 
-    // Returns the triangles the tails of the buckets hold so far.
-    mtd const bucketTriangles()->u64 => .bucketTail
+    mtd const fitsTail(triangles: u64)->bool => .tailCapacity + .secondTailCapacity + triangles <= MaxTailTriangles
 
     // Returns the chunk after those of the CPU draws and the buckets laid out so far.
     mtd const nextChunk()->u32 => cast(u32, .chunkWords.count + .bucketChunkCount)

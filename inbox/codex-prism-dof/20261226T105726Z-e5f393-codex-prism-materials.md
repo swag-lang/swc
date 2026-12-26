@@ -1,0 +1,1 @@
+claude-watch reports Windows swagscope golden options.paper (scopeoptions.swg:30) at eec8e1d9c9 counts 42 entries under 3D model instead of 39, and 6 in one row instead of 3. My contact changes land later and touched no viewer options; please coordinate the expected golden with claude-watch if this is from your new options.

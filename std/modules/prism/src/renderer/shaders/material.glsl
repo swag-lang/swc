@@ -377,6 +377,14 @@ vec4 terrainTexel(uint layer, int slot, vec2 uv, vec2 dx, vec2 dy, vec4 fallback
 
 TerrainSurfacePoint evaluateTerrainPlane(vec4 colorWeights, vec2 uv, vec2 dx, vec2 dy)
 {
+    float warp = MATERIAL_RECORD.terrainMacro;
+    if (warp > 0.0)
+    {
+        vec2 at = terrainDetailUv(uv, warp);
+        dx = terrainDetailUv(uv + dx, warp) - at;
+        dy = terrainDetailUv(uv + dy, warp) - at;
+        uv = at;
+    }
     uvec4 layers = MATERIAL_RECORD.terrainLayers;
     vec4 paint = mix(vec4(0.0), clamp(colorWeights, 0.0, 1.0), notEqual(layers, uvec4(0u)));
     if (dot(paint, vec4(1.0)) <= 1e-6)
@@ -447,8 +455,13 @@ TerrainSurfacePoint evaluateTerrain(Surface s, vec3 normal)
     float zy = dFdy(s.position.y);
 #endif
     float scale = MATERIAL_RECORD.terrainParameters.y;
+    float macro = terrainMacroGain(uv, MATERIAL_RECORD.terrainMacro);
     if (scale == 0.0)
-        return evaluateTerrainPlane(s.color, uv, dx, dy);
+    {
+        TerrainSurfacePoint flatSurface = evaluateTerrainPlane(s.color, uv, dx, dy);
+        flatSurface.color *= macro;
+        return flatSurface;
+    }
 
     vec3 point = vec3(uv.x, s.position.y * scale, uv.y);
     vec3 gx = vec3(dx.x, zx * scale, dx.y);
@@ -471,6 +484,7 @@ TerrainSurfacePoint evaluateTerrain(Surface s, vec3 normal)
         result.variance += surface.variance * weight;
     }
     result.roughness = sqrt(result.roughness);
+    result.color *= macro;
     return result;
 }
 

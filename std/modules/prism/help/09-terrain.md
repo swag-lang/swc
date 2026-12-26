@@ -76,6 +76,13 @@ The terrain's layers enter streaming together when a tile requests them. Keep th
 materials and their textures in the uploaded scene catalog. Cook the region again when adding
 layer paint to an existing region so its RGBA vertex values carry the new weights.
 
+For broad albedo variation across repeated microtextures, set
+[[Prism.TerrainMaterial.macroVariation]] before cooking. Two bands at eight and 32 base-texture
+repeats modulate the same linear albedo in raster and traced lighting. Terrain cooking stores
+the horizontal phase in UV0 modulo 256 repeats, across independently cooked regions and grid
+rebases. Recook existing packs when enabling the variation. Use repeat transforms whose scale
+and rotation preserve the phase at that boundary.
+
 ## Cook geometric displacement at several scales
 
 Set [[Prism.TerrainCookOptions.displacement]] to add a vertical offset to the terrain mesh. A
@@ -108,6 +115,13 @@ Its geometry counts toward the renderer's mesh budget. Patch generation uses one
 submission at a time and publishes completed geometry between frames. If a patch is still
 building, the current tile stays drawable. Devices without compute and storage buffers use
 the regular terrain cut. The same region files and tiled range reads are used with either path.
+
+Set [[Prism.TerrainTessellationOptions.materialHeight]] to drive the relief with the red height
+channel of the layers' metallic-roughness textures. The shader blends these heights with the
+paint and height weights, uses the material projection, and filters at the spacing of the
+generated vertices. Each patch keeps that sampled field through its morph. The bound in
+[[Prism.TerrainTessellationOptions.relief]] still applies. The stored field counts against the
+geometry budget.
 
 ## Rasterize fine terrain triangles
 
@@ -147,6 +161,9 @@ The residency and request limits in [[Prism.TerrainStreamingOptions]] cover visi
 loads and retained parent tiles. Set the render device's byte budgets for geometry and textures as
 for other world cells. When a region leaves the coarse window, Prism releases its requests and the
 assets no other cells use. The region index stays mounted so it can be revisited.
+Regular terrain trees derive child indices, tile origins and placements from the shared grid.
+A contiguous region needs one mesh-base index alongside its geometric errors. Interleaved mounts
+retain one mesh index per tile.
 
 The cook measures each tile's elevation error against its descendants, including displacement.
 The controller estimates that error in pixels using the projection, viewport and distance to the
@@ -171,3 +188,18 @@ lights and other render objects into that same local coordinate system.
 To put the camera close to the ground in a large scene, set [[Prism.OrbitCamera.nearClip]]
 independently of [[Prism.OrbitCamera.sceneRadius]]. Keep the near distance above zero to preserve
 depth precision, and keep it in front of the nearest ground the viewer should see.
+
+## Stream vegetation and stones on the terrain
+
+Before mounting a prepared region, read a cell with [[Prism.TerrainRegion.scatterSurface]]. It
+decodes the finest cooked surface for that cell, including its displacement and paint. The
+receivers use the same local origin and diagonal as the streamed tile. A paint mask can select
+the materials where a species or stone type is allowed. Pass the receivers to
+[[Prism.Scatter.cellPlacements]] and store the resulting placements with the scatter cell.
+
+Keep the scatter and terrain controllers on the same renderer and world. Use
+[[Prism.TerrainStreaming.setScatterOrigin]] when the render origin changes, and use
+[[Prism.TerrainStreaming.hasCoverage]] after the terrain update to decide which scatter cells to
+show. A coarser tile is suitable for a placement whose allowed vertical error exceeds that
+tile's recorded geometric error. Request file-backed prototypes ahead of the view and keep a
+previous representation visible until the incoming cell is ready.

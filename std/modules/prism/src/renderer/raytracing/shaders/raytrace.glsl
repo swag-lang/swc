@@ -1118,6 +1118,8 @@ vec3 traceNormalTexel(uvec2 map, TraceCoordinates coords, uint material, uint fl
 
 vec3 traceTerrain(inout TraceSurface s, uvec4 layers, vec4 vertex, TraceCoordinates coords)
 {
+    float warp = traceMaterial(s.material * TraceMaterialStride + 24u).z;
+    coords.uv = terrainDetailUv(coords.uv, warp);
     vec4 paint = mix(vec4(0.0), clamp(vertex, 0.0, 1.0), notEqual(layers, uvec4(0u)));
     if (dot(paint, vec4(1.0)) <= 1e-6)
         paint = vec4(1.0, 0.0, 0.0, 0.0);
@@ -1281,7 +1283,8 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
     }
 
     uvec4 layers = floatBitsToUint(traceMaterial(s.material * TraceMaterialStride + 23u));
-    float periodScale = traceMaterial(s.material * TraceMaterialStride + 24u).y;
+    vec4 terrainParameters = traceMaterial(s.material * TraceMaterialStride + 24u);
+    float periodScale = terrainParameters.y;
     bool triPlanar = layers.x != 0u && periodScale > 0.0;
     vec3 mapped = vec3(0.0, 0.0, 1.0);
     if (triPlanar)
@@ -1290,6 +1293,9 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
         mapped = traceTerrain(s, layers, vertex, coords);
     else if (textures.z != 0u)
         mapped = traceNormalTexel(uvec2(textures.z, samplers.z), coords, s.material, flags, surface.z);
+
+    if (layers.x != 0u)
+        s.baseColor *= terrainMacroGain(coords.uv, terrainParameters.z);
 
     if (!triPlanar && (textures.z != 0u || layers.x != 0u))
     {

@@ -2,26 +2,34 @@
 
 using Core, Core.Math
 
-// Packs the vignette coefficient and the number of quantization steps of the display in one word.
-func displayEffects(format: TextureFormat, vignetteStops: f32)->u32
+// Packs the vignette coefficient, the corner displacement and the display dither mode in one word.
+func displayEffects(format: TextureFormat, vignetteStops: f32, chromaticAberration: f32 = 0)->u32
 {
-    var steps: u16
+    var dither: u16
     switch format
     {
-    case .Rgba8, .Rgba8Srgb: steps = 255
-    case .Rgb10A2: steps = 1023
-    default:       steps = 0
+    case .Rgba8, .Rgba8Srgb: dither = 1
+    case .Rgb10A2: dither = 2
+    default:       dither = 0
+    }
+
+    var optics = dither
+    if Math.isFinite(chromaticAberration) and chromaticAberration > 0
+    {
+        // The low two bits select dither. The rest of the low half holds displacement in 1/256 pixel steps.
+        let pixels = Math.min(chromaticAberration, MaxChromaticAberration)
+        optics |= cast(u16, Math.round(pixels * 256)) << 2
     }
 
     if not Math.isFinite(vignetteStops) or vignetteStops <= 0
     {
-        return steps
+        return optics
     }
 
     // At the sensor corner, (1 + coefficient)^-2 must equal 2^-stops.
     let stops       = Math.min(vignetteStops, 4)
     let coefficient = CpuTexel.floatToHalf(Math.exp2(stops * 0.5) - 1)
-    return Math.make32(coefficient, steps)
+    return Math.make32(coefficient, optics)
 }
 
 // Turns the HDR scene color into the display target: tone mapping, sRGB encoding, and the

@@ -21,7 +21,7 @@ vec3 waterScene(vec2 uv)
     return textureLod(prismTexture2D(none, water.scene, water.samplerIndex), uv, 0.0).rgb;
 }
 
-vec3 reflectedLight(vec3 origin, vec3 direction, float roughness)
+vec3 reflectedLight(vec3 origin, vec4 raster, vec3 direction, float roughness)
 {
     vec3 incoming = mix(body.ground.rgb, body.sky.rgb, smoothstep(-0.15, 0.7, direction.y));
     if (water.environment != 0u)
@@ -29,15 +29,16 @@ vec3 reflectedLight(vec3 origin, vec3 direction, float roughness)
 
     const float Start = 0.12;
     float reach = body.ground.w;
-    float horizon = smoothstep(-0.025, 0.065, direction.y);
-    if (water.depth == 0u || reach <= Start || roughness >= 0.32 || horizon <= 0.0)
+    if (water.depth == 0u || reach <= Start || roughness >= 0.32 || direction.y <= -0.025)
         return incoming;
 
-    // Project the ray once. NDC depth is affine along the projected segment.
+    // Reuse the rasterized origin and project the direction once.
+    // NDC depth is affine along the projected segment.
     // Clip the segment before allocating samples so a ray near a border spends
     // its search on the visible part of the ray.
     vec4 delta = body.viewProjection * vec4(direction, 0.0);
-    vec4 start = body.viewProjection * vec4(origin, 1.0) + delta * Start;
+    vec3 ndc = vec3(raster.xy / body.viewport.xy, raster.z) * 2.0 - 1.0;
+    vec4 start = vec4(ndc, 1.0) / raster.w + delta * Start;
     if (start.w <= 0.0)
         return incoming;
 
@@ -86,12 +87,24 @@ vec3 reflectedLight(vec3 origin, vec3 direction, float roughness)
             }
 
             vec2 hit = (first + span * high).xy;
+            float edge = min(min(hit.x, hit.y), 1.0 - max(hit.x, hit.y));
+            if (edge <= 0.012)
+                return incoming;
+
             vec3 relative = toWorld(hit, depth) - origin;
             float distance = dot(relative, direction);
-            float error = length(relative - direction * distance);
-            float thickness = 0.11 + 0.020 * max(distance, 0.0);
-            float edge = min(min(hit.x, hit.y), 1.0 - max(hit.x, hit.y));
+            if (distance <= 0.08 || distance >= reach || relative.y <= -0.19)
+                return incoming;
+
             // A depth jump can mimic a crossing in the image. Reject it in world space.
+            float thickness = 0.11 + 0.020 * distance;
+            vec3 separation = relative - direction * distance;
+            float errorSquared = dot(separation, separation);
+            if (errorSquared >= thickness * thickness)
+                return incoming;
+
+            float error = sqrt(errorSquared);
+            float horizon = smoothstep(-0.025, 0.065, direction.y);
             float confidence = (1.0 - smoothstep(thickness * 0.36, thickness, error))
                              * smoothstep(0.012, 0.11, edge)
                              * smoothstep(0.08, 0.25, distance)
@@ -304,7 +317,8 @@ void main()
 
     float rapids = simulated * smoothstep(0.32, 2.4, speed);
     float roughness = clamp(body.flow.z + 0.075 * (1.0 - detail) + 0.042 * rapids, 0.025, 0.8);
-    vec3 reflection = reflectedLight(waterPosition, reflect(-v, n), roughness);
+    vec3 reflected = reflect(-v, n);
+    vec3 reflection = reflectedLight(waterPosition, gl_FragCoord, reflected, roughness);
     vec3 lit = mix(refracted, reflection, fresnel);
 
     float nl = max(dot(n, body.sunDirection.xyz), 0.0);

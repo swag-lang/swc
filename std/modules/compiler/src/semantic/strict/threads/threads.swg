@@ -1390,6 +1390,13 @@ func argumentOf(program: *const Program, info: *const FunctionInfo, param: u32)-
     return result
 }
 
+// Returns the value that the first parameter of a call receives, which the address of its result can come before.
+func receiverOf(program: *const Program, places: *const ThreadPlaces, inst: *const IrInst)->IrValue
+{
+    let isInMemory = returnsInMemory(program, program.functions[program.owners[inst.a]].returnType)
+    return places.argumentOf(inst, isInMemory ? 1 : 0)
+}
+
 // Returns whether a function can write what its argument `index` shows.
 func writesArgument(program: *const Program, function, index: u32)->bool
 {

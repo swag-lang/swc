@@ -141,7 +141,7 @@ impl TaskChecker
                 {
                     let inst  = function.code.code.opIndexPtr(j)
                     let isEnd = function.effects.callOf(function.program.owners[inst.a]) == .Join and
-                                loan.group.isSame(.origins.places.placeOf(.origins.places.argumentOf(inst, 0)))
+                                loan.group.isSame(.origins.places.placeOf(receiverOf(function.program, ref .origins.places, inst)))
                     isLive = loan.at == j or isLive and not isEnd
                 }
 
@@ -389,7 +389,7 @@ private impl TaskChecker
         var ends: Array!{u32}
         for ref inst, i in function.code.code where inst.op == .Call and
                                                     function.effects.callOf(function.program.owners[inst.a]) == .Join and
-                                                    .origins.places.placeOf(.origins.places.argumentOf(inst, 0)).isSame(group)
+                                                    .origins.places.placeOf(receiverOf(function.program, ref .origins.places, inst)).isSame(group)
         {
             ends.add(cast(u32, i))
         }
@@ -906,7 +906,7 @@ private impl TaskChecker
         let call     = effects.callOf(callee)
         if call == .Join
         {
-            let group = .origins.places.placeOf(.origins.places.argumentOf(inst, 0))
+            let group = .origins.places.placeOf(receiverOf(program, ref .origins.places, inst))
             for ref loan, i in .loans where loan.group.isSame(group)
             {
                 .live[i] = false

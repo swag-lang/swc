@@ -301,7 +301,7 @@ private impl PromiseChecker
         for ref inst in function.code.code where inst.op == .Call and inst.imm != 0
         {
             let info  = ref program.functions[program.owners[inst.a]]
-            let first = .places.placeOf(function.code.arguments[inst.b])
+            let first = .places.placeOf(receiverOf(program, ref .places, inst))
             if first.root == .Slot and info.receiver != Native.Invalid
             {
                 .findEnds(info.receiver, 0)
@@ -409,7 +409,7 @@ private impl PromiseChecker
            function.effects.callOf(program.owners[inst.a]) == .Meet and
            isChannelEnd(program, program.functions[program.owners[inst.a]].receiver)
         {
-            used = .places.placeOf(function.code.arguments[inst.b])
+            used = .places.placeOf(receiverOf(program, ref .places, inst))
         }
 
         // Two paths can leave two different ends in the variable.
@@ -644,7 +644,7 @@ private impl PromiseChecker
             let inst = function.code.code.opIndexPtr(i)
             if inst.op == .Call and
                inst.imm != 0 and
-               .places.placeOf(function.code.arguments[inst.b]).isSame(place)
+               .places.placeOf(receiverOf(function.program, ref .places, inst)).isSame(place)
             {
                 let info = ref function.program.functions[function.program.owners[inst.a]]
                 return .isMethod(info, "give") or isChannelEnd(function.program, info.receiver) and not isEnd(function.program, info)
@@ -679,7 +679,7 @@ private impl PromiseChecker
         }
 
         // Its value or its end is what the other task waits for.
-        let first = inst.imm != 0 ? function.code.arguments[inst.b] : NoValue
+        let first = inst.imm != 0 ? receiverOf(program, ref .places, inst) : NoValue
         if .isMethod(info, "give")
         {
             .clear(.places.placeOf(first), #sizeof(u64))

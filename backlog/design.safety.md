@@ -544,6 +544,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`threads.tile_runs.swg`, `threads.tiles.swg`).
 - Evidence: a structure that a condition gives, as `isFirst ? tiles[0] : tiles[index]`, was not followed, and two turns could write one
   tile (`threads.tiles.swg`). The same variable is named in both branches, and a pointer that can lead to several variables is followed now.
+- Evidence: the first argument of a call that returns a structure is the place of the result. `Task.take` and `Channel.receive` were followed by
+  this place, so that a wait under a lock was accepted, and what the task had was refused after its end (`threads.taken_result.swg`).
 - Question: a structure with an `opDrop` is trusted to own all that it shows (`isView` of `signature.swg`). When it also borrows a slice, two
   tasks can write this slice, one through the structure and one through the slice, and the checker accepts it. Proposal: when a
   function that gives such a structure says `where result from` a parameter, the type counts as a view, since its own signature says that
@@ -555,12 +557,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   chunks of `exr` (3).
 - Decided: what is left in `av1/decoder`, `vp9/decoder`, `jpg/scans` and `hevc/stream` (the lanes of pictures) becomes trusted when these
   sources become strict, in step 5: one function for each, with its reason.
-- Limit: these tasks write rectangles in many ranges, and need decoders that write a `Swag.Tile` row by row: `fits/tiles`, `tiff`,
-  `dnglinear`, `dnglosslessblocks`, `sonysensor`, `panasonicc8` and `jxr/low` (2).
+- Limit: `fits/tiles` and `jxr/low` (2) write rectangles in many ranges, and need decoders that write a `Swag.Tile` row by row.
 - Limit: these tasks take their work from an atomic counter, or wait for the row above: `jpg/scans`, `lossless.rows` of `webp`,
-  `jp2writer`, the tiles of `av1` and `vp9`, the loop filters of `h264`, `hevc` and `vp9`, and the lanes of pictures of `hevc/stream`.
+  the tiles of `av1` and `vp9`, the loop filters of `h264` and `vp9`, and the lanes of pictures of `hevc/stream`.
+- Limit: the edge filters of `hevc` (`filterEdges`) and of `av1` (`deblockEdges`) read a state that leads to the picture that they write, so
+  that parts of this picture are refused. Views taken from two fields are apart once the pointers of these structures say who
+  owns what they show, so this waits for the marks of `video`, in step 5. The parts are known: in `hevc`, horizontal edges are 8 rows apart and
+  change 4 rows above, so that parts of rows start 4 rows higher. In `av1`, edges 4 rows apart cross any cut between rows, so that the edges
+  between rows need parts of columns.
 - Limit: these write several storages or both ends of one: `jxl/filter`, `nikonhe`, `webp/lossless` and `textureblocks` (decode).
-- Limit: these tasks share one object and keep to their rows with numbers: the filters of `av1` (3) and the two passes of the lossy encoder
+- Limit: these tasks share one object and keep to their rows with numbers: the two passes of the lossy encoder
   of `h264`, whose slices also read each other's rows, the bands of `svg/scanfill` (2), and the tiles of `svg/parse` (2).
 - Limit: the slices of the exact encoder of `h264` have their scratch in the encoder that they all read.
 - Limit: `HdrPlanar.convertToPlanes` has public raw pointers without lengths.

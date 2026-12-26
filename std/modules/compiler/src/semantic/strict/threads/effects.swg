@@ -694,7 +694,7 @@ impl ThreadEffects
 
         // A group gives nothing to an executor.
         let item   = ref .items[function]
-        let group  = places.placeOf(places.argumentOf(inst, 0))
+        let group  = places.placeOf(receiverOf(program, places, inst))
         let holder = nameOfReceiver(program, program.owners[inst.a])
         let isTask = holder == "Task" or holder == "Work"
         if item.isOpen or group.root != .Slot

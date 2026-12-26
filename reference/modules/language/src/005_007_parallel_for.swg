@@ -342,7 +342,7 @@ an index that it cannot tell from the one of another partition.
     Swag.require(pixels[0] == 8 and pixels[8] == 4)
 
     var places: [3] u32
-    let order = try Swag.Partition.from([2, 0, 1])
+    let order = expect Swag.Partition.from([2, 0, 1])
     parallel for |ref places, const order| index in order.count()
     {
         places[order[index]] = cast(u32, index)

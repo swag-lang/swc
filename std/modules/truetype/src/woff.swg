@@ -260,7 +260,7 @@ func inflateWoff(block: [..] const u8)->Array!{u8} fail
 
     if directory.largeCompressedTables >= 2 and Swag.workerCount() > 1
     {
-        result.count = header.totalSfntSize
+        result.resizeUninitialized(header.totalSfntSize)
         try inflateWoffTables(block, directory.tables.toSlice(), result.toSlice())
         return result
     }

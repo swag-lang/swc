@@ -22,7 +22,10 @@ func ringRaw(one, other: *const void)->s32
 
 func sorts(bell: *Bell)
 {
-    qsort(bell, 1, #sizeof(Bell), ref ringRaw)     // swc-expected-error {{strict_err_missing_clause}}
+    #[Swag.Trusted("One bell is there")]
+    {
+        qsort(bell, 1, #sizeof(Bell), ref ringRaw)     // swc-expected-error {{strict_err_missing_clause}}
+    }
 }
 
 func byTheSystem()
@@ -41,6 +44,9 @@ func byTheSystemItself()
     let text = name.toString()
     var bell: Bell
     bell.onRing = func|ref name|() { name.clear(); }
-    qsort(ref bell, 1, #sizeof(Bell), ref ringRaw)     // swc-expected-error {{strict_err_missing_clause}}
+    #[Swag.Trusted("One bell is there")]
+    {
+        qsort(ref bell, 1, #sizeof(Bell), ref ringRaw)     // swc-expected-error {{strict_err_missing_clause}}
+    }
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }

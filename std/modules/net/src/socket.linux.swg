@@ -413,13 +413,16 @@ func resolveAddresses(host: *const String, service: maybe *const String, filter:
     where result from nothing
 {
     var hints: AddressInfo
-    hints.ai_socktype = Linux.SOCK_STREAM
-    hints.ai_protocol = Linux.IPPROTO_TCP
-    switch filter
+    #[Swag.Trusted("The request only holds these numbers: it gives no address and no size to the resolver")]
     {
-    case .Any:  hints.ai_family = Linux.AF_UNSPEC
-    case .IPv4: hints.ai_family = Linux.AF_INET
-    case .IPv6: hints.ai_family = Linux.AF_INET6
+        hints.ai_socktype = Linux.SOCK_STREAM
+        hints.ai_protocol = Linux.IPPROTO_TCP
+        switch filter
+        {
+        case .Any:  hints.ai_family = Linux.AF_UNSPEC
+        case .IPv4: hints.ai_family = Linux.AF_INET
+        case .IPv6: hints.ai_family = Linux.AF_INET6
+        }
     }
 
     var result: #returntype

@@ -431,6 +431,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     }
 
     noteCall(body, site.calleeNode, info.symbol)
+    markDanger(body, index, site.node)
     if info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
     {
         return expandCall(body, index, site, ref order)
@@ -506,12 +507,14 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         }
 
         // What a function of a source that is not strict makes of an address without a type is not known.
+        let isUnknown = site.target.isValue() and site.target.kind != .Function
         if body.builder.isStrict and
-           info.kind != .Foreign and
-           isBareAddress(ref program.types, value.type) and
-           not program.units[info.unit].isStrict
+           (isUnknown or not program.units[info.unit].isStrict and not isForeignCode(program, ref info))
         {
-            markRaw(body, .Bare, argument.node != 0 ? argument.node : site.node)
+            if isBareAddress(ref program.types, value.type)
+            {
+                markRaw(body, .Bare, argument.node != 0 ? argument.node : site.node)
+            }
         }
 
         if i == 0 and site.hasReceiver
@@ -687,9 +690,13 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         return value
     }
 
-    if info.kind == .Foreign
+    if not isValue and isForeignCode(program, ref info)
     {
         markRaw(body, .Foreign, site.node)
+    }
+
+    if info.kind == .Foreign
+    {
         return callForeign(body, index, ref values, rest.toSlice(), result, site)
     }
 

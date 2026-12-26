@@ -362,6 +362,13 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             var part = readLate(body, placeOfField(body, subject, ref field), 0)
             part = subject.path == 0 ? part : withPath(body, part, findPath(body, subject.path, field.name))
 
+            // Strict code leaves the numbers beside a block to the functions of the type, lent or not.
+            if body.builder.isStrict and isOfBlock(body, subject.type, ref field) and not reachesHidden(body, subject.type)
+            {
+                part.flags &= ~OperandFlags.Mutable
+                part.flags |= .Guarded
+            }
+
             // What is borrowed through a pointer that can be null asks for no proof.
             part.flags |= .Checked
             let inner = followPointer(body, part, node)
@@ -383,7 +390,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             continue
         }
 
-        let isOwner = not field.isPrivate and not field.isReadOnly or reachesHidden(body, subject.type)
+        let isOwner = canWrite(body, subject.type, ref field)
         if field.isPrivate and not isOwner
         {
             return body.reject(.SemaErrFieldPrivate, node, {"sym", text}, {"type", program.typeName(subject.type)})
@@ -429,7 +436,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             result.flags |= .Trailing
         }
 
-        if field.isReadOnly and not isOwner
+        if not isOwner
         {
             result.flags &= ~OperandFlags.Mutable
             result.flags |= .Guarded

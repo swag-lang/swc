@@ -619,6 +619,12 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         return
     }
 
+    if isSpecial and program.rareOf(ref item.attributes).danger != 0
+    {
+        program.reportToken(item.unit, .SemaErrNeedsTrustPlace, tree.child(item.node, Slot.FunctionDecl.Name), {"tok", name})
+        return
+    }
+
     if foreign != 0
     {
         if hasBody

@@ -134,6 +134,28 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
         return body.unsupported(node, "the address of a method of an interface")
     }
 
+    if body.isConstant and program.units[body.unit].asksStrict
+    {
+        // No code around says who answers for the calls: a constant, a variable of the program or a default value.
+        let danger = program.names.get(program.rareOf(ref program.function(found).attributes).danger)
+        if danger.count != 0
+        {
+            let name = program.names.get(program.symbols[program.function(found).symbol].name)
+            return body.reject(.StrictErrUntrustedOperation, node, {"sym", name}, {"reason", danger})
+        }
+
+        if isForeignCode(program, program.function(found))
+        {
+            return body.reject(.StrictErrUntrustedOperation, node, {"what", "what a foreign function does"})
+        }
+    }
+
+    markDanger(body, found, node)
+    if isForeignCode(program, program.function(found))
+    {
+        markRaw(body, .Foreign, node)
+    }
+
     if program.function(found).kind == .Foreign
     {
         if body.isConstant

@@ -59,8 +59,10 @@ impl CullScene
                         (kind == 2 ? 4 : 0)
             result.slots.add([center.x, center.y, center.z, bits(kind == 0 ? None : mesh)])
             result.slots.add([0.3 * scale, 0.35 * scale, 0.3 * scale, bits(flags)])
+            // The wind moves one in five past its box.
             result.records.add({model: [[scale, 0.1, 0, 0], [-0.1, scale, 0, 0],
-                                        [0, 0.05, scale * 0.9, 0], [center.x, center.y, center.z, 1]]})
+                                        [0, 0.05, scale * 0.9, 0], [center.x, center.y, center.z, 1]],
+                                wind: slot % 5 == 0 ? cast(Shading.F32x4, [0, 0, 0.3, 0.1]) : Shading.splat4(0)})
         }
 
         // The planes of the frustum from the rows of the transform.

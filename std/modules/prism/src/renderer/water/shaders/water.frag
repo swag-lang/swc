@@ -76,13 +76,14 @@ vec3 reflectedLight(vec3 origin, vec3 direction, float roughness)
 float causticFocus(vec2 p, float depth, float footprint)
 {
     float altitude = max(body.sunDirection.y, 0.0) * body.sunDirection.w;
+    float cosWaterSun = sqrt(1.0 - AirToWater * AirToWater * (1.0 - altitude * altitude));
+    float incoming = (0.54 + body.suspended.w / cosWaterSun) * depth;
     float visibility = altitude * (1.0 - smoothstep(0.13, 0.62, footprint))
-                     * smoothstep(0.025, 0.32, depth) * exp(-0.54 * depth);
+                     * smoothstep(0.025, 0.32, depth) * exp(-incoming);
     if (visibility <= 0.004)
         return 0.0;
 
     // Project the focusing pattern from the bottom toward the refracted sun.
-    float cosWaterSun = sqrt(1.0 - AirToWater * AirToWater * (1.0 - altitude * altitude));
     vec2 q = p + body.sunDirection.xz * (depth * AirToWater / cosWaterSun);
     float t = body.eye.w;
     float warp = sin(dot(q, vec2(0.82, -0.57)) - 0.5 * t);
@@ -216,11 +217,11 @@ void main()
     if (simulated > 0.0 && above)
         verticalDepth = mix(verticalDepth, min(verticalDepth, field.y), simulated);
 
-    vec3 sigma = max(body.absorption.rgb + body.scattering.rgb, vec3(0.0001));
+    vec3 sigma = max(body.absorption.rgb + body.scattering.rgb + vec3(body.suspended.w), vec3(0.0001));
     float opticalLength = above ? path : min(length(body.eye.xyz - waterPosition), body.absorption.w);
     vec3 transmission = exp(-sigma * opticalLength);
     vec3 scattered = (body.sky.rgb * 0.68 + body.sunlight.rgb * (0.026 * max(body.sunDirection.y, 0.0)))
-                   * body.scattering.rgb / sigma;
+                   * (body.scattering.rgb + body.suspended.rgb) / sigma;
     vec3 refracted = scattered * (1.0 - transmission);
     if (fresnel < 0.999)
     {
@@ -270,13 +271,13 @@ void main()
         float density = 1.0 - exp(-field.z * body.scattering.w);
         float cellular = mix(micro.b, strands.b, streamed * 0.78);
         float grain = mix(rough.a, strands.a, streamed);
-        // The texture redistributes foam inside the transported envelope.
-        float sparse = smoothstep(0.035, 0.46, density);
-        float clumps = (grain - 0.50) * (0.22 + 0.62 * detail);
-        float sheet = sparse * smoothstep(0.35, 0.78, density + clumps);
-        float threads = smoothstep(0.48, 0.86, cellular + 0.32 * density + clumps);
-        float openCells = sheet * (0.25 + 0.55 * threads) + (1.0 - sheet) * (0.62 * sparse * threads);
-        float coverage = mix(sparse * (0.15 + 0.21 * sheet), openCells, detail);
+        // Loose bubbles leave most of the water visible. Only a higher
+        // transported concentration can form a continuous sheet.
+        float envelope = smoothstep(0.055, 0.60, density);
+        float packed = smoothstep(0.48, 0.86, density);
+        float flecks = smoothstep(0.56, 0.91, cellular + 0.31 * density + (grain - 0.50) * (0.12 + 0.46 * detail));
+        float closeCoverage = mix(0.58 * flecks, 0.23 + 0.57 * flecks, packed);
+        float coverage = envelope * mix(0.075 + 0.25 * packed, closeCoverage, detail);
         float breaking = waterSurf * mix(0.50, 0.98, cellular);
         float transported = max(coverage, breaking) * smoothstep(0.01, 0.050, field.y);
         float contactFoam = 0.48 * contact * max(crest, smoothstep(0.45, 1.8, authoredSpeed));

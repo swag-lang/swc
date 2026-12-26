@@ -2,8 +2,8 @@
 #global private
 using Core
 
-// Wrong code that is accepted: a call finds a row, a private function puts a new object in this row, and the caller reads the row that it has.
-// The new object shows a local that ended.
+// A call finds a row, a private function puts a new object in this row, and the caller reads the row that it has. The new object shows a local
+// that ended.
 
 struct Leaf
 {

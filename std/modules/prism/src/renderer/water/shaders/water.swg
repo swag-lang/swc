@@ -25,6 +25,7 @@ struct WaterConstants
     shallowTexel:          F32x4
     breaker:               F32x4
     breakerFlow:           F32x4
+    suspended:             F32x4
 }
 
 struct WaterPush
@@ -365,16 +366,17 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, o
 
 private func waterCaustic(body: *const WaterConstants, p: F32x2, depth, footprint: f32)->f32
 {
-    let altitude   = Swag.max(body.sunDirection.y, 0.0) * body.sunDirection.w
+    let altitude    = Swag.max(body.sunDirection.y, 0.0) * body.sunDirection.w
+    let cosWaterSun = Swag.sqrt(1 - AirToWater * AirToWater * (1 - altitude * altitude))
+    let incoming    = (0.54 + body.suspended.w / cosWaterSun) * depth
     let visibility = altitude * (1 - smoothstep(0.13, 0.62, footprint)) *
-                     smoothstep(0.025, 0.32, depth) * Swag.exp(-0.54 * depth)
+                     smoothstep(0.025, 0.32, depth) * Swag.exp(-incoming)
     if visibility <= 0.004
     {
         return 0
     }
 
     // Project the focusing pattern from the bottom toward the refracted sun.
-    let cosWaterSun = Swag.sqrt(1 - AirToWater * AirToWater * (1 - altitude * altitude))
     let q           = p + body.sunDirection.xz * (depth * AirToWater / cosWaterSun)
     let t           = body.eye.w
     let warp        = Swag.sin(Swag.vecDot(q, cast(F32x2, [0.82, -0.57])) - 0.5 * t)
@@ -525,10 +527,11 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         verticalDepth = mix(verticalDepth, Swag.min(verticalDepth, field.y), simulated)
     }
 
-    let sigma         = Swag.max(body.absorption.xyz + body.scattering.xyz, splat3(0.0001))
+    let sigma         = Swag.max(body.absorption.xyz + body.scattering.xyz + splat3(body.suspended.w), splat3(0.0001))
     let opticalLength = above ? path : Swag.min(Swag.vecLength(body.eye.xyz - vertex.world), body.absorption.w)
     let transmission  = Swag.exp(-sigma * opticalLength)
-    let scattered     = (body.sky.xyz * 0.68 + body.sunlight.xyz * (0.026 * Swag.max(body.sunDirection.y, 0.0))) * body.scattering.xyz / sigma
+    let scattered     = (body.sky.xyz * 0.68 + body.sunlight.xyz * (0.026 * Swag.max(body.sunDirection.y, 0.0))) *
+                         (body.scattering.xyz + body.suspended.xyz) / sigma
     var refracted     = scattered * (1 - transmission)
     if fresnel < 0.999
     {
@@ -576,13 +579,13 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let density     = 1 - Swag.exp(-field.z * body.scattering.w)
         let cellular    = mix(micro.z, strands.z, streamed * 0.78)
         let grain       = mix(rough.w, strands.w, streamed)
-        // The texture redistributes foam inside the transported envelope.
-        let sparse      = smoothstep(0.035, 0.46, density)
-        let clumps      = (grain - 0.50) * (0.22 + 0.62 * detail)
-        let sheet       = sparse * smoothstep(0.35, 0.78, density + clumps)
-        let threads     = smoothstep(0.48, 0.86, cellular + 0.32 * density + clumps)
-        let openCells   = sheet * (0.25 + 0.55 * threads) + (1 - sheet) * (0.62 * sparse * threads)
-        let coverage    = mix(sparse * (0.15 + 0.21 * sheet), openCells, detail)
+        // Loose bubbles leave most of the water visible. Only a higher
+        // transported concentration can form a continuous sheet.
+        let envelope      = smoothstep(0.055, 0.60, density)
+        let packed        = smoothstep(0.48, 0.86, density)
+        let flecks        = smoothstep(0.56, 0.91, cellular + 0.31 * density + (grain - 0.50) * (0.12 + 0.46 * detail))
+        let closeCoverage = mix(0.58 * flecks, 0.23 + 0.57 * flecks, packed)
+        let coverage      = envelope * mix(0.075 + 0.25 * packed, closeCoverage, detail)
         let breaking    = vertex.surf * mix(0.50_f32, 0.98_f32, cellular)
         let transported = Swag.max(coverage, breaking) * smoothstep(0.01, 0.050, field.y)
         let contactFoam = 0.48 * contact * Swag.max(crest, smoothstep(0.45, 1.8, authoredSpeed))

@@ -74,6 +74,104 @@ impl Node
         .blocks.add(mapping)
     }
 
+    // Replaces a logical range with one physical run and defers the old physical ranges until
+    // the metadata commit makes the new mapping durable.
+    mtd replaceBlockRun(blocks: *BlockAllocator, logical, physical, count: u64)
+        where ends blocks.deferredFree
+        where ends .blocks
+    {
+        Swag.assert(count != 0 and logical <= Swag.U64.Max - count)
+        let end = logical + count
+        var updated: Array!{BlockMapping}
+        updated.reserve(.blocks.count + 2)
+        var inserted = false
+
+        for mapping in .blocks
+        {
+            let mappingEnd = mapping.logical + mapping.count
+            if mappingEnd <= logical
+            {
+                updated.add(deref mapping)
+                continue
+            }
+
+            if mapping.logical >= end
+            {
+                if not inserted
+                {
+                    updated.add(BlockMapping{logical, physical, count})
+                    inserted = true
+                }
+
+                updated.add(deref mapping)
+                continue
+            }
+
+            if mapping.logical < logical
+            {
+                updated.add(BlockMapping{mapping.logical, mapping.physical, logical - mapping.logical})
+            }
+
+            let overlapFirst = Math.max(mapping.logical, logical)
+            let overlapEnd   = Math.min(mappingEnd, end)
+            blocks.deferReleaseRun(mapping.physical + overlapFirst - mapping.logical, overlapEnd - overlapFirst)
+
+            if mappingEnd > end
+            {
+                if not inserted
+                {
+                    updated.add(BlockMapping{logical, physical, count})
+                    inserted = true
+                }
+
+                updated.add(BlockMapping{end, mapping.physical + end - mapping.logical, mappingEnd - end})
+            }
+        }
+
+        if not inserted
+        {
+            updated.add(BlockMapping{logical, physical, count})
+        }
+
+        .blocks.clear()
+        for mapping in updated
+        {
+            .appendMapping(deref mapping)
+        }
+    }
+
+    // Releases, at the next commit, the blocks past `newSize`.
+    mtd trimBlocks(blocks: *BlockAllocator, newSize: u64)
+        where ends blocks.deferredFree
+        where ends .blocks
+    {
+        var keepBlocks = newSize / BlockSize
+        if newSize % BlockSize
+        {
+            keepBlocks += 1
+        }
+
+        for index in reversed(.blocks.count)
+        {
+            let mapping = .blocks[index]
+            if mapping.logical >= keepBlocks
+            {
+                blocks.deferReleaseRun(mapping.physical, mapping.count)
+                .blocks.removeAtOrdered(index)
+                continue
+            }
+
+            if mapping.logical + mapping.count > keepBlocks
+            {
+                let removed = mapping.logical + mapping.count - keepBlocks
+                blocks.deferReleaseRun(mapping.physical + mapping.count - removed, removed)
+                .blocks[index].count -= removed
+            }
+
+            break
+        }
+    }
+
     // Writes this node into a metadata image or a journal record. Both use the
     // same encoding, so a replayed node and a checkpointed one cannot disagree.
     mtd const serialize(writer: *ByteStream)

@@ -367,6 +367,12 @@ func commandHelp(id: string)->string
     case ViewerCommands.TreeFiles:                  return appStrings().help_TreeFiles
     case ViewerCommands.ViewAs:                     return appStrings().help_ViewAs
     case ViewerCommands.ToggleSection:              return appStrings().help_ToggleSection
+    case ViewerCommands.ThumbnailCaptions:          return appStrings().help_ThumbnailCaptions
+    case ViewerCommands.Boards[0]:                  return appStrings().help_BoardAutomatic
+    case ViewerCommands.Boards[1]:                  return appStrings().help_BoardGrid
+    case ViewerCommands.Boards[2]:                  return appStrings().help_BoardPosters
+    case ViewerCommands.Boards[3]:                  return appStrings().help_BoardCovers
+    case ViewerCommands.PinFolder:                  return appStrings().help_PinFolder
     case ViewerCommands.MovePinUp:                  return appStrings().help_MovePinUp
     case ViewerCommands.MovePinDown:                return appStrings().help_MovePinDown
     case ViewerCommands.MovePinTo:                  return appStrings().help_MovePinTo

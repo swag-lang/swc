@@ -244,6 +244,25 @@ def ground(column, row):
     return mesh
 
 
+def forest_ground(column, row):
+    mesh = Surface()
+    period = 4 * CELL
+
+    def height(x, z):
+        x, z = math.tau * x / period, math.tau * z / period
+        return 2.4 * math.sin(x) * math.cos(z) + 0.6 * math.cos(2 * x + z)
+
+    def sample(t, u):
+        x, z = (column + u) * CELL, (row + t) * CELL
+        h = height(x, z)
+        normal = unit((h - height(x + 0.015, z), 0.015, h - height(x, z + 0.015)))
+        shade = 0.73 + 0.14 * math.sin(x * 0.56) * math.cos(z * 0.62)
+        return (u * CELL, h, t * CELL), normal, (x * 0.42, z * 0.42), (shade, shade, shade)
+
+    mesh.patch(12, 12, sample)
+    return mesh
+
+
 def escarpment():
     """A limestone buttress with sloping bedding planes, broken ledges and recesses."""
     mesh, creepers = Surface(), Surface()
@@ -499,7 +518,7 @@ class Catalog:
             stream.write(self.data)
 
 
-def generate(output):
+def generate(output, *, forest=False):
     catalog = Catalog()
     ground_materials = []
     for variant, name in enumerate(('Emerald', 'Lime', 'Wetland')):
@@ -530,9 +549,14 @@ def generate(output):
     bark = catalog.material('Weathered deadfall', 'bark', (0.35, 0.28, 0.194), 28, roughness=0.95)
     catalog.mesh('Broad understory rosette', [(understory(), waxy)], wind=(0.18, 0.034))
     catalog.mesh('Deadfall', [(deadfall(), bark)])
-    for column in range(COLUMNS):
-        for row in ROWS:
-            catalog.mesh(f'Ground {column},{row}', [(ground(column, row), ground_materials[column // ZONES])])
+    if forest:
+        for column in range(4):
+            for row in range(4):
+                catalog.mesh(f'Forest floor {column},{row}', [(forest_ground(column, row), ground_materials[0])])
+    else:
+        for column in range(COLUMNS):
+            for row in ROWS:
+                catalog.mesh(f'Ground {column},{row}', [(ground(column, row), ground_materials[column // ZONES])])
     catalog.save(output)
 
 

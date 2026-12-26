@@ -172,8 +172,12 @@ internal func decodeCanonSensor(bytes: [..] const u8, options: DecodeOptions)->C
     {
         let count = cast(u64, layout.slices.width) * layout.slices.height
         result.samples.reserve(count)
+        #[Swag.Trusted("'decodeCanonLossless' writes every sample, or it fails and the result is dropped")]
+        {
+            result.samples.resizeUninitialized(count)
+        }
+
         discard try decodeCanonLossless(image, ref layout.slices, result.samples.storage())
-        result.samples.resizeUninitialized(count)
     }
 
     return #move result

@@ -249,6 +249,19 @@ These rules make a call safe without its body:
   A signature that takes a generic type says when it means more. In `Array.add`, `value` has the type `T` of the list, whose fields the signature
   cannot name: `.buffer keeps value` says that the list then has a copy of the value, with all that the views of the value show. A
   parameter `value: *T` of a generic function means both, the object and what its views show.
+- A view that goes from one part of a parameter to another part of the same one is kept there, and the clause names both parts. The caller can end
+  what the first one showed, and clear only this one. A field that shows again what it showed needs no clause.
+
+  ```swag
+  func pass(ways: *Ways)
+      where ways.far keeps ways.near      // The other field shows it now
+  func swapFirst(values: [..] Record)
+      where values keeps values           // The elements change places
+  func takeTimer(win: *Win)
+      where win.timer keeps win           // Something that the window leads to, however far
+  ```
+
+  The last form names the parameter itself again: the place can show anything that this parameter leads to.
 - `result keeps leaf` says that the function made the object that it returns, and that this object, or what it owns, shows `leaf`. The body is
   followed by its values, from the `return` to the call that made the object, then for each address that goes in it: an object that can be an
   old one is refused, even when it is in the same list. What cannot be followed is refused too. The caller then ties the result to `leaf`
@@ -1022,6 +1035,10 @@ On 2026-12-25, by the owner:
     captured object that anything else can end would be reached after its end, since the type of the field says nothing of what is captured.
     The half on the group comes with the sweep, and until then such a capture is refused: the group says when a window ends, and an object
     that outlives the window and has the closure would still call it after the release (`memory.closure_stays.swg`).
+21. **`#[Swag.NeedsTrust("reason")]` marks a function that is dangerous to call.** Strict code calls it only in a trusted block, and the error gives
+    the reason, as the size of a buffer that the caller answers for. The mark says nothing of the body, which is judged as any other. It is for
+    what no clause can say: a call of the system, or an array that is given with numbers that nothing wrote. The other choice was to trust
+    these functions as a whole, and then a strict caller could give a false size without an error.
 
 On the same day, by the lead of the work, from the questions of the agents:
 

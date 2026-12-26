@@ -102,24 +102,6 @@ private struct Sequence
     offset:   u32
 }
 
-private struct ReservedOutput
-{
-    cursor: [*] u8
-    end:    [*] u8
-}
-
-private impl ReservedOutput
-{
-    #[Swag.Inline]
-    mtd emplaceAddress(size: u64)->[*] u8
-    {
-        Swag.assert(size <= cast(u64, .end - .cursor))
-        let destination = .cursor
-        .cursor += size
-        return destination
-    }
-}
-
 internal struct ReverseWriter
 {
     bits:  u64
@@ -136,7 +118,7 @@ internal impl ReverseWriter
         .width += count
         if .width >= 32
         {
-            Math.writeLittleEndian!{u32}(output.emplaceAddress(4), cast #wrap (u32, .bits))
+            appendWord!{u32}(output, cast #wrap (u32, .bits))
             .bits  >>= 32
             .width -= 32
         }
@@ -145,18 +127,19 @@ internal impl ReverseWriter
     // A group holds at most 56 bits. Keep fewer than 32 pending bits after each write.
     #[Swag.Inline]
     mtd writeWide!{Output}(output: *Output, value: u64, count: u32)
+        where ends output
     {
         let combined = .bits | (value << .width)
         let total    = .width + count
         if total >= 64
         {
-            Math.writeLittleEndian!{u64}(output.emplaceAddress(8), combined)
+            appendWord!{u64}(output, combined)
             .bits  = value >> (64 - .width)
             .width = total - 64
         }
         else if total >= 32
         {
-            Math.writeLittleEndian!{u32}(output.emplaceAddress(4), cast #wrap (u32, combined))
+            appendWord!{u32}(output, cast #wrap (u32, combined))
             .bits  = combined >> 32
             .width = total - 32
         }
@@ -187,10 +170,23 @@ internal impl ReverseWriter
 internal func appendLittle!{Output}(output: *Output, value: u64, count: u32)
     where ends output
 {
-    let buffer = output.emplaceAddress(count)
-    for index in count
+    #[Swag.Trusted("The loop writes all the new bytes")]
     {
-        buffer[index] = Math.byteAt(value, index)
+        let bytes = output.emplaceSlice(count)
+        for index in count
+        {
+            bytes[index] = Math.byteAt(value, index)
+        }
+    }
+}
+
+#[Swag.Inline]
+private func appendWord!{T, Output}(output: *Output, value: T)
+    where ends output
+{
+    #[Swag.Trusted("The word covers all the new bytes")]
+    {
+        Math.writeLittleEndian!{T}(output.emplaceSlice(#sizeof(T)), 0, value)
     }
 }
 
@@ -271,8 +267,10 @@ private struct BlockEncoder
 
 private impl BlockEncoder
 {
-    mtd encode!{MatchFinder, RepeatDistances: bool}(block: [..] const u8, level: CompressionLevel, finder: *MatchFinder)
+    // Encodes the bytes of `source` from `start`. Only [[FrameMatchFinder]] also looks for matches before `start`.
+    mtd encode!{MatchFinder, RepeatDistances: bool}(source: [..] const u8, start: u64, level: CompressionLevel, finder: *MatchFinder)
     {
+        let block = source[start until]
         .literals.clear()
         .sequences.clear()
         .codes.clear()
@@ -286,16 +284,26 @@ private impl BlockEncoder
         {
             finder.init(block.count)
         }
+        else
+        {
+            finder.blockStart = start
+        }
 
-        .literals.reserve(block.count)
-        let literalBuffer = .literals.storage()
-        var literalCount  = 0_u64
-        var repeats       = .repeats
-        var literalStart  = 0_u64
-        let lastStart     = block.count - 4
+        let window = MatchFinder == BlockMatchFinder ? block : source
+
+        #[Swag.Trusted("The copies below write the literals in their order, and 'truncate' cuts the rest")]
+        {
+            discard .literals.emplaceSlice(block.count)
+        }
+
+        let literals     = .literals.toSlice()
+        var literalCount = 0_u64
+        var repeats      = .repeats
+        var literalStart = 0_u64
+        let lastStart    = block.count - 4
         while literalStart <= lastStart
         {
-            let match = finder.find(block.buffer, literalStart, lastStart, block.count)
+            let match = finder.find(window, literalStart, lastStart, block.count)
             if not match.length
             {
                 break
@@ -306,22 +314,19 @@ private impl BlockEncoder
             let offset   = RepeatDistances ? repeats.encode(distance, size != 0) : distance + 3
             if size
             {
-                let target = literalBuffer + literalCount
-                let input  = block.buffer + literalStart
-
                 // The following match has at least four bytes, so these word copies
                 // fit both the source block and the reserved literal buffer.
                 if size <= 4
                 {
-                    cast([*] u32, target)[0] = cast([*] const u32, input)[0]
+                    Slice.storeAt(literals, literalCount, Slice.loadAt!{u32}(block, literalStart))
                 }
                 else if size <= 8
                 {
-                    cast([*] u64, target)[0] = cast([*] const u64, input)[0]
+                    Slice.storeAt(literals, literalCount, Slice.loadAt!{u64}(block, literalStart))
                 }
                 else
                 {
-                    Memory.copy(target, input, size)
+                    Slice.copy(literals[literalCount until literalCount + size], block[literalStart until match.at])
                 }
 
                 literalCount += size
@@ -344,10 +349,10 @@ private impl BlockEncoder
         let tail = block.count - literalStart
         if tail
         {
-            Memory.copy(literalBuffer + literalCount, block.buffer + literalStart, tail)
+            Slice.copy(literals[literalCount until literalCount + tail], block[literalStart until])
         }
 
-        .literals.count = literalCount + tail
+        .literals.truncate(literalCount + tail)
         .writeLiterals(level)
         .writeSequences(level)
     }
@@ -435,15 +440,15 @@ private impl BlockEncoder
 
         if not .adaptive.count
         {
-            discard .adaptive.emplaceAddress(1)
+            .adaptive.resize(1)
         }
 
-        let tables  = .adaptive.storage()
-        let literal = writeAdaptiveTable!{36}(ref .encoded, ref tables[0].literal, literalFrequencies, count)
-        let offset  = writeAdaptiveTable!{29}(ref .encoded, ref tables[0].offset, offsetFrequencies, count)
-        let match   = writeAdaptiveTable!{53}(ref .encoded, ref tables[0].match, matchFrequencies, count)
+        let tables  = ref .adaptive[0]
+        let literal = writeAdaptiveTable!{36}(ref .encoded, ref tables.literal, literalFrequencies, count)
+        let offset  = writeAdaptiveTable!{29}(ref .encoded, ref tables.offset, offsetFrequencies, count)
+        let match   = writeAdaptiveTable!{53}(ref .encoded, ref tables.match, matchFrequencies, count)
         .encoded[mode] = (literal << 6) | (offset << 4) | (match << 2)
-        .writeSequenceBits!{true}(.codes.toSlice(), ref tables[0].literal, ref tables[0].offset, ref tables[0].match)
+        .writeSequenceBits!{true}(.codes.toSlice(), ref tables.literal, ref tables.offset, ref tables.match)
     }
 
     // Specialization keeps the predefined tables constant in the default path.
@@ -460,9 +465,13 @@ private impl BlockEncoder
         const MaxBaseBits  = CompactWindowLog + MaxStateBits
         let count   = .sequences.count
         let reserve = ((MaxBaseBits * count + Math.min(count * 32, MaxBlock) + 7) >> 3) + 8
-        .encoded.grow(.encoded.count + reserve)
-        let start       = .encoded.storage() + .encoded.count
-        var destination = ReservedOutput{cursor: start, end: start + reserve}
+        let start   = .encoded.count
+        #[Swag.Trusted("The writer fills these bytes in their order, and 'truncate' cuts the rest")]
+        {
+            discard .encoded.emplaceSlice(reserve)
+        }
+
+        var destination = FixedOutput{bytes: .encoded.toSlice()[start until]}
         var bits: ReverseWriter
         var litState, offState, matchState: u32
         for reverseIndex in count
@@ -551,7 +560,7 @@ private impl BlockEncoder
         bits.write(ref destination, offState, (Adaptive ? offsetTable!.log : OffsetEncoding.log))
         bits.write(ref destination, litState, (Adaptive ? literalTable!.log : LiteralEncoding.log))
         bits.finish(ref destination)
-        .encoded.count += cast(u64, destination.cursor - start)
+        .encoded.truncate(start + destination.count)
     }
 }
 
@@ -562,7 +571,7 @@ private func isRepeated(block: [..] const u8)->bool
     var index   = 0_u64
     while block.count - index >= 16
     {
-        if Math.Simd.anyTrue(Math.Simd.load(block.buffer + index) != pattern)
+        if Math.Simd.anyTrue(Slice.loadAt!{Math.Simd.U8x16}(block, index) != pattern)
         {
             return false
         }
@@ -655,16 +664,15 @@ public func compress(buffer: [..] const u8, level = CompressionLevel.Fast)->Arra
             let previousOffsets = encoder.repeats
             if useFrameHistory
             {
-                history.blockStart = cursor
-                encoder.encode!{FrameMatchFinder, true}(block, level, ref history)
+                encoder.encode!{FrameMatchFinder, true}(buffer[until cursor + blockSize], cursor, level, ref history)
             }
             else if repeatDistances
             {
-                encoder.encode!{BlockMatchFinder, true}(block, level, ref finder)
+                encoder.encode!{BlockMatchFinder, true}(buffer[until cursor + blockSize], cursor, level, ref finder)
             }
             else
             {
-                encoder.encode!{BlockMatchFinder, false}(block, level, ref finder)
+                encoder.encode!{BlockMatchFinder, false}(buffer[until cursor + blockSize], cursor, level, ref finder)
             }
 
             let packed = encoder.encoded.toSlice()

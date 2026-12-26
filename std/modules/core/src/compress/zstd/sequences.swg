@@ -1,4 +1,5 @@
 #global namespace Compress.Zstd
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core.Errors
@@ -38,7 +39,7 @@ const OffsetDistribution: [29] s16 = [
 private struct SequenceTable
 {
     entries: [512] u64
-    preset:  maybe [*] const u64     // Static table for predefined and repeated modes.
+    preset:  maybe [..] const u64     // Static table for predefined and repeated modes.
     log:     u32
     valid:   bool
 }
@@ -124,7 +125,7 @@ private func loadTable!{Field: SequenceField}(table: *SequenceTable, source: [..
 
     if not mode
     {
-        table.preset = preset.buffer
+        table.preset = preset
         table.log    = defaultLog
         table.valid  = true
         return 0
@@ -167,33 +168,32 @@ private func failBlockCapacity(limited: bool) fail
     fail InvalidFormatError{"Zstandard sequences exceed the block size"}
 }
 
-// Copies the first `count` literals of a sequence whose match of `matchBytes` follows. The match
+// Copies the first `count` literals of a sequence to `written`, whose match of `matchBytes` follows. The match
 // overwrites any extra bytes from a wide store.
 #[Swag.Inline]
-private func copySequenceLiterals(target: [*] u8, literals: [..] const u8, count, matchBytes: u64)
+private func copySequenceLiterals(output: [..] u8, written: u64, literals: [..] const u8, count, matchBytes: u64)
 {
     // Every match is at least three bytes, so one literal always allows four bytes.
-    let input = literals.buffer
     if count <= 4 and literals.count >= 4
     {
-        cast([*] u32, target)[0] = cast([*] const u32, input)[0]
+        Slice.storeAt(output, written, Slice.loadAt!{u32}(literals))
     }
     else if count <= 8 and literals.count >= 8 and count + matchBytes >= 8
     {
-        cast([*] u64, target)[0] = cast([*] const u64, input)[0]
+        Slice.storeAt(output, written, Slice.loadAt!{u64}(literals))
     }
     else if count <= 16 and literals.count >= 16 and count + matchBytes >= 16
     {
-        Math.Simd.store(target, Math.Simd.load(input))
+        Slice.storeAt(output, written, Slice.loadAt!{Math.Simd.U8x16}(literals))
     }
     else if count > 16 and count <= 32 and literals.count >= 32 and count + matchBytes >= 32
     {
-        Math.Simd.store(target, Math.Simd.load(input))
-        Math.Simd.store(target + 16, Math.Simd.load(input + 16))
+        Slice.storeAt(output, written, Slice.loadAt!{Math.Simd.U8x16}(literals))
+        Slice.storeAt(output, written + 16, Slice.loadAt!{Math.Simd.U8x16}(literals, 16))
     }
     else
     {
-        Memory.copy(target, input, count)
+        Slice.copy(output[written until written + count], literals[until count])
     }
 }
 
@@ -254,7 +254,7 @@ impl SequenceDecoder
                 fail InvalidFormatError{"truncated Zstandard sequence count"}
             }
 
-            let tail = cast(u32, readLittle(source.buffer + cursor, width))
+            let tail = cast(u32, readLittle(source[cursor until], width))
             count  = first == 255 ? tail + 0x7F00 : ((first - 128) << 8) | tail
             cursor += width
         }
@@ -298,20 +298,16 @@ impl SequenceDecoder
                 try failBlockCapacity(limited)
             }
 
-            if literals.count
-            {
-                Memory.copy(output.buffer + history, literals.buffer, literals.count)
-            }
-
+            Slice.copy(output[history until history + literals.count], literals)
             return literals.count
         }
 
         let header = try .readHeader(source)
         let count  = header.count
 
-        let litEntries   = .literal.preset orelse .literal.entries.buffer
-        let offEntries   = .offset.preset orelse .offset.entries.buffer
-        let matchEntries = .match.preset orelse .match.entries.buffer
+        let litEntries   = .literal.preset orelse .literal.entries
+        let offEntries   = .offset.preset orelse .offset.entries
+        let matchEntries = .match.preset orelse .match.entries
         var bits: ReverseBits
         try bits.init(source[header.end to])
         let litState   = try bits.read(.literal.log)
@@ -398,19 +394,18 @@ impl SequenceDecoder
 
             if litBytes
             {
-                copySequenceLiterals(output.buffer + written, literals[literalAt to], litBytes, matchBytes)
+                copySequenceLiterals(output, written, literals[literalAt to], litBytes, matchBytes)
                 literalAt += litBytes
                 written   += litBytes
             }
 
-            let destination = output.buffer + written
             if matchBytes >= 32 and distance >= matchBytes
             {
-                Memory.copy(destination, destination - distance, matchBytes)
+                Slice.copy(output[written until written + matchBytes], output[written - distance until written - distance + matchBytes])
             }
             else
             {
-                Compress.copyLzMatch!{true}(destination, distance, matchBytes)
+                Compress.copyLzMatch!{true}(output, written, distance, matchBytes)
             }
 
             written += matchBytes
@@ -434,11 +429,7 @@ impl SequenceDecoder
             try failBlockCapacity(limited)
         }
 
-        if remaining
-        {
-            Memory.copy(output.buffer + written, literals.buffer + literalAt, remaining)
-        }
-
+        Slice.copy(output[written until written + remaining], literals[literalAt until])
         return written + remaining - history
     }
 }

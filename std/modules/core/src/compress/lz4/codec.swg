@@ -1,5 +1,6 @@
 #global public
 #global namespace Compress.Lz4
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 
@@ -85,7 +86,7 @@ internal func encode!{Finder}(buffer: [..] const u8)->Array!{u8} fail
         let matchEnd  = buffer.count - 5
         while literalStart <= lastStart
         {
-            let match = finder.find(buffer.buffer, literalStart, lastStart, matchEnd)
+            let match = finder.find(buffer, literalStart, lastStart, matchEnd)
             if not match.length
             {
                 break
@@ -115,7 +116,10 @@ func decompress(buffer: [..] const u8, outputSize: u64)->Array!{u8} fail
     if outputSize
     {
         result.reserve(outputSize)
-        result.count = outputSize
+        #[Swag.Trusted("The decoder writes every byte or fails, and the array goes no further when it fails")]
+        {
+            result.resizeUninitialized(outputSize)
+        }
     }
 
     try decompressInto(result.toSlice(), buffer)
@@ -165,18 +169,17 @@ internal func decodeBlock!{ExactSize: bool, PreserveTail: bool = false}(output: 
         {
             let matchOffset = offset + literalLength
             let matchStart  = written + literalLength
-            let distance    = cast(u64, Math.littleEndianToNative(cast([*] const u16, buffer.buffer + matchOffset)[0]))
+            let distance    = cast(u64, Math.readLittleEndian!{u16}(buffer, matchOffset))
             if distance >= 8 and distance <= matchStart
             {
-                let destination = output.buffer + matchStart
-                let from        = destination - distance
-                Math.Simd.store(output.buffer + written, Math.Simd.load(buffer.buffer + offset))
-                cast([*] u64, destination)[0]      = cast([*] const u64, from)[0]
-                cast([*] u64, destination)[1]      = cast([*] const u64, from)[1]
-                cast([*] u16, destination + 16)[0] = cast([*] const u16, from + 16)[0]
-                offset                             = matchOffset + 2
-                written                            = matchStart + matchLength + 4
-                latestMatch                        = ExactSize ? 1 : matchStart + 1
+                let from = matchStart - distance
+                Slice.storeAt(output, written, Slice.loadAt!{Math.Simd.U8x16}(buffer, offset))
+                Slice.storeAt(output, matchStart, Slice.loadAt!{u64}(output, from))
+                Slice.storeAt(output, matchStart + 8, Slice.loadAt!{u64}(output, from + 8))
+                Slice.storeAt(output, matchStart + 16, Slice.loadAt!{u16}(output, from + 16))
+                offset      = matchOffset + 2
+                written     = matchStart + matchLength + 4
+                latestMatch = ExactSize ? 1 : matchStart + 1
                 continue
             }
         }
@@ -198,7 +201,7 @@ internal func decodeBlock!{ExactSize: bool, PreserveTail: bool = false}(output: 
 
         if literalLength
         {
-            Memory.copy(output.buffer + written, buffer.buffer + offset, literalLength)
+            Slice.copy(output[written until written + literalLength], buffer[offset until offset + literalLength])
         }
 
         offset  += literalLength
@@ -226,7 +229,7 @@ internal func decodeBlock!{ExactSize: bool, PreserveTail: bool = false}(output: 
             fail InvalidFormatError{"LZ4 block ends inside a match"}
         }
 
-        let distance = cast(u64, Math.littleEndianToNative(cast([*] const u16, buffer.buffer + offset)[0]))
+        let distance = cast(u64, Math.readLittleEndian!{u16}(buffer, offset))
         offset += 2
         if not distance or distance > written
         {
@@ -248,7 +251,7 @@ internal func decodeBlock!{ExactSize: bool, PreserveTail: bool = false}(output: 
             fail InvalidFormatError{"LZ4 match exceeds the output size"}
         }
 
-        Compress.copyLzMatch!{true}(output.buffer + written, distance, matchLength + 4)
+        Compress.copyLzMatch!{true}(output, written, distance, matchLength + 4)
         latestMatch = ExactSize ? 1 : written + 1
         written     += matchLength + 4
     }
@@ -263,40 +266,42 @@ private func writeSequence(result: *Array!{u8}, literals: [..] const u8, distanc
     let literalExtra = (literals.count + 240) / 255
     let matchExtra   = (matchLength + 240) / 255
     let size         = 1 + literalExtra + literals.count + (distance ? 2 + matchExtra : 0)
-    result.grow(result.count + size)
-
-    let token = result.storage() + result.count
-    token[0] = cast(u8, (Math.min(literals.count, 15_u64) << 4) | Math.min(matchLength, 15_u64))
-    if literalExtra
+    let start        = result.count
+    #[Swag.Trusted("The lines below write the token, the literals, the distance and the two extensions, which are all the bytes")]
     {
-        writeLengthExtension(token + 1, literals.count, literalExtra)
+        discard result.emplaceSlice(size)
     }
 
-    let literalOutput = token + 1 + literalExtra
+    let output = result.toSlice()[start until]
+    output[0] = cast(u8, (Math.min(literals.count, 15_u64) << 4) | Math.min(matchLength, 15_u64))
+    if literalExtra
+    {
+        writeLengthExtension(output[1 until 1 + literalExtra], literals.count)
+    }
+
+    let matchStart = 1 + literalExtra + literals.count
     if literals.count
     {
-        Memory.copy(literalOutput, literals.buffer, literals.count)
+        Slice.copy(output[1 + literalExtra until matchStart], literals)
     }
 
     // A zero distance marks the final, literal-only sequence.
     if distance
     {
-        let matchOutput = literalOutput + literals.count
-        matchOutput[0] = Math.byteAt(distance, 0)
-        matchOutput[1] = Math.byteAt(distance, 1)
+        output[matchStart]     = Math.byteAt(distance, 0)
+        output[matchStart + 1] = Math.byteAt(distance, 1)
         if matchExtra
         {
-            writeLengthExtension(matchOutput + 2, matchLength, matchExtra)
+            writeLengthExtension(output[matchStart + 2 until], matchLength)
         }
     }
-
-    result.count += size
 }
 
-private func writeLengthExtension(output: [*] u8, length, size: u64)
+// Fills `output` with the extension bytes of `length`.
+private func writeLengthExtension(output: [..] u8, length: u64)
 {
-    let full = size - 1
-    Memory.set(output, 255, full)
+    let full = output.count - 1
+    Slice.fill(output[until full], 255_u8)
     output[full] = cast(u8, length - 15 - full * 255)
 }
 

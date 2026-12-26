@@ -352,7 +352,7 @@ impl MemoryChecker
             .startShown(info.returnType)
             discard .showParts(region, type, .types.goalOf(info.returnType, type), shown.toSlice(), true)
             .showBehind(region, 0, type, shown.toSlice(), 0)
-            if isMade or not .canShowOne([type], shown[0 until named])
+            if isMade or not .canShowOne([type], shown.toSlice()[0 until named])
             {
                 // Nothing that the signature names can have it: the callee made it.
                 .graph.regions[.graph.find(region)].isMade = true

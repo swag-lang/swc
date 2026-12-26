@@ -3,7 +3,8 @@
 using Core
 
 // Removes the tests that lead to a trap when what comes before shows that they always pass, divides as unsigned numbers the
-// ones that are never negative, and computes on 64 bits the indices of 32 bits that never wrap.
+// ones that are never negative, computes on 64 bits the indices of 32 bits that never wrap, and takes the only side that a
+// selection in a loop can give.
 //
 // Each test asks a question such as `is index + 1 at most count`, and the answer is looked for from the value to what it is
 // computed from, through the branches that the program took to reach the test. A counter is proven by induction: what holds
@@ -210,13 +211,18 @@ impl GuardProver
         // What enters the function and a loop at the same place has no merge.
         let isTested = hasStop(function)
         .hasDivided = false
-        if (not isTested and not readsSigns(function)) or graph.predecessorsOf(0).count != 0
+        if (not isTested and not readsSigns(function) and not hasSelection(function)) or graph.predecessorsOf(0).count != 0
         {
             return false
         }
 
         .start(function, graph)
         .hasDivided = .divideUnsigned(function, graph)
+        if .decideSelections(function, graph)
+        {
+            .hasDivided = true
+        }
+
         let hasLong = .extendExactly(function, graph)
         .passes.clear()
         for block in graph.order where isTested
@@ -344,6 +350,62 @@ private func readsSigns(function: *const IrFunction)->bool
     }
 
     return false
+}
+
+private func hasSelection(function: *const IrFunction)->bool
+{
+    for ref inst in function.code where inst.op == .Select and not isVector(inst.type)
+    {
+        return true
+    }
+
+    return false
+}
+
+// Selections.
+private impl GuardProver
+{
+    // Makes copies of the selections on a comparison that a loop only reaches with one result. What does not change in a
+    // loop is what [[Compiler.ValueNumbering]] knows.
+    //
+    // ```text
+    // while left != 0:
+    //     bit = left != 0 ? 31 - leadingZeros(left) : 0
+    //     left ^= 1 << bit
+    // ```
+    mtd decideSelections(function: *IrFunction, graph: *FlowGraph)->bool
+    {
+        var hasChanged = false
+        for block in graph.order
+        {
+            let first = function.blocks[block].first
+            for at in first until first + function.blocks[block].count
+                where function.code[at].op == .Select and not isVector(function.code[at].type)
+            {
+                let condition = cast(u32, .code[at].imm)
+                let test      = .definitionOf(condition)
+                if not test or not (traitsOf(test.op) & .Compares) or .names[test.a].input == NoValue
+                {
+                    continue
+                }
+
+                for holds in [true, false]
+                {
+                    .steps = MaxSteps
+                    .ranges.clear()
+                    if .decide(condition, holds, {block}, MaxDepth)
+                    {
+                        let inst = ref function.code[at]
+                        deref inst = IrInst{op: .Copy, type: inst.type, dst: inst.dst, a: holds ? inst.a : inst.b, position: inst.position}
+                        hasChanged = true
+                        break
+                    }
+                }
+            }
+        }
+
+        return hasChanged
+    }
 }
 
 // Divisions.

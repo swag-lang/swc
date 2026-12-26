@@ -210,7 +210,10 @@ func updatesIn(shape: UpdateShape, op: IrOp, type: IrType)->u32
         let isUsed  = (form & 0xC7) == 0x44
         let isPlain = code[i] == (number << 3) + (isByte ? 0 : 1)
         let isShort = code[i] == (isByte ? 0x80 : 0x83) and (((form >> 3) & 7) == number or op == .Sub and ((form >> 3) & 7) == 0)
-        count += isUsed and (isPlain or isShort) ? 1 : 0
+
+        // The constant of an addition to a register can look like the start of the next instruction.
+        let isInside = i >= 2 and code[i - 2] == 0x83 and code[i - 1] >= 0xC0
+        count += isUsed and (isPlain or isShort) and not isInside ? 1 : 0
     }
 
     return count

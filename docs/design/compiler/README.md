@@ -388,6 +388,10 @@ it, so discuss the contract before the code.
   The index of an array, a slice or a string is an error when it is negative, which `devmode` checks. The program tells
   it with the extension of the index in `release`, which then needs no sign: the number is already extended where it is
   computed. The index of a pointer can be negative, and keeps its sign.
+  It also takes the only side of a choice that a loop can reach, as in `while left { bit = left ? last(left) : 0 }`.
+- `loopinvariant.swg` moves out of the loops what gives the same result at each turn. It first groups what does not change
+  in a sum, whatever the signs, so that `a - (b - x)` becomes `x + (a - b)`, and makes `c ? 0 : x` a mask of `x` when `c`
+  does not change: the choice is made once.
 - `productnarrower.swg` then computes with 32 bits the products that used 64 bits for the test that is gone.
 - `loopguardmover.swg` tests once, before a small loop without a call, what the tests in it need for all its turns: that
   `n` is at most `cells.count` for a loop over `n` that reads `cells[i]`. When it holds, a copy of the loop without any test
@@ -404,8 +408,10 @@ it, so discuss the contract before the code.
   the place, such as the turns of a loop and what comes before it. The value then goes from one loop to the next without
   a wait for the memory. A place is a variable, or what is at an index that did not change since. A variable that a loop
   always loads first is loaded before it, for the turns to give each other its value. No value lives through a loop that
-  does not access its place, where a register is more useful, unless this loop is very short. `placefinder.swg` tells which variable an
-  access is in, for this pass and for `placekeeper.swg`.
+  does not access its place, where a register is more useful, unless this loop is very short. Nor do
+  more values than registers go from one turn to the next. `placefinder.swg` tells which variable an access is in, for this
+  pass, `placekeeper.swg` and `storesinker.swg`. It also knows that what an index without a sign adds to a place never leads
+  before it: `cards[i + x]` leaves `cards[i - 1]` alone, and the cards that a loop has drawn stay in registers.
 - `chainshortener.swg` adds last, in a loop of one block, what comes from the turn before: the order of the terms of
   a sum of integers is free, and the processor can then start a turn sooner. For the same reason, it adds a constant to
   both sides of a choice instead of to the choice, as in the distance between two words.
@@ -480,7 +486,8 @@ it, so discuss the contract before the code.
 - `lanepacker.swg` computes four floats of a block at once when the same tree of operations gives them, such as the corners of
   a cell. What the lanes do not share is put together, and only a tree that saves more than that is changed. A loop of one
   block whose places in memory follow the counter is left to `vectorizer.swg`. Then two floats at once, or two and two that
-  read the same values, such as the near and the far side of two boxes.
+  read the same values, such as the near and the far side of two boxes. In a loop of one block whose turns give floats to each
+  other, such as the filters of two sounds, the variables of two or four lanes become one vector for the whole loop.
 - `loopstores.swg` tells which loads a loop cannot change, from the variables that its stores are in. Such a load leaves the
   loop, and the test at its end does not need to read it again.
 - `rootpairer.swg`, in the backend, computes two square roots or two divisions of `f64` at once when they do not depend on
@@ -595,8 +602,9 @@ it, so discuss the contract before the code.
   depends on the optimization level. A function that runs at compile time is judged before it runs.
 - `FunctionMarks` is a table beside each function, for what the IR does not hold: the static checks asked
   for from an instruction on, and the operands of an operation that a check of the program tests first. The
-  optimizer never sees it. `KeptMarks` keeps them once the function is written, in one block, as nearly every function
-  lacks most of these lists.
+  optimizer never sees it. Once the function is written, `StoredMarks` packs the lists that are not empty in one block,
+  as nearly every function lacks most of them. The analysis reads them through `KeptMarks`, a view of this block that
+  copies nothing.
 - A fact holds on every path to an instruction. Paths that disagree leave nothing, and nothing never gives a
   message: a missed mistake is a defect of the analysis, a correct program that is refused is a worse one.
 - A path that a known condition excludes is not followed. The check of `0 * x` divides by zero on such a path.

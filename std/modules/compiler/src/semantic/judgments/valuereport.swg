@@ -43,7 +43,8 @@ func reportValues(program: *Program, workers = 0_u32)
 
             for i in first until Math.min(first + JudgedTogether, list.count)
             {
-                analyzer.analyze(ref program.module.functions[list[i]], ref program.marks[list[i]])
+                let marks = program.marksOf(list[i])
+                analyzer.analyze(ref program.module.functions[list[i]], ref marks)
                 if not analyzer.findings.isEmpty()
                 {
                     found[i] = analyzer.findings
@@ -77,7 +78,8 @@ func reportFunctionValues(program: *Program, index: u32, analyzer: *ValueAnalyze
     }
 
     let target = program.function(index).target
-    analyzer.analyze(ref program.module.functions[target], ref program.marks[target])
+    let marks  = program.marksOf(target)
+    analyzer.analyze(ref program.module.functions[target], ref marks)
     reportFindings(program, ref analyzer.findings, target)
     return not analyzer.findings.isEmpty()
 }
@@ -104,7 +106,7 @@ private func startJudging(program: *Program, index: u32)->bool
 // Reports the mistakes found in the function that has these marks.
 private func reportFindings(program: *Program, findings: *const Array!{ValueFinding}, target: u32)
 {
-    let marks = ref program.marks[target]
+    let marks = program.marksOf(target)
     for ref finding in deref findings
     {
         // Several instructions, and several instances of a generic function, come from one operation.

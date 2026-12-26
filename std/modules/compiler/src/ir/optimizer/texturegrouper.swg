@@ -35,7 +35,7 @@ private enum Role: u8
     Placed     // Already in the new code
 }
 
-private const MaxReads = 8_u32     // In one group, whose results are all kept at once
+private const MaxReads = 4_u32     // In one group, whose results are all kept at once. More cost a large shader registers that it lacks
 
 impl TextureGrouper
 {

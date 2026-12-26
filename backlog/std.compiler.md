@@ -1037,3 +1037,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: find which handler takes the signals (`/proc/<pid>/status` shows them caught) and what it does with them
   while the program of the script runs.
 - Done when: Ctrl+C and `SIGTERM` end a running script with a window.
+
+### std.compiler.124 — Keep `const` on the elements of an array of `const any`
+
+- Tags: #bug #language #compiler
+- Evidence: with `let values: [2] const any = [10_s32, 20_s32]`, the test `values[0] is s32` holds, but
+  `if values[0] is s32 as number` does not: it asks for a view that can be written, which a literal refuses. The same
+  value in `let one: const any = values[0]` is found. Seen on 2026-12-26, in `devmode`.
+- Next: compare the type of `values[0]` with the one of `one` in `testDynamic` of `semantic/failure.swg`.
+- Done when: the three forms agree, and a test holds them.

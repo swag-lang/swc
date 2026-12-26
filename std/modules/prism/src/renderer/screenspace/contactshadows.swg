@@ -66,6 +66,7 @@ impl ScreenContactShadows
         let size       = signalSize(settings.resolution, width, height)
         let visibility = graph.createTexture("contact shadows", {width: size.width, height: size.height, format: .Rg16Float, mipmaps: false, storage: true})
         let constants  = Shading.ContactShadowPush{view: viewIndex,
+                                                   viewFraction: Math.saturate(settings.viewFraction),
                                                    size: [size.width, size.height],
                                                    scale: size.scale,
                                                    samples: Math.clamp(settings.samples, 1, 24),

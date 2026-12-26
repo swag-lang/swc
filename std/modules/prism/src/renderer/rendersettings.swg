@@ -86,6 +86,21 @@ struct DepthOfFieldSettings
     }
 }
 
+// Shutter blur of camera and surface motion, applied to linear scene color before tone mapping.
+//
+// The shutter interval is centered on the current pose and measured as a fraction of the interval
+// between frames. Opaque and masked surfaces supply motion. Translucent pixels share the motion
+// of the surface behind them. The filter uses the resolved image when the view has no previous
+// frame or the device cannot draw the required motion and depth buffers.
+struct MotionBlurSettings
+{
+    public
+    {
+        enabled:      bool            // Whether the camera records motion during its exposure. Off by default.
+        shutterAngle: f32 = 180       // Shutter angle in degrees, from zero to 360. Zero closes the interval.
+    }
+}
+
 // Participating media in the scene: height-shaped density, detail noise the wind carries, and
 // light scattered from the scene's lights and the sky, held in a volume aligned with the camera
 // frustum.
@@ -329,6 +344,7 @@ struct RenderSettings
         toneMapper: ToneMapper = .PbrNeutral     // Curve from exposed radiance to display range.
         samples:    u32        = 4     // Samples per pixel of the scene color, for anti-aliasing.
         depthOfField: DepthOfFieldSettings     // Optional optical defocus using the camera's opaque depth.
+        motionBlur:   MotionBlurSettings       // Optional shutter blur of camera and surface motion.
         #[Gui.Properties.Category("Environment")]
         background:           BackgroundMode = .Color     // What shows where no surface is drawn.
         environmentIntensity: f32 = 1     // Scale of the environment's radiance, linear.

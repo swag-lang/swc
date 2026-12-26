@@ -89,10 +89,12 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
   pixel tests exercise focus and aperture. On the center row of a 1552 × 1040 three-plane chart,
   the mean absolute error against a sampled thin lens is below three sRGB codes for the near
   chart, far chart and near edge. Fine silhouettes and HDR highlights still need a reference.
-- Next: compare fine silhouettes and isolated HDR highlights against a thin-lens reference, and
-  measure the three passes on hardware at full HD and 4K. Add reconstruction-filter motion blur (McGuire 2012) from
-  the motion vectors and tiles of maximum motion, then optional chromatic aberration, vignetting
-  and film grain after anti-aliasing and before tone mapping.
+- Evidence: motion blur bounds shutter travel per tile and samples the visible HDR frame with depth
+  rejection. The G-buffer supplies motion for opaque and masked draws; translucent draws share
+  the motion behind them. Crossing motions and translucent surfaces still need reference scenes.
+- Next: compare fine silhouettes and HDR highlights against a thin-lens reference, compare the
+  shutter to integrated subframes at moving silhouettes, and measure both effects on hardware.
+  Add optional chromatic aberration, vignetting and film grain before tone mapping.
 - Done when: a moving camera and moving objects match an offline camera at matching focus,
   aperture and shutter settings, including at depth edges, and each optical effect can be
   toggled independently.

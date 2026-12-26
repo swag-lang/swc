@@ -1,6 +1,7 @@
 //! Format: JPEG XL embedded ICC profile compression.
 //! Role: Expands a profile from its byte contexts, command stream, and predicted data.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -207,35 +208,35 @@ func appendIccData(output: *Array!{u8}, source: [..] const u8, width, order: u32
 internal func prepareIccHeader(size: u32)->[128] u8
 {
     var prediction = IccHeaderPrediction
-    cast([*] u32, prediction.buffer)[0] = Math.nativeToBigEndian(size)
+    Math.writeBigEndian(prediction[0 to], 0, size)
     return prediction
 }
 
-internal func updateIccHeader(prediction: *[128] u8, header: [*] const u8, i: u64)
+internal func updateIccHeader(prediction: *[128] u8, header: [..] const u8, i: u64)
 {
     switch i
     {
     case 8:
-        Memory.copy((deref prediction).buffer + 80, header + 4, 4)
+        Slice.copy((deref prediction)[80 until 84], header[4 until 8])
 
     case 41:
         if header[40] == 'A'
         {
-            Memory.copy((deref prediction).buffer + 41, "PPL".buffer, 3)
+            Slice.copy((deref prediction)[41 until 44], "PPL")
         }
         else if header[40] == 'M'
         {
-            Memory.copy((deref prediction).buffer + 41, "SFT".buffer, 3)
+            Slice.copy((deref prediction)[41 until 44], "SFT")
         }
 
     case 42:
         if header[40] == 'S' and header[41] == 'G'
         {
-            Memory.copy((deref prediction).buffer + 42, "I ".buffer, 2)
+            Slice.copy((deref prediction)[42 until 44], "I ")
         }
         else if header[40] == 'S' and header[41] == 'U'
         {
-            Memory.copy((deref prediction).buffer + 42, "NW".buffer, 2)
+            Slice.copy((deref prediction)[42 until 44], "NW")
         }
     }
 }
@@ -259,7 +260,7 @@ func expandIcc(source: [..] const u8)->Array!{u8} fail
     var prediction = prepareIccHeader(cast(u32, expected))
     for i in IccHeaderPrediction.count
     {
-        updateIccHeader(ref prediction, result.storage(), i)
+        updateIccHeader(ref prediction, result.toSlice(), i)
         result.add(prediction[i] + #wrap encoded[i])
     }
 

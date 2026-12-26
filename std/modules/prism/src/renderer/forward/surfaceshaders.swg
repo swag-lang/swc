@@ -21,6 +21,9 @@ using Core
 #assert(#sizeof(Shading.DrawConstants) == #sizeof(DrawRecord))
 #assert(#sizeof(Shading.PagedPush) == #sizeof(PagedConstants))
 #assert(#sizeof(Shading.DeformedPush) == #sizeof(DeformedConstants))
+#assert(#sizeof(Shading.MeshletPush) == #sizeof(MeshForwardConstants))
+#assert(#sizeof(Shading.MeshCluster) == #sizeof(MeshClusterRecord))
+#assert(Shading.TaskClusters == MeshClusterTable.TaskClusters)
 
 // The files of the forward passes in Swag.
 const SwagSurface = #run surfaceFiles()
@@ -44,6 +47,19 @@ private func surfaceFiles()->string
 // after those of [[SwagSurface]].
 private const SwagPagedVertex    = #run swagFile("pagedvertex.swg", #include("../shaders/pagedvertex.swg"))
 private const SwagDeformedVertex = #run swagFile("deformedvertex.swg", #include("../shaders/deformedvertex.swg"))
+
+// The files of the task and mesh stages, after those of [[SwagSurface]].
+private const SwagMeshlets = #run meshletFiles()
+
+private func meshletFiles()->string
+{
+    var result: String
+    result += ClusterPagePool.SwagFile
+    result += SwagPagedVertex
+    result += Renderer.SwagCutRecords
+    result += swagFile("meshlets.swg", #include("../shaders/meshlets.swg"))
+    return kept(result)
+}
 
 // The files that shade the surfaces, after those of [[SwagSurface]].
 const SwagSurfaceLight = #run lightFiles()
@@ -70,8 +86,11 @@ private const StateMask = ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit | (7_
 // Returns the stages of the variant `key` of a forward pass in Swag, empty for one that only exists in GLSL. `hasReflectance` tells whether the G-buffer has a third image, and `hasLights` whether the pass reads the
 // lights of the frame.
 //
+// With `mesh`, a mesh stage and its task stage take the place of the vertex stage. `isDoubleSided` keeps the clusters that show their back
+// faces.
+//
 // Of the shading passes, only the opaque one exists in Swag, for the materials of [[LitFeatures]].
-func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights: bool)->{vertex, fragment: String}
+func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights, mesh, isDoubleSided: bool)->{vertex, fragment, task, mesh: String}
 {
     var result: #returntype
     let pass = key.pass()
@@ -139,7 +158,18 @@ func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights: bool)->{vertex
     // The keys that share a code share its text, and so its compilation.
     let bits       = key.bits & ~StateMask
     let vertexBits = bits & (ShaderKey.PrimitiveMask | ShaderKey.VisibilityBit | (3_u64 << ShaderKey.AlphaShift))
-    if key.has(ShaderKey.PagedBit)
+    if mesh
+    {
+        // Only some passes change what the task stage tests.
+        let isTested    = pass == .Opaque or pass == .Shadow or pass == .ShadowFilter or pass == .TransmissionDepth
+        let paged       = key.has(ShaderKey.PagedBit) ? Shading.SurfaceOptions.Paged : 0_u64
+        let sides       = isDoubleSided and (pass == .Opaque or not isTested) ? Shading.SurfaceOptions.DoubleSided : 0_u64
+        let isNamed     = pass == .Visibility or (pass == .GBuffer and key.has(ShaderKey.VisibilityBit))
+        let taskOptions = cast(u64, isTested ? pass : .Depth) | (pass == .Shadow ? paged : 0) | sides
+        result.task = swagStage("launchMeshlets", [SwagSurface, SwagMeshlets], [taskOptions])
+        result.mesh = swagStage(isNamed ? "identifyMeshlet" : "buildMeshlet", [SwagSurface, SwagMeshlets], [vertexBits, options & 15 | paged])
+    }
+    else if key.has(ShaderKey.PagedBit)
     {
         result.vertex = swagStage("placePagedSurface", [SwagSurface, ClusterPagePool.SwagFile, SwagPagedVertex], [vertexBits, options & 15])
     }

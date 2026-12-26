@@ -40,8 +40,9 @@ impl SurfaceOptions
     // Thin casters filter the light in the shadow maps.
     const FilteredShadows = 0x800_u64
 
-    // The vertices have joints, which move them.
-    const Deformed = 0x2000_u64
+    const Deformed    = 0x2000_u64     // The vertices have joints, which move them.
+    const DoubleSided = 0x4000_u64     // The back faces of the clusters are drawn too.
+    const Paged       = 0x8000_u64     // The clusters are packed pages.
 
     mtd const pass()->SurfacePass => cast #bit (SurfacePass, cast(u32, .bits & 15))
     mtd const has(bit: u64)->bool => (.bits & bit) != 0
@@ -49,6 +50,7 @@ impl SurfaceOptions
     // Reports whether the pass only draws the depth of opaque surfaces.
     mtd const isBare(key: SurfaceKey)->bool => .pass() == .Shadow and key.alphaMode() == .Opaque
 
+    mtd const isShadow()->bool  => .pass() == .Shadow or .pass() == .ShadowFilter
     mtd const hasMotion()->bool => .pass() == .GBuffer
     mtd const hasIdentity(key: SurfaceKey)->bool => .pass() == .Visibility or (.pass() == .GBuffer and key.has(SurfaceKey.CapturesVisibility))
 }
@@ -249,62 +251,81 @@ func strictTransform(m: Columns4x4, v: F32x4)->F32x4
     return Swag.fusedMulAdd(m[0], splat4(v.x), second)
 }
 
-impl ForwardPush
+// What a vertex stage finds out about the instance that it draws.
+struct SurfaceDraw
+{
+    instance:     u32     // Its draw record.
+    visibility:   u32     // The draw, as the visibility buffer names it.
+    casterOffset: f32     // Distance in the world that it moves a shadow caster away from the light.
+}
+
+impl SurfaceDraw
 {
     // Returns the instance that the vertex stage draws.
-    mtd const vertexInstance()->u32
+    func of!{Key: u64, Options: u64}(push: *const ForwardPush)->SurfaceDraw
     {
-        return .drawSlots == 0 ? .draw : bufferAt!{u32}(.drawSlots)[.draw + Swag.Gpu.instanceIndex()]
+        let options = SurfaceOptions{Options}
+        var result: #returntype
+        result.instance = push.drawSlots == 0 ? push.draw : bufferAt!{u32}(push.drawSlots)[push.draw + Swag.Gpu.instanceIndex()]
+        if options.hasIdentity({Key})
+        {
+            result.visibility = push.visibilityDraw + Swag.Gpu.instanceIndex()
+        }
+
+        if options.isShadow()
+        {
+            // A negative offset marks the indirect draws of a bucket of the GPU cluster cut: the distance of each draw lies that many words
+            // after its instance slot.
+            result.casterOffset = push.casterOffset
+            if push.casterOffset < 0
+            {
+                result.casterOffset = cast #bit (f32, bufferAt!{u32}(push.drawSlots)[push.draw + cast(u32, -push.casterOffset) + Swag.Gpu.instanceIndex()])
+            }
+        }
+
+        return result
+    }
+}
+
+// Returns the depth of a shadow caster moved away from the light by `offset`.
+//
+// A caster drawn at a coarser level of detail than the one of the camera can lie in front of the surface that it stands for by the
+// error of its level: it moves that far, the way depth grows in the view, so that it does not shadow the finer receiver that it
+// approximates. Changing W too would pull coarse silhouettes away from the joins of cube faces, and change the interpolation of the
+// coordinates of cutouts.
+private func casterDepth(frame: *const FrameConstants, clip: F32x4, offset: f32)->f32
+{
+    if offset == 0
+    {
+        return clip.z
     }
 
-    // Returns the depth of a shadow caster moved away from the light.
-    //
-    // A caster drawn at a coarser level of detail than the one of the camera can lie in front of the surface that it stands for by the
-    // error of its level: it moves that far, the way depth grows in the view, so that it does not shadow the finer receiver that it
-    // approximates. Changing W too would pull coarse silhouettes away from the joins of cube faces, and change the interpolation of the
-    // coordinates of cutouts.
-    mtd const casterDepth(frame: *const FrameConstants, clip: F32x4)->f32
+    let x            = frame.viewProjection[0]
+    let y            = frame.viewProjection[1]
+    let z            = frame.viewProjection[2]
+    let depth: F32x3 = [x.z, y.z, z.z]
+    let axis:  F32x3 = [x.w, y.w, z.w]
+    let scale        = Swag.sqrt(Swag.vecDot(axis, axis))
+    if scale == 0
     {
-        // A negative offset marks the indirect draws of a bucket of the GPU cluster cut: the distance of each draw lies that many words
-        // after its instance slot.
-        var offset = .casterOffset
-        if offset < 0
-        {
-            offset = cast #bit (f32, bufferAt!{u32}(.drawSlots)[.draw + cast(u32, -offset) + Swag.Gpu.instanceIndex()])
-        }
-
-        if offset == 0
-        {
-            return clip.z
-        }
-
-        let x            = frame.viewProjection[0]
-        let y            = frame.viewProjection[1]
-        let z            = frame.viewProjection[2]
-        let depth: F32x3 = [x.z, y.z, z.z]
-        let axis:  F32x3 = [x.w, y.w, z.w]
-        let scale        = Swag.sqrt(Swag.vecDot(axis, axis))
-        if scale == 0
-        {
-            return clip.z + offset * Swag.sqrt(Swag.vecDot(depth, depth))
-        }
-
-        if clip.w <= 0
-        {
-            return clip.z
-        }
-
-        return (clip.z + offset * Swag.vecDot(depth, axis) / scale) * (clip.w / (clip.w + offset * scale))
+        return clip.z + offset * Swag.sqrt(Swag.vecDot(depth, depth))
     }
+
+    if clip.w <= 0
+    {
+        return clip.z
+    }
+
+    return (clip.z + offset * Swag.vecDot(depth, axis) / scale) * (clip.w / (clip.w + offset * scale))
 }
 
 // Places a vertex from its place in the mesh. The G-buffer pass also places it where the previous frame drew it, from its place then, for
 // the motion of the surface.
-func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Options}, before: F32x3, push: *const ForwardPush, instance: u32)->SurfaceVertex!{Key, Options}
+func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Options}, before: F32x3, push: *const ForwardPush, given: SurfaceDraw)->SurfaceVertex!{Key, Options}
 {
     let options = SurfaceOptions{Options}
     let frame   = frameAt(push.frame)
-    let draw    = ref bufferAt!{DrawConstants}(push.drawTable)[instance]
+    let draw    = ref bufferAt!{DrawConstants}(push.drawTable)[given.instance]
     var world, clip: F32x4
     #[Swag.StrictFloat]
     {
@@ -312,9 +333,9 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
         clip  = strictTransform(frame.viewProjection, world)
     }
 
-    if options.pass() == .Shadow or options.pass() == .ShadowFilter
+    if options.isShadow()
     {
-        clip.z = push.casterDepth(frame, clip)
+        clip.z = casterDepth(frame, clip, given.casterOffset)
     }
 
     var result: #returntype
@@ -327,7 +348,7 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
         result.normal   = draw.normal(input.normal)
         result.tangent  = withAlpha(turn(draw.model, input.tangent.xyz), side)
         result.texCoord = input.texCoord
-        result.instance = instance
+        result.instance = given.instance
 
         #static if SurfaceKey{Key}.extraSets() != 0
         {
@@ -341,14 +362,14 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
 
         #static if SurfaceOptions{Options}.hasIdentity({Key})
         {
-            result.visibilityDraw = push.visibilityDraw + Swag.Gpu.instanceIndex()
+            result.visibilityDraw = given.visibility
         }
 
         #static if SurfaceOptions{Options}.hasMotion()
         {
             let previous = bufferAt!{Columns4x4}(frame.previousTransforms.x)
             result.currentClip  = transform(frame.unjitteredViewProjection, world)
-            result.previousClip = transform(frame.previousViewProjection, transform(previous[instance], withAlpha(before, 1)))
+            result.previousClip = transform(frame.previousViewProjection, transform(previous[given.instance], withAlpha(before, 1)))
         }
     }
 
@@ -360,5 +381,5 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
 func placeSurface!{Key: u64, Options: u64}(#[Swag.StageInput] input: SurfaceInput!{Key, Options}, given: ForwardPush)->SurfaceVertex!{Key, Options}
 {
     let push = ref given
-    return surfaceVertex!{Key, Options}(ref input, input.position, push, push.vertexInstance())
+    return surfaceVertex!{Key, Options}(ref input, input.position, push, SurfaceDraw.of!{Key, Options}(push))
 }

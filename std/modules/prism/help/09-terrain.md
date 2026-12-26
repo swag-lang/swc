@@ -109,6 +109,22 @@ submission at a time and publishes completed geometry between frames. If a patch
 building, the current tile stays drawable. Devices without compute and storage buffers use
 the regular terrain cut. The same region files and tiled range reads are used with either path.
 
+## Rasterize fine terrain triangles
+
+On a device with compute and 64-bit buffer atomics, set
+[[Prism.RenderSettings.visibilityBuffer]] and [[Prism.RenderSettings.softwareRaster]] with
+one sample per pixel to send eligible terrain triangles through Prism's software visibility
+rasterizer. Both the streamed tile and its GPU-generated patch supply indexed geometry to
+the pass. Prism rasterizes small triangle groups in compute and sends larger or clipped
+triangles to the hardware visibility pass. Both paths use the same material resolve. A
+fog-only view can use this separate visibility pass alongside the fog's depth input.
+Views that use the combined screen-space material and visibility buffer rasterize
+through the graphics pipeline.
+
+This choice affects camera visibility. Terrain shadows use the current tile mesh and traced
+lighting uses its resident proxy. [[Prism.Renderer.setVisibilityRasterCounting]] can count
+the compute work of the terrain's material separately from other draws.
+
 ## Advance the cut between frames
 
 Open a [[Prism.TerrainRegion]] on a loading thread. Opening reads the index. Keep the region file

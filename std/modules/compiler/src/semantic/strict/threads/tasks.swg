@@ -615,7 +615,7 @@ private impl TaskChecker
                     .report(.StrictErrNotSendable, loan.at, {"sym", String.from(name)})
                 }
             }
-            else if function.effects.mustLend(program, function.index) and
+            else if (function.effects.mustLend(program, function.index) or .isStated(param)) and
                     (loan.isWrite or not loan.isJoined) and
                     not .isSaid(param, loan)
             {
@@ -634,19 +634,34 @@ private impl TaskChecker
         }
     }
 
+    // Returns whether the signature says something of the tasks that a parameter goes to.
+    mtd const isStated(param: u32)->bool
+    {
+        let function = unwrap .function
+        for ref item in function.effects.statedLendsOf(function.index) where item.param == param
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Returns whether the signature says that a parameter is lent to the group of a loan.
     mtd const isSaid(param: u32, loan: *const Loan)->bool
     {
         let function = unwrap .function
         let program  = function.program
-        for ref item in function.effects.lendsOf(function.index) where item.param == param
+        for ref item in function.effects.statedLendsOf(function.index) where item.param == param
         {
-            if item.group == NoValue or loan.isJoined or loan.group.root == .Slot
+            // Without a group, the signature says that the task ends before the call returns.
+            if loan.isJoined or loan.group.root == .Slot
             {
                 return true
             }
 
-            if loan.group.root == .Value and paramAt(program, function.info, loan.group.index) == item.group
+            if item.group != NoValue and
+               loan.group.root == .Value and
+               paramAt(program, function.info, loan.group.index) == item.group
             {
                 return true
             }

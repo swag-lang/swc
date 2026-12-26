@@ -658,6 +658,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - A private function needs no clause: `runDeepBatches` of `exr/deep.swg` and `runPieces` of `mikktspace.swg`. The checker already follows a closure
     parameter through the bodies of a file, and can note that a task or a turn of a loop calls it.
   - The area of a cell of `Wavefront` can also be kept after its cell, which nothing says yet.
+- Evidence: `where lends total` alone, which says that the task ends before the call returns, was believed when the body gives `total` to a group of the
+  caller. A private function with one clause `lends` also hid from its callers what its body lends of the other parameters
+  (`threads.lends_said.swg`). The random programs write both now: without the correction, 194 races of 25 seeds are accepted. The same shapes
+  for `locks`, `never locks`, `waits`, `never waits` and `holds`, false or silent, private or public, were all refused already.
 - Evidence: the allocators that are not strict, read by hand on 2026-12-26. The checker believes that a request has the level "Swag", and `swc audit`
   lists them. There are five.
   - `Allocator` of the runtime: takes its locks in one order, `mutex`, then `segmentMutex`, then those of the headers. Under `segmentMutex` or a header

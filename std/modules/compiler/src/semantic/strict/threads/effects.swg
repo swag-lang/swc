@@ -75,6 +75,7 @@ private struct FoundEffect
     taskCount:    u32           // Number of these
     firstLend:    u32           // First of what it leaves to tasks
     lendCount:    u32           // Number of these
+    statedLends:  u32           // Number of the first ones, which its signature says
     firstWrite:   u32           // First of its writes through what it captured
     writeCount:   u32           // Number of these
     hasWrites:    bool          // These are known
@@ -301,17 +302,28 @@ impl ThreadEffects
         return rangeOf(ref .lent, item.firstLend, item.lendCount)
     }
 
-    // Keeps what the body of a function leaves to tasks, unless its signature already says it.
+    // Returns what the signature of a function says that it leaves to tasks.
+    mtd const statedLendsOf(function: u32)->[..] const TaskLend
+    {
+        let item = ref .items[function]
+        return rangeOf(ref .lent, item.firstLend, item.statedLends)
+    }
+
+    // Keeps what the body of a function leaves to tasks, with what its signature says. A signature that says one thing can forget another.
     mtd setLends(function: u32, lends: *const Array!{TaskLend})
         where ends .lent
     {
-        let item = .items.opIndexPtr(function)
-        if item.lendCount == 0
+        let item  = .items.opIndexPtr(function)
+        let first = cast(u32, .lent.count)
+        for i in item.statedLends
         {
-            item.firstLend = cast(u32, .lent.count)
-            item.lendCount = cast(u32, lends.count)
-            .lent.add(lends.toSlice())
+            let stated = .lent[item.firstLend + i]
+            .lent.add(stated)
         }
+
+        .lent.add(lends.toSlice())
+        item.firstLend = first
+        item.lendCount = item.statedLends + cast(u32, lends.count)
     }
 
     // Leaves out of the effect of a function the locks of its own variables: `checker` just found that no task has them.
@@ -1196,7 +1208,8 @@ private impl ThreadEffects
             .lent.add({clause.subject.index, group, canWrite(program, type), isShared})
         }
 
-        item.lendCount = cast(u32, .lent.count) - item.firstLend
+        item.lendCount   = cast(u32, .lent.count) - item.firstLend
+        item.statedLends = item.lendCount
     }
 
     // Finds what the body of a function does, after those that it leads to.

@@ -410,6 +410,12 @@ impl StrictWriter
             return
         }
 
+        if .dice.chance(10)
+        {
+            .leaves(number)
+            return
+        }
+
         .hasPart = .dice.chance(20)
         .isNamed = .hasPart and .dice.chance(90)
         if .hasPart
@@ -701,6 +707,55 @@ impl StrictWriter
             .close()
         }
 
+        .close()
+        .text.append("\n")
+    }
+
+    // Writes a function that gives two numbers to a task, in a group of its caller, and this caller. What the signature says of them can be
+    // false, or be about one of them only.
+    private mtd leaves(number: u32)
+    {
+        const Said = ["",
+                      "    where lends one",
+                      "    where lends one to group",
+                      "    where lends one to other",
+                      "    where lends two to group",
+                      "    where lends one to group\n    where lends two to group",
+                      "    where lends one\n    where lends two"]
+        let said     = Said[.dice.below(cast(u32, Said.count))]
+        let isJoined = .dice.chance(25)
+        let isLate   = .dice.chance(40)
+        let used     = .dice.chance(50) ? "one" : "two"
+        .indent = 0
+        .line(Format.toString("%func leave%(group, other: *Swag.TaskGroup, one, two: *u32) fail", .dice.chance(50) ? "private " : "", number))
+        if said.count != 0
+        {
+            .line(said)
+        }
+
+        .open()
+        .line("other.spawn(func||() { use(1); })")
+        .line("group.spawn(func|one, two|() { deref one += #wrap 1; deref two += #wrap 1; })")
+        if isJoined
+        {
+            .line("try group.join()")
+        }
+
+        .close()
+        .line(Format.toString("func work%(seed: u32) fail", number))
+        .open()
+        .line("g_Dice.store(seed)")
+        .line("var one, two = 1_u32")
+        .line("var group, other: Swag.TaskGroup")
+        .line(Format.toString("try leave%(ref group, ref other, ref one, ref two)", number))
+        if isLate
+        {
+            .line("try group.join()")
+        }
+
+        .line(Format.toString(.dice.chance(50) ? "% += #wrap 1" : "use(%)", used))
+        .line("try group.join()")
+        .line("try other.join()")
         .close()
         .text.append("\n")
     }

@@ -167,10 +167,15 @@ impl MemoryChecker
         }
     }
 
-    // Adds a place to the search, once.
+    // Adds a place to the search, once. A part has nothing to add to its whole region.
     private mtd addCodeStep(step: CodeStep)
     {
         let search = ref .codeSearch
+        if step.size != WholeSize and search.seen.contains(mixed(mixed(step.region, 0), WholeSize))
+        {
+            return
+        }
+
         if search.seen.add(mixed(mixed(step.region, step.first), step.size), 1)
         {
             search.steps.add(step)
@@ -190,7 +195,7 @@ impl MemoryChecker
         search.state = state
         search.lists.clear()
         search.listed.clear()
-        .graph.steps += state
+        .graph.steps += .graph.links.count + .graph.regions.count
         let count = .graph.regions.count
         reset(ref search.backStart, count + 1, 0_u32)
         for isAdding in [false, true]
@@ -233,6 +238,12 @@ impl MemoryChecker
     // Returns what a place has or leads to, as in [[findClosures]]: the calls of a function often receive the same objects.
     private mtd closuresOf(region: u32, first, size: u64)->CodeFound
     {
+        if .graph.codes.isEmpty() and .kept.isEmpty()
+        {
+            // The function has no closure whose code it knows.
+            return {}
+        }
+
         .readBacks()
         let search = ref .codeSearch
         let key    = mixed(mixed(.graph.find(region), first), size)

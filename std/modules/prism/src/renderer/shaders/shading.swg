@@ -121,13 +121,14 @@ func shadeSurface!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Opt
 }
 
 // Returns the light of a surface of normal `normal`, before the exposure, and its opacity, from what reads its material.
-func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, normal: F32x3, reader: *const MaterialReader, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4)->F32x4
+func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, normal: F32x3, reader: *MaterialReader, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4)->F32x4
 {
     let key       = SurfaceKey{Key}
     let options   = SurfaceOptions{Options}
     let isBlended = options.isBlended()
-    let baseColor = reader.baseColor()
     let toCamera  = frame.towardCamera(input.place)
+    reader.applyParallax(normal, input.tangent, toCamera)
+    let baseColor = reader.baseColor()
     if frame.exposure.y > 0
     {
         // Lift the dark materials, and keep enough shading toward the camera to read the shapes.

@@ -60,12 +60,24 @@ func buildVerticalGlyphMetrics(faceData: *FaceImpl) fail
     }
 }
 
+// Returns the two 16-bit values of each entry, the advance first.
+private func metricWords(metrics: [..] GlyphVerticalMetrics)->[..] u16
+    where result from metrics
+{
+    #assert(#sizeof(GlyphVerticalMetrics) == 4)
+    #[Swag.Trusted("Each entry is two 16-bit integers without padding, and any bits are valid for both")]
+    {
+        return Swag.makeSlice(cast([*] u16, metrics.buffer), metrics.count * 2)
+    }
+}
+
 func decodeVerticalMetrics(vmtx: [..] const u8, glyphCount, longMetricCount: u32, allocator: maybe IAllocator = null)->Array!{GlyphVerticalMetrics}
 {
     var result: #returntype
     result.allocator = allocator
-    let metrics     = result.emplaceAddress(glyphCount)
-    var entry       = vmtx.buffer
+    result.resize(glyphCount)
+    let metrics     = result.toSlice()
+    var entry       = 0_u64
     var firstScalar = 0_u32
 
     // Each long record consists of two contiguous 16-bit values. Convert four records
@@ -73,12 +85,12 @@ func decodeVerticalMetrics(vmtx: [..] const u8, glyphCount, longMetricCount: u32
     #static if #sizeof(GlyphVerticalMetrics) == 4
     {
         let blocks      = longMetricCount / 4
-        var destination = cast([*] u16, metrics)
-        for blocks
+        let destination = metricWords(metrics)
+        for block in blocks
         {
-            Math.Simd.store(destination, Math.bigEndianToNative(Math.Simd.load(cast([*] const u16, entry))))
-            destination += 8
-            entry       += 16
+            let words = Math.bigEndianToNative(Slice.loadAt!{Math.Simd.U16x8}(vmtx, entry))
+            Slice.storeAt(destination, cast(u64, block) * 8, words)
+            entry += 16
         }
 
         firstScalar = blocks * 4
@@ -86,8 +98,8 @@ func decodeVerticalMetrics(vmtx: [..] const u8, glyphCount, longMetricCount: u32
 
     for index in firstScalar until longMetricCount
     {
-        let advance = Math.readBigEndian!{u16}(entry)
-        let bearing = Math.readBigEndian!{s16}(entry + 2)
+        let advance = Math.readBigEndian!{u16}(vmtx, entry)
+        let bearing = Math.readBigEndian!{s16}(vmtx, entry + 2)
         metrics[index].set(advance, bearing)
         entry += 4
     }
@@ -99,14 +111,14 @@ func decodeVerticalMetrics(vmtx: [..] const u8, glyphCount, longMetricCount: u32
     {
         let advances    = Math.Simd.splat(lastAdvance)
         let blocks      = (glyphCount - longMetricCount) / 8
-        var destination = cast([*] u16, metrics + longMetricCount)
-        for blocks
+        let destination = metricWords(metrics[longMetricCount to])
+        for block in blocks
         {
-            let bearings = Math.bigEndianToNative(Math.Simd.load(cast([*] const u16, entry)))
-            Math.Simd.store(destination, Swag.vecInterleaveLo(advances, bearings))
-            Math.Simd.store(destination + 8, Swag.vecInterleaveHi(advances, bearings))
-            destination += 16
-            entry       += 16
+            let first    = cast(u64, block) * 16
+            let bearings = Math.bigEndianToNative(Slice.loadAt!{Math.Simd.U16x8}(vmtx, entry))
+            Slice.storeAt(destination, first, Swag.vecInterleaveLo(advances, bearings))
+            Slice.storeAt(destination, first + 8, Swag.vecInterleaveHi(advances, bearings))
+            entry += 16
         }
 
         firstShort += blocks * 8
@@ -114,7 +126,7 @@ func decodeVerticalMetrics(vmtx: [..] const u8, glyphCount, longMetricCount: u32
 
     for index in firstShort until glyphCount
     {
-        metrics[index].set(lastAdvance, Math.readBigEndian!{s16}(entry))
+        metrics[index].set(lastAdvance, Math.readBigEndian!{s16}(vmtx, entry))
         entry += 2
     }
 
@@ -145,7 +157,7 @@ impl VerticalMetricTable
         table.allocator   = allocator
         table.glyphCount  = glyphCount
         table.longCount   = longCount
-        table.lastAdvance = Math.readBigEndian!{u16}(bytes.buffer + cast(u64, longCount - 1) * 4)
+        table.lastAdvance = Math.readBigEndian!{u16}(bytes, cast(u64, longCount - 1) * 4)
         return table
     }
 
@@ -155,13 +167,13 @@ impl VerticalMetricTable
         var result: #returntype
         if glyphIndex < .longCount
         {
-            let entry = .bytes.buffer + cast(u64, glyphIndex) * 4
-            result.set(Math.readBigEndian!{u16}(entry), Math.readBigEndian!{s16}(entry + 2))
+            let entry = cast(u64, glyphIndex) * 4
+            result.set(Math.readBigEndian!{u16}(.bytes, entry), Math.readBigEndian!{s16}(.bytes, entry + 2))
         }
         else
         {
-            let entry = .bytes.buffer + cast(u64, .longCount) * 4 + cast(u64, glyphIndex - .longCount) * 2
-            result.set(.lastAdvance, Math.readBigEndian!{s16}(entry))
+            let entry = cast(u64, .longCount) * 4 + cast(u64, glyphIndex - .longCount) * 2
+            result.set(.lastAdvance, Math.readBigEndian!{s16}(.bytes, entry))
         }
 
         return result

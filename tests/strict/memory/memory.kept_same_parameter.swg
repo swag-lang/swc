@@ -176,3 +176,10 @@ internal func keepsItsOwn(ways: *Ways)
     let near = ways.near
     ways.near = near
 }
+
+// Strict code of the module calls these functions. Nobody would know what is behind these fields otherwise, and no clause would be missing.
+func asks(ways: *Ways)
+{
+    passesUnsaid(ways)
+    passesAsideWrongly(ways)
+}

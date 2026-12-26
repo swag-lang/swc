@@ -79,7 +79,7 @@ impl MemoryChecker
                     let link  = .graph.links[at]
                     let other = .graph.find(link.region)
                     let type  = .graph.regions[other].type
-                    at            = link.next
+                    at = link.next
                     .graph.steps += 1
                     if link.kind != .Inside
                     {

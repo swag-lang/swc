@@ -47,7 +47,7 @@ func takenBefore()->u64
     }
 
     let kept: any = ref list[0]
-    let leaf = assume cast(*const Leaf, kept)
+    let leaf      = assume cast(*const Leaf, kept)
     list.clear()
     return leaf.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -74,7 +74,7 @@ func showsWhatStays()->u64
     list.add(1)
     let number: any = list.count
     var leaf        = Leaf{count: 2}
-    let kept: any   = ref leaf
+    let kept:   any = ref leaf
     list.clear()
     return (assume cast(u64, number)) + (assume cast(*const Leaf, kept)).count
 }

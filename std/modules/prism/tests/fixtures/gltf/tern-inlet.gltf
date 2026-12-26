@@ -1054,6 +1054,45 @@
         }
       }
     },
+    "prismShallows": {
+      "grid": {
+        "width": 166,
+        "height": 170,
+        "origin": {
+          "x": -27,
+          "y": -29
+        },
+        "cellSize": 0.3,
+        "drag": 0.025,
+        "foamLifetime": 7.5,
+        "west": {
+          "open": true
+        },
+        "east": {
+          "open": true
+        },
+        "north": {
+          "open": true,
+          "level": 0.16,
+          "inwardSpeed": 1.1,
+          "amplitude": 0.08,
+          "period": 4.7,
+          "foam": 0.40
+        },
+        "south": {
+          "open": true,
+          "amplitude": 0.68,
+          "period": 3.65,
+          "wavenumber": 0.17
+        }
+      },
+      "bathymetry": [
+        "Beach, seabed and winding river channel",
+        "Weathered headland and raised beach cobbles",
+        "Tidal pools, pebbles and river scree",
+        "Offshore skerries"
+      ]
+    },
     "metersPerUnit": 1
   },
   "buffers": [

@@ -2619,7 +2619,7 @@ impl MemoryChecker
                 return
             }
 
-            .report(.StrictErrMissingClause, store.at, {"value", .placeText(goal)}, {"what", Format.toString("% keeps %", .placeText(goal), text)})
+            .reportKept(store.at, goal, text)
             return
         }
 
@@ -2627,6 +2627,20 @@ impl MemoryChecker
         {
             .judgeKeptGlobals(store, goal)
         }
+    }
+
+    // Refuses a place that keeps something without a clause. A clause names an object behind an address by the fields that lead to it.
+    private mtd reportKept(at: u32, goal: *const MemoryRoot, kept: string)
+    {
+        let info = unwrap .info
+        if goal.shown != NoValue and goal.flags & .Param and goal.index < info.paramCount
+        {
+            let param = .program!.names.get(.program.params[info.firstParam + goal.index].name)
+            .report(.StrictErrMissingClause, at, {"value", .placeText(goal)}, {"name", String.from(kept)}, {"param", String.from(param)})
+            return
+        }
+
+        .report(.StrictErrMissingClause, at, {"value", .placeText(goal)}, {"what", Format.toString("% keeps %", .placeText(goal), kept)})
     }
 
     // Judges what a parameter keeps of the variables of the program: a caller has to know that a later call can end it.
@@ -2645,7 +2659,7 @@ impl MemoryChecker
             if not .saysGlobal(goal, ref place, root.index)
             {
                 let kept = String.from(.program!.names.get(.program.symbols[root.index].name))
-                .report(.StrictErrMissingClause, store.at, {"value", .placeText(goal)}, {"what", Format.toString("% keeps %", .placeText(goal), kept)})
+                .reportKept(store.at, goal, kept)
                 return
             }
         }

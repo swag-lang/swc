@@ -56,8 +56,7 @@ public impl Decoder
         where ends me
     {
         var reader = try ImageReader.decodeAnimationWith!{SetDecoder}(buffer, {})
-        Swag.drop(me, 1)
-        Swag.init(me, 1)
+        deref me = {}
         .reader = #move reader
     }
 

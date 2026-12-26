@@ -1,0 +1,1 @@
+Adding opt-in PRISM_diffuse_transmission directionality to Prism paired material direct lighting (lighting.swg, layers/material and material.glsl). With zero it follows the existing diffuse path. No changes proposed to the compiler or probe bounces.

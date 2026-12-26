@@ -570,6 +570,12 @@ impl MemoryChecker
                 let name = program.names.get(program.symbols[program.functions[mark.value].symbol].name)
                 finding.args[0] = {"value", Format.toString("Memory.%", name)}
             }
+            else if mark.kind == .Danger
+            {
+                let info = ref program.functions[mark.value]
+                finding.args[0] = {"sym", String.from(program.names.get(program.symbols[info.symbol].name))}
+                finding.args[1] = {"reason", String.from(program.names.get(program.rareOf(ref info.attributes).danger))}
+            }
             else
             {
                 finding.args[0] = {"what", String.from(textOfRaw(mark.kind))}
@@ -1157,6 +1163,7 @@ private func textOfRaw(kind: RawKind)->string
     case .Memory:  return "what these bytes are, or how many,"
     case .Counted: return "how many bytes there are"
     case .Allocator: return "how long this allocator keeps what it gives"
+    case .Danger:  return "what this function asks of its callers"
     case .Bare:    return "what this function does with an address without a type"
     }
 }

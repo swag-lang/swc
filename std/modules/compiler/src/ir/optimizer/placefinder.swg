@@ -19,6 +19,7 @@ struct MemoryPlace
 {
     object:  PlaceObject
     isFixed: bool     // At `offset`, or somewhere in the object
+    isAbove: bool     // Never before `offset`, for a place that is not fixed
     number:  u32
     base:    u32     // Value of the address of the object
     offset:  u64
@@ -54,6 +55,7 @@ impl PlaceFinder
         var value   = inst.a
         var offset  = inst.imm
         var isFixed = true
+        var isAbove = true
         for MaxSteps
         {
             let home = .homes[value]
@@ -82,6 +84,7 @@ impl PlaceFinder
             if result.object != .Unknown
             {
                 result.isFixed = isFixed
+                result.isAbove = isAbove
                 result.base    = value
                 result.offset  = offset + #wrap def.imm
                 return result
@@ -103,9 +106,49 @@ impl PlaceFinder
 
             isFixed = false
             value   = .isObject(function, def.b) ? def.b : def.a
+            isAbove = isAbove and .isPositive(function, value == def.a ? def.b : def.a, ref offset)
         }
 
         return result
+    }
+
+    // Tells whether `value` is a constant, which it adds to `offset`, and a number of 32 bits without a sign, or a
+    // multiple of it.
+    mtd isPositive(function: *IrFunction, value: u32, offset: *u64)->bool
+    {
+        const MaxScale = 24_u64
+        let home = .homes[value]
+        if home == NoValue
+        {
+            return false
+        }
+
+        var def = ref function.code[home]
+        if def.op == .Add and
+           .homes[def.b] != NoValue and
+           function.code[.homes[def.b]].op == .Const and
+           .homes[def.a] != NoValue
+        {
+            deref offset = deref offset + #wrap function.code[.homes[def.b]].imm
+            def = ref function.code[.homes[def.a]]
+        }
+
+        if def.op == .Shl
+        {
+            let count = .homes[def.b]
+            let base  = .homes[def.a]
+            if count == NoValue or
+               base == NoValue or
+               function.code[count].op != .Const or
+               function.code[count].imm > MaxScale
+            {
+                return false
+            }
+
+            def = ref function.code[base]
+        }
+
+        return def.op == .ExtendU
     }
 
     // Tells whether `value` is the address of a variable.
@@ -115,6 +158,35 @@ impl PlaceFinder
         return home != NoValue and (function.code[home].op == .SlotAddress or function.code[home].op == .GlobalAddress)
     }
 }
+
+// Tells whether two accesses are known to have no byte in common.
+//
+// ```text
+// cards[2] = a             cards + 2
+// cards[3 + i] = b         cards + 3 + i, and `i` has no sign
+// ```
+func areApart(a: *const MemoryPlace, sizeA: u64, b: *const MemoryPlace, sizeB: u64)->bool
+{
+    if a.object == .Unknown or b.object == .Unknown
+    {
+        return false
+    }
+
+    if a.object != b.object or a.number != b.number
+    {
+        return true
+    }
+
+    if a.isFixed and b.isFixed
+    {
+        return areFar(a.offset, sizeA, b.offset, sizeB)
+    }
+
+    return a.isFixed and b.isAbove and isPast(b.offset, a.offset, sizeA) or b.isFixed and a.isAbove and isPast(a.offset, b.offset, sizeB)
+}
+
+// Tells whether `place` comes after the `size` bytes at `offset`, in the same variable.
+private func isPast(place, offset, size: u64)->bool => cast #bit(s64, place - #wrap offset) >= cast(s64, size)
 
 // Tells whether two ranges of bytes have none in common.
 func areFar(a: u64, sizeA: u64, b: u64, sizeB: u64)->bool => b - #wrap a >= sizeA and a - #wrap b >= sizeB

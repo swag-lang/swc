@@ -388,6 +388,10 @@ it, so discuss the contract before the code.
   The index of an array, a slice or a string is an error when it is negative, which `devmode` checks. The program tells
   it with the extension of the index in `release`, which then needs no sign: the number is already extended where it is
   computed. The index of a pointer can be negative, and keeps its sign.
+  It also takes the only side of a choice that a loop can reach, as in `while left { bit = left ? last(left) : 0 }`.
+- `loopinvariant.swg` moves out of the loops what gives the same result at each turn. It first groups what does not change
+  in a sum, whatever the signs, so that `a - (b - x)` becomes `x + (a - b)`, and makes `c ? 0 : x` a mask of `x` when `c`
+  does not change: the choice is made once.
 - `productnarrower.swg` then computes with 32 bits the products that used 64 bits for the test that is gone.
 - `loopguardmover.swg` tests once, before a small loop without a call, what the tests in it need for all its turns: that
   `n` is at most `cells.count` for a loop over `n` that reads `cells[i]`. When it holds, a copy of the loop without any test
@@ -404,8 +408,10 @@ it, so discuss the contract before the code.
   the place, such as the turns of a loop and what comes before it. The value then goes from one loop to the next without
   a wait for the memory. A place is a variable, or what is at an index that did not change since. A variable that a loop
   always loads first is loaded before it, for the turns to give each other its value. No value lives through a loop that
-  does not access its place, where a register is more useful, unless this loop is very short. `placefinder.swg` tells which variable an
-  access is in, for this pass and for `placekeeper.swg`.
+  does not access its place, where a register is more useful, unless this loop is very short. Nor do
+  more values than registers go from one turn to the next. `placefinder.swg` tells which variable an access is in, for this
+  pass, `placekeeper.swg` and `storesinker.swg`. It also knows that what an index without a sign adds to a place never leads
+  before it: `cards[i + x]` leaves `cards[i - 1]` alone, and the cards that a loop has drawn stay in registers.
 - `chainshortener.swg` adds last, in a loop of one block, what comes from the turn before: the order of the terms of
   a sum of integers is free, and the processor can then start a turn sooner. For the same reason, it adds a constant to
   both sides of a choice instead of to the choice, as in the distance between two words.

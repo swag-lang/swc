@@ -27,9 +27,10 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
     out.zeros(HeaderSize)
     out.sections.add(Section{align: 0})
 
+    out.align(Native.LinkedAlign)
     var start = out.size()
     out.copy(code.text.storage(), code.text.count)
-    discard out.endSection(Section{name: ".text", type: .Program, flags: .Allocated | .Instructions, align: 16}, start)
+    discard out.endSection(Section{name: ".text", type: .Program, flags: .Allocated | .Instructions, align: Native.LinkedAlign}, start)
 
     out.align(16)
     start = out.size()

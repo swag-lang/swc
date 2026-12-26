@@ -199,6 +199,7 @@ internal struct Optimizer
     threader:  JumpThreader
     divisions: DivisionMerger
     multiples: MultipleTester
+    quotients: QuotientTester
     reducer:   StrengthReducer
     strides:   StrideReducer
 
@@ -370,6 +371,11 @@ internal impl Optimizer
             .moveInvariants(module, function)
             .flattenLoops(module, function)
             .liftLoads(module, function)
+            if .quotients.run(function)
+            {
+                .graph.forgetValues()
+            }
+
             if .divisions.run(function)
             {
                 .graph.forgetValues()

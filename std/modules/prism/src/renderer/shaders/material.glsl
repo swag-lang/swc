@@ -175,6 +175,7 @@ struct MaterialInfo
     vec2  fiberView;
     float fiberViewAngle;
     float fiberWidth;
+    float fiberSpread;
     float fiberF0;
 #endif
 };
@@ -1772,11 +1773,11 @@ vec3 diffusedCosine(float facing, vec3 width)
 
 #ifdef MATERIAL_FIBER
 // A normalized longitudinal Gaussian widened by the apparent size of the emitter.
-float fiberLobe(float angle, float width, float variance, float azimuth)
+float fiberLobe(float angle, float width, float variance, float logAzimuth)
 {
     float inverse = inversesqrt(width * width + variance);
     float offset = angle * inverse;
-    return 0.19947114 * inverse * exp(azimuth - 0.5 * offset * offset);
+    return 0.19947114 * inverse * exp(logAzimuth - 0.5 * offset * offset);
 }
 
 // Reflected, transmitted and internally reflected paths of a cylindrical fiber (Marschner et al.).
@@ -1804,8 +1805,13 @@ vec3 shadeFiber(MaterialInfo m, vec3 v, LightIncidence light)
     vec3  tint     = clamp(m.baseColor.rgb, 0.0, 1.0);
     float pass     = 0.97 * (1.0 - inside) * (1.0 - inside);
     float reflected   = fresnel * fiberLobe(longitudinal + 2.0 * tilt, width, variance, 0.0) * (0.25 * sqrt(0.5 + 0.5 * cosAzimuth));
-    float transmitted = pass * fiberLobe(longitudinal - tilt, 0.5 * width, variance, -3.65 * cosAzimuth - 3.98);
-    float bounced     = pass * inside * fiberLobe(longitudinal - 4.0 * tilt, 2.0 * width, variance, 17.0 * cosAzimuth - 16.78);
+    // Project the light onto the cross section, then widen each azimuth lobe while
+    // approximately preserving its integral.
+    float azimuthVariance = m.fiberSpread + variance / max(cosLight * cosLight, 0.25);
+    float ttSpread  = 1.0 / (1.0 + 3.65 * azimuthVariance);
+    float trtSpread = 1.0 / (1.0 + 17.0 * azimuthVariance);
+    float transmitted = pass * sqrt(ttSpread) * fiberLobe(longitudinal - tilt, 0.5 * width, variance, -3.65 * ttSpread * (1.0 + cosAzimuth) - 0.33);
+    float bounced = pass * inside * sqrt(trtSpread) * fiberLobe(longitudinal - 4.0 * tilt, 2.0 * width, variance, -17.0 * trtSpread * (1.0 - cosAzimuth) + 0.22);
     // Convert the longitudinal response to projected solid angle. Near an axis the finite
     // width of a strand or card bounds the concentration. Redistribute a share over the groom.
     vec3 single   = (reflected + tint * (transmitted + tint * bounced)) / max(innerSquare, 0.25);
@@ -1923,6 +1929,9 @@ void prepareLighting(inout MaterialInfo m, vec3 v)
         m.fiberViewAngle = asin(sine);
         // Convert the longitudinal deviation to the half-angle used by shadeFiber.
         m.fiberWidth = max(0.363 * m.perceptualRoughness + 0.406 * m.alphaRoughness, 0.045);
+        // The Chiang azimuthal logistic variance, less its value at roughness 0.5.
+        float scale = 0.166 * m.perceptualRoughness + 0.748 * m.alphaRoughness;
+        m.fiberSpread = max((Pi * Pi / 3.0) * scale * scale - 0.24, 0.0);
         float index = clamp(m.ior, 1.01, 2.5);
         float ratio = (index - 1.0) / (index + 1.0);
         m.fiberF0 = ratio * ratio;

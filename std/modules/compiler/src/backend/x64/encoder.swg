@@ -179,9 +179,9 @@ impl Assembler
     // Forgets everything and keeps the storage.
     mtd clear()
     {
+        .code.clear()
         .code.reserve(65536)
-        .code.count = 0
-        .at         = .start()
+        .at = .start()
         .fixups.clear()
     }
 
@@ -191,20 +191,20 @@ impl Assembler
         let used = cast(u64, .size())
         if used + bytes > .code.capacity
         {
-            .code.count = used
+            .code.resizeUninitialized(used)
             .code.grow(used + bytes)
             .at = .start() + used
         }
     }
 
     // Publishes the written bytes in `code`.
-    mtd finish() { .code.count = .size() }
+    mtd finish() { .code.resizeUninitialized(.size()) }
 
     // Goes back to an earlier size, forgetting what follows.
     mtd truncate(size: u32, fixups: u64)
     {
         .at = .start() + size
-        .fixups.count = fixups
+        .fixups.truncate(fixups)
     }
 
     #[Swag.Inline]

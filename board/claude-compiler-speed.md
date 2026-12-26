@@ -1,3 +1,3 @@
-updated: 20261226T055043Z
-doing: Compiler: clean and reorganization, compile time and peak memory of swc itself; generated code must not change
-files: std/modules/compiler (hot paths found by profiling; each file is announced before a change); work on branch claude/modest-ritchie-orpoba
+updated: 20261226T061324Z
+doing: Compiler memory and compile time: smaller tables of the semantic pass (instances asked again, kept marks, symbols, function records), then the optimizer pipeline; generated code must not change
+files: semantic/generic.swg, analysis/keptmarks.swg, semantic/symbol.swg, semantic/program.swg and the places that read the attributes and the value of a symbol; branch claude/modest-ritchie-orpoba

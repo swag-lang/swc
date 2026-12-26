@@ -13,6 +13,9 @@ struct StreamingUpload
 
 impl StreamingUpload
 {
+    // Hidden replacement bases compete with visible bases at their lowest screen coverage.
+    const HandoffReadBoost = 32_f32
+
     // Visible base data comes first. Coverage compares unlike asset types in screen units.
     // Detail uses the excess of projected error or magnification over its desired level.
     func rank(visible, base: bool, coverage, weight, detail: f32)->f32
@@ -148,8 +151,8 @@ internal impl Renderer
                                  not meshes.hasDrawableBase(delivery.mesh, ref .clusterTables)
                 let visible = mesh.seen or mesh.shadow > 0
                 let detail  = level == MeshStreaming.Whole ? meshes.need(mesh) : meshes.levelPriority(mesh, level)
-                let urgent  = visible and base
-                .streamUploads.add({StreamingUpload.rank(visible, base, mesh.coverage, mesh.priority, detail), cast(u32, index), false, urgent})
+                let urgent  = base and (visible or mesh.handoffRefs != 0)
+                .streamUploads.add({StreamingUpload.rank(visible or urgent, base, mesh.coverage, mesh.priority, detail), cast(u32, index), false, urgent})
                 meshBaseReady = meshBaseReady or urgent
             }
 

@@ -2,8 +2,8 @@
 
 using Core, Core.Math, Core.Errors
 
-// Bake an asymmetric masked mesh, reopen its deferred catalog and stream only the front image.
-#test
+// Reopen an asymmetric cutout and stream its front view from either texture layout.
+func verifyImpostor(atlas: bool)
 {
     var source = texturedSquare({})
     source.materials[0].alphaMode = .Mask
@@ -25,8 +25,9 @@ using Core, Core.Math, Core.Errors
     let path  = files.write("square.swagpack", [])
     requireError(try Impostor.bake(device, ref source, 0, path.toString(), {azimuths: 0}), BadParameterError)
     requireError(try Impostor.bake(device, ref source, 0, path.toString(), {environmentIntensity: -1}), BadParameterError)
-    expect Impostor.bake(device, ref source, 0, path.toString(), {resolution: 32, azimuths: 4, elevations: 3})
+    expect Impostor.bake(device, ref source, 0, path.toString(), {resolution: 32, azimuths: 4, elevations: 3, atlas: atlas})
     let impostor = expect Impostor.open(path.toString())
+    Swag.require(impostor.pack.scene.images.count == (atlas ? 1 : 14))
     Swag.require(impostor.viewCount() == 14 and impostor.center() == Vector3.Zero)
     Swag.require(impostor.select({0, 0, 1}) == 4 and impostor.select({1, 0, 0}) == 5)
     Swag.require(impostor.select({0.01, 0, 1}) == impostor.select({-0.01, 0, 1}))
@@ -65,4 +66,14 @@ using Core, Core.Math, Core.Errors
     let bottom = image.pixelColor(16, 22)
     Swag.require(bottom.a == 255 and bottom.r > 210 and bottom.g < 110)
     Swag.require(image.pixelColor(16, 10).a == 0 and image.pixelColor(0, 0).a == 0)
+}
+
+#test
+{
+    verifyImpostor(false)
+}
+
+#test
+{
+    verifyImpostor(true)
 }

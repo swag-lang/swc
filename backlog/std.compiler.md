@@ -593,13 +593,15 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   a build from nothing but for the date. Not measured on Windows.
 - Evidence: the functions of a module reach 70 to 88% of the instructions of its imports, so analyzing only the views of what
   the module reaches would save little.
-- Evidence: two facts keep the summaries of the imports from being used as they are. A function reached only through a
-  constant is unknown when its group comes later in the order, and `VariableUses` looks at which functions of the whole
-  program write a variable. What depends on them has to be judged again.
+- Evidence: `KeptJudgments` keeps the summaries of the views and of the releases with the imports since 2026-12-26. All the
+  functions of the imports are taken but for one or two, and the summaries are those of a whole analysis for the 160 000
+  functions of the three applications. On Linux with four threads, an edit takes 0.41 s in place of 0.51 for `swagvault`,
+  0.98 in place of 1.21 for `swagcapture` and 3.65 in place of 4.35 for `swagscope`. The file of the imports takes 1% more.
+- Evidence: the first call of a program to a function that the compiler evaluates only needs what this function calls since
+  2026-12-26: the sky of `swagscope` takes 131 ms in place of 455.
 - Not verified: that the kept imports are found again after a restart of Windows. When they are not, each build only
   starts from nothing.
 - Next, in this order, each step being useful alone:
-  3. Keep the summaries of the views with the imports.
   5. Keep the module itself in the memory of `HeldImports`. When only bodies changed, check these again, with what ran
      them, copied them or inferred a type from them. Any other change goes back to the imports alone. Each source then needs
      room of its own for its positions.

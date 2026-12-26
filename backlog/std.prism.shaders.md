@@ -30,6 +30,10 @@ Correctness and performance work on the shaders, including material sampling, vi
   reflection shader reduced the median trace from 52.25 to 29.69 ms and the p95 from 57.35 to
   35.76 ms. The GPU reported its power limit active at about 15 W in both runs. The general
   shader still runs when the frame uses the software hierarchy.
+- The opaque raster variant for a single explicit sun with classic shadows skips cluster lookup,
+  local lights and virtual shadow pages. On the warm Tern Inlet dive at 800×450 and 4× MSAA on
+  Lavapipe, opaque p95 went from 306.1 to 232.8 ms and frame p95 from 439.5 to 368.3 ms over
+  49 submerged frames. The 96 captured frames matched pixel for pixel.
 - Next: test a device-gated shading-rate or subgroup optimization where the visual tradeoff fits.
   Retain a full-rate comparison for each affected preset and track shader occupancy.
 - Done when: the forward pass and the lighting passes cost measurably less on a GPU at no visible

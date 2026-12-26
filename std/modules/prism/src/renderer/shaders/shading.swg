@@ -31,7 +31,8 @@ private func lightVisibility!{Options: u64, IsDirectional: bool}(frame: *const F
         const IsPunctual = SurfaceOptions{Options}.has(SurfaceOptions.PunctualOnly)
         const HasFilters = SurfaceOptions{Options}.has(SurfaceOptions.FilteredShadows)
         const HasMarks   = SurfaceOptions{Options}.has(SurfaceOptions.MarksPages)
-        return share > 0 ? lights.casterVisibility!{IsDirectional, IsPunctual, HasFilters, HasMarks}(light, surface) * share : splat3(0)
+        const IsClassic  = SurfaceOptions{Options}.has(SurfaceOptions.SunOnly)
+        return share > 0 ? lights.casterVisibility!{IsDirectional, IsPunctual, HasFilters, HasMarks, IsClassic}(light, surface) * share : splat3(0)
     }
     else
     {
@@ -207,21 +208,36 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     if options.has(SurfaceOptions.Lights)
     {
         let lights   = SceneLights{push.lightData, options.has(SurfaceOptions.PointsOnly)}
-        let list     = lights.listAt(input.place, at.xy)
         let {dx, dy} = reader.placeSteps(input.place)
-        let receiver = ShadowSurface{input.place, surface.face, dx, dy, list.depth}
-
-        // A loop for each kind: a local light keeps nothing of the cascades, the pages nor the contact shadows.
-        for i in list.directional
+        #static if SurfaceOptions{Options}.has(SurfaceOptions.SunOnly)
         {
-            let light = lights.directionalLight(ref list, i)
-            color += surface.directLight!{Options, true}(ref response, lights, ref light, ref receiver, frame, draw, at)
+            let header = lights.header()
+            if header.clusterCounts.w != 0
+            {
+                let list     = LightList{records: header.sections.x}
+                let depth    = Swag.vecDot(withAlpha(input.place, 1), header.viewDepth)
+                let receiver = ShadowSurface{input.place, surface.face, dx, dy, depth}
+                let light    = lights.directionalLight(ref list, 0)
+                color += surface.directLight!{Options, true}(ref response, lights, ref light, ref receiver, frame, draw, at)
+            }
         }
-
-        for i in list.count
+        else
         {
-            let light = lights.localLight(ref list, i)
-            color += surface.directLight!{Options, false}(ref response, lights, ref light, ref receiver, frame, draw, at)
+            let list     = lights.listAt(input.place, at.xy)
+            let receiver = ShadowSurface{input.place, surface.face, dx, dy, list.depth}
+
+            // A local light keeps nothing of the cascades, the pages nor the contact shadows.
+            for i in list.directional
+            {
+                let light = lights.directionalLight(ref list, i)
+                color += surface.directLight!{Options, true}(ref response, lights, ref light, ref receiver, frame, draw, at)
+            }
+
+            for i in list.count
+            {
+                let light = lights.localLight(ref list, i)
+                color += surface.directLight!{Options, false}(ref response, lights, ref light, ref receiver, frame, draw, at)
+            }
         }
     }
 

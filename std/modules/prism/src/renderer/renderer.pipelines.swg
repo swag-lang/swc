@@ -181,6 +181,11 @@ internal impl Renderer
             key.bits |= ShaderKey.GBufferNormalBit
         }
 
+        if pass == .Opaque and .viewPreparation.opaqueSunOnly
+        {
+            key.bits |= ShaderKey.OpaqueSunOnlyBit
+        }
+
         let shades = pass == .Opaque or
                      pass == .Transparent or
                      pass == .AlphaCapture or

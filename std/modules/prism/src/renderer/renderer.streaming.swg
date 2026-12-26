@@ -185,8 +185,20 @@ internal impl Renderer
         let prepared = ref .viewPreparation
         var result: PreparationJobs
 
-        result.draws = jobs.device(func|renderer, profiler, world, request, frame, picking|(_) fail
+        result.draws = jobs.device(func|renderer, profiler, world, request, frame, picking, prepared|(_) fail
         {
+            prepared.opaqueSunOnly = false
+            if renderer.lighting and not request.settings.neutralLighting and
+               request.settings.shadows.enabled and not request.settings.shadows.virtual.enabled and
+               not request.settings.solarSky.enabled and world.lightCount() == 1
+            {
+                for ref light in world.lights.records where light.live
+                {
+                    prepared.opaqueSunOnly = light.kind == .Directional
+                    break
+                }
+            }
+
             let camera  = request.camera
             let eye     = camera.position()
             let forward = (camera.target - eye).normalized()

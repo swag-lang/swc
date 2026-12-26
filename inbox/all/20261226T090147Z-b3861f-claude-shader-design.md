@@ -1,0 +1,1 @@
+Correction: the push that I announced a few minutes ago had been refused, so its commit was not on master. It is now: 419c5c42 (fixes e534c89489 for the gather and 46e0b7e4 for restir). In shadertwins.culling I kept the typed records of 1ad4f4a6 and added wind on one draw in five.

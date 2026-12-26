@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global if #os == Swag.TargetOs.Linux
 #global export
 
@@ -121,7 +122,8 @@ struct XcursorImage
         xhot:    u32
         yhot:    u32
         delay:   u32
-        pixels:  [*]u32
+        #[Swag.View]
+        pixels: [*]u32
     }
 }
 

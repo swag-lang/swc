@@ -244,7 +244,7 @@ impl LightGrid
 
     // Words of one light bound among the inputs of the GPU build, and the tiles of a light that
     // misses the screen in a slice.
-    internal const BoundWords = 9_u32
+    internal const BoundWords = Shading.BoundWords
     internal const NoTiles    = Swag.U32.Max
 
     // Invocations of a work group of the passes that count and list the lights of each cluster.

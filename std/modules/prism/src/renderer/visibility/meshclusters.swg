@@ -104,9 +104,9 @@ impl MeshClusterTable
     // Clusters one task workgroup tests, triangles of one meshlet, and meshlets of one cluster, as
     // the shaders fix them. A draw takes the mesh stages when it has at most
     // `MeshletTriangles * ClusterMeshlets` triangles.
-    const TaskClusters     = 32_u32
-    const MeshletTriangles = 64_u32
-    const ClusterMeshlets  = 3_u32
+    const TaskClusters     = Shading.TaskClusters
+    const MeshletTriangles = Shading.MeshletTriangles
+    const ClusterMeshlets  = Shading.ClusterMeshlets
     const MaxIndices       = MeshletTriangles * ClusterMeshlets * 3
 
     // Returns `count` writable records of the table of frame slot `slot`, whose work is complete,

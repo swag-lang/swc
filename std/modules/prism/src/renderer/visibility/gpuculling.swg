@@ -16,9 +16,9 @@ struct CullRecord
 
 impl CullRecord
 {
-    const Mirrored = 1_u32     // The transform mirrors the geometry: the draws take the mirrored pipelines.
-    const Deformed = 2_u32     // Deformed or fading slots require individual CPU draws.
-    const Moving   = 4_u32     // The instance moved since it was added: the shadow views cull it on the CPU, apart from the still casters.
+    const Mirrored = Shading.SlotMirrored     // The transform mirrors the geometry: the draws take the mirrored pipelines.
+    const Deformed = Shading.SlotDeformed     // Deformed or fading slots require individual CPU draws.
+    const Moving   = Shading.SlotMoving       // The instance moved since it was added: the shadow views cull it on the CPU, apart from the still casters.
 
     // First bit of the generation of the slot, whose low bits tell the instance that holds the
     // slot from the one that held it before, for the visibility of the frame before.
@@ -430,8 +430,8 @@ impl GpuCulling
 
     // Groups of a row of the dispatch of a level of the tree, the least Vulkan allows for a
     // dimension, and the `step` from which the reset folds the count of a level into rows.
-    const GroupRow  = 65535_u64
-    const FoldLevel = 2_u32
+    const GroupRow  = cast(u64, Shading.GroupRow)
+    const FoldLevel = Shading.FoldLevel
 
     // Marks a primitive the frame does not draw from the GPU's lists.
     const NoBucket = Swag.U32.Max
@@ -443,15 +443,15 @@ impl GpuCulling
 
     // Marks a primitive of the culling input that the pass measures but does not draw: one the GPU
     // culls whose pipelines are not ready.
-    const DemandOnly = Swag.U32.Max - 1
+    const DemandOnly = Shading.DemandOnly
 
     // Marks a primitive of the culling input whose instances seed the views of the cluster cut
     // ([[ClusterSeeding]]).
-    const Seed = Swag.U32.Max - 2
+    const Seed = Shading.Seed
 
     // Words of the demand of one primitive in the culled buffer, and the units of its coverage.
-    const DemandWords  = 3_u64
-    const CoverageUnit = 65536_f32
+    const DemandWords  = cast(u64, Shading.DemandWords)
+    const CoverageUnit = Shading.CoverageUnit
 
     // Returns the draws of the current frame for its passes; none when the frame has no bucket.
     mtd const captured()->CulledDraws

@@ -252,7 +252,7 @@ private const GroupMask = 0x0FFFFFFF_u32
 // Marks a cluster that the first phase drew.
 private const IsDrawn = 0x80000000_u32
 
-private const RootPriority = 1e30_f32
+const RootPriority = 1e30_f32
 
 // The share by which the test of a reach is wider, for the rounding of the boxes and distances of the groups below.
 private const ReachMargin = 1e-3_f32

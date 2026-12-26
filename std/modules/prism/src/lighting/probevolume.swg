@@ -180,7 +180,7 @@ internal impl ProbeVolume
     // How far beyond its noise the last update of a probe lies, in multiples of it, from which
     // the schedule updates the probe before the others in turn: ProbeChangePriority of
     // `shaders/probeschedule.swg`.
-    const ChangePriority = 2.0_f32
+    const ChangePriority = Shading.ChangePriority
 
     // Returns whether the volume was set to another layout than `settings` asks for; a volume
     // never set always is.
@@ -826,10 +826,10 @@ internal struct ProbeSurroundings
 internal impl ProbeSurroundings
 {
     // Fraction of backface hits beyond which a probe is inside geometry.
-    const BackfaceFraction = 0.25
+    const BackfaceFraction = Shading.BackfaceFraction
 
     // Distance to a front face below which a probe moves away from it, as a fraction of the spacing.
-    const MinFrontDistance = 0.3
+    const MinFrontDistance = Shading.MinFrontDistance
 
     // Returns the relocation offset that follows `offset` for a probe spaced `spacing` from its
     // neighbors, after the rule of Majercik et al. 2021: a probe inside geometry crosses its

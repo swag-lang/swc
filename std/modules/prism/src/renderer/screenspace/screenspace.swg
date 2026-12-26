@@ -328,11 +328,11 @@ impl ScreenSpaceLighting
 
     // All world-space levels share one table. Each WorldGatherEntry holds
     // three header vectors followed by eight directional radiance vectors.
-    const WorldGatherCapacity = 32768
+    const WorldGatherCapacity = Shading.WorldGatherCapacity
     const WorldGatherBytes    = WorldGatherCapacity * 11 * 16_u64
 
     // Cells of the gather a frame may refresh, as `gathersurface.swg` counts them.
-    private const GatherClaims = 32768
+    private const GatherClaims = Shading.GatherClaims
 
     // Reports whether a device with `features` runs the screen-space passes.
     func supports(features: DeviceFeatures)->bool

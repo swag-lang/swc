@@ -4,7 +4,7 @@
 // The gather's eight directional bins, keyed by a receiver in world space.
 //
 // Placement reads the completed cache. A separate dispatch publishes this frame's observations.
-private const WorldGatherCapacity = 32768_u32
+const WorldGatherCapacity         = 32768_u32
 private const WorldGatherTries    = 4_u32
 private const WorldGatherLifetime = 240_u32
 private const WorldGatherLocked   = 1_u32

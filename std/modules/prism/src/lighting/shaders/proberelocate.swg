@@ -1,8 +1,8 @@
 #global internal
 #global namespace Shading
 
-private const BackfaceFraction = 0.25_f32
-private const MinFrontDistance = 0.3_f32
+const BackfaceFraction = 0.25_f32
+const MinFrontDistance = 0.3_f32
 
 // Where a probe stands after its fixed rays.
 private struct ProbePlacement

@@ -117,7 +117,7 @@ impl ClusterCutTables
     // Words of a mesh header, a group record and a cluster record in the tables.
     const MeshWords    = 9_u32
     const GroupWords   = 18_u32
-    const ClusterWords = 16_u32
+    const ClusterWords = Shading.ClusterWords
 
     // Words of the bounds of the indices below each group ([[indexBounds]]): the breakpoints it
     // keeps, the indices the cut draws below them all, then each breakpoint and the indices the
@@ -927,7 +927,7 @@ impl GpuClusterCut
     // its shadow view, its classic level, its texels and its choice, then the bounds of the
     // indices below the groups a gated camera view left hidden, their number, and whether it
     // descends them.
-    const ResolvedWords = 76_u64
+    const ResolvedWords = cast(u64, Shading.ResolvedWords)
 
     // Words of the record of a seeded shadow view ([[ClusterSeedShadow]]).
     const ShadowWords = 28_u64

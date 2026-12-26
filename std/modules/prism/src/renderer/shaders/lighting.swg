@@ -527,7 +527,7 @@ func reflectionVisibility(nv, visibility, alpha: f32)->f32
 }
 
 // Returns a visibility with the light that bounces inside the hidden creases of a surface (Jimenez et al. 2016).
-private func bounceVisibility(visibility: f32, albedo: F32x3)->F32x3
+func bounceVisibility(visibility: f32, albedo: F32x3)->F32x3
 {
     let a = 2.0404 * albedo - 0.3324
     let b = -4.7951 * albedo + 0.6417
@@ -537,7 +537,7 @@ private func bounceVisibility(visibility: f32, albedo: F32x3)->F32x3
 
 // Returns the share of a specular lobe inside the cone of the visible directions, around the bent normal (Jimenez et al. 2016): the
 // intersection of the two caps (Oat and Sander 2007). The aperture of the lobe, around `mirrored`, follows the roughness.
-private func coneVisibility(bentNormal: F32x3, visibility: f32, mirrored: F32x3, alpha: f32)->f32
+func coneVisibility(bentNormal: F32x3, visibility: f32, mirrored: F32x3, alpha: f32)->f32
 {
     let cosVisible  = Swag.sqrt(clamp(1 - visibility, 0.0_f32, 1.0_f32))
     let cosLobe     = Swag.exp2(-3.32193 * alpha * alpha)

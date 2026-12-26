@@ -440,3 +440,18 @@ const Transformed = cast(u64, MaterialFeatures.TextureTransform) << ShaderKey.Fe
     let pipeline = expect stand.renderer.compile(key)
     Swag.require(pipeline.id != 0)
 }
+
+// Each neutral variant that a tool compiles ahead has its stages.
+#test
+{
+    for hasGBuffer in [false, true]
+    {
+        let keys = Renderer.fallbackKeys(hasGBuffer)
+        Swag.require(keys.count > 0)
+        for key in keys
+        {
+            let stages = surfaceStages(key, false, true, false, false, false)
+            Swag.require(stages.vertex.length and stages.fragment.length)
+        }
+    }
+}

@@ -829,4 +829,4 @@ private impl Overlay
 
 // Vertices drawn for each record.
 #[Swag.NoDoc]
-const RecordVertices = 6_u32
+const RecordVertices = Shading.RecordVertices

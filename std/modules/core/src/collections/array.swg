@@ -84,7 +84,7 @@ impl Array
             #[Swag.Trusted("The elements belong to the array that was copied, and this one has no buffer yet that 'realloc' could end")]
             {
                 .realloc(copied.count)
-                copyElements(.slots(), copied)
+                Slice.copyElements(.slots(), copied)
             }
         }
     }
@@ -323,58 +323,6 @@ impl Array
         if not .allocator
         {
             .allocator = Swag.getContext().allocator
-        }
-    }
-
-    // Copies the elements of `source` to as many places that hold no value.
-    private func copyElements(target: [..] T, source: [..] const T)
-        where Reflection.canCopy(T)
-        where target keeps source
-    {
-        #static if Reflection.hasPostCopy(T) or Reflection.hasDynamicStorage(T)
-        {
-            initSlots(target)
-            for ref place, index in target
-            {
-                deref place = #nodrop source[index]
-            }
-        }
-        else
-        {
-            Swag.assert(target.count == source.count)
-            #[Swag.Trusted("The two slices have the same count, and a copy of the bytes of 'T' is a copy of its value")]
-            {
-                Memory.copy(target.buffer, source.buffer, #sizeof(T) * target.count)
-            }
-        }
-    }
-
-    // Gives a value to places that hold none, where an assignment needs one.
-    #[Inline]
-    private func initSlots(slots: [..] T)
-    {
-        #static if Reflection.hasDrop(T) or
-                   Reflection.hasPostCopy(T) or
-                   Reflection.hasPostMove(T) or
-                   Reflection.hasDynamicStorage(T)
-        {
-            if slots.count
-            {
-                Swag.init(slots.buffer, slots.count)
-            }
-        }
-    }
-
-    // Gives a value to a place that holds none, where an assignment needs one.
-    #[Inline]
-    private func initSlot(slot: *T)
-    {
-        #static if Reflection.hasDrop(T) or
-                   Reflection.hasPostCopy(T) or
-                   Reflection.hasPostMove(T) or
-                   Reflection.hasDynamicStorage(T)
-        {
-            Swag.init(slot)
         }
     }
 
@@ -666,7 +614,7 @@ impl Array
         }
 
         let places = .slots()
-        initSlot(ref places[.count])
+        Slice.initSlot(ref places[.count])
         places[.count] = #nodrop #fwd value
         .count         += 1
     }
@@ -688,7 +636,7 @@ impl Array
         }
 
         let places = .slots()
-        initSlot(ref places[.count])
+        Slice.initSlot(ref places[.count])
         places[.count] = #nodrop deref value
         .count         += 1
     }
@@ -700,7 +648,7 @@ impl Array
     {
         .grow(.count + 1)
         let place = ref .slots()[.count]
-        initSlot(place)
+        Slice.initSlot(place)
         return place
     }
 
@@ -813,7 +761,7 @@ impl Array
     {
         let oldCount = .count
         .grow(oldCount + num)
-        initSlots(.slots()[oldCount until oldCount + num])
+        Slice.initSlots(.slots()[oldCount until oldCount + num])
         .count += num
         let values = .toSlice()
 
@@ -826,21 +774,10 @@ impl Array
         }
         else
         {
-            moveBytes(values, index + num, index, oldCount - index)
+            Slice.moveBytes(values, index + num, index, oldCount - index)
         }
 
         return values[index until index + num]
-    }
-
-    // Moves the bytes of `num` elements of `values` from the index `from` to the index `to`. The values follow their bytes.
-    private func moveBytes(values: [..] T, target, source, num: u64)
-    {
-        let into = values[target until target + num]
-        let from = values[source until source + num]
-        #[Swag.Trusted("The two parts have the same count, and a value of 'T' has nothing to do when it moves")]
-        {
-            Memory.copyOverlapping(into.buffer, from.buffer, #sizeof(T) * num)
-        }
     }
 
     // Returns whether `values` borrows from this array, whose storage any insertion can rewrite.
@@ -878,7 +815,7 @@ impl Array
         }
 
         Debug.safetyBoundCheck(index <= .count, "index out of range")
-        copyElements(.openGap(index, sourceCount), values)
+        Slice.copyElements(.openGap(index, sourceCount), values)
     }
 
     // Moves the elements of `values` to `index`, shifting the following elements to the right.
@@ -951,7 +888,7 @@ impl Array
 
         let oldCount = .count
         .grow(oldCount + sourceCount)
-        copyElements(.slots()[oldCount until oldCount + sourceCount], unwrap values)
+        Slice.copyElements(.slots()[oldCount until oldCount + sourceCount], unwrap values)
         .count += sourceCount
     }
 
@@ -1063,7 +1000,7 @@ impl Array
         }
         else
         {
-            moveBytes(values, index, index + numValues, .count - index)
+            Slice.moveBytes(values, index, index + numValues, .count - index)
         }
     }
 

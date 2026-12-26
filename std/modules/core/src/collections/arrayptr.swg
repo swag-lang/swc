@@ -162,7 +162,7 @@ impl ArrayPtr
             return null
         }
 
-        return .storage()[0]
+        return .toSlice()[0]
     }
 
     // Returns the last pointer, or null when the array is empty.
@@ -173,7 +173,7 @@ impl ArrayPtr
             return null
         }
 
-        return .storage()[.count - 1]
+        return .toSlice()[.count - 1]
     }
 
     // Returns the index of the first pointer equal to `item`, or `Swag.U64.Max` when it is absent.

@@ -29,13 +29,14 @@ bool clusterVisible(MeshClusterRecord cluster)
     if (cluster.extent.x < 0.0)
         return true;
 
-    mat4 clip   = viewProjection * prismBuffer(prismDrawTables, prismPush.drawTable).records[cluster.buffers.x].model;
+    DrawRecord draw = prismBuffer(prismDrawTables, prismPush.drawTable).records[cluster.buffers.x];
+    mat4 clip   = viewProjection * draw.model;
     vec4 center = clip * vec4(cluster.center.xyz, 1.0);
     vec4 rowX   = vec4(clip[0].x, clip[1].x, clip[2].x, 0.0);
     vec4 rowY   = vec4(clip[0].y, clip[1].y, clip[2].y, 0.0);
     vec4 rowZ   = vec4(clip[0].z, clip[1].z, clip[2].z, 0.0);
     vec4 rowW   = vec4(clip[0].w, clip[1].w, clip[2].w, 0.0);
-    vec3 extent = cluster.extent.xyz;
+    vec3 extent = cluster.extent.xyz + draw.wind.z + draw.wind.w;
     for (int axis = 0; axis < 3; ++axis)
     {
         vec4  row  = axis == 0 ? rowX : (axis == 1 ? rowY : rowZ);
@@ -68,7 +69,11 @@ bool shadowPageClusterVisible(MeshClusterRecord cluster)
     }
 
     mat4 projection = viewProjection;
-    mat4 model = prismBuffer(prismDrawTables, prismPush.drawTable).records[cluster.buffers.x].model;
+    DrawRecord draw = prismBuffer(prismDrawTables, prismPush.drawTable).records[cluster.buffers.x];
+    mat4 model = draw.model;
+    float wind = draw.wind.z + draw.wind.w;
+    lower -= wind;
+    upper += wind;
     mat4 clip  = projection * model;
     vec3 center = 0.5 * (lower + upper);
     vec3 extent = 0.5 * (upper - lower);
@@ -100,7 +105,7 @@ bool clusterBackFacing(MeshClusterRecord cluster)
         return false;
 
     DrawRecord draw = prismBuffer(prismDrawTables, prismPush.drawTable).records[cluster.buffers.x];
-    if (draw.normalMatrix[0].w == 0.0)
+    if (draw.normalMatrix[0].w == 0.0 || draw.wind.z + draw.wind.w > 0.0)
         return false;
 
     mat4  local       = inverse(draw.model);
@@ -165,14 +170,16 @@ bool clusterOccluded(MeshClusterRecord cluster)
     if (prismPush.meshOcclusion.z == 0u || cluster.extent.x < 0.0)
         return false;
 
-    mat4  clip    = viewProjection * prismBuffer(prismDrawTables, prismPush.drawTable).records[cluster.buffers.x].model;
+    DrawRecord draw = prismBuffer(prismDrawTables, prismPush.drawTable).records[cluster.buffers.x];
+    mat4  clip    = viewProjection * draw.model;
+    vec3 extent = cluster.extent.xyz + draw.wind.z + draw.wind.w;
     vec2  low     = vec2(1.0);
     vec2  high    = vec2(-1.0);
     float nearest = 1.0;
     for (uint corner = 0u; corner < 8u; ++corner)
     {
         vec3 side  = vec3((corner & 1u) != 0u ? 1.0 : -1.0, (corner & 2u) != 0u ? 1.0 : -1.0, (corner & 4u) != 0u ? 1.0 : -1.0);
-        vec4 point = clip * vec4(cluster.center.xyz + side * cluster.extent.xyz, 1.0);
+        vec4 point = clip * vec4(cluster.center.xyz + side * extent, 1.0);
         if (point.w <= 0.0 || point.z <= -point.w)
             return false;
 

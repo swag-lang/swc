@@ -296,7 +296,7 @@ private func simdTailCheckConversion(srcPf, dstPf: PixelFormat, width: s32)
 
         let whole = pixelCount * 3 / 4 * 4
         pixels = original
-        PackedPixel.swapRedBlue32(pixels[0 until whole], pixels[0 until whole])
+        PackedPixel.swapRedBlue32(pixels.toSlice()[until whole], pixels.toSlice()[until whole])
         for i in whole
         {
             Swag.require(pixels[i] == original[i % 4 == 3 ? i : i / 4 * 4 + 2 - i % 4])

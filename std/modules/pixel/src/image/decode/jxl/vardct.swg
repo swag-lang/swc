@@ -469,6 +469,7 @@ impl VarBlocks
     }
 
     internal mtd readHighGlobal(input: *BitInput, frame: *const FrameHeader, shared: *const ResidualPlan, matrixStream: u32, jpeg: maybe *JpegCoefficients) fail
+        where ends jpeg.scales
         where ends .matrices
         where ends .natural
         where ends .passes

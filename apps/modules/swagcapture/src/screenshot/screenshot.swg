@@ -206,7 +206,7 @@ func waitForCapture()->bool
     g_GrabDone = false
     while not g_Exit
     {
-        g_App.runFrame()
+        g_App.runModalFrame()
     }
 
     return g_GrabDone
@@ -350,7 +350,7 @@ func performInPlaceEdit(capture: *Capture, surface: *Surface, main: *MainWnd, ta
         accepted = waitForCapture()
     }
 
-    // Recording pumps frames and can destroy the overlay before this function returns.
+    // The overlay closes here, and stays in memory until the command returns.
     main.fileDlgStateInPlace = inPlaceWnd.newMain.fileDlgState
     let clipboard = inPlaceWnd.clipboard
     inPlaceWnd.editWnd.editView.capture = null
@@ -399,6 +399,9 @@ func recordZone(main: *MainWnd, zone: *Capture, chosen: CaptureTarget)->maybe *C
         target = CaptureTarget.create(screenArea, g_CaptureAnchored ? g_CaptureWindow.nativeWindow : 0)
     }
 
+    // The picture of the desktop does not wait for the end of the recording.
+    zone.backImg.release()
+
     var result: maybe *Capture
     if g_CaptureMedia == .Video
     {
@@ -424,7 +427,7 @@ func captureRect(main: *MainWnd, destination: PictureDestination)->CaptureResult
     where ends main
 {
     defer clearCursorPatch()
-    let {img, sf, target} = try performScreenCapture(main)
+    var {img, sf, target} = try performScreenCapture(main)
     if not sf
     {
         return {}
@@ -432,7 +435,9 @@ func captureRect(main: *MainWnd, destination: PictureDestination)->CaptureResult
 
     if g_CaptureMedia == .Video
     {
+        // A recording can last for hours: the picture of the desktop does not wait for its end.
         sf.destroy()
+        img.release()
         return {capture: try Recorder.recordVideo(main, target, prepare: true)}
     }
 

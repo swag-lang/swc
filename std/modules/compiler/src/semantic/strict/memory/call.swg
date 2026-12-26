@@ -107,6 +107,11 @@ impl MemoryChecker
         if .isEnd[at]
         {
             .readDrop(at, args, callee)
+            if callee != NoValue
+            {
+                .readClosures(at, args, callee)
+            }
+
             return
         }
 
@@ -354,9 +359,15 @@ impl MemoryChecker
         {
             for ref fact in signature.found where fact.kind == .Result
             {
-                let place = .resolve(ref fact.place, params)
+                var place = .resolve(ref fact.place, params)
                 if place.region != NoValue
                 {
+                    // The body told that the result only has what the place shows.
+                    if fact.isView
+                    {
+                        .takeShown(ref place)
+                    }
+
                     shown.add(place)
                 }
             }
@@ -385,6 +396,31 @@ impl MemoryChecker
         for ref place, i in params where signature.result & 1_u64 << Math.min(i, 63) and place.region != NoValue
         {
             shown.add(place)
+        }
+    }
+
+    // Leaves in a place only what its addresses show. What it owns is a part of it: its storage is nothing that the result has.
+    private mtd takeShown(place: *MemoryPlace)
+    {
+        let types = ref .program!.types
+        place.isHeld = true
+        for MaxDepth
+        {
+            if place.type == Native.Invalid or not TypeTable.isAddress(types.storageKind(place.type))
+            {
+                return
+            }
+
+            let word = ref .graph.words[.graph.wordAt(place.region, place.first, ref .types)]
+            if word.use != .Owned
+            {
+                return
+            }
+
+            place.region = word.target
+            place.first  = word.shift
+            place.size   = WholeSize
+            place.type   = .types.targetOf(place.type)
         }
     }
 
@@ -997,6 +1033,7 @@ impl MemoryChecker
                 for ref source in sources
                 {
                     let closure = MemoryPlace{region: source.region, first: source.first, size: ClosureWords * 8}
+                    .keepClosure(region, shifted(first, word.offset), {source.region, source.first})
                     discard .copyClosure(at, {region: region, first: shifted(first, word.offset), size: ClosureWords * 8}, closure, callee)
                 }
 
@@ -1157,7 +1194,11 @@ impl MemoryChecker
         .graph.putInside(shown, {kind: .Inside, region: made, first: 0, size: WholeSize})
         for ref source in sources
         {
-            .graph.putInside(shown, {kind: .Inside, region: source.region, first: source.first, size: source.size})
+            if not source.isHeld or source.type == Native.Invalid
+            {
+                .graph.putInside(shown, {kind: .Inside, region: source.region, first: source.first, size: source.size})
+            }
+
             if source.type != Native.Invalid
             {
                 // It can have what the place shows too: this is all that it can have of a value, or of a place that is an address.
@@ -1388,8 +1429,6 @@ impl MemoryChecker
         .madeOf    = NoValue
         .deep.clear()
         .shownTypes.clear()
-        .shownCode.clear()
-        .isCodeShown = false
     }
 
     // Does the same as [[show]] for one address of a value: those of a same type show the same places.
@@ -1419,8 +1458,6 @@ impl MemoryChecker
 
             .shownTypes.add(ShownType{goal, NoValue, #move found})
         }
-
-        .keepClosures(region, type, sources)
 
         let parts = ref .shownTypes[known].parts
         if parts.isEmpty()

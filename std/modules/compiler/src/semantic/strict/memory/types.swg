@@ -439,6 +439,14 @@ impl MemoryTypes
     mtd leadsTo(type, item: TypeId)->bool
         where ends .waiting => .find(ref .reached, type, item, true, true, false)
 
+    // Returns whether the addresses of a value can lead to one without a type, behind which anything can be.
+    mtd leadsToUnknown(type: TypeId)->bool
+        where ends .waiting
+    {
+        discard .leadsTo(type, type)
+        return .isOpaque(type) or .reached.known.find(.program!.types.plainOf(type)) == 2
+    }
+
     // Returns whether an object that starts with a value of `type` has one of type `item` inside, or is one.
     mtd endsWith(type, item: TypeId)->bool
         where ends .waiting => .find(ref .ended, type, item, false, false, true)

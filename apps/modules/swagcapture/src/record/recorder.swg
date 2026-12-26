@@ -149,7 +149,7 @@ impl Recorder
 
         while recorder.state == .Counting or recorder.state == .Recording or recorder.state == .Paused
         {
-            g_App.runFrame()
+            g_App.runModalFrame()
             recorder.advance()
         }
 
@@ -231,13 +231,15 @@ impl Recorder
 
         // Only the narrow frame and its controls remain over the live desktop. The reader
         // can use the chosen window and start when it is ready.
+        var hasDesktop = false
         if prepare
         {
             recorder.state = .Preparing
+            hasDesktop     = not g_App.surfaces.isEmpty()
             recorder.showChrome()
             while recorder.state == .Preparing and not recorder.recordRequested
             {
-                g_App.runFrame()
+                g_App.runModalFrame()
             }
 
             if recorder.state == .Cancelled
@@ -283,7 +285,7 @@ impl Recorder
             recorder.state = .Recording
         }
 
-        if prepare and not g_App.surfaces.isEmpty()
+        if hasDesktop
         {
             let chrome = recorder.chromeGeometry()
             recorder.hud = RecordHud.open(recorder, chrome.outer, chrome.scale)
@@ -297,7 +299,7 @@ impl Recorder
 
         while recorder.state == .Counting or recorder.state == .Recording or recorder.state == .Paused
         {
-            g_App.runFrame()
+            g_App.runModalFrame()
             recorder.advance()
         }
 

@@ -1338,8 +1338,15 @@ impl MemoryChecker
                     let isHeld = .isHolder(root)
                     if not isFound or isHeld or not isFirstHeld and root.hops == 0
                     {
-                        let place = .factOf(root, true)
-                        let isFar = place.root == .Class or .program!.checksClauses
+                        var place = .factOf(root, true)
+                        // The callers find by themselves what a union of their own object shows.
+                        let isKnown = place.root == .Param and place.count == 2 and place.type == Native.Invalid
+                        if .program!.checksClauses and not isKnown and .isVague(root)
+                        {
+                            .nameEnded(ref event, root, ref place)
+                        }
+
+                        let isFar = place.root == .Class or .program.checksClauses
                         if isFar and .endSilently(ref event)
                         {
                             .hasSilentEnd = true
@@ -1603,6 +1610,7 @@ impl MemoryChecker
 
         .judged.clear()
         .toldStores.clear()
+        .farStores.clear()
         .carriedTo.clear()
         .carried.clear()
         .hasCarried = false
@@ -2368,7 +2376,7 @@ impl MemoryChecker
         {
             for ref root in .climbed where root.flags & .Param or root.flags == .Global and root.index != 0
             {
-                .addShown(StrictFact{kind: .Result, place: .factOf(root, false), isView: root.shown != NoValue, isMade: store.behind != .Nothing})
+                .addShown(StrictFact{kind: .Result, place: .givenBy(root), isView: root.shown != NoValue, isMade: store.behind != .Nothing})
             }
 
             return
@@ -2499,15 +2507,8 @@ impl MemoryChecker
 
             if signature.isInferred
             {
-                var source = .factOf(root, false)
-                if .isClosureParam(root.index)
-                {
-                    // A closure goes with its code and all that it captured.
-                    source.count = 0
-                    source.type  = .paramPlace[root.index].type
-                }
-
-                let place = .factOf(goal, false)
+                let source = .givenBy(root)
+                let place  = .factOf(goal, false)
                 if goal.shown != NoValue and not .isKnownAt(store, goal, ref place, [.typedPlace(ref source)])
                 {
                     // No fact says that it goes so far.
@@ -2515,7 +2516,13 @@ impl MemoryChecker
                     return
                 }
 
-                .addShown(StrictFact{kind: .Keeps, place: place, source: source, isMade: store.behind != .Nothing, isBehind: goal.shown != NoValue})
+                var fact = StrictFact{kind: .Keeps, place: place, source: source, isMade: store.behind != .Nothing, isBehind: goal.shown != NoValue}
+                if .program!.checksClauses and not .isFound(ref fact)
+                {
+                    fact.isFar = .isTooFar(store, root)
+                }
+
+                .addShown(fact)
                 continue
             }
 
@@ -2530,6 +2537,20 @@ impl MemoryChecker
             .report(.StrictErrMissingClause, store.at, {"value", .placeText(goal)}, {"what", Format.toString("% keeps %", .placeText(goal), text)})
             return
         }
+    }
+
+    // Returns the place of something that the function keeps or gives.
+    private mtd givenBy(root: *const MemoryRoot)->StrictPlace
+    {
+        var result: #returntype = .factOf(root, false)
+        if root.flags & .Param and .isClosureParam(root.index)
+        {
+            // A closure goes with its code and all that it captured.
+            result.count = 0
+            result.type  = .paramPlace[root.index].type
+        }
+
+        return result
     }
 
     // Returns a place as the callers of a closure see it: what a capture shows, and not where the closure has it.
@@ -2828,6 +2849,80 @@ impl MemoryChecker
 
     private mtd const isInferred()->bool => .signatures!.of(.index).isInferred
 
+    // Returns whether a root only tells that something ends in all that it leads to.
+    private mtd isVague(root: *const MemoryRoot)->bool
+    {
+        let types   = ref .program!.types
+        let isParam = root.flags & .Param and root.index < .info!.paramCount
+        return (root.shown != NoValue ? root.length == WholeSize : root.size == WholeSize) or
+               isParam and types.kindOf(types.plainOf(.program.params[.info!.firstParam + root.index].type)) == .Interface
+    }
+
+    // Names what an event ends by the type that has it, when the way to it is only known by an object further up: the result of a
+    // function that leads to it.
+    private mtd nameEnded(event: *const MemoryEvent, root: *const MemoryRoot, place: *StrictPlace)
+    {
+        if event.place.region == NoValue
+        {
+            return
+        }
+
+        // What a type of another module has inside has no type here: the place that owns it does. It also names what is no field.
+        var region = .graph.find(event.place.region)
+        var first  = event.place.first
+        var size   = event.place.size
+        for 8
+        {
+            let shown = ref .graph.regions[region]
+            if shown.type != Native.Invalid and (shown.isVaried or not .fieldText(shown.type, first, size).isEmpty())
+            {
+                break
+            }
+
+            var holder = NoValue
+            var at     = shown.firstLink
+            while at != NoValue
+            {
+                let link = .graph.links[at]
+                at = link.next
+                if link.kind != .Inside or holder != NoValue
+                {
+                    return
+                }
+
+                holder = .graph.find(link.region)
+                first  = link.first
+                size   = link.size
+            }
+
+            if holder == NoValue
+            {
+                return
+            }
+
+            region = holder
+        }
+
+        let shown = ref .graph.regions[region]
+        if shown.isVaried or shown.type == Native.Invalid or first == AnyOffset or size == WholeSize
+        {
+            return
+        }
+
+        let isParam = root.shown == NoValue and root.flags & .Param and root.index < .info!.paramCount
+        if isParam and .program!.types.plainOf(.paramPlace[root.index].type) == .program.types.plainOf(shown.type)
+        {
+            place.count = 1
+            place.type  = .typeAt(shown.type, first, size)
+        }
+        else
+        {
+            deref place = StrictPlace{root: .Class, type: shown.type, count: 1}
+        }
+
+        place.steps[0] = {first, size}
+    }
+
     // Adds something that a function without clause does, once.
     private mtd addFound(fact: StrictFact)
     {
@@ -2837,17 +2932,27 @@ impl MemoryChecker
             return
         }
 
+        if not .isFound(ref fact)
+        {
+            .facts.add(fact)
+        }
+    }
+
+    // Returns whether something that a function without clause does is already there.
+    private mtd const isFound(fact: *const StrictFact)->bool
+    {
         for ref known in .facts where known.kind == fact.kind and
                                       known.isView == fact.isView and
                                       known.isMade == fact.isMade and
                                       known.isBehind == fact.isBehind and
+                                      known.isFar == fact.isFar and
                                       samePlace(ref known.place, ref fact.place) and
                                       samePlace(ref known.source, ref fact.source)
         {
-            return
+            return true
         }
 
-        .facts.add(fact)
+        return false
     }
 
     // Returns whether a place is a part of the objects of a list that a parameter owns, and in nothing else.
@@ -3026,6 +3131,27 @@ impl MemoryChecker
         }
 
         return text
+    }
+
+    // Returns whether no clause can say what is kept.
+    private mtd isTooFar(store: *const MemoryStore, root: *const MemoryRoot)->bool
+    {
+        if root.shown == NoValue or root.index >= .info!.paramCount
+        {
+            return false
+        }
+
+        let what  = mixed(cast(u64, .graph.find(store.source)) << 32 | root.index, cast(u64, store.base) << 32 | store.type)
+        let key   = mixed(mixed(what, store.first), mixed(store.size, store.named))
+        let known = .farStores.find(key)
+        if known != Swag.U64.Max
+        {
+            return known != 0
+        }
+
+        let result = .keptText(store, root).isEmpty()
+        .farStores.set(key, cast(u64, result))
+        return result
     }
 
     // Writes what a clause has to name for the callers to know what is kept: the address that leads to it from its parameter. The text is empty

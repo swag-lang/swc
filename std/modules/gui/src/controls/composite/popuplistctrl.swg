@@ -518,7 +518,7 @@ impl PopupListCtrl
 {
     // Creates a hidden popup list owned by the top view of `owner`.
     func create(owner: *Wnd)->*PopupListCtrl
-        where ends any Wnd
+        where ends any Wnd.children
     {
         with let popup = Wnd.create!{PopupListCtrl}(owner.topView(), owner.position, owner.id)
         {

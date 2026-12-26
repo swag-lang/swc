@@ -915,11 +915,13 @@ struct CallGroups
 {
     functions: Array!{u32}     // Every function that has code
     starts:    Array!{u32}     // First function of each group, then their number
+    namers:    Array!{u32}     // Functions whose code names a variable of the program
 
     private
     {
         walk:     GroupWalk!{u32}         // Where the walk is among the calls of each function
         calls:    Array!{Array!{u32}}     // What the functions of each part call, one function after the other
+        named:    Array!{Array!{u32}}     // As `namers`, for each part
         ends:     Array!{u32}             // End of the ones of each function there
         partSize: u32                     // Functions of each part but the last one
     }
@@ -985,6 +987,8 @@ impl CallGroups
         .partSize = Math.max((count + parts - 1) / parts, 1)
         .calls.clear()
         .calls.resize(parts)
+        .named.clear()
+        .named.resize(parts)
         .ends.resize(count)
         Driver.forEachIndex(parts, workers, func|me, module, summaries, count|(part: u64)
         {
@@ -998,7 +1002,13 @@ impl CallGroups
             }
 
             me.calls[part] = #move lister.calls
+            me.named[part] = #move lister.namers
         })
+        .namers.clear()
+        for ref part in .named
+        {
+            .namers.add(part.toSlice())
+        }
     }
 
     // Follows the next call of the function being visited, or ends its visit.
@@ -1041,17 +1051,20 @@ private struct CallLister
     summaries: *const BorrowSummaries
     calls:     Array!{u32}     // Those of each function, one after the other
     linked:    Array!{u32}     // Last function that leads to each one plus one
+    namers:    Array!{u32}     // As in [[CallGroups]]
 }
 
 private impl CallLister
 {
     mtd read(code: *const Array!{IrInst}, source: u32)
     {
+        var isNamer = false
         for ref inst in code
         {
             switch inst.op
             {
             case .GlobalAddress:
+                isNamer = isNamer or .summaries.isVariable(inst.imm)
 
                 // The description of the type comes before the methods.
                 for i in 1 until MaxMethods
@@ -1079,6 +1092,11 @@ private impl CallLister
             default:
                 break
             }
+        }
+
+        if isNamer
+        {
+            .namers.add(source)
         }
     }
 

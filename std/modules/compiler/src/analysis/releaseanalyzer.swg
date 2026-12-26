@@ -323,7 +323,7 @@ struct ReleaseAnalyzer
 {
     findings: Array!{ReleaseFinding}     // Mistakes of the last function
     summary:  ReleaseSummary             // What it does for its callers
-    asksUses: bool     // The analysis depends on what the whole module does with its variables
+    asked:    Array!{AskedWrite}         // What the analysis asked of [[VariableUses]]
 
     private
     {
@@ -356,6 +356,13 @@ struct ReleaseAnalyzer
     }
 }
 
+// Asks whether a call to `function` can write a variable of the module.
+struct AskedWrite
+{
+    function: u32     // As in [[VariableUses.isLeftBy]]
+    offset:   u64
+}
+
 // Tells that a condition holds when a value is null, or when it is not.
 private struct NullTest
 {
@@ -383,7 +390,7 @@ impl ReleaseAnalyzer
         .marks     = marks
         .summaries = summaries
         .lost      = lost
-        .asksUses  = false
+        .asked.clear()
         .prepare()
         for MaxVisits
         {
@@ -955,7 +962,7 @@ private impl ReleaseAnalyzer
                 continue
             }
 
-            .asksUses = true
+            .asked.add({function, word.offset})
             if (unwrap .uses).isLeftBy(unwrap .module, function, word.offset)
             {
                 kept.add(word)

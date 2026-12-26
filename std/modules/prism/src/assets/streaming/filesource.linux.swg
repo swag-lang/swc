@@ -256,12 +256,20 @@ impl FileRing
     mtd reopen(name: string)
         where ends .reopened
     {
-        .mutex.lock()
-        defer .mutex.unlock()
-        if not .reopened.contains(name)
+        scope
         {
+            .mutex.lock()
+            defer .mutex.unlock()
+            if not .started or .reopened.contains(name)
+            {
+                return
+            }
+
             .reopened.add(String.from(name))
         }
+
+        // The ring may be idle, with no future read to wake it.
+        .wake()
     }
 }
 

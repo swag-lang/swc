@@ -272,6 +272,11 @@ internal impl ImageStreaming
         }
 
         result.source                = scheduler ? ref scheduler.files : ref result.localFiles
+        if cache
+        {
+            result.source.readsCookPacks()
+        }
+
         result.uploads.device        = device
         result.loader                = Streaming.Loader.create({maxReadsInFlight: 32, decodePriority: .Normal, submitOnWorker: device != null}, "Texture Loader", decodeWorkers: scheduler ? Math.clamp(Hardware.processorCount() / 4, 1_u32, 4_u32) : 0)
         result.loader.profileCapture = scheduler?.profileCapture

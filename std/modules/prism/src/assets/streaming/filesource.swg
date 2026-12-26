@@ -54,6 +54,20 @@ struct FileSource
     laneMutex: Mutex      // Protects lazy lane creation while another thread invalidates a file.
     lanes:     Array!{*FileLane}
     next:      AtomicValue!{u32}
+    readsCookCache: bool
+}
+
+private var cookReadersLock: Mutex
+private var cookReaders: Array!{*FileSource}
+
+// Separate caches can use the same directory. Retire this path in every live cook reader.
+internal func retireCookFile(path: string)
+{
+    Sync.scopedLock(ref cookReadersLock)
+    for source in cookReaders
+    {
+        source.reopen(path)
+    }
 }
 
 // One I/O thread of a [[Prism.Streaming.FileSource]] and the reads waiting for it.
@@ -120,6 +134,16 @@ impl FileSource
     // Stops the ring or the I/O threads once they have completed the reads they were given.
     mtd opDrop()
     {
+        if .readsCookCache
+        {
+            Sync.scopedLock(ref cookReadersLock)
+            for source, index in cookReaders where source == me
+            {
+                cookReaders.removeAt(index)
+                break
+            }
+        }
+
         if let ring = .ring
         {
             Memory.delete(ring)
@@ -130,6 +154,17 @@ impl FileSource
             lane.work.wait()
             lane.executor.close()
             Memory.delete(lane)
+        }
+    }
+
+    // Called after this source has reached its final address, before it reads any cook packs.
+    internal mtd readsCookPacks()
+    {
+        Sync.scopedLock(ref cookReadersLock)
+        if not .readsCookCache
+        {
+            cookReaders.add(me)
+            .readsCookCache = true
         }
     }
 
@@ -221,14 +256,29 @@ impl ISource for FileSource
 
 private impl FileLane
 {
-    // Closes the file `name` before the lane's next read, if the lane keeps it open.
+    // Retires an idle handle now. A running lane owns its handles until the end of its batch.
     mtd reopen(name: string)
     {
         .mutex.lock()
         defer .mutex.unlock()
+        if not .running
+        {
+            .retire(name)
+            return
+        }
+
         if not .reopened.contains(name)
         {
             .reopened.add(String.from(name))
+        }
+    }
+
+    mtd retire(name: string)
+    {
+        for i in .files.count where .files[i].name == name
+        {
+            .files.removeAtOrdered(i)
+            break
         }
     }
 
@@ -273,6 +323,11 @@ private impl FileLane
                 defer .mutex.unlock()
                 if .pending.isEmpty()
                 {
+                    for name in .reopened
+                    {
+                        .retire(name.toString())
+                    }
+                    .reopened.clear()
                     .running = false
                     return
                 }
@@ -283,11 +338,7 @@ private impl FileLane
 
             for name in reopened
             {
-                for i in .files.count where .files[i].name == name
-                {
-                    .files.removeAtOrdered(i)
-                    break
-                }
+                .retire(name.toString())
             }
 
             var batch: Array!{*Read}

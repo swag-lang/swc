@@ -1108,7 +1108,10 @@ private impl Renderer
         switch streaming.loader.state(cluster.request)
         {
         case .Failed:
-            mesh.clustersFailed = true
+            if not streaming.keepEvictedLevels(load.mesh)
+            {
+                mesh.clustersFailed = true
+            }
             .dropMeshCluster(streaming, dag, load.cluster)
 
         case .Ready:

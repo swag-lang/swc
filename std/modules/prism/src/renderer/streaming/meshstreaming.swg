@@ -489,6 +489,11 @@ internal impl MeshStreaming
         result.loader.profileCapture = scheduler?.profileCapture
         result.cache    = cache
         result.onDemand = onDemand
+        if cache
+        {
+            result.source.readsCookPacks()
+        }
+
         if scheduler
         {
             result.planner = Memory.new!{MeshPlanner}()
@@ -1029,6 +1034,11 @@ internal impl MeshStreaming
     // whose pack cannot be read again is not repeated without end.
     mtd rejectPack(index: u32)
     {
+        if .keepEvictedLevels(index)
+        {
+            return
+        }
+
         if .meshes[index].reopen
         {
             .keepCookedLevels(index)
@@ -1037,6 +1047,27 @@ internal impl MeshStreaming
         {
             .recook(index)
         }
+    }
+
+    // Keep an already drawable mesh when disk eviction removes the rest of its detail.
+    // Cooking it immediately can evict the other mesh that just took its place.
+    mtd keepEvictedLevels(index: u32)->bool
+    {
+        let streamed = ref .meshes[index]
+        if not streamed.localCook or streamed.cookPath.isEmpty() or
+           (not streamed.whole and streamed.resident >= streamed.levels.count) or
+           File.exists(streamed.cookPath)
+        {
+            return false
+        }
+
+        streamed.awaitingClusters = false
+        streamed.limitedCook      = true
+        .keepCookedLevels(index)
+        .retireLevelPack(streamed)
+        reportViewCook(.activity, .Meshes, .Unavailable)
+        reportViewMeshLoadFailure(.activity, streamed.profileName, "The cooked mesh was evicted. Keeping its resident levels until the next load.")
+        return true
     }
 
     // Transfers a ready prefix to the worker or prepares it inline on a synchronous device.
@@ -1145,6 +1176,11 @@ internal impl MeshStreaming
     mtd levelsFailed(index: u32)
         where ends .retiredPacks
     {
+        if .keepEvictedLevels(index)
+        {
+            return
+        }
+
         let streamed = ref .meshes[index]
         .stop(index)
         if not streamed.cuts or streamed.clustersFailed

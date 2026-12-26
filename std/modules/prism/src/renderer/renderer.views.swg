@@ -60,6 +60,15 @@ impl Renderer
         state.restart()
     }
 
+    // Returns the last completed timings of a logical view, or null for a stale handle.
+    //
+    // The returned statistics are borrowed until the renderer next draws that view or destroys it.
+    mtd const frameStats(view: RenderViewHandle)->maybe *const FrameStats
+    {
+        let state = .stateOf(view)
+        return state ? state.frameProfiler.frameStats() : null
+    }
+
     // Renders several cameras of the same world in submission order, using one streaming budget.
     //
     // The cameras in this batch set streaming priorities together before any view draws.
@@ -376,6 +385,19 @@ private impl Renderer
             if .viewOutputs.tryFind(request.target.id)
             {
                 fail Errors.BadParameterError{"each view needs a distinct destination target"}
+            }
+
+            if request.waterBodies.count
+            {
+                if not Math.isFinite(cast(f32, request.waterTime))
+                {
+                    fail Errors.BadParameterError{"a water view needs a finite animation time"}
+                }
+
+                for ref body in request.waterBodies
+                {
+                    try body.validate()
+                }
             }
 
             discard .viewHandles.add(request.view.slot)

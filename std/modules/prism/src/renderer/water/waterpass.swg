@@ -1,0 +1,403 @@
+#global internal
+
+using Core, Core.Math
+
+struct WaterPipelines
+{
+    indexBuffer: BufferHandle
+    spectrum:    WaterSpectrum
+    details:     WaterDetail
+    surface:     [32] PipelineHandle
+    capture:     [2] PipelineHandle
+}
+
+impl WaterPipelines
+{
+    const Cells          = 32_u32
+    const Half           = Cells / 2
+    const GridIndices    = Cells * Cells * 6
+    const RingIndices    = GridIndices - Half * Half * 6
+    const VertexSource   = #run shaderText(#include("shaders/water.vert"))
+    const FragmentSource = #run shaderText(#include("shaders/water.frag"))
+    const CommonSource   = #run shaderText(#include("shaders/water.glsl"))
+    const CaptureSource  = #run shaderText(#include("shaders/watercapture.frag"))
+    const PlaceSwag      = #run swagShader("placeWater", "water.swg", #include("shaders/water.swg"))
+    const PaintSwag      = #run swagShader("paintWater", "water.swg", #include("shaders/water.swg"))
+    const CaptureSwag    = #run swagShader("captureWaterScene", "watercapture.swg", #include("shaders/watercapture.swg"), [0])
+    const CaptureMsSwag  = #run swagShader("captureWaterScene", "watercapture.swg", #include("shaders/watercapture.swg"), [1])
+
+    mtd prepareSurface(device: IDevice, samples: u32)->PipelineHandle fail
+    {
+        if not .indexBuffer.isValid()
+        {
+            // The ring has the same vertices as the center grid, without its inner square.
+            var indices: Array!{u16}
+            indices.reserve(GridIndices + RingIndices)
+            for pattern in 2
+            {
+                for y in Cells
+                {
+                    for x in Cells
+                    {
+                        if pattern and
+                           x >= Half / 2 and
+                           x < Half + Half / 2 and
+                           y >= Half / 2 and
+                           y < Half + Half / 2
+                        {
+                            continue
+                        }
+
+                        let first = cast(u16, y * (Cells + 1) + x)
+                        let next  = first + cast(u16, Cells + 1)
+                        indices.add([first, next, first + 1, first + 1, next, next + 1])
+                    }
+                }
+            }
+
+            let bytes = Swag.makeSlice(cast([*] const u8, indices.toSlice().buffer), indices.count * #sizeof(u16))
+            .indexBuffer = try device.createBuffer({size: bytes.count, usage: .Index}, bytes)
+        }
+
+        try .details.prepare(device)
+
+        let slot = Math.trailingZeros(samples)
+        if not .surface[slot].isValid()
+        {
+            var vertex = String.from(CommonSource)
+            vertex += VertexSource
+            var fragment = String.from(CommonSource)
+            fragment       += FragmentSource
+            .surface[slot] = try device.createPipeline({
+                shaders: {vertex.toString(), fragment.toString(), swagVertex: PlaceSwag, swagFragment: PaintSwag, name: "water"},
+                cullMode: .None, depthTest: true, depthWrite: true, depthCompare: .LessEqual,
+                attachments: {color: .Rgba16Float, samples: samples},
+                pushConstantBytes: cast(u32, #sizeof(Shading.WaterPush))})
+        }
+
+        return .surface[slot]
+    }
+
+    mtd prepareCapture(device: IDevice, multisampled: bool)->PipelineHandle fail
+    {
+        let slot = cast(u32, multisampled)
+        if not .capture[slot].isValid()
+        {
+            var fragment = String.from(multisampled ? "#define WATER_MULTISAMPLED_DEPTH\n" : "")
+            fragment       += CaptureSource
+            .capture[slot] = try device.createPipeline({
+                shaders: {Renderer.FullScreenShader, fragment.toString(), swagVertex: CoverScreenSwag,
+                          swagFragment: multisampled ? CaptureMsSwag : CaptureSwag, name: "watercapture"},
+                cullMode: .None, depthTest: false, depthWrite: false,
+                attachments: {color: .Rgba16Float, samples: 1, depth: false, colorCount: 2, extraColors: [.R32Float, .Rgba8, .Rgba8]},
+                pushConstantBytes: cast(u32, #sizeof(Shading.WaterCapturePush))})
+        }
+
+        return .capture[slot]
+    }
+
+    mtd release(device: IDevice)
+    {
+        for pipeline in .surface where pipeline.isValid()
+        {
+            device.destroyPipeline(pipeline)
+        }
+
+        for pipeline in .capture where pipeline.isValid()
+        {
+            device.destroyPipeline(pipeline)
+        }
+
+        if .indexBuffer.isValid()
+        {
+            device.destroyBuffer(.indexBuffer)
+        }
+
+        .spectrum.release(device)
+        .details.release(device)
+        deref me = {}
+    }
+}
+
+struct WaterCapturePass
+{
+    pipeline:   PipelineHandle
+    source:     GraphResource
+    depth:      GraphResource
+    colorCopy:  GraphResource
+    depthCopy:  GraphResource
+    samples:    u32
+    background: Vector4
+}
+
+impl IRenderPass for WaterCapturePass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        let source = graph.textureDescriptor(.source).index
+        let depth  = .depth.isValid() ? graph.depthDescriptor(.depth).index : 0
+        let views: [2] TextureView = [{graph.texture(.colorCopy)}, {graph.texture(.depthCopy)}]
+        commands.beginTexturePass(views, {})
+        commands.setPipeline(.pipeline)
+        commands.setPushConstants(Shading.WaterCapturePush{tables: [source, depth, 0, .samples], background: vectorOf(.background)})
+        commands.draw(3)
+        commands.endPass()
+    }
+}
+
+struct WaterPass
+{
+    pipeline:      PipelineHandle
+    indexBuffer:   BufferHandle
+    target:        GraphResource
+    opaqueColor:   GraphResource
+    opaqueDepth:   GraphResource
+    constants:     Shading.WaterConstants
+    sampler:       u32
+    environment:   u32
+    cubeSampler:   u32
+    lastLevel:     u32
+    spectrum:      Shading.WaterSpectrumPush
+    rowPass:       WaterSpectrumPass
+    columnPass:    WaterSpectrumPass
+    repeatSampler: u32
+    detailMap:     u32
+}
+
+impl WaterPass
+{
+    func of(surface: *const WaterSurface, d: *const ViewDraw, environment: EnvironmentRecord, sun: RenderLight)->WaterPass
+    {
+        let exposure = d.frame.exposure.x
+        var center   = surface.center
+        var baseCell = 0.0_f32
+        var result: WaterPass
+        if surface.geometry == .Ocean
+        {
+            baseCell = Math.clamp(surface.wavelength / 24, 0.16, 0.75)
+            let snap = baseCell * 4
+            center = {Math.floor(d.eye.x / snap) * snap, Math.floor(d.eye.z / snap) * snap}
+            let far    = d.camera.depthRange().farPlane + snap
+            var extent = baseCell * WaterPipelines.Half
+            while extent < far and result.lastLevel < 15
+            {
+                extent *= 2
+                result.lastLevel += 1
+            }
+        }
+
+        let constants = ref result.constants
+        constants.viewProjection        = columns(d.frame.viewProjection)
+        constants.inverseViewProjection = columns(d.frame.inverseViewProjection)
+        constants.environmentRotation   = columns(environment.rotation)
+        constants.eye                   = [d.eye.x, d.eye.y, d.eye.z, cast(f32, d.request.waterTime)]
+        constants.origin                = [center.x, surface.elevation, center.y, baseCell]
+        constants.bounds                = [surface.halfSize.x, surface.halfSize.y, 0, 0]
+        constants.flow                  = [surface.current.x, surface.current.y, surface.roughness, surface.shore.runup]
+        constants.absorption            = [surface.absorption.x, surface.absorption.y, surface.absorption.z, 80]
+        constants.scattering            = [surface.scattering.x, surface.scattering.y, surface.scattering.z, surface.foam]
+        constants.viewport              = [cast(f32, d.width), cast(f32, d.height), d.camera.isOrthographic() ? 1.0_f32 : 0.0, 0]
+        constants.sky                   = cast(Shading.F32x4, [0.25, 0.37, 0.51, 0]) * exposure
+        constants.sky.w                 = Math.max(environment.params.y - 1, 0)
+        constants.ground                = cast(Shading.F32x4, [0.026, 0.036, 0.049, 0]) * exposure
+        constants.ground.w              = surface.reflectionDistance
+        constants.sunlight.w            = environment.params.x * exposure
+        constants.sunDirection          = [0, 1, 0, 0]
+        if sun.live
+        {
+            constants.sunDirection = [-sun.direction.x, -sun.direction.y, -sun.direction.z, 1]
+            constants.sunlight.xyz = cast(Shading.F32x3, [sun.radiance.x, sun.radiance.y, sun.radiance.z]) * exposure
+        }
+
+        const Gravity = 9.80665_f32
+        const Tau     = 6.283185307179586_f64
+        func wrapped(phase: f64, cycle = Tau)->f32 => cast(f32, phase - Math.floor(phase / cycle) * cycle)
+        if surface.shore.slope > 0
+        {
+            let offshore  = surface.shore.offshore.normalized()
+            let shoreline = (center - surface.shore.origin).dot(offshore) * surface.shore.slope
+            let frequency = Tau / surface.shore.period
+            constants.shore    = [offshore.x, offshore.y, shoreline, surface.shore.slope]
+            constants.bounds.z = cast(f32, frequency / (surface.shore.slope * Math.sqrt(Gravity)))
+            constants.bounds.w = wrapped(frequency * d.request.waterTime, Tau * 8)
+        }
+
+        // Disperse wavelengths and directions around the wind. Limit steepness before the
+        // horizontal Gerstner map folds, independent of the view and of its tessellation.
+        let wind = surface.wind.lengthSquared() > 0 ? surface.wind.normalized() : Vector2{1, 0}
+        constants.wind = [wind.x, wind.y, surface.waveHeight, 0]
+        let across      = Vector2{-wind.y, wind.x}
+        let wavelengths = [1.0_f32, 0.71, 0.49, 0.37, 0.26, 0.17]
+        let weights     = [0.40_f32, 0.22, 0.15, 0.11, 0.08, 0.04]
+        let spread      = [0.0_f32, 0.32, -0.47, 0.76, -0.88, 0.58]
+        let height      = Math.min(surface.waveHeight, surface.wavelength * 0.075)
+        for i in wavelengths.count
+        {
+            let direction = (wind + across * spread[i]).normalized()
+            let k         = cast(f32, Tau / (surface.wavelength * wavelengths[i]))
+            let wave      = direction * k
+            let omega     = Math.sqrt(Gravity * k) + wave.dot(surface.current)
+            let phase     = cast(f64, wave.x) * center.x + cast(f64, wave.y) * center.y - omega * d.request.waterTime + 1.71 * i
+            constants.waves[i] = [wave.x, wave.y, height * weights[i], wrapped(phase)]
+        }
+
+        let wavelength = surface.wavelength
+        if surface.geometry == .Ocean and surface.waveHeight > 0
+        {
+            constants.cascadeLengths = [8 * wavelength, 2 * wavelength, 0.5 * wavelength, 0]
+            result.spectrum = {patch: [constants.cascadeLengths.xyz, 0.75],
+                               wind: [wind.x, wind.y, constants.eye.w, height],
+                               current: [surface.current.x, surface.current.y, wavelength, 0]}
+        }
+
+        result.environment = environment.maps[0]
+        result.cubeSampler = environment.samplers[0]
+        return result
+    }
+
+    private func columns(matrix: Matrix4x4)->Shading.Columns4x4
+    {
+        return [[matrix.m[0, 0], matrix.m[0, 1], matrix.m[0, 2], matrix.m[0, 3]],
+                [matrix.m[1, 0], matrix.m[1, 1], matrix.m[1, 2], matrix.m[1, 3]],
+                [matrix.m[2, 0], matrix.m[2, 1], matrix.m[2, 2], matrix.m[2, 3]],
+                [matrix.m[3, 0], matrix.m[3, 1], matrix.m[3, 2], matrix.m[3, 3]]]
+    }
+}
+
+impl IRenderPass for WaterPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        var push = Shading.WaterPush{constants: graph.writeRecord(commands, .constants),
+                                     scene: graph.textureDescriptor(.opaqueColor).index,
+                                     depth: .opaqueDepth.isValid() ? graph.textureDescriptor(.opaqueDepth).index : 0,
+                                     sampler: .sampler, firstLevel: 0, lastLevel: .lastLevel,
+                                     environment: .environment, environmentSampler: .cubeSampler,
+                                     repeatSampler: .repeatSampler, detailMap: .detailMap}
+        if .columnPass.cascades[0].isValid()
+        {
+            for image, band in .columnPass.cascades
+            {
+                push.displacement[band] = graph.textureDescriptor(image).index
+            }
+        }
+
+        commands.resumePass(graph.target(.target))
+        commands.setPipeline(.pipeline)
+        commands.setIndexBuffer(.indexBuffer, .U16)
+        commands.setPushConstants(push)
+        commands.drawIndexed(WaterPipelines.GridIndices)
+        if .lastLevel
+        {
+            push.firstLevel = 1
+            commands.setPushConstants(push)
+            commands.drawIndexed(WaterPipelines.RingIndices, first: WaterPipelines.GridIndices, instances: .lastLevel)
+        }
+
+        commands.endPass()
+    }
+}
+
+internal impl Renderer
+{
+    mtd declareViewWater(d: *ViewDraw) fail
+    {
+        if not d.request.waterBodies.count
+        {
+            return
+        }
+
+        let passes      = unwrap d.passes
+        let water       = ref passes.waterPasses
+        let planes      = CullPlanes.from(d.frame.viewProjection)
+        let environment = .baker.record(unwrap .frameEnvironment)
+        var sun         = .frameSun()
+        if not sun.live and .lighting and .lightGrid.lightCount()
+        {
+            let slot = .lightGrid.brightestDirectional()
+            if slot != Swag.U32.Max
+            {
+                let light = .lightGrid.gpuLights[.lightGrid.directional[slot]]
+                sun.live      = true
+                sun.direction = {cast #bit (f32, light.words[4]), cast #bit (f32, light.words[5]), cast #bit (f32, light.words[6])}
+                sun.radiance  = {cast #bit (f32, light.words[8]), cast #bit (f32, light.words[9]), cast #bit (f32, light.words[10])}
+            }
+        }
+
+        for ref body in d.request.waterBodies
+        {
+            let waveReach = body.waveHeight + body.shore.runup
+            let bounds    = WorldBox{{body.center.x, body.elevation, body.center.y},
+                                     {body.halfSize.x + waveReach, Math.max(waveReach, 0.001), body.halfSize.y + waveReach}}
+            if body.geometry == .Ocean or planes.classify(bounds) != .Outside
+            {
+                water.add(WaterPass.of(body, d, environment, sun))
+            }
+        }
+
+        if water.isEmpty()
+        {
+            return
+        }
+
+        let graph       = ref .graph
+        let pipeline    = try .water.prepareSurface(.device, d.sceneColorDesc.samples)
+        let depth       = d.gbuffer.isValid() ? d.gbuffer : (d.sceneColorDesc.sampledDepth ? d.sceneColor : GraphResource{})
+        let samples     = depth.id == d.sceneColor.id ? d.sceneColorDesc.samples : 1
+        let capture     = try .water.prepareCapture(.device, samples > 1)
+        let opaqueColor = graph.createTexture("water opaque radiance", {d.width, d.height, format: .Rgba16Float, mipmaps: false, renderable: true})
+        let opaqueDepth = graph.createTexture("water opaque depth", {d.width, d.height, format: .R32Float, mipmaps: false, renderable: true})
+        let copyPass    = ref passes.waterCapture
+        deref copyPass = {capture, d.sceneColor, depth, opaqueColor, opaqueDepth, samples, passes.copyPass.background}
+        let copied = graph.addPass("water scene capture")
+        graph.read(copied, d.sceneColor)
+        if depth.isValid()
+        {
+            graph.use(copied, depth, .DepthRead)
+        }
+
+        graph.write(copied, opaqueColor)
+        graph.write(copied, opaqueDepth)
+        passes.recorders.add(copyPass)
+        let indices = graph.importBuffer("water grid indices", .water.indexBuffer)
+        let details = graph.importTexture("water surface detail", .water.details.texture, .ShaderRead)
+        let FFT     = WaterSpectrum.supported(.device.features())
+        for ref pass in deref water
+        {
+            pass.pipeline      = pipeline
+            pass.indexBuffer   = .water.indexBuffer
+            pass.target        = d.sceneColor
+            pass.opaqueColor   = opaqueColor
+            pass.opaqueDepth   = depth.isValid() ? opaqueDepth : GraphResource{}
+            pass.sampler       = .clampEntry.index
+            pass.repeatSampler = .defaultEntry.index
+            pass.detailMap     = .water.details.entry.index
+
+            if FFT and pass.spectrum.wind.w > 0
+            {
+                try .water.spectrum.prepare(.device)
+                .water.spectrum.declare(graph, ref pass.rowPass, ref pass.columnPass, pass.spectrum)
+                passes.recorders.add(ref pass.rowPass)
+                passes.recorders.add(ref pass.columnPass)
+            }
+
+            let shaded = graph.addPass("water surface")
+            graph.read(shaded, d.sceneColor)
+            graph.read(shaded, opaqueColor)
+            graph.read(shaded, details)
+            if depth.isValid()
+            {
+                graph.read(shaded, opaqueDepth)
+            }
+
+            for image in pass.columnPass.cascades where image.isValid()
+            {
+                graph.read(shaded, image)
+            }
+
+            graph.use(shaded, indices, .VertexInput)
+            graph.write(shaded, d.sceneColor)
+            passes.recorders.add(pass)
+        }
+    }
+}

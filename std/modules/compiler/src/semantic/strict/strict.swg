@@ -104,8 +104,8 @@ private struct StrictUnit
     parts:     Array!{HeldPart}          // Where the views are around which they do not know every object
     goals:     Array!{TypeId}            // What these views show, when no type tells the place
     isDone:    bool
-    weight:    u64                       // About how long the thread that has it takes
-    thread:    u32                       // Number of this thread
+    weight:    u64     // About how long the thread that has it takes
+    thread:    u32     // Number of this thread
 }
 
 // Tells what a function relied on, and what was said of it.
@@ -128,7 +128,7 @@ private struct StrictJudged
     goalCount:    u32
     firstSilent:  u32     // In `owed` of the source
     silentCount:  u32
-    steps:        u64     // Of the checker of the memory
+    steps:        u64      // Of the checker of the memory
     isAgain:      bool     // It relied on something false
 }
 
@@ -189,7 +189,7 @@ func checkStrict(program: *Program, workers = 0_u32)
     var units: Array!{StrictUnit}
     var known: HashTable!{u32, u32}
     for ref info, i in program.functions where info.bodyState == .Done and
-                                               info.attributes.foreign == 0 and
+                                               program.rareOf(ref info.attributes).foreign == 0 and
                                                info.shared == 0 and
                                                isWritten(info.kind) and
                                                isTyped(program, info) and

@@ -488,7 +488,7 @@ private func saysNothing(program: *const Program, signatures: *const StrictSigna
 {
     let info = ref program.functions[function]
     if effects.callOf(function) != .None or
-       info.attributes.foreign != 0 or
+       program.rareOf(ref info.attributes).foreign != 0 or
        info.kind == .Host or
        info.kind == .Foreign
     {

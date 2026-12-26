@@ -112,3 +112,15 @@ func takesAnother()->u64
     kept = ref leaf
     return (assume cast(*const Leaf, kept)).count
 }
+
+// Right: a slice of what stays, after the end of another list.
+func showsAnotherSlice()->u64
+{
+    var list: Array!{u64}
+    list.add(1)
+    var other: Array!{u64}
+    other.add(1)
+    let kept: any = other.toSlice()
+    list.clear()
+    return (assume cast([..] const u64, kept)).count
+}

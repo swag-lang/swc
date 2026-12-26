@@ -247,10 +247,13 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     renderer.setMeshMemoryBudget(FlightGeometry)
     renderer.setImageMemoryBudget(FlightTextures)
     try renderer.upload(ref scene)
+    let eagerGeometry = renderer.meshStreamingStats().residentBytes
     var world: RenderWorld
     world.extract(ref scene)
+    let tessellate = Env.variable("SWAG_PRISM_TERRAIN_TESSELLATION") != "0"
     var terrain = try TerrainStreaming.create(ref renderer, ref world, FlightOrigin, FlightCell, FlightRoot,
-                                              {maxTiles: FlightTiles, refineDistance: 1.2, requestsPerFrame: 16, pixelError: 1.5})
+                                              {maxTiles: FlightTiles, refineDistance: 1.2, requestsPerFrame: 16, pixelError: 1.5,
+                                               tessellation: {radius: 56, relief: 0.14, maxPatches: tessellate ? 6_u8 : 0_u8}})
     let mounts: [2] WorldCell = [FlightOrigin, {FlightOrigin.x, FlightOrigin.z + (1_s32 << FlightRoot)}]
     for origin, i in mounts
     {
@@ -278,6 +281,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     high = Swag.S32.Min
     let start   = flightFocus(initial)
     var worstMesh, worstTexture: u64
+    var refined: u32
     for i in frames
     {
         let t      = Math.clamp(cast(f32, i) / cast(f32, frames - 7), 0, 1)
@@ -297,7 +301,8 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         let images = renderer.imageStreamingStats()
         worstMesh    = Math.max(worstMesh, meshes.residentBytes)
         worstTexture = Math.max(worstTexture, images.resident)
-        if cut.requested > FlightTiles or cut.newRequests > 16 or meshes.failed or images.failed or
+        refined      = Math.max(refined, cut.refinedPatches)
+        if cut.refinedPatches > 6 or cut.requested > FlightTiles or cut.newRequests > 16 or meshes.failed or images.failed or
            meshes.drawnTriangles == 0 or meshes.shadowTriangles == 0 or meshes.proxies == 0 or
            images.drawable < 12 or meshes.residentBytes > FlightGeometry or images.resident > FlightTextures
         {
@@ -308,8 +313,9 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         try image.save(Path.combine(output, Format.toString("frame-%.png", i)))
         if i % 8 == 0 or i + 1 == frames
         {
-            Console.printf("flight %/% cell=%/% tiles=% triangles=% proxies=%\n", i + 1, frames,
-                           focus.x - start.x, focus.z - start.z, cut.requested, meshes.drawnTriangles, meshes.proxies)
+            Console.printf("flight %/% cell=%/% tiles=% patches=% triangles=% shadow_triangles=% proxies=%\n", i + 1, frames,
+                           focus.x - start.x, focus.z - start.z, cut.requested, cut.refinedPatches,
+                           meshes.drawnTriangles, meshes.shadowTriangles, meshes.proxies)
         }
     }
 
@@ -318,5 +324,16 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         fail Errors.BadParameterError{"flight did not cross a terrain region boundary"}
     }
 
-    Console.printf("flight frames=% peak_geometry_bytes=% peak_texture_bytes=%\n", frames, worstMesh, worstTexture)
+    if tessellate and not terrain.streamingStats().refinedPatches and gpu.features().compute and gpu.features().storageBuffers
+    {
+        fail Errors.BadParameterError{"flight did not publish near-field terrain patches"}
+    }
+
+    terrain.clear()
+    if renderer.meshStreamingStats().residentBytes != eagerGeometry
+    {
+        fail Errors.BadParameterError{"flight retained terrain geometry after clearing the cut"}
+    }
+
+    Console.printf("flight frames=% peak_geometry_bytes=% peak_texture_bytes=% peak_patches=%\n", frames, worstMesh, worstTexture, refined)
 }

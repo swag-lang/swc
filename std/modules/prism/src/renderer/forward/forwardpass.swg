@@ -110,11 +110,17 @@ impl MaterialRecord
         var result: #returntype
         with material
         {
-            result.baseColor        = .baseColor
-            result.emissive         = {.emissive.x * .emissiveStrength, .emissive.y * .emissiveStrength, .emissive.z * .emissiveStrength, 0}
-            result.surface          = {.metallic, .roughness, .normalScale, .occlusionStrength}
-            result.dielectric       = {.ior, .specular.factor, .alphaCutoff, .transmission}
-            result.specularColor    = {.specular.color.x, .specular.color.y, .specular.color.z, 0}
+            result.baseColor  = .baseColor
+            result.emissive   = {.emissive.x * .emissiveStrength, .emissive.y * .emissiveStrength, .emissive.z * .emissiveStrength, 0}
+            result.surface    = {.metallic, .roughness, .normalScale, .occlusionStrength}
+            result.dielectric = {.ior, .specular.factor, .alphaCutoff, .transmission}
+            let height   = .texture(.MetallicRoughness)
+            let parallax = .alphaMode == .Opaque and
+                           .transmission == 0 and
+                           height.isPresent() and
+                           height.texCoord == 0 and
+                           Math.isFinite(.parallaxDepthUv) ? Math.clamp(.parallaxDepthUv, 0, 0.25) : 0
+            result.specularColor    = {.specular.color.x, .specular.color.y, .specular.color.z, parallax}
             result.clearcoat        = {.clearcoat.factor, .clearcoat.roughness, .clearcoat.normalScale, 0}
             result.sheen            = {.sheen.color.x, .sheen.color.y, .sheen.color.z, .sheen.roughness}
             result.attenuationColor = {.volume.attenuationColor.x, .volume.attenuationColor.y, .volume.attenuationColor.z, 0}

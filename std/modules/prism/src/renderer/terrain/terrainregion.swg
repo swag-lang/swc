@@ -17,17 +17,25 @@ struct TerrainSample
 // A cook uses the same sampler across region borders and also samples outside the region for normals.
 alias TerrainSampler = func||(x: f64, z: f64)->TerrainSample fail
 
+// Supplies a vertical offset in meters for a terrain vertex at absolute X and Z in meters.
+//
+// Use `spacing` to filter detail smaller than the current cascade can represent. The cook
+// evaluates the function on both sides of edges to calculate normals and edge coverage.
+// This offset changes the geometry used by the camera, shadows and traced lighting.
+alias TerrainDisplacement = func||(x: f64, z: f64, spacing: f64)->f32 fail
+
 // Controls the geometry and material shared by all cascades of a terrain region.
 struct TerrainCookOptions
 {
     public
     {
-        cellSize:      u32 = 32                   // Width in meters of the finest tile.
-        quads:         u32 = 32                   // Quads per tile side, a power of two in [2, 128].
-        material:      u32 = NoMaterial           // An opaque material in the shared scene catalog.
-        texturePeriod: u32 = 8                    // Distance in meters for one repeat in U and V.
-        skirtDepth:    f32 = 0.25                 // Extra overlap in meters below the edge envelope.
-        maxIndexBytes: u64 = 64 * 1024 * 1024     // Limit for the region index, excluding geometry.
+        cellSize:      u32 = 32                      // Width in meters of the finest tile.
+        quads:         u32 = 32                      // Quads per tile side, a power of two in [2, 128].
+        material:      u32 = NoMaterial              // An opaque material in the shared scene catalog.
+        texturePeriod: u32 = 8                       // Distance in meters for one repeat in U and V.
+        skirtDepth:    f32 = 0.25                    // Extra overlap in meters below the edge envelope.
+        maxIndexBytes: u64 = 64 * 1024 * 1024        // Limit for the region index, excluding geometry.
+        displacement:  maybe TerrainDisplacement     // Optional geometric detail filtered by cascade spacing.
     }
 }
 
@@ -59,9 +67,14 @@ private struct TerrainCook
 
 private impl TerrainCook
 {
-    mtd const readSample(x, z: f64)->TerrainSample fail
+    mtd const readSample(x, z, spacing: f64)->TerrainSample fail
     {
-        let point = try .sample(x, z)
+        var point = try .sample(x, z)
+        if let displacement = .options.displacement
+        {
+            point.height += try displacement(x, z, spacing)
+        }
+
         if not Math.isFinite(point.height) or
            not Math.isFinite(point.height - .options.skirtDepth) or
            not Math.isFinite(point.tint.x) or
@@ -111,11 +124,11 @@ private impl TerrainCook
                 let x       = cast(f64, column) * spacing
                 let sampleX = firstX + cast(s64, column) * step
                 let worldX  = cast(f64, sampleX) * normalStep
-                let sample  = try .readSample(worldX, worldZ)
-                let left    = try .readSample(cast(f64, sampleX - 1) * normalStep, worldZ)
-                let right   = try .readSample(cast(f64, sampleX + 1) * normalStep, worldZ)
-                let near    = try .readSample(worldX, cast(f64, sampleZ - 1) * normalStep)
-                let far     = try .readSample(worldX, cast(f64, sampleZ + 1) * normalStep)
+                let sample  = try .readSample(worldX, worldZ, spacing)
+                let left    = try .readSample(cast(f64, sampleX - 1) * normalStep, worldZ, spacing)
+                let right   = try .readSample(cast(f64, sampleX + 1) * normalStep, worldZ, spacing)
+                let near    = try .readSample(worldX, cast(f64, sampleZ - 1) * normalStep, spacing)
+                let far     = try .readSample(worldX, cast(f64, sampleZ + 1) * normalStep, spacing)
                 let riseX   = cast(f64, right.height) - cast(f64, left.height)
                 let riseZ   = cast(f64, far.height) - cast(f64, near.height)
                 let scale   = 2 * normalStep
@@ -150,24 +163,40 @@ private impl TerrainCook
         return part
     }
 
-    mtd const edgeHeight(along, across: s64, alongX: bool, meters: f64)->f32 fail
+    mtd const edgeHeight(along, across: s64, alongX: bool, meters, spacing: f64)->f32 fail
     {
         let a      = cast(f64, along) * meters
         let b      = cast(f64, across) * meters
-        let sample = try .readSample(alongX ? a : b, alongX ? b : a)
+        let sample = try .readSample(alongX ? a : b, alongX ? b : a, spacing)
         return sample.height
     }
 
-    // Finest samples give the lower bound of every finer polygonal edge. Each possible
-    // coarser line is linear across the segment, so its lower endpoint is enough.
+    // With displacement, each finer edge can sample a different height at the same lattice
+    // point. Each possible coarser line is linear across this segment.
     mtd const edgeMinimum(first, across: s64, level: u8, alongX: bool, height: f32)->f32 fail
     {
         let step   = 1_s64 << level
         let meters = cast(f64, .options.cellSize) / cast(f64, .options.quads)
         var lowest = height
-        for offset in 1_s64 until step
+        if .options.displacement
         {
-            lowest = Math.min(lowest, try .edgeHeight(first + offset, across, alongX, meters))
+            for finer in level
+            {
+                let stride  = 1_s64 << finer
+                let spacing = cast(f64, stride) * meters
+                for sample in step / stride + 1
+                {
+                    let along = first + cast(s64, sample) * stride
+                    lowest = Math.min(lowest, try .edgeHeight(along, across, alongX, meters, spacing))
+                }
+            }
+        }
+        else
+        {
+            for offset in 1_s64 until step
+            {
+                lowest = Math.min(lowest, try .edgeHeight(first + offset, across, alongX, meters, meters))
+            }
         }
 
         for cascade in level + 1 to .rootLevel
@@ -179,8 +208,9 @@ private impl TerrainCook
             }
 
             let corner       = first & ~(coarse - 1)
-            let low          = try .edgeHeight(corner, across, alongX, meters)
-            let high         = try .edgeHeight(corner + coarse, across, alongX, meters)
+            let spacing      = cast(f64, coarse) * meters
+            let low          = try .edgeHeight(corner, across, alongX, meters, spacing)
+            let high         = try .edgeHeight(corner + coarse, across, alongX, meters, spacing)
             let point        = high < low ? first + step : first
             let mix          = cast(f64, point - corner) / cast(f64, coarse)
             let interpolated = cast(f64, low) + (cast(f64, high) - low) * mix
@@ -270,7 +300,8 @@ impl Scene
     // tile, the regional index and a bounded staging buffer. It publishes only a completed file.
     // Use the same sampling settings, source and material catalog across adjacent regions.
     // The overlap below each edge accounts for the finer samples and coarser interpolants that
-    // can meet it. Use repeating samplers for the material textures.
+    // can meet it. The optional displacement uses the sampling distance of each cascade.
+    // Use repeating samplers for the material textures.
     // Invalid settings or samples report `BadParameterError`. Sampling and file errors propagate.
     mtd const writeTerrain(path: string, origin: WorldCell, level: u8, sample: TerrainSampler, options: TerrainCookOptions = {}) fail
     {

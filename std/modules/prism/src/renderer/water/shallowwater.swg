@@ -86,6 +86,21 @@ private impl ShallowWater
         return {cell.y * scale, cell.z * scale}
     }
 
+    mtd const velocityGradient(near, far: u64, center, front: Vector2, floodLevel, inverseCellSize: f32)->Vector2
+    {
+        // A dry solid has no surface velocity. A floodable cell can still
+        // mark the advancing front, where only its normal velocity vanishes.
+        let a        = .cells[near]
+        let b        = .cells[far]
+        let wetNear  = a.x > Thin
+        let wetFar   = b.x > Thin
+        let openNear = wetNear or .bed[near] < floodLevel
+        let openFar  = wetFar or .bed[far] < floodLevel
+        let before   = wetNear ? velocity(a) : (openNear ? front : center)
+        let after    = wetFar ? velocity(b) : (openFar ? front : center)
+        return (after - before) * (inverseCellSize * (openNear and openFar ? 0.5_f32 : 1.0_f32))
+    }
+
     func flux(left, right: Vector4, leftBed, rightBed, cellSize: f32, axis: u32)->ShallowWaterFlux
     {
         // Reconstruct against the higher face bed. The two pressure corrections
@@ -242,7 +257,8 @@ private impl ShallowWater
     {
         let width = cast(u64, .desc.width)
         let count = .cells.count
-        let scale = seconds / .desc.cellSize
+        let inverseCellSize = 1 / .desc.cellSize
+        let scale = seconds * inverseCellSize
         Slice.copy(.next.toSlice(), .cells.toSlice())
         .sweep(0, scale)
         .sweep(1, scale)
@@ -269,15 +285,18 @@ private impl ShallowWater
             let right    = x + 1 < width ? i + 1 : i
             let near     = i >= width ? i - width : i
             let far      = i + width < count ? i + width : i
-            let du       = (velocity(.cells[right]) - velocity(.cells[left])) * (0.5 / .desc.cellSize)
-            let dv       = (velocity(.cells[far]) - velocity(.cells[near])) * (0.5 / .desc.cellSize)
+            let old      = .cells[i]
+            let center   = old.x > Thin ? velocity(old) : flow
+            let level    = .bed[i] + h - Thin
+            let du       = .velocityGradient(left, right, center, {0, center.y}, level, inverseCellSize)
+            let dv       = .velocityGradient(near, far, center, {center.x, 0}, level, inverseCellSize)
             let wave     = Math.sqrt(Gravity * h)
             let froude   = speed / Math.max(wave, Math.sqrt(Gravity * Thin))
-            let front    = Math.smoothstep(0.055, 0.64, -du.x - dv.y) * Math.smoothstep(0.25, 0.81, froude)
-            let shear    = Math.smoothstep(0.46, 1.8, Math.abs(du.y - dv.x)) * Math.smoothstep(0.58, 1.8, speed)
+            let front    = Math.smoothstep(0.19, 0.94, -du.x - dv.y) * Math.smoothstep(0.44, 1.02, froude)
+            let shear    = Math.smoothstep(0.80, 2.4, Math.abs(du.y - dv.x)) * Math.smoothstep(0.70, 1.25, froude)
             let aerated  = Math.smoothstep(0.014, 0.065, h) * (1 - Math.smoothstep(0.80, 2.0, h))
             let coverage = Math.clamp(cell.w / h, 0.0, 1.0) * decay
-            let source   = seconds * aerated * (4.4 * front + 0.82 * shear)
+            let source   = seconds * aerated * (4.4 * front + 0.54 * shear)
             cell.w = Math.lerp(coverage, 1.0, source / (1 + source)) * h
             rate   = Math.max(rate, (Math.abs(flow.x) + Math.abs(flow.y)) * friction + 2 * wave)
         }

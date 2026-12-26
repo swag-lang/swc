@@ -119,6 +119,33 @@ using Core, Core.Math
 
 #test
 {
+    const Width  = 14_u32
+    const Height = 9_u32
+    const Speed  = 1.85_f32
+    var bed: [Width * Height] f32
+    for ref level, i in bed
+    {
+        let z = i / Width
+        deref level = z >= 2 and z < 7 ? -0.5 : 0.65
+    }
+
+    var water = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.22, drag: 0,
+                                           west: {open: true, inwardSpeed: Speed}, east: {open: true, transmissive: true}}, bed)
+    for ref cell in water.cells
+    {
+        cell.y = Speed * cell.x
+    }
+
+    expect water.advance(0.63)
+    for z in 2 until 7
+    {
+        let cell = expect water.sample(Width / 2, cast(u32, z))
+        Swag.require(cell.foam < 0.0001 and Math.abs(cell.velocity.x - Speed) < 0.001)
+    }
+}
+
+#test
+{
     const Width  = 52_u32
     const Height = 27_u32
     const Speed  = 1.50_f32
@@ -148,16 +175,20 @@ using Core, Core.Math
 
     expect water.advance(1.70)
     var wake = 0.0_f32
+    var peak = 0.0_f32
     for z in 8 until 19
     {
         for x in 29 until 37
         {
             let cell = expect water.sample(cast(u32, x), cast(u32, z))
             wake += cell.foam
+            peak  = Math.max(peak, cell.foam)
         }
     }
 
-    Swag.require(wake / (11 * 8) > 0.10)
+    // Keep a visible tracer in the wake without covering the whole reach.
+    let mean = wake / (11 * 8)
+    Swag.require(mean > 0.01 and mean < 0.085 and peak > 0.02)
 }
 
 #test

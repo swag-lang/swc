@@ -17,7 +17,7 @@ struct ClusterPageHead
     layout:      u32         // Five bits for the width of each axis of the position and of each texture coordinate, then the flags.
     vertexBits:  u32         // Bits of a vertex, then of a coordinate of its normal and of its tangent.
     exponents:   u32         // Signed exponents of the step of the positions, then of the coordinates, 8 bits each.
-    positionMin: [3] s32     // Smallest position on the grid.
+    positionMin: [3] s32     // Smallest position on the grid, or the bits of the exact lower bound.
     texCoordMin: [2] s32
     indexStart:  u32     // Words of the page where its indices start,
     vertexStart: u32     // its vertices
@@ -58,12 +58,13 @@ func pageOf(chunk, address: u32)->ClusterPageView => {bufferAt!{u32}(chunk), add
 
 impl ClusterPageView
 {
-    const HasTangents    = 1_u32 << 25
-    const HasWideIndices = 1_u32 << 26
-    const HasColors      = 1_u32 << 27     // The second stream has a color after the coordinate sets.
-    const HasFlatNormals = 1_u32 << 28     // The primitive has no normals of its own.
-    const ExtraSetShift  = 29_u32          // Coordinate sets of the second stream, 2 bits.
-    const ColorField     = 6_u32           // First field of the color in the second stream, after those of three sets.
+    const HasTangents       = 1_u32 << 25
+    const HasWideIndices    = 1_u32 << 26
+    const HasColors         = 1_u32 << 27     // The second stream has a color after the coordinate sets.
+    const HasFlatNormals    = 1_u32 << 28     // The primitive has no normals of its own.
+    const ExtraSetShift     = 29_u32          // Coordinate sets of the second stream, 2 bits.
+    const HasExactPositions = 1_u32 << 31     // Upper bound at vertexStart, then three float fields per position.
+    const ColorField        = 6_u32           // First field of the color in the second stream, after those of three sets.
 
     mtd const head()->*const ClusterPageHead => recordAt!{ClusterPageHead}(.words, .page)
 
@@ -115,7 +116,15 @@ impl ClusterPageView
     // Returns the box that holds the positions of the page, by the widths of its grid.
     mtd const box()->{low, high: F32x3}
     {
-        let head  = .head()
+        let head = .head()
+        if head.layout & HasExactPositions != 0
+        {
+            let first       = .page + head.vertexStart
+            let low:  F32x3 = [cast #bit (f32, head.positionMin[0]), cast #bit (f32, head.positionMin[1]), cast #bit (f32, head.positionMin[2])]
+            let high: F32x3 = [cast #bit (f32, .wordAt(first)), cast #bit (f32, .wordAt(first + 1)), cast #bit (f32, .wordAt(first + 2))]
+            return {low, high}
+        }
+
         let step  = powerOfTwo(signedByte(head.exponents, 0))
         let steps = cast(F32x3, [largestOf(head.layout), largestOf(head.layout >> 5), largestOf(head.layout >> 10)])
         let least = cast(F32x3, [cast(f32, head.positionMin[0]), cast(f32, head.positionMin[1]), cast(f32, head.positionMin[2])])
@@ -125,8 +134,15 @@ impl ClusterPageView
     // Returns the position of a vertex, and the bit after it.
     mtd const positionOf(vertex: u32)->{place: F32x3, next: u32}
     {
-        let head         = deref .head()
-        let at           = (.page + head.vertexStart) * 32 + vertex * (head.vertexBits & 0xFFFF)
+        let head = deref .head()
+        let at   = (.page + head.vertexStart) * 32 + vertex * (head.vertexBits & 0xFFFF)
+        if head.layout & HasExactPositions != 0
+        {
+            let words        = .fieldsAt!{4}(at + 96).words
+            let place: F32x3 = [cast #bit (f32, words.x), cast #bit (f32, words.y), cast #bit (f32, words.z)]
+            return {place, at + 192}
+        }
+
         let x            = head.layout & 31
         let y            = (head.layout >> 5) & 31
         let z            = (head.layout >> 10) & 31

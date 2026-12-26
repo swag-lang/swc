@@ -77,7 +77,7 @@ namespace MeshPageCook
     const ClusterTriangles = 192_u64
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
-    const LayoutVersion    = 6_u32           // Clusters are packed pages ([[ClusterPage]], std.prism.099) with a quantized second stream (std.prism.137); groups have their reach (std.prism.098).
+    const LayoutVersion    = 7_u32           // Packed pages can store exact positions when the shared grid would change topology.
 
     // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
     const GroupClusters    = 8_u64
@@ -164,14 +164,14 @@ namespace MeshPageCook
         }
 
         let bounds    = primitive.bounds()
-        let canonical = canonicalPositions(primitive)
+        var canonical = canonicalPositions(primitive)
         let maxError  = bounds.radius() * MeshCook.MaxRelativeError
         let source    = ref geometry
 
         // Level zero: runs of the triangles in Morton order.
         var clusters: Array!{ClusterBuild}
         var frontier: Array!{u32}
-        let order = sortTriangles(primitive, bounds)
+        var order = sortTriangles(primitive, bounds)
         let count = (order.count + ClusterTriangles - 1) / ClusterTriangles
         clusters.resize(count)
         frontier.resize(count)
@@ -202,6 +202,8 @@ namespace MeshPageCook
             ids[run]    = cast(u32, run)
         }
 
+        order.free()
+
         // Each pass groups the frontier, then simplifies the groups in parallel; the results are
         // published in group order, independently of job completion.
         var groups:  Array!{CookedClusterGroup}
@@ -220,30 +222,9 @@ namespace MeshPageCook
                 break
             }
 
-            let partition = groupClusters(clusters.toSlice(), frontier.toSlice(), canonical.toSlice(), bounds)
-            for ref owner in owners
-            {
-                deref owner = NoGroup
-            }
-
-            for set, number in partition
-            {
-                for cluster in set
-                {
-                    for vertex in clusters[cluster].indices
-                    {
-                        let owner = ref owners[canonical[vertex]]
-                        if deref owner == NoGroup
-                        {
-                            deref owner = cast(u32, number)
-                        }
-                        else if deref owner != number
-                        {
-                            deref owner = SharedPosition
-                        }
-                    }
-                }
-            }
+            let ranges    = vertexRanges(clusters.toSlice(), frontier.toSlice(), canonical.toSlice())
+            let partition = groupClusters(clusters.toSlice(), frontier.toSlice(), canonical.toSlice(), bounds, ref ranges)
+            assignOwners(owners.toSlice(), clusters.toSlice(), partition.toSlice(), canonical.toSlice(), ref ranges)
 
             var results: Array!{GroupBuild}
             results.resize(partition.count)
@@ -294,6 +275,10 @@ namespace MeshPageCook
             return {}
         }
 
+        // The encoder needs the clusters, not the scratch space used to assemble them.
+        canonical.free()
+        owners.free()
+
         // The root holds what no group reduced further.
         let clusterSlice = clusters.toSlice()
         var root         = enclosing(clusterSlice, frontier.toSlice())
@@ -317,7 +302,7 @@ namespace MeshPageCook
 
         // Boxes grow by a step of the grid, so their spheres by less than two: each sphere grows
         // by two steps and still encloses those of its children.
-        let step = Shading.powerOfTwo(grid.positionExponent)
+        let step = grid.positionStep()
         var result: #returntype
         var order:  Array!{u32}
         result.grid = grid
@@ -547,45 +532,179 @@ namespace MeshPageCook
         return found.value - 1
     }
 
+    // One bit per vertex range touched by a cluster. Both edge counts and group ownership
+    // are written by the job that owns the corresponding contiguous rows.
+    private struct VertexRanges
+    {
+        masks: Array!{u32}
+        shift: u32
+        count: u64
+    }
+
+    private func vertexRanges(clusters: [..] const ClusterBuild, frontier, canonical: [..] const u32)->VertexRanges
+    {
+        const MinParallelClusters = 1024
+        if frontier.count < MinParallelClusters or canonical.count > frontier.count * ClusterTriangles * 2
+        {
+            return {}
+        }
+
+        let workers = Swag.workerCount()
+        if workers < 2
+        {
+            return {}
+        }
+
+        // More ranges than workers allow uneven vertex densities to share the pool.
+        let target = Math.min(cast(u64, workers) * 4, 32)
+        let shift  = cast(u32, Math.bitWidth((canonical.count - 1) / target))
+        let count  = ((canonical.count - 1) >> shift) + 1
+        var result: VertexRanges
+        result.masks.resizeUninitialized(clusters.count)
+        let masks = result.masks.storage()
+        parallel for |clusters, frontier, canonical, masks, shift| slot in frontier.count
+        {
+            let cluster = frontier[slot]
+            var mask    = 0_u32
+            for vertex in clusters[cluster].indices
+            {
+                mask |= 1_u32 << (canonical[vertex] >> shift)
+            }
+
+            masks[cluster] = mask
+        }
+
+        // Heavily interleaved vertex IDs would make every job scan the same clusters.
+        var corners, visits = 0_u64
+        for cluster in frontier
+        {
+            let count = clusters[cluster].indices.count
+            corners += count
+            visits  += count * Math.countOnes(masks[cluster])
+        }
+
+        const MaxScans = 3
+        if visits > corners * MaxScans
+        {
+            return {}
+        }
+
+        result.shift = shift
+        result.count = count
+        return result
+    }
+
+    private func assignOwners(owners: [..] u32, clusters: [..] const ClusterBuild, sets: [..] const Array!{u32}, canonical: [..] const u32, ranges: *const VertexRanges)
+    {
+        if not ranges.count
+        {
+            markOwners!{false}(owners, clusters, sets, canonical, [], 0, 0)
+            return
+        }
+
+        let output = ref owners
+        let built  = ref clusters
+        let groups = ref sets
+        let points = ref canonical
+        let masks  = ref ranges.masks
+        let width  = 1_u64 << ranges.shift
+        parallel for |output, built, groups, points, masks, width| index in ranges.count
+        {
+            let first = index * width
+            let end   = Math.min(first + width, (deref output).count)
+            markOwners!{true}((deref output)[first until end], deref built, deref groups, deref points, masks.toSlice(), cast(u32, first), 1_u32 << index)
+        }
+    }
+
+    private func markOwners!{RANGED: bool}(owners: [..] u32, clusters: [..] const ClusterBuild, sets: [..] const Array!{u32}, canonical, masks: [..] const u32, first, bit: u32)
+    {
+        for ref owner in owners
+        {
+            deref owner = NoGroup
+        }
+
+        let end = first + owners.count
+        for set, number in sets
+        {
+            for cluster in set
+            {
+                #static if RANGED
+                {
+                    if not (masks[cluster] & bit)
+                    {
+                        continue
+                    }
+                }
+
+                for vertex in clusters[cluster].indices
+                {
+                    let position = canonical[vertex]
+                    #static if RANGED
+                    {
+                        if position < first or position >= end
+                        {
+                            continue
+                        }
+                    }
+
+                    let owner = ref owners[position - first]
+                    if deref owner == NoGroup
+                    {
+                        deref owner = cast(u32, number)
+                    }
+                    else if deref owner != number
+                    {
+                        deref owner = SharedPosition
+                    }
+                }
+            }
+        }
+    }
+
     #[Swag.Inline]
-    private func countEdge(rows: [..] EdgeOwners, edges, pairs: *HashTable!{Edge, u32}, a, b, own: u32)
+    private func countEdge!{RANGED: bool}(rows: [..] EdgeOwners, edges, pairs: *HashTable!{Edge, u32}, a, b, own, begin: u32, end: u64)
     {
         if a == b
         {
             return
         }
 
-        let first = firstOwner(rows, edges, Math.min(a, b), Math.max(a, b), own)
+        let low  = Math.min(a, b)
+        let high = Math.max(a, b)
+        #static if RANGED
+        {
+            if low < begin or low >= end
+            {
+                return
+            }
+        }
+
+        let first = firstOwner(rows, edges, low - begin, high, own)
         if first != own
         {
             pairs.findOrAdd({first, own}).value += 1
         }
     }
 
-    // Splits the frontier into groups of adjacent clusters, in the Morton order of their centers:
-    // each group grows from its first free cluster by the free neighbour sharing the most edges
-    // with it, the nearest one on a tie. A group left too small joins its best neighbour group.
-    private func groupClusters(clusters: [..] const ClusterBuild, frontier: [..] const u32, canonical: [..] const u32, bounds: Bounds)->Array!{Array!{u32}}
+    private func countClusterEdges!{RANGED: bool}(clusters: [..] const ClusterBuild, frontier, canonical, masks: [..] const u32, owners: [..] EdgeOwners, pairs: *HashTable!{Edge, u32}, begin, bit: u32)
     {
-        // Count the edges each pair of frontier clusters shares, by position.
         var edges: HashTable!{Edge, u32}
-        var pairs: HashTable!{Edge, u32}
-
-        // Keep direct rows through the first reductions, up to two rows
-        // per triangle of frontier capacity. Coarser levels use sparse edges.
-        var rows: Array!{EdgeOwners}
-        if canonical.count <= frontier.count * ClusterTriangles * 2
-        {
-            rows.resize(canonical.count)
-        }
-        else
+        if not owners.count
         {
             edges.reserve(frontier.count * ClusterTriangles * 3)
         }
 
-        let owners = rows.toSlice()
+        let end = begin + owners.count
         for cluster, slot in frontier
         {
+            #static if RANGED
+            {
+                if not (masks[cluster] & bit)
+                {
+                    continue
+                }
+            }
+
             let indices = clusters[cluster].indices.toSlice()
             let own     = cast(u32, slot)
             for triangle in indices.count / 3
@@ -593,11 +712,74 @@ namespace MeshPageCook
                 let a = canonical[indices[triangle * 3]]
                 let b = canonical[indices[triangle * 3 + 1]]
                 let c = canonical[indices[triangle * 3 + 2]]
-                countEdge(owners, ref edges, ref pairs, a, b, own)
-                countEdge(owners, ref edges, ref pairs, b, c, own)
-                countEdge(owners, ref edges, ref pairs, c, a, own)
+                countEdge!{RANGED}(owners, ref edges, pairs, a, b, own, begin, end)
+                countEdge!{RANGED}(owners, ref edges, pairs, b, c, own, begin, end)
+                countEdge!{RANGED}(owners, ref edges, pairs, c, a, own, begin, end)
             }
         }
+    }
+
+    private func clusterPairs(clusters: [..] const ClusterBuild, frontier, canonical: [..] const u32, ranges: *const VertexRanges)->HashTable!{Edge, u32}
+    {
+        var pairs: #returntype
+        var rows:  Array!{EdgeOwners}
+        if not ranges.count
+        {
+            // Direct rows suit the first reductions. Coarse levels use sparse edges.
+            if canonical.count <= frontier.count * ClusterTriangles * 2
+            {
+                rows.resize(canonical.count)
+            }
+
+            countClusterEdges!{false}(clusters, frontier, canonical, [], rows.toSlice(), ref pairs, 0, 0)
+            return pairs
+        }
+
+        var partial: Array!{HashTable!{Edge, u32}}
+        partial.resize(ranges.count)
+        rows.resizeUninitialized(canonical.count)
+        let output = partial.storage()
+        let shared = ref rows
+        let masks  = ref ranges.masks
+        let built  = ref clusters
+        let active = ref frontier
+        let points = ref canonical
+        let width  = 1_u64 << ranges.shift
+        parallel for |built, active, points, masks, shared, output, width| index in ranges.count
+        {
+            let first  = index * width
+            let end    = Math.min(first + width, shared.count)
+            let owners = shared.toSlice()[first until end]
+            Memory.set(owners.buffer, 0, owners.count * #sizeof(EdgeOwners))
+
+            // Each edge belongs to one job, which sees its cluster slots in frontier order.
+            countClusterEdges!{true}(deref built, deref active, deref points, masks.toSlice(), owners, ref output[index], cast(u32, first), 1_u32 << index)
+        }
+
+        var entries = 0_u64
+        for stripe in partial
+        {
+            entries += stripe.count
+        }
+
+        pairs.reserve(entries)
+        for stripe in partial
+        {
+            for key, weight in stripe
+            {
+                pairs.findOrAdd(key).value += weight
+            }
+        }
+
+        return pairs
+    }
+
+    // Splits the frontier into groups of adjacent clusters, in the Morton order of their centers:
+    // each group grows from its first free cluster by the free neighbour sharing the most edges
+    // with it, the nearest one on a tie. A group left too small joins its best neighbour group.
+    private func groupClusters(clusters: [..] const ClusterBuild, frontier, canonical: [..] const u32, bounds: Bounds, ranges: *const VertexRanges)->Array!{Array!{u32}}
+    {
+        let pairs = clusterPairs(clusters, frontier, canonical, ranges)
 
         // Neighbours of each slot, in a deterministic order.
         var keys: Array!{u64}
@@ -995,7 +1177,7 @@ namespace MeshPageCook
         var view = source
         view.indices = remapped[0 until indices.count]
         ClusterPage.encode(output, head, view, vertexOf[0 until count], grid)
-        let step = Shading.powerOfTwo(grid.positionExponent)
+        let step = grid.positionStep()
         result.min -= Vector3{step, step, step}
         result.max += Vector3{step, step, step}
         return result

@@ -40,7 +40,7 @@ private struct ReadPlace
 {
     offset: u64     // In the data, the type of a [[Compiler.ViewQuery]], or a function
     value:  u64     // The bytes there, the number that the address leads to, the hash of the answer, or a [[CalleeState]]
-    viewer: u32     // The one of the query, or `NoValue`
+    viewer: u32     // The one of the query, the function that is called, or `NoValue`
     kind:   ReadKind
     isLast: bool     // The next one is for another function
 }
@@ -53,6 +53,7 @@ private enum ReadKind: u8
     Variable     // The program can change it
     Answer
     Callee
+    Write     // Whether a call can change a variable
 }
 
 // What the analysis of a function can use of another one that its code does not call by its name.
@@ -66,18 +67,24 @@ private enum CalleeState: u64
 // What an analysis read, to be kept.
 struct JudgmentNotes
 {
-    read:   Array!{NotedPlace}
-    others: Array!{u32}     // Functions whose result depends on something that is not noted
+    read: Array!{NotedPlace}
 }
-
-private const CalleeViewer = NoValue - 1
 
 #[Swag.Operators(opEquals, opCompare)]
 struct NotedPlace
 {
     function: u32     // The one whose analysis read this
-    viewer:   u32     // As in [[Compiler.Semantic.ReadPlace]], or [[CalleeViewer]]
+    kind:     NoteKind
+    viewer:   u32     // As in [[Compiler.Semantic.ReadPlace]]
     offset:   u64
+}
+
+private enum NoteKind: u8
+{
+    Place     // Of the data
+    Query
+    Callee
+    Write
 }
 
 impl JudgmentNotes
@@ -87,17 +94,26 @@ impl JudgmentNotes
     {
         for offset in analyzer.table.read
         {
-            .read.add({function, NoValue, offset})
+            .read.add({function, .Place, NoValue, offset})
         }
 
         for query in analyzer.table.queries
         {
-            .read.add({function, query.viewer, query.type})
+            .read.add({function, .Query, query.viewer, query.type})
         }
 
         for callee in analyzer.table.found
         {
-            .read.add({function, CalleeViewer, callee})
+            .read.add({function, .Callee, NoValue, callee})
+        }
+    }
+
+    // Notes what the last analysis of the releases of a function asked.
+    mtd addWrites(function: u32, analyzer: *const ReleaseAnalyzer)
+    {
+        for ref asked in analyzer.asked
+        {
+            .read.add({function, .Write, asked.function, asked.offset})
         }
     }
 }
@@ -107,7 +123,7 @@ impl KeptJudgments
     mtd const isEmpty()->bool => .facts.isEmpty()
 
     // Keeps what is known of the functions of a program, and sorts `notes`.
-    mtd keep(program: *Program, order: *const CallGroups, known: *const BorrowSummaries, releases: *const KnownReleases, notes: *Array!{NotedPlace})
+    mtd keep(program: *Program, order: *const CallGroups, known: *const BorrowSummaries, releases: *KnownReleases, notes: *Array!{NotedPlace})
     {
         let count = program.module.functions.count
         .facts.resize(count)
@@ -159,11 +175,13 @@ impl KeptJudgments
                 }
             }
 
-            .read.add(note.viewer == NoValue
-                      ? readAt(program, known, note.offset)
-                      : note.viewer == CalleeViewer
-                      ? readCallee(known, note.offset, note.function)
-                      : answers.find(program, known, {note.viewer, note.offset}))
+            switch note.kind
+            {
+            case .Place:  .read.add(readAt(program, known, note.offset))
+            case .Query:  .read.add(answers.find(program, known, {note.viewer, note.offset}))
+            case .Callee: .read.add(readCallee(known, note.offset, note.function))
+            case .Write:  .read.add(readWrite(program, releases, note.viewer, note.offset))
+            }
         }
 
         if not .read.isEmpty()
@@ -173,7 +191,7 @@ impl KeptJudgments
     }
 
     // Returns whether a group of functions of a program gives the same result, provided that those that it calls do.
-    mtd const fits(program: *Program, known: *const BorrowSummaries, isWrong: *const Array!{bool}, group: [..] const u32, answers: *Answers)->bool
+    mtd const fits(program: *Program, known: *const BorrowSummaries, releases: *KnownReleases, group: [..] const u32, answers: *Answers)->bool
     {
         if group[0] >= .facts.count
         {
@@ -195,8 +213,8 @@ impl KeptJudgments
                fact.place != first + i or
                fact.code != cast(u64, program.module.functions[function].code.storage()) or
                .droppers[function] != known.droppers[function] or
-               isWrong[function] or
-               not .readsSame(program, known, function, answers)
+               releases.isWrong[function] or
+               not .readsSame(program, known, releases, function, answers)
             {
                 return false
             }
@@ -205,7 +223,7 @@ impl KeptJudgments
         return true
     }
 
-    private mtd const readsSame(program: *Program, known: *const BorrowSummaries, function: u32, answers: *Answers)->bool
+    private mtd const readsSame(program: *Program, known: *const BorrowSummaries, releases: *KnownReleases, function: u32, answers: *Answers)->bool
     {
         let first = .facts[function].firstRead
         if first == 0
@@ -220,6 +238,8 @@ impl KeptJudgments
                        ? answers.find(program, known, {item.viewer, item.offset})
                        : item.kind == .Callee
                        ? readCallee(known, item.offset, function)
+                       : item.kind == .Write
+                       ? readWrite(program, releases, item.viewer, item.offset)
                        : readAt(program, known, item.offset)
             if now.kind != item.kind or now.value != item.value
             {
@@ -300,9 +320,17 @@ impl KeptJudgments
 // Returns what `reader` can use of a function.
 private func readCallee(known: *const BorrowSummaries, callee: u64, reader: u32)->ReadPlace
 {
+    // The functions of one group are judged together: the result of one of them only counts with those of the others.
     let group = known.groupOf[callee]
-    let state = group > known.groupOf[reader] ? CalleeState.Later : known.isEnded(group) ? CalleeState.Judged : CalleeState.Changed
+    let own   = known.groupOf[reader]
+    let state = group > own ? CalleeState.Later : group == own or known.isEnded(group) ? CalleeState.Judged : CalleeState.Changed
     return {callee, cast(u64, state), NoValue, .Callee}
+}
+
+// Returns whether a call to `callee` can change a variable.
+private func readWrite(program: *Program, releases: *KnownReleases, callee: u32, offset: u64)->ReadPlace
+{
+    return {offset, releases.uses.isLeftBy(ref program.module, callee, offset) ? 0 : 1, callee, .Write}
 }
 
 // What a program answers to each [[Compiler.ViewQuery]].

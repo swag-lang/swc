@@ -41,8 +41,7 @@ func losslessInverseSubtractGreen(pixels: *Array!{u8})
     let spans = Swag.partsOf(pixels.toSlice(), Math.max(cast(u64, (count + parts - 1) / parts), 1) * 4)
     parallel for |spans| index in spans.count()
     {
-        let span = spans[index]
-        losslessInverseSubtractGreenSpan(span.buffer, span.count)
+        losslessInverseSubtractGreenSpan(spans[index])
     }
 }
 
@@ -53,7 +52,7 @@ func losslessInverseSubtractGreen(pixels: *Array!{u8})
 private struct PredictionBands
 {
     transform: *const LosslessTransform
-    data:      [*] u32
+    pixels:    [..] u32
     height:    s32
     slabs:     s32
     next:      AtomicValue!{u64}
@@ -115,7 +114,7 @@ private impl PredictionBands
                     let shift = y - firstRow
                     let first = slab == 0 ? 0 : slab * slabWidth - shift
                     let last  = slab == .slabs - 1 ? width : (slab + 1) * slabWidth - shift
-                    losslessPredictSpan(.transform, .data, y, first, last)
+                    losslessPredictSpan(.transform, .pixels, y, first, last)
                 }
 
                 .publish(band, slab + 1)
@@ -132,7 +131,7 @@ func losslessInversePredictor(transform: *const LosslessTransform, pixels: *Arra
         return
     }
 
-    let data  = cast([*] u32, pixels.storage())
+    let data  = losslessWords(pixels)
     let slabs = Math.min(width / MinSlabWidth, MaxSlabs)
     let bands = (height - 1) / BandRows + 1
     let lanes = Math.min(cast(s32, Swag.workerCount()), PredictionLanes, (slabs + 1) / 2, bands)
@@ -146,7 +145,7 @@ func losslessInversePredictor(transform: *const LosslessTransform, pixels: *Arra
         return
     }
 
-    var work = PredictionBands{transform: transform, data: data, height: height, slabs: slabs}
+    var work = PredictionBands{transform: transform, pixels: data, height: height, slabs: slabs}
     work.finished.resize(bands)
     let shared = ref work
     var group: Swag.TaskGroup
@@ -157,4 +156,62 @@ func losslessInversePredictor(transform: *const LosslessTransform, pixels: *Arra
 
     work.run()
     group.wait()
+}
+
+// Reverses the order of the rows, with the inverse of the subtract-green transform when `ADD_GREEN` is true.
+func losslessFlipRows!{ADD_GREEN: bool}(pixels: *Array!{u8}, width, height: s32)
+{
+    using Math.Simd
+
+    let data  = cast([*] u32, pixels.storage())
+    let parts = losslessPartCount(width, height / 2)
+    parallel for |data, width, height, parts| part in parts
+    {
+        for y in losslessPartRow(part, parts, height / 2) until losslessPartRow(part + 1, parts, height / 2)
+        {
+            let upper = data + cast(u64, y) * cast(u64, width)
+            let lower = data + cast(u64, (height - y - 1)) * cast(u64, width)
+            var x: s32
+            while width - x >= 4
+            {
+                let top    = load(upper + x)
+                let bottom = load(lower + x)
+                #static if ADD_GREEN
+                {
+                    store(upper + x, cast #bit(U32x4, losslessAddGreen(cast #bit(U8x16, bottom))))
+                    store(lower + x, cast #bit(U32x4, losslessAddGreen(cast #bit(U8x16, top))))
+                }
+                else
+                {
+                    store(upper + x, bottom)
+                    store(lower + x, top)
+                }
+
+                x += 4
+            }
+
+            for column in x until width
+            {
+                #static if ADD_GREEN
+                {
+                    let top = upper[column]
+                    upper[column] = losslessAddGreen(lower[column])
+                    lower[column] = losslessAddGreen(top)
+                }
+                else
+                {
+                    swap(ref upper[column], ref lower[column])
+                }
+            }
+        }
+    }
+
+    #static if ADD_GREEN
+    {
+        if height & 1
+        {
+            let center = data + cast(u64, height >> 1) * cast(u64, width)
+            losslessInverseSubtractGreenSpan(Swag.makeSlice(cast([*] u8, center), cast(u64, width) * 4))
+        }
+    }
 }

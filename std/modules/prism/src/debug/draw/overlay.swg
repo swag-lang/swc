@@ -304,6 +304,12 @@ impl Overlay
     }
 }
 
+// Returns a stage of the debug draw shaders written in Swag.
+private func debugShader(entry, name: string, source: [..] const u8)->string
+{
+    return kept(swagStage(entry, [SwagCommon, #run swagFile("debug.swg", #include("shaders/debug.swg")), swagFile(name, source)]))
+}
+
 impl IRenderOverlay for Overlay
 {
     mtd impl declare(device: IDevice, context: *const OverlayContext, graph: *OverlayGraph) fail
@@ -430,9 +436,9 @@ impl IRenderOverlay for Overlay
         {
             .buffer              = cull ? slot.culled : slot.buffer
             .argsOffset          = cull ? 0 : slot.argsOffset()
-            .push.viewProjection = context.viewProjection
-            .push.eye            = {context.eye.x, context.eye.y, context.eye.z, clip}
-            .push.viewport       = {cast(f32, context.width), cast(f32, context.height), 1, 1 / Math.max(context.exposure, 1e-6)}
+            .push.viewProjection = deref cast(*const Shading.Columns4x4, ref context.viewProjection)
+            .push.eye            = [context.eye.x, context.eye.y, context.eye.z, clip]
+            .push.viewport       = [cast(f32, context.width), cast(f32, context.height), 1, 1 / Math.max(context.exposure, 1e-6)]
             .push.edges          = me.library.edges.index
             .push.vertices       = me.library.vertices.index
             .push.glyphs         = me.font.glyphs.index
@@ -621,6 +627,23 @@ private impl Overlay
     const VertexShaders:    [KindCount] string = [#run shaderText(#include("shaders/lines.vert")), #run shaderText(#include("shaders/points.vert")), #run shaderText(#include("shaders/rects.vert")), #run shaderText(#include("shaders/glyphs.vert")), #run shaderText(#include("shaders/wire.vert")), #run shaderText(#include("shaders/solid.vert"))]
     const FragmentShaders:  [KindCount] string = [#run shaderText(#include("shaders/lines.frag")), #run shaderText(#include("shaders/points.frag")), #run shaderText(#include("shaders/rects.frag")), #run shaderText(#include("shaders/glyphs.frag")), #run shaderText(#include("shaders/lines.frag")), #run shaderText(#include("shaders/solid.frag"))]
 
+    const SwagLines: [..] const u8 = #include("shaders/lines.swg")
+
+    const VertexSwag: [KindCount] string = [
+        #run debugShader("placeLine", "lines.swg", SwagLines),
+        #run debugShader("placePoint", "points.swg", #include("shaders/points.swg")),
+        #run debugShader("placeRect", "rects.swg", #include("shaders/rects.swg")),
+        #run debugShader("placeGlyph", "glyphs.swg", #include("shaders/glyphs.swg")),
+        #run debugShader("placeShapeEdge", "lines.swg", SwagLines),
+        #run debugShader("placeShapeFace", "solid.swg", #include("shaders/solid.swg"))]
+    const FragmentSwag: [KindCount] string = [
+        #run debugShader("paintLine", "lines.swg", SwagLines),
+        #run debugShader("paintPoint", "points.swg", #include("shaders/points.swg")),
+        #run debugShader("paintRect", "rects.swg", #include("shaders/rects.swg")),
+        #run debugShader("paintGlyph", "glyphs.swg", #include("shaders/glyphs.swg")),
+        #run debugShader("paintLine", "lines.swg", SwagLines),
+        #run debugShader("paintFace", "solid.swg", #include("shaders/solid.swg"))]
+
     // Creates the first pipeline for each kind and depth test the frame or its batches draw.
     // Screen draws share the front pipeline. X-ray draws use both hidden and tested pipelines.
     mtd prepareDrawPipelines(device: IDevice, context: *const OverlayContext) fail
@@ -662,13 +685,13 @@ private impl Overlay
                     fragment += FragmentShaders[kind]
                 }
 
-                var desc = PipelineDesc{shaders: {cast(string, vertex), cast(string, fragment), name: DebugShaderNames[kind]},
+                var desc = PipelineDesc{shaders: {cast(string, vertex), cast(string, fragment), swagVertex: VertexSwag[kind], swagFragment: FragmentSwag[kind], name: DebugShaderNames[kind]},
                                         cullMode: .None,
                                         depthWrite: false,
                                         depthCompare: .LessEqual,
                                         blend: .Alpha,
                                         attachments: context.sceneAttachments,
-                                        pushConstantBytes: cast(u32, #sizeof(DrawPush))}
+                                        pushConstantBytes: cast(u32, #sizeof(Shading.DebugPush))}
                 switch pipeline
                 {
                 case .Test:   break

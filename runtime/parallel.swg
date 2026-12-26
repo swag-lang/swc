@@ -92,6 +92,9 @@ struct ParallelChunk
 // caller or a worker, so everything it reaches must be owned by that partition or safe to share.
 // The caller's frame stays alive for the whole call, which makes a `ref` capture of a local valid.
 //
+// Every iteration starts from the default allocator, whatever allocator is installed around the statement. A body that needs
+// another one captures it and installs it.
+//
 // Cost observations can keep short work on the caller or reduce the number of partitions.
 // With fewer than two workers, and under compile-time execution, all work stays on the caller.
 //
@@ -157,6 +160,8 @@ internal func __parallelRangeFallible(begin, end: u64, body: func||(u64, u64) fa
     }
 }
 
+// Every turn starts from the default allocator: the caller runs turns too, or all of them, and what a turn keeps cannot
+// depend on the thread that ran it.
 private func parallelRange(begin, end: u64, body: func||(u64, u64), entry: u64)
 {
     if end <= begin
@@ -164,6 +169,15 @@ private func parallelRange(begin, end: u64, body: func||(u64, u64), entry: u64)
         return
     }
 
+    let context  = Swag.getContext()
+    let previous = context.allocator
+    context.allocator = context.defaultAllocator orelse previous
+    runParallelRange(begin, end, body, entry)
+    context.allocator = previous
+}
+
+private func runParallelRange(begin, end: u64, body: func||(u64, u64), entry: u64)
+{
     var count = end - begin
     if count == 1 or Swag.jit() or hasSerialWorkerPool()
     {

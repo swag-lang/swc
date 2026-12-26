@@ -56,17 +56,15 @@ impl TransparentVisibilityPass
         return result
     }
 
-    private const SwagEmission = #run swagFile("transparentemission.swg", #include("shaders/transparentemission.swg"))
-
     private func traceSwag()->string
     {
-        let files = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, SwagEmission, swagFile("transparentvisibility.swg", #include("shaders/transparentvisibility.swg"))]
+        let files = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, SwagTransparentEmission, swagFile("transparentvisibility.swg", #include("shaders/transparentvisibility.swg"))]
         return kept(swagStage("traceTransparentVisibility", files, [cast(u64, Shading.TraceMode.TopOnly)]))
     }
 
     private func filterSwag()->string
     {
-        return kept(swagStage("filterTransparentVisibility", [SwagCommon, SwagEmission, swagFile("transparentvisibility.filter.swg", #include("shaders/transparentvisibility.filter.swg"))]))
+        return kept(swagStage("filterTransparentVisibility", [SwagCommon, SwagTransparentEmission, swagFile("transparentvisibility.filter.swg", #include("shaders/transparentvisibility.filter.swg"))]))
     }
 
     func pipelineDesc(source: string)->ComputePipelineDesc

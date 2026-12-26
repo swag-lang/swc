@@ -21,6 +21,11 @@ that partition explicitly joins in turn. It does not drain unrelated tasks
 from the pool during the join. A partition that needs a lock held by its
 caller can still deadlock; joining does not prove lock ordering correct.
 
+Every iteration starts from the default allocator of the context, on the calling
+thread too, and whatever allocator is installed around the statement. What an
+iteration keeps can then not depend on the thread that ran it. A body that needs
+another allocator captures it and installs it.
+
 The statement names its index like an ordinary 'for', and states between
 '|...|' what the body reaches from the enclosing scope. That capture list is
 the same one a closure takes, and it is written rather than inferred: what the

@@ -74,9 +74,9 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     let output = passes[2].commands
     Swag.require(output[0].kind == .BeginPass and output[0].clearColor.z == 0.3)
     Swag.require(output[2].kind == .SetPushConstants)
-    var mapped: Prism.OutputConstants
-    Memory.copy(ref mapped, (unwrap passes[2].uniforms.buffer) + output[2].dataOffset, #sizeof(Prism.OutputConstants))
-    Swag.require(mapped.sceneColor.texture != 0 and mapped.sceneColor.sampler != 0)
+    var mapped: Shading.TonemapPush
+    Memory.copy(ref mapped, (unwrap passes[2].uniforms.buffer) + output[2].dataOffset, #sizeof(Shading.TonemapPush))
+    Swag.require(mapped.source != 0 and mapped.sampler != 0)
     Swag.require(output[3].kind == .Draw and output[3].count == 3)
 
     let prepass = passes[0].commands

@@ -562,6 +562,9 @@ internal impl ShaderLanguage
 
         return Env.variable("SWAG_PRISM_LANGUAGE") == "swag" ? .Swag : .Glsl
     }
+
+    // Returns what the prelude of the stages in GLSL defines on a device of this language, which other passes can draw with in Swag.
+    mtd const defines()->string => me == .Swag ? "#define PRISM_BESIDE_SWAG 1\n" : ""
 }
 
 internal impl ShaderSources

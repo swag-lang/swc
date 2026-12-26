@@ -66,7 +66,9 @@ internal func timerWorkerEntry(param: maybe *void)->u32
 
 internal func createTimerWorker(timer: *Timer, delayMilliseconds: u32, periodic: bool)->TimerHandle fail
 {
-    let allocator = unwrap Swag.getContext().allocator
+    // The timer can last longer than the allocator of the block that creates it.
+    let context   = Swag.getContext()
+    let allocator = unwrap (context.defaultAllocator orelse context.allocator)
     let state     = cast(*TimerWorker, Memory.alloc(#sizeof(TimerWorker), allocator))
     Swag.init(state, 1)
     defer if state.nativeThread == null

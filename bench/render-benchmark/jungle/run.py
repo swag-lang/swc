@@ -46,7 +46,7 @@ def execute(driver, arguments, log):
     return log.read_text(encoding='utf-8', errors='replace')
 
 
-def profile(log, software_allowed, expected_frames):
+def profile(log, software_allowed, expected_frames, *, require_pages=True):
     run, = records(log, 'run')
     end, = records(log, 'finish')
     warm, = records(log, 'warm')
@@ -84,9 +84,11 @@ def profile(log, software_allowed, expected_frames):
             per_pass[name][int(head.removeprefix('pass frame='))] += float(raw_ms)
     loaded = max(numbers('page_in')) - numbers('page_in')[0]
     released = max(numbers('page_out')) - numbers('page_out')[0]
-    if not all((sum(numbers('entered')), sum(numbers('left')), loaded,
-                max(numbers('pages')), max(numbers('triangles')), max(numbers('image_bytes')))):
-        raise ValueError('The replay did not exercise cell turnover, cluster page churn and texture residency')
+    if not all((sum(numbers('entered')), sum(numbers('left')), max(numbers('triangles')),
+                max(numbers('mesh_bytes')), max(numbers('image_bytes')))):
+        raise ValueError('The replay did not exercise cell turnover and asset residency')
+    if require_pages and (not loaded or not max(numbers('pages'))):
+        raise ValueError('The replay did not exercise cluster page churn')
     return {
         'device': device,
         'software': run['software'] == 'true',

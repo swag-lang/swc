@@ -405,6 +405,7 @@ enum DiagnosticId: u16
     SemaErrClauseLevel
     SemaErrClauseEffect
     SemaErrClauseConstReceiver
+    SemaErrClauseApart
     SemaErrGroupUse
     SemaErrGroupClause
     SemaErrGroupShape
@@ -1108,6 +1109,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrClauseLevel,                          "sema_err_clause_level",                             .Error,   "clause '{tok}' needs a name"},
     {.SemaErrClauseEffect,                         "sema_err_clause_effect",                            .Error,   "clause '{tok}' accepts {values}, found '{value}'"},
     {.SemaErrClauseConstReceiver,                  "sema_err_clause_const_receiver",                    .Error,   "a 'const' method cannot end what its receiver holds; [help] remove 'const' from the method, or this clause"},
+    {.SemaErrClauseApart,                          "sema_err_clause_apart",                             .Error,   "'apart from' needs parameters, and not the one that has what ends"},
+    {.SemaErrClauseApart,                          "sema_err_clause_apart",                             .Error,   "no clause 'ends' names '{sym}'; [help] name before 'apart from' what the function ends"},
     {.SemaErrGroupUse,                             "sema_err_group_use",                                .Error,   "group '{sym}' can only be named by a clause 'ends'"},
     {.SemaErrGroupClause,                          "sema_err_group_clause",                             .Error,   "group '{sym}' only accepts clauses 'ends any', and 'ends' with another group"},
     {.SemaErrGroupShape,                           "sema_err_group_shape",                              .Error,   "group '{sym}' does not accept {what}; [help] keep its name, its clauses and an empty body"},

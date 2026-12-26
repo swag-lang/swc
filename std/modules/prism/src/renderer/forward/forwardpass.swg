@@ -85,8 +85,8 @@ struct MaterialRecord
     emissive:            Vector4     // Emitted radiance in RGB, mask of display-encoded view maps in W.
     surface:             Vector4     // Metallic, roughness, normal scale, occlusion strength.
     dielectric:          Vector4     // Index of refraction, specular factor, alpha cutoff, transmission.
-    specularColor:       Vector4     // Color of the dielectric specular reflection at normal incidence.
-    clearcoat:           Vector4     // Clearcoat factor, roughness and normal scale.
+    specularColor:       Vector4     // Dielectric specular color in RGB, parallax depth in W.
+    clearcoat:           Vector4     // Clearcoat factor, roughness, normal scale, diffuse transmission directionality.
     sheen:               Vector4     // Sheen color, then sheen roughness in W.
     volume:              Vector4     // Thickness, attenuation distance (zero for none), dispersion, refraction plane flag.
     attenuationColor:    Vector4     // Color white light takes after the attenuation distance.
@@ -121,7 +121,7 @@ impl MaterialRecord
                            height.texCoord == 0 and
                            Math.isFinite(.parallaxDepthUv) ? Math.clamp(.parallaxDepthUv, 0, 0.25) : 0
             result.specularColor    = {.specular.color.x, .specular.color.y, .specular.color.z, parallax}
-            result.clearcoat        = {.clearcoat.factor, .clearcoat.roughness, .clearcoat.normalScale, 0}
+            result.clearcoat        = {.clearcoat.factor, .clearcoat.roughness, .clearcoat.normalScale, Math.saturate(.diffuseTransmission.directionality)}
             result.sheen            = {.sheen.color.x, .sheen.color.y, .sheen.color.z, .sheen.roughness}
             result.attenuationColor = {.volume.attenuationColor.x, .volume.attenuationColor.y, .volume.attenuationColor.z, 0}
             result.iridescence      = {.iridescence.factor, .iridescence.ior, .iridescence.thicknessMinimum, .iridescence.thicknessMaximum}

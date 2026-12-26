@@ -1,4 +1,5 @@
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 
@@ -41,6 +42,7 @@ struct HashSet!{K}
 
     private
     {
+        #[Swag.Owns]
         table:   maybe [*] HashSetEntry     // Contiguous memory block for the slots.
         deleted: u64     // The number of slots marked as deleted.
     }
@@ -50,6 +52,7 @@ struct HashSet!{K}
 #[Swag.Opaque]
 struct ReversedHashSet!{K}
 {
+    #[Swag.View]
     source: *const HashSet!{K}
 }
 
@@ -59,7 +62,7 @@ impl ReversedHashSet
     #[Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(key))
     {
-        let table  = .source.constTablePtr()
+        let table  = .source.slots()
         var remain = .source.count
         scope(Up)
         for offset in .source.capacity
@@ -122,12 +125,71 @@ impl HashSet
         return result
     }
 
-    private mtd tablePtr()->[*] HashSetEntry => .table orelse cast([*] HashSetEntry!{K}, 1_u64)
-
-    private mtd const constTablePtr()->[*] const HashSetEntry
+    // Returns every slot, free and deleted ones included.
+    #[Inline]
+    private mtd slots()->[..] HashSetEntry
+        where result from .table
+        where never writes
     {
-        let table = .table orelse cast([*] HashSetEntry!{K}, 1_u64)
-        return cast([*] const HashSetEntry!{K}, table)
+        #[Swag.Trusted("Only this type writes the two fields: 'reserve', 'free' and the copy set them together")]
+        {
+            return Swag.makeSlice(.table, .capacity)
+        }
+    }
+
+    #[Inline]
+    private mtd const slots()->[..] const HashSetEntry
+        where result from .table
+        where never writes
+    {
+        #[Swag.Trusted("Only this type writes the two fields: 'reserve', 'free' and the copy set them together")]
+        {
+            return Swag.makeSlice(cast(maybe [*] const HashSetEntry!{K}, .table), .capacity)
+        }
+    }
+
+    // Returns a new block of `count` free slots.
+    private func newSlots(count: u64, allocator: maybe IAllocator)->[..] HashSetEntry
+        where result from nothing
+    {
+        let size  = count * #sizeof(HashSetEntry!{K})
+        let block = Memory.alloc(size, allocator, #alignof(HashSetEntry!{K}))
+
+        // Every slot starts free, which is a zero hash.
+        #[Swag.Trusted("The block has the size of these slots, and each one gets its value here")]
+        {
+            #static if Reflection.hasDynamicStorage(HashSetEntry!{K})
+            {
+                Swag.init(cast([*] HashSetEntry!{K}, block), count)
+            }
+            else
+            {
+                Memory.clear(block, size)
+            }
+
+            return Swag.makeSlice(cast([*] HashSetEntry!{K}, block), count)
+        }
+    }
+
+    // Drops every key and releases the slots, whose address stays in the set.
+    private mtd releaseSlots()
+        where ends .table
+        where drops K
+        where never writes
+    {
+        // Deleted slots still hold their key until they are reused.
+        #static if Reflection.hasDrop(#typeof(K))
+        {
+            for ref slot in .slots()
+            {
+                if slot.hash >= HashSet.HASH_DELETED
+                {
+                    Swag.drop(ref slot.key)
+                }
+            }
+        }
+
+        Memory.free(.table, .capacity * #sizeof(HashSetEntry!{K}), .allocator)
     }
 
     // Returns the number of elements in the set.
@@ -156,10 +218,14 @@ impl HashSet
 
     // Drops every key and releases the slots.
     mtd opDrop()
+        where ends .table
         where drops K
         where never writes
     {
-        .free()
+        if .table
+        {
+            .releaseSlots()
+        }
     }
 
     // Replaces the content with copies of the keys in `slice`, ignoring duplicates.
@@ -200,39 +266,27 @@ impl HashSet
                 .allocator = Swag.getContext().allocator
             }
 
-            let storageBytes = .capacity * #sizeof(HashSetEntry!{K})
-            let oldTable     = .tablePtr()
-            let newTable     = cast([*] HashSetEntry!{K},
-                                    Memory.alloc(storageBytes, .allocator, #alignof(HashSetEntry!{K})))
-            #static if Reflection.hasDynamicStorage(HashSetEntry!{K})
-            {
-                Swag.init(newTable, .capacity)
-            }
-            else
-            {
-                Memory.clear(newTable, storageBytes)
-            }
-
+            let oldTable = .slots()
+            let newTable = newSlots(.capacity, .allocator)
             #static if Reflection.hasPostCopy(K)
             {
-                for i in .capacity
+                for ref slot, i in oldTable
                 {
-                    let hashVal = oldTable[i].hash
-                    if hashVal < HashSet.HASH_DELETED
+                    if slot.hash < HashSet.HASH_DELETED
                     {
                         continue
                     }
 
-                    newTable[i].hash = hashVal
-                    newTable[i].key  = #nodrop oldTable[i].key
+                    newTable[i].hash = slot.hash
+                    newTable[i].key  = #nodrop slot.key
                 }
             }
             else
             {
-                Memory.copy(newTable, oldTable, storageBytes)
+                Slice.copyElements(newTable, oldTable)
             }
 
-            .table = newTable
+            .table = newTable.buffer
         }
     }
 
@@ -248,7 +302,7 @@ impl HashSet
             return
         }
 
-        let table  = .constTablePtr()
+        let table  = .slots()
         var remain = .count
         scope(Up)
         for tableIndex in .capacity
@@ -317,21 +371,7 @@ impl HashSet
             return
         }
 
-        let table = .tablePtr()
-
-        // Deleted slots still hold their key until they are reused.
-        #static if Reflection.hasDrop(#typeof(K))
-        {
-            for i in .capacity
-            {
-                if table[i].hash >= HashSet.HASH_DELETED
-                {
-                    Swag.drop(ref table[i].key)
-                }
-            }
-        }
-
-        Memory.free(table, .capacity * #sizeof(HashSetEntry!{K}), .allocator)
+        .releaseSlots()
         .table = null
         .count, .capacity, .deleted = 0
     }
@@ -371,47 +411,31 @@ impl HashSet
             return
         }
 
-        let oldTable         = .table
-        let newCapacityBytes = reqCapacity * #sizeof(HashSetEntry!{K})
-
         if not .allocator
         {
             .allocator = Swag.getContext().allocator
         }
 
-        .table = cast([*] HashSetEntry!{K},
-                      Memory.alloc(newCapacityBytes, .allocator, #alignof(HashSetEntry!{K})))
-        .count, .deleted = 0
-        let table = .tablePtr()
-
-        // Every slot starts free, which is a zero hash.
-        #static if Reflection.hasDynamicStorage(HashSetEntry!{K})
-        {
-            Swag.init(table, reqCapacity)
-        }
-        else
-        {
-            Memory.clear(table, newCapacityBytes)
-        }
+        let oldTable = .slots()
+        let newTable = newSlots(reqCapacity, .allocator)
 
         // Relocate the live keys into the new slots and drop the deleted ones.
-        let oldCapacity = .capacity
-        .capacity = reqCapacity
-        let oldTablePtr = oldTable orelse cast([*] HashSetEntry!{K}, 1_u64)
-        for i in oldCapacity
+        for ref slot in oldTable
         {
-            let h = oldTablePtr[i].hash
-            if h >= HashSet.HASH_FIRST
+            if slot.hash >= HashSet.HASH_FIRST
             {
-                .emplaceInternal(h, ref oldTablePtr[i].key)
+                relocateKey(newTable, slot.hash, ref slot.key)
             }
-            else if h == HashSet.HASH_DELETED
+            else if slot.hash == HashSet.HASH_DELETED
             {
-                Swag.drop(ref oldTablePtr[i].key)
+                Swag.drop(ref slot.key)
             }
         }
 
-        Memory.free(oldTable, oldCapacity * #sizeof(HashSetEntry!{K}), .allocator)
+        Memory.free(oldTable.buffer, oldTable.count * #sizeof(HashSetEntry!{K}), .allocator)
+        .table    = newTable.buffer
+        .capacity = newTable.count
+        .deleted  = 0
     }
 
     // Returns the slot of `key`, or the slot where it would be inserted, probing linearly from `idx`.
@@ -425,7 +449,7 @@ impl HashSet
     {
         let mask  = .capacity - 1
         var index = idx
-        let table = .tablePtr()
+        let table = .slots()
 
         if not .deleted
         {
@@ -486,10 +510,20 @@ impl HashSet
         where ends .table
         where drops K
     {
+        let index = .insert(#fwd key)
+        return ref .slots()[index]
+    }
+
+    // Adds `key` unless it is already present, and returns the index of its slot.
+    private mtd insert(key: #fwd K)->u64
+        where .table keeps key
+        where ends .table
+        where drops K
+    {
         if not .table
         {
             .grow()
-            return .add(#fwd key)
+            return .insert(#fwd key)
         }
 
         let hashVal = hashKey(key)
@@ -498,10 +532,10 @@ impl HashSet
         index = .getNewIndex(ref key, index, hashVal)
         scope
         {
-            let table = .tablePtr()
+            let table = .slots()
             if table[index].hash >= HashSet.HASH_FIRST
             {
-                return table + index
+                return index
             }
         }
 
@@ -512,16 +546,16 @@ impl HashSet
             {
                 var staged: K = #fwd key
                 .grow()
-                return .add(#move staged)
+                return .insert(#move staged)
             }
             else
             {
                 .grow()
-                return .add(#fwd key)
+                return .insert(#fwd key)
             }
         }
 
-        let table = .tablePtr()
+        let table = .slots()
         if table[index].hash == HashSet.HASH_FREE
         {
             table[index].key = #nodrop #fwd key
@@ -538,42 +572,23 @@ impl HashSet
 
         table[index].hash = hashVal
         .count += 1
-        return table + index
+        return index
     }
 
-    // Relocates `key` into the set under a precomputed hash.
-    #[Discardable]
-    private mtd emplaceInternal(hashVal: u32, key: *K)->*HashSetEntry
+    // Relocates `key` into the first free slot of `table` that its hash leads to.
+    //
+    // The table has a free slot, no deleted one, and does not have this key.
+    private func relocateKey(table: [..] HashSetEntry, hashVal: u32, key: *K)
     {
-        .grow()
-
-        var index = cast(u64, hashVal) & (.capacity - 1)
-        let table = .tablePtr()
-
-        index = .getNewIndex(key, index, hashVal)
-        if table[index].hash >= HashSet.HASH_FIRST
+        let mask  = table.count - 1
+        var index = cast(u64, hashVal) & mask
+        while table[index].hash != HashSet.HASH_FREE
         {
-            return table + index
+            index = (index + 1) & mask
         }
 
-        if table[index].hash == HashSet.HASH_FREE
-        {
-            table[index].key = #relocate deref key
-        }
-        else
-        {
-            if table[index].hash == HashSet.HASH_DELETED
-            {
-                .deleted -= 1
-            }
-
-            Swag.drop(ref table[index].key)
-            table[index].key = #relocate deref key
-        }
-
+        table[index].key  = #relocate deref key
         table[index].hash = hashVal
-        .count += 1
-        return table + index
     }
 
     // Adds `key` when it is absent or removes it when present, and returns whether it is now present.
@@ -597,7 +612,7 @@ impl HashSet
         var index        = cast(u64, hashVal) & mask
         scope
         {
-            let table = .tablePtr()
+            let table = .slots()
             for
             {
                 let entryHash = table[index].hash
@@ -638,7 +653,7 @@ impl HashSet
             }
         }
 
-        let table       = .tablePtr()
+        let table       = .slots()
         let targetIndex = firstDeleted != Swag.U64.Max ? firstDeleted : index
         if table[targetIndex].hash == HashSet.HASH_FREE
         {
@@ -655,14 +670,14 @@ impl HashSet
         return true
     }
 
-    // Returns the slot holding `key`, or null when it is absent.
+    // Returns the index of the slot holding `key`, or `U64.Max` when it is absent.
     #[Inline]
-    private mtd const findSlot(key: K)->maybe [*] HashSetEntry
+    private mtd const findSlot(key: K)->u64
     {
-        let table = .table
-        if not table
+        let table = .slots()
+        if not table.count
         {
-            return null
+            return Swag.U64.Max
         }
 
         let mask    = .capacity - 1
@@ -677,12 +692,12 @@ impl HashSet
             {
                 if table[index].key == key
                 {
-                    return table + index
+                    return index
                 }
             }
             else if entryHash == HashSet.HASH_FREE
             {
-                return null
+                return Swag.U64.Max
             }
 
             index = (index + 1) & mask
@@ -695,19 +710,19 @@ impl HashSet
     // grows, or when it is cleared or freed.
     mtd remove(key: K)
     {
-        let slot = .findSlot(key)
-        if not slot
+        let index = .findSlot(key)
+        if index == Swag.U64.Max
         {
             return
         }
 
-        slot[0].hash = HashSet.HASH_DELETED
-        .count       -= 1
-        .deleted     += 1
+        .slots()[index].hash = HashSet.HASH_DELETED
+        .count   -= 1
+        .deleted += 1
     }
 
     // Returns whether the set contains `key`.
-    mtd const contains(key: K)->bool => .findSlot(key) != null
+    mtd const contains(key: K)->bool => .findSlot(key) != Swag.U64.Max
 
     // Drops every key and leaves the set empty, keeping its slots for reuse.
     mtd clear()
@@ -717,7 +732,7 @@ impl HashSet
         // Free every slot, dropping what live and deleted slots still hold.
         if .count or .deleted
         {
-            let table = .tablePtr()
+            let table = .slots()
             for i in .capacity
             {
                 let hashVal = table[i].hash
@@ -744,27 +759,5 @@ impl HashSet
                 }
             }
         }
-    }
-}
-
-impl StrConv.IConvert for HashSet
-{
-    mtd const impl convert(buf: *ConcatBuffer, convFormat: StrConv.ConvertFormat, strFormat: maybe string)
-        where ends buf.firstBucket
-    {
-        buf.addBytes("[")
-        var first = true
-        for k in me
-        {
-            if not first
-            {
-                buf.addBytes(", ")
-            }
-
-            first = false
-            StrConv.convert!{K}(buf, k, convFormat, strFormat)
-        }
-
-        buf.addBytes("]")
     }
 }

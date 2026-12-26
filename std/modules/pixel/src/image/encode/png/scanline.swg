@@ -8,23 +8,23 @@
 // @MODIFIED: Ported and modified for Swag.
 // @NOTICE: /THIRDPARTY.md#libspng
 
+#global #[Swag.StrictSafety]
 #global namespace Png
 
 using Core, Core.Errors
 
-private func gatherAdam7Row!{PixelBytes: u64, Swap16: bool = false, SwapRedBlue: bool = false}(source: [*] const u8, target: [*] u8, width: u32, inputStep: u64)
+private func gatherAdam7Row!{PixelBytes: u64, Swap16: bool = false, SwapRedBlue: bool = false}(source: [..] const u8, target: [..] u8, width: u32, inputStep: u64)
 {
-    var src = source
-    var dst = target
-    for width
+    for pixel in cast(u64, width)
     {
+        let src = source[pixel * inputStep until pixel * inputStep + PixelBytes]
+        let dst = target[pixel * PixelBytes until pixel * PixelBytes + PixelBytes]
         #static if Swap16
         {
-            let input  = cast([*] const u16, src)
-            let output = cast([*] u16, dst)
             for sample in PixelBytes / 2
             {
-                output[sample] = Swag.byteSwap(input[sample])
+                dst[sample * 2]     = src[sample * 2 + 1]
+                dst[sample * 2 + 1] = src[sample * 2]
             }
         }
         else if SwapRedBlue
@@ -39,16 +39,16 @@ private func gatherAdam7Row!{PixelBytes: u64, Swap16: bool = false, SwapRedBlue:
         }
         else
         {
-            Memory.copy(dst, src, PixelBytes)
+            for i in PixelBytes
+            {
+                dst[i] = src[i]
+            }
         }
-
-        src += inputStep
-        dst += PixelBytes
     }
 }
 
 // Packs samples stored one per byte, starting with the high bits.
-private func packSamples(source: [*] const u8, target: [*] u8, width, step: u32, bitDepth: u8)
+private func packSamples(source: [..] const u8, target: [..] u8, width, step: u32, bitDepth: u8)
 {
     let perByte = 8_u32 / bitDepth
     var x: u32
@@ -159,62 +159,109 @@ impl Encoder
         }
     }
 
-    mtd finishIDat(deferHeader: bool) fail
-        where ends any ConcatBuffer.firstBucket
+    // Compresses the filtered rows and appends their chunk, after the chunks before it if `deferHeader`.
+    mtd finishIDat(stream: *ConcatBuffer, deferHeader: bool) fail
+        where ends stream.firstBucket
+        where ends .bufferToCompress.buffer
     {
         var zlib: Compress.ZLib
         var packed    = #move try zlib.compressParallelChunks(.bufferToCompress.toSlice(), .userOptions.compressionLevel)
         let byteCount = packed.byteCount()
-
         if deferHeader
         {
             // Signature, 13-byte IHDR, and the framing of IHDR, IDAT, and IEND.
             const PngOverhead = #sizeof(PngSignature) + 13 + 3 * 12
             if byteCount <= MaxPngChunkLength
             {
-                .stream!.grow(byteCount + PngOverhead)
+                stream.grow(byteCount + PngOverhead)
             }
 
-            try .writeChunksBeforeIDat()
+            try .writeChunksBeforeIDat(stream)
         }
 
-        .writePtr = try .writeHeader(TypeIDat, byteCount)
-        var target = .writePtr
+        let payload = try beginChunk(stream, TypeIDat, byteCount)
+        var at: u64
         for index in packed.count()
         {
             let part = #move packed.movePart(index)
-            Memory.copy(target, part.storage(), part.count)
-            target += part.count
+            Slice.copy(payload[at until at + part.count], part.toSlice())
+            at += part.count
         }
 
         .bufferToCompress.clear()
-
-        .finishChunk()
+        finishChunk(stream, chunkCrc(TypeIDat, payload))
     }
 
-    mtd encodeRow(row: [*] u8, native16Rows: bool)->bool fail
-        where .prevScanline keeps .scanline
-        where .scanline keeps .prevScanline
+    // Filters the current row of an image whose rows are the ones of the file.
+    //
+    // `row` and `previous` hold the bytes of one row, and `output` has room for one more.
+    // Returns whether it is the last row.
+    mtd encodeDirectRow(output: [..] u8, row, previous: [..] const u8, native16Rows: bool)->bool
     {
-        let pass = .rowInfo.pass
+        .filterRow(output, row, previous, native16Rows)
+        return .updateRowInfo()
+    }
 
+    // Converts the current row of an image to the samples of the file, then filters it.
+    //
+    // `row` starts at the first pixel of the row. Returns whether it is the last row.
+    mtd encodeConvertedRow(row: [..] const u8)->bool
+        where ends .bufferToCompress.buffer
+    {
+        let pass     = .rowInfo.pass
+        let rowBytes = cast(u64, .subimage[pass].scanlineWidth) - 1
+        let line     = .rowInfo.scanlineIdx & 1
+        let output   = .bufferToCompress.emplaceSlice(rowBytes + 1)
+        .convertRow(row, .lines[line].toSlice()[until rowBytes])
+        if not .rowInfo.scanlineIdx
+        {
+            Slice.clear(.lines[1].toSlice()[until rowBytes])
+        }
+
+        // The previous row of the pass is in the other line.
+        let current  = .lines[line].toSlice()[until rowBytes]
+        let previous = .lines[1 - line].toSlice()[until rowBytes]
+        .filterRow(output, current, previous, false)
+        return .updateRowInfo()
+    }
+
+    private mtd convertRow(row: [..] const u8, target: [..] u8)
+    {
+        let pass  = .rowInfo.pass
+        let width = .subimage[pass].width
         if .ihdr.bitDepth < 8
         {
             let start = .ihdr.interlaceMethod ? Adam7StartX[pass] : 0
             let step  = .ihdr.interlaceMethod ? Adam7DeltaX[pass] : 1
-            packSamples(row + start, unwrap .scanline, .subimage[pass].width, step, .ihdr.bitDepth)
-            return try .encodeScanLine(.scanline)
+            packSamples(row[start to], target, width, step, .ihdr.bitDepth)
+            return
         }
 
         if not .ihdr.interlaceMethod or pass == 6
         {
-            return try .encodeScanLine(row, native16Rows)
+            let source = row[until target.count]
+            if .encodeFlags.toBigEndian
+            {
+                convert16Samples(source, target)
+            }
+            else if .swapRB and .bytesPerPixel == 3
+            {
+                PackedPixel.swapRedBlue24(source, target)
+            }
+            else if .swapRB and .bytesPerPixel == 4
+            {
+                PackedPixel.swapRedBlue32(source, target)
+            }
+            else
+            {
+                Slice.copy(target, source)
+            }
+
+            return
         }
 
         let inputStep = Adam7DeltaX[pass] * .pixelSize
-        let source    = row + Adam7StartX[pass] * .pixelSize
-        let target    = unwrap .scanline
-        let width     = .subimage[pass].width
+        let source    = row[Adam7StartX[pass] * .pixelSize to]
         if .encodeFlags.toBigEndian
         {
             switch .pixelSize
@@ -246,82 +293,42 @@ impl Encoder
             case 4: gatherAdam7Row!{4}(source, target, width, inputStep)
             }
         }
-
-        return try .encodeScanLine(.scanline)
     }
 
-    mtd encodeScanLine(sl: [*] u8, native16Row = false)->bool fail
-        where .prevScanline keeps .scanline
-        where .scanline keeps .prevScanline
+    // Writes the filter byte of a row, then its filtered bytes.
+    private mtd filterRow(output: [..] u8, source, previous: [..] const u8, native16Row: bool)
     {
-        let pass = .rowInfo.pass
-
-        let scanlineWidth = .subimage[pass].scanlineWidth
-        if sl != .scanline
-        {
-            if .encodeFlags.toBigEndian
-            {
-                convert16Samples(sl, unwrap .scanline, (scanlineWidth - 1) / 2)
-            }
-            else if .swapRB and .bytesPerPixel == 3
-            {
-                PackedPixel.swapRedBlue24(Swag.makeSlice(sl, ((scanlineWidth - 1) / 3) * 3), Swag.makeSlice(unwrap .scanline, ((scanlineWidth - 1) / 3) * 3))
-            }
-            else if .swapRB and .bytesPerPixel == 4
-            {
-                PackedPixel.swapRedBlue32(Swag.makeSlice(sl, ((scanlineWidth - 1) / 4) * 4), Swag.makeSlice(unwrap .scanline, ((scanlineWidth - 1) / 4) * 4))
-            }
-            else
-            {
-                Memory.copy(unwrap .scanline, sl, cast(u64, scanlineWidth) - 1)
-            }
-        }
-
-        let requiresPrevious = .encodeFlags.filterChoice & (.Up | .Average | .Paeth)
-        if not .rowInfo.scanlineIdx and requiresPrevious
-        {
-            Memory.clear(cast([*] u8, unwrap .prevScanline), cast(u64, scanlineWidth))
-        }
-
-        let rowBytes = scanlineWidth - 1
-        let output   = .bufferToCompress.storage() + .bufferToCompress.count
-        let filter   = .getBestFilter(rowBytes)
+        let filter = .getBestFilter(source, previous)
+        let target = output[1 to]
         output[0] = cast(u8, filter)
         if native16Row
         {
             // Every predictor sees the same byte position in its neighbors.
             // Swapping bytes within a native sample only permutes the residuals.
-            let source = unwrap .scanline
-            let target = output + 1
             switch filter
             {
             case .None:
-                convert16Samples(source, target, rowBytes / 2)
+                convert16Samples(source, target)
 
             case .Sub:
-                filterSubRow!{true}(source, target, rowBytes, .bytesPerPixel)
+                filterSubRow!{true}(source, target, .bytesPerPixel)
 
             case .Up:
-                filterUpRow!{true}(source, unwrap .prevScanline, target, rowBytes)
+                filterUpRow!{true}(source, previous, target)
 
             default:
-                .filterScanline(target, rowBytes, filter)
-                convert16Samples(target, target, rowBytes / 2)
+                .filterScanline(target, source, previous, filter)
+                convert16Samples(target, target)
             }
         }
         else if filter == .None
         {
-            Memory.copy(output + 1, unwrap .scanline, rowBytes)
+            Slice.copy(target, source)
         }
         else
         {
-            .filterScanline(output + 1, rowBytes, filter)
+            .filterScanline(target, source, previous, filter)
         }
-
-        .bufferToCompress.resizeUninitialized(.bufferToCompress.count + scanlineWidth)
-
-        swap(ref .prevScanline, ref .scanline)
-        return .updateRowInfo()
     }
 
     mtd updateRowInfo()->bool

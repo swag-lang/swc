@@ -8,6 +8,7 @@
 // @MODIFIED: Ported and modified for Swag.
 // @NOTICE: /THIRDPARTY.md#gifdec
 
+#global #[Swag.StrictSafety]
 #global namespace Gif
 
 using Swag, Core, Core.Errors
@@ -25,7 +26,7 @@ private func buildGrayTable()->[768] u8
 
 private const GrayTable = #run buildGrayTable()
 
-impl Decoder
+impl IndexedFrame
 {
     func interlacedLineIndex(height, encodedRow: s32)->s32
     {
@@ -56,7 +57,10 @@ impl Decoder
 
         return row * 2 + 1
     }
+}
 
+impl Parser
+{
     mtd readImage()->IndexedFrame fail
     {
         var result: #returntype
@@ -81,14 +85,14 @@ impl Decoder
         result.palette    = .gct
         if flags & 0x80
         {
-            result.palette = {size: 1 << ((flags & 0x07) + 1), colors: .stream.buffer}
-            try .seek(3_u64 * cast(u64, result.palette.size))
+            let size = 1 << cast(s32, (flags & 0x07) + 1)
+            result.palette = {size: size, colors: try .takeBytes(3_u64 * cast(u64, size))}
         }
 
         // The standard leaves the colors of a frame without a table to the decoder, and gray is the usual choice.
         if not result.palette.size
         {
-            result.palette = {size: 256, colors: ref GrayTable[0]}
+            result.palette = {size: 256, colors: GrayTable}
         }
 
         result.minKeySize = try .readU8()
@@ -97,7 +101,7 @@ impl Decoder
             fail InvalidFormatError{"GIF LZW code size is invalid"}
         }
 
-        result.data = .stream.buffer
+        result.data = .stream
         let remaining = .stream.count
         try .discardSubBlocks()
 
@@ -120,17 +124,17 @@ impl Decoder
         return result
     }
 
-    mtd getFrame(indexed: *IndexedFrame)->bool fail
-        where indexed.data keeps me
-        where indexed.palette.colors keeps me
+    // Reads the blocks up to the next frame, which is not valid after the last one.
+    mtd getFrame()->{ valid: bool, frame: IndexedFrame } fail
     {
+        var result: #returntype
         .gce = {}
         var sep = try .readU8()
         while sep != ','
         {
             if sep == ';'
             {
-                return false
+                return result
             }
 
             if sep != '!'
@@ -138,7 +142,7 @@ impl Decoder
                 // Bytes that are not a block end the animation, and the earlier frames remain usable.
                 if .hasImage
                 {
-                    return false
+                    return result
                 }
 
                 fail InvalidFormatError{"invalid format"}
@@ -148,7 +152,8 @@ impl Decoder
             sep = try .readU8()
         }
 
-        deref indexed = try .readImage()
-        return true
+        result.frame = try .readImage()
+        result.valid = true
+        return result
     }
 }

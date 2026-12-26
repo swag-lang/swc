@@ -3,6 +3,7 @@
 //!            normalized channels.
 //! Role: This file unpacks rows for the texture containers.
 //
+#global #[Swag.StrictSafety]
 #global namespace PackedTexels
 
 using Core, Core.Math
@@ -103,19 +104,19 @@ internal func decodedFormat(layout: Layout)->PixelFormat
 // Unsigned small floats hold linear light. The signed layouts hold vectors and data.
 internal func colorEncoding(layout: Layout)->ColorEncoding => layout == .R11G11B10Float or layout == .R9G9B9E5 ? .Linear : .Unspecified
 
-func unpackFields!{T}(source: [*] const u8, target: [*] T, width, channels: u64, layout: Layout)
+func unpackFields!{T}(source: [..] const u8, target: [..] u8, width, channels: u64, layout: Layout)
 {
     const Largest = T == u8 ? 255_u32 : 65535_u32
     let fields = packedFields(layout)
     let bytes  = texelBytes(layout)
     for x in width
     {
-        let word = bytes == 2 ? cast(u32, (cast([*] const u16, source))[x]) : (cast([*] const u32, source))[x]
+        let word = bytes == 2 ? cast(u32, Slice.loadAt!{u16}(source, x * 2)) : Slice.loadAt!{u32}(source, x * 4)
         for channel in channels
         {
             let limit = (1_u32 << fields.widths[channel]) - 1
             let value = (word >> fields.shifts[channel]) & limit
-            target[x * channels + channel] = cast(T, (value * Largest + limit / 2) / limit)
+            Slice.storeAt(target, (x * channels + channel) * #sizeof(T), cast(T, (value * Largest + limit / 2) / limit))
         }
     }
 }
@@ -124,18 +125,19 @@ func unpackFields!{T}(source: [*] const u8, target: [*] T, width, channels: u64,
 #[Swag.Inline]
 func smallFloatToHalf(value, mantissaBits: u32)->u16 => cast(u16, value << (10 - mantissaBits))
 
-func unpackSmallFloats(source: [*] const u32, target: [*] u16, width: u64)
+func unpackSmallFloats(source: [..] const u8, target: [..] u8, width: u64)
 {
     for x in width
     {
-        let word = source[x]
-        target[x * 3]     = smallFloatToHalf(word & 0x7FF, 6)
-        target[x * 3 + 1] = smallFloatToHalf((word >> 11) & 0x7FF, 6)
-        target[x * 3 + 2] = smallFloatToHalf(word >> 22, 5)
+        let word   = Slice.loadAt!{u32}(source, x * 4)
+        let output = target[x * 6 until x * 6 + 6]
+        Slice.storeAt(output, 0, smallFloatToHalf(word & 0x7FF, 6))
+        Slice.storeAt(output, 2, smallFloatToHalf((word >> 11) & 0x7FF, 6))
+        Slice.storeAt(output, 4, smallFloatToHalf(word >> 22, 5))
     }
 }
 
-func unpackSharedExponent(source: [*] const u32, target: [*] u16, width: u64)
+func unpackSharedExponent(source: [..] const u8, target: [..] u8, width: u64)
 {
     var scales: [32] f32
     for i in 32
@@ -145,47 +147,46 @@ func unpackSharedExponent(source: [*] const u32, target: [*] u16, width: u64)
 
     for x in width
     {
-        let word  = source[x]
+        let word  = Slice.loadAt!{u32}(source, x * 4)
         let scale = scales[word >> 27]
         for channel in 3_u32
         {
-            target[x * 3 + channel] = floatToHalf(cast(f32, (word >> (9 * channel)) & 511) * scale)
+            Slice.storeAt(target, (x * 3 + channel) * 2, floatToHalf(cast(f32, (word >> (9 * channel)) & 511) * scale))
         }
     }
 }
 
 // Converts `channels` signed samples per pixel. A missing blue channel is zero.
-func unpackSigned!{S, T}(source: [*] const u8, target: [*] T, width, channels, outputs: u64)
+func unpackSigned!{S, T}(source: [..] const u8, target: [..] u8, width, channels, outputs: u64)
 {
     const Largest = S == s8 ? 127_s32 : 32767_s32
-    let samples = cast([*] const S, source)
     for x in width
     {
         for channel in outputs
         {
-            let sample = channel < channels ? cast(f32, Math.max(cast(s32, samples[x * channels + channel]), -Largest)) / Largest : 0_f32
+            let sample = channel < channels ? cast(f32, Math.max(cast(s32, Slice.loadAt!{S}(source, (x * channels + channel) * #sizeof(S))), -Largest)) / Largest : 0_f32
             #static if T == u16
             {
-                target[x * outputs + channel] = floatToHalf(sample)
+                Slice.storeAt(target, (x * outputs + channel) * 2, floatToHalf(sample))
             }
             else
             {
-                target[x * outputs + channel] = sample
+                Slice.storeAt(target, (x * outputs + channel) * 4, sample)
             }
         }
     }
 }
 
 // Fills an image from rows of `pitch` bytes, which the caller has checked.
-internal func unpack(image: *Image, source: [*] const u8, pitch: u64, layout: Layout, sourceTopDown: bool)
+internal func unpack(image: *Image, source: [..] const u8, pitch: u64, layout: Layout, sourceTopDown: bool)
 {
     let width    = cast(u64, image.width)
     let channels = cast(u64, image.pixelFormat.channels())
     for y in cast(u64, image.height)
     {
-        let row    = source + y * pitch
+        let row    = source[y * pitch until y * pitch + width * texelBytes(layout)]
         let line   = sourceTopDown ? cast(u64, image.height) - 1 - y : y
-        let target = image.pixels.storage() + line * cast(u64, image.rowStride)
+        let target = image.pixels[line * cast(u64, image.rowStride) until (line + 1) * cast(u64, image.rowStride)]
         switch #complete layout
         {
         case .None:
@@ -194,7 +195,7 @@ internal func unpack(image: *Image, source: [*] const u8, pitch: u64, layout: La
         case .Alpha8:
             for x in width
             {
-                (cast([*] u32, target))[x] = cast(u32, row[x]) << 24
+                Slice.storeAt(target, x * 4, cast(u32, row[x]) << 24)
             }
 
         case .B5G6R5, .R5G6B5, .B5G5R5A1, .R5G5B5A1, .B5G5R5A1High,
@@ -202,19 +203,19 @@ internal func unpack(image: *Image, source: [*] const u8, pitch: u64, layout: La
             unpackFields!{u8}(row, target, width, channels, layout)
 
         case .R10G10B10A2, .B10G10R10A2:
-            unpackFields!{u16}(row, cast([*] u16, target), width, channels, layout)
+            unpackFields!{u16}(row, target, width, channels, layout)
 
         case .R11G11B10Float:
-            unpackSmallFloats(cast([*] const u32, row), cast([*] u16, target), width)
+            unpackSmallFloats(row, target, width)
 
         case .R9G9B9E5:
-            unpackSharedExponent(cast([*] const u32, row), cast([*] u16, target), width)
+            unpackSharedExponent(row, target, width)
 
         case .Signed8, .Signed8x2, .Signed8x3, .Signed8x4:
-            unpackSigned!{s8, u16}(row, cast([*] u16, target), width, texelBytes(layout), channels)
+            unpackSigned!{s8, u16}(row, target, width, texelBytes(layout), channels)
 
         case .Signed16, .Signed16x2, .Signed16x3, .Signed16x4:
-            unpackSigned!{s16, f32}(row, cast([*] f32, target), width, texelBytes(layout) / 2, channels)
+            unpackSigned!{s16, f32}(row, target, width, texelBytes(layout) / 2, channels)
         }
     }
 }

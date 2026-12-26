@@ -1,6 +1,7 @@
 //! Reads the stored samples of named OpenEXR channels without converting them to an image.
 //
 #global namespace Exr
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math
 
@@ -75,7 +76,11 @@ public impl Samples
             return []
         }
 
-        return Swag.makeSlice(cast([*] const T, .bytes.storage()), .bytes.count / #sizeof(T))
+        let bytes = .bytes.toSlice()
+        #[Swag.Trusted("A slice has the bytes of each sample, any bytes make valid numbers, and storage is aligned for every number")]
+        {
+            return Swag.makeSlice(cast([*] const T, bytes.buffer), bytes.count / #sizeof(T))
+        }
     }
 }
 
@@ -90,10 +95,9 @@ public struct ChannelReader
 
     private
     {
-        bytes:     Array!{u8}
-        source:    Array!{Part}
-        options:   DecodeOptions
-        multipart: bool
+        bytes:   Array!{u8}
+        version: u32
+        options: DecodeOptions
     }
 }
 
@@ -114,6 +118,7 @@ public impl ChannelReader
 {
     // Indexes an owned copy of an encoded OpenEXR file.
     func decode(bytes: [..] const u8, options: DecodeOptions = {})->ChannelReader fail
+        where result from nothing
     {
         if options.maxInputBytes and bytes.count > options.maxInputBytes
         {
@@ -123,11 +128,9 @@ public impl ChannelReader
         var result: #returntype
         result.bytes.add(bytes)
         result.options = options
-        let buffer  = result.bytes.toSlice()
-        let version = try readVersion(buffer)
-        result.multipart = (version & MultipartFlag) != 0
-        try readParts(buffer, version, options, ref result.source)
-        for ref part in result.source
+        result.version = try readVersion(bytes)
+        let source = try readParts(bytes, result.version, options)
+        for ref part in source
         {
             var info: PartInfo
             info.name    = part.name
@@ -156,6 +159,7 @@ public impl ChannelReader
 
     // Loads and indexes an OpenEXR file.
     func load(fileName: string, options: DecodeOptions = {})->ChannelReader fail
+        where result from nothing
     {
         var file = try File.MappedFile.open(fileName)
         let size = try file.size()
@@ -177,9 +181,10 @@ public impl ChannelReader
     // outside the level report [[Core.Errors.BadParameterError]].
     mtd const read(part: u32, channels: [..] const string, level = 0_u32, region: maybe *const Window = null)->Array!{Samples} fail
     {
-        let request = try .prepare(part, channels, level, region, false)
-        let source  = ref .source[part]
-        return try source.readSamples(.bytes.toSlice(), part, .multipart, source.levels[level], request.members.toSlice(), request.region, .options)
+        let sources = try readParts(.bytes.toSlice(), .version, .options)
+        let request = try prepare(sources.toSlice(), part, channels, level, region, false)
+        let source  = ref sources[part]
+        return try source.readSamples(.bytes.toSlice(), part, (.version & MultipartFlag) != 0, source.levels[level], request.members.toSlice(), request.region, .options)
     }
 
     // Reads every sample of the named channels of one deep part, in the requested order.
@@ -189,19 +194,20 @@ public impl ChannelReader
     // limit before the channels are allocated.
     mtd const readDeep(part: u32, channels: [..] const string, level = 0_u32, region: maybe *const Window = null)->DeepSamples fail
     {
-        let request = try .prepare(part, channels, level, region, true)
-        let source  = ref .source[part]
-        return try source.readDeepSamples(.bytes.toSlice(), part, .multipart, source.levels[level], request.members.toSlice(), request.region, .options)
+        let sources = try readParts(.bytes.toSlice(), .version, .options)
+        let request = try prepare(sources.toSlice(), part, channels, level, region, true)
+        let source  = ref sources[part]
+        return try source.readDeepSamples(.bytes.toSlice(), part, (.version & MultipartFlag) != 0, source.levels[level], request.members.toSlice(), request.region, .options)
     }
 
-    private mtd const prepare(part: u32, channels: [..] const string, level: u32, region: maybe *const Window, deep: bool)->SampleRequest fail
+    private func prepare(sources: [..] const Part, part: u32, channels: [..] const string, level: u32, region: maybe *const Window, deep: bool)->SampleRequest fail
     {
-        if part >= .source.count or level >= .source[part].levels.count
+        if part >= sources.count or level >= sources[part].levels.count
         {
             fail BadParameterError{"OpenEXR part or level does not exist"}
         }
 
-        let source = ref .source[part]
+        let source = ref sources[part]
         if source.deep != deep
         {
             fail BadParameterError{deep ? "OpenEXR part has no deep samples" : "OpenEXR part holds deep samples"}
@@ -265,7 +271,7 @@ func sampleTypeOf(pixelType: u32)->SampleType
 }
 
 // Destination of one requested channel, with its first sample's position in the complete channel.
-private struct SampleTarget
+struct SampleTarget
 {
     member:    u32
     left, top: u64
@@ -273,7 +279,7 @@ private struct SampleTarget
 }
 
 // Chunks to decode and the channels that receive their samples.
-private struct SampleWork
+struct SampleWork
 {
     chunks:   [..] const ScanlineChunk
     toLinear: [..] const u16
@@ -281,7 +287,7 @@ private struct SampleWork
     outputs:  [..] Samples
 }
 
-private func copySamples(source: [..] const u8, planes: [..] const ChunkPlane, xSampling: u64, firstX: u64, target: SampleTarget, bytes: [*] u8)
+private func copySamples(source: [..] const u8, planes: [..] const ChunkPlane, xSampling: u64, firstX: u64, target: SampleTarget, bytes: [..] u8)
 {
     let plane = planes[target.member]
     let start = firstX / xSampling
@@ -294,9 +300,10 @@ private func copySamples(source: [..] const u8, planes: [..] const ChunkPlane, x
 
     for row in Math.max(plane.firstRow, target.top) until Math.min(plane.firstRow + plane.rows, target.top + target.height)
     {
-        let input  = source.buffer + plane.offset + (row - plane.firstRow) * plane.stride + (left - start) * plane.sampleBytes
-        let output = bytes + (row - target.top) * target.stride + (left - target.left) * plane.sampleBytes
-        Memory.copy(output, input, (right - left) * plane.sampleBytes)
+        let count  = (right - left) * plane.sampleBytes
+        let input  = plane.offset + (row - plane.firstRow) * plane.stride + (left - start) * plane.sampleBytes
+        let output = (row - target.top) * target.stride + (left - target.left) * plane.sampleBytes
+        Slice.copy(bytes[output until output + count], source[input until input + count])
     }
 }
 
@@ -358,47 +365,30 @@ impl Part
             }
         }
 
-        // Chunks cover disjoint samples. Each batch keeps its own scratch and first error, which
-        // is reported in file order.
-        const MaxBatches = 8_u64
         let toLinear         = .linearTable()
         let parallelRead     = .compression and packedBytes >= .parallelCompressedBytes()
-        let batches          = parallelRead ? Math.min(chunks.count, Math.min(cast(u64, Swag.workerCount()) * 2, MaxBatches)) : 1
-        let part             = me
         let work: SampleWork = {chunks.toSlice(), toLinear.toSlice(), targets.toSlice(), result.toSlice()}
-        if batches <= 1
+        if parallelRead
         {
-            try part.copyChunks(work, 0, chunks.count)
-            return result
+            try .copyBatches(work)
         }
-
-        let shared = ref work
-        var errors: [MaxBatches] Swag.Error
-        parallel for |part, shared, batches, ref errors| batch in batches
+        else
         {
-            catch part.copyChunks(deref shared, shared.chunks.count * batch / batches, shared.chunks.count * (batch + 1) / batches) as e
-            {
-                errors[batch].capture(e)
-            }
-        }
-
-        for batch in batches
-        {
-            try errors[batch].raise()
+            try .copyChunks(work, 0, chunks.count)
         }
 
         return result
     }
 
-    private mtd const copyChunks(work: SampleWork, first, end: u64) fail
+    mtd const copyChunks(work: SampleWork, first, end: u64) fail
     {
         var scratch: ScanlineScratch = {}
         for chunk in work.chunks[first until end]
         {
-            let pixels = try .unpackChunk(chunk, work.toLinear, ref scratch)
+            let pixels = try .unpackChunk(chunk.pixels, chunk.region, work.toLinear, ref scratch)
             for target, index in work.targets
             {
-                copySamples(pixels, scratch.planes.toSlice(), .channels[target.member].xSampling, cast(u64, chunk.firstX), target, work.outputs[index].bytes.storage())
+                copySamples(pixels, scratch.planes.toSlice(), .channels[target.member].xSampling, cast(u64, chunk.firstX), target, work.outputs[index].bytes.toSlice())
             }
         }
     }

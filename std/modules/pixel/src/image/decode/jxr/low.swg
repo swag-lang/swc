@@ -294,7 +294,7 @@ private func projectMacroblock!{Sample, Channels: u32, Bilevel: bool = false}(st
             {
                 while useVectors and
                       start + 4 <= right and
-                      projectFourRgb8(dest + start * 3, luma + start, first + start, second + start, stream.primary.scaled)
+                      projectFourRgb8(Swag.makeSlice(cast([*] u8, dest + start * 3), 12), Swag.makeSlice(luma + start, 4), Swag.makeSlice(first + start, 4), Swag.makeSlice(second + start, 4), stream.primary.scaled)
                 {
                     start += 4
                 }
@@ -333,7 +333,7 @@ private func projectGrayAlphaMacroblock!{Sample}(stream: *const StreamHeader, ta
         var start: u64
         while vector and
               start + 4 <= right and
-              projectFourGrayAlpha!{Sample}(cast([*]u8, dest + start * 4), (deref gray).buffer + first + start, (deref opacity).buffer + first + start, stream.primary.scaled, stream.alpha.scaled, bias)
+              projectFourGrayAlpha!{Sample}(Swag.makeSlice(cast([*] u8, dest + start * 4), 16 * #sizeof(Sample)), (deref gray)[first + start until first + start + 4], (deref opacity)[first + start until first + start + 4], stream.primary.scaled, stream.alpha.scaled, bias)
         {
             start += 4
         }
@@ -507,7 +507,7 @@ private impl TileCoding
             let lows = try .lowSamples(ref stream.primary, block, component, 4, 4)
             if visible
             {
-                writeSpatialMacroblock(samples[component].buffer, 16, 4, 4, ref lows, ref hp.coefficients[component], hp.active[component])
+                writeSpatialMacroblock(samples[component], 16, 4, 4, ref lows, ref hp.coefficients[component], hp.active[component])
             }
         }
 
@@ -548,8 +548,8 @@ private func storeSpatialGrayAlpha(stream: *const StreamHeader, color, alpha: *c
     }
 
     var graySamples, alphaSamples: [256]s64
-    writeSpatialMacroblock(graySamples.buffer, 16, 4, 4, ref grayLows, ref high.coefficients[0], high.active[0])
-    writeSpatialMacroblock(alphaSamples.buffer, 16, 4, 4, ref alphaLows, ref opacityHigh.coefficients[0], opacityHigh.active[0])
+    writeSpatialMacroblock(graySamples, 16, 4, 4, ref grayLows, ref high.coefficients[0], high.active[0])
+    writeSpatialMacroblock(alphaSamples, 16, 4, 4, ref alphaLows, ref opacityHigh.coefficients[0], opacityHigh.active[0])
     if target.wide
     {
         projectGrayAlphaMacroblock!{u16}(stream, target, ref graySamples, ref alphaSamples, left, top)

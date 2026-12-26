@@ -2,6 +2,7 @@
 //! Deflate-compressed planes for every other channel.
 //
 #global namespace Exr
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math
 
@@ -101,7 +102,7 @@ func buildDwaLinearTable()->Array!{u16}
     const Infinity = 0x7C00_u64
     var result: #returntype
     result.resize(65536)
-    Memory.clear(result.storage(), result.count * 2)
+    Slice.clear(result.toSlice())
     var saturated = false
     for code in 1 until Infinity
     {
@@ -188,7 +189,7 @@ func classifyDwaPlanes(channels: [..] const Channel, locations: [..] const Chunk
 
         if color >= 0
         {
-            let prefix = cast(string, Swag.makeSlice(name.buffer, name.count - suffix.count))
+            let prefix = cast(string, name[until name.count - suffix.count])
             var layer  = triplets.count
             if let found = layers.tryFind(prefix)
             {
@@ -229,7 +230,7 @@ func dwaSuffix(name: string)->string
         start -= 1
     }
 
-    return cast(string, Swag.makeSlice(name.buffer + start, name.count - start))
+    return cast(string, name[start to])
 }
 
 // Expands one coefficient, whose magnitude is almost always a normal half value.
@@ -264,10 +265,11 @@ func dwaHalves(value: Simd.F32x4)->Simd.U32x4
     return result | sign
 }
 
-// One dimension of the inverse DCT over four parallel lines.
+// One dimension of the inverse DCT over four parallel lines, whose eight vectors start at `first`.
 #[Swag.Inline]
-private func inverseDwaLines(v: [*] Simd.F32x4)
+private func inverseDwaLines(block: [..] Simd.F32x4, first: u64)
 {
+    let v = block[first until first + 8]
     const A = Simd.splat(3.535536e-01_f32)
     const B = Simd.splat(4.903927e-01_f32)
     const C = Simd.splat(4.619398e-01_f32)
@@ -301,12 +303,12 @@ private func inverseDwaLines(v: [*] Simd.F32x4)
 // Coefficients arrive transposed, so both passes run over vector lanes. The first half of `block`
 // covers coefficient rows 0 to 3, the second half rows 4 to 7. The result has the left four
 // columns of each row in the first half and the right four columns in the second half.
-private func inverseDwaBlock(block: [*] Simd.F32x4, lowRowsOnly: bool)
+private func inverseDwaBlock(block: [..] Simd.F32x4, lowRowsOnly: bool)
 {
-    inverseDwaLines(block)
+    inverseDwaLines(block, 0)
     if not lowRowsOnly
     {
-        inverseDwaLines(block + 8)
+        inverseDwaLines(block, 8)
     }
 
     // Line position p of the upper and lower halves becomes column p of the image.
@@ -315,11 +317,11 @@ private func inverseDwaBlock(block: [*] Simd.F32x4, lowRowsOnly: bool)
     {
         for part in 2_u64
         {
-            let source = block + half * 8 + part * 4
+            let source = half * 8 + part * 4
             var lanes: [4] Simd.U32x4
             for lane in 4_u64
             {
-                lanes[lane] = cast #bit(Simd.U32x4, source[lane])
+                lanes[lane] = cast #bit(Simd.U32x4, block[source + lane])
             }
 
             Simd.transpose4x4(ref lanes)
@@ -335,17 +337,17 @@ private func inverseDwaBlock(block: [*] Simd.F32x4, lowRowsOnly: bool)
         block[slot] = columns[slot]
     }
 
-    inverseDwaLines(block)
-    inverseDwaLines(block + 8)
+    inverseDwaLines(block, 0)
+    inverseDwaLines(block, 8)
 }
 
 private impl DwaDctStream
 {
-    // Reads one block and returns the zigzag position of its last stored coefficient.
+    // Reads one block, whose values take four bytes each, and returns the zigzag position of its last stored coefficient.
     #[Swag.Inline]
-    mtd readBlock(block: [*] f32)->u64 fail
+    mtd readBlock(block: [..] u8)->u64 fail
     {
-        block[0] = dwaCoefficient(Math.readLittleEndian!{u16}(.averages.buffer + .average * 2))
+        Slice.storeAt(block, 0, dwaCoefficient(Math.readLittleEndian!{u16}(.averages, .average * 2)))
         .average += 1
         var position = 1_u64
         var last: u64
@@ -357,7 +359,7 @@ private impl DwaDctStream
                 fail InvalidFormatError{"OpenEXR DWA coefficients are truncated"}
             }
 
-            let value = .coefficients.buffer[cursor]
+            let value = .coefficients[cursor]
             cursor += 1
             if value >= 0xFF00
             {
@@ -366,7 +368,7 @@ private impl DwaDctStream
                 continue
             }
 
-            block[dwaSlot(position)] = dwaCoefficient(value)
+            Slice.storeAt(block, dwaSlot(position) * 4, dwaCoefficient(value))
             last     = position
             position += 1
         }
@@ -376,45 +378,43 @@ private impl DwaDctStream
     }
 }
 
-private func storeDwaBlock(block: [*] const Simd.F32x4, output: [*] u8, stride, sampleBytes, columns, rows: u64, toLinear: maybe [..] const u16)
+private func storeDwaBlock(block: [..] const Simd.F32x4, output: [..] u8, stride, sampleBytes, columns, rows: u64, toLinear: maybe [..] const u16)
 {
     for row in rows
     {
         let packed = Simd.deinterleaveEven(cast #bit(Simd.U16x8, dwaHalves(block[row])), cast #bit(Simd.U16x8, dwaHalves(block[row + 8])))
         var samples: [8] u16
-        Simd.store(samples.buffer, packed)
+        Slice.storeAt(samples, 0, packed)
         if toLinear
         {
-            let table = toLinear.buffer
             for column in 8_u64
             {
-                samples[column] = table[samples[column]]
+                samples[column] = toLinear[samples[column]]
             }
         }
 
-        let target = output + row * stride
+        let target = output[row * stride until row * stride + columns * sampleBytes]
         if sampleBytes == 2
         {
             if columns == 8
             {
-                Memory.copy(target, samples.buffer, 16)
+                Slice.storeAt(target, 0, Slice.loadAt!{Simd.U16x8}(samples))
                 continue
             }
 
-            Memory.copy(target, samples.buffer, columns * 2)
+            Slice.copy(target, Slice.asBytes(samples)[until columns * 2])
             continue
         }
 
         for column in columns
         {
-            let value = halfToFloat(samples[column])
-            Memory.copy(target + column * 4, ref value, 4)
+            Slice.storeAt(target, column * 4, halfToFloat(samples[column]))
         }
     }
 }
 
 // Decodes one plane, or three planes that share the BT.709 luma and chroma transform.
-private func decodeDwaPlanes(stream: *DwaDctStream, planes: [..] const DwaPlane, output: [*] u8, toLinear: maybe [..] const u16) fail
+private func decodeDwaPlanes(stream: *DwaDctStream, planes: [..] const DwaPlane, output: [..] u8, toLinear: maybe [..] const u16) fail
 {
     let width   = planes[0].location.width
     let rows    = planes[0].location.rows
@@ -432,12 +432,12 @@ private func decodeDwaPlanes(stream: *DwaDctStream, planes: [..] const DwaPlane,
         var samples: [3] [16] Simd.F32x4
         for component in planes.count
         {
-            let block = samples[component].buffer
+            let block: [..] Simd.F32x4 = samples[component]
             stream.average = first + component * blocks + blockIndex
-            let last = try stream.readBlock(cast([*] f32, block))
+            let last = try stream.readBlock(Slice.asMutableBytes(block))
             if not last
             {
-                let average = Simd.splat(cast([*] f32, block)[0] * 3.535536e-01 * 3.535536e-01)
+                let average = Simd.splat(block[0][0] * 3.535536e-01 * 3.535536e-01)
                 for slot in 16_u64
                 {
                     block[slot] = average
@@ -469,15 +469,16 @@ private func decodeDwaPlanes(stream: *DwaDctStream, planes: [..] const DwaPlane,
         for component in planes.count
         {
             let plane  = ref planes[component].location
-            let target = output + plane.offset + y * plane.stride + x * plane.sampleBytes
-            storeDwaBlock(samples[component].buffer, target, plane.stride, plane.sampleBytes, columns, lines, toLinear)
+            let target = output[plane.offset + y * plane.stride + x * plane.sampleBytes to]
+            storeDwaBlock(samples[component], target, plane.stride, plane.sampleBytes, columns, lines, toLinear)
         }
     }
 
     stream.average = first + planes.count * blocks
 }
 
-private func inflateDwa(zlib: *Compress.ZLib, packed: [..] const u8, expected: u64, output: *Array!{u8}) fail
+private func inflateDwa(packed: [..] const u8, expected: u64, output: *Array!{u8}) fail
+    where ends output
 {
     output.clear()
     if not expected
@@ -490,6 +491,7 @@ private func inflateDwa(zlib: *Compress.ZLib, packed: [..] const u8, expected: u
         return
     }
 
+    var zlib: Compress.ZLib
     try zlib.decompress(output, packed, expected, maxOutputSize: expected)
     if output.count != expected
     {
@@ -509,11 +511,11 @@ private func takeDwaGroup(packed: [..] const u8, offset: *u64, size: u64)->[..] 
     return packed[start until start + size]
 }
 
-func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const ChunkPlane, channels: [..] const Channel, toLinear: [..] const u16, scratch: *ScanlineScratch) fail
-    where scratch.zlib keeps packed
-    where ends scratch.dwa.coefficients
-    where ends scratch.piz.direct
-    where ends scratch.piz.symbols
+func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const ChunkPlane, channels: [..] const Channel, toLinear: [..] const u16, work: *DwaScratch, piz: *PizScratch, unpacked, reordered: *Array!{u8}) fail
+    where ends piz
+    where ends reordered
+    where ends unpacked
+    where ends work
 {
     if packed.count < DwaHeaderBytes
     {
@@ -523,7 +525,7 @@ func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const Chunk
     var fields: [11] u64
     for index in fields.count
     {
-        fields[index] = Math.readLittleEndian!{u64}(packed.buffer + index * 8)
+        fields[index] = Math.readLittleEndian!{u64}(packed, index * 8)
     }
 
     let header: DwaHeader = {fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6], fields[7], fields[8], fields[9], fields[10]}
@@ -536,7 +538,7 @@ func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const Chunk
     var rules: Array!{DwaRule}
     if header.version == 2
     {
-        let bytes = packed.count - offset >= 2 ? cast(u64, Math.readLittleEndian!{u16}(packed.buffer + offset)) : 0
+        let bytes = packed.count - offset >= 2 ? cast(u64, Math.readLittleEndian!{u16}(packed, offset)) : 0
         if bytes < 2 or bytes > packed.count - offset
         {
             fail InvalidFormatError{"OpenEXR DWA channel rules have an invalid size"}
@@ -579,9 +581,8 @@ func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const Chunk
         fail InvalidFormatError{"OpenEXR DWA header disagrees with the image channels"}
     }
 
-    let work = ref scratch.dwa
-    try inflateDwa(ref scratch.zlib, plainGroup, header.plainRawBytes, ref work.plainPlanes)
-    try inflateDwa(ref scratch.zlib, runGroup, header.runCodedBytes, ref work.runs)
+    try inflateDwa(plainGroup, header.plainRawBytes, ref work.plainPlanes)
+    try inflateDwa(runGroup, header.runCodedBytes, ref work.runs)
     work.runPlanes.clear()
     if header.runRawBytes
     {
@@ -591,14 +592,14 @@ func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const Chunk
     work.coefficients.resize(header.acCount)
     if header.acCount and header.acCoder == DwaHuffman
     {
-        try decodePizHuffman(acGroup, work.coefficients.toSlice(), ref scratch.piz)
+        try decodePizHuffman(acGroup, work.coefficients.toSlice(), piz)
     }
     else if header.acCount and header.acCoder == DwaDeflate
     {
-        try inflateDwa(ref scratch.zlib, acGroup, header.acCount * 2, ref scratch.unpacked)
+        try inflateDwa(acGroup, header.acCount * 2, unpacked)
         for index in header.acCount
         {
-            work.coefficients[index] = Math.readLittleEndian!{u16}(scratch.unpacked.storage() + index * 2)
+            work.coefficients[index] = Math.readLittleEndian!{u16}(unpacked.toSlice(), index * 2)
         }
     }
     else if header.acCount or acGroup.count
@@ -606,11 +607,11 @@ func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const Chunk
         fail InvalidFormatError{"OpenEXR DWA coefficient coding is invalid"}
     }
 
-    try inflateDwa(ref scratch.zlib, averageGroup, header.dcCount * 2, ref scratch.unpacked)
-    undoZipPredictor(scratch.unpacked.toSlice(), ref work.averages)
+    try inflateDwa(averageGroup, header.dcCount * 2, unpacked)
+    undoZipPredictor(unpacked.toSlice(), ref work.averages)
 
-    scratch.reordered.resizeUninitialized(expected)
-    let output = scratch.reordered.storage()
+    reordered.resizeUninitialized(expected)
+    let output = reordered.toSlice()
     var stream: DwaDctStream = {coefficients: work.coefficients.toSlice(), averages: work.averages.toSlice()}
 
     // Complete RGB triplets of each layer come first.
@@ -646,7 +647,7 @@ func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const Chunk
     {
         let plane    = planes[index]
         let location = plane.location
-        let target   = output + location.offset
+        let target   = output[location.offset to]
         switch plane.scheme
         {
         case .Dct:
@@ -660,7 +661,8 @@ func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const Chunk
             {
                 for byte in location.sampleBytes
                 {
-                    let source = work.runPlanes.storage() + plane.planeOffset + (byte * location.rows + row) * location.width
+                    let start  = plane.planeOffset + (byte * location.rows + row) * location.width
+                    let source = work.runPlanes.toSlice()[start until start + location.width]
                     for column in location.width
                     {
                         target[row * location.stride + column * location.sampleBytes + byte] = source[column]
@@ -672,7 +674,8 @@ func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const Chunk
             let bytes = location.width * location.sampleBytes
             for row in location.rows
             {
-                Memory.copy(target + row * location.stride, work.plainPlanes.storage() + plane.planeOffset + row * bytes, bytes)
+                let start = plane.planeOffset + row * bytes
+                Slice.copy(target[row * location.stride until row * location.stride + bytes], work.plainPlanes.toSlice()[start until start + bytes])
             }
         }
     }

@@ -27,6 +27,13 @@ struct AddressWord
     isItem: bool     // It is a pointer of such a list, and its object ends with the list
 }
 
+// Holds a struct that a cast can find from the address of one of its parts.
+private struct StructHeir
+{
+    item: u32
+    next: u32     // Next one with the same part
+}
+
 // Holds what is known of each struct, once for the whole program.
 struct StructFacts
 {
@@ -34,8 +41,8 @@ struct StructFacts
     {
         uses:      Array!{AddressUse}     // By the number of the field
         isHandled: Array!{bool}           // By the number of the field: a table of handles finds an object there
-        firstHeir: Array!{u32}            // First struct that starts with a value of each one, or `NoValue`
-        nextHeir:  Array!{u32}            // Next one that starts with the same struct
+        heirs:     Array!{StructHeir}     // The structs that lend a part which tells their type
+        firstHeir: Array!{u32}            // By struct: the first of them that has it as a part, or `NoValue`
         isReset:   Array!{bool}           // By struct: one gets its default value when it is moved, since something runs at its end
     }
 
@@ -72,7 +79,7 @@ impl StructFacts
         }
 
         reset(ref .firstHeir, types.structs.count, NoValue)
-        reset(ref .nextHeir, types.structs.count, NoValue)
+        .heirs.clear()
         reset(ref .isReset, types.structs.count, false)
         for ref layout, i in types.structs
         {
@@ -97,18 +104,23 @@ impl StructFacts
                 .hasLists     = .hasLists or .uses[k] == .Owned and TypeTable.isAggregate(types.kindOf(types.plainOf(types.fields[k].type)))
             }
 
-            if layout.state != .Done or layout.fieldCount == 0
+            if layout.state != .Done
             {
                 continue
             }
 
-            let first = ref types.fields[layout.firstField]
-            let kind  = types.kindOf(types.plainOf(first.type))
-            if first.offset == 0 and (kind == .Struct or kind == .Record)
+            // Only a cast goes from a part to its whole struct, and only from a part that tells the type of the whole.
+            for k in layout.firstField until layout.firstField + layout.fieldCount
             {
-                let base = types.structIndex(types.plainOf(first.type))
-                .nextHeir[i]     = .firstHeir[base]
-                .firstHeir[base] = cast(u32, i)
+                let base = types.plainOf(types.fields[k].type)
+                if not types.fields[k].isUsing or types.kindOf(base) != .Struct or not types.structOf(base).isDynamic
+                {
+                    continue
+                }
+
+                let part = types.structIndex(base)
+                .heirs.add({cast(u32, i), .firstHeir[part]})
+                .firstHeir[part] = cast(u32, .heirs.count) - 1
             }
         }
     }
@@ -748,14 +760,15 @@ impl MemoryTypes
         return false
     }
 
-    // Adds the structs that start with a value of another one: an address of this one can show them.
+    // Adds the structs that a cast finds from an address of one of their parts.
     private mtd addHeirs(base: u32)
     {
         let types = ref .program!.types
         let facts = unwrap .facts
-        var heir  = facts.firstHeir[base]
-        while heir != NoValue
+        var at    = facts.firstHeir[base]
+        while at != NoValue
         {
+            let heir = facts.heirs[at].item
             let type = types.structs[heir].type
             if not .seen.contains(cast(u64, type) << 2 | 1)
             {
@@ -763,7 +776,7 @@ impl MemoryTypes
                 .addHeirs(heir)
             }
 
-            heir = facts.nextHeir[heir]
+            at = facts.heirs[at].next
         }
     }
 

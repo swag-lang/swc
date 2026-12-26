@@ -21,7 +21,7 @@ func cookHorizonImpostors(sourcePath, directory: string, options: *const Options
     {
         let path = impostorPath(directory, mesh)
         try Impostor.bake(device, ref source, mesh, path.toString(), {resolution: atlas ? 64_u32 : 96_u32, elevations: 3, sunHour: JungleSunHour,
-                                                                      environmentIntensity: JungleEnvironmentIntensity, atlas: atlas})
+                                                                      environmentIntensity: JungleEnvironmentIntensity, atlas: atlas, relight: atlas})
     }
 }
 

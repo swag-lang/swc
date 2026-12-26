@@ -2,6 +2,7 @@
 //! Supported: GrayF32 and RGBF32, written as raw or planar RLE RGBE scanlines.
 //! Not supported: Alpha, negative values, non-finite samples, and dimensions above 32767.
 //! Role: Writes a top-down Radiance image using Swag's native RGBE conversion.
+#global #[Swag.StrictSafety]
 #global namespace Hdr
 
 using Core, Core.Errors
@@ -15,16 +16,25 @@ private const MaxBandWorkers = 16_u64
 
 private struct EncodeSource
 {
-    pixels:   [*] const f32
-    stride:   u64
+    #[Swag.View]
+    pixels:   [..] const u8
+    stride:   u64     // Bytes from a row to the next one.
     width:    u64
     height:   u64
     channels: u64
+    rows:     u64     // Rows of a band.
 }
 
-// Writes the RGBE bytes of one pixel, each in its own plane of `width` bytes.
+// What one worker made of its band.
+private struct BandResult
+{
+    size:  u64
+    error: Swag.Error
+}
+
+// Returns the RGBE bytes of one pixel, red in the lowest one.
 #[Swag.Inline]
-private func encodePixel(red, green, blue: f32, target: [*] u8, width: u64) fail
+private func encodePixel(red, green, blue: f32)->u32 fail
 {
     if not Math.isFinite(red) or not Math.isFinite(green) or not Math.isFinite(blue)
     {
@@ -39,11 +49,7 @@ private func encodePixel(red, green, blue: f32, target: [*] u8, width: u64) fail
     let maximum = Math.max(red, Math.max(green, blue))
     if maximum == 0
     {
-        target[0]         = 0
-        target[width]     = 0
-        target[width * 2] = 0
-        target[width * 3] = 0
-        return
+        return 0
     }
 
     // The highest set bit of a subnormal supplies its missing leading 1.
@@ -64,33 +70,35 @@ private func encodePixel(red, green, blue: f32, target: [*] u8, width: u64) fail
 
     // Build the power of two directly. Every product is exact and below 256.
     let scale = cast #bit(f64, cast(u64, 8 - exponent - Swag.F64.Bias) << Swag.F64.MantBits)
-    target[0]         = cast(u8, cast(u32, cast(f64, red) * scale))
-    target[width]     = cast(u8, cast(u32, cast(f64, green) * scale))
-    target[width * 2] = cast(u8, cast(u32, cast(f64, blue) * scale))
-    target[width * 3] = cast(u8, biasedExponent)
+    return cast(u32, cast(f64, red) * scale) |
+           (cast(u32, cast(f64, green) * scale) << 8) |
+           (cast(u32, cast(f64, blue) * scale) << 16) |
+           (cast(u32, biasedExponent) << 24)
 }
 
-// Compresses one plane of a row and returns the end of the written bytes.
+// Compresses one plane of a row and returns the count of the written bytes.
 //
-// The output needs at most `maxPlaneBytes(width)` bytes.
-private func writePlaneRle(output: [*] u8, plane: [*] const u8, width: u64)->[*] u8
+// The output needs at most `maxPlaneBytes(plane.count)` bytes.
+private func writePlaneRle(output: [..] u8, plane: [..] const u8)->u64
 {
-    var target = output
-    var x: u64
+    let width = plane.count
+    var at, x: u64
     while x < width
     {
-        var run = 1_u64
-        while x + run < width and run < 127 and plane[x + run] == plane[x]
+        var run    = 1_u64
+        let rest   = plane[x until Math.min(width, x + 127)]
+        let sample = rest[0]
+        while run < rest.count and rest[run] == sample
         {
             run += 1
         }
 
         if run >= 3
         {
-            target[0] = cast(u8, 128 + run)
-            target[1] = plane[x]
-            target    += 2
-            x         += run
+            output[at]     = cast(u8, 128 + run)
+            output[at + 1] = sample
+            at             += 2
+            x              += run
             continue
         }
 
@@ -98,13 +106,9 @@ private func writePlaneRle(output: [*] u8, plane: [*] const u8, width: u64)->[*]
         x += run
         while x < width and x - start < 128
         {
-            run = 1
-            while x + run < width and run < 3 and plane[x + run] == plane[x]
-            {
-                run += 1
-            }
-
-            if run >= 3
+            let next = plane[x until Math.min(width, x + 3)]
+            run = next.count > 1 and next[1] == next[0] ? 2 : 1
+            if run == 2 and next.count > 2 and next[2] == next[0]
             {
                 break
             }
@@ -113,70 +117,85 @@ private func writePlaneRle(output: [*] u8, plane: [*] const u8, width: u64)->[*]
             x += Math.min(run, available)
         }
 
-        let count = x - start
-        target[0] = cast(u8, count)
-        Memory.copy(target + 1, plane + start, count)
-        target += count + 1
+        let count   = x - start
+        let literal = output[at until at + 1 + count]
+        literal[0] = cast(u8, count)
+        Slice.copy(literal[1 to], plane[start until x])
+        at += count + 1
     }
 
-    return target
+    return at
 }
 
 // A literal adds one byte for up to 128 samples, and a run never costs more than its samples.
 #[Swag.Inline]
 private func maxPlaneBytes(width: u64)->u64 => width + width / 128 + 2
 
-// Encodes the rows from `first` until `end`, counted from the top of the image.
-private func encodeBand(source: *const EncodeSource, first, end: u64, result: *Array!{u8}) fail
+// The most bytes that one row takes.
+private func maxRowBytes(width: u64)->u64 => width < 8 ? width * 4 : 4 + 4 * maxPlaneBytes(width)
+
+// Encodes the rows from `first` until `end`, counted from the top of the image, and returns the count of the written bytes.
+//
+// `output` has `maxRowBytes` bytes for each row, and `planes` four bytes for each pixel of a row.
+private func encodeBand(source: *const EncodeSource, first, end: u64, output, planes: [..] u8)->u64 fail
 {
     let width    = source.width
     let channels = source.channels
-    let rowBytes = width < 8 ? width * 4 : 4 + 4 * maxPlaneBytes(width)
-    result.reserve((end - first) * rowBytes)
-    let output = unwrap result.buffer
-    var target = output
-
-    var planes: Array!{u8}
-    planes.reserve(width * 4)
-    let row = unwrap planes.buffer
+    let red      = planes[0 until width]
+    let green    = planes[width until width * 2]
+    let blue     = planes[width * 2 until width * 3]
+    let exponent = planes[width * 3 until width * 4]
+    var at: u64
     for y in first until end
     {
-        let src = source.pixels + (source.height - y - 1) * source.stride
+        let start = (source.height - y - 1) * source.stride
+        let row   = source.pixels[start until start + width * channels * 4]
         for x in width
         {
-            let pixel = src + x * channels
-            let red   = pixel[0]
-            let green = channels == 1 ? red : pixel[1]
-            let blue  = channels == 1 ? red : pixel[2]
-            try encodePixel(red, green, blue, row + x, width)
+            var value: u32
+            if channels == 1
+            {
+                let gray = Slice.loadAt!{f32}(row, x * 4)
+                value = try encodePixel(gray, gray, gray)
+            }
+            else
+            {
+                let pixel = row[x * 12 until x * 12 + 12]
+                value = try encodePixel(Slice.loadAt!{f32}(pixel, 0), Slice.loadAt!{f32}(pixel, 4), Slice.loadAt!{f32}(pixel, 8))
+            }
+
+            red[x]      = cast(u8, value & 255)
+            green[x]    = cast(u8, (value >> 8) & 255)
+            blue[x]     = cast(u8, (value >> 16) & 255)
+            exponent[x] = cast(u8, value >> 24)
         }
 
         if width < 8
         {
             for x in width
             {
-                for channel in 4
-                {
-                    target[x * 4 + channel] = row[channel * width + x]
-                }
+                output[at + x * 4]     = red[x]
+                output[at + x * 4 + 1] = green[x]
+                output[at + x * 4 + 2] = blue[x]
+                output[at + x * 4 + 3] = exponent[x]
             }
 
-            target += width * 4
+            at += width * 4
             continue
         }
 
-        target[0] = 2
-        target[1] = 2
-        target[2] = cast(u8, width >> 8)
-        target[3] = cast(u8, width & 0xFF)
-        target    += 4
-        for channel in 4
+        output[at]     = 2
+        output[at + 1] = 2
+        output[at + 2] = cast(u8, width >> 8)
+        output[at + 3] = cast(u8, width & 0xFF)
+        at             += 4
+        for channel in 4_u64
         {
-            target = writePlaneRle(target, row + channel * width, width)
+            at += writePlaneRle(output[at to], planes[channel * width until (channel + 1) * width])
         }
     }
 
-    result.resizeUninitialized(cast(u64, target - output))
+    return at
 }
 
 internal impl IImageEncoder for Encoder
@@ -184,6 +203,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"Radiance HDR - RGBE", ".hdr;.rgbe"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result.firstBucket
     {
         if options
         {
@@ -217,54 +237,57 @@ internal impl IImageEncoder for Encoder
 
         result.addBytes("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n")
         Format.append(result, "-Y % +X %\n", cast(u32, height), cast(u32, width))
-        var source = EncodeSource{
-            pixels: cast([*] const f32, image.pixels.storage()),
-            stride: cast(u64, image.rowStride) / 4,
+        let rows  = Math.max(1_u64, BandBytes / (width * 4))
+        let shape = EncodeSource{
+            pixels: image.pixels.toSlice(),
+            stride: cast(u64, image.rowStride),
             width: width,
             height: height,
-            channels: image.pixelFormat == .GrayF32 ? 1_u64 : 3_u64}
+            channels: image.pixelFormat == .GrayF32 ? 1_u64 : 3_u64,
+            rows: rows}
 
-        let allocator = Swag.getContext().allocator
-        let allocatorType: typeinfo = Swag.Allocator
-        let shared    = allocator and Swag.kindOf(allocator) == allocatorType
-        let workers   = shared ? Math.clamp(cast(u64, Swag.workerCount()), 1_u64, MaxBandWorkers) : 1_u64
-        let rows      = Math.max(1_u64, BandBytes / (width * 4))
-        var bands:         [MaxBandWorkers] Array!{u8}
-        let output    = cast([*] Array!{u8}, bands)
+        let source: *const EncodeSource = ref shape
+        let workers   = Math.clamp(cast(u64, Swag.workerCount()), 1_u64, MaxBandWorkers)
+        let bandBytes = Math.min(rows, height) * maxRowBytes(width)
+        let workBytes = bandBytes + width * 4
 
         // One band per worker bounds the memory held besides the result.
+        var work: Array!{u8}
+        work.resizeUninitialized(Math.min(workers, (height + rows - 1) / rows) * workBytes)
+        let parts = Swag.partsOf(work.toSlice(), workBytes)
         for var start = 0_u64; start < height; start += rows * workers
         {
             let count = Math.min(workers, (height - start + rows - 1) / rows)
+            var bands: [MaxBandWorkers] BandResult
             if count == 1
             {
-                try encodeBand(ref source, start, Math.min(height, start + rows), output)
+                let part = parts[0]
+                bands[0].size = try encodeBand(source, start, Math.min(height, start + rows), part[until bandBytes], part[bandBytes to])
             }
             else
             {
                 // Report the failure that comes first in the image.
-                var errors: [MaxBandWorkers] Swag.Error
-                parallel for |ref source, output, start, rows, allocator, ref errors| index in count
+                parallel for |source, parts, start, bandBytes, ref bands| index in count
                 {
-                    Memory.withAllocator(unwrap allocator)
+                    let rows  = source.rows
+                    let first = start + index * rows
+                    let part  = parts[index]
+                    bands[index].size = catch encodeBand(source, first, Math.min(source.height, first + rows), part[until bandBytes], part[bandBytes to]) as e
                     {
-                        let first = start + index * rows
-                        catch encodeBand(ref source, first, Math.min(source.height, first + rows), output + index) as e
-                        {
-                            errors[index].capture(e)
-                        }
+                        bands[index].error.capture(e)
+                        continue
                     }
                 }
 
                 for index in count
                 {
-                    try errors[index].raise()
+                    try bands[index].error.raise()
                 }
             }
 
             for index in count
             {
-                result.addBytes(output[index].toSlice())
+                result.addBytes(parts[index][until bands[index].size])
             }
         }
     }

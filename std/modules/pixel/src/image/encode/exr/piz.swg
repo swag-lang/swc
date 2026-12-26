@@ -2,6 +2,7 @@
 //! run-length Huffman code.
 //
 #global namespace Exr
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math, Swag
 
@@ -19,6 +20,7 @@ private const CodeLengthMask = 63_u64
 
 private struct PizBitWriter
 {
+    #[Swag.View]
     output:   *Array!{u8}
     window:   u64
     buffered: u32
@@ -60,31 +62,30 @@ private impl PizBitWriter
     }
 }
 
+// Returns the mean of two words and their difference.
 #[Swag.Inline]
-private func waveletPair!{SIGNED: bool}(first, second: *u16)
+private func waveletPair!{SIGNED: bool}(first, second: u16)->[2] u16
 {
     #static if SIGNED
     {
         // Values below 2^14 leave room for the differences of every level.
-        let x = cast(s32, cast #bit(s16, deref first))
-        let y = cast(s32, cast #bit(s16, deref second))
-        deref first  = cast #bit(u16, cast(s16, (x + y) >> 1))
-        deref second = cast #wrap(u16, cast #bit(u32, x - y))
+        let x = cast(s32, cast #bit(s16, first))
+        let y = cast(s32, cast #bit(s16, second))
+        return [cast #bit(u16, cast(s16, (x + y) >> 1)), cast #wrap(u16, cast #bit(u32, x - y))]
     }
     else
     {
         // The modular form carries the sign of the difference in the top bit of the mean.
-        let b          = cast(s32, deref second)
-        let shifted    = (cast(s32, deref first) + 0x8000) & 0xFFFF
+        let b          = cast(s32, second)
+        let shifted    = (cast(s32, first) + 0x8000) & 0xFFFF
         let difference = shifted - b
         let mean       = (shifted + b) >> 1
-        deref first  = cast(u16, (difference < 0 ? mean + 0x8000 : mean) & 0xFFFF)
-        deref second = cast(u16, difference & 0xFFFF)
+        return [cast(u16, (difference < 0 ? mean + 0x8000 : mean) & 0xFFFF), cast(u16, difference & 0xFFFF)]
     }
 }
 
 // Transforms one plane of words, from single pixels to blocks as large as its smaller side.
-private func applyPizWavelet!{SIGNED: bool}(plane: [*] u16, width, rows, step: u64)
+private func applyPizWavelet!{SIGNED: bool}(plane: [..] u16, width, rows, step: u64)
 {
     let stride = width * step
     let extent = Math.min(width, rows)
@@ -100,19 +101,27 @@ private func applyPizWavelet!{SIGNED: bool}(plane: [*] u16, width, rows, step: u
             var x: u64
             while x + next <= width
             {
-                let corner = plane + y * stride + x * step
-                waveletPair!{SIGNED}(ref corner[0], ref corner[right])
-                waveletPair!{SIGNED}(ref corner[below], ref corner[below + right])
-                waveletPair!{SIGNED}(ref corner[0], ref corner[below])
-                waveletPair!{SIGNED}(ref corner[right], ref corner[below + right])
-                x += next
+                let corner = y * stride + x * step
+                let upper  = plane[corner until corner + right + 1]
+                let lower  = plane[corner + below until corner + below + right + 1]
+                let above  = waveletPair!{SIGNED}(upper[0], upper[right])
+                let under  = waveletPair!{SIGNED}(lower[0], lower[right])
+                let means  = waveletPair!{SIGNED}(above[0], under[0])
+                let deltas = waveletPair!{SIGNED}(above[1], under[1])
+                upper[0]     = means[0]
+                upper[right] = deltas[0]
+                lower[0]     = means[1]
+                lower[right] = deltas[1]
+                x            += next
             }
 
             // A remaining column pairs vertically only.
             if width & half
             {
-                let corner = plane + y * stride + x * step
-                waveletPair!{SIGNED}(ref corner[0], ref corner[below])
+                let corner = y * stride + x * step
+                let pair   = waveletPair!{SIGNED}(plane[corner], plane[corner + below])
+                plane[corner]         = pair[0]
+                plane[corner + below] = pair[1]
             }
 
             y += next
@@ -123,8 +132,10 @@ private func applyPizWavelet!{SIGNED: bool}(plane: [*] u16, width, rows, step: u
             var x: u64
             while x + next <= width
             {
-                let corner = plane + y * stride + x * step
-                waveletPair!{SIGNED}(ref corner[0], ref corner[right])
+                let corner = y * stride + x * step
+                let pair   = waveletPair!{SIGNED}(plane[corner], plane[corner + right])
+                plane[corner]         = pair[0]
+                plane[corner + right] = pair[1]
                 x += next
             }
         }
@@ -135,6 +146,7 @@ private func applyPizWavelet!{SIGNED: bool}(plane: [*] u16, width, rows, step: u
 
 // Assigns an optimal code to every symbol with a nonzero count. `counts` ends with the repeat symbol.
 private func buildPizCodes(scratch: *PizEncodeScratch, firstSymbol, repeatSymbol: u32)
+    where ends scratch
 {
     scratch.order.clear()
     for symbol in firstSymbol to repeatSymbol
@@ -206,7 +218,7 @@ private func buildPizCodes(scratch: *PizEncodeScratch, firstSymbol, repeatSymbol
     }
 
     scratch.codes.resize(cast(u64, repeatSymbol) + 1)
-    Memory.clear(scratch.codes.storage(), scratch.codes.count * 8)
+    Slice.clear(scratch.codes.toSlice())
     for index in leaves
     {
         scratch.codes[scratch.order[index] & 0x1_FFFF] = scratch.weights[index]
@@ -244,46 +256,49 @@ private func writePizRun(bits: *PizBitWriter, code, repeatCode: u64, repeats: u6
 
 private func patchU32(output: *Array!{u8}, offset: u64, value: u32)
 {
-    let bytes = Math.nativeToLittleEndian(value)
-    Memory.copy(output.storage() + offset, ref bytes, 4)
+    Math.writeLittleEndian(output.toSlice(), offset, value)
 }
 
 // Appends the code lengths and the coded words. This is the inverse of `decodePizHuffman`.
 func encodePizHuffman(words: [..] const u16, scratch: *PizEncodeScratch, output: *Array!{u8})
-    where ends scratch.counts
+    where ends output
+    where ends scratch
 {
     scratch.counts.resize(65537)
-    Memory.clear(scratch.counts.storage(), scratch.counts.count * 4)
+    let counts = scratch.counts.toSlice()
+    Slice.clear(counts)
     for word in words
     {
-        scratch.counts[word] += 1
+        counts[word] += 1
     }
 
     var firstSymbol: u32
-    while not scratch.counts[firstSymbol]
+    while not counts[firstSymbol]
     {
         firstSymbol += 1
     }
 
     var repeatSymbol = 65536_u32
-    while not scratch.counts[repeatSymbol - 1]
+    while not counts[repeatSymbol - 1]
     {
         repeatSymbol -= 1
     }
 
     // The symbol past the largest word announces a repeat count.
-    scratch.counts[repeatSymbol] = 1
+    counts[repeatSymbol] = 1
     buildPizCodes(scratch, firstSymbol, repeatSymbol)
     let header = output.count
     output.resize(header + 20)
-    Memory.clear(output.storage() + header, 20)
+    Slice.clear(output.toSlice()[header until header + 20])
+
+    let codes = scratch.codes.toSlice()
 
     // Code lengths take 6 bits. Longer tags stand for runs of unused symbols.
     var bits: PizBitWriter = {output: output}
     var symbol = firstSymbol
     while symbol <= repeatSymbol
     {
-        let width = scratch.codes[symbol] & CodeLengthMask
+        let width = codes[symbol] & CodeLengthMask
         symbol += 1
         if width
         {
@@ -292,7 +307,7 @@ func encodePizHuffman(words: [..] const u16, scratch: *PizEncodeScratch, output:
         }
 
         var zeros = 1_u64
-        while zeros < 261 and not scratch.codes[symbol]
+        while zeros < 261 and not codes[symbol]
         {
             symbol += 1
             zeros  += 1
@@ -311,19 +326,24 @@ func encodePizHuffman(words: [..] const u16, scratch: *PizEncodeScratch, output:
 
     bits.finish()
     let tableEnd   = output.count
-    let repeatCode = scratch.codes[repeatSymbol]
+    let repeatCode = codes[repeatSymbol]
     var index:       u64
     var payloadBits: u64
     while index < words.count
     {
         let word = words[index]
         var run  = 1_u64
-        while index + run < words.count and run < 256 and words[index + run] == word
+        for next in words[index + 1 until Math.min(index + 256, words.count)]
         {
+            if next != word
+            {
+                break
+            }
+
             run += 1
         }
 
-        let code = scratch.codes[word]
+        let code = codes[word]
         writePizRun(ref bits, code, repeatCode, run - 1)
         index += run
     }
@@ -337,13 +357,14 @@ func encodePizHuffman(words: [..] const u16, scratch: *PizEncodeScratch, output:
     patchU32(output, header + 12, cast(u32, payloadBits))
 }
 
-func encodePiz(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, scratch: *CompressScratch)
-    where ends scratch.huffman.counts
-    where ends scratch.words
+func encodePiz(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, scratch: *Array!{u16}, huffman: *PizEncodeScratch)->Array!{u8}
+    where result from nothing
+    where ends huffman
+    where ends scratch
 {
     // Gather each channel as one plane of 16-bit words and mark the values in use.
-    scratch.words.resize(source.count / 2)
-    let words:  [..] u16 = scratch.words.toSlice()
+    scratch.resize(source.count / 2)
+    let words:  [..] u16 = scratch.toSlice()
     var used:   [1024] u64
     var offset: u64
     for ref plane in planes
@@ -351,12 +372,14 @@ func encodePiz(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, 
         let rowWords = plane.width * plane.sampleBytes / 2
         for row in rows
         {
-            let input = cast([*] const u16, source.buffer + plane.offset + row * plane.stride)
+            let start  = plane.offset + row * plane.stride
+            let input  = source[start until start + rowWords * 2]
+            let output = words[offset until offset + rowWords]
             for index in rowWords
             {
-                let word = Math.littleEndianToNative(input[index])
-                words[offset + index] = word
-                used[word >> 6]       |= 1_u64 << (word & 63)
+                let word = Math.readLittleEndian!{u16}(input, index * 2)
+                output[index]   = word
+                used[word >> 6] |= 1_u64 << (word & 63)
             }
 
             offset += rowWords
@@ -387,8 +410,7 @@ func encodePiz(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, 
         words[index] = palette[words[index]]
     }
 
-    let output = ref scratch.bytes
-    output.clear()
+    var output: #returntype
     output.reserve(source.count)
     output.add([cast(u8, first & 0xFF), cast(u8, first >> 8), cast(u8, last & 0xFF), cast(u8, last >> 8)])
     if first <= last
@@ -407,11 +429,11 @@ func encodePiz(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, 
         {
             if entries > 16384
             {
-                applyPizWavelet!{false}(scratch.words.storage() + offset + word, plane.width, rows, step)
+                applyPizWavelet!{false}(words[offset + word to], plane.width, rows, step)
             }
             else
             {
-                applyPizWavelet!{true}(scratch.words.storage() + offset + word, plane.width, rows, step)
+                applyPizWavelet!{true}(words[offset + word to], plane.width, rows, step)
             }
         }
 
@@ -420,6 +442,7 @@ func encodePiz(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, 
 
     let lengthOffset = output.count
     output.resize(lengthOffset + 4)
-    encodePizHuffman(words, ref scratch.huffman, output)
-    patchU32(output, lengthOffset, cast(u32, output.count - lengthOffset - 4))
+    encodePizHuffman(words, huffman, ref output)
+    patchU32(ref output, lengthOffset, cast(u32, output.count - lengthOffset - 4))
+    return output
 }

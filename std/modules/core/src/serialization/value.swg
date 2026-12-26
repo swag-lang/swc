@@ -248,10 +248,9 @@ public impl Value
             fail SerializationError{"serialization extension type ID cannot be null"}
         }
 
-        var result: #returntype
-        result.payload = .Extension{typeId: typeId, schemaVersion: schemaVersion}
-        result.payload.extension.bytes.add(payload)
-        return result
+        var bytes: Array!{u8}
+        bytes.add(payload)
+        return {payload: .Extension{typeId: typeId, schemaVersion: schemaVersion, bytes: #move bytes}}
     }
 
     // Creates an opaque future value kind with owned payload bytes.
@@ -265,10 +264,9 @@ public impl Value
             fail SerializationError{"opaque value kind is in the assigned wire range"}
         }
 
-        var result: #returntype
-        result.payload = .Opaque{kind: kind}
-        result.payload.opaque.bytes.add(payload)
-        return result
+        var bytes: Array!{u8}
+        bytes.add(payload)
+        return {payload: .Opaque{kind: kind, bytes: #move bytes}}
     }
 
     // Returns the kind of this value.
@@ -547,48 +545,60 @@ public impl Value
         where ends .payload
     {
         Swag.assert(.payload is .Array)
-        let slot = .payload.items.emplaceInitAddress()
-        slot.payload = .Boolean{value}
+        #[Swag.Trusted("the element that the call appends is at the address that it returns")]
+        {
+            .payload.items.emplaceInitAddress()[0].payload = .Boolean{value}
+        }
     }
 
     internal mtd appendSignedItem(value: s64)
         where ends .payload
     {
         Swag.assert(.payload is .Array)
-        let slot = .payload.items.emplaceInitAddress()
-        slot.payload = .Signed{value}
+        #[Swag.Trusted("the element that the call appends is at the address that it returns")]
+        {
+            .payload.items.emplaceInitAddress()[0].payload = .Signed{value}
+        }
     }
 
     internal mtd appendUnsignedItem(value: u64)
         where ends .payload
     {
         Swag.assert(.payload is .Array)
-        let slot = .payload.items.emplaceInitAddress()
-        slot.payload = .Unsigned{value}
+        #[Swag.Trusted("the element that the call appends is at the address that it returns")]
+        {
+            .payload.items.emplaceInitAddress()[0].payload = .Unsigned{value}
+        }
     }
 
     internal mtd appendFloat32BitsItem(bits: u32)
         where ends .payload
     {
         Swag.assert(.payload is .Array)
-        let slot = .payload.items.emplaceInitAddress()
-        slot.payload = .Float32{bits}
+        #[Swag.Trusted("the element that the call appends is at the address that it returns")]
+        {
+            .payload.items.emplaceInitAddress()[0].payload = .Float32{bits}
+        }
     }
 
     internal mtd appendFloat64BitsItem(bits: u64)
         where ends .payload
     {
         Swag.assert(.payload is .Array)
-        let slot = .payload.items.emplaceInitAddress()
-        slot.payload = .Float64{bits}
+        #[Swag.Trusted("the element that the call appends is at the address that it returns")]
+        {
+            .payload.items.emplaceInitAddress()[0].payload = .Float64{bits}
+        }
     }
 
     internal mtd appendValidatedTextItem(value: string)
         where ends .payload
     {
         Swag.assert(.payload is .Array)
-        let slot = .payload.items.emplaceInitAddress()
-        slot.payload = .Text{String.from(value)}
+        #[Swag.Trusted("the element that the call appends is at the address that it returns")]
+        {
+            .payload.items.emplaceInitAddress()[0].payload = .Text{String.from(value)}
+        }
     }
 
     internal mtd appendMove(value: #move Value) fail
@@ -610,11 +620,15 @@ public impl Value
     {
         Swag.assert(.payload is .Array)
         .recordArrayItemKind(value.valueKind())
-        .payload.items.emplaceAddress()[0] = #nodrop #move value
+        #[Swag.Trusted("the element that the call appends is at the address that it returns")]
+        {
+            .payload.items.emplaceAddress()[0] = #nodrop #move value
+        }
     }
 
     // Replaces an array item with an owned copy of `value`.
     mtd setItem(index: u64, value: Value) fail
+        where ends .payload
     {
         if not (.payload is .Array) or index >= .payload.items.count
         {
@@ -684,6 +698,7 @@ public impl Value
 
     // Replaces a map entry with owned copies of `key` and `value`.
     mtd setEntry(index: u64, key, value: Value) fail
+        where ends .payload
     {
         if not (.payload is .Map) or index >= .payload.entries.count
         {

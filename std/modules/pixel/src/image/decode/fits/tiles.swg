@@ -118,7 +118,7 @@ private func decodeDoubleSpan!{Stride: u64}(output, input: [*] u8, count, planeS
 {
     if not wire
     {
-        decodeDoubleSamples!{Stride}(output, input, count, layout.scale, layout.zero)
+        decodeDoubleSamples!{Stride}(Swag.makeSlice(output, ((count - 1) * Stride + 1) * 4), Swag.makeSlice(input, count * 8), count, layout.scale, layout.zero)
         return
     }
 
@@ -126,7 +126,7 @@ private func decodeDoubleSpan!{Stride: u64}(output, input: [*] u8, count, planeS
     {
         let span = Math.min(DoubleBlockSamples, count - first)
         unshuffleTile(wire, input + first, span, planeSamples, 8)
-        decodeDoubleSamples!{Stride}(output + first * Stride * 4, wire, span, layout.scale, layout.zero)
+        decodeDoubleSamples!{Stride}(Swag.makeSlice(output + first * Stride * 4, ((span - 1) * Stride + 1) * 4), Swag.makeSlice(wire, span * 8), span, layout.scale, layout.zero)
     }
 }
 
@@ -251,7 +251,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
             }
             else if tiles.compression == .HCompress
             {
-                try decodeHCompress(ref hcompress, integers, w, h, encoded, 4, tiles.hSmooth)
+                try decodeHCompress(ref hcompress, Swag.makeSlice(integers, sampleCount * 4), w, h, encoded, 4, tiles.hSmooth)
             }
             else if tiles.compression == .Plio
             {
@@ -277,7 +277,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
         }
         else if tiles.compression == .HCompress and not quantized
         {
-            try decodeHCompress(ref hcompress, decoded, w, h, encoded, bytesPerSample, tiles.hSmooth)
+            try decodeHCompress(ref hcompress, Swag.makeSlice(decoded, w * h * bytesPerSample), w, h, encoded, bytesPerSample, tiles.hSmooth)
         }
         else if tiles.compression == .Plio and not quantized
         {
@@ -301,7 +301,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
                 fallbackWords.reserve(decodedBytes)
                 let raw = fallbackWords.storage()
                 try unpackGzipTile(ref gzip, raw, decodedBytes, packet)
-                decodeDoubleSamples!{1}(decoded, raw, sampleCount, 1, 0)
+                decodeDoubleSamples!{1}(Swag.makeSlice(decoded, sampleCount * 4), Swag.makeSlice(raw, decodedBytes), sampleCount, 1, 0)
             }
             else if tiles.compression == .Gzip and not quantized and bytesPerSample < 4
             {
@@ -365,9 +365,10 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
     }
 }
 
-internal func decodeTiles(target: [*] u8, data: [..] const u8, layout: *const Layout, nativeWords = false, doubleTiles = false) fail
-    where lends target
+internal func decodeTiles(raster: [..] u8, data: [..] const u8, layout: *const Layout, nativeWords = false, doubleTiles = false) fail
+    where lends raster
 {
+    let target = raster.buffer
     const MaxWorkers      = 4_u32
     const MinEncodedBytes = 512_u64 * 1024
     const MinRasterBytes  = 4_u64 * 1024 * 1024

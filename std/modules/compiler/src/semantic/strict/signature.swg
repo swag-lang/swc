@@ -133,6 +133,7 @@ struct StrictSignatures
         circles: CallCircles                 // Circles of calls of the module
     }
 
+    ownerOf: u32 = NoValue     // The function of the runtime that finds a whole struct from one of its parts
     structs: StructFacts
     selves:  SelfViews
     hidden:  HiddenViews
@@ -304,6 +305,11 @@ impl StrictSignatures
             item.isRuntime = info.symbol != 0 and
                              info.container == runtime and
                              Utf8.startsWith(program.names.get(program.symbols[info.symbol].name), "__")
+            if info.container == runtime and info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "ownerOf"
+            {
+                .ownerOf = cast(u32, i)
+            }
+
             needsCircles = needsCircles or info.never & .Recurses != .Zero and program.units[info.unit].isStrict
 
             if info.clauseCount != 0

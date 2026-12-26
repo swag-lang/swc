@@ -1056,12 +1056,14 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.008 — Project wave caustics onto submerged surfaces
 
 - Tags: #feature #optim #gpu #rendering #3d
-- Evidence: the water pass uses cached shallow-water curvature and filtered capillary
-  derivatives to focus the sun on the visible submerged bed. Thin depth, dry source cells
-  and suspended matter reduce the effect. The opaque lighting pass cannot see this estimate.
-- Next: project and reuse the refracted irradiance on receivers with sun visibility.
-  Compare against the water-pass estimate on the same shallow beach. Include a shadowing
-  boulder, a receiver seen from below the waterline and a second level of turbidity.
+- Evidence: the water scene capture projects opaque receivers toward the refracting patch
+  using scene depth, cached shallow-water curvature and filtered capillary derivatives.
+  The directional shadow is evaluated at that patch. Dry cells, submerged bed ridges and
+  turbidity limit the contribution. The surface and the underwater camera share the captured
+  radiance. A functional capture covers an underwater receiver, an offscreen shadow caster
+  and increased turbidity. The Tern Inlet preview has matched surface and underwater shots.
+- Next: measure the capture on a hardware GPU. Account for submerged blockers outside the
+  simulation bed, and evaluate a separate irradiance contribution for receiver materials.
 - Done when: caustics follow moving slopes and respect flooded geometry, shadows and
   attenuation in clear and turbid water, within a measured budget in the beach close-up.
 - Related: std.prism.materials.020, std.prism.032

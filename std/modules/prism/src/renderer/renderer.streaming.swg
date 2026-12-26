@@ -218,7 +218,7 @@ internal impl Renderer
             {
                 let tracedShadows = request.settings.shadows.traced.enabled
                 let onGpu         = gpuCulling and request.settings.gpuShadowCulling
-                let plan          = jobs.device(func|renderer, profiler, prepared, world, frame, tracedShadows, onGpu|(_) fail
+                let plan          = jobs.device(func|renderer, profiler, prepared, world, frame, request, tracedShadows, onGpu|(_) fail
                 {
                     if renderer.lightGrid.lightCount()
                     {
@@ -235,7 +235,7 @@ internal impl Renderer
                                                 not renderer.awaitsStreamedAcceleration() and
                                                 renderer.lightGrid.brightestDirectional() != Swag.U32.Max and
                                                 try renderer.screenSpace.prepareTracedShadow(renderer.device, renderer.deferredPipelines)
-                        renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds, renderer.tracedCascades(prepared), virtual)
+                        renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds, renderer.tracedCascades(prepared, request.waterBodies), virtual)
                         renderer.retainSettledShadows(world)
                         prepared.shadowViews = renderer.shadows.viewCount
                     }

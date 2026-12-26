@@ -467,6 +467,52 @@ impl SceneLights
         return coverage > 0 ? lit : splat3(1)
     }
 
+    // Samples opaque directional casters at a projected light entry point. The
+    // bilinear comparison filters the map over one texel without tracing a penumbra.
+    mtd const directionalPointVisibility(slot: u32, place: F32x3)->f32
+    {
+        let header      = .header()
+        let directional = header.directional[slot]
+        if directional.w != 0
+        {
+            let pages = ShadowPages{.descriptor, directional.w}
+            var lit: f32
+            if pages.pointVisibility(place, pages.shadow().levelAt(place), header.textures.w, ref lit)
+            {
+                return lit
+            }
+        }
+
+        let count = directional.z
+        if count == 0 or Swag.vecDot(withAlpha(place, 1), header.viewDepth) > header.splits[slot][count - 1]
+        {
+            return 1
+        }
+
+        let texel = header.shadow.x
+        let bias  = .shadowView(directional.y).texelSize
+        for cascade in count
+        {
+            let view  = .shadowView(directional.y + cascade)
+            let clip  = transform(view.toView, [place.x, place.y + bias * view.offset, place.z, 1])
+            if clip.w <= 0 or clip.z < 0 or clip.z > clip.w
+            {
+                continue
+            }
+
+            let at = clip.xyz / clip.w
+            if Swag.vecAny(at.xy < view.rect.xy + view.margin) or Swag.vecAny(at.xy > view.rect.zw - view.margin)
+            {
+                continue
+            }
+
+            let uv = clamp(at.xy, view.rect.xy + 0.5 * texel, view.rect.zw - 0.5 * texel)
+            return Swag.Gpu.sampleCompare(textureAt(header.textures.x), samplerAt(header.textures.z), uv, at.z)
+        }
+
+        return 1
+    }
+
     // Returns the share of the light that reaches a surface past the casters, one for a light without a shadow. A directional light reads
     // its pages first, and the cascades where no drawn page holds the surface. `HasMarks` asks for the pages of a surface that no depth
     // marks, as a transparent one.

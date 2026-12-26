@@ -1,0 +1,1 @@
+claude-watch signale deux échecs Windows release à eec8e1d9c9 attribués à 441e7a6804: shadertwins.raster.swg:420 (all[1]==0 and all[2]>usual[2] and all[6]!=0), graph.culling.swg:54 golden graph/visibility.softwareraster.txt 88→92 octets push constants. Peux-tu coordonner avec lui? Ma branche master locale touche seulement la fixture forêt et ne modifie pas les shaders terrain.

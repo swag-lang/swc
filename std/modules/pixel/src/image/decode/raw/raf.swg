@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Fujifilm RAF still-image container.
 //! Supported: The header's JPEG preview and a JPEG thumbnail in its EXIF IFD1.
 //! Role: Selects a stored image range or a validated sensor fallback.
@@ -12,7 +13,7 @@ private const RafMinimumHeaderBytes = 108
 internal func hasRafSignature(bytes: [..] const u8)->bool
 {
     return bytes.count >= RafSignature.count and
-           Memory.compare(bytes.buffer, RafSignature.buffer, RafSignature.count) == 0
+           Slice.equals(bytes[until RafSignature.count], RafSignature)
 }
 
 internal func findRafPreview(bytes: [..] const u8, preferredSide: u32)->Candidate fail

@@ -82,7 +82,7 @@ private func scaled(factor: f32)->Array!{Vector4}
                 push.sourceHeight = 8
                 push.spacing      = 2
                 push.shadowRange  = 0.2
-                push.dither       = 1.0 / 255
+                push.effects      = displayEffects(.Rgba8, 1.5)
                 push.grade        = [packPair(1.1, 0.9), packPair(1, 1), packPair(0.9, 1.1), packPair(1.2, 1), packPair(1, 1.1), packPair(1, 0.9), packPair(0, 0), packPair(0, 0)]
             }
 
@@ -99,6 +99,38 @@ private func scaled(factor: f32)->Array!{Vector4}
             })
         }
     }
+}
+
+// Two stops at the corner give one quarter of the center radiance. Equal sensor radii
+// transmit equally on a wide frame, and the falloff leaves coverage alone.
+#test
+{
+    const Width  = 65_u32
+    const Height = 33_u32
+    const Center = Width / 2 + Width * (Height / 2)
+    var radiance: Array!{Shading.F32x4}
+    for Width * Height
+    {
+        radiance.add([0.5, 0.5, 0.5, 1])
+    }
+
+    var trial: StageTrial
+    trial.addTexture(Width, Height, .Rgba32Float, radiance.toSlice())
+    let push = Shading.TonemapPush{toneMapper: cast(s32, ToneMapper.Clamp), effects: displayEffects(.Rgba16Float, 2)}
+    trial.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc(), width: Width, height: Height}, push, func(push, tables)
+    {
+        push.source  = tables[0]
+        push.sampler = tables[1]
+    })
+
+    let pixels = cast([*] const Vector4, trial.results[0].toSlice().buffer)
+    let angle  = Math.atan(Math.sqrt(64.0_f32 * 64 + 32 * 32) / Math.sqrt(65.0_f32 * 65 + 33 * 33))
+    let corner = 0.5 * Math.pow(Math.cos(angle), 4)
+    Swag.require(Math.abs(pixels[Center].x - (1.055 * Math.pow(0.5_f32, 1.0 / 2.4) - 0.055)) < 0.001)
+    Swag.require(Math.abs(pixels[0].x - (1.055 * Math.pow(corner, 1.0 / 2.4) - 0.055)) < 0.001)
+    Swag.require(pixels[0] == pixels[Width - 1] and pixels[0] == pixels[Width * Height - 1])
+    Swag.require(pixels[Center + 12] == pixels[Center + 12 * Width])
+    Swag.require(pixels[0].w == 1 and pixels[Center].w == 1)
 }
 
 // The sharpening, and the halved scene that the post-processing reads.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: BasisLZ supercompression of KTX2 textures.
 //! Supported: ETC1S images of every level, layer and face, with or without an alpha slice.
 //! Not supported: 3D textures and video P-frames.
@@ -13,15 +14,6 @@ using Core, Core.Errors
 
 const GlobalHeaderSize = 20_u64
 const ImageDescSize    = 20_u64
-
-#[Swag.Inline]
-func readU16(source: [*] const u8)->u32 => cast(u32, source[0]) | (cast(u32, source[1]) << 8)
-
-#[Swag.Inline]
-func readU32(source: [*] const u8)->u32 => readU16(source) | (readU16(source + 2) << 16)
-
-#[Swag.Inline]
-func readU64(source: [*] const u8)->u64 => cast(u64, readU32(source)) | (cast(u64, readU32(source + 4)) << 32)
 
 // Where the compressed data of one ETC1S image lies inside its level.
 struct Etc1sImageDesc
@@ -45,20 +37,20 @@ impl BasisLz
     // Parses the KTX2 supercompression global data. `imageCount` counts the images of every level.
     func parse(file: [..] const u8, imageCount: u64, hasAlpha: bool)->BasisLz fail
     {
-        let offset = readU64(file.buffer + 64)
-        let length = readU64(file.buffer + 72)
+        let offset = Math.readLittleEndian!{u64}(file, 64)
+        let length = Math.readLittleEndian!{u64}(file, 72)
         if offset > file.count or length > file.count - offset or length < GlobalHeaderSize
         {
             fail InvalidFormatError{"BasisLZ global data lies outside the file"}
         }
 
         let globalData      = file[offset until offset + length]
-        let endpointCount   = readU16(globalData.buffer)
-        let selectorCount   = readU16(globalData.buffer + 2)
-        let endpointsLength = cast(u64, readU32(globalData.buffer + 4))
-        let selectorsLength = cast(u64, readU32(globalData.buffer + 8))
-        let tablesLength    = cast(u64, readU32(globalData.buffer + 12))
-        let extendedLength  = cast(u64, readU32(globalData.buffer + 16))
+        let endpointCount   = cast(u32, Math.readLittleEndian!{u16}(globalData, 0))
+        let selectorCount   = cast(u32, Math.readLittleEndian!{u16}(globalData, 2))
+        let endpointsLength = cast(u64, Math.readLittleEndian!{u32}(globalData, 4))
+        let selectorsLength = cast(u64, Math.readLittleEndian!{u32}(globalData, 8))
+        let tablesLength    = cast(u64, Math.readLittleEndian!{u32}(globalData, 12))
+        let extendedLength  = cast(u64, Math.readLittleEndian!{u32}(globalData, 16))
         if imageCount > (length - GlobalHeaderSize) / ImageDescSize
         {
             fail InvalidFormatError{"BasisLZ image descriptors are truncated"}
@@ -81,16 +73,16 @@ impl BasisLz
         for ref image, index in result.images
         {
             // The first word holds the image flags; a P-frame only exists in video textures.
-            let desc = globalData.buffer + GlobalHeaderSize + index * ImageDescSize
-            if readU32(desc) & 2
+            let desc = globalData[GlobalHeaderSize + index * ImageDescSize to]
+            if Math.readLittleEndian!{u32}(desc, 0) & 2
             {
                 fail UnsupportedFormatError{"BasisLZ video P-frames are not supported"}
             }
 
-            image.rgbOffset   = readU32(desc + 4)
-            image.rgbLength   = readU32(desc + 8)
-            image.alphaOffset = readU32(desc + 12)
-            image.alphaLength = readU32(desc + 16)
+            image.rgbOffset   = Math.readLittleEndian!{u32}(desc, 4)
+            image.rgbLength   = Math.readLittleEndian!{u32}(desc, 8)
+            image.alphaOffset = Math.readLittleEndian!{u32}(desc, 12)
+            image.alphaLength = Math.readLittleEndian!{u32}(desc, 16)
             if not image.rgbLength or (hasAlpha and not image.alphaLength)
             {
                 fail InvalidFormatError{"BasisLZ image has no slice"}
@@ -169,8 +161,8 @@ func hasAlphaSample(file: [..] const u8, dfdOffset, dfdLength: u32)->bool fail
         fail InvalidFormatError{"BasisLZ data format descriptor has no sample"}
     }
 
-    let block     = file.buffer + dfdOffset + 4
-    let blockSize = readU16(block + 6)
+    let block     = file[cast(u64, dfdOffset) + 4 to]
+    let blockSize = cast(u32, Math.readLittleEndian!{u16}(block, 6))
     if blockSize < 24 + 16 or blockSize > dfdLength - 4 or (blockSize - 24) % 16
     {
         fail InvalidFormatError{"BasisLZ data format descriptor is invalid"}
@@ -192,13 +184,13 @@ func decodeKtx2(file: [..] const u8,
                 compressedFrame: maybe *const ImageFrameInfo = null,
                 levelData: [..] const u8 = "")->Image fail
 {
-    let vkFormat   = readU32(file.buffer + 12)
-    let baseWidth  = readU32(file.buffer + 20)
-    let baseHeight = readU32(file.buffer + 24)
-    let depth      = readU32(file.buffer + 28)
-    let layers     = cast(u64, Math.max(readU32(file.buffer + 32), 1_u32))
-    let faces      = cast(u64, readU32(file.buffer + 36))
-    let levels     = cast(u64, Math.max(readU32(file.buffer + 40), 1_u32))
+    let vkFormat   = Math.readLittleEndian!{u32}(file, 12)
+    let baseWidth  = Math.readLittleEndian!{u32}(file, 20)
+    let baseHeight = Math.readLittleEndian!{u32}(file, 24)
+    let depth      = Math.readLittleEndian!{u32}(file, 28)
+    let layers     = cast(u64, Math.max(Math.readLittleEndian!{u32}(file, 32), 1_u32))
+    let faces      = cast(u64, Math.readLittleEndian!{u32}(file, 36))
+    let levels     = cast(u64, Math.max(Math.readLittleEndian!{u32}(file, 40), 1_u32))
     if vkFormat != 0
     {
         fail InvalidFormatError{"BasisLZ texture declares a Vulkan pixel format"}
@@ -218,7 +210,7 @@ func decodeKtx2(file: [..] const u8,
         fail InvalidFormatError{"KTX2 image index is out of range"}
     }
 
-    let hasAlpha = try hasAlphaSample(file, readU32(file.buffer + 48), readU32(file.buffer + 52))
+    let hasAlpha = try hasAlphaSample(file, Math.readLittleEndian!{u32}(file, 48), Math.readLittleEndian!{u32}(file, 52))
     try options.checkImage(cast(s32, width), cast(s32, height), .RGBA8)
 
     var result: #returntype
@@ -229,8 +221,8 @@ func decodeKtx2(file: [..] const u8,
     }
 
     let levelEntry  = 80 + cast(u64, levelIndex) * 24
-    let levelOffset = readU64(file.buffer + levelEntry)
-    let levelLength = readU64(file.buffer + levelEntry + 8)
+    let levelOffset = Math.readLittleEndian!{u64}(file, levelEntry)
+    let levelLength = Math.readLittleEndian!{u64}(file, levelEntry + 8)
     if levelData.count and levelData.count != levelLength
     {
         fail InvalidFormatError{"KTX2 level bytes disagree with the level index"}
@@ -247,7 +239,7 @@ func decodeKtx2(file: [..] const u8,
     if compressedTarget
     {
         // The transfer function of the descriptor's basic block labels sRGB data.
-        let isSrgb = file[cast(u64, readU32(file.buffer + 48)) + 4 + 10] == 2
+        let isSrgb = file[cast(u64, Math.readLittleEndian!{u32}(file, 48)) + 4 + 10] == 2
         let blocks = try basis.transcode(level, descIndex, width, height, options.transcodeTarget)
         var format: CompressedTextureFormat
         switch options.transcodeTarget

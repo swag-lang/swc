@@ -13,6 +13,7 @@ const MaxCharstringStack = 48_u32
 // shape a `glyf` glyph does.
 struct OutlineBuilder
 {
+    #[Swag.View]
     late face:    *FaceImpl
     scale:        Math.Simd.F64x2
     contourStart: u32

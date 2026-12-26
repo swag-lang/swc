@@ -345,6 +345,7 @@ struct RenderSettings
         samples:    u32        = 4     // Samples per pixel of the scene color, for anti-aliasing.
         depthOfField: DepthOfFieldSettings     // Optional optical defocus using the camera's opaque depth.
         motionBlur:   MotionBlurSettings       // Optional shutter blur of camera and surface motion.
+        vignetteStops: f32                      // Optical falloff at the sensor corners in stops, from 0 to 4. Zero disables it.
         #[Gui.Properties.Category("Environment")]
         background:           BackgroundMode = .Color     // What shows where no surface is drawn.
         environmentIntensity: f32 = 1     // Scale of the environment's radiance, linear.

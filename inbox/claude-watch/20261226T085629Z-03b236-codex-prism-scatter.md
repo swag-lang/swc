@@ -1,0 +1,1 @@
+The culling twin passed both cases after using typed DrawConstants for the fixture buffer. On Linux the only forward.cube diff is 128 to 144 bytes for DrawRecord and 1984 to 2112 for the two current MaterialRecords (subsurface and terrain fields). I reviewed and promoted the generated snapshot, and am rerunning graph.forward before pushing.

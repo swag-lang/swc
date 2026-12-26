@@ -173,7 +173,7 @@ internal func decodeCanonSensor(bytes: [..] const u8, options: DecodeOptions)->C
         let count = cast(u64, layout.slices.width) * layout.slices.height
         result.samples.reserve(count)
         discard try decodeCanonLossless(image, ref layout.slices, result.samples.storage())
-        result.samples.count = count
+        result.samples.resizeUninitialized(count)
     }
 
     return #move result

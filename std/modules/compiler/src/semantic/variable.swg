@@ -1188,7 +1188,9 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
 
     if target.flags & .Guarded and tree.kindOf(node) == .MemberAccessExpr
     {
-        let owner = settle(body, evaluateQuietly(body, tree.slot(node, 0)), node)
+        // A name after a dot is a field here, and not a value of an enum.
+        let part  = tree.slot(node, 0)
+        let owner = settle(body, tree.kindOf(part) == .AutoMemberAccessExpr ? evaluate(body, part) : evaluateQuietly(body, part), node)
         let type  = owner.isValue() ? followPointer(body, owner, node).type : target.type
         let name  = body.nameOf(tree.slot(node, 1))
         let index = program.types.kindOf(type) == .Struct ? findField(ref program.types, deref program.types.structOf(type), name) : NoValue

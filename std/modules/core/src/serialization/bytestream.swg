@@ -78,8 +78,8 @@ public impl ByteStream
             wb.grow(.seek + #sizeof(T))
         }
 
-        .seek    += #sizeof(T)
-        wb.count = Math.max(wb.count, .seek)
+        .seek += #sizeof(T)
+        wb.resizeUninitialized(Math.max(wb.count, .seek))
         Slice.storeAt(wb.toSlice(), .seek - #sizeof(T), val)
     }
 
@@ -104,7 +104,7 @@ public impl ByteStream
         let sourceOffset = borrowed ? cast(u64, source - wb.buffer) : 0
         let end          = .seek + prefix + count
         wb.grow(end)
-        wb.count = Math.max(wb.count, end)
+        wb.resizeUninitialized(Math.max(wb.count, end))
         let buffer      = wb.toSlice()
         let destination = buffer[.seek until end]
         if borrowed
@@ -204,8 +204,8 @@ public impl ByteStream
         let bytes = unwrap .writeBuffer
         bytes.grow(end)
         discard Serialization.putVarint(bytes.storage() + .seek, value)
-        .seek       = end
-        bytes.count = Math.max(bytes.count, end)
+        .seek = end
+        bytes.resizeUninitialized(Math.max(bytes.count, end))
     }
 
     // Reads an unsigned LEB128 varint written by [[Core.ByteStream.writeVarint]].

@@ -193,7 +193,7 @@ internal func loadPanasonicC8Sensor(bytes: [..] const u8, fields: *const DngSens
     {
         let count = cast(u64, width) * height
         result.samples.reserve(count)
-        result.samples.count = count
+        result.samples.resizeUninitialized(count)
         try decodePanasonicC8Tiles(result.samples.toSlice(), bytes, width, height, tiles[until tileCount], ref lookup, ref seeds, cast(u16, maximum))
     }
 

@@ -135,7 +135,7 @@ func currentPath()->String fail
 
     var arr16: Array!{u16}
     arr16.reserve(cast(u64, length) + 1)
-    arr16.count = try GetCurrentDirectoryW(length + 1, arr16.buffer)
+    arr16.resizeUninitialized(try GetCurrentDirectoryW(length + 1, arr16.buffer))
 
     var result = Utf8.fromUtf16(arr16.toSlice())
     Path.normalize(ref result)

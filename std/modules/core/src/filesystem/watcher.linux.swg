@@ -488,7 +488,7 @@ internal impl Watcher
         }
 
         state.buffer.reserve(.options.bufferSize)
-        state.buffer.count = .options.bufferSize
+        state.buffer.resizeUninitialized(.options.bufferSize)
         state.clock.start()
         try state.addWatchTree(.options, .root.toString())
         state.rootDescriptor = state.directories[0].descriptor

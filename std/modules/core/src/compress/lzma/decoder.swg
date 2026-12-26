@@ -351,7 +351,7 @@ private impl Model
 
             output.grow(output.count + length)
             copyLzMatch(output.storage() + output.count, cast(u64, .rep0) + 1, length)
-            output.count += length
+            output.resizeUninitialized(output.count + length)
         }
 
         return false

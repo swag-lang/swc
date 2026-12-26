@@ -35,8 +35,8 @@ impl TextReader
     {
         .byteSeek = 0
         .buffer.clear()
-        .buffer.count = try .stream.read(Slice.reservedBytes(ref .buffer))
-        .sizeHint     = .buffer.count ? .sizeHint - Math.min(.sizeHint, .buffer.count) : 0
+        .buffer.resizeUninitialized(try .stream.read(Slice.reservedBytes(ref .buffer)))
+        .sizeHint = .buffer.count ? .sizeHint - Math.min(.sizeHint, .buffer.count) : 0
         if not .checkPreamble
         {
             return
@@ -55,8 +55,8 @@ impl TextReader
                 break
             }
 
-            .buffer.count += count
-            .sizeHint     -= Math.min(.sizeHint, count)
+            .buffer.resizeUninitialized(.buffer.count + count)
+            .sizeHint -= Math.min(.sizeHint, count)
         }
 
         .checkPreamble = false

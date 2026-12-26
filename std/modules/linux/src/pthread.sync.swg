@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Opaque glibc x86-64 mutex storage; initialize it with pthread_mutex_init.
 #[Swag.Align(8)]

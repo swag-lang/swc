@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const G_KEY_FILE_KEEP_COMMENTS     = 1_s32
 const G_KEY_FILE_KEEP_TRANSLATIONS = 2_s32

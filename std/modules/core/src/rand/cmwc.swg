@@ -1,5 +1,6 @@
 #global namespace Random
 #global public
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // George Marsaglia's CMWC (Complementary Multiply With Carry) 4096 random number generator.
 #[Swag.Opaque]

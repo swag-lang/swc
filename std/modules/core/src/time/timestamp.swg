@@ -1,5 +1,6 @@
 #global public
 #global namespace Time
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Stores a calendar instant as 100-nanosecond ticks since 0001-01-01 00:00:00.
 #[Swag.Operators(opCompare)]

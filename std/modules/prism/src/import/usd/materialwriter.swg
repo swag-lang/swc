@@ -53,6 +53,13 @@ impl SceneWriter
     mtd writeNetworks(material: u32, source: Material, look: MaterialLook) fail
         where ends .layer.prims
     {
+        if source.fiber.enabled
+        {
+            let prim = ref .layer.prims[material]
+            prim.author(FiberCuticleAttribute, "float", scalarValue!{f32}(.Float, source.fiber.cuticleTilt.toDegrees()))
+            prim.properties.backPtr().custom = true
+        }
+
         try .writeSurface(material, source, look.isColored)
         if look.isLayered
         {

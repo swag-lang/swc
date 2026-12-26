@@ -13,6 +13,7 @@ using Core
 #assert(Shading.SurfaceKey.SharedOcclusion == ShaderKey.SharedOcclusionRoughnessBit)
 #assert(Shading.SurfaceKey.ViewTextures == ShaderKey.ViewTexturesBit)
 #assert(Shading.SurfaceKey.Decals == ShaderKey.DecalBit)
+#assert(Shading.SurfaceKey.Fiber == ShaderKey.FiberBit)
 #assert(Shading.SurfaceKey.CapturesVisibility == ShaderKey.VisibilityBit)
 #assert(cast(u32, Shading.SurfaceMap.Opacity) == cast(u32, TextureSlot.Opacity))
 #assert(cast(u64, Shading.SurfacePass.VisibilityResolve) == cast(u64, ShadingPass.VisibilityResolve))
@@ -177,7 +178,8 @@ func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mes
 
     // The keys that share a code share its text, and so its compilation.
     let bits       = key.bits & ~StateMask
-    let vertexBits = bits & (ShaderKey.PrimitiveMask | ShaderKey.VisibilityBit | (3_u64 << ShaderKey.AlphaShift))
+    let visibility = pass == .Visibility or (pass == .GBuffer and key.has(ShaderKey.VisibilityBit)) ? ShaderKey.VisibilityBit : 0
+    let vertexBits = bits & (ShaderKey.PrimitiveMask | (3_u64 << ShaderKey.AlphaShift)) | visibility
     if pass == .VisibilityResolve
     {
         result.vertex   = VisibilityTiles.PlaceTileSwag

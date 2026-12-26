@@ -1,6 +1,7 @@
 #global export
 #global if #os == Swag.TargetOs.Windows
 #global namespace Gdiplus
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 #foreignlib("gdiplus")
 #[Swag.Strict]

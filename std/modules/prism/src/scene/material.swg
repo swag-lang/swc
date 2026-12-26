@@ -64,6 +64,8 @@ enum MaterialFeatures: u32
     Dispersion          = 1 << 9      // Refraction splits light by wavelength.
     DiffuseTransmission = 1 << 10     // Diffuse light scatters through a thin surface.
     TextureTransform    = 1 << 11     // At least one texture reads transformed coordinates.
+    Subsurface          = 1 << 12     // Light spreads within a solid surface.
+    Fiber               = 1 << 13     // The surface shades as dielectric fibers.
 }
 
 // Maps texture coordinates before a texture is read, after the glTF `KHR_texture_transform`
@@ -233,6 +235,31 @@ struct DiffuseTransmissionParameters
     }
 }
 
+// Parameters of diffuse scattering in a solid dielectric such as skin or wax.
+struct SubsurfaceParameters
+{
+    public
+    {
+        factor:       f32                     // Share of the diffuse lobe that scatters, from 0 to 1.
+        radius:       Vector3                 // Red, green and blue scattering lengths in world units. Zero keeps that channel local.
+        color:        Vector3 = {1, 1, 1}     // Linear scattering albedo when useBaseColor is false.
+        useBaseColor: bool    = true          // Tints the diffused light with the sampled base color.
+    }
+}
+
+// Parameters of a hair or fur surface, with mesh tangents pointing from root to tip.
+//
+// [[Prism.Material.baseColor]] specifies the linear transmittance of one crossing, and
+// [[Prism.Material.roughness]] controls the width of the fiber highlights.
+struct FiberParameters
+{
+    public
+    {
+        enabled:     bool     // Uses the fiber model on a mesh with tangents.
+        cuticleTilt: Angle = Angle.fromDegrees(2)     // Tilt toward the root. The renderer clamps it to 0 through 10 degrees.
+    }
+}
+
 // Describes how a surface reflects and transmits light, after the glTF metallic-roughness model
 // and its ratified material extensions.
 //
@@ -275,6 +302,8 @@ struct Material
         anisotropy:          AnisotropyParameters              // Anisotropic highlights.
         dispersion:          f32                               // Abbe-number based dispersion, 0 for none.
         diffuseTransmission: DiffuseTransmissionParameters     // Diffuse transmission through a thin surface.
+        subsurface:          SubsurfaceParameters              // Diffuse scattering within a solid surface.
+        fiber:               FiberParameters                   // Hair and fur reflectance along the mesh tangents.
     }
 }
 
@@ -366,6 +395,17 @@ impl Material
             result |= .DiffuseTransmission
         }
 
+        let radius = .subsurface.radius
+        if .subsurface.factor > 0 and (radius.x > 0 or radius.y > 0 or radius.z > 0)
+        {
+            result |= .Subsurface
+        }
+
+        if .fiber.enabled
+        {
+            result |= .Fiber
+        }
+
         for reference in .textures where reference.isPresent() and not reference.transform.isIdentity()
         {
             result |= .TextureTransform
@@ -377,7 +417,7 @@ impl Material
 
     // Reports whether shading reads the tangent frame of the surface.
     //
-    // A normal texture, a clearcoat normal texture under a clearcoat layer, and anisotropy orient
+    // A normal texture, a clearcoat normal texture under a clearcoat layer, anisotropy and fibers orient
     // their values along the tangent; an unlit material reads none. A primitive drawn with such a
     // material needs tangents, which [[Prism.Primitive.generateTangents]] provides when the source
     // file has none.
@@ -390,7 +430,8 @@ impl Material
 
         return .texture(.Normal).isPresent() or
                (.clearcoat.factor > 0 and .texture(.ClearcoatNormal).isPresent()) or
-               .anisotropy.strength > 0
+               .anisotropy.strength > 0 or
+               .fiber.enabled
     }
 
     // Returns the texture coordinate set that orients the tangent frame.

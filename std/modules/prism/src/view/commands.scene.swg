@@ -38,6 +38,7 @@ struct SceneCounts
         skippedPrimitives: u64              // Curves and surfaces the importer left out.
         boundsMin:         Math.Vector3     // Smallest corner of the scene, in world units.
         boundsMax:         Math.Vector3     // Largest corner of the scene, in world units.
+        meshPlacements:    u64              // Authored mesh placements across all nodes, including instances.
     }
 }
 
@@ -277,7 +278,7 @@ impl ViewCommands
     const SceneStats = Commands.Spec{
         name: "prism.scene.stats",
         title: "Scene Statistics",
-        description: "Count the nodes, meshes, triangles, materials, textures, lights, cameras and animations of the scene, and read its bounds."}
+        description: "Count the scene resources, mesh placements and triangles, and read its bounds."}
 
     // Lists the nodes of the scene as a [[Prism.SceneNodeList]].
     const SceneNodes = Commands.Spec{
@@ -618,6 +619,11 @@ private func sceneCounts(scene: *const Scene, bounds: Bounds)->SceneCounts
     result.animations        = scene.animations.count
     result.variants          = scene.variants.count
     result.skippedPrimitives = scene.skippedPrimitives
+    for node in scene.nodes where node.mesh < scene.meshes.count
+    {
+        result.meshPlacements += node.placementCount()
+    }
+
     for mesh in scene.meshes
     {
         result.primitives += mesh.primitives.count

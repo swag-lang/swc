@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 //! Format: Embedded previews in Kodak DCR files.
 //! Supported: Full-height Kodak 65000 RGB and YCbCr strips and 16-bit RGB thumbnails.
 //! Role: Qualifies the stored preview, reconstructs the samples and renders an RGB8 image.

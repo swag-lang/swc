@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const SIGKILL     = 9_s32
 const SIGUSR1     = 10_s32

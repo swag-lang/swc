@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 //! Format: Calibration tags in Sony's scrambled SR2 metadata directory.
 
 #global namespace Raw

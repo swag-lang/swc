@@ -1,5 +1,6 @@
 #global public
 #global namespace Env
+#global #[Swag.StrictSafety]
 
 // Enables or removes a current-user desktop-session startup entry for an application.
 //

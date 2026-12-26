@@ -1,4 +1,5 @@
 #global namespace Mq
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 

@@ -1,5 +1,6 @@
 #global public
 #global namespace Sync
+#global #[Swag.StrictSafety]
 
 // Carries the outcome of a synchronous event operation until its caller can handle failure.
 //

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 //! JPEG XR codestream geometry and coding options from ITU-T T.832 clauses 8.2–8.6.
 #global namespace Jxr
 

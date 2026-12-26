@@ -1,6 +1,7 @@
 #global namespace Math
 #global namespace Geometry
 #global public
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // A ray with an origin and a direction; points along it are `origin + direction * distance`.
 struct Ray3

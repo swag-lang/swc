@@ -278,6 +278,7 @@ internal struct ViewPassState
     copyPass:             TransmissionCopyPass
     waterCapture:         WaterCapturePass
     waterMedium:          WaterMediumPass
+    waterlineMask:        WaterlineMaskPass
     transparentPass:      TransparentPass
     behindGlass:          TransparentPass
     overlappingBack:      TransparentPass

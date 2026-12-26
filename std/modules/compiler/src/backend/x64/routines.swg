@@ -360,7 +360,7 @@ private impl Emitter
     {
         if .isNative
         {
-            .alignFunction()
+            .alignFunction(.codeAlign)
             return
         }
 
@@ -376,7 +376,7 @@ private impl Emitter
         let isOther = cursor.stack != 0 and abi.kind != .abi.kind
         cursor.stack += isOther ? abi.shadow / 8 : 0
 
-        .alignFunction()
+        .alignFunction(.codeAlign)
 
         // lea rax, [body]; mov r11d, count; jmp Enter
         .asm.byte(0x48)

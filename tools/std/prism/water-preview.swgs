@@ -466,12 +466,13 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                 {
                     if let stats = renderer.frameStats(view) where stats.gpuTimed
                     {
-                        Console.println(Format.toString("waterline_ms % % % % %",
+                        Console.println(Format.toString("waterline_ms % % % % % %",
                                                         frame,
                                                         stats.passMs("water scene capture"),
                                                         stats.passMs("water surface"),
                                                         stats.passMs("water camera medium"),
-                                                        stats.gpuMs))
+                                                        stats.gpuMs,
+                                                        stats.passMs("waterline mask")))
                     }
                 }
                 else if repeats and not showCrest

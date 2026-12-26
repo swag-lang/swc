@@ -498,6 +498,8 @@ it, so discuss the contract before the code.
   bytes apart come from a vector of whole elements, of which shifts and masks keep the parts.
 - `multipletester.swg` tells whether a number is a multiple of a constant with one product and a comparison, without its
   remainder.
+- `quotienttester.swg` compares a number with a product instead of comparing its quotient: `x / 10 >= 10` becomes `x >= 100`.
+  A loop that takes the digits of a number then ends without waiting for the last division.
 - `signflipper.swg` replaces a branch between a number and its opposite by an exclusive or, when one bit of an integer tells
   the sign. The combiner of the backend keeps the number in a register of floats.
 - `lanepacker.swg` computes four floats of a block at once when the same tree of operations gives them, such as the corners of
@@ -829,7 +831,8 @@ it, so discuss the contract before the code.
   sources are in it. The numbers of the functions are not, as nearly every edit changes them: a piece names the other
   functions by their order in its own code.
 - A backend that starts to read something else of the module must add it to `KeptPieces.keyOf`.
-- A function whose loops start on a multiple of 32 bytes has two pieces, one for each way to put it after the others.
+- A piece tells the alignment that its function needs, 16, 32 or 64 bytes. A short loop starts where the fewest lines of 64
+  bytes hold it, as the processor keeps the instructions that it decoded by such lines.
 - The file is written again when more than one piece of 32 changed. A damaged piece is not used.
 
 ### Scripts

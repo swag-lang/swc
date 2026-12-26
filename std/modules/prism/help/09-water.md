@@ -61,9 +61,11 @@ Set [[Prism.WaterSurface.reflectionDistance]] to zero to use the environment alo
 Prism captures the opaque HDR scene once per view that draws water. Every body reads that
 capture. When the camera enters water, the renderer also attenuates and scatters light
 on the camera's side of the interface. Opaque geometry that hides the surface receives
-the same depth-dependent color. An interface clipped at the near plane still contributes
-the underwater part of the ray. The volume uses one body at the camera and a local
-approximation to its surface. The shared capture contains opaque geometry and sky.
+the same depth-dependent color. When the perspective near plane straddles the water,
+Prism rasterizes the part of the same displaced mesh between the eye and the near plane.
+Its last crossing identifies air or water at the start of each visible ray. The mask
+uses the view's multisample coverage. Beyond the near plane, the surface draw ends the
+water segment at its geometric depth. The shared capture contains opaque geometry and sky.
 
 The timings of the capture, FFT axes, surface and camera medium are visible in
 [[Prism.FrameStats]].
@@ -82,7 +84,7 @@ swc run -f tools/std/prism/water-preview.swgs -bc release \
 Use the `waterline` capture to replay the same path alongside the rocks, through
 the surface and back into air. Choose `waterline-split` to hold the camera at the
 moving waterline. The timed captures log the scene copy, water surface, camera
-medium and full GPU frame, in milliseconds.
+medium, full GPU frame and waterline mask, in milliseconds.
 
 ```sh
 swc run -f tools/std/prism/water-preview.swgs -bc release \

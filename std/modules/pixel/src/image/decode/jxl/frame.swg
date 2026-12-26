@@ -17,26 +17,10 @@ internal struct Playback
     visible, hidden: u32
 }
 
-// Place of a section in a codestream.
-internal struct SectionRange
-{
-    start, count: u64
-}
-
-impl SectionRange
-{
-    #[Swag.Inline]
-    internal mtd const of(bytes: [..] const u8)->[..] const u8
-        where result from bytes
-    {
-        return bytes[.start until .start + .count]
-    }
-}
-
 internal struct FrameEntry
 {
     header:   FrameHeader
-    sections: Array!{SectionRange}     // In logical order. A small frame has a single section.
+    sections: Array!{ByteRange}     // In logical order. A small frame has a single section.
 }
 
 // What the sections of a frame give, and the picture that they become.
@@ -361,7 +345,8 @@ impl FrameWork
     // Reads every section, leaving the raw planes ready for reconstruction.
     //
     // The sections are in `bytes`. `jpeg` receives the stored coefficients in place of the picture.
-    internal mtd read(image: *const ImageHeader, frame: *const FrameHeader, bytes: [..] const u8, sections: [..] const SectionRange, playback: *const Playback, jpeg: maybe *JpegCoefficients = null) fail
+    internal mtd read(image: *const ImageHeader, frame: *const FrameHeader, bytes: [..] const u8, sections: [..] const ByteRange, playback: *const Playback, jpeg: maybe *JpegCoefficients = null) fail
+        where ends jpeg.scales
         where ends jpeg.values
         where ends me
         where lends bytes
@@ -419,7 +404,7 @@ struct GroupSource
     bytes: [..] const u8 = []
 
     #[Swag.View]
-    sections: [..] const SectionRange = []
+    sections: [..] const ByteRange = []
 
     // Input of the only group. It is empty when each group has its sections.
     #[Swag.View]

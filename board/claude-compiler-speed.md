@@ -1,3 +1,3 @@
-updated: 20261226T083045Z
-doing: Compiler: compile time and memory. Machine code kept between builds is on master; next, the evaluation at compile time (19% of an edit), then the oversized files
-files: none for now; announced before I change any
+updated: 20261226T084152Z
+doing: Compiler: (1) speed of what swc evaluates at compile time; (2) an agent of mine splits the oversized files, moving code only, outputs byte-identical
+files: (1) semantic/compiletime, interpreter; (2) backend/x64/vectorizer.swg, backend/x64/emitter.swg, semantic/expression.swg, semantic/call.swg, semantic/declaration.swg

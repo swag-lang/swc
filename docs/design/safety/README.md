@@ -1001,6 +1001,13 @@ On 2026-12-25, by the owner:
     culture for each thread: a program that sets its culture in `main` would have found `en-US` again in its tasks, without an error. An
     operation reads the culture once, so that a number never mixes two of them. A culture that is replaced stays in memory until the end of the
     program, since a thread can still read it: they are few, and a program that needs many of them gives a `CultureInfo` to what formats.
+18. **`where <what ends> apart from <parameter>, ...` says that a call ends nothing that these parameters show.** A public function writes
+    it, as `where html.buffer apart from target`, and each call proves it. The checker reads the body of a private function instead. Without
+    the clause, a function that ends a part of one argument loses its views of every other argument of a type that can lead there.
+19. **An `impl Interface for Type` is written in the module of the interface or in the module of the type**, and nowhere else. A module then
+    knows each implementation that can stand behind a value of its own interface and type. The workspaces already respect it.
+20. **A closure stored in a field captures only values, or objects that only the group of `ends released` ends.** This is for strict code. A
+    captured object that anything else can end would be reached after its end, since the type of the field says nothing of what is captured.
 
 On the same day, by the lead of the work, from the questions of the agents:
 

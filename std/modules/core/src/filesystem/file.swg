@@ -156,6 +156,7 @@ func open(fullName: string, mode: FileMode, access: FileAccess, share: FileShare
 
 // Opens an existing file for shared reading.
 func openRead(fullName: string)->FileStream fail
+    where locks Core
     where result from nothing => try open(fullName, .Open, .Read, .Read)
 
 // The host cannot reopen the regular file without following its path again.
@@ -217,6 +218,7 @@ func openWrite(fullName: string)->FileStream fail
 // [[Core.Errors.InvalidFormatError]]. When `normalizeEol` is true, every line ends with a single
 // `\n`, including the last one.
 func readAllText(fullName: string, normalizeEol = false)->String fail
+    where locks Core
 {
     var result: #returntype = try readWholeUtf8(fullName, strict: true, extraBytes: normalizeEol ? 1 : 0)
     if normalizeEol and result.length
@@ -270,6 +272,7 @@ private func normalizeFileEol(text: *String)
 // A leading byte-order mark for `encoding` is skipped. Malformed encoded sequences become the
 // replacement character, following [[Core.Text.decode]]. File access failures are reported.
 func readAllText(fullName: string, encoding: Text.Encoding)->String fail
+    where locks Core
 {
     if encoding == .Utf8
     {
@@ -371,6 +374,7 @@ private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, le
 // A leading byte-order mark is skipped. Invalid UTF-8 fails with
 // [[Core.Errors.InvalidFormatError]].
 func readAllLines(fullName: string)->Array!{String} fail
+    where locks Core
 {
     var reader: TextReader
     try reader.open(fullName)
@@ -408,6 +412,7 @@ func readEachLine(fullName: string, stmt: #code(var line: *String)) fail
 // Fails with [[Core.Errors.OverflowError]] if its reported size or the bytes read exceed
 // `maxBytes`. A file with a reported size of zero can still contain data.
 func readAllBytes(fullName: string, maxBytes: u64 = Swag.U64.Max)->Array!{u8} fail
+    where locks Core
 {
     var result: #returntype
     try readWholeFile(fullName, ref result, maxBytes)
@@ -415,6 +420,7 @@ func readAllBytes(fullName: string, maxBytes: u64 = Swag.U64.Max)->Array!{u8} fa
 }
 
 private func readWholeUtf8(fullName: string, strict: bool, extraBytes = 0_u64)->String fail
+    where locks Core
 {
     var result: #returntype
     try readWholeFile(fullName, ref result, Swag.U64.Max, extraBytes)
@@ -451,6 +457,7 @@ private func readWholeUtf8(fullName: string, strict: bool, extraBytes = 0_u64)->
 }
 
 private func readWholeFile!{Buffer}(fullName: string, output: *Buffer, maxBytes: u64, extraBytes = 0_u64) fail
+    where locks Core
 {
     var stream = try openRead(fullName)
     let length = try stream.size()
@@ -460,6 +467,7 @@ private func readWholeFile!{Buffer}(fullName: string, output: *Buffer, maxBytes:
 // Reads a buffered prefix and then the physical stream tail into the same owned output.
 internal func readRemainingFile!{Buffer}(stream: *FileStream, output: *Buffer, prefix: [..] const u8, length, maxBytes: u64, extraBytes = 0_u64) fail
     where ends output
+    where locks Core
 {
     let reserved = extraBytes + (Buffer == String ? 1_u64 : 0_u64)
     let limit    = Math.min(maxBytes, Swag.U64.Max - reserved)

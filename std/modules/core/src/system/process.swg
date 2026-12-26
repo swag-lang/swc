@@ -1,5 +1,6 @@
 #global public
 #global namespace Env
+#global #[Swag.StrictSafety]
 
 using Core.Errors, Core.Math
 
@@ -60,6 +61,7 @@ impl ProcessEnvironment
 
     // Binds `name` to `value`, replacing any previous binding.
     mtd set(name, value: string)
+        where never locks
         where ends .variables
     {
         .variables[ProcessEnvironment.storedName(name)] = String.from(value)
@@ -115,6 +117,7 @@ private func validateEnvironmentVariableName(name: string) fail
 }
 
 internal func validEnvironmentVariableName(name: string)->bool
+    where never locks
 {
     return name.count != 0 and
            not hasZeroByte(name) and
@@ -140,10 +143,11 @@ struct StartInfo
 {
     public
     {
-        fileName:         string                              // Executable to start, as a full path or a name to look up.
-        arguments:        maybe [..] const string             // Argument values after argv[0]; null or an empty slice supplies none.
-        nativeArguments:  maybe string                        // Windows-only verbatim argument text for a program with its own command-line grammar.
-        workingDirectory: maybe string                        // Directory the child starts in, or null to inherit the current one.
+        fileName:         string           // Executable to start, as a full path or a name to look up.
+        arguments:        maybe [..] const string     // Argument values after argv[0]; null or an empty slice supplies none.
+        nativeArguments:  maybe string     // Windows-only verbatim argument text for a program with its own command-line grammar.
+        workingDirectory: maybe string     // Directory the child starts in, or null to inherit the current one.
+        #[Swag.View]
         environment:      maybe *const ProcessEnvironment     // Environment the child starts with, or null to inherit the current one. Borrowed for the call only.
         standardInput:    StreamRedirection = .Inherit        // How the child reads standard input.
         standardOutput:   StreamRedirection = .Inherit        // How the child writes standard output.
@@ -311,8 +315,8 @@ impl Process
         where ends .error
         where ends .output
     {
-        .drainPipeNative(ref .outputPipe, ref .output, 65536)
-        .drainPipeNative(ref .errorPipe, ref .error, 65536)
+        drainProcessPipe(ref .outputPipe, ref .output, 65536)
+        drainProcessPipe(ref .errorPipe, ref .error, 65536)
     }
 
     internal mtd captureExitOutput()
@@ -321,8 +325,8 @@ impl Process
     {
         // Each native drain snapshots availability; inherited pipes in grandchildren do not
         // make a process wait promise EOF or wait for those grandchildren to terminate.
-        .drainPipeNative(ref .outputPipe, ref .output, Swag.U64.Max)
-        .drainPipeNative(ref .errorPipe, ref .error, Swag.U64.Max)
+        drainProcessPipe(ref .outputPipe, ref .output, Swag.U64.Max)
+        drainProcessPipe(ref .errorPipe, ref .error, Swag.U64.Max)
     }
 
     // Waits for the child, draining both captured streams while it runs, and returns its status.

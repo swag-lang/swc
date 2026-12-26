@@ -31,6 +31,7 @@ impl TextReader
 {
     // Refills the buffer from the stream and skips a byte-order mark on the first refill.
     mtd readBuffer() fail
+        where locks Core
         where ends .buffer
     {
         .byteSeek = 0
@@ -76,6 +77,7 @@ public impl TextReader
     //
     // The reader must be closed. A leading UTF-8 byte-order mark is skipped.
     mtd open(fullName: string) fail
+        where locks Core
         where ends .buffer
         where ends .stream
     {
@@ -106,6 +108,7 @@ public impl TextReader
     // [[Core.Errors.InvalidFormatError]].
     #[Swag.Safety(.Overflow, false)]
     mtd readLine(result: *String)->bool fail
+        where locks Core
         where ends .buffer
         where ends result
     {

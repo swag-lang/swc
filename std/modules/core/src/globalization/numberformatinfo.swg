@@ -1,5 +1,4 @@
 #global namespace Globalization
-#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 

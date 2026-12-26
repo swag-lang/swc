@@ -195,6 +195,39 @@ internal func startProcessNative(info: StartInfo)->Process fail
     return result
 }
 
+// Appends what `pipe` can give at once to `text`, at most `limit` bytes, and closes a pipe that ends.
+internal func drainProcessPipe(pipe: *ProcessHandle, text: *String, limit: u64)
+    where ends text
+{
+    if not deref pipe
+    {
+        return
+    }
+
+    let fd = processPipeDescriptor(deref pipe)
+    var available: s32
+    catch Errors.callLinux(null, Linux.ioctl(fd, Linux.FIONREAD, ref available))
+    {
+        closeProcessPipe(pipe)
+        return
+    }
+
+    // Probe an empty pipe once to distinguish EOF from temporarily unavailable data.
+    var remaining = Math.min(Math.max(cast(u64, available), 1_u64), limit)
+    var buffer: [4096] u8
+    while remaining != 0
+    {
+        let count = catch readProcessPipe(pipe, buffer[until Math.min(remaining, buffer.count)]) { return; }
+        if count == 0
+        {
+            return
+        }
+
+        text.append(cast(string, buffer[until count]))
+        remaining -= count
+    }
+}
+
 impl Process
 {
     internal mtd closeNative()
@@ -228,38 +261,6 @@ impl Process
         let count = try readProcessPipe(ref .outputPipe, destination)
         deref endOfStream = not .outputPipe
         return count
-    }
-
-    internal mtd drainPipeNative(pipe: *ProcessHandle, text: *String, limit: u64)
-        where ends text
-    {
-        if not deref pipe
-        {
-            return
-        }
-
-        let fd = processPipeDescriptor(deref pipe)
-        var available: s32
-        catch Errors.callLinux(null, Linux.ioctl(fd, Linux.FIONREAD, ref available))
-        {
-            closeProcessPipe(pipe)
-            return
-        }
-
-        // Probe an empty pipe once to distinguish EOF from temporarily unavailable data.
-        var remaining = Math.min(Math.max(cast(u64, available), 1_u64), limit)
-        var buffer: [4096] u8
-        while remaining != 0
-        {
-            let count = catch readProcessPipe(pipe, buffer[until Math.min(remaining, buffer.count)]) { return; }
-            if count == 0
-            {
-                return
-            }
-
-            text.append(cast(string, buffer[until count]))
-            remaining -= count
-        }
     }
 
     internal mtd pollExitNative(milliseconds: u32) fail

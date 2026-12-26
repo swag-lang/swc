@@ -471,6 +471,40 @@ internal func startProcessNative(info: StartInfo)->Process fail
     return result
 }
 
+// Appends what `pipe` can give at once to `text`, at most `limit` bytes, and closes a pipe that ends.
+internal func drainProcessPipe(pipe: *ProcessHandle, text: *String, limit: u64)
+    where ends text
+{
+    let handle = cast(HANDLE, deref pipe)
+    if not handle
+    {
+        return
+    }
+
+    var available: DWORD
+    if not PeekNamedPipe(handle, null, 0, null, ref available, null)
+    {
+        releaseHandle(pipe)
+        return
+    }
+
+    // Snapshot the available byte count: a descendant writing forever cannot trap this call.
+    var remaining = Math.min(cast(u64, available), limit)
+    var buffer: [4096] u8
+    while remaining != 0
+    {
+        var read: DWORD
+        if not ReadFile(handle, ref buffer[0], cast(u32, Math.min(remaining, buffer.count)), ref read, null) or not read
+        {
+            releaseHandle(pipe)
+            return
+        }
+
+        text.append(cast(string, buffer[until read]))
+        remaining -= read
+    }
+}
+
 impl Process
 {
     // Records the process the system has just created.
@@ -550,39 +584,6 @@ impl Process
         try GetExitCodeProcess(cast(HANDLE, .handle), ref code)
         .status = cast #bit (s32, code)
         .exited = true
-    }
-
-    internal mtd drainPipeNative(pipe: *ProcessHandle, text: *String, limit: u64)
-        where ends text
-    {
-        let handle = cast(HANDLE, deref pipe)
-        if not handle
-        {
-            return
-        }
-
-        var available: DWORD
-        if not PeekNamedPipe(handle, null, 0, null, ref available, null)
-        {
-            releaseHandle(pipe)
-            return
-        }
-
-        // Snapshot the available byte count: a descendant writing forever cannot trap this call.
-        var remaining = Math.min(cast(u64, available), limit)
-        var buffer: [4096] u8
-        while remaining != 0
-        {
-            var read: DWORD
-            if not ReadFile(handle, ref buffer[0], cast(u32, Math.min(remaining, buffer.count)), ref read, null) or not read
-            {
-                releaseHandle(pipe)
-                return
-            }
-
-            text.append(cast(string, buffer[until read]))
-            remaining -= read
-        }
     }
 
     internal mtd pollExitNative(milliseconds: u32) fail

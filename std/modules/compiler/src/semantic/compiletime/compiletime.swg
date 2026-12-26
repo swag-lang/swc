@@ -844,6 +844,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         var other:  CompilerMemory
         defer other.release()
         other.canPrint = memory.canPrint
+        second.standApart(ref interpreter)
         discard second.loadWith(ref image.module, image.size, fill, {stackSize: options.stackSize, runsLong: used > ShortSteps}, list, known)
         bindHosts(program, ref image, ref second, ref other)
         second.budget = Math.max(used, ShortSteps)
@@ -1032,6 +1033,63 @@ private func callsRuntimeOnly(program: *const Program, code: *const IrFunction)-
 }
 
 // Runs an image as machine code, and returns the result. Nothing outside of the image has changed yet.
+// Gives to machine code the values of the program that its functions lead to: the whole data takes much longer to copy than
+// most of what runs here. `absent` stands for the functions that it does not hold.
+private func giveData(program: *Program, image: *Image, native: *NativeRun, absent: u32)
+{
+    var functions: Array!{*const IrFunction}
+    var reached:   Array!{IrRelocation}
+    for ref function in image.module.functions
+    {
+        functions.add(function)
+    }
+
+    // The last one is `absent`, which only stops.
+    image.sources.add(NoValue)
+    reachData(program, ref reached, functions.toSlice(), image.sources.toSlice(), image.place, withTypes: true)
+    discard image.sources.popBack()
+    let map  = ref program.dataMap
+    let data = program.module.data.toSlice()
+    for mark, i in map.marks where mark == map.search
+    {
+        let start = map.starts[i]
+        let end   = i + 1 < map.starts.count ? map.starts[i + 1] : data.count
+        native.give(start, data[start until end])
+    }
+
+    for ref item in reached
+    {
+        var address = cast(u64, native.dataAddress(item.isFunction ? 0 : item.target))
+        if item.isFunction
+        {
+            let target = cast(u32, item.target)
+            let known  = image.places.tryFind(target)
+            if program.function(program.owners[target]).bodyState == .Running
+            {
+                continue
+            }
+
+            if known == null and image.isPart and isAvailable(program, target)
+            {
+                // Calling it stops the evaluation.
+                image.isAbsent = true
+                address        = AbsentFunction + target * AbsentTokenSize
+            }
+            else
+            {
+                address = native.functionAddress(known != null and not image.isStopped(known.value) ? known.value : absent)
+            }
+        }
+
+        native.link(item.offset, address, item.parts)
+    }
+
+    for place in [contextPlace(program, "__isCompiler"), image.module.interpreted - #wrap 1] where place != Swag.U64.Max
+    {
+        deref cast(*u8, native.dataAddress(place)) = 1
+    }
+}
+
 private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image, interpreter: *Interpreter, memory: *CompilerMemory, extent: *ImageExtent)->Operand
 {
     let program = body.program
@@ -1049,49 +1107,17 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     let absent = cast(u32, module.functions.count)
     module.functions.add(#copy module.functions[0])
     disable(ref module.functions[absent])
-    module.data.reserve(image.size)
-    module.data.add(program.module.data.toSlice())
-    module.data.resize(image.size)
-    for ref item in program.module.relocations where program.relocationAt(item.offset) != null
-    {
-        var copy = deref item
-        if item.isFunction and program.function(program.owners[item.target]).bodyState == .Running
-        {
-            continue
-        }
-
-        if item.isFunction
-        {
-            let target = cast(u32, item.target)
-            let known  = image.places.tryFind(target)
-            if known == null and image.isPart and isAvailable(program, target)
-            {
-                // Calling it stops the evaluation.
-                image.isAbsent = true
-                let address = AbsentFunction + target * AbsentTokenSize
-                for i in 8_u64 where item.parts >> i & 1 != 0
-                {
-                    module.data[item.offset + i] = cast(u8, (address >> cast(u32, i * 8)) & 0xFF)
-                }
-
-                continue
-            }
-
-            copy.target = known != null and not image.isStopped(known.value) ? known.value : absent
-        }
-
-        module.relocations.add(copy)
-    }
-
-    for place in [contextPlace(program, "__isCompiler"), module.interpreted - #wrap 1] where place != Swag.U64.Max
-    {
-        module.data[place] = 1
-    }
-
+    module.data.resizeUninitialized(image.size)
     var native = NativeRun{memory: memory, dataSize: image.size, workers: program.workers}
+    var trap: JitTrap
     native.begin()
     defer native.end()
-    let trap = native.run(module)
+    if native.compile(module)
+    {
+        giveData(program, image, ref native, absent)
+        trap = native.run()
+    }
+
     if image.isAbsent and (trap.reason != .None or native.why.length != 0)
     {
         extent.isShort = true
@@ -2304,6 +2330,11 @@ impl ResultReader
     // Tells whether an evaluation changed a part of the data.
     mtd isChanged(offset, size: u64)->bool
     {
+        if .native != null and not .native.holds(.program.dataMap.starts[.program.dataMap.indexOf(offset)])
+        {
+            return false
+        }
+
         .touch(offset, size)
         let end   = offset + size
         var place = offset

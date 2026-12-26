@@ -433,7 +433,7 @@ internal impl ImageStreaming
     {
         let image  = ref .images[index]
         let detail = base ? 0 : .levelPriority(image, level, 1)
-        let rank   = StreamingUpload.rank(image.demand != UnseenDemand, base, image.coverage, image.priority, detail)
+        let rank   = StreamingUpload.rank(image.demand != UnseenDemand or (base and image.handoffRefs), base, image.coverage, image.priority, detail)
         .keys.add((cast(u64, ~orderedBits(rank)) << 32) | index)
     }
 
@@ -493,7 +493,7 @@ internal impl ImageStreaming
     // filter out visible base data. Keep the read order for background prefetches.
     mtd const baseUploadPriority(image: *const StreamedImage)->f32
     {
-        if image.demand == UnseenDemand
+        if image.demand == UnseenDemand and not image.handoffRefs
         {
             return .headPriority(image)
         }
@@ -633,7 +633,7 @@ internal impl ImageStreaming
         switch .loader.state(request)
         {
         case .Ready:
-            let visibleTail = end == image.levels.levelCount and image.demand != UnseenDemand
+            let visibleTail = end == image.levels.levelCount and (image.demand != UnseenDemand or image.handoffRefs)
             let priority    = visibleTail ? .baseUploadPriority(image) : .levelPriority(image, first, end - first)
             .ready.push(ImageDelivery{priority, index, first, end, raise})
 

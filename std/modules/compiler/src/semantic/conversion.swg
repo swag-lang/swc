@@ -948,10 +948,15 @@ private func pointsAsNative(program: *Program, source, target: TypeId)->bool
            (left.element == right.element or pointsAsNative(program, left.element, right.element))
 }
 
+// The structs that lend each other with `using` that are looked at, one in the other.
+const MaxBaseDepth = 16
+
 // Finds where a struct holds a `base` lent with `using`, directly or through another one.
 func findBase(program: *const Program, type, base: TypeId, offset: *u64, depth = 0)->bool
 {
-    if program.types.kindOf(type) != .Struct or program.types.kindOf(base) != .Struct or depth > 16
+    if program.types.kindOf(type) != .Struct or
+       program.types.kindOf(base) != .Struct or
+       depth > MaxBaseDepth
     {
         return false
     }

@@ -38,6 +38,12 @@ struct VariableUses
     }
 }
 
+// Tells that a function calls another one.
+private struct CallLink
+{
+    caller, callee: u32
+}
+
 impl VariableUses
 {
     // Returns whether a call to `function` leaves the 8 bytes of the data at `offset` as they are. `NoValue` is for a

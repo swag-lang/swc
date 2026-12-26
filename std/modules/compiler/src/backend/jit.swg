@@ -30,6 +30,9 @@ struct JitOptions
 
     // Largest number of threads that compile, or zero for one per processor. The code does not depend on it.
     public workers: u32 = 1
+
+    // The data of the module only has its size: the caller writes it in the program, which starts with zeros.
+    internal skipsData: bool
 }
 
 // Holds a module compiled to machine code, in memory it owns.
@@ -196,7 +199,7 @@ impl JitProgram
             addresses.add(host.address)
         }
 
-        return try load(image, addresses.toSlice(), module.data.toSlice())
+        return try load(image, addresses.toSlice(), options.skipsData ? [] : module.data.toSlice())
     }
 
     // Puts an image in memory, with the address of each of its host functions. `bytes` holds the data when the image

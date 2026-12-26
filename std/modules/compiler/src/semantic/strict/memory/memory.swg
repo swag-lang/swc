@@ -487,7 +487,7 @@ impl MemoryChecker
         .program    = function.program
         .signatures = function.signatures
         .code       = function.code
-        .marks      = function.marks
+        .marks      = ref function.marks
         .effects    = function.effects
         .info       = function.info
         .index      = function.index

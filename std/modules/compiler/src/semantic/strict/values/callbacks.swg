@@ -129,7 +129,7 @@ private func calleeOf(program: *const Program, signatures: *const StrictSignatur
         return signatures.ofHost(inst.a)
     }
 
-    for ref mark in program.marks[owner].methods where mark.at == at
+    for ref mark in program.marksOf(owner).methods where mark.at == at
     {
         return mark.function
     }

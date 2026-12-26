@@ -134,7 +134,7 @@ impl MemoryChecker
 // Returns whether an instruction calls a method of `Swag.IAllocator`. An allocator belongs to the runtime, whoever writes it.
 private func asksAllocator(program: *const Program, function, at: u32)->bool
 {
-    for ref mark in program.marks[function].methods where mark.at == at
+    for ref mark in program.marksOf(function).methods where mark.at == at
     {
         return isOfAllocator(program, mark.function)
     }

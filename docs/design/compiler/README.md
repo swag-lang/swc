@@ -606,8 +606,9 @@ it, so discuss the contract before the code.
   depends on the optimization level. A function that runs at compile time is judged before it runs.
 - `FunctionMarks` is a table beside each function, for what the IR does not hold: the static checks asked
   for from an instruction on, and the operands of an operation that a check of the program tests first. The
-  optimizer never sees it. `KeptMarks` keeps them once the function is written, in one block, as nearly every function
-  lacks most of these lists.
+  optimizer never sees it. Once the function is written, `StoredMarks` packs the lists that are not empty in one block,
+  as nearly every function lacks most of them. The analysis reads them through `KeptMarks`, a view of this block that
+  copies nothing.
 - A fact holds on every path to an instruction. Paths that disagree leave nothing, and nothing never gives a
   message: a missed mistake is a defect of the analysis, a correct program that is refused is a worse one.
 - A path that a known condition excludes is not followed. The check of `0 * x` divides by zero on such a path.

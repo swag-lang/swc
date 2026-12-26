@@ -315,8 +315,8 @@ impl Process
         where ends .error
         where ends .output
     {
-        drainProcessPipe(ref .outputPipe, ref .output, 65536)
-        drainProcessPipe(ref .errorPipe, ref .error, 65536)
+        .output.append(drainProcessPipe(ref .outputPipe, 65536))
+        .error.append(drainProcessPipe(ref .errorPipe, 65536))
     }
 
     internal mtd captureExitOutput()
@@ -325,8 +325,8 @@ impl Process
     {
         // Each native drain snapshots availability; inherited pipes in grandchildren do not
         // make a process wait promise EOF or wait for those grandchildren to terminate.
-        drainProcessPipe(ref .outputPipe, ref .output, Swag.U64.Max)
-        drainProcessPipe(ref .errorPipe, ref .error, Swag.U64.Max)
+        .output.append(drainProcessPipe(ref .outputPipe, Swag.U64.Max))
+        .error.append(drainProcessPipe(ref .errorPipe, Swag.U64.Max))
     }
 
     // Waits for the child, draining both captured streams while it runs, and returns its status.

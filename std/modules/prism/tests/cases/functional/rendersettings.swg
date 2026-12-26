@@ -16,7 +16,7 @@ using Core.Math
         Swag.require(settings.screenSpace.occlusion.enabled == (quality != .Low))
         Swag.require(settings.bloom.intensity == 0.025 and settings.autoExposure.enabled)
         Swag.require(settings.toneMapper == .PbrNeutral and settings.autoExposure.localStrength == 0.125)
-        Swag.require(settings.contactShadows.enabled == (quality != .Low))
+        Swag.require(not settings.contactShadows.enabled)
         Swag.require(settings.volumetricFog.enabled)
     }
 }
@@ -64,7 +64,7 @@ using Core.Math
     var settings: RenderSettings
     settings.setQuality(.Reference)
     requireReferenceSettings(settings)
-    Swag.require(settings.shadows.enabled and settings.contactShadows.enabled, "the direct light keeps its shadows")
+    Swag.require(settings.shadows.enabled and not settings.contactShadows.enabled, "the reference level keeps shadow maps")
 }
 
 // It holds whatever the level, and the other settings, were before it.

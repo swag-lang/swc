@@ -470,7 +470,7 @@ impl RenderSettings
         .screenSpace.occlusion.resolution   = ultra ? .Full : .Half
         .screenSpace.reflections.enabled    = not low
         .screenSpace.reflections.resolution = ultra ? .Full : .Half
-        .contactShadows.enabled             = not low
+        .contactShadows.enabled             = false
         .contactShadows.resolution          = ultra ? .Full : .Half
 
         // Match Unreal 5.9's High and Epic opaque reflection budgets.
@@ -614,7 +614,7 @@ impl RenderSettings
         .shadows.traced.enabled               = false
         .shadows.virtual.enabled              = false
 
-        // The direct light: the shadow budgets and the contact shadows of the structs' defaults.
+        // Keep the default shadow maps and leave contact shadows disabled.
         .contactShadows.enabled      = base.contactShadows.enabled
         .contactShadows.resolution   = base.contactShadows.resolution
         .contactShadows.samples      = base.contactShadows.samples

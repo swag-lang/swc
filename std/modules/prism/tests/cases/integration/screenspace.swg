@@ -615,7 +615,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     defer gpu.destroyTarget(target)
     renderer.settings.contactShadows.strength = 0
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    Swag.require(not renderer.contactShadows.prepared)
+    Swag.require(not renderer.contactShadows.isPrepared())
     renderer.settings.contactShadows.strength = 0.7
     for resolution in [ScreenSpaceResolution.Half, .Full]
     {

@@ -23,7 +23,7 @@ struct ContactShadowPush
 //
 // It writes the visibility, and the positive receiver depth, used for the bilateral upsampling.
 #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
-func traceContactShadow(push: ContactShadowPush)
+func traceContactShadow!{Refined: bool}(push: ContactShadowPush)
 {
     let id = Swag.Gpu.globalInvocationId().xy
     if Swag.vecAny(id >= push.size)
@@ -57,12 +57,13 @@ func traceContactShadow(push: ContactShadowPush)
     // scale: a fixed world-space back edge would turn a thin foreground leaf into a thick blocker in close views.
     let receiverSpread = view.spread(receiverDepth)
     let viewHeight     = 2 * receiverSpread / view.projection.y
-    let footprint      = viewHeight / viewport.y
+    let footprint      = Refined ? viewHeight / viewport.y : 2 * receiverSpread / (viewport.y * view.projection.y)
     let tolerance      = Swag.min(push.thickness, footprint)
     let range          = push.viewFraction > 0 ? Swag.min(push.maxDistance, push.viewFraction * viewHeight) : push.maxDistance
     let depthSlope     = Swag.abs(towardLight.z)
     let inverseSlope   = depthSlope > 1e-5 ? 1 / towardLight.z : 0
     let screenTravel   = Swag.max(Swag.abs(travel.x), Swag.abs(travel.y)) * receiverSpread
+    let inverseTravel  = 1 / Swag.max(screenTravel, 1e-6)
     let count          = cast(f32, push.samples)
     let stepScale      = range / (count * count)
     var visibility = 1.0_f32
@@ -70,8 +71,9 @@ func traceContactShadow(push: ContactShadowPush)
     {
         // Concentrate samples near the receiver. The march interval bounds the search for a nearer intersection.
         let sample     = cast(f32, step) + 1
-        let distance   = stepScale * sample * sample
-        let stepLength = stepScale * (2 * sample - 1)
+        let t          = sample / count
+        let distance   = Refined ? stepScale * sample * sample : range * t * t
+        let stepLength = Refined ? stepScale * (2 * sample - 1) : range * (2 * t - 1 / count) / count
         let rayDepth   = receiverDepth - towardLight.z * distance
         if rayDepth <= 0
         {
@@ -101,59 +103,74 @@ func traceContactShadow(push: ContactShadowPush)
         let surfaceDepth = view.linearDepth(sceneDepth)
         let separation   = rayDepth - surfaceDepth
         let depthSpan    = depthSlope * stepLength
-        if separation <= -depthSpan or separation > 3 * tolerance + depthSpan
+        var gap  = separation
+        var slab = 2 * tolerance + depthSpan
+        if Refined
         {
-            continue
-        }
-
-        // For an ambiguous hit, project the nearby depth crossing onto the screen and read its depth.
-        // Limit the depth allowance from the march to one texel along the ray's dominant screen axis.
-        let texel  = spread * spread / Swag.max(screenTravel, 1e-6)
-        let slab   = 2 * tolerance + depthSlope * Swag.min(stepLength, texel)
-        var gap    = separation
-        if gap <= tolerance or gap > slab
-        {
-            if inverseSlope == 0 or Swag.abs(surfaceDepth - receiverDepth) <= tolerance
-            {
-                continue
-            }
-            let offset = (gap - 2.0 * tolerance) * inverseSlope
-            let refinedDistance = distance + offset
-            if Swag.abs(offset) > stepLength + texel or refinedDistance <= 0 or refinedDistance > range
-            {
-                continue
-            }
-            let refinedDepth = receiverDepth - towardLight.z * refinedDistance
-            if refinedDepth <= 0
+            if separation <= -depthSpan or separation > 3 * tolerance + depthSpan
             {
                 continue
             }
 
-            let refinedPixel = center + travel * (refinedDistance / view.spread(refinedDepth))
-            if Swag.vecAny(refinedPixel < 0) or Swag.vecAny(refinedPixel >= viewport)
+            // For an ambiguous hit, project the nearby depth crossing onto the screen and read its depth.
+            // Limit the depth allowance from the march to one texel along the ray's dominant screen axis.
+            let texel  = spread * spread / Swag.max(screenTravel, 1e-6)
+            slab = 2 * tolerance + depthSlope * Swag.min(stepLength, texel)
+            if gap <= tolerance or gap > slab
             {
-                continue
-            }
-
-            let refinedTexel = cast(S32x2, refinedPixel)
-            if Swag.vecAll(refinedTexel == p)
-            {
-                continue
-            }
-
-            if Swag.vecAll(refinedTexel == q)
-            {
-                gap = refinedDepth - surfaceDepth
-            }
-            else
-            {
-                let refinedBlocker = fetchTexel(push.depth, refinedTexel).x
-                if refinedBlocker >= 1
+                if inverseSlope == 0 or Swag.abs(surfaceDepth - receiverDepth) <= tolerance
                 {
                     continue
                 }
-                gap = refinedDepth - view.linearDepth(refinedBlocker)
+                let offset = (gap - 2.0 * tolerance) * inverseSlope
+                let refinedDistance = distance + offset
+                if Swag.abs(offset) > stepLength + texel or refinedDistance <= 0 or refinedDistance > range
+                {
+                    continue
+                }
+                let refinedDepth = receiverDepth - towardLight.z * refinedDistance
+                if refinedDepth <= 0
+                {
+                    continue
+                }
+
+                let refinedPixel = center + travel * (refinedDistance / view.spread(refinedDepth))
+                if Swag.vecAny(refinedPixel < 0) or Swag.vecAny(refinedPixel >= viewport)
+                {
+                    continue
+                }
+
+                let refinedTexel = cast(S32x2, refinedPixel)
+                if Swag.vecAll(refinedTexel == p)
+                {
+                    continue
+                }
+
+                if Swag.vecAll(refinedTexel == q)
+                {
+                    gap = refinedDepth - surfaceDepth
+                }
+                else
+                {
+                    let refinedBlocker = fetchTexel(push.depth, refinedTexel).x
+                    if refinedBlocker >= 1
+                    {
+                        continue
+                    }
+                    gap = refinedDepth - view.linearDepth(refinedBlocker)
+                }
             }
+
+        }
+        else
+        {
+            if gap <= tolerance or gap > slab + tolerance
+            {
+                continue
+            }
+            // Keep the accepted thickness local even when a step covers several texels.
+            let texel = spread * spread * inverseTravel
+            slab = 2 * tolerance + depthSlope * Swag.min(stepLength, texel)
         }
 
         let hit = smoothstep(tolerance, 2 * tolerance, gap) * (1 - smoothstep(slab, slab + tolerance, gap))

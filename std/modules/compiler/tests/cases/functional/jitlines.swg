@@ -58,7 +58,7 @@ private func loopOf(code: [..] const u8, first, size: u32)->{start, size: u32}
     var module: IrModule
     for size in 1_u32 to 5
     {
-        for padding in 12_u32
+        for padding in 24_u32
         {
             addLoop(ref module, Format.toString("loop%x%", size, padding).toString(), size, padding)
         }
@@ -79,13 +79,12 @@ private func loopOf(code: [..] const u8, first, size: u32)->{start, size: u32}
         }
     }
 
-    Swag.require(checked > 40, Format.toString("%", checked).toString())
+    Swag.require(checked > 80, Format.toString("%", checked).toString())
 
     // The parts that threads write give the same bytes.
     var parted = X64.Emitter{module: ref module, abi: X64.abiOf(.SystemV), isNative: true}
-    var kept: X64.KeptPieces
     parted.begin()
-    X64.emitFunctions(ref parted, 3, ref kept)
+    X64.emitFunctions(ref parted, 3)
     parted.asm.finish()
     Swag.require(parted.asm.code.toSlice() == emitter.asm.code.toSlice(), "the parts have other bytes")
 }

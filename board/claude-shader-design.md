@@ -1,3 +1,3 @@
-updated: 20261226T053844Z
-doing: optimizer of the compiler for shaders (optimizeForDevice, backend/spirv), no change for x64
-files: std/modules/compiler/src/backend/spirv, ir/optimizer/optimizer.swg (optimizeForDevice), isForDevice parts of the shared passes, docs/design/shaders
+updated: 20261226T073526Z
+doing: Optimizations of swc for shaders; follows the visual parity of codex-prism-parity
+files: ir/optimizer (device parts), backend/spirv, driver/shadertext.swg, prism shaders in Swag

@@ -22,7 +22,6 @@ struct WaterConstants
     vec4 shallowTexel;
     vec4 breaker;
     vec4 breakerFlow;
-    vec4 breakerMotion;
 };
 
 PRISM_BUFFER(WaterBuffer) { WaterConstants value; } PRISM_BUFFER_INSTANCE(waterBuffers);
@@ -42,7 +41,6 @@ PRISM_PUSH_CONSTANTS
     uint simulation;
     uint gridCells;
     uint velocity;
-    uint lip;
 } water;
 #define body prismBuffer(waterBuffers, water.constants).value
 
@@ -58,23 +56,6 @@ float shallowWeight(vec2 uv)
 vec4 shallowState(vec2 uv)
 {
     return textureLod(prismTexture2D(none, water.simulation, water.samplerIndex), uv, 0.0);
-}
-
-// The back of the sheet shares a rising shoulder with the underlying surface.
-float breakerShoulder(vec2 p)
-{
-    if (body.breaker.w == 0.0)
-        return 0.0;
-
-    vec2 inland = -body.breakerFlow.xy;
-    vec2 delta = p - body.breaker.xy;
-    float a = dot(delta, inland) / body.breaker.w;
-    if (a <= -3.5 || a >= 0.24)
-        return 0.0;
-    float side = abs(dot(delta, vec2(-inland.y, inland.x))) / body.breakerFlow.w;
-    float alongFront = 1.0 - smoothstep(0.52, 1.0, side);
-    float swell = smoothstep(-3.5, -1.04, a) * (1.0 - smoothstep(-1.04, 0.24, a));
-    return (0.50 * body.breaker.w) * alongFront * swell;
 }
 
 float shoreDepth(vec2 p)

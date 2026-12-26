@@ -14,10 +14,10 @@ struct WaterBreakerZone
     }
 }
 
-// A plunging crest rendered over a [[Prism.WaterSurface]].
+// A plunging crest that deforms a simulated [[Prism.WaterSurface]].
 //
 // Supply a fresh value from [[Prism.ShallowWater.breakingWave]] when the simulation advances.
-// A zero height omits the crest and its spray.
+// A zero height omits the deformation.
 struct WaterBreaker
 {
     public

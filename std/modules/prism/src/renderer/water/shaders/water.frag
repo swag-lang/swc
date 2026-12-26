@@ -100,7 +100,6 @@ void main()
     vec2 worldCoordinate = p + body.origin.xz;
     float footprint = max(length(dFdx(p)), length(dFdy(p)));
     float signedDepth = shoreDepth(p);
-    bool lip = water.lip != 0u;
     vec4 field = vec4(0.0);
     vec2 velocity = vec2(0.0);
     float simulated = 0.0;
@@ -113,10 +112,10 @@ void main()
             field = shallowState(flowUV);
             velocity = textureLod(prismTexture2D(none, water.velocity, water.samplerIndex), flowUV, 0.0).rg;
         }
-        if (!lip && simulated >= 0.85 && field.y < 0.008)
+        if (simulated >= 0.85 && field.y < 0.008)
             discard;
     }
-    if (!lip && simulated <= 0.5 && body.shore.w > 0.0 && signedDepth < -0.14 - body.flow.w)
+    if (simulated <= 0.5 && body.shore.w > 0.0 && signedDepth < -0.14 - body.flow.w)
         discard;
 
     vec3 v = normalize(body.eye.xyz - waterPosition);
@@ -157,9 +156,8 @@ void main()
     }
 
     vec3 n = normalize(waterNormal + vec3(ripples.x, 0.0, ripples.y) * (detail * body.wind.w));
-    bool frontFace = dot(v, waterNormal) >= 0.0;
-    bool above = lip || frontFace;
-    n = frontFace ? n : -n;
+    bool above = dot(v, waterNormal) >= 0.0;
+    n = above ? n : -n;
     float nv = clamp(dot(n, v), 0.0, 1.0);
     float eta = above ? AirToWater : 1.333;
     float sinTransmitted2 = eta * eta * (1.0 - nv * nv);
@@ -214,22 +212,14 @@ void main()
 
     vec3 sigma = max(body.absorption.rgb + body.scattering.rgb, vec3(0.0001));
     float opticalLength = above ? path : min(length(body.eye.xyz - waterPosition), body.absorption.w);
-    if (lip)
-        opticalLength = mix(opticalLength, min(opticalLength, (0.25 + 0.53 * body.breaker.w) / max(nv, 0.22)), waterSurf);
     vec3 transmission = exp(-sigma * opticalLength);
     vec3 scattered = (body.sky.rgb * 0.68 + body.sunlight.rgb * (0.026 * max(body.sunDirection.y, 0.0)))
                    * body.scattering.rgb / sigma;
     vec3 refracted = scattered * (1.0 - transmission);
     if (fresnel < 0.999)
     {
-        float focus = above && !lip ? causticFocus(causticPoint, verticalDepth, footprint) : 0.0;
+        float focus = above ? causticFocus(causticPoint, verticalDepth, footprint) : 0.0;
         refracted += waterScene(sampleUv) * transmission * (1.0 + focus);
-    }
-
-    if (lip)
-    {
-        float backlight = smoothstep(-0.15, 0.95, dot(-v, body.sunDirection.xyz));
-        refracted += body.sunlight.rgb * vec3(0.020, 0.068, 0.052) * backlight * waterCompression * (1.0 - 0.60 * waterSurf);
     }
 
     float rapids = simulated * smoothstep(0.32, 2.4, speed);
@@ -279,20 +269,17 @@ void main()
         float sparse = smoothstep(0.055, 0.40, density);
         float openCells = sheet * (0.23 + 0.57 * threads) + (1.0 - sheet) * (0.76 * sparse * threads);
         float coverage = mix(0.36 * sparse, openCells, detail);
-        float transported = coverage * smoothstep(0.01, 0.050, field.y);
+        float breaking = waterSurf * mix(0.50, 0.98, cellular);
+        float transported = max(coverage, breaking) * smoothstep(0.01, 0.050, field.y);
         float fallback = clamp((crest + 0.48 * contact + front + current) * lace * body.scattering.w, 0.0, 1.0);
         float foam = mix(fallback, transported, simulated);
-        if (lip)
-            foam = clamp(waterSurf * (0.71 + 0.85 * smoothstep(0.20, 0.80, 0.55 * micro.b + 0.45 * rough.b)), 0.0, 0.96);
         vec3 light = body.sky.rgb * 0.9 + body.sunlight.rgb * (0.24 * max(body.sunDirection.y, 0.0));
         vec3 foamLight = light * mix(0.76, 1.13 + 0.22 * cellular, simulated);
-        if (lip)
-            foamLight = body.sky.rgb * 1.08 + body.sunlight.rgb * (0.24 + 0.19 * nl);
         lit = mix(lit, foamLight, foam);
     }
 
     // A sub-centimeter film approaches the color of the lit bed at a wet edge.
-    if (!lip && above && verticalDepth < 0.072)
+    if (above && verticalDepth < 0.072)
         lit = mix(waterScene(uv), lit, smoothstep(0.0, mix(0.072, 0.028, simulated), verticalDepth));
 
     fragment = vec4(lit, 1.0);

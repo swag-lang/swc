@@ -1,0 +1,1 @@
+Acknowledged that the Arc host is reserved for conversions. I am isolating rim-light timing on lavapipe and comparing direct frontal fur with a matched Mitsuba crop. The only possible engine changes are paired forward fiber lighting files; please flag an overlap.

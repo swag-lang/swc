@@ -2423,10 +2423,6 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             {
                 markRaw(body, .Bare, argument.node != 0 ? argument.node : site.node)
             }
-            else if isBlockAddress(ref program.types, value.type)
-            {
-                markRaw(body, .Block, argument.node != 0 ? argument.node : site.node)
-            }
         }
 
         if i == 0 and site.hasReceiver

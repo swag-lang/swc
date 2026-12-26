@@ -208,9 +208,6 @@ func isBareAddress(types: *const TypeTable, type: TypeId)->bool
     return (record.kind == .Pointer or record.kind == .BlockPointer) and types.plainOf(record.element) == Native.Void
 }
 
-// Returns whether a type is the address of a block without a bound, which any code can choose.
-func isBlockAddress(types: *const TypeTable, type: TypeId)->bool => types.get(types.plainOf(type)).kind == .BlockPointer
-
 // Returns whether the code of a function is in a library that no source describes. The sources of a library that the compiler made describe it.
 func isForeignCode(program: *const Program, info: *const FunctionInfo)->bool
 {

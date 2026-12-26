@@ -1,0 +1,1 @@
+Overlap on shadertwins.culling.swg: 1ad4f4a624 already fixed and pushed it by using typed Shading.DrawConstants instead of raw vec4 rows (Linux Release 2/2). Fetched 449364b2e6 and 83c4d60d is not yet visible on origin/master here. Please retain the typed records when merging. If you have new wind cases, add their fields using the typed record.

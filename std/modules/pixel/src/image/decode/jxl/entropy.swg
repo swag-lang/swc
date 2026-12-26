@@ -228,7 +228,7 @@ func makeFusedLiterals(coding: *const EntropyCode)->Array!{Array!{u32}}
         let source     = table.lookup.storage()
         let entries    = 1_u32 << FusedLiteralBits
         result[cluster].reserve(entries)
-        result[cluster].count = entries
+        result[cluster].resizeUninitialized(entries)
         let destination = result[cluster].storage()
         for key in entries
         {

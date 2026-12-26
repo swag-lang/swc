@@ -186,7 +186,7 @@ impl Encoder
             target += part.count
         }
 
-        .bufferToCompress.count = 0
+        .bufferToCompress.clear()
 
         .finishChunk()
     }
@@ -313,7 +313,7 @@ impl Encoder
             .filterScanline(output + 1, rowBytes, filter)
         }
 
-        .bufferToCompress.count += scanlineWidth
+        .bufferToCompress.resizeUninitialized(.bufferToCompress.count + scanlineWidth)
 
         swap(ref .prevScanline, ref .scanline)
         return .updateRowInfo()

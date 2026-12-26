@@ -79,7 +79,7 @@ func makePrefix(lengths: [..] const u8)->PrefixTable fail
 
     var result = PrefixTable{width: width}
     result.lookup.reserve(entries)
-    result.lookup.count = entries
+    result.lookup.resizeUninitialized(entries)
     let table = result.lookup.storage()
     for length, symbol in lengths where length
     {

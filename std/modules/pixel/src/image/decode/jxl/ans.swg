@@ -181,7 +181,7 @@ func makeAnsTable(counts: *const ([256] u32), alphabet: u32)->AnsTable fail
 {
     var result: AnsTable
     result.slots.reserve(AnsRange)
-    result.slots.count = AnsRange
+    result.slots.resizeUninitialized(AnsRange)
     let table = result.slots.storage()
     var total: u32
     for symbol in alphabet

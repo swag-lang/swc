@@ -448,8 +448,7 @@ impl ImageReader
                 try .checkAdditionalRetainedBytes(bytes - .previous.capacity)
             }
 
-            .previous.grow(bytes)
-            .previous.count = bytes
+            .previous.resizeUninitialized(bytes)
             try .checkAdditionalRetainedBytes(0)
         }
 

@@ -59,7 +59,7 @@ impl Type1Font
         let length = data.count - skip
         let offset = .codeBytes.count
         .codeBytes.reserve(offset + length)
-        let target = unwrap .codeBytes.buffer + offset
+        let target = .codeBytes.emplaceSlice(length).buffer
         if lenIV < 0
         {
             Memory.copy(target, data.buffer, length)
@@ -69,7 +69,6 @@ impl Type1Font
             eexecDecryptInto(target, data, EexecCharstringKey, skip)
         }
 
-        .codeBytes.count = offset + length
         return {offset, length}
     }
 }
@@ -85,8 +84,7 @@ func eexecDecrypt(data: [..] const u8, key: u16, skip: u64)->Array!{u8}
 
     let size = data.count - skip
     result.reserve(size)
-    eexecDecryptInto(unwrap result.buffer, data, key, skip)
-    result.count = size
+    eexecDecryptInto(result.emplaceSlice(size).buffer, data, key, skip)
     return result
 }
 
@@ -350,7 +348,7 @@ private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: A
     }
 
     result.bytes.reserve(data.count / 2)
-    let output = unwrap result.bytes.buffer
+    let output = result.bytes.emplaceSlice(data.count / 2).buffer
     var high   = 0_u8
     var have   = false
     var state  = cast(u32, EexecPrivateKey)
@@ -382,6 +380,7 @@ private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: A
         {
             if index < trailer and not isPostScriptSpace(c)
             {
+                result.bytes.clear()
                 return result
             }
 
@@ -410,8 +409,8 @@ private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: A
         state = nextEexecState(state, cipher)
     }
 
-    result.hex         = true
-    result.bytes.count = count
+    result.hex = true
+    result.bytes.truncate(count)
     return result
 }
 

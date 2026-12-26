@@ -114,8 +114,7 @@ func readB44Block(packed: [..] const u8, offset: *u64)->[16] u16 fail
 func decodeB44(packed: [..] const u8, expected: u64, planes: [..] const ChunkPlane, channels: [..] const Channel, toLinear: [..] const u16, output: *Array!{u8}) fail
 {
     // A chunk encodes complete channel planes, one after the other.
-    output.grow(expected)
-    output.count = expected
+    output.resizeUninitialized(expected)
     var packedOffset: u64
     for index in planes.count
     {

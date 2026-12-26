@@ -557,7 +557,7 @@ internal func decodeSonySensor(bytes: [..] const u8, options: DecodeOptions)->So
     {
         let count = cast(u64, layout.width) * layout.height
         result.samples.reserve(count)
-        result.samples.count = count
+        result.samples.resizeUninitialized(count)
         try unpackSonySensor(bytes, ref layout, result.samples.storage())
     }
 

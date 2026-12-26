@@ -63,7 +63,7 @@ func buildVerticalGlyphMetrics(faceData: *FaceImpl) fail
 func decodeVerticalMetrics(vmtx: [..] const u8, glyphCount, longMetricCount: u32, allocator: maybe IAllocator = null)->Array!{GlyphVerticalMetrics}
 {
     var result: #returntype
-    result.allocator = allocator
+    result.setAllocator(allocator)
     let metrics     = result.emplaceAddress(glyphCount)
     var entry       = vmtx.buffer
     var firstScalar = 0_u32

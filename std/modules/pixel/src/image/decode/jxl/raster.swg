@@ -48,7 +48,7 @@ internal func makePlane(width, height: u32, paddedWidth = 0_u32, paddedHeight = 
     var result = FloatPlane{width: width, height: height, stride: stride, rows: rows}
     let area   = cast(u64, stride) * rows
     result.samples.reserve(area)
-    result.samples.count = area
+    result.samples.resizeUninitialized(area)
     return #move result
 }
 

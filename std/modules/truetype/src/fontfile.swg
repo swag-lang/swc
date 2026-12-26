@@ -100,6 +100,7 @@ private func compactSfnt(source: *FontInput, memberOffset: u64, header: [..] con
     // Read in file order even when the collection's directory is sorted by tag.
     tables.sort(func(a, b) => a.sourceOffset <=> b.sourceOffset)
     result.reserve(memberSize)
+    result.resizeUninitialized(memberSize)
     let bytes  = unwrap result.buffer
     var target = directorySize
     for table in tables
@@ -120,7 +121,6 @@ private func compactSfnt(source: *FontInput, memberOffset: u64, header: [..] con
         target += cast(u64, table.length) + padding
     }
 
-    result.count = memberSize
     return result
 }
 
@@ -307,8 +307,7 @@ private func readCompleteFont(stream: *File.FileStream, length: u64)->Array!{u8}
     }
 
     result.reserve(length)
-    let buffer = Swag.makeSlice(unwrap result.buffer, length)
-    result.count = try readFontRange(stream, 0, buffer, cursorAtOffset: true)
+    result.truncate(try readFontRange(stream, 0, result.emplaceSlice(length), cursorAtOffset: true))
     return result
 }
 

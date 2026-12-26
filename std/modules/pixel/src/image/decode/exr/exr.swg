@@ -364,8 +364,7 @@ func restoreZipPlanes(data: [..] u8)
 
 func undoZipPredictor(data: [..] u8, reordered: *Array!{u8})
 {
-    reordered.grow(data.count)
-    reordered.count = data.count
+    reordered.resizeUninitialized(data.count)
     if not data.count
     {
         return
@@ -466,7 +465,7 @@ func decodeRleScanline(packed: [..] const u8, expected: u64, decoded: *Array!{u8
         fail InvalidFormatError{"OpenEXR RLE scanline has an invalid decoded size"}
     }
 
-    decoded.count = expected
+    decoded.resizeUninitialized(expected)
 }
 
 #[Swag.Inline]

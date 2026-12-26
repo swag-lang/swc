@@ -69,8 +69,7 @@ func decodePxr24(packed: [..] const u8, expected, firstRow, rows: u64, planes: [
         fail InvalidFormatError{"OpenEXR PXR24 chunk has an invalid decoded size"}
     }
 
-    scratch.reordered.grow(expected)
-    scratch.reordered.count = expected
+    scratch.reordered.resizeUninitialized(expected)
     var source = scratch.unpacked.storage()
     for row in firstRow until firstRow + rows
     {

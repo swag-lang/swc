@@ -1097,13 +1097,11 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
     }
 
     font.glyphNames.entries.reserve(glyphCount)
-    let names = unwrap font.glyphNames.entries.buffer
+    defer #fail font.glyphNames.entries.clear()
     for gid in glyphCount
     {
-        names[gid] = try font.stringOf(sids[gid])
+        font.glyphNames.entries.add(try font.stringOf(sids[gid]))
     }
-
-    font.glyphNames.entries.count = glyphCount
 }
 
 private func readCffEncoding(font: *CffFont, offset: u64) fail

@@ -219,8 +219,7 @@ private impl Layout
         var scratch: Array!{u8}
         if .compressed
         {
-            scratch.grow(sourceBytes * CHANNELS)
-            scratch.count = sourceBytes * CHANNELS
+            scratch.resizeUninitialized(sourceBytes * CHANNELS)
         }
 
         // SGI and Pixel both store their first row at the bottom of the image.

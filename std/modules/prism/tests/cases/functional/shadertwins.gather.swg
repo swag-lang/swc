@@ -7,7 +7,8 @@ using Core
 {
     for scale in 1_u32 to 2
     {
-        let gather = GatherScene.create()
+        // A random layout can leave a pixel whose probes weigh 1e-7 together: its light is then only rounding.
+        let gather = GatherScene.create(12345)
         let views: [1] Shading.ScreenView = [gather.scene.view]
         var twins: ShaderTwins
         twins.tolerance = 1e-3

@@ -240,30 +240,41 @@ impl MemoryChecker
             let target = .resolve(ref subject, params.toSlice())
             for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
             {
-                let place  = placeOf(program, info, written)
+                let known  = placeOf(program, info, written)
+                let place  = .seenPlace(info, ref known)
                 var source = .resolve(ref place, params.toSlice())
                 if source.region != NoValue and target.region != NoValue
                 {
-                    // The clause names what is kept, and not what this leads to.
+                    // The clause names what is kept, and not what this leads to, unless it names the same parameter again.
+                    let isSelf = place.count == 0 and place.root == .Param and subject.root == .Param and place.index == subject.index
                     source.isValue = isGenericValue(program, info, ref place)
-                    .isNarrow      = true
+                    .isNarrow      = not isSelf and place.count == known.count
+                    .keepsGlobal   = place.root == .Global
                     .isAtField     = program.checksClauses and
                                      subject.count != 0 and
                                      place.count == 0 and
                                      program.types.storageKind(target.type) == .Pointer
                     .keep(at, target, [source], callee, subject.count != 0 ? KeptAt.Both : KeptAt.Any)
-                    .isNarrow  = false
-                    .isAtField = false
+                    .keepsGlobal = false
+                    .isNarrow    = false
+                    .isAtField   = false
                 }
             }
         }
 
-        for ref fact in signature.found where fact.kind == .Keeps
+        for ref fact, i in signature.found where fact.kind == .Keeps
         {
+            if .isInGroup(fact)
+            {
+                .keepGroup(at, callee, i, params.toSlice())
+                continue
+            }
+
             let target = .resolve(ref fact.place, params.toSlice())
             let source = .resolve(ref fact.source, params.toSlice())
             if source.region != NoValue and target.region != NoValue
             {
+                .keepsGlobal = fact.source.root == .Global
                 .isAtField = program.checksClauses and
                              fact.place.count != 0 and
                              fact.source.count == 0 and
@@ -273,7 +284,8 @@ impl MemoryChecker
                              not fact.isBehind and
                              not info.isClosure
                 .keep(at, target, [source], callee, info.isClosure ? KeptAt.Any : fact.isBehind ? KeptAt.Object : fact.place.count != 0 ? KeptAt.Place : KeptAt.Any)
-                .isAtField = false
+                .isAtField   = false
+                .keepsGlobal = false
                 if fact.isMade
                 {
                     .madeOf = NoValue
@@ -437,7 +449,8 @@ impl MemoryChecker
                 for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
                 {
                     let known = placeOf(program, info, written)
-                    let place = .resolve(ref known, params)
+                    let seen  = .seenPlace(info, ref known)
+                    let place = .resolve(ref seen, params)
                     if place.region != NoValue
                     {
                         shown.add(place)
@@ -1040,6 +1053,58 @@ impl MemoryChecker
     // ------------------------------------------------------------------------------------------------
     // What a view shows
 
+    // Returns whether a fact is one of those that go together when they name the same place: a part of a parameter moves to another one. An object
+    // that leads to everything around it gives one for each of its fields.
+    private mtd const isInGroup(fact: *const StrictFact)->bool
+    {
+        let types = ref .program!.types
+        return fact.kind == .Keeps and
+               fact.place.root == .Param and
+               fact.source.root == .Param and
+               fact.place.index == fact.source.index and
+               not fact.isMade and
+               not .program.checksClauses and
+               types.storageKind(fact.source.type) != .Closure
+    }
+
+    // Reads the facts of a function that go with the one at `first`, as one call that keeps all that they name. The first one of them does it.
+    private mtd keepGroup(at, callee: u32, first: u64, params: [..] const MemoryPlace)
+    {
+        let found = ref .signatures!.of(callee).found
+        let one   = ref found[first]
+        var sources: Array!{MemoryPlace}
+        for ref fact, i in found where fact.isBehind == one.isBehind and .isInGroup(fact) and samePlace(ref fact.place, ref one.place)
+        {
+            if i < first
+            {
+                return
+            }
+
+            let source = .resolve(ref fact.source, params)
+            if source.region != NoValue
+            {
+                if fact.source.count == 0 and fact.source.bytes == Native.Invalid
+                {
+                    // The whole object has the parts that the other facts name.
+                    sources.clear()
+                    sources.add(source)
+                    break
+                }
+
+                sources.add(source)
+            }
+        }
+
+        let target = .resolve(ref one.place, params)
+        if sources.isEmpty() or target.region == NoValue
+        {
+            return
+        }
+
+        let isClosure = .program!.functions[callee].isClosure
+        .keep(at, target, sources.toSlice(), callee, isClosure ? KeptAt.Any : one.isBehind ? KeptAt.Object : one.place.count != 0 ? KeptAt.Place : KeptAt.Any)
+    }
+
     // Leaves in a place of the caller the views that the callee keeps.
     private mtd keep(at: u32, target: MemoryPlace, sources: [..] const MemoryPlace, callee: u32, kept = KeptAt.Any)
     {
@@ -1140,7 +1205,7 @@ impl MemoryChecker
             .graph.regions[shown].isEmpty = true
             if .showParts(shown, word.target, .types.goalOf(word.type, word.target), sources, false)
             {
-                .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee, given: sources.count == 1 ? sources[0].base : NoValue, type: word.target, named: .isNarrow and sources.count == 1 ? .namedObject(sources[0], word.target) : Swag.U64.Max})
+                .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee, given: sources.count == 1 ? sources[0].base : NoValue, type: word.target, named: .isNarrow and sources.count == 1 ? .namedObject(sources[0], word.target) : Swag.U64.Max, wordRegion: region, wordFirst: shifted(first, word.offset), isOfGlobal: .keepsGlobal})
                 .joinWord(index, place.region, shown, word.target != Native.Invalid ? 0_u64 : AnyOffset)
             }
 

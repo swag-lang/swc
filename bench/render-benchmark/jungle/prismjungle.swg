@@ -2,18 +2,18 @@
 
 using Core, Core.Math, Prism, Pixel
 
-const Columns        = 9
-const Rows           = 5
-const CellCount      = Columns * Rows
-const CellSize       = 24_u32
-const KarstMesh      = 12
-const KarstLeaves    = KarstMesh + 1
-const UnderstoryMesh = KarstLeaves + 1
-const DeadfallMesh   = UnderstoryMesh + 1
-const PrototypeCount = DeadfallMesh + 1
-const FirstEye       = 30_f32
-const LastEye        = 186_f32
-const Background     = Vector4{0.56, 0.68, 0.72, 1}
+const Columns                 = 9
+const Rows                    = 5
+const CellCount               = Columns * Rows
+internal const CellSize       = 24_u32
+const KarstMesh               = 12
+const KarstLeaves             = KarstMesh + 1
+const UnderstoryMesh          = KarstLeaves + 1
+const DeadfallMesh            = UnderstoryMesh + 1
+internal const PrototypeCount = DeadfallMesh + 1
+const FirstEye                = 30_f32
+const LastEye                 = 186_f32
+internal const Background     = Vector4{0.56, 0.68, 0.72, 1}
 
 // Positions are in world meters. Each buttress belongs to the cell containing its anchor.
 const Outcrops = #run [{position: Vector3{40, -0.5, 23.8}, scale: Vector3{1.20, 0.58, 1.05}, yaw: 0.4_f32},
@@ -25,24 +25,30 @@ const Outcrops = #run [{position: Vector3{40, -0.5, 23.8}, scale: Vector3{1.20, 
                        {position: Vector3{151, -0.6, 25.0}, scale: Vector3{1.33, 1.01, 1.51}, yaw: 0.65_f32},
                        {position: Vector3{175, -0.5, 4.0}, scale: Vector3{1.05, 0.89, 1.20}, yaw: 1.6_f32}]
 
-struct Options
+internal struct Options
 {
-    cook:          bool
-    wind:          bool
-    still:         bool
-    language:      ShaderLanguage = .Glsl
-    meshError:     f32  = 2
-    width:         u32  = 1280
-    height:        u32  = 720
-    legFrames:     u32  = 150
-    turnFrames:    u32  = 24
-    warmFrames:    u32  = 24
-    captureEvery:  u32
-    allowSoftware: bool
-    validation:    bool
-    shadows:       bool = true
-    shaderCache:   String
-    meshCache:     String
+    forestSide:     u32
+    forestWindow:   u32  = 2
+    forestFrames:   u32  = 24
+    forestDensity:  f32  = 1
+    meshBudgetMiB:  u32  = 128
+    imageBudgetMiB: u32  = 16
+    cook:           bool
+    wind:           bool
+    still:          bool
+    language:       ShaderLanguage = .Glsl
+    meshError:      f32  = 2
+    width:          u32  = 1280
+    height:         u32  = 720
+    legFrames:      u32  = 150
+    turnFrames:     u32  = 24
+    warmFrames:     u32  = 24
+    captureEvery:   u32
+    allowSoftware:  bool
+    validation:     bool
+    shadows:        bool = true
+    shaderCache:    String
+    meshCache:      String
 }
 
 func trail(x: f32)->f32 => 12 + 3.4 * Math.sin(x * 0.065) + 1.1 * Math.sin(x * 0.155)
@@ -173,6 +179,12 @@ func cook(catalogPath, packPath: string) fail
                    logicalTriangles)
 }
 
+internal struct CellCounts
+{
+    readUs: u64
+    entered, left, visible, missing: u32
+}
+
 struct Travel
 {
     pack:       *const WorldPack
@@ -188,7 +200,7 @@ struct Travel
 impl Travel
 {
     // Placement lists are read on the calling thread, while Prism streams assets on its loaders.
-    mtd update(x, direction: f32, frame: s32)->{readUs: u64, entered, left, visible, missing: u32} fail
+    mtd update(x, direction: f32, frame: s32)->CellCounts fail
     {
         let current = cast(s32, x / CellSize)
         let forward = direction >= 0 ? 1 : -1
@@ -312,7 +324,7 @@ func savePortrait(device: IDevice, renderer: *Renderer, world: *const RenderWorl
     image.save(Format.toString("%.png", output))
 }
 
-func reportGpu(stats: *const FrameStats)
+internal func reportGpu(stats: *const FrameStats)
 {
     Console.printf("gpu frame=% timed=% total_ms=% cpu_ms=% wait_ms=%\n",
                    stats.frameIndex,
@@ -324,6 +336,40 @@ func reportGpu(stats: *const FrameStats)
     {
         Console.printf("pass frame=% name=% ms=%\n", stats.frameIndex, pass.name, pass.gpuMs)
     }
+}
+
+internal func reportSample(vulkan: *VulkanDevice, renderer: *Renderer, frame: u32, x: f32, cells: CellCounts, instances, update, submit: u64)
+{
+    let meshes = renderer.meshStreamingStats()
+    let images = renderer.imageStreamingStats()
+    let memory = vulkan.stats()
+    Console.printf("sample frame=% x=% entered=% left=% wanted=% missing=% instances=% read_us=% update_us=% submit_us=% mesh_bytes=% image_bytes=% pending_pages=% pages=% page_in=% page_out=% page_draws=% triangles=% mesh_reads=% image_reads=% retiring_bytes=% device_used_bytes=% device_allocated_bytes=% device_budget_denials=% mesh_failed=% image_failed=%\n",
+                   frame,
+                   x,
+                   cells.entered,
+                   cells.left,
+                   cells.visible,
+                   cells.missing,
+                   instances,
+                   cells.readUs,
+                   update,
+                   submit,
+                   meshes.residentBytes,
+                   images.resident,
+                   meshes.pendingRegions,
+                   meshes.residentRegions,
+                   meshes.loadedRegions,
+                   meshes.releasedRegions,
+                   meshes.drawnRegions,
+                   meshes.drawnTriangles,
+                   meshes.loader.bytesRead,
+                   images.loader.bytesRead,
+                   memory.retiringBytes,
+                   memory.usedBytes,
+                   memory.allocatedBytes,
+                   memory.budgetDenials,
+                   meshes.failed,
+                   images.failed)
 }
 
 #[Swag.Propagate]
@@ -417,6 +463,13 @@ func run(packPath, output: string, options: *const Options) fail
         }
     }
 
+    if options.forestSide
+    {
+        var forest = ForestTravel{pack: ref pack, stream: ref stream, firstMesh: mount.firstMesh}
+        runForest(vulkan, ref renderer, ref world, target, ref forest, output, options)
+        return
+    }
+
     var travel = Travel{pack: ref pack, stream: ref stream, firstMesh: mount.firstMesh}
     travel.clock.start()
     Console.printf("mount_us=%\n", watch.elapsedMicroseconds())
@@ -498,34 +551,7 @@ func run(packPath, output: string, options: *const Options) fail
 
             let update = watch.elapsedMicroseconds()
             renderer.render(ref world, lastCamera, target, Background)
-            let submit = watch.elapsedMicroseconds()
-            let meshes = renderer.meshStreamingStats()
-            let images = renderer.imageStreamingStats()
-            let memory = vulkan.stats()
-            Console.printf("sample frame=% x=% entered=% left=% wanted=% missing=% instances=% read_us=% update_us=% submit_us=% mesh_bytes=% image_bytes=% pending_pages=% pages=% page_in=% page_out=% page_draws=% triangles=% mesh_reads=% image_reads=% retiring_bytes=% mesh_failed=% image_failed=%\n",
-                           frame,
-                           x,
-                           cells.entered,
-                           cells.left,
-                           cells.visible,
-                           cells.missing,
-                           world.instanceCount(),
-                           cells.readUs,
-                           update,
-                           submit,
-                           meshes.residentBytes,
-                           images.resident,
-                           meshes.pendingRegions,
-                           meshes.residentRegions,
-                           meshes.loadedRegions,
-                           meshes.releasedRegions,
-                           meshes.drawnRegions,
-                           meshes.drawnTriangles,
-                           meshes.loader.bytesRead,
-                           images.loader.bytesRead,
-                           memory.retiringBytes,
-                           meshes.failed,
-                           images.failed)
+            reportSample(vulkan, ref renderer, frame, x, cells, world.instanceCount(), update, watch.elapsedMicroseconds())
             if options.captureEvery and frame % options.captureEvery == 0
             {
                 let shot = device.readTarget(target)
@@ -556,12 +582,17 @@ func run(packPath, output: string, options: *const Options) fail
         renderer.render(ref world, lastCamera, target, Background)
     }
 
+    reportFinish(vulkan, ref renderer, motion, timings.count, world.instanceCount(), before, residentImages)
+}
+
+internal func reportFinish(vulkan: *VulkanDevice, renderer: *Renderer, motion: u32, samples, instances: u64, before: MeshStreamingStats, residentImages: u64)
+{
     let after       = renderer.meshStreamingStats()
     let afterImages = renderer.imageStreamingStats()
     let end         = vulkan.stats()
     Console.printf("finish motion=% gpu_samples=% shader_compiles=% fallbacks=% validation_messages=% final_mesh_failed=% final_image_failed=% teardown_pages_before=% teardown_pages_after=% teardown_mesh_bytes=% teardown_image_before=% teardown_image_after=%\n",
                    motion,
-                   timings.count,
+                   samples,
                    end.shaderCompiles,
                    end.fallbackPipelines,
                    end.validationMessages,
@@ -572,7 +603,7 @@ func run(packPath, output: string, options: *const Options) fail
                    after.residentBytes,
                    residentImages,
                    afterImages.resident)
-    Swag.require(not world.instanceCount() and
+    Swag.require(not instances and
                  not after.residentRegions and
                  not after.pendingRegions and
                  not afterImages.resident,
@@ -589,7 +620,14 @@ func run(packPath, output: string, options: *const Options) fail
     Swag.require(args.count == 2, "Give the catalog and pack paths to cook, or the pack and image prefix to render")
     if options.cook
     {
-        expect cook(args[0], args[1])
+        if options.forestSide
+        {
+            expect cookForest(args[0], args[1], options.forestSide, options.forestDensity)
+        }
+        else
+        {
+            expect cook(args[0], args[1])
+        }
     }
     else
     {

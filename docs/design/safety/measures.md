@@ -287,16 +287,6 @@ form was counted there for the whole command, together with the ends in a chain:
 | 2026-12-26 | Memory: objects that a call can find once they are stored, bytes behind two private calls, and `keeps` of a variable of the program | 3,754, 3,759 | 11,752, 11,873 | 12,456, 12,465 | 38,877, 39,141 |
 | 2026-12-26 | Memory: a stored closure captures only what outlives it | 3,933, 3,940 | 13,565, 13,600 | 12,133, 12,141 | 53,817, 53,912 |
 
-A structure with an `opDrop` is a view when one of its fields borrows (`isView` in `signature.swg`), and the clause `apart from` is read. Same
-compiler on both sides, before the clause: `core` 6,798 to 6,801 million instructions, the compiler 23,129 to 23,137, `swagvault` 22,820 to 22,827,
-`gui` 74,479 to 74,494. `checkStrict` alone: 1,718 to 1,722, 12,226 to 12,234, 7,608 to 7,616 and 48,519 to 48,535. No error changes in `core`,
-`pixel`, the compiler, `swagvault` and `gui`.
-
-Strict code keeps the tests that the memory depends on, and the clauses of foreign functions with a calling convention are read. Whole command, one
-thread, every source strict: `core` 6,720 to 6,728 million instructions, `swagvault` 22,234 to 22,242, the compiler 30,286 to 30,334. `checkStrict`
-alone and `gui` were not measured: the whole difference is 0.2% at most. Eight sources of `core` and of the runtime no longer name a test that they need, and
-their functions give the same bits in the three configurations.
-
 The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
 `clock.swgs`, and leave 2,160 functions out of its program. With the second, `strictwatch` with 25 seeds accepts no fault, and refuses
 4,166 of the right programs for 8,530 accepted.
@@ -347,6 +337,22 @@ show their object as if they did changes hundreds of errors in the compiler, so 
 | `spread` | 727 | 536 | 8,916 |
 
 What stays is in [design.safety.004](../../../backlog/design.safety.md).
+
+A structure with an `opDrop` is a view when one of its fields borrows (`isView` in `signature.swg`), and the clause `apart from` is read. Same
+compiler on both sides, before the clause: `core` 6,798 to 6,801 million instructions, the compiler 23,129 to 23,137, `swagvault` 22,820 to 22,827,
+`gui` 74,479 to 74,494. `checkStrict` alone: 1,718 to 1,722, 12,226 to 12,234, 7,608 to 7,616 and 48,519 to 48,535. No error changes in `core`,
+`pixel`, the compiler, `swagvault` and `gui`.
+
+Strict code keeps the tests that the memory depends on, and the clauses of foreign functions with a calling convention are read. Whole command, one
+thread, every source strict: `core` 6,720 to 6,728 million instructions, `swagvault` 22,234 to 22,242, the compiler 30,286 to 30,334, and `gui` 106,723
+to 106,782. `checkStrict` alone: 1,757 to 1,758, 8,528 to 8,531, 18,307 to 18,319 and 84,798 to 84,841. Eight sources of `core` and of the runtime no longer name a test that they need, and
+their functions give the same bits in the three configurations.
+
+A view that goes from one part of a parameter to another one is a `keeps`, and the instances for types that are not strict are left out. Whole command,
+one thread, every source strict: `core` 6,828 to 7,043 million instructions, `swagvault` 22,302 to 26,601. This is 3% and 19%. The entry
+design.safety.004 says where the 19% come from, and how it is paid back. Before the last corrections, which add 2% to `core` and 1% to `swagvault`,
+the compiler went from 30,428 to 31,250, and `gui` from 4,039 to 4,369 MB and from 13.5 to 14.3 s; both were not measured again.
+`strictwatch` with 25 seeds accepts no fault, and refuses 4,346 of the right programs for 8,422 accepted.
 
 ## 6. The three checkers, on the code of today
 

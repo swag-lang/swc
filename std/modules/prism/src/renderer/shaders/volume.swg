@@ -30,8 +30,8 @@ impl DrawConstants
         return sum / 3
     }
 
-    // Returns the path that refracted light takes through the volume, from the point where it enters to the one where it leaves.
-    mtd const refractedPath(normal, toward: F32x3, thickness, ior: f32)->F32x3
+    // Returns the refracted path through the volume. A receiving plane bounds the path in mesh units.
+    mtd const refractedPath(normal, toward: F32x3, thickness, ior: f32, position: F32x3 = [0, 0, 0], refractionPlane = false)->F32x3
     {
         let first = .normals[0]
         if thickness <= 0 or first.w == 0
@@ -42,8 +42,23 @@ impl DrawConstants
         // The length of the ray in the units of the mesh scales it, without a change of its direction in the world.
         let refracted    = refract(-toward, normalize(normal), 1 / ior)
         let local: F32x3 = [Swag.vecDot(first.xyz, refracted), Swag.vecDot(.normals[1].xyz, refracted), Swag.vecDot(.normals[2].xyz, refracted)]
-        let length       = Swag.sqrt(Swag.vecDot(local, local))
-        return length > 0 ? refracted * (thickness / length) : splat3(0)
+        let localLength  = Swag.sqrt(Swag.vecDot(local, local))
+        if localLength <= 0
+        {
+            return splat3(0)
+        }
+
+        var length = thickness / localLength
+        if refractionPlane
+        {
+            let height = Swag.vecDot(.normals[2].xyz, position - .model[3].xyz)
+            if height > 0 and -local.z * length > height
+            {
+                length = height / -local.z
+            }
+        }
+
+        return refracted * length
     }
 }
 

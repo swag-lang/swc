@@ -105,7 +105,8 @@ impl Explorer
 {
     mtd layoutTools()
     {
-        if .layingHeader or .grid == null
+        // A page that is being destroyed still lays out, and moves nothing.
+        if .layingHeader or .grid == null or .isPendingDestroy or .header.isPendingDestroy
         {
             return
         }

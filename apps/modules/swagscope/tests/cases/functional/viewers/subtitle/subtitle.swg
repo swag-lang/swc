@@ -419,7 +419,7 @@ func openCaptions(host: *Testing.HeadlessHost, fileName: string, commandParent: 
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, fileName, false)
     let view   = assume cast(*Captions.Panel, window.instances[window.activeChoiceIndex].view)
-    let sheet  = InfoSheet.create(ref host.root)
+    let sheet  = InfoSheet.create(ref host.surfaceWnd)
     view.describeInformation(sheet)
     let text = sheet.text()
     Swag.require(Utf8.contains(text, "Overlapping cues\n1") and Utf8.contains(text, "Shortest cue\n0.40 s"), text)

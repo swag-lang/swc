@@ -410,7 +410,7 @@ struct Gate
     let window = framedViewerWindow(ref host, fileName, false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.rightToLeft)
-    let sheet = InfoSheet.create(ref host.root)
+    let sheet = InfoSheet.create(ref host.surfaceWnd)
     view.describeInformation(sheet)
     let text = sheet.text()
     Swag.require(Utf8.contains(text, "2 pages"), text)

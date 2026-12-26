@@ -856,7 +856,7 @@ var g_ImageDescriptions: u32
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("png/title.png"), true)
     let view   = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
-    let sheet  = InfoSheet.create(ref host.root)
+    let sheet  = InfoSheet.create(ref host.surfaceWnd)
     view.describeInformation(sheet)
     Swag.require(Utf8.contains(sheet.text(), "Transparency\n"), sheet.text())
 }

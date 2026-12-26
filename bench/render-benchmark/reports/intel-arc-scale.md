@@ -158,8 +158,8 @@ instances. Each Fox has 26 animated nodes, 24 joints and 576 triangles.
 ```powershell
 $root = (Get-Location).Path
 $bench = Join-Path $env:TEMP ("prism-scale-" + [guid]::NewGuid())
-$env:SWAG_PATH = Join-Path $root 'bin'
-& "$root/bin/swc.exe" build -d "$root/bench/render-benchmark/scale" `
+$env:SWAG_PATH = $root
+& "$root/tools/compiler/swc/.output/release/swc.exe" build -d "$root/bench/render-benchmark/scale" `
   --module-file "$root/bench/render-benchmark/module.swg" -n prismscale -bc release `
   --out-dir "$bench/out" --work-dir "$bench/work"
 $driver = "$bench/out/prismscale.exe"

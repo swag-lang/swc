@@ -107,8 +107,8 @@ the standard modules and the examples. Extract it and add its folder to your `PA
 Swag Scope, Swag Capture and Swag Vault.
 
 On Linux, a program with a window needs X11 or XWayland and the packages
-`libegl1 libgl1 libxcursor1 libxtst6 libxkbcommon-x11-0`, and `libfaudio0` for sound (names of Debian and
-Ubuntu).
+`libegl1 libgl1 libxcursor1 libxtst6 libxkbcommon-x11-0`, `libfaudio0` for sound, and `libcurl4` for HTTP
+(names of Debian and Ubuntu).
 
 Open a new terminal, then:
 

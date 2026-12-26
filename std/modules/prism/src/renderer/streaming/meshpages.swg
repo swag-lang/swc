@@ -1093,9 +1093,9 @@ private impl Renderer
 
         if not cluster.request.isValid()
         {
-            // A classic repair keeps the old pack as the owner of the resident cut. Reads
-            // resume once its replacement has been adopted.
-            if mesh.packless or (mesh.stage != .Levels and mesh.stage != .Resident)
+            // The coarse cut can draw before publication, while the pack still names its old
+            // generation. Wait for the replacement index before requesting any more pages.
+            if mesh.packless or mesh.awaitingClusters or (mesh.stage != .Levels and mesh.stage != .Resident)
             {
                 return
             }

@@ -672,4 +672,13 @@ private impl Renderer
     drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].resident == 0)
     Swag.require(not mesh.limitedCook and File.exists(pack))
     Swag.require(cache.stats().published == published + 1 and cooks.cooked == cooked + 1)
+
+    renderer.setMeshStreamingActive(0, false)
+    Swag.require(mesh.pack != null)
+    cache.remove(MeshCook.cooker(), key)
+    renderer.setMeshStreamingActive(0, true)
+    Swag.require(not mesh.pack and mesh.stage == .Header)
+    drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].resident == 0)
+    Swag.require(mesh.pack != null and not mesh.limitedCook and File.exists(pack))
+    Swag.require(cache.stats().published == published + 2 and cooks.cooked == cooked + 2)
 }

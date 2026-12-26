@@ -640,9 +640,15 @@ internal impl MeshStreaming
         }
         if streamed.pack and not streamed.reopen and not streamed.packless
         {
-            streamed.stage = .Levels
-            .updateLevels(index)
-            return
+            if not streamed.localCook or File.exists(streamed.cookPath)
+            {
+                streamed.stage = .Levels
+                .updateLevels(index)
+                return
+            }
+
+            // A dormant mesh can still hold the index of a file evicted by another scene.
+            .retireLevelPack(streamed)
         }
 
         if not streamed.cook.enabled

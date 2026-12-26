@@ -298,6 +298,11 @@ architecture whether its registers have lanes and whether it is a device, so a n
   `lights.comp`.
 - What does not change in a loop leaves it: `lights.comp` gains 11% of inverse throughput on `navi31` and 12% on
   `navi21`.
+- A loop of 256 operations or more keeps its computations, except its reads of memory: a register held during all of its
+  turns costs more. With 512, the opaque variants took 72 registers for 60 on `navi31`.
+- The key of a variant and the default values of a structure are constants, which it reads before the shader runs. The
+  branches that a key leaves out are gone from the module: the opaque variant goes from 410 KB to 27 KB, and compiles in
+  179 ms instead of 295.
 - Each `and` and `or` ends in one block that chooses by one truth value. As jumps, several of them reach the same block,
   which nested choices can only say with one more test: `taa.comp` had 12 of them, and 2.4 times the latency.
 - The reads of textures that do not wait for one another are put side by side. The driver does it only when that costs
@@ -863,15 +868,15 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `forward`, picking | 700 for 703 | 44 for 44 | Yes |
 | `forward`, G-buffer with three maps | 1887 for 2051 | 250 for 250 | Yes. One rare set of features is 11 % over in latency, 2032 for 1831 |
 | `forward`, light through a pane in a shadow map | 2209 for 2474 | 183 for 184 | Yes |
-| `forward`, opaque, point lights | 5006 for 5019 | 675 for 760 | Yes |
-| `forward`, opaque, lights without a size | 10426 for 12716 | 1294 for 1503 | With 60 registers for 48: to time on a GPU first |
-| `forward`, opaque, every light, shadow maps | 41369 for 53774 | 10342 for 17925 | Yes, with 192 registers for 252 and 266 reads for 264 |
-| `forward`, opaque, a coat | 9809 for 10797 | 1300 for 1456 | Yes. Fibers, a sheen and a film are 2 to 4 % over in latency on `navi21`, with a better throughput |
-| `forward`, opaque, a volume that transmits | 14031 for 14763 | 1733 for 1926 | Yes. A dispersion reads the memory 51 times for 41, and is 3 % over in latency |
-| `forward`, opaque, every layer | 14599 for 15492 | 2428 for 2593 | Yes, with 96 registers for 96 |
-| `forward`, blended | 4704 for 6356 | 520 for 778 | With 1824 instructions for 1273: RADV writes a loop of the lights out |
-| `forward`, pane | 9471 for 10639 | 1359 for 1515 | With 60 registers for 48: to time on a GPU first |
-| `forward`, capture of the alpha layers | 5166 for 10528 | 619 for 1087 | Yes, with 13 reads for 65 |
+| `forward`, opaque, point lights | 5113 for 5019 | 673 for 760 | Yes on `navi21`, with 48 registers for 40. 1.9 % over in latency on `navi31` |
+| `forward`, opaque, lights without a size | 10413 for 12716 | 1260 for 1503 | Yes, with 48 registers for 48 |
+| `forward`, opaque, every light, shadow maps | 35766 for 53774 | 8941 for 17925 | Yes, with 192 registers for 252 and 267 reads for 264 |
+| `forward`, opaque, a coat | 9187 for 10797 | 1266 for 1456 | Yes, and so do fibers, a sheen and a film |
+| `forward`, opaque, a volume that transmits | 13876 for 14763 | 1832 for 1926 | Yes. A dispersion reads the memory 51 times for 41, with a better latency and throughput |
+| `forward`, opaque, every layer | 14380 for 15492 | 2499 for 2593 | Yes, with 96 registers for 96 |
+| `forward`, blended | 4766 for 6356 | 521 for 778 | With 1845 instructions for 1273: RADV writes a loop of the lights out |
+| `forward`, pane | 9682 for 10639 | 1429 for 1515 | With 60 registers for 48: to time on a GPU first |
+| `forward`, capture of the alpha layers | 5226 for 10528 | 620 for 1087 | Yes, with 13 reads for 65 |
 | `forward`, resolve of the visibility buffer | 15637 for 24711 | 1461 for 2570 | Yes, with 88 reads for 98 |
 | `forward`, resolve with three maps | 24905 for 52494 | 2767 for 7499 | With 142 reads for 101: the loop of the three corners is written out |
 | tiles of the resolve, vertex | 386 for 395 | 56 for 64 | Yes |

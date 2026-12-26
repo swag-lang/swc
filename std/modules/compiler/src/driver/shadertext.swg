@@ -115,6 +115,7 @@ impl ShaderText
             return SpirvShader{name: name, failure: Format.toString("no function '%' has the attribute 'Swag.Shader'\n", name)}
         }
 
+        markConstants(ref program.module, workers)
         optimizeModule(ref program.module, .Full, workers)
         if entryPoint.count
         {

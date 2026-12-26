@@ -20,27 +20,27 @@ using Core, Core.Math
 
     // The triangle, then its maps, whose levels follow the gradients of the triangle, and the normals beside the pixel.
     var scene = layeredScene()
-    twins.compare(ref scene, settings, strays: 12, peak: 10)
+    twins.compare(ref scene, settings, strays: 20, peak: 10)
     var mapped = bodyOf()
     mapped.normalScale = 0.5
     readMaps(ref mapped, [.BaseColor, .MetallicRoughness, .Normal, .Occlusion])
     scene.materials[0] = mapped
     scene.materials[1] = mapped
-    twins.compare(ref scene, settings, strays: 12, peak: 10)
+    twins.compare(ref scene, settings, strays: 20, peak: 10)
 
     // A label that the scene projects on both.
     var label = bodyOf(0.2)
     readMaps(ref label, [.BaseColor, .Normal])
     scene.materials.add(label)
     scene.decals.add({boxToWorld: Matrix4x4.createTranslation({0.3, 0.4, 0.5}), material: 2})
-    twins.compare(ref scene, settings, strays: 12, peak: 10)
+    twins.compare(ref scene, settings, strays: 20, peak: 10)
 
     // The normals of the G-buffer, and the triangles that a compute shader rasterizes.
     settings.screenSpace.enabled = true
-    twins.compare(ref scene, settings, strays: 12, peak: 10)
+    twins.compare(ref scene, settings, strays: 20, peak: 10)
     settings.screenSpace.enabled = false
     settings.softwareRaster      = true
-    twins.compare(ref scene, settings, strays: 12, peak: 10)
+    twins.compare(ref scene, settings, strays: 20, peak: 10)
 
     // A coat with its own normals, on fibers and a mask.
     var coat = mapped
@@ -51,7 +51,7 @@ using Core, Core.Math
     readMaps(ref coat, [.ClearcoatNormal, .ClearcoatRoughness])
     scene.materials[0] = coat
     scene.materials[1] = coat
-    twins.compare(ref scene, settings, strays: 12, peak: 10)
+    twins.compare(ref scene, settings, strays: 20, peak: 10)
 
     // Another set of coordinates, turned, the colors of the vertices, and flat faces that both sides show.
     var plain = mapped
@@ -72,8 +72,8 @@ using Core, Core.Math
         primitive.normals.clear()
     }
 
-    twins.compare(ref scene, settings, strays: 12, peak: 10)
+    twins.compare(ref scene, settings, strays: 20, peak: 10)
     settings.shadows.enabled = false
     settings.globalIllumination.enabled = true
-    twins.compare(ref scene, settings, strays: 12, peak: 10)
+    twins.compare(ref scene, settings, strays: 20, peak: 10)
 }

@@ -80,3 +80,15 @@ Use a separate output directory per shader language. The flight writes numbered 
 per simulated second and accepts 12 to 360 frames. The last six frames hold the final pose for
 streaming and probe updates. It cooks the same geometry and uses the same camera track in both
 shader languages. CPU rendering is appropriate for comparisons and regression checks.
+
+The 30-frame reference flight reached 110 requested tiles with 110 traced proxies, 11.2 MiB of
+resident geometry and 1.1 MiB of resident textures at peak. Across both 400 × 225 sequences, the
+mean absolute difference was 0.34 of 255 RGB levels per channel. A difference above eight levels
+in one or more channels occurred in 0.23% of pixels across the whole flight. The dithered terrain
+LOD fades remain visible in some single-sampled CPU frames.
+
+| View | Swag | GLSL |
+| --- | --- | --- |
+| Panorama | [Frame 0](reference/flight-panorama-swag.png) | [Frame 0](reference/flight-panorama-glsl.png) |
+| Descent | [Frame 14](reference/flight-descent-swag.png) | [Frame 14](reference/flight-descent-glsl.png) |
+| Ground | [Frame 25](reference/flight-ground-swag.png) | [Frame 25](reference/flight-ground-glsl.png) |

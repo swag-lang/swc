@@ -318,7 +318,7 @@ internal impl Renderer
         deref paneDepthPass             = TransmissionDepthPass{renderer: me, world: d.world, frame: d.frame}
         deref outputPass                = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
         outputPass.background           = d.background
-        outputPass.constants.toneMapper = cast(s32, .settings.toneMapper)
+        outputPass.constants.toneAndGrain = packToneAndGrain(.settings.toneMapper, .settings.filmGrain, .frames.frameCount())
         outputPass.constants.effects    = displayEffects(try .device.targetDesc(d.target).format, .settings.vignetteStops, .settings.chromaticAberration)
         if d.overlays.count
         {

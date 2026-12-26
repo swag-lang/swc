@@ -535,3 +535,14 @@ Operating-system integrations, including native accessibility and input methods,
 - Next: the 46 wait for the sweep and the group of `ends released`, the second half of decision 20. One that ends with neither takes a number that
   finds its object again. The 26 take a clause that names the closure, or the mark on the field, with the migration of their sources.
 - Done when: `sema` has no `strict_err_stored_capture` in `gui` with every source strict.
+
+### std.gui.082 — The gui11 smoke run sometimes faults in Release
+
+- Tags: #bug #robustness
+- Evidence: on Windows, 2026-12-26, `swc smoke -w examples -m gui11 -bc release` ended with a memory access violation
+  (`0xC0000005`) in 1 run of 10, and once in a full smoke pass. The fault offsets in `gui11.exe` were `0x2d9c0` and, in
+  an earlier build, `0x2b4e0`. 12 runs with `-bc devmode` all passed, with no safety report. The smoke run walks the four
+  pages of the motion laboratory, so animations and page transitions are in play. The cause is not known.
+- Next: find the faulting function at that offset, then tell whether the program or the code generator is wrong. Compare with
+  an older compiler to see when it started.
+- Done when: the cause is fixed with a test that fails without the fix, and 50 runs in a row pass.

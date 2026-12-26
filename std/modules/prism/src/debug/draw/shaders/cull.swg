@@ -47,10 +47,10 @@ private struct DrawArguments
 }
 
 // Kinds of the blocks of shapes, records of a block, and vertices drawn for each record.
-private const KindWire       = 4_u32
-private const KindSolid      = 5_u32
-private const BlockRecords   = 256_u32
-private const RecordVertices = 6_u32
+private const KindWire  = 4_u32
+private const KindSolid = 5_u32
+const BlockRecords      = 256_u32
+const RecordVertices    = 6_u32
 
 // Reports whether the box from `low` to `high` lies past one side of the view, the sides moved out by `margin`, in clip
 // units, or behind the clip depth.

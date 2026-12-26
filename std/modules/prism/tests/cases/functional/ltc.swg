@@ -75,6 +75,26 @@ func ggxOverRect(v: Vector3, alpha: f32, center: Vector3, extent: Vector2)->f32
     return cast(f32, total * 4 * extent.x * extent.y / (Samples * Samples))
 }
 
+// Returns the share of the GGX lobe that the parallelogram of center `center` and half axes `a` and `b` covers, seen from the origin of
+// normal +Z toward `view`, by the functions of the shaders.
+func lobeOver(view, center, a, b: Vector3, roughness: f32)->f32
+{
+    let table = LtcTable.entries()
+    let place = Shading.cosinePlace([LtcTable.Size, LtcTable.Size], view.z, roughness)
+    func at(table: [..] const f32, texel: Shading.S32x2)->Shading.F32x4
+    {
+        let index = cast(u64, texel.y * cast(s32, LtcTable.Size) + texel.x) * 4
+        return [table[index], table[index + 1], table[index + 2], table[index + 3]]
+    }
+
+    let low   = Shading.mix(at(table, place.texel), at(table, place.texel + cast(Shading.S32x2, [1, 0])), place.share.x)
+    let high  = Shading.mix(at(table, place.texel + cast(Shading.S32x2, [0, 1])), at(table, place.texel + 1), place.share.x)
+    let frame = Shading.CosineFrame.ggx(Shading.mix(low, high, place.share.y), [0, 0, 1], laneOf(view))
+    return frame.parallelogram(laneOf(center), laneOf(a), laneOf(b))
+}
+
+func laneOf(v: Vector3)->Shading.F32x3 => [v.x, v.y, v.z]
+
 // The table fits the GGX lobe: integrated over a rectangle through the table, the normalized lobe
 // times its albedo matches a brute-force integration of the lobe within ten percent, from smooth
 // to rough and from normal to grazing views.
@@ -100,26 +120,22 @@ func ggxOverRect(v: Vector3, alpha: f32, center: Vector3, extent: Vector2)->f32
         let v     = Vector3{Math.sqrt(1 - c.cosTheta * c.cosTheta), 0, c.cosTheta}
         let x     = Vector3{c.extent.x, 0, 0}
         let y     = Vector3{0, c.extent.y, 0}
-        let corners: [4] Vector3 = [c.center - x - y, c.center + x - y, c.center + x + y, c.center - x + y]
-
-        // The rectangle faces the point at the origin, below it.
-        let share     = LtcTable.rectFormFactor({0, 0, 1}, v, {}, corners, {0, 0, -1}, false, c.roughness)
+        let share     = lobeOver(v, c.center, x, y, c.roughness)
         let ltc       = share * ggxAlbedo(v, alpha)
         let reference = ggxOverRect(v, alpha, c.center, c.extent)
         Swag.require(Math.abs(ltc - reference) < 0.1 * reference, "the LTC table strays from the GGX lobe")
     }
 }
 
-// A one-sided rectangle lights only the side it faces; a two-sided one lights both.
+// The winding of a rectangle does not change its light.
 #test
 {
-    let corners: [4] Vector3 = [{-1, -1, 2}, {1, -1, 2}, {1, 1, 2}, {-1, 1, 2}]
-    let v = Vector3{0.3, 0, Math.sqrt(cast(f32, 0.91))}
-    Swag.require(LtcTable.rectFormFactor({0, 0, 1}, v, {}, corners, {0, 0, 1}, false, 0.5) == 0)
-    Swag.require(LtcTable.rectFormFactor({0, 0, 1}, v, {}, corners, {0, 0, 1}, true, 0.5) > 0)
+    let v     = Vector3{0.3, 0, Math.sqrt(cast(f32, 0.91))}
+    let share = lobeOver(v, {0, 0, 2}, {1, 0, 0}, {0, 1, 0}, 0.5)
+    Swag.require(share > 0 and Math.isEqualEpsilon(lobeOver(v, {0, 0, 2}, {0, 1, 0}, {1, 0, 0}, 0.5), share, 1e-5))
 }
 
-// At the identity, the vector form factor of a polygon and of an ellipse is the clamped cosine
+// At the identity, the form factor of a parallelogram and of an ellipse is the clamped cosine
 // integrated over them, which a brute-force integration over their area gives.
 #test
 {
@@ -155,15 +171,15 @@ func ggxOverRect(v: Vector3, alpha: f32, center: Vector3, extent: Vector2)->f32
     let c       = Vector3{0.4, -0.3, 1.5}
     let a       = Vector3{0.8, 0.2, 0.1}
     let b       = Vector3{-0.1, 0.5, 0.3}
-    let corners: [4] Vector3 = [c - a - b, c + a - b, c + a + b, c - a + b]
-    let polygon = LtcTable.polygonFormFactor(corners[0 until 4])
-    let ellipse = LtcTable.ellipseFormFactor(c, a, b)
-    Swag.require(Math.abs(Math.abs(polygon.z) - cosineOver(c, a, b, false)) < 2e-3)
+    let frame   = Shading.CosineFrame{[1, 0, 0], [0, 1, 0], [0, 0, 1]}
+    let polygon = frame.parallelogram(laneOf(c), laneOf(a), laneOf(b))
+    let ellipse = Shading.ellipseFormFactor(laneOf(c), laneOf(a), laneOf(b))
+    Swag.require(Math.abs(polygon - cosineOver(c, a, b, false)) < 2e-3)
     Swag.require(Math.abs(ellipse.z - cosineOver(c, a, b, true)) < 2e-3)
 
     // A disk straight above, of radius one at height one, subtends a cone of half angle 45
     // degrees: a form factor of one half.
-    let disk = LtcTable.ellipseFormFactor({0, 0, 1}, {1, 0, 0}, {0, 1, 0})
+    let disk = Shading.ellipseFormFactor([0, 0, 1], [1, 0, 0], [0, 1, 0])
     Swag.require(Math.abs(disk.z - 0.5) < 1e-4 and Math.abs(disk.x) < 1e-4)
 }
 
@@ -194,11 +210,11 @@ func ggxOverRect(v: Vector3, alpha: f32, center: Vector3, extent: Vector2)->f32
         return cast(f32, total / (Samples * Samples) * solid / Math.ConstF32.Pi)
     }
 
-    Swag.require(Math.abs(LtcTable.sphereFormFactor(0.1, 0.9) - 0.09) < 1e-6)
-    Swag.require(LtcTable.sphereFormFactor(0.1, -0.9) == 0)
+    Swag.require(Math.abs(Shading.capFormFactor(0.1, 0.9) - 0.09) < 1e-6)
+    Swag.require(Shading.capFormFactor(0.1, -0.9) == 0)
     let pairs: [4] Vector2 = [{0.1, 0.1}, {0.3, -0.2}, {0.5, 0}, {0.8, 0.3}]
     for pair in pairs
     {
-        Swag.require(Math.abs(LtcTable.sphereFormFactor(pair.x, pair.y) - capIntegral(pair.x, pair.y)) < 2e-3)
+        Swag.require(Math.abs(Shading.capFormFactor(pair.x, pair.y) - capIntegral(pair.x, pair.y)) < 2e-3)
     }
 }

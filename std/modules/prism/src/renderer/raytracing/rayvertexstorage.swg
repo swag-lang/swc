@@ -4,6 +4,8 @@ using Core, Core.Math
 
 // Keeps the vertex data in a single allocation. Large arrays use a descriptor per range
 // and a small storage table of the descriptor indices, so a ray can still index any vertex.
+//
+// Only the shaders of a device whose descriptors are short look for a range: see [[stageOf]].
 struct RayVertexStorage
 {
     data:        ElementArray = {concurrentRead: true}
@@ -14,6 +16,35 @@ struct RayVertexStorage
 
 impl RayVertexStorage
 {
+    // The file of the shaders that tells whether the vertices can have several ranges, then the same one when they can.
+    const OneRange      = #run swagFile("vertexpages.swg", #include("shaders/vertexpages.swg"))
+    const SeveralRanges = #run severalRanges()
+
+    private func severalRanges()->string
+    {
+        var result = String.from(OneRange)
+        result.replace("HasVertexPages = false", "HasVertexPages = true")
+        Swag.assert(result != OneRange)
+        return kept(result)
+    }
+
+    // Tells whether a device whose descriptors reach `descriptorBytes` bytes can need several ranges.
+    //
+    // The others reach nearly 4 GB, some ninety million vertices, and [[write]] fails past it.
+    func hasPages(descriptorBytes: u64)->bool => descriptorBytes != 0 and descriptorBytes < 0xFFFF_0000
+
+    // Returns the text of a stage for a device whose descriptors reach `descriptorBytes` bytes.
+    func stageOf(text: string, descriptorBytes: u64)->String
+    {
+        var result = String.from(text)
+        if hasPages(descriptorBytes)
+        {
+            result.replace(OneRange, SeveralRanges)
+        }
+
+        return result
+    }
+
     mtd const binding()->u32 => .pageShift != 0 ? .table.descriptor.index : .data.descriptor.index
 
     mtd write(device: IDevice, elements: [..] const Vector4, descriptorBytes: u64, kept = 0_u64, growing = false, source = BufferHandle{}, headroom = 0_u64) fail
@@ -49,6 +80,10 @@ impl RayVertexStorage
         if elements.count <= limit
         {
             try replacement.data.replace(device, Math.min(capacity, limit), bytes, minimumCapacity: minimum)
+        }
+        else if not hasPages(descriptorBytes)
+        {
+            fail Errors.OverflowError{"the vertices of the traced scene are more than a buffer descriptor of the device can name"}
         }
         else
         {

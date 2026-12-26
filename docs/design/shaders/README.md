@@ -634,6 +634,31 @@ A shader file is compiled twice.
 
 So these files are in the namespace `Shading`, and only use each other and `Swag`.
 
+### One function for both sides
+
+**A formula has one text.** The renderer calls the functions of its shaders in place of copies of them: the shape of the
+cluster pages, the exposure, the area lights, the occlusion of the horizon and the maps of the probes are written once.
+Their constants have one declaration too. A test then checks what the GPU runs, by an ordinary call.
+
+- **What can run on both sides** calls no function of `Swag.Gpu` that a processor lacks, and gets its memory by a pointer:
+  the shader makes it from a descriptor, and the CPU from its own array.
+- **`#static if #arch == .SpirV`** is for the rare line that differs, such as a limit that a device checks by itself.
+- **`private`** hides from the renderer what only a shader needs.
+
+**A fact of the device is a constant of the text.** A shader is compiled on the machine where it runs, so what is known
+there does not have to be tested for each pixel. `vertexpages.swg` holds one constant, which Prism writes again for a
+device whose buffer descriptors are short. The shaders of the others lost a third of their instructions, in the driver of
+AMD, when the traced passes stopped testing it at each vertex.
+
+### Reading memory
+
+An access costs more than a few computations, on every GPU. Where the descriptor differs between the invocations, the
+driver of AMD also writes a loop around it.
+
+- Read a structure by rows of four numbers rather than field by field.
+- Read at once the words that a packed record can need, then take the fields apart, rather than test which word each field
+  is in. A vertex of a cluster page is three groups of words, whatever its layout.
+
 ### Cooking
 
 A stage in Swag is one text: a line that names the function and the bits of its generic arguments, then the files. `ShaderCache.find` looks it up in the tiers without ever compiling,

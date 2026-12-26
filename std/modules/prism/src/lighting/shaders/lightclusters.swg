@@ -30,7 +30,7 @@ struct LightClusterPush
 // - for each slice: the bounds along X of each column of tiles, then those along Y of each row;
 // - for each local light: the center and the radius of its sphere, its plane, zero for none, and its index;
 // - for each pair: a local light and its rectangle of tiles, the first and last column and row by bytes.
-private const BoundWords = 9_u32
+const BoundWords         = 9_u32
 private const EdgeWords  = 2_u32
 private const PairWords  = 2_u32
 private const SliceWords = 4_u32

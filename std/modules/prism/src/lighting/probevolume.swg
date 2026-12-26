@@ -180,7 +180,7 @@ internal impl ProbeVolume
     // How far beyond its noise the last update of a probe lies, in multiples of it, from which
     // the schedule updates the probe before the others in turn: ProbeChangePriority of
     // `shaders/probeschedule.swg`.
-    const ChangePriority = 2.0_f32
+    const ChangePriority = Shading.ChangePriority
 
     // Returns whether the volume was set to another layout than `settings` asks for; a volume
     // never set always is.
@@ -826,10 +826,10 @@ internal struct ProbeSurroundings
 internal impl ProbeSurroundings
 {
     // Fraction of backface hits beyond which a probe is inside geometry.
-    const BackfaceFraction = 0.25
+    const BackfaceFraction = Shading.BackfaceFraction
 
     // Distance to a front face below which a probe moves away from it, as a fraction of the spacing.
-    const MinFrontDistance = 0.3
+    const MinFrontDistance = Shading.MinFrontDistance
 
     // Returns the relocation offset that follows `offset` for a probe spaced `spacing` from its
     // neighbors, after the rule of Majercik et al. 2021: a probe inside geometry crosses its
@@ -877,84 +877,12 @@ internal func wrap(value, count: s32)->s32
     return result < 0 ? result + count : result
 }
 
-// Returns point `index` of `count` points spread evenly over the unit sphere, along a spherical
-// Fibonacci spiral.
+// Returns point `index` of `count` points spread evenly over the unit sphere, as the shaders spread the rays.
 internal func sphericalFibonacci(index, count: u32)->Vector3
 {
-    const GoldenFraction = 0.6180339887498949
-    let phi      = Math.ConstF32.TwoPi * Math.fract((cast(f32, index) + 0.5) * cast(f32, GoldenFraction))
-    let cosTheta = 1 - (2 * cast(f32, index) + 1) / cast(f32, count)
-    let sinTheta = Math.sqrt(Math.clamp(1 - cosTheta * cosTheta, 0, 1))
-    return {Math.cos(phi) * sinTheta, Math.sin(phi) * sinTheta, cosTheta}
+    let point = Shading.probeSphericalFibonacci(index, count)
+    return {point.x, point.y, point.z}
 }
-
-// Returns the octahedral coordinates of the unit direction `direction`, each from -1 to 1.
-//
-// The upper hemisphere fills the inner diamond, the lower one folds over its edges into the
-// corners, as the probe maps of Cigolle et al. 2014 lay out the sphere.
-internal func octahedralEncode(direction: Vector3)->Vector2
-{
-    let sum = Math.abs(direction.x) + Math.abs(direction.y) + Math.abs(direction.z)
-    var p   = Vector2{direction.x / sum, direction.y / sum}
-    if direction.z < 0
-    {
-        p = {(1 - Math.abs(p.y)) * signOf(p.x), (1 - Math.abs(p.x)) * signOf(p.y)}
-    }
-
-    return p
-}
-
-// Returns the unit direction of octahedral coordinates `p`, each from -1 to 1.
-internal func octahedralDecode(p: Vector2)->Vector3
-{
-    var result = Vector3{p.x, p.y, 1 - Math.abs(p.x) - Math.abs(p.y)}
-    if result.z < 0
-    {
-        let x = result.x
-        result.x = (1 - Math.abs(result.y)) * signOf(x)
-        result.y = (1 - Math.abs(x)) * signOf(result.y)
-    }
-
-    return result.normalized()
-}
-
-// Returns the octahedral coordinates of the center of texel `x`, `y` of a map of `texels` texels
-// across, without its border.
-internal func octahedralTexelCenter(x, y, texels: u32)->Vector2
-{
-    return {(cast(f32, x) + 0.5) / texels * 2 - 1, (cast(f32, y) + 0.5) / texels * 2 - 1}
-}
-
-// Returns the interior texel that the border texel `x`, `y` of a map of `texels` texels across
-// repeats, both counted from the first interior texel, so the border is the range -1 and `texels`.
-//
-// Bilinear filtering across the edge of an octahedral map then reads the texels the sphere puts
-// there: an edge of the square folds onto itself, mirrored, and a corner onto the opposite one.
-internal func octahedralBorderSource(x, y: s32, texels: u32)->{ x: s32, y: s32 }
-{
-    let last = cast(s32, texels) - 1
-    let outX = x < 0 or x > last
-    let outY = y < 0 or y > last
-    if outX and outY
-    {
-        return {x < 0 ? last : 0, y < 0 ? last : 0}
-    }
-
-    if outX
-    {
-        return {x < 0 ? 0 : last, last - y}
-    }
-
-    if outY
-    {
-        return {last - x, y < 0 ? 0 : last}
-    }
-
-    return {x, y}
-}
-
-// Returns one or minus one, the sign of `value`, one for zero.
-private func signOf(value: f32)->f32 => value >= 0 ? 1 : -1
 
 // Returns a number from zero to below one, hashed from `value`.
 private func hashUnit(value: u32)->f32

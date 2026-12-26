@@ -59,8 +59,9 @@ internal struct Vp8BoolWriter!{TrackShortcuts: bool, TrackTokenCounts: bool, Use
     width      = 255_u32
     lower:         u32
     outputBits = -8_s32
-    probabilities: maybe [*] const u8
-    counts:        maybe *Vp8TokenCounts
+    probabilities: [..] const u8 = []
+    #[Swag.View]
+    counts: maybe *Vp8TokenCounts
 
     #static if TrackShortcuts
     {
@@ -73,7 +74,7 @@ impl Vp8BoolWriter
     #[Swag.Inline]
     mtd probability(index: u64)->u8
     {
-        if .probabilities
+        if .probabilities.count
         {
             return .probabilities[index]
         }
@@ -83,6 +84,7 @@ impl Vp8BoolWriter
 
     #[Swag.Inline]
     mtd putToken(bit: bool, index: u64)
+        where ends .bytes
     {
         #static if TrackTokenCounts
         {
@@ -110,6 +112,7 @@ impl Vp8BoolWriter
     }
 
     mtd writePrefixByte()
+        where ends .bytes
     {
         let remaining = 8 + .outputBits
         let next      = .lower >> remaining
@@ -137,6 +140,7 @@ impl Vp8BoolWriter
 
     #[Swag.Inline]
     mtd put(bit: bool, probability: u8 = 128)
+        where ends .bytes
     {
         let lowerWidth = vp8BoolSplit(.width, probability)
         if bit
@@ -162,6 +166,7 @@ impl Vp8BoolWriter
 
     #[Swag.Inline]
     mtd putMacroblockControl()
+        where ends .bytes
     {
         let step = Vp8ControlSteps[.width - 128]
 
@@ -176,9 +181,10 @@ impl Vp8BoolWriter
     }
 
     mtd putY4Mode(mode: u8, topMode, leftMode: u8)
+        where ends .bytes
     {
         let probabilityIndex = cast(u64, topMode) * 90 + cast(u64, leftMode) * 9
-        let probability      = cast([*] const u8, ref VP8_PRED_PROB[0]) + probabilityIndex
+        let probability      = VP8_PRED_PROB[probabilityIndex until probabilityIndex + 9]
         if mode == VP8_PRED_DC
         {
             .put(false, probability[0])
@@ -237,6 +243,7 @@ impl Vp8BoolWriter
     }
 
     mtd putUint(value, count: u32)
+        where ends .bytes
     {
         for bit in count
         {
@@ -245,6 +252,7 @@ impl Vp8BoolWriter
     }
 
     mtd finish()
+        where ends .bytes
     {
         // The lower endpoint belongs to the final interval. Append the two
         // bytes containing it to leave enough lookahead at the partition end.
@@ -255,6 +263,7 @@ impl Vp8BoolWriter
     }
 
     mtd putMagnitude(magnitude: u32, index: u64)
+        where ends .bytes
     {
         .putToken(magnitude != 1, index + 2)
         if magnitude == 1
@@ -305,6 +314,7 @@ impl Vp8BoolWriter
     }
 
     mtd putBlock(levels: *const ([16] s16), plane: s32, initialContext: u8)->u8
+        where ends .bytes
     {
         let bandIndex = plane * VP8_TOKEN_BANDS * VP8_BAND_STRIDE
         var end: s32  = 16
@@ -348,13 +358,15 @@ impl Vp8BoolWriter
     }
 
     mtd putZeroBlock(plane: s32, initialContext: u8)
+        where ends .bytes
     {
         let index = plane * VP8_TOKEN_BANDS * VP8_BAND_STRIDE + initialContext * VP8_TOKEN_PROBS
         .putToken(false, index)
     }
 }
 
-private func forwardVp8Dct(source, prediction: [*] const u8, stride: s32)->[16] s32
+// Transforms the difference between four rows of `source`, which are `stride` bytes apart, and of the predicted block.
+private func forwardVp8Dct(source, prediction: [..] const u8, stride: u64)->[16] s32
 {
     using Math.Simd
 
@@ -364,16 +376,16 @@ private func forwardVp8Dct(source, prediction: [*] const u8, stride: s32)->[16] 
 
     // Each load reads exactly four pixels, including at a padded macroblock edge.
     #[Swag.Inline]
-    func readRows(bytes: [*] const u8, pitch: s32)->U32x4
+    func readRows(bytes: [..] const u8, pitch: u64)->U32x4
     {
-        return cast(U32x4, [cast([*] const u32, bytes)[0],
-                            cast([*] const u32, bytes + pitch)[0],
-                            cast([*] const u32, bytes + pitch * 2)[0],
-                            cast([*] const u32, bytes + pitch * 3)[0]])
+        return cast(U32x4, [Slice.loadAt!{u32}(bytes, 0),
+                            Slice.loadAt!{u32}(bytes, pitch),
+                            Slice.loadAt!{u32}(bytes, pitch * 2),
+                            Slice.loadAt!{u32}(bytes, pitch * 3)])
     }
 
     let original           = readRows(source, stride)
-    let reference          = readRows(prediction, 32)
+    let reference          = readRows(prediction, VP8_YBR_STRIDE)
     let byte               = splat(255_u32)
     let d0                 = cast #bit(S32x4, (original & byte)) - cast #bit(S32x4, (reference & byte))
     let d1                 = cast #bit(S32x4, ((original >> 8) & byte)) - cast #bit(S32x4, ((reference >> 8) & byte))
@@ -406,10 +418,10 @@ private func forwardVp8Dct(source, prediction: [*] const u8, stride: s32)->[16] 
     let difOuter = row0 - row3
     let difInner = row1 - row2
     var result: #returntype
-    store(ref result[0], (sumOuter + sumInner + splat(4_s32)) >> 3)
-    store(ref result[4], (difOuter * lo + difInner * hi + splat(32768_s32)) >> 16)
-    store(ref result[8], (sumOuter - sumInner + splat(4_s32)) >> 3)
-    store(ref result[12], (difOuter * hi - difInner * lo + splat(32768_s32)) >> 16)
+    Slice.storeAt(result, 0, (sumOuter + sumInner + splat(4_s32)) >> 3)
+    Slice.storeAt(result, 4, (difOuter * lo + difInner * hi + splat(32768_s32)) >> 16)
+    Slice.storeAt(result, 8, (sumOuter - sumInner + splat(4_s32)) >> 3)
+    Slice.storeAt(result, 12, (difOuter * hi - difInner * lo + splat(32768_s32)) >> 16)
 
     return result
 }
@@ -438,7 +450,7 @@ impl Vp8SourceMacroblock
 {
     mtd load(image: *const Image, mbX, mbY: s32)
     {
-        let source = cast([*] const u8, image.pixels.storage())
+        let source = image.pixels.toSlice()
         let width  = image.width
         let height = image.height
         let stride = image.rowStride
@@ -457,22 +469,22 @@ impl Vp8SourceMacroblock
     // Eight RGB pixels cover four 4:2:0 samples. The last RGB3 load ends
     // exactly at the eighth pixel so complete edge macroblocks are safe.
     #[Swag.Inline]
-    mtd loadColorPair!{Channels: s32, Bgr: bool}(row0, row1: [*] const u8, x, cy: s32)
+    mtd loadColorPair!{Channels: s32, Bgr: bool}(row0, row1: [..] const u8, x, cy: s32)
     {
         using Math.Simd
 
         #[Swag.Inline]
-        func loadColorPairLanes(at: [*] const u8)->[2] U32x4
+        func loadColorPairLanes(row: [..] const u8)->[2] U32x4
         {
             #static if Channels == 3
             {
                 const Start = cast(U8x16, [0_u8, 1, 2, 0x80, 3, 4, 5, 0x80, 6, 7, 8, 0x80, 9, 10, 11, 0x80])
                 const End   = cast(U8x16, [4_u8, 5, 6, 0x80, 7, 8, 9, 0x80, 10, 11, 12, 0x80, 13, 14, 15, 0x80])
-                return [cast #bit(U32x4, shuffle(load(at), Start)), cast #bit(U32x4, shuffle(load(at + 8), End))]
+                return [cast #bit(U32x4, shuffle(Slice.loadAt!{U8x16}(row, 0), Start)), cast #bit(U32x4, shuffle(Slice.loadAt!{U8x16}(row, 8), End))]
             }
             else
             {
-                return [load(cast([*] const u32, at)), load(cast([*] const u32, at + 16))]
+                return [Slice.loadAt!{U32x4}(row, 0), Slice.loadAt!{U32x4}(row, 16)]
             }
         }
 
@@ -496,11 +508,11 @@ impl Vp8SourceMacroblock
         }
 
         #[Swag.Inline]
-        func storeLuma(target: [*] u8, low, high: U32x4)
+        func storeLuma(target: [..] u8, low, high: U32x4)
         {
             let words       = packUnsigned(cast #bit(S32x4, lumaLane(low)), cast #bit(S32x4, lumaLane(high)))
             let signedWords = cast #bit(S16x8, words)
-            storeLow8(target, packUnsigned(signedWords, signedWords))
+            Slice.storeAt(target, 0, cast #bit(U64x2, packUnsigned(signedWords, signedWords))[0])
         }
 
         #[Swag.Inline]
@@ -517,8 +529,8 @@ impl Vp8SourceMacroblock
         let topHigh = unpackColor(top[1])
         let botLow  = unpackColor(bottom[0])
         let botHigh = unpackColor(bottom[1])
-        storeLuma(ref .y[2 * cy][x], topLow[2], topHigh[2])
-        storeLuma(ref .y[2 * cy + 1][x], botLow[2], botHigh[2])
+        storeLuma(.y[2 * cy][x until x + 8], topLow[2], topHigh[2])
+        storeLuma(.y[2 * cy + 1][x until x + 8], botLow[2], botHigh[2])
 
         let weighted = pairSum(topLow[2] + botLow[2], topHigh[2] + botHigh[2])
         let red      = pairSum(topLow[0] + botLow[0], topHigh[0] + botHigh[0])
@@ -531,13 +543,13 @@ impl Vp8SourceMacroblock
         let cbValues = cast #bit(S32x4, divideColorLanes!{Vp8CbDenominator, 46}(cb))
         let crValues = cast #bit(S32x4, divideColorLanes!{Vp8CrDenominator, 47}(cr))
         let chroma   = cast #bit(S16x8, packUnsigned(cbValues, crValues))
-        let bytes    = packUnsigned(chroma, chroma)
-        storeLow4(ref .cb[cy][x >> 1], bytes)
-        cast([*] u32, ref .cr[cy][x >> 1])[0] = cast #bit(U32x4, bytes)[1]
+        let words    = cast #bit(U32x4, packUnsigned(chroma, chroma))
+        Slice.storeAt(.cb[cy], x >> 1, words[0])
+        Slice.storeAt(.cr[cy], x >> 1, words[1])
     }
 
     #[Swag.Inline]
-    mtd loadGrayRow!{Alpha: bool}(source: [*] const u8, row: s32)
+    mtd loadGrayRow!{Alpha: bool}(source: [..] const u8, row: s32)
     {
         using Math.Simd
 
@@ -553,38 +565,38 @@ impl Vp8SourceMacroblock
         var low, high: U16x8
         #static if Alpha
         {
-            let words = cast([*] const u16, source)
-            let mask  = splat(0xFF_u16)
-            low  = load(words) & mask
-            high = load(words + 8) & mask
+            let mask = splat(0xFF_u16)
+            low  = Slice.loadAt!{U16x8}(source, 0) & mask
+            high = Slice.loadAt!{U16x8}(source, 16) & mask
         }
         else
         {
-            let gray = load(source)
+            let gray = Slice.loadAt!{U8x16}(source, 0)
             low  = widenLow(gray)
             high = widenHigh(gray)
         }
 
-        store(ref .y[row][0], packUnsigned(studioLuma(low), studioLuma(high)))
+        Slice.storeAt(.y[row], 0, packUnsigned(studioLuma(low), studioLuma(high)))
     }
 
-    mtd loadPixels!{Channels: s32, Bgr: bool}(rgb: [*] const u8, width, height, rowStride, mbX, mbY: s32)
+    mtd loadPixels!{Channels: s32, Bgr: bool}(rgb: [..] const u8, width, height, rowStride, mbX, mbY: s32)
     {
         // BT.601 uses luma weights 299, 587, and 114 on a scale of 1000.
         // Map RGB to studio ranges Y 16–235 and Cb/Cr 16–240.
         #[Swag.Inline]
-        func readSample(rgb: [*] const u8)->{ red, blue, weighted: s32 }
+        func readSample(row: [..] const u8, offset: s64)->{ red, blue, weighted: s32 }
         {
+            let pixel = row[offset until offset + Channels]
             #static if Channels < 3
             {
-                let gray = cast(s32, rgb[0])
+                let gray = cast(s32, pixel[0])
                 return {gray, gray, 1000 * gray}
             }
             else
             {
-                let red  = cast(s32, rgb[Bgr ? 2 : 0])
-                let blue = cast(s32, rgb[Bgr ? 0 : 2])
-                return {red, blue, 299 * red + 587 * cast(s32, rgb[1]) + 114 * blue}
+                let red  = cast(s32, pixel[Bgr ? 2 : 0])
+                let blue = cast(s32, pixel[Bgr ? 0 : 2])
+                return {red, blue, 299 * red + 587 * cast(s32, pixel[1]) + 114 * blue}
             }
         }
 
@@ -599,19 +611,23 @@ impl Vp8SourceMacroblock
             let y        = 2 * cy
             let sourceY0 = Math.min(firstY + y, height - 1)
             let sourceY1 = Math.min(firstY + y + 1, height - 1)
-            let row0     = rgb + (height - 1 - sourceY0) * rowStride
-            let row1     = rgb + (height - 1 - sourceY1) * rowStride
+            let start0   = cast(u64, height - 1 - sourceY0) * cast(u64, rowStride)
+            let start1   = cast(u64, height - 1 - sourceY1) * cast(u64, rowStride)
+            let row0     = rgb[start0 until start0 + cast(u64, width) * Channels]
+            let row1     = rgb[start1 until start1 + cast(u64, width) * Channels]
             if firstX <= width - 16
             {
+                let upper = row0[Channels * firstX until Channels * (firstX + 16)]
+                let lower = row1[Channels * firstX until Channels * (firstX + 16)]
                 #static if Channels < 3
                 {
-                    .loadGrayRow!{Channels == 2}(row0 + Channels * firstX, y)
-                    .loadGrayRow!{Channels == 2}(row1 + Channels * firstX, y + 1)
+                    .loadGrayRow!{Channels == 2}(upper, y)
+                    .loadGrayRow!{Channels == 2}(lower, y + 1)
                 }
                 else
                 {
-                    .loadColorPair!{Channels, Bgr}(row0 + Channels * firstX, row1 + Channels * firstX, 0, cy)
-                    .loadColorPair!{Channels, Bgr}(row0 + Channels * (firstX + 8), row1 + Channels * (firstX + 8), 8, cy)
+                    .loadColorPair!{Channels, Bgr}(upper[0 until Channels * 8], lower[0 until Channels * 8], 0, cy)
+                    .loadColorPair!{Channels, Bgr}(upper[Channels * 8 until Channels * 16], lower[Channels * 8 until Channels * 16], 8, cy)
                 }
 
                 continue
@@ -622,10 +638,10 @@ impl Vp8SourceMacroblock
                 let x          = 2 * cx
                 let offset0    = Channels * Math.min(firstX + x, width - 1)
                 let offset1    = Channels * Math.min(firstX + x + 1, width - 1)
-                let upperLeft  = readSample(row0 + offset0)
-                let upperRight = readSample(row0 + offset1)
-                let lowerLeft  = readSample(row1 + offset0)
-                let lowerRight = readSample(row1 + offset1)
+                let upperLeft  = readSample(row0, offset0)
+                let upperRight = readSample(row0, offset1)
+                let lowerLeft  = readSample(row1, offset0)
+                let lowerRight = readSample(row1, offset1)
                 .y[y][x]         = luma(upperLeft.weighted)
                 .y[y][x + 1]     = luma(upperRight.weighted)
                 .y[y + 1][x]     = luma(lowerLeft.weighted)
@@ -656,14 +672,15 @@ private struct Vp8EncodeQuantizer
     reciprocal: s32
 }
 
-private func vp8PredictionError(source: [*] const u8, stride, y, x: s32, decoder: *const Vp8Decoder)->u64
+private func vp8PredictionError(source: [..] const u8, stride: u64, y, x: s32, decoder: *const Vp8State)->u64
 {
     var error: u64
     for row in 4
     {
+        let original = source[row * stride until row * stride + 4]
         for column in 4
         {
-            let difference = cast(s32, source[row * stride + column]) - cast(s32, decoder.ybr[y + row][x + column])
+            let difference = cast(s32, original[column]) - cast(s32, decoder.ybr[y + row][x + column])
             error += cast(u64, difference * difference)
         }
     }
@@ -678,8 +695,8 @@ private func vp8EncodeQuantizer(step: s32)->Vp8EncodeQuantizer
 
 private func encodeVp8Plane!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts: bool, UseTokenProbabilities: bool, AdaptivePrediction: bool}(writer: *Vp8BoolWriter!{TrackShortcuts, TrackTokenCounts, UseTokenProbabilities},
                                                                                                                                                   control: *Vp8BoolWriter!{TrackShortcuts, TrackTokenCounts, UseTokenProbabilities},
-                                                                                                                                                  decoder: *Vp8Decoder,
-                                                                                                                                                  source: [*] const u8,
+                                                                                                                                                  decoder: *Vp8State,
+                                                                                                                                                  source: [..] const u8,
                                                                                                                                                   dc,
                                                                                                                                                   ac: Vp8EncodeQuantizer,
                                                                                                                                                   mbX,
@@ -700,7 +717,7 @@ private func encodeVp8Plane!{FastPath: bool, TrackShortcuts: bool, TrackTokenCou
         return (level ^ mask) - mask
     }
 
-    let stride     = blocks * 4
+    let stride     = cast(u64, blocks) * 4
     let stepVector = splat(ac.step)
     let bias       = splat(cast(u32, (ac.step >> 1)))
     let reciprocal = splat(cast(u32, ac.reciprocal))
@@ -720,7 +737,8 @@ private func encodeVp8Plane!{FastPath: bool, TrackShortcuts: bool, TrackTokenCou
                 #static if AdaptivePrediction
                 {
                     vp8Predict4(decoder, y, x, VP8_PRED_DC)
-                    let sourceBlock = source + row * 4 * stride + column * 4
+                    let start       = (cast(u64, row) * stride + cast(u64, column)) * 4
+                    let sourceBlock = source[start until start + 3 * stride + 4]
                     var bestMode    = VP8_PRED_DC
                     var bestError   = vp8PredictionError(sourceBlock, stride, y, x, decoder)
                     const Candidates: [9] u8 = [
@@ -750,17 +768,17 @@ private func encodeVp8Plane!{FastPath: bool, TrackShortcuts: bool, TrackTokenCou
                 }
             }
 
-            let original  = source + row * 4 * stride + column * 4
-            let predictor = cast([*] const u8, ref decoder.ybr[y][x])
+            let start     = (cast(u64, row) * stride + cast(u64, column)) * 4
+            let original  = source[start until start + 3 * stride + 4]
+            let place     = cast(u64, y) * VP8_YBR_STRIDE + cast(u64, x)
+            let predictor = Slice.asBytes(decoder.ybr)[place until place + 3 * VP8_YBR_STRIDE + 4]
 
             #static if FastPath
             {
-                let sourceRows    = cast([*] const u32, original)
-                let predictorRows = cast([*] const u32, predictor)
-                if sourceRows[0] == predictorRows[0] and
-                   cast([*] const u32, original + stride)[0] == predictorRows[8] and
-                   cast([*] const u32, original + 2 * stride)[0] == predictorRows[16] and
-                   cast([*] const u32, original + 3 * stride)[0] == predictorRows[24]
+                if Slice.loadAt!{u32}(original, 0) == Slice.loadAt!{u32}(predictor, 0) and
+                   Slice.loadAt!{u32}(original, stride) == Slice.loadAt!{u32}(predictor, VP8_YBR_STRIDE) and
+                   Slice.loadAt!{u32}(original, 2 * stride) == Slice.loadAt!{u32}(predictor, 2 * VP8_YBR_STRIDE) and
+                   Slice.loadAt!{u32}(original, 3 * stride) == Slice.loadAt!{u32}(predictor, 3 * VP8_YBR_STRIDE)
                 {
                     let zeroContext = fromLeft + cast(u8, (upper & upperBit) != 0)
                     writer.putZeroBlock(luma ? VP8_PLANE_Y1 : VP8_PLANE_UV, zeroContext)
@@ -775,16 +793,15 @@ private func encodeVp8Plane!{FastPath: bool, TrackShortcuts: bool, TrackTokenCou
                 }
             }
 
-            let frequency   = forwardVp8Dct(original, predictor, stride)
+            let frequency = forwardVp8Dct(original, predictor, stride)
             var levels: [16] s16
-            let frequencies = cast([*] const s32, ref frequency[0])
             for group in 2
             {
                 let offset = 8 * group
-                let low    = quantize(load(frequencies + offset), bias, reciprocal)
-                let high   = quantize(load(frequencies + offset + 4), bias, reciprocal)
-                store(ref levels[offset], packSigned(low, high))
-                store(ref decoder.coeff[offset], packSigned(low * stepVector, high * stepVector))
+                let low    = quantize(Slice.loadAt!{S32x4}(frequency, offset), bias, reciprocal)
+                let high   = quantize(Slice.loadAt!{S32x4}(frequency, offset + 4), bias, reciprocal)
+                Slice.storeAt(levels, offset, packSigned(low, high))
+                Slice.storeAt(decoder.coeff, offset, packSigned(low * stepVector, high * stepVector))
             }
 
             // The DC coefficient uses the separate DC quantization step.
@@ -816,10 +833,12 @@ private func encodeVp8Plane!{FastPath: bool, TrackShortcuts: bool, TrackTokenCou
     decoder.upMb[mbX].nzMask = upper
 }
 
-private func copyVp8Alpha(input: [*] const u8, output: [*] u8, count, channels: u64)->bool
+// Copies the last channel of each pixel. Returns whether they are all opaque.
+private func copyVp8Alpha(input: [..] const u8, output: [..] u8, channels: u64)->bool
 {
     using Math.Simd
 
+    let count     = output.count
     let allOpaque = splat(255_u8)
     var opaque    = allOpaque
     var i: u64
@@ -828,15 +847,15 @@ private func copyVp8Alpha(input: [*] const u8, output: [*] u8, count, channels: 
         const AlphaLanes = cast(U8x16, [3_u8, 7, 11, 15, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
         while count - i >= 16
         {
-            let at    = input + 4 * i
-            let a     = cast #bit(U32x4, shuffle(load(at), AlphaLanes))
-            let b     = cast #bit(U32x4, shuffle(load(at + 16), AlphaLanes))
-            let c     = cast #bit(U32x4, shuffle(load(at + 32), AlphaLanes))
-            let d     = cast #bit(U32x4, shuffle(load(at + 48), AlphaLanes))
+            let at    = input[4 * i until 4 * i + 64]
+            let a     = cast #bit(U32x4, shuffle(Slice.loadAt!{U8x16}(at, 0), AlphaLanes))
+            let b     = cast #bit(U32x4, shuffle(Slice.loadAt!{U8x16}(at, 16), AlphaLanes))
+            let c     = cast #bit(U32x4, shuffle(Slice.loadAt!{U8x16}(at, 32), AlphaLanes))
+            let d     = cast #bit(U32x4, shuffle(Slice.loadAt!{U8x16}(at, 48), AlphaLanes))
             let ab    = cast #bit(U64x2, interleaveLow(a, b))
             let cd    = cast #bit(U64x2, interleaveLow(c, d))
             let alpha = cast #bit(U8x16, interleaveLow(ab, cd))
-            store(output + i, alpha)
+            Slice.storeAt(output, i, alpha)
             opaque &= alpha
             i      += 16
         }
@@ -846,11 +865,11 @@ private func copyVp8Alpha(input: [*] const u8, output: [*] u8, count, channels: 
         const AlphaLanes = cast(U8x16, [1_u8, 3, 5, 7, 9, 11, 13, 15, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
         while count - i >= 16
         {
-            let at    = input + 2 * i
-            let a     = cast #bit(U64x2, shuffle(load(at), AlphaLanes))
-            let b     = cast #bit(U64x2, shuffle(load(at + 16), AlphaLanes))
+            let at    = input[2 * i until 2 * i + 32]
+            let a     = cast #bit(U64x2, shuffle(Slice.loadAt!{U8x16}(at, 0), AlphaLanes))
+            let b     = cast #bit(U64x2, shuffle(Slice.loadAt!{U8x16}(at, 16), AlphaLanes))
             let alpha = cast #bit(U8x16, interleaveLow(a, b))
-            store(output + i, alpha)
+            Slice.storeAt(output, i, alpha)
             opaque &= alpha
             i      += 16
         }
@@ -867,21 +886,22 @@ private func copyVp8Alpha(input: [*] const u8, output: [*] u8, count, channels: 
     return tail == 255 and allTrue(opaque == allOpaque)
 }
 
-private func reserveVp8WithAlpha(result: *ConcatBuffer, image: *const Image, vp8Bytes: u64)->[*] u8 fail
+private func reserveVp8WithAlpha(result: *ConcatBuffer, image: *const Image, vp8Bytes: u64)->[..] u8 fail
+    where result from result
+    where ends result.firstBucket
 {
     if not image.pixelFormat.hasAlpha()
     {
         return try Encoder.reserveRiffChunk(result, WEBP_FOURCC_VP8, vp8Bytes)
     }
 
-    let source     = cast([*] const u8, image.pixels.storage())
     let width      = cast(u64, image.width)
     let height     = cast(u64, image.height)
     let pixelCount = width * height
     let channels   = cast(u64, image.bytesPerPixel)
     var alpha      = Image.create(image.width, image.height, .Gray8)
-    let samples    = alpha.pixels.storage()
-    if copyVp8Alpha(source, samples, pixelCount, channels)
+    let samples    = alpha.pixels.toSlice()
+    if copyVp8Alpha(image.pixels.toSlice()[0 until pixelCount * channels], samples, channels)
     {
         return try Encoder.reserveRiffChunk(result, WEBP_FOURCC_VP8, vp8Bytes)
     }
@@ -897,39 +917,34 @@ private func reserveVp8WithAlpha(result: *ConcatBuffer, image: *const Image, vp8
     let chunks   = Encoder.riffChunkSize(ExtendedBytes) + Encoder.riffChunkSize(alphaBytes) + Encoder.riffChunkSize(vp8Bytes)
     let start    = try Encoder.reserveRiff(result, chunks)
     let extended = Encoder.writeRiffChunkHeader(start, WEBP_FOURCC_VP8X, ExtendedBytes)
-    Math.writeLittleEndian!{u32}(extended, WEBP_FEATURE_ALPHA)
-    let widthMinusOne  = cast(u32, width - 1)
-    let heightMinusOne = cast(u32, height - 1)
-    extended[4] = cast(u8, (widthMinusOne & 255))
-    extended[5] = cast(u8, ((widthMinusOne >> 8) & 255))
-    extended[6] = 0
-    extended[7] = cast(u8, (heightMinusOne & 255))
-    extended[8] = cast(u8, ((heightMinusOne >> 8) & 255))
-    extended[9] = 0
+    Math.writeLittleEndian!{u32}(extended, 0, WEBP_FEATURE_ALPHA)
+    Encoder.writeU24(extended[4 until 7], cast(u32, width - 1))
+    Encoder.writeU24(extended[7 until 10], cast(u32, height - 1))
 
-    let alphaChunk = start + Encoder.riffChunkSize(ExtendedBytes)
-    let packed     = Encoder.writeRiffChunkHeader(alphaChunk, WEBP_FOURCC_ALPH, alphaBytes)
+    let alphaChunk = start[Encoder.riffChunkSize(ExtendedBytes) to]
+    let packed     = Encoder.writeRiffChunkHeader(alphaChunk, WEBP_FOURCC_ALPH, alphaBytes)[0 until alphaBytes]
     packed[0] = cast(u8, compressed)
     if compressed
     {
-        Memory.copy(packed + 1, lossless.storage() + LosslessHeader, compressedBytes)
+        Slice.copy(packed[1 to], lossless.toSlice()[LosslessHeader to])
     }
     else
     {
         for row in height
         {
-            Memory.copy(packed + 1 + row * width, samples + (height - 1 - row) * width, width)
+            Slice.copy(packed[1 + row * width until 1 + (row + 1) * width], samples[(height - 1 - row) * width until (height - row) * width])
         }
     }
 
-    return Encoder.writeRiffChunkHeader(alphaChunk + Encoder.riffChunkSize(alphaBytes), WEBP_FOURCC_VP8, vp8Bytes)
+    return Encoder.writeRiffChunkHeader(alphaChunk[Encoder.riffChunkSize(alphaBytes) to], WEBP_FOURCC_VP8, vp8Bytes)
 }
 
 func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts: bool, UseTokenProbabilities: bool, AdaptivePrediction: bool}(result: *ConcatBuffer,
                                                                                                                                               image: *const Image,
                                                                                                                                               quality: u8,
-                                                                                                                                              probabilities: maybe [*] const u8 = null,
+                                                                                                                                              probabilities: [..] const u8 = [],
                                                                                                                                               counts: maybe *Vp8TokenCounts = null)->u64 fail
+    where ends result.firstBucket
 {
     if image.pixelFormat != .RGB8 and
        image.pixelFormat != .BGR8 and
@@ -963,7 +978,7 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
     control.putUint(0, 6)     // Five unchanged quantizer deltas and unrefreshed probabilities.
     for index in VP8_TOKEN_PROB_COUNT
     {
-        let probability = probabilities ? probabilities[index] : VP8_DEFAULT_TOKEN_PROB[index]
+        let probability = probabilities.count ? probabilities[index] : VP8_DEFAULT_TOKEN_PROB[index]
         let updated     = probability != VP8_DEFAULT_TOKEN_PROB[index]
         control.put(updated, VP8_TOKEN_UPDATE_PROB[index])
         if updated
@@ -975,7 +990,7 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
     control.put(false)     // Every macroblock carries residual tokens.
     tokens.probabilities = probabilities
     tokens.counts        = counts
-    var decoder: Vp8Decoder
+    var decoder: Vp8State
     decoder.mbWidth  = (width + 15) >> 4
     decoder.mbHeight = (height + 15) >> 4
     decoder.planes.allocate(decoder.mbWidth, Math.min(2, decoder.mbHeight))
@@ -988,12 +1003,12 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
         // Prediction reads only the bottom row of the previous macroblock row.
         if mbY > 1
         {
-            let y  = decoder.y.storage()
-            let cb = decoder.cb.storage()
-            let cr = decoder.cr.storage()
-            Memory.copy(y + 15 * yStride, y + 31 * yStride, yStride)
-            Memory.copy(cb + 7 * cStride, cb + 15 * cStride, cStride)
-            Memory.copy(cr + 7 * cStride, cr + 15 * cStride, cStride)
+            let y  = decoder.y.toSlice()
+            let cb = decoder.cb.toSlice()
+            let cr = decoder.cr.toSlice()
+            Slice.copy(y[15 * yStride until 16 * yStride], y[31 * yStride until 32 * yStride])
+            Slice.copy(cb[7 * cStride until 8 * cStride], cb[15 * cStride until 16 * cStride])
+            Slice.copy(cr[7 * cStride until 8 * cStride], cr[15 * cStride until 16 * cStride])
         }
 
         let storageRow = Math.min(mbY, 1)
@@ -1014,7 +1029,7 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
             let chroma = vp8TopLeftPredictor(mbX, mbY, VP8_PRED_DC)
             vp8PredictLarge!{8}(ref decoder, 18, 8, chroma)
             vp8PredictLarge!{8}(ref decoder, 18, 24, chroma)
-            encodeVp8Plane!{FastPath, TrackShortcuts, TrackTokenCounts, UseTokenProbabilities, AdaptivePrediction}(ref tokens, ref control, ref decoder, ref tile.y[0][0], yDc, ac, mbX, 1, 8, 4, 0, true)
+            encodeVp8Plane!{FastPath, TrackShortcuts, TrackTokenCounts, UseTokenProbabilities, AdaptivePrediction}(ref tokens, ref control, ref decoder, Slice.asBytes(tile.y), yDc, ac, mbX, 1, 8, 4, 0, true)
             #static if AdaptivePrediction
             {
                 control.put(false, 142)     // Keep the chroma predictor at DC.
@@ -1033,8 +1048,8 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
             }
             else
             {
-                encodeVp8Plane!{FastPath, TrackShortcuts, TrackTokenCounts, UseTokenProbabilities, AdaptivePrediction}(ref tokens, ref control, ref decoder, ref tile.cb[0][0], uvDc, ac, mbX, 18, 8, 2, 4, false)
-                encodeVp8Plane!{FastPath, TrackShortcuts, TrackTokenCounts, UseTokenProbabilities, AdaptivePrediction}(ref tokens, ref control, ref decoder, ref tile.cr[0][0], uvDc, ac, mbX, 18, 24, 2, 6, false)
+                encodeVp8Plane!{FastPath, TrackShortcuts, TrackTokenCounts, UseTokenProbabilities, AdaptivePrediction}(ref tokens, ref control, ref decoder, Slice.asBytes(tile.cb), uvDc, ac, mbX, 18, 8, 2, 4, false)
+                encodeVp8Plane!{FastPath, TrackShortcuts, TrackTokenCounts, UseTokenProbabilities, AdaptivePrediction}(ref tokens, ref control, ref decoder, Slice.asBytes(tile.cr), uvDc, ac, mbX, 18, 24, 2, 6, false)
             }
 
             vp8StoreMacroblock(ref decoder, mbX, storageRow)
@@ -1051,18 +1066,15 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
     let payloadSize = 10 + control.bytes.count + tokens.bytes.count
     let start       = try reserveVp8WithAlpha(result, image, payloadSize)
     let tag         = cast(u32, (control.bytes.count << 5)) | 16
-    start[0] = cast(u8, (tag & 255))
-    start[1] = cast(u8, ((tag >> 8) & 255))
-    start[2] = cast(u8, (tag >> 16))
+    Encoder.writeU24(start[0 until 3], tag)
     start[3] = 0x9D
     start[4] = 0x01
     start[5] = 0x2A
-    start[6] = cast(u8, (width & 255))
-    start[7] = cast(u8, (width >> 8))
-    start[8] = cast(u8, (height & 255))
-    start[9] = cast(u8, (height >> 8))
-    Memory.copy(start + 10, control.bytes.storage(), control.bytes.count)
-    Memory.copy(start + 10 + control.bytes.count, tokens.bytes.storage(), tokens.bytes.count)
+    Math.writeLittleEndian!{u16}(start, 6, cast(u16, width))
+    Math.writeLittleEndian!{u16}(start, 8, cast(u16, height))
+    let body = start[10 to]
+    Slice.copy(body[0 until control.bytes.count], control.bytes.toSlice())
+    Slice.copy(body[control.bytes.count until control.bytes.count + tokens.bytes.count], tokens.bytes.toSlice())
 
     #static if TrackShortcuts
     {
@@ -1073,11 +1085,13 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
 }
 
 func encodeLossyVp8!{FastPath: bool}(result: *ConcatBuffer, image: *const Image, quality: u8) fail
+    where ends result.firstBucket
 {
     discard try encodeLossyVp8Core!{FastPath, false, false, false, false}(result, image, quality)
 }
 
 func encodeLossyVp8AdaptivePrediction!{FastPath: bool}(result: *ConcatBuffer, image: *const Image, quality: u8) fail
+    where ends result.firstBucket
 {
     var baseline, candidate: ConcatBuffer
     discard try encodeLossyVp8Core!{FastPath, false, false, false, false}(ref baseline, image, quality)
@@ -1100,6 +1114,7 @@ func encodeLossyVp8AdaptivePrediction!{FastPath: bool}(result: *ConcatBuffer, im
 }
 
 func encodeLossyVp8AdaptiveCompact!{FastPath: bool}(result: *ConcatBuffer, image: *const Image, quality: u8) fail
+    where ends result.firstBucket
 {
     var standard, adaptive, candidate: ConcatBuffer
     discard try encodeLossyVp8!{FastPath}(ref standard, image, quality)
@@ -1152,10 +1167,11 @@ func encodeLossyVp8AdaptiveCompact!{FastPath: bool}(result: *ConcatBuffer, image
 }
 
 func encodeLossyVp8Compact!{FastPath: bool, AdaptivePrediction: bool}(result: *ConcatBuffer, image: *const Image, quality: u8) fail
+    where ends result.firstBucket
 {
     var baseline, candidate: ConcatBuffer
     var counts: Vp8TokenCounts
-    discard try encodeLossyVp8Core!{FastPath, false, true, false, AdaptivePrediction}(ref baseline, image, quality, null, ref counts)
+    discard try encodeLossyVp8Core!{FastPath, false, true, false, AdaptivePrediction}(ref baseline, image, quality, [], ref counts)
 
     var probabilities: [1056] u8
     var hasChanges = false
@@ -1193,11 +1209,10 @@ func encodeLossyVp8Compact!{FastPath: bool, AdaptivePrediction: bool}(result: *C
     var hasCandidate = false
     if hasChanges
     {
-        let probabilityPointer = cast([*] const u8, ref probabilities[0])
         var candidateError: Swag.Error
         catch
         {
-            discard try encodeLossyVp8Core!{FastPath, false, false, true, AdaptivePrediction}(ref candidate, image, quality, probabilityPointer)
+            discard try encodeLossyVp8Core!{FastPath, false, false, true, AdaptivePrediction}(ref candidate, image, quality, probabilities)
             hasCandidate = true
         } into candidateError
         {

@@ -176,8 +176,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 }
 
 // Metered exposure weights the half-resolution source into the histogram as
-// `PostProcess.histogramWeight` and `PostProcess.histogramBin` do, then resolves the EV100 that
-// `PostProcess.meterEv100` gives;
+// its shader does on the CPU, then resolves the EV100 that its shader gives there;
 // the output pass applies the matching scale. Without adaptation, a second frame of another
 // image meters it at once.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -205,6 +204,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     func requireMetered(gpu: IDevice, renderer: *Renderer, graph: *const RenderGraph, settings: AutoExposure)->f32
     {
         let source = expect gpu.readTexture({graph.texture(renderer.post.sourcePass.source)})
+        let push   = countingPush(source.width, source.height)
         var bins: [PostProcess.HistogramBins] u32
         for y in source.height
         {
@@ -212,12 +212,13 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
             {
                 let texel     = texelAt(source, x, y)
                 let luminance = 0.2126 * texel.x + 0.7152 * texel.y + 0.0722 * texel.z
-                let weight    = PostProcess.histogramWeight(x, y, source.width, source.height, luminance)
-                bins[PostProcess.histogramBin(luminance)] += weight
+                let sample    = Shading.exposureSample(ref push, [cast(s32, x), cast(s32, y)], luminance)
+                bins[sample.bin] += sample.weight
             }
         }
 
-        let expected = PostProcess.meterEv100(bins, settings, 1, 0)
+        let metering = meteringPush(settings, 1)
+        let expected = Shading.meteredExposure(ref metering, bins, 0, 0).ev
         let state    = readFloats(gpu, renderer.post.exposure, 0, 4)
         Swag.require(Math.abs(state[0] - expected) < 0.001)
         Swag.require(Math.abs(state[1] - Exposure.fromEv100(expected).scale) < 0.0001)
@@ -307,6 +308,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         const Height = 21_u32
         var texels:   [Width * Height] Vector4
         var expected: [PostProcess.HistogramBins] u32
+        let counting = countingPush(Width, Height)
         for y in Height
         {
             for x in Width
@@ -316,7 +318,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
                 let stop      = PostProcess.MinLog2 + (cast(f32, bin) - 0.5) * PostProcess.RangeLog2 / cast(f32, PostProcess.HistogramBins - 1)
                 let luminance = bin == 0 ? 0 : Math.pow(2_f32, stop)
                 texels[index] = {luminance, luminance, luminance, 1}
-                expected[bin] += PostProcess.histogramWeight(x, y, Width, Height, luminance)
+                expected[bin] += Shading.exposureSample(ref counting, [cast(s32, x), cast(s32, y)], luminance).weight
             }
         }
 

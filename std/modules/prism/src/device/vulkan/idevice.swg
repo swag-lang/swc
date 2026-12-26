@@ -506,7 +506,7 @@ impl IDevice for VulkanDevice
         }
 
         // A pipeline prepared from the same stage was built off this thread.
-        let text     = try stageText(desc.shaders.compute)
+        let text     = RayVertexStorage.stageOf(try stageText(desc.shaders.compute), .caps.maxStorageBufferBytes)
         var prepared = .takePrepared(true, preparedKey(text, "", desc.shaders.name), null)
         if prepared.found
         {

@@ -126,14 +126,15 @@ private const PageDecodeSource = """
     {
         let item     = Swag.Gpu.globalInvocationId().x
         let output   = writableAt!{f32}(push.output)
-        let page     = ClusterPageView{push.pages, push.page}
+        let page     = ClusterPageView{bufferAt!{u32}(push.pages), push.page}
         let counts   = page.head().counts
         let vertices = counts & 0xFFFF
         if item < vertices
         {
             let vertex = page.vertex(item)
-            let second = page.extra2(item, 0)
-            let color  = page.extra4(item, 2)
+            var extra  = page.extraOf(item)
+            let second = extra.readSet(0)
+            let color  = extra.readColor()
             let values: [18] f32 = [vertex.position.x, vertex.position.y, vertex.position.z, vertex.normal.x, vertex.normal.y, vertex.normal.z,
                                     vertex.texCoord.x, vertex.texCoord.y, vertex.tangent.x, vertex.tangent.y, vertex.tangent.z, vertex.tangent.w,
                                     second.x, second.y, color.x, color.y, color.z, color.w]

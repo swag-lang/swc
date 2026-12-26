@@ -235,7 +235,7 @@ impl MeshletPush
     // the positions holds every vertex. An offset moves a caster along the light: only X and Y count.
     private mtd const isPageVisible(cluster: *const MeshCluster)->bool
     {
-        let page     = ClusterPageView{cluster.vertices, cluster.firstIndex >> ClusterPageCornerBits}
+        let page     = pageOf(cluster.vertices, cluster.firstIndex)
         let box      = page.box()
         let draw     = .drawOf(cluster.instance)
         let model    = draw.model
@@ -400,7 +400,7 @@ impl Meshlet
     {
         #static if SurfaceOptions{Options}.has(SurfaceOptions.Paged)
         {
-            let page = ClusterPageView{.cluster.vertices, .cluster.firstIndex >> ClusterPageCornerBits}
+            let page = pageOf(.cluster.vertices, .cluster.firstIndex)
             return page.vertexOf(corner)
         }
         else
@@ -456,7 +456,7 @@ impl Meshlet
         let index = .isRun ? .lowest + slot : .vertexOf!{Options}(.first * 3 + slot)
         #static if SurfaceOptions{Options}.has(SurfaceOptions.Paged)
         {
-            let page  = ClusterPageView{.cluster.vertices, .cluster.firstIndex >> ClusterPageCornerBits}
+            let page  = pageOf(.cluster.vertices, .cluster.firstIndex)
             let input = pagedInput!{Key, Options}(ref page, index)
             return surfaceVertex!{Key, Options}(ref input, input.position, ref push.forward, .draw)
         }

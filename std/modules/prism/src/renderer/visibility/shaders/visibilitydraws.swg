@@ -44,8 +44,6 @@ impl VisibilityDraw
     const Second      = 8_u32      // and whose second list of occlusion it draws too.
     const Masked      = 16_u32     // Its material tests its alpha against a cutoff.
 
-    const VertexFloats = 12_u32     // Of the first vertex stream: position, normal, first coordinates, tangent.
-
     // Returns the chunks of each instance or cluster of a bucket.
     mtd const entryChunks()->u32 => (.triangles + VisibilityChunkTriangles - 1) / VisibilityChunkTriangles
 
@@ -55,6 +53,22 @@ impl VisibilityDraw
     {
         return .commands == 0 and index >= .capacity ? entries + .firstEntry + index - .capacity : .firstEntry + index
     }
+}
+
+// A vertex of the first stream of a mesh, by rows: a driver reads each one at once, and where the descriptor differs between the
+// invocations, it looks for the descriptor again at each read.
+struct StreamVertex
+{
+    first:   F32x4     // Position, then the first axis of the normal.
+    second:  F32x4     // The other axes of the normal, then the first texture coordinates.
+    tangent: F32x4
+}
+
+impl StreamVertex
+{
+    mtd const position()->F32x3 => .first.xyz
+    mtd const normal()->F32x3   => [.first.w, .second.x, .second.y]
+    mtd const texCoord()->F32x2 => .second.zw
 }
 
 // What a texel of the visibility buffer names.

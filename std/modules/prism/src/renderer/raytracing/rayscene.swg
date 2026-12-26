@@ -740,7 +740,7 @@ struct RayScene
 impl RayScene
 {
     // The files that a shader needs to trace rays, then to know the surfaces that they hit.
-    internal const SwagRays    = #run kept(String.join(swagFile("tracescene.swg", #include("shaders/tracescene.swg")), swagFile("tracefilms.swg", #include("shaders/tracefilms.swg")), swagFile("tracerays.swg", #include("shaders/tracerays.swg"))))
+    internal const SwagRays    = #run kept(String.join(RayVertexStorage.OneRange, swagFile("tracescene.swg", #include("shaders/tracescene.swg")), swagFile("tracefilms.swg", #include("shaders/tracefilms.swg")), swagFile("tracerays.swg", #include("shaders/tracerays.swg"))))
     internal const SwagSurface = #run swagFile("tracesurface.swg", #include("shaders/tracesurface.swg"))
 
     // Its lights and the reflectance of its surfaces, after [[SwagSurface]].
@@ -2216,8 +2216,8 @@ private impl RayScene
 
         let record = ref renderer.materialTable[index]
         result.mappings[2].row1.w = record.textures[cast(u32, TextureSlot.Normal)].row1.w
-        result.terrainLayers     = record.terrainLayers
-        result.terrainParameters = {record.terrainParameters.x, record.terrainParameters.y, record.terrainMacro, 0}
+        result.terrainLayers      = record.terrainLayers
+        result.terrainParameters  = {record.terrainParameters.x, record.terrainParameters.y, record.terrainMacro, 0}
 
         return result
     }

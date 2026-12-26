@@ -47,9 +47,9 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
     let view    = streams.view(shape.indices.toSlice())
     let grid    = ClusterGrid.of(view, 0)
     let split   = splitClusterPages(head, view, grid)
-    let step    = ClusterPage.powerOfTwo(grid.positionExponent)
-    let texStep = ClusterPage.powerOfTwo(grid.texCoordExponent)
-    let setStep = ClusterPage.powerOfTwo(grid.setExponents[0])
+    let step    = Shading.powerOfTwo(grid.positionExponent)
+    let texStep = Shading.powerOfTwo(grid.texCoordExponent)
+    let setStep = Shading.powerOfTwo(grid.setExponents[0])
     let stride  = view.extras.count / view.vertices.count
     Swag.require(stride == 6 and split.pages.count > 4)
 
@@ -63,7 +63,7 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
     let precision = box.radius() * cast(f32, ClusterGrid.PositionPrecision)
     Swag.require(step <= precision and step * 2 > precision)
     let fine = ClusterGrid.of(view, 1e-4)
-    Swag.require(ClusterPage.powerOfTwo(fine.positionExponent) <= 0.5e-4)
+    Swag.require(Shading.powerOfTwo(fine.positionExponent) <= 0.5e-4)
 
     var decoded: Array!{Vertex}
     var held:    Array!{bool}
@@ -97,7 +97,7 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
             for value, index in geometry.extras[local * stride until (local + 1) * stride]
             {
                 let exact = view.extras[vertexOf[local] * stride + index]
-                let field = ClusterPage.extraField(1, cast(u32, index))
+                let field = Shading.extraField(1, cast(u32, index))
                 let error = Math.abs(value - exact)
                 Swag.require(value == ClusterGrid.onGrid(exact, grid.extraExponent(field)))
                 if field < ClusterPage.ColorField
@@ -148,7 +148,7 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
             high = Math.max(high, value)
         }
 
-        let colorStep = ClusterPage.powerOfTwo(grid.colorExponents[channel])
+        let colorStep = Shading.powerOfTwo(grid.colorExponents[channel])
         Console.printf("cluster page color channel %: range %, step %, error %\n", channel, high - low, colorStep, color[channel])
         Swag.require(color[channel] <= colorStep * 0.5)
         Swag.require(high == low or colorStep * 0.5 <= (high - low) / cast(f32, ClusterGrid.ColorSteps))
@@ -228,10 +228,9 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
         vertices += count
 
         // The bits of one vertex of the second stream: the colors' blue and alpha are constant.
-        let words = Swag.makeSlice(cast([*] const u32, page.storage()), page.count / 4)
-        let first = words[head.extraStart until head.extraStart + ClusterPage.ExtraHeadWords]
-        Swag.require(ClusterPage.extraFieldBits(first, 8) == 0 and ClusterPage.extraFieldBits(first, 9) == 0)
-        Swag.require(ClusterPage.extraFieldBits(first, 6) <= 16 and ClusterPage.extraFieldBits(first, 7) <= 16)
+        let first = ClusterPage.viewOf(page.toSlice()).extraHead()
+        Swag.require(Shading.widthOf(first, 8) == 0 and Shading.widthOf(first, 9) == 0)
+        Swag.require(Shading.widthOf(first, 6) <= 16 and Shading.widthOf(first, 7) <= 16)
     }
 
     let pages = cast(f64, split.pages.count)
@@ -318,9 +317,9 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
         Memory.copy(ref after, bytes.storage(), #sizeof(ClusterPageHead))
         Swag.require(after.layout == (before.layout | ClusterPage.WideIndices) and after.words == words.count)
         Swag.require(after.counts == before.counts and after.indexStart == before.indexStart)
-        for corner in cast(u64, before.counts >> 16) * 3
+        for corner in (before.counts >> 16) * 3
         {
-            Swag.require(ClusterPage.indexOf(words, after.layout, corner) == ClusterPage.indexOf(source, before.layout, corner))
+            Swag.require(ClusterPage.viewOf(bytes.toSlice()).vertexOf(corner) == ClusterPage.viewOf(page.toSlice()).vertexOf(corner))
         }
 
         Swag.require(after.extraStart - after.vertexStart == before.extraStart - before.vertexStart)

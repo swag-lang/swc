@@ -29,10 +29,12 @@ const Shots: [8] Shot = [
     {"breakers-later", {-5.6, -0.10, 0.8},  13.4, -26, 13,  4.25, 15.0},
     {"river-later",    {3.75, -0.25, -8.7}, 11.4, 163, 31,  1.61, 13.5}]
 
-const CaptureShots: [13] Shot = [
+const CaptureShots: [15] Shot = [
     {"surf", {-15.4, 0.02, 4.5}, 14.0, 75, 4.8, 0, 15.0},
     {"beach", {10.9, -0.1, 0.98}, 14.3, 108, 16, 0, 15.0},
     {"caustics", {13.2, -0.5, 6.9}, 6.8, 107, 47, 0.18, 15.0},
+    {"caustic-shelf", {13.7, -1.30, 6.45}, 5.3, 94, 10, 0.18, 15.0},
+    {"caustic-dive", {13.7, -1.30, 6.45}, 5.3, 94, 27, 0.18, 15.0},
     {"estuary", {3.75, -0.25, -8.7}, 11.4, 163, 31, 0, 14.0},
     {"river", {0.15, -0.18, 0.8}, 9.0, -6, 22, 0, 15.0},
     {"river-contact", {-1.32, -0.04, -2.05}, 4.7, 18, 20, 0, 15.0},
@@ -319,6 +321,12 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
         {
             try simulation.advance(Math.max(basin.warmup + shot.seconds, 0.0))
             try texture.update(ref simulation)
+            let causticShot = shot.name == "caustics" or shot.name == "caustic-shelf" or shot.name == "caustic-dive"
+            if causticShot
+            {
+                settings.shadows.virtual.enabled = false
+            }
+
             let showCrest = shot.closeBreaker and shot.name != "backwash"
             if showCrest
             {
@@ -330,7 +338,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
             {
             case "surf":  toward = {-0.91, 0.20, 0.32}
             case "beach": toward = {-0.46, 0.74, 0.41}
-            case "caustics": toward = {-0.41, 0.88, 0.24}
+            case "caustics", "caustic-shelf", "caustic-dive": toward = {-0.41, 0.88, 0.24}
             case "grazing", "waterline", "waterline-split": toward = {-0.67, 0.41, -0.61}
             case "breaker", "backwash": toward = {-0.78, 0.36, 0.51}
             case "spray-detail": toward = {-0.62, 0.42, -0.65}
@@ -411,7 +419,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     }
                 }
 
-                let turn = shot.name == "grazing" ? 0.16_f32 : 0.030_f32
+                let turn = shot.name == "grazing" ? 0.16_f32 : (shot.name == "caustic-shelf" ? 0.0_f32 : 0.030_f32)
                 camera.yaw = Angle.fromDegrees(shot.yaw + cast(f32, frame) * turn)
                 if shot.name == "waterline"
                 {
@@ -423,6 +431,13 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     camera.pitch    = Angle.fromDegrees(2.4 - 9.0 * dive)
                     camera.nearClip = 0.036
                     camera.target   = eye - (camera.position() - camera.target)
+                }
+                else if shot.name == "caustic-dive"
+                {
+                    let seconds = cast(f32, frame) / cast(f32, CaptureRate)
+                    let descent = Math.smoothstep(0.35, 2.45, seconds)
+                    camera.pitch = Angle.fromDegrees(Math.lerp(shot.pitch, 10.0_f32, descent))
+                    camera.nearClip = 0.06
                 }
                 else if shot.name == "waterline-split"
                 {
@@ -473,6 +488,19 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                                                         stats.passMs("water camera medium"),
                                                         stats.gpuMs,
                                                         stats.passMs("waterline mask")))
+                    }
+                }
+                else if repeats and causticShot
+                {
+                    if let stats = renderer.frameStats(view) where stats.gpuTimed
+                    {
+                        Console.println(Format.toString("caustics_ms % % % % % %",
+                                                        frame,
+                                                        stats.passMs("water scene capture"),
+                                                        stats.passMs("water surface"),
+                                                        stats.passMs("water camera medium"),
+                                                        stats.gpuMs,
+                                                        stats.passMs("water caustics")))
                     }
                 }
                 else if repeats and not showCrest
@@ -626,7 +654,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
 
         if not valid
         {
-            Console.println("water-preview capture needs a surf, beach, caustics, estuary, river, river-contact, lake, breaker, spray-detail, backwash, grazing, waterline or waterline-split shot")
+            Console.println("water-preview capture needs a surf, beach, caustics, caustic-shelf, caustic-dive, estuary, river, river-contact, lake, breaker, spray-detail, backwash, grazing, waterline or waterline-split shot")
             Env.exit(2)
         }
     }

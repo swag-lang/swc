@@ -26,28 +26,42 @@ using Core, Core.Math
 {
     var bins:     [PostProcess.HistogramBins] u32
     var settings: AutoExposure
-    bins[PostProcess.histogramBin(0.25)] = 1000
-    Swag.require(Math.abs(PostProcess.meterEv100(bins, settings, 1, 0) - (Math.log2(0.25_f32) + 3)) < 0.26)
+
+    // Both run the code of the shaders.
+    func binOf(luminance: f32)->u32
+    {
+        let push = countingPush(1, 1)
+        return Shading.exposureSample(ref push, [0, 0], luminance).bin
+    }
+
+    func meter(bins: [PostProcess.HistogramBins] u32, settings: AutoExposure, scale, current: f32)->f32
+    {
+        let push = meteringPush(settings, scale)
+        return Shading.meteredExposure(ref push, bins, current, 0).ev
+    }
+
+    bins[binOf(0.25)] = 1000
+    Swag.require(Math.abs(meter(bins, settings, 1, 0) - (Math.log2(0.25_f32) + 3)) < 0.26)
 
     // The manual exposure applied before metering is removed.
-    Swag.require(Math.abs(PostProcess.meterEv100(bins, settings, 0.5, 0) - (Math.log2(0.5_f32) + 3)) < 0.26)
+    Swag.require(Math.abs(meter(bins, settings, 0.5, 0) - (Math.log2(0.5_f32) + 3)) < 0.26)
 
-    let plain = PostProcess.meterEv100(bins, settings, 1, 0)
-    bins[PostProcess.histogramBin(1000)] = 50
-    Swag.require(Math.abs(PostProcess.meterEv100(bins, settings, 1, 0) - plain) < 0.001)
+    let plain = meter(bins, settings, 1, 0)
+    bins[binOf(1000)] = 50
+    Swag.require(Math.abs(meter(bins, settings, 1, 0) - plain) < 0.001)
 
     settings.compensation = 1
-    Swag.require(Math.abs(PostProcess.meterEv100(bins, settings, 1, 0) - (plain - 1)) < 0.001)
+    Swag.require(Math.abs(meter(bins, settings, 1, 0) - (plain - 1)) < 0.001)
     settings.minEv100 = 4
-    Swag.require(Math.abs(PostProcess.meterEv100(bins, settings, 1, 0) - 3) < 0.001)
+    Swag.require(Math.abs(meter(bins, settings, 1, 0) - 3) < 0.001)
 
     var black: [PostProcess.HistogramBins] u32
     black[0] = 1000
-    Swag.require(PostProcess.meterEv100(black, settings, 1, 7) == 7)
+    Swag.require(meter(black, settings, 1, 7) == 7)
 
-    Swag.require(PostProcess.histogramBin(0) == 0 and
-                 PostProcess.histogramBin(1e-30) == 1 and
-                 PostProcess.histogramBin(1e30) == 63)
+    Swag.require(binOf(0) == 0 and
+                 binOf(1e-30) == 1 and
+                 binOf(1e30) == 63)
     let once  = PostProcess.adaptation(0.2, 3)
     let twice = PostProcess.adaptation(0.1, 3)
     Swag.require(Math.abs(once - (1 - (1 - twice) * (1 - twice))) < 0.0001)

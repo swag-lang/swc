@@ -47,27 +47,30 @@ private func mixed!{T}(a, b, c: T, weights: F32x3)->T => a * weights.x + b * wei
 // Returns a corner of the triangle of a pixel as the vertex buffers of its mesh give it.
 private func resolvedInput!{Key: u64, Options: u64}(draw: *const VisibilityDraw, vertex: u32)->SurfaceInput!{Key, Options}
 {
-    let floats: [*] const f32 = ref bufferAt!{f32}(draw.vertices)[vertex * VisibilityDraw.VertexFloats]
+    let main = ref bufferAt!{StreamVertex}(draw.vertices)[vertex]
     var result: #returntype
-    result.position = [floats[0], floats[1], floats[2]]
-    result.normal   = [floats[3], floats[4], floats[5]]
-    result.texCoord = [floats[6], floats[7]]
-    result.tangent  = [floats[8], floats[9], floats[10], floats[11]]
+    result.position = main.position()
+    result.normal   = main.normal()
+    result.texCoord = main.texCoord()
+    result.tangent  = main.tangent
     #static if SurfaceKey{Key}.extraSets() != 0 or SurfaceKey{Key}.has(SurfaceKey.VertexColor)
     {
-        let extras: [*] const f32 = ref bufferAt!{f32}(draw.extras)[vertex * draw.extraStride]
+        // Pairs: the coordinates of each set, then the color.
+        let extras: [*] const F32x2 = ref bufferAt!{F32x2}(draw.extras)[vertex * (draw.extraStride / 2)]
         const Sets = cast(u32, SurfaceKey{Key}.extraSets())
         #static if SurfaceKey{Key}.extraSets() != 0
         {
             for set in Sets
             {
-                result.texCoords[set] = [extras[set * 2], extras[set * 2 + 1]]
+                result.texCoords[set] = extras[set]
             }
         }
 
         #static if SurfaceKey{Key}.has(SurfaceKey.VertexColor)
         {
-            result.color = [extras[Sets * 2], extras[Sets * 2 + 1], extras[Sets * 2 + 2], extras[Sets * 2 + 3]]
+            let first  = extras[Sets]
+            let second = extras[Sets + 1]
+            result.color = [first.x, first.y, second.x, second.y]
         }
     }
 
@@ -100,7 +103,7 @@ func resolveSurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x
     var inputs: [3] SurfaceInput!{Key, Options}
     if draw.commands != 0
     {
-        let page = ClusterPageView{draw.vertices, seen.z >> ClusterPageCornerBits}
+        let page = pageOf(draw.vertices, seen.z)
         for ref input, i in inputs
         {
             deref input = pagedInput!{Key, Options}(ref page, page.vertexOf((seen.z & ClusterPageCornerMask) + cast(u32, i)))

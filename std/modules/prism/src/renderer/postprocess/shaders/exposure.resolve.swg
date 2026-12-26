@@ -12,9 +12,43 @@ struct ExposurePush
 
 private groupshared var Bins: [64] u32
 
+// Returns the mean log2 luminance of the bins of a histogram between its two percentiles, and the EV100 that it asks for, or `before` and
+// `average` for a black frame.
+func meteredExposure(push: *const ExposurePush, bins: [64] u32, before, average: f32)->{ev, average: f32}
+{
+    var total = 0.0_f32
+    for i in 1_u32 until 64
+    {
+        total += cast(f32, bins[i])
+    }
+
+    if total <= 0
+    {
+        return {before, average}
+    }
+
+    let low       = total * push.limits.w
+    let high      = total * push.extra.x
+    var seen      = 0.0_f32
+    var sumWeight = 0.0_f32
+    var sumLog    = 0.0_f32
+    for i in 1_u32 until 64
+    {
+        let count  = cast(f32, bins[i])
+        let weight = clamp(seen + count, low, high) - clamp(seen, low, high)
+        sumWeight += weight
+        sumLog    += weight * (push.range.x + (cast(f32, i) - 0.5) / 63 * push.range.y)
+        seen      += count
+    }
+
+    // The histogram holds exposed luminance: remove the manual scale, then the saturation based EV100 of the
+    // average, log2(L * 100 / 12.5).
+    let result = sumWeight > 0 ? sumLog / sumWeight : push.range.x
+    let target = clamp(result - Swag.log2(push.range.z) + 3, push.limits.x, push.limits.y) - push.range.w
+    return {push.tables.z != 0 ? target : before + (target - before) * push.limits.z, result}
+}
+
 // Turns the exposure histogram into the exposure of the frame, then clears the histogram for the next frame.
-//
-// It mirrors `AutoExposure.meter` and `AutoExposure.adapt` of the renderer, which test it.
 #[Swag.Shader(.Compute), Swag.Workgroup(64)]
 func resolveExposure(push: ExposurePush)
 {
@@ -28,40 +62,10 @@ func resolveExposure(push: ExposurePush)
         return
     }
 
-    var total = 0.0_f32
-    for i in 1_u32 until 64
-    {
-        total += cast(f32, Bins[i])
-    }
-
     // EV100, factor on exposed radiance, global log average.
     let state   = writableAt!{F32x4}(push.tables.y)
     let before  = state[0]
-    var ev      = before.x
-    var average = before.z
-    if total > 0
-    {
-        let low       = total * push.limits.w
-        let high      = total * push.extra.x
-        var seen      = 0.0_f32
-        var sumWeight = 0.0_f32
-        var sumLog    = 0.0_f32
-        for i in 1_u32 until 64
-        {
-            let count  = cast(f32, Bins[i])
-            let weight = clamp(seen + count, low, high) - clamp(seen, low, high)
-            sumWeight += weight
-            sumLog    += weight * (push.range.x + (cast(f32, i) - 0.5) / 63 * push.range.y)
-            seen      += count
-        }
-
-        // The histogram holds exposed luminance: remove the manual scale, then the saturation based EV100 of the
-        // average, log2(L * 100 / 12.5).
-        average = sumWeight > 0 ? sumLog / sumWeight : push.range.x
-        let target = clamp(average - Swag.log2(push.range.z) + 3, push.limits.x, push.limits.y) - push.range.w
-        ev = push.tables.z != 0 ? target : ev + (target - ev) * push.limits.z
-    }
-
-    let scale = 1 / (1.2 * Swag.exp2(ev))
-    state[0] = [ev, scale / push.range.z, average, 0]
+    let metered = meteredExposure(ref push, Bins, before.x, before.z)
+    let scale   = 1 / (1.2 * Swag.exp2(metered.ev))
+    state[0] = [metered.ev, scale / push.range.z, metered.average, 0]
 }

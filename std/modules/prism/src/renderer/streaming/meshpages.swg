@@ -182,7 +182,7 @@ struct MeshClusterLoad
 impl MeshClusterDag
 {
     // Highest priority of a cluster, that of the children of the root, which every cut needs.
-    const RootPriority = 1e30_f32
+    const RootPriority = Shading.RootPriority
 
     mtd const isEmpty()->bool => .groups.isEmpty()
 

@@ -124,7 +124,7 @@ private impl TestSplitter
         }
 
         let at = .body().values[value].lastDef - 1
-        return at >= block.first and block.end - at <= MaxDistance ? at : NoValue
+        return at >= block.first and at < block.end and block.end - at <= MaxDistance ? at : NoValue
     }
 
     mtd isConstant(value: u32)->bool

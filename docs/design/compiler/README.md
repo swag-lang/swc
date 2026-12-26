@@ -165,7 +165,7 @@ it, so discuss the contract before the code.
   `#global if` let the compiler find them. Their `#test`, `#main` and `#run` belong to their own program and are left out.
 - The order of the sources of a module follows their names, which should decide nothing. A condition that decides what
   is declared cannot ask `#defined` about a name that a condition of its module declares (`checkDefinedSubject` in
-  `semantic/declaration.swg`).
+  `semantic/conditionalname.swg`).
 - The `#run` of one source run in the order they are written. One cannot change a variable of its module that a `#run`
   of another source uses (`checkSharedRuns` in `semantic/compiletime/buildrun.swg`).
 - `semantic/runtime/globalend.swg` ends the global variables: after the `#drop` functions of a module, one function runs the

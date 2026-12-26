@@ -298,6 +298,11 @@ architecture whether its registers have lanes and whether it is a device, so a n
   `lights.comp`.
 - What does not change in a loop leaves it: `lights.comp` gains 11% of inverse throughput on `navi31` and 12% on
   `navi21`.
+- A loop of 256 operations or more keeps its computations, except its reads of memory: a register held during all of its
+  turns costs more. With 512, the opaque variants took 72 registers for 60 on `navi31`.
+- The key of a variant and the default values of a structure are constants, which it reads before the shader runs. The
+  branches that a key leaves out are gone from the module: the opaque variant goes from 410 KB to 27 KB, and compiles in
+  179 ms instead of 295.
 - Each `and` and `or` ends in one block that chooses by one truth value. As jumps, several of them reach the same block,
   which nested choices can only say with one more test: `taa.comp` had 12 of them, and 2.4 times the latency.
 - The reads of textures that do not wait for one another are put side by side. The driver does it only when that costs

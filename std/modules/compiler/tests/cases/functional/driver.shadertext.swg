@@ -274,3 +274,37 @@ private func countOf(shader: SpirvShader, opcode: u32)->u32
     Swag.require(countOf(free, FDiv) == 1)
     Swag.require(countOf(strict, FDiv) == 3)
 }
+
+private const Variants = """
+    struct Push { value: #simd [4] f32, target: u32 }
+    struct Traits { bits: u32 }
+    impl Traits { mtd const has(bit: u32)->bool => .bits & bit != 0; }
+
+    #[Swag.Shader(.Compute)]
+    func variant!{Bits: u32}(push: Push)
+    {
+        let traits = Traits{Bits}
+        var result = push.value
+        if traits.has(1) { result *= 3; }
+        if traits.has(2) { result += push.value.y; }
+        Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)[0] = result
+    }
+"""
+
+// A variant holds nothing of what its key leaves out.
+#test
+{
+    const Branch = 250_u32
+    const FMul   = 133_u32
+    const FAdd   = 129_u32
+    var text: Driver.ShaderText
+    text.load([{"variants.swg", Variants}])
+    for key in 1_u64 to 2
+    {
+        let made = text.compile("variant", [key])
+        Swag.require(made.failure.isEmpty(), made.failure.toString())
+        Swag.require(countOf(made, Branch) == 0)
+        Swag.require(countOf(made, FMul) == (key == 1 ? 1 : 0))
+        Swag.require(countOf(made, FAdd) == (key == 2 ? 1 : 0))
+    }
+}

@@ -95,3 +95,36 @@ private const Source =
     let wrong = work.run("sema -f t.swg")
     Swag.require(Utf8.contains(wrong, "a shader cannot have a generic argument that is not a number, a boolean or a value of an enumeration"), wrong.toString())
 }
+
+// A variant holds nothing of what its key leaves out.
+#test
+{
+    var work: DriverWorkspace
+    work.add("k.swg",
+             """
+            struct Push { value: #simd [4] f32, target: u32 }
+            struct Traits { bits: u32 }
+            impl Traits { mtd const has(bit: u32)->bool => .bits & bit != 0; }
+
+            #[Swag.Shader(.Compute)]
+            func variant!{Bits: u32}(push: Push)
+            {
+                let traits = Traits{Bits}
+                var result = push.value
+                if traits.has(1) { result *= 3; }
+                if traits.has(2) { result *= 3; }
+                Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)[0] = result
+            }
+
+            #[Swag.Shader(.Compute)]
+            func alone(push: Push) { Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value * 3; }
+
+            #main
+            {
+                let code = Swag.shaderOf(alone)
+                Swag.print(Swag.shaderOf(variant!{1}).words.count == code.words.count, " ", Swag.shaderOf(variant!{2}).words.count == code.words.count)
+            }
+            """)
+    let actual = work.run("run -f k.swg")
+    Swag.require(Utf8.contains(actual, "true true"), actual.toString())
+}

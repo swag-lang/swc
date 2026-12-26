@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: WAP Wireless Bitmap.
 //! Supported: Type 0 uncompressed monochrome images with byte-aligned rows.
 //! Role: Validates the header and expands packed pixels into Gray8 storage.
@@ -93,16 +95,17 @@ impl IImageDecoder for Decoder
         result.allocPixels()
         for row in height
         {
-            let source = raster.buffer + cast(u64, row) * rowBytes
-            let target = result.pixels.storage() + cast(u64, (height - row - 1)) * width
+            let source = raster[cast(u64, row) * rowBytes until cast(u64, row + 1) * rowBytes]
+            let start  = cast(u64, (height - row - 1)) * width
+            let target = result.pixels.toSlice()[start until start + width]
             for index in fullBytes
             {
-                Memory.copy(target + index * 8, ref GrayPixels[source[index]][0], 8)
+                Slice.copy(target[index * 8 until index * 8 + 8], GrayPixels[source[index]])
             }
 
             if tail
             {
-                Memory.copy(target + fullBytes * 8, ref GrayPixels[source[fullBytes]][0], tail)
+                Slice.copy(target[fullBytes * 8 to], GrayPixels[source[fullBytes]][until tail])
             }
         }
 

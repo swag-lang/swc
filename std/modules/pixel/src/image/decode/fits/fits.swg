@@ -117,7 +117,7 @@ private func decodeImage(buffer: [..] const u8, layout: *const Layout, options: 
             try decodeTiles(pixels, table, layout, nativeWords, doubleTiles)
             if nativeFloats and not BIG_ENDIAN
             {
-                Dpx.swapSampleBytes!{32}(pixels, pixels, layout.samples)
+                Dpx.swapSampleBytes!{32}(Swag.makeSlice(pixels, layout.samples * 4), Swag.makeSlice(pixels, layout.samples * 4), layout.samples)
             }
         }
         else
@@ -169,7 +169,7 @@ private func decodeNativeFloats(output: [*] u8, input: [*] const u8, count, plan
         }
         else
         {
-            Dpx.swapSampleBytes!{32}(input, output, count)
+            Dpx.swapSampleBytes!{32}(Swag.makeSlice(input, count * 4), Swag.makeSlice(output, count * 4), count)
         }
 
         return
@@ -352,6 +352,8 @@ impl IImageDecoder for Decoder
 impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where .bytes keeps buffer
+        where ends .images
     {
         var result: #returntype
         var images: Array!{Layout}

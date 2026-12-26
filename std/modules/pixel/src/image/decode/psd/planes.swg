@@ -360,7 +360,7 @@ private func restorePredictedFloats(row: [*] u8, width: u64, scratch: *Array!{u8
 {
     scratch.reserve(width * 4)
     let bytes = scratch.storage()
-    PackedPixel.restoreHorizontalDeltas(row, bytes, width * 4, 1)
+    PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(row, width * 4), Swag.makeSlice(bytes, width * 4), 1)
     for x in width
     {
         for plane in 4_u64
@@ -379,7 +379,7 @@ func restorePredictedRows(data: [*] u8, rowBytes, rows: u64, depth: u16) fail
         let row = data + y * rowBytes
         switch depth
         {
-        case 8:  PackedPixel.restoreHorizontalDeltas(row, row, rowBytes, 1)
+        case 8:  PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(row, rowBytes), Swag.makeSlice(row, rowBytes), 1)
         case 16: restorePredictedWords(row, rowBytes / 2)
         case 32: restorePredictedFloats(row, rowBytes / 4, ref scratch)
         default: fail InvalidFormatError{"PSD bitmap planes cannot use prediction"}
@@ -528,6 +528,8 @@ impl ColorLayout
 
     // Converts every row of `planes` into `image`. Alpha follows the colors.
     mtd const storeRows(image: *Image, planes: [..] Plane) fail
+        where lends image
+        where lends planes
     {
         // A batch has to repay its dispatch. Several batches for each worker balance rows that
         // do not pack equally well. Stored rows only need a conversion.

@@ -32,8 +32,8 @@ internal impl TileLevel
         var input: Input = {bytes, hierarchy}
         let geometry     = try input.take(12)
         if read32(geometry) != cast(u32, width) or
-           read32(geometry + 4) != cast(u32, height) or
-           read32(geometry + 8) != pixelBytes
+           read32(geometry, 4) != cast(u32, height) or
+           read32(geometry, 8) != pixelBytes
         {
             fail InvalidFormatError{"XCF pixel hierarchy does not match its layer"}
         }
@@ -48,7 +48,7 @@ internal impl TileLevel
 
         input.at = level
         let size = try input.take(8)
-        if read32(size) != cast(u32, width) or read32(size + 4) != cast(u32, height)
+        if read32(size) != cast(u32, width) or read32(size, 4) != cast(u32, height)
         {
             fail InvalidFormatError{"XCF first tile level does not match its layer"}
         }
@@ -93,7 +93,7 @@ internal func maskHierarchy(bytes: [..] const u8, offset, offsetBytes: u64, widt
 {
     var input: Input = {bytes, offset}
     let size         = try input.take(8)
-    if read32(size) != cast(u32, width) or read32(size + 4) != cast(u32, height)
+    if read32(size) != cast(u32, width) or read32(size, 4) != cast(u32, height)
     {
         fail UnsupportedFormatError{"XCF layer and layer mask dimensions differ"}
     }
@@ -136,7 +136,7 @@ private func decodeRle(source: [..] const u8, target: [*] u8, pixels, pixelBytes
                     fail InvalidFormatError{"XCF data ends inside a record"}
                 }
 
-                count  = read16(source.buffer + offset)
+                count  = read16(source, offset)
                 offset += 2
             }
 

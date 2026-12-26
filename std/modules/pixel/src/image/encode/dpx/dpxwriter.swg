@@ -386,7 +386,7 @@ func writeRow!{Big: bool}(source: [*] const u8, target: [*] u8, layout: *const W
     case 16:
         if Big != (Math.bigEndianToNative(1_u16) == 1)
         {
-            swapSampleBytes!{16}(source, target, count)
+            swapSampleBytes!{16}(Swag.makeSlice(source, count * 2), Swag.makeSlice(target, count * 2), count)
         }
         else
         {
@@ -439,7 +439,7 @@ internal impl IImageEncoder for Encoder
             source    = ref converted
         }
 
-        let bytes = buf.reserveInPlace(layout.total)
+        let bytes = buf.reserveInPlace(layout.total).buffer
         writeHeader(bytes, source.width, source.height, ref layout)
         if layout.bigEndian
         {

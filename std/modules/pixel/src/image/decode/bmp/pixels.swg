@@ -10,7 +10,7 @@ using Core, Core.Errors
 func writePalettePixel(dst: [*] u8, palette: [*] const u8, paletteEntrySize, index: u32)
 {
     let entry = palette + cast(u64, index) * paletteEntrySize
-    PackedPixel.writeBgr(dst, entry[0], entry[1], entry[2])
+    PackedPixel.writeBgr(Swag.makeSlice(dst, 3), entry[0], entry[1], entry[2])
 }
 
 func writeMaskedPixel(dst: [*] u8, pixel: u32, masks: Masks, hasAlpha: bool)
@@ -20,11 +20,11 @@ func writeMaskedPixel(dst: [*] u8, pixel: u32, masks: Masks, hasAlpha: bool)
     let r = maskToByte(pixel, masks.r)
     if hasAlpha
     {
-        PackedPixel.writeBgra(dst, b, g, r, masks.a.value ? maskToByte(pixel, masks.a) : 255)
+        PackedPixel.writeBgra(Swag.makeSlice(dst, 4), b, g, r, masks.a.value ? maskToByte(pixel, masks.a) : 255)
     }
     else
     {
-        PackedPixel.writeBgr(dst, b, g, r)
+        PackedPixel.writeBgr(Swag.makeSlice(dst, 3), b, g, r)
     }
 }
 
@@ -84,8 +84,8 @@ private func decodePalette1Row(source: [*] const u8, destination: [*] u8, count:
     while left >= 8
     {
         let value = src[0]
-        Image.storeLow12(dst, patterns[value >> 4])
-        Image.storeLow12(dst + 12, patterns[value & 15])
+        Image.storeLow12(Swag.makeSlice(dst, 12), patterns[value >> 4])
+        Image.storeLow12(Swag.makeSlice(dst + 12, 12), patterns[value & 15])
         src  += 1
         dst  += 24
         left -= 8
@@ -329,7 +329,7 @@ func decodePackedPalette(result: *Image, src, last: [*] const u8, palette: [*] c
         var dst    = cast([*] u8, result.pixels.storage()) + cast(u64, dstY) * cast(u64, result.rowStride)
         for x in result.width
         {
-            writePalettePixel(dst, palette, paletteEntrySize, PackedPixel.indexAt(srcRow, bitCount, x))
+            writePalettePixel(dst, palette, paletteEntrySize, PackedPixel.indexAt(Swag.makeSlice(srcRow, cast(u64, x) + 1), bitCount, x))
             dst += 3
         }
     }
@@ -369,7 +369,7 @@ func decodeRegionRow(layout: *const Layout, region: ImageRegion, source: [*] con
         }
         else if bits <= 8
         {
-            let index = PackedPixel.indexAt(source, bits, x)
+            let index = PackedPixel.indexAt(Swag.makeSlice(source, cast(u64, x) + 1), bits, x)
             if index >= layout.paletteCount
             {
                 fail InvalidFormatError{"BMP pixel index exceeds its palette"}
@@ -473,7 +473,7 @@ func decode16Row(source: [*] const u8, destination: [*] u8, pixelCount: u64, dec
         for count
         {
             let pixel = deref cast(*const u16, src)
-            PackedPixel.writeBgr(dst, expandField16(pixel, blue), expandField16(pixel, green), expandField16(pixel, red))
+            PackedPixel.writeBgr(Swag.makeSlice(dst, 3), expandField16(pixel, blue), expandField16(pixel, green), expandField16(pixel, red))
             src += 2
             dst += 3
         }

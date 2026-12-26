@@ -188,7 +188,7 @@ private impl Header
         var x         = 0_u64
         while width - x >= 4
         {
-            Image.storeLow12(target + x * 3, shuffle(load(source + x * 4), positions))
+            Image.storeLow12(Swag.makeSlice(target + x * 3, 12), shuffle(load(source + x * 4), positions))
             x += 4
         }
 

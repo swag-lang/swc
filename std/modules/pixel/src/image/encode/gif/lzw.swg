@@ -456,7 +456,7 @@ impl Encoder
     func writeSubBlocks(result: *ConcatBuffer, bytes: [..] const u8)
     {
         let blocks      = (bytes.count + 254) / 255
-        var destination = result.reserveInPlace(bytes.count + blocks + 1)
+        var destination = result.reserveInPlace(bytes.count + blocks + 1).buffer
         var offset      = 0_u64
         while offset < bytes.count
         {

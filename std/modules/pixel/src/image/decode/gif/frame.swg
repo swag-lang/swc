@@ -81,7 +81,7 @@ impl Decoder
         result.palette    = .gct
         if flags & 0x80
         {
-            result.palette = {size: 1 << ((flags & 0x07) + 1), colors: .stream}
+            result.palette = {size: 1 << ((flags & 0x07) + 1), colors: .stream.buffer}
             try .seek(3_u64 * cast(u64, result.palette.size))
         }
 
@@ -97,12 +97,12 @@ impl Decoder
             fail InvalidFormatError{"GIF LZW code size is invalid"}
         }
 
-        result.data = .stream
-        let remaining = .streamLen
+        result.data = .stream.buffer
+        let remaining = .stream.count
         try .discardSubBlocks()
 
         let framePixels  = cast(u64, result.storedWidth) * result.storedHeight
-        let encodedBytes = remaining - .streamLen
+        let encodedBytes = remaining - .stream.count
 
         // Very small payloads favor reused prefixes. Near the worst LZW ratio, most codes are literals.
         // Codes wider than a color index only go through the reader that checks them.

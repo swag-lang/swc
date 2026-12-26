@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Maps grayscale measurements to displayable values and records the original range.
 //
 
@@ -21,9 +23,8 @@ public func readDisplayRange(metadata: [..] const ImageMetadata, minimum, maximu
             continue
         }
 
-        let bits = cast([*] const u32, record.value.storage())
-        let low  = cast #bit(f32, Math.littleEndianToNative(bits[0]))
-        let high = cast #bit(f32, Math.littleEndianToNative(bits[1]))
+        let low  = cast #bit(f32, Math.readLittleEndian!{u32}(record.value.toSlice(), 0))
+        let high = cast #bit(f32, Math.readLittleEndian!{u32}(record.value.toSlice(), 4))
         if Math.isFinite(low) and Math.isFinite(high) and low <= high
         {
             deref minimum = low
@@ -40,13 +41,13 @@ public func readDisplayRange(metadata: [..] const ImageMetadata, minimum, maximu
 internal func applyDisplayRange(image: *Image, preserveRange: bool, missing: f32 = Swag.F32.NaN)
     where ends image
 {
-    let samples = cast([*] f32, image.pixels.storage())
+    let samples = image.pixels.toSlice()
     let count   = image.byteCount / 4
     var low     = Swag.F32.Max
     var high    = -Swag.F32.Max
     for index in count
     {
-        let value = samples[index]
+        let value = Slice.loadAt!{f32}(samples, index * 4)
         if Math.isFinite(value) and value != missing
         {
             low  = Math.min(low, value)
@@ -62,13 +63,13 @@ internal func applyDisplayRange(image: *Image, preserveRange: bool, missing: f32
         let width  = cast(f64, high) - origin
         for index in count
         {
-            let value = samples[index]
-            samples[index] = Math.isFinite(value) and value != missing ? cast(f32, (cast(f64, value) - origin) / width) : 0
+            let value = Slice.loadAt!{f32}(samples, index * 4)
+            Slice.storeAt(samples, index * 4, Math.isFinite(value) and value != missing ? cast(f32, (cast(f64, value) - origin) / width) : 0.0_f32)
         }
     }
     else
     {
-        Memory.clear(image.pixels.storage(), image.byteCount)
+        Slice.clear(samples[until image.byteCount])
     }
 
     if preserveRange and low <= high
@@ -77,7 +78,7 @@ internal func applyDisplayRange(image: *Image, preserveRange: bool, missing: f32
         var record: ImageMetadata
         record.signature = DisplayRangeSignature
         record.tag       = DisplayRangeTag
-        record.value.add(Swag.makeSlice(cast([*] const u8, bounds.buffer), 8))
+        record.value.add(Slice.asBytes(bounds))
         image.metadata.add(#move record)
     }
 }

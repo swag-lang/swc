@@ -62,10 +62,10 @@ internal impl IImageEncoder for Encoder
             words[index] = Math.nativeToBigEndian(words[index])
         }
 
-        Memory.copy(result.reserveInPlace(OutputHeaderWords * 4), words.buffer, OutputHeaderWords * 4)
+        Memory.copy(result.reserveInPlace(OutputHeaderWords * 4).buffer, words.buffer, OutputHeaderWords * 4)
         result.reserveInPlace(1)[0] = 0
 
-        let target       = result.reserveInPlace(rasterBytes)
+        let target       = result.reserveInPlace(rasterBytes).buffer
         let source       = image.pixels.storage()
         let sourceStride = cast(u64, image.rowStride)
         let gray         = image.pixelFormat == .Gray8

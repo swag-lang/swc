@@ -26,7 +26,7 @@ private func writeHeader(result: *ConcatBuffer, width, height, depth, dataLength
         words[index] = Math.nativeToBigEndian(words[index])
     }
 
-    Memory.copy(result.reserveInPlace(EncoderHeaderSize), words.buffer, EncoderHeaderSize)
+    Memory.copy(result.reserveInPlace(EncoderHeaderSize).buffer, words.buffer, EncoderHeaderSize)
 }
 
 internal impl IImageEncoder for Encoder
@@ -83,7 +83,7 @@ internal impl IImageEncoder for Encoder
                     cast(u32, rasterBytes),
                     grayscale ? 1_u32 : 3_u32)
 
-        let target = result.reserveInPlace(rasterBytes)
+        let target = result.reserveInPlace(rasterBytes).buffer
         Memory.set(target, 0, rasterBytes)
         let source = image.pixels.storage()
         for y in height

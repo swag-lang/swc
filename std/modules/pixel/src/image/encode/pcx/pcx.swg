@@ -63,7 +63,7 @@ internal impl IImageEncoder for Encoder
 
         let planes = grayscale ? 1_u8 : 3_u8
         let bits   = settings.monochrome ? 1_u8 : 8_u8
-        let header = result.reserveInPlace(HeaderBytes)
+        let header = result.reserveInPlace(HeaderBytes).buffer
         writeHeader(header, width, height, planes, bits, stride)
         let granularity = result.granularity
         result.granularity = Math.max(granularity, 64_u64 * 1024)
@@ -136,7 +136,7 @@ private func writeHeader(header: [*] u8, width, height: u64, planes, bits: u8, s
 
 private func writeGrayPalette(result: *ConcatBuffer)
 {
-    let palette = result.reserveInPlace(769)
+    let palette = result.reserveInPlace(769).buffer
     palette[0] = 12
     for value in 256
     {

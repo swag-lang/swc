@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! MSB-first output and reversible forward transform for JPEG XR.
 #global namespace Jxr
 
@@ -5,6 +7,7 @@ using Swag, Core
 
 internal struct BitOutput
 {
+    #[Swag.View]
     output:  *ConcatBuffer
     staging: [4096]u8
     written: u64
@@ -22,15 +25,15 @@ internal impl BitOutput
 
     #[Swag.Inline]
     mtd put(value, width: u32)
+        where ends any ConcatBuffer.firstBucket
     {
         .word    = (.word << width) | value
         .pending += width
         if .pending >= 32
         {
             .pending -= 32
-            let target = cast([*]u32, .staging.buffer + .written)
-            target[0] = Math.nativeToBigEndian(cast(u32, (.word >> .pending) & 0xFFFFFFFF))
-            .written  += 4
+            Slice.storeAt(.staging, .written, Math.nativeToBigEndian(cast(u32, (.word >> .pending) & 0xFFFFFFFF)))
+            .written += 4
             if .written == .staging.count
             {
                 .flush()
@@ -40,29 +43,34 @@ internal impl BitOutput
 
     #[Swag.Inline]
     mtd bit(condition: bool)
+        where ends any ConcatBuffer.firstBucket
     {
         .put(condition ? 1_u32 : 0_u32, 1)
     }
 
     #[Swag.Inline]
     mtd code(value: VlcCode)
+        where ends any ConcatBuffer.firstBucket
     {
         .put(value.bits, value.size)
     }
 
     #[Swag.Inline]
     mtd codeWithSuffix(value: VlcCode, suffix, width: u32)
+        where ends any ConcatBuffer.firstBucket
     {
         .put((cast(u32, value.bits) << width) | suffix, cast(u32, value.size) + width)
     }
 
     mtd align()
+        where ends any ConcatBuffer.firstBucket
     {
         let padding = (8 - (.pending & 7)) & 7
         .put(0, padding)
     }
 
     mtd finish()
+        where ends any ConcatBuffer.firstBucket
     {
         .align()
         while .pending

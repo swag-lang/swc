@@ -6,7 +6,7 @@ struct ConcatBufferBucket
     public readonly
     {
         #[Swag.Owns]
-        data:        maybe [*] u8     // Pointer to the raw memory of the bucket.
+        data: maybe [*] u8     // Pointer to the raw memory of the bucket.
         #[Swag.Owns]
         next:        maybe *ConcatBufferBucket     // Pointer to the next bucket in the chain.
         count:       u64     // Number of bytes used in this bucket.
@@ -430,8 +430,7 @@ impl ConcatBuffer
         var slicePtr = bytes!.buffer
         if contiguous
         {
-            let destination = .reserveInPlace(num)
-            Memory.copy(destination, slicePtr, num)
+            Slice.copy(.reserveInPlace(num), bytes)
             return
         }
 
@@ -494,13 +493,13 @@ impl ConcatBuffer
         return result
     }
 
-    // Reserves `count` contiguous bytes at the cursor and returns where to write them.
+    // Reserves `count` contiguous bytes at the cursor and returns them for writing.
     //
     // The cursor moves past the reserved bytes, so the caller fills them in place and keeps
     // appending afterwards. Existing bytes outside the reservation are preserved. Crossing an
     // existing bucket boundary merges the buffer and invalidates earlier borrowed positions and
-    // pointers. A zero-byte reservation does not move the cursor but may allocate on an empty buffer.
-    mtd reserveInPlace(count: u64)->[*] u8
+    // slices. A zero-byte reservation does not move the cursor but may allocate on an empty buffer.
+    mtd reserveInPlace(count: u64)->[..] u8
         where ends .firstBucket
     {
         if .isAtEnd
@@ -515,7 +514,7 @@ impl ConcatBuffer
             let bucket = unwrap .lastBucket
             .currentSP   += count
             bucket.count += count
-            return result
+            return Swag.makeSlice(result, count)
         }
 
         let bucket = unwrap .curBucket
@@ -527,7 +526,7 @@ impl ConcatBuffer
             .currentSP   += count
             bucket.count = Math.max(bucket.count, offset + count)
             .setIsAtEnd()
-            return result
+            return Swag.makeSlice(result, count)
         }
 
         let position = offsetOf(.position())
@@ -539,7 +538,7 @@ impl ConcatBuffer
         firstBucket.count = Math.max(firstBucket.count, end)
         .currentSP        = result + count
         .setIsAtEnd()
-        return result
+        return Swag.makeSlice(result, count)
     }
 
     // Advances the cursor by `num` bytes, growing the buffer when needed.

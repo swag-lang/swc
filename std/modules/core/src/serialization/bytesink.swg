@@ -183,10 +183,7 @@ impl ByteSink
 
         let reserved = buffer.reserveInPlace(count)
         .written += count
-        #[Swag.Trusted("The buffer reserved this count of bytes")]
-        {
-            return Swag.makeSlice(reserved, count)
-        }
+        return reserved
     }
 
     // Appends the bytes of `text` to the stream.

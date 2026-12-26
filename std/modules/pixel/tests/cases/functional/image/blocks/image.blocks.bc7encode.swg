@@ -358,7 +358,7 @@ func checkShortPalette!{FIRST: s32, COUNT: s32, BITS: s32}()
         block.subsets[0].lowBit  = parity
         block.subsets[0].highBit = 1 - parity
         var actual: [16] u8
-        TextureBlocks.writeBc7Block(block, actual.buffer)
+        TextureBlocks.writeBc7Block(block, actual)
         var expected: [16] u8 = [0xC0, 0x3F, 0x21, 0, 0x2C, 0x42, 0xAA, 0x73,
                                  0x1F, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE]
         if parity

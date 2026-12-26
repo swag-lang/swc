@@ -88,7 +88,7 @@ private func appendAll(result: *ConcatBuffer, images: [..] const Image) fail
     }
 
     // All offsets are relative to this icon's header.
-    let output  = result.reserveInPlace(bytes)
+    let output  = result.reserveInPlace(bytes).buffer
     let entries = cast([*] IconDirEntry, output + #sizeof(IconDir))
 
     // ICONDIR
@@ -194,14 +194,14 @@ private func writeDib(destination: [*] u8, image: Image)
     let source = image.pixels.storage()
     if image.alphaMode == .Premultiplied
     {
-        PackedPixel.writeStraightAlpha8(source, pixels, count, image.pixelFormat == .RGBA8)
+        PackedPixel.writeStraightAlpha8(Swag.makeSlice(source, count * 4), Swag.makeSlice(pixels, count * 4), image.pixelFormat == .RGBA8)
     }
     else
     {
         switch image.pixelFormat
         {
         case .BGRA8: Memory.copy(pixels, source, xorBytes)
-        case .RGBA8: PackedPixel.swapRedBlue32Row(source, pixels, count)
+        case .RGBA8: PackedPixel.swapRedBlue32(Swag.makeSlice(source, count * 4), Swag.makeSlice(pixels, count * 4))
         default:     expandIconPixels(source, pixels, count, image.pixelFormat == .RGB8)
         }
     }

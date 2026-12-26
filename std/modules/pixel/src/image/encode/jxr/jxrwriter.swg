@@ -942,7 +942,7 @@ private func prepareOverlap!{Channel, Model: ColorModel}(image: *const Image, le
         let low         = tile.lowpass[component].storage()
         let lowWidth    = planeWidth / 4
         let lowHeight   = planeHeight / 4
-        prefilterRegion(values, planeWidth, planeHeight)
+        prefilterRegion(tile.coefficients[component].toSlice(), planeWidth, planeHeight)
         for y in lowHeight
         {
             for x in lowWidth
@@ -987,7 +987,7 @@ private func prepareOverlap!{Channel, Model: ColorModel}(image: *const Image, le
             }
             else
             {
-                prefilterRegion(low, lowWidth, lowHeight)
+                prefilterRegion(tile.lowpass[component].toSlice(), lowWidth, lowHeight)
             }
         }
     }
@@ -1448,6 +1448,8 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"JPEG XR - Windows Media Photo", ".jxr;.wdp;.hdp"}
 
     mtd impl encode(buf: *ConcatBuffer, img: Image, opt: maybe any) fail
+        where ends any ConcatBuffer.firstBucket
+        where ends buf.firstBucket
     {
         var settings: EncodeOptions
         if opt

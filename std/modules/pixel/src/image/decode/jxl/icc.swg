@@ -118,7 +118,7 @@ func expandIccDirectory(output: *Array!{u8}, commands, data: *ProfileCursor, exp
         {
         case 1:
             let name = try data.read(4)
-            tag = boxWord(name.buffer)
+            tag = boxWord(name)
 
         case 2:
             tag = 0x72545243     // rTRC

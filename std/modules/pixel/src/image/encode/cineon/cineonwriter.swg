@@ -235,7 +235,7 @@ func writeRows!{Big: bool}(image: *const Image, target: [*] u8, layout: *const W
             {
                 #static if Big != (Math.bigEndianToNative(1_u16) == 1)
                 {
-                    Dpx.swapSampleBytes!{16}(source, row, count)
+                    Dpx.swapSampleBytes!{16}(Swag.makeSlice(source, count * 2), Swag.makeSlice(row, count * 2), count)
                 }
                 else
                 {
@@ -294,7 +294,7 @@ internal impl IImageEncoder for Encoder
         }
 
         let layout = try planWrite(ref img, settings)
-        let bytes  = buf.reserveInPlace(layout.total)
+        let bytes  = buf.reserveInPlace(layout.total).buffer
         writeHeader(bytes, img.width, img.height, ref layout)
         if layout.bigEndian
         {

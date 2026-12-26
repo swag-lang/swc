@@ -170,9 +170,14 @@ public interface IImageSetDecoder
 {
     // Indexes all images without decoding their pixels, borrowing `buffer` until the next open or destruction.
     mtd open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where me keeps buffer
+        where ends me
+        where waits
 
     // Decodes an indexed image rectangle, without animation compositing; any valid index may be requested.
     mtd readFrame(index: u32, options: DecodeOptions)->Image fail
+        where ends me
+        where waits
 }
 
 struct ImageRegion

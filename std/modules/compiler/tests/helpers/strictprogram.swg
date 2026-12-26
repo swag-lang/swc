@@ -148,6 +148,31 @@ const StrictHeader = """
     name: String
     }
 
+    // Two objects of it show several parts of the same board.
+    struct Card
+    {
+    #[Swag.View]
+    top: string = ""
+    #[Swag.View]
+    down: string = ""
+    }
+
+    struct Board
+    {
+    #[Swag.View]
+    left: string = ""
+    #[Swag.View]
+    right: string = ""
+    #[Swag.View]
+    other: string = ""
+    first:  Array!{Card}
+    second: Array!{Card}
+    #[Swag.View]
+    one: maybe *Card
+    #[Swag.View]
+    two: maybe *Card
+    }
+
     struct Link
     {
     #[Swag.View]
@@ -408,9 +433,13 @@ impl StrictWriter
             {
                 .made(number)
             }
-            else
+            else if .dice.chance(50)
             {
                 .shown(number)
+            }
+            else
+            {
+                .several(number)
             }
 
             return
@@ -925,6 +954,120 @@ impl StrictWriter
 
         .close()
         .text.append("\n")
+    }
+
+    // Writes a private function that makes several objects, each with several views of its parameter, and a caller that ends what one of these
+    // views shows, then reads one of the objects. Nothing says which part of the parameter each object has: the body does.
+    private mtd several(number: u32)
+    {
+        const Parts: [..] const string = ["left", "right", "other"]
+        const Lists: [..] const string = ["first", "second"]
+        const Fields: [..] const string = ["top", "down"]
+        .indent = 0
+        .line(Format.toString("private func fill%(board: *Board)", number))
+        .open()
+        for 1 + .dice.below(4)
+        {
+            let isMaybe = .dice.chance(20)
+            if isMaybe
+            {
+                .line("if flips()")
+                .open()
+            }
+
+            let top  = .dice.pick(Parts)
+            let down = .dice.pick(Parts)
+            let list = .dice.pick(Lists)
+            if .dice.chance(50)
+            {
+                .madeCard(list == Lists[0] ? "one" : "two", top, down)
+            }
+            else if .dice.chance(50)
+            {
+                .line(Format.toString("board.%.add(Card{board.%, board.%})", list, top, down))
+            }
+            else
+            {
+                .newCard(list, top, down)
+            }
+
+            if isMaybe
+            {
+                .close()
+            }
+        }
+
+        .close()
+        .line(Format.toString("func work%(seed: u32) fail", number))
+        .open()
+        .line("g_Dice.store(seed)")
+        .line("var kept = String.from(\"a text that is long enough to stay in its own storage\")")
+        .line("var board: Board")
+        for part in Parts
+        {
+            .line(Format.toString("board.% = kept.toString()", part))
+        }
+
+        // The part of the text that ends, and those that show it when the objects are made.
+        .line("scope")
+        .open()
+        .line("var name = String.from(\"a text that is long enough to have its own storage\")")
+        let ended = .dice.pick(Parts)
+        .line(Format.toString("board.% = name.toString()", ended))
+        if .dice.chance(80)
+        {
+            .line(Format.toString("fill%(ref board)", number))
+        }
+
+        .line(Format.toString("board.% = kept.toString()", ended))
+        .close()
+        if .dice.chance(30)
+        {
+            .line(Format.toString("fill%(ref board)", number))
+        }
+
+        let list  = .dice.pick(Lists)
+        let field = .dice.pick(Fields)
+        if .dice.chance(50)
+        {
+            .line(Format.toString("let card = board.%", list == Lists[0] ? "one" : "two"))
+            .line("if card")
+            .open()
+            .line(Format.toString("let shown = card.%", field))
+            .line("use(shown.count ? shown[0] : 0)")
+            .close()
+            .close()
+            .text.append("\n")
+            return
+        }
+
+        .line(Format.toString("if board.%.count", list))
+        .open()
+        .line(Format.toString("let shown = board.%[%].%", list, .dice.chance(70) ? "0" : Format.toString("board.%.count - 1", list).toString(), field))
+        .line("use(shown.count ? shown[0] : 0)")
+        .close()
+        .close()
+        .text.append("\n")
+    }
+
+    // Writes the lines that make one of these objects apart, and leave it in a field.
+    private mtd madeCard(field, top, down: string)
+    {
+        let name = .newName()
+        .line(Format.toString("let % = Memory.new!{Card}()", name))
+        .line(Format.toString("%.top = board.%", name, top))
+        .line(Format.toString("%.down = board.%", name, down))
+        .line(Format.toString("board.% = %", field, name))
+    }
+
+    // Writes the lines that make one of these objects field by field.
+    private mtd newCard(list, top, down: string)
+    {
+        let name = .newName()
+        .line(Format.toString("var %: Card", name))
+        .line(Format.toString("%.top = board.%", name, top))
+        .line(Format.toString("%.down = board.%", name, down))
+        .line(Format.toString("board.%.add(%)", list, name))
     }
 
     private mtd line(text: string)

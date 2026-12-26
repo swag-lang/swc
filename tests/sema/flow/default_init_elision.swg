@@ -79,7 +79,8 @@ func flowCompleteRetval()->FlowPod
 #test
 {
     // A whole-value assignment remains safe even when the type has a lifecycle:
-    // the optimizer must preserve any observable default and drop.
+    // the optimizer must preserve any observable default and drop. The assignment
+    // drops the default value, and the end of the scope the one that replaced it.
     g_flowDropCount = 0
     scope
     {
@@ -87,5 +88,5 @@ func flowCompleteRetval()->FlowPod
         value = makeFlowDrop(7)
         Swag.require(value.value == 7)
     }
-    Swag.require(g_flowDropCount == 1)
+    Swag.require(g_flowDropCount == 2)
 }

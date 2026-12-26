@@ -76,7 +76,10 @@ namespace Swag
         mtd realloc(request: *AllocatorRequest)
 
         // Frees a block allocated by this allocator.
+        //
+        // The state of an allocator is no effect of a function, so that an 'opDrop' that frees a block can say 'never writes'.
         mtd free(request: *AllocatorRequest)
+            where never writes
 
         // Frees every block allocated with this allocator at once.
         //
@@ -87,7 +90,8 @@ namespace Swag
         // Asserts that 'request.address' is a block this allocator currently owns.
         //
         // An allocator that does not track its blocks keeps this default, which checks nothing.
-        mtd assertAllocated(_: *AllocatorRequest) {}
+        mtd assertAllocated(_: *AllocatorRequest)
+            where never writes {}
 
         // Gives back the memory kept to serve the calling thread faster, and returns whether none is left.
         //

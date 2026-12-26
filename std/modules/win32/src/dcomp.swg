@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 
 #foreignlib("dcomp")
@@ -6,9 +7,23 @@
 const IID_IDCompositionDevice = GUID{0xC37EA93A, 0xE7AA, 0x450D,
                                      [0xB1, 0x6F, 0x97, 0x46, 0xCB, 0x04, 0x07, 0xF3]}
 
-struct IDCompositionDevice { public lpVtbl: *IDCompositionDeviceVtbl }
-struct IDCompositionTarget { public lpVtbl: *IDCompositionTargetVtbl }
-struct IDCompositionVisual { public lpVtbl: *IDCompositionVisualVtbl }
+struct IDCompositionDevice
+{
+    #[Swag.View]
+    public lpVtbl: *IDCompositionDeviceVtbl
+}
+
+struct IDCompositionTarget
+{
+    #[Swag.View]
+    public lpVtbl: *IDCompositionTargetVtbl
+}
+
+struct IDCompositionVisual
+{
+    #[Swag.View]
+    public lpVtbl: *IDCompositionVisualVtbl
+}
 
 #[Swag.CallingConvention(.C)]
 struct IDCompositionDeviceVtbl

@@ -410,6 +410,7 @@ struct MemoryChecker
     lostFrom:     Array!{u32}              // Beside each type: the region that has it
     lost:         Array!{TypeId}           // What the store being judged gives as bytes, as [[Compiler.Semantic.MemoryChecker.readLost]]
     toldStores:   MarkTable        // By instruction, place and parameter: a store of this instruction was refused for it
+    farStores:    MarkTable        // By what a store gives and parameter: whether no clause can say it
     hasRoots:     bool             // `rootsOf` is read
     hasMade:      bool             // A call gave an object to the function
     storeGoal:    MemoryRoot       // Where the last store that was judged goes, or a variable of the function when it does not go out

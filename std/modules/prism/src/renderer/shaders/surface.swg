@@ -40,6 +40,9 @@ impl SurfaceOptions
     // Thin casters filter the light in the shadow maps.
     const FilteredShadows = 0x800_u64
 
+    // The pass asks for the pages of the virtual shadow maps that its surfaces read.
+    const MarksPages = 0x1000_u64
+
     const Deformed    = 0x2000_u64     // The vertices have joints, which move them.
     const DoubleSided = 0x4000_u64     // The back faces of the clusters are drawn too.
     const Paged       = 0x8000_u64     // The clusters are packed pages.
@@ -49,6 +52,9 @@ impl SurfaceOptions
 
     // Reports whether the pass only draws the depth of opaque surfaces.
     mtd const isBare(key: SurfaceKey)->bool => .pass() == .Shadow and key.alphaMode() == .Opaque
+
+    // Reports whether the pass draws the surfaces that let light through, over the opaque ones.
+    mtd const isBlended()->bool => .pass() == .Transparent or .pass() == .AlphaCapture
 
     mtd const isShadow()->bool  => .pass() == .Shadow or .pass() == .ShadowFilter
     mtd const hasMotion()->bool => .pass() == .GBuffer
@@ -123,6 +129,9 @@ impl SurfaceKey
     const ViewTextures            = 1_u64 << 52
     const Decals                  = 1_u64 << 59
     const CapturesVisibility      = 1_u64 << 63
+
+    // The resolve of the visibility buffer reads the normal and the roughness that the G-buffer recorded with its draws.
+    const RecordedNormal = 1_u64 << 58
 
     mtd const has(bit: u64)->bool           => (.bits & bit) != 0
     mtd const hasMap(map: SurfaceMap)->bool => (.bits & (1_u64 << cast(u64, cast(u32, map)))) != 0

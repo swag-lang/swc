@@ -132,6 +132,8 @@ impl TaskJob
     // raises cancels the graph and is raised by [[Core.Threading.TaskGraph.run]] or
     // [[Core.Threading.TaskGraph.join]].
     mtd const spawn(body: func||(TaskJob) fail)->TaskNode
+        where result from me
+        where result from body
         where .node keeps body
         where ends any TaskGraph.blocks
     {
@@ -147,6 +149,8 @@ impl TaskJob
     // of its work to jobs ordered among themselves without waiting for a graph of its own. The
     // graph must have a caller job, so that the thread that started it runs the ones it spawns.
     mtd const spawnCaller(body: func||(TaskJob) fail)->TaskNode
+        where result from me
+        where result from body
         where .node keeps body
         where ends any TaskGraph.blocks
     {
@@ -180,6 +184,8 @@ impl TaskGraph
     // Jobs added to a running graph come from [[Core.Threading.TaskJob.spawn]]. An error the job
     // raises cancels the graph; [[Core.Threading.TaskGraph.run]] raises the first one.
     mtd add(body: func||(TaskJob) fail)->TaskNode
+        where result from me
+        where result from body
         where me keeps body
         where ends .blocks
     {
@@ -194,6 +200,8 @@ impl TaskGraph
     // Start and wait for a graph with caller jobs on the same thread. A caller job can spawn
     // pool jobs through [[Core.Threading.TaskJob.spawn]].
     mtd addCaller(body: func||(TaskJob) fail)->TaskNode
+        where result from me
+        where result from body
         where me keeps body
         where ends .blocks
     {

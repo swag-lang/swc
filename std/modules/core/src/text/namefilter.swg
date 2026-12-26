@@ -70,6 +70,7 @@ impl NameTerm
     // Returns whether the term occurs in `candidate`, regardless of [[Core.Text.NameTerm.excluded]].
     mtd isMatch(candidate: string)->bool
         where .matcher keeps candidate
+        where .matcher.borrowedExpression keeps candidate
         where ends .matcher
         where ends .matcher.borrowedExpression
     {
@@ -79,6 +80,7 @@ impl NameTerm
     // Appends the ranges matched in `candidate`. A matching wildcard pattern covers the whole candidate.
     mtd appendMatches(candidate: string, spans: *Array!{NameSpan})
         where .matcher keeps candidate
+        where .matcher.borrowedExpression keeps candidate
         where ends .matcher
         where ends .matcher.borrowedExpression
         where ends spans

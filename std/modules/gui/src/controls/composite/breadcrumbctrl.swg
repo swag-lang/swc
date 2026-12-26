@@ -293,7 +293,7 @@ impl BreadcrumbCtrl
     // command is emitted through [[Gui.BreadcrumbCtrl.sigMenuSelected]].
     mtd openMenu(index: u64)
         where ends any SurfaceWnd.children
-        where ends any Wnd
+        where ends any Wnd.children
     {
         if index >= .items.count
         {

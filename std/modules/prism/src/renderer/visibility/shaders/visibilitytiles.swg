@@ -1,11 +1,11 @@
 #global internal
 #global namespace Shading
 
-// The push constants of the resolves of the visibility buffer that place their tiles, past those of a forward draw.
-struct TileResolvePush
+// The push constants of a resolve of the visibility buffer, with the bytes of [[Prism.VisibilityResolveConstants]].
+struct VisibilityResolvePush
 {
-    forward:    [3] U32x4
-    visibility: U32x4     // Decoded pixels, draws, then the permutation resolved, from one.
+    forward:    ForwardPush
+    visibility: U32x4     // Buffer table entries of the decoded pixels and of the draws, permutation resolved, from one, then G-buffer texture.
     tiles:      U32x4     // Buffer table entry of the tiles of each permutation, tiles a list holds, tiles a row.
     size:       U32x4     // Width and height of the view.
 }
@@ -20,7 +20,7 @@ struct VisibilityTileCorner
 // Places two triangles over each tile of 8 by 8 pixels in the list of the permutation that the resolve shades, one instance per tile,
 // which the classification counted in the indirect draw of the resolve.
 #[Swag.Shader(.Vertex)]
-func placeVisibilityTile(push: TileResolvePush)->VisibilityTileCorner
+func placeVisibilityTile(push: VisibilityResolvePush)->VisibilityTileCorner
 {
     let tile   = bufferAt!{u32}(push.tiles.x)[(push.visibility.z - 1) * push.tiles.y + Swag.Gpu.instanceIndex()]
     let vertex = Swag.Gpu.vertexIndex()

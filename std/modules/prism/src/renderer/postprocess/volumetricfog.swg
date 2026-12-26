@@ -19,7 +19,7 @@ struct FogComposeConstants
     lights:        [4] u32     // Light data entry, unused, flags, unused.
 }
 
-#assert(#sizeof(FogComposeConstants) == 112)
+#assert(#sizeof(FogComposeConstants) == #sizeof(Shading.FogComposePush))
 
 #assert(#sizeof(Shading.FogShape) == FogVolumeTexels * #sizeof(Vector4))
 
@@ -66,7 +66,10 @@ private func fogCellShader(isDilated, onlyMarks: bool)->string
 // Returns the two texts of a compute variant of the fog, whose GLSL is that of [[ScreenSpaceLighting.fogSource]].
 func fogShaders(glsl: string, variant: u64)->ShaderSources => {glslCompute: glsl, swagCompute: FogSwag[variant], name: "volumetricfog.comp"}
 
-private const SwagFog = #run swagFile("fog.swg", #include("shaders/fog.swg"))
+const SwagFog = #run swagFile("fog.swg", #include("shaders/fog.swg"))
+
+// The stage that composes the fog over the scene, beside the fragment stage of [[FogComposeDefine]].
+const FogComposeSwag = #run kept(swagStage("composeFog", [SwagCommon, SwagScreenSpace, SwagLightShadows, SwagFog, SwagFogTail, swagFile("fogcompose.swg", #include("shaders/fogcompose.swg"))]))
 
 // A separate 2D dilation pays off at the 128-slice budget, where every column reuses it most.
 const FogSharedReachSlices = 128_u32

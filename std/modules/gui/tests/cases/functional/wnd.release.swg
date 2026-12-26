@@ -141,3 +141,42 @@ func startWorker(host: *Testing.HeadlessHost)->*Worker
     host.pumpPostedEvents()
     Swag.require(g_TaskEvents == 2)
 }
+
+// A handler that waits keeps what closes meanwhile. The cycle that sent its event releases it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 120)
+    g_Released = 0
+    let window = Wnd.create!{PlainWindow}(ref host.root)
+    window.destroy()
+    for 3
+    {
+        host.app.runModalFrame()
+        Swag.require(g_Released == 0 and window.isPendingDestroy)
+        Swag.require(not host.app.isInModalLoop())
+    }
+
+    host.app.runFrame()
+    Swag.require(g_Released == 1)
+}
+
+// A closed surface gives up its picture at once, although its window waits for the outer cycle.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 120)
+    let surface = expect host.app.createSurface(0, 0, 80, 60, .ToolWindow)
+    surface.setView(Wnd.create!{PlainWindow}(surface.wnd))
+    surface.show()
+    host.app.runFrame()
+    Swag.require(surface.rt.colorBuffer.isValid())
+
+    surface.destroy()
+    host.app.runModalFrame()
+    Swag.require(not surface.rt.colorBuffer.isValid() and host.app.surfaces.contains(surface))
+    Swag.require(not surface.captureFrame(0, 0, 8, 8).isValid())
+
+    host.app.runFrame()
+    Swag.require(not host.app.surfaces.contains(surface))
+}

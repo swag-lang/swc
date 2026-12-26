@@ -62,6 +62,10 @@ impl FrameConstants
     // Reports whether the rays of the view are parallel.
     mtd const isOrthographic()->bool => .lens.y != 0
 
+    // Returns the depth in front of the camera of a fragment at the position `at` on the screen, and its inverse, which is linear there.
+    mtd const viewDepth(at: F32x4)->f32 => .isOrthographic() ? .lens.x + at.z * .lens.y : 1 / at.w
+    mtd const nearness(at: F32x4)->f32  => .isOrthographic() ? 1 / (.lens.x + at.z * .lens.y) : at.w
+
     // Returns a vector from a world point toward the camera, of any length: the direction that all the points of an orthographic view
     // share, against the growth of its clip depth.
     mtd const towardCamera(position: F32x3)->F32x3

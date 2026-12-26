@@ -327,6 +327,7 @@ public impl Voice
     // [[Audio.Voice.destroy]] unless a later playback uses
     // [[Audio.VoicePlayFlags.DestroyOnStop]]. Success returns a non-null pointer.
     func create(file: *const SoundFile, createFlags = VoiceCreateFlags.Default)->*Voice fail
+        where g_Driver keeps file
         where ends file
     {
         return try createVoice(file, {}, createFlags)
@@ -339,6 +340,7 @@ public impl Voice
     // [[Audio.SourceChangedError]]. An empty version fails with [[Core.Errors.BadParameterError]].
     // A preloaded payload is already owned by `file`. The ownership rules are those of [[Audio.Voice.create]].
     func createForVersion(file: *const SoundFile, version: File.Version, createFlags = VoiceCreateFlags.Default)->*Voice fail
+        where g_Driver keeps file
         where ends file
     {
         if not version.sameFile(version)
@@ -387,6 +389,7 @@ public impl Voice
     // retained to adjust playback while it remains valid.
     #[Swag.Discardable]
     func play(file: *const SoundFile, createFlags = VoiceCreateFlags.Default, playFlags = VoicePlayFlags.Default)->*Voice fail
+        where g_Driver keeps file
         where ends file
     {
         let voice = try create(file, createFlags)

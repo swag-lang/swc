@@ -85,4 +85,23 @@ impl Sky
     {
         return sampleTexture(.record.maps.z, .record.samplers.y, clamp(cast(F32x2, [nv, roughness]), splat2(0), splat2(1))).xy
     }
+
+    // Returns the share of the light that a white cloth of a perceptual roughness reflects, and that the layers below lose.
+    mtd const sheenAlbedo(nv, roughness: f32)->f32
+    {
+        return sampleTexture(.record.maps.z, .record.samplers.y, clamp(cast(F32x2, [nv, roughness]), splat2(0), splat2(1))).w
+    }
+
+    // Returns the light around `direction` that a white cloth of a perceptual roughness reflects, before its albedo.
+    mtd const cloth(direction: F32x3, roughness: f32)->F32x3
+    {
+        let intensity = .intensity()
+        if intensity == 0
+        {
+            return splat3(0)
+        }
+
+        let local = .record.toLocal(normalize(direction))
+        return sampleCube(.record.maps.w, .record.samplers.x, local, roughness * (.record.params.z - 1)).xyz * intensity
+    }
 }

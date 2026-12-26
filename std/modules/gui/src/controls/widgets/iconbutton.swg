@@ -1173,7 +1173,7 @@ impl IconButton
     // destroys the new one.
     mtd createAnchorPopup(width, height: f32)->*FrameWnd
         where ends any Application.hookOnEvent
-        where ends any Wnd
+        where ends any Wnd.children
     {
         Swag.assert(width >= 0 and height >= 0)
         if .popup

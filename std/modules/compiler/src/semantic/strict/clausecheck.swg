@@ -283,10 +283,11 @@ private impl ClauseCheck
 
         for ref fact in signature.found where not .isHandedOver(info, fact) and
                                               not .isKeptWhole(info, signature, fact) and
+                                              not .isSaidAround(info, signature, fact) and
                                               (fact.kind != .Result or not .isResultSaid(function, fact))
         {
             var text: String
-            if .write(info, fact, ref text)
+            if .write(info, fact, ref text) and not .isWritten(info, signature, fact, text)
             {
                 .add(function, function, text)
             }
@@ -412,6 +413,75 @@ private impl ClauseCheck
         return false
     }
 
+    // Returns whether a signature names what leads to something that is kept too far for a clause to say it: it says all that it can.
+    mtd const isSaidAround(info: *const FunctionInfo, signature: *const StrictSignature, fact: *const StrictFact)->bool
+    {
+        if fact.kind != .Keeps or not fact.isFar
+        {
+            return false
+        }
+
+        // The other place only shows this far thing by what the function takes from the first one and puts there.
+        for ref other in signature.found where other.kind == .Keeps and
+                                               other.place.root == fact.source.root and
+                                               other.place.index == fact.source.index and
+                                               fact.source.count != 0 and
+                                               other.place.count != 0 and
+                                               startsPlace(ref fact.source, ref other.place) and
+                                               other.source.root == fact.place.root and
+                                               other.source.index == fact.place.index
+        {
+            return true
+        }
+
+        for ref clause in signature.clauses where clause.kind == .Keeps
+        {
+            let subject = placeOf(.program, info, ref clause.subject)
+            if not isAroundPlace(ref subject, ref fact.place)
+            {
+                continue
+            }
+
+            for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
+            {
+                let known = placeOf(.program, info, written)
+                if isAroundPlace(ref known, ref fact.source)
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether a signature already has the clause that says something: no other one can tell more.
+    mtd isWritten(info: *const FunctionInfo, signature: *const StrictSignature, fact: *const StrictFact, text: string)->bool
+    {
+        if fact.kind != .Ends and fact.kind != .Keeps
+        {
+            return false
+        }
+
+        for ref clause in signature.clauses where clause.kind == fact.kind
+        {
+            for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
+            {
+                let place = placeOf(.program, info, written)
+                let known = clause.kind == .Ends ? StrictFact{kind: .Ends, place: place} :
+                            StrictFact{kind: .Keeps, place: placeOf(.program, info, ref clause.subject), source: place}
+                var said: String
+                discard .write(info, ref known, ref said)
+                if said == text
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
     mtd const keepsSame(clause: *const Clause, index: u32)->bool
     {
         for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
@@ -515,7 +585,11 @@ private impl ClauseCheck
             return .isShownOutside(info, ref fact.source)
 
         case .Result:
-            text.append(fact.isMade ? "result keeps " : "result from ")
+
+            // `result keeps` is about an object that has a name. What a hidden field of it leads to only goes with the object.
+            var name: String
+            let isNamed = .writePlace(info, ref fact.place, ref name, false)
+            text.append(fact.isMade and (isNamed or .isNextTo(info, 0, ref fact.place)) ? "result keeps " : "result from ")
 
         case .Drops:
             text.append("drops ")
@@ -747,6 +821,14 @@ private impl ClauseCheck
                first.node == second.node and
                (left.owner == left.function) == (right.owner == right.function)
     }
+}
+
+// Returns whether a place of a clause is another one, or what leads to it.
+private func isAroundPlace(known, place: *const StrictPlace)->bool
+{
+    return known.root == place.root and
+           known.index == place.index and
+           (known.count == 0 or place.count != 0 and startsPlace(known, place))
 }
 
 // Returns the place of a declaration in the sources, the same for all the instances of a generic type.

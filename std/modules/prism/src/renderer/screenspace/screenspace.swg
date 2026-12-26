@@ -555,6 +555,9 @@ impl ScreenSpaceLighting
     // Returns the GLSL of a compute variant of the volumetric fog.
     func fogSource(variant: u64)->String => source(cast(string, fogBody(variant)), FogVariants[variant])
 
+    // Returns the GLSL text of the fragment stage that composes the fog over the scene.
+    func fogComposeSource()->String => source(cast(string, fogBody(Swag.U64.Max)), FogComposeDefine)
+
     // Returns the compute stage of the traced occlusion: the traced scene, whose push constants it
     // shares, then the shared declarations and its body.
     func tracedOcclusionSource()->String
@@ -632,9 +635,9 @@ impl ScreenSpaceLighting
     }
 
     // Returns the description of the pass that composes the volumetric fog over the scene.
-    private func fogComposeDesc(fullScreenVertex, fragment: string)->PipelineDesc
+    func fogComposeDesc(fullScreenVertex, fragment: string)->PipelineDesc
     {
-        return {shaders: {fullScreenVertex, fragment, name: "volumetricfog.compose"},
+        return {shaders: {fullScreenVertex, fragment, swagVertex: CoverScreenSwag, swagFragment: FogComposeSwag, name: "volumetricfog.compose"},
                 cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
                 attachments: {color: .Rgba16Float},
                 pushConstantBytes: cast(u32, #sizeof(FogComposeConstants))}
@@ -684,7 +687,7 @@ impl ScreenSpaceLighting
             device.prepareComputePipeline({shaders: fogShaders(cast(string, text), variant)})
         }
 
-        let composeText   = source(cast(string, fogBody(Swag.U64.Max)), FogComposeDefine)
+        let composeText   = fogComposeSource()
         let depthCopyText = source(DepthCopySource)
         device.preparePipeline(fogComposeDesc(fullScreenVertex, composeText))
         device.preparePipeline(depthCopyDesc(fullScreenVertex, depthCopyText))
@@ -876,7 +879,7 @@ impl ScreenSpaceLighting
 
             if not .fogComposePipeline.id
             {
-                let composeText = source(cast(string, fogBody(Swag.U64.Max)), FogComposeDefine)
+                let composeText = fogComposeSource()
                 let desc        = fogComposeDesc(fullScreenVertex, composeText)
                 .fogComposePipeline = interactive ? interactive.adoptGraphics(desc) : try device.createPipeline(desc)
             }

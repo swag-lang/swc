@@ -280,6 +280,20 @@ impl Array
         return {allocator: allocator, buffer: buffer, count: count, capacity: capacity}
     }
 
+    // Replaces the storage of an array that is seen as bytes, because the type of its elements is only known at run time.
+    //
+    // `buffer` is a block of `allocator` with room for `capacity` elements, and holds the elements of the array already.
+    internal mtd setRuntimeStorage(allocator: maybe IAllocator, buffer: maybe [*] T, capacity: u64)
+        where T == u8
+        where .allocator keeps allocator
+        where .buffer keeps buffer
+        where ends .buffer
+    {
+        me.allocator = allocator
+        me.buffer    = buffer
+        me.capacity  = capacity
+    }
+
     // Returns all the places of the buffer: the elements, and after them the ones that hold no value.
     #[Inline]
     private mtd slots()->[..] T

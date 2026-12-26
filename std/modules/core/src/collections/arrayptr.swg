@@ -104,7 +104,7 @@ impl ArrayPtr
             Memory.delete(item, .allocator)
         }
 
-        .count = 0
+        .truncate(0)
     }
 
     // Removes every pointer without deleting the pointed-to objects.
@@ -113,7 +113,7 @@ impl ArrayPtr
     // free list or a pool. The capacity is unchanged.
     mtd detachAll()
     {
-        .count = 0
+        .truncate(0)
     }
 
     // Deletes the object `item` points to, without removing its pointer from the array.

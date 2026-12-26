@@ -228,7 +228,45 @@ func requireSameLayers(actual, expected: Material)
     Swag.require(isNear(noisy.materials[0].roughness, 0.25) and noisy.materials[0].transmission == 0)
     Swag.require(noisy.ignoredExtensions.count == 1 and noisy.ignoredExtensions[0] == "ND_noise2d_float")
 
-    // Features that a scene cannot hold are named too.
-    let skin = stageOf("float inputs:fuzz_weight = 1\nfloat inputs:subsurface_weight = 0.5")
-    Swag.require(skin.ignoredExtensions.count == 1 and skin.ignoredExtensions[0] == "OpenPBR subsurface")
+    // A solid surface scatters over wavelength-dependent distances.
+    let skin      = stageOf("""
+        float inputs:subsurface_weight = 0.5
+        float inputs:subsurface_radius = 0.03
+        color3f inputs:subsurface_radius_scale = (1, 0.5, 0)
+        color3f inputs:subsurface_color = (1, 0.5, 0.25)
+        """)
+    let scattered = ref skin.materials[0]
+    Swag.require(skin.ignoredExtensions.isEmpty() and scattered.diffuseTransmission.factor == 0)
+    Swag.require(isNear(scattered.roughness, 0.75) and isNear(scattered.subsurface.factor, 0.5))
+    Swag.require(scattered.subsurface.radius.isEqualEpsilon({0.03, 0.015, 0}, 1e-6))
+    Swag.require(not scattered.subsurface.useBaseColor and isNear(scattered.subsurface.color, {1, 0.5, 0.25}))
+}
+
+// The export carries the scattering distances and the choice of albedo back into the scene.
+#test
+{
+    var wax = Material{name: "Wax", baseColor: {0.6, 0.4, 0.2, 1}, metallic: 0}
+    wax.subsurface = {factor: 0.75, radius: {0.019, 0.008, 0.003}}
+    var skin = wax
+    skin.name = "Skin"
+    skin.subsurface.useBaseColor = false
+    skin.subsurface.color        = {0.9, 0.35, 0.2}
+
+    let scene = sceneOf([wax, skin])
+    for format in [Usd.FileFormat.Text, Usd.FileFormat.Crate, Usd.FileFormat.Package]
+    {
+        let read = roundTripUsd(scene, format)
+        Swag.require(read.ignoredExtensions.isEmpty() and read.materials.count == 2)
+        for ref material, index in read.materials
+        {
+            let expected = ref scene.materials[index].subsurface
+            let actual   = ref material.subsurface
+            Swag.require(isNear(actual.factor, expected.factor) and actual.radius.isEqualEpsilon(expected.radius, 1e-6))
+            Swag.require(actual.useBaseColor == expected.useBaseColor)
+            if not actual.useBaseColor
+            {
+                Swag.require(isNear(actual.color, expected.color))
+            }
+        }
+    }
 }

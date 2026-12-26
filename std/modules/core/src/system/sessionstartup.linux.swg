@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Env
+#global #[Swag.StrictSafety]
 
 internal func setSessionStartupNative(id, displayName: string, enabled: bool, arguments: [..] const string)->bool fail
 {

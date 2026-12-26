@@ -18,3 +18,10 @@ func patternCombined(shape: IPatternShape, ready: bool)->s32
     }
     return 0
 }
+
+func patternLoop(shape: IPatternShape, ready: bool)
+{
+    while ready and shape is PatternSquare as square {     // swc-expected-error {{parser_err_type_pattern_binding_position}}
+        break
+    }
+}

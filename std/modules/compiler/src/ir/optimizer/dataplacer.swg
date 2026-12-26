@@ -73,6 +73,11 @@ internal func addDataBefore(module: *IrModule, size: u64, workers = 0_u32)->u64
         it.offset += shift
     }
 
+    for i in module.starts.count
+    {
+        module.starts[i] += shift
+    }
+
     for ref it in module.shown.globals
     {
         it.offset += shift
@@ -150,6 +155,7 @@ private impl DataPlacer
                 let gap    = part == .Zero and it.size >= PageSize ? ArrayGap : 0
                 let place  = Memory.align(data.count + gap, isWide ? Math.max(it.align, cast(u32, VectorSize)) : it.align)
                 .places[i] = place
+                module.starts.add(place)
                 if placed
                 {
                     placed.add({place, it.size})

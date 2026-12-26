@@ -681,3 +681,27 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: the same attack again when 004 and 005 correct their cases, with `isWide` always on.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006
+
+### design.safety.008 — Make the libraries strict
+
+- Tags: #safety #language #migration
+- A file is strict when it starts with `#global #[Swag.StrictSafety]` and `sema` accepts it for Linux and for Windows. `swc audit --workspace std`
+  gives the strict files and the trusted blocks of each module: this entry holds only what waits, and why.
+- Order: `runtime`, `linux`, `win32` and `core`, with `net`, `truetype` and the image decoders of `pixel` beside them, then `audio`, `video` and
+  `screen`. `gui` and the applications wait for `core`.
+- Decided: a generic function is only judged in its instances. A module of containers shows no error by itself: check it with
+  `--file tests/cases/functional/clauses.swg`, with its tests, and with the workspaces that use it.
+- Decided: a leaf file without locks and without allocations is `#global #[Swag.StrictSafety, Swag.NeverLocks]`. A strict function without a
+  clause can take any lock for its callers, where one of a file that is not strict was read.
+- Decided: `Slice.loadAt`, `Slice.storeAt`, `Slice.asBytes` and `Slice.asMutableBytes` hold the trusted blocks of the loops that read numbers
+  or vectors in a slice, so that the loops need none.
+- Problem: a function of `core` that allocates can say nothing about locks. The allocator of `driver/heldmemory.swg` of `compiler` takes a lock, and
+  `effects.swg` counts it in the bodies of the modules that `compiler` imports: `where locks Core` and `Swag.NeverLocks` are refused there, as
+  `sema --workspace std` shows with `core/src/filesystem/path.linux.swg`. Without a clause, `volume/volumestorage.swg` of `swagvault` is refused.
+  `path.linux.swg`, `path.win32.swg` and `fileattributes.win32.swg` wait for this.
+- Decided: the compiler holds the runtime with which it was built. `sema -d runtime` judges only its bodies: build `swc` again, then run the strict
+  suites and the workspaces, which also judge its macros and its generic functions in their instances. `iteration.swg`, `sync.swg` and `thread.swg` wait for that.
+- Next: the memory functions of `core/src/memory` (`alloc`, `free`, `new`, `delete`) say `never writes` and what they end, since each container calls them
+  from its `opDrop`.
+- Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
+- Related: design.safety.004, design.safety.005, design.safety.006

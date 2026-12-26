@@ -1,0 +1,59 @@
+layout(local_size_x = 64) in;
+
+// Two uints per span and four uints per output. The Swag stage uses the same layout.
+PRISM_BUFFER(ScatterSpans) { uvec2 values[]; } PRISM_BUFFER_INSTANCE(scatterSpans);
+PRISM_BUFFER(ScatterSamples) { uvec4 values[]; } PRISM_BUFFER_INSTANCE(scatterSamples);
+PRISM_PUSH_CONSTANTS
+{
+    uint spans;
+    uint samples;
+    uint spanCount;
+    uint firstSample;
+    uint sampleCount;
+} scatter;
+
+const uint Unit = 1u << 24u;
+
+uint scatterMix(uint value)
+{
+    uint first = (value ^ (value >> 16u)) * 0x7feb352du;
+    uint second = (first ^ (first >> 15u)) * 0x846ca68bu;
+    return second ^ (second >> 16u);
+}
+
+uvec4 scatterSample(uint sequence, uint seed)
+{
+    uint u = (seed + sequence * 0xc13fa9a9u) >> 8u;
+    uint v = (scatterMix(seed ^ 0x9e3779b9u) + sequence * 0x91e10da5u) >> 8u;
+    if (u + v > Unit)
+    {
+        u = Unit - u;
+        v = Unit - v;
+    }
+
+    uint variation = scatterMix(seed ^ scatterMix(sequence + 0x68bc21ebu));
+    return uvec4(u, v, variation >> 8u, scatterMix(variation ^ 0x02e5be93u) >> 8u);
+}
+
+void main()
+{
+    uint outputIndex = gl_GlobalInvocationID.x;
+    if (outputIndex >= scatter.sampleCount)
+        return;
+
+    uint index = scatter.firstSample + outputIndex;
+    uint first = 0u;
+    uint end = scatter.spanCount;
+    while (first < end)
+    {
+        uint middle = first + (end - first) / 2u;
+        if (prismBuffer(scatterSpans, scatter.spans).values[middle].x <= index)
+            first = middle + 1u;
+        else
+            end = middle;
+    }
+
+    uint origin = first == 0u ? 0u : prismBuffer(scatterSpans, scatter.spans).values[first - 1u].x;
+    uint seed = prismBuffer(scatterSpans, scatter.spans).values[first].y;
+    prismBuffer(scatterSamples, scatter.samples).values[outputIndex] = scatterSample(index - origin, seed);
+}

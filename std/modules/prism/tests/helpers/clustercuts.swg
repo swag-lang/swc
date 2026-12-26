@@ -268,3 +268,40 @@ func compareClusterCuts(gpu: IDevice, isExact: bool, patterns: [..] const u32 = 
                    mixed,
                    demanded)
 }
+
+// Returns the draws the last cut of `renderer` appended to the camera's buckets: the clusters,
+// then the instances drawn at their classic level.
+func cameraCutDraws(gpu: IDevice, renderer: *Renderer)->{clusters: u64, classic: u64}
+{
+    let culling  = ref renderer.viewState.gpuCulling
+    let cut      = ref culling.cut
+    let output   = cut.output()
+    let size     = cut.frames[cut.current].outputCapacity * #sizeof(u32)
+    let readback = expect gpu.createBuffer(BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(output, .AnyRead, .CopySource))
+    commands.copyBuffer(output, 0, readback, 0, size)
+    commands.barrier(Barrier.ofBuffer(output, .CopySource, .AnyRead))
+    let ticket = expect submitList(gpu, ref commands)
+    expect gpu.wait(ticket)
+    expect gpu.invalidateBuffer(readback, 0, size)
+    let bytes = expect gpu.mapBuffer(readback)
+    let words = cast([*] const u32, bytes.buffer)
+
+    var result: #returntype
+    for bucket in culling.buckets
+    {
+        if bucket.level != NoLevel
+        {
+            result.classic += Math.min(words[bucket.count], bucket.capacity)
+        }
+        else if bucket.chunk != ClusterPagePool.NoChunk
+        {
+            result.clusters += Math.min(words[bucket.count], bucket.capacity)
+        }
+    }
+
+    return result
+}

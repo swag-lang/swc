@@ -11,9 +11,11 @@ private const GltfPbrId         = "ND_gltf_pbr_surfaceshader"
 
 // Custom attributes of a material that hold what OpenPBR has no input for. The exporter writes them
 // beside its OpenPBR network, constant or connected to a texture like the inputs of a shader.
-const ThicknessAttribute        = "prism:thickness"            // Thickness of the volume, in the units of the prim.
-const AttenuationColorAttribute = "prism:attenuationColor"     // Color of the volume alone, when the base color tints it too.
-const AnisotropyAttribute       = "prism:anisotropy"           // Direction and strength of the highlights, as glTF stores them.
+const ThicknessAttribute        = "prism:thickness"              // Thickness of the volume, in the units of the prim.
+const AttenuationColorAttribute = "prism:attenuationColor"       // Color of the volume alone, when the base color tints it too.
+const AnisotropyAttribute       = "prism:anisotropy"             // Direction and strength of the highlights, as glTF stores them.
+const FiberCuticleAttribute     = "prism:fiberCuticleTilt"       // Inclination in degrees, present for the fiber model.
+const SubsurfaceBaseAttribute   = "prism:subsurfaceUsesBase"     // The diffused light takes the sampled base color.
 
 // The look of a material as its shader network states it, before textures are placed in slots.
 //
@@ -44,6 +46,7 @@ struct Surface
     anisotropyMap:            Signal     // Direction in RG and strength in B, as glTF stores them.
     diffuseTransmission:      Signal
     diffuseTransmissionColor: Signal  = {offset: [1, 1, 1, 1]}
+    subsurface:               SubsurfaceParameters
     isSpecularWorkflow:       bool
     opacityThreshold:         f32     // Cutoff of a masked surface, zero to blend it.
     ior:                      f32     = 1.5
@@ -87,6 +90,7 @@ impl Surface
                isPresent(.sheenColor) or
                isPresent(.iridescence) or
                isPresent(.diffuseTransmission) or
+               .subsurface.factor > 0 or
                .clearcoatNormal.isTextured() or
                .specular.isTextured() or
                .specular.offset[0] != 1 or
@@ -312,7 +316,22 @@ impl Surface
 
         if not isThin and not result.thickness.isAuthored
         {
-            graph.lose("OpenPBR subsurface")
+            let radius   = cast(f32, graph.inputNumber(prim, "subsurface_radius", 1) * graph.builder.metersPerUnit)
+            let scale    = graph.colorInput(prim, "subsurface_radius_scale", {1, 0.5, 0.25})
+            let tint     = graph.colorInput(prim, "subsurface_color", {0.8, 0.8, 0.8})
+            let usesBase = graph.builder.stage.prims[material].numberAt(SubsurfaceBaseAttribute, graph.code, 0) != 0
+            if scatter.isTextured() or
+               scale.isTextured() or
+               tint.isTextured() or
+               graph.varies(prim, "subsurface_weight") or
+               graph.varies(prim, "subsurface_radius") or
+               graph.varies(prim, "subsurface_radius_scale") or
+               graph.varies(prim, "subsurface_color")
+            {
+                graph.lose("OpenPBR varying subsurface inputs")
+            }
+
+            result.subsurface = {factor: Math.saturate(scatter.offset[0]), radius: scale.color() * radius, color: tint.color(), useBaseColor: usesBase}
             return
         }
 

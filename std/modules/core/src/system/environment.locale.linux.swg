@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Env
+#global #[Swag.StrictSafety]
 
 internal func localeNameFromEnvironment(lcAll, lcMessages, lang: string)->String
 {

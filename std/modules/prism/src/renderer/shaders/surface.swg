@@ -128,6 +128,7 @@ impl SurfaceKey
     const SharedOcclusion         = 1_u64 << 50     // The occlusion is in the red channel of the metallic and roughness map.
     const ViewTextures            = 1_u64 << 52
     const Decals                  = 1_u64 << 59
+    const Fiber                   = 1_u64 << 60
     const CapturesVisibility      = 1_u64 << 63
 
     // The resolve of the visibility buffer reads the normal and the roughness that the G-buffer recorded with its draws.

@@ -1,0 +1,61 @@
+# Prism jungle fixture
+
+This first-party Prism fixture generates a 216 × 120 m grove with a meandering trail. Three
+stands share 12 original meshes across 45 independently read world cells. Broadleaf trees use
+98,268 triangles each, palms 47,556, ferns 18,700 and mossy rocks 11,520. Bark, roots, fronds and
+leaves are modelled. The placement cook distributes 14,027 instances of these meshes on the
+terrain, with different scales and clearances for canopy, understory and ground cover. The same
+geometry and cell lists are used by both shader modes.
+
+`fixture.py` builds a self-contained GLB with no downloads or Python dependencies beyond the
+standard library. Its textures carry full KTX2 mip chains. `prismjungle` cooks the cell-local
+placements with `Prism.Scatter`, writes them and the catalog into a `Prism.WorldPack`, and mounts
+that pack with `Prism.WorldStreaming`. Visible cells wait for their drawable geometry and texture
+mips. An extra column is prefetched in the direction of travel. Cells that leave the corridor are
+removed. Dense meshes use Prism's regular paged geometry path. The measured render uses the Vulkan
+visibility buffer, daylight from the procedural sky, and shadows by default. It fixes the target
+size and the simulation step. Screen-space lighting, traced reflections, GI and volumetric fog are
+excluded from this fixture's rendering cost.
+
+## Run the paired benchmark
+
+From the repository root, use a Release compiler and an absolute output directory outside the
+checkout. The default route goes 156 m along the trail, turns through 180 degrees and returns to
+its starting point. It measures 324 motion frames per run at 1280 × 720, with two runs per language
+in alternating order. Use a fresh directory when changing the compiler or measuring cold caches.
+
+```sh
+export SWAG_PATH="$PWD"
+"$compiler" build -d "$PWD/bench/render-benchmark/jungle" \
+  --module-file "$PWD/bench/render-benchmark/module.swg" -n prismjungle -bc release \
+  --out-dir "$bench/out" --work-dir "$bench/jungle-work"
+python3 bench/render-benchmark/jungle/run.py \
+  --driver "$bench/out/prismjungle" --output "$bench/jungle"
+```
+
+On Windows, pass `prismjungle.exe` to the same Python runner. Set `VK_DRIVER_FILES` if a particular
+Vulkan driver must be selected. Leave the graphics device idle before measuring. The runner reports
+the device identity and rejects known software adapters without `--allow-software`. Keep software
+smoke results separate from hardware results. To send a fixture to another machine, first use
+`--prepare-only`, then supply the copied `jungle.swagpack` with `--pack`. Match its SHA-256, the
+resolution, the camera route and the render settings across machines. The shader and geometry cook
+caches are separate for each language. Within a language the next run reuses that language's caches.
+The report records whether each cache already had files. Pipelines with no Swag implementation use
+their normal GLSL stages in both modes. See the [shader design](../../../docs/design/shaders/README.md).
+
+The report records the full motion interval and rejects missing GPU samples. The per-frame GPU
+interval runs from the first pass to the last and is distinct from CPU render time and host
+submission time. Per-pass percentiles include every frame in which that pass ran. The cell trace
+reports requests, removals, visible cells awaiting assets, synchronous placement reads, elapsed time
+until assets become drawable, mesh and image loader bytes, cluster loads and releases, and peak
+logical and retiring GPU residency. Filesystem caching is left to the host. Readiness time includes
+queueing and any time spent waiting for a frame slot, so compare it with the frame count and GPU
+profile. Stable residency and pipeline specialization determine whether a cold sample is suitable
+for a particular comparison.
+
+`report.json` holds the run summaries. The adjacent logs hold the individual frames and cell events.
+Each run writes a still after settling the opening viewpoint, outside the measured interval. Use
+`--capture-every 1` for an additional GLSL replay with a PNG for each camera frame. Image readback is
+restricted to that replay and the final still. `--validation` runs with the Vulkan validation layer.
+For a short software run, use `--allow-software --width 480 --height 270 --mesh-error 6
+--leg-frames 24 --turn-frames 8 --warm-frames 16 --repeats 1 --no-shadows`.

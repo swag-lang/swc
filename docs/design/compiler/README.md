@@ -486,7 +486,8 @@ it, so discuss the contract before the code.
 - `lanepacker.swg` computes four floats of a block at once when the same tree of operations gives them, such as the corners of
   a cell. What the lanes do not share is put together, and only a tree that saves more than that is changed. A loop of one
   block whose places in memory follow the counter is left to `vectorizer.swg`. Then two floats at once, or two and two that
-  read the same values, such as the near and the far side of two boxes.
+  read the same values, such as the near and the far side of two boxes. In a loop of one block whose turns give floats to each
+  other, such as the filters of two sounds, the variables of two or four lanes become one vector for the whole loop.
 - `loopstores.swg` tells which loads a loop cannot change, from the variables that its stores are in. Such a load leaves the
   loop, and the test at its end does not need to read it again.
 - `rootpairer.swg`, in the backend, computes two square roots or two divisions of `f64` at once when they do not depend on
@@ -495,6 +496,10 @@ it, so discuss the contract before the code.
 - `packer.swg` also computes the four bytes of a pixel on lanes of 32 bits, as the scalar code does, and takes the low byte
   of each lane at the end. The operations need the same shifts and neighbor bytes, in any order of the stores. A division
   by a constant becomes a product and a shift when the dividend is known to have 16 bits: an exact one, not a rounded one.
+  Its loads and stores can change places when they are in two variables: an address of the backend keeps the number of the
+  variable of the module it starts from, found in `IrModule.starts` once `placeData` has emptied the list of the values.
+- `indexsimplifier.swg` computes an index on 64 bits when its sums cannot wrap on 32 bits: from the greatest value of the
+  counters, or as a constant that only sets low bits which are zero, such as the place of a byte in a pixel.
 - In `packer.swg`, the lanes of a vector can differ by a sign: some add and the others subtract, or some use the opposite of a
   number. A vector that is there already also gives its lanes in another order. Both make the product of two complex
   numbers, or the rotation of a point, a few operations on one vector.
@@ -601,8 +606,9 @@ it, so discuss the contract before the code.
   depends on the optimization level. A function that runs at compile time is judged before it runs.
 - `FunctionMarks` is a table beside each function, for what the IR does not hold: the static checks asked
   for from an instruction on, and the operands of an operation that a check of the program tests first. The
-  optimizer never sees it. `KeptMarks` keeps them once the function is written, in one block, as nearly every function
-  lacks most of these lists.
+  optimizer never sees it. Once the function is written, `StoredMarks` packs the lists that are not empty in one block,
+  as nearly every function lacks most of them. The analysis reads them through `KeptMarks`, a view of this block that
+  copies nothing.
 - A fact holds on every path to an instruction. Paths that disagree leave nothing, and nothing never gives a
   message: a missed mistake is a defect of the analysis, a correct program that is refused is a worse one.
 - A path that a known condition excludes is not followed. The check of `0 * x` divides by zero on such a path.
@@ -742,6 +748,9 @@ it, so discuss the contract before the code.
   of its free blocks, and Windows does not, as asking it costs most of the time of the build. Once closed it only lends:
   a collection that grows moves to the allocator of the process, and nothing goes back to the memory. When
   the place is taken, the build starts from nothing. `heldpages` has what each system does.
+- The build that writes the file has the syntax of the imports twice, so it frees the first one once it is copied. On
+  Linux it then puts the file in place of the memory, whose pages only take room when something looks at them: its own
+  memory goes from 1.8 to 0.95 GB for `swagscope`. Windows can only map a file at a free place, and keeps the memory.
 - `BuildInputs.stateOfImports` is the key, with `placeOfCompiler`, as the memory also holds addresses of the compiler,
   which Windows can load elsewhere after a restart. The name of the memory is the hash of the `.use` file that it was made
   from: writing another one puts the memory aside. Windows refuses to delete a file that a process maps. The files that

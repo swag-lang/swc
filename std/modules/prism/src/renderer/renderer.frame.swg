@@ -568,7 +568,7 @@ private impl Renderer
         if not prepareScene and
            not inFlight and
            (.hasStreamingDemand() or
-            .hasTracedStreamingWork() or
+            .streamingNeedsService() or
             (not picking and .awaitsInstanceCulling(ref request.settings)))
         {
             discard try .advanceStreaming(ref .frameProfiler, viewDemandOnly)
@@ -679,7 +679,7 @@ private impl Renderer
 
         let prepare = jobs.device(func|renderer, world, input, frame, profiler, picking, serviceAfterHandover, viewDemandOnly|(_) fail
         {
-            if serviceAfterHandover and (renderer.hasStreamingDemand() or renderer.hasTracedStreamingWork())
+            if serviceAfterHandover and (renderer.hasStreamingDemand() or renderer.streamingNeedsService())
             {
                 try renderer.publishStreaming(profiler, viewDemandOnly)
             }

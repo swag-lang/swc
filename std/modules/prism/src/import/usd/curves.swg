@@ -502,15 +502,21 @@ private struct CurveMesh
     texWidths: Array!{u64}
     hasBack:   bool     // Whether ribbons need triangles seen from behind.
     keepsEnds: bool     // Whether tubes are closed even where they start or end in a point.
+    hasFibers: bool     // Whether a bound material reads the curve axis.
 }
 
 private impl CurveMesh
 {
-    mtd addVertex(sample: u64, position, normal: Vector3)->u32
+    mtd addVertex(sample: u64, position, normal, direction: Vector3)->u32
     {
         let result = cast(u32, .primitive.positions.count)
         .primitive.positions.add(position)
         .primitive.normals.add(normal)
+        if .hasFibers
+        {
+            .primitive.tangents.add({direction.x, direction.y, direction.z, 1})
+        }
+
         if not .colors.isEmpty()
         {
             .primitive.colors.add(.colors[sample])
@@ -535,6 +541,19 @@ private impl CurveMesh
     // Adds the lines of `samples`, each one a tube of `sides` sides or a ribbon.
     mtd addLines(samples: *const CurveSamples, sides: u32) fail
     {
+        // Every tube uses the same cross section, and sequential lines reuse the frame buffers.
+        var ring: Array!{Vector2}
+        if .normals.isEmpty()
+        {
+            for side in sides
+            {
+                let angle = Math.ConstF32.TwoPi * cast(f32, side) / cast(f32, sides)
+                ring.add({Math.cos(angle), Math.sin(angle)})
+            }
+        }
+
+        var directions: Array!{Vector3}
+        var frames:     Array!{CurveFrame}
         for line in samples.curves.count
         {
             if line % CancellationCurve == 0
@@ -544,19 +563,20 @@ private impl CurveMesh
 
             let first = samples.starts[line]
             let last  = samples.starts[line + 1]
-            .addLine(first, last, sides, samples.isClosed and last - first > 2)
+            directions.clear()
+            frames.clear()
+            .addLine(first, last, ring.toSlice(), samples.isClosed and last - first > 2, ref directions, ref frames)
         }
     }
 
     // Adds the tube of `sides` sides, or the ribbon when there are normals, that follows the samples
     // `first until last`.
-    mtd addLine(first, last: u64, sides: u32, isClosed: bool)
+    mtd addLine(first, last: u64, ring: [..] const Vector2, isClosed: bool, directions: *Array!{Vector3}, frames: *Array!{CurveFrame})
     {
         let count = last - first
 
         // Directions of the lines, a line without length going on like the one before.
-        var directions: Array!{Vector3}
-        var known:      Vector3
+        var known: Vector3
         for index in count
         {
             let next = first + (index + 1) % count
@@ -577,7 +597,6 @@ private impl CurveMesh
         // The section at a sample is halfway between the two lines around it, stretched along the
         // turn so that both keep their width.
         const LeastCosine = 0.5_f32
-        var frames: Array!{CurveFrame}
         for index in count
         {
             let before = index ? directions[index - 1] : (isClosed ? directions[count - 1] : directions[0])
@@ -597,7 +616,7 @@ private impl CurveMesh
         if .normals.isEmpty()
         {
             .turnFrames(frames.toSlice(), isClosed)
-            .addTube(first, frames.toSlice(), sides, isClosed)
+            .addTube(first, frames.toSlice(), ring, isClosed)
             return
         }
 
@@ -645,18 +664,18 @@ private impl CurveMesh
         }
     }
 
-    mtd addTube(first: u64, frames: [..] const CurveFrame, sides: u32, isClosed: bool)
+    mtd addTube(first: u64, frames: [..] const CurveFrame, section: [..] const Vector2, isClosed: bool)
     {
-        let base = cast(u32, .primitive.positions.count)
+        let sides = cast(u32, section.count)
+        let base  = cast(u32, .primitive.positions.count)
         for ref frame, index in frames
         {
             let sample = first + index
             let up     = frame.tangent.cross(frame.side)
-            for side in sides
+            for side in section
             {
-                let angle  = Math.ConstF32.TwoPi * cast(f32, side) / cast(f32, sides)
-                let normal = frame.side * Math.cos(angle) + up * Math.sin(angle)
-                discard .addVertex(sample, .positions[sample] + frame.stretched(normal) * .radii[sample], normal)
+                let normal = frame.side * side.x + up * side.y
+                discard .addVertex(sample, .positions[sample] + frame.stretched(normal) * .radii[sample], normal, frame.tangent)
             }
         }
 
@@ -693,7 +712,7 @@ private impl CurveMesh
             for side in sides
             {
                 let position = .primitive.positions[ring + side]
-                discard .addVertex(sample, position, normal)
+                discard .addVertex(sample, position, normal, frames[sample - first].tangent)
             }
 
             for side in 2 until sides
@@ -720,8 +739,8 @@ private impl CurveMesh
 
             let normal = across.cross(frame.tangent) * front
             let reach  = frame.stretched(across) * (.radii[sample] * front)
-            discard .addVertex(sample, .positions[sample] - reach, normal)
-            discard .addVertex(sample, .positions[sample] + reach, normal)
+            discard .addVertex(sample, .positions[sample] - reach, normal, frame.tangent)
+            discard .addVertex(sample, .positions[sample] + reach, normal, frame.tangent)
         }
 
         for index in isClosed ? count : count - 1
@@ -883,7 +902,15 @@ impl SceneReader
         let count   = samples.points.rowCount()
         let ends    = samples.isClosed ? 0 : cast(u64, samples.curves.count)
         try .checkBudget(prim, count * detail.sides, (count - ends) * detail.sides * 6)
-        var mesh = CurveMesh{positions: samples.points.applyVectors(points.toSlice())}
+        let materials = ref builder.scene.materials
+        var hasFibers = bound.material != NoMaterial and materials[bound.material].fiber.enabled
+        for variant in bound.variants where variant.material != NoMaterial and materials[variant.material].fiber.enabled
+        {
+            hasFibers = true
+            break
+        }
+
+        var mesh = CurveMesh{positions: samples.points.applyVectors(points.toSlice()), hasFibers: hasFibers}
         try checkSamples(mesh.positions.toSlice(), path)
 
         if widths.isPresent()
@@ -974,11 +1001,19 @@ impl SceneReader
                                   radii: wide.isPresent() ? radiiOf(ref samples, wide, stride) : mesh.radii,
                                   normals: not mesh.normals.isEmpty() and turned.isPresent() ? sidesOf(ref samples, turned) : mesh.normals,
                                   hasBack: mesh.hasBack,
-                                  keepsEnds: mesh.keepsEnds}
+                                  keepsEnds: mesh.keepsEnds,
+                                  hasFibers: hasFibers}
             try checkSamples(moved.positions.toSlice(), path)
             try moved.addLines(samples, detail.sides)
-            let built = ref mesh.primitive
-            built.targets.add(targetTo(built.positions.toSlice(), built.normals.toSlice(), moved.primitive.positions.toSlice(), moved.primitive.normals.toSlice()))
+            let built  = ref mesh.primitive
+            var target = targetTo(built.positions.toSlice(), built.normals.toSlice(), moved.primitive.positions.toSlice(), moved.primitive.normals.toSlice())
+            for axis, vertex in built.tangents
+            {
+                let goal = moved.primitive.tangents[vertex]
+                target.tangents.add({goal.x - axis.x, goal.y - axis.y, goal.z - axis.z})
+            }
+
+            built.targets.add(#move target)
         }
 
         deref clip = #move frames.clip

@@ -2,10 +2,7 @@
 
 using Core
 
-// Holds the marks of a function that is written, for the analysis.
-//
-// Nearly every function lacks most of them, and all stay until the end: they are in one block without room for more.
-#[Swag.NoCopy]
+// Shows the marks of a function that is written, for the analysis: [[Compiler.StoredMarks]] holds the lists.
 struct KeptMarks
 {
     ranges:         [..] const CheckRange    = []     // In the order of the instructions; everything is checked before the first one
@@ -39,101 +36,169 @@ struct KeptMarks
     keepsViews:     bool                              // What the function returns is copied before its variables end
     returnsAddress: bool                              // The result of the function is a pointer
     isAnalyzed:     bool                              // The function was judged, and nothing is left to report
-
-    private storage: Array!{u8}     // Every list
 }
 
-impl KeptMarks
+// Holds the marks of a function that is written.
+//
+// Nearly every function lacks most of the lists, and all stay until the end: those that have something are in one block,
+// one after the other, and a bit tells which ones they are.
+struct StoredMarks
 {
-    // Copies the marks that the code generator wrote.
-    func from(marks: *const FunctionMarks)->KeptMarks
+    storage:        Array!{u8}     // Each list, after the number of its items
+    lists:          u32            // One bit for each list that is there, in the order of the storage
+    errorValue:     IrValue        // The same as in [[Compiler.KeptMarks]]
+    keepsViews:     bool
+    returnsAddress: bool
+    isAnalyzed:     bool
+}
+
+// Writes the lists of a function, one after the other.
+private struct MarkWriter
+{
+    storage: *Array!{u8}
+    lists:   u32     // Those that are written
+    next:    u32     // Bit of the next one
+}
+
+// Reads them, in the same order.
+private struct MarkReader
+{
+    at:    [*] const u8     // The next one that is there
+    lists: u32     // Those that are left, the next one in the lowest bit
+}
+
+impl MarkWriter
+{
+    // Writes a list, or only that there is none.
+    mtd add!{T}(list: *const Array!{T})
     {
-        var result = KeptMarks{errorValue: marks.errorValue, keepsViews: marks.keepsViews, returnsAddress: marks.returnsAddress, isAnalyzed: marks.isAnalyzed}
-        var size   = 0_u64
-        size += sizeOf(ref marks.ranges)
-        size += sizeOf(ref marks.values)
-        size += sizeOf(ref marks.moves)
-        size += sizeOf(ref marks.views)
-        size += sizeOf(ref marks.places)
-        size += sizeOf(ref marks.owned)
-        size += sizeOf(ref marks.leaves)
-        size += sizeOf(ref marks.contexts)
-        size += sizeOf(ref marks.elements)
-        size += sizeOf(ref marks.takes)
-        size += sizeOf(ref marks.renewals)
-        size += sizeOf(ref marks.ends)
-        size += sizeOf(ref marks.requests)
-        size += sizeOf(ref marks.fields)
-        size += sizeOf(ref marks.methods)
-        size += sizeOf(ref marks.conditions)
-        size += sizeOf(ref marks.raws)
-        size += sizeOf(ref marks.digits)
-        size += sizeOf(ref marks.allocators)
-        size += sizeOf(ref marks.failures)
-        size += sizeOf(ref marks.counts)
-        size += sizeOf(ref marks.numbers)
-        size += sizeOf(ref marks.expansions)
-        size += sizeOf(ref marks.scopes)
-        size += sizeOf(ref marks.strict)
-        size += sizeOf(ref marks.encoded)
-        size += sizeOf(ref marks.changes.changes)
-        size += sizeOf(ref marks.changes.visits)
-        size += sizeOf(ref marks.changes.turns)
-        if size == 0
+        let bit = 1_u32 << .next
+        .next += 1
+        if list.isEmpty()
+        {
+            return
+        }
+
+        let count  = list.count
+        let size   = Memory.align(count * #sizeof(T), 8)
+        let target = .storage.emplaceAddress(cast(u32, size + 8))
+        Memory.copy(target, cast([*] const u8, ref count), 8)
+        Memory.copy(target + 8, list.storage(), count * #sizeof(T))
+        .lists |= bit
+    }
+}
+
+impl MarkReader
+{
+    // Shows the next list in `list`, which has nothing yet.
+    mtd read!{T}(list: *[..] const T)
+    {
+        let isThere = .lists & 1 != 0
+        .lists >>= 1
+        if not isThere
+        {
+            return
+        }
+
+        let count = deref cast(*const u64, .at)
+        deref list = Swag.makeSlice(cast([*] const T, .at + 8), count)
+        .at        += 8 + Memory.align(count * #sizeof(T), 8)
+    }
+}
+
+impl StoredMarks
+{
+    // Copies the marks that the code generator wrote. `buffer` is only a place to prepare them.
+    func from(marks: *const FunctionMarks, buffer: *Array!{u8})->StoredMarks
+    {
+        var result = StoredMarks{errorValue: marks.errorValue, keepsViews: marks.keepsViews, returnsAddress: marks.returnsAddress, isAnalyzed: marks.isAnalyzed}
+        var writer = MarkWriter{storage: buffer}
+        buffer.clear()
+        writer.add(ref marks.ranges)
+        writer.add(ref marks.values)
+        writer.add(ref marks.moves)
+        writer.add(ref marks.views)
+        writer.add(ref marks.places)
+        writer.add(ref marks.owned)
+        writer.add(ref marks.leaves)
+        writer.add(ref marks.contexts)
+        writer.add(ref marks.elements)
+        writer.add(ref marks.takes)
+        writer.add(ref marks.renewals)
+        writer.add(ref marks.ends)
+        writer.add(ref marks.requests)
+        writer.add(ref marks.fields)
+        writer.add(ref marks.methods)
+        writer.add(ref marks.conditions)
+        writer.add(ref marks.raws)
+        writer.add(ref marks.digits)
+        writer.add(ref marks.allocators)
+        writer.add(ref marks.failures)
+        writer.add(ref marks.counts)
+        writer.add(ref marks.numbers)
+        writer.add(ref marks.expansions)
+        writer.add(ref marks.scopes)
+        writer.add(ref marks.strict)
+        writer.add(ref marks.encoded)
+        writer.add(ref marks.changes.changes)
+        writer.add(ref marks.changes.visits)
+        writer.add(ref marks.changes.turns)
+        result.lists = writer.lists
+        if not buffer.isEmpty()
+        {
+            result.storage.reserve(buffer.count)
+            result.storage.add(buffer.toSlice())
+        }
+
+        return result
+    }
+
+    // Shows the marks, as long as nothing replaces them.
+    mtd const open()->KeptMarks
+        where result keeps me
+    {
+        var result = KeptMarks{errorValue: .errorValue, keepsViews: .keepsViews, returnsAddress: .returnsAddress, isAnalyzed: .isAnalyzed}
+        if .lists == 0
         {
             return result
         }
 
-        result.storage.reserve(size)
-        result.ranges          = result.copy(ref marks.ranges)
-        result.values          = result.copy(ref marks.values)
-        result.moves           = result.copy(ref marks.moves)
-        result.views           = result.copy(ref marks.views)
-        result.places          = result.copy(ref marks.places)
-        result.owned           = result.copy(ref marks.owned)
-        result.leaves          = result.copy(ref marks.leaves)
-        result.contexts        = result.copy(ref marks.contexts)
-        result.elements        = result.copy(ref marks.elements)
-        result.takes           = result.copy(ref marks.takes)
-        result.renewals        = result.copy(ref marks.renewals)
-        result.ends            = result.copy(ref marks.ends)
-        result.requests        = result.copy(ref marks.requests)
-        result.fields          = result.copy(ref marks.fields)
-        result.methods         = result.copy(ref marks.methods)
-        result.conditions      = result.copy(ref marks.conditions)
-        result.raws            = result.copy(ref marks.raws)
-        result.digits          = result.copy(ref marks.digits)
-        result.allocators      = result.copy(ref marks.allocators)
-        result.failures        = result.copy(ref marks.failures)
-        result.counts          = result.copy(ref marks.counts)
-        result.numbers         = result.copy(ref marks.numbers)
-        result.expansions      = result.copy(ref marks.expansions)
-        result.scopes          = result.copy(ref marks.scopes)
-        result.strict          = result.copy(ref marks.strict)
-        result.encoded         = result.copy(ref marks.encoded)
-        result.changes.changes = result.copy(ref marks.changes.changes)
-        result.changes.visits  = result.copy(ref marks.changes.visits)
-        result.changes.turns   = result.copy(ref marks.changes.turns)
+        var reader = MarkReader{.storage.storage(), .lists}
+        reader.read(ref result.ranges)
+        reader.read(ref result.values)
+        reader.read(ref result.moves)
+        reader.read(ref result.views)
+        reader.read(ref result.places)
+        reader.read(ref result.owned)
+        reader.read(ref result.leaves)
+        reader.read(ref result.contexts)
+        reader.read(ref result.elements)
+        reader.read(ref result.takes)
+        reader.read(ref result.renewals)
+        reader.read(ref result.ends)
+        reader.read(ref result.requests)
+        reader.read(ref result.fields)
+        reader.read(ref result.methods)
+        reader.read(ref result.conditions)
+        reader.read(ref result.raws)
+        reader.read(ref result.digits)
+        reader.read(ref result.allocators)
+        reader.read(ref result.failures)
+        reader.read(ref result.counts)
+        reader.read(ref result.numbers)
+        reader.read(ref result.expansions)
+        reader.read(ref result.scopes)
+        reader.read(ref result.strict)
+        reader.read(ref result.encoded)
+        reader.read(ref result.changes.changes)
+        reader.read(ref result.changes.visits)
+        reader.read(ref result.changes.turns)
         return result
     }
+}
 
-    private func sizeOf!{T}(list: *const Array!{T})->u64 => Memory.align(list.count * #sizeof(T), 8)
-
-    // Adds a list to the storage, which has room for it.
-    private mtd copy!{T}(list: *const Array!{T})->[..] const T
-    {
-        if list.isEmpty()
-        {
-            return []
-        }
-
-        let first = .storage.count
-        .storage.count += sizeOf(list)
-        let target = .storage.storage() + first
-        Memory.copy(target, list.storage(), list.count * #sizeof(T))
-        return Swag.makeSlice(cast([*] const T, target), list.count)
-    }
-
+impl KeptMarks
+{
     // Returns the macro that the code of an instruction comes from, or zero.
     mtd const expansionAt(index: u32)->u32
     {

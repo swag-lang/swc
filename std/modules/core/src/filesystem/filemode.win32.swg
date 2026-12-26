@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Windows
 #global namespace File
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 

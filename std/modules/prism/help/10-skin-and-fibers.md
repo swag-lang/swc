@@ -1,0 +1,38 @@
+# Skin, hair and fur
+
+Use [[Prism.Material.subsurface]] for a solid dielectric such as skin, marble or wax. Set a
+scattering factor and red, green and blue lengths in world units. The diffuse response spreads
+further around curved features as the lengths increase. The base color provides the scattering
+albedo by default. Choose a separate albedo with `color` and `useBaseColor` when the material has
+a distinct scattering layer.
+
+```swag
+var skin = Prism.Material{baseColor: {0.64, 0.32, 0.20, 1}, metallic: 0, roughness: 0.42}
+skin.subsurface = {factor: 0.75, radius: {0.004, 0.0015, 0.0007}}
+```
+
+This approximation spreads the direct diffuse response using the local change in the surface
+normal. It keeps specular highlights sharp and uses the existing forward pass. Cast shadows
+and the indirect lighting buffers retain their surface-local response. USD OpenPBR materials
+can provide a solid layer with uniform `subsurface_weight`, `subsurface_radius`,
+`subsurface_radius_scale` and `subsurface_color`. The loader converts the lengths from stage
+units. A thin-walled OpenPBR material continues to use diffuse transmission.
+
+Enable [[Prism.Material.fiber]] for hair cards and curve meshes. Point the mesh tangents from
+root to tip. Use the linear base color for transmittance through one crossing of a fiber.
+Roughness controls highlight widths and cuticle tilt shifts the highlights along the strand.
+
+```swag
+var fur = Prism.Material{baseColor: {0.55, 0.30, 0.14, 1}, metallic: 0, roughness: 0.48}
+fur.fiber.enabled = true
+```
+
+For USD, put `custom float prism:fiberCuticleTilt = 2` on the bound `Material` to enable
+the model with a two-degree tilt. Prism supplies root-to-tip tangents for the bound curves
+and updates the directions when their shapes animate. For cards, author UVs with U along
+the strands so generated tangents follow the same direction. A mesh with no tangent
+falls back to the material's regular shading.
+
+Analytic lights use reflected, transmitted and internally reflected fiber lobes. The environment
+uses an anisotropic approximation and unresolved scattering has a broad lobe. The base alpha and
+`alphaMode` still control coverage and shadow casting.

@@ -1,5 +1,6 @@
 #global internal
 #global namespace Math
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // The calculations on lengths and angles that [[Vector2]], [[Vector3]], and [[Vector4]] share. Their
 // contracts are stated by the methods of the same names.

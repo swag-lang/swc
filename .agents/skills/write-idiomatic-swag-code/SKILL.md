@@ -597,6 +597,9 @@ author can group by meaning. Reduce both walls of code and unrelated fragments s
   `case const`, with the name in scope in that case's guard and body.
   Add `where` to filter a present result. A non-nullable declaration needs a
   `where` predicate, as in `if let count = items.count where count > 0`.
+- Use `while let item = next()` for a loop that takes a value until there is none, rather than a test that
+  the body repeats. The value is read before each turn, and `var`, `const`, `where` and
+  `while value is T as name` work as with `if`.
 - Use named arguments when a call combines several positional values whose roles are not clear
   from the values themselves, especially numeric, boolean, and enum settings. Keep their original
   parameter order, and leave an obvious owner or primary value positional. Do not name every

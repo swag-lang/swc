@@ -325,6 +325,41 @@ It writes `report.md`, the profiles and an image of each scene in each language.
 compare a difference with the spread beside it. The passes whose shaders are still in GLSL alone, as listed in
 the [design](../../docs/design/shaders/README.md), run the same code twice and give the noise.
 
+### Streamed jungle fixture
+
+The [Prism jungle fixture](jungle/README.md) cooks a dense grove with full-geometry plants and
+rocks, then compares GLSL and Swag while crossing and revisiting streamed world cells. It records
+frame and pass timings, cell readiness, page turnover and residency, with an optional capture replay.
+
+### Dense mesh scattering
+
+`prismscatter` treats each mesh of a glTF or GLB as a prototype. It shares the file-backed geometry
+across a field of deterministic placements, then optionally renders a path and saves the last image.
+Use a file containing dense tree, rock and ground-cover meshes for a production-scale comparison.
+The bench varies terrain height, density, yaw and scale. The render uses fixed resolution and disables
+shadows and GI to focus on placement, culling and geometry cost.
+
+```sh
+export SWAG_PATH="$PWD"
+"$compiler" build -d "$PWD/bench/render-benchmark/scatter" \
+  --module-file "$PWD/bench/render-benchmark/module.swg" -n prismscatter -bc release \
+  --out-dir "$bench/out" --work-dir "$bench/scatter-work"
+"$bench/out/prismscatter" "$mesh_file" "$bench/native.png" -instances 1000000
+SWAG_PRISM_LANGUAGE=glsl "$bench/out/prismscatter" "$mesh_file" "$bench/glsl.png" \
+  -instances 1000000 -gpu true -frames 120
+SWAG_PRISM_LANGUAGE=swag "$bench/out/prismscatter" "$mesh_file" "$bench/swag.png" \
+  -instances 1000000 -gpu true -frames 120
+```
+
+With zero frames, the benchmark measures placement and extraction without writing an image. With
+`-gpu true`, it reports the compute timestamps as `sample_ns` alongside end-to-end `place_us`.
+Compare `sample_ns` to isolate the sampling shaders. End-to-end time includes pipeline preparation,
+readback and creation of the instance arrays. The placement hash checks that every path produces
+the same transforms. Compare settled runs on the same driver with the same
+seed, cell size, file, cache state and placement count. The reported resident cluster count shows
+whether the dense meshes reached the paged path. Frame timings from software Vulkan describe the
+software backend.
+
 The local Crytek Sponza comparison input runs from the sibling filesamples corpus. From the
 repository root, render its first authored camera after 48 steady frames:
 
@@ -586,6 +621,12 @@ are scored.
 Without a GPU, Prism's Vulkan runs on lavapipe and WebGL on SwiftShader: such times rank changes
 on the same machine and say nothing about real hardware. Each frame time includes reading the
 image back to the CPU.
+
+## Terrain fixtures
+
+The [terrain fixtures](terrain/README.md) render a streamed alpine basin and an incised plateau
+from wide and close cameras. The driver cooks the four regions of each landscape locally and
+checks terrain, texture and traced-proxy residency before capture.
 
 ## Global-illumination fixtures
 

@@ -1,5 +1,6 @@
 #global namespace Compress.Zstd
 #global internal
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const AdaptiveStates      = 1_u32 << AdaptiveLog
 private const AdaptiveLog = 7_u32

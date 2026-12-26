@@ -355,7 +355,7 @@ private impl GroupSchedule
         }
 
         let known    = .summaries
-        let analyzer = ref workers[0].views.analyzer
+        let follower = ref workers[0].views
         for index in .inOrder(ref kept)
         {
             let item     = ref kept[index]
@@ -375,10 +375,10 @@ private impl GroupSchedule
                 known.records[function] = {isKnown: true}
             }
 
-            analyzer.analyze(ref .program.module, code, ref .program.marks[function], known, isAlone ? .Apart : known.levels[function], function)
+            follower.analyze(function, isAlone ? .Apart : known.levels[function])
             known.records[function] = record
-            reportViewFindings(.program, function, ref analyzer.findings)
-            reportChanges(.program, function, analyzer)
+            reportViewFindings(.program, function, ref follower.analyzer.findings)
+            reportChanges(.program, function, ref follower.analyzer)
         }
     }
 

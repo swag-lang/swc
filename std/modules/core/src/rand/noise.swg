@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 // @LICENCE: MIT
 // @ORIGIN: FastNoiseLite, https://github.com/Auburn/FastNoiseLite
 // @MODIFIED: Ported and modified for Swag.

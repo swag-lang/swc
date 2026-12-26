@@ -1,5 +1,6 @@
 #global public
 #global namespace Url
+#global #[Swag.StrictSafety]
 
 using Core
 

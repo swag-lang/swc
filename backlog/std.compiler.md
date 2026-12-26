@@ -612,6 +612,10 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   It is at the analysis of the views, a little above the evaluations that end the bodies. The instructions then take
   200 MB, the trees 100, the tokens 59, the symbols 57, the texts 47 and the marks 35. The writer of the file stays
   under 810 MB, now that the allocator gives back what it keeps before the optimizer and before that writer.
+- Evidence: on 2026-12-26 the program is larger, and the peak in release was 1193 MB, then 1128 once the marks and the
+  instances asked again took less. The instructions take 166 MB, the trees and their lists 125, the tokens 72, the symbols
+  45, the texts 57 and the functions 79. The build that keeps the imports had a peak of 2023 MB, and has 1827 of which
+  half are pages of its file. An edit then takes 0.9 GB, and 0.7 GB of pages of this file.
 - Evidence: each thread of the analysis of the views adds about 15 MB: 60 MB with one thread and 100 with four.
 - Evidence: about forty places read the trees by their source, and some of them resolve a symbol of the runtime after the
   bodies. A task can still write the trees of a module for the next command.
@@ -966,14 +970,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: it resolves as the file system does, or the lexical rule is documented and tested.
 - Evidence: `absolutePath` collapses `..`, which `Path.absolute` avoids on Linux; not reproduced.
 
-### std.compiler.116 — One strongly connected component walk
-
-- Tags: #refactor #dedup #robustness #compiler
-- Next: write one helper over an edge iterator for the inliner, borrow summaries and strict value
-  cycles.
-- Done when: the three share it and keep their edge sets; recursion depth on long chains is bounded.
-- Evidence: Tarjan is written three times.
-
 ### std.compiler.117 — Share the dependency scheduler
 
 - Tags: #refactor #dedup #design #concurrency #compiler
@@ -1041,3 +1037,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: find which handler takes the signals (`/proc/<pid>/status` shows them caught) and what it does with them
   while the program of the script runs.
 - Done when: Ctrl+C and `SIGTERM` end a running script with a window.
+
+### std.compiler.124 — Keep `const` on the elements of an array of `const any`
+
+- Tags: #bug #language #compiler
+- Evidence: with `let values: [2] const any = [10_s32, 20_s32]`, the test `values[0] is s32` holds, but
+  `if values[0] is s32 as number` does not: it asks for a view that can be written, which a literal refuses. The same
+  value in `let one: const any = values[0]` is found. Seen on 2026-12-26, in `devmode`.
+- Next: compare the type of `values[0]` with the one of `one` in `testDynamic` of `semantic/failure.swg`.
+- Done when: the three forms agree, and a test holds them.

@@ -383,7 +383,9 @@ internal impl Optimizer
                 .graph.forgetValues()
             }
 
-            if .lanes.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+            if .lanes.run(function, .plan.places.toSlice(), ref .graph)
             {
                 .graph.forgetValues()
                 .numberValues(module, function)

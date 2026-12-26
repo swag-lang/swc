@@ -395,6 +395,7 @@ internal struct MeshStreaming
     releasedRegions: u32                           // Clusters dropped since the upload.
     hasClusters:     bool                          // At least one pack supplies a cluster hierarchy.
     clusterRevision: u64                           // Changes when a primitive's cluster hierarchy is read or the streaming is cleared.
+    clusterActivity: u64                           // Invalidates delayed GPU demand when a cell retires pages.
     clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
     shadowClusters:  Array!{MeshClusterDemand}     // Clusters the shadow views of the last frame need, for the next plan.
     cutClusters:     Array!{MeshClusterDemand}     // Clusters the cuts of the GPU read back since the last plan need ([[GpuClusterCut]]).
@@ -575,6 +576,7 @@ internal impl MeshStreaming
         .wholeBytes      = 0
         .hasClusters     = false
         .clusterRevision += 1
+        .clusterActivity += 1
         .visible         = 0
         .missing         = 0
         .coarse          = 0
@@ -603,7 +605,8 @@ internal impl MeshStreaming
         for index in firstStream until .meshes.count
         {
             let streamed = ref .meshes[index]
-            streamed.cook.enabled = .cache != null and not streamed.backing
+            let terrain = streamed.file?.terrain orelse false
+            streamed.cook.enabled = .cache != null and not terrain and (not streamed.backing or streamed.cook.paged)
             .byPrimitive[streamed.primitive] = cast(u32, index)
             if not active
             {
@@ -638,7 +641,13 @@ internal impl MeshStreaming
         streamed.looking   = true
         streamed.requested = .coarsePriority(streamed)
         .forget(streamed.head)
-        streamed.head = (unwrap .cache).requestLookup(ref .loader, .source, MeshCook.recipe(unwrap streamed.file, streamed.cook.paged), streamed.requested, streamed.profileName, .Mesh, includeDigests: true, stamps: stamps)
+        let source: Streaming.ISource = streamed.backing orelse .source
+        let resource = streamed.backing ? WorldPack.Resource : ""
+        let recipe   = MeshCook.recipe(unwrap streamed.file, streamed.cook.paged)
+        streamed.head = (unwrap .cache).requestLookup(ref .loader, source, recipe,
+                                                      streamed.requested, streamed.profileName, .Mesh,
+                                                      includeDigests: true, stamps: stamps,
+                                                      packedResource: resource)
         .owners.add(streamed.head.id(), index)
     }
 
@@ -1243,7 +1252,7 @@ internal impl MeshStreaming
     mtd addClusterDemand(demands: [..] const MeshClusterDemand)
         where ends .clusterDemand
     {
-        for demand in demands
+        for demand in demands where .meshes[demand.mesh].stage != .Dormant
         {
             let cluster = ref .meshes[demand.mesh].clusters.clusters[demand.cluster]
             if not cluster.wanted
@@ -1820,6 +1829,7 @@ impl Renderer
             {
                 streaming.stop(index)
                 streaming.active.remove(index)
+                .retireMeshClusters(streaming, index)
                 .releaseLevels(streamed.primitive)
                 let gpu = ref .primitives[streamed.primitive]
                 gpu.visibility.release(.device)
@@ -2017,7 +2027,8 @@ internal impl Renderer
                     }
 
                     let proxyBound = bound >= 0 ? bound / scales[meshIndex] : -1
-                    let paged      = primitive.deferred.indexCount / 3 >= MeshPageCook.MinTriangles and
+                    let paged      = not primitive.deferred.terrain and
+                                     primitive.deferred.indexCount / 3 >= MeshPageCook.MinTriangles and
                                      .device.features().storageBuffers and
                                      not mesh.isSkinned() and
                                      not mesh.targetCount() and

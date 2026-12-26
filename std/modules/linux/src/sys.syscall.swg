@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux and #arch == Swag.TargetArch.X86_64
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const SYS_read              = 0_s64
 const SYS_write             = 1_s64

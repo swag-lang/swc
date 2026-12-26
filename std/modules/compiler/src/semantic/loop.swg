@@ -127,6 +127,23 @@ func lowerForever(body: *Body, node: NodeId)
     closeLoop(body, ref loop)
 }
 
+// Lowers a loop that declares a name before each turn, and ends once the name matches nothing.
+func lowerWhileVariable(body: *Body, node: NodeId)
+{
+    let tree       = body.tree()
+    let builder    = ref body.builder
+    let decl       = tree.child(node, Slot.WhileVarDecl.Var)
+    let constraint = tree.child(node, Slot.WhileVarDecl.Where)
+    let inner      = tree.child(node, Slot.WhileVarDecl.Body)
+    var loop       = openLoop(body, node, decl, constraint, inner)
+    builder.begin(loop.test)
+    lowerBinding(body, decl, constraint, inner, 0, isLoop: true)
+    confirmProofs(body, body.jumps.count - 1)
+    beginStep(builder, loop.step)
+    builder.jump(loop.test)
+    closeLoop(body, ref loop)
+}
+
 func lowerForStyle(body: *Body, node: NodeId)
 {
     let tree      = body.tree()

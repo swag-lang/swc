@@ -1,5 +1,6 @@
 #global namespace Math
 #global public
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Stores a 3 by 3 floating-point matrix in row-major order.
 //

@@ -172,7 +172,7 @@ func addImageFile(scene: *Prism.Scene, path: String)
 }
 
 // Writes a one-mesh world pack with an embedded, single-level sampled image.
-func writeWorldPack(files: *DocumentFiles, name: string, side: u32, tint: u8, minimumJsonBytes = 0_u64)->String
+func writeWorldPack(files: *DocumentFiles, name: string, side: u32, tint: u8, minimumJsonBytes = 0_u64, cells: [..] const WorldPack.Cell = [])->String
 {
     var image = Pixel.Image.create(side, side, .RGBA8)
     image.fill(Pixel.Color.fromRgb(tint, 90, 180))
@@ -209,25 +209,32 @@ func writeWorldPack(files: *DocumentFiles, name: string, side: u32, tint: u8, mi
         "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"indices":2,"material":0}]}]}
 
         """, binary.count, imageOffset, encoded.count)
-    let jsonBytes = (Math.max(json.length, minimumJsonBytes) + 3) & ~3_u64
+    let glb = binaryGlb(json, binary.toSlice(), minimumJsonBytes)
+    let path = Path.combine(files.directory, name)
+    expect Prism.WorldPack.write(path.toString(), glb.toSlice(), cells)
+    return path
+}
+
+// Wraps glTF metadata and an aligned buffer in a self-contained GLB fixture.
+func binaryGlb(json: string, binary: [..] const u8, minimumJsonBytes = 0_u64)->Array!{u8}
+{
+    let jsonBytes = (Math.max(json.count, minimumJsonBytes) + 3) & ~3_u64
     var glb: Array!{u8}
     appendLittle(ref glb, 0x4654_6C67, 4)
     appendLittle(ref glb, 2, 4)
     appendLittle(ref glb, 28 + jsonBytes + binary.count, 4)
     appendLittle(ref glb, jsonBytes, 4)
     appendLittle(ref glb, 0x4E4F_534A, 4)
-    glb.add(json.toSlice())
-    for jsonBytes - json.length
+    glb.add(json)
+    for jsonBytes - json.count
     {
         glb.add(' ')
     }
 
     appendLittle(ref glb, binary.count, 4)
     appendLittle(ref glb, 0x004E_4942, 4)
-    glb.add(binary.toSlice())
-    let path = Path.combine(files.directory, name)
-    expect Prism.WorldPack.write(path.toString(), glb.toSlice())
-    return path
+    glb.add(binary)
+    return glb
 }
 
 // Returns the state of image `image` the renderer streams.

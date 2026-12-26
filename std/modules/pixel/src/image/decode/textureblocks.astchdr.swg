@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 //! Format: High dynamic range part of the ASTC block decoder.
 //! Supported: The six HDR endpoint modes, and conversion of interpolated samples to half floats.
 //! Role: This file expands logarithmic endpoints for the shared ASTC block reader.

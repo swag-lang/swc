@@ -377,7 +377,7 @@ using Swag
     var bytes: Array!{u8}
     var stream    = ByteStream.openWrite(ref bytes)
     var byte:  u8 = 0xA5
-    expect stream.readBytes(ref byte, 0)
+    expect stream.readBytes(Swag.makeSlice(cast([*] u8, ref byte), 0))
     Swag.require(byte == 0xA5 and stream.position() == 0)
 }
 
@@ -389,7 +389,7 @@ using Swag
     stream.setPosition(1)
 
     var byte: u8 = 0xA5
-    requireError(try stream.readBytes(ref byte, Swag.U64.Max), Errors.OverflowError)
+    requireError(try stream.readBytes(Swag.makeSlice(cast([*] u8, ref byte), Swag.U64.Max)), Errors.OverflowError)
     Swag.require(byte == 0xA5 and stream.position() == 1)
 
     let next = expect stream.readNative!{u8}()
@@ -399,12 +399,12 @@ using Swag
     Swag.require(stream.position() == 2)
 
     var tail: [2] u8
-    expect stream.readBytes(ref tail[0], tail.count)
+    expect stream.readBytes(tail)
     Swag.require(Slice.equals(tail, [0x30, 0x40]))
     Swag.require(stream.position() == input.count)
 
-    expect stream.readBytes(ref byte, 0)
-    requireError(try stream.readBytes(ref byte, 1), Errors.OverflowError)
+    expect stream.readBytes(Swag.makeSlice(cast([*] u8, ref byte), 0))
+    requireError(try stream.readBytes(Swag.makeSlice(cast([*] u8, ref byte), 1)), Errors.OverflowError)
     Swag.require(byte == 0xA5 and stream.position() == input.count)
 }
 
@@ -413,7 +413,7 @@ using Swag
 {
     var input: [6] u8 = [0x10, 0x20, 0x30, 0x40, 0x50, 0x60]
     var reader        = ByteStream.openRead(input)
-    expect reader.readBytes(ref input[1], 4)
+    expect reader.readBytes(input[1 until 5])
     Swag.require(Slice.equals(input, [0x10, 0x10, 0x20, 0x30, 0x40, 0x60]))
     Swag.require(reader.position() == 4 and not reader.isEof())
 }

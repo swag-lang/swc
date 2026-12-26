@@ -127,7 +127,9 @@ impl Renderer
             // streamed normals, whatever the values of the material are.
             let record = ref .materialTable[material.index]
             var next   = MaterialRecord.from(material.current)
-            next.maps       = record.maps
+            next.maps              = record.maps
+            next.terrainLayers     = record.terrainLayers
+            next.terrainParameters = record.terrainParameters
             next.emissive.w = record.emissive.w
             for slot in next.textures.count
             {

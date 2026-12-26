@@ -12,6 +12,8 @@ using Core, Core.Math
 
     var simulation = expect ShallowWater.create({width: 8, height: 4, cellSize: 0.3}, bed)
     expect simulation.advance(2)
+    let crest = expect simulation.breakingWave({center: {1.2, 0.6}, halfWidth: 0.40, searchRadius: 0.8})
+    Swag.require(crest.height == 0)
     for z in 4
     {
         for x in 8
@@ -55,6 +57,21 @@ using Core, Core.Math
     Swag.require(rewetted.depth > 0.09 and rewetted.velocity.x > 0.3)
     Swag.require(Math.abs(mass - originalMass) < 0.002)
     Swag.require(generatedFoam > 0.01)
+    var crest = expect simulation.breakingWave({center: {7.0, 0.60}, offshore: {-1, 0}, halfWidth: 0.42, searchRadius: 1.45})
+    Swag.require(crest.height > 0.035 and crest.speed > 0.25)
+    Swag.require(crest.center.x >= 6.10 and crest.center.x < 8.1)
+    crest.plunge = 1
+    expect simulation.entrainBreakerFoam(crest, 0.2)
+    var foamAfter = 0.0_f32
+    var massAfter = 0.0_f32
+    for cell in simulation.cells
+    {
+        foamAfter += cell.w
+        massAfter += cell.x
+        Swag.require(cell.w >= 0 and cell.w <= cell.x)
+    }
+
+    Swag.require(foamAfter > generatedFoam and massAfter == mass)
 }
 
 #test

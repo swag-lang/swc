@@ -46,6 +46,7 @@ impl Renderer
     // before the others ([[Prism.Renderer.renderPrepared]]), once the frame before has completed.
     internal mtd uploadScene(scene: *const Scene, viewSettings: [..] const RenderSettings = []) fail
     {
+        try scene.validateTerrainMaterials()
         .releaseScene()
         defer #fail .releaseScene()
         .post.resetExposure()
@@ -480,7 +481,7 @@ impl Renderer
         .materialTable.reserve(.materialTable.count + scene.materials.count)
         for material in scene.materials
         {
-            .addMaterial(scene, material, firstImage, firstSampler)
+            .addMaterial(scene, material, firstImage, firstSampler, firstMaterial)
         }
 
         .appendStreamedMeshes(scene, firstMaterial, scene.materials.count, source)
@@ -823,11 +824,24 @@ private impl Renderer
                                              PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing]
 
     // Adds `material` of `scene` to the materials and to the material table.
-    mtd addMaterial(scene: *const Scene, material: Material, imageFirst: u32 = 0, samplerFirst: u32 = 0)
+    mtd addMaterial(scene: *const Scene, material: Material, imageFirst: u32 = 0, samplerFirst: u32 = 0, materialFirst: u32 = 0)
     {
         var gpu = .gpuMaterial(scene, material, imageFirst, samplerFirst)
         .thinShadows = .thinShadows or gpu.filtersLight
         var record = MaterialRecord.from(material)
+        for entry, layer in material.terrain.layers where entry != NoMaterial
+        {
+            record.terrainLayers[layer] = materialFirst + entry + 1
+        }
+
+        record.terrainParameters.x = material.terrain.heightBlend
+        let period = material.terrain.triplanarPeriod
+        record.terrainParameters.y = period != 0 ? 1.0 / cast(f32, period) : 0
+        if record.terrainLayers[0]
+        {
+            gpu.key &= ~ShaderKey.DielectricBit
+        }
+
         if .decalGrid.count and not gpu.transparent and not material.unlit
         {
             gpu.key |= ShaderKey.DecalBit

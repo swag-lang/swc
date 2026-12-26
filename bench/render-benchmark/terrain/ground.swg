@@ -183,11 +183,11 @@ private func groundMaterial(app: *Scene, path: string, kind: Landscape) fail
                                emissive: {0.025, 0.035, 0.006}})
 }
 
-private func stoneMesh(seed: s32, gpu: IDevice)->Mesh fail
+func stoneMesh(seed: s32, gpu: IDevice, material = 1_u32)->Mesh fail
 {
     const Sides = 10_u32
     const Rings = 5_u32
-    var part             = Primitive{material: 1}
+    var part             = Primitive{material: material}
     part.texCoordSets.resize(1)
     let asymmetry        = 0.54 + 0.45 * lattice(seed, 1, 983)
     let height           = 0.53 + 0.34 * lattice(seed, 2, 997)
@@ -244,9 +244,9 @@ private func stoneMesh(seed: s32, gpu: IDevice)->Mesh fail
     return result
 }
 
-private func grassMesh()->Mesh
+func grassMesh(material = 2_u32)->Mesh
 {
-    var primitive = Primitive{material: 2}
+    var primitive = Primitive{material: material}
     for blade in 9
     {
         let i        = cast(s32, blade)

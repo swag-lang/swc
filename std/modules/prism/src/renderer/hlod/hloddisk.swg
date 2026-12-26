@@ -2,7 +2,8 @@
 
 using Core, Core.Math
 
-private const TerrainMagic = 0x314E494152524554_u64
+private const TerrainMagic   = 0x314E494152524554_u64
+private const TerrainMagicV2 = 0x324E494152524554_u64
 
 // Fixed-width records. The index is followed by one contiguous byte range per
 // primitive. Mesh numbers are relative to the start of this level, never scene IDs.
@@ -20,7 +21,7 @@ private struct HlodNode
 {
     origin:   WorldCell
     level:    u32
-    mesh:     u32
+    mesh:     u32     // Terrain v2 has implicit mesh indices and stores geometric error here.
     children: [4] u64
 }
 
@@ -340,15 +341,16 @@ private func writeHlodPart(stream: *File.FileStream, entry: *HlodPart, offset: *
 
 // Consume the generated blocks on every attempt. Cache entries can disappear
 // after lookup, so collect all affected indices for one repair pass.
-internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell, generated: *Array!{HlodOutput}, maxIndexBytes: u64, repair: maybe *Array!{bool} = null, descriptors: maybe *Array!{Mesh} = null, spool: maybe *HlodSpool = null, terrain: bool = false)->bool fail
+internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell, generated: *Array!{HlodOutput}, maxIndexBytes: u64, repair: maybe *Array!{bool} = null, descriptors: maybe *Array!{Mesh} = null, spool: maybe *HlodSpool = null, terrainErrors: [..] const f32 = [])->bool fail
 {
     // The descriptors name the file, which is read long after the current directory may have changed.
     let location = try Path.absolute(path)
     var blocks   = #move deref generated
     var header   = HlodHeader{nodes: parents.count, cellSize: cellSize, meshes: cast(u32, blocks.count)}
+    let terrain  = terrainErrors.count != 0
     if terrain
     {
-        header.magic = TerrainMagic
+        header.magic = TerrainMagicV2
     }
 
     for ref output in blocks
@@ -360,9 +362,10 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
 
     var nodes: Array!{HlodNode}
     nodes.reserve(header.nodes)
-    for ref parent in parents
+    for ref parent, i in parents
     {
-        var node = HlodNode{origin: parent.origin, level: parent.level, mesh: cast(u32, parent.placements[0].mesh - scene.meshes.count)}
+        let field = terrain ? (cast #bit (u32, terrainErrors[i])) : cast(u32, parent.placements[0].mesh - scene.meshes.count)
+        var node  = HlodNode{origin: parent.origin, level: parent.level, mesh: field}
         for index in 4
         {
             node.children[index] = index < parent.children.count ? parent.children[index] : Swag.U64.Max
@@ -515,7 +518,7 @@ impl Scene
         return try .readHlodLevel(path, cellSize, maxIndexBytes, .materials.count)
     }
 
-    internal mtd readHlodLevel(path: string, cellSize: u32, maxIndexBytes, materialCount: u64, terrain: bool = false)->Array!{HlodCell} fail
+    internal mtd readHlodLevel(path: string, cellSize: u32, maxIndexBytes, materialCount: u64, terrainErrors: maybe *Array!{f32} = null)->Array!{HlodCell} fail
         where ends .meshes
     {
         // The descriptors name the file, which is read long after the current directory may have changed.
@@ -523,10 +526,11 @@ impl Scene
         var stream   = try File.openRead(location)
         let size     = try stream.size()
         let limit    = Math.min(size, maxIndexBytes)
+        let terrain = terrainErrors != null
         var header: HlodHeader
         if limit < #sizeof(HlodHeader) or
            not try stream.readValue(ref header) or
-           header.magic != (terrain ? TerrainMagic : HlodHeader{}.magic) or
+           (terrain ? (header.magic != TerrainMagic and header.magic != TerrainMagicV2) : header.magic != HlodHeader{}.magic) or
            not cellSize or
            header.cellSize != cellSize or
            not header.nodes or
@@ -560,13 +564,20 @@ impl Scene
 
         var result: Array!{HlodCell}
         result.reserve(header.nodes)
+        let hasErrors = header.magic == TerrainMagicV2
+        if hasErrors
+        {
+            (unwrap terrainErrors).reserve(header.nodes)
+        }
+
         var children: Array!{bool}
         children.resize(terrain ? header.nodes : header.nodes * 4)
         var childCount: u64
         for node, index in nodes
         {
-            if node.mesh >= header.meshes or
-               (terrain and (node.mesh != index or node.level > 30)) or
+            let mesh  = hasErrors ? cast(u32, index) : node.mesh
+            if mesh >= header.meshes or
+               (terrain and (mesh != index or node.level > 30)) or
                (not terrain and (not node.level or node.level > 31 or node.level != nodes[0].level))
             {
                 fail Errors.InvalidFormatError{"invalid HLOD node"}
@@ -596,7 +607,18 @@ impl Scene
                 fail Errors.InvalidFormatError{"empty HLOD node"}
             }
 
-            cell.placements.add(StreamCellPlacement{cast(u32, .meshes.count + node.mesh), Matrix4x4.createIdentity()})
+            if hasErrors
+            {
+                let error = cast #bit (f32, node.mesh)
+                if not Math.isFinite(error) or error < 0 or (not node.level and error != 0)
+                {
+                    fail Errors.InvalidFormatError{"invalid terrain geometric error"}
+                }
+
+                (unwrap terrainErrors).add(error)
+            }
+
+            cell.placements.add(StreamCellPlacement{cast(u32, .meshes.count + mesh), Matrix4x4.createIdentity()})
             result.add(#move cell)
         }
 
@@ -658,10 +680,10 @@ impl HlodRegion
         return try openFile(path, cellSize, maxIndexBytes)
     }
 
-    internal func openFile(path: string, cellSize: u32, maxIndexBytes: u64, terrain: bool = false)->HlodRegion fail
+    internal func openFile(path: string, cellSize: u32, maxIndexBytes: u64, terrainErrors: maybe *Array!{f32} = null)->HlodRegion fail
     {
         var region = HlodRegion{cellSize: cellSize}
-        region.nodes = try region.catalog.readHlodLevel(path, cellSize, maxIndexBytes, NoMaterial, terrain)
+        region.nodes = try region.catalog.readHlodLevel(path, cellSize, maxIndexBytes, NoMaterial, terrainErrors)
         region.meshIds.reserve(region.catalog.meshes.count)
         for ref mesh in region.catalog.meshes
         {

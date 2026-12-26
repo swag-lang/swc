@@ -9,13 +9,14 @@ using Core, Core.Math, Prism
 
 struct Shot
 {
-    name:     string
-    target:   Vector3
-    distance: f32
-    yaw:      f32
-    pitch:    f32
-    seconds:  f64
-    hour:     f32
+    name:         string
+    target:       Vector3
+    distance:     f32
+    yaw:          f32
+    pitch:        f32
+    seconds:      f64
+    hour:         f32
+    closeBreaker: bool
 }
 
 const Shots: [8] Shot = [
@@ -28,12 +29,15 @@ const Shots: [8] Shot = [
     {"breakers-later", {-5.6, -0.10, 0.8},  13.4, -26, 13,  4.25, 15.0},
     {"river-later",    {3.75, -0.25, -8.7}, 11.4, 163, 31,  1.61, 13.5}]
 
-const CaptureShots: [5] Shot = [
-    {"surf",    {-15.4, 0.02, 4.5},  14.0, 75,  4.8, 0, 15.0},
-    {"beach",   {10.9, -0.1, 0.98},  14.3, 108, 16,  0, 15.0},
-    {"estuary", {3.75, -0.25, -8.7}, 11.4, 163, 31,  0, 14.0},
-    {"river",   {0.15, -0.18, 0.8},  9.0,  -6,  22,  0, 15.0},
-    {"lake",    {1.3, -0.22, -2.0},  14.4, 35,  10,  0, 15.0}]
+const CaptureShots: [8] Shot = [
+    {"surf", {-15.4, 0.02, 4.5}, 14.0, 75, 4.8, 0, 15.0},
+    {"beach", {10.9, -0.1, 0.98}, 14.3, 108, 16, 0, 15.0},
+    {"estuary", {3.75, -0.25, -8.7}, 11.4, 163, 31, 0, 14.0},
+    {"river", {0.15, -0.18, 0.8}, 9.0, -6, 22, 0, 15.0},
+    {"river-contact", {-1.32, -0.04, -2.05}, 4.7, 18, 20, 0, 15.0},
+    {"lake", {1.3, -0.22, -2.0}, 14.4, 35, 10, 0, 15.0},
+    {"breaker", {16.7, 0.20, 4.1}, 5.3, 83, 5.2, -0.43, 15.0, true},
+    {"backwash", {15.2, 0.10, 1.8}, 6.5, 108, 16, 0.15, 15.0, true}]
 
 const CaptureRate = 24.0_f64
 
@@ -95,6 +99,7 @@ struct FixtureSimulation
     bounded:    bool
     warmup:     f64 = 10
     impulse:    WaterImpulse
+    breaker:    WaterBreakerZone
 }
 
 func fixtureSimulation(scene: *const Scene, coast: *const FixtureSimulation)->ShallowWater fail
@@ -271,8 +276,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
         }
 
         var simulation = try fixtureSimulation(ref scene, basin)
-        try simulation.advance(basin.warmup)
-        var texture = try ShallowWaterTexture.create(gpu, ref simulation)
+        var texture    = try ShallowWaterTexture.create(gpu, ref simulation)
         water[0].simulation       = texture.surface()
         settings.solarSky.enabled = false
         settings.samples          = 4
@@ -280,12 +284,21 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
         settings.bloom.intensity  = 0.03
         for shot in CaptureShots where shot.name == chosen
         {
+            try simulation.advance(Math.max(basin.warmup + shot.seconds, 0.0))
+            try texture.update(ref simulation)
+            let showCrest = shot.name == "breaker"
+            if showCrest
+            {
+                water[0].breaker = try simulation.breakingWave(basin.breaker)
+            }
+
             var toward = Vector3{-0.57, 0.51, 0.64}
             switch shot.name
             {
             case "surf":  toward = {-0.91, 0.20, 0.32}
             case "beach": toward = {-0.46, 0.74, 0.41}
-            case "river": toward = {-0.49, 0.58, -0.65}
+            case "breaker", "backwash": toward = {-0.78, 0.36, 0.51}
+            case "river", "river-contact": toward = {-0.49, 0.58, -0.65}
             case "lake":  toward = {-0.64, 0.39, -0.66}
             default:      break
             }
@@ -315,7 +328,18 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     }
 
                     try simulation.advance(1 / CaptureRate)
+                    if shot.closeBreaker
+                    {
+                        let crest = try simulation.breakingWave(basin.breaker)
+                        try simulation.entrainBreakerFoam(crest, cast(f32, 1 / CaptureRate))
+                        if showCrest
+                        {
+                            water[0].breaker = crest
+                        }
+                    }
+
                     try texture.update(ref simulation)
+
                     if frame % 24 == 0
                     {
                         Console.println(Format.toString("simulation and upload % us", clock.elapsedMicroseconds()))
@@ -332,6 +356,66 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                 if frame % 24 == 0
                 {
                     Console.println(Format.toString("saved %", path))
+                }
+            }
+
+            if repeats and showCrest
+            {
+                // Sample the simulation separately before freezing a crest for the two render runs.
+                for i in 48
+                {
+                    var clock: Time.Stopwatch
+                    clock.start()
+                    try simulation.advance(1 / CaptureRate)
+                    let solver = clock.elapsedMicroseconds()
+                    let crest  = try simulation.breakingWave(basin.breaker)
+                    try simulation.entrainBreakerFoam(crest, cast(f32, 1 / CaptureRate))
+                    let impact      = clock.elapsedMicroseconds() - solver
+                    let startUpload = clock.elapsedMicroseconds()
+                    try texture.update(ref simulation)
+                    let upload = clock.elapsedMicroseconds() - startUpload
+                    water[0].breaker = crest
+                    if i >= 3
+                    {
+                        Console.println(Format.toString("breaker-simulation % % % %", i, solver, impact, upload))
+                    }
+
+                    if i >= 23 and crest.height > 0.23 and crest.plunge > 0.24
+                    {
+                        break
+                    }
+                }
+
+                let crest = water[0].breaker
+                request[0].waterTime = simulation.time()
+                Console.println(Format.toString("breaker-snapshot % % %", simulation.time(), crest.height, crest.plunge))
+                for mode in 2
+                {
+                    water[0].breaker = mode == 0 ? WaterBreaker{} : crest
+                    for i in repeats + 3
+                    {
+                        var clock: Time.Stopwatch
+                        clock.start()
+                        try renderer.renderViews(ref world, request)
+                        discard try gpu.readTarget(target)
+                        let elapsed = clock.elapsedMicroseconds()
+                        if i >= 3
+                        {
+                            if let stats = renderer.frameStats(view) where stats.gpuTimed
+                            {
+                                Console.println(Format.toString("breaker-render % % % % %",
+                                                                mode,
+                                                                i - 3,
+                                                                elapsed,
+                                                                stats.gpuMs,
+                                                                stats.passMs("water surface")))
+                            }
+                            else
+                            {
+                                Console.println(Format.toString("breaker-render % % %", mode, i - 3, elapsed))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -411,7 +495,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
 
         if not valid
         {
-            Console.println("water-preview capture needs a surf, beach, estuary, river or lake shot")
+            Console.println("water-preview capture needs a surf, beach, estuary, river, river-contact, lake, breaker or backwash shot")
             Env.exit(2)
         }
     }

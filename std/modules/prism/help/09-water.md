@@ -76,8 +76,8 @@ try field.update(ref simulation)
 The simulated region uses its own elevation, wet depth, foam and velocity. A transition at the grid
 edge blends back into the open-water spectrum. An ocean keeps a denser mesh near the camera
 when it draws a simulated patch. Keep the numerical grid around the coast and river to limit
-simulation work. The solver models surf bores and runoff as a depth-averaged flow. Rendering a
-curling lip, air pockets or thrown spray would require a separate representation.
+simulation work. The solver models surf bores and runoff as a depth-averaged flow. A plunging crest uses the
+tracked front to fold the visible surface locally.
 
 Tern Inlet's `extras.prismShallows` names the world-space meshes used for its bed and holds the
 grid and boundary forcing. To capture a five-second sequence at 24 frames per second, pass
@@ -94,7 +94,10 @@ swc run -f tools/std/prism/water-preview.swgs -bc release \
 
 Set a river's inlet stage and inward speed with [[Prism.ShallowWaterBoundary]]. Where a
 river drains out of the grid, a transmissive open edge continues its local flow. Model
-riffles and cobbles as part of the bed to split the current and generate wakes. Use a
+riffles and cobbles as part of the bed to split the current. Steep bed faces above the
+local water level reflect momentum and generate foam on the side hit by the current.
+That foam travels with the flow around the obstacle and persists downstream. Give an
+obstacle several simulation cells across so the water can resolve both sides. Use a
 bounded [[Prism.WaterSurface]] over the grid and choose absorption and scattering for the
 water's clarity and color. [[Prism.WaterSurface.rippleStrength]] controls capillary slopes
 independently of the solver's waves. Lower it for a sheltered lake.
@@ -105,6 +108,34 @@ send a localized wave through the basin after a gust or an object strikes the su
 The impulse changes momentum while preserving the amount of water in the basin.
 
 The `alder-run.gltf` and `alder-lake.gltf` fixtures use the same path as Tern Inlet. The
-river capture looks upstream across gravel riffles. The lake capture starts still and
-emits a radial impulse in the foreground. Invoke the preview with the `river` or `lake`
-shot and the corresponding fixture.
+river capture looks upstream across gravel riffles. On the same fixture, `river-contact`
+shows the flow splitting around a boulder at water level. The lake capture starts still
+and emits a radial impulse in the foreground. Invoke the preview with the `river`,
+`river-contact` or `lake` shot and the corresponding fixture.
+
+## Draw a plunging breaker
+
+Set up a [[Prism.WaterBreakerZone]] over the beach. After advancing the solver, use
+[[Prism.ShallowWater.breakingWave]] to find the approaching crest and pass the result in
+[[Prism.WaterSurface.breaker]]. Call [[Prism.ShallowWater.entrainBreakerFoam]] before uploading
+that frame. The impact deposits foam into the same field that the water carries back down
+the beach. The renderer folds the existing water mesh around the active front, using the
+crest's phase to control its horizontal overturn. The crest shares the water's material,
+depth and silhouette. A calm reach leaves the deformation inactive.
+
+The crest provides a world-space location, direction and velocity at impact. These describe
+where a particle emitter can source spray. Persistent airborne droplets belong in the
+scene's particle simulation, with lighting, depth fading and collision shared by emitters.
+
+Use the Tern Inlet fixture and the `breaker` or `backwash` shot in the preview tool to
+record the crest or isolate its foam on the beach. A positive timed-frame count
+on the `breaker` shot reports CPU solver, crest and foam, upload, and render timings. Each render
+run uses the same held simulation state. The baseline draws the height field, and the second run measures
+the local deformation with the same camera and target.
+
+```sh
+swc run -f tools/std/prism/water-preview.swgs -bc release \
+  --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
+  --run-arg path/to/captures --run-arg swag --run-arg breaker \
+  --run-arg 1280 --run-arg 32 --run-arg 1
+```

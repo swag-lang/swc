@@ -22,7 +22,7 @@ func waterTestBeach()->Scene
     return result
 }
 
-func waterTestFrames(language: ShaderLanguage)->[5] Pixel.Image
+func waterTestFrames(language: ShaderLanguage)->[8] Pixel.Image
 {
     let device = expect openCpuTestDevice(language: language)
     defer closeCpuTestDevice(device)
@@ -83,6 +83,20 @@ func waterTestFrames(language: ShaderLanguage)->[5] Pixel.Image
     Swag.require(renderer.water.shallowIndices.isValid())
     Swag.require(livePasses(ref renderer, "water surface") == 1)
     result[4] = expect gpu.readTarget(target)
+
+    bodies[0].breaker = {center: {1.4, 3.6}, halfWidth: 2.2, elevation: 0.05, height: 0.7, speed: 1.24, plunge: 0.87}
+    expect renderer.renderViews(ref world, views)
+    Swag.require(livePasses(ref renderer, "water surface") == 1)
+    result[5] = expect gpu.readTarget(target)
+
+    var calm = expect ShallowWater.create(desc, bed)
+    expect texture.update(ref calm)
+    bodies[0] = {halfSize: {3, 3}, simulation: texture.surface(), waveHeight: 0, foam: 0}
+    expect renderer.renderViews(ref world, views)
+    result[6] = expect gpu.readTarget(target)
+    bodies[0].foam = 2.5
+    expect renderer.renderViews(ref world, views)
+    result[7] = expect gpu.readTarget(target)
     return result
 }
 
@@ -94,11 +108,11 @@ func waterPixelDelta(a, b: Pixel.Color)->s32
 
 #test
 {
-    let glsl                                              = waterTestFrames(.Glsl)
-    let swag                                              = waterTestFrames(.Swag)
-    var waterPixels, animatedPixels, retainedPost         = 0_u32
-    var changedOcean, changedSimulation, outsideTolerance = 0_u32
-    var totalDelta                                        = 0_u64
+    let glsl       = waterTestFrames(.Glsl)
+    let swag       = waterTestFrames(.Swag)
+    var waterPixels, animatedPixels, retainedPost = 0_u32
+    var changedOcean, changedSimulation, changedCrest, outsideTolerance = 0_u32
+    var totalDelta = 0_u64
     for y in WaterHeight
     {
         for x in WaterWidth
@@ -111,6 +125,9 @@ func waterPixelDelta(a, b: Pixel.Color)->s32
             animatedPixels    += waterPixelDelta(river, later) > 6 ? 1 : 0
             changedOcean      += waterPixelDelta(dry, ocean) > 8 ? 1 : 0
             changedSimulation += waterPixelDelta(ocean, glsl[4].pixelColor(x, y)) > 8 ? 1 : 0
+            changedCrest      += waterPixelDelta(glsl[4].pixelColor(x, y), glsl[5].pixelColor(x, y)) > 8 ? 1 : 0
+            Swag.require(waterPixelDelta(glsl[6].pixelColor(x, y), glsl[7].pixelColor(x, y)) <= 1)
+            Swag.require(waterPixelDelta(swag[6].pixelColor(x, y), swag[7].pixelColor(x, y)) <= 1)
             if dry.r > 150 and dry.g < 30 and dry.b < 30 and waterPixelDelta(dry, river) <= 1
             {
                 retainedPost += 1
@@ -126,7 +143,7 @@ func waterPixelDelta(a, b: Pixel.Color)->s32
     }
 
     Swag.require(waterPixels > 500 and animatedPixels > 55 and changedOcean > 500 and changedSimulation > 200)
-    Swag.require(retainedPost > 30)
+    Swag.require(retainedPost > 30 and changedCrest > 8)
     Swag.require(outsideTolerance < 64 and totalDelta < 3800)
 }
 

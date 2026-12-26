@@ -388,6 +388,7 @@ private impl ValueNumbering
             right = a
         }
 
+        // This runs for every instruction of every pass, so it only spreads the bits that the bucket takes.
         var hash = cast(u64, op) | (cast(u64, type) << 8) | (cast(u64, left) << 32)
         hash = (hash ^ imm) * #wrap 0x9E37_79B9_7F4A_7C15
         hash = (hash ^ (hash >> 32) ^ right) * #wrap 0x9E37_79B9_7F4A_7C15

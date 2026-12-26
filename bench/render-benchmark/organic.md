@@ -173,8 +173,9 @@ iris and a sclera joined around the limbus. Each eye uses 2,928 triangles.
 local coordinates. The renderer reuses the scene color it already captures for
 transmission. The plane changes the refracted path length in the shader.
 
-`eye_reference.py` isolates one eye with the same geometry. The fixed path and
-the planar path use the same scene, material properties and renderer. Mitsuba
+The original `eye_reference.py` fixture isolated one eye from the compact
+head. The fixed path and the planar path used the same scene, material
+properties and renderer. Mitsuba
 3.7.1 traces a curved rough dielectric boundary over the iris and pupil. The
 scores cover the complete image for SSIM and the projected cornea for mean
 absolute RGB error. Both cameras render 224 × 224 with 512 samples per pixel in the
@@ -208,3 +209,51 @@ runs do not isolate the cost of the plane intersection on GPU hardware.
 "$bench/organic-venv/bin/python" bench/render-benchmark/eye_reference.py \
   --output "$bench/eyes" --driver "$bench/out/prismbench" --mode planar --label planar
 ```
+
+The [magnified eye benchmark](eye-rendering.md) uses more detailed geometry,
+reports the residual at the limbus, and relates Prism's optics to the
+rendering paths used in production.
+
+## Front and rim timing check
+
+Two repeated GLSL runs used the 480 × 225 scene with one sample per pixel,
+41 frames per view and two lavapipe rasterizer threads. The values in
+milliseconds average the medians of both runs.
+
+| View | GPU timeline | Shadow pass | Forward pass |
+| --- | ---: | ---: | ---: |
+| Front | 300.1 | 102.2 | 114.0 |
+| Rim | 359.3 | 158.1 | 118.0 |
+
+The shadow pass accounts for most of the additional time in this rim view.
+In the front view the fur has a positive display bias of 0.0399 vs Mitsuba,
+with a 0.0786 mean error. A trial that increased fiber absorption for
+oblique TT and TRT paths changed the hair and fur errors by at most 0.0002.
+It was discarded. These are software Vulkan timings.
+
+## Skin shadow edge
+
+`skin_shadow.py` generates two tiny scenes with identical skin, lighting and
+camera. One adds a small caster between the sphere and the lamp. The
+comparison divides the scene-linear blocked radiance by the unblocked
+radiance after two binomial smoothing passes. This suppresses Monte Carlo
+outliers and avoids mixing the shadows with tone mapping and unrelated color
+differences. The mask excludes the sphere silhouette and visible caster.
+Mitsuba writes two independent sample halves to measure reference variance.
+
+```sh
+python3 bench/render-benchmark/skin_shadow.py --output "$bench/skin-shadow" \
+  --driver "$bench/out/prismbench" --size 192 --spp 2048 --label prism
+```
+
+Over 3,172 penumbra pixels, Prism's RGB ratio MAE is 0.1965, 0.1850 and
+0.1771. The reference halves differ by 0.0384, 0.0369 and 0.0432. A trial that
+widened the shadow filter with a material-dependent footprint moved each
+channel's error by less than 0.0002. The shader change was discarded. The
+shadow test exposes a larger transport deficit than that trial can correct.
+
+## Stylized portrait
+
+The [woodland portrait](stylized-portrait.md) puts the skin, fibers and eye
+materials on two original stylized busts under the same rig in Prism and
+Mitsuba.

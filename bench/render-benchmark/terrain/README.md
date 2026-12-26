@@ -56,3 +56,44 @@ and had traced proxies. The log records the visible cut, triangles, proxies and 
 The [functional displacement fixture](../../../std/modules/prism/tests/cases/functional/displacement.swg)
 compares native and shader-generated positions and normals on a shared-edge mesh, then compares
 parallax with the effect enabled and disabled in forward and visibility-buffer rendering.
+
+## Continuous flight with layered terrain
+
+The `flight` scene follows one camera down a glacial valley from 259.55 meters above the ground
+to 1.55 meters. The camera crosses the boundary of two independently cooked 1,024-meter terrain
+regions in the same world. Both regions use one palette of meadow, gravel, bedrock and snow,
+with separate color, normal and height-roughness textures and triplanar projection.
+The sampler paints the palette from
+elevation, slope and drainage. Displaced rocks and grass occupy cell-local placements around the
+landing. The camera brings its near clip plane closer while keeping the same panoramic radius.
+The capture checks the terrain cut, geometry and texture budgets, the drawable layer
+textures, shadows, traced proxies and passage across the region boundary.
+
+```sh
+"$output/bin/terrainviews" "$output/flight-swag" flight 400 swag 30
+"$output/bin/terrainviews" "$output/flight-glsl" flight 400 glsl 30
+ffmpeg -framerate 24 -i "$output/flight-swag/frame-%d.png" \
+  -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -pix_fmt yuv420p "$output/flight-swag.mp4"
+```
+
+Use a separate output directory per shader language. The flight writes numbered PNGs at 24 steps
+per simulated second and accepts 12 to 360 frames. The last six frames hold the final pose for
+streaming and probe updates. It cooks the same geometry and uses the same camera track in both
+shader languages. CPU rendering is appropriate for comparisons and regression checks.
+
+The flight refines toward a 1.5-pixel geometric error threshold. Camera, shadow and traced
+passes switch together as each replacement becomes ready, removing the ordered terrain LOD
+mask from the flight. The 30-frame reference reached 110 requested tiles with 110 traced proxies,
+11.2 MiB of resident geometry and 1.1 MiB of resident textures at peak. Across both 400 × 225
+sequences, the mean absolute difference was 0.31 of 255 RGB levels per channel. A difference
+above eight levels in at least one channel occurred in 0.12% of pixels.
+
+For a matched comparison, inspect frame 19 before and after the change. In the lower-right
+ground region (x = 226–392, y = 142–221), the count of 2 × 2 alternating luminance patterns
+with a diagonal contrast of at least 12 levels dropped from 2,641 to zero in both shaders.
+
+| View | Swag | GLSL |
+| --- | --- | --- |
+| Panorama | [Frame 0](reference/flight-panorama-swag.png) | [Frame 0](reference/flight-panorama-glsl.png) |
+| Descent | [Frame 14](reference/flight-descent-swag.png) | [Frame 14](reference/flight-descent-glsl.png) |
+| Ground | [Frame 25](reference/flight-ground-swag.png) | [Frame 25](reference/flight-ground-glsl.png) |

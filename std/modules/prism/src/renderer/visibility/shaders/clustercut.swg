@@ -309,6 +309,7 @@ private struct ClusterView
     planes:     [6] F32x4
     model:      Columns4x4
     depth:      F32x4
+    windReach:  f32
     eye:        F32x3
     pixels:     f32
     scale:      f32
@@ -352,7 +353,7 @@ private impl ClusterView
         }
 
         let center = box.low * 0.5 + box.high * 0.5
-        let extent = Swag.max(center - box.low, box.high - center)
+        let extent = Swag.max(center - box.low, box.high - center) + .windReach
         for i in 6_u32
         {
             let plane  = .planes[i]
@@ -393,7 +394,7 @@ private impl ClusterView
     #[Swag.StrictFloat]
     mtd const nearestTo(box: CornerBox)->f32
     {
-        let placed = .placeCorners(box)
+        let placed = .placeCorners({box.low - .windReach, box.high + .windReach})
         if .has(IsShadow)
         {
             let nearest = Swag.min(.depth.xyz * placed.low, .depth.xyz * placed.high)
@@ -512,8 +513,19 @@ private impl ClusterCutPush
         return recordAt!{CutLevel}(bufferAt!{u32}(.views), gate + cast(u32, #sizeof(CutGate) / 4) + level * cast(u32, #sizeof(CutLevel) / 4))
     }
 
+    mtd const windReach(slot: u32)->f32
+    {
+        if .drawTable == 0
+        {
+            return 0
+        }
+
+        let response = bufferAt!{F32x4}(.drawTable)[slot * 9 + 8]
+        return response.z + response.w
+    }
+
     // Tells whether a box placed by a transform is wholly behind the depth that the first phase drew.
-    mtd const isBoxHidden(box: CornerBox, model: Columns4x4)->bool
+    mtd const isBoxHidden(box: CornerBox, model: Columns4x4, padding: f32)->bool
     {
         let words     = bufferAt!{u32}(.views)
         let x         = vectorAt(words, .frameTable + 8)
@@ -523,7 +535,7 @@ private impl ClusterCutPush
         var projected = ProjectedBox{low: [1, 1], high: [-1, -1], nearest: 1}
         for corner in 8_u32
         {
-            let p     = box.corner(corner)
+            let p     = CornerBox{box.low - padding, box.high + padding}.corner(corner)
             let world = p.x * model[0].xyz + p.y * model[1].xyz + p.z * model[2].xyz + model[3].xyz
             if not projected.add(world.x * x + world.y * y + world.z * z + t)
             {
@@ -629,7 +641,7 @@ func testClusters(push: ClusterCutPush)
         model[i] = vectorAt(outputs, word + 24 + i * 4)
     }
 
-    if push.isBoxHidden({vectorOf(cluster.low), vectorOf(cluster.high)}, model)
+    if push.isBoxHidden({vectorOf(cluster.low), vectorOf(cluster.high)}, model, push.windReach(view.slot))
     {
         return
     }
@@ -668,17 +680,18 @@ private impl ClusterCutPush
             view.model[i] = vectorAt(words, word + 24 + i * 4)
         }
 
-        view.depth  = vectorAt(words, word + 40)
-        view.eye    = vectorOf(record.eye)
-        view.pixels = record.pixels
-        view.scale  = record.scale
-        view.error  = record.error
-        view.mesh   = record.mesh
-        view.flags  = record.flags
-        view.values = record.values
-        view.bucket = record.bucket
-        view.slot   = record.slot
-        view.demand = record.demand
+        view.depth     = vectorAt(words, word + 40)
+        view.eye       = vectorOf(record.eye)
+        view.pixels    = record.pixels
+        view.scale     = record.scale
+        view.error     = record.error
+        view.mesh      = record.mesh
+        view.flags     = record.flags
+        view.values    = record.values
+        view.bucket    = record.bucket
+        view.slot      = record.slot
+        view.windReach = .windReach(view.slot)
+        view.demand    = record.demand
     }
 
     // Takes the hierarchy of a view, and decides whether its traversal tests the reach of its groups against the pyramid.
@@ -813,7 +826,7 @@ private impl ClusterCutPush
         let draws = bufferAt!{F32x4}(.drawTable)
         for i in 4_u32
         {
-            view.model[i] = draws[seed.slot * 8 + i]
+            view.model[i] = draws[seed.slot * 9 + i]
         }
 
         view.shadow = isSeen ? 0 : frame.shadows + (seed.view - 1) * cast(u32, #sizeof(CutShadow) / 4)
@@ -825,10 +838,11 @@ private impl ClusterCutPush
         }
 
         clipPlanes(view, toClip)
-        view.scale  = lodStretch(view.model[0].xyz, view.model[1].xyz, view.model[2].xyz)
-        view.mesh   = seeding.mesh
-        view.slot   = seed.slot
-        view.demand = seeding.demand
+        view.scale     = lodStretch(view.model[0].xyz, view.model[1].xyz, view.model[2].xyz)
+        view.mesh      = seeding.mesh
+        view.slot      = seed.slot
+        view.windReach = .windReach(view.slot)
+        view.demand    = seeding.demand
         if isSeen
         {
             let bucket   = seeding.buckets[seed.primitive & 1]
@@ -873,6 +887,11 @@ private impl ClusterCutPush
         }
 
         storeVector(outputs, word + 40, view.depth)
+        if view.windReach > 0
+        {
+            view.flags &= ~HasCones
+        }
+
         if view.has(HasCones)
         {
             // Every group of the view tests its cones against the camera in the space of the primitive.
@@ -945,7 +964,7 @@ private impl ClusterCutPush
         let visibility = writableAt!{u32}(.visibility)
         let word       = view.groupBitsOf(group)
         let bit        = 1_u32 << (group % 32)
-        let isHidden   = .isBoxHidden({vectorOf(record.reachLow), vectorOf(record.reachHigh)}, view.model)
+        let isHidden   = .isBoxHidden({vectorOf(record.reachLow), vectorOf(record.reachHigh)}, view.model, view.windReach)
         if isHidden
         {
             discard Swag.Gpu.atomicOr(ref visibility[word], bit)
@@ -1620,7 +1639,7 @@ private impl ClusterCutPush
             let bit  = 1_u32 << (child % 32)
             if isSecond
             {
-                if not .isBoxHidden({vectorOf(cluster.low), vectorOf(cluster.high)}, view.model) and (not hasGate or .reserveRoom(ref view))
+                if not .isBoxHidden({vectorOf(cluster.low), vectorOf(cluster.high)}, view.model, view.windReach) and (not hasGate or .reserveRoom(ref view))
                 {
                     discard Swag.Gpu.atomicOr(ref visibility[word], bit)
                     .appendSecond(view.bucket + chunk, cluster.indices, place.corner, view.slot)

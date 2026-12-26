@@ -34,6 +34,8 @@ struct FrameConstants
     fogAmbient:               F32x4
     fogLights:                U32x4
     lens:                     F32x4     // Near plane and depth range of an orthographic camera, then those of the previous frame; zero ranges in perspective.
+    wind:                     WindSample
+    previousWind:             WindSample
 }
 
 // The push constants of a forward draw, with the bytes of [[Prism.ForwardConstants]]. The constants of the variants come after them.

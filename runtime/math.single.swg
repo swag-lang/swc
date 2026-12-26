@@ -3,7 +3,7 @@
 // The 'f32' functions of 'math.swg'. They compute with 'f64' operations, whose spare digits replace the pairs
 // and the rounding errors that the 'f64' functions carry, and round once at the end.
 
-#global #[Swag.StrictFloat, Swag.Safety(.All, false)]
+#global #[Swag.StrictFloat, Swag.Safety(.Overflow | .Math | .NaN, false)]
 
 namespace __Math
 {

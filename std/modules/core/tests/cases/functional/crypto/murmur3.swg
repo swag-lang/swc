@@ -133,7 +133,7 @@ func assertMurmur3Pair(a, b: u64)
     Swag.require(Hash.murmur3(0x12345678_u32, 0_u32) != Hash.murmur3(0x12345678_u32, 1_u32))
 
     const LeVector: [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
-    Swag.require(Hash.murmur3(cast([*] const u8, LeVector.buffer), LeVector.count, 0) == 0x88B2_A580_3544_86B7_u64)
+    Swag.require(Hash.murmur3(LeVector, 0) == 0x88B2_A580_3544_86B7_u64)
 
     for value in 65536
     {
@@ -171,13 +171,12 @@ func assertMurmur3Pair(a, b: u64)
 
     for length in 34
     {
-        let ptr        = cast([*] const u8, view.buffer)
-        let alignedPtr = cast([*] const u8, copied.buffer)
-        let hash0      = Hash.murmur3(ptr, length, 0)
-        let hash1      = Hash.murmur3(ptr, length, 0x1234_5678_9ABC_DEF0_u64)
+        let ptr   = cast([*] const u8, view.buffer)
+        let hash0 = Hash.murmur3(view[until length], 0)
+        let hash1 = Hash.murmur3(view[until length], 0x1234_5678_9ABC_DEF0_u64)
         Swag.require(hash0 == murmur3Reference(ptr, length, 0))
         Swag.require(hash1 == murmur3Reference(ptr, length, 0x1234_5678_9ABC_DEF0_u64))
-        Swag.require(hash0 == Hash.murmur3(alignedPtr, length, 0))
-        Swag.require(hash1 == Hash.murmur3(alignedPtr, length, 0x1234_5678_9ABC_DEF0_u64))
+        Swag.require(hash0 == Hash.murmur3(copied[until length], 0))
+        Swag.require(hash1 == Hash.murmur3(copied[until length], 0x1234_5678_9ABC_DEF0_u64))
     }
 }

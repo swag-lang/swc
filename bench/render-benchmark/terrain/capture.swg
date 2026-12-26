@@ -17,7 +17,7 @@ struct Shot
     verticalFov:     f32
 }
 
-func periodicNoise(x, z: f32, period, seed: s32)->f32
+internal func periodicNoise(x, z: f32, period, seed: s32)->f32
 {
     let ix   = cast(s32, Math.floor(x))
     let iz   = cast(s32, Math.floor(z))
@@ -139,7 +139,7 @@ func focusFor(shot: Shot)->WorldCell
             Origin.z + cast(s32, Math.floor(shot.eye.y / FinestCellMeters))}
 }
 
-internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, focus: WorldCell) fail
+internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, focus: WorldCell, viewportHeight: u32 = 0) fail
 {
     let target = try gpu.createTarget({width: 80, height: 45})
     defer gpu.destroyTarget(target)
@@ -156,7 +156,7 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
     var readyFrames = 0_u32
     for 80
     {
-        let terrainStats = try terrain.update(focus, 0.125)
+        let terrainStats = viewportHeight ? try terrain.updateView(camera, viewportHeight, 0.125) : try terrain.update(focus, 0.125)
         try renderer.render(world, camera, target, {})
         let mesh   = renderer.meshStreamingStats()
         let images = renderer.imageStreamingStats()
@@ -170,7 +170,7 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
             fail Errors.BadParameterError{"terrain fixture exceeded its streaming budget or failed to load"}
         }
 
-        let ready = terrainStats.requested > 4 and
+        let ready = terrainStats.requested > (viewportHeight ? 0_u32 : 4_u32) and
                     mesh.resident == mesh.active and
                     mesh.proxies >= mesh.active and
                     images.active > 0 and
@@ -265,15 +265,15 @@ func runLandscape(gpu: IDevice, output: string, kind: Landscape, width: u32) fai
 func run(args: [..] const string) fail
 {
     if args.count < 1 or
-       args.count > 4 or
+       args.count > 5 or
        (args.count > 1 and
         args[1] != "alpine" and
         args[1] != "canyon" and
         args[1] != "both" and
         args[1] != "ground" and
-        args[1] != "wide")
+        args[1] != "wide" and args[1] != "flight")
     {
-        fail Errors.BadParameterError{"usage: terrainviews OUTPUT [alpine|canyon|both|wide|ground] [width] [swag|glsl]"}
+        fail Errors.BadParameterError{"usage: terrainviews OUTPUT [alpine|canyon|both|wide|ground|flight] [width] [swag|glsl] [flightFrames]"}
     }
 
     let width = args.count >= 3 ? try StrConv.toU32(args[2]) : 720_u32
@@ -284,7 +284,7 @@ func run(args: [..] const string) fail
 
     let output = try Path.absolute(args[0])
     try Directory.create(output, recurse: true)
-    let languageName = args.count == 4 ? args[3] : "swag"
+    let languageName = args.count >= 4 ? args[3] : "swag"
     if languageName != "swag" and languageName != "glsl"
     {
         fail Errors.BadParameterError{"shader language must be swag or glsl"}
@@ -296,6 +296,18 @@ func run(args: [..] const string) fail
     defer CpuDevice.close(cpu)
     let gpu: IDevice = cpu
     let mode         = args.count == 1 ? "both" : args[1]
+    if mode == "flight"
+    {
+        let frames = args.count == 5 ? try StrConv.toU32(args[4]) : 96_u32
+        try captureFlight(gpu, output, width, frames)
+        return
+    }
+
+    if args.count == 5
+    {
+        fail Errors.BadParameterError{"only the flight mode takes a frame count"}
+    }
+
     if mode == "alpine" or mode == "both" or mode == "wide"
     {
         try runLandscape(gpu, output, .Alpine, width)

@@ -278,6 +278,14 @@ impl WaterPass
                                current: [surface.current.x, surface.current.y, wavelength, 0]}
         }
 
+        let crest = surface.breaker
+        if simulated and crest.height > 0.016
+        {
+            let offshore = crest.offshore.normalized()
+            constants.breaker     = [crest.center.x, crest.center.y, crest.elevation, crest.height]
+            constants.breakerFlow = [offshore.x, offshore.y, crest.plunge, crest.halfWidth]
+        }
+
         result.environment = environment.maps[0]
         result.cubeSampler = environment.samplers[0]
         return result

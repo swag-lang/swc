@@ -1,4 +1,5 @@
 #global namespace Hash
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 
@@ -13,7 +14,7 @@ public interface IHash32
 //
 // Tuned for the short keys a hash table actually stores: it reads the buffer in 8-byte chunks,
 // overlaps the tail instead of stepping through it, and never reads outside the range.
-#[ConstExpr, Safety(.All, false)]
+#[ConstExpr, Safety(.Overflow, false)]
 public func hashBytes32(buffer: maybe [..] const u8)->u32
 {
     const Mix1  = 0x9E3779B97F4A7C15_u64
@@ -25,14 +26,14 @@ public func hashBytes32(buffer: maybe [..] const u8)->u32
 
     if length
     {
-        let data = cast([*] const u8, unwrap buffer.buffer)
+        let data = unwrap buffer
         if length >= 8
         {
-            let end    = data + (length & ~7_u64)
-            var cursor = data
+            let end    = length & ~7_u64
+            var cursor = 0_u64
             while true
             {
-                result ^= Math.readLittleEndian!{u64}(cursor)
+                result ^= Math.readLittleEndian!{u64}(data, cursor)
                 result *= Mix2
                 result ^= result >> 29
                 cursor += 8
@@ -45,14 +46,14 @@ public func hashBytes32(buffer: maybe [..] const u8)->u32
             // Re-reading the last 8 bytes is cheaper than a byte loop and stays in bounds
             if length & 7
             {
-                result ^= Math.readLittleEndian!{u64}(data + length - 8)
+                result ^= Math.readLittleEndian!{u64}(data, length - 8)
                 result *= Mix2
             }
         }
         else if length >= 4
         {
-            let head = Math.readLittleEndian!{u32}(data)
-            let tail = Math.readLittleEndian!{u32}(data + length - 4)
+            let head = Math.readLittleEndian!{u32}(data, 0)
+            let tail = Math.readLittleEndian!{u32}(data, length - 4)
             result ^= cast(u64, head) | (cast(u64, tail) << 32)
             result *= Mix2
         }
@@ -72,7 +73,7 @@ public func hashBytes32(buffer: maybe [..] const u8)->u32
     return cast(u32, result)
 }
 
-#[ConstExpr, Inline, Safety(.All, false)]
+#[ConstExpr, Inline, Safety(.Overflow, false)]
 internal func hashInteger32!{T}(value: T)->u32
     where Reflection.isInteger(T)
 {
@@ -98,7 +99,7 @@ internal func hashInteger32!{T}(value: T)->u32
 // [[Core.Hash.IHash32]] or [[Core.Hash.IHash64]] supplies its own hash; another struct hashes
 // its bytes and string fields by content, skipping dynamic identity slots. Integers use a
 // multiplicative hash, and other values hash their bits.
-#[ConstExpr, Inline, Safety(.All, false)]
+#[ConstExpr, Inline, Safety(.Overflow, false)]
 public func hash32!{T}(value: T)->u32
 {
     #static if Reflection.isString(T)
@@ -116,19 +117,19 @@ public func hash32!{T}(value: T)->u32
     }
     else if Reflection.hasDynamicStorage(T) or containsContentString(T)
     {
-        return cast(u32, hashDynamicStorage(T, cast([*] const u8, ref value)))
+        return cast(u32, hashDynamicStorage(T, valueBytes(ref value)))
     }
     else if Reflection.isStruct(T) and #sizeof(T) == 8
     {
-        return cast(u32, murmur3(deref cast(*const u64, (ref value))))
+        return cast(u32, murmur3(Slice.loadAt!{u64}(valueBytes(ref value))))
     }
     else if Reflection.isStruct(T) and #sizeof(T) == 4
     {
-        return murmur3(deref cast(*const u32, (ref value)))
+        return murmur3(Slice.loadAt!{u32}(valueBytes(ref value)))
     }
     else if Reflection.isStruct(T)
     {
-        return hashBytes32(Swag.makeSlice(cast([*] const u8, ref value), #sizeof(T)))
+        return hashBytes32(valueBytes(ref value))
     }
     else if Reflection.isFloat(T)
     {
@@ -161,6 +162,6 @@ public func hash32!{T}(value: T)->u32
     }
     else
     {
-        return hashBytes32(Swag.makeSlice(cast([*] const u8, ref value), #sizeof(T)))
+        return hashBytes32(valueBytes(ref value))
     }
 }

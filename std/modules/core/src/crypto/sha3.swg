@@ -1,5 +1,6 @@
 #global namespace Hash
 #global #[Swag.Safety(.Overflow, false)]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Largest rate used by the SHA-3 and SHAKE sponge functions, in bytes.
 public const Sha3MaxRate = 168
@@ -56,7 +57,7 @@ private func keccakChiValue!{T}(a, b, c: T)->T
 }
 
 #[Swag.Inline]
-private func keccakChi!{T, Iota: bool}(row: [*] T, a, b, c, d, e, roundConstant: T)
+private func keccakChi!{T, Iota: bool}(row: [..] T, a, b, c, d, e, roundConstant: T)
 {
     #static if Iota
     {
@@ -75,7 +76,7 @@ private func keccakChi!{T, Iota: bool}(row: [*] T, a, b, c, d, e, roundConstant:
 }
 
 #[Swag.Inline]
-private func keccakRound!{T}(lanes: [*] const T, output: [*] T, roundConstant: T)
+private func keccakRound!{T}(lanes: [..] const T, output: [..] T, roundConstant: T)
 {
     // Retain the diagonal that rotates into the first destination row.
     let a0 = lanes[0]
@@ -103,50 +104,49 @@ private func keccakRound!{T}(lanes: [*] const T, output: [*] T, roundConstant: T
     let b20 = Math.rol(a2 ^ d2, 43)
     let b30 = Math.rol(a3 ^ d3, 21)
     let b40 = Math.rol(a4 ^ d4, 14)
-    keccakChi!{T, true}(output, b00, b10, b20, b30, b40, roundConstant)
+    keccakChi!{T, true}(output[until 5], b00, b10, b20, b30, b40, roundConstant)
 
     let b01 = Math.rol(lanes[3] ^ d3, 28)
     let b11 = Math.rol(lanes[9] ^ d4, 20)
     let b21 = Math.rol(lanes[10] ^ d0, 3)
     let b31 = Math.rol(lanes[16] ^ d1, 45)
     let b41 = Math.rol(lanes[22] ^ d2, 61)
-    keccakChi!{T, false}(output + 5, b01, b11, b21, b31, b41, roundConstant)
+    keccakChi!{T, false}(output[5 until 10], b01, b11, b21, b31, b41, roundConstant)
 
     let b02 = Math.rol(lanes[1] ^ d1, 1)
     let b12 = Math.rol(lanes[7] ^ d2, 6)
     let b22 = Math.rol(lanes[13] ^ d3, 25)
     let b32 = Math.rol(lanes[19] ^ d4, 8)
     let b42 = Math.rol(lanes[20] ^ d0, 18)
-    keccakChi!{T, false}(output + 10, b02, b12, b22, b32, b42, roundConstant)
+    keccakChi!{T, false}(output[10 until 15], b02, b12, b22, b32, b42, roundConstant)
 
     let b03 = Math.rol(lanes[4] ^ d4, 27)
     let b13 = Math.rol(lanes[5] ^ d0, 36)
     let b23 = Math.rol(lanes[11] ^ d1, 10)
     let b33 = Math.rol(lanes[17] ^ d2, 15)
     let b43 = Math.rol(lanes[23] ^ d3, 56)
-    keccakChi!{T, false}(output + 15, b03, b13, b23, b33, b43, roundConstant)
+    keccakChi!{T, false}(output[15 until 20], b03, b13, b23, b33, b43, roundConstant)
 
     let b04 = Math.rol(lanes[2] ^ d2, 62)
     let b14 = Math.rol(lanes[8] ^ d3, 55)
     let b24 = Math.rol(lanes[14] ^ d4, 39)
     let b34 = Math.rol(lanes[15] ^ d0, 41)
     let b44 = Math.rol(lanes[21] ^ d1, 2)
-    keccakChi!{T, false}(output + 20, b04, b14, b24, b34, b44, roundConstant)
+    keccakChi!{T, false}(output[20 until 25], b04, b14, b24, b34, b44, roundConstant)
 }
 
 private func permuteKeccak!{EraseScratch: bool}(state: *[25] u64)
 {
     var buffer: [25] u64
-    let lanes = (deref state).buffer
 
     // Each round writes rows into the other state, keeping only one row of rotations live.
     for group in 6
     {
         let round = group * 4
-        keccakRound(lanes, buffer.buffer, KeccakRoundConstants[round])
-        keccakRound(buffer.buffer, lanes, KeccakRoundConstants[round + 1])
-        keccakRound(lanes, buffer.buffer, KeccakRoundConstants[round + 2])
-        keccakRound(buffer.buffer, lanes, KeccakRoundConstants[round + 3])
+        keccakRound(deref state, buffer, KeccakRoundConstants[round])
+        keccakRound(buffer, deref state, KeccakRoundConstants[round + 1])
+        keccakRound(deref state, buffer, KeccakRoundConstants[round + 2])
+        keccakRound(buffer, deref state, KeccakRoundConstants[round + 3])
     }
 
     #static if EraseScratch
@@ -160,27 +160,24 @@ private func permuteKeccakPair(state, scratch: *[25] Math.Simd.U64x2)
 {
     using Math.Simd
 
-    let lanes  = (deref state).buffer
-    let buffer = (deref scratch).buffer
     for pair in 12
     {
         let round = pair * 2
-        keccakRound(lanes, buffer, splat(KeccakRoundConstants[round]))
-        keccakRound(buffer, lanes, splat(KeccakRoundConstants[round + 1]))
+        keccakRound(deref state, deref scratch, splat(KeccakRoundConstants[round]))
+        keccakRound(deref scratch, deref state, splat(KeccakRoundConstants[round + 1]))
     }
 }
 
 #[Swag.Inline]
-private func absorbKeccakWords(state: *[25] u64, data: [*] const u8, count: u64)
+private func absorbKeccakWords(state: *[25] u64, data: [..] const u8, count: u64)
 {
-    let words = cast([*] const u64, data)
     for lane in count
     {
-        (deref state)[lane] ^= Math.littleEndianToNative(words[lane])
+        (deref state)[lane] ^= Math.readLittleEndian!{u64}(data, lane * 8)
     }
 }
 
-private func absorbKeccak(state: *[25] u64, data: [*] const u8, rate: u64)
+private func absorbKeccak(state: *[25] u64, data: [..] const u8, rate: u64)
 {
     absorbKeccakWords(state, data, rate / 8)
     permuteKeccak!{true}(state)
@@ -201,7 +198,7 @@ private func buildEmptyKmacPrefixState(rate: u64)->[25] u64
     prefix[8] = 1
 
     var state: #returntype
-    absorbKeccakWords(ref state, prefix.buffer, rate / 8)
+    absorbKeccakWords(ref state, prefix, rate / 8)
     permuteKeccak!{false}(ref state)
     return state
 }
@@ -223,13 +220,11 @@ private func xorKeccakBytes(state: *[25] u64, offset: u64, data: [..] const u8)
     else
     {
         // Native words preserve lane byte order here, even at an unaligned offset.
-        let bytes    = cast([*] u8, (deref state).buffer) + offset
-        let lanes    = cast([*] u64, bytes)
-        let words    = cast([*] const u64, data.buffer)
+        let bytes    = Slice.asMutableBytes(deref state)[offset until offset + data.count]
         let complete = data.count / 8
         for index in complete
         {
-            lanes[index] ^= words[index]
+            Slice.storeAt(bytes, index * 8, Slice.loadAt!{u64}(bytes, index * 8) ^ Slice.loadAt!{u64}(data, index * 8))
         }
 
         for index in complete * 8 until data.count
@@ -251,7 +246,7 @@ private func finishKeccak(state: *[25] u64, rate, complete, last: u64)
 private func finalizeKeccak(state: *[25] u64, tail: [..] const u8, rate: u64, suffix: u8)
 {
     let complete = tail.count / 8
-    absorbKeccakWords(state, tail.buffer, complete)
+    absorbKeccakWords(state, tail, complete)
 
     // Pack the last partial lane and apply the two padding markers in little-endian lane order.
     let remaining = tail.count % 8
@@ -268,11 +263,10 @@ private func finalizeKeccak(state: *[25] u64, tail: [..] const u8, rate: u64, su
 #[Swag.Inline]
 private func absorbFullKeccakBlocks(state: *[25] u64, rate: u64, data: [..] const u8)->[..] const u8
 {
-    let input  = data.buffer
     var offset = 0_u64
     while data.count - offset >= rate
     {
-        absorbKeccak(state, input + offset, rate)
+        absorbKeccak(state, data[offset until offset + rate], rate)
         offset += rate
     }
 
@@ -288,19 +282,18 @@ impl KeccakSponge
             return
         }
 
-        let input  = data.buffer
         var offset = 0_u64
         if .bufferSize
         {
             offset = Math.min(data.count, .rate - .bufferSize)
-            Swag.memcpy(.buffer.buffer + .bufferSize, input, offset)
+            Slice.copy(.buffer[.bufferSize until .bufferSize + offset], data[until offset])
             .bufferSize += offset
             if .bufferSize < .rate
             {
                 return
             }
 
-            absorbKeccak(ref .state, .buffer.buffer, .rate)
+            absorbKeccak(ref .state, .buffer, .rate)
             Crypto.secureClear(.buffer)
             .bufferSize = 0
         }
@@ -309,7 +302,7 @@ impl KeccakSponge
         if tail.count
         {
             .bufferSize = tail.count
-            Swag.memcpy(.buffer.buffer, tail.buffer, tail.count)
+            Slice.copy(.buffer[until tail.count], tail)
         }
     }
 
@@ -351,7 +344,7 @@ private func squeezeKeccak(state: *[25] u64, rate: u64, destination: [..] u8)
         }
         else
         {
-            Swag.memcpy(destination.buffer + written, (deref state).buffer, count)
+            Slice.copy(destination[written until written + count], Slice.asBytes(deref state)[until count])
         }
 
         written += count
@@ -377,44 +370,46 @@ private const HmacSha3OuterPad = 0x5C5C5C5C5C5C5C5C_u64
 #[Swag.NoInline]
 private func seedHmacSha3Sponges(inner, outer: *[25] u64, key: [..] const u8, rate, digestSize: u64)
 {
-    let bytes = cast([*] u8, (deref inner).buffer)
+    let bytes = Slice.asMutableBytes(deref inner)
     if key.count > rate
     {
-        computeKeccak(key, rate, Sha3Suffix, Swag.makeSlice(bytes, digestSize))
+        computeKeccak(key, rate, Sha3Suffix, bytes[until digestSize])
     }
     else if key.count
     {
-        Swag.memcpy(bytes, key.buffer, key.count)
+        Slice.copy(bytes[until key.count], key)
     }
 
     // Corresponding lanes in the two padded keys use the same Keccak rotations.
     const Pads = cast(Math.Simd.U64x2, [HmacSha3InnerPad, HmacSha3OuterPad])
 
     // Clear both buffers after the permutation has restored its working registers.
-    var scratch: [2][25] Math.Simd.U64x2
-    defer Crypto.secureClear(scratch)
-    let paired = ref scratch[0]
+    var paired, scratch: [25] Math.Simd.U64x2
+    defer
+    {
+        Crypto.secureClear(paired)
+        Crypto.secureClear(scratch)
+    }
+
     for lane in rate / 8
     {
         let word = Math.littleEndianToNative((deref inner)[lane])
-        (deref paired)[lane] = Math.Simd.splat(word) ^ Pads
+        paired[lane] = Math.Simd.splat(word) ^ Pads
     }
 
-    permuteKeccakPair(paired, ref scratch[1])
-    let left  = (deref inner).buffer
-    let right = (deref outer).buffer
+    permuteKeccakPair(ref paired, ref scratch)
     for group in 12
     {
         let lane = group * 2
-        let a    = (deref paired)[lane]
-        let b    = (deref paired)[lane + 1]
-        Math.Simd.store(left + lane, Math.Simd.interleaveLow(a, b))
-        Math.Simd.store(right + lane, Math.Simd.interleaveHigh(a, b))
+        let a    = paired[lane]
+        let b    = paired[lane + 1]
+        Slice.storeAt(deref inner, lane, Math.Simd.interleaveLow(a, b))
+        Slice.storeAt(deref outer, lane, Math.Simd.interleaveHigh(a, b))
     }
 
-    let last = cast([*] const u64, (deref paired).buffer + 24)
-    left[24]  = last[0]
-    right[24] = last[1]
+    let last = paired[24]
+    (deref inner)[24] = last[0]
+    (deref outer)[24] = last[1]
 }
 
 internal func resetHmacSha3Sponges(inner, outer: *Sha3, key: [..] const u8, digestSize: u64)
@@ -452,17 +447,19 @@ internal func computeHmacSha3(key, data: [..] const u8, destination: [..] u8)
 {
     let digestSize = destination.count
     let rate       = sha3Rate(digestSize)
-    var state: [2] [25] u64
-    defer Crypto.secureClear(state)
+    var inner, outer: [25] u64
+    defer
+    {
+        Crypto.secureClear(inner)
+        Crypto.secureClear(outer)
+    }
 
-    let inner = ref state[0]
-    let outer = ref state[1]
-    seedHmacSha3Sponges(inner, outer, key, rate, digestSize)
+    seedHmacSha3Sponges(ref inner, ref outer, key, rate, digestSize)
 
-    let tail = absorbFullKeccakBlocks(inner, rate, data)
-    finalizeKeccak(inner, tail, rate, Sha3Suffix)
+    let tail = absorbFullKeccakBlocks(ref inner, rate, data)
+    finalizeKeccak(ref inner, tail, rate, Sha3Suffix)
 
-    finalizeHmacSha3Outer(inner, outer, rate, destination)
+    finalizeHmacSha3Outer(ref inner, ref outer, rate, destination)
 }
 
 internal func finalizeHmacSha3Sponges(inner, outer: *Sha3, destination: [..] u8)

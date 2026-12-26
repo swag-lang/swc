@@ -137,6 +137,29 @@ struct StrictSignatures
     hidden:  HiddenViews
 }
 
+// Returns whether a call by the convention of C has one register for each parameter, and gives the result in another one, so that its arguments
+// are the parameters in the same order.
+private func hasOneWordEach(program: *const Program, info: *const FunctionInfo)->bool
+{
+    let types = ref program.types
+    let given = info.returnType != Native.Invalid ? types.storageKind(info.returnType) : TypeKind.Invalid
+    if TypeTable.isPair(given) or TypeTable.isAggregate(given)
+    {
+        return false
+    }
+
+    for i in info.paramCount
+    {
+        let kind = types.storageKind(program.params[info.firstParam + i].type)
+        if TypeTable.isPair(kind) or TypeTable.isAggregate(kind)
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 impl StrictSignatures
 {
     // Returns the signature of a function.
@@ -400,6 +423,15 @@ impl StrictSignatures
             {
                 list[info.target] = cast(u32, i)
             }
+        }
+
+        // A foreign function has a place there for each way it is called.
+        for ref known in program.foreignHosts where known.function < program.functions.count and
+                                                    known.host < .hosts.count and
+                                                    .hosts[known.host] == NoValue and
+                                                    hasOneWordEach(program, ref program.functions[known.function])
+        {
+            .hosts[known.host] = known.function
         }
 
         for ref symbol, i in program.symbols where symbol.kind == .Global and

@@ -307,6 +307,7 @@ struct Material
         diffuseTransmission: DiffuseTransmissionParameters     // Diffuse transmission through a thin surface.
         subsurface:          SubsurfaceParameters              // Diffuse scattering within a solid surface.
         fiber:               FiberParameters                   // Hair and fur reflectance along the mesh tangents.
+        terrain:             TerrainMaterial                   // Layer palette read from the vertex's RGBA weights.
     }
 }
 

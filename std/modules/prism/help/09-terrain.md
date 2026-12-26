@@ -1,10 +1,9 @@
 # Stream a height-field terrain
 
 Use terrain regions for large, continuous ground surfaces. Each region stores a hierarchy of
-square tiles, compressed independently for range reads. Every level is sampled from the original surface,
-so a change of level preserves
-heights at common lattice points. The coarsest tiles cover the longest distances. Nearby tiles
-resolve finer geometry as their file ranges become resident.
+square tiles, compressed independently for range reads. Every level samples the original surface
+on a shared lattice. The coarsest tiles cover the longest distances. As finer file ranges become
+resident, Prism selects enough geometry for the current view.
 
 ## Cook regions offline
 
@@ -36,6 +35,47 @@ Use the region index limit to bound metadata. Each tile has a skirt calculated f
 edge heights that can meet it across the cascades. Prism keeps the authored tile geometry intact
 when streaming it into the camera and shadow passes.
 
+## Paint a layered terrain material
+
+Give an opaque material a [[Prism.TerrainMaterial]] palette of up to four materials from the
+same scene. Paint their weights with [[Prism.TerrainSample.weights]] in your sampler, in RGBA
+palette order. The sampler can mix authored maps with rules for slope, elevation or drainage.
+Unpainted samples use the first layer. Use a single world-space sampler across region edges.
+
+```swag
+using Prism
+
+var scene: Scene
+scene.materials.add(Material{baseColor: {0.19, 0.22, 0.08, 1}, metallic: 0, roughness: 0.92})
+scene.materials.add(Material{baseColor: {0.32, 0.26, 0.23, 1}, metallic: 0, roughness: 0.75})
+scene.materials.add(Material{metallic: 0, terrain: {layers: [0, 1, NoMaterial, NoMaterial], triplanarPeriod: 8}})
+
+func paintSlope(x, z: f64)->TerrainSample fail
+{
+    let rock = cast(f32, Core.Math.clamp((x - 500) / 100, 0, 1))
+    return {height: cast(f32, x * 0.1), weights: {1 - rock, rock, 0, 0}}
+}
+
+try scene.writeTerrain("valley.terrain", {0, 0}, 6, ref paintSlope, {cellSize: 64, material: 2})
+```
+
+Each layer supplies base color, tangent normal and metallic-roughness factors and maps. To let
+raised grains show through a blend, put normalized linear height in the red channel of the
+metallic-roughness map and raise [[Prism.TerrainMaterial.heightBlend]]. Zero uses the paint
+weights alone. Roughness is blended in GGX alpha space.
+
+Set [[Prism.TerrainMaterial.triplanarPeriod]] to the same period in meters as
+[[Prism.TerrainCookOptions.texturePeriod]] to project onto XZ, XY and ZY. The surface normal
+weights those projections. Horizontal ground and vertical walls each favor their own plane,
+with a smooth blend on slopes. The horizontal coordinates follow the shared UV lattice to keep
+texture phases continuous through a render-origin shift. Zero uses UV0 alone. Choose transforms
+that repeat by whole periods across that lattice. Raster and traced lighting sample the same
+palette and projections with the appropriate texture footprint for each pass.
+
+The terrain's layers enter streaming together when a tile requests them. Keep the referenced
+materials and their textures in the uploaded scene catalog. Cook the region again when adding
+layer paint to an existing region so its RGBA vertex values carry the new weights.
+
 ## Cook geometric displacement at several scales
 
 Set [[Prism.TerrainCookOptions.displacement]] to add a vertical offset to the terrain mesh. A
@@ -46,6 +86,7 @@ The runtime streams the resulting tile just as it streams the original height fi
 
 Use a normal and roughness map for grains smaller than the finest geometry. For loose stones or
 objects that cast distinct silhouettes, use shared meshes and [[Prism.Scatter.cellPlacements]].
+
 ## Advance the cut between frames
 
 Open a [[Prism.TerrainRegion]] on a loading thread. Opening reads the index. Keep the region file
@@ -57,8 +98,8 @@ var terrain = try Prism.TerrainStreaming.create(ref renderer, ref world, {0, 0},
 var prepared = try Prism.TerrainRegion.open("valley.terrain", 64)
 try terrain.mount(ref prepared)
 
-// Between successive frame submissions. Coordinates are absolute finest cells.
-let budget = try terrain.update(cameraCell, elapsedSeconds)
+// Between successive frame submissions. Use the actual viewport height in pixels.
+let budget = try terrain.updateView(camera, viewportHeight, elapsedSeconds)
 try renderer.render(ref world, camera, target, {})
 ```
 
@@ -69,12 +110,26 @@ loads and retained parent tiles. Set the render device's byte budgets for geomet
 for other world cells. When a region leaves the coarse window, Prism releases its requests and the
 assets no other cells use. The region index stays mounted so it can be revisited.
 
-The camera transition waits for the replacement's drawable data and, when traced proxies are
-active, for their publication. Directional shadows and traced lighting select the same side of
-that transition through Prism's world-cell visibility rules. Choose a renderer quality with the
-GI technique required by the scene. The terrain controller does not change those settings.
+The cook measures each tile's elevation error against its descendants, including displacement.
+The controller estimates that error in pixels using the projection, viewport and distance to the
+tile's bounds. A nearby range keeps finer paint samples even on flat ground. Tune the threshold
+with [[Prism.TerrainStreamingOptions.pixelError]]. The coarsening threshold is lower to keep a
+stable choice while the camera hovers near a boundary. Existing packs without error data still
+open and use cell distance. Recook them to use camera-dependent selection.
 
-Convert a camera position to a finest cell using floor division. With very large world coordinates,
-store camera positions in double precision or as absolute cells plus a local offset. Use
+Prism keeps a parent visible until a complete group of children is drawable and its traced proxies
+are available. The camera, directional shadows and traced lighting then switch to the new cut
+together. Camera-dependent updates use full tile coverage throughout the transition. A sudden
+camera move or delayed load can still produce a visible change when the new tile appears.
+Choose a renderer quality with the GI technique required by the scene.
+
+For cell-distance selection, call [[Prism.TerrainStreaming.update]] with the camera's absolute
+finest cell. This method also supports an optional screen-space transition through
+[[Prism.TerrainStreamingOptions.transitionSeconds]]. With very large world coordinates, store
+camera positions in double precision or as absolute cells plus a local offset. Use
 [[Prism.TerrainStreaming.setGridOrigin]] when the render origin changes, and transform the camera,
 lights and other render objects into that same local coordinate system.
+
+To put the camera close to the ground in a large scene, set [[Prism.OrbitCamera.nearClip]]
+independently of [[Prism.OrbitCamera.sceneRadius]]. Keep the near distance above zero to preserve
+depth precision, and keep it in front of the nearest ground the viewer should see.

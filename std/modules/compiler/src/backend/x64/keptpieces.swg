@@ -135,6 +135,13 @@ impl PieceNames
         .numbers.resize(module.functions.count + module.hosts.count)
     }
 
+    // Forgets the functions of a part, once [[next]] has ended the last one.
+    mtd clear()
+    {
+        .list.clear()
+        .first = 0
+    }
+
     // Starts the numbers of another function, and returns their start in the list.
     mtd next()->u32
     {
@@ -177,19 +184,6 @@ private struct KeptHead
 
 private const KeptMark = 0x3130_4543_4549_5053_u64
 
-// Two equal numbers must not cancel each other: `hash` is turned first.
-#[Swag.Inline]
-private func mix(hash, value: u64)->u64
-{
-    let product = ((hash << 23 | hash >> 41) ^ value) * #wrap 0x9E37_79B9_7F4A_7C15
-    return product ^ (product >> 29)
-}
-
-private func hashOf!{T}(items: [..] const T)->u64
-{
-    return Hash.xxHash64(Swag.makeSlice(cast([*] const u8, items.buffer), items.count * #sizeof(T)), items.count)
-}
-
 // Returns where the value of the data that holds byte `offset` starts, plus one, or zero when it is not known.
 //
 // Two places in different values never overlap, which lets the code of a function move a load over a store.
@@ -213,10 +207,10 @@ impl KeptPieces
     mtd start(emitter: *const Emitter)
     {
         let abi = ref emitter.abi
-        .state = mix(mix(.state, cast(u64, cast(u8, abi.kind)) << 32 | abi.reserved),
-                     (emitter.asm.isFixed ? 1_u64 : 0) |
-                     (emitter.trap != NoValue ? 2_u64 : 0) |
-                     (emitter.module.trapped != NoValue ? 4_u64 : 0))
+        .state = mixHash(mixHash(.state, cast(u64, cast(u8, abi.kind)) << 32 | abi.reserved),
+                         (emitter.asm.isFixed ? 1_u64 : 0) |
+                         (emitter.trap != NoValue ? 2_u64 : 0) |
+                         (emitter.module.trapped != NoValue ? 4_u64 : 0))
         .mapped = catch File.MappedFile.open(.path, .Read) { return; }
         .region = catch .mapped.mapAll() { return; }
         let bytes = .region.bytes()
@@ -236,7 +230,7 @@ impl KeptPieces
 
         let end     = #sizeof(KeptHead) + head.count * #sizeof(KeptPiece)
         let entries = Swag.makeSlice(cast([*] const KeptPiece, bytes.buffer + #sizeof(KeptHead)), head.count)
-        if hashOf(entries) == head.sum
+        if hashItems(entries) == head.sum
         {
             .entries = entries
             .bytes   = bytes[end until bytes.count]
@@ -267,25 +261,25 @@ impl KeptPieces
             discard names.numberOf(module.trapped)
         }
 
-        var hash = mix(faceOf(function), function.code.count)
-        hash = mix(hash, hashOf(function.values.toSlice()))
-        hash = mix(hash, hashOf(function.arguments.toSlice()))
-        hash = mix(hash, hashOf(function.blocks.toSlice()))
-        hash = mix(hash, function.slots.count << 32 | function.shown.count)
+        var hash = mixHash(faceOf(function), function.code.count)
+        hash = mixHash(hash, hashItems(function.values.toSlice()))
+        hash = mixHash(hash, hashItems(function.arguments.toSlice()))
+        hash = mixHash(hash, hashItems(function.blocks.toSlice()))
+        hash = mixHash(hash, function.slots.count << 32 | function.shown.count)
         for ref slot in function.slots
         {
-            hash = mix(hash,
-                       cast(u64, slot.size) << 32 |
-                       slot.align << 2 |
-                       (slot.isShown ? 1_u32 : 0) |
-                       (slot.isCopy ? 2_u32 : 0))
+            hash = mixHash(hash,
+                           cast(u64, slot.size) << 32 |
+                           slot.align << 2 |
+                           (slot.isShown ? 1_u32 : 0) |
+                           (slot.isCopy ? 2_u32 : 0))
         }
 
         for ref it in function.shown
         {
-            hash = mix(hash, cast(u64, it.slot) << 32 | it.offset)
-            hash = mix(hash, cast(u64, it.position) << 32 | it.last)
-            hash = mix(hash, cast(u64, it.type) << 2 | (it.isIndirect ? 1_u32 : 0) | (it.isParameter ? 2_u32 : 0))
+            hash = mixHash(hash, cast(u64, it.slot) << 32 | it.offset)
+            hash = mixHash(hash, cast(u64, it.position) << 32 | it.last)
+            hash = mixHash(hash, cast(u64, it.type) << 2 | (it.isIndirect ? 1_u32 : 0) | (it.isParameter ? 2_u32 : 0))
         }
 
         for ref inst in function.code
@@ -294,31 +288,31 @@ impl KeptPieces
             switch inst.op
             {
             case .Call, .FuncAddress:
-                hash = mix(hash, faceOf(ref module.functions[inst.a]))
+                hash = mixHash(hash, faceOf(ref module.functions[inst.a]))
                 a    = names.numberOf(inst.a)
 
             case .CallHost, .HostAddress:
                 let host = ref module.hosts[inst.a]
-                hash = mix(hash, hashOf(host.params.toSlice()))
-                hash = mix(hash,
-                           cast(u64, host.returnType) << 24 |
-                           cast(u64, host.words[0]) << 16 |
-                           cast(u64, host.words[1]) << 8 |
-                           (host.isIndirect ? 1_u32 : 0) |
-                           (host.isWindows ? 2_u32 : 0))
+                hash = mixHash(hash, hashItems(host.params.toSlice()))
+                hash = mixHash(hash,
+                               cast(u64, host.returnType) << 24 |
+                               cast(u64, host.words[0]) << 16 |
+                               cast(u64, host.words[1]) << 8 |
+                               (host.isIndirect ? 1_u32 : 0) |
+                               (host.isWindows ? 2_u32 : 0))
                 a = names.numberOf(names.functions + inst.a)
 
             case .GlobalAddress:
-                hash = mix(hash, startOfValue(module, inst.imm))
+                hash = mixHash(hash, startOfValue(module, inst.imm))
 
             default:
                 break
             }
 
-            hash = mix(hash, cast(u64, inst.op) << 48 | cast(u64, inst.type) << 32 | inst.dst)
-            hash = mix(hash, cast(u64, a) << 32 | inst.b)
-            hash = mix(hash, cast(u64, inst.position) << 32 | inst.detail)
-            hash = mix(hash, inst.imm)
+            hash = mixHash(hash, cast(u64, inst.op) << 48 | cast(u64, inst.type) << 32 | inst.dst)
+            hash = mixHash(hash, cast(u64, a) << 32 | inst.b)
+            hash = mixHash(hash, cast(u64, inst.position) << 32 | inst.detail)
+            hash = mixHash(hash, inst.imm)
         }
 
         return hash | 1
@@ -444,7 +438,7 @@ impl KeptPieces
 
         entries.sort(func(a, b) => a.key <=> b.key)
         let list = entries.toSlice()
-        let head = KeptHead{KeptMark, .state, hashOf(list), list.count, #sizeof(KeptHead) + list.count * #sizeof(KeptPiece) + size}
+        let head = KeptHead{KeptMark, .state, hashItems(list), list.count, #sizeof(KeptHead) + list.count * #sizeof(KeptPiece) + size}
         var first: Array!{u8}
         first.add(Swag.makeSlice(cast([*] const u8, ref head), #sizeof(KeptHead)))
         first.add(Swag.makeSlice(cast([*] const u8, list.buffer), list.count * #sizeof(KeptPiece)))
@@ -465,8 +459,8 @@ private func faceOf(function: *const IrFunction)->u64
         flags = flags << 1 | (flag ? 1_u64 : 0)
     }
 
-    var hash = mix(flags, cast(u64, function.returnType) | cast(u64, function.paramCount) << 32)
-    hash = mix(hash, cast(u64, function.words[0]) | cast(u64, function.words[1]) << 8)
-    hash = mix(hash, hashOf(function.carried))
-    return mix(hash, hashOf(function.values.toSlice()[0 until function.paramCount]))
+    var hash = mixHash(flags, cast(u64, function.returnType) | cast(u64, function.paramCount) << 32)
+    hash = mixHash(hash, cast(u64, function.words[0]) | cast(u64, function.words[1]) << 8)
+    hash = mixHash(hash, hashItems(function.carried))
+    return mixHash(hash, hashItems(function.values.toSlice()[0 until function.paramCount]))
 }

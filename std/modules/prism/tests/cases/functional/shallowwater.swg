@@ -12,6 +12,8 @@ using Core, Core.Math
 
     var simulation = expect ShallowWater.create({width: 8, height: 4, cellSize: 0.3}, bed)
     expect simulation.advance(2)
+    let crest = expect simulation.breakingWave({center: {1.2, 0.6}, halfWidth: 0.40, searchRadius: 0.8})
+    Swag.require(crest.height == 0)
     for z in 4
     {
         for x in 8
@@ -55,6 +57,21 @@ using Core, Core.Math
     Swag.require(rewetted.depth > 0.09 and rewetted.velocity.x > 0.3)
     Swag.require(Math.abs(mass - originalMass) < 0.002)
     Swag.require(generatedFoam > 0.01)
+    var crest = expect simulation.breakingWave({center: {7.0, 0.60}, offshore: {-1, 0}, halfWidth: 0.42, searchRadius: 1.45})
+    Swag.require(crest.height > 0.035 and crest.speed > 0.25)
+    Swag.require(crest.center.x >= 6.10 and crest.center.x < 8.1)
+    crest.plunge = 1
+    expect simulation.entrainBreakerFoam(crest, 0.2)
+    var foamAfter = 0.0_f32
+    var massAfter = 0.0_f32
+    for cell in simulation.cells
+    {
+        foamAfter += cell.w
+        massAfter += cell.x
+        Swag.require(cell.w >= 0 and cell.w <= cell.x)
+    }
+
+    Swag.require(foamAfter > generatedFoam and massAfter == mass)
 }
 
 #test
@@ -98,6 +115,49 @@ using Core, Core.Math
     let travel = (moment / foam - originalMoment / originalFoam) * 0.18
     Swag.require(Math.abs(travel - Speed * 1.05) < 0.025)
     Swag.require(Math.abs(foam / originalFoam - Math.exp(-1.05_f32 / 3)) < 0.002)
+}
+
+#test
+{
+    const Width  = 52_u32
+    const Height = 27_u32
+    const Speed  = 1.50_f32
+    var bed: [Width * Height] f32
+    for ref level, i in bed
+    {
+        let x = i % Width
+        let z = i / Width
+        deref level = x >= 24 and x <= 27 and z >= 10 and z <= 16 ? 0.9 : -0.52
+    }
+
+    var water = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.22, drag: 0,
+                                           west: {open: true, inwardSpeed: Speed}, east: {open: true, transmissive: true}}, bed)
+    for ref cell in water.cells
+    {
+        cell.y = Speed * cell.x
+    }
+
+    expect water.advance(0.42)
+    let impact = expect water.sample(23, 13)
+    let north  = expect water.sample(23, 9)
+    let south  = expect water.sample(23, 17)
+    let rock   = expect water.sample(25, 13)
+    Swag.require(impact.depth > 0.60 and impact.velocity.x < 0.55 and impact.foam > 0.06)
+    Swag.require(north.velocity.y < -0.12 and south.velocity.y > 0.12)
+    Swag.require(rock.depth == 0 and rock.foam == 0)
+
+    expect water.advance(1.70)
+    var wake = 0.0_f32
+    for z in 8 until 19
+    {
+        for x in 29 until 37
+        {
+            let cell = expect water.sample(cast(u32, x), cast(u32, z))
+            wake += cell.foam
+        }
+    }
+
+    Swag.require(wake / (11 * 8) > 0.10)
 }
 
 #test

@@ -79,7 +79,7 @@ passes
     uses scene color:Sampled, display:ColorTarget
     pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
     draws 1 (indexed 0), instances 1, triangles 1
-    push constants 1, bytes 92, sizes 92
+    push constants 1, bytes 128, sizes 128
     P9: 1 draws, 1 triangles
     barriers 3
       scene color ColorTarget->ShaderRead stages All->Vertex | Fragment

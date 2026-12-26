@@ -178,11 +178,12 @@ enum AddressBase: u8
 // Describes a place in memory: `base + index << scale + disp`.
 struct Address
 {
-    kind:  AddressBase
-    scale: u8
-    base:  u32
-    index: u32 = NoValue
-    disp:  s64
+    kind:   AddressBase
+    scale:  u8
+    base:   u32
+    index:  u32 = NoValue
+    object: u32     // In the module data, the variable that it starts from plus one, or zero
+    disp:   s64
 }
 
 // Holds one block, in the order of the machine code.
@@ -276,6 +277,7 @@ struct Body
         stepper:    IndexStepper
         updater:    StoreUpdater
         widths:     ValueWidths
+        module:     maybe *const IrModule
         order:      Array!{u32}     // IR block at each position of the layout
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
         pending:    Array!{u32}
@@ -295,9 +297,11 @@ impl Body
 {
     // Replaces the content with the code of `function`.
     mtd build(module: *const IrModule, index: u32)
+        where .module keeps module
     {
         let function = ref module.functions[index]
         .function = index
+        .module   = module
         .insts.clear()
         .blocks.clear()
         .addresses.clear()
@@ -1231,8 +1235,12 @@ private impl Body
             inst.c = .addAddress(Address{kind: .Slot, base: inst.a, disp: cast #bit(s64, inst.imm)})
 
         case .GlobalAddress:
+
+            // What a program adds to the address of a variable stays in it, so only this address counts, as for
+            // [[Compiler.PlaceFinder]]. The start of the data can stand for all of them.
+            let object = inst.a == WholeData or inst.imm == 0 ? 0_u32 : valueAt(unwrap .module, inst.imm)
             inst.op = .SlotAddress
-            inst.c  = .addAddress(Address{kind: .Data, disp: cast #bit(s64, inst.imm)})
+            inst.c  = .addAddress(Address{kind: .Data, object: object, disp: cast #bit(s64, inst.imm)})
 
         case .Packed:
             .simplifyPacked(inst)
@@ -1724,9 +1732,10 @@ private impl Body
                 .dataBase = hasIndex or defs > 1 ? NoValue : address.base
             }
 
-            address.kind = inner.kind
-            address.base = inner.base
-            address.disp = disp
+            address.kind   = inner.kind
+            address.base   = inner.base
+            address.object = inner.object
+            address.disp   = disp
             if hasIndex
             {
                 address.index = inner.index

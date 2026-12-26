@@ -1,0 +1,377 @@
+#global public
+
+using Core, Core.Math
+
+// A sample of a terrain surface in absolute world coordinates.
+struct TerrainSample
+{
+    public
+    {
+        height: f32     // Elevation in meters along +Y.
+        tint:   Vector3 = {1, 1, 1}     // Linear RGB multiplier for the material base color.
+    }
+}
+
+// Supplies one deterministic surface sample for absolute X and Z in meters.
+//
+// A cook uses the same sampler across region borders and also samples outside the region for normals.
+alias TerrainSampler = func||(x: f64, z: f64)->TerrainSample fail
+
+// Controls the geometry and material shared by all cascades of a terrain region.
+struct TerrainCookOptions
+{
+    public
+    {
+        cellSize:      u32 = 32                   // Width in meters of the finest tile.
+        quads:         u32 = 32                   // Quads per tile side, a power of two in [2, 128].
+        material:      u32 = NoMaterial           // An opaque material in the shared scene catalog.
+        texturePeriod: u32 = 8                    // Distance in meters for one repeat in U and V.
+        skirtDepth:    f32 = 0.25                 // Extra overlap in meters below the edge envelope.
+        maxIndexBytes: u64 = 64 * 1024 * 1024     // Limit for the region index, excluding geometry.
+    }
+}
+
+internal const TerrainMaxQuads = 128_u32
+
+internal func terrainTileCount(level: u8)->u64 => ((1_u64 << (2 * (cast(u32, level) + 1))) - 1) / 3
+
+internal func terrainChildOrigin(origin: WorldCell, level: u8, quadrant: u32)->WorldCell
+{
+    let half = 1_s32 << (level - 1)
+    return {origin.x + (quadrant & 1 ? half : 0), origin.z + (quadrant & 2 ? half : 0)}
+}
+
+private func validTerrainOrigin(origin: WorldCell, level: u8)->bool
+{
+    let mask = (1_u32 << level) - 1
+    return not ((cast #bit (u32, origin.x) | cast #bit (u32, origin.z)) & mask)
+}
+
+private struct TerrainCook
+{
+    options:   TerrainCookOptions
+    sample:    TerrainSampler
+    rootLevel: u8
+    nodes:     Array!{HlodCell}
+    blocks:    Array!{HlodOutput}
+    spool:     HlodSpool
+}
+
+private impl TerrainCook
+{
+    mtd const readSample(x, z: f64)->TerrainSample fail
+    {
+        let point = try .sample(x, z)
+        if not Math.isFinite(point.height) or
+           not Math.isFinite(point.height - .options.skirtDepth) or
+           not Math.isFinite(point.tint.x) or
+           not Math.isFinite(point.tint.y) or
+           not Math.isFinite(point.tint.z)
+        {
+            fail Errors.BadParameterError{"terrain samples must be finite"}
+        }
+
+        return point
+    }
+
+    mtd const buildTile(origin: WorldCell, level: u8)->Primitive fail
+    {
+        let quads      = .options.quads
+        let side       = quads + 1
+        let width      = cast(f64, .options.cellSize) * cast(f64, 1_u32 << level)
+        let spacing    = width / cast(f64, quads)
+        let normalStep = cast(f64, .options.cellSize) / cast(f64, quads)
+        let step       = 1_s64 << level
+        let firstX     = cast(s64, origin.x) * quads
+        let firstZ     = cast(s64, origin.z) * quads
+        let startX     = cast(s64, origin.x) * .options.cellSize
+        let startZ     = cast(s64, origin.z) * .options.cellSize
+        let period     = cast(s64, .options.texturePeriod)
+        let uvX        = (startX % period + period) % period
+        let uvZ        = (startZ % period + period) % period
+
+        var part = Primitive{material: .options.material}
+        part.texCoordSets.resize(1)
+        let coords   = ref part.texCoordSets[0]
+        let vertices = side * side + 4 * (quads + 1)
+        part.positions.reserve(vertices)
+        part.normals.reserve(vertices)
+        part.tangents.reserve(vertices)
+        part.colors.reserve(vertices)
+        part.indices.reserve(6 * (quads * quads + 4 * quads))
+        coords.reserve(vertices)
+
+        for row in side
+        {
+            let z       = cast(f64, row) * spacing
+            let sampleZ = firstZ + cast(s64, row) * step
+            let worldZ  = cast(f64, sampleZ) * normalStep
+            for column in side
+            {
+                let x       = cast(f64, column) * spacing
+                let sampleX = firstX + cast(s64, column) * step
+                let worldX  = cast(f64, sampleX) * normalStep
+                let sample  = try .readSample(worldX, worldZ)
+                let left    = try .readSample(cast(f64, sampleX - 1) * normalStep, worldZ)
+                let right   = try .readSample(cast(f64, sampleX + 1) * normalStep, worldZ)
+                let near    = try .readSample(worldX, cast(f64, sampleZ - 1) * normalStep)
+                let far     = try .readSample(worldX, cast(f64, sampleZ + 1) * normalStep)
+                let riseX   = cast(f64, right.height) - cast(f64, left.height)
+                let riseZ   = cast(f64, far.height) - cast(f64, near.height)
+                let scale   = 2 * normalStep
+                let norm    = Math.sqrt(riseX * riseX + scale * scale + riseZ * riseZ)
+                let length  = Math.sqrt(riseX * riseX + scale * scale)
+                part.positions.add({cast(f32, x), sample.height, cast(f32, z)})
+                part.normals.add({cast(f32, -riseX / norm), cast(f32, scale / norm), cast(f32, -riseZ / norm)})
+                part.tangents.add({cast(f32, scale / length), cast(f32, riseX / length), 0, -1})
+                part.colors.add({sample.tint.x, sample.tint.y, sample.tint.z, 1})
+                coords.add({cast(f32, (cast(f64, uvX) + x) / cast(f64, period)), cast(f32, (cast(f64, uvZ) + z) / cast(f64, period))})
+            }
+        }
+
+        for row in quads
+        {
+            for column in quads
+            {
+                let a = cast(u32, row * side + column)
+                let b = a + 1
+                let c = a + side
+                let d = c + 1
+                let cell: [6] u32 = [a, c, b, b, c, d]
+                part.indices.add(cell)
+            }
+        }
+
+        try .appendSkirt(ref part, origin, level, 0, 1)
+        try .appendSkirt(ref part, origin, level, cast(s32, quads), cast(s32, side))
+        try .appendSkirt(ref part, origin, level, cast(s32, side * side - 1), -1)
+        try .appendSkirt(ref part, origin, level, cast(s32, quads * side), -cast(s32, side))
+
+        return part
+    }
+
+    mtd const edgeHeight(along, across: s64, alongX: bool, meters: f64)->f32 fail
+    {
+        let a      = cast(f64, along) * meters
+        let b      = cast(f64, across) * meters
+        let sample = try .readSample(alongX ? a : b, alongX ? b : a)
+        return sample.height
+    }
+
+    // Finest samples give the lower bound of every finer polygonal edge. Each possible
+    // coarser line is linear across the segment, so its lower endpoint is enough.
+    mtd const edgeMinimum(first, across: s64, level: u8, alongX: bool, height: f32)->f32 fail
+    {
+        let step   = 1_s64 << level
+        let meters = cast(f64, .options.cellSize) / cast(f64, .options.quads)
+        var lowest = height
+        for offset in 1_s64 until step
+        {
+            lowest = Math.min(lowest, try .edgeHeight(first + offset, across, alongX, meters))
+        }
+
+        for cascade in level + 1 to .rootLevel
+        {
+            let coarse = 1_s64 << cascade
+            if across & (coarse * .options.quads - 1)
+            {
+                break
+            }
+
+            let corner       = first & ~(coarse - 1)
+            let low          = try .edgeHeight(corner, across, alongX, meters)
+            let high         = try .edgeHeight(corner + coarse, across, alongX, meters)
+            let point        = high < low ? first + step : first
+            let mix          = cast(f64, point - corner) / cast(f64, coarse)
+            let interpolated = cast(f64, low) + (cast(f64, high) - low) * mix
+            lowest = Math.min(lowest, cast(f32, interpolated))
+        }
+
+        return lowest
+    }
+
+    mtd const appendSkirt(part: *Primitive, origin: WorldCell, level: u8, start, step: s32) fail
+    {
+        let quads  = cast(s32, .options.quads)
+        let side   = quads + 1
+        let stride = 1_s64 << level
+        let base   = cast(u32, part.positions.count)
+        let alongX = Math.abs(step) == 1
+        let firstX = cast(s64, origin.x) * quads
+        let firstZ = cast(s64, origin.z) * quads
+        let across = alongX ? firstZ + (start / side) * stride : firstX + (start % side) * stride
+        var previousMinimum = Swag.F32.Max
+        for offset in quads + 1
+        {
+            let top      = start + cast(s32, offset) * step
+            var position = part.positions[top]
+            var minimum  = position.y
+            if offset < quads
+            {
+                let next  = top + step
+                let lower = Math.min(top, next)
+                let along = alongX ? firstX + (lower % side) * stride : firstZ + (lower / side) * stride
+                minimum = try .edgeMinimum(along, across, level, alongX, Math.min(position.y, part.positions[next].y))
+                let bottom         = base + cast(u32, offset)
+                let strip: [6] u32 = [cast(u32, top), cast(u32, next), bottom, cast(u32, next), bottom + 1, bottom]
+                part.indices.add(strip)
+            }
+
+            position.y      = Math.min(minimum, previousMinimum) - .options.skirtDepth
+            previousMinimum = minimum
+            part.positions.add(position)
+            part.normals.add(part.normals[top])
+            part.tangents.add(part.tangents[top])
+            part.colors.add(part.colors[top])
+            let coord = part.texCoordSets[0][top]
+            part.texCoordSets[0].add(coord)
+        }
+    }
+
+    mtd addTile(firstMesh: u64, origin: WorldCell, level: u8) fail
+    {
+        let index = .nodes.count
+        var node  = HlodCell{origin, level}
+        node.placements.add({cast(u32, firstMesh + index), Matrix4x4.createIdentity()})
+        if level
+        {
+            let count = terrainTileCount(level - 1)
+            for quadrant in 4
+            {
+                node.children.add(index + 1 + quadrant * count)
+            }
+        }
+
+        .nodes.add(#move node)
+
+        var block = HlodOutput{partCount: 1}
+        block.mesh.primitives.add(try .buildTile(origin, level))
+        try .spool.store(ref block)
+        block.mesh = {}
+        .blocks.add(#move block)
+
+        if level
+        {
+            for quadrant in 4_u32
+            {
+                try .addTile(firstMesh, terrainChildOrigin(origin, level, quadrant), level - 1)
+            }
+        }
+    }
+}
+
+impl Scene
+{
+    // Cooks an aligned square of height-field tiles to a new file without changing the scene.
+    //
+    // `origin` is the minimum X and Z in finest cells. The side is `2^level` cells and
+    // both coordinates must be aligned to that side. Level zero is one finest tile.
+    // Every level samples the original surface on an aligned lattice. The cook holds only a
+    // tile, the regional index and a bounded staging buffer. It publishes only a completed file.
+    // Use the same sampling settings, source and material catalog across adjacent regions.
+    // The overlap below each edge accounts for the finer samples and coarser interpolants that
+    // can meet it. Use repeating samplers for the material textures.
+    // Invalid settings or samples report `BadParameterError`. Sampling and file errors propagate.
+    mtd const writeTerrain(path: string, origin: WorldCell, level: u8, sample: TerrainSampler, options: TerrainCookOptions = {}) fail
+    {
+        if level > 30 or
+           not validTerrainOrigin(origin, level) or
+           not options.cellSize or
+           options.quads < 2 or
+           options.quads > TerrainMaxQuads or
+           (options.quads & (options.quads - 1)) or
+           not options.texturePeriod or
+           not Math.isFinite(options.skirtDepth) or
+           options.skirtDepth < 0 or
+           (options.material != NoMaterial and
+            (options.material >= .materials.count or
+             .materials[options.material].alphaMode != .Opaque or
+             .materials[options.material].transmission != 0 or
+             .materials[options.material].diffuseTransmission.factor != 0))
+        {
+            fail Errors.BadParameterError{"invalid terrain origin, level or surface settings"}
+        }
+
+        let count = terrainTileCount(level)
+        try checkHlodIndex(count, count, options.maxIndexBytes)
+        if count > NoMesh - .meshes.count
+        {
+            fail Errors.BadParameterError{"terrain exceeds the mesh index range"}
+        }
+
+        var cook = TerrainCook{options: options, sample: sample, rootLevel: level, spool: {destination: path, limit: 8 * 1024 * 1024}}
+        cook.nodes.reserve(count)
+        cook.blocks.reserve(count)
+        try cook.addTile(.meshes.count, origin, level)
+        discard try writeHlodLevel(path,
+                                   options.cellSize,
+                                   me,
+                                   cook.nodes.toSlice(),
+                                   ref cook.blocks,
+                                   options.maxIndexBytes,
+                                   spool: ref cook.spool,
+                                   terrain: true)
+    }
+}
+
+// A terrain index prepared on a loading thread. Its geometry remains in the source file.
+#[Swag.NoCopy, Swag.Opaque]
+struct TerrainRegion
+{
+    region: HlodRegion
+    origin: WorldCell
+    level:  u8
+}
+
+impl TerrainRegion
+{
+    // Opens a file made by [[Prism.Scene.writeTerrain]], reading only its bounded index.
+    //
+    // `cellSize` is the width in meters used by the cook. Keep the file available until the
+    // renderer releases its catalog. I/O and malformed or incompatible index errors propagate.
+    func open(path: string, cellSize: u32, maxIndexBytes: u64 = 64 * 1024 * 1024)->TerrainRegion fail
+    {
+        var region = try HlodRegion.openFile(path, cellSize, maxIndexBytes, terrain: true)
+        let origin = region.nodes[0].origin
+        let level  = region.nodes[0].level
+        if terrainTileCount(level) != region.nodes.count
+        {
+            fail Errors.InvalidFormatError{"incomplete terrain region"}
+        }
+
+        try validateTile(region.nodes.toSlice(), 0, origin, level)
+        return {#move region, origin, level}
+    }
+
+    private func validateTile(nodes: [..] const HlodCell, index: u64, origin: WorldCell, level: u8) fail
+    {
+        let tile = ref nodes[index]
+        if tile.level != level or
+           tile.origin.id() != origin.id() or
+           tile.children.count != (level ? 4 : 0)
+        {
+            fail Errors.InvalidFormatError{"invalid terrain tile layout"}
+        }
+
+        if level
+        {
+            let count = terrainTileCount(level - 1)
+            for quadrant in 4_u32
+            {
+                let child = index + 1 + quadrant * count
+                if tile.children[quadrant] != child
+                {
+                    fail Errors.InvalidFormatError{"invalid terrain child index"}
+                }
+
+                try validateTile(nodes, child, terrainChildOrigin(origin, level, quadrant), level - 1)
+            }
+        }
+    }
+
+    // Returns the region's lower corner in absolute finest cells.
+    mtd const cellOrigin()->WorldCell => .origin
+
+    // Returns the coarsest level, whose width is two to this power in finest cells.
+    mtd const rootLevel()->u8 => .level
+}

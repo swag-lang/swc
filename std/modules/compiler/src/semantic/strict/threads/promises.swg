@@ -757,7 +757,7 @@ private impl PromiseChecker
                 item.maker = .at + 1
             }
 
-            .put(first, 0)
+            .put(.places.argumentOf(inst, 0), 0)
         }
 
         let target = .targetOf(info.returnType)

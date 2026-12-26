@@ -255,15 +255,26 @@ impl TerrainStreaming
                 return false
             }
 
-            // During a morph, the child stays between the two cooked surfaces. Report
-            // that coverage at the parent's level until the fine endpoints are reached.
-            if .morph.find(tree.first + index) != Swag.U64.Max
+            let child = index + 1 + terrainQuadrant(cell, level) * terrainTileCount(level - 1)
+            let morph = .morph.find(tree.first + index)
+            if morph != Swag.U64.Max
             {
-                let error = index < tree.errors.count ? tree.errors[index].meters : Swag.F32.Max
-                return level <= maxLevel and error <= maxError
+                // Both endpoint errors bound the visible surface because the child
+                // triangles partition the parent triangles. A caller without a finite
+                // tolerance still waits for the fine endpoint before accepting its LOD.
+                let parentError = index < tree.errors.count ? tree.errors[index].meters : Swag.F32.Max
+                if maxError == Swag.F32.Max or not .cells.isVisible(tree.first + child)
+                {
+                    return level <= maxLevel and parentError <= maxError
+                }
+
+                let childError = level == 1 ? 0 : child < tree.errors.count ? tree.errors[child].meters : Swag.F32.Max
+                let weight = cast(f64, terrainMorphWeight(.morph.groups[morph].share))
+                let error = (1 - weight) * parentError + weight * childError
+                return level - 1 <= maxLevel and error <= maxError
             }
 
-            index += 1 + terrainQuadrant(cell, level) * terrainTileCount(level - 1)
+            index = child
             level -= 1
         }
     }

@@ -130,10 +130,13 @@ func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector
         }
     }
 
+    let tolerance = root.errors[0].meters * 0.9
+    Swag.require(not terrain.hasCoverage({0, 0}, 0, tolerance))
     let before = morphTestVertices(device, renderer.primitives[first].vertices)[MorphTestSide + 1].position.y
     discard drive(near, ref renderer, ref terrain, ref world, target)
     let partial = morphTestVertices(device, renderer.primitives[first].vertices)[MorphTestSide + 1].position.y
     Swag.require(partial < before and partial > fine and not terrain.hasCoverage({0, 0}))
+    Swag.require(terrain.hasCoverage({0, 0}, 0, tolerance))
     discard drive(far, ref renderer, ref terrain, ref world, target)
     let turn = morphTestVertices(device, renderer.primitives[first].vertices)[MorphTestSide + 1].position.y
     discard drive(far, ref renderer, ref terrain, ref world, target, 0)

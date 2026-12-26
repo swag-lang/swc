@@ -213,6 +213,7 @@ Keep the scatter and terrain controllers on the same renderer and world. Use
 [[Prism.TerrainStreaming.setScatterOrigin]] when the render origin changes, and use
 [[Prism.TerrainStreaming.hasCoverage]] after the terrain update to decide which scatter cells to
 show. A coarser tile is suitable for a placement whose allowed vertical error exceeds that
-tile's recorded geometric error. During a geomorph, coverage uses the parent level and its error
-bound until the fine surface is reached. Request file-backed prototypes ahead of the view and
+tile's recorded geometric error. During a geomorph, a finite error tolerance tests the blend
+of the cooked bounds for both levels. A request without an error tolerance waits for the fine
+endpoint before accepting that level. Request file-backed prototypes ahead of the view and
 keep a previous representation visible until the incoming cell is ready.

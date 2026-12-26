@@ -9,6 +9,8 @@ const TerrainMorphShaders = ShaderSources{
 private const MorphPaintStride = 4_u64 * #sizeof(f32)
 private const MaxTerrainMorphGroups = 8
 
+func terrainMorphWeight(share: f32)->f32 => share * share * (3 - 2 * share)
+
 enum TerrainMorphAdmission
 {
     Unsupported
@@ -102,7 +104,7 @@ private impl TerrainMorphGroup
         let slot  = .drawn ^ 1
         let side  = .quads + 1
         let count = side * (side + 4)
-        let share = next * next * (3 - 2 * next)
+        let share = terrainMorphWeight(next)
         for ref target, quadrant in .targets
         {
             let output = ref target.outputs[slot]

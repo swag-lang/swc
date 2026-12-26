@@ -33,6 +33,7 @@ struct MemoryFlow
     seen:        Array!{u32}
     readParts:   MarkTable
     known:       RegionVisits     // The same regions
+    linked:      RegionVisits     // Regions whose holders this call read
     isActive:    Array!{bool}     // By block: something ends or moves in it
     waiting:     Array!{u32}
     flags:       MemoryFlags
@@ -940,6 +941,7 @@ impl MemoryChecker
     {
         .readRegion(at, .graph.find(start), first, size, name, 0)
         .flow.readParts.clear()
+        .flow.linked.start(.graph.regions.count)
         .flow.known.start(.graph.regions.count)
         .flow.seen.clear()
         discard .flow.known.add(.graph.find(start))
@@ -965,7 +967,7 @@ impl MemoryChecker
                 .readRegion(at, next, 0, WholeSize, name, 0)
             }
 
-            if k == 0
+            if k == 0 or .graph.regions[region].isLoose
             {
                 .readHolders(at, region, name)
             }
@@ -993,7 +995,7 @@ impl MemoryChecker
     private mtd readHolders(at, region: u32, name: NameId)
     {
         let item = ref .graph.regions[region]
-        var next = item.isLoose ? item.firstLink : NoValue
+        var next = item.isLoose and .flow.linked.add(region) ? item.firstLink : NoValue
         while next != NoValue
         {
             let link   = .graph.links[next]

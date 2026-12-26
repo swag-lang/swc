@@ -27,12 +27,11 @@ func countOf(note: *const Note)->u64
     return leaf ? leaf.count : 0
 }
 
-
 func giveRow(row: *Row, leaf: *const Leaf)
 {
     let note = Memory.new!{Note}()
     note.leaf = leaf
-    row.note = note
+    row.note  = note
 }
 
 func inAVariable()->u64
@@ -81,8 +80,51 @@ func directRows()->u64
         giveFirst(ref rows, ref leaf)
     }
 
-    let note = rows[0].note
+    let note = rows[0].note     // swc-expected-error {{strict_err_ended_view}}
+    return note ? countOf(note) : 0
+}
+
+func besideRows()->u64
+{
+    var rows: Array!{Row}
+    rows.add({})
+    let row = ref rows[0]
+    if true
+    {
+        var leaf: Leaf
+        giveFirst(ref rows, ref leaf)
+    }
+
+    let note = row.note
     return note ? countOf(note) : 0     // swc-expected-error {{strict_err_ended_view}}
+}
+
+// Right: the same reads, when what the note shows has not ended.
+func beforeTheEnd()->u64
+{
+    var rows: Array!{Row}
+    rows.add({})
+    var leaf: Leaf
+    giveFirst(ref rows, ref leaf)
+    let note = rows[0].note
+    return note ? countOf(note) : 0
+}
+
+// Right: only something else ended.
+func besideAnEnd()->u64
+{
+    var rows: Array!{Row}
+    rows.add({})
+    var leaf: Leaf
+    if true
+    {
+        var other: Leaf
+        other.count = 2
+        giveFirst(ref rows, ref leaf)
+    }
+
+    let note = rows[0].note
+    return note ? countOf(note) : 0
 }
 
 struct Box

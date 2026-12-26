@@ -134,6 +134,11 @@ impl MemoryChecker
             }
         }
 
+        for tie in .graph.readTies
+        {
+            .backStart[.graph.find(tie.place) + 1] += 1
+        }
+
         for i in count
         {
             .backStart[i + 1] += .backStart[i]
@@ -159,6 +164,13 @@ impl MemoryChecker
 
                 at = link.next
             }
+        }
+
+        for tie in .graph.readTies
+        {
+            let goal = .graph.find(tie.place)
+            .backLinks[next[goal]] = {kind: .Read, region: .graph.find(tie.region), size: WholeSize}
+            next[goal]             += 1
         }
     }
 

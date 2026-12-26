@@ -239,7 +239,7 @@ impl MemoryChecker
         {
             let word   = .graph.words[i]
             let target = .graph.find(word.target)
-            if not .ways.isRead[word.target] and not .ways.isRead[target]
+            if not .ways.isRead[word.target] and not .ways.isRead[target] and not .ways.isGiven[target]
             {
                 continue
             }

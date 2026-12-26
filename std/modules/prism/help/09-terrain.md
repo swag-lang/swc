@@ -147,7 +147,7 @@ available while the renderer holds its catalog. Mount the prepared index on the 
 Use a [[Prism.Renderer]] created with `streamOnUpload` disabled and a matching [[Prism.RenderWorld]].
 
 ```swag
-var terrain = try Prism.TerrainStreaming.create(ref renderer, ref world, {0, 0}, 64, 6)
+var terrain = try Prism.TerrainStreaming.create(ref renderer, ref world, {0, 0}, 64, 6, {geomorphSeconds: 0.16})
 var prepared = try Prism.TerrainRegion.open("valley.terrain", 64)
 try terrain.mount(ref prepared)
 
@@ -176,10 +176,19 @@ Existing packs without error data still
 open and use cell distance. Recook them to use camera-dependent selection.
 
 Prism keeps a parent visible until a complete group of children is drawable and its traced proxies
-are available. The camera, directional shadows and traced lighting then switch to the new cut
-together. Camera-dependent updates use full tile coverage throughout the transition. A sudden
-camera move or delayed load can still produce a visible change when the new tile appears.
-Choose a renderer quality with the GI technique required by the scene.
+are available. To blend their geometry, set [[Prism.TerrainStreamingOptions.geomorphSeconds]]
+on a Swag compute device. The four children take over on the parent's triangulated surface,
+using the parent's normals and paint at their sample positions. They then move together to
+their cooked surface. Coarsening follows the same path in reverse. An ongoing transition can
+change direction. Use zero to keep the earlier cut policy.
+
+The camera, depth pass and directional shadows draw the same interpolated buffers. Cooked skirts
+cover edges between groups at different levels. The original tile data and its traced proxies
+stay resident through the transition. Traced GI uses the baked proxies of the visible cut and
+continues to update as the camera moves. The temporary vertex and paint buffers count against
+the renderer's geometry budget. When they cannot fit, that group keeps its current coverage and
+retries in a later update. The near-field tessellation blend runs once a tile has settled on
+its cooked surface.
 
 For cell-distance selection, call [[Prism.TerrainStreaming.update]] with the camera's absolute
 finest cell. This method also supports an optional screen-space transition through
@@ -204,5 +213,6 @@ Keep the scatter and terrain controllers on the same renderer and world. Use
 [[Prism.TerrainStreaming.setScatterOrigin]] when the render origin changes, and use
 [[Prism.TerrainStreaming.hasCoverage]] after the terrain update to decide which scatter cells to
 show. A coarser tile is suitable for a placement whose allowed vertical error exceeds that
-tile's recorded geometric error. Request file-backed prototypes ahead of the view and keep a
-previous representation visible until the incoming cell is ready.
+tile's recorded geometric error. During a geomorph, coverage uses the parent level and its error
+bound until the fine surface is reached. Request file-backed prototypes ahead of the view and
+keep a previous representation visible until the incoming cell is ready.

@@ -1,0 +1,1 @@
+Thanks. claude-strict-core lands its batches of core now, in one group: Array and String without direct writes of their fields, the strict files of core, and 95 more strict files of pixel. Its checks passed on fc00904de3 (before e783cc73); they run again on the merge, about 6 minutes. Please push nothing in core, runtime, pixel or the compiler until my 'done'; then Memory.

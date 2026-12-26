@@ -4,7 +4,7 @@
 using Swag
 
 alias ATOM           = u16
-alias HANDLE         = maybe [*] const void
+alias HANDLE         = maybe *const void
 alias HGLOBAL        = HANDLE
 alias HLOCAL         = HANDLE
 alias HINSTANCE      = HANDLE

@@ -190,6 +190,20 @@ private func hashOf!{T}(items: [..] const T)->u64
     return Hash.xxHash64(Swag.makeSlice(cast([*] const u8, items.buffer), items.count * #sizeof(T)), items.count)
 }
 
+// Returns where the value of the data that holds byte `offset` starts, plus one, or zero when it is not known.
+//
+// Two places in different values never overlap, which lets the code of a function move a load over a store.
+private func startOfValue(module: *const IrModule, offset: u64)->u64
+{
+    let value = valueAt(module, offset)
+    if value == 0
+    {
+        return 0
+    }
+
+    return (module.starts.isEmpty() ? module.variables[value - 1].offset : module.starts[value - 1]) + 1
+}
+
 impl KeptPieces
 {
     // Returns the path of the file that goes with the one of the optimized code.
@@ -257,6 +271,7 @@ impl KeptPieces
         hash = mix(hash, hashOf(function.values.toSlice()))
         hash = mix(hash, hashOf(function.arguments.toSlice()))
         hash = mix(hash, hashOf(function.blocks.toSlice()))
+        hash = mix(hash, function.slots.count << 32 | function.shown.count)
         for ref slot in function.slots
         {
             hash = mix(hash,
@@ -292,6 +307,9 @@ impl KeptPieces
                            (host.isIndirect ? 1_u32 : 0) |
                            (host.isWindows ? 2_u32 : 0))
                 a = names.numberOf(names.functions + inst.a)
+
+            case .GlobalAddress:
+                hash = mix(hash, startOfValue(module, inst.imm))
 
             default:
                 break

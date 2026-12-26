@@ -215,13 +215,22 @@ func replaced(text, from, by: string)->String
 }
 
 // Builds the file of a source with the machine code that is kept, and returns the number of functions written again.
-func countWritten(work: *const DriverWorkspace, text: string)->u64
+//
+// With `isMerged`, the variables of the module become a single one, which changes no instruction.
+func countWritten(work: *const DriverWorkspace, text: string, isMerged = false)->u64
 {
     let file = SourceFile.fromText("test.swg", text)
     var unit: SyntaxUnit
     unit.parse(ref file)
     var program = lowerSources([LoweringSource{ref file, ref unit}], {isFile: true})
     Swag.require(program.errorCount == 0)
+    if isMerged
+    {
+        let variables = ref program.module.variables
+        variables.resize(1)
+        variables[0].size = program.module.data.count - variables[0].offset
+    }
+
     let path   = Path.combine(work.directory, "test.machine")
     var pieces = X64.KeptPieces{path: path.toString()}
     let known  = expect buildNativeAgain(ref program.module, {output: .Object}, 2, null, ref pieces)
@@ -242,6 +251,29 @@ func countWritten(work: *const DriverWorkspace, text: string)->u64
     Swag.require(countWritten(ref work, text) <= 2)
     Swag.require(countWritten(ref work, replaced(text, "p.x + p.y", "p.x * p.y")) <= 4)
     Swag.require(countWritten(ref work, String.join(text, "func added(n: s32)->s32 => fibonacci(n) + 1\n#init { g_Left = added(3); }\n")) <= 6)
+}
+
+// What can overlap depends on where the variables start and end.
+#test
+{
+    const Text = """
+
+        var g_First, g_Second: [4] u64
+        func change(i: u32)->u64
+        {
+        let value = g_Second[1]
+        g_First[i] = 5
+        return value + g_Second[1]
+        }
+        func other(n: u64)->u64 => n * 3
+        #main { Swag.print(change(1) + other(2), "\\n"); }
+
+        """
+    var work: DriverWorkspace
+    work.add("compiler", "1")
+    Swag.require(countWritten(ref work, Text) > 2)
+    let same = countWritten(ref work, Text)
+    Swag.require(countWritten(ref work, Text, isMerged: true) > same)
 }
 
 // Optimizes a source with what is kept in a file, and returns the functions that were optimized and those that were not.

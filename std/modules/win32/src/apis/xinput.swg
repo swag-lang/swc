@@ -1,5 +1,6 @@
 #global export
 #global namespace XInput
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 #foreignlib("xinput")
 

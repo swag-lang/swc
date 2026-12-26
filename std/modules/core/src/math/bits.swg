@@ -1,5 +1,6 @@
 #global public
 #global namespace Math
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 

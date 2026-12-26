@@ -1,0 +1,244 @@
+#global private
+
+using Core, Core.Math
+
+func terrainSlope(x, z: f64)->TerrainSample fail
+{
+    return {cast(f32, (x + 32_000_000) * 0.125 + (z - 32_000_000) * 0.25), {0.25, 0.5, 0.75}}
+}
+
+func terrainFlat(_: f64, _: f64)->TerrainSample fail => {2}
+
+func readTerrainTile(region: *const TerrainRegion, index: u64, bytes: [..] const u8)->Primitive fail
+{
+    let file  = ref region.region.catalog.meshes[index].primitives[0].deferred
+    let range = ref file.ranges[0]
+    let ranges: [1] [..] const u8 = [bytes[range.offset until range.offset + range.size]]
+    return try file.decode(ranges)
+}
+
+// A world at a large, signed offset still has a shared sample lattice, consistent
+// winding and a skirt across an edge that can meet a coarser tile.
+#test
+{
+    var files = documentFiles()
+    let path  = Path.combine(files.directory, "ridge.terrain")
+    files.names.add("ridge.terrain")
+    var scene: Scene
+    let options = TerrainCookOptions{quads: 4, skirtDepth: 12}
+    let origin  = WorldCell{-1_000_000, 1_000_000}
+    requireError(try scene.writeTerrain(path, origin, 1, ref terrainSlope, {maxIndexBytes: 32}))
+    Swag.require(not File.exists(path))
+    expect scene.writeTerrain(path, origin, 1, ref terrainSlope, options)
+    requireError(try scene.writeTerrain(path, origin, 1, ref terrainSlope, options))
+    requireError(try TerrainRegion.open(path, 64))
+    requireError(try HlodRegion.open(path, 32))
+    let region = expect TerrainRegion.open(path, 32)
+    Swag.require(region.cellOrigin().id() == origin.id() and region.rootLevel() == 1)
+    let deferred = ref region.region.catalog.meshes[0].primitives[0].deferred
+    Swag.require(region.region.catalog.meshes[0].primitives[0].positions.isEmpty())
+    Swag.require(deferred.ranges[0].size < hlodSize(deferred.hlodFlags, deferred.vertexCount, deferred.indexCount))
+    let bytes = expect File.readAllBytes(path)
+    let root  = expect readTerrainTile(ref region, 0, bytes.toSlice())
+    let west  = expect readTerrainTile(ref region, 1, bytes.toSlice())
+    let east  = expect readTerrainTile(ref region, 2, bytes.toSlice())
+    Swag.require(root.positions[4].x == 64 and west.positions[4].x == 32)
+    Swag.require(root.normals[0].y > 0.9 and root.normals[0].z < 0)
+    Swag.require(west.triangleCount() == 64 and west.positions[25].y == west.positions[0].y - 12)
+    for row in 5
+    {
+        let a = row * 5 + 4
+        let b = row * 5
+        Swag.require(west.positions[a].y == east.positions[b].y)
+        Swag.require(west.normals[a] == east.normals[b])
+    }
+
+    Swag.require(root.positions[1].y == west.positions[2].y)
+    Swag.require(root.colors[0] == Vector4{0.25, 0.5, 0.75, 1})
+}
+
+func terrainRavine(x: f64, _: f64)->TerrainSample fail
+{
+    if x == 8
+    {
+        return {-140}
+    }
+
+    if x == 64
+    {
+        return {-80}
+    }
+
+    return {0}
+}
+
+// A wide triangle edge can cross a sample it does not draw. Conversely, a finer edge
+// may pass over a low coarser line between two shared lattice vertices.
+#test
+{
+    var files = documentFiles()
+    let path  = Path.combine(files.directory, "ravine.terrain")
+    files.names.add("ravine.terrain")
+    var scene: Scene
+    expect scene.writeTerrain(path, {0, 0}, 3, ref terrainRavine, {quads: 4, skirtDepth: 0})
+    let region = expect TerrainRegion.open(path, 32)
+    let bytes  = expect File.readAllBytes(path)
+    let coarse = expect readTerrainTile(ref region, 0, bytes.toSlice())
+    let fine   = expect readTerrainTile(ref region, 3, bytes.toSlice())
+    Swag.require(coarse.positions[0].y == 0 and coarse.positions[25].y == -140)
+    Swag.require(fine.positions[3].y == 0 and fine.positions[28].y == -40)
+}
+
+func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
+{
+    if spacing < 2
+    {
+        return x <= 0 ? -0.5 : 0.125
+    }
+
+    return spacing == 2 ? -1.5 : 0
+}
+
+// A displaced edge can pass below the finest terrain at an intermediate cascade.
+// The coarsest skirt must cover it, including coincident lattice endpoints.
+#test
+{
+    var files = documentFiles()
+    let path  = Path.combine(files.directory, "displaced.terrain")
+    files.names.add("displaced.terrain")
+    var scene: Scene
+    expect scene.writeTerrain(path, {0, 0}, 2, ref terrainFlat, {cellSize: 4, quads: 4, skirtDepth: 0, displacement: ref terrainOffset})
+    let region = expect TerrainRegion.open(path, 4)
+    let bytes  = expect File.readAllBytes(path)
+    let coarse = expect readTerrainTile(ref region, 0, bytes.toSlice())
+    let middle = expect readTerrainTile(ref region, 1, bytes.toSlice())
+    let fine   = expect readTerrainTile(ref region, 2, bytes.toSlice())
+    Swag.require(coarse.positions[0].y == 2 and middle.positions[0].y == 0.5 and fine.positions[0].y == 1.5)
+    Swag.require(coarse.positions[25].y == 0.5 and fine.positions[25].y == 0.5)
+    Swag.require(fine.normals[0].x < 0 and coarse.normals[0].y == 1)
+}
+
+// Coarse coverage appears first. The traced proxies of all four children are
+// ready before the terrain swaps representations. Rebase and eviction keep budgets.
+#test
+{
+    var files = documentFiles()
+    let path  = Path.combine(files.directory, "ground.terrain")
+    files.names.add("ground.terrain")
+    var scene = texturedSquares(1, {})
+    scene.materials[0].setTexture(.BaseColor, {})
+    let texture = writeLevelsFile()
+    defer catch File.delete(texture.toString())
+    addImageFile(ref scene, texture)
+    var ground = Material{metallic: 0}
+    ground.setTexture(.BaseColor, {texture: 0})
+    scene.materials.add(ground)
+    let origin = WorldCell{-500_000, 500_000}
+    expect scene.writeTerrain(path, origin, 1, ref terrainFlat, {quads: 4, material: 1})
+    var region = expect TerrainRegion.open(path, 32)
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var world:  RenderWorld
+    world.extract(ref scene)
+    let original = world.instanceOf(0)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    renderer.settings.emissiveLights = true
+    expect renderer.upload(ref scene)
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, origin, 32, 1, {regionRadius: 0, maxTiles: 5, requestsPerFrame: 1})
+    expect terrain.reserveTiles(5)
+    Swag.require(not expect terrain.mountStep(ref region, {2, 2, 0}))
+    expect terrain.mount(ref region)
+    Swag.require(renderer.meshStreamingStats().active == 0)
+    let first = expect terrain.update(origin, 0.25)
+    Swag.require(first.requested == 1 and first.newRequests == 1 and world.instanceCount() == 1)
+
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.target = {32, 2, 32}
+    Threading.waitUntil("the terrain cut becomes detailed", func|renderer = ref renderer, world = ref world, terrain = ref terrain, origin, camera = ref camera, target, original|()->bool
+    {
+        expect renderer.render(world, deref camera, target, {})
+        let stats = expect terrain.update(origin, 0.25)
+        Swag.require(stats.newRequests <= 1 and stats.requested <= 5 and world.contains(original))
+        Swag.require(world.instanceCount() == 1 or world.instanceCount() == 2 or world.instanceCount() == 5)
+        return world.instanceCount() == 5
+    })
+    Swag.require(terrain.streamingStats().requested == 5 and renderer.meshStreamingStats().proxies == 5)
+    Swag.require(renderer.imageStreamingStats().active == 1 and renderer.imageStreamingStats().drawable == 1)
+    expect terrain.setGridOrigin({origin.x + 1, origin.z + 1})
+    Swag.require(world.instanceCount() == 5)
+    let gone = expect terrain.update({origin.x + 128, origin.z}, 0.25)
+    Swag.require(not gone.requested and world.instanceCount() == 1 and world.contains(original))
+    Swag.require(renderer.meshStreamingStats().active == 0 and renderer.imageStreamingStats().active == 0)
+    let again = expect terrain.update(origin, 0.25)
+    Swag.require(again.requested == 1)
+}
+
+func terrainPlateau(x: f64, z: f64)->TerrainSample fail
+{
+    let height = 180 * Math.cos(x * 0.0007) * Math.sin(z * 0.0006)
+    return {cast(f32, height), {0.35, 0.55, 0.25}}
+}
+
+// Draws a 16 km region from two points on different cascades, then rebases at the
+// destination. The center must stay covered during the traversal after the base loaded.
+#test
+{
+    var files = documentFiles()
+    let path  = Path.combine(files.directory, "plateau.terrain")
+    files.names.add("plateau.terrain")
+    var scene: Scene
+    scene.materials.add(Material{metallic: 0, roughness: 1})
+    let origin = WorldCell{0, 0}
+    expect scene.writeTerrain(path, origin, 3, ref terrainPlateau, {cellSize: 2048, quads: 4, material: 0, skirtDepth: 400})
+    var region = expect TerrainRegion.open(path, 2048)
+    Swag.require(region.region.remainingMeshes() == 85)
+
+    let device = expect openCpuGoldenDevice(language: .Swag)
+    defer closeCpuTestDevice(device)
+    let gpu:   IDevice = device
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false, brdfTableSize: 16, brdfTableSamples: 16})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.shadows.enabled      = false
+    renderer.settings.environmentIntensity = 0.5
+    with ref renderer.settings.globalIllumination
+    {
+        .enabled      = true
+        .probeCounts  = [3, 3, 3]
+        .probeSpacing = 512
+        .cascades     = 2
+        .raysPerProbe = 32
+        .rayBudget    = 1728
+    }
+
+    expect renderer.upload(ref scene)
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, origin, 2048, 3, {regionRadius: 0, maxTiles: 21, requestsPerFrame: 8})
+    expect terrain.mount(ref region)
+    let target = expect gpu.createTarget({width: 9, height: 9})
+    defer gpu.destroyTarget(target)
+    let background = Vector4{1, 0, 1, 1}
+
+    var camera = OrbitCamera{target: {3072, 0, 3072}, distance: 4096, halfHeight: 800, sceneRadius: 16384, pitch: Angle.fromDegrees(89)}
+    Threading.waitUntil("the plateau covers the first camera", func|renderer = ref renderer, world = ref world, terrain = ref terrain, camera = ref camera, target, background = ref background|()->bool
+    {
+        discard expect terrain.update({1, 1}, 0.125)
+        expect renderer.render(world, deref camera, target, deref background)
+        return world.instanceCount() > 5
+    })
+
+    expect terrain.setGridOrigin({6, 6})
+    camera.target = {1024, 0, 1024}
+    for 5
+    {
+        let stats = expect terrain.update({6, 6}, 0.125)
+        expect renderer.render(ref world, camera, target, background)
+        let image  = expect gpu.readTarget(target)
+        let center = image.pixelColor(4, 4)
+        Swag.require(center.r < 225 and stats.requested <= 21 and world.instanceCount() > 0)
+    }
+
+    Swag.require(renderer.globalIllumination.updated and renderer.meshStreamingStats().proxies > 0)
+}

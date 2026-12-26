@@ -974,20 +974,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   to idle when no plan can change residency.
 - Related: std.prism.streaming.003
 
-### std.prism.streaming.013 — Retire paged geometry when its last cell deactivates
-
-- Tags: #bug #memory #gpu #3d #streaming
-- Evidence: `setMeshStreamingActive(false)` cancels reads and releases
-  classic levels but leaves resident cluster pages and pending page
-  uploads. Both cluster planners can still admit stale demand because
-  they check pack availability and priority without checking dormancy.
-- Next: deactivate the last cell of a paged mesh while a page is resident
-  and another is uploading. Reject stale publication and demand for the
-  dormant generation, and retire page allocations after their GPU use ends.
-- Done when: the dormant mesh issues no more page reads, sheds its page
-  memory after the fence and streams again correctly on reactivation.
-- Related: std.prism.geometry.006, std.prism.streaming.001
-
 ### std.prism.streaming.014 — Admit usable cluster roots under a tight page budget
 
 - Tags: #bug #memory #rendering #3d #streaming

@@ -1,5 +1,6 @@
 #global public
 #global namespace Math
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Stores an axis-aligned rectangle as its top-left corner and its size.
 //

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 // What only a device of the machine computes, for the functions that [[Swag.Shader]] marks and those that they call.
 //
 // The compiler implements these functions. They have no meaning on a processor, where a call to one of them stops the

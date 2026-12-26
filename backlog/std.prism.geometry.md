@@ -462,16 +462,16 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.002 — Render terrain from height fields
 
 - Tags: #feature #gpu #rendering #3d #streaming
-- Evidence: Prism draws authored meshes only. Open worlds, which std.prism.streaming.001 streams by
-  cells, need ground that spans kilometers with continuous detail, and a glTF mesh per cell
-  cannot provide it without seams or a fixed resolution.
-- Next: draw a height field through geometry clipmaps centered on the camera, with morphing
-  between rings, heights and splat weights paged from the streamed world cells, and layered
-  materials blended by weight, slope and height through the existing material functions. Give
-  the traced scene and the shadow views the same rings at a coarser level.
-- Done when: a terrain of at least 16 by 16 km streams under a moving camera without cracks or
-  popping, casts and receives shadows and global illumination, and its GPU cost stays flat as the
-  terrain grows.
+- Evidence: [Terrain regions](../std/modules/prism/help/09-terrain.md) stream independently
+  compressed tiles in a camera-centered quadtree. The world controller keeps coarse coverage,
+  shadow geometry and traced proxies during transitions. Edge envelopes join different levels.
+  The CPU test traverses a 16 by 16 km region with two probe cascades active.
+- Next: profile a long traversal on a physical GPU at one-meter sample spacing. Measure the mesh,
+  image and traced-residency budgets under pressure as more regions are mounted. Extend the terrain
+  material with streamed splat maps for blending PBR layers by paint, height and slope.
+- Done when: GPU frame cost and asset residency stay within the configured budgets as world
+  coverage grows, terrain transitions remain stable under motion, and the same layered surface
+  appears in the camera and traced lighting.
 - Related: std.prism.geometry.001, std.prism.shadows.001, std.prism.gi.001, std.prism.streaming.001
 
 ### std.prism.geometry.003 — Draw distant scenery through hierarchical proxies and impostors
@@ -729,7 +729,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   persistent failure as a retry-throttling control.
 - Done when: classic fallback stays drawable during the failure and
   the same mesh can return to cluster draws after recovery.
-- Related: std.prism.geometry.006, std.prism.streaming.013
+- Related: std.prism.geometry.006
 
 ### std.prism.geometry.018 — Rebuild instance hierarchies when internal bounds spread
 
@@ -1150,3 +1150,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   coverage and the usual reversible fade or immediate switch
   completes once ready, with no synchronous pipeline build.
 - Related: std.prism.streaming.147
+
+### std.prism.geometry.085 — Cull streamed single-level prototypes on the GPU
+
+- Tags: #optim #gpu #3d #streaming
+- Evidence: a `prismscatter` camera pass over one million placements of the deferred cube
+  draws through the classic path. `refreshCullEligibility` runs before the geometry of a
+  deferred primitive arrives, and the GPU's indexed buckets require a primitive with no
+  level table. A streamed prototype can have one fixed level and still miss that path.
+- Next: admit resident, undeformed opaque primitives with one drawable level to the
+  indexed indirect buckets. Refresh their eligibility when the level arrives or leaves,
+  and verify binding offsets and visibility coverage against classic draws.
+- Done when: the same field streams in and out with the same pixels, and the CPU does
+  not prepare a classic draw for each visible placement of its resident fixed level.
+- Related: std.prism.geometry.007, std.prism.streaming.001

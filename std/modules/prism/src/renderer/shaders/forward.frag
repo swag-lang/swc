@@ -404,6 +404,7 @@ void main()
     vec4 shaded;
     if (exposure.y > 0.0)
     {
+        applyParallax(s);
         shaded = evaluateBaseColor(s);
         // Lift dark materials and keep enough camera-facing shading to read the shape.
         vec3 view = normalize(towardCamera(s.position));

@@ -975,14 +975,16 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.004 — Shade skin, hair and dense translucent materials
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: the material model covers the ratified glTF extensions (std.prism.materials.002), including
-  diffuse transmission and volume, but light does not scatter under a surface across pixels, and
-  strands have no hair model.
-- Next: subsurface scattering for skin, wax and marble: a screen-space Burley diffusion profile
-  pass on the diffuse light of marked materials, with offline random-walk scattering as its reference; then a hair BSDF (Marschner, with the dual-scattering approximation) for
-  strand geometry and cards.
-- Done when: a skin and a marble test scene match the offline reference within the
-  benchmark's thresholds, and a strand head renders with highlights that move with the light.
+- Evidence: the [organic benchmark](../bench/render-benchmark/organic.md) compares local skin
+  diffusion and the fiber lobes to Mitsuba under frontal and rim lighting. The remaining
+  discrepancies include the frontal fur highlight pattern, missing indirect transport in the
+  groom and the behavior of skin around cast-shadow boundaries. Software frame times vary
+  with depth and shadow pass times. The head and fox provide compact inspection fixtures.
+- Next: use the fuller skin and groom fixtures to judge a diffuse-only screen-space diffusion
+  pass and grazing fiber highlights. Compare marble against the same random-walk reference,
+  and measure the cost on a physical GPU at fixed resolution.
+- Done when: the skin, marble and groom scenes match offline references within the benchmark's
+  image thresholds, remain stable in motion and meet the frame budget on a physical GPU.
 - Related: std.prism.materials.002, std.prism.gi.002
 
 ### std.prism.materials.005 — Project decals onto surfaces
@@ -1036,29 +1038,29 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.008 — Render water surfaces
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: transmission and refraction exist for glass (std.prism.materials.003), but no surface moves
-  like water, and lakes, rivers and seas have no path.
-- Next: an FFT ocean spectrum in compute, sampled as displacement and normal cascades on a
-  camera-projected grid; shade it with the transparent path's refraction, reflections from the
-  screen, the probes and traced rays, depth-based absorption and foam; let bounded water bodies
-  reuse the same shading on authored meshes.
-- Done when: a sea and a bounded lake render with waves that stay stable under camera motion,
-  refract and reflect the scene consistently with glass, and show depth-dependent color, at a
-  cost a mid-range GPU affords.
+- Evidence: a view can draw a bounded surface or a three-band FFT ocean with advection,
+  localized shore wavelets, advected foam detail and scene-depth transmission. It reads the
+  opaque HDR scene and the environment.
+- Next: use a bathymetry and velocity field for curved shores and river reaches. Carry the
+  breaker state and foam density through that field with a depth-limited shallow-water solver.
+  Include off-screen geometry in reflection rays and add near-shore caustic projection that
+  contributes to the opaque lighting.
+- Done when: curved shorelines and currents preserve their motion under camera travel, water
+  and glass agree where transparent layers overlap, and hardware measurements report the
+  quality and time budgets of both shader languages on the water fixture.
 - Related: std.prism.gi.001, std.prism.materials.003, std.prism.032
 
 ### std.prism.materials.009 — Render dense vegetation that moves in the wind
 
 - Tags: #feature #optim #gpu #rendering #3d
-- Evidence: masked foliage and diffuse transmission render correctly (std.prism.013, 022), but
-  leaves and grass stay static and each instance costs a classic draw, so fields of grass and
-  forests exceed the draw budget.
-- Next: procedural wind deformation of vegetation materials (trunk sway, branch and leaf
-  flutter from vertex weights) in the deformation passes, with motion vectors for the temporal
-  passes; GPU-placed grass instances from terrain density maps, culled and drawn indirectly.
-- Done when: a forest scene with a grass field moves in the wind without temporal smearing,
-  shadows and global illumination follow the motion, and the instance count does not raise the
-  CPU frame cost.
+- Evidence: scattering shares static meshes and uses the existing visibility and streaming paths.
+  Leaves and grass stay in their rest pose, so their motion vectors, shadows and traced proxies
+  have no wind deformation to follow.
+- Next: deform trunks, branches and leaves from authored weights in the shared vertex and cluster
+  paths. Carry the current and previous deformation through motion vectors and determine how
+  shadow and traced proxies can approximate the same change within a frame budget.
+- Done when: a forest scene with dense ground cover moves in the wind without temporal smearing,
+  shadows and indirect light follow the motion, and the GPU work scales with the visible cut.
 - Related: std.prism.geometry.001, std.prism.025, std.prism.geometry.002
 
 ### std.prism.materials.010 — Extend materials with custom shader code

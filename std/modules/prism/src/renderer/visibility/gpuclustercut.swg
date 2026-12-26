@@ -761,6 +761,7 @@ struct ClusterCutFrame
     feedbackViews:    u32                               // Views of the last frame recorded in the slot.
     feedbackCasters:  u32                               // Words of the feedback of its seeded casters, after the wanted indices of the views.
     feedbackDemand:   u32                               // Words of the demand of that frame, after them.
+    demandActivity:   u64                               // Changes when a streamed hierarchy is deactivated.
     demandRevision:   u64                               // Revision of the tables whose clusters that demand counts.
     pending:          Array!{ClusterGateEntry}          // What that frame decides from its wanted indices.
     casters:          Array!{ClusterCasterFeedback}     // The gated primitives of that frame, casters then camera views, in the order of their feedback.
@@ -2455,7 +2456,7 @@ impl Renderer
                 .readSeedFeedback(last, words[0 until GpuClusterCut.HeaderWords], words[casters until demand])
                 if last.feedbackDemand and last.demandRevision == .clusterTables.revision
                 {
-                    .readClusterDemand(words[demand until words.count])
+                    .readClusterDemand(words[demand until words.count], last.demandActivity)
                 }
             }
 
@@ -3023,6 +3024,7 @@ impl Renderer
                                        error: streaming.levelError}
         try cut.prepare(.device, ref .clusterTables, slot, culling.clusterViews.toSlice(), buckets.toSlice(), occlusion, seeds, camera)
         swap(ref cut.frames[slot].casters, ref feedback)
+        cut.frames[slot].demandActivity = streaming.clusterActivity
         cut.frames[slot].retainsShadows = .shadows.retainsViews()
 
         // The buckets of valid chunks, in order, take the words the preparation gave them, and
@@ -3377,11 +3379,12 @@ impl Renderer
     // Adds to the demand of the next plan the clusters a frame's cuts needed, `words` holding the
     // value each needs for every cluster of every mesh of the tables, in order
     // ([[GpuClusterCut.feedback]]), as [[measureMeshClusters]] would for the same views.
-    mtd readClusterDemand(words: [..] const u32)
+    mtd readClusterDemand(words: [..] const u32, activity: u64)
         where ends any MeshStreaming.cutClusters
     {
         let streaming = .meshStreaming
         if not streaming or
+           activity != streaming.clusterActivity or
            .clusterTables.revision != streaming.clusterRevision or
            .clusterTables.meshes.count != streaming.meshes.count
         {
@@ -3392,6 +3395,12 @@ impl Renderer
         for mesh, number in .clusterTables.meshes
         {
             let streamed = ref streaming.meshes[number]
+            if streamed.stage == .Dormant
+            {
+                base += mesh.clusterCount
+                continue
+            }
+
             for cluster in mesh.clusterCount where words[base + cluster]
             {
                 let value = cast #bit (f32, words[base + cluster])

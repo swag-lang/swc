@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 struct statvfs
 {

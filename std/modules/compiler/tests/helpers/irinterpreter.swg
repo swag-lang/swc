@@ -8,7 +8,8 @@ struct IrInterpreter
     module: *const IrModule
     trap:   u32 = NoValue       // Code of the trap that stopped it
     steps:  u64 = 1_000_000     // Instructions left before it gives up, with trap `GaveUp`
-    frames: Array!{InterpretedFrame}     // Stack variables of the functions being run, the last one called last
+    frames: Array!{InterpretedFrame}     // The module data, if any, then the stack variables of the functions being run, the last one called last
+    data:   Array!{u8}          // A copy of the module data, for the program to change
 }
 
 private struct InterpretedFrame
@@ -36,8 +37,18 @@ impl IrInterpreter
         return false
     }
 
+    private mtd dataStart()->[*] u8 => cast([*] u8, (cast(u64, .data.storage()) + 63) & ~63_u64)
+
     mtd run(index: u32, args: [..] const u64)->u64
     {
+        if .data.isEmpty() and not .module.data.isEmpty()
+        {
+            // The addresses have the alignment that the data asks for.
+            .data.resize(.module.data.count + 64)
+            Memory.copy(.dataStart(), ref .module.data[0], .module.data.count)
+            .frames.add(InterpretedFrame{cast(u64, .dataStart()), .module.data.count})
+        }
+
         let function = ref .module.functions[index]
         var values: Array!{u64}
         values.resize(function.values.count)
@@ -204,7 +215,10 @@ impl IrInterpreter
             case .Select:
                 values[inst.dst] = values[inst.imm] ? values[inst.a] : values[inst.b]
 
-            case .GlobalAddress, .FuncAddress, .HostAddress, .CallHost, .CallIndirect:
+            case .GlobalAddress:
+                values[inst.dst] = cast(u64, .dataStart()) + #wrap inst.imm
+
+            case .FuncAddress, .HostAddress, .CallHost, .CallIndirect:
                 Swag.panic("not interpreted", #curlocation)
 
             default:

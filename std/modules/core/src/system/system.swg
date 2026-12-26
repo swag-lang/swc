@@ -1,5 +1,6 @@
 #global public
 #global namespace System
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Runs `stmt` with `cxt` as the current execution context, then restores the previous one.
 //

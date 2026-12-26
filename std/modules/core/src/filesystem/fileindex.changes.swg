@@ -1,5 +1,6 @@
 #global internal
 #global namespace FileIndex
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 struct VolumeChanges
 {

@@ -896,9 +896,10 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     let isShape  = owner.kind == .Interface
     let isInType = owner.kind == .Struct or owner.kind == .Enum or isShape or owner.kind == .Implementation
     let hasBody  = tree.child(item.node, Slot.FunctionDecl.Body) != 0
-    let isOurs   = item.attributes.foreign != 0 and program.origins[item.attributes.foreign - 1].convention == .Swag
+    let foreign  = program.rareOf(ref item.attributes).foreign
+    let isOurs   = foreign != 0 and program.origins[foreign - 1].convention == .Swag
     var info     = FunctionInfo{
-        kind: hasBody or isOurs ? .Normal : isShape ? .Prototype : item.attributes.foreign != 0 ? .Foreign : .Host,
+        kind: hasBody or isOurs ? .Normal : isShape ? .Prototype : foreign != 0 ? .Foreign : .Host,
         isMethod: flags & NodeFlag.FuncMethod != 0,
         isFallible: flags & NodeFlag.FuncFallible != 0,
         isLazy: traits.isLazy,
@@ -917,7 +918,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         return
     }
 
-    if item.attributes.foreign != 0
+    if foreign != 0
     {
         if hasBody
         {
@@ -925,7 +926,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
             return
         }
 
-        if program.origins[item.attributes.foreign - 1].library == 0
+        if program.origins[foreign - 1].library == 0
         {
             program.reportToken(item.unit, .SemaErrForeignNeedsModule, tree.child(item.node, Slot.FunctionDecl.Name))
             return
@@ -1925,8 +1926,8 @@ private func layoutStruct(program: *Program, index: u32)
     {
         .firstField = cast(u32, program.types.fields.count)
         .fieldCount = cast(u32, fields.count)
-        .align      = symbol.attributes.align
-        .pack       = symbol.attributes.pack
+        .align      = program.rareOf(ref symbol.attributes).align
+        .pack       = program.rareOf(ref symbol.attributes).pack
         .isDynamic  = symbol.attributes.flags & .DynCast != .Zero
         .tag        = tag
         .firstCase  = cast(u32, program.types.cases.count)
@@ -2189,11 +2190,12 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
         case .AttributeList:
             var next = model
             let what = tree.child(child, Slot.AttributeList.Body)
-            let base = Attributes{checks: body.checks, align: model.align, warnings: body.warnings, uses: model.uses}
+            let base = Attributes{checks: body.checks, warnings: body.warnings, uses: model.uses}
             let read = readAttributes(program, body.unit, child, .Field, base, body.parent)
-            next.align  = read.align
+            let rare = program.rareOf(ref read)
+            next.align  = rare.align != 0 ? rare.align : model.align
             next.uses   = read.uses
-            next.shares = sharedField(body, fields, child, read.shares)
+            next.shares = sharedField(body, fields, child, rare.shares)
             collectFields(body, [what], fields, next)
 
         default:

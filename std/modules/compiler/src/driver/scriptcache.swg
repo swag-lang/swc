@@ -176,20 +176,8 @@ impl ScriptCache
             return false
         }
 
-        const SumSize = 8_u64
-        if bytes.count < SumSize
-        {
-            return false
-        }
-
-        let content = bytes.toSlice()[0 until bytes.count - SumSize]
-        if deref cast(*const u64, bytes.storage() + content.count) != Hash.xxHash64(content)
-        {
-            return false
-        }
-
-        var reader = CacheReader{bytes: content}
-        if reader.text() != .key
+        var reader = CacheReader{}
+        if not reader.open(bytes.toSlice()) or reader.text() != .key
         {
             return false
         }
@@ -228,9 +216,7 @@ impl ScriptCache
         }
 
         writer.writeImage(image)
-        writer.value(Hash.xxHash64(writer.bytes.toSlice()))
-
-        writeCached(.path, writer.bytes.toSlice())
+        writer.save(.path)
     }
 }
 
@@ -414,6 +400,13 @@ struct CacheWriter
 
 impl CacheWriter
 {
+    // Writes the values into a file of the cache, with the sum that [[CacheReader.open]] checks.
+    mtd save(path: string)
+    {
+        .value(Hash.xxHash64(.bytes.toSlice()))
+        writeCached(path, .bytes.toSlice())
+    }
+
     mtd value!{T}(item: T) { .bytes.add(Swag.makeSlice(cast([*] const u8, ref item), #sizeof(T))) }
 
     mtd text(item: string)
@@ -476,13 +469,31 @@ impl CacheWriter
 // Reads what a [[CacheWriter]] wrote, and gives nothing past the end.
 struct CacheReader
 {
-    bytes:   [..] const u8
+    bytes:   [..] const u8 = []
     at:      u64
     isWrong: bool     // The bytes ended too early
 }
 
 impl CacheReader
 {
+    // Reads what [[CacheWriter.save]] wrote, and returns whether the file is whole.
+    mtd open(content: [..] const u8)->bool
+        where .bytes keeps content
+    {
+        const SumSize = #sizeof(u64)
+        if content.count < SumSize
+        {
+            return false
+        }
+
+        .at    = content.count - SumSize
+        .bytes = content
+        let sum = .value!{u64}()
+        .at    = 0
+        .bytes = content[0 until content.count - SumSize]
+        return Hash.xxHash64(.bytes) == sum
+    }
+
     mtd take(size: u64)->[..] const u8
     {
         if size > .bytes.count - .at

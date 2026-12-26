@@ -128,7 +128,7 @@ impl MemoryChecker
 
         for target in targets
         {
-            let held = .graph.regions[target].type
+            let held  = .graph.regions[target].type
             let shown = .marksOf(held, group).shown & goals
             if shown != 0
             {
@@ -285,7 +285,8 @@ impl MemoryChecker
     // judged at the calls that can run them.
     private mtd judgeCodes()
     {
-        if .graph.codes.isEmpty()
+        .staying.clear()
+        if .graph.codes.isEmpty() and .hidden.isEmpty()
         {
             return
         }
@@ -322,6 +323,17 @@ impl MemoryChecker
             var at     = .graph.regions[region].firstWord
             step         += 1
             .graph.steps += 1
+
+            // The closures of a list that came there keep their code in the region that they come from.
+            .graph.steps += .brought.count
+            for ref list in .brought where .graph.find(list.into) == region
+            {
+                if .reachedSeen.add(.graph.find(list.from))
+                {
+                    seen.add(.graph.find(list.from))
+                }
+            }
+
             while at != NoValue
             {
                 let word   = .graph.words[at]
@@ -353,6 +365,7 @@ impl MemoryChecker
             if inst.op == .Store
             {
                 .judgeGiven(cast(u32, i), .given[inst.b])
+                .staying.add(.given[inst.b])
                 continue
             }
 
@@ -373,6 +386,330 @@ impl MemoryChecker
         {
             .judgeCode(kept.at, kept.closure)
         }
+
+        // The ones of a field without a mark: nothing else judges what they show.
+        let known = .staying.count
+        .judgeHidden()
+
+        // Each closure is judged once, where it is written.
+        for ref inst, i in .code.code where .staying.count != 0 and
+                                            inst.op == .Store and
+                                            .given[inst.b] != NoValue and
+                                            .isAddress(inst.a)
+        {
+            if .staying.contains(.given[inst.b])
+            {
+                let isHidden = not Slice.contains(rangeOf(ref .staying, 0, known), .given[inst.b])
+                .judgeCaptures(cast(u32, i), .given[inst.b], isHidden, {.regionOf[inst.a], shifted(.shiftOf[inst.a], cast(u64, inst.imm))})
+            }
+        }
+    }
+
+    // Remembers a closure that goes to a field without a mark, or to any place, with the place that it comes from.
+    private mtd noteHidden(at: u32, place, goal: MemoryPlace, isAny = false)
+    {
+        .hidden.add({at, {region: place.region, first: place.first, size: ClosureCaptureSize + 8}, goal, isAny})
+    }
+
+    // Remembers the closures that a copy puts in the fields without a mark of a place, whose region has this type.
+    mtd noteCopied(at: u32, type: TypeId, source, goal: MemoryPlace)
+    {
+        if source.size < ClosureCaptureSize + 8
+        {
+            return
+        }
+
+        if .isMovedClosure(type)
+        {
+            .noteHidden(at, source, goal, isAny: true)
+            return
+        }
+
+        // Nothing goes there when the source is known to have no closure at all.
+        if not .types.hidesClosure(type) or not .types.hasClosure(.graph.regions[.graph.find(source.region)].type)
+        {
+            return
+        }
+
+        var places: Array!{u64}
+        .types.listHidden(type, 0, ref places)
+        let start = goal.first == AnyOffset ? AnyOffset : goal.first % .types.sizeOf(type)
+        for place in places
+        {
+            if place == AnyOffset or start == AnyOffset
+            {
+                .noteHidden(at, {region: source.region, first: source.size == ClosureCaptureSize + 8 ? source.first : AnyOffset}, goal)
+            }
+            else if place >= start and (source.size == WholeSize or place < start + source.size)
+            {
+                .noteHidden(at, {region: source.region, first: shifted(source.first, place - start)}, {region: goal.region, first: shifted(goal.first, place - start)})
+            }
+        }
+    }
+
+    // Remembers the closures among what a call puts in a place, when the type of this place does not say that it shows them.
+    private mtd noteGiven(at: u32, sources: [..] const MemoryPlace, callee: u32, goal: MemoryPlace, isAny: bool)
+    {
+        for ref source in sources where source.region != NoValue and source.type != Native.Invalid and not .isOfRuntime(callee)
+        {
+            if .types.isClosure(source.type)
+            {
+                .noteHidden(at, source, goal, isAny)
+            }
+        }
+    }
+
+    // Returns whether a type is a closure of the runtime, whose captures no type tells either.
+    private mtd isMovedClosure(type: TypeId)->bool
+    {
+        return type != Native.Invalid and
+               .program!.types.kindOf(.program.types.plainOf(type)) == .Struct and
+               .types.isClosure(type)
+    }
+
+    // Returns whether a function is one of the runtime, which gives closures to tasks.
+    mtd const isOfRuntime(callee: u32)->bool => callee != NoValue and moduleOf(unwrap .program, .program.functions[callee].unit) == RuntimeModule
+
+    // Returns whether a place is a field without a mark, which has only what was judged when it went there.
+    private mtd isHidden(region: u32, first: u64)->bool
+    {
+        let type = .graph.regions[.graph.find(region)].type
+        if not .types.hidesClosure(type)
+        {
+            return false
+        }
+
+        var places: Array!{u64}
+        .types.listHidden(type, 0, ref places)
+        for place in places
+        {
+            if place == AnyOffset or first == AnyOffset or place == first % .types.sizeOf(type)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Finds the closures that go to a field without a mark, wherever its object is, in `staying`. The checker follows no closure through such
+    // a field. So each one captures only what outlives it, or the clause of the function names it, and its callers judge the one that they give.
+    private mtd judgeHidden()
+    {
+        for i in .hidden.count
+        {
+            let copy = .hidden[i]
+            if .isTrusted[copy.at] or
+               .isHidden(copy.place.region, copy.place.first) or
+               copy.isAny and
+               not .isOuter(copy.goal.region)
+            {
+                continue
+            }
+
+            let word = .codeAt(copy.place.region, copy.place.first)
+            if word != NoValue and .graph.isKnownCode(.graph.find(.graph.words[word].target))
+            {
+                .staying.add(.functionsOf(.graph.find(.graph.words[word].target)).toSlice())
+            }
+            else if (not copy.isAny or .isMovedClosure(.graph.regions[.graph.find(copy.goal.region)].type)) and not .isNamed(copy.place)
+            {
+                .reportHidden(ref copy)
+            }
+        }
+    }
+
+    // Refuses a closure that nothing names, with the clause to write when there is one.
+    private mtd reportHidden(copy: *const HiddenCode)
+    {
+        let info = unwrap .info
+        if .unnamed == NoValue
+        {
+            .report(.StrictErrStoredCapture, copy.at)
+            return
+        }
+
+        let name = .program!.names.get(.program.params[info.firstParam + .unnamed].name)
+        var text: String
+        if copy.goal.region != NoValue
+        {
+            .climb(copy.goal.region, copy.goal.first, ClosureCaptureSize + 8, [])
+            for ref root in .climbed where root.flags & .Param and root.index < info.paramCount
+            {
+                let holder = .types.targetOf(.program.params[info.firstParam + root.index].type)
+                if .types.hidesClosure(holder) or .isMovedClosure(holder)
+                {
+                    text = Format.toString("% keeps %", .placeText(root), name)
+                    break
+                }
+            }
+        }
+
+        if text.isEmpty()
+        {
+            let type = .program.types.plainOf(info.returnType)
+            let made = TypeTable.isAddress(.program.types.storageKind(type)) ? .types.targetOf(type) : type
+            if .types.hidesClosure(made) or .isMovedClosure(made)
+            {
+                text = Format.toString("result from %", name)
+            }
+        }
+
+        if text.isEmpty()
+        {
+            .report(.StrictErrStoredCapture, copy.at, {"param", String.from(name)})
+            return
+        }
+
+        .report(.StrictErrStoredCapture, copy.at, {"param", String.from(name)}, {"what", text})
+    }
+
+    // Returns whether the caller reaches a region, or gets it.
+    private mtd isOuter(region: u32)->bool
+    {
+        return .reachedSeen.contains(.graph.find(region))
+    }
+
+    // Returns whether a closure whose code is not known shows nothing that ends, or is one that a clause of the function names.
+    private mtd isNamed(place: MemoryPlace)->bool
+    {
+        .unnamed = NoValue
+        let region = .graph.find(place.region)
+        if .graph.regions[region].flags != .Local
+        {
+            return .graph.regions[region].flags == .Fixed or .isNamedParam(region, place.first, place.size)
+        }
+
+        var shown: Array!{u32}
+        var word = .graph.regions[region].firstWord
+        while word != NoValue
+        {
+            let item = ref .graph.words[word]
+            let next = .graph.find(item.target)
+            if not .neverEnds(next)
+            {
+                shown.add(next)
+            }
+
+            word = item.next
+        }
+
+        for item in shown
+        {
+            if not .isNamedParam(item, 0, WholeSize)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Returns whether each origin of a place is a closure that the function received, and that a clause says to be kept or shown.
+    private mtd isNamedParam(region: u32, first, size: u64)->bool
+    {
+        .climb(region, first, size, [])
+        for ref root in .climbed
+        {
+            if not (root.flags & .Param) or not .isClosureGiven(root.index)
+            {
+                return false
+            }
+
+            if not .isSaidKept(root.index)
+            {
+                .unnamed = root.index
+                return false
+            }
+        }
+
+        return not .climbed.isEmpty()
+    }
+
+    private mtd isClosureGiven(param: u32)->bool
+    {
+        let info = unwrap .info
+        return param < info.paramCount and .types.isClosure(.program!.params[info.firstParam + param].type)
+    }
+
+    // Returns whether a clause of the function says that something with such a field keeps or shows a whole parameter: its callers then judge the
+    // closure that they give. They would only follow it in a place that says that it shows it.
+    private mtd isSaidKept(param: u32)->bool
+    {
+        let info = unwrap .info
+        for ref clause in .signatures!.of(.index).clauses where clause.kind == .Keeps or clause.kind == .Result
+        {
+            let type   = .program!.types.plainOf(clause.kind == .Keeps ? clause.subject.type : info.returnType)
+            let isView = TypeTable.isAddress(.program.types.storageKind(type))
+            let holder = isView ? .types.targetOf(type) : type
+            if not .types.hidesClosure(holder) and
+               not .isMovedClosure(holder) and
+               not (clause.kind == .Keeps and .isHiddenField(ref clause.subject))
+            {
+                continue
+            }
+
+            for ref place in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
+            {
+                if place.root == .Param and place.index == param
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether a place of a clause is itself a field without a mark that has a closure.
+    private mtd isHiddenField(place: *const ClausePlace)->bool
+    {
+        if place.fieldCount == 0
+        {
+            return false
+        }
+
+        let program = unwrap .program
+        let types   = ref program.types
+        var item: TypeId
+        switch place.root
+        {
+        case .Param:  item = program.params[.info!.firstParam + place.index].type
+        case .Global: item = program.symbols[place.index].type
+        default:      return false
+        }
+
+        var last: u32
+        for name in rangeOf(ref program.clauseFields, place.firstField, place.fieldCount)
+        {
+            item = types.plainOf(item)
+            while TypeTable.isAddress(types.kindOf(item))
+            {
+                item = types.plainOf(types.get(item).element)
+            }
+
+            if types.kindOf(item) != .Struct and types.kindOf(item) != .Record
+            {
+                return false
+            }
+
+            let layout = types.structOf(item)
+            var isFound: bool
+            for i in layout.firstField until layout.firstField + layout.fieldCount where types.fields[i].name == name
+            {
+                last    = i
+                item    = types.fields[i].type
+                isFound = true
+                break
+            }
+
+            if not isFound
+            {
+                return false
+            }
+        }
+
+        return .types.isUnmarked(last)
     }
 
     // Refuses the functions of a closure when they do something that its type does not say.
@@ -387,7 +724,93 @@ impl MemoryChecker
         for function in .functionsOf(.graph.find(.graph.words[word].target))
         {
             .judgeGiven(at, function)
+            .staying.add(function)
         }
+    }
+
+    // Refuses what a closure that stays captured, when who runs it cannot know that it ended.
+    //
+    // The type of a closure says nothing of what it captured: the end of what an address shows would be unknown to all who run this closure.
+    // It captures values, what it owns, and constants. A group of clauses does not change this: it says when an object ends, and not that the
+    // place which keeps the closure ends with it (`memory.closure_stays.swg`).
+    private mtd judgeCaptures(at, function: u32, isHidden: bool, closure: MemoryClosure)
+    {
+        if function == NoValue
+        {
+            return
+        }
+
+        let program = unwrap .program
+        let info    = ref program.functions[function]
+        var words: Array!{AddressWord}
+        for ref capture in rangeOf(ref program.closureCaptures, info.firstCapture, info.captureCount)
+        {
+            if capture.isAddress
+            {
+                // A variable of the function.
+                if isHidden
+                {
+                    .report(.StrictErrStoredCapture, at, {"sym", String.from(program.names.get(capture.name))}, {"what", String.from("variable")})
+                }
+
+                continue
+            }
+
+            words.clear()
+            .listWords(capture.type, 0, ref words)
+            for ref word in words where not .staysFor(word)
+            {
+                let place = .graph.wordOf(.graph.find(closure.region), shifted(closure.first, 8 + capture.offset + word.offset))
+                if word.use == .View and
+                   place != NoValue and
+                   .neverEnds(.graph.find(.graph.words[place].target))
+                {
+                    // A constant.
+                    continue
+                }
+
+                let kind = program.types.kindOf(program.types.plainOf(capture.type))
+                if kind == .String or kind == .Slice
+                {
+                    .report(.StrictErrStoredCapture, at, {"sym", String.from(program.names.get(capture.name))})
+                }
+                else
+                {
+                    .report(.StrictErrStoredCapture, at, {"sym", String.from(program.names.get(capture.name))}, {"type", String.from(program.typeName(capture.type))})
+                }
+
+                break
+            }
+        }
+    }
+
+    // Returns whether a region has constants only, or nothing that is known to be an address, whatever shows it.
+    private mtd neverEnds(region: u32)->bool
+    {
+        let shown = ref .graph.regions[region]
+        if not shown.isEmpty and shown.flags != .Fixed or shown.firstAlias != NoValue or shown.isMixed or shown.isLost
+        {
+            return false
+        }
+
+        var at = shown.firstLink
+        while at != NoValue
+        {
+            if .graph.links[at].kind != .Shown
+            {
+                return false
+            }
+
+            at = .graph.links[at].next
+        }
+
+        return true
+    }
+
+    // Returns whether an address that a closure captured shows what this closure owns.
+    private mtd staysFor(word: *const AddressWord)->bool
+    {
+        return word.use == .None or word.use == .Owned and word.target != Native.Invalid and not .types.hasView(word.target)
     }
 
     // Ends all that a closure captured, when nothing tells what it does.

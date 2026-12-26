@@ -514,3 +514,24 @@ Operating-system integrations, including native accessibility and input methods,
   `sendComputeCommandStateEvent`. Then keep the identifier apart, and find the item again after
   each event.
 - Done when: this test passes in both configurations, and the new items also get their state.
+
+### std.gui.081 — Let the closures that windows keep pass strict safety
+
+- Tags: #safety #robustness
+- Evidence: a stored closure captures only what outlives it (decision 20 of [strict safety](../docs/design/safety/README.md)). With every source
+  of `gui` strict, 72 places ask for something. An object that a closure captured, and that ends first, is reached after its end.
+- Evidence: 46 closures capture a window, the application or another object, and stay in a field:
+  - `hookOnEvent` of a child, with the window that owns it: `FileBrowserCtrl`, `ToolDock`, `HtmlView`, `Lens.View`, `Markdown.View`,
+    `PdfView`, `PropertiesCtrl` and its items, `EditBox`, `PasswordEdit`, the page navigation of `printdlg.workflow.swg`, the field of
+    `shortcuteditor.swg`, and `HeadlessHost`.
+  - `sigClosed` of a popup: `ComboBox` and `Tab`. `popupLayout`, `iconPainter` and `validateResult`: the property grid, `FileDlg` and the
+    print dialogs.
+  - `run` of a row or of a command: `AppearanceButton`, `Lens.View` and `Lens` automation.
+  - The completion of an animation, in `animation.swg`, and the posted calls of `application.swg` and `Wnd`.
+  - The tiles of `ImageView`, which capture a drawing, a reader or an image, and the reader and the writer of `application.swg`.
+- Evidence: 26 fields without `Swag.View` take a closure that the function received: the tracks of `animation.swg`, the rows of `OptionSheet`,
+  the sources of `Lens`, `DragContent.producer`, `Application.retiredPdfWorkers`, `Application.wnd`, the render of `ImageView`, and
+  `paint/image.swg`.
+- Next: the 46 wait for the sweep and the group of `ends released`, the second half of decision 20. One that ends with neither takes a number that
+  finds its object again. The 26 take a clause that names the closure, or the mark on the field, with the migration of their sources.
+- Done when: `sema` has no `strict_err_stored_capture` in `gui` with every source strict.

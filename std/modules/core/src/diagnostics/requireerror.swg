@@ -1,4 +1,5 @@
 #global public
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Fails the running test when the operand does not raise an error, and stops it.
 //

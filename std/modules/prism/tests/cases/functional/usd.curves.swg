@@ -235,3 +235,44 @@ func centersOf(primitive: *const Primitive, count: u64, sides: u64 = 8)->Array!{
     Swag.require(failureOfUsda(Format.toString("%int[] order = [99]\ndouble[] knots = [0, 1] }", Nurbs)).startsWith("USD curves /Bad have a curve 0 of order 99"))
     Swag.require(failureOfUsda(Format.toString("%int[] order = [2]\ndouble[] knots = [0, 1] }", Nurbs)).startsWith("USD curves /Bad have 2 knots where they need 4"))
 }
+
+// Fibers follow the curve axis, even without texture coordinates, and their tangents move with it.
+#test
+{
+    let scene     = expect sceneOfUsda("""
+        def BasisCurves "Strands" (prepend apiSchemas = ["MaterialBindingAPI"])
+        {
+            uniform token type = "linear"
+            int[] curveVertexCounts = [2]
+            point3f[] points.timeSamples = {
+                0: [(0, 0, 0), (1, 0, 0)],
+                1: [(0, 0, 0), (0, 1, 0)]
+            }
+            float[] widths = [0.02]
+            rel material:binding = </Hair>
+        }
+        def Material "Hair"
+        {
+            custom float prism:fiberCuticleTilt = 3
+            token outputs:surface.connect = </Hair/P.outputs:surface>
+            def Shader "P"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.32, 0.16, 0.08)
+            }
+        }
+        """)
+    let primitive = ref scene.meshes[0].primitives[0]
+    let material  = ref scene.materials[primitive.material]
+    Swag.require(material.fiber.enabled and Math.abs(material.fiber.cuticleTilt.toDegrees() - 3) < 1e-5)
+    Swag.require(primitive.tangents.count == primitive.positions.count)
+    for ref tangent in primitive.tangents
+    {
+        Swag.require(deref tangent == Vector4{1, 0, 0, 1})
+    }
+
+    Swag.require(not primitive.targets.isEmpty())
+    let moved = ref primitive.targets[primitive.targets.count - 1]
+    Swag.require(moved.tangents.count == primitive.tangents.count)
+    Swag.require(moved.tangents[0].isEqualEpsilon({-1, 1, 0}, 1e-5))
+}

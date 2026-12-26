@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const SECCOMP_SET_MODE_FILTER   = 1_u32
 const SECCOMP_FILTER_FLAG_TSYNC = 1_u32

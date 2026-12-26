@@ -198,22 +198,12 @@ func updatesIn(shape: UpdateShape, op: IrOp, type: IrType)->u32
         }
     }
 
-    let program = expect JitProgram.compile(ref module)
-    let code    = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
-    let number  = cast(u8, op == .Add ? 0 : op == .Or ? 1 : op == .And ? 4 : op == .Sub ? 5 : 6)
-    let isByte  = type == .I8
-    var count   = 0_u32
-    for i in code.count - 3
+    var body: X64.Body
+    body.build(ref module, 0)
+    var count = 0_u32
+    for ref inst in body.insts where inst.op == .Store and inst.form == .Update and inst.type == type
     {
-        // The address has an index and a short distance. A constant can be added instead of subtracted.
-        let form    = code[i + 1]
-        let isUsed  = (form & 0xC7) == 0x44
-        let isPlain = code[i] == (number << 3) + (isByte ? 0 : 1)
-        let isShort = code[i] == (isByte ? 0x80 : 0x83) and (((form >> 3) & 7) == number or op == .Sub and ((form >> 3) & 7) == 0)
-
-        // The constant of an addition to a register can look like the start of the next instruction.
-        let isInside = i >= 2 and code[i - 2] == 0x83 and code[i - 1] >= 0xC0
-        count += isUsed and (isPlain or isShort) and not isInside ? 1 : 0
+        count += 1
     }
 
     return count

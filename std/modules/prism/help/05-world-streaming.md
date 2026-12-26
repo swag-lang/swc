@@ -436,6 +436,13 @@ The controller can prefetch the new cell while another cell is visible, or remov
 first when the overlap would exceed the available memory. Dropping the opened metadata after
 mounting is safe. Keep the pack file available until the renderer releases the catalog.
 
+A pack can also store its placement lists as [[Prism.WorldPack.Cell]] values. Load just the
+wanted list with [[Prism.WorldPack.loadCell]] on a loading thread. Pass the mount's first mesh
+index and hand the returned list to [[Prism.WorldStreaming.prefetchCell]] on the render thread.
+Use [[Prism.Scatter.cellPlacements]] to cook those lists from surface triangles. Multiple lists
+can reference the same catalog mesh, texture or hierarchical proxy. When mesh cooking is enabled,
+Prism can cook eligible dense catalog primitives into paged geometry from their packed GLB ranges.
+
 ## Set a physical device memory ceiling
 
 Set [[Prism.VulkanDeviceOptions.memoryBudget]] when opening the device. It caps the sum of

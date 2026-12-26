@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const IPPROTO_TCP        = 6_s32
 const IPPROTO_UDP        = 17_s32

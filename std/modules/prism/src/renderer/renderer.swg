@@ -102,6 +102,7 @@ struct Renderer
     alphaResolvePipeline:                PipelineHandle
     copyPipeline:                        PipelineHandle
     downsamplePipeline:                  PipelineHandle     // Builds the levels of the transmission copy; none without storage textures.
+    water:                               WaterPipelines
     transmissionRefreshPipeline:         PipelineHandle
     defaultSampler:                      SamplerHandle     // Trilinear and repeating, for textures without a glTF sampler.
     clampSampler:                        SamplerHandle     // Trilinear and clamped, for the transmission copy.
@@ -461,6 +462,7 @@ impl Renderer
         .device.destroyPipeline(.backgroundPipeline)
         .device.destroyPipeline(.copyPipeline)
         .device.destroyPipeline(.transmissionRefreshPipeline)
+        .water.release(.device)
         .device.destroyPipeline(.compositionPipeline)
         .device.destroyPipeline(.transparentVisibilityPipeline)
         .device.destroyPipeline(.transparentVisibilityFilterPipeline)

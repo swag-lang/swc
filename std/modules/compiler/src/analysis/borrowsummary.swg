@@ -880,12 +880,8 @@ struct CallGroups
 
     private
     {
-        number:  Array!{u32}     // Order of the visit, from one
-        lowest:  Array!{u32}     // Lowest number that a function leads to
-        isOpen:  Array!{bool}
-        pending: Array!{u32}
-        path:    Array!{CallStep}
-        linked:  Array!{u32}     // Last caller of each function that has a link plus one
+        walk:   GroupWalk!{CallStep}
+        linked: Array!{u32}     // Last caller of each function that has a link plus one
     }
 }
 
@@ -895,12 +891,12 @@ struct CallLink
     caller, callee: u32
 }
 
-private struct CallStep
+// Tells where the walk is in the code of a function.
+struct CallStep
 {
-    function: u32
-    next:     u32     // Next instruction to look at
-    drop:     u32     // Function that ends the receiver of the last method called, or `NoValue`
-    table:    u32     // Next method of the table that it names
+    next:  u32               // Next instruction to look at
+    drop:  u32 = NoValue     // Function that ends the receiver of the last method called, or `NoValue`
+    table: u32               // Next method of the table that it names
 }
 
 // The methods of an interface that are looked for from the address of their table.
@@ -913,10 +909,7 @@ impl CallGroups
 
     // Finds the groups, and the calls between the functions.
     mtd build(module: *const IrModule, summaries: *const BorrowSummaries)
-        where ends .isOpen
         where ends .linked
-        where ends .lowest
-        where ends .number
         where ends .starts
     {
         let count = module.functions.count
@@ -924,89 +917,61 @@ impl CallGroups
         reset(ref .linked, count, 0_u32)
         .functions.clear()
         .starts.clear()
-        .pending.clear()
-        reset(ref .number, count, 0_u32)
-        reset(ref .lowest, count, 0_u32)
-        reset(ref .isOpen, count, false)
-        var last = 0_u32
-        for i in cast(u32, count)
+        .walk.start(count)
+        for i in cast(u32, count) where not .walk.isMet(i)
         {
-            if .number[i] == 0
+            .walk.enter(i, {})
+            while not .walk.isOver()
             {
-                last = .visit(module, summaries, i, last)
+                .advance(module, summaries)
             }
         }
 
         .starts.add(cast(u32, .functions.count))
     }
 
-    private mtd visit(module: *const IrModule, summaries: *const BorrowSummaries, first, last: u32)->u32
+    // Follows the next call of the function being visited, or ends its visit.
+    private mtd advance(module: *const IrModule, summaries: *const BorrowSummaries)
     {
-        var count = last + 1
-        .open(first, count)
-        while not .path.isEmpty()
+        let visit  = .walk.current()
+        let source = visit.item
+        let callee = nextCallee(ref module.functions[source].code, summaries, ref visit.step)
+        if callee != NoValue
         {
-            let step   = .path.backPtr()
-            let source = step.function
-            let callee = nextCallee(module, summaries, step)
-            if callee != NoValue
+            if .linked[callee] != source + 1
             {
-                if .linked[callee] != source + 1
-                {
-                    .linked[callee] = source + 1
-                    .links.add(CallLink{source, callee})
-                }
-
-                if .number[callee] == 0
-                {
-                    count += 1
-                    .open(callee, count)
-                }
-                else if .isOpen[callee]
-                {
-                    .lowest[source] = Math.min(.lowest[source], .number[callee])
-                }
-
-                continue
+                .linked[callee] = source + 1
+                .links.add(CallLink{source, callee})
             }
 
-            .path.removeBack()
-            if not .path.isEmpty()
+            if .walk.isMet(callee)
             {
-                let caller = .path.back().function
-                .lowest[caller] = Math.min(.lowest[caller], .lowest[source])
+                .walk.meet(callee)
+            }
+            else
+            {
+                .walk.enter(callee, {})
             }
 
-            if .lowest[source] == .number[source]
-            {
-                .starts.add(cast(u32, .functions.count))
-                var item = NoValue
-                while item != source
-                {
-                    item = .pending.popBack()
-                    .isOpen[item] = false
-                    .functions.add(item)
-                }
-            }
+            return
         }
 
-        return count
-    }
+        let count = .walk.leave()
+        if count != 0
+        {
+            .starts.add(cast(u32, .functions.count))
+        }
 
-    private mtd open(function, number: u32)
-    {
-        .number[function] = number
-        .lowest[function] = number
-        .isOpen[function] = true
-        .pending.add(function)
-        .path.add(CallStep{function, 0, NoValue, 0})
+        for count
+        {
+            .functions.add(.walk.takeMember())
+        }
     }
 }
 
-// Returns the next function that a function calls or gives the address of, or `NoValue`.
-private func nextCallee(module: *const IrModule, summaries: *const BorrowSummaries, step: *CallStep)->u32
+// Returns the next function that some code calls or gives the address of, or `NoValue`.
+private func nextCallee(code: *const Array!{IrInst}, summaries: *const BorrowSummaries, step: *CallStep)->u32
 {
-    let code = ref module.functions[step.function].code
     if step.drop != NoValue
     {
         let drop = step.drop

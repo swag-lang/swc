@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 //! Format: JPEG XL image and frame headers.
 //! Role: Reads every declared field and derives the block and group layout of a frame.
 

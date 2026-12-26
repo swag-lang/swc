@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 namespace Swag
 {
     // Declarations an attribute can be applied to, as given to [[AttrUsage]].

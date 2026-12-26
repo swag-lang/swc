@@ -174,7 +174,7 @@ private impl LoopUnroller
             for at in block.first until block.first + block.count
             {
                 let inst    = ref function.code[at]
-                let remains = .remains(inst)
+                let remains = .remains(function, inst)
                 if loop == NoValue or not remains
                 {
                     continue
@@ -199,8 +199,23 @@ private impl LoopUnroller
         }
     }
 
+    // Tells whether `value` is an address in bytes that never change, which [[Compiler.markConstants]] finds.
+    mtd isInConstant(function: *IrFunction, value, depth: u32)->bool
+    {
+        const MaxDepth = 4_u32
+
+        let at = .definitions!.at[value]
+        if .definitions.isVariable[value] or at == NoValue or depth > MaxDepth
+        {
+            return false
+        }
+
+        let inst = ref function.code[at]
+        return inst.op == .GlobalAddress and inst.detail != 0 or inst.op == .Add and (.isInConstant(function, inst.a, depth + 1) or .isInConstant(function, inst.b, depth + 1))
+    }
+
     // Returns whether `inst` is still there once the counters are constants, and records what it computes.
-    mtd remains(inst: *const IrInst)->bool
+    mtd remains(function: *IrFunction, inst: *const IrInst)->bool
     {
         switch inst.op
         {
@@ -226,6 +241,15 @@ private impl LoopUnroller
             // An access adds a constant to its address by itself.
             let isOffset = inst.op == .Add and inst.type == .I64 and (.vanishes[inst.a] or .vanishes[inst.b])
             return not .vanishes[inst.dst] and not isOffset
+
+        case .Load:
+
+            // The numbers of a table that never changes are known in the copies.
+            .vanishes[inst.dst] = .vanishes[inst.dst] or
+                                  .vanishes[inst.a] and
+                                  not .definitions!.isVariable[inst.dst] and
+                                  .isInConstant(function, inst.a, 0)
+            return not .vanishes[inst.dst]
 
         default:
             return true
@@ -476,7 +500,7 @@ private impl LoopUnroller
     // Tells whether `value` is only made from `counter` and from constants.
     mtd dependsOn(function: * IrFunction, value, counter, depth: u32)->bool
     {
-        const MaxDepth = 4_u32
+        const MaxDepth = 8_u32
 
         if value == counter
         {

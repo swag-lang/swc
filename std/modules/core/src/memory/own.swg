@@ -30,6 +30,7 @@ impl Own
     //
     // The storage comes from `allocator`, or from the allocator active at the call.
     func create!{D}(value: #move D, allocator: maybe Swag.IAllocator = null)->Own!{T}
+        where drops D
     {
         let owner = allocator orelse Swag.getContext().allocator
         let whole = Memory.new!{D}(owner)
@@ -40,6 +41,7 @@ impl Own
     }
 
     mtd opDrop()
+        where ends .object
         where drops T
         where never writes
     {

@@ -328,28 +328,31 @@ struct MemoryTypes
 {
     private
     {
-        program: maybe *const Program
-        facts:   maybe *const StructFacts
-        owned:   TypeFinds                  // What a value has inside, itself included
-        content: TypeFinds                  // The same, behind the addresses that it owns
-        reached: TypeFinds                  // The same, behind every address
-        met:     TypeFinds                  // The same, and what the tables of handles find
-        ended:   TypeFinds                  // The same as `owned`, for an object that can only start with the type
-        viewing: HashTable!{u32, bool}
-        unions:  HashTable!{u32, bool}     // Whether a value of a type has a tagged union
-        longs:   Array!{u8}    // By type: 1 when a value has a long array, 2 when it has none, and 0 as long as this is not known
-        shares:  MarkTable     // By type and offset: the place in `shared`
-        shared:  Array!{SharedPlace}
-        whole:   MarkTable     // By type: the place in `wholes`
-        wholes:  Array!{WholeWord}
-        targets: Array!{TypeId}
-        seen:    MarkTable     // Types of a search, twice their number, with one more for the content
-        waiting: Array!{TypeStep}
-        listed:  MarkTable     // By type: the place of its addresses in `words`
-        words:   Array!{AddressWord}
-        placed:  MarkTable     // By type and offset: the place of the address in `facts`
-        found:   Array!{AddressWord}
-        alike:   MarkTable     // By type: 1 when its regions can share the list of their words
+        program:   maybe *const Program
+        facts:     maybe *const StructFacts
+        owned:     TypeFinds     // What a value has inside, itself included
+        content:   TypeFinds     // The same, behind the addresses that it owns
+        reached:   TypeFinds     // The same, behind every address
+        met:       TypeFinds     // The same, and what the tables of handles find
+        ended:     TypeFinds     // The same as `owned`, for an object that can only start with the type
+        viewing:   HashTable!{u32, bool}
+        unions:    HashTable!{u32, bool}     // Whether a value of a type has a tagged union
+        longs:     Array!{u8}     // By type: 1 when a value has a long array, 2 when it has none, and 0 as long as this is not known
+        shares:    MarkTable      // By type and offset: the place in `shared`
+        shared:    Array!{SharedPlace}
+        whole:     MarkTable     // By type: the place in `wholes`
+        wholes:    Array!{WholeWord}
+        targets:   Array!{TypeId}
+        seen:      MarkTable     // Types of a search, twice their number, with one more for the content
+        waiting:   Array!{TypeStep}
+        listed:    MarkTable     // By type: the place of its addresses in `words`
+        hiding:    MarkTable     // By type: whether it has a closure in a field without a mark
+        having:    MarkTable     // By type: whether it has a closure
+        hidingAll: MarkTable     // By type: whether it has one, or leads to one
+        words:     Array!{AddressWord}
+        placed:    MarkTable     // By type and offset: the place of the address in `facts`
+        found:     Array!{AddressWord}
+        alike:     MarkTable     // By type: 1 when its regions can share the list of their words
     }
 }
 
@@ -375,6 +378,9 @@ impl MemoryTypes
             .wholes.clear()
             .targets.clear()
             .listed.clear()
+            .hiding.clear()
+            .hidingAll.clear()
+            .having.clear()
             .words.clear()
             .placed.clear()
             .found.clear()
@@ -1169,6 +1175,191 @@ impl MemoryTypes
         return false
     }
 
+    // Returns whether a value of a type has a closure in a field without a mark: nothing in the type says that it shows something.
+    mtd hidesClosure(type: TypeId)->bool
+        where ends .hiding
+    {
+        if .isOpaque(type)
+        {
+            return false
+        }
+
+        var known = .hiding.find(type)
+        if known == Swag.U64.Max
+        {
+            var places: Array!{u64}
+            .listHidden(type, 0, ref places)
+            known = places.isEmpty() ? 0_u64 : 1
+            .hiding.set(type, known)
+        }
+
+        return known != 0
+    }
+
+    // Returns whether a value of a type has, or leads to, a closure in a field without a mark.
+    mtd leadsToHidden(type: TypeId)->bool
+        where ends .hidingAll
+        where ends .hiding
+    {
+        if .isOpaque(type)
+        {
+            return false
+        }
+
+        let types = ref .program!.types
+        let first = types.plainOf(type)
+        let known = .hidingAll.find(first)
+        if known != Swag.U64.Max
+        {
+            return known != 0
+        }
+
+        var seen:    MarkTable
+        var waiting: Array!{TypeId}
+        var isFound: bool
+        waiting.add(first)
+        while not waiting.isEmpty() and not isFound
+        {
+            let item = types.plainOf(waiting.popBack())
+            if .isOpaque(item) or not seen.add(item, 1)
+            {
+                continue
+            }
+
+            isFound = .hidesClosure(item)
+            let record = types.get(item)
+            switch record.kind
+            {
+            case .Struct, .Record:
+                let layout = types.structOf(item)
+                for i in layout.firstField until layout.firstField + layout.fieldCount
+                {
+                    waiting.add(types.fields[i].type)
+                }
+
+            case .Array:
+                waiting.add(record.element)
+
+            default:
+                if TypeTable.isAddress(record.kind)
+                {
+                    waiting.add(record.element)
+                }
+            }
+        }
+
+        .hidingAll.set(first, isFound ? 1_u64 : 0)
+        return isFound
+    }
+
+    // Returns whether a type is a closure, or a value of the runtime that has one, as `Swag.MovedFunc`.
+    mtd const isClosure(type: TypeId)->bool
+    {
+        let types  = ref .program!.types
+        let record = types.get(types.plainOf(type))
+        if record.kind != .Struct
+        {
+            return record.kind == .Closure
+        }
+
+        let layout = types.structOf(types.plainOf(type))
+        if layout.symbol == 0 or
+           layout.fieldCount == 0 or
+           moduleOf(.program, .program.symbols[layout.symbol].unit) != RuntimeModule
+        {
+            return false
+        }
+
+        return types.kindOf(types.plainOf(types.fields[layout.firstField].type)) == .Closure
+    }
+
+    // Returns whether a value of a type has a closure, with a mark or not. An unknown type can have one.
+    mtd hasClosure(type: TypeId)->bool
+        where ends .having
+    {
+        if type == Native.Invalid or .isClosure(type)
+        {
+            return true
+        }
+
+        let types  = ref .program!.types
+        let item   = types.plainOf(type)
+        let record = types.get(item)
+        if record.kind == .Array
+        {
+            return .hasClosure(record.element)
+        }
+
+        if record.kind != .Struct and record.kind != .Record
+        {
+            return false
+        }
+
+        let known = .having.find(item)
+        if known != Swag.U64.Max
+        {
+            return known != 0
+        }
+
+        let layout = types.structOf(item)
+        var isFound: bool
+        for i in layout.firstField until layout.firstField + layout.fieldCount where not isFound
+        {
+            isFound = .hasClosure(types.fields[i].type)
+        }
+
+        .having.set(item, isFound ? 1_u64 : 0)
+        return isFound
+    }
+
+    // Returns whether a field has a closure, and no mark.
+    mtd const isUnmarked(field: u32)->bool
+    {
+        return .isClosure(.program!.types.fields[field].type) and .facts!.useOf(field) == .None
+    }
+
+    // Adds the places of these closures. Those of an array are not told apart.
+    mtd const listHidden(type: TypeId, offset: u64, places: *Array!{u64})
+        where ends places
+    {
+        let types  = ref .program!.types
+        let item   = types.plainOf(type)
+        let record = types.get(item)
+        switch record.kind
+        {
+        case .Array:
+            if record.count
+            {
+                .listHidden(record.element, AnyOffset, places)
+            }
+
+        case .Struct, .Record:
+            if .isClosure(type)
+            {
+                return
+            }
+
+            let layout = types.structOf(item)
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let field = ref types.fields[i]
+                let place = shifted(offset, field.offset)
+                let kind  = types.kindOf(types.plainOf(field.type))
+                if .isUnmarked(i)
+                {
+                    places.add(place)
+                }
+                else if kind == .Struct or kind == .Record or kind == .Array
+                {
+                    .listHidden(field.type, place, places)
+                }
+            }
+
+        default:
+            break
+        }
+    }
+
     // Finds the addresses of a type, each one once. Returns where they start in `words`, in the high half, and how many there are.
     mtd placeWords(type: TypeId)->u64
         where ends .words
@@ -1221,6 +1412,7 @@ impl MemoryTypes
             isAny or .leadsTo(word.target, goal),
             isGoal and goal != Native.Invalid and not .ownsInside(word.target, goal)}
     }
+
     // Tells whether the regions of a type can share the list of their words. An address without a type shows not the same thing from one
     // region to the next.
     mtd isShareable(type: TypeId)->bool
@@ -1247,7 +1439,6 @@ impl MemoryTypes
         .alike.set(type, result ? 1_u64 : 0)
         return result
     }
-
 
     private mtd const listWords(type: TypeId, offset: u64, words: *Array!{AddressWord}, isUnion = false)
         where ends words

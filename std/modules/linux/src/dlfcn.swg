@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const RTLD_LOCAL    = 0_s32
 const RTLD_LAZY     = 1_s32

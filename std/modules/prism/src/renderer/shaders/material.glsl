@@ -15,28 +15,6 @@
 // which a screen-space pass computes; the material's own occlusion stands alone without it. The
 // opaque pass provides it from the screen-space ambient occlusion when the stage does not.
 
-// One material record of the material table, as Prism.MaterialRecord packs it, followed by the
-// table entries of its maps: the texture, then the sampler, of each texture slot.
-struct MaterialRecord
-{
-    vec4  baseColor;              // Linear base color and opacity.
-    vec4  emissive;               // Emitted radiance, strength applied.
-    vec4  surface;                // Metallic, roughness, normal scale, occlusion strength.
-    vec4  dielectric;             // Index of refraction, specular factor, alpha cutoff, transmission.
-    vec4  specularColor;          // Specular color at normal incidence.
-    vec4  clearcoat;              // Clearcoat factor, roughness, normal scale.
-    vec4  sheen;                  // Sheen color, sheen roughness.
-    vec4  volume;                 // Thickness, attenuation distance (zero for none), dispersion.
-    vec4  attenuationColor;       // Color white light takes after the attenuation distance.
-    vec4  iridescence;            // Factor, film index of refraction, thickness range in nanometers.
-    vec4  anisotropy;             // Strength, cosine and sine of the rotation.
-    vec4  diffuseTransmission;    // Diffuse transmission color, factor.
-    vec4  textures[40];           // Two rows per texture slot: transform rows, coordinate set in the first W.
-    uvec2 maps[20];               // Texture and sampler table entries of each texture slot.
-};
-
-PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANCE(prismMaterialTables);
-
 // The record of the draw's material: its fields read as the mat* names below.
 // A visibility-buffer resolve names the material of its pixel instead (visibility.glsl).
 #ifndef MATERIAL_INDEX
@@ -55,6 +33,8 @@ PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANC
 #define matIridescence         (MATERIAL_RECORD.iridescence)
 #define matAnisotropy          (MATERIAL_RECORD.anisotropy)
 #define matDiffuseTransmission (MATERIAL_RECORD.diffuseTransmission)
+#define matSubsurfaceRadius    (MATERIAL_RECORD.subsurfaceRadius)
+#define matSubsurfaceColor     (MATERIAL_RECORD.subsurfaceColor)
 #define matTextures            (MATERIAL_RECORD.textures)
 
 // The map of texture slot `slot`, read through the bindless tables.
@@ -184,6 +164,19 @@ struct MaterialInfo
     vec3  anisotropicB;
     float diffuseTransmissionFactor;
     vec3  diffuseTransmissionColor;
+#ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    float subsurface;
+    vec3  subsurfaceWidth;
+    vec3  subsurfaceColor;
+#endif
+#ifdef MATERIAL_FIBER
+    float fiberTilt;
+    vec3  fiberAxis;
+    vec2  fiberView;
+    float fiberViewAngle;
+    float fiberWidth;
+    float fiberF0;
+#endif
 };
 
 float maxComponent(vec3 value)
@@ -215,6 +208,67 @@ vec2 materialTexCoord(Surface s, int slot)
 #endif
 #endif
     return uv;
+}
+
+// The metallic-roughness map stores height in R when parallax depth is positive.
+void applyParallax(inout Surface s)
+{
+    float depth = matSpecularColor.w;
+    if (depth <= 0.0 || MATERIAL_RECORD.maps[SlotMetallicRoughness].x == 0u || dot(s.tangent.xyz, s.tangent.xyz) <= 1e-12)
+        return;
+
+    vec3 n = normalize(s.normal);
+    vec3 t = s.tangent.xyz - n * dot(n, s.tangent.xyz);
+    if (dot(t, t) <= 1e-12)
+        return;
+    t = normalize(t);
+    vec3 b = cross(n, t) * (s.tangent.w < 0.0 ? -1.0 : 1.0);
+    if (!s.frontFacing)
+    {
+        n = -n;
+        t = -t;
+        b = -b;
+    }
+    vec2 uv = materialTexCoord(s, SlotMetallicRoughness);
+#ifdef PASS_VISIBILITY_RESOLVE
+    vec2 dx = resolveUvDx;
+    vec2 dy = resolveUvDy;
+#else
+    vec2 dx = dFdx(uv);
+    vec2 dy = dFdy(uv);
+#endif
+
+    vec3 view = normalize(towardCamera(s.position));
+    float z = dot(view, n);
+    if (z <= 0.08)
+        return;
+
+    vec2 direction = vec2(dot(view, t), dot(view, b));
+    float grazing = clamp((z - 0.08) / 0.14, 0.0, 1.0);
+    vec2 travel = direction * (depth * grazing / max(z, 0.22));
+    vec2 row0 = matTextures[SlotMetallicRoughness * 2].xy;
+    vec2 row1 = matTextures[SlotMetallicRoughness * 2 + 1].xy;
+    vec2 delta = vec2(dot(row0, travel), dot(row1, travel));
+    float mipScale = exp2(viewport.w);
+    uint count = uint(8.0 + 24.0 * (1.0 - clamp(z, 0.0, 1.0)));
+    float step = 1.0 / float(count);
+    float previous = clamp(textureGrad(metallicRoughnessMap, uv, dx * mipScale, dy * mipScale).r, 0.0, 1.0) - 1.0;
+    if (previous >= 0.0)
+        return;
+    for (uint layer = 1u; layer <= count; ++layer)
+    {
+        float tLayer = float(layer) * step;
+        float height = clamp(textureGrad(metallicRoughnessMap, uv - delta * tLayer, dx * mipScale, dy * mipScale).r, 0.0, 1.0);
+        float hit = tLayer + height - 1.0;
+        if (hit >= 0.0)
+        {
+            float fraction = clamp(hit / max(hit - previous, 1e-6), 0.0, 1.0);
+            s.texCoords[0] -= travel * (tLayer - step * fraction);
+            return;
+        }
+        previous = hit;
+    }
+    s.texCoords[0] -= travel;
 }
 
 // A rendered view stores display-encoded RGB in a plain RGBA8 target.
@@ -409,8 +463,9 @@ void projectDecals(inout MaterialInfo m, vec3 position)
 #endif
 
 // Reads every input of the material at `s`.
-MaterialInfo evaluateMaterial(Surface s)
+MaterialInfo evaluateMaterial(inout Surface s)
 {
+    applyParallax(s);
     MaterialInfo m;
     m.baseColor = evaluateBaseColor(s);
 #if defined(PASS_GBUFFER) && defined(ALPHA_MASK)
@@ -632,35 +687,81 @@ MaterialInfo evaluateMaterial(Surface s)
     m.anisotropyStrength = 0.0;
     m.anisotropicT       = m.t;
     m.anisotropicB       = m.b;
+#ifdef MATERIAL_FIBER
+    m.fiberTilt = dot(s.tangent.xyz, s.tangent.xyz) > 1e-12 ? matAnisotropy.w : 0.0;
+    if (m.fiberTilt > 0.0)
+    {
+        m.fiberAxis = normalize(s.tangent.xyz);
+        m.anisotropyStrength = 1.0;
+        m.anisotropicT = s.frontFacing ? m.t : -m.t;
+        m.anisotropicB = cross(m.n, m.anisotropicT);
+    }
+#endif
 #ifdef MATERIAL_ANISOTROPY
-    vec2  direction = vec2(1.0, 0.0);
-    float strength  = 1.0;
+#ifdef MATERIAL_FIBER
+    if (m.fiberTilt <= 0.0)
+#endif
+    {
+        vec2  direction = vec2(1.0, 0.0);
+        float strength  = 1.0;
 #ifdef HAS_ANISOTROPY_MAP
-    vec3 anisotropy = materialTexture(anisotropyMap, materialTexCoord(s, SlotAnisotropy)).rgb;
-    direction = anisotropy.xy * 2.0 - 1.0;
-    float length2 = dot(direction, direction);
-    // Opposite directions can cancel in a mip. A neutral RG8 texel has
-    // up to 2 / 255^2 residual squared length and no reliable direction.
-    bool oriented = length2 > 3.1e-5;
-    direction = oriented ? direction * inversesqrt(length2) : vec2(1.0, 0.0);
-    strength = oriented ? anisotropy.z : 0.0;
+        vec3 anisotropy = materialTexture(anisotropyMap, materialTexCoord(s, SlotAnisotropy)).rgb;
+        direction = anisotropy.xy * 2.0 - 1.0;
+        float length2 = dot(direction, direction);
+        // Opposite directions can cancel in a mip. A neutral RG8 texel has
+        // up to 2 / 255^2 residual squared length and no reliable direction.
+        bool oriented = length2 > 3.1e-5;
+        direction = oriented ? direction * inversesqrt(length2) : vec2(1.0, 0.0);
+        strength = oriented ? anisotropy.z : 0.0;
 #endif
-    direction            = mat2(matAnisotropy.y, matAnisotropy.z, -matAnisotropy.z, matAnisotropy.y) * direction;
-    vec3 axis = m.t * direction.x + m.b * direction.y;
+        direction            = mat2(matAnisotropy.y, matAnisotropy.z, -matAnisotropy.z, matAnisotropy.y) * direction;
+        vec3 axis = m.t * direction.x + m.b * direction.y;
 #ifdef HAS_NORMAL_MAP
-    // Rotate the fiber with the shading normal along the shortest arc.
-    // GGX requires orthogonal axes even on a strongly tilted normal map.
-    vec3 from = dot(m.ng, m.n) < 0.0 ? -m.ng : m.ng;
-    axis -= (from + m.n) * (dot(axis, m.n) / (1.0 + dot(from, m.n)));
+        // Rotate the fiber with the shading normal along the shortest arc.
+        // GGX requires orthogonal axes even on a strongly tilted normal map.
+        vec3 from = dot(m.ng, m.n) < 0.0 ? -m.ng : m.ng;
+        axis -= (from + m.n) * (dot(axis, m.n) / (1.0 + dot(from, m.n)));
 #endif
-    m.anisotropicT       = axis;
-    m.anisotropicB       = cross(m.n, axis);
-    m.anisotropyStrength = clamp(matAnisotropy.x * strength, 0.0, 1.0);
+        m.anisotropicT       = axis;
+        m.anisotropicB       = cross(m.n, axis);
+        m.anisotropyStrength = clamp(matAnisotropy.x * strength, 0.0, 1.0);
+    }
 #endif
 
     m.diffuseTransmissionFactor = 0.0;
     m.diffuseTransmissionColor  = vec3(1.0);
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    vec4 radius = matSubsurfaceRadius;
+    m.subsurface = radius.w;
+    if (m.subsurface > 0.0)
+    {
+        // Convert the scattering lengths to angular widths using the underlying smooth normal.
+#ifdef PASS_VISIBILITY_RESOLVE
+        vec3 dx = resolvePositionDx;
+        vec3 dy = resolvePositionDy;
+#ifdef FLAT_NORMALS
+        vec3 nx = vec3(0.0);
+        vec3 ny = vec3(0.0);
+#else
+        float side = s.frontFacing ? 1.0 : -1.0;
+        vec3 nx = dot(resolveNormalX, resolveNormalX) > 1e-12 ? normalize(resolveNormalX) * side - m.ng : vec3(0.0);
+        vec3 ny = dot(resolveNormalY, resolveNormalY) > 1e-12 ? normalize(resolveNormalY) * side - m.ng : vec3(0.0);
+#endif
+#else
+        vec3 dx = dFdx(s.position);
+        vec3 dy = dFdy(s.position);
+        vec3 nx = dFdx(m.ng);
+        vec3 ny = dFdy(m.ng);
+#endif
+        float curvature = sqrt((dot(nx, nx) + dot(ny, ny)) / max(dot(dx, dx) + dot(dy, dy), 1e-20));
+        m.subsurfaceWidth = clamp(radius.xyz * curvature, 0.0, 1.0);
+        vec4 color = matSubsurfaceColor;
+        vec3 albedo = clamp(color.w > 0.0 ? color.xyz : m.baseColor.rgb, 0.0, 1.0);
+        float index = max(m.ior, 1.0);
+        // Light outside the escape cone returns into the medium and can be absorbed again.
+        m.subsurfaceColor = albedo / (1.0 + (index * index - 1.0) * (1.0 - albedo));
+    }
+
     m.diffuseTransmissionFactor = matDiffuseTransmission.a;
     m.diffuseTransmissionColor  = matDiffuseTransmission.rgb;
 #ifdef HAS_DIFFUSE_TRANSMISSION_MAP
@@ -1280,7 +1381,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     }
 #endif
     vec3 specularNormal = n;
-#ifdef MATERIAL_ANISOTROPY
+#if defined(MATERIAL_ANISOTROPY) || defined(MATERIAL_FIBER)
     specularNormal = iblAnisotropicNormal(n, v, m.perceptualRoughness, m.anisotropyStrength, m.anisotropicB);
 #endif
     vec3 reflection = iblReflectionDirection(specularNormal, v, m.perceptualRoughness, m.metallic);
@@ -1337,7 +1438,16 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #endif
     }
 #endif
-    vec3 diffuse = probeDiffuseLight(diffuseNormal, probes, m.occlusion) * baseColor;
+    vec3 albedo = baseColor;
+#ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    if (m.subsurface > 0.0)
+        albedo = mix(albedo, m.subsurfaceColor, m.subsurface);
+#endif
+#ifdef MATERIAL_FIBER
+    if (m.fiberTilt > 0.0)
+        albedo *= clamp(baseColor, 0.0, 1.0);  // Return through a neighboring fiber.
+#endif
+    vec3 diffuse = probeDiffuseLight(diffuseNormal, probes, m.occlusion) * albedo;
 #ifdef PRISM_TRANSPARENT_OCCLUSION
     if (visibility < 1.0)
         diffuse *= multiBounceVisibility(visibility, baseColor);
@@ -1348,7 +1458,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     {
         vec3 visibility = multiBounceVisibility(m.ambientVisibility, baseColor);
         vec3 probeLight = diffuse * visibility;
-        diffuse = screen.indirect.rgb * baseColor + diffuse * (1.0 - screen.indirect.a) * visibility;
+        diffuse = screen.indirect.rgb * albedo + diffuse * (1.0 - screen.indirect.a) * visibility;
 #ifdef PASS_OPAQUE
         if (probes.a > 0.25 && uncertain > 0.0)
         {
@@ -1365,24 +1475,27 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #endif
     }
     else if (screen.diffuse)
-        diffuse = screen.indirect.rgb * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
+        diffuse = screen.indirect.rgb * albedo + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
     else if (m.ambientVisibility < 1.0)
         diffuse *= multiBounceVisibility(m.ambientVisibility, baseColor * (1.0 - m.metallic));
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
-    vec4 back = vec4(0.0);
-#ifdef PRISM_PROBES
-    if (prismPush.probeVolumeIndex != 0u)
+    if (m.diffuseTransmissionFactor > 0.0)
     {
-        back = sampleProbeIrradiance(position, -m.ng, -n);
-        vec4 sheet = sheetRadiance(position, m.ng, drawRecord().model[3].xyz);
-        back = mix(back, vec4(sheet.rgb, 1.0), sheet.a);
-    }
+        vec4 back = vec4(0.0);
+#ifdef PRISM_PROBES
+        if (prismPush.probeVolumeIndex != 0u)
+        {
+            back = sampleProbeIrradiance(position, -m.ng, -n);
+            vec4 sheet = sheetRadiance(position, m.ng, drawRecord().model[3].xyz);
+            back = mix(back, vec4(sheet.rgb, 1.0), sheet.a);
+        }
 #endif
-    vec3 scattered = probeDiffuseLight(-n, back, m.occlusion) * m.diffuseTransmissionColor;
+        vec3 scattered = probeDiffuseLight(-n, back, m.occlusion) * m.diffuseTransmissionColor;
 #ifdef MATERIAL_VOLUME
-    scattered = applyVolumeAttenuation(scattered, diffuseTransmissionThickness(m), m.attenuationColor, m.attenuationDistance);
+        scattered = applyVolumeAttenuation(scattered, diffuseTransmissionThickness(m), m.attenuationColor, m.attenuationDistance);
 #endif
-    diffuse = mix(diffuse, scattered, m.diffuseTransmissionFactor);
+        diffuse = mix(diffuse, scattered, m.diffuseTransmissionFactor);
+    }
 #endif
 #ifdef MATERIAL_TRANSMISSION
     // The scene copy already contains shaded radiance. Surface occlusion belongs to the
@@ -1519,6 +1632,9 @@ struct LightIncidence
     float fresnel;      // Weight of f90 against f0 in the base lobe's Fresnel: (1 - v.h)^5, or its average.
     vec3  coat;         // The clear coat's GGX lobe integrated over the light, before Fresnel.
     bool  reaches;      // Whether the light reaches the point at all.
+#ifdef MATERIAL_FIBER
+    float radius;       // Apparent half-width of a light seen by a fiber.
+#endif
 };
 
 // Returns the base GGX lobe toward `l` times the cosine: distribution times visibility times n.l.
@@ -1564,7 +1680,11 @@ LightIncidence punctualIncidence(MaterialInfo m, vec3 v, vec3 pointToLight, vec3
     LightIncidence li;
     li.reaches = maxComponent(intensity) > 0.0;
 #if !defined(MATERIAL_CLEARCOAT) && !defined(MATERIAL_TRANSMISSION) && !defined(MATERIAL_DIFFUSE_TRANSMISSION)
+#ifdef MATERIAL_FIBER
+    li.reaches = li.reaches && (m.fiberTilt > 0.0 || dot(m.n, pointToLight) > 0.0);
+#else
     li.reaches = li.reaches && dot(m.n, pointToLight) > 0.0;
+#endif
 #endif
     if (!li.reaches)
         return li;
@@ -1572,6 +1692,13 @@ LightIncidence punctualIncidence(MaterialInfo m, vec3 v, vec3 pointToLight, vec3
     li.toLight    = pointToLight;
     li.l          = normalize(pointToLight);
     li.intensity  = intensity;
+#ifdef MATERIAL_FIBER
+    if (m.fiberTilt > 0.0)
+    {
+        li.radius = 0.0;
+        return li;
+    }
+#endif
     li.irradiance = intensity * clamp(dot(m.n, li.l), 0.0, 1.0);
     vec3 h        = halfDirection(v, li.l);
     li.specular   = intensity * baseLobe(m, v, li.l, h, max(m.alphaRoughness, DirectMinAlpha));
@@ -1600,6 +1727,14 @@ LightIncidence sunIncidence(MaterialInfo m, vec3 v, vec3 l, vec3 illuminance, fl
     li.toLight    = l;
     li.l          = l;
     li.intensity  = illuminance;
+    li.reaches    = maxComponent(illuminance) > 0.0;
+#ifdef MATERIAL_FIBER
+    if (m.fiberTilt > 0.0)
+    {
+        li.radius = sinRadius;
+        return li;
+    }
+#endif
     li.irradiance = illuminance * lightSphereFormFactor(sin2, dot(m.n, l)) / sin2;
 
     vec3  r      = reflect(-v, m.n);
@@ -1618,7 +1753,6 @@ LightIncidence sunIncidence(MaterialInfo m, vec3 v, vec3 l, vec3 illuminance, fl
     float coatEnergy  = coatAlpha / coatWidened;
     li.coat = illuminance * coatLobe(m, v, coatToward, halfDirection(v, coatToward), coatAlpha) * coatEnergy * coatEnergy;
 #endif
-    li.reaches = maxComponent(illuminance) > 0.0;
     return li;
 }
 
@@ -1652,6 +1786,15 @@ LightIncidence lightIncidence(MaterialInfo m, vec3 v, vec3 position, SceneLight 
     if (!li.reaches)
         return li;
 
+#ifdef MATERIAL_FIBER
+    if (m.fiberTilt > 0.0)
+    {
+        float extent = max(light.extentX, light.extentY);
+        li.radius = extent / max(distance, extent + 1e-6);
+        return li;
+    }
+#endif
+
     vec3 radiance = lightLuminance(light) * fade;
     li.irradiance = LightPi * radiance * lightShapeFormFactor(light, position, lightCosineTransform(m.n));
 
@@ -1680,9 +1823,66 @@ LightIncidence lightIncidence(MaterialInfo m, vec3 v, vec3 position, SceneLight 
 }
 #endif
 
+#ifdef MATERIAL_DIFFUSE_TRANSMISSION
+// A cosine averaged over a uniform range and renormalized over the sphere.
+vec3 diffusedCosine(float facing, vec3 width)
+{
+    vec3 span = clamp(facing + width, vec3(0.0), width * 2.0);
+    return (max(facing - width, 0.0) + span * span / max(4.0 * width, 1e-6)) / (1.0 + width * width / 3.0);
+}
+#endif
+
+#ifdef MATERIAL_FIBER
+// A normalized longitudinal Gaussian widened by the apparent size of the emitter.
+float fiberLobe(float angle, float width, float variance, float azimuth)
+{
+    float inverse = inversesqrt(width * width + variance);
+    float offset = angle * inverse;
+    return 0.19947114 * inverse * exp(azimuth - 0.5 * offset * offset);
+}
+
+// Reflected, transmitted and internally reflected paths of a cylindrical fiber (Marschner et al.).
+vec3 shadeFiber(MaterialInfo m, vec3 v, LightIncidence light)
+{
+    float sinLight   = clamp(dot(m.fiberAxis, light.l), -1.0, 1.0);
+    float cosLight   = sqrt(max(1.0 - sinLight * sinLight, 0.0));
+    float sinView    = m.fiberView.x;
+    float cosView    = m.fiberView.y;
+    float directions = dot(v, light.l);
+    float along      = sinLight * sinView;
+    float across     = cosLight * cosView;
+    float cosAzimuth = clamp((directions - along) / max(across, 1e-4), -1.0, 1.0);
+    float longitudinal = 0.5 * (asin(sinLight) + m.fiberViewAngle);
+
+    float f0          = m.fiberF0;
+    float towardHalf  = sqrt(max(0.5 + 0.5 * directions, 0.0));
+    float innerSquare = max(0.5 + 0.5 * (along + across), 0.0);
+    float fresnel = f0 + (1.0 - f0) * schlickWeight(towardHalf);
+    float inside  = f0 + (1.0 - f0) * schlickWeight(sqrt(innerSquare));
+
+    float tilt     = m.fiberTilt - 1.0;
+    float width    = m.fiberWidth;
+    float variance = 0.25 * light.radius * light.radius;
+    vec3  tint     = clamp(m.baseColor.rgb, 0.0, 1.0);
+    float pass     = 0.97 * (1.0 - inside) * (1.0 - inside);
+    float reflected   = fresnel * fiberLobe(longitudinal + 2.0 * tilt, width, variance, 0.0) * (0.25 * sqrt(0.5 + 0.5 * cosAzimuth));
+    float transmitted = pass * fiberLobe(longitudinal - tilt, 0.5 * width, variance, -3.65 * cosAzimuth - 3.98);
+    float bounced     = pass * inside * fiberLobe(longitudinal - 4.0 * tilt, 2.0 * width, variance, 17.0 * cosAzimuth - 16.78);
+    // Convert the longitudinal response to projected solid angle. Near an axis the finite
+    // width of a strand or card bounds the concentration. Redistribute a share over the groom.
+    vec3 single   = (reflected + tint * (transmitted + tint * bounced)) / max(innerSquare, 0.25);
+    vec3 multiple = tint * tint * ((1.0 - f0) / (Pi * Pi));
+    return light.intensity * cosLight * mix(single, multiple, 0.08);
+}
+#endif
+
 // Light a light sends toward `v` from the surface, from what it brings to each lobe.
 vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
 {
+#ifdef MATERIAL_FIBER
+    if (m.fiberTilt > 0.0)
+        return shadeFiber(m, v, li);
+#endif
     vec3  n         = m.n;
     vec3  baseColor = m.baseColor.rgb;
     vec3  l         = li.l;
@@ -1697,8 +1897,17 @@ vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
     vec3 diffuse           = li.irradiance * baseColor / Pi;
 
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    if (m.subsurface > 0.0)
+    {
+        float facing = dot(n, l);
+        vec3 width = m.subsurfaceWidth;
+        vec3 profile = 0.25 * diffusedCosine(facing, width) + 0.75 * diffusedCosine(facing, min(width * 3.0, 1.0));
+        vec3 energy = max(li.irradiance + li.intensity * (profile - nl), 0.0);
+        diffuse = mix(diffuse, energy * m.subsurfaceColor / Pi, m.subsurface);
+    }
+
     diffuse *= 1.0 - m.diffuseTransmissionFactor;
-    if (dot(n, l) < 0.0)
+    if (m.diffuseTransmissionFactor > 0.0 && dot(n, l) < 0.0)
     {
         // Light from behind scatters through, seen as if mirrored on the surface.
         float behind    = clamp(dot(-n, l), 0.0, 1.0);
@@ -1768,6 +1977,19 @@ void prepareLighting(inout MaterialInfo m, vec3 v)
 {
     float nv = clamp(dot(m.n, v), 0.0, 1.0);
     m.ggxAlbedo = iblGgxAlbedo(nv, m.perceptualRoughness);
+#ifdef MATERIAL_FIBER
+    if (m.fiberTilt > 0.0)
+    {
+        float sine = clamp(dot(m.fiberAxis, v), -1.0, 1.0);
+        m.fiberView = vec2(sine, sqrt(max(1.0 - sine * sine, 0.0)));
+        m.fiberViewAngle = asin(sine);
+        // Convert the longitudinal deviation to the half-angle used by shadeFiber.
+        m.fiberWidth = max(0.363 * m.perceptualRoughness + 0.406 * m.alphaRoughness, 0.045);
+        float index = clamp(m.ior, 1.01, 2.5);
+        float ratio = (index - 1.0) / (index + 1.0);
+        m.fiberF0 = ratio * ratio;
+    }
+#endif
 #ifdef MATERIAL_SHEEN
     m.sheenAlbedo = iblSheenAlbedo(nv, m.sheenRoughness);
 #endif
@@ -1796,7 +2018,7 @@ vec3 directLighting(MaterialInfo m, vec3 v, Surface s, SceneLight light, mat2x3 
 
     vec3 shadowNormal = m.ng;
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
-    if (dot(shadowNormal, incident.l) < 0.0)
+    if (m.diffuseTransmissionFactor > 0.0 && dot(shadowNormal, incident.l) < 0.0)
         shadowNormal = -shadowNormal;
 #endif
     // A clipped emitter can reach the surface yet contribute to no lobe.

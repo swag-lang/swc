@@ -564,6 +564,7 @@ private impl Renderer
 
     const FragmentShader = #run shaderText(#include("shaders/forward.frag"))
 
+    const MaterialRecordSource = #run shaderText(#include("shaders/materialrecord.glsl"))
     const MaterialSource = #run shaderText(#include("shaders/material.glsl"))
 
     const PreludeSource = #run shaderText(#include("shaders/prelude.glsl"))
@@ -805,6 +806,7 @@ internal impl Renderer
             result.fragment += "#endif\n"
         }
 
+        result.fragment += MaterialRecordSource
         result.fragment += MaterialSource
         result.fragment += FragmentShader
         return result
@@ -861,6 +863,11 @@ private func shaderDefines(key: ShaderKey)->String
     if key.has(ShaderKey.ViewTexturesBit)
     {
         result += "#define VIEW_TEXTURES\n"
+    }
+
+    if key.has(ShaderKey.FiberBit)
+    {
+        result += "#define MATERIAL_FIBER\n"
     }
 
     let mask = key.textureMask()

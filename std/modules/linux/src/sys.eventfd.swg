@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const EFD_SEMAPHORE = 0x1_s32
 const EFD_NONBLOCK  = O_NONBLOCK

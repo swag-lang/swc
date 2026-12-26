@@ -1,0 +1,89 @@
+# Render oceans, beaches and rivers
+
+Give a view one or more [[Prism.WaterSurface]] values through [[Prism.RenderView.waterBodies]].
+Advance [[Prism.RenderView.waterTime]] in seconds as you submit frames. The view borrows the
+array for the call to [[Prism.Renderer.renderViews]]. Water uses world XZ for the surface and world
+Y for elevation, with one world unit per meter.
+
+```swag
+let bodies: [2] Prism.WaterSurface = [
+    {geometry: .Ocean, wavelength: 9.5, waveHeight: 0.29,
+     shore: {slope: 0.145, period: 3.7, runup: 0.22}},
+    {center: {2.4, -13.6}, halfSize: {6.8, 13.2}, elevation: 0.055,
+     current: {0.15, 1.7}, wavelength: 2.1, waveHeight: 0.046},
+]
+var views: [1] Prism.RenderView = [
+    {view: view, target: target, camera: camera, settings: settings,
+     waterBodies: bodies, waterTime: 1.4},
+]
+try renderer.renderViews(ref world, views)
+```
+
+Set the camera's scene radius to cover the distance where you want the ocean to meet the
+horizon. On a device with storage images, the ocean uses three FFT bands for displacement
+and crest compression. The camera-centered grid stitches rings of different sizes and fades
+wave bands as their spacing grows. Bounded surfaces and devices without the FFT capabilities
+use directional Gerstner waves. Near the beach the ocean transitions to localized wavelet
+packets. Their carriers use shallow-water travel time along the shore slope, and the foam
+trails decay behind each breaking crest. Depth controls attenuation and foam where the surface meets
+opaque geometry. Author a beach slope and offshore direction to add breakers and swash there.
+For a river, model the banks and bed as geometry and set a current along the reach. The current
+advects the surface detail and foam in meters per second.
+
+Absorption and scattering are linear RGB coefficients per meter. Raising the red absorption
+coefficient for a clear body makes deeper water more blue-green. Shallow-water caustics
+approximate the focusing of sunlight through the water onto the visible opaque scene.
+The prefiltered environment supplies off-screen reflection. Screen reflection trades a
+bounded number of opaque depth taps for nearby detail. Set
+[[Prism.WaterSurface.reflectionDistance]] to zero to use the environment on its own.
+
+Prism captures the opaque HDR scene once per view that draws water. Every body reads that
+capture, so water-to-water and transparent-object refraction are outside this model.
+The GPU timings of the capture, FFT axes and surface are visible in
+[[Prism.FrameStats]]. Use the same camera, time and scenes on devices that set
+`shaderLanguage` to `.Glsl` or `.Swag` to compare them.
+
+The test fixture `tern-inlet.gltf` contains a tidal sand shelf, offshore skerries, a lighthouse,
+a timber pier and a winding river channel. Its `extras.prismWater` object records the intended ocean and river settings.
+
+From the repository root, render the fixture's camera views in either shader language.
+
+```sh
+swc run -f tools/std/prism/water-preview.swgs -bc release \
+  --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
+  --run-arg path/to/captures --run-arg glsl
+```
+
+## Simulate breaking waves and river foam
+
+Use [[Prism.ShallowWater]] with a bed sampled at the centers of an XZ grid. Set its boundary
+levels, incoming waves and river flow in [[Prism.ShallowWaterDesc]]. Advance the simulation in
+seconds before drawing. The solver wets and drains cells as waves pass over the bed. The same
+water flux carries the foam, and `foamLifetime` controls how long its coverage persists.
+
+```swag
+var simulation = try Prism.ShallowWater.create(grid, bed)
+var field      = try Prism.ShallowWaterTexture.create(gpu, ref simulation)
+var body       = Prism.WaterSurface{geometry: .Ocean, simulation: field.surface()}
+
+// Before each draw that uses body, while field remains alive on the same device.
+try simulation.advance(deltaSeconds)
+try field.update(ref simulation)
+```
+
+The simulated region uses its own elevation, wet depth and foam. A transition at the grid
+edge blends back into the open-water spectrum. An ocean keeps a denser mesh near the camera
+when it draws a simulated patch. Keep the numerical grid around the coast and river to limit
+simulation work. The solver models surf bores and runoff as a depth-averaged flow. Rendering a
+curling lip, air pockets or thrown spray would require a separate representation.
+
+Tern Inlet's `extras.prismShallows` names the world-space meshes used for its bed and holds the
+grid and boundary forcing. To capture a five-second sequence at 24 frames per second, pass
+`surf`, `beach` or `estuary` and a frame count to the preview tool. The example uses Swag shaders.
+
+```sh
+swc run -f tools/std/prism/water-preview.swgs -bc release \
+  --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
+  --run-arg path/to/captures --run-arg swag --run-arg surf \
+  --run-arg 1280 --run-arg 0 --run-arg 120
+```

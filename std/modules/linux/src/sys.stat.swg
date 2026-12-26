@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const UTIME_NOW  = 1_073_741_823_s64
 const UTIME_OMIT = 1_073_741_822_s64

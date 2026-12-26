@@ -51,7 +51,7 @@ impl LitSurface
         }
 
         var shadowed = deref receiver
-        if .key.has(SurfaceKey.DiffuseTransmission) and Swag.vecDot(.face, incidence.toward) < 0
+        if .layers.scatter > 0 and Swag.vecDot(.face, incidence.toward) < 0
         {
             shadowed.normal = -.face
         }
@@ -85,7 +85,7 @@ impl MaterialReader
         let layers  = ref surface.layers
         let normal  = surface.core.normal
         var result: ThroughLight
-        if .key.has(SurfaceKey.DiffuseTransmission)
+        if .key.has(SurfaceKey.DiffuseTransmission) and layers.scatter > 0
         {
             var back: F32x4
             if options.has(SurfaceOptions.Probes) and field.volume != 0
@@ -121,13 +121,14 @@ func shadeSurface!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Opt
 }
 
 // Returns the light of a surface of normal `normal`, before the exposure, and its opacity, from what reads its material.
-func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, normal: F32x3, reader: *const MaterialReader, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4)->F32x4
+func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, normal: F32x3, reader: *MaterialReader, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4)->F32x4
 {
     let key       = SurfaceKey{Key}
     let options   = SurfaceOptions{Options}
     let isBlended = options.isBlended()
-    let baseColor = reader.baseColor()
     let toCamera  = frame.towardCamera(input.place)
+    reader.applyParallax(normal, input.tangent, toCamera)
+    let baseColor = reader.baseColor()
     if frame.exposure.y > 0
     {
         // Lift the dark materials, and keep enough shading toward the camera to read the shapes.
@@ -147,8 +148,21 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     var surface = LitSurface.seen(key, core, shape.normal, input.place, normalize(toCamera), sky)
     if key.isLayered()
     {
-        surface.layers = reader.layers(ref shape, ref core)
-        reader.finish(ref surface.layers, ref core, sky, surface.view, surface.nv)
+        surface.layers = reader.layers(ref shape, ref core, input.tangent.xyz, surface.view)
+        let layers = ref surface.layers
+        if key.has(SurfaceKey.DiffuseTransmission) and reader.material.subsurfaceRadius.w > 0
+        {
+            layers.subsurface      = reader.material.subsurfaceRadius.w
+            layers.subsurfaceWidth = reader.subsurfaceWidth(shape.normal, input.place)
+            let color  = reader.material.subsurfaceColor
+            let albedo = clamp(color.w > 0 ? color.xyz : core.baseColor, splat3(0), splat3(1))
+            let index  = Swag.max(reader.material.dielectric.x, 1)
+
+            // Light outside the escape cone returns into the medium, where it can be absorbed again.
+            layers.subsurfaceColor = albedo / (1 + (index * index - 1) * (1 - albedo))
+        }
+
+        reader.finish(layers, ref core, sky, surface.view, surface.nv)
     }
 
     let field  = ProbeField{volume: push.probeVolume, data: push.probeData}
@@ -164,7 +178,7 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     }
 
     var through: ThroughLight
-    if key.has(SurfaceKey.Transmission | SurfaceKey.DiffuseTransmission)
+    if key.has(SurfaceKey.Transmission) or (key.has(SurfaceKey.DiffuseTransmission) and surface.layers.scatter > 0)
     {
         through = reader.throughLight!{Options}(ref surface, frame, draw, field, at)
     }

@@ -43,11 +43,7 @@ struct NearHiders
     masks:   Array!{u64}           // By region, `width` numbers for each
     width:   u64
     isFar:   Array!{bool}          // By region: some of the objects around it are not known
-    orders:  Array!{u32}           // By region, for the walk: when it was met, or zero
-    lows:    Array!{u32}           // The first one met of those that it leads to
-    isOpen:  Array!{bool}          // It waits for the ones that lead back to it
-    waiting: Array!{u32}
-    path:    Array!{NearStep}
+    walk:    GroupWalk!{u32}       // Of the regions: its step is the next link to follow
     set:     Array!{u64}           // The fields under judgment, one bit for each
     sets:    MarkTable             // By content: the number of a set that was met
     asked:   MarkTable             // By set and field, or type of a view: the types that end it, in the next list plus one, or zero
@@ -80,13 +76,6 @@ struct HeldFit
     size:    u64
     type:    TypeId
     owners:  u32
-}
-
-// Refers to a region that the walk is in, and to the next link to follow.
-struct NearStep
-{
-    region: u32
-    link:   u32
 }
 
 impl MemoryChecker
@@ -638,16 +627,12 @@ impl MemoryChecker
 
         let count = .graph.regions.count
         near.width = (near.fields.count + 63) / 64
-        near.waiting.clear()
         reset(ref near.masks, count * near.width, 0_u64)
         reset(ref near.isFar, count, false)
-        reset(ref near.orders, count, 0_u32)
-        reset(ref near.lows, count, 0_u32)
-        reset(ref near.isOpen, count, false)
-        var order: u32
-        for i in count where .graph.ups[i] == i and near.orders[i] == 0
+        near.walk.start(count)
+        for i in cast(u32, count) where .graph.ups[i] == i and not near.walk.isMet(i)
         {
-            .walkNear(cast(u32, i), ref order)
+            .walkNear(i)
         }
     }
 
@@ -712,31 +697,28 @@ impl MemoryChecker
     }
 
     // Walks from a region to the objects that it is inside, and joins what is around those that lead back to each other.
-    private mtd walkNear(start: u32, order: *u32)
+    private mtd walkNear(start: u32)
     {
         let near = ref .near
-        .openNear(start, order)
-        while not near.path.isEmpty()
+        near.walk.enter(start, .graph.regions[start].firstLink)
+        while not near.walk.isOver()
         {
-            let step   = ref near.path[near.path.count - 1]
-            let region = step.region
-            let at     = step.link
+            let visit  = near.walk.current()
+            let region = visit.item
+            let at     = visit.step
             if at == NoValue
             {
                 .closeNear(region)
-                discard near.path.popBack()
-                if not near.path.isEmpty()
+                if not near.walk.isOver()
                 {
-                    let outer = near.path[near.path.count - 1].region
-                    near.lows[outer] = Math.min(near.lows[outer], near.isOpen[region] ? near.lows[region] : near.lows[outer])
-                    .joinNear(outer, region)
+                    .joinNear(near.walk.current().item, region)
                 }
 
                 continue
             }
 
             let link = .graph.links[at]
-            step.link = link.next
+            visit.step = link.next
             .graph.steps += 1
             if link.kind != .Inside and link.kind != .Same
             {
@@ -754,13 +736,13 @@ impl MemoryChecker
             }
 
             let next = .graph.find(link.region)
-            if near.orders[next] == 0
+            if not near.walk.isMet(next)
             {
-                .openNear(next, order)
+                near.walk.enter(next, .graph.regions[next].firstLink)
             }
-            else if near.isOpen[next]
+            else if near.walk.isOpen(next)
             {
-                near.lows[region] = Math.min(near.lows[region], near.orders[next])
+                near.walk.meet(next)
             }
             else
             {
@@ -769,41 +751,20 @@ impl MemoryChecker
         }
     }
 
-    private mtd openNear(region: u32, order: *u32)
-    {
-        let near = ref .near
-        deref order += 1
-        near.orders[region] = deref order
-        near.lows[region]   = deref order
-        near.isOpen[region] = true
-        near.waiting.add(region)
-        near.path.add(NearStep{region, .graph.regions[region].firstLink})
-    }
-
     // Ends the walk of a region. When it leads to none that was met before, those that wait after it lead back to it.
     private mtd closeNear(region: u32)
     {
-        let near = ref .near
-        if near.lows[region] != near.orders[region]
+        let near  = ref .near
+        let count = near.walk.leave()
+        for i in count
         {
-            return
+            .joinNear(region, near.walk.memberAt(i))
         }
 
-        var first = near.waiting.count - 1
-        while near.waiting[first] != region
+        for count
         {
-            .joinNear(region, near.waiting[first])
-            first -= 1
+            .joinNear(near.walk.takeMember(), region)
         }
-
-        for i in first until near.waiting.count
-        {
-            let other = near.waiting[i]
-            .joinNear(other, region)
-            near.isOpen[other] = false
-        }
-
-        near.waiting.resize(first)
     }
 
     private mtd joinNear(region, other: u32)

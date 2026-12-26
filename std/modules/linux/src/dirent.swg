@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const DT_UNKNOWN = 0_u8
 const DT_DIR     = 4_u8

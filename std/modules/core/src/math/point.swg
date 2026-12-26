@@ -1,5 +1,6 @@
 #global public
 #global namespace Math
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Stores a position in the plane as two `f32` coordinates.
 //

@@ -60,6 +60,7 @@ struct FrameProfiler
     building:    FrameStats                // Statistics of a frame without GPU timing.
     latest:      FrameStats                // Last frame published.
     published:   bool                      // Whether a frame was published.
+    observer:    maybe func||(*const FrameStats)
     names:       Array!{*String}           // Every job and pass name seen, stable for the profiler's life.
     series:      Array!{ProfileSeries}     // Recent values of each measure.
     timestamps:  Array!{u64}               // Timestamps read for one frame.
@@ -263,6 +264,18 @@ impl FrameProfiler
     // Empty until a frame was published. The statistics change at the next frame the profiler
     // ends; copy them to keep them.
     mtd const frameStats()->*const FrameStats => ref .latest
+
+    // Sets an observer that sees each published frame, including several collected at once.
+    //
+    // It runs synchronously on the thread that collects the timings. The borrowed
+    // [[Prism.FrameStats]] is valid for that call. Set or clear the observer between frames
+    // when collection is idle, keep its captures alive until then, and do not call the
+    // profiler again from the observer. Pass `null` to stop observing.
+    mtd setFrameObserver(observer: maybe func||(*const FrameStats))
+        where .observer keeps observer
+    {
+        .observer = observer
+    }
 
     // Reports whether [[Prism.FrameProfiler.frameStats]] holds a frame.
     mtd const hasFrameStats()->bool => .published
@@ -769,6 +782,10 @@ internal impl FrameProfiler
 
         .latest.copyFrom(stats)
         .published = true
+        if let observer = .observer
+        {
+            observer(ref .latest)
+        }
     }
 
     // Adds `value` to `series` as the sample of frame `sample` - 1, summing samples of one frame.

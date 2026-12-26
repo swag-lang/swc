@@ -233,6 +233,9 @@ private func findExit(body: *Body, node: NodeId)->FlowExit
     case .WhileStmt where not isTrueLiteral(body, tree.child(node, Slot.WhileStmt.Condition)):
         return {.SemaNoteConditionFalseContinues, tree.child(node, Slot.WhileStmt.Condition), 0}
 
+    case .WhileVarDecl:
+        return {.SemaNoteBindingMissContinues, tree.child(node, Slot.WhileVarDecl.Var), 0}
+
     case .ForCStyleStmt where tree.child(node, Slot.ForCStyleStmt.Condition) != 0:
         return {.SemaNoteConditionFalseContinues, tree.child(node, Slot.ForCStyleStmt.Condition), 0}
 
@@ -326,7 +329,7 @@ private func continues(body: *Body, block: NodeId)->bool
 
         return not isCompleteSwitch(body, node) and not body.wholeSwitches.contains(node)
 
-    case .ScopeStmt, .InfiniteLoopStmt, .WhileStmt, .ForCStyleStmt:
+    case .ScopeStmt, .InfiniteLoopStmt, .WhileStmt, .WhileVarDecl, .ForCStyleStmt:
         return findExit(body, node).node != 0
 
     default:
@@ -389,7 +392,7 @@ private func findBreak(body: *Body, node: NodeId, name: NameId)->NodeId
     case .ScopedBreakStmt: return name != 0 and body.program.nameOf(body.unit, tree.child(node, Slot.ScopedBreakStmt.Name)) == name ? node : 0
 
     // Theirs do not leave this one.
-    case .InfiniteLoopStmt, .WhileStmt, .ForStmt, .ForCStyleStmt, .ForeachStmt, .SwitchStmt where name == 0: return 0
+    case .InfiniteLoopStmt, .WhileStmt, .WhileVarDecl, .ForStmt, .ForCStyleStmt, .ForeachStmt, .SwitchStmt where name == 0: return 0
     default: break
     }
 

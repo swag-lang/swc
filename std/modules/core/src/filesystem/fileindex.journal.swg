@@ -1,5 +1,6 @@
 #global public
 #global namespace FileIndex
+#global #[Swag.StrictSafety]
 
 // Identifies a directory entry mentioned by the volume change journal.
 // The name and parent describe the recorded event and may differ from the current path.

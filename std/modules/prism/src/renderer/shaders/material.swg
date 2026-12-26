@@ -18,6 +18,8 @@ struct MaterialConstants
     iridescence:         F32x4          // Factor, film index of refraction, thickness range in nanometers.
     anisotropy:          F32x4          // Strength, cosine and sine of the rotation.
     diffuseTransmission: F32x4          // Color, factor.
+    subsurfaceRadius:    F32x4          // World-space RGB lengths, then the share scattered.
+    subsurfaceColor:     F32x4          // Linear scattering albedo when W is set.
     mappings:            [40] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W.
     maps:                [20] U32x2     // Texture and sampler of each map.
 }
@@ -75,6 +77,67 @@ struct MaterialReader
 
 impl MaterialReader
 {
+    // Offsets the shared UV0 lookup by the first crossing of the height field in tangent space.
+    mtd applyParallax(normal: F32x3, tangent: F32x4, toCamera: F32x3)
+    {
+        let depth = .material.specularColor.w
+        let map   = .material.maps[cast(u32, SurfaceMap.MetallicRoughness)]
+        if depth <= 0 or map.x == 0 or Swag.vecDot(tangent.xyz, tangent.xyz) <= 1e-12
+        {
+            return
+        }
+
+        let shape = surfaceFrame(normal, tangent, .isFront)
+        if not shape.isOriented
+        {
+            return
+        }
+
+        let uv       = .coordinates(.MetallicRoughness)
+        let {dx, dy} = .isResolved() ? .steps(.MetallicRoughness) : {Swag.Gpu.dFdx(uv), Swag.Gpu.dFdy(uv)}
+        let view     = normalize(toCamera)
+        let z        = Swag.vecDot(view, shape.normal)
+        if z <= 0.08
+        {
+            return
+        }
+
+        let direction: F32x2 = [Swag.vecDot(view, shape.tangent), Swag.vecDot(view, shape.bitangent)]
+        let grazing          = clamp((z - 0.08) / 0.14, 0.0_f32, 1.0_f32)
+        let travel           = direction * (depth * grazing / Swag.max(z, 0.22))
+        let mapping          = cast(u32, SurfaceMap.MetallicRoughness) * 2
+        let row0             = .material.mappings[mapping].xy
+        let row1             = .material.mappings[mapping + 1].xy
+        let delta:     F32x2 = [Swag.vecDot(row0, travel), Swag.vecDot(row1, travel)]
+        let mipScale         = Swag.exp2(.bias)
+        let texture          = textureAt(map.x)
+        let sampler          = samplerAt(map.y)
+        let count            = cast(u32, 8 + 24 * (1 - clamp(z, 0.0_f32, 1.0_f32)))
+        let step             = 1 / cast(f32, count)
+        var previous         = clamp(Swag.Gpu.sampleGradient(texture, sampler, uv, dx * mipScale, dy * mipScale).x, 0.0_f32, 1.0_f32) - 1
+        if previous >= 0
+        {
+            return
+        }
+
+        for layer in 1_u32 to count
+        {
+            let t      = cast(f32, layer) * step
+            let height = clamp(Swag.Gpu.sampleGradient(texture, sampler, uv - delta * t, dx * mipScale, dy * mipScale).x, 0.0_f32, 1.0_f32)
+            let hit    = t + height - 1
+            if hit >= 0
+            {
+                let fraction = clamp(hit / Swag.max(hit - previous, 1e-6), 0.0_f32, 1.0_f32)
+                .texCoords[0] -= travel * (t - step * fraction)
+                return
+            }
+
+            previous = hit
+        }
+
+        .texCoords[0] -= travel
+    }
+
     // Reports whether the material has `map`, and gives its descriptors. The neutral variant finds it out as it runs.
     mtd const find(map: SurfaceMap, descriptors: *U32x2)->bool
     {
@@ -122,6 +185,16 @@ impl MaterialReader
     mtd const placeSteps(place: F32x3)->{dx, dy: F32x3}
     {
         return .isResolved() ? {.quad.placeDx, .quad.placeDy} : {Swag.Gpu.dFdx(place), Swag.Gpu.dFdy(place)}
+    }
+
+    // Converts scattering lengths to angular widths using the change of the underlying smooth normal per world unit.
+    mtd const subsurfaceWidth(normal, place: F32x3)->F32x3
+    {
+        let {dx, dy}  = .placeSteps(place)
+        let nx        = .isResolved() ? .quad.across.normal - normal : Swag.Gpu.dFdx(normal)
+        let ny        = .isResolved() ? .quad.down.normal - normal : Swag.Gpu.dFdy(normal)
+        let curvature = Swag.sqrt((Swag.vecDot(nx, nx) + Swag.vecDot(ny, ny)) / Swag.max(Swag.vecDot(dx, dx) + Swag.vecDot(dy, dy), 1e-20))
+        return clamp(.material.subsurfaceRadius.xyz * curvature, splat3(0), splat3(1))
     }
 
     // Samples a texture of `map` at `at`, with a bias of its level.

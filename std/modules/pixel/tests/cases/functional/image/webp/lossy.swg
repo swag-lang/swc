@@ -99,13 +99,12 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
 
     var partition: Webp.Vp8Partition
     partition.init(writer.bytes.toSlice())
-    let probabilities = cast([*] const u8, ref Webp.VP8_PRED_PROB[0])
     for mode, index in Modes
     {
         let top     = mode
         let left    = Modes[(index + 1) % Modes.count]
-        let context = probabilities + cast(u64, top) * 90 + cast(u64, left) * 9
-        Swag.require(Webp.vp8ReadPredY4(ref partition, context) == mode)
+        let context = cast(u64, top) * 90 + cast(u64, left) * 9
+        Swag.require(Webp.vp8ReadPredY4(ref partition, Webp.VP8_PRED_PROB[context until ]) == mode)
     }
 
     Swag.require(not partition.unexpectedEnd)
@@ -469,8 +468,8 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
                      container.hasExtendedHeader and
                      container.expectsAlpha)
         Swag.require(container.canvasWidth == Width and container.canvasHeight == Height)
-        let packed = unwrap container.alpha.data
-        Swag.require(packed[0] == 1 and container.alpha.size < Width * Height + 1)
+        let packed = container.alpha.data
+        Swag.require(packed[0] == 1 and packed.count < Width * Height + 1)
         let decoded = expect Image.decode("lossy-alpha.webp", encoded.toSlice())
         Swag.require(decoded.width == Width and decoded.height == Height)
         for pixel in Width * Height
@@ -487,8 +486,8 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     let settings  = Webp.EncodeOptions{compression: .Lossy, quality: 100}
     let encoded   = expect input.encodeToBytes("lossy-transparent.webp", settings)
     let container = expect Webp.parseContainer(encoded.toSlice())
-    let packed    = unwrap container.alpha.data
-    Swag.require(container.alpha.size == 2 and packed[0] == 0 and packed[1] == 0)
+    let packed    = container.alpha.data
+    Swag.require(packed.count == 2 and packed[0] == 0 and packed[1] == 0)
     let decoded = expect Image.decode("lossy-transparent.webp", encoded.toSlice())
     Swag.require(decoded.pixels[3] == 0)
 }
@@ -610,10 +609,10 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
         let options   = Webp.EncodeOptions{compression: .Lossy, quality: sample.quality}
         let packet    = expect image.encodeToBytes("control.webp", options)
         let container = expect Webp.parseContainer(packet.toSlice())
-        let payload   = unwrap container.image.data
-        Swag.require(container.image.kind == Webp.WEBP_FOURCC_VP8 and container.image.size >= 10)
+        let payload   = container.image.data
+        Swag.require(container.image.kind == Webp.WEBP_FOURCC_VP8 and payload.count >= 10)
         let size = Webp.readU24(payload) >> 5
-        Swag.require(size == sample.partitionBytes and 10 + size <= container.image.size)
+        Swag.require(size == sample.partitionBytes and 10 + size <= payload.count)
         for i in size
         {
             Swag.require(payload[10 + i] == (i == 2 ? sample.quantizerByte : 0))

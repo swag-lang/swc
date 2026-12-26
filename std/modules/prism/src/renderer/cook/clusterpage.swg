@@ -43,6 +43,12 @@ impl ClusterGeometry
     }
 }
 
+private struct GridWeld
+{
+    first:  u32
+    second: u32 // Zero when no pair welded.
+}
+
 impl ClusterGrid
 {
     // Precision of the grid, as a share of the radius of the primitive's box, when no
@@ -147,8 +153,13 @@ impl ClusterGrid
 
     private mtd preserveTopology(view: GeometryView, minimum: s32)
     {
-        var capacity = 1_u64
-        while capacity < view.vertices.count * 2
+        // Reject coarse grids using a serial prefix before distributing the full scan.
+        const MinParallelVertices = 1048576_u64
+        const PrefixVertices      = 524288_u64
+        let useParallel = view.vertices.count >= MinParallelVertices and Swag.workerCount() > 1
+        let prefix      = useParallel ? PrefixVertices : view.vertices.count
+        var capacity    = 1_u64
+        while capacity < prefix * 2
         {
             capacity *= 2
         }
@@ -159,7 +170,7 @@ impl ClusterGrid
         snapped.resizeUninitialized(view.vertices.count)
         for
         {
-            let next = nextTopologyGrid(view, .positionExponent, minimum, slots.toSlice(), snapped.toSlice())
+            let next = nextTopologyGrid(view, .positionExponent, minimum, slots.toSlice(), snapped.toSlice(), prefix)
             if next == .positionExponent
             {
                 return
@@ -178,12 +189,12 @@ impl ClusterGrid
 
     // Compare the decoded floats, since rounding to f32 can merge even distinct grid integers.
     // On failure, skip any finer grid that still fails on the same pair or triangle.
-    private func nextTopologyGrid(view: GeometryView, exponent, minimum: s32, slots: [..] u32, snapped: [..] Vector3)->s32
+    private func nextTopologyGrid(view: GeometryView, exponent, minimum: s32, slots: [..] u32, snapped: [..] Vector3, prefix: u64)->s32
     {
         let scale = cast(f64, Shading.powerOfTwo(-exponent))
         let step  = Shading.powerOfTwo(exponent)
         let mask  = slots.count - 1
-        for vertex, index in view.vertices
+        for vertex, index in view.vertices[until prefix]
         {
             let point = gridPosition(vertex.position, scale, step)
             snapped[index] = point
@@ -202,17 +213,165 @@ impl ClusterGrid
             let previous = view.vertices[slots[slot] - 1].position
             if previous != vertex.position
             {
-                var next = exponent - 1
-                while next >= minimum and onGridPosition(previous, next) == onGridPosition(vertex.position, next)
-                {
-                    next -= 1
-                }
-
-                return next
+                return separatePositions(previous, vertex.position, exponent, minimum)
             }
         }
 
-        for triangle in view.indices.count / 3
+        let triangles = view.indices.count / 3
+        let source = ref view
+        if prefix == view.vertices.count
+        {
+            return checkTriangles(source, snapped, exponent, minimum, 0, triangles)
+        }
+
+        let weld = parallelWeld(source, exponent, snapped)
+        if weld.second
+        {
+            let previous = view.vertices[weld.first].position
+            let point = view.vertices[weld.second].position
+            return separatePositions(previous, point, exponent, minimum)
+        }
+
+        const Run = 65536_u64
+        let runs = (triangles + Run - 1) / Run
+        var failures: Array!{s32}
+        failures.resizeUninitialized(runs)
+        let output = failures.storage()
+        parallel for |source, snapped, exponent, minimum, triangles, output| run in runs
+        {
+            let start = run * Run
+            output[run] = checkTriangles(source, snapped, exponent, minimum, start, Math.min(start + Run, triangles))
+        }
+
+        // Prefer the first failed triangle in source order, as in the serial path.
+        for next in failures where next != exponent
+        {
+            return next
+        }
+        return exponent
+    }
+
+    private func separatePositions(a, b: Vector3, exponent, minimum: s32)->s32
+    {
+        var next = exponent - 1
+        while next >= minimum and onGridPosition(a, next) == onGridPosition(b, next)
+        {
+            next -= 1
+        }
+        return next
+    }
+
+    // Partition by the high hash bits in input order. Each bucket has its own
+    // small table and reports its first weld. The earliest of those welds is
+    // the same pair the serial check would find.
+    private func parallelWeld(view: *const GeometryView, exponent: s32, snapped: [..] Vector3)->GridWeld
+    {
+        const Run         = 32768_u64
+        const BucketBits  = 7
+        const Buckets     = 1_u64 << BucketBits
+        const BucketShift = 32 - BucketBits
+        let count = snapped.count
+        let runs  = (count + Run - 1) / Run
+        let scale = cast(f64, Shading.powerOfTwo(-exponent))
+        let step  = Shading.powerOfTwo(exponent)
+        var hashes, ordered: Array!{u32}
+        hashes.resizeUninitialized(count)
+        ordered.resizeUninitialized(count)
+        var offsets: Array!{u64}
+        offsets.resize(runs * Buckets)
+        let keys   = hashes.storage()
+        let output = ordered.storage()
+        let rows   = offsets.storage()
+        parallel for |view, count, scale, step, snapped, keys, rows| run in runs
+        {
+            let row   = rows + run * Buckets
+            let start = run * Run
+            for index in start until Math.min(start + Run, count)
+            {
+                let point = gridPosition(view.vertices[index].position, scale, step)
+                let hash  = Hash.hash32(point)
+                snapped[index] = point
+                keys[index] = hash
+                row[hash >> BucketShift] += 1
+            }
+        }
+
+        var starts: [Buckets + 1] u64
+        var next = 0_u64
+        for bucket in Buckets
+        {
+            starts[bucket] = next
+            for run in runs
+            {
+                let offset = rows + run * Buckets + bucket
+                let size   = deref offset
+                deref offset = next
+                next += size
+            }
+        }
+        starts[Buckets] = next
+
+        parallel for |count, keys, rows, output| run in runs
+        {
+            let row   = rows + run * Buckets
+            let start = run * Run
+            for index in start until Math.min(start + Run, count)
+            {
+                let bucket = keys[index] >> BucketShift
+                output[row[bucket]] = cast(u32, index)
+                row[bucket] += 1
+            }
+        }
+
+        let bounds = ref starts
+        var failures: [Buckets] GridWeld
+        let found = ref failures
+        parallel for |view, snapped, keys, output, bounds, found| bucket in Buckets
+        {
+            let start = (deref bounds)[bucket]
+            let end   = (deref bounds)[bucket + 1]
+            var capacity = 1_u64
+            while capacity < (end - start) * 2
+            {
+                capacity *= 2
+            }
+            var slots: Array!{u32}
+            slots.resize(capacity)
+            let mask = capacity - 1
+            for at in start until end
+            {
+                let index = output[at]
+                let point = snapped[index]
+                var slot = cast(u64, keys[index]) & mask
+                while slots[slot] and snapped[slots[slot] - 1] != point
+                {
+                    slot = (slot + 1) & mask
+                }
+                if not slots[slot]
+                {
+                    slots[slot] = index + 1
+                    continue
+                }
+                let previous = slots[slot] - 1
+                if view.vertices[previous].position != view.vertices[index].position
+                {
+                    (deref found)[bucket] = {first: previous, second: index}
+                    break
+                }
+            }
+        }
+
+        var earliest: GridWeld
+        for pair in failures where pair.second and (not earliest.second or pair.second < earliest.second)
+        {
+            earliest = pair
+        }
+        return earliest
+    }
+
+    private func checkTriangles(view: *const GeometryView, snapped: [..] const Vector3, exponent, minimum: s32, first, end: u64)->s32
+    {
+        for triangle in first until end
         {
             let a = view.indices[triangle * 3]
             let b = view.indices[triangle * 3 + 1]
@@ -235,7 +394,6 @@ impl ClusterGrid
             {
                 next -= 1
             }
-
             return next
         }
 

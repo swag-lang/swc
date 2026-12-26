@@ -268,7 +268,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   with every source strict, there are 113 `untrusted_operation` more, for 2,153. On messages of 20 to 120 bytes, a call
   of AES-CCM runs 48 instructions more (2.5%) and one of BLAKE3 14 (1.6%): the comparison of the counts and the bounds of each slice.
 - Hole: a function that takes a `[*] T` counts on its caller for its length, and nothing asks the caller to prove it
-  (`tests/strict/open/memory.given_count.swg`). So `Memory.set(ref x, 7, 8000)` is accepted. The rule is decided: this call needs a trusted block. Its
+  (`tests/strict/open/memory.given_count.swg`). The rule is decided: this call needs a trusted block. Its
   cost, with every source strict, as functions to trust in addition to those that hold an untrusted operation already:
 
   | Module | Functions with one today | Calls that give a `[*] T` | Functions to trust in addition | Of these, for `Memory` only |
@@ -278,9 +278,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gui` | 263 | 324 | 68 | 20 |
   | `compiler` | 291 | 285 | 81 | 36 |
 
-  The order: `Memory.copy`, `copyOverlapping`, `set`, `clear` and `compare` first, then every `[*] T` when `pixel` becomes strict. About 650 of the 873
-  calls of these five functions can take a slice as they are, and 130 more when a parameter becomes one: an estimate from 24 calls read among the
-  515 that have a computed size. A `*void` asks nothing of the call, since most of them are handles: a function that counts bytes takes a
+  `Memory.copy`, `copyOverlapping`, `set`, `clear` and `compare` have it since 2026-12-26 (`memory.counted_bytes.swg`), under the rule of `Swag.memcpy`
+  for a constant. The other `[*] T` wait until `pixel` becomes strict. About 650 of the 873 calls of these five functions can take a slice as they
+  are, and 130 more when a parameter becomes one: an estimate from 24 calls read among the 515 that have a computed size. A `*void` asks nothing of the call, since most of them are handles: a function that counts bytes takes a
   `[*] void`. A `*T` becomes a `[*] T` by a written cast at 281 places: 116 in `core`, 114 in `pixel`, 24 in `gui`, 27 in the compiler.
 - Decision needed: what a view of one parameter shows is taken as perhaps the storage of another parameter that the function ends, so that
   `result.append(info.symbol)` is refused with `where ends result.buffer`. The callers already refuse to give both when they know that `info.symbol`

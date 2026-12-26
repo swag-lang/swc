@@ -283,11 +283,11 @@ private func renderKodakDisplay(source: [..] const u16, target: [..] u8)
     for code in 1 until 256
     {
         let end = cast(u64, Math.ceil(KodakTransferThresholds[code] * cast(f64, white)))
-        Memory.set(transfer.buffer + first, cast(u8, code - 1), end - first)
+        Slice.fill(transfer[first until end], cast(u8, code - 1))
         first = end
     }
 
-    Memory.set(transfer.buffer + first, 255, transfer.count - first)
+    Slice.fill(transfer[first until transfer.count], 255)
     for value, index in source
     {
         target[index] = transfer[value]

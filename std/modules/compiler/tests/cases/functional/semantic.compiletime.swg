@@ -763,3 +763,62 @@
             """
     expectOutput(source, "100000 200000 100000\n")
 }
+
+// Each function that only the data leads to is found by the evaluation that calls it, and it can lead to others.
+#test
+{
+    let source =
+        #raw """
+            interface IShape { mtd area()->u64; mtd inner()->u64; }
+            struct Square { side: u64 }
+            struct Frame { side: u64 }
+            impl IShape for Square { mtd impl area()->u64 => .side * .side
+            mtd impl inner()->u64 => .side }
+            impl IShape for Frame { mtd impl area()->u64 { var a = Square{.side}; let i: IShape = a; return i.area() - i.inner(); }
+            mtd impl inner()->u64 => 0 }
+            func area(shape: IShape)->u64 => shape.area()
+            const Area = #run { var a = Frame{5}; return area(a) }
+            func sideOf(value: const any)->u64 { switch value { case Square as found: return found.side; case Frame as found: return found.side + 100; default: return 0 } }
+            const Sides = #run { return sideOf(Square{2}) + sideOf(Frame{3}) }
+            #main { Swag.print(Area, " ", Sides, "\n") }
+            """
+    expectOutput(source, "20 105\n")
+}
+
+// An evaluation that calls more of them than it can ask for one by one has them all.
+#test
+{
+    let source =
+        #raw """
+            interface IMany { mtd m0()->u64; mtd m1()->u64; mtd m2()->u64; mtd m3()->u64; mtd m4()->u64; mtd m5()->u64; mtd m6()->u64; mtd m7()->u64; mtd m8()->u64; mtd m9()->u64;
+            mtd m10()->u64; mtd m11()->u64; mtd m12()->u64; mtd m13()->u64; mtd m14()->u64; mtd m15()->u64; mtd m16()->u64; mtd m17()->u64; mtd m18()->u64; mtd m19()->u64; }
+            struct Many { base: u64 }
+            impl IMany for Many {
+            mtd impl m0()->u64 => .base + 0
+            mtd impl m1()->u64 => .base + 1
+            mtd impl m2()->u64 => .base + 2
+            mtd impl m3()->u64 => .base + 3
+            mtd impl m4()->u64 => .base + 4
+            mtd impl m5()->u64 => .base + 5
+            mtd impl m6()->u64 => .base + 6
+            mtd impl m7()->u64 => .base + 7
+            mtd impl m8()->u64 => .base + 8
+            mtd impl m9()->u64 => .base + 9
+            mtd impl m10()->u64 => .base + 10
+            mtd impl m11()->u64 => .base + 11
+            mtd impl m12()->u64 => .base + 12
+            mtd impl m13()->u64 => .base + 13
+            mtd impl m14()->u64 => .base + 14
+            mtd impl m15()->u64 => .base + 15
+            mtd impl m16()->u64 => .base + 16
+            mtd impl m17()->u64 => .base + 17
+            mtd impl m18()->u64 => .base + 18
+            mtd impl m19()->u64 => .base + 19
+            }
+            func sum(many: IMany)->u64 => many.m0() + many.m1() + many.m2() + many.m3() + many.m4() + many.m5() + many.m6() + many.m7() + many.m8() + many.m9() +
+            many.m10() + many.m11() + many.m12() + many.m13() + many.m14() + many.m15() + many.m16() + many.m17() + many.m18() + many.m19()
+            const Sum = #run { var a = Many{1000}; return sum(a) }
+            #main { Swag.print(Sum, "\n") }
+            """
+    expectOutput(source, "20190\n")
+}

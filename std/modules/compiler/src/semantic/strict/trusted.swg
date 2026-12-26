@@ -50,6 +50,61 @@ impl TrustedCode
     }
 }
 
+// The tests whose absence only leaves a wrong number, or an assertion that no checker believes. An index made from such a number has its own test.
+private const FreeChecks = SafetyChecks.Overflow | .Math | .NaN | .Assert
+
+// Refuses each attribute of the strict sources that takes away a test on which the memory depends, outside of trusted code.
+//
+// What the attribute says counts, and not the tests of the build: each configuration refuses the same sources.
+func checkLostTests(program: *const Program, findings: *Array!{StrictFinding})
+    where ends findings
+{
+    for ref use in program.attributeUses where use.known != 0 and
+                                               use.call != 0 and
+                                               program.units[use.unit].isStrict and
+                                               program.names.get(use.known) == "Safety"
+    {
+        let tree = program.treeOf(use.unit)
+        let list = tree.childList(use.call, Slot.CallExpr.Arguments)
+        if list.count != 2 or
+           tree.kindOf(list[1]) == .BoolLiteral and program.tokenText(use.unit, tree.node(list[1]).token) == "true" or
+           isTrustedToo(program, use)
+        {
+            continue
+        }
+
+        var checks: SafetyChecks
+        if not readChecks(program, use.unit, list[0], ref checks)
+        {
+            checks = .All
+        }
+
+        if checks & ~FreeChecks == .Zero
+        {
+            continue
+        }
+
+        let place = program.placeOf(use.unit, use.item)
+        let what  = program.placeOf(use.unit, list[0])
+        let text  = program.units[use.unit].source.slice(what.start, what.length)
+        findings.add(StrictFinding{unit: use.unit, start: place.start, length: place.length, id: .StrictErrUntrustedOperation, args: [{"test", String.from(text)}, {}, {}]})
+    }
+}
+
+// Returns whether the same declaration or block is also trusted: the order of the attributes says nothing.
+private func isTrustedToo(program: *const Program, use: *const AttributeUse)->bool
+{
+    for ref other in program.attributeUses where other.known != 0 and
+                                                 other.unit == use.unit and
+                                                 other.group == use.group and
+                                                 program.names.get(other.known) == "Trusted"
+    {
+        return true
+    }
+
+    return false
+}
+
 // Returns the bytes from an attribute to the end of the body that follows it: a block, or an expression after `=>`.
 private func rangeOf(program: *const Program, use: *const AttributeUse)->TrustedRange
 {
@@ -73,7 +128,13 @@ private func rangeOf(program: *const Program, use: *const AttributeUse)->Trusted
 
         case .SymEqualGreater where nested == 0 and braces == 0:
             var start, last = 0_u32
-            program.extentOf(use.unit, tree.child(use.group, Slot.FunctionDecl.Body), ref start, ref last)
+            var function    = use.group
+            while tree.kindOf(function) == .AccessModifier
+            {
+                function = tree.child(function, Slot.AccessModifier.What)
+            }
+
+            program.extentOf(use.unit, tree.child(function, Slot.FunctionDecl.Body), ref start, ref last)
             return {use.unit, tokens.items[first].start, tokens.items[last].start + 1}
 
         case .SymLeftCurly where nested == 0 and braces == 0 and tokens.items[at - 1].kind == .SymBang:

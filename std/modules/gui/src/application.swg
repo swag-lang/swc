@@ -2628,13 +2628,13 @@ impl Application
     // is what answers that: once a retirement has been flushed the timer is released, and reading
     // its own fields to recognize the duplicate request would read freed memory.
     mtd removeTimer(timer: *Timer)
-        where .timersToDelete keeps timer
         where ends .timersToDelete
     {
-        if .ownsTimer(timer) and not timer.isPendingRemoval
+        for own in .timers where own == timer and not own.isPendingRemoval
         {
-            timer.isPendingRemoval = true
-            .timersToDelete.add(timer)
+            own.isPendingRemoval = true
+            .timersToDelete.add(own)
+            break
         }
     }
 

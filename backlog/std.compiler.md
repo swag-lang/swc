@@ -1048,3 +1048,16 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   value in `let one: const any = values[0]` is found. Seen on 2026-12-26, in `devmode`.
 - Next: compare the type of `values[0]` with the one of `one` in `testDynamic` of `semantic/failure.swg`.
 - Done when: the three forms agree, and a test holds them.
+
+### std.compiler.125 — Let the borrow check judge what a call does, not how its body is cut
+
+- Tags: #bug #safety #compiler
+- Evidence: the ordinary borrow check (`sanity_err_borrow_*`) misses a case with the shape of `Array.grow` on master, which calls `reserve`,
+  which only calls `realloc`. When `grow` calls `realloc` itself, `while try packets.next(source, ref packet)` of `video/src/decode/mpegts` is
+  refused, and rightly: `next` ends the payload that the last packet still shows.
+- Evidence: when `String.opPostCopy` stores its new block without a call of `reserve`, `strongest = strongerLine(strongest, line)` in
+  `apps/modules/swagscope/src/viewers/odt/table.swg` is refused, though a copied string shows nothing of its source.
+- Decided: `Array` and `String` keep the shape that gives no error, and nothing else is done here: the strict checker replaces this check at the
+  last step of the migration (design.safety.004).
+- Done when: the strict checker replaces it, or both cases have the right answer whatever the shape of the callee.
+- Related: design.safety.004, design.safety.008

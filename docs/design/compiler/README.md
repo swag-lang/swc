@@ -59,6 +59,10 @@ code names: the data of a program with interfaces leads to most of its functions
 as they were lowered. An evaluation that passes the last limit in this way gets all of them optimized. Both forms of
 the decoded code must give the same result.
 
+An evaluation starts with the functions that its code names, without those that only its data leads to, such as the
+methods of an interface. One that calls such a function starts again with it. After a few turns, or when the evaluation
+is long, it gets every function that its data leads to.
+
 The interpreter cannot give the system one of its functions, nor run on a thread that the system starts. An
 evaluation that calls a function of a shared library starts again as machine code, with the JIT, under the same
 guard as a program. One evaluation at a time does so in the process. Outside of `#run`, the function needs

@@ -52,9 +52,9 @@ internal impl Renderer
     // The opaque surfaces take the traced shadow; a multisampled edge that shades another surface
     // than its pixel holds takes it from the neighbor pixel of the nearest depth. The transparent
     // surfaces sample the shadow at points the traced shadow does not hold, so they keep the
-    // cascades of the settings. So does the volumetric fog, whose coarse cells take a single
-    // cascade over the whole depth. The draws of the frame must be prepared.
-    mtd const tracedCascades(prepared: *const ViewPreparation)->TracedCascades
+    // cascades of the settings. Fog cells and water caustics also sample light away from the
+    // visible surfaces. They keep one cascade over the whole depth.
+    mtd const tracedCascades(prepared: *const ViewPreparation, water: [..] const WaterSurface)->TracedCascades
     {
         if not prepared.tracesShadow or not .transparentKeys.isEmpty()
         {
@@ -62,7 +62,17 @@ internal impl Renderer
         }
 
         let slot = .lightGrid.brightestDirectional()
-        return prepared.fogShadows ? TracedCascades{slot, .settings.shadows.cascadeSize, 1} : TracedCascades{slot}
+        if prepared.fogShadows
+        {
+            return {slot, .settings.shadows.cascadeSize, 1}
+        }
+
+        for ref body in water where body.rippleStrength > 0 or body.simulation.texture.isValid()
+        {
+            return {slot, .settings.shadows.cascadeSize, 1}
+        }
+
+        return {slot}
     }
 
     // Lists the changed instances with a light-filtering caster, while the filter pools hold tints.

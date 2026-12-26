@@ -45,7 +45,6 @@ struct WaterPush
     simulation:         u32
     gridCells:          u32
     velocity:           u32
-    curvatureMap:       u32
     waterlineMask:      u32
 }
 
@@ -638,65 +637,6 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, o
     return incoming
 }
 
-private func waterCaustic(body: *const WaterConstants, push: WaterPush, receiver: F32x2,
-                         depth: f32, rippleUv, surface: F32x2, footprint, lod, transmittedLight: f32)->f32
-{
-    let sun         = body.sunDirection.xyz
-    let altitude    = Swag.max(sun.y, 0.0_f32) * body.sunDirection.w
-    let cosWaterSun = Swag.sqrt(1 - AirToWater * AirToWater * (1 - altitude * altitude))
-    let incoming    = (0.54 + body.suspended.w / cosWaterSun) * depth
-    var visibility  = altitude * (1 - smoothstep(0.13, 0.62, footprint)) *
-                      smoothstep(0.025, 0.32, depth) * Swag.exp(-incoming)
-    // The projected detail can only modulate the transmitted scene.
-    let accepted = smoothstep(0.0015, 0.004, visibility * transmittedLight)
-    if visibility <= 0.004 or accepted <= 0
-    {
-        return 0
-    }
-
-    // Locate the refracting patch by tracing from the receiver toward the sun.
-    let lightSlope = sun.xz * (AirToWater / cosWaterSun)
-    let source     = receiver + lightSlope * depth
-    var slopeX, slopeZ: F32x2
-    if push.simulation != 0
-    {
-        let uv     = (source - body.shallowDomain.xy) * body.shallowDomain.zw
-        let weight = body.shallowWeight(uv)
-        if weight > 0
-        {
-            let center = sampleTexture(push.simulation, push.sampler, uv)
-            visibility *= mix(1, smoothstep(0.008, 0.07, center.y), weight)
-            if visibility <= 0.004
-            {
-                return 0
-            }
-
-            let curvature = sampleTexture(push.velocity, push.sampler, uv).zw
-            slopeX = cast(F32x2, [center.w, curvature.x]) * weight
-            slopeZ = curvature * weight
-        }
-    }
-
-    // Use the prefiltered slope derivatives of the same capillary detail band.
-    let uv        = rippleUv + (source - surface) / 3.2
-    let stored    = sampleTexture(push.curvatureMap, push.repeatSampler, uv, lod)
-    let capillary = (stored * 255 - 128) * (128 * 0.21 / (255 * 3.2) * body.wind.w)
-    slopeX += capillary.xy
-    slopeZ += capillary.zw
-
-    // Linearize Snell's law about level water. An oblique sun stretches the
-    // sensitivity along its projected direction.
-    let bend = depth * (AirToWater * altitude / cosWaterSun - 1)
-    let projectedX = cast(F32x2, [1, 0]) + bend * (slopeX + Swag.vecDot(slopeX, lightSlope) * lightSlope)
-    let projectedZ = cast(F32x2, [0, 1]) + bend * (slopeZ + Swag.vecDot(slopeZ, lightSlope) * lightSlope)
-    let area = projectedX.x * projectedZ.y - projectedX.y * projectedZ.x
-
-    // A finite angular spread caps the gain at a fold of the projected patch.
-    const Spread2 = 0.16_f32
-    let focus = 1 / Swag.sqrt(area * area + Spread2) - 1 / Swag.sqrt(1 + Spread2)
-    return clamp(focus, -0.22, 1.35) * visibility * accepted
-}
-
 #[Swag.Shader(.Fragment)]
 func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 {
@@ -785,8 +725,6 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     var path          = body.absorption.w
     var verticalDepth = path
     var solidDistance = path
-    var causticPoint  = worldCoordinate
-    var causticDepth  = 0.0_f32
     if push.depth != 0 and (above or fresnel < 0.999)
     {
         let stored = waterDepth(body, push.depth, uv)
@@ -795,8 +733,6 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
             let bottom     = body.toWorld(uv, stored)
             let separation = vertex.world.y - bottom.y
             verticalDepth = above ? Swag.max(separation, 0.0_f32) : Swag.abs(separation)
-            causticPoint  = bottom.xz
-            causticDepth  = Swag.max(separation, 0.0_f32)
             solidDistance = Swag.vecLength(bottom - vertex.world)
             path          = Swag.min(solidDistance, path)
             if fresnel < 0.999 and verticalDepth > 0.018
@@ -824,8 +760,6 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 
                             sampleUv     = candidate.xy
                             sampleWeight = weight
-                            causticPoint = mix(causticPoint, receiver.xz, weight)
-                            causticDepth = mix(causticDepth, Swag.max(beneath, 0.0_f32), weight)
                             path         = mix(path, Swag.min(body.absorption.w, Swag.vecLength(receiver - vertex.world)), weight)
                         }
                     }
@@ -854,16 +788,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 
     if above
     {
-        let optics = waterOptics(body, path)
-        refracted *= optics.transmission
-        if fresnel < 0.999 and causticDepth > 0.025
-        {
-            let energy = Swag.max(Swag.max(refracted.x, refracted.y), refracted.z)
-            let focus  = waterCaustic(body, push, causticPoint, causticDepth, rippleUv, vertex.world.xz, footprint, lod, energy * (1 - fresnel))
-            refracted *= 1 + focus
-        }
-
-        refracted += optics.inScatter
+        refracted = throughWater(body, refracted, path)
     }
 
     let rapids    = simulated * smoothstep(0.32, 2.4, speed)

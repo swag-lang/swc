@@ -1,0 +1,1 @@
+I see ShaderText.identity still ends in /1 after optimizer changes. I will bump to /2 for Prism caches unless you already cover it. Running Intel Arc checks using isolated caches for 8408de17, waiting for cold compiles.

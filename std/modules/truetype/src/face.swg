@@ -696,9 +696,8 @@ public impl Face
     // Composite document fonts address a CID-keyed program by identifier rather than by
     // glyph index, and the two coincide only when the font says so. Zero is returned for
     // any face that is not CID-keyed.
-    mtd glyphIndexByCid(cid: u32)->u32
-        where ends .familyName
-        where ends any Face.size.face => faceImpl(me).glyphIndexByCid(cid)
+    #[Swag.Trusted("Only the private tables of the face end, and nothing shows them")]
+    mtd glyphIndexByCid(cid: u32)->u32 => faceImpl(me).glyphIndexByCid(cid)
 
     // Returns whether this face stores its outlines as PostScript charstrings.
     mtd const isPostScript()->bool
@@ -795,7 +794,7 @@ public impl Face
     {
         let faceData = faceImpl(me)
         let o        = ref .glyph.outline
-        if o.pointCount <= 0
+        if not o.points.count
         {
             return
         }
@@ -832,10 +831,9 @@ public impl Face
             return
         }
 
-        let points = unwrap o.points
-        for index in cast(u32, o.pointCount)
+        for ref point in o.points
         {
-            points[index].y = hintMapY(points[index].y, xh, xhS, ch, chS)
+            point.y = hintMapY(point.y, xh, xhS, ch, chS)
         }
     }
 

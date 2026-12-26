@@ -103,7 +103,11 @@ func constantTimeEqual(left, right: [..] const u8)->bool
     return Math.Simd.allTrue(difference == zero)
 }
 
-// Overwrites every byte of `value` with zero, whatever its type.
+// Overwrites every byte of `value` with zero.
+//
+// The type holds only numbers, booleans, runes, enumerations, and structs, arrays or vectors of them, and has a zero value. A type that holds
+// a pointer, a string, a slice, an `any`, an interface or a function is refused, because the zeros would lose what it owns or refers to: clear
+// the buffer that it refers to instead.
 //
 // Unlike a plain assignment, the write is kept even when `value` is never read again.
 #[Swag.Inline]

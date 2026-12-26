@@ -41,7 +41,7 @@ func blendCff2Operands(store: *const Cff2VariationStore, vsIndex: u32, stack: [.
         {
             for region in regionCount
             {
-                let ordinal = readPackedOffset(data.indices.buffer + region * 2, 2)
+                let ordinal = readPackedOffset(data.indices, region * 2, 2)
                 if store.activeRegions[ordinal]
                 {
                     stack[index] += stack[delta + region]

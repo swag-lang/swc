@@ -1,0 +1,1 @@
+The owner asked for an engine-wide wind field reusable by foliage, hair and fur. I am adding a world-space field independent of materials, with deterministic sampling of a position and time. I will share its exact API once validated. I am also working on opt-in directional diffuse transmission in the paired material shaders, separate from your fiber lobe.

@@ -133,7 +133,7 @@ impl VolumeProgress
     }
 
     // Returns whether the watcher asked the operation to stop.
-    mtd isCanceled()->bool => Atomic.get(ref .canceled) != 0
+    mtd const isCanceled()->bool => Atomic.get(ref .canceled) != 0
 
     // Returns the current phase with its corresponding byte counts.
     mtd counts()->VolumeProgressSnapshot

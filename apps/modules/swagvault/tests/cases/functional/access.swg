@@ -91,6 +91,37 @@ func accessTestPath(tag: string)->String => Path.combine(Env.getSpecialDirectory
     Swag.require(Slice.equals(credential.toSlice(), Expected))
 }
 
+// A batch with several chunks can end with a short one.
+#test
+{
+    let keyPath = accessTestPath("short-last")
+    defer discard catch File.delete(keyPath)
+
+    var bytes: Array!{u8}
+    bytes.resize(3 * 1024 * 1024 + 5)
+    for i in 4
+    {
+        bytes[i * 1024 * 1024] = cast(u8, i + 1)
+    }
+
+    bytes[bytes.count - 1] = 99
+    discard expect File.writeAllBytes(keyPath, bytes.toSlice())
+
+    var files: Array!{String}
+    files.add(keyPath)
+    var access: VaultAccess
+    access.setInputs(accessTestPassword(), files.toSlice())
+    let credential = expect access.derive()
+
+    // BLAKE2b vector computed independently from the credential format.
+    const Expected: [64] u8 = [
+        0x9B, 0x87, 0xCC, 0x4A, 0xA3, 0x74, 0xAE, 0x8C, 0x72, 0x87, 0x52, 0xCC, 0xE7, 0x5B, 0xCB, 0xF4,
+        0x62, 0x4B, 0x1C, 0xBE, 0xD9, 0xEB, 0xAA, 0x0F, 0xCB, 0x7E, 0xEA, 0x33, 0xA7, 0x45, 0xDC, 0x4E,
+        0x45, 0x5F, 0x61, 0x8A, 0x2C, 0x02, 0x60, 0x34, 0xAC, 0xA8, 0xEC, 0x2F, 0x0D, 0x20, 0x41, 0x0E,
+        0x1D, 0x16, 0x5B, 0x9D, 0xA1, 0x59, 0x36, 0x3A, 0x50, 0xAC, 0xCE, 0xC5, 0xEB, 0xF6, 0xCF, 0x71]
+    Swag.require(Slice.equals(credential.toSlice(), Expected))
+}
+
 // Adding, replacing, and removing key files all keep exactly one verified access slot.
 #test
 {

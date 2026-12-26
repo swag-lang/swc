@@ -62,3 +62,20 @@ each sphere light. Mitsuba samples the luminous discs with point emitters so
 the sources stay out of the camera, and groups the strands into eight color
 bins. Both preserve the authored strand control points and radii. Compare the
 hair regions separately since the renderers use different skin and eye models.
+
+## Straight-hair backlight study
+
+The comparison uses a fixed 512 × 512 presentation and the authored rest pose.
+The 95th percentile of display luminance in the backlit lock (columns 282–337,
+rows 105–184) was 0.294 with the original Prism material, 0.723 with absorption
+derived from the groom color, 0.839 with Cycles at 256 samples per pixel and
+0.803 with Mitsuba at 192. The same statistic was 0.841 with a one-bounce
+Cycles render. Turning Prism shadows off raised it to 0.421. Rendering Prism
+at 1024 × 1024 and reducing to 512 × 512 raised the sampling quality at the
+silhouette while the highlight stayed at 0.283. The strand density and hairline
+remain properties of the groom.
+
+The absorption fit follows Chiang et al., *A Practical and Controllable Hair
+and Fur Model for Production Path Tracing*, with two radii as the transmission
+distance for a crossing. Strand color in existing Prism materials represents
+transmittance by default.

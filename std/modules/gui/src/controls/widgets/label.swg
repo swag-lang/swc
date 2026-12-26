@@ -55,7 +55,7 @@ struct Label
     }
 
     letterSpacing:       f32
-    localizedTextSource: maybe *const string = null     // Borrowed catalog field refreshed on language changes.
+    localizedTextSource: maybe func()->string = null     // Gives the text again after a change of language.
 
     // Rich-text chunk under the mouse, tracked so a link can be hovered and clicked.
     hotChunk:   maybe *RichChunk
@@ -443,16 +443,13 @@ impl Label
         .textChanged()
     }
 
-    // Binds the label to a string-table field that the active language retargets.
+    // Binds the label to a text that follows the active language.
     //
-    // `source` is borrowed for the label's lifetime and must point to a field in a table that
-    // remains alive that long. A later call to [[Gui.Label.setText]], [[Gui.Label.setMarkup]],
-    // or [[Gui.Label.setRichText]] detaches the binding.
-    mtd setLocalizedText(source: *const string)
-        where .localizedTextSource keeps source
+    // `source` returns the text, such as a field of [[Gui.strings]], and is called again after each change of language. A later
+    // call to [[Gui.Label.setText]], [[Gui.Label.setMarkup]], or [[Gui.Label.setRichText]] detaches the binding.
+    mtd setLocalizedText(source: func()->string)
         where ends .name
     {
-        Swag.assert(source != null, "localized text source is required")
         .localizedTextSource = source
         .refreshLocalizedText()
     }
@@ -487,7 +484,7 @@ impl Label
             return
         }
 
-        .name.set(deref .localizedTextSource)
+        .name.set(.localizedTextSource())
         .textChanged()
     }
 

@@ -15,7 +15,7 @@ struct DocumentOutlineStrings
 private const FrenchOutlineStringsName = "lang/fr/scope.outline.tweak"
 private const FrenchOutlineStrings     = #include("../datas/lang/fr/scope.outline.tweak")
 
-private var g_DocumentOutlineStrings: DocumentOutlineStrings
+private var g_DocumentOutlineStrings: Gui.TextTable!{DocumentOutlineStrings}
 
 // Distinguishes a document outline from the other viewer-owned side panels.
 const OutlineToggleId       = "scope.outline.toggle"
@@ -30,7 +30,7 @@ struct OutlineHeadingOptions
 // Rows created in one step. A document with more headings receives the others in later steps.
 private const RowStep = 4_096_u64
 
-func outlineTitle()->string => g_DocumentOutlineStrings.title
+func outlineTitle()->string => g_DocumentOutlineStrings.values().title
 
 #run
 {
@@ -99,7 +99,7 @@ impl DocumentOutline
         let theme = host.contentParent().theme()
         let side  = host.createSidePanel(276,
                                          theme.icon(.Outline, themeActionIconSize(ref theme.metrics)),
-                                         g_DocumentOutlineStrings.title,
+                                         g_DocumentOutlineStrings.values().title,
                                          ground: false,
                                          placement: .Left)
         side.toggle.id = OutlineToggleId
@@ -124,7 +124,7 @@ impl DocumentOutline
 
         let size = themeCompactButtonSize(result.themeMetrics())
 
-        with result.section = SectionLabel.create(result, g_DocumentOutlineStrings.title, {0, 0, 0, size})
+        with result.section = SectionLabel.create(result, g_DocumentOutlineStrings.values().title, {0, 0, 0, size})
         {
             .dockStyle = .Top
         }
@@ -140,7 +140,7 @@ impl DocumentOutline
             .dockStyle = .Top
             .margin    = {0, 8, 0, 0}
             .setIcon(theme.icon(.Search, themeRowIconSize(ref theme.metrics)))
-            .setPlaceholder(g_DocumentOutlineStrings.filter)
+            .setPlaceholder(g_DocumentOutlineStrings.values().filter)
             .updateFlags(.ClearButton)
             .sigTextChanged += func|panel = result|(edit) { panel.setFilter(edit.text()) }
         }
@@ -435,10 +435,10 @@ impl DocumentOutline
 
     mtd refresh()
     {
-        .section.setText(g_DocumentOutlineStrings.title)
-        .filterBox.setPlaceholder(g_DocumentOutlineStrings.filter)
+        .section.setText(g_DocumentOutlineStrings.values().title)
+        .filterBox.setPlaceholder(g_DocumentOutlineStrings.values().filter)
         .filterBox.show(not .headings.isEmpty() or .load.isPending() or .preparing)
-        .toggle.toolTip = g_DocumentOutlineStrings.title
+        .toggle.toolTip = g_DocumentOutlineStrings.values().title
         var statusText: String
         if not .failure.isEmpty()
         {
@@ -446,15 +446,15 @@ impl DocumentOutline
         }
         else if .load.isPending() or .preparing or (.rowTimer and .rows.isEmpty())
         {
-            statusText = g_DocumentOutlineStrings.loading
+            statusText = g_DocumentOutlineStrings.values().loading
         }
         else if not .headings.isEmpty() and not .filter.isEmpty() and .rows.isEmpty()
         {
-            statusText = g_DocumentOutlineStrings.noMatch
+            statusText = g_DocumentOutlineStrings.values().noMatch
         }
         else
         {
-            statusText = g_DocumentOutlineStrings.empty
+            statusText = g_DocumentOutlineStrings.values().empty
         }
 
         .status.setText(statusText)

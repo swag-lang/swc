@@ -104,7 +104,7 @@ impl VaultResident
         if not surface.hasTrayIcon() and surface.isHidden
         {
             .showWindow()
-            .window.statusDetail = {key: ref appStrings().msg_TrayUnavailable}
+            .window.statusDetail = {key: func()->string => appStrings().msg_TrayUnavailable}
             .window.refreshStatus()
         }
     }
@@ -115,7 +115,7 @@ impl VaultResident
         if not .window.surface!.hasTrayIcon()
         {
             .showWindow()
-            .window.showError(ref appStrings().msg_TrayUnavailable)
+            .window.showError(func()->string => appStrings().msg_TrayUnavailable)
             return
         }
 
@@ -189,7 +189,7 @@ impl VaultResident
             if not Env.setSessionStartup(ApplicationId, ProductName, false)
             {
                 .applySettings()
-                .window.showError(ref appStrings().msg_StartupFailed)
+                .window.showError(func()->string => appStrings().msg_StartupFailed)
                 return
             }
 
@@ -217,7 +217,7 @@ impl VaultResident
         if not Env.setSessionStartup(ApplicationId, ProductName, enabled, ["--hide"])
         {
             .applySettings()
-            .window.showError(ref appStrings().msg_StartupFailed)
+            .window.showError(func()->string => appStrings().msg_StartupFailed)
             return
         }
 
@@ -238,7 +238,7 @@ impl VaultResident
         if .window.operation.kind != .None
         {
             .showWindow()
-            .window.showError(ref appStrings().msg_FinishOperation)
+            .window.showError(func()->string => appStrings().msg_FinishOperation)
             return
         }
 

@@ -176,7 +176,7 @@ impl RichDocumentPage
     // text when the file is short enough to wait for, or when its beginning depends on the rest.
     func create(host: Viewer.Host,
                 id: string,
-                preparing: *const string,
+                preparing: func()->string,
                 styleFor: func(*const T)->HtmlStyle,
                 withOutline = true,
                 loadOpening: maybe func(string)->T fail = null)->*RichDocumentPage!{T}
@@ -188,7 +188,7 @@ impl RichDocumentPage
             .styleFor        = styleFor
         }
 
-        result.status = Viewer.createLoadingLabel(result, deref preparing)
+        result.status = Viewer.createLoadingLabel(result, preparing())
         result.status.setLocalizedText(preparing)
         host.attachView(result)
         if withOutline

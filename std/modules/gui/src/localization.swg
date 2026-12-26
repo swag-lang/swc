@@ -291,10 +291,43 @@ struct Strings
 private const FrenchStringsName = "lang/fr/gui.tweak"
 private const FrenchStrings     = #include(FrenchStringsName)
 
-private var g_Strings: Strings
+private var g_Strings: TextTable!{Strings}
 
 // Returns the visible strings of the GUI module in the active language.
-func strings()->*const Strings => ref g_Strings
+//
+// The strings that are returned never change nor end: a language that is applied later has its own.
+func strings()->*const Strings => g_Strings.values()
+
+// The visible strings of a module or an application, in the active language.
+//
+// `T` is a struct of `string` fields, whose declared values are the reference wording. A language that is applied
+// replaces all the strings at once, and leaves the former ones as they are. So what [[Gui.TextTable.values]] returns stays valid
+// until the end of the program, and any thread can read it. Read it again after a change of language.
+//
+// ```swag
+// private var g_Texts: Gui.TextTable!{Texts}
+// func texts()->*const Texts => g_Texts.values()
+// ```
+struct TextTable!{T}
+{
+    private current: Swag.AtomicValue!{u64}     // Address of the translated strings, or zero for the declared ones.
+}
+
+impl TextTable
+{
+    private const Declared = T{}
+
+    // Returns the strings of the active language.
+    mtd const values()->*const T
+        where result from nothing
+    {
+        let address = .current.load()
+        #[Swag.Trusted("The addresses come from 'translatedValues' alone, for this type, and nothing changes nor releases what it makes")]
+        {
+            return address != 0 ? unwrap cast(maybe *const T, address) : ref Declared
+        }
+    }
+}
 
 // One language the interface can present.
 //
@@ -311,17 +344,12 @@ struct Language
     }
 }
 
-// One registered string table: a live struct of `string` fields owned by a module or
-// an application, plus the storage of its currently loaded translations.
+// One registered string table of a module or an application.
 private struct StringTable
 {
-    type: typeinfo = Strings     // Reflected type of the table.
-    data: maybe *void            // The live table the fields of which are retargeted.
-    file: String                 // Base name of the per-language resource.
-
-    // The loaded translation. The table fields view the text it keeps, so it is only
-    // replaced after the table was reset to its reference values.
-    translation: File.TweakFile
+    type:    typeinfo = Strings     // Reflected type of the strings.
+    current: maybe *Swag.AtomicValue!{u64}     // Address of the strings in use, in the table that was registered.
+    file:    String     // Base name of the per-language resource.
 }
 
 private struct LocalizationState
@@ -338,7 +366,7 @@ private struct LocalizationState
 
 private var g_Localization: LocalizationState
 
-// Registers a string table so language switches retarget it.
+// Registers a string table so that a change of language replaces its strings.
 //
 // `table` is borrowed for the whole program: a global of the module or the application
 // that owns it, or of a shared library that is never unloaded, since a registration
@@ -348,28 +376,27 @@ private var g_Localization: LocalizationState
 // The table is translated on the spot when a language is already active, so a table that
 // arrives with a library loaded on demand shows the language already on screen rather
 // than waiting for the next switch. Add its resource to the bundle first. GUI thread only.
-func registerStrings!{T}(table: *T, file: string)
+func registerStrings!{T}(table: *TextTable!{T}, file: string)
 {
     #static if not Reflection.isStruct(T)
     {
         #error("a string table must be a struct of 'string' fields")
     }
 
-    registerStrings(#typeof(T), table, file)
+    registerTable(#typeof(T), ref table.current, file)
 }
 
-// Registers a string table through its reflected type; prefer the typed overload.
-func registerStrings(type: typeinfo, table: *void, file: string)
+internal func registerTable(type: typeinfo, current: *Swag.AtomicValue!{u64}, file: string)
 {
     Swag.assert(Reflection.isStruct(type), "a string table must be a struct of 'string' fields")
 
     let state = ref g_Localization
-    for ref existing in state.tables where existing.data == table
+    for ref existing in state.tables where existing.current == current
     {
         return
     }
 
-    state.tables.add(StringTable{type, table, file})
+    state.tables.add(StringTable{type, current, file})
 
     // A table joining an already-translated program takes the active language now. A file it
     // has no translation for, or one a disk override left malformed, leaves it on its
@@ -379,7 +406,8 @@ func registerStrings(type: typeinfo, table: *void, file: string)
         return
     }
 
-    discard catch applyTableLanguage(state.tables.backPtr(), state.resources, state.language.toString())
+    let address = catch translatedValues(state.tables.backPtr(), state.resources, state.language.toString()) { return; }
+    current.store(address)
 }
 
 // Returns the active language tag, `"en"` by default.
@@ -462,14 +490,15 @@ func systemLanguage()->string
 
 // Applies the language `tag` to every registered string table.
 //
-// [[Gui.ReferenceLanguage]] restores the declared reference strings. Any other tag first
-// resets each table, then decodes its `lang/<tag>/<file>.tweak` resource from
-// `resources`; a table without a file for that tag keeps its reference strings.
+// [[Gui.ReferenceLanguage]] gives the declared reference strings back. For any other tag, each table gets
+// new strings, decoded from its `lang/<tag>/<file>.tweak` resource in `resources`; a table without a file for
+// that tag has its reference strings.
 //
 // Fails without touching any table when the tag is not registered through
-// [[Gui.registerLanguage]], or when no registered table has a file for it, so a mistyped
-// tag cannot present itself as applied; a malformed file fails mid-way with the earlier
-// tables already switched.
+// [[Gui.registerLanguage]], when no registered table has a file for it, so a mistyped
+// tag cannot present itself as applied, or when a file is malformed.
+//
+// The strings of each language that is applied stay in memory until the end of the program, since a thread can still read them.
 //
 // `resources` is remembered while the tag stays active, so a table registered later is
 // translated from the same bundle instead of waiting for the next switch. Prefer
@@ -498,34 +527,52 @@ func applyLanguage(resources: *const Resources.Bundle, tag: string) fail
         }
     }
 
+    // Every file is read before the first table changes.
+    var addresses: Array!{u64}
+    addresses.reserve(state.tables.count)
     for ref table in state.tables
     {
-        try applyTableLanguage(table, resources, tag)
+        addresses.add(try translatedValues(table, resources, tag))
+    }
+
+    for ref table, i in state.tables
+    {
+        table.current!.store(addresses[i])
     }
 
     state.language  = tag
     state.resources = resources
 }
 
-// Resets one table and decodes its resource for `tag`, leaving it on its reference
-// strings when it has no file for that language.
-private func applyTableLanguage(table: *StringTable, resources: *const Resources.Bundle, tag: string) fail
+// Returns the address of new strings for a table in the language `tag`, which stay until the end of the program. Returns zero
+// when the table has its reference strings in this language.
+private func translatedValues(table: *const StringTable, resources: *const Resources.Bundle, tag: string)->u64 fail
 {
-    resetTable(table)
-    if tag == ReferenceLanguage
-    {
-        return
-    }
-
     let resName = langResourceName(tag, table.file)
-    if not resources.has(resName.toString())
+    if tag == ReferenceLanguage or not resources.has(resName.toString())
     {
-        return
+        return 0
     }
 
-    let bytes = try resources.load(resName.toString())
-    table.translation.registerFolder(table.type, unwrap table.data)
-    try table.translation.parse(cast(string, bytes.toSlice()))
+    let bytes      = try resources.load(resName.toString())
+    let structType = assume cast(*const Swag.TypeInfoStruct, table.type)
+    let size       = cast(u64, structType.sizeof)
+
+    // The allocator of the caller can end before the program.
+    Memory.withAllocator(Swag.getContext().defaultAllocator)
+    {
+        let data = Memory.alloc(size)
+        defer #fail Memory.free(data, size)
+        Memory.clear(data, size)
+        resetFields(structType, data)
+
+        // The fields view the text that the file keeps.
+        let translation = Memory.new!{File.TweakFile}()
+        defer #fail Memory.delete(translation)
+        translation.registerFolder(table.type, data)
+        try translation.parse(cast(string, bytes.toSlice()))
+        return cast(u64, data)
+    }
 }
 
 // Decodes `content` against the string table type `T` without touching any live table.
@@ -584,16 +631,6 @@ internal func registerDefaultStrings(bundle: *Resources.Bundle)
 
 // Returns the resource name of the `tag` translation of the table stored in `file`.
 private func langResourceName(tag: string, file: String)->String => Format.toString("lang/%/%.tweak", tag, file.toString())
-
-// Restores the declared reference strings of a table, then releases its translation.
-//
-// The fields view the text of the translation, so the reset comes first and the
-// translation is only released once no field can reference it anymore.
-private func resetTable(table: *StringTable)
-{
-    resetFields(assume cast(*const Swag.TypeInfoStruct, table.type), unwrap table.data)
-    table.translation = {}
-}
 
 // Drops the fields of the table at `data`, then restores their declared values.
 private func resetFields(structType: *const Swag.TypeInfoStruct, data: *void)

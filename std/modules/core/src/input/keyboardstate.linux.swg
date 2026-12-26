@@ -56,7 +56,12 @@ private func keysymRune(symbol: u32)->rune
 private func numLockModifier(context: *LinuxDesktop.Context, setup: Linux.xcb_setup_t, symbols: [..] const u32, columns: u8)->u16
 {
     let connection = unwrap context.connection
-    let modifiers  = context.xcb_get_modifier_mapping_reply(connection, context.xcb_get_modifier_mapping(connection), null)
+    var modifiers: maybe *Linux.xcb_get_modifier_mapping_reply_t
+    #[Swag.Trusted("The display is open while the program runs, and the library reads only what the request says")]
+    {
+        modifiers = context.xcb_get_modifier_mapping_reply(connection, context.xcb_get_modifier_mapping(connection), null)
+    }
+
     if not modifiers
     {
         return 0
@@ -110,14 +115,24 @@ impl KeyboardStateNative
         Slice.clear(.nativeRunes)
         let context    = catch LinuxDesktop.ensure() { return; }
         let connection = unwrap context.connection
-        let setup      = context.xcb_get_setup(connection)
-        let count      = cast(u32, setup.max_keycode) - setup.min_keycode + 1
+        var setup: *const Linux.xcb_setup_t
+        #[Swag.Trusted("The display is open while the program runs, and the library reads only what the request says")]
+        {
+            setup = context.xcb_get_setup(connection)
+        }
+
+        let count = cast(u32, setup.max_keycode) - setup.min_keycode + 1
         if count > 255
         {
             return
         }
 
-        let keys = context.xcb_query_keymap_reply(connection, context.xcb_query_keymap(connection), null)
+        var keys: maybe *Linux.xcb_query_keymap_reply_t
+        #[Swag.Trusted("The display is open while the program runs, and the library reads only what the request says")]
+        {
+            keys = context.xcb_query_keymap_reply(connection, context.xcb_query_keymap(connection), null)
+        }
+
         if not keys
         {
             return
@@ -131,9 +146,14 @@ impl KeyboardStateNative
             }
         }
 
-        let mapping = context.xcb_get_keyboard_mapping_reply(connection,
+        var mapping: maybe *Linux.xcb_get_keyboard_mapping_reply_t
+        #[Swag.Trusted("The display is open while the program runs, and the library reads only what the request says")]
+        {
+            mapping = context.xcb_get_keyboard_mapping_reply(connection,
                                                              context.xcb_get_keyboard_mapping(connection, setup.min_keycode, cast(u8, count)),
                                                              null)
+        }
+
         if not mapping
         {
             return
@@ -160,8 +180,13 @@ impl KeyboardStateNative
             symbols = Swag.makeSlice(context.xcb_get_keyboard_mapping_keysyms(mapping), length)
         }
 
-        var mask: u16
-        let pointer = context.xcb_query_pointer_reply(connection, context.xcb_query_pointer(connection, context.screen.root), null)
+        var mask:    u16
+        var pointer: maybe *Linux.xcb_query_pointer_reply_t
+        #[Swag.Trusted("The display is open while the program runs, and the library reads only what the request says")]
+        {
+            pointer = context.xcb_query_pointer_reply(connection, context.xcb_query_pointer(connection, context.screen.root), null)
+        }
+
         if pointer
         {
             mask = pointer.mask

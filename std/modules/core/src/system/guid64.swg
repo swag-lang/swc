@@ -169,8 +169,7 @@ impl Guid64
     mtd const toString()->String
     {
         var result: #returntype
-        result.reserve(16)
-        result.length = 16
+        result.resizeUninitialized(16)
         .toString(result.toSlice())
         return result
     }

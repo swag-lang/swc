@@ -647,6 +647,20 @@ namespace Swag
     #[AttrUsage(AttributeUsage.Function | AttributeUsage.Scope)]
     attr Trusted(reason: string)
 
+    // Marks a function that is dangerous to call, for what no clause can say.
+    //
+    // `reason` says what its callers answer for, and cannot be empty. Code with [[Swag.StrictSafety]] calls the function, or takes its
+    // address, only in a block with [[Swag.Trusted]], and the error gives the reason. The mark says nothing of the body of the function,
+    // which is judged as any other one. `swc audit` lists these functions.
+    //
+    // An operator and what the language calls by itself, such as `opDrop`, cannot have it. A method of an interface has it on the interface too.
+    // ```swag
+    // #[Swag.NeedsTrust("'count' elements are read from 'data'")]
+    // func sumOf(data: [*] const u8, count: u64)->u64
+    // ```
+    #[AttrUsage(AttributeUsage.Function)]
+    attr NeedsTrust(reason: string)
+
     // Names what starts a function that [[Swag.Shader]] marks.
     enum ShaderStage
     {

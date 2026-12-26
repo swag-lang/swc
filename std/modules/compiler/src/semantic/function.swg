@@ -335,6 +335,7 @@ func lowerFunction(program: *Program, index: u32)
         isWindows: cast(bool, info.attributes.flags & .Windows),
         warnings: info.attributes.warnings,
         isStrictFloat: info.attributes.flags & .StrictFloat != .Zero,
+        isTrusted: info.isInTrusted or info.attributes.flags & .Trusted != .Zero,
         before: info.before,
         startErrors: hadErrors}
     let expansion = program.expansion

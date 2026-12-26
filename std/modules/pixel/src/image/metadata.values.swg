@@ -343,7 +343,7 @@ private
                 continue
             }
 
-            let field  = catch layout.fieldBytes({entry.type, 1, entry.data}, size == 2 ? 2 : 8) { continue; }
+            let field  = catch layout.fieldBytes(entry.first(), size == 2 ? 2 : 8) { continue; }
             let target = record.value.toSlice()[start + cast(u64, field.buffer - block.buffer) to]
             for byte in field.count
             {

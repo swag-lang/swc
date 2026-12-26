@@ -122,6 +122,14 @@ struct Entry
     data:  [*] const u8     // address of the value/offset field
 }
 
+impl Entry
+{
+    // Returns the field with its first value only.
+    mtd const first()->Entry
+        where result from .data =>
+    {.type, 1, .data}
+}
+
 // Validated integers of one field.
 struct Values
 {

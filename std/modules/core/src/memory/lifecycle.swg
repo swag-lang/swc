@@ -186,7 +186,11 @@ internal func defaultInit(dst: maybe *void, type: typeinfo)
         let typeStruct = assume cast(*const TypeInfoStruct, concreteType)
         if typeStruct.opInit
         {
-            typeStruct.opInit(data)
+            #[Swag.Trusted("The function comes from the description of the type that the caller gives for this storage")]
+            {
+                typeStruct.opInit(data)
+            }
+
             return
         }
 

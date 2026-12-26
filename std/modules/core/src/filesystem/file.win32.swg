@@ -170,9 +170,13 @@ internal func openNative(fullName: string, mode: FileMode, access: FileAccess, s
     var securityPtr: maybe *SECURITY_ATTRIBUTES
     if share.has(.Inheritable)
     {
-        security.nLength        = #sizeof(SECURITY_ATTRIBUTES)
-        security.bInheritHandle = TRUE
-        securityPtr             = ref security
+        #[Swag.Trusted("The size is the one of the struct, and it shows no descriptor")]
+        {
+            security.nLength        = #sizeof(SECURITY_ATTRIBUTES)
+            security.bInheritHandle = TRUE
+        }
+
+        securityPtr = ref security
     }
 
     let winPath = try Path.nativePath(fullName)

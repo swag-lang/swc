@@ -53,7 +53,12 @@ using Core
             }
 
             let words   = TextureBlocks.alphaPalette([endpoints[0], endpoints[1], 0, 0, 0, 0, 0, 0])
-            let palette = cast #bit([8] u8, words)
+            var palette: [8] u8
+            for ref entry, index in palette
+            {
+                deref entry = cast(u8, (words >> (index * 8)) & 0xFF)
+            }
+
             for value in 0 to span
             {
                 var bestError = Swag.S32.Max

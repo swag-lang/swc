@@ -1,6 +1,7 @@
 //! Format: Limited Error Raster Compression (LERC) decoder component.
 //! Role: This file reads packed integers and Huffman codes.
 //
+#global #[Swag.StrictSafety]
 #global namespace Lerc
 
 using Core, Core.Errors
@@ -23,14 +24,15 @@ impl Reader
 {
     mtd const remaining()->u64 => .bytes.count - .at
 
-    mtd take(count: u64)->[*] const u8 fail
+    mtd take(count: u64)->[..] const u8 fail
+        where result from .bytes
     {
         if count > .remaining()
         {
             fail InvalidFormatError{"LERC data ends too early"}
         }
 
-        let result = .bytes.buffer + .at
+        let result = .bytes[.at until .at + count]
         .at += count
         return result
     }
@@ -39,14 +41,12 @@ impl Reader
     mtd read!{T}()->T fail
     {
         let source = try .take(#sizeof(T))
-        var result: T
-        Memory.copy(ref result, source, #sizeof(T))
-        return result
+        return Slice.loadAt!{T}(source, 0)
     }
 
     // Reads an array of packed integers, stored directly or as indexes into a sorted table.
     // Returns the number of values written to `output`.
-    mtd readPacked(output: [*] u32, limit: u64, version: u32)->u64 fail
+    mtd readPacked(output: [..] u32, version: u32)->u64 fail
     {
         let header = try .read!{u8}()
         let bits   = cast(u32, header & 31)
@@ -59,7 +59,7 @@ impl Reader
         default: fail InvalidFormatError{"LERC packed array has an invalid size"}
         }
 
-        if count > limit
+        if count > output.count
         {
             fail InvalidFormatError{"LERC packed array is too long"}
         }
@@ -67,7 +67,7 @@ impl Reader
         const Indexed = 32
         if not (header & Indexed)
         {
-            try .unpack(output, count, bits, version)
+            try .unpack(output[until count], bits, version)
             return count
         }
 
@@ -79,9 +79,9 @@ impl Reader
             fail InvalidFormatError{"LERC value table is invalid"}
         }
 
-        try .unpack(ref table[1], entries - 1, bits, version)
+        try .unpack(table[1 until entries], bits, version)
         let indexBits = 32 - Math.leadingZeros(cast(u32, entries - 1))
-        try .unpack(output, count, indexBits, version)
+        try .unpack(output[until count], indexBits, version)
         for i in count
         {
             if output[i] >= entries
@@ -95,37 +95,34 @@ impl Reader
         return count
     }
 
-    private mtd unpack(output: [*] u32, count: u64, bits, version: u32) fail
+    private mtd unpack(output: [..] u32, bits, version: u32) fail
     {
         if not bits
         {
-            for i in count
-            {
-                output[i] = 0
-            }
-
+            Slice.clear(output)
             return
         }
 
-        let byteCount = (count * bits + 7) / 8
-        let source    = try .take(byteCount)
+        let source = try .take((output.count * bits + 7) / 8)
         const FirstLowBitVersion = 3
         if version >= FirstLowBitVersion
         {
-            unpackLowBits(source, byteCount, output, count, bits)
+            unpackLowBits(source, output, bits)
         }
         else
         {
-            unpackHighBits(source, byteCount, output, count, bits)
+            unpackHighBits(source, output, bits)
         }
     }
 }
 
 // Values follow each other from the least significant bit of the first byte.
-private func unpackLowBits(source: [*] const u8, byteCount: u64, output: [*] u32, count: u64, bits: u32)
+private func unpackLowBits(source: [..] const u8, output: [..] u32, bits: u32)
 {
-    let mask = (1_u64 << bits) - 1
-    var i    = 0_u64
+    let byteCount = source.count
+    let count     = output.count
+    let mask      = (1_u64 << bits) - 1
+    var i         = 0_u64
     while i < count
     {
         let position = i * bits
@@ -135,7 +132,7 @@ private func unpackLowBits(source: [*] const u8, byteCount: u64, output: [*] u32
             break
         }
 
-        output[i] = cast(u32, (Math.readLittleEndian!{u64}(source + offset) >> (position & 7)) & mask)
+        output[i] = cast(u32, (Math.readLittleEndian!{u64}(source, offset) >> (position & 7)) & mask)
         i         += 1
     }
 
@@ -158,12 +155,13 @@ private func unpackLowBits(source: [*] const u8, byteCount: u64, output: [*] u32
 
 // Early versions fill little-endian words from their most significant bit. The last word keeps
 // only the bytes that hold data.
-private func unpackHighBits(source: [*] const u8, byteCount: u64, output: [*] u32, count: u64, bits: u32)
+private func unpackHighBits(source: [..] const u8, output: [..] u32, bits: u32)
 {
-    var window = 0_u64
-    var filled = 0_u32
-    var offset = 0_u64
-    for i in count
+    let byteCount = source.count
+    var window    = 0_u64
+    var filled    = 0_u32
+    var offset    = 0_u64
+    for ref value in output
     {
         while filled < bits
         {
@@ -183,7 +181,7 @@ private func unpackHighBits(source: [*] const u8, byteCount: u64, output: [*] u3
             filled += 32
         }
 
-        output[i] = cast(u32, window >> (64 - bits))
+        deref value = cast(u32, window >> (64 - bits))
         window    <<= bits
         filled    -= bits
     }
@@ -192,7 +190,8 @@ private func unpackHighBits(source: [*] const u8, byteCount: u64, output: [*] u3
 // Codes stored in little-endian words, from their most significant bit.
 private struct CodeStream
 {
-    source: [*] const u8
+    #[Swag.View]
+    source: [..] const u8
     words:  u64
     next:   u64     // Words already loaded. It passes `words` when the stream is too short.
     window: u64
@@ -201,7 +200,11 @@ private struct CodeStream
 
 private impl CodeStream
 {
-    func create(reader: Reader)->CodeStream => {source: reader.bytes.buffer + reader.at, words: reader.remaining() / 4}
+    func create(reader: Reader)->CodeStream
+        where result from reader.bytes
+    {
+        return {source: reader.bytes[reader.at to], words: reader.remaining() / 4}
+    }
 
     // Keeps at least one whole code in the window. Missing words read as zero.
     #[Swag.Inline]
@@ -211,7 +214,7 @@ private impl CodeStream
         {
             if .next < .words
             {
-                .window |= cast(u64, Math.readLittleEndian!{u32}(.source + .next * 4)) << (32 - .filled)
+                .window |= cast(u64, Math.readLittleEndian!{u32}(.source, .next * 4)) << (32 - .filled)
             }
 
             .next   += 1
@@ -271,7 +274,7 @@ impl Codebook
 
         let count = cast(u64, end - first)
         var lengths: [MaxSymbols] u32
-        if try reader.readPacked(ref lengths, count, version) != count
+        if try reader.readPacked(lengths[until count], version) != count
         {
             fail InvalidFormatError{"LERC code table is incomplete"}
         }
@@ -331,11 +334,11 @@ impl Codebook
         fail InvalidFormatError{"LERC code is not in its table"}
     }
 
-    // Decodes `count` symbols and moves the reader to the word that follows them.
-    mtd const decode(reader: *Reader, output: [*] u8, count: u64) fail
+    // Fills `output` with symbols and moves the reader to the word that follows them.
+    mtd const decode(reader: *Reader, output: [..] u8) fail
     {
         var stream = CodeStream.create(deref reader)
-        for i in count
+        for ref symbol in output
         {
             stream.refill()
             var entry = cast(u32, .lookup[stream.window >> (64 - LookupBits)])
@@ -345,7 +348,7 @@ impl Codebook
             }
 
             stream.drop(entry >> 8)
-            output[i] = cast(u8, entry & 0xFF)
+            deref symbol = cast(u8, entry & 0xFF)
         }
 
         try stream.finish(reader)

@@ -103,6 +103,7 @@ impl StaticArray
         where me keeps arr
         where ends me
         where drops T
+        where me keeps me
     {
         Swag.assert(arr.count <= N, "slice is too big")
 

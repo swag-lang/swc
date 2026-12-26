@@ -882,10 +882,10 @@ impl Image
 
     // Writes the low twelve bytes of a packed value without touching adjacent pixels.
     #[Swag.Inline]
-    internal func storeLow12(destination: [*] u8, value: Math.Simd.U8x16)
+    internal func storeLow12(destination: [..] u8, value: Math.Simd.U8x16)
     {
-        cast([*] u64, destination)[0]       = cast #bit(Math.Simd.U64x2, value)[0]
-        cast([*] u32, (destination + 8))[0] = cast #bit(Math.Simd.U32x4, value)[2]
+        Slice.storeAt(destination, 0, cast #bit(Math.Simd.U64x2, value)[0])
+        Slice.storeAt(destination, 8, cast #bit(Math.Simd.U32x4, value)[2])
     }
 
     // Applies one lookup table per color channel while preserving any alpha channel.

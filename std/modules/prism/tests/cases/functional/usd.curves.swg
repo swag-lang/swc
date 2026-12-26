@@ -276,3 +276,39 @@ func centersOf(primitive: *const Primitive, count: u64, sides: u64 = 8)->Array!{
     Swag.require(moved.tangents.count == primitive.tangents.count)
     Swag.require(moved.tangents[0].isEqualEpsilon({-1, 1, 0}, 1e-5))
 }
+
+// Static fiber splines spend rings on curvature, while a straight span needs only its two ends.
+#test
+{
+    func groom(points: string)->Primitive
+    {
+        let scene = expect sceneOfUsda(Format.toString("""
+            def BasisCurves "Strand" (prepend apiSchemas = ["MaterialBindingAPI"])
+            {
+                uniform token basis = "bspline"
+                int[] curveVertexCounts = [4]
+                point3f[] points = [%]
+                float[] widths = [0.02]
+                rel material:binding = </Hair>
+            }
+            def Material "Hair"
+            {
+                custom float prism:fiberCuticleTilt = 3
+                token outputs:surface.connect = </Hair/P.outputs:surface>
+                def Shader "P"
+                {
+                    uniform token info:id = "UsdPreviewSurface"
+                    color3f inputs:diffuseColor = (0.32, 0.16, 0.08)
+                }
+            }
+            """, points))
+        return scene.meshes[0].primitives[0]
+    }
+
+    let straight = groom("(0, 0, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0)")
+    let curved   = groom("(0, 0, 0), (1, 0, 0), (1, 1, 0), (2, 1, 0)")
+    Swag.require(straight.triangleCount() == 16 + 12)
+    Swag.require(curved.triangleCount() == 8 * 16 + 12)
+    let centers = centersOf(ref straight, 2)
+    Swag.require(isNear(centers[0], {1, 0, 0}, 1e-5) and isNear(centers[1], {2, 0, 0}, 1e-5))
+}

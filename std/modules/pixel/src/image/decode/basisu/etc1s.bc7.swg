@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: ETC1S to BC7 transcoding.
 //! Supported: Opaque and alpha ETC1S slices, written as BC7 mode 5 blocks.
 //! Role: This file turns decoded ETC1S codebook indices directly into BC7 block bytes.
@@ -128,7 +129,7 @@ impl Etc1sCodebook
     {
         var result: #returntype
         result.resize(color.count * 16)
-        let target = result.storage()
+        let target = result.toSlice()
 
         // Fits are computed the first time a block uses their selector.
         var fits: Array!{Bc7SelectorFit}
@@ -172,9 +173,7 @@ impl Etc1sCodebook
                            (cast(u64, colorFit.indices) << 2) |
                            (cast(u64, alphaIndices) << 33)
 
-            let words = cast([*] u64, target + index * 16)
-            words[0] = Core.BIG_ENDIAN ? Swag.byteSwap(lowWord) : lowWord
-            words[1] = Core.BIG_ENDIAN ? Swag.byteSwap(highWord) : highWord
+            Slice.storeAt(target, index * 16, [Math.nativeToLittleEndian(lowWord), Math.nativeToLittleEndian(highWord)])
         }
 
         return result

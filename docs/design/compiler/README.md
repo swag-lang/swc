@@ -376,6 +376,12 @@ it, so discuss the contract before the code.
 - `totalpacker.swg` gives vectors to totals that a loop of one block adds side by side, such as the four of
   `loopjammer.swg`, when each of them divides: a division of two numbers takes no longer than one. It brings the operands
   together without moving any access to the memory, and gives the totals back after the loop.
+- `zerotrimmer.swg` does not clear the bytes of a variable that are written before they are read, by the instructions that
+  follow or by a loop that fills an array from one element to the next.
+- `rowpacker.swg` gives vectors to a block that does the same integer work on the four columns of a table, then on its
+  diagonals, as ciphers do. It starts from the loads of four neighbors, which are rows. Four instructions that read the
+  same rows in different lanes make another one, and only the order of the lanes changes between a column and a
+  diagonal. The block must touch memory only by whole rows, which it then reads first and writes last.
 - `twinpacker.swg` gives vectors of two `f64` to a block that does the same work on neighboring places, such as the
   `x` and `y` of a body. It starts from the stores of neighbors, and judges together all the operations that use each
   other, with what it costs to put numbers in the vectors and to take them out. It then writes a part of the block
@@ -487,6 +493,9 @@ it, so discuss the contract before the code.
   an address that stays the same fills a vector when the loop writes elsewhere. Whether two arrays touch is known from their
   variables, or tested before the loop: pair by pair, or group by group when there would be too many tests
   (`vectoroverlaps.swg`).
+- `vectorhalves.swg` lets it read an array at the half of an index, such as the colors that two pixels of a picture share: each
+  element fills two lanes. The first index must be even, which a test before the loop tells. Bytes and words that are eight
+  bytes apart come from a vector of whole elements, of which shifts and masks keep the parts.
 - `multipletester.swg` tells whether a number is a multiple of a constant with one product and a comparison, without its
   remainder.
 - `signflipper.swg` replaces a branch between a number and its opposite by an exclusive or, when one bit of an integer tells

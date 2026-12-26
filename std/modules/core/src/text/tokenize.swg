@@ -1,4 +1,3 @@
-#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global public
 #global namespace Tokenize
 

@@ -1,12 +1,14 @@
+#global #[Swag.StrictSafety]
 #global namespace PackedPixel
 
 using Core, Core.Errors
 
 // Expands one byte-oriented PackBits row into the caller’s preallocated storage.
-func decodePackBits(destination: [*] u8, expected: u64, source: [..] const u8) fail
+func decodePackBits(destination: [..] u8, source: [..] const u8) fail
 {
     var input  = 0_u64
     var output = 0_u64
+    let expected = destination.count
     while input < source.count and output < expected
     {
         let control = cast #bit (s8, source[input])
@@ -19,7 +21,7 @@ func decodePackBits(destination: [*] u8, expected: u64, source: [..] const u8) f
                 fail InvalidFormatError{"PackBits literal exceeds its row"}
             }
 
-            Memory.copy(destination + output, source.buffer + input, count)
+            Slice.copy(destination[output until output + count], source[input until input + count])
             input  += count
             output += count
         }
@@ -31,7 +33,7 @@ func decodePackBits(destination: [*] u8, expected: u64, source: [..] const u8) f
                 fail InvalidFormatError{"PackBits run exceeds its row"}
             }
 
-            Memory.set(destination + output, source[input], count)
+            Slice.fill(destination[output until output + count], source[input])
             input  += 1
             output += count
         }

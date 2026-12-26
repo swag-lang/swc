@@ -3,6 +3,7 @@
 //! Not supported: Nonvisual PAM tuple types or multiple images per decode.
 //! Role: Validates the header and converts the first raster into packed image storage.
 //
+#global #[Swag.StrictSafety]
 #global namespace Pnm
 
 using Swag, Core, Core.Errors
@@ -239,24 +240,23 @@ private func normalize(value, sourceMax, targetMax: u32)->u32 fail
 
 private func decodeBitmap(input: *Input, image: *Image, binary: bool) fail
 {
-    let output = image.pixels.storage()
+    let output = image.pixels.toSlice()
     let width  = cast(u64, image.width)
     let height = cast(u64, image.height)
     let stride = cast(u64, image.rowStride)
     for y in height
     {
-        let target = output + (height - y - 1) * stride
+        let target = output[(height - y - 1) * stride until (height - y) * stride]
         if binary
         {
-            let row    = input.source.buffer + input.offset
-            let words  = cast([*] u64, target)
+            let row    = input.source[input.offset to]
             let groups = width / 8
             for i in groups
             {
                 // Place each source bit in its own byte, in most-significant-bit order.
                 let bits  = cast(u64, row[i]) * #wrap 0x8040_2010_0804_0201_u64
                 let lanes = (bits & 0x8080_8080_8080_8080_u64) >> 7
-                words[i] = Math.littleEndianToNative(~(lanes * 255))
+                Math.writeLittleEndian(target, i * 8, ~(lanes * 255))
             }
 
             for x in groups * 8 until width
@@ -279,32 +279,36 @@ private func decodeBitmap(input: *Input, image: *Image, binary: bool) fail
 
 private func decodeSamples!{WIDE: bool}(input: *Input, image: *Image, maxValue: u32, binary: bool) fail
 {
-    let output        = image.pixels.storage()
+    let output        = image.pixels.toSlice()
     let height        = cast(u64, image.height)
     let stride        = cast(u64, image.rowStride)
     let samplesPerRow = stride / (WIDE ? 2 : 1)
     for y in height
     {
-        let target = output + (height - y - 1) * stride
+        let target = output[(height - y - 1) * stride until (height - y) * stride]
         #static if WIDE
         {
-            let words = cast([*] u16, target)
             if binary
             {
-                let row = cast([*] const u16, input.source.buffer + input.offset)
+                let row = input.source[input.offset to]
                 if maxValue == Swag.U16.Max
                 {
-                    for sample in samplesPerRow
+                    let bytes = samplesPerRow * 2
+                    #static if Core.BIG_ENDIAN
                     {
-                        words[sample] = Math.bigEndianToNative(row[sample])
+                        Slice.copy(target[0 until bytes], row[0 until bytes])
+                    }
+                    else
+                    {
+                        Dpx.swapSampleBytes!{16}(row[0 until bytes], target[0 until bytes], samplesPerRow)
                     }
                 }
                 else
                 {
                     for sample in samplesPerRow
                     {
-                        let value = cast(u32, Math.bigEndianToNative(row[sample]))
-                        words[sample] = cast(u16, (try normalize(value, maxValue, Swag.U16.Max)))
+                        let value = cast(u32, Math.readBigEndian!{u16}(row, sample * 2))
+                        Slice.storeAt(target, sample * 2, cast(u16, (try normalize(value, maxValue, Swag.U16.Max))))
                     }
                 }
 
@@ -315,7 +319,7 @@ private func decodeSamples!{WIDE: bool}(input: *Input, image: *Image, maxValue: 
                 for sample in samplesPerRow
                 {
                     let value = try input.readDecimal()
-                    words[sample] = cast(u16, (try normalize(value, maxValue, Swag.U16.Max)))
+                    Slice.storeAt(target, sample * 2, cast(u16, (try normalize(value, maxValue, Swag.U16.Max))))
                 }
             }
         }
@@ -323,10 +327,10 @@ private func decodeSamples!{WIDE: bool}(input: *Input, image: *Image, maxValue: 
         {
             if binary
             {
-                let row = input.source.buffer + input.offset
+                let row = input.source[input.offset to]
                 if maxValue == Swag.U8.Max
                 {
-                    Memory.copy(target, row, samplesPerRow)
+                    Slice.copy(target[0 until samplesPerRow], row[0 until samplesPerRow])
                 }
                 else
                 {
@@ -529,13 +533,13 @@ private func decodePam(buffer: [..] const u8, options: DecodeOptions)->Image fai
     return #move image
 }
 
-private func scalePfm!{SWAP: bool}(source: [*] const u32, target: [*] f32, count: u64, factor: f32)
+private func scalePfm!{SWAP: bool}(source: [..] const u8, target: [..] u8, count: u64, factor: f32)
 {
     using Math.Simd
     var i: u64
     while count - i >= 4
     {
-        let input = load(source + i)
+        let input = Slice.loadAt!{U32x4}(source, i * 4)
         #static if SWAP
         {
             let bits = Math.byteSwap(input)
@@ -545,13 +549,13 @@ private func scalePfm!{SWAP: bool}(source: [*] const u32, target: [*] f32, count
             let bits = input
         }
 
-        store(target + i, cast #bit(F32x4, bits) / factor)
+        Slice.storeAt(target, i * 4, cast #bit(F32x4, bits) / factor)
         i += 4
     }
 
     for sample in i until count
     {
-        let word = source[sample]
+        let word = Slice.loadAt!{u32}(source, sample * 4)
         #static if SWAP
         {
             let bits = Math.byteSwap(word)
@@ -561,7 +565,7 @@ private func scalePfm!{SWAP: bool}(source: [*] const u32, target: [*] f32, count
             let bits = word
         }
 
-        target[sample] = cast #bit(f32, bits) / factor
+        Slice.storeAt(target, sample * 4, cast #bit(f32, bits) / factor)
     }
 }
 
@@ -595,8 +599,8 @@ private func decodePfm(buffer: [..] const u8, options: DecodeOptions)->Image fai
 
     // PFM and Image both place the bottom row first.
     var image     = Image.create(imageWidth, imageHeight, format)
-    let source    = cast([*] const u32, buffer.buffer + input.offset)
-    let target    = cast([*] u32, image.pixels.storage())
+    let source    = buffer[input.offset until input.offset + byteCount]
+    let target    = image.pixels.toSlice()
     let factor    = Math.abs(scale.value)
     let swapBytes = (scale.value > 0) != Core.BIG_ENDIAN
     if factor == 1
@@ -608,27 +612,27 @@ private func decodePfm(buffer: [..] const u8, options: DecodeOptions)->Image fai
             var i: u64
             while count - i >= 4
             {
-                store(target + i, Math.byteSwap(load(source + i)))
+                Slice.storeAt(target, i * 4, Math.byteSwap(Slice.loadAt!{U32x4}(source, i * 4)))
                 i += 4
             }
 
             for sample in i until count
             {
-                target[sample] = Math.byteSwap(source[sample])
+                Slice.storeAt(target, sample * 4, Math.byteSwap(Slice.loadAt!{u32}(source, sample * 4)))
             }
         }
         else
         {
-            Memory.copy(target, source, byteCount)
+            Slice.copy(target[0 until byteCount], source)
         }
     }
     else if swapBytes
     {
-        scalePfm!{true}(source, cast([*] f32, target), byteCount / 4, factor)
+        scalePfm!{true}(source, target, byteCount / 4, factor)
     }
     else
     {
-        scalePfm!{false}(source, cast([*] f32, target), byteCount / 4, factor)
+        scalePfm!{false}(source, target, byteCount / 4, factor)
     }
 
     return #move image

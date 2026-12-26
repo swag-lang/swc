@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Basis Universal bit streams.
 //! Supported: The least-significant-bit-first reader and the canonical Huffman tables of BasisLZ.
 //! Role: This file reads the variable-length codes shared by the ETC1S codebooks and slices.
@@ -39,7 +40,7 @@ impl BitReader
         // bits it brings past `.bits` are the next stream bits, which the next refill ORs again.
         if .offset + 8 <= .source.count
         {
-            let word  = deref cast(*const u64, .source.buffer + .offset)
+            let word  = Slice.loadAt!{u64}(.source, .offset)
             let bytes = (63 - .bits) / 8
             .window |= (Core.BIG_ENDIAN ? Swag.byteSwap(word) : word) << .bits
             .offset += bytes

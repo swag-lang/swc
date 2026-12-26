@@ -47,7 +47,7 @@ impl ShallowWaterTexture
         result.origin   = grid.origin
         result.cellSize = grid.cellSize
         result.texels.resize(simulation.cells.count * 4)
-        result.flow.resize(simulation.cells.count * 2)
+        result.flow.resize(simulation.cells.count * 4)
         if simulation.wetness.count
         {
             result.wet.resize(simulation.wetness.count * 4)
@@ -57,7 +57,7 @@ impl ShallowWaterTexture
         result.writeTexels(simulation)
         result.frame.texture            = try device.createTexture({grid.width, grid.height, format: .Rgba16Float, mipmaps: false}, bytes(result.texels.toSlice()))
         result.frame.descriptor         = try device.createTextureDescriptor(result.frame.texture)
-        result.frame.velocity           = try device.createTexture({grid.width, grid.height, format: .Rg16Float, mipmaps: false}, bytes(result.flow.toSlice()))
+        result.frame.velocity           = try device.createTexture({grid.width, grid.height, format: .Rgba16Float, mipmaps: false}, bytes(result.flow.toSlice()))
         result.frame.velocityDescriptor = try device.createTextureDescriptor(result.frame.velocity)
         result.frame.cells              = {1 / cast(f32, grid.width), 1 / cast(f32, grid.height)}
         if result.wet.count
@@ -138,13 +138,17 @@ impl ShallowWaterTexture
             let bed    = simulation.bed[i]
             let height = cell.x > 0.003 ? bed + cell.x : dryElevation(simulation, i)
             let flow   = Vector2{cell.y, cell.z} / Math.max(cell.x, 0.018)
-            .flow[i * 2]     = half(flow.x)
-            .flow[i * 2 + 1] = half(flow.y)
+            .flow[at]       = half(flow.x)
+            .flow[at + 1]   = half(flow.y)
+            .flow[at + 2]   = 0
+            .flow[at + 3]   = 0
             .texels[at]      = half(height)
             .texels[at + 1]  = half(cell.x)
             .texels[at + 2]  = half(cell.w / Math.max(cell.x, 0.00001))
             .texels[at + 3]  = 0
         }
+
+        .writeCurvature(simulation)
 
         let shift = grid.level - .frame.wetness.elevation
         for mark, i in simulation.wetness
@@ -156,6 +160,46 @@ impl ShallowWaterTexture
             .wet[at + 1] = half(mark.y)
             .wet[at + 2] = .texels[at]       // Current elevation, with the same filtering as the water.
             .wet[at + 3] = .texels[at + 1]   // Current wet depth.
+        }
+    }
+
+    // Bake the symmetric derivative of the surface normal in the unused state
+    // channel and the two spare flow channels. Weight it before interpolation
+    // so a continuation of the mesh into dry ground cannot focus the sun.
+    private mtd writeCurvature(simulation: *const ShallowWater)
+    {
+        let grid        = simulation.desc
+        let inverseCell = 1 / (grid.cellSize * grid.cellSize)
+        let width       = cast(u64, grid.width)
+        let cells       = simulation.cells.toSlice()
+        let bed         = simulation.bed.toSlice()
+        for z in 1 until grid.height - 1
+        {
+            let row = cast(u64, z) * width
+            for x in 1 until grid.width - 1
+            {
+                let at   = row + x
+                let wetX = Math.min(cells[at - 1].x, cells[at + 1].x)
+                let wetZ = Math.min(cells[at - width].x, cells[at + width].x)
+                let wetD = Math.min(cells[at - width - 1].x, cells[at + width + 1].x)
+                let wet  = Math.min(cells[at].x, Math.min(Math.min(wetX, wetZ), wetD))
+                if wet <= 0.012
+                {
+                    continue
+                }
+
+                let twice     = 2 * (bed[at] + cells[at].x)
+                let across    = bed[at - 1] + cells[at - 1].x + bed[at + 1] + cells[at + 1].x
+                let along     = bed[at - width] + cells[at - width].x +
+                                bed[at + width] + cells[at + width].x
+                let diagonal  = bed[at - width - 1] + cells[at - width - 1].x +
+                                bed[at + width + 1] + cells[at + width + 1].x
+                let weight    = -Math.smoothstep(0.012, 0.08, wet)
+                let mixed     = 0.5 * (diagonal + twice - across - along) * inverseCell
+                .texels[at * 4 + 3] = half(Math.clamp((across - twice) * inverseCell, -2, 2) * weight)
+                .flow[at * 4 + 2]   = half(Math.clamp(mixed, -2, 2) * weight)
+                .flow[at * 4 + 3]   = half(Math.clamp((along - twice) * inverseCell, -2, 2) * weight)
+            }
         }
     }
 

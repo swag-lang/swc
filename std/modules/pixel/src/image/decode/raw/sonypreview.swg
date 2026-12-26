@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Calibrated Sony Bayer previews when no rendered image is stored.
 //! Role: Uses the recorded crop and sensor calibration to render Bayer samples to sRGB.
 
@@ -218,19 +220,19 @@ private func renderSonyPreview(bytes: [..] const u8, sensor: *const SonySensorLa
         layout.cropY     = 0
     }
 
-    let count = try sonyPreviewSampleCount(layout.rawWidth, layout.rawHeight, options.maxDecodedBytes)
+    let count   = try sonyPreviewSampleCount(layout.rawWidth, layout.rawHeight, options.maxDecodedBytes)
     var words: Array!{u16}
-    words.reserve(count)
+    let decoded = words.emplaceSlice(count)
     if step > 1
     {
-        try unpackReducedSonySensor(bytes, sensor, crop, step, layout.width, layout.height, words.storage())
+        try unpackReducedSonySensor(bytes, sensor, crop, step, layout.width, layout.height, decoded)
     }
     else
     {
-        try unpackSonySensor(bytes, sensor, words.storage())
+        try unpackSonySensor(bytes, sensor, decoded)
     }
 
-    let samples = Swag.makeSlice(cast([*] const u8, words.storage()), count * 2)
+    let samples = Slice.asBytes(decoded)
     layout.data.length = samples.count
     return try decodeDngSensorPreview(samples, ref layout, options)
 }
@@ -245,11 +247,11 @@ private func renderSonyWholeSensorPreview(bytes: [..] const u8, sensor: *const S
         return #move image
     }
 
-    let count = try sonyPreviewSampleCount(layout.rawWidth, layout.rawHeight, options.maxDecodedBytes)
+    let count   = try sonyPreviewSampleCount(layout.rawWidth, layout.rawHeight, options.maxDecodedBytes)
     var words: Array!{u16}
-    words.reserve(count)
-    try unpackSonySensor(bytes, sensor, words.storage())
-    let samples = Swag.makeSlice(cast([*] const u8, words.storage()), count * 2)
+    let decoded = words.emplaceSlice(count)
+    try unpackSonySensor(bytes, sensor, decoded)
+    let samples = Slice.asBytes(decoded)
     layout.data.length = samples.count
     return try decodeDngSensorPreview(samples, layout, options, rasterSide, progress)
 }

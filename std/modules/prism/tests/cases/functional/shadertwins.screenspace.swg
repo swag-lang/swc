@@ -58,7 +58,7 @@ const SceneHeight = ScreenScene.Height
         let light = Shading.normalize([0.6, 0.5, -0.4])
         let push  = Shading.ContactShadowPush{size: [SceneWidth, SceneHeight], scale: 1, samples: 16, directionX: light.x, directionY: light.y, directionZ: light.z, maxDistance: 0.6, thickness: 0.05, strength: 0.8}
         let glsl  = ScreenContactShadows.source()
-        shadow.compare!{Shading.ContactShadowPush}({glslCompute: glsl, swagCompute: ScreenContactShadows.ShadowSwag, name: "contactshadow.comp"}, push, func(push: *Shading.ContactShadowPush, tables: [..] const u32)
+        shadow.compare!{Shading.ContactShadowPush}(ScreenContactShadows.shaders(glsl), push, func(push: *Shading.ContactShadowPush, tables: [..] const u32)
         {
             push.view        = tables[0]
             push.depth       = tables[1]

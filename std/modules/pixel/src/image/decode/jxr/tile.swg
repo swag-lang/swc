@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! JPEG XR tile packet boundaries and quantizer inheritance.
 #global namespace Jxr
 
@@ -12,6 +13,7 @@ internal struct Quantization
 
 internal func startTile(stream: *const StreamHeader, index: u64, input: *BitInput) fail
     where input.data keeps stream
+    where input keeps stream.fileData
 {
     let position = stream.offsets[index] + stream.tailBytes
     let end      = stream.packetEnds[index]

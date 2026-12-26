@@ -590,7 +590,7 @@ private func encodeTile(output: *ConcatBuffer, image: *const Image, plan: *const
     word(output, 0xFF90)
     word(output, 10)
     word(output, cast(u16, tileY * plan.tilesX + tileX))
-    let partLength = cast(*u32, output.reserveInPlace(4))
+    let partLength = cast(*u32, output.reserveInPlace(4).buffer)
     output.addBytes([0_u8, 1])
     word(output, 0xFF93)
     try encodePackets(output, plan, ref planes, width, height, useComponents)

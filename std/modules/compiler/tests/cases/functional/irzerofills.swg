@@ -1,0 +1,186 @@
+#global private
+#global #[Swag.Safety(.Math | .Overflow, false)]     // The IR defines these results
+
+using Core
+
+// Variables that are cleared, then filled by a loop. What the loop does not write must still be zero.
+
+private struct FilledModule
+{
+    module:  IrModule
+    isWhole: bool     // The loop writes all the bytes, and nothing prevents to see it
+}
+
+private func buildFill(seed: u64)->FilledModule
+{
+    var module: IrModule
+    var dice  = IrDice{seed}
+    var b     = IrWriter.start(ref module, "fill", .I64, [.I64, .I64, .I64, .I64])
+    let type  = dice.pick([IrType.I8, .I16, .I32, .I64])
+    let size  = cast(u32, sizeOf(type))
+    let count = 1 + dice.below(dice.chance(50) ? 24_u32 : 200)
+    let bytes = (count * size + 7) / 8 * 8
+
+    // The loop can start late, stop early, write further, or leave holes.
+    let isEven  = dice.chance(50)
+    let first   = isEven ? 0_u32 : dice.below(3)
+    let limit   = isEven ? bytes / size : first + 1 + dice.below(bytes / size - Math.min(first, bytes / size - 1))
+    let scale   = isEven or dice.chance(70) ? size : dice.pick([1_u32, 2, 4, 8, 16])
+    let offset  = isEven ? 0_u32 : dice.pick([0_u32, 0, 1, 4, 8, 16])
+    let trouble = dice.chance(40) ? 1 + dice.below(6) : 0
+    let room    = 64 + bytes + 200 * 16 + 64
+    let slot    = b.slot(room, 16)
+    let whole   = b.op(.SlotAddress, .I64, slot)
+    for i in cast(u64, room / 8)
+    {
+        b.store(.I64, whole, 2, i * 8)
+    }
+
+    // What is cleared is somewhere in the variable.
+    let start  = dice.chance(50) ? 0_u64 : 32
+    let base   = b.op(.SlotAddress, .I64, slot, imm: start)
+    let clear  = b.addBlock()
+    let loop   = b.addBlock()
+    let done   = b.addBlock()
+    let kind   = dice.pick([IrType.I32, .I64, .I64])
+    let index  = b.value(kind)
+    let test   = dice.pick([IrOp.LtU, .LtS, .Ne])
+    let isLate = dice.chance(50)
+    let sum    = b.value(.I64)
+    b.copy(sum, 0)
+    b.jump(clear)
+    b.begin(clear)
+    if isLate
+    {
+        b.copy(index, b.integer(kind, first))
+    }
+
+    b.emit(IrInst{op: .MemZero, dst: NoValue, a: base, b: NoValue, imm: bytes})
+    if not isLate
+    {
+        b.copy(index, b.integer(kind, first))
+    }
+
+    if trouble == 1
+    {
+        // The start is not the one that comes first.
+        b.copy(index, b.integer(kind, cast(s64, limit - 1)))
+    }
+
+    if dice.chance(30)
+    {
+        b.store(.I64, base, 1, dice.below(bytes / 8) * 8)
+    }
+
+    b.jump(loop)
+    b.begin(loop)
+    if trouble == 6 and test != .Ne
+    {
+        // The counter skips some numbers.
+        b.copy(index, b.op(.Or, kind, index, b.integer(kind, 1)))
+    }
+
+    let next = b.op(.Add, kind, index, b.integer(kind, 1))
+    if trouble == 2
+    {
+        // The addresses are those of the next turn.
+        b.copy(index, next)
+    }
+
+    var place = kind == .I64 ? index : b.op(.ExtendU, .I64, index)
+    if scale != 1 or dice.chance(20)
+    {
+        place = dice.chance(50) ? b.op(.Mul, .I64, place, b.integer(.I64, scale)) : b.op(.Shl, .I64, place, b.integer(.I64, Swag.trailingZeros(cast(u64, scale))))
+    }
+
+    if trouble == 3
+    {
+        // The variable is read before it is filled.
+        let from = dice.chance(50) ? b.op(.Add, .I64, base, place) : b.op(.SlotAddress, .I64, slot, imm: start + dice.below(bytes))
+        b.copy(sum, b.op(.Add, .I64, sum, b.op(.ExtendU, .I64, b.op(.Load, .I8, from))))
+    }
+
+    let address = dice.chance(50) ? b.op(.Add, .I64, base, place) : b.op(.Add, .I64, place, base)
+    let mixed   = b.op(.Add, .I64, b.op(.Mul, .I64, 3, b.integer(.I64, 0x1E37_79B9_7F4A_7C15)), place)
+    if trouble == 4
+    {
+        // Only some turns write.
+        let write = b.addBlock()
+        let after = b.addBlock()
+        b.branch(b.op(.LtU, .I64, place, b.integer(.I64, scale * dice.below(limit + 1))), write, after)
+        b.begin(write)
+        b.store(type, address, type == .I64 ? mixed : b.op(.Truncate, type, mixed), offset)
+        b.jump(after)
+        b.begin(after)
+    }
+    else
+    {
+        b.store(type, address, type == .I64 ? mixed : b.op(.Truncate, type, mixed), offset)
+    }
+
+    if trouble != 2
+    {
+        b.copy(index, next)
+    }
+
+    let isLast = b.op(test, kind, next, b.integer(kind, limit))
+    if trouble == 5
+    {
+        b.branch(b.op(.And, .I8, isLast, b.op(.LtU, .I64, place, b.integer(.I64, scale * dice.below(limit + 1)))), loop, done)
+    }
+    else
+    {
+        b.branch(isLast, loop, done)
+    }
+
+    b.begin(done)
+    var hash = sum
+    for i in cast(u64, room / 8)
+    {
+        hash = b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.Load, .I64, whole, imm: i * 8))
+    }
+
+    b.ret(hash)
+    return FilledModule{module, isEven and trouble == 0}
+}
+
+private func trimZeros(module: *IrModule)->bool
+{
+    var graph: FlowGraph
+    graph.build(ref module.functions[0])
+    var trimmer: ZeroTrimmer
+    return trimmer.run(ref module.functions[0], ref graph)
+}
+
+#test
+{
+    for seed in seedCount(1500)
+    {
+        let fill   = buildFill(seed)
+        let source = ref fill.module
+        let place  = Format.toString("seed %", seed)
+        let check  = verifyModule(source)
+        Swag.require(check.isValid(), check.message.toString())
+        Swag.require(hasZeroToTrim(ref source.functions[0]), place.toString())
+        var module = deref source
+        if trimZeros(ref module)
+        {
+            Swag.require(verifyModule(ref module).isValid(), place.toString())
+            Swag.require(checkModule(ref module, source), place.toString())
+        }
+
+        if fill.isWhole
+        {
+            for ref inst in module.functions[0].code
+            {
+                Swag.require(inst.op != .MemZero, place.toString())
+            }
+        }
+
+        if seed % 8 == 0
+        {
+            optimizeModule(ref module, .Full)
+            Swag.require(checkModule(ref module, source), place.toString())
+        }
+    }
+}

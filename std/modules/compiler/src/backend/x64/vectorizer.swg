@@ -19,6 +19,7 @@ private enum FactKind: u8
     None          // Not computed yet
     Invariant     // The same in every iteration
     Linear        // Grows by `step`
+    Halved        // Grows by `step` every other iteration, as the half of value `index`, which grows by one
     Vector        // Operation `index` computes it
     Partial       // What total `index` holds after `phase` operations
     Search        // Whether an element beats the best one, for search `index`
@@ -39,6 +40,7 @@ struct Fact
     // A truth value: the lanes hold a mask instead of one, or its opposite.
     isMask:    bool
     isInverse: bool
+    isSigned:  bool     // A half: the shift keeps the sign
 
     start: Known
 }
@@ -46,9 +48,10 @@ struct Fact
 // Gathers the accesses whose distance is known: they differ by their offset only.
 private struct AccessGroup
 {
-    address: Address     // Address of the first one
-    step:    u32         // Bytes from one iteration to the next
-    start:   Address     // The same address in the first iteration, without an index
+    address:  Address     // Address of the first one
+    step:     u32         // Bytes from one iteration to the next
+    start:    Address     // The same address in the first iteration, without an index
+    isHalved: bool        // Two iterations read the same element
 }
 
 struct Access
@@ -62,7 +65,7 @@ struct Access
 }
 
 // Requires that value `source`, extended by an instruction, does not wrap during the loop.
-private struct ExtendGuard
+struct ExtendGuard
 {
     source:   u32
     step:     s64
@@ -76,7 +79,7 @@ private const SearchSteps = 3_u32
 private const ScalarLoop = 0x7FFF_FFFF_u32
 
 // Stands for the step of an address that does not move steadily.
-private const UnknownStep = Swag.S64.Min
+const UnknownStep = Swag.S64.Min
 
 // Marks the target of a jump as an index of the new blocks.
 private const IsNew = 0x8000_0000_u32
@@ -114,6 +117,7 @@ struct Vectorizer
         groups:    Array!{AccessGroup}
         accesses:  Array!{Access}
         guards:    Array!{ExtendGuard}
+        halves:    Array!{u32}     // Values that must start even
         totals:    Array!{Accumulated}
         addends:   Array!{Addend}
         stale:     Array!{StalePhases}
@@ -418,6 +422,7 @@ private impl Vectorizer
         .groups.clear()
         .accesses.clear()
         .guards.clear()
+        .halves.clear()
         .totals.clear()
         .addends.clear()
         .stale.clear()
@@ -652,7 +657,7 @@ private impl Vectorizer
         case .Narrow:
             return Math.min(a, most)
 
-        case .Load, .Pick:
+        case .Load, .Twice, .Pick:
             return op.isSigned and op.type != op.from ? most : zeroExtend(op.from, Swag.U64.Max)
 
         case .Blend:
@@ -892,12 +897,14 @@ private impl Vectorizer
 
         if step != 1
         {
-            if step <= 0 or (step & (step - 1)) != 0
+            let isPower = step > 0 and (step & (step - 1)) == 0
+            if isLong and not isPower
             {
                 return NoValue
             }
 
-            number = .shiftOp(.Shl, type, number, Math.trailingZeros(cast(u64, step)))
+            number = isPower ? .shiftOp(.Shl, type, number, Math.trailingZeros(cast(u64, step)))
+                     : .binaryOp(.Mul, type, number, .constantOp(type, zeroExtend(type, cast #bit(u64, step))))
         }
 
         let result = .binaryOp(.Add, type, number, .broadcastOp(type, value))
@@ -935,7 +942,7 @@ private impl Vectorizer
         switch inst.op
         {
         case .Store:
-            return .classifyStore(inst, at)
+            return .computeHalves(inst, at) and .classifyStore(inst, at)
 
         case .Copy:
             let source = .factOf(inst.a, at)
@@ -947,10 +954,11 @@ private impl Vectorizer
             fact.step      = source.step
             fact.isMask    = source.isMask
             fact.isInverse = source.isInverse
+            fact.isSigned  = source.isSigned
             return source.kind != .None
 
         case .Select:
-            return .classifySelect(inst, at)
+            return .computeHalves(inst, at) and .classifySelect(inst, at)
 
         case .Load:
             if .addressStep(inst.c, at) == 0 and not .hasStore and .mask == NoValue
@@ -967,7 +975,7 @@ private impl Vectorizer
 
         if inst.op >= .DivS and inst.op <= .RemU
         {
-            return .classifyDivision(inst, at)
+            return .computeHalves(inst, at) and .classifyDivision(inst, at)
         }
 
         let traits = traits(inst.op)
@@ -978,18 +986,19 @@ private impl Vectorizer
 
         if traits & .Compare
         {
-            return .classifyCompare(inst, at)
+            return .computeHalves(inst, at) and .classifyCompare(inst, at)
         }
 
         if inst.flags & (.MemA | .MemB)
         {
-            return .classifyVector(inst, at)
+            return .computeHalves(inst, at) and .classifyVector(inst, at)
         }
 
         // Without a vector among its operands, a value is the same everywhere or grows steadily.
         var uses:     UseList
         var isVector: bool
         var isLinear: bool
+        var isHalved: bool
         .body().collectUses(inst, ref uses)
         for u in uses.count
         {
@@ -998,13 +1007,24 @@ private impl Vectorizer
             case .None, .Search:    return false
             case .Vector, .Partial: isVector = true
             case .Linear:           isLinear = true
+            case .Halved:           isHalved = true
             case .Invariant:        break
             }
+        }
+
+        if isHalved
+        {
+            return (not isLinear and not isVector and .classifyHalved(inst, at)) or (.computeHalves(inst, at) and .classifyVector(inst, at))
         }
 
         if isVector
         {
             return .classifyVector(inst, at)
+        }
+
+        if isLinear and .startsHalf(inst, at)
+        {
+            return true
         }
 
         .facts[inst.dst].kind = isLinear ? .Linear : .Invariant
@@ -1247,7 +1267,119 @@ private impl Vectorizer
             return .halfOfPair(address, at)
         }
 
+        if sizeLog2(type) < 2 and .fields == 1 and .mask == NoValue and .addressStep(address, at) == 8
+        {
+            return .partOfEight(address, type, at)
+        }
+
+        if .halvedStep(address, at) == 1_s64 << sizeLog2(type)
+        {
+            return .twiceOp(address, type, at)
+        }
+
         return .accessOp(VectorOp{shape: .Load, type: type, from: type}, address, at)
+    }
+
+    // Tells whether two addresses only differ by their offset.
+    func areNear(a, b: Address)->bool
+    {
+        return a.kind == b.kind and a.base == b.base and a.index == b.index and a.scale == b.scale
+    }
+
+    // Returns the operation that reads one byte, or two, of each element of eight, in lanes of four bytes.
+    //
+    // The element is read whole, once for all its parts.
+    mtd partOfEight(address: u32, type: IrType, at: u32)->u32
+    {
+        // It starts with the first part that the loop reads, or that it has read when a condition can skip the others.
+        var start = .body().addresses[address]
+        let place = start.disp
+        let size  = 1_s64 << sizeLog2(type)
+        var isWhole: bool
+        for ref access in .accesses where .isFlat
+        {
+            let op = ref .body().vectorOps[access.op]
+            if op.shape != .Load or op.from != .I64 or op.c != NoValue
+            {
+                continue
+            }
+
+            let known = ref .groups[access.group].address
+            let disp  = known.disp + access.disp
+            if areNear(deref known, start) and disp <= place and place + size <= disp + 8
+            {
+                start.disp = disp
+            }
+        }
+
+        for isEnd in [false, true] where not .isFlat
+        {
+            for i in .first until .end - 1
+            {
+                let inst = ref .body().insts[i]
+                if inst.op != .Load and not (inst.flags & (.MemA | .MemB))
+                {
+                    continue
+                }
+
+                let from = .body().addresses[inst.c]
+                if not areNear(from, start)
+                {
+                    continue
+                }
+
+                if isEnd
+                {
+                    let end = from.disp + (1_s64 << sizeLog2(inst.type))
+                    isWhole = isWhole or (from.disp < start.disp + 8 and end >= start.disp + 8)
+                }
+                else if from.disp <= place and from.disp > place - 8
+                {
+                    start.disp = Math.min(start.disp, from.disp)
+                }
+            }
+        }
+
+        // A part cannot go past the end of the element.
+        let offset = place - start.disp
+        if offset % size != 0 or offset + size > 8
+        {
+            return NoValue
+        }
+
+        var pair = .pairAt(start)
+        if pair == NoValue
+        {
+            pair = .accessOp(VectorOp{shape: .Load, type: .I64, from: .I64}, .body().addAddress(start), at)
+        }
+
+        if pair == NoValue
+        {
+            return NoValue
+        }
+
+        // Without a read of its last byte, the last iteration would go past the end.
+        .needsScalar = .needsScalar or not isWhole
+        .body().vectorOps[pair].isRead = true
+        let half = .halfOf(pair, offset >= 4 ? 4_u8 : 0)
+        let bits = cast(u32, offset & 3) * 8
+        let part = bits ? .shiftOp(.ShrU, .I32, half, bits) : half
+        return .binaryOp(.And, .I32, part, .constantOp(.I32, zeroExtend(type, Swag.U64.Max)))
+    }
+
+    // Returns the half, at `offset`, of the lanes of eight bytes of operation `pair`.
+    mtd halfOf(pair: u32, offset: u8)->u32
+    {
+        for i in pair + 1 until cast(u32, .body().vectorOps.count)
+        {
+            let op = ref .body().vectorOps[i]
+            if op.shape == .Narrow and op.type == .I32 and op.a == pair and op.offset == offset
+            {
+                return i
+            }
+        }
+
+        return .addOp(VectorOp{shape: .Narrow, type: .I32, offset: offset, a: pair})
     }
 
     // Returns the operation that reads one element of four bytes in two, as a half of lanes of eight bytes.
@@ -1268,10 +1400,7 @@ private impl Vectorizer
             }
 
             let from   = .body().addresses[inst.c]
-            let isNear = from.kind == known.kind and
-                         from.base == known.base and
-                         from.index == known.index and
-                         from.scale == known.scale
+            let isNear = areNear(from, known)
             if isNear and from.disp == known.disp - 4
             {
                 other  = inst.c
@@ -1298,7 +1427,7 @@ private impl Vectorizer
         }
 
         .body().vectorOps[pair].isRead = true
-        return .addOp(VectorOp{shape: .Narrow, type: .I32, offset: isHigh ? 4_u8 : 0, a: pair})
+        return .halfOf(pair, isHigh ? 4_u8 : 0)
     }
 
     // Returns the operation that has read eight bytes at `address`, when nothing was written since.
@@ -1314,7 +1443,7 @@ private impl Vectorizer
                 break
             }
 
-            if op.shape != .Load or op.from != .I64
+            if op.shape != .Load or op.from != .I64 or op.c != NoValue
             {
                 continue
             }
@@ -1322,11 +1451,7 @@ private impl Vectorizer
             for access in .accesses where access.op == i
             {
                 let group = .groups[access.group].address
-                if group.kind == address.kind and
-                   group.base == address.base and
-                   group.index == address.index and
-                   group.scale == address.scale and
-                   group.disp + access.disp == address.disp
+                if areNear(group, address) and group.disp + access.disp == address.disp
                 {
                     return i
                 }
@@ -1905,7 +2030,7 @@ private impl Vectorizer
             for k in i
             {
                 let shape = .body().vectorOps[.firstOp + k].shape
-                if shape == .Load or shape == .Fetch or shape == .Pick
+                if shape == .Load or shape == .Twice or shape == .Fetch or shape == .Pick
                 {
                     .orderOp(k)
                 }
@@ -2057,7 +2182,7 @@ private impl Vectorizer
                     return false
                 }
 
-            case .Fetch, .Pick, .MulHigh, .Index, .Keep:
+            case .Twice, .Fetch, .Pick, .MulHigh, .Index, .Keep:
                 return false
 
             default:
@@ -2152,6 +2277,14 @@ private impl Vectorizer
             {
                 return false
             }
+        }
+
+        // Each step adds the number of iterations, known later. Nothing shares this constant.
+        let ops = .body().vectorOps
+        for i in .firstOp until cast(u32, ops.count) where ops[i].shape == .Index
+        {
+            .body().vectorOps[i].b = cast(u32, .body().vectorOps.count)
+            .body().vectorOps.add(VectorOp{shape: .Constant, type: ops[i].type, scalar: 0})
         }
 
         .laneSize = size
@@ -2378,6 +2511,15 @@ private impl Vectorizer
             }
         }
 
+        for value in .halves
+        {
+            let type = .body().values[value].type
+            if not .require(.Eq, type, .binary(.And, type, .startOf(value), constant(type, 1)), constant(type, 0))
+            {
+                return false
+            }
+        }
+
         for ref group in .groups
         {
             group.start = .startAddress(group.address)
@@ -2452,6 +2594,22 @@ private impl Vectorizer
             imm: .body().arguments.count - firstArgument})
     }
 
+    // Tells whether the code writes the variable at `place` by vectors of 16 bytes. A read of two that have just been
+    // written waits until both are in the cache.
+    mtd hasHalves(place: Address)->bool
+    {
+        for ref inst in .body().insts where place.kind == .Slot and inst.op == .Store and inst.type == .V128
+        {
+            let written = .body().addresses[inst.c]
+            if written.kind == .Slot and written.base == place.base
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Writes the loop over the `rounds` first iterations, and the last step up to iteration `all`.
     //
     // When `count` is another number, writes the end too, with one more step for the last iterations.
@@ -2516,6 +2674,14 @@ private impl Vectorizer
             .emit(Inst{op: .Const, type: .I64, dst: triple, a: NoValue, b: NoValue, c: NoValue})
         }
 
+        // Nor can it divide it.
+        var half = NoValue
+        for access in .accesses where not isAlone and half == NoValue and .groups[access.group].isHalved
+        {
+            half = .body().addTemporary(.I64)
+            .emit(Inst{op: .Const, type: .I64, dst: half, a: NoValue, b: NoValue, c: NoValue})
+        }
+
         .addPart(.Setup, NoValue, setup)
 
         let step = .body().arguments.count
@@ -2529,6 +2695,11 @@ private impl Vectorizer
             .body().arguments.add(triple)
         }
 
+        if half != NoValue
+        {
+            .body().arguments.add(half)
+        }
+
         for ref access in .accesses
         {
             let group    = ref .groups[access.group]
@@ -2537,12 +2708,13 @@ private impl Vectorizer
             place.disp += access.disp - (.way < 0 ? cast(s64, (width - 1) * group.step) : 0)
             if group.step and not isAlone
             {
-                place.index = isTriple ? triple : index
+                place.index = group.isHalved ? half : isTriple ? triple : index
                 place.scale = isTriple ? 0_u8 : cast(u8, Math.trailingZeros(group.step / .fields))
             }
 
             let op = ref .body().vectorOps[access.op]
             op.address = .body().addAddress(place)
+            op.isSplit = op.isSplit or (isAlone and op.shape == .Load and .hasHalves(place))
             if op.shape == .Pick and op.a != NoValue and not op.offset
             {
                 .body().vectorOps[op.a].address = op.address
@@ -2576,6 +2748,11 @@ private impl Vectorizer
         if triple != NoValue and (not isOnce or hasRest)
         {
             .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: triple, a: triple, b: NoValue, c: NoValue, imm: width * 3})
+        }
+
+        if half != NoValue and (not isOnce or hasRest)
+        {
+            .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: half, a: half, b: NoValue, c: NoValue, imm: width / 2})
         }
 
         if not isOnce or hasRest

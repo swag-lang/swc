@@ -154,7 +154,7 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
     }
 
     var readyFrames = 0_u32
-    for 80
+    for 240
     {
         let terrainStats = viewportHeight ? try terrain.updateView(camera, viewportHeight, 0.125) : try terrain.update(focus, 0.125)
         try renderer.render(world, camera, target, {})
@@ -181,8 +181,16 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
         {
             return
         }
+
+        if not ready
+        {
+            Threading.Thread.sleep(2_ms)
+        }
     }
 
+    let mesh = renderer.meshStreamingStats()
+    let images = renderer.imageStreamingStats()
+    Console.printf("terrain warmup: %/% meshes, % proxies, %/% textures\n", mesh.resident, mesh.active, mesh.proxies, images.drawable, images.active)
     fail Errors.BadParameterError{"terrain fixture did not settle"}
 }
 

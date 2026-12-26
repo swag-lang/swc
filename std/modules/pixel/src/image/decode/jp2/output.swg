@@ -152,7 +152,7 @@ private func writeRctRgb8(target: [*] u8, width: u32, luma, cb, cr: [*] const s3
             blue[group]  = g + u + bias
         }
 
-        PackedPixel.storeTriplets16(target + x * 3,
+        PackedPixel.storeTriplets16(Swag.makeSlice(target + x * 3, 48),
                                     packUnsigned(packSigned(red[0], red[1]), packSigned(red[2], red[3])),
                                     packUnsigned(packSigned(green[0], green[1]), packSigned(green[2], green[3])),
                                     packUnsigned(packSigned(blue[0], blue[1]), packSigned(blue[2], blue[3])))
@@ -256,11 +256,11 @@ private func writeIct8!{Channels: u32}(target: [*] u8, width: u32, luma, cb, cr:
         #static if Channels == 4
         {
             let lastBytes = packUnsigned(packSigned(last[0], last[1]), packSigned(last[2], last[3]))
-            PackedPixel.storeQuads16(target + x * 4, redBytes, greenBytes, blueBytes, lastBytes)
+            PackedPixel.storeQuads16(Swag.makeSlice(target + x * 4, 64), redBytes, greenBytes, blueBytes, lastBytes)
         }
         else
         {
-            PackedPixel.storeTriplets16(target + x * 3, redBytes, greenBytes, blueBytes)
+            PackedPixel.storeTriplets16(Swag.makeSlice(target + x * 3, 48), redBytes, greenBytes, blueBytes)
         }
     }
 

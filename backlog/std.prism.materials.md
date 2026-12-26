@@ -1038,13 +1038,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.008 — Project wave caustics onto submerged surfaces
 
 - Tags: #feature #optim #gpu #rendering #3d
-- Evidence: the opaque scene seen through water can be modulated in the water pass.
-  A depth-averaged solve already drives the coastal wave fronts and river currents
-  on the Tern Inlet, Alder Run and Alder Lake fixtures.
-- Next: use the slope of the shallow-water field and the capillary normal map to focus
-  sunlight on the visible bed. Compare against the same beach shot with procedural caustics
-  and capture the cost of the water surface pass. Use a reusable projection for sun
-  visibility and contributions to opaque receivers, with depth and turbid extinction.
+- Evidence: the water pass uses cached shallow-water curvature and filtered capillary
+  derivatives to focus the sun on the visible submerged bed. Thin depth, dry source cells
+  and suspended matter reduce the effect. The opaque lighting pass cannot see this estimate.
+- Next: project and reuse the refracted irradiance on receivers with sun visibility.
+  Compare against the water-pass estimate on the same shallow beach. Include a shadowing
+  boulder, a receiver seen from below the waterline and a second level of turbidity.
 - Done when: caustics follow moving slopes and respect flooded geometry, shadows and
   attenuation in clear and turbid water, within a measured budget in the beach close-up.
 - Related: std.prism.materials.020, std.prism.032
@@ -1232,13 +1231,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.019 — Stabilize water reflection and refraction across the waterline
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: water traces the visible opaque depth for reflections, falls back to the
-  environment and refracts a shared opaque capture. Grazing views and occluders can
-  expose transitions between these sources.
-- Next: measure reflection confidence during a low camera move alongside the Tern Inlet
-  rocks. Make the screen hit and off-screen sources agree across disocclusions. Exercise
-  water behind glass and establish a separate camera waterline test for volumetric
-  absorption, scattering and underwater depth.
+- Evidence: the grazing camera pan in Tern Inlet exercises a clipped screen ray with
+  a world-space hit check and fades to the environment at the edges. Refraction reads
+  the shared opaque capture. Nearby off-screen objects can still disappear from reflections.
+- Next: use the grazing pan to match the sources across disocclusions and evaluate
+  temporal reuse with water velocities. Exercise water behind glass and establish a
+  separate camera waterline test for volumetric absorption, scattering and underwater depth.
 - Done when: the moving waterline and shallow foreground keep continuous reflections,
   refraction and extinction as the camera moves past the rocks and through the surface.
 - Related: std.prism.gi.001, std.prism.materials.003, std.prism.materials.020

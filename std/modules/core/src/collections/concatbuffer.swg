@@ -430,8 +430,7 @@ impl ConcatBuffer
         var slicePtr = bytes!.buffer
         if contiguous
         {
-            let destination = .reserveInPlace(num)
-            Memory.copy(destination, slicePtr, num)
+            Slice.copy(.reserveInPlace(num), bytes)
             return
         }
 
@@ -494,13 +493,13 @@ impl ConcatBuffer
         return result
     }
 
-    // Reserves `count` contiguous bytes at the cursor and returns where to write them.
+    // Reserves `count` contiguous bytes at the cursor and returns them for writing.
     //
     // The cursor moves past the reserved bytes, so the caller fills them in place and keeps
     // appending afterwards. Existing bytes outside the reservation are preserved. Crossing an
     // existing bucket boundary merges the buffer and invalidates earlier borrowed positions and
-    // pointers. A zero-byte reservation does not move the cursor but may allocate on an empty buffer.
-    mtd reserveInPlace(count: u64)->[*] u8
+    // slices. A zero-byte reservation does not move the cursor but may allocate on an empty buffer.
+    mtd reserveInPlace(count: u64)->[..] u8
         where ends .firstBucket
     {
         if .isAtEnd
@@ -515,7 +514,7 @@ impl ConcatBuffer
             let bucket = unwrap .lastBucket
             .currentSP   += count
             bucket.count += count
-            return result
+            return Swag.makeSlice(result, count)
         }
 
         let bucket = unwrap .curBucket
@@ -527,7 +526,7 @@ impl ConcatBuffer
             .currentSP   += count
             bucket.count = Math.max(bucket.count, offset + count)
             .setIsAtEnd()
-            return result
+            return Swag.makeSlice(result, count)
         }
 
         let position = offsetOf(.position())
@@ -539,7 +538,33 @@ impl ConcatBuffer
         firstBucket.count = Math.max(firstBucket.count, end)
         .currentSP        = result + count
         .setIsAtEnd()
-        return result
+        return Swag.makeSlice(result, count)
+    }
+
+    // Replaces the bytes of the buffer that start at `offset`, which must all be written already.
+    //
+    // The cursor does not move and the buckets stay in place, so a table or a size that is only known at the end can be stored
+    // where it belongs. A range outside the written bytes panics.
+    mtd overwrite(offset: u64, bytes: [..] const u8)
+    {
+        let total = .count()
+        Swag.assert(offset <= total and bytes.count <= total - offset, "the bytes to replace are not all written")
+
+        var written: u64
+        var bucket = .firstBucket
+        while bucket and written < bytes.count
+        {
+            // `written` moves forward only once the bucket of the first byte is found.
+            let at = offset + written - bucket.countBefore
+            if at < bucket.count
+            {
+                let count = Math.min(bucket.count - at, bytes.count - written)
+                Slice.copy(Swag.makeSlice(unwrap bucket.data, bucket.count)[at until at + count], bytes[written until written + count])
+                written += count
+            }
+
+            bucket = bucket.next
+        }
     }
 
     // Advances the cursor by `num` bytes, growing the buffer when needed.

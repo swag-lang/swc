@@ -1994,7 +1994,7 @@ private impl LanePacker
 }
 
 // Returns the only block outside of a loop that goes to its header, when it goes nowhere else, or `NoValue`.
-private func entryOf(function: *IrFunction, graph: *const FlowGraph, header: u32)->u32
+func entryOf(function: *IrFunction, graph: *const FlowGraph, header: u32)->u32
 {
     var result = NoValue
     for from in graph.predecessorsOf(header) where from != header

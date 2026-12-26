@@ -316,7 +316,8 @@ impl ModularImage
             plane.samples.resizeUninitialized(area)
             if area
             {
-                let colors = table.samples.storage() + cast(u64, component) * step.value
+                let start  = cast(u64, component) * step.value
+                let colors = table.samples.toSlice()[start until start + step.value]
                 if .wide
                 {
                     try restorePalettePlane!{WideWeightedRows, s64}(plane.samples.toSlice(), indices.storage(), colors, step,

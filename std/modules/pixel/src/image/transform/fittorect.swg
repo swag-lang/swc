@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 public impl Image
@@ -42,6 +43,7 @@ public impl Image
     // `width` by `height` pixels.
     mtd cover(width, height: s32, mode = ResizeMode.Bicubic)
         where ends .pixels
+        where lends me
     {
         Swag.assert(width > 0 and height > 0)
         let targetAspect = width / cast(f32, height)

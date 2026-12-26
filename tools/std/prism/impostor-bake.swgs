@@ -1,0 +1,24 @@
+// Bake any static triangle mesh Prism can load. Supply arguments as Core.Commands name/value pairs.
+#import("core", location: "swag@std")
+#import("prism", location: "swag@std")
+
+using Core, Prism
+
+#main
+{
+    let args = Env.arguments()
+    if args.count < 2
+    {
+        Console.println("usage impostor-bake source: INPUT mesh: INDEX output: PACK [resolution: 128] [azimuths: 8] [elevations: 5] [sunHour: 10.25] [environmentIntensity: 0.65]")
+        Env.exit(2)
+    }
+
+    let device = expect VulkanDevice.open({shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    var catalog: Commands.Catalog
+    expect Impostor.registerCommands(device, ref catalog, "baker", "Impostor Baker")
+    expect catalog.run("baker", "prism.asset.impostor.bake", args[1 until args.count], func(path) fail
+    {
+        Console.printf("saved %\n", path)
+    })
+}

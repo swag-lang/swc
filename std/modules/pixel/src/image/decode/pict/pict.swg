@@ -250,11 +250,11 @@ private func writeRow!{HAS_ALPHA: bool}(source: [*] const u8, target: [*] u8, wi
         let b      = Simd.load(blue + x)
         #static if HAS_ALPHA
         {
-            PackedPixel.storeQuads16(output, r, g, b, Simd.load(source + x))
+            PackedPixel.storeQuads16(Swag.makeSlice(output, 64), r, g, b, Simd.load(source + x))
         }
         else
         {
-            PackedPixel.storeTriplets16(output, r, g, b)
+            PackedPixel.storeTriplets16(Swag.makeSlice(output, 48), r, g, b)
         }
 
         x += 16
@@ -300,7 +300,7 @@ internal impl IImageDecoder for Decoder
         for y in raster.height
         {
             let data = try cursor.takeRow(raster.prefixBytes)
-            try PackedPixel.decodePackBits(planar, rowBytes, data)
+            try PackedPixel.decodePackBits(Swag.makeSlice(planar, rowBytes), data)
             let target = image.pixels.storage() + cast(u64, raster.height - y - 1) * rowBytes
             if hasAlpha
             {

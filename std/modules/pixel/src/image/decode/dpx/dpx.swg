@@ -2,6 +2,7 @@
 //! Supported: Uncompressed unsigned grayscale, RGB, RGBA and ABGR at 8, 10, 12 and 16 bits, 1-bit masks, and IEEE float samples at 32 bits.
 //! Role: Validates the image element and converts its sample packing, byte order and orientation.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dpx
 #global private
 
@@ -33,16 +34,16 @@ struct Layout
 internal struct Decoder {}
 
 #[Swag.Inline]
-internal func read16(source: [*] const u8, bigEndian: bool)->u16
+internal func read16(source: [..] const u8, offset: u64, bigEndian: bool)->u16
 {
-    let value = cast([*] const u16, source)[0]
+    let value = Slice.loadAt!{u16}(source, offset)
     return bigEndian ? Math.bigEndianToNative(value) : Math.littleEndianToNative(value)
 }
 
 #[Swag.Inline]
-internal func read32(source: [*] const u8, bigEndian: bool)->u32
+internal func read32(source: [..] const u8, offset: u64, bigEndian: bool)->u32
 {
-    let value = cast([*] const u32, source)[0]
+    let value = Slice.loadAt!{u32}(source, offset)
     return bigEndian ? Math.bigEndianToNative(value) : Math.littleEndianToNative(value)
 }
 
@@ -68,21 +69,21 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
         fail InvalidFormatError{"DPX image header is truncated"}
     }
 
-    let header    = bytes.buffer
-    let magic     = read32(header, true)
+    let header    = bytes
+    let magic     = read32(header, 0, true)
     let bigEndian = magic == 0x5344_5058
     if not bigEndian and magic != 0x5850_4453
     {
         fail InvalidFormatError{"DPX signature is invalid"}
     }
 
-    let version = read32(header + 8, true)
+    let version = read32(header, 8, true)
     if version != 0x5631_2E30 and version != 0x5632_2E30
     {
         fail UnsupportedFormatError{"unsupported DPX version"}
     }
 
-    let elements = read16(header + 770, bigEndian)
+    let elements = read16(header, 770, bigEndian)
     if not elements or elements > 8
     {
         fail InvalidFormatError{"DPX element count is invalid"}
@@ -93,7 +94,7 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
         fail UnsupportedFormatError{"multiple DPX image elements are unsupported"}
     }
 
-    var orientation = read16(header + 768, bigEndian)
+    var orientation = read16(header, 768, bigEndian)
     if orientation == Swag.U16.Max
     {
         orientation = 0
@@ -104,18 +105,18 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
         fail InvalidFormatError{"DPX orientation is invalid"}
     }
 
-    let columns = cast(u64, read32(header + 772, bigEndian))
-    let rows    = cast(u64, read32(header + 776, bigEndian))
+    let columns = cast(u64, read32(header, 772, bigEndian))
+    let rows    = cast(u64, read32(header, 776, bigEndian))
     if not columns or not rows or columns > Swag.S32.Max or rows > Swag.S32.Max
     {
         fail InvalidFormatError{"DPX image dimensions are invalid"}
     }
 
-    let element  = header + ElementOffset
+    let element  = header[ElementOffset to]
     let depth    = element[23]
-    let packing  = read16(element + 24, bigEndian)
-    let encoding = read16(element + 26, bigEndian)
-    let sign     = read32(element, bigEndian)
+    let packing  = read16(element, 24, bigEndian)
+    let encoding = read16(element, 26, bigEndian)
+    let sign     = read32(element, 0, bigEndian)
     if encoding or packing > 2 or (sign != 0 and sign != Undefined and depth != 32)
     {
         fail UnsupportedFormatError{"unsupported DPX encoding, packing or sample sign"}
@@ -148,10 +149,10 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
 
     // Element bounds come from the supplied bytes. Some DPX writers leave a stale file-size field.
     let limit      = bytes.count
-    var byteOffset = cast(u64, read32(element + 28, bigEndian))
+    var byteOffset = cast(u64, read32(element, 28, bigEndian))
     if not byteOffset or byteOffset == Undefined
     {
-        byteOffset = read32(header + 4, bigEndian)
+        byteOffset = read32(header, 4, bigEndian)
     }
 
     if byteOffset < ElementOffset + ElementSize or byteOffset > limit
@@ -169,8 +170,8 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
     default: rowBytes = rowSamples * (depth / 8)
     }
 
-    let linePadding = read32(element + 32, bigEndian)
-    let endPadding  = read32(element + 36, bigEndian)
+    let linePadding = read32(element, 32, bigEndian)
+    let endPadding  = read32(element, 36, bigEndian)
     let trailer     = endPadding == Undefined ? 0_u64 : cast(u64, endPadding)
     if trailer > limit - byteOffset
     {
@@ -230,7 +231,7 @@ internal func normalizeWords!{Bits: u32}(samples: Math.Simd.U16x8)->Math.Simd.U1
     }
 }
 
-internal func decodeFilled10!{Big: bool, Pad: u32, Gray: bool}(source: [*] const u8, target: [*] u16, count: u64)
+internal func decodeFilled10!{Big: bool, Pad: u32, Gray: bool}(source: [..] const u8, target: [..] u8, count: u64)
 {
     const FirstShift = Gray ? Pad : Pad + 20
     const LastShift  = Gray ? Pad + 20 : Pad
@@ -261,36 +262,37 @@ internal func decodeFilled10!{Big: bool, Pad: u32, Gray: bool}(source: [*] const
     var x: u64
     while groups - x >= 4
     {
-        let bytes = load(source + x * 4)
-        let first = cast #bit(U16x8, shuffle(bytes, FirstEight))
-        let last  = cast #bit(U16x8, shuffle(bytes, LastFour))
-        store(target + x * 3, normalizeWords!{10}((first * AlignEight) >> 6))
+        let bytes  = Slice.loadAt!{U8x16}(source, x * 4)
+        let first  = cast #bit(U16x8, shuffle(bytes, FirstEight))
+        let last   = cast #bit(U16x8, shuffle(bytes, LastFour))
+        let output = target[x * 6 until x * 6 + 24]
+        Slice.storeAt(output, 0, normalizeWords!{10}((first * AlignEight) >> 6))
         let tail = normalizeWords!{10}((last * AlignFour) >> 6)
-        storeLow8(cast([*] u8, target + x * 3 + 8), cast #bit(U8x16, tail))
+        Slice.storeAt(output, 16, (cast #bit(U64x2, tail))[0])
         x += 4
     }
 
     for i in x until groups
     {
-        let word = read32(source + i * 4, Big)
-        target[i * 3]     = normalize!{10}((word >> FirstShift) & 1023)
-        target[i * 3 + 1] = normalize!{10}((word >> (Pad + 10)) & 1023)
-        target[i * 3 + 2] = normalize!{10}((word >> LastShift) & 1023)
+        let word = read32(source, i * 4, Big)
+        Slice.storeAt(target, i * 6, normalize!{10}((word >> FirstShift) & 1023))
+        Slice.storeAt(target, i * 6 + 2, normalize!{10}((word >> (Pad + 10)) & 1023))
+        Slice.storeAt(target, i * 6 + 4, normalize!{10}((word >> LastShift) & 1023))
     }
 
     let tail = count % 3
     if tail
     {
-        let word = read32(source + groups * 4, Big)
-        target[groups * 3] = normalize!{10}((word >> FirstShift) & 1023)
+        let word = read32(source, groups * 4, Big)
+        Slice.storeAt(target, groups * 6, normalize!{10}((word >> FirstShift) & 1023))
         if tail == 2
         {
-            target[groups * 3 + 1] = normalize!{10}((word >> (Pad + 10)) & 1023)
+            Slice.storeAt(target, groups * 6 + 2, normalize!{10}((word >> (Pad + 10)) & 1023))
         }
     }
 }
 
-internal func decodePacked!{Big: bool, Bits: u32}(source: [*] const u8, target: [*] u16, count: u64)
+internal func decodePacked!{Big: bool, Bits: u32}(source: [..] const u8, target: [..] u8, count: u64)
 {
     const Mask = (1_u64 << Bits) - 1
     var word: u64
@@ -300,43 +302,43 @@ internal func decodePacked!{Big: bool, Bits: u32}(source: [*] const u8, target: 
     {
         if bits < Bits
         {
-            word   |= cast(u64, read32(source + offset, Big)) << bits
+            word   |= cast(u64, read32(source, offset, Big)) << bits
             bits   += 32
             offset += 4
         }
 
-        target[i] = normalize!{Bits}(cast(u32, word & Mask))
-        word      >>= Bits
-        bits      -= Bits
+        Slice.storeAt(target, i * 2, normalize!{Bits}(cast(u32, word & Mask)))
+        word >>= Bits
+        bits -= Bits
     }
 }
 
-internal func decodeFilled12!{Big: bool, Shift: u32}(source: [*] const u8, target: [*] u16, count: u64)
+internal func decodeFilled12!{Big: bool, Shift: u32}(source: [..] const u8, target: [..] u8, count: u64)
 {
     using Math.Simd
     const Swap = cast(U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])
     var x: u64
     while count - x >= 8
     {
-        var bytes = load(source + x * 2)
+        var bytes = Slice.loadAt!{U8x16}(source, x * 2)
         #static if Big != (Math.bigEndianToNative(1_u16) == 1)
         {
             bytes = shuffle(bytes, Swap)
         }
 
         let value = (cast #bit(U16x8, bytes) >> Shift) & splat(4095_u16)
-        store(target + x, normalizeWords!{12}(value))
+        Slice.storeAt(target, x * 2, normalizeWords!{12}(value))
         x += 8
     }
 
     for i in x until count
     {
-        let value = (cast(u32, read16(source + i * 2, Big)) >> Shift) & 4095
-        target[i] = normalize!{12}(value)
+        let value = (cast(u32, read16(source, i * 2, Big)) >> Shift) & 4095
+        Slice.storeAt(target, i * 2, normalize!{12}(value))
     }
 }
 
-internal func swapSampleBytes!{Depth: u8}(source: [*] const u8, target: [*] u8, count: u64)
+internal func swapSampleBytes!{Depth: u8}(source: [..] const u8, target: [..] u8, count: u64)
 {
     using Math.Simd
     const Bytes = Depth / 8
@@ -353,18 +355,18 @@ internal func swapSampleBytes!{Depth: u8}(source: [*] const u8, target: [*] u8, 
     var i = 0_u64
     while count - i >= Lanes * 4
     {
-        let input  = source + i * Bytes
-        let output = target + i * Bytes
-        store(output, shuffle(load(input), Order))
-        store(output + 16, shuffle(load(input + 16), Order))
-        store(output + 32, shuffle(load(input + 32), Order))
-        store(output + 48, shuffle(load(input + 48), Order))
+        let input  = source[i * Bytes until i * Bytes + 64]
+        let output = target[i * Bytes until i * Bytes + 64]
+        Slice.storeAt(output, 0, shuffle(Slice.loadAt!{U8x16}(input, 0), Order))
+        Slice.storeAt(output, 16, shuffle(Slice.loadAt!{U8x16}(input, 16), Order))
+        Slice.storeAt(output, 32, shuffle(Slice.loadAt!{U8x16}(input, 32), Order))
+        Slice.storeAt(output, 48, shuffle(Slice.loadAt!{U8x16}(input, 48), Order))
         i += Lanes * 4
     }
 
     while count - i >= Lanes
     {
-        store(target + i * Bytes, shuffle(load(source + i * Bytes), Order))
+        Slice.storeAt(target, i * Bytes, shuffle(Slice.loadAt!{U8x16}(source, i * Bytes), Order))
         i += Lanes
     }
 
@@ -372,16 +374,16 @@ internal func swapSampleBytes!{Depth: u8}(source: [*] const u8, target: [*] u8, 
     {
         #static if Depth == 16
         {
-            cast([*] u16, target)[index] = Swag.byteSwap(cast([*] const u16, source)[index])
+            Slice.storeAt(target, index * 2, Swag.byteSwap(Slice.loadAt!{u16}(source, index * 2)))
         }
         else
         {
-            cast([*] u32, target)[index] = Swag.byteSwap(cast([*] const u32, source)[index])
+            Slice.storeAt(target, index * 4, Swag.byteSwap(Slice.loadAt!{u32}(source, index * 4)))
         }
     }
 }
 
-func reorderAbgr!{T}(row: [*] u8, pixels: u64)
+func reorderAbgr!{T}(row: [..] u8, pixels: u64)
 {
     using Math.Simd
     const PixelBytes      = 4 * #sizeof(T)
@@ -402,30 +404,29 @@ func reorderAbgr!{T}(row: [*] u8, pixels: u64)
     var i = 0_u64
     while pixels - i >= PixelsPerVector
     {
-        let at = row + i * PixelBytes
-        store(at, shuffle(load(at), Order))
+        let at = i * PixelBytes
+        Slice.storeAt(row, at, shuffle(Slice.loadAt!{U8x16}(row, at), Order))
         i += PixelsPerVector
     }
 
-    let output = cast([*] T, row)
     for x in i until pixels
     {
-        let pixel = output + 4 * x
-        swap(ref pixel[0], ref pixel[3])
-        swap(ref pixel[1], ref pixel[2])
+        let at            = x * PixelBytes
+        let samples       = Slice.loadAt!{[4] T}(row, at)
+        let turned: [4] T = [samples[3], samples[2], samples[1], samples[0]]
+        Slice.storeAt(row, at, turned)
     }
 }
 
-func decodeBilevel(source: [*] const u8, target: [*] u8, count: u64)
+func decodeBilevel(source: [..] const u8, target: [..] u8, count: u64)
 {
-    let words  = cast([*] u64, target)
     let groups = count / 8
     for i in groups
     {
         // Binary DPX stores the leftmost sample in the most significant bit of the byte.
         let spread = cast(u64, source[i]) * #wrap 0x8040_2010_0804_0201_u64
         let lanes  = (spread & 0x8080_8080_8080_8080_u64) >> 7
-        words[i] = Math.littleEndianToNative(lanes * 255)
+        Math.writeLittleEndian(target, i * 8, lanes * 255)
     }
 
     for i in groups * 8 until count
@@ -434,76 +435,75 @@ func decodeBilevel(source: [*] const u8, target: [*] u8, count: u64)
     }
 }
 
-func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: [*] u8)
+func decodeRow!{Big: bool}(layout: *const Layout, source: [..] const u8, target: [..] u8)
 {
     let count = layout.rowSamples
-    let words = cast([*] u16, target)
     switch layout.depth
     {
     case 1:
         decodeBilevel(source, target, count)
 
     case 8:
-        Memory.copy(target, source, count)
+        Slice.copy(target[0 until count], source[0 until count])
 
     case 10:
         if layout.packing == 0
         {
-            decodePacked!{Big, 10}(source, words, count)
+            decodePacked!{Big, 10}(source, target, count)
         }
         else if layout.packing == 1
         {
             if layout.channels == 1
             {
                 // The common grayscale convention stores the first datum in the low slot.
-                decodeFilled10!{Big, 2, true}(source, words, count)
+                decodeFilled10!{Big, 2, true}(source, target, count)
             }
             else
             {
-                decodeFilled10!{Big, 2, false}(source, words, count)
+                decodeFilled10!{Big, 2, false}(source, target, count)
             }
         }
         else if layout.channels == 1
         {
-            decodeFilled10!{Big, 0, true}(source, words, count)
+            decodeFilled10!{Big, 0, true}(source, target, count)
         }
         else
         {
-            decodeFilled10!{Big, 0, false}(source, words, count)
+            decodeFilled10!{Big, 0, false}(source, target, count)
         }
 
     case 12:
         if layout.packing == 0
         {
-            decodePacked!{Big, 12}(source, words, count)
+            decodePacked!{Big, 12}(source, target, count)
         }
         else if layout.packing == 1
         {
-            decodeFilled12!{Big, 4}(source, words, count)
+            decodeFilled12!{Big, 4}(source, target, count)
         }
         else
         {
-            decodeFilled12!{Big, 0}(source, words, count)
+            decodeFilled12!{Big, 0}(source, target, count)
         }
 
     case 16:
         if Big != (Math.bigEndianToNative(1_u16) == 1)
         {
-            swapSampleBytes!{16}(source, target, count)
+            swapSampleBytes!{16}(source[0 until count * 2], target[0 until count * 2], count)
         }
         else
         {
-            Memory.copy(target, source, count * 2)
+            Slice.copy(target[0 until count * 2], source[0 until count * 2])
         }
 
     case 32:
         if Big != (Math.bigEndianToNative(1_u16) == 1)
         {
-            swapSampleBytes!{32}(source, target, count)
+            swapSampleBytes!{32}(source[0 until count * 4], target[0 until count * 4], count)
         }
         else
         {
-            Memory.copy(target, source, count * 4)
+            Slice.copy(target[0 until count * 4], source[0 until count * 4])
         }
     }
 
@@ -518,7 +518,7 @@ func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: 
     }
 }
 
-func decodeStoredRow(layout: *const Layout, source: [*] const u8, target: [*] u8)
+func decodeStoredRow(layout: *const Layout, source: [..] const u8, target: [..] u8)
 {
     if layout.bigEndian
     {
@@ -534,9 +534,9 @@ func decodeStoredRow(layout: *const Layout, source: [*] const u8, target: [*] u8
 //
 // Orientation bits: 1 mirrors the image, 2 stores its rows from the bottom, 4 stores columns
 // instead of rows.
-internal func decodePixels!{L}(image: *Image, layout: *const L, source: [*] const u8, decodeRow: func(*const L, [*] const u8, [*] u8))
+internal func decodePixels!{L}(image: *Image, layout: *const L, source: [..] const u8, decodeRow: func(*const L, [..] const u8, [..] u8))
 {
-    let target        = image.pixels.storage()
+    let target        = image.pixels.toSlice()
     let stride        = cast(u64, image.rowStride)
     let bytesPerPixel = cast(u64, image.bytesPerPixel)
     let isMirrored    = (layout.orientation & 1) != 0
@@ -548,7 +548,7 @@ internal func decodePixels!{L}(image: *Image, layout: *const L, source: [*] cons
         for y in layout.rows
         {
             let targetY = isBottomUp ? y : layout.rows - 1 - y
-            decodeRow(layout, source + y * layout.pitch, target + targetY * stride)
+            decodeRow(layout, source[y * layout.pitch to], target[targetY * stride until (targetY + 1) * stride])
         }
 
         return
@@ -558,17 +558,18 @@ internal func decodePixels!{L}(image: *Image, layout: *const L, source: [*] cons
     let height = cast(u64, layout.height)
     var scratch: Array!{u8}
     scratch.resize(layout.columns * bytesPerPixel)
-    let row = scratch.storage()
+    let row = scratch.toSlice()
     for y in layout.rows
     {
-        decodeRow(layout, source + y * layout.pitch, row)
+        decodeRow(layout, source[y * layout.pitch to], row)
         for x in layout.columns
         {
             let axisX   = isTransposed ? y : x
             let axisY   = isTransposed ? x : y
             let targetX = isMirrored ? width - 1 - axisX : axisX
             let targetY = isBottomUp ? axisY : height - 1 - axisY
-            Memory.copy(target + targetY * stride + targetX * bytesPerPixel, row + x * bytesPerPixel, bytesPerPixel)
+            let at      = targetY * stride + targetX * bytesPerPixel
+            Slice.copy(target[at until at + bytesPerPixel], row[x * bytesPerPixel until (x + 1) * bytesPerPixel])
         }
     }
 }
@@ -589,7 +590,7 @@ internal impl IImageDecoder for Decoder
 
         var image = Image.create(layout.width, layout.height, layout.format)
         image.setColorEncoding(layout.linear ? .Linear : .Unspecified)
-        decodePixels(ref image, ref layout, buffer.buffer + layout.byteOffset, ref decodeStoredRow)
+        decodePixels(ref image, ref layout, buffer[layout.byteOffset to], ref decodeStoredRow)
         return #move image
     }
 }

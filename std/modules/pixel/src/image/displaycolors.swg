@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Role: Converts decoded pictures to the sRGB colors that a display shows, from what their file says of its colors.
 
 #global #[Swag.Safety(.NaN, false)]

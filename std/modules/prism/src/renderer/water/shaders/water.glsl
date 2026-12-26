@@ -42,6 +42,7 @@ PRISM_PUSH_CONSTANTS
     uint simulation;
     uint gridCells;
     uint velocity;
+    uint curvatureMap;
 } water;
 #define body prismBuffer(waterBuffers, water.constants).value
 

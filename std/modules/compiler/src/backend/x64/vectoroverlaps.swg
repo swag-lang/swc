@@ -63,7 +63,7 @@ private impl Vectorizer
                     continue
                 }
 
-                if .groups[a.group].step == .groups[b.group].step and .isOrdered(ref a, ref b)
+                if .haveSameStep(a.group, b.group) and .isOrdered(ref a, ref b)
                 {
                     let bytes    = cast(u64, width * .groups[a.group].step)
                     let distance = .distanceTo(b, a)
@@ -133,7 +133,7 @@ private impl Vectorizer
         // before `a`.
         let from    = .groups[a.group].start
         let into    = .groups[b.group].start
-        let same    = .groups[a.group].step == .groups[b.group].step
+        let same    = .haveSameStep(a.group, b.group)
         let bytes   = cast(s64, width * .groups[a.group].step)
         let isKnown = from.kind == into.kind and (from.kind == .Data or from.base == into.base)
         let first   = from.disp + a.disp
@@ -160,14 +160,24 @@ private impl Vectorizer
         {
             let sizeA  = .sizeOf(a)
             let sizeB  = .sizeOf(b)
-            let spanA  = (cast #bit(s64, rounds.bits) - 1) * .groups[a.group].step
-            let spanB  = (cast #bit(s64, rounds.bits) - 1) * .groups[b.group].step
+            let spanA  = .reachOf(a.group, cast #bit(s64, rounds.bits))
+            let spanB  = .reachOf(b.group, cast #bit(s64, rounds.bits))
             let startA = .way < 0 ? first - spanA : first
             let startB = .way < 0 ? second - spanB : second
             return startB < startA + spanA + sizeA and startA < startB + spanB + sizeB ? .Mixed : .Apart
         }
 
         return .Unknown
+    }
+
+    #[Swag.Inline]
+    mtd haveSameStep(a, b: u32)->bool => .groups[a].step == .groups[b].step and .groups[a].isHalved == .groups[b].isHalved
+
+    // Returns the bytes from the first element of `group` to that of the last of `rounds` iterations.
+    mtd reachOf(group: u32, rounds: s64)->s64
+    {
+        let moves = .groups[group].isHalved ? (rounds - 1) >> 1 : rounds - 1
+        return moves * .groups[group].step
     }
 
     // Returns whether two groups are in different variables. A caller cannot know the address of one of this function.
@@ -240,8 +250,14 @@ private impl Vectorizer
             return Span{from, .binary(.Add, .I64, .addressValue(high), size)}
         }
 
-        let moves = .binary(.Mul, .I64, rounds, constant(.I64, step))
-        let last  = .addressValue(high)
+        var moves = .binary(.Mul, .I64, rounds, constant(.I64, step))
+        if .groups[low.group].isHalved
+        {
+            // The number of iterations is even here.
+            moves = moves.kind == .Constant ? constant(.I64, moves.bits / 2) : .compute(.ShrU, .I64, moves.value, NoValue, 1)
+        }
+
+        let last = .addressValue(high)
         return .way > 0 ? Span{from, .binary(.Add, .I64, last, moves)}
                : Span{.binary(.Sub, .I64, .binary(.Add, .I64, from, size), moves), .binary(.Add, .I64, last, size)}
     }
@@ -291,6 +307,7 @@ private impl Vectorizer
            .needsScalar or
            not .hasStore or
            not .totals.isEmpty() or
+           not .halves.isEmpty() or
            not .searches.isEmpty()
         {
             return false

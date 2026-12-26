@@ -47,6 +47,7 @@ struct Options
     fog:                  bool                               // Whether the renderer draws volumetric fog at the active preset's budget.
     headlight:            f32                                // Irradiance of the camera-following light; zero for none.
     shadows:              bool             = true            // Whether punctual lights cast shadows.
+    shadowAtlasSize:      u32                                // Depth atlas side in texels, or the renderer default when zero.
     screenSpace:          bool                               // Whether the screen-space lighting runs: occlusion, reflections and diffuse light.
     screenDiffuse:        bool             = true            // Whether screen-space diffuse rays run when screen-space lighting is on.
     screenReflections:    bool             = true            // Whether screen-space reflection rays run when screen-space lighting is on.
@@ -55,6 +56,13 @@ struct Options
     tracedShadows:        bool                               // Whether the brightest directional light's shadow is traced in place of its shadow map, with `-screen-space`, in frames that trace the scene.
     tracedShadowRays:     u32              = 1               // Rays per texel and frame of a traced shadow.
     tracedShadowHalf:     bool                               // Whether a traced shadow casts its rays at half resolution.
+    screenOcclusion:      bool             = true            // Whether the rig keeps ambient occlusion with its screen-space passes.
+    contactShadows:       bool                               // Whether the rig adds contact shadows for its main directional light.
+    contactDistance:      f32              = -1              // World-space reach ceiling, or the renderer default when negative.
+    contactViewFraction:  f32              = -1              // Share of the view height, with zero for world-space reach only and a negative value for the renderer default.
+    contactSamples:       u32                                // Samples per contact ray, or the renderer default when zero.
+    refineContactShadows: bool                               // Whether the rig verifies ambiguous contact intersections.
+    fullContactShadows:   bool                               // Whether the rig traces one contact ray per pixel.
     directScreenShadows:  bool                               // Whether a rig's direct frames keep the screen's shadows, contact or traced, with `-screen-space`: its light passes are off and the probe volume traces the scene without lighting it.
     emissiveLights:       bool                               // Whether emissive triangles light opaque surfaces through ReSTIR.
     samples:              u32              = 4               // Samples per pixel of the scene color.
@@ -1155,6 +1163,29 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.screenSpace.diffuse.enabled     = settings.screenSpace.diffuse.enabled and options.screenDiffuse
     settings.screenSpace.reflections.enabled = settings.screenSpace.reflections.enabled and options.screenReflections
     settings.screenSpace.occlusion.traced    = options.tracedOcclusion
+    settings.screenSpace.occlusion.enabled   = settings.screenSpace.occlusion.enabled and options.screenOcclusion
+    if options.shadowAtlasSize != 0
+    {
+        settings.shadows.atlasSize = options.shadowAtlasSize
+    }
+    settings.contactShadows.enabled         = options.contactShadows
+    settings.contactShadows.refineIntersections = options.refineContactShadows
+    if options.contactDistance >= 0
+    {
+        settings.contactShadows.maxDistance = options.contactDistance
+    }
+    if options.contactViewFraction >= 0
+    {
+        settings.contactShadows.viewFraction = options.contactViewFraction
+    }
+    if options.contactSamples != 0
+    {
+        settings.contactShadows.samples = options.contactSamples
+    }
+    if options.fullContactShadows
+    {
+        settings.contactShadows.resolution = .Full
+    }
     settings.shadows.traced                  = {enabled: options.tracedShadows, rays: options.tracedShadowRays, resolution: options.tracedShadowHalf ? .Half : .Full}
     settings.volumetricFog.enabled           = options.fog
     if options.screenRoughness >= 0

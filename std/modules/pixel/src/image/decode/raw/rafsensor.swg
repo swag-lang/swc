@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Fujifilm RAF sensor containers.
 //! Supported: Uncompressed 14-bit Bayer data of the XF10. X-Trans mosaics share the container fields.
 //! Role: Develops a half-resolution calibrated preview directly from the packed strip.
@@ -16,7 +17,7 @@ internal func hasRafSensorProfile(bytes: [..] const u8)->bool
 {
     const Model = "XF10\0"
     return bytes.count >= 108 and
-           (Memory.compare(bytes.buffer + 28, Model.buffer, Model.count) == 0 or hasRafXTransProfile(bytes))
+           (Slice.equals(bytes[28 until 28 + Model.count], Model) or hasRafXTransProfile(bytes))
 }
 
 private func readRafSensorSection(bytes: [..] const u8, header: u32)->ByteRange fail
@@ -340,19 +341,19 @@ internal func developRafPreview(bytes: [..] const u8, options: DecodeOptions, ra
 }
 
 #[Swag.Inline]
-internal func readRafPacked!{Bits: u32}(source: [*] const u8, bit: u64)->u32
+internal func readRafPacked!{Bits: u32}(source: [..] const u8, bit: u64)->u32
 {
     const Room = 32 - Bits
     const Mask = (1_u32 << Bits) - 1
-    let word  = source + (bit >> 5) * 4
+    let word  = (bit >> 5) * 4
     let shift = cast(u32, bit & 31)
-    let first = Tiff.rd32(word, true)
+    let first = Tiff.rd32(source, word, true)
     if shift <= Room
     {
         return (first >> (Room - shift)) & Mask
     }
 
-    let next = Tiff.rd32(word + 4, true)
+    let next = Tiff.rd32(source, word + 4, true)
     return ((first << #wrap (shift - Room)) | (next >> (32 + Room - shift))) & Mask
 }
 

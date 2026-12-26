@@ -91,3 +91,72 @@ The total paired deltas range from −33.9 to +66.9 ms from the front and
 from −40.2 to +72.3 ms at 30°. The transmissive shadow pass increased in
 every pair, with a range of +2.3 to +4.2 ms from the front and +2.8 to
 +5.2 ms at 30°. These are software-renderer measurements.
+
+## Screen-space contact shadows
+
+This section records the earlier always-refined experiment. Contact shadows
+are now opt-in. The fast and refined modes, with the maps active, are measured
+in the [courtyard, stairs and planter benchmark](contact/README.md).
+
+The contact ray is capped by the world-space limit and the visible view
+height at its receiver. This experiment uses `viewFraction` 0.4. Set it to zero
+to use the world-space limit alone. Perspective views use the receiver's
+depth and orthographic views use the view's constant height. The march
+still uses eight samples at half resolution by default. When a sample
+straddles a plausible intersection, the shader projects the candidate
+back onto the depth image and checks the sampled surface there. The
+depth allowance from that step is limited by the distance the ray travels
+through one depth texel.
+
+Release measurements compare against `716d1b6cbf`. The plane test uses a
+32° vertical field of view, a camera 0.10 m from the receiver and a
+directional light toward (0.66, −0.26, 0.70). The fixture has visible
+blockers 0.10, 2.2 and 6.2 mm wide and a fourth blocker outside the image.
+The reference is the analytic box intersection along the light ray.
+A visible receiver pixel counts as shadowed when it loses more than 10%
+of its linear brightness against the same render with shadows disabled.
+Both versions use half resolution and eight samples, with shadow maps
+and ambient occlusion disabled.
+
+| Frame | Shadow pixels found before | Shadow pixels found after | Pixels darkened outside the reference before / after |
+|---|---:|---:|---:|
+| 416 × 320 | 258 / 3,520 | 1,341 / 3,520 | 13 / 0 |
+| 832 × 640 | 1,157 / 14,079 | 5,424 / 14,079 | 77 / 2 |
+
+The 6.2 mm block drives most of the gain. At 832 × 640 the 0.10 mm blocker
+recovers 55 of 113 shadow pixels after recovering zero at 416 × 320.
+Coverage of the 2.2 mm blocker falls from 169 to 114 pixels at the smaller
+size and from 623 to 482 at the larger size. The offscreen blocker remains
+unavailable to the depth ray. Scaling the geometry and the camera distances by four at
+416 × 320 gives the same detection mask with the revised pass. The original
+pass changes from 258 to 1,489 detected pixels on that pair of views.
+The native integration test also checks the 16 mm gap and that a separate
+raised plate leaves the ground under it lit at both contact-mask resolutions.
+
+For the mounted eye, the directional rig uses the same lamp, sky, camera,
+and image masks in Prism and Mitsuba. With shadow maps enabled, the
+lower-lid mean absolute RGB error is 0.198217 → 0.198183 from the front
+and 0.207325 → 0.207236 at 30°. The limbus error stays at 0.05455 and
+0.05825. In the diagnostic without shadow maps, the lower-lid error rises
+from 0.24490 to 0.26758 from the front and from 0.25147 to 0.26543 at 30°.
+The shorter rays leave more of the lid gap lit in that comparison.
+The Swag and GLSL results in the diagnostic differ by at most one 8-bit
+RGB level, at 35 pixels from the front and 26 pixels at 30°.
+
+The pass timings are medians of three alternating 22-frame runs per
+version on Vulkan llvmpipe with two worker threads. The plane and blocks
+use the Swag shader. The eye uses the GLSL shader at 30° with the directional
+rig and maps disabled.
+
+| Scene | Frame | Pass before | Pass after |
+|---|---|---:|---:|
+| Plane and blocks | 416 × 320 | 4.39 ms | 11.37 ms |
+| Plane and blocks | 832 × 640 | 17.54 ms | 28.11 ms |
+| Mounted eye | 416 × 320 | 4.08 ms | 9.84 ms |
+
+The benchmark driver exposes `-contact-shadows`, `-contact-view-fraction`,
+`-contact-distance`, `-contact-samples` and `-full-contact-shadows` for
+a lighting rig. With `-screen-space true`, use
+`-screen-occlusion false -screen-diffuse false -screen-reflections false`
+to isolate the contact pass. Use `-shadows false` for the diagnostic
+without shadow maps.

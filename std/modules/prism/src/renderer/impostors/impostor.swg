@@ -12,6 +12,7 @@ struct ImpostorSettings
         elevations: u32 = 5         // Elevation rings including the horizon, 3, 5 or 7. Two polar views are added.
         sunHour:    f32 = 10.25     // Local solar time for the clear-sky capture, from 6 to 18.
         environmentIntensity: f32 = 0.65     // Linear intensity of the ambient sky, finite and nonnegative.
+        atlas:      bool            // Shares one padded texture across the views of this mesh.
     }
 }
 
@@ -163,6 +164,12 @@ impl Impostor
         layout.center = bounds.center()
         var writer: ImpostorWriter
         writer.begin()
+        var atlas: ImpostorAtlas
+        if settings.atlas
+        {
+            atlas = .create(settings.resolution, layout.count())
+        }
+
         for view in layout.count()
         {
             var camera = layout.camera(cast(u32, view))
@@ -173,11 +180,27 @@ impl Impostor
             var image = try device.readTarget(target)
             let quad  = cropImpostor(ref image, camera)
             padImpostorColor(ref image)
-            let png = try image.encodeToBytes("view.png")
-            writer.add(quad, png.toSlice())
+            if settings.atlas
+            {
+                let uv = atlas.place(cast(u32, view), ref image)
+                writer.add(quad, Swag.makeSlice(cast([*] const u8, uv), #sizeof(uv)), true)
+            }
+            else
+            {
+                let png = try image.encodeToBytes("view.png")
+                writer.add(quad, png.toSlice())
+            }
         }
 
-        try writer.save(path, layout)
+        if settings.atlas
+        {
+            let texture = atlas.encode()
+            try writer.save(path, layout, texture.toSlice())
+        }
+        else
+        {
+            try writer.save(path, layout)
+        }
     }
 
     // Reads the directional layout and world catalog. Image and geometry payloads stay on disk.

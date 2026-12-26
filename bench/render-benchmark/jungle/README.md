@@ -176,6 +176,34 @@ python3 bench/render-benchmark/jungle/horizon.py \
   --adaptive-only --impostor-junction
 ```
 
+## Travel through the full forest cut
+
+Run `--forest-cut` to move from the overview into the forest, across the placement grid,
+and back to the horizon. Each 96 m tile can retain its regional canopy, show directional
+impostors or use wind-responsive geometry. Tiles compete by frustum coverage and distance.
+The default foreground budget is four tiles, including at most one requested geometry tile,
+with two nearby placement batches looked up ahead of the camera.
+
+Placement payloads are read asynchronously from the forest pack. Each prototype shares a padded
+KTX2 texture atlas across its views, with independently readable mip levels. Quad geometry
+streams only for the selected directions.
+The first drawable data of a pending replacement gets priority within the upload budget. A tile
+holds its place in the canopy quadtree until its replacement is drawable and its fade completes.
+Retiring tiles restore their canopy before they can merge into a coarser node. A large change
+in view direction requests a second impostor representation while the previous view is still active.
+
+```sh
+python3 bench/render-benchmark/jungle/horizon.py \
+  --driver "$bench/out/prismjungle" --output "$bench/forest-cut" \
+  --side 128 --forest-cut 4 --frames 64 --validation
+```
+
+The report verifies coverage on every frame, foreground turnover, and release at the panorama.
+It records placement payload bytes, geometry and texture reads, peak residency, transition
+frames, camera and shadow triangles, and Vulkan render timings for each leg. Wind and shadows
+are enabled by default. Impostor surfaces retain their baked lighting and pose. For a software
+replay, use `--allow-software --forward` and set a lower resolution and density as needed.
+
 ## Bake and check mesh impostors
 
 The same baker handles the broadleaf at mesh 0 and the mossy rock at mesh 3 in the generated
@@ -183,7 +211,8 @@ forest catalog. The default pack contains 42 views from eight azimuths, five ele
 and two poles. Each view is two triangles and an independently streamed texture. The baked
 color comes from a fixed sun and sky. Set `sunHour:` and `environmentIntensity:` to match
 the bake to a scene. Each capture is cropped to its silhouette with a border for texture
-filtering.
+filtering. Pass `atlas: true` to share a padded KTX2 texture across directions while keeping
+its mip levels and the quad geometry independently streamable.
 
 ```sh
 swc run -f tools/std/prism/impostor-bake.swgs -bc release \

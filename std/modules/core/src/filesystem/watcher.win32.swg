@@ -206,13 +206,8 @@ internal impl Watcher
             return
         }
 
-        with state.overlapped
-        {
-            .Internal     = 0
-            .InternalHigh = 0
-            .data.Pointer = null
-            .hEvent       = state.event
-        }
+        state.overlapped        = {}
+        state.overlapped.hEvent = state.event
 
         #[Swag.Trusted("The buffer and the request stay in the state, whose end waits for the read")]
         {

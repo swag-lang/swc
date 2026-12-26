@@ -75,6 +75,7 @@ internal struct ViewDraw
     visibility:       GraphResource             // The visibility buffer in the graph.
     raster:           VisibilityRasterFrame     // The visibility raster results.
     tiles:            VisibilityTileFrame       // The visibility tile classification.
+    gpuParticleRegion: TransmissionRegion        // Conservative screen extent of the GPU sprite system.
     alphaStages:      [6] bool                  // Which transparent stages draw.
     overlap:          TransmissionRegion        // The region where blended draws overlap panes.
 }
@@ -179,9 +180,10 @@ internal impl Renderer
             .post.prepare(d.outputWidth, d.outputHeight, .settings.bloom)
         }
 
-        let gpuParticles = d.request.gpuParticles
+        .viewState.gpuParticleStatsAvailable = false
+        d.gpuParticleRegion = gpuParticleRegion(d)
         let particleGeometry = d.request.particles.count != 0 or d.request.particleTrails.count != 0 or
-                               (gpuParticles and gpuParticles.initialized)
+                               not d.gpuParticleRegion.isEmpty()
         if not d.neutral
         {
             d.transmission = .transmissionDraws(d.world, d.eye, forward, d.reflects and .settings.tracedReflections.frontLayer ? ref d.glassBounds : null, particleGeometry)
@@ -193,7 +195,7 @@ internal impl Renderer
                        .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if d.screenSpace
         {
-            try .screenSpace.prepareEffects(.device, FullScreenShader, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .rayScene.frame.hasTop() or .awaitsTopLevel(), .deferredPipelines)
+            try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .rayScene.frame.hasTop() or .awaitsTopLevel(), .deferredPipelines)
         }
 
         // Sharpening and output overlays run at the resolved size.
@@ -345,10 +347,11 @@ internal impl Renderer
         d.depthSlot = try .prepareStreamingDepth(d.world, d.cameraFrame, d.camera)
 
         // Every reader of the scene color reads its samples resolved with tone-mapped weights,
-        // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.frag).
-        let samples = Math.max(.settings.samples, 1)
-        let features = .device.features()
-        let waterDepth = d.request.waterBodies.count and features.sampledDepth and
+        // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.swg).
+        let samples    = Math.max(.settings.samples, 1)
+        let features   = .device.features()
+        let waterDepth = d.request.waterBodies.count and
+                         features.sampledDepth and
                          (samples == 1 or (features.sampledDepthSamples & samples) != 0)
         d.sceneColorDesc = TargetDesc{width: d.width,
                                       height: d.height,
@@ -631,12 +634,12 @@ internal impl Renderer
             {
                 if not me.transparentVisibilityPipeline.isValid()
                 {
-                    me.transparentVisibilityPipeline = try me.optionalCompute(TransparentVisibilityPass.pipelineDesc(TransparentVisibilityPass.traceSource()))
+                    me.transparentVisibilityPipeline = try me.optionalCompute(TransparentVisibilityPass.pipelineDesc())
                 }
 
                 if not me.transparentVisibilityFilterPipeline.isValid()
                 {
-                    me.transparentVisibilityFilterPipeline = try me.optionalCompute(TransparentVisibilityPass.filterDesc(TransparentVisibilityPass.filterSource()))
+                    me.transparentVisibilityFilterPipeline = try me.optionalCompute(TransparentVisibilityPass.filterDesc())
                 }
             }
 
@@ -1252,7 +1255,7 @@ internal impl Renderer
             // it again.
             if d.gbuffer.isValid() and d.sceneColorDesc.samples == 1
             {
-                try me.screenSpace.prepareDepthCopy(me.device, FullScreenShader)
+                try me.screenSpace.prepareDepthCopy(me.device)
                 recorders.add(me.screenSpace.declareDepthCopy(graph, d.gbuffer, d.sceneColor))
             }
             else if d.raster.isValid()
@@ -1261,7 +1264,7 @@ internal impl Renderer
             }
             else if d.visibility.isValid()
             {
-                try me.screenSpace.prepareDepthCopy(me.device, FullScreenShader)
+                try me.screenSpace.prepareDepthCopy(me.device)
                 recorders.add(me.screenSpace.declareDepthCopy(graph, d.visibility, d.sceneColor))
             }
             else
@@ -1737,7 +1740,7 @@ internal impl Renderer
             // Draw the blends wholly behind the glass before capturing the transmission source.
             var particles = try me.prepareParticleDraws(d, ref passes.particleKeys)
             let system = d.request.gpuParticles
-            let hasGpuParticles = system and system.initialized
+            let hasGpuParticles = not d.gpuParticleRegion.isEmpty()
             let hasParticles = particles.keys.count != 0 or hasGpuParticles
             if hasGpuParticles and not particles.depth.isValid()
             {
@@ -1761,9 +1764,9 @@ internal impl Renderer
             }
 
             var gpuParticles: GpuParticleDraws
-            if hasGpuParticles
+            if system
             {
-                gpuParticles = try me.declareGpuParticleDraws(d, passes, unwrap system)
+                gpuParticles = try me.declareGpuParticleDraws(d, passes, system)
             }
 
             let partitioned = d.transmits and
@@ -1774,7 +1777,7 @@ internal impl Renderer
             let splitsAlpha  = partitioned and (not blendKeys.isEmpty() or hasParticles)
             if partitioned and (not splitsAlpha or orderedAlpha)
             {
-                let reserved = system and system.initialized ? system.capacity : 0_u32
+                let reserved = system and hasGpuParticles ? system.capacity : 0_u32
                 d.overlap = me.paneOverlap(d.world, paneKeySlice, blendKeys.toSlice(), d.frame.viewProjection, d.width, d.height, particles.keys.count + reserved)
             }
 
@@ -1925,7 +1928,7 @@ internal impl Renderer
                 let region = volume.region
                 if not region.isEmpty() and not me.glassRefractionPipeline.isValid()
                 {
-                    me.glassRefractionPipeline = try me.optionalCompute(GlassRefractionPass.pipelineDesc(GlassRefractionPass.source(), me.device.features().rayQuery))
+                    me.glassRefractionPipeline = try me.optionalCompute(GlassRefractionPass.pipelineDesc(me.device.features().rayQuery))
                 }
 
                 if not region.isEmpty() and me.glassRefractionPipeline.isValid()
@@ -2240,7 +2243,7 @@ internal impl Renderer
             // draws the frame into the output color, where output overlays draw over it.
             if d.sharpness > 0 or me.overlayOutput.draws.count
             {
-                try me.upscaler.prepareSharpen(me.device, FullScreenShader)
+                try me.upscaler.prepareSharpen(me.device)
                 lit = me.upscaler.declareSharpen(graph, lit, d.outputWidth, d.outputHeight, d.sharpness, me.clampEntry.index)
                 recorders.add(ref me.upscaler.sharpen)
                 me.overlayOutput.declare(graph, lit, recorders)
@@ -2260,6 +2263,15 @@ internal impl Renderer
             outputPass.display    = d.display
             let output = .addPass("output")
             .read(output, lit)
+            let lutStrength = me.settings.colorLutIntensity
+            if me.colorLutEntry.index != 0 and not d.neutral and Math.isFinite(lutStrength) and lutStrength > 0
+            {
+                let lut = .importTexture("color LUT", me.colorLutTexture, .ShaderRead)
+                .read(output, lut)
+                outputPass.constants.lutTexture  = me.colorLutEntry.index
+                outputPass.constants.lutControls = packColorLut(me.colorLutSize, lutStrength)
+            }
+
             if outputPass.bloom.isValid()
             {
                 .read(output, outputPass.bloom)

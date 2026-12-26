@@ -209,7 +209,8 @@ impl MaterialReader
         let tilt = .builder.stage.prims[source].numberAt(FiberCuticleAttribute, .builder.timeStart, -1)
         if tilt >= 0
         {
-            material.fiber = {enabled: true, cuticleTilt: Angle.fromDegrees(cast(f32, tilt))}
+            let usesReflectance = .builder.stage.prims[source].numberAt(FiberReflectanceAttribute, .builder.timeStart, 0) != 0
+            material.fiber = {enabled: true, cuticleTilt: Angle.fromDegrees(cast(f32, tilt)), usesReflectance: usesReflectance}
         }
 
         let authored = ref .builder.stage.prims[source]
@@ -218,9 +219,9 @@ impl MaterialReader
         if radius > 0
         {
             material.iris = {radius,
-                cast(f32, authored.numberAt(IrisCorneaCenterAttribute, at, 0)),
-                cast(f32, authored.numberAt(IrisApertureAttribute, at, 0)),
-                cast(f32, authored.numberAt(IrisCausticAttribute, at, material.iris.caustic))}
+                             cast(f32, authored.numberAt(IrisCorneaCenterAttribute, at, 0)),
+                             cast(f32, authored.numberAt(IrisApertureAttribute, at, 0)),
+                             cast(f32, authored.numberAt(IrisCausticAttribute, at, material.iris.caustic))}
         }
 
         material.doubleSided = isDoubleSided

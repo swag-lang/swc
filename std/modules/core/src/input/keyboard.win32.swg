@@ -1,5 +1,6 @@
 #global if WINDOWS
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 using Swag, Win32
 

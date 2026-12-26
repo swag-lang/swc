@@ -10,6 +10,8 @@ struct ParticlePipelines
     paneMasks: PipelineHandle
     gpuReset:  PipelineHandle
     gpuCompact: PipelineHandle
+    gpuMeasure: PipelineHandle
+    gpuPrefix:  PipelineHandle
 }
 
 impl ParticlePipelines
@@ -20,8 +22,7 @@ impl ParticlePipelines
         if not pipeline.isValid()
         {
             let shaders = Renderer.particleShaders(capture)
-            var desc    = PipelineDesc{shaders: {shaders.vertex, shaders.fragment, swagVertex: shaders.swagVertex,
-                                                 swagFragment: shaders.swagFragment, name: "particle"},
+            var desc    = PipelineDesc{shaders: {shaders.vertex, shaders.fragment, name: "particle"},
                                        cullMode: .None,
                                        depthWrite: false, blend: .Alpha, pushConstantBytes: #sizeof(ForwardConstants),
                                        attachments: {color: .Rgba16Float, samples: samples}}
@@ -53,30 +54,17 @@ impl ParticlePipelines
 
     private func createPanePipeline(device: IDevice, tiles: bool)->PipelineHandle fail
     {
-        let source = paneSource(tiles)
         let bytes = tiles ? #sizeof(Shading.ParticlePaneTilesPush) : #sizeof(Shading.ParticlePaneMaskPush)
-        return try device.createComputePipeline({shaders: paneShaders(source.toString(), tiles), pushConstantBytes: cast(u32, bytes)})
+        return try device.createComputePipeline({shaders: paneShaders(tiles), pushConstantBytes: cast(u32, bytes)})
     }
 
-    func paneSource(tiles: bool)->String
-    {
-        var source = String.from("#version 450\n")
-        if tiles
-        {
-            source += "#define PARTICLE_PANE_TILES\n"
-        }
-
-        source += #run shaderText(#include("shaders/particlelayers.comp"))
-        return #move source
-    }
-
-    func paneShaders(glsl: string, tiles: bool)->ShaderSources
+    func paneShaders(tiles: bool)->ShaderSources
     {
         const Particle = #run swagFile("particle.swg", #include("shaders/particle.swg"))
         const Layers   = #run swagFile("particlelayers.swg", #include("shaders/particlelayers.swg"))
         const Reduce   = #run kept(swagStage("reduceParticlePaneTiles", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle, Layers]))
         const Classify = #run kept(swagStage("classifyParticlePaneLayers", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle, Layers]))
-        return {glslCompute: glsl, swagCompute: tiles ? Reduce : Classify,
+        return {compute: tiles ? Reduce : Classify,
                 name: tiles ? "particle-pane-tiles.comp" : "particle-pane-masks.comp"}
     }
 
@@ -96,6 +84,22 @@ impl ParticlePipelines
         .gpuReset   = reset
     }
 
+    mtd prepareGpuCoverage(device: IDevice) fail
+    {
+        if .gpuPrefix.isValid()
+        {
+            return
+        }
+
+        const Measure = #run kept(swagStage("measureGpuParticleCoverage", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
+        const Prefix  = #run kept(swagStage("prefixGpuParticleCoverage", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
+        let bytes = #sizeof(Shading.GpuParticleCull)
+        let measure = try gpuParticlePipeline(device, Measure, "particle-coverage-measure", bytes)
+        defer #fail device.destroyPipeline(measure)
+        .gpuPrefix  = try gpuParticlePipeline(device, Prefix, "particle-coverage-prefix", bytes)
+        .gpuMeasure = measure
+    }
+
     mtd release(device: IDevice)
     {
         for pipeline in .sorted
@@ -107,6 +111,8 @@ impl ParticlePipelines
         device.destroyPipeline(.paneMasks)
         device.destroyPipeline(.gpuReset)
         device.destroyPipeline(.gpuCompact)
+        device.destroyPipeline(.gpuMeasure)
+        device.destroyPipeline(.gpuPrefix)
         device.destroyPipeline(.paneTiles)
         deref me = {}
     }

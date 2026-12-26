@@ -29,7 +29,7 @@ impl IRenderPass for SharpenPass
 // into the output color that post-processing, tone mapping and the output overlays read
 // (std.prism.034).
 //
-// The temporal upscaler (`shaders/upscale.comp`) reads the G-buffer of the screen-space passes and
+// The temporal upscaler (`shaders/upscale.swg`) reads the G-buffer of the screen-space passes and
 // keeps two histories at the output size: the color, and the weight each texel accumulated with
 // its lock, the remaining lifetime and luminance of a thin feature whose history is kept
 // unclipped, as FSR 2 does. It drops the history where the previous depth shows a disocclusion,
@@ -62,13 +62,10 @@ impl Upscaler
     // Format of the output color.
     const OutputFormat = TextureFormat.Rgba16Float
 
-    private const UpscaleSource = #run shaderText(#include("shaders/upscale.comp"))
-    private const SwagUpscale   = #run swagFile("upscale.swg", #include("shaders/upscale.swg"))
-    private const TemporalSwag  = #run kept(swagStage("upscaleTemporal", [SwagCommon, SwagScreenSpace, SwagUpscale]))
-    private const SpatialSwag   = #run kept(swagStage("upscaleFrame", [SwagCommon, SwagScreenSpace, SwagUpscale]))
-    private const SharpenSource = #run shaderText(#include("shaders/sharpen.frag"))
-    private const SharpenSwag   = #run swagShader("sharpenScene", "sharpen.swg", #include("shaders/sharpen.swg"))
-    private const SpatialDefine = "#define SPATIAL\n"
+    private const SwagUpscale  = #run swagFile("upscale.swg", #include("shaders/upscale.swg"))
+    private const TemporalSwag = #run kept(swagStage("upscaleTemporal", [SwagCommon, SwagScreenSpace, SwagUpscale]))
+    private const SpatialSwag  = #run kept(swagStage("upscaleFrame", [SwagCommon, SwagScreenSpace, SwagUpscale]))
+    private const SharpenSwag  = #run swagShader("sharpenScene", "sharpen.swg", #include("shaders/sharpen.swg"))
 
     // Reports whether a device with `features` runs the upscalers.
     func supports(features: DeviceFeatures)->bool => ScreenSpaceLighting.supports(features)
@@ -77,37 +74,33 @@ impl Upscaler
     func outputDesc(width, height: u32)->TargetDesc => {width: width, height: height, samples: 1, format: OutputFormat, sampled: true}
 
     // Returns the description of the sharpening pass.
-    func sharpenDesc(fullScreenVertex: string)->PipelineDesc
+    func sharpenDesc()->PipelineDesc
     {
-        return {shaders: {fullScreenVertex, SharpenSource, swagVertex: CoverScreenSwag, swagFragment: SharpenSwag, name: "sharpen.frag"},
+        return {shaders: {vertex: CoverScreenSwag, fragment: SharpenSwag, name: "sharpen.frag"},
                 cullMode: .None,
                 depthTest: false,
                 attachments: {color: OutputFormat, samples: 1},
                 pushConstantBytes: cast(u32, #sizeof(Shading.SharpenPush))}
     }
 
-    // Returns the GLSL of the temporal or of the spatial upscaler.
-    internal func source(isTemporal: bool)->String => ScreenSpaceLighting.source(UpscaleSource, isTemporal ? "" : SpatialDefine)
-
-    // Returns the stage of the temporal or of the spatial upscaler, whose GLSL is `glsl`.
-    internal func shaders(glsl: string, isTemporal: bool)->ShaderSources
+    // Returns the stage of the temporal or of the spatial upscaler.
+    internal func shaders(isTemporal: bool)->ShaderSources
     {
-        return {glslCompute: glsl, swagCompute: isTemporal ? TemporalSwag : SpatialSwag, name: isTemporal ? "upscale.temporal.comp" : "upscale.spatial.comp"}
+        return {compute: isTemporal ? TemporalSwag : SpatialSwag, name: isTemporal ? "upscale.temporal.comp" : "upscale.spatial.comp"}
     }
 
     // Starts building the pipelines of both upscalers and of the sharpening pass on the shared
     // task pool of `device`.
-    internal func preparePipelines(device: *VulkanDevice, fullScreenVertex: string)
+    internal func preparePipelines(device: *VulkanDevice)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
         for isTemporal in [true, false]
         {
-            let glsl = source(isTemporal)
-            device.prepareComputePipeline({shaders: shaders(glsl, isTemporal)})
+            device.prepareComputePipeline({shaders: shaders(isTemporal)})
         }
 
-        device.preparePipeline(sharpenDesc(fullScreenVertex))
+        device.preparePipeline(sharpenDesc())
     }
 
     // A native resolve and an output overlay need neither compute variant.
@@ -116,24 +109,22 @@ impl Upscaler
         let bytes = ScreenDispatch.PushConstantBytes
         if temporal and not .temporalPipeline.id
         {
-            let glsl = source(true)
-            .temporalPipeline = try device.createComputePipeline({shaders: shaders(glsl, true), pushConstantBytes: bytes})
+            .temporalPipeline = try device.createComputePipeline({shaders: shaders(true), pushConstantBytes: bytes})
         }
         else if not temporal and not .spatialPipeline.id
         {
-            let glsl = source(false)
-            .spatialPipeline = try device.createComputePipeline({shaders: shaders(glsl, false), pushConstantBytes: bytes})
+            .spatialPipeline = try device.createComputePipeline({shaders: shaders(false), pushConstantBytes: bytes})
         }
     }
 
-    mtd prepareSharpen(device: IDevice, fullScreenVertex: string) fail
+    mtd prepareSharpen(device: IDevice) fail
     {
         if .sharpenPipeline.id
         {
             return
         }
 
-        .sharpenPipeline = try device.createPipeline(sharpenDesc(fullScreenVertex))
+        .sharpenPipeline = try device.createPipeline(sharpenDesc())
     }
 
     mtd release(device: IDevice)

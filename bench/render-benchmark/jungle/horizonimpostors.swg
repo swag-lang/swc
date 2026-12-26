@@ -12,7 +12,7 @@ private func impostorPath(directory: string, mesh: u32)->String
 func cookHorizonImpostors(sourcePath, directory: string, options: *const Options) fail
 {
     let source = try Scene.load(sourcePath)
-    let vulkan = try VulkanDevice.open({shaderLanguage: options.language, shaderFallbacks: false,
+    let vulkan = try VulkanDevice.open({shaderFallbacks: false,
                                         cacheDirectory: options.shaderCache.toString()})
     defer VulkanDevice.close(vulkan)
     let device: IDevice = vulkan
@@ -21,7 +21,7 @@ func cookHorizonImpostors(sourcePath, directory: string, options: *const Options
     {
         let path = impostorPath(directory, mesh)
         try Impostor.bake(device, ref source, mesh, path.toString(), {resolution: atlas ? 64_u32 : 96_u32, elevations: 3, sunHour: JungleSunHour,
-                                                                      environmentIntensity: JungleEnvironmentIntensity, atlas: atlas})
+                                                                      environmentIntensity: JungleEnvironmentIntensity, atlas: atlas, relight: atlas})
     }
 }
 

@@ -3,6 +3,7 @@
 //! and a bitmap of the original 16-bit sample values.
 
 #global namespace Exr
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math, Swag
 
@@ -50,7 +51,7 @@ private impl PizBits
 
         if .source.count - .cursor >= 8
         {
-            let word  = Math.bigEndianToNative(cast([*] const u64, .source.buffer + .cursor)[0])
+            let word  = Math.readBigEndian!{u64}(.source[.cursor until .cursor + 8], 0)
             let bytes = (64 - .buffered) >> 3
             .window   |= word >> .buffered
             .cursor   += bytes
@@ -133,7 +134,7 @@ private impl PizHuffman
                 fail InvalidFormatError{"OpenEXR PIZ code lengths exceed the alphabet"}
             }
 
-            Memory.clear(scratch.lengths.storage() + index, zeros)
+            Slice.clear(scratch.lengths.toSlice()[index until index + zeros])
             index += zeros
         }
 
@@ -176,7 +177,7 @@ private impl PizHuffman
         scratch.direct.resize(rootEntries + extensions)
         if extensions
         {
-            Memory.clear(scratch.direct.storage(), scratch.direct.count * #sizeof(u32))
+            Slice.clear(scratch.direct.toSlice())
         }
 
         if .longest > .extendedBits
@@ -263,10 +264,10 @@ private impl PizHuffman
 }
 
 #[Swag.Inline]
-private func decodeDirectPizSamples(bits: *PizBits, direct: [*] const u32, rootBits: u32, output: [..] u16, first: u64)->u64
+private func decodeDirectPizSamples(bits: *PizBits, direct: [..] const u32, rootBits: u32, output: [..] u16, first: u64)->u64
 {
-    let source     = bits.source.buffer
-    let inputLimit = bits.source.count >= 8 ? bits.source.count - 7 : 0
+    let source     = bits.source
+    let inputLimit = source.count >= 8 ? source.count - 7 : 0
     let shift      = 64 - rootBits
     var window     = bits.window
     var buffered   = bits.buffered
@@ -284,7 +285,7 @@ private func decodeDirectPizSamples(bits: *PizBits, direct: [*] const u32, rootB
                 break
             }
 
-            let word  = Math.bigEndianToNative(cast([*] const u64, source + cursor)[0])
+            let word  = Math.readBigEndian!{u64}(source[cursor until cursor + 8], 0)
             let bytes = (64 - buffered) >> 3
             window   |= word >> buffered
             cursor   += bytes
@@ -298,10 +299,10 @@ private func decodeDirectPizSamples(bits: *PizBits, direct: [*] const u32, rootB
         }
 
         let length = entry & PizCodeMask
-        output.buffer[index] = cast(u16, (entry >> 16))
-        index    += 1
-        window   <<= length
-        buffered -= length
+        output[index] = cast(u16, (entry >> 16))
+        index         += 1
+        window        <<= length
+        buffered      -= length
     }
 
     let consumed = (cursor - bits.cursor) * 8 + bits.buffered - buffered
@@ -315,6 +316,7 @@ private func decodeDirectPizSamples(bits: *PizBits, direct: [*] const u32, rootB
 // Expands the run-length Huffman code that PIZ chunks and DWA coefficients share.
 func decodePizHuffman(packed: [..] const u8, output: [..] u16, scratch: *PizScratch) fail
     where ends scratch.direct
+    where ends scratch.lengths
     where ends scratch.symbols
 {
     if packed.count < 20
@@ -322,10 +324,10 @@ func decodePizHuffman(packed: [..] const u8, output: [..] u16, scratch: *PizScra
         fail InvalidFormatError{"OpenEXR Huffman header is truncated"}
     }
 
-    let firstSymbol  = Math.readLittleEndian!{u32}(packed.buffer)
-    let repeatSymbol = Math.readLittleEndian!{u32}(packed.buffer + 4)
-    let tableBytes   = cast(u64, Math.readLittleEndian!{u32}(packed.buffer + 8))
-    let payloadBits  = cast(u64, Math.readLittleEndian!{u32}(packed.buffer + 12))
+    let firstSymbol  = Math.readLittleEndian!{u32}(packed, 0)
+    let repeatSymbol = Math.readLittleEndian!{u32}(packed, 4)
+    let tableBytes   = cast(u64, Math.readLittleEndian!{u32}(packed, 8))
+    let payloadBits  = cast(u64, Math.readLittleEndian!{u32}(packed, 12))
     let payloadBytes = (payloadBits + 7) >> 3
     if firstSymbol >= repeatSymbol or
        repeatSymbol > PizWordValues or
@@ -341,7 +343,7 @@ func decodePizHuffman(packed: [..] const u8, output: [..] u16, scratch: *PizScra
     var index: u64
     while bits.remaining
     {
-        index = decodeDirectPizSamples(ref bits, scratch.direct.storage(), table.rootBits, output, index)
+        index = decodeDirectPizSamples(ref bits, scratch.direct.toSlice(), table.rootBits, output, index)
         if not bits.remaining
         {
             break
@@ -449,7 +451,7 @@ private func pizWaveletVectors!{FullRange: bool}(low, high: Simd.U16x8)->[2] Sim
 }
 
 #[Swag.Inline]
-private func writeFinePizWaveletRow!{FullRange: bool, Lane}(target: [*] u16, first, second: Simd.U16x8)
+private func writeFinePizWaveletRow!{FullRange: bool, Lane}(target: [..] u16, first, second: Simd.U16x8)
 {
     // A 32-bit lane holds both words of a FLOAT sample so they stay together
     // through the horizontal permutation. The arithmetic remains word-sized.
@@ -460,11 +462,11 @@ private func writeFinePizWaveletRow!{FullRange: bool, Lane}(target: [*] u16, fir
     let pair  = pizWaveletVectors!{FullRange}(low, high)
     let even  = cast #bit(Lane, pair[0])
     let odd   = cast #bit(Lane, pair[1])
-    Simd.store(target, cast #bit(Simd.U16x8, Simd.interleaveLow(even, odd)))
-    Simd.store(target + 8, cast #bit(Simd.U16x8, Simd.interleaveHigh(even, odd)))
+    Slice.storeAt(target, 0, cast #bit(Simd.U16x8, Simd.interleaveLow(even, odd)))
+    Slice.storeAt(target, 8, cast #bit(Simd.U16x8, Simd.interleaveHigh(even, odd)))
 }
 
-private func undoPizWavelet!{FullRange: bool, SampleWords: u64}(samples: [*] u16, width, rows: u64)
+private func undoPizWavelet!{FullRange: bool, SampleWords: u64}(samples: [..] u16, width, rows: u64)
 {
     let rowStride = width * SampleWords
     let limit     = Math.min(width, rows)
@@ -483,17 +485,20 @@ private func undoPizWavelet!{FullRange: bool, SampleWords: u64}(samples: [*] u16
         var y: u64
         while rows - y >= span
         {
-            let top = samples + y * rowStride
+            // Pairs of samples, and of rows, are `step` apart.
+            let top    = samples[y * rowStride until (y + 1) * rowStride]
+            let bottom = samples[y * rowStride + down until (y + 1) * rowStride + down]
             var x: u64
             if step == 1
             {
                 const VectorPixels = 16 / SampleWords
                 while width - x >= VectorPixels
                 {
-                    let a      = top + x * SampleWords
-                    let b      = a + down
-                    let first  = pizWaveletVectors!{FullRange}(Simd.load(a), Simd.load(b))
-                    let second = pizWaveletVectors!{FullRange}(Simd.load(a + 8), Simd.load(b + 8))
+                    let start  = x * SampleWords
+                    let a      = top[start until start + 16]
+                    let b      = bottom[start until start + 16]
+                    let first  = pizWaveletVectors!{FullRange}(Slice.loadAt!{Simd.U16x8}(a, 0), Slice.loadAt!{Simd.U16x8}(b, 0))
+                    let second = pizWaveletVectors!{FullRange}(Slice.loadAt!{Simd.U16x8}(a, 8), Slice.loadAt!{Simd.U16x8}(b, 8))
                     #static if SampleWords == 1
                     {
                         writeFinePizWaveletRow!{FullRange, Simd.U16x8}(a, first[0], second[0])
@@ -513,15 +518,15 @@ private func undoPizWavelet!{FullRange: bool, SampleWords: u64}(samples: [*] u16
             {
                 for component in SampleWords
                 {
-                    let p = top + x * SampleWords + component
-                    let l = pizWaveletPair!{FullRange}(p[0], p[down])
-                    let r = pizWaveletPair!{FullRange}(p[right], p[down + right])
+                    let p = x * SampleWords + component
+                    let l = pizWaveletPair!{FullRange}(top[p], bottom[p])
+                    let r = pizWaveletPair!{FullRange}(top[p + right], bottom[p + right])
                     let a = pizWaveletPair!{FullRange}(l[0], r[0])
                     let b = pizWaveletPair!{FullRange}(l[1], r[1])
-                    p[0]            = a[0]
-                    p[right]        = a[1]
-                    p[down]         = b[0]
-                    p[down + right] = b[1]
+                    top[p]            = a[0]
+                    top[p + right]    = a[1]
+                    bottom[p]         = b[0]
+                    bottom[p + right] = b[1]
                 }
 
                 x += span
@@ -531,10 +536,10 @@ private func undoPizWavelet!{FullRange: bool, SampleWords: u64}(samples: [*] u16
             {
                 for component in SampleWords
                 {
-                    let p    = top + x * SampleWords + component
-                    let pair = pizWaveletPair!{FullRange}(p[0], p[down])
-                    p[0]    = pair[0]
-                    p[down] = pair[1]
+                    let p    = x * SampleWords + component
+                    let pair = pizWaveletPair!{FullRange}(top[p], bottom[p])
+                    top[p]    = pair[0]
+                    bottom[p] = pair[1]
                 }
             }
 
@@ -543,16 +548,16 @@ private func undoPizWavelet!{FullRange: bool, SampleWords: u64}(samples: [*] u16
 
         if rows & step
         {
-            let top = samples + y * rowStride
+            let top = samples[y * rowStride until (y + 1) * rowStride]
             var x: u64
             while width - x >= span
             {
                 for component in SampleWords
                 {
-                    let p    = top + x * SampleWords + component
-                    let pair = pizWaveletPair!{FullRange}(p[0], p[right])
-                    p[0]     = pair[0]
-                    p[right] = pair[1]
+                    let p    = x * SampleWords + component
+                    let pair = pizWaveletPair!{FullRange}(top[p], top[p + right])
+                    top[p]         = pair[0]
+                    top[p + right] = pair[1]
                 }
 
                 x += span
@@ -563,7 +568,7 @@ private func undoPizWavelet!{FullRange: bool, SampleWords: u64}(samples: [*] u16
     }
 }
 
-private func undoPizChannel!{FullRange: bool}(samples: [*] u16, width, rows, sampleWords: u64)
+private func undoPizChannel!{FullRange: bool}(samples: [..] u16, width, rows, sampleWords: u64)
 {
     if sampleWords == 1
     {
@@ -576,18 +581,16 @@ private func undoPizChannel!{FullRange: bool}(samples: [*] u16, width, rows, sam
 }
 
 func decodePizScanlines(packed: [..] const u8, expected: u64, planes: [..] const ChunkPlane, scratch: *PizScratch, output: *Array!{u8}) fail
-    where ends scratch.direct
-    where ends scratch.palette
-    where ends scratch.samples
-    where ends scratch.symbols
+    where ends output
+    where ends scratch
 {
     if packed.count < 8
     {
         fail InvalidFormatError{"OpenEXR PIZ header is truncated"}
     }
 
-    let firstByte   = cast(u64, Math.readLittleEndian!{u16}(packed.buffer))
-    let lastByte    = cast(u64, Math.readLittleEndian!{u16}(packed.buffer + 2))
+    let firstByte   = cast(u64, Math.readLittleEndian!{u16}(packed, 0))
+    let lastByte    = cast(u64, Math.readLittleEndian!{u16}(packed, 2))
     let bitmapBytes = firstByte <= lastByte ? lastByte - firstByte + 1 : 0
     if lastByte >= PizBitmapBytes or bitmapBytes > packed.count - 8
     {
@@ -595,7 +598,7 @@ func decodePizScanlines(packed: [..] const u8, expected: u64, planes: [..] const
     }
 
     let huffmanStart = 8 + bitmapBytes
-    let huffmanBytes = Math.readLittleEndian!{u32}(packed.buffer + 4 + bitmapBytes)
+    let huffmanBytes = Math.readLittleEndian!{u32}(packed, 4 + bitmapBytes)
     if huffmanBytes != packed.count - huffmanStart
     {
         fail InvalidFormatError{"OpenEXR PIZ Huffman data has an invalid size"}
@@ -622,12 +625,12 @@ func decodePizScanlines(packed: [..] const u8, expected: u64, planes: [..] const
 
     scratch.samples.resize(expected / 2)
     try decodePizHuffman(packed[huffmanStart until packed.count], scratch.samples.toSlice(), scratch)
-    let samples = scratch.samples.storage()
+    let samples = scratch.samples.toSlice()
     var planeOffset: u64
     for ref plane in planes
     {
         let words   = plane.sampleBytes / 2
-        let encoded = samples + planeOffset
+        let encoded = samples[planeOffset until planeOffset + plane.width * plane.rows * words]
         if scratch.palette.count > PizSignedRange
         {
             undoPizChannel!{true}(encoded, plane.width, plane.rows, words)
@@ -643,23 +646,26 @@ func decodePizScanlines(packed: [..] const u8, expected: u64, planes: [..] const
     // PIZ stores each channel for the whole block. Move every row to its decoded
     // position and expand the palette indices in the same pass.
     output.resize(expected)
+    let decoded = output.toSlice()
+    let palette = scratch.palette.toSlice()
     planeOffset = 0
     for ref plane in planes
     {
         let rowWords = plane.width * (plane.sampleBytes / 2)
         for row in plane.rows
         {
-            let source = samples + planeOffset
-            let target = cast([*] u16, output.storage() + plane.offset + row * plane.stride)
+            let start  = plane.offset + row * plane.stride
+            let source = samples[planeOffset until planeOffset + rowWords]
+            let target = decoded[start until start + rowWords * 2]
             for word in rowWords
             {
                 let index = source[word]
-                if index >= scratch.palette.count
+                if index >= palette.count
                 {
                     fail InvalidFormatError{"OpenEXR PIZ sample lies outside the range bitmap"}
                 }
 
-                target[word] = Math.nativeToLittleEndian(scratch.palette[index])
+                Math.writeLittleEndian(target, word * 2, palette[index])
             }
 
             planeOffset += rowWords

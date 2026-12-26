@@ -274,3 +274,20 @@ func readDocumentHeader(bytes: [..] const u8)->{ typeId: Guid128, version: u32 }
 
 // Reads the type ID held by the first bytes of `bytes`, which has enough of them.
 func readTypeId(bytes: [..] const u8)->Guid128 => Guid128.fromBytes(bytes[until #sizeof(Guid128)])
+
+// Writes `value` as a varint, an unsigned LEB128 integer, and returns the number of bytes written.
+#[Swag.Inline]
+internal func putVarint(destination: [*] u8, value: u64)->u64
+{
+    var current = value
+    var width: u64
+    while current >= 0x80
+    {
+        destination[width] = cast(u8, (current & 0x7F) | 0x80)
+        width   += 1
+        current >>= 7
+    }
+
+    destination[width] = cast(u8, current)
+    return width + 1
+}

@@ -3,25 +3,14 @@
 using Core, Core.Math
 
 // A triangle that covers the viewport at the near plane, whatever the depth image holds.
-const CoverVertex = """
-
-    #version 450
-    void main()
+const CoverVertex = #run testStage("coverNear", """
+    #[Swag.Shader(.Vertex)]
+    func coverNear()->ScreenVertex
     {
-    vec2 corner = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-    gl_Position = vec4(corner * 2.0 - 1.0, -1.0, 1.0);
+        let position = coverScreen().position
+        return {[position.x, position.y, -1, 1]}
     }
-
-    """
-
-const CoverFragment = """
-
-    #version 450
-    PRISM_PUSH_CONSTANTS { vec4 color; } push;
-    layout(location = 0) out vec4 fragment;
-    void main() { fragment = push.color; }
-
-    """
+    """)
 
 // Clears `target`, then draws `pipeline` in `color` in a pass resumed over it, and returns the
 // color of its center.
@@ -53,9 +42,9 @@ func drawCover(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, col
     let target       = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
 
-    let tested = expect gpu.createPipeline({shaders: {CoverVertex, CoverFragment, name: "test.CoverFragment"}, cullMode: .None, pushConstantBytes: 16})
-    let open   = expect gpu.createPipeline({shaders: {CoverVertex, CoverFragment, name: "test.CoverFragment"}, cullMode: .None, depthTest: false, pushConstantBytes: 16})
-    let always = expect gpu.createPipeline({shaders: {CoverVertex, CoverFragment, name: "test.CoverFragment"}, cullMode: .None, depthCompare: .Always, pushConstantBytes: 16})
+    let tested = expect gpu.createPipeline({shaders: {CoverVertex, PaintSwag, name: "test.PaintSwag"}, cullMode: .None, pushConstantBytes: 16})
+    let open   = expect gpu.createPipeline({shaders: {CoverVertex, PaintSwag, name: "test.PaintSwag"}, cullMode: .None, depthTest: false, pushConstantBytes: 16})
+    let always = expect gpu.createPipeline({shaders: {CoverVertex, PaintSwag, name: "test.PaintSwag"}, cullMode: .None, depthCompare: .Always, pushConstantBytes: 16})
     defer gpu.destroyPipeline(tested)
     defer gpu.destroyPipeline(open)
     defer gpu.destroyPipeline(always)

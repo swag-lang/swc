@@ -3,6 +3,7 @@
 //! Not supported: Second-generation PVRTC, or dimensions that are not powers of two.
 //! Role: This file upscales the two low-resolution images of a PVRTC texture and mixes them.
 //
+#global #[Swag.StrictSafety]
 #global namespace TextureBlocks
 
 using Core, Core.Errors, Core.Math
@@ -113,19 +114,20 @@ private func pvrtcColors(word: u32)->Simd.U16x8
 private impl PvrtcTexture
 {
     // Reads the colors and the stored weights of one row of blocks.
-    mtd readBlockRow(source: [*] const u8, row: u64)
+    mtd readBlockRow(source: [..] const u8, row: u64)
     {
         const Weights: [4] u8 = [0, 3, 5, 8]
         let columns = .width / .blockWidth
         for column in columns
         {
-            let block      = source + pvrtcBlockIndex(column, row, columns, .height / 4) * 8
-            var modulation = readBlockWord(block)
-            let color      = readBlockWord(block + 4)
-            let texels     = .weights.storage() + row * 4 * .width + column * .blockWidth
+            let block      = pvrtcBlockIndex(column, row, columns, .height / 4) * 8
+            var modulation = Math.readLittleEndian!{u32}(source, block)
+            let color      = Math.readLittleEndian!{u32}(source, block + 4)
+            let corner     = row * 4 * .width + column * .blockWidth
+            let texels     = .weights.toSlice()[corner until corner + 3 * .width + .blockWidth]
             let special    = (color & 1) != 0
             var fill       = PvrtcFill.None
-            .colors.storage()[row * columns + column] = pvrtcColors(color)
+            .colors[row * columns + column] = pvrtcColors(color)
             if .blockWidth == 4
             {
                 const Punched: [4] u8 = [0, 4, 4 | PvrtcTransparent, 8]
@@ -147,7 +149,7 @@ private impl PvrtcTexture
                     modulation >>= 1
                 }
 
-                .fills.storage()[row * columns + column] = fill
+                .fills[row * columns + column] = fill
                 continue
             }
 
@@ -168,16 +170,19 @@ private impl PvrtcTexture
                 modulation >>= 2
             }
 
-            .fills.storage()[row * columns + column] = fill
+            .fills[row * columns + column] = fill
         }
     }
 
     // Computes the weights that a row of 2-bit blocks does not store, from stored neighbors.
     mtd fillWeights(y: u64)
     {
-        let line    = .weights.storage() + y * .width
-        let above   = .weights.storage() + ((y + .height - 1) % .height) * .width
-        let below   = .weights.storage() + ((y + 1) % .height) * .width
+        let last    = ((y + .height - 1) % .height) * .width
+        let next    = ((y + 1) % .height) * .width
+        let weights = .weights.toSlice()
+        let line    = weights[y * .width until (y + 1) * .width]
+        let above   = weights[last until last + .width]
+        let below   = weights[next until next + .width]
         let columns = .width / 8
         for column in columns
         {
@@ -209,12 +214,12 @@ private impl PvrtcTexture
         for index in output.count / stride
         {
             let line = first + index
-            .writeRow(cast([*] u32, output.buffer + index * stride), .topDown ? height - 1 - line : line, width)
+            .writeRow(output[index * stride until (index + 1) * stride], .topDown ? height - 1 - line : line, width)
         }
     }
 
     // Writes one row of texels. Each color sits at the center of its block.
-    mtd const writeRow(target: [*] u32, y, count: u64)
+    mtd const writeRow(target: [..] u8, y, count: u64)
     {
         const ColorLanes = cast(Simd.U16x8, [0xFFFF_u16, 0xFFFF, 0xFFFF, 0, 0xFFFF, 0xFFFF, 0xFFFF, 0])
         const AlphaLanes = cast(Simd.U16x8, [0_u16, 0, 0, 0xFFFF, 0, 0, 0, 0xFFFF])
@@ -224,35 +229,37 @@ private impl PvrtcTexture
         let half    = .blockWidth / 2
         let top     = (y + .height - 2) % .height
         let across  = cast(u16, top % 4)
-        let upper   = .colors.storage() + (top / 4) * columns
-        let lower   = .colors.storage() + ((top / 4 + 1) % rows) * columns
-        let line    = .weights.storage() + y * .width
+        let upper   = .colors.toSlice()[(top / 4) * columns until (top / 4 + 1) * columns]
+        let lower   = .colors.toSlice()[((top / 4 + 1) % rows) * columns until ((top / 4 + 1) % rows + 1) * columns]
+        let line    = .weights.toSlice()[y * .width until (y + 1) * .width]
         let wide    = .blockWidth == 8
         let forced  = .opaque ? 0xFF00_0000_u32 : 0
         var x       = 0_u64
         while x < count
         {
-            let left   = (x + .width - half) % .width
-            let next   = (left / .blockWidth + 1) % columns
-            let start  = upper[left / .blockWidth] * (4 - across) + lower[left / .blockWidth] * across
-            let finish = upper[next] * (4 - across) + lower[next] * across
-            let first  = left % .blockWidth
-            let run    = Math.min(.blockWidth - first, count - x)
-            var color  = start * cast(u16, .blockWidth - first) + finish * cast(u16, first)
+            let left    = (x + .width - half) % .width
+            let next    = (left / .blockWidth + 1) % columns
+            let start   = upper[left / .blockWidth] * (4 - across) + lower[left / .blockWidth] * across
+            let finish  = upper[next] * (4 - across) + lower[next] * across
+            let first   = left % .blockWidth
+            let run     = Math.min(.blockWidth - first, count - x)
+            var color   = start * cast(u16, .blockWidth - first) + finish * cast(u16, first)
+            let weights = line[x until x + run]
+            let output  = target[x * 4 until (x + run) * 4]
             for i in run
             {
                 // Widen the interpolated five- and four-bit channels to bytes.
                 let bytes = wide
                             ? (((color >> 2) + (color >> 7)) & ColorLanes) | (((color >> 1) + (color >> 5)) & AlphaLanes)
                             : (((color >> 1) + (color >> 6)) & ColorLanes) | ((color + (color >> 4)) & AlphaLanes)
-                let weight = cast(u16, line[x + i] & 15)
+                let weight = cast(u16, weights[i] & 15)
                 let other  = 8 - weight
                 let mixed  = bytes * cast(Simd.U16x8, [other, other, other, other, weight, weight, weight, weight])
                 let folded = (mixed + cast #bit(Simd.U16x8, Simd.permute(cast #bit(Simd.U64x2, mixed), Swapped))) >> 3
                 let texels = cast #bit(Simd.S16x8, folded)
                 let pixel  = cast #bit(Simd.U32x4, Simd.packUnsigned(texels, texels))[0]
-                target[x + i] = (line[x + i] & PvrtcTransparent ? pixel & 0x00FF_FFFF : pixel) | forced
-                color         = color + finish - start
+                Slice.storeAt(output, i * 4, (weights[i] & PvrtcTransparent ? pixel & 0x00FF_FFFF : pixel) | forced)
+                color = color + finish - start
             }
 
             x += run
@@ -261,6 +268,7 @@ private impl PvrtcTexture
 }
 
 func decodePvrtc(image: *Image, source: [..] const u8, format: Format, sourceTopDown: bool) fail
+    where lends image
 {
     let width  = cast(u64, image.width)
     let height = cast(u64, image.height)
@@ -291,7 +299,7 @@ func decodePvrtc(image: *Image, source: [..] const u8, format: Format, sourceTop
     // Reading and filling the weights take less time than mixing the colors.
     for row in rows
     {
-        shared.readBlockRow(source.buffer, row)
+        shared.readBlockRow(source, row)
     }
 
     if texture.blockWidth == 8

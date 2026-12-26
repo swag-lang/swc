@@ -13,10 +13,10 @@ struct GoldenRig
 
 impl GoldenRig
 {
-    func open(checked: bool = false, language: ShaderLanguage = .Default)->GoldenRig fail
+    func open(checked: bool = false)->GoldenRig fail
     {
         var result: #returntype
-        result.device            = checked ? try openCpuTestDevice(language: language) : try openCpuGoldenDevice(language: language)
+        result.device            = checked ? try openCpuTestDevice() : try openCpuGoldenDevice()
         result.gpu               = result.device
         result.renderer          = cast(*Prism.Renderer, Memory.alloc(#sizeof(Prism.Renderer), alignment: #alignof(Prism.Renderer)))
         deref result.renderer    = #nodrop try Prism.Renderer.create(result.gpu, {brdfTableSize: 64, brdfTableSamples: 128})

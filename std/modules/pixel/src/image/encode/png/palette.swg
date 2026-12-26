@@ -2,6 +2,7 @@
 //! Supported: Exact and quantized palettes of up to 256 colors with alpha.
 //! Role: Chooses the colors of an indexed image and maps every pixel to one of them.
 
+#global #[Swag.StrictSafety]
 #global namespace Png
 #global private
 
@@ -49,13 +50,14 @@ impl ColorTable
     #[Swag.Inline]
     mtd place(color, limit: u32)->u32
     {
-        let slots = .slots.storage()
-        let mask  = cast(u32, .slots.count - 1)
-        var slot  = (color * #wrap 0x9E37_79B1_u32) >> .shift
+        let slots  = .slots.toSlice()
+        let colors = .colors.toSlice()
+        let mask   = cast(u32, .slots.count - 1)
+        var slot   = (color * #wrap 0x9E37_79B1_u32) >> .shift
         while slots[slot]
         {
             let index = slots[slot] - 1
-            if .colors.storage()[index] == color
+            if colors[index] == color
             {
                 return index
             }
@@ -63,7 +65,7 @@ impl ColorTable
             slot = (slot + 1) & mask
         }
 
-        if .colors.count == limit
+        if colors.count == limit
         {
             return NoColor
         }
@@ -95,21 +97,23 @@ func orderColors(result: *IndexedPixels, colors: [..] const u32)
         }
     }
 
-    for ref index in result.indexes
+    let indexes = result.indexes.toSlice()
+    for i in indexes.count
     {
-        deref index = moved[deref index]
+        indexes[i] = moved[indexes[i]]
     }
 }
 
 // Keeps every color of an RGBA image, or returns false when they exceed `limit`.
 internal func buildExactPalette(result: *IndexedPixels, pixels: [..] const u32, limit: u32)->bool
     where ends result.colors
+    where ends result.indexes
 {
     var table: ColorTable
     table.open(10)
     result.indexes.reserve(pixels.count)
     result.indexes.resizeUninitialized(pixels.count)
-    let target   = result.indexes.storage()
+    let target   = result.indexes.toSlice()
     var previous = ~pixels[0]
     var index: u32
     for color, i in pixels
@@ -263,10 +267,10 @@ internal impl PaletteSearch
         let lane = deref used
         for axis in 4
         {
-            cast([*] f32, ref group.axes[axis])[lane] = point[axis]
+            group.axes[axis][lane] = point[axis]
         }
 
-        cast([*] u32, ref group.indexes)[lane] = index
+        group.indexes[lane] = index
         deref used += 1
         if deref used == 8
         {
@@ -299,7 +303,7 @@ internal impl PaletteSearch
         var reach = Simd.splatWide(1e30_f32)
         for i in .all
         {
-            let group = .groups.storage() + i
+            let group = ref .groups[i]
             var low, high: F32x8
             for axis in 4
             {
@@ -327,7 +331,7 @@ internal impl PaletteSearch
             while mask
             {
                 let lane         = Math.trailingZeros(mask)
-                let source       = .groups.storage() + i
+                let source       = ref .groups[i]
                 let point: F32x4 = [source.axes[0][lane], source.axes[1][lane], source.axes[2][lane], source.axes[3][lane]]
                 let index        = source.indexes[lane]
                 .push(ref group, ref used, point, index)
@@ -352,15 +356,15 @@ internal impl PaletteSearch
             let blue  = Math.min(cast(u32, place[2]), ColorSteps - 1)
             let alpha = Math.min(cast(u32, place[3]), AlphaSteps - 1)
             let cell  = red + ColorSteps * (green + ColorSteps * (blue + ColorSteps * alpha))
-            let known = .cells.storage()[cell]
+            let known = .cells[cell]
             if known
             {
                 span = known
             }
             else if .groups.count < MaxGroups
             {
-                span = .fillCell(cell)
-                .cells.storage()[cell] = span
+                span         = .fillCell(cell)
+                .cells[cell] = span
             }
         }
 
@@ -368,12 +372,12 @@ internal impl PaletteSearch
         let green  = Simd.splatWide(point[1])
         let blue   = Simd.splatWide(point[2])
         let alpha  = Simd.splatWide(point[3])
-        let groups = .groups.storage() + (span >> CountBits)
+        let first  = span >> CountBits
+        let groups = .groups.toSlice()[first until first + (span & ((1 << CountBits) - 1))]
         var best   = Simd.splatWide(1e30_f32)
         var chosen: U32x8
-        for i in span & ((1 << CountBits) - 1)
+        for ref group, i in groups
         {
-            let group    = groups + i
             let r        = group.axes[0] - red
             let g        = group.axes[1] - green
             let b        = group.axes[2] - blue
@@ -381,7 +385,7 @@ internal impl PaletteSearch
             let distance = r * r + g * g + b * b + a * a
             let closer   = distance < best
             best   = Simd.select(closer, distance, best)
-            chosen = Simd.select(closer, Simd.splatWide(i), chosen)
+            chosen = Simd.select(closer, Simd.splatWide(cast(u32, i)), chosen)
         }
 
         // Ties go to the first color of the list.
@@ -420,7 +424,7 @@ func collectSamples(pixels: [..] const u32)->Array!{ColorSample}
                 samples.add({})
             }
 
-            let sample = ref samples.storage()[index]
+            let sample = ref samples[index]
             sample.point  += toPoint(color)
             sample.weight += 1
         }
@@ -565,39 +569,40 @@ func ditherPixels(result: *IndexedPixels, pixels: [..] const u32, width: u32, po
     const Zero: F32x4 = [0, 0, 0, 0]
     for y in height
     {
-        let source  = pixels.buffer + y * width
-        let target  = result.indexes.storage() + y * width
-        let current = errors[y & 1].storage() + 1
-        let next    = errors[(y & 1) ^ 1].storage() + 1
+        let source = pixels[y * width until (y + 1) * width]
+        let target = result.indexes.toSlice()[y * width until (y + 1) * width]
+
+        // The error of the pixel 'x' is at 'x + 1', since one entry comes before the first pixel.
+        let current = errors[y & 1].toSlice()
+        let next    = errors[(y & 1) ^ 1].toSlice()
         for x in width + 2
         {
-            (next - 1)[x] = Zero
+            next[x] = Zero
         }
 
         // Alternate directions so that errors do not drift to one side.
         let forward = not (y & 1)
-        let ahead   = forward ? 1_s64 : -1_s64
         for step in width
         {
             let x     = forward ? step : width - 1 - step
-            let wish  = Math.clamp(Math.mulAdd(premultiplied(source[x]), AxisScale, current[x]), Zero, AxisScale)
+            let wish  = Math.clamp(Math.mulAdd(premultiplied(source[x]), AxisScale, current[x + 1]), Zero, AxisScale)
             let index = search.nearest(wish)
             let gap   = wish - points[index]
             target[x] = cast(u8, index)
-            let place   = current + x
-            let below   = next + x
-            var ahead0  = (place + ahead)[0]
-            var behind1 = (below - ahead)[0]
-            var under1  = below[0]
-            var ahead1  = (below + ahead)[0]
-            ahead0             += gap * Simd.splat(0.4375_f32)
-            behind1            += gap * Simd.splat(0.1875_f32)
-            under1             += gap * Simd.splat(0.3125_f32)
-            ahead1             += gap * Simd.splat(0.0625_f32)
-            (place + ahead)[0] = ahead0
-            (below - ahead)[0] = behind1
-            below[0]           = under1
-            (below + ahead)[0] = ahead1
+            let front   = forward ? x + 2 : x
+            let back    = forward ? x : x + 2
+            var ahead0  = current[front]
+            var behind1 = next[back]
+            var under1  = next[x + 1]
+            var ahead1  = next[front]
+            ahead0         += gap * Simd.splat(0.4375_f32)
+            behind1        += gap * Simd.splat(0.1875_f32)
+            under1         += gap * Simd.splat(0.3125_f32)
+            ahead1         += gap * Simd.splat(0.0625_f32)
+            current[front] = ahead0
+            next[back]     = behind1
+            next[x + 1]    = under1
+            next[front]    = ahead1
         }
     }
 }
@@ -605,6 +610,7 @@ func ditherPixels(result: *IndexedPixels, pixels: [..] const u32, width: u32, po
 // Approximates an RGBA image with at most `limit` colors.
 internal func buildQuantizedPalette(result: *IndexedPixels, pixels: [..] const u32, width, limit: u32, dither: bool)
     where ends result.colors
+    where ends result.indexes
 {
     var samples = collectSamples(pixels)
     var points  = choosePoints(samples.toSlice(), limit)
@@ -627,7 +633,7 @@ internal func buildQuantizedPalette(result: *IndexedPixels, pixels: [..] const u
     {
         var search: PaletteSearch
         search.open(points.toSlice(), pixels.count)
-        let target   = result.indexes.storage()
+        let target   = result.indexes.toSlice()
         var previous = ~pixels[0]
         var index: u32
         for color, i in pixels

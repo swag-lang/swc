@@ -1,6 +1,7 @@
 //! Format: Kodak Photo CD differential image levels.
 //! Role: Expands Image Pac predictors and applies signed Huffman-coded row corrections.
 //
+#global #[Swag.StrictSafety]
 #global namespace Pcd
 
 using Swag, Core, Core.Errors
@@ -16,7 +17,8 @@ private const MaxCodeBits = 16
 
 private struct PlaneView
 {
-    y, cb, cr: [*] u8
+    #[Swag.View]
+    y, cb, cr: [..] u8
 }
 
 private struct Planes
@@ -79,37 +81,39 @@ impl Planes
 {
     mtd view()->PlaneView
     {
-        let lumaSize = .width * .height
-        let y        = .bytes.storage()
-        let cb       = y + lumaSize
-        return {y, cb, cb + lumaSize / 4}
+        let luma   = .width * .height
+        let chroma = luma / 4
+        let bytes  = .bytes.toSlice()
+        return {bytes[until luma], bytes[luma until luma + chroma], bytes[luma + chroma until luma + 2 * chroma]}
     }
 }
 
-private func readBasePlanes(source: [*] const u8)->Planes
+private func readBasePlanes(source: [..] const u8)->Planes
 {
     var planes = newPlanes(BaseWidth, BaseHeight)
     let target = planes.view()
     for i in BaseHeight / 2
     {
-        let row = source + i * BaseWidth * 3
-        Memory.copy(target.y + i * BaseWidth * 2, row, BaseWidth * 2)
-        Memory.copy(target.cb + i * BaseWidth / 2, row + BaseWidth * 2, BaseWidth / 2)
-        Memory.copy(target.cr + i * BaseWidth / 2, row + BaseWidth * 5 / 2, BaseWidth / 2)
+        const Half = BaseWidth / 2
+        let row = source[i * BaseWidth * 3 until (i + 1) * BaseWidth * 3]
+        Slice.copy(target.y[i * BaseWidth * 2 until (i + 1) * BaseWidth * 2], row[0 until BaseWidth * 2])
+        Slice.copy(target.cb[i * Half until (i + 1) * Half], row[BaseWidth * 2 until BaseWidth * 2 + Half])
+        Slice.copy(target.cr[i * Half until (i + 1) * Half], row[BaseWidth * 2 + Half until BaseWidth * 3])
     }
 
     return #move planes
 }
 
-private func upscalePlane(source: [*] const u8, target: [*] u8, width, height: u64)
+private func upscalePlane(source: [..] const u8, target: [..] u8, width, height: u64)
 {
     let stride = width * 2
     for y in height
     {
-        let row0  = source + y * width
-        let row1  = row0 + (y + 1 < height ? width : 0)
-        let dest0 = target + 2 * y * stride
-        let dest1 = dest0 + stride
+        let next  = y + 1 < height ? y + 1 : y
+        let row0  = source[y * width until y * width + width]
+        let row1  = source[next * width until next * width + width]
+        let dest0 = target[2 * y * stride until 2 * y * stride + stride]
+        let dest1 = target[(2 * y + 1) * stride until (2 * y + 1) * stride + stride]
         for x in width
         {
             let right = Math.min(x + 1, width - 1)
@@ -136,16 +140,17 @@ private func upscale(source: *Planes)->Planes
     return #move result
 }
 
-private func readLookup(source: [*] const u8, end: [*] const u8, result: *HuffmanLookup)->u64 fail
+private func readLookup(source: [..] const u8, result: *HuffmanLookup)->u64 fail
+    where ends result.values
 {
-    if source >= end
+    if not source.count
     {
         fail InvalidFormatError{"Photo CD Huffman tables are truncated"}
     }
 
     let count = cast(u64, source[0]) + 1
     let size  = count * 4 + 1
-    if source + size > end
+    if size > source.count
     {
         fail InvalidFormatError{"Photo CD Huffman table entries are truncated"}
     }
@@ -163,10 +168,10 @@ private func readLookup(source: [*] const u8, end: [*] const u8, result: *Huffma
 
     result.bits = maxBits
     result.values.resize(1_u64 << maxBits)
-    let lookup = result.values.storage()
+    let lookup = result.values.toSlice()
     for entry in count
     {
-        let item = source + 1 + entry * 4
+        let item = source[1 + entry * 4 until 5 + entry * 4]
         let bits = cast(u32, item[0]) + 1
         let code = (cast(u32, item[1]) << 8) | item[2]
         if code & ((1_u32 << (MaxCodeBits - bits)) - 1)
@@ -236,8 +241,8 @@ private func applyRows(encoded: [..] const u8, tables: [..] const HuffmanLookup,
         }
 
         rows[table] += 1
-        let output = target + scanWidth * rowIndex
-        let lookup = tables[table].values.storage()
+        let output = target[scanWidth * rowIndex until scanWidth * (rowIndex + 1)]
+        let lookup = tables[table].values.toSlice()
         let want   = tables[table].bits
         let mask   = (1_u32 << want) - 1
         for x in scanWidth
@@ -272,11 +277,11 @@ private func applyDeltas(buffer: [..] const u8, tableSector, streamSector, count
     }
 
     var lookups: [3] HuffmanLookup
-    var cursor = buffer.buffer + table
-    let end    = buffer.buffer + stream
+    let source = buffer[table until stream]
+    var cursor:  u64
     for i in count
     {
-        let decoded = try readLookup(cursor, end, ref lookups[i])
+        let decoded = try readLookup(source[cursor to], ref lookups[i])
         cursor += decoded
     }
 
@@ -285,7 +290,7 @@ private func applyDeltas(buffer: [..] const u8, tableSector, streamSector, count
 
 internal func readEnhanced(buffer: [..] const u8, level: u32)->Array!{u8} fail
 {
-    var base   = readBasePlanes(buffer.buffer + BaseSector * SectorBytes)
+    var base   = readBasePlanes(buffer[BaseSector * SectorBytes to])
     var planes = upscale(ref base)
     try applyDeltas(buffer, Table4, Data4, 1, ref planes)
     if level == 4
@@ -305,14 +310,15 @@ internal func readEnhanced(buffer: [..] const u8, level: u32)->Array!{u8} fail
     let width = planes.width
     let size  = width * planes.height * 3 / 2
     packed.resizeUninitialized(size)
-    let output = packed.storage()
+    let output = packed.toSlice()
     let source = planes.view()
     for i in planes.height / 2
     {
-        let group = output + i * width * 3
-        Memory.copy(group, source.y + i * width * 2, width * 2)
-        Memory.copy(group + width * 2, source.cb + i * width / 2, width / 2)
-        Memory.copy(group + width * 5 / 2, source.cr + i * width / 2, width / 2)
+        let half  = width / 2
+        let group = output[i * width * 3 until (i + 1) * width * 3]
+        Slice.copy(group[0 until width * 2], source.y[i * width * 2 until (i + 1) * width * 2])
+        Slice.copy(group[width * 2 until width * 2 + half], source.cb[i * half until (i + 1) * half])
+        Slice.copy(group[width * 2 + half until width * 3], source.cr[i * half until (i + 1) * half])
     }
 
     return #move packed

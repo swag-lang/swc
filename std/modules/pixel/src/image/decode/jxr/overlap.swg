@@ -1,4 +1,5 @@
 //! Inverse overlap filters shared by the lowpass grid and the reconstructed pixels.
+#global #[Swag.StrictSafety]
 #global namespace Jxr
 
 using Swag, Core
@@ -77,7 +78,7 @@ private func filterCenter(values: *[16]s64)
 }
 
 #[Swag.Inline]
-private func filterEdge(values: [*]s64, i, j, k: u64)
+private func filterEdge(values: [..] s64, i, j, k: u64)
 {
     var a = values[0] + values[k]
     var b = values[i] + values[j]
@@ -103,45 +104,42 @@ private func filterEdge(values: [*]s64, i, j, k: u64)
 }
 
 // `values` starts with the first row of a strip.
-private func filterRegionRows(values: [*]s64, stride, width, strips: u64)
+private func filterRegionRows(values: [..] s64, stride, width, strips: u64)
 {
     let across = width / 4 - 1
     for y in strips
     {
-        let row = values + y * 4 * stride
+        let row = values[y * 4 * stride until y * 4 * stride + 3 * stride + width]
         for x in across
         {
-            let start = row + x * 4 + 2
+            let start = row[x * 4 + 2 until x * 4 + 2 + 3 * stride + 4]
             var group: [16]s64
             for yy in 4
             {
-                for xx in 4
-                {
-                    group[yy * 4 + xx] = start[yy * stride + xx]
-                }
+                Slice.storeAt(group, yy * 4, Slice.loadAt!{Math.Simd.S64x2}(start, yy * stride))
+                Slice.storeAt(group, yy * 4 + 2, Slice.loadAt!{Math.Simd.S64x2}(start, yy * stride + 2))
             }
 
             filterCenter(ref group)
             for yy in 4
             {
-                for xx in 4
-                {
-                    start[yy * stride + xx] = group[yy * 4 + xx]
-                }
+                Slice.storeAt(start, yy * stride, Slice.loadAt!{Math.Simd.S64x2}(group, yy * 4))
+                Slice.storeAt(start, yy * stride + 2, Slice.loadAt!{Math.Simd.S64x2}(group, yy * 4 + 2))
             }
         }
 
         filterEdge(row, stride, 2 * stride, 3 * stride)
-        filterEdge(row + 1, stride, 2 * stride, 3 * stride)
-        filterEdge(row + width - 2, stride, 2 * stride, 3 * stride)
-        filterEdge(row + width - 1, stride, 2 * stride, 3 * stride)
+        filterEdge(row[1 to], stride, 2 * stride, 3 * stride)
+        filterEdge(row[width - 2 to], stride, 2 * stride, 3 * stride)
+        filterEdge(row[width - 1 to], stride, 2 * stride, 3 * stride)
     }
 }
 
-private func filterRegionParallel(values: [*]s64, stride, width, rows, lanes: u64)
+private func filterRegionParallel(values: [..] s64, stride, width, rows, lanes: u64)
+    where lends values
 {
     // The last strip ends with its last column.
-    var parts = Swag.lanesOf(Swag.makeSlice(values, (rows * 4 - 1) * stride + width), stride * 4, lanes)
+    var parts = Swag.lanesOf(values[until (rows * 4 - 1) * stride + width], stride * 4, lanes)
     let mine  = parts.take()
     var jobs: Swag.TaskGroup
     for lane in 1 until parts.count()
@@ -150,41 +148,42 @@ private func filterRegionParallel(values: [*]s64, stride, width, rows, lanes: u6
         let strips = parts.firstRow(lane + 1) - parts.firstRow(lane)
         jobs.spawn(func|part, stride, width, strips|()
         {
-            filterRegionRows(part.buffer, stride, width, strips)
+            filterRegionRows(part, stride, width, strips)
         })
     }
 
-    filterRegionRows(mine.buffer, stride, width, parts.firstRow(1))
+    filterRegionRows(mine, stride, width, parts.firstRow(1))
 }
 
-private func filterRegion(values: [*]s64, stride, width, height: u64)
+private func filterRegion(values: [..] s64, stride, width, height: u64)
+    where lends values
 {
     // The four corners and the inner strips occupy disjoint windows.
     let rows  = height / 4 - 1
     let lanes = Math.min(rows, Math.min(cast(u64, Swag.workerCount()) + 1, 4_u64))
     if lanes >= 2 and width * height >= 1_000_000
     {
-        filterRegionParallel(values + 2 * stride, stride, width, rows, lanes)
+        filterRegionParallel(values[2 * stride to], stride, width, rows, lanes)
     }
     else
     {
-        filterRegionRows(values + 2 * stride, stride, width, rows)
+        filterRegionRows(values[2 * stride to], stride, width, rows)
     }
 
     let lastRow = (height - 2) * stride
     filterEdge(values, 1, stride, stride + 1)
-    filterEdge(values + width - 2, 1, stride, stride + 1)
-    filterEdge(values + lastRow, 1, stride, stride + 1)
-    filterEdge(values + lastRow + width - 2, 1, stride, stride + 1)
+    filterEdge(values[width - 2 to], 1, stride, stride + 1)
+    filterEdge(values[lastRow to], 1, stride, stride + 1)
+    filterEdge(values[lastRow + width - 2 to], 1, stride, stride + 1)
 
     for x in width / 4 - 1
     {
-        let top    = values + x * 4 + 2
-        let bottom = top + (height - 2) * stride
+        let top    = values[x * 4 + 2 to]
+        let bottom = top[(height - 2) * stride to]
         filterEdge(top, 1, 2, 3)
-        filterEdge(top + stride, 1, 2, 3)
+        filterEdge(top[stride to], 1, 2, 3)
         filterEdge(bottom, 1, 2, 3)
-        filterEdge(bottom + stride, 1, 2, 3)
+        filterEdge(bottom[stride to], 1, 2, 3)
     }
 }
 
@@ -207,9 +206,9 @@ private func filterPair!{Forward: bool}(first, second: *s64)
     }
 }
 
-internal func filterNarrowRegion!{Forward: bool}(values: [*]s64, stride, width, height: u64)
+internal func filterNarrowRegion!{Forward: bool}(values: [..] s64, stride, width, height: u64)
 {
-    let bottom      = values + (height - 1) * stride
+    let bottom      = values[(height - 1) * stride to]
     let edge        = width - 1
     let topLeft     = values[1]
     let topRight    = values[edge - 1]
@@ -217,7 +216,7 @@ internal func filterNarrowRegion!{Forward: bool}(values: [*]s64, stride, width, 
     let bottomRight = bottom[edge - 1]
     for y in height / 2 - 1
     {
-        let row = values + (y * 2 + 1) * stride
+        let row = values[(y * 2 + 1) * stride until (y * 2 + 2) * stride + width]
         for x in width / 2 - 1
         {
             let at = x * 2 + 1
@@ -254,7 +253,8 @@ internal func filterNarrowRegion!{Forward: bool}(values: [*]s64, stride, width, 
     }
 }
 
-internal func filterPlane!{Narrow: bool}(samples: [..]s64, stream: *const StreamHeader, blockWidth, blockHeight: u64)
+internal func filterPlane!{Narrow: bool}(samples: [..] s64, stream: *const StreamHeader, blockWidth, blockHeight: u64)
+    where lends samples
 {
     let width = stream.columns * blockWidth
     var top: u64
@@ -265,7 +265,7 @@ internal func filterPlane!{Narrow: bool}(samples: [..]s64, stream: *const Stream
         for across in stream.tileWidths
         {
             let tileWidth = stream.hardTiles ? across * blockWidth : width
-            let tileData  = samples.buffer + top * width + left
+            let tileData  = samples[top * width + left to]
             #static if Narrow
             {
                 filterNarrowRegion!{false}(tileData, width, tileWidth, height)

@@ -113,3 +113,11 @@ struct Addressed
     Swag.require(one.count == 1 and one[0] == 7)
     Swag.require(Slice.asBytes(one).count == #sizeof(u32))
 }
+
+#test
+{
+    // The lanes come in the order of the indexes, and the last element can be read.
+    let table: [5] u32 = [10, 11, 0xFFFFFFFF, 13, 14]
+    let lanes = Slice.gather(table, cast(Math.Simd.U32x4, [4_u32, 0, 2, 2]))
+    Swag.require(lanes[0] == 14 and lanes[1] == 10 and lanes[2] == 0xFFFFFFFF and lanes[3] == 0xFFFFFFFF)
+}

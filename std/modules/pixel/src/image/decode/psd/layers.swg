@@ -7,6 +7,7 @@
 //! Not supported: The application of masks, layer effects and blend modes.
 //! Role: This file indexes and decodes raster layers.
 //
+#global #[Swag.StrictSafety]
 #global namespace Psd
 
 using Core, Core.Errors, Core.Math
@@ -22,13 +23,18 @@ struct LayerChannel
 {
     id:    s16
     count: u64
+
+    #[Swag.View]
     bytes: [..] const u8 = []
 }
 
 // Settings of a layer effect, as the document stores them.
 struct LayerEffect
 {
-    key:   string        = ""     // Key of the block that holds the settings.
+    #[Swag.View]
+    key: string = ""     // Key of the block that holds the settings.
+
+    #[Swag.View]
     bytes: [..] const u8 = []
 }
 
@@ -57,10 +63,16 @@ private func hasWideSize(key: string)->bool
 // Walks the tagged blocks that follow a layer record or the layer list.
 private struct BlockWalker
 {
+    #[Swag.View]
     section: [..] const u8 = []
-    big:     bool
-    key:     string        = ""     // Key of the current block.
-    data:    [..] const u8 = []     // Payload of the current block.
+
+    big: bool
+
+    #[Swag.View]
+    key: string = ""     // Key of the current block.
+
+    #[Swag.View]
+    data: [..] const u8 = []     // Payload of the current block.
 }
 
 private impl BlockWalker
@@ -70,7 +82,7 @@ private impl BlockWalker
     {
         for 4
         {
-            if .section.count < 12 or isBlockSignature(Math.readBigEndian!{u32}(.section.buffer))
+            if .section.count < 12 or isBlockSignature(Math.readBigEndian!{u32}(.section, 0))
             {
                 break
             }
@@ -78,7 +90,7 @@ private impl BlockWalker
             .section = .section[1 to]
         }
 
-        if .section.count < 12 or not isBlockSignature(Math.readBigEndian!{u32}(.section.buffer))
+        if .section.count < 12 or not isBlockSignature(Math.readBigEndian!{u32}(.section, 0))
         {
             return false
         }
@@ -91,7 +103,7 @@ private impl BlockWalker
             fail InvalidFormatError{"PSD additional block is truncated"}
         }
 
-        let size = wide ? Math.readBigEndian!{u64}(.section.buffer + 8) : Math.readBigEndian!{u32}(.section.buffer + 8)
+        let size = wide ? Math.readBigEndian!{u64}(.section, 8) : Math.readBigEndian!{u32}(.section, 8)
         if size > .section.count - start
         {
             fail InvalidFormatError{"PSD additional block exceeds its section"}
@@ -141,12 +153,12 @@ private func readBlend(key: string)->ImageLayerBlend
 }
 
 // Reads a rectangle as its top, left, bottom and right edges.
-private func readBounds(source: [*] const u8)->{ x, y, width, height: s32 } fail
+private func readBounds(source: [..] const u8)->{ x, y, width, height: s32 } fail
 {
-    let top    = cast #bit(s32, Math.readBigEndian!{u32}(source))
-    let left   = cast #bit(s32, Math.readBigEndian!{u32}(source + 4))
-    let bottom = cast #bit(s32, Math.readBigEndian!{u32}(source + 8))
-    let right  = cast #bit(s32, Math.readBigEndian!{u32}(source + 12))
+    let top    = cast #bit(s32, Math.readBigEndian!{u32}(source, 0))
+    let left   = cast #bit(s32, Math.readBigEndian!{u32}(source, 4))
+    let bottom = cast #bit(s32, Math.readBigEndian!{u32}(source, 8))
+    let right  = cast #bit(s32, Math.readBigEndian!{u32}(source, 12))
     let width  = cast(s64, right) - left
     let height = cast(s64, bottom) - top
     if width > Swag.S32.Max or height > Swag.S32.Max
@@ -159,7 +171,7 @@ private func readBounds(source: [*] const u8)->{ x, y, width, height: s32 } fail
 }
 
 // Reads the rectangle and the rules of a mask, and returns them as a frame.
-private func readMask(bounds: [*] const u8, outside, flags: u8, format: PixelFormat)->ImageFrameInfo fail
+private func readMask(bounds: [..] const u8, outside, flags: u8, format: PixelFormat)->ImageFrameInfo fail
 {
     let area = try readBounds(bounds)
     var result: #returntype
@@ -196,7 +208,7 @@ private func readMaskParameters(state: *ImageLayerState, bytes: [..] const u8)
             return
         }
 
-        let feather = field & 1 ? cast(f32, cast #bit(f64, Math.readBigEndian!{u64}(rest.buffer))) : 0
+        let feather = field & 1 ? cast(f32, cast #bit(f64, Math.readBigEndian!{u64}(rest, 0))) : 0
         let density = cast(f32, rest[0]) / 255
         rest = rest[size to]
         switch field
@@ -215,7 +227,7 @@ func readUnicode(bytes: [..] const u8)->String
     var text: Array!{u16}
     for i in bytes.count / 2
     {
-        let unit = Math.readBigEndian!{u16}(bytes.buffer + i * 2)
+        let unit = Math.readBigEndian!{u16}(bytes, i * 2)
         if not unit
         {
             break
@@ -227,10 +239,12 @@ func readUnicode(bytes: [..] const u8)->String
     return Utf8.fromUtf16(text.toSlice())
 }
 
-// Reads the name, fill opacity and effects at the end of a layer record. The Unicode name
+// Reads the name and effects at the end of a layer record, and stores its fill opacity in `state`. The Unicode name
 // replaces the short one.
-private func readLayerBlocks(layer: *Layer, extra: [..] const u8, offset: u64, big: bool) fail
+private func readLayerBlocks(state: *ImageLayerState, extra: [..] const u8, offset: u64, big: bool)->{ name: String, effects: Array!{LayerEffect} } fail
+    where result from extra
 {
+    var result: #returntype
     if offset >= extra.count
     {
         fail InvalidFormatError{"PSD layer name is truncated"}
@@ -242,9 +256,8 @@ private func readLayerBlocks(layer: *Layer, extra: [..] const u8, offset: u64, b
         fail InvalidFormatError{"PSD layer name exceeds its record"}
     }
 
-    let info     = ref layer.info
     let blocksAt = offset + ((nameLength + 4) & ~3_u64)
-    info.name = String.from(cast(string, extra[offset + 1 until offset + 1 + nameLength]))
+    result.name = String.from(cast(string, extra[offset + 1 until offset + 1 + nameLength]))
     if blocksAt < extra.count
     {
         var walker = BlockWalker{section: extra[blocksAt to], big: big}
@@ -253,11 +266,11 @@ private func readLayerBlocks(layer: *Layer, extra: [..] const u8, offset: u64, b
             switch walker.key
             {
             case "lrFX", "lfx2", "lmfx", "lfxs":
-                info.layerState.hasEffects = true
-                layer.effects.add({walker.key, walker.data})
+                state.hasEffects = true
+                result.effects.add({walker.key, walker.data})
 
             case "iOpa" where walker.data.count:
-                info.layerState.fillOpacity = cast(f32, walker.data[0]) / 255
+                state.fillOpacity = cast(f32, walker.data[0]) / 255
             }
 
             if walker.key != "luni" or walker.data.count < 4
@@ -265,10 +278,12 @@ private func readLayerBlocks(layer: *Layer, extra: [..] const u8, offset: u64, b
                 continue
             }
 
-            let units = Math.min(cast(u64, Math.readBigEndian!{u32}(walker.data.buffer)), (walker.data.count - 4) / 2)
-            info.name = readUnicode(walker.data[4 until 4 + units * 2])
+            let units = Math.min(cast(u64, Math.readBigEndian!{u32}(walker.data, 0)), (walker.data.count - 4) / 2)
+            result.name = readUnicode(walker.data[4 until 4 + units * 2])
         }
     }
+
+    return result
 }
 
 impl Header
@@ -301,54 +316,55 @@ impl Header
     mtd const deepLayers(section: [..] const u8, offset: u64)->[..] const u8 fail
         where result from section =>
             try .findBlock(section, offset, .layout.depth == 16 ? "Lr16" : .layout.depth == 32 ? "Lr32" : "Layr") orelse []
-}
 
-impl Decoder
-{
-    // Indexes the layers of the document. `section` holds the layer and mask information.
-    mtd indexDocument(section: [..] const u8, options: DecodeOptions) fail
-        where .layers keeps section
-        where ends .layers
+    // Reads the layers of the document. `section` holds the layer and mask information.
+    mtd const readDocument(section: [..] const u8, options: DecodeOptions)->Array!{Layer} fail
+        where result from section
     {
-        let sizeBytes = .header.sizeBytes()
+        let sizeBytes = .sizeBytes()
         if section.count < sizeBytes
         {
             fail InvalidFormatError{"PSD layer information length is truncated"}
         }
 
-        let layerLength = .header.readSize(section.buffer)
+        let layerLength = .readSize(section)
         if layerLength > section.count - sizeBytes
         {
             fail InvalidFormatError{"PSD layer information exceeds its section"}
         }
 
+        // The layers of deeper samples replace the others, which are read all the same for their errors.
+        var result: #returntype
         if layerLength
         {
-            try .indexLayers(section[sizeBytes until sizeBytes + layerLength], options)
+            result = try .readLayers(section[sizeBytes until sizeBytes + layerLength], options)
         }
 
         let tail = sizeBytes + layerLength
-        let deep = try .header.deepLayers(section, tail)
+        let deep = try .deepLayers(section, tail)
         if deep.count
         {
-            try .indexLayers(deep, options)
+            result = try .readLayers(deep, options)
         }
+
+        return result
     }
 
-    private mtd indexLayers(buffer: [..] const u8, options: DecodeOptions) fail
+    private mtd const readLayers(buffer: [..] const u8, options: DecodeOptions)->Array!{Layer} fail
+        where result from buffer
     {
-        .layers.clear()
         if buffer.count < 2
         {
             fail InvalidFormatError{"PSD layer count is truncated"}
         }
 
-        let signedCount  = cast(s32, cast #bit(s16, Math.readBigEndian!{u16}(buffer.buffer)))
+        let signedCount  = cast(s32, cast #bit(s16, Math.readBigEndian!{u16}(buffer, 0)))
         let count        = cast(u32, Math.abs(signedCount))
-        let format       = try .header.layout.pixelFormat(true)
-        let maskFormat   = try .header.maskLayout().pixelFormat(false)
-        let channelBytes = 2 + .header.sizeBytes()
+        let format       = try .layout.pixelFormat(true)
+        let maskFormat   = try .maskLayout().pixelFormat(false)
+        let channelBytes = 2 + .sizeBytes()
         try options.checkFrameCount(cast(u64, count) + 1)
+        var result: #returntype
         var offset = 2_u64
         for index in count
         {
@@ -357,8 +373,8 @@ impl Decoder
                 fail InvalidFormatError{"PSD layer record is truncated"}
             }
 
-            let bounds   = try readBounds(buffer.buffer + offset)
-            let channels = Math.readBigEndian!{u16}(buffer.buffer + offset + 16)
+            let bounds   = try readBounds(buffer[offset until offset + 16])
+            let channels = Math.readBigEndian!{u16}(buffer, offset + 16)
             offset += 18
             if cast(u64, channels) * channelBytes + 16 > buffer.count - offset
             {
@@ -374,12 +390,12 @@ impl Decoder
 
             for channels
             {
-                let id = cast #bit(s16, Math.readBigEndian!{u16}(buffer.buffer + offset))
-                layer.channels.add({id: id, count: .header.readSize(buffer.buffer + offset + 2)})
+                let id = cast #bit(s16, Math.readBigEndian!{u16}(buffer, offset))
+                layer.channels.add({id: id, count: .readSize(buffer, offset + 2)})
                 offset += channelBytes
             }
 
-            if Math.readBigEndian!{u32}(buffer.buffer + offset) != SignatureBlock
+            if Math.readBigEndian!{u32}(buffer, offset) != SignatureBlock
             {
                 fail InvalidFormatError{"PSD layer blend signature is invalid"}
             }
@@ -391,7 +407,7 @@ impl Decoder
             state.opacity   = cast(f32, record[4]) / 255
             state.isClipped = record[5] != 0
             state.isHidden  = (record[6] & 2) != 0
-            let extraLength = cast(u64, Math.readBigEndian!{u32}(buffer.buffer + offset + 12))
+            let extraLength = cast(u64, Math.readBigEndian!{u32}(buffer, offset + 12))
             offset += 16
             if extraLength > buffer.count - offset
             {
@@ -402,10 +418,12 @@ impl Decoder
             var extraOffset = 0_u64
             let mask        = try readSection(extra, ref extraOffset)
             try skipSection(extra, ref extraOffset)     // Blending ranges.
-            try readLayerBlocks(ref layer, extra, extraOffset, .header.big)
+            var blocks = try readLayerBlocks(state, extra, extraOffset, .big)
+            layer.info.name = #move blocks.name
+            layer.effects   = #move blocks.effects
             if mask.count >= 18
             {
-                layer.masks[0] = try readMask(mask.buffer, mask[16], mask[17], maskFormat)
+                layer.masks[0] = try readMask(mask[until 16], mask[16], mask[17], maskFormat)
             }
 
             // With a vector mask, the first mask joins both and the second is the user mask alone.
@@ -413,7 +431,7 @@ impl Decoder
             let hasUserMask = mask.count >= 36 and layer.findChannel(MaskIds[1]) != null
             if hasUserMask
             {
-                layer.masks[1] = try readMask(mask.buffer + 20, mask[19], mask[18], maskFormat)
+                layer.masks[1] = try readMask(mask[20 until 36], mask[19], mask[18], maskFormat)
             }
 
             if layer.masks[0].layerState.isMaskAdjusted
@@ -423,10 +441,10 @@ impl Decoder
 
             try layer.finishMasks(options)
             offset += extraLength
-            .layers.add(#move layer)
+            result.add(#move layer)
         }
 
-        for ref layer in .layers
+        for ref layer in result
         {
             for ref channel in layer.channels
             {
@@ -439,6 +457,8 @@ impl Decoder
                 offset        += channel.count
             }
         }
+
+        return result
     }
 }
 
@@ -482,7 +502,7 @@ impl Layer
             mask.layerState.vectorMaskDensity = common.vectorMaskDensity
             mask.layerState.vectorMaskFeather = common.vectorMaskFeather
             mask.layer                        = .info.layer
-            mask.name                         = .info.name
+            mask.name                         = String.from(.info.name)
 
             // A mask without samples of its own still decides what the layer shows.
             if index == 0
@@ -510,8 +530,9 @@ impl Layer
         return null
     }
 
-    // Opens the samples of a channel. `storage` owns the ones that are inflated.
-    private func openChannel(channel: *const LayerChannel, header: *const Header, rowBytes, rows: u64, storage: *Array!{u8})->Plane fail
+    // Checks how the samples of a channel are stored, and inflates the ones that are packed as a whole into `storage`.
+    private func unpackChannel(channel: *const LayerChannel, header: *const Header, rowBytes, rows: u64, storage: *Array!{u8}) fail
+        where ends storage
     {
         if channel.bytes.count < 2
         {
@@ -519,8 +540,7 @@ impl Layer
         }
 
         let source      = channel.bytes[2 to]
-        var plane: Plane
-        let compression = Math.readBigEndian!{u16}(channel.bytes.buffer)
+        let compression = Math.readBigEndian!{u16}(channel.bytes, 0)
         switch compression
         {
         case CompressionRaw:
@@ -529,26 +549,40 @@ impl Layer
                 fail InvalidFormatError{"PSD raw layer channel has an invalid size"}
             }
 
-            plane.stored = source.buffer
-            plane.stride = rowBytes
-
         case CompressionPackBits:
+            var plane: Plane
             try plane.openPacked(source, rows, header.big)
 
         case CompressionZip, CompressionPredictedZip:
             deref storage = try inflatePlanes(source, rowBytes, rows, header.layout.depth, compression)
-            plane.stored  = storage.storage()
-            plane.stride  = rowBytes
 
         default:
             fail UnsupportedFormatError{"PSD layer compression is not supported"}
         }
+    }
 
-        return plane
+    // Returns the samples of a channel that [[unpackChannel]] accepted. `inflated` holds the ones that it inflated.
+    private func openChannel(channel: *const LayerChannel, header: *const Header, rowBytes, rows: u64, inflated: [..] const u8)->Plane fail
+        where result from channel.bytes or inflated
+    {
+        let source = channel.bytes[2 to]
+        switch Math.readBigEndian!{u16}(channel.bytes, 0)
+        {
+        case CompressionRaw:
+            return {stored: source, stride: rowBytes}
+
+        case CompressionPackBits:
+            var plane: Plane
+            try plane.openPacked(source, rows, header.big)
+            return plane
+
+        default:
+            return {stored: inflated, stride: rowBytes}
+        }
     }
 
     // Decodes the stored samples of a mask, without the layer.
-    mtd const decodeMask(header: Header, index: u32, options: DecodeOptions)->Image fail
+    mtd const decodeMask(header: *const Header, index: u32, options: DecodeOptions)->Image fail
     {
         let info = ref .masks[index]
         var result: #returntype
@@ -562,7 +596,9 @@ impl Layer
         let rows     = cast(u64, result.height)
         let rowBytes = layout.rowBytes(cast(u64, result.width))
         var storage: Array!{u8}
-        var planes:  [1] Plane = [try openChannel(unwrap .findChannel(MaskIds[index]), ref header, rowBytes, rows, ref storage)]
+        let channel  = unwrap .findChannel(MaskIds[index])
+        try unpackChannel(channel, header, rowBytes, rows, ref storage)
+        var planes: [1] Plane = [try openChannel(channel, header, rowBytes, rows, storage.toSlice())]
         result.allocPixels()
         try layout.storeRows(ref result, planes)
         return result
@@ -572,7 +608,7 @@ impl Layer
     private func planeIndex(id: s16, colors: u32)->u32 =>
         id == TransparencyId ? colors : id >= 0 and cast(u32, id) < colors ? cast(u32, id) : MaxPlanes
 
-    mtd const decode(header: Header, options: DecodeOptions)->Image fail
+    mtd const decode(header: *const Header, options: DecodeOptions)->Image fail
     {
         var result: #returntype
         result.init(.info.width, .info.height, .info.pixelFormat)
@@ -599,31 +635,49 @@ impl Layer
         let rows     = cast(u64, result.height)
         let rowBytes = layout.rowBytes(cast(u64, result.width))
         let colors   = layout.colors()
-        var planes:  [MaxPlanes] Plane
         var buffers: [MaxPlanes] Array!{u8}
         for i in colors + 1
         {
-            buffers[i]       = fillerRow(rowBytes, layout.depth, i == colors)
-            planes[i].stored = buffers[i].storage()
+            buffers[i] = fillerRow(rowBytes, layout.depth, i == colors)
         }
 
-        for channel in .channels
+        for ref channel in .channels
         {
             let index = planeIndex(channel.id, colors)
-            if index == MaxPlanes
+            if index != MaxPlanes
             {
-                continue
+                try unpackChannel(channel, header, rowBytes, rows, ref buffers[index])
             }
-
-            planes[index] = try openChannel(channel, ref header, rowBytes, rows, ref buffers[index])
         }
 
-        try layout.storeRows(ref result, planes)
-        for plane in planes where not plane.stored and plane.packed.count
+        try .storeSamples(ref result, header, buffers, rowBytes)
+        return result
+    }
+
+    // Converts the samples of the layer. `buffers` holds the ones that are inflated or missing, by plane.
+    private mtd const storeSamples(image: *Image, header: *const Header, buffers: [..] const Array!{u8}, rowBytes: u64) fail
+    {
+        let layout = ref header.layout
+        let colors = layout.colors()
+        var planes: [MaxPlanes] Plane
+        for i in colors + 1
+        {
+            planes[i].stored = buffers[i].toSlice()
+        }
+
+        for ref channel in .channels
+        {
+            let index = planeIndex(channel.id, colors)
+            if index != MaxPlanes
+            {
+                planes[index] = try openChannel(channel, header, rowBytes, cast(u64, image.height), buffers[index].toSlice())
+            }
+        }
+
+        try layout.storeRows(image, planes)
+        for plane in planes where not plane.stored.count and plane.packed.count
         {
             fail InvalidFormatError{"PSD layer channel has trailing bytes"}
         }
-
-        return result
     }
 }

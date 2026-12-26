@@ -19,14 +19,20 @@ public struct DeepSamples
     }
 }
 
+// The pixels that a chunk covers, and the sizes of what it stores for them.
+struct DeepRegion
+{
+    storedCounts: u64     // Size of a table of sample counts that is not compressed.
+    expected:     u64     // Size of the samples once unpacked.
+    left, top:    u64
+    width, rows:  u64
+}
+
 struct DeepChunk
 {
     counts:       [..] const u8     // Packed table of cumulative sample counts.
-    storedCounts: u64               // Size of a table that is not compressed.
     samples:      [..] const u8     // Packed samples.
-    expected:     u64               // Size of the samples once unpacked.
-    left, top:    u64
-    width, rows:  u64
+    using region: DeepRegion
 }
 
 struct DeepScratch
@@ -40,13 +46,15 @@ struct DeepScratch
 }
 
 // Unpacks a table or a set of samples. Deflate cannot expand its input by more than about 1032 times,
-// which bounds the memory a small file can claim. Zstandard needs `scratch.runs`.
-private func unpackDeepBytes(packed: [..] const u8, expected: u64, compression: u8, scratch: *ScanlineScratch)->[..] const u8 fail
+// which bounds the memory a small file can claim. Zstandard needs `scratch.runs`. The result is in
+// `scratch.reordered`.
+private func unpackDeepBytes(packed: [..] const u8, expected: u64, compression: u8, scratch: *ScanlineScratch) fail
+    where ends scratch
 {
     if compression == ZstdCompression
     {
         try decodeZstdSamples(packed, expected, scratch.runs.toSlice(), ref scratch.reordered)
-        return scratch.reordered.toSlice()
+        return
     }
 
     if not compression or expected / 1100 > packed.count
@@ -61,7 +69,8 @@ private func unpackDeepBytes(packed: [..] const u8, expected: u64, compression: 
     }
     else
     {
-        try scratch.zlib.decompress(ref scratch.unpacked, packed, expected, maxOutputSize: expected)
+        var zlib: Compress.ZLib
+        try zlib.decompress(ref scratch.unpacked, packed, expected, maxOutputSize: expected)
         if scratch.unpacked.count != expected
         {
             fail InvalidFormatError{"OpenEXR deep chunk has an invalid decoded size"}
@@ -69,20 +78,20 @@ private func unpackDeepBytes(packed: [..] const u8, expected: u64, compression: 
     }
 
     undoZipPredictor(scratch.unpacked.toSlice(), ref scratch.reordered)
-    return scratch.reordered.toSlice()
 }
 
 // Places the samples of one channel inside an unpacked chunk.
 #[Swag.Inline]
-private func deepRow(samples: [..] const u8, scratch: *const DeepScratch, row, pixelBytes, planeBytes: u64)->[*] const u8
+private func deepRow(samples: [..] const u8, rowStarts: [..] const u64, row, pixelBytes, planeBytes: u64)->[..] const u8
+    where result from samples
 {
-    let start = scratch.rowStarts[row]
-    let count = scratch.rowStarts[row + 1] - start
-    return samples.buffer + start * pixelBytes + count * planeBytes
+    let start = rowStarts[row]
+    let count = rowStarts[row + 1] - start
+    return samples[start * pixelBytes + count * planeBytes to]
 }
 
 #[Swag.Inline]
-private func readDeepValue(source: [*] const u8, type: u32, index: u64)->f32 => readSample(source + index * (type == HalfSamples ? 2 : 4), type)
+private func readDeepValue(source: [..] const u8, type: u32, index: u64)->f32 => readSample(source, index * (type == HalfSamples ? 2 : 4), type)
 
 private func findChannel(channels: [..] const Channel, name: string)->u32
 {
@@ -122,7 +131,7 @@ impl Part
 
         if multipart
         {
-            if Math.readLittleEndian!{u32}(buffer.buffer + offset) != index
+            if Math.readLittleEndian!{u32}(buffer, offset) != index
             {
                 fail InvalidFormatError{"OpenEXR deep chunk belongs to another part"}
             }
@@ -130,41 +139,41 @@ impl Part
             offset += 4
         }
 
-        let header = buffer.buffer + offset
-        var result: DeepChunk
+        let header = buffer[offset to]
+        var region: DeepRegion
         var slot:   u64
         if .tiled
         {
-            let tileX = cast(u64, Math.readLittleEndian!{u32}(header))
-            let tileY = cast(u64, Math.readLittleEndian!{u32}(header + 4))
+            let tileX = cast(u64, Math.readLittleEndian!{u32}(header, 0))
+            let tileY = cast(u64, Math.readLittleEndian!{u32}(header, 4))
             if tileX >= level.tilesX or
                tileY >= level.tilesY or
-               Math.readLittleEndian!{u32}(header + 8) != level.x or
-               Math.readLittleEndian!{u32}(header + 12) != level.y
+               Math.readLittleEndian!{u32}(header, 8) != level.x or
+               Math.readLittleEndian!{u32}(header, 12) != level.y
             {
                 fail InvalidFormatError{"OpenEXR deep tile lies outside its level"}
             }
 
             slot         = tileY * level.tilesX + tileX
-            result.left  = tileX * .tile.width
-            result.top   = tileY * .tile.height
-            result.width = Math.min(cast(u64, .tile.width), cast(u64, level.width) - result.left)
-            result.rows  = Math.min(cast(u64, .tile.height), cast(u64, level.height) - result.top)
+            region.left  = tileX * .tile.width
+            region.top   = tileY * .tile.height
+            region.width = Math.min(cast(u64, .tile.width), cast(u64, level.width) - region.left)
+            region.rows  = Math.min(cast(u64, .tile.height), cast(u64, level.height) - region.top)
         }
         else
         {
             let linesPerChunk = scanlinesPerChunk(.compression)
-            let top = cast(s64, cast #bit(s32, Math.readLittleEndian!{u32}(header))) - .windows.data.yMin
+            let top = cast(s64, cast #bit(s32, Math.readLittleEndian!{u32}(header, 0))) - .windows.data.yMin
             if top < 0 or top >= .height or cast(u64, top) % linesPerChunk
             {
                 fail InvalidFormatError{"OpenEXR deep chunk starts outside its scanline block"}
             }
 
-            result.left  = 0
-            result.top   = cast(u64, top)
-            slot         = result.top / linesPerChunk
-            result.width = cast(u64, .width)
-            result.rows  = Math.min(linesPerChunk, cast(u64, .height) - result.top)
+            region.left  = 0
+            region.top   = cast(u64, top)
+            slot         = region.top / linesPerChunk
+            region.width = cast(u64, .width)
+            region.rows  = Math.min(linesPerChunk, cast(u64, .height) - region.top)
         }
 
         if (deref seen)[slot]
@@ -173,9 +182,9 @@ impl Part
         }
 
         (deref seen)[slot] = true
-        let tableBytes  = Math.readLittleEndian!{u64}(header + position)
-        let sampleBytes = Math.readLittleEndian!{u64}(header + position + 8)
-        result.expected = Math.readLittleEndian!{u64}(header + position + 16)
+        let tableBytes  = Math.readLittleEndian!{u64}(header, position)
+        let sampleBytes = Math.readLittleEndian!{u64}(header, position + 8)
+        region.expected = Math.readLittleEndian!{u64}(header, position + 16)
         let start     = offset + position + 24
         let remaining = buffer.count - start
         if tableBytes > remaining or sampleBytes > remaining - tableBytes
@@ -184,76 +193,87 @@ impl Part
         }
 
         // Tiles at the right and bottom edges may pad their table to the size of a complete tile.
-        let storedPixels = .tiled ? cast(u64, .tile.width) * .tile.height : result.width * result.rows
-        result.storedCounts = storedPixels * 4
-        result.counts       = buffer[start until start + tableBytes]
-        result.samples      = buffer[start + tableBytes until start + tableBytes + sampleBytes]
-        return result
+        let storedPixels = .tiled ? cast(u64, .tile.width) * .tile.height : region.width * region.rows
+        region.storedCounts = storedPixels * 4
+        let samples = start + tableBytes
+        return {buffer[start until samples], buffer[samples until samples + sampleBytes], region}
     }
 
     // Restores the cumulative counts of a chunk and returns its number of samples.
-    mtd const readDeepCounts(chunk: DeepChunk, scratch: *DeepScratch)->u64 fail
-        where scratch.planes.zlib keeps chunk
+    mtd const readDeepCounts(counts: [..] const u8, chunk: DeepRegion, scratch: *DeepScratch)->u64 fail
         where ends scratch.ends
-        where ends scratch.planes.runs
+        where ends scratch.planes
         where ends scratch.rowStarts
     {
-        let pixels = chunk.width * chunk.rows
-        var table  = chunk.counts
-        if table.count != chunk.storedCounts
+        if counts.count == chunk.storedCounts
         {
-            scratch.planes.runs.clear()
-            for row in chunk.rows
-            {
-                scratch.planes.runs.add({row * chunk.width * 4, chunk.width, 4})
-            }
-
-            // libOpenEXR's two writers disagree about a compressed table as large as its content: one
-            // of them stores the counts instead.
-            var outcome: Swag.Error
-            catch { table = try unpackDeepBytes(chunk.counts, pixels * 4, .compression, ref scratch.planes) } into outcome
-            if table.count != pixels * 4
-            {
-                try outcome.raise()
-            }
+            return try sumDeepCounts(counts, chunk, ref scratch.ends, ref scratch.rowStarts)
         }
 
-        scratch.ends.resize(pixels)
-        scratch.rowStarts.resize(chunk.rows + 1)
+        scratch.planes.runs.clear()
+        for row in chunk.rows
+        {
+            scratch.planes.runs.add({row * chunk.width * 4, chunk.width, 4})
+        }
+
+        // libOpenEXR's two writers disagree about a compressed table as large as its content: one
+        // of them stores the counts instead.
+        let tableBytes = chunk.width * chunk.rows * 4
+        var outcome: Swag.Error
+        catch { try unpackDeepBytes(counts, tableBytes, .compression, ref scratch.planes) } into outcome
+        if outcome.isEmpty()
+        {
+            return try sumDeepCounts(scratch.planes.reordered.toSlice(), chunk, ref scratch.ends, ref scratch.rowStarts)
+        }
+
+        if counts.count != tableBytes
+        {
+            try outcome.raise()
+        }
+
+        return try sumDeepCounts(counts, chunk, ref scratch.ends, ref scratch.rowStarts)
+    }
+
+    // Reads the table of cumulative counts, which restart at each row, and returns the number of samples.
+    private func sumDeepCounts(table: [..] const u8, chunk: DeepRegion, cumulative: *Array!{u32}, rowStarts: *Array!{u64})->u64 fail
+        where ends cumulative
+        where ends rowStarts
+    {
+        cumulative.resize(chunk.width * chunk.rows)
+        rowStarts.resize(chunk.rows + 1)
         var total: u64
         for row in chunk.rows
         {
-            scratch.rowStarts[row] = total
+            (deref rowStarts)[row] = total
             var previous: u32
             for x in chunk.width
             {
                 let index = row * chunk.width + x
-                let end   = Math.readLittleEndian!{u32}(table.buffer + index * 4)
+                let end   = Math.readLittleEndian!{u32}(table, index * 4)
                 if end < previous
                 {
                     fail InvalidFormatError{"OpenEXR deep sample counts decrease"}
                 }
 
-                scratch.ends[index] = end
+                (deref cumulative)[index] = end
                 previous = end
             }
 
             total += previous
         }
 
-        scratch.rowStarts[chunk.rows] = total
+        (deref rowStarts)[chunk.rows] = total
         return total
     }
 
     // Unpacks both the counts and the samples of a chunk.
-    mtd const unpackDeepChunk(chunk: DeepChunk, options: DecodeOptions, scratch: *DeepScratch)->[..] const u8 fail
-        where result from chunk or scratch
-        where scratch.planes.zlib keeps chunk
+    mtd const unpackDeepChunk(counts, samples: [..] const u8, chunk: DeepRegion, options: DecodeOptions, scratch: *DeepScratch)->[..] const u8 fail
+        where result from samples or scratch
         where ends scratch.ends
-        where ends scratch.planes.runs
+        where ends scratch.planes
         where ends scratch.rowStarts
     {
-        let total = try .readDeepCounts(chunk, scratch)
+        let total = try .readDeepCounts(counts, chunk, scratch)
         if chunk.expected / .pixelBytes != total or chunk.expected % .pixelBytes
         {
             fail InvalidFormatError{"OpenEXR deep sample counts disagree with the chunk size"}
@@ -264,9 +284,9 @@ impl Part
             fail UnsupportedFormatError{"OpenEXR deep chunk exceeds the decoded byte limit"}
         }
 
-        if chunk.samples.count == chunk.expected
+        if samples.count == chunk.expected
         {
-            return chunk.samples
+            return samples
         }
 
         scratch.planes.runs.clear()
@@ -282,7 +302,8 @@ impl Part
             }
         }
 
-        return try unpackDeepBytes(chunk.samples, chunk.expected, .compression, ref scratch.planes)
+        try unpackDeepBytes(samples, chunk.expected, .compression, ref scratch.planes)
+        return scratch.planes.reordered.toSlice()
     }
 
     private mtd const listDeepChunks(buffer: [..] const u8, level: Level, index: u32, multipart: bool, region: SampleRegion)->Array!{DeepChunk} fail
@@ -291,7 +312,7 @@ impl Part
         var seen:   Array!{bool}
         let count = .levelChunkCount(level)
         seen.resize(count)
-        Memory.clear(seen.storage(), count)
+        Slice.clear(seen.toSlice())
         for chunkIndex in count
         {
             let chunk = try .readDeepChunk(buffer, level, chunkIndex, index, multipart, ref seen)
@@ -346,14 +367,14 @@ impl Part
             var scratch: DeepScratch = {}
             for chunkIndex in first until end
             {
-                try part.flattenDeepChunk(image, work[chunkIndex], deref look, deref format, ref scratch)
+                try part.flattenDeepChunk(image, work[chunkIndex].counts, work[chunkIndex].samples, work[chunkIndex].region, deref look, deref format, ref scratch)
             }
         })
     }
 
-    private mtd const flattenDeepChunk(image: *Image, chunk: DeepChunk, layout: DeepLayout, options: DecodeOptions, scratch: *DeepScratch) fail
+    private mtd const flattenDeepChunk(image: *Image, counts, packed: [..] const u8, chunk: DeepRegion, layout: DeepLayout, options: DecodeOptions, scratch: *DeepScratch) fail
     {
-        let samples = try .unpackDeepChunk(chunk, options, scratch)
+        let samples = try .unpackDeepChunk(counts, packed, chunk, options, scratch)
         let half    = image.pixelFormat.bitDepth() == 16
         var offsets: [4] u64
         var types:   [4] u32
@@ -363,13 +384,14 @@ impl Part
             types[component]   = .channels[layout.members[component]].pixelType
         }
 
+        let rowStarts = scratch.rowStarts.toSlice()
         for row in chunk.rows
         {
-            let alphaRow = layout.alpha == NoChannel ? samples.buffer : deepRow(samples, scratch, row, .pixelBytes, .planeOffset(layout.alpha))
-            let nearRow  = layout.near == NoChannel ? samples.buffer : deepRow(samples, scratch, row, .pixelBytes, .planeOffset(layout.near))
-            let farRow   = layout.far == NoChannel ? samples.buffer : deepRow(samples, scratch, row, .pixelBytes, .planeOffset(layout.far))
+            let alphaRow = layout.alpha == NoChannel ? samples : deepRow(samples, rowStarts, row, .pixelBytes, .planeOffset(layout.alpha))
+            let nearRow  = layout.near == NoChannel ? samples : deepRow(samples, rowStarts, row, .pixelBytes, .planeOffset(layout.near))
+            let farRow   = layout.far == NoChannel ? samples : deepRow(samples, rowStarts, row, .pixelBytes, .planeOffset(layout.far))
             let y        = cast(u64, image.height) - 1 - chunk.top - row
-            let target   = image.pixels.storage() + y * cast(u64, image.rowStride) + chunk.left * cast(u64, image.bytesPerPixel)
+            let target   = image.pixels.toSlice()[y * cast(u64, image.rowStride) + chunk.left * cast(u64, image.bytesPerPixel) to]
             var first: u64
             for x in chunk.width
             {
@@ -413,7 +435,7 @@ impl Part
 
                     for component in layout.components
                     {
-                        values[component] += (1 - opacity) * readDeepValue(deepRow(samples, scratch, row, .pixelBytes, offsets[component]), types[component], sample)
+                        values[component] += (1 - opacity) * readDeepValue(deepRow(samples, rowStarts, row, .pixelBytes, offsets[component]), types[component], sample)
                     }
 
                     if not layout.blend
@@ -429,11 +451,11 @@ impl Part
                     let slot = x * layout.components + component
                     if half
                     {
-                        (cast([*] u16, target))[slot] = floatToHalf(values[component])
+                        Slice.storeAt(target, slot * 2, floatToHalf(values[component]))
                     }
                     else
                     {
-                        (cast([*] f32, target))[slot] = values[component]
+                        Slice.storeAt(target, slot * 4, values[component])
                     }
                 }
             }
@@ -466,7 +488,7 @@ impl Part
         var scratch: DeepScratch = {}
         for ref chunk in chunks
         {
-            discard try .readDeepCounts(deref chunk, ref scratch)
+            discard try .readDeepCounts(chunk.counts, chunk.region, ref scratch)
             for row in Math.max(chunk.top, region.top) until Math.min(chunk.top + chunk.rows, region.bottom)
             {
                 for x in Math.max(chunk.left, region.left) until Math.min(chunk.left + chunk.width, region.right)
@@ -517,29 +539,29 @@ impl Part
             var scratch: DeepScratch = {}
             for chunkIndex in first until end
             {
-                try part.copyDeepChunk(work[chunkIndex], deref shared, deref format, ref scratch)
+                try part.copyDeepChunk(work[chunkIndex].counts, work[chunkIndex].samples, work[chunkIndex].region, shared.members, shared.region, shared.offsets, shared.channels, deref format, ref scratch)
             }
         })
         return result
     }
 
-    private mtd const copyDeepChunk(chunk: DeepChunk, job: DeepRead, options: DecodeOptions, scratch: *DeepScratch) fail
+    private mtd const copyDeepChunk(counts, packed: [..] const u8, chunk: DeepRegion, members: [..] const u32, region: SampleRegion, offsets: [..] const u64, channels: [..] Samples, options: DecodeOptions, scratch: *DeepScratch) fail
     {
-        let samples = try .unpackDeepChunk(chunk, options, scratch)
-        let width   = job.region.right - job.region.left
-        let left    = Math.max(chunk.left, job.region.left)
-        let right   = Math.min(chunk.left + chunk.width, job.region.right)
-        for row in Math.max(chunk.top, job.region.top) until Math.min(chunk.top + chunk.rows, job.region.bottom)
+        let samples = try .unpackDeepChunk(counts, packed, chunk, options, scratch)
+        let width   = region.right - region.left
+        let left    = Math.max(chunk.left, region.left)
+        let right   = Math.min(chunk.left + chunk.width, region.right)
+        for row in Math.max(chunk.top, region.top) until Math.min(chunk.top + chunk.rows, region.bottom)
         {
             let entry = (row - chunk.top) * chunk.width
             let start = cast(u64, left > chunk.left ? scratch.ends[entry + left - chunk.left - 1] : 0)
             let count = scratch.ends[entry + right - chunk.left - 1] - start
-            let first = job.offsets[(row - job.region.top) * width + left - job.region.left]
-            for member, slot in job.members
+            let first = offsets[(row - region.top) * width + left - region.left]
+            for member, slot in members
             {
                 let size  = .channels[member].pixelType == HalfSamples ? 2_u64 : 4_u64
-                let input = deepRow(samples, scratch, row - chunk.top, .pixelBytes, .planeOffset(member))
-                Memory.copy(job.channels[slot].bytes.storage() + first * size, input + start * size, count * size)
+                let input = deepRow(samples, scratch.rowStarts.toSlice(), row - chunk.top, .pixelBytes, .planeOffset(member))
+                Slice.copy(channels[slot].bytes.toSlice()[first * size until (first + count) * size], input[start * size until (start + count) * size])
             }
         }
     }
@@ -552,41 +574,4 @@ private struct DeepRead
     region:   SampleRegion
     offsets:  [..] const u64
     channels: [..] Samples
-}
-
-// Runs `task` over ranges of chunks, on workers when the packed data is large, and reports the first
-// error in file order.
-private func runDeepBatches(chunks: [..] const DeepChunk, task: func||(u64, u64) fail) fail
-{
-    const MaxBatches    = 8_u64
-    const ParallelBytes = 128_u64 * 1024
-    var packedBytes: u64
-    for chunk in chunks
-    {
-        packedBytes += chunk.samples.count + chunk.counts.count
-    }
-
-    let workers = Swag.workerCount()
-    if packedBytes < ParallelBytes or workers <= 1 or chunks.count < 2
-    {
-        try task(0, chunks.count)
-        return
-    }
-
-    let batches = Math.min(chunks.count, Math.min(cast(u64, workers) * 2, MaxBatches))
-    let count   = chunks.count
-    let run     = ref task
-    var errors: [MaxBatches] Swag.Error
-    parallel for |run, count, batches, ref errors| batch in batches
-    {
-        catch (deref run)(count * batch / batches, count * (batch + 1) / batches) as e
-        {
-            errors[batch].capture(e)
-        }
-    }
-
-    for batch in batches
-    {
-        try errors[batch].raise()
-    }
 }

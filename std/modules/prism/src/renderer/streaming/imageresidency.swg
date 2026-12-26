@@ -863,7 +863,7 @@ internal func coordinateScale(primitive: *const Primitive, set: u32)->f32
     return area > 0 and mapped > 0 ? cast(f32, Math.sqrt(mapped / area)) : 0
 }
 
-// Bounds affine stretch by the Gram row sums as in visibility/shaders/lod.glsl.
+// Bounds affine stretch by the Gram row sums as in visibility/shaders/lod.swg.
 // Normalize before squaring so both tiny and very large axes stay representable.
 internal func largestScale(transform: Matrix4x4)->f32
 {

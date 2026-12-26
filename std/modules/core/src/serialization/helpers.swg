@@ -1,4 +1,5 @@
 #global namespace Serialization
+#global #[Swag.StrictSafety]
 
 using Core.Errors, Core.Math
 
@@ -37,7 +38,7 @@ internal func jsonPlainByteCount(bytes: [..] const u8)->u64
     if bytes.count >= TailSize
     {
         // Most property names and escaped spans end in the first few bytes.
-        let special = jsonEscapeMask(Simd.load(bytes.buffer))
+        let special = jsonEscapeMask(Slice.loadAt!{Simd.U8x16}(bytes))
         if special
         {
             return Math.trailingZeros(special)
@@ -48,8 +49,7 @@ internal func jsonPlainByteCount(bytes: [..] const u8)->u64
 
     while bytes.count - length >= WideSize
     {
-        let block   = cast([*] const WideBlock, bytes.buffer + length)[0]
-        let special = jsonEscapeMask(block)
+        let special = jsonEscapeMask(Slice.loadAt!{WideBlock}(bytes, length))
         if special
         {
             return length + Math.trailingZeros(special)
@@ -60,7 +60,7 @@ internal func jsonPlainByteCount(bytes: [..] const u8)->u64
 
     if bytes.count - length >= TailSize
     {
-        let special = jsonEscapeMask(Simd.load(bytes.buffer + length))
+        let special = jsonEscapeMask(Slice.loadAt!{Simd.U8x16}(bytes, length))
         if special
         {
             return length + Math.trailingZeros(special)
@@ -166,7 +166,7 @@ internal func xmlForbiddenByteOffset(bytes: [..] const u8)->u64
     var offset = 0_u64
     while bytes.count - offset >= VectorSize
     {
-        let block      = Simd.load(bytes.buffer + offset)
+        let block      = Slice.loadAt!{Simd.U8x16}(bytes, offset)
         let whitespace = (block == Simd.splat('\t'_u8)) |
                          (block == Simd.splat('\n'_u8)) |
                          (block == Simd.splat('\r'_u8))
@@ -222,7 +222,7 @@ private func writeDecimalValue!{T}(target: [..] u8, value: T)->[..] u8
 }
 
 // Appends integers or Booleans separated by a byte or a bounded byte sequence.
-internal func appendPrimitiveSequence!{T, Delimiter}(output: *ConcatBuffer, data: [*] const T, count: u64, delimiter: Delimiter)
+internal func appendPrimitiveSequence!{T, Delimiter}(output: *ConcatBuffer, values: [..] const T, delimiter: Delimiter)
     where ends output.firstBucket
 {
     var block: [1024] u8
@@ -236,7 +236,7 @@ internal func appendPrimitiveSequence!{T, Delimiter}(output: *ConcatBuffer, data
         Swag.assert(delimiterSize <= block.count - MaxValueSize)
     }
 
-    for index in count
+    for value, index in values
     {
         if block.count - length < MaxValueSize + delimiterSize
         {
@@ -252,7 +252,7 @@ internal func appendPrimitiveSequence!{T, Delimiter}(output: *ConcatBuffer, data
             }
             else
             {
-                Memory.copy(ref block[length], delimiter.buffer, delimiterSize)
+                Slice.copy(block[length until length + delimiterSize], delimiter)
             }
 
             length += delimiterSize
@@ -260,13 +260,13 @@ internal func appendPrimitiveSequence!{T, Delimiter}(output: *ConcatBuffer, data
 
         #static if T == bool
         {
-            let text = data[index] ? "true" : "false"
-            Memory.copy(ref block[length], text.buffer, text.count)
-            length += text.count
+            // A copy of a constant size is faster. What follows overwrites the space, and the end of the text leaves it out.
+            Slice.copy(block[length until length + MaxValueSize], value ? "true " : "false")
+            length += value ? 4 : 5
         }
         else
         {
-            let text = writeDecimalValue(digits, data[index])
+            let text = writeDecimalValue(digits, value)
             Slice.copy(block[length until length + text.count], text)
             length += text.count
         }
@@ -281,7 +281,7 @@ internal func appendPrimitiveSequence!{T, Delimiter}(output: *ConcatBuffer, data
 #[Swag.Inline]
 internal func isAsciiBlank(value: u8)->bool => value == ' ' or value == '\t' or value == '\n' or value == '\r'
 
-private func skipLongAsciiBlanks(start, end: [*] const u8)->[*] const u8
+private func skipLongAsciiBlanks(bytes: [..] const u8, start: u64)->u64
 {
     const VectorSize = #sizeof(Simd.U8x16)
     let spaces   = Simd.splat(' '_u8)
@@ -289,106 +289,104 @@ private func skipLongAsciiBlanks(start, end: [*] const u8)->[*] const u8
     let newlines = Simd.splat('\n'_u8)
     let returns  = Simd.splat('\r'_u8)
 
-    var blankCursor: [*] const u8 = start
-    while end - blankCursor >= VectorSize
+    var next = start
+    while bytes.count - next >= VectorSize
     {
-        let block = Simd.load(blankCursor)
+        let block = Slice.loadAt!{Simd.U8x16}(bytes, next)
         let mask  = Simd.bitmask((block == spaces) | (block == tabs) | (block == newlines) | (block == returns))
         if mask != 0xFFFF
         {
-            return blankCursor + Math.trailingZeros(~mask)
+            return next + Math.trailingZeros(~mask)
         }
 
-        blankCursor += VectorSize
+        next += VectorSize
     }
 
-    while blankCursor < end and isAsciiBlank(deref blankCursor)
+    while next < bytes.count and isAsciiBlank(bytes[next])
     {
-        blankCursor += 1
+        next += 1
     }
 
-    return blankCursor
+    return next
 }
 
+// Returns the place of the first byte of `bytes` from `start` that is not a blank, or their count.
 #[Swag.Inline]
-internal func skipAsciiBlanks(start, end: [*] const u8)->[*] const u8
-    where result from start
+internal func skipAsciiBlanks(bytes: [..] const u8, start: u64)->u64
 {
-    var blankEnd = start
-    while blankEnd < end and isAsciiBlank(deref blankEnd)
+    var next = start
+    while next < bytes.count and isAsciiBlank(bytes[next])
     {
-        blankEnd += 1
-        if blankEnd - start == 8 and end - blankEnd >= 16
+        next += 1
+        if next - start == 8 and bytes.count - next >= 16
         {
-            let longBlankStart = assume cast([*] const u8, blankEnd)
-            return skipLongAsciiBlanks(longBlankStart, end)
+            return skipLongAsciiBlanks(bytes, next)
         }
     }
 
-    return assume cast([*] const u8, blankEnd)
+    return next
 }
 
 internal struct DecimalFloatSpan
 {
-    end:   maybe [*] const u8
+    end:   u64     // Place after the number, or zero when there is none.
     value: f64
 }
 
-// Parses a bounded, canonical decimal with up to 19 significand digits and three exponent digits.
-internal func scanDecimalFloat(start, end: [*] const u8)->DecimalFloatSpan
-    where result from start
+// Parses the canonical decimal that starts at the place `start` of `bytes`, with up to 19 significand digits and three exponent digits.
+internal func scanDecimalFloat(bytes: [..] const u8, start: u64)->DecimalFloatSpan
 {
     const MaxDigits = 19
     const PowersOfTen: [16] f64 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
                                    1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15]
     var cursor   = start
-    let negative = cursor < end and deref cursor == '-'
+    let negative = cursor < bytes.count and bytes[cursor] == '-'
     if negative
     {
         cursor += 1
     }
 
-    if cursor == end or not Latin1.isDigit(deref cursor)
+    if cursor == bytes.count or not Latin1.isDigit(bytes[cursor])
     {
         return {}
     }
 
     let integerStart = cursor
-    var mantissa     = cast(u64, deref cursor - '0'_u8)
+    var mantissa     = cast(u64, bytes[cursor] - '0'_u8)
     cursor += 1
-    if not mantissa and cursor < end and Latin1.isDigit(deref cursor)
+    if not mantissa and cursor < bytes.count and Latin1.isDigit(bytes[cursor])
     {
         return {}
     }
 
-    while cursor < end and Latin1.isDigit(deref cursor)
+    while cursor < bytes.count and Latin1.isDigit(bytes[cursor])
     {
         if cursor - integerStart == MaxDigits
         {
             return {}
         }
 
-        mantissa = mantissa * 10 + cast(u64, deref cursor - '0'_u8)
+        mantissa = mantissa * 10 + cast(u64, bytes[cursor] - '0'_u8)
         cursor   += 1
     }
 
     var fraction = 0_u64
-    if cursor < end and deref cursor == '.'
+    if cursor < bytes.count and bytes[cursor] == '.'
     {
         cursor += 1
         let fractionStart = cursor
-        while cursor < end and Latin1.isDigit(deref cursor)
+        while cursor < bytes.count and Latin1.isDigit(bytes[cursor])
         {
             if cursor - integerStart == MaxDigits + 1
             {
                 return {}
             }
 
-            mantissa = mantissa * 10 + cast(u64, deref cursor - '0'_u8)
+            mantissa = mantissa * 10 + cast(u64, bytes[cursor] - '0'_u8)
             cursor   += 1
         }
 
-        fraction = cast(u64, cursor - fractionStart)
+        fraction = cursor - fractionStart
         if not fraction
         {
             return {}
@@ -396,26 +394,26 @@ internal func scanDecimalFloat(start, end: [*] const u8)->DecimalFloatSpan
     }
 
     var exponent    = -cast(s64, fraction)
-    let hasExponent = cursor < end and (deref cursor == 'e' or deref cursor == 'E')
+    let hasExponent = cursor < bytes.count and (bytes[cursor] == 'e' or bytes[cursor] == 'E')
     if hasExponent
     {
         cursor += 1
-        let negativeExponent = cursor < end and deref cursor == '-'
-        if negativeExponent or (cursor < end and deref cursor == '+')
+        let negativeExponent = cursor < bytes.count and bytes[cursor] == '-'
+        if negativeExponent or (cursor < bytes.count and bytes[cursor] == '+')
         {
             cursor += 1
         }
 
         let exponentStart = cursor
         var power         = 0_s64
-        while cursor < end and Latin1.isDigit(deref cursor)
+        while cursor < bytes.count and Latin1.isDigit(bytes[cursor])
         {
             if cursor - exponentStart == 3
             {
                 return {}
             }
 
-            power  = power * 10 + cast(s64, deref cursor - '0'_u8)
+            power  = power * 10 + cast(s64, bytes[cursor] - '0'_u8)
             cursor += 1
         }
 
@@ -462,7 +460,7 @@ internal func replaceArray!{T}(destination, values: *Array!{T})
 
 internal struct DecimalIntegerSpan
 {
-    end:      maybe [*] const u8
+    end:      u64     // Place after the number, or zero when there is none.
     value:    u64
     negative: bool
 }
@@ -483,10 +481,9 @@ internal func decimalNonDigitMask(word: u64)->u64
 
 // Reads up to eight digits after the caller has checked the first byte and the load bound.
 #[Swag.Inline, Swag.Safety(.Overflow, false)]
-private func readDecimalPrefix8(source: [*] const u8)->DecimalDigitPrefix
+private func readDecimalPrefix8(bytes: [..] const u8, start: u64)->DecimalDigitPrefix
 {
-    var word: u64
-    Memory.copy(ref word, source, #sizeof(u64))
+    let word = Slice.loadAt!{u64}(bytes, start)
     const Zeros = 0x3030_3030_3030_3030_u64
     let nonDigits = decimalNonDigitMask(word)
     let digits    = Swag.trailingZeros(nonDigits) / 8
@@ -496,13 +493,12 @@ private func readDecimalPrefix8(source: [*] const u8)->DecimalDigitPrefix
     return {value: (packed * 10_000 + (packed >> 32)) & 0xFFFF_FFFF_u64, digits}
 }
 
-// Scans a bounded decimal integer with an optional minus and no leading zeros.
+// Scans the decimal integer that starts at the place `start` of `bytes`, with an optional minus and no leading zeros.
 #[Swag.Inline]
-internal func scanDecimalInteger(start, end: [*] const u8, positiveMax, negativeMax: u64, jsonSyntax: bool)->DecimalIntegerSpan
-    where result from start
+internal func scanDecimalInteger(bytes: [..] const u8, start, positiveMax, negativeMax: u64, jsonSyntax: bool)->DecimalIntegerSpan
 {
     var decimalEnd = start
-    let hasMinus   = decimalEnd < end and deref decimalEnd == '-'
+    let hasMinus   = decimalEnd < bytes.count and bytes[decimalEnd] == '-'
     if hasMinus
     {
         if not negativeMax
@@ -513,12 +509,12 @@ internal func scanDecimalInteger(start, end: [*] const u8, positiveMax, negative
         decimalEnd += 1
     }
 
-    if decimalEnd == end or not Latin1.isDigit(deref decimalEnd)
+    if decimalEnd == bytes.count or not Latin1.isDigit(bytes[decimalEnd])
     {
         return {}
     }
 
-    let firstDigit = deref decimalEnd
+    let firstDigit = bytes[decimalEnd]
     var magnitude  = cast(u64, firstDigit - '0'_u8)
     decimalEnd += 1
     if firstDigit != '0'
@@ -527,12 +523,12 @@ internal func scanDecimalInteger(start, end: [*] const u8, positiveMax, negative
         #static if not BIG_ENDIAN
         {
             let first = decimalEnd - 1
-            if end - first >= 8 and
-               Latin1.isDigit(first[1]) and
-               Latin1.isDigit(first[2]) and
-               Latin1.isDigit(first[3])
+            if bytes.count - first >= 8 and
+               Latin1.isDigit(bytes[first + 1]) and
+               Latin1.isDigit(bytes[first + 2]) and
+               Latin1.isDigit(bytes[first + 3])
             {
-                let packed = readDecimalPrefix8(assume cast([*] const u8, first))
+                let packed = readDecimalPrefix8(bytes, first)
                 if packed.value > maximum
                 {
                     return {}
@@ -540,9 +536,11 @@ internal func scanDecimalInteger(start, end: [*] const u8, positiveMax, negative
 
                 magnitude  = packed.value
                 decimalEnd += packed.digits - 1
-                if packed.digits == 8 and end - decimalEnd >= 8 and Latin1.isDigit(deref decimalEnd)
+                if packed.digits == 8 and
+                   bytes.count - decimalEnd >= 8 and
+                   Latin1.isDigit(bytes[decimalEnd])
                 {
-                    let following = readDecimalPrefix8(assume cast([*] const u8, decimalEnd))
+                    let following = readDecimalPrefix8(bytes, decimalEnd)
                     if following.digits == 8 and maximum >= 100_000_000
                     {
                         if magnitude > maximum / 100_000_000
@@ -565,9 +563,9 @@ internal func scanDecimalInteger(start, end: [*] const u8, positiveMax, negative
 
         let quotient = maximum / 10
         let residual = maximum - quotient * 10
-        while decimalEnd < end and Latin1.isDigit(deref decimalEnd)
+        while decimalEnd < bytes.count and Latin1.isDigit(bytes[decimalEnd])
         {
-            let digit = cast(u64, deref decimalEnd - '0'_u8)
+            let digit = cast(u64, bytes[decimalEnd] - '0'_u8)
             if magnitude > quotient or (magnitude == quotient and digit > residual)
             {
                 return {}
@@ -577,14 +575,14 @@ internal func scanDecimalInteger(start, end: [*] const u8, positiveMax, negative
             decimalEnd += 1
         }
     }
-    else if decimalEnd < end and Latin1.isDigit(deref decimalEnd)
+    else if decimalEnd < bytes.count and Latin1.isDigit(bytes[decimalEnd])
     {
         return {}
     }
 
     if jsonSyntax and
-       decimalEnd < end and
-       (deref decimalEnd == '.' or deref decimalEnd == 'e' or deref decimalEnd == 'E')
+       decimalEnd < bytes.count and
+       (bytes[decimalEnd] == '.' or bytes[decimalEnd] == 'e' or bytes[decimalEnd] == 'E')
     {
         return {}
     }
@@ -600,20 +598,19 @@ internal func signedDecimalValue(magnitude: u64, negative: bool)->s64
 
 internal struct TypedInteger!{NT}
 {
-    end:   maybe [*] const u8     // Null when no integer that fits `NT` starts there.
+    end:   u64     // Zero when no integer that fits `NT` starts there.
     value: NT
 }
 
 // Scans a decimal integer that fits `NT`, under the rules of [[scanDecimalInteger]].
 #[Swag.Inline]
-internal func scanTypedInteger!{NT}(start, end: [*] const u8, jsonSyntax: bool)->TypedInteger!{NT}
-    where result from start
+internal func scanTypedInteger!{NT}(bytes: [..] const u8, start: u64, jsonSyntax: bool)->TypedInteger!{NT}
 {
     const Signed      = NT == s8 or NT == s16 or NT == s32 or NT == s64
     const Bits        = #sizeof(NT) * 8
     const PositiveMax = Swag.U64.Max >> (64 - Bits + (Signed ? 1 : 0))
     const NegativeMax = Signed ? 1_u64 << (Bits - 1) : 0_u64
-    let span = scanDecimalInteger(start, end, PositiveMax, NegativeMax, jsonSyntax)
+    let span = scanDecimalInteger(bytes, start, PositiveMax, NegativeMax, jsonSyntax)
     #static if Signed
     {
         return {span.end, cast(NT, signedDecimalValue(span.value, span.negative))}
@@ -624,14 +621,14 @@ internal func scanTypedInteger!{NT}(start, end: [*] const u8, jsonSyntax: bool)-
     }
 }
 
-// Describes a syntax error at byte `seek` of `data`, with its line and column.
-internal func textSyntaxError(message: string, data: [*] const u8, seek: u64)->SyntaxError
+// Describes a syntax error at byte `seek` of `bytes`, with its line and column.
+internal func textSyntaxError(message: string, bytes: [..] const u8, seek: u64)->SyntaxError
     where result from nothing
 {
     var line, column = 1_u64
-    for index in seek
+    for byte in bytes[until seek]
     {
-        if data[index] == '\n'
+        if byte == '\n'
         {
             line   += 1
             column = 1
@@ -663,23 +660,6 @@ internal func varintWidth(value: u64)->u64
     }
 
     return width
-}
-
-// Writes `value` as a varint, an unsigned LEB128 integer, and returns the number of bytes written.
-#[Swag.Inline]
-internal func putVarint(destination: [*] u8, value: u64)->u64
-{
-    var current = value
-    var width: u64
-    while current >= 0x80
-    {
-        destination[width] = cast(u8, (current & 0x7F) | 0x80)
-        width   += 1
-        current >>= 7
-    }
-
-    destination[width] = cast(u8, current)
-    return width + 1
 }
 
 // Writes `value` at the start of `destination` as a varint, an unsigned LEB128 integer, and returns the number of bytes written.

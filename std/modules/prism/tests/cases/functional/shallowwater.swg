@@ -319,3 +319,54 @@ using Core, Core.Math
     Swag.require(texture.texels[Center + 3] == 0)
     Swag.require(texture.flow[Center + 2] == 0 and texture.flow[Center + 3] == 0)
 }
+
+#test
+{
+    var bed: [16 * 12] f32
+    for ref level, i in bed
+    {
+        deref level = i % 16 < 12 ? -0.5 : 1
+    }
+
+    var water   = expect ShallowWater.create({width: 16, height: 12, cellSize: 0.25}, bed)
+    var emitter = WaterSprayEmitter.create(67)
+    var storage: [12] ParticleSpawn
+    var crest   = WaterBreaker{center: {1.65, 1.5}, offshore: {1, 0}, halfWidth: 0.9,
+                               height: 0.5, speed: 1.4, plunge: 0.22}
+    Swag.require((expect emitter.spawn(ref water, crest, 1, storage)).count == 0)
+
+    crest.plunge   = 0.85
+    crest.center.x = 3.8
+    Swag.require((expect emitter.spawn(ref water, crest, 1, storage)).count == 0)
+
+    crest.center.x = 1.65
+    Swag.require((expect emitter.spawn(ref water, crest, 1, [])).count == 0)
+    Swag.require((expect emitter.spawn(ref water, crest, 0, storage)).count == 0)
+    let drops = expect emitter.spawn(ref water, crest, 1, storage)
+    Swag.require(drops.count == storage.count)
+    var sameSeed  = WaterSprayEmitter.create(67)
+    var repeated: [12] ParticleSpawn
+    let sameDrops = expect sameSeed.spawn(ref water, crest, 1, repeated)
+    Swag.require(sameDrops.count == drops.count)
+
+    var particles = expect ParticleSystem.create(12)
+    for drop, i in drops
+    {
+        let p = drop.sprite.position
+        Swag.require(Math.abs(p.x - (1.65 - crest.height * 0.76)) < 0.1 and p.y > 0)
+        Swag.require(Math.abs(p.z - crest.center.y) < crest.halfWidth)
+        Swag.require(drop.velocity.x < 0 and drop.velocity.y > 0)
+        Swag.require(p == sameDrops[i].sprite.position and drop.velocity == sameDrops[i].velocity)
+        Swag.require(expect particles.emit(drop))
+    }
+
+    expect particles.advance(0.04, {}, 1.65, {0, -9.80665, 0})
+    Swag.require(particles.sprites().count == drops.count)
+    for sprite, i in particles.sprites()
+    {
+        Swag.require(sprite.position.y > drops[i].sprite.position.y)
+    }
+
+    expect particles.advance(1, {}, 1.65, {0, -9.80665, 0})
+    Swag.require(particles.sprites().count == 0)
+}

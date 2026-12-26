@@ -78,6 +78,12 @@ struct ViewCameraState
     }
 }
 
+// Arguments of [[Prism.ViewCommands.SetColorLut]].
+struct ColorLutArguments
+{
+    public path: String     // A `.cube` file in the unit sRGB domain, or an empty path to clear the look.
+}
+
 // Exposes camera, picking, and render diagnostics for a view owned by a host.
 //
 // The host owns the camera and controls when to submit and present frames. Register these commands
@@ -147,6 +153,15 @@ impl ViewCommands
         description: "Read the rendered instance, world position and device depth at an output pixel.",
         argumentHelp: "Pass x: and y: as pixel coordinates from the top left. Use frame: to require a specific request serial.",
         argumentType: PickArguments,
+        argumentRequired: true}
+
+    // Queues a display-referred color LUT and returns the host's frame request.
+    const SetColorLut = Commands.Spec{
+        name: "prism.view.colorLut.set",
+        title: "Set Color LUT",
+        description: "Load an SDR color look for the view's next rendered frame.",
+        argumentHelp: "Pass path: with a .cube file, or an empty path to clear the look.",
+        argumentType: ColorLutArguments,
         argumentRequired: true}
 
     // Reads the render worker's [[Prism.ViewStatus]].
@@ -243,6 +258,29 @@ impl ViewCommands
              invoke: func|provider = me|(_, arguments, receive) fail
              {
                  try moveCommandCamera(provider.camera, arguments)
+                 let change = provider.cameraChanged()
+                 if receive
+                 {
+                     try receive(change)
+                 }
+             }},
+            {spec: SetColorLut, disabled: cameraDisabled, reason: cameraReason,
+             invoke: func|provider = me|(_, arguments, receive) fail
+             {
+                 var input: ColorLutArguments
+                 let parsed = try Commands.parse(ref input, arguments)
+                 if not parsed.isSet(ref input.path)
+                 {
+                     fail BadParameterError{"Color LUT needs a path"}
+                 }
+
+                 var lut: ColorLut
+                 if not input.path.isEmpty()
+                 {
+                     lut = try ColorLut.load(input.path.toString())
+                 }
+
+                 provider.view.setColorLut(#move lut)
                  let change = provider.cameraChanged()
                  if receive
                  {

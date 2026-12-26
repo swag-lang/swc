@@ -1,5 +1,6 @@
 #global namespace Compress.Zstd
 #global internal
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 alias BlockMatchFinder = LzBlockMatchFinder!{17}
 #assert(MaxBlock == 1_u64 << 17)

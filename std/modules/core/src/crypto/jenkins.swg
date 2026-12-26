@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 // @LICENCE: LicenseRef-Public-Domain
 // @ORIGIN: Bob Jenkins integer hash, https://burtleburtle.net/bob/hash/integer.html
 // @MODIFIED: Ported and modified for Swag.

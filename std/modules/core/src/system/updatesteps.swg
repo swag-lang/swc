@@ -1,5 +1,6 @@
 #global public
 #global namespace Env
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // The steps of an update of the running program.
 //

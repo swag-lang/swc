@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const LOCK_SH = 1_s32
 const LOCK_EX = 2_s32

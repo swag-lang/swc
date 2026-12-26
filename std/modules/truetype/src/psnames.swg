@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // The 391 names every CFF font may refer to by index instead of spelling out.

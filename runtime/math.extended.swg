@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 // The functions that keep the digits of a small argument, the cube root and the hypotenuse, with the constants and
 // the steps of 'math.swg' and 'math.single.swg'. The compiler does not know them: they are ordinary functions of
 // 'Swag'.

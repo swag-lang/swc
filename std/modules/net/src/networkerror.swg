@@ -1,4 +1,5 @@
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Reports a network operation failure with the host's diagnostic code.
 struct NetworkError

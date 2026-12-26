@@ -1,5 +1,6 @@
 #global namespace Math
 #global public
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Stores a quaternion with vector components `x`, `y`, `z` and scalar component `w`.
 //

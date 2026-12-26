@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Panasonic RW2 raw format 8 tiles.
 //! Role: Validates explicit Huffman, linearization and coverage metadata for a C8 mosaic.
 

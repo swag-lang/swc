@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 //! Adaptive coefficient coding in JPEG XR (ITU-T T.832 clauses 8.7 and 8.8–8.12).
 #global namespace Jxr
 

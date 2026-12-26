@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: JPEG XR and Windows Media Photo.
 //! Supported: bilevel, grayscale, and RGB, including subsampled chroma and 8/16-bit integer and half/float sample storage.
 //! Supported: spatial and frequency packets, tiles, all subbands, overlap filters, and separate or interleaved alpha planes.

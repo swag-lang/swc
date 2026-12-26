@@ -1,5 +1,6 @@
 #global public
 #global namespace Env
+#global #[Swag.StrictSafety]
 
 // Returns the process command-line arguments.
 //

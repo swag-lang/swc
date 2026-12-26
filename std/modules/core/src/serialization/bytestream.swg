@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core.Errors
 
 // Provides a bounded cursor over borrowed bytes or a caller-owned byte array.
@@ -8,10 +10,11 @@ public struct ByteStream
 {
     internal
     {
-        readBuffer:  maybe [..] const u8     // Borrowed read-only bytes.
-        writeBuffer: maybe *Array!{u8}       // Borrowed writable destination.
-        seek:        u64                     // Current byte position.
-        eof:         bool                    // Whether a read advanced to the end.
+        readBuffer: maybe [..] const u8     // Borrowed read-only bytes.
+        #[Swag.View]
+        writeBuffer: maybe *Array!{u8}     // Borrowed writable destination.
+        seek:        u64      // Current byte position.
+        eof:         bool     // Whether a read advanced to the end.
     }
 }
 
@@ -34,10 +37,10 @@ public impl ByteStream
     }
 
     // Returns the unread bytes from the current position to the end.
-    mtd remainingBytes()->[..] const u8 => Swag.makeSlice(.data() + .seek, .length() - .seek)
+    mtd remainingBytes()->[..] const u8 => .bytes()[.seek until]
 
     // Returns the unread bytes as a borrowed string.
-    mtd remainingString()->string => Swag.makeString(.data() + .seek, .length() - .seek)
+    mtd remainingString()->string => cast(string, .remainingBytes())
 
     // Returns the total length of the underlying buffer, in bytes.
     #[Swag.Inline]
@@ -55,6 +58,10 @@ public impl ByteStream
         return .readBuffer.buffer orelse cast([*] const u8, cast(u64, 1))
     }
 
+    // Returns the whole underlying buffer.
+    #[Swag.Inline]
+    internal mtd bytes()->[..] const u8 => .writeBuffer ? .writeBuffer.toSlice() : .readBuffer orelse []
+
     // Returns whether [[Core.ByteStream.advance]], [[Core.ByteStream.readU8]], or [[Core.ByteStream.setPosition]] reached the end of the buffer.
     mtd const isEof()->bool => .eof
 
@@ -70,7 +77,11 @@ public impl ByteStream
             wb.grow(.seek + #sizeof(T))
         }
 
-        Memory.copy(wb.storage() + .seek, ref val, #sizeof(T))
+        #[Swag.Trusted("'grow' just made room for the value at this position")]
+        {
+            Memory.copy(wb.storage() + .seek, ref val, #sizeof(T))
+        }
+
         .seek    += #sizeof(T)
         wb.count = Math.max(wb.count, .seek)
     }
@@ -96,29 +107,25 @@ public impl ByteStream
         let sourceOffset = borrowed ? cast(u64, source - wb.buffer) : 0
         let end          = .seek + prefix + count
         wb.grow(end)
-        let buffer      = wb.storage()
-        let destination = buffer + .seek
-        if count
+        wb.count = Math.max(wb.count, end)
+        let buffer      = wb.toSlice()
+        let destination = buffer[.seek until end]
+        if borrowed
         {
-            if borrowed
-            {
-                Memory.copyOverlapping(destination + prefix, buffer + sourceOffset, count)
-            }
-            else
-            {
-                Memory.copy(destination + prefix, source, count)
-            }
+            Slice.copyOverlapping(destination[prefix until], buffer[sourceOffset until sourceOffset + count])
+        }
+        else
+        {
+            Slice.copy(destination[prefix until], bytes)
         }
 
         // The source may overlap the prefix, so write it after moving the payload.
         if sized
         {
-            let length = Math.nativeToLittleEndian(cast(u32, count))
-            Memory.copy(destination, ref length, prefix)
+            Math.writeLittleEndian(destination, 0, cast(u32, count))
         }
 
-        .seek    = end
-        wb.count = Math.max(wb.count, end)
+        .seek = end
     }
 
     // Writes the bytes of `slice` and advances past them.
@@ -144,28 +151,27 @@ public impl ByteStream
         }
 
         var val: T
-        Memory.copy(ref val, .data() + .seek, #sizeof(T))
+        #[Swag.Trusted("The test above proves that the bytes of the value are left, and a plain type has nothing to build")]
+        {
+            Memory.copy(ref val, .data() + .seek, #sizeof(T))
+        }
+
         .seek += #sizeof(T)
         return val
     }
 
-    // Copies the next `count` bytes to `dest` and advances past them.
+    // Fills `dest` with the next bytes and advances past them.
     //
-    // `dest` may overlap the borrowed input, and must be non-null even when `count` is zero.
-    mtd readBytes(dest: *u8, count: u64) fail
+    // `dest` may overlap the borrowed input.
+    mtd readBytes(dest: [..] u8) fail
     {
-        if count > .length() - .seek
+        if dest.count > .length() - .seek
         {
             fail OverflowError{"byte stream overflow"}
         }
 
-        if not count
-        {
-            return
-        }
-
-        Memory.copyOverlapping(dest, .data() + .seek, count)
-        .seek += count
+        Slice.copyOverlapping(dest, .bytes()[.seek until .seek + dest.count])
+        .seek += dest.count
     }
 
     // Writes a value of type `T` in little-endian byte order.
@@ -218,7 +224,7 @@ public impl ByteStream
             fail OverflowError{"byte stream overflow"}
         }
 
-        let source = .data() + .seek
+        let source = .bytes()[.seek until]
         let first  = source[0]
         if first < 0x80
         {
@@ -286,10 +292,8 @@ public impl ByteStream
             fail OverflowError{"byte stream overflow"}
         }
 
-        let source = .data() + .seek
-        var length: u32
-        Memory.copy(ref length, source, PrefixSize)
-        let count = cast(u64, Math.littleEndianToNative(length))
+        let source = .bytes()[.seek until]
+        let count  = cast(u64, Math.readLittleEndian!{u32}(source, 0))
         .seek += PrefixSize
         if count > maxLength
         {
@@ -301,18 +305,8 @@ public impl ByteStream
             fail OverflowError{"sized string is longer than the remaining input"}
         }
 
-        var result: #returntype
-        result.reserve(count + 1)
-        let buffer = unwrap result.buffer
-        if count
-        {
-            Memory.copy(buffer, source + PrefixSize, count)
-        }
-
-        buffer[count] = 0
-        result.length = count
-        .seek         += count
-        return result
+        .seek += count
+        return String.from(cast(string, source[PrefixSize until PrefixSize + count]))
     }
 
     // Reads one byte and advances past it, or returns zero at the end of the buffer.
@@ -331,7 +325,7 @@ public impl ByteStream
             return 0
         }
 
-        return deref (.data() + .seek)
+        return .bytes()[.seek]
     }
 
     // Advances by `count` bytes, clamping at the end of the buffer.

@@ -1,4 +1,5 @@
 #global namespace Swag
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Host counters share one time unit. Memory values are bytes; validity is independent.
 #[Swag.NoDoc]

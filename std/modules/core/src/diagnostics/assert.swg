@@ -1,5 +1,6 @@
 #global public
 #global namespace Debug
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Panics with `message` when `expr` is false, if the safety check `what` is enabled for the calling code.
 //

@@ -1,0 +1,80 @@
+#global #[Swag.StrictSafety]
+#global private
+
+using Core.Math
+
+struct Padded
+{
+    byte: u8
+    word: u32
+}
+
+// Any byte can be read or written, so a type with values that are not valid, or with unused bytes, does not pass.
+#assert(Slice.isNumberValue(u8))
+#assert(Slice.isNumberValue(f64))
+#assert(Slice.isNumberValue(Simd.U8x16))
+#assert(Slice.isNumberValue([4] u32))
+#assert(not Slice.isNumberValue(bool))
+#assert(not Slice.isNumberValue(rune))
+#assert(not Slice.isNumberValue(Padded))
+#assert(not Slice.isNumberValue(*u8))
+#assert(not Slice.isNumberValue(string))
+
+#test
+{
+    var words: [3] u32 = [0x04030201, 0x08070605, 0x0C0B0A09]
+    let bytes = Slice.asBytes(words)
+    Swag.require(bytes.count == 12)
+    Swag.require(bytes[0] == 1 and bytes[11] == 12)
+
+    Slice.asMutableBytes(words)[4] = 0xFF
+    Swag.require(words[1] == 0x080706FF)
+    Swag.require(Slice.asBytes(words[1 until 1]).count == 0)
+}
+
+#test
+{
+    var bytes: [24] u8
+    for ref byte, i in bytes
+    {
+        deref byte = cast(u8, i)
+    }
+
+    Swag.require(Slice.loadAt!{u8}(bytes, 23) == 23)
+    Swag.require(Slice.loadAt!{u32}(bytes, 5) == 0x08070605)
+    let lanes = Slice.loadAt!{Simd.U8x16}(bytes, 8)
+    Swag.require(lanes[0] == 8 and lanes[15] == 23)
+
+    Slice.storeAt(bytes, 1, 0xAABBCCDD_u32)
+    Swag.require(bytes[0] == 0 and bytes[1] == 0xDD and bytes[4] == 0xAA and bytes[5] == 5)
+    Slice.storeAt(bytes, 8, lanes + lanes)
+    Swag.require(bytes[7] == 7 and bytes[8] == 16 and bytes[23] == 46)
+
+    // The index counts the elements of the slice.
+    var words: [6] u32 = [0, 1, 2, 3, 4, 5]
+    let four = Slice.loadAt!{Simd.U32x4}(words, 2)
+    Swag.require(four[0] == 2 and four[3] == 5)
+    Slice.storeAt(words, 1, four)
+    Swag.require(Slice.equals(words, [0_u32, 2, 3, 4, 5, 5]))
+}
+
+#test
+{
+    var bytes: [8] u8
+    Math.writeLittleEndian(bytes, 1, 0x11223344_u32)
+    Math.writeBigEndian(bytes, 5, 0x5566_u16)
+    Swag.require(Slice.equals(bytes, [0_u8, 0x44, 0x33, 0x22, 0x11, 0x55, 0x66, 0]))
+    Swag.require(Math.readLittleEndian!{u32}(bytes, 1) == 0x11223344)
+    Swag.require(Math.readBigEndian!{u16}(bytes, 5) == 0x5566)
+}
+
+#test
+{
+    var bytes: Array!{u8}
+    bytes.add(7)
+    let room = bytes.emplaceSlice(3)
+    Slice.fill(room, 9)
+    Swag.require(room.count == 3)
+    Swag.require(Slice.equals(bytes.toSlice(), [7_u8, 9, 9, 9]))
+    Swag.require(bytes.emplaceSlice(0).count == 0 and bytes.count == 4)
+}

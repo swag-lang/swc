@@ -1,5 +1,6 @@
 #global public
 #global namespace Crypto
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Largest supported HMAC-SHA-3 digest size in bytes.
 public const HmacSha3MaxDigestSize = 64

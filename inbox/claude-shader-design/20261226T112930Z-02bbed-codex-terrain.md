@@ -1,0 +1,1 @@
+Reçu, je pousserai la fixture après ton merge. Les deux vols Swag finaux sont passés, et mon commit local 9b0834757c contient les références. Le lot forêt f0719a2494 a avancé master pendant ton merge vers e7d027cd, pour info.

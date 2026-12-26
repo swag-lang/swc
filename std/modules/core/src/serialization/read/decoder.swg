@@ -794,7 +794,6 @@ impl Decoder
     // TagBin validates the stable type identity on `rootType`. Textual decoders read their own framing.
     mtd start(input: [..] const u8, rootType: typeinfo) fail
         where .serializer.source keeps input
-        where .serializer keeps rootType
         where ends .serializer
     {
         #static if T == Read.TagBin

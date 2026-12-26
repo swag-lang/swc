@@ -121,7 +121,6 @@ impl TweakFile
     // `type` must be a struct type. `folder` is borrowed and must outlive every later parsing call.
     mtd registerFolder(type: typeinfo, folder: *void)
         where .folders keeps folder
-        where .folders keeps type
         where ends .folders
     {
         Swag.assert(Reflection.isStruct(type), "a tweak folder must be a struct")

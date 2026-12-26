@@ -271,6 +271,8 @@ the second judgment would take the regions that each call can reach, which the f
 | 2026-12-25 | Threads: the bodies of private callees, the types, the order of the writes, and a first part that is shorter | 3,725, 3,731 | 11,763, 11,773 | 12,269, 12,276 | 37,651, 37,666 |
 | 2026-12-25 | Memory: the object of an `any` that a call gives | 6,754, 6,749 | 22,927, 22,917 | 22,537, 22,531 | 72,747, 72,733 |
 | 2026-12-26 | Memory: the check of the clauses asks for the narrowest clause | 3,742, 3,744 | 11,715, 11,659 | 12,665, 12,531 | 37,888, 37,787 |
+| 2026-12-26 | Memory: closures that a call only stores, and where the code finds a closure | 3,692, 3,698 | 17,458, 15,111 | 12,367, 12,648 | 39,234, 39,735 |
+| 2026-12-26 | Memory: a cast reads what an `any` shows, and a copy of bytes asks for its size | 6,755, 6,733 | 22,815, 22,785 | 22,414, 22,371 | 72,256, 72,233 |
 
 The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
 `clock.swgs`, and leave 2,160 functions out of its program. With the second, `strictwatch` with 25 seeds accepts no fault, and refuses
@@ -279,6 +281,15 @@ The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures
 The third, in `checkStrict` alone: 1,666 to 1,664 in `core`, 11,972 to 11,968 in the compiler, 7,242 to 7,241 in `swagvault` and 46,661 to 46,654 in
 `gui`. It is measured with the four modules compiled as they are in its commit, so its figures do not compare with the lines above. The refusal of
 a slice made from a pointer came after this measure. It adds one mark for each such slice.
+
+The closures, in `checkStrict` alone: 1,324 to 1,329 in `core`, 12,297 to 9,961 in the compiler, 7,360 to 7,648 in `swagvault` and
+30,019 to 30,541 in `gui`. The bodies are read once by each thread, for 0.2% of `swagvault`. `strictwatch` with 25 seeds refused
+4,529 right programs before it and accepted 8,239, with the shapes of closures that it adds: now 4,364 and 8,404, and no wrong one. In `gui`, with
+every source strict, 76,918 errors at 8,080 places become 76,471 at 8,005: 83 places are gone and 8 are new. The new ones come from what is now found:
+the end of a value that runs a closure, and a closure behind another name of its place.
+
+The cast of an `any` and the copies of bytes, in `checkStrict` alone: 1,672 to 1,664 in `core`, 11,867 to 11,892 in the compiler, 7,167 to 7,163 in
+`swagvault` and 46,207 to 46,283 in `gui`, measured on master before the closures above.
 
 **`8f2422a269` was slower, and why.** Before it, a function above a limit of work was refused. All functions are now judged to the
 end. The time went to three things:
@@ -384,18 +395,17 @@ which 125 were tried on 2026-12-25, in the order of the sources. 140 functions r
 
 | Part | Case |
 | --- | --- |
-| `isWithoutResult`, `copyClosure`, `addKept`, `keepClosures` | `memory.closure_returned.swg` |
+| `isWithoutResult`, `copyClosure` | `memory.closure_returned.swg` |
 | `addCaptured` | `memory.closure_copied.swg` |
 | `readCases` | `memory.union_replaced.swg` |
 
-No test sees these fourteen:
+No test sees these thirteen:
 
 | Part | Broken to | What it does |
 | --- | --- | --- |
 | `isIn`, `isInside`, `isWritten`, `isCapture`, `canReturn` | true | Each leaves something out: without it, more would be refused, or more work done |
 | `isInClosure`, `areClosures` | true | Errors change in the compiler and `pixel`, and a case is to write |
 | `hasLoop` | false | One more error in `pixel`, and a case is to write |
-| `keepsQuiet` | false | Spares the reading of the closures of a callee that runs none. No error changes |
 | `hasClimbGoal` | false | Stops a search sooner. No error changes |
 | `joinFar` | nothing | Bounds the work. Without it, errors change in the compiler, `swagvault` and `pixel` |
 | `isIndex` | false | Finds that a number leads to another element of a long array. No error changes |
@@ -405,3 +415,7 @@ No test sees these fourteen:
 "No error changes" is for `core`, the compiler, `swagvault` and `pixel`. `isIndex`, `findNamed` and `bindWord` go, or get a case, with the
 next change of their sources. `pushItem`, further in the list, is seen by no error of `core`,
 the compiler, `gui`, `pixel`, `swagvault` and `swagscope`, and by no case that was tried.
+
+`quiet.swg` and `reach.swg` were broken in another way, one condition at a time: 29 breaks, all seen by a case but two, on the lists that the search
+of closures keeps. They are made again for each function, and when a call keeps one more closure. Each is a part of the key of these lists, which
+has to say all that they are made from.

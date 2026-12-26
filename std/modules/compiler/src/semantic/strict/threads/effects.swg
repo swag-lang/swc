@@ -1765,7 +1765,7 @@ private func isEndOfOwn(program: *const Program, info: *const FunctionInfo)->boo
 }
 
 // Returns whether a method without a body is one of `Swag.IAllocator`.
-private func isOfAllocator(program: *const Program, function: u32)->bool
+func isOfAllocator(program: *const Program, function: u32)->bool
 {
     let info = ref program.functions[function]
     if moduleOf(program, info.unit) != RuntimeModule

@@ -225,6 +225,19 @@ private func showsNumbers(body: *Body, address: Operand)->bool
            isNumber(body.program, types.kindOf(item) == .Array ? types.leafOf(item) : item)
 }
 
+// Returns whether an address shows a value that has at least `size` bytes, a constant. The address of a block says nothing of its length, except
+// `ref` before a fixed array.
+private func hasBytes(body: *Body, address, size: Operand, node: NodeId)->bool
+{
+    let types   = ref body.program.types
+    let record  = types.get(types.plainOf(address.type))
+    let isWhole = record.kind == .Pointer or
+                  types.kindOf(types.plainOf(record.element)) == .Array and
+                  body.tree().kindOf(node) == .UnaryExpr and
+                  body.operatorOf(node) == .KwdRef
+    return isWhole and size.kind == .Constant and size.bits <= body.sizeOf(record.element)
+}
+
 // Copies, clears or compares a range of bytes.
 func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
 {
@@ -245,7 +258,10 @@ func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
 
     let first  = body.scalar(values[0])
     let second = kind == .MemSet ? NoValue : body.scalar(values[1])
-    if not showsNumbers(body, values[0]) or kind != .MemSet and not showsNumbers(body, values[1])
+    if not showsNumbers(body, values[0]) or
+       not hasBytes(body, values[0], size, list[0]) or
+       kind != .MemSet and
+       (not showsNumbers(body, values[1]) or not hasBytes(body, values[1], size, list[1]))
     {
         markRaw(body, .Memory, node)
     }

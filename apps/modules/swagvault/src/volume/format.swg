@@ -110,7 +110,7 @@ func readHeaderPrefix(reader: *ByteStream)->u64 fail
 {
     var magic: [#sizeof(HeaderMagic)] u8
     try reader.readBytes(ref magic[0], #sizeof(magic))
-    if Swag.memcmp(ref magic[0], ref HeaderMagic[0], #sizeof(magic)) != 0
+    if not Slice.equals(magic, HeaderMagic)
     {
         fail volumeError(.Corrupted)
     }

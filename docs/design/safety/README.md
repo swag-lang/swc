@@ -380,6 +380,30 @@ the parameters of a function are. The call shows it: nothing that it gives, and 
 owner is read again at each call, so that what it owns can change between two calls; what a captured view shows cannot. A function that
 calls a closure that it received says nothing of what this one ends, since who gave the closure answers for it.
 
+A callee that only stores a closure does not run it: a signal that adds a handler, or a list that grows. No clause says it. The checker
+reads it in the body of the callee and in the bodies of what this one calls, as far as an address that can lead to a closure goes. The
+closure stays quiet when none of them has a call that could run it:
+
+- A closure runs only by a call through an address, so each such call counts as one that runs it. The only exception is a method of
+  `Swag.IAllocator`: an allocator belongs to the runtime, whoever writes it.
+- A function of the system counts too, since it can run what the program gave to it before.
+- The end of a value counts as a call to the code that runs then. The release of a closure does not run it.
+- What a callee does before it stops the program is nothing for its caller, whose code does not go on.
+
+This leaves out no closure that runs. To give a function to somebody, or to store it, runs nothing. What runs it is a call through an
+address: it is in one of these bodies, which are all read, or in a function of the system, and both count. For the callees that are
+not quiet, each closure that they can reach runs during the call.
+
+A closure that stayed quiet can run later, so the checker must find it where the code calls it. It looks for the closures of a place in
+all that can be the same storage: the place itself, the whole that it is a part of, the parts that have it, and what the calls put there.
+A choice between two variables, or a part that a function gave, is such a part of each. The search starts when all the code of the
+function is read, since a loop can store a closure after the call that runs it. A closure that no instruction has made yet, outside of a
+loop, does not run. Where the code of a closure can be one that a function gave, nothing tells what it does: the closure ends what it shows.
+
+Two shapes are still missed. Two parameters can be the same object: a closure stored in the first and run by the second is not seen
+(`tests/strict/open/memory.closure_two_params.swg`). And a caller does not know the code of a closure that a function put in a struct
+(`tests/strict/open/memory.closure_stored.swg`).
+
 A closure can be called again. It can move what it owns when the value is then empty, as a `String` or an `Array`, and the next call
 finds it empty. It cannot move an `Own`: the next call would find no object there.
 
@@ -705,17 +729,22 @@ A module can state a promise for everything it exports. Who imports it then know
 ```
 
 Only such a block can read or write an element of a `[*] T`, or give the address of one to something that trusts it, make a pointer from a
-number or from another type, make a slice from a pointer and a count, call a foreign function, remove `const`, make a `Swag.IAllocator` from an object, which can
+number or from another type, make a slice from a pointer and a count, as `p[0 until n]` does too, copy, fill or compare a count of bytes that is
+not a constant that fits in what each address shows, call a foreign function, remove `const`, make a `Swag.IAllocator` from an object, which can
 release all that it gave at once, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
 The text says why the block is right, for the next reader. A `[*] T` can be moved and kept without it, and the bytes of a number can be read
 one by one.
 
 A field of type `*void` in a strict source shows nothing, and needs no mark: it can stay after the end of what is there. In exchange,
 each way to make something of it again is one of these operations: a cast to another type, a slice, `Swag.makeAny`,
-`Swag.makeInterface`, a copy, a clear or a comparison of bytes that are not numbers, the call of a foreign function, and the call of
+`Swag.makeInterface`, a copy, a clear or a comparison of bytes, the call of a foreign function, and the call of
 a function of a source that is not strict. The trusted code answers for what is there. A variable of this type still tells the end
 of what it was given.
 
+- The copies of the values of a slice are safe code: `Slice.copy`, `copyOverlapping`, `fill` and `clear` compare the counts, and take only values
+  that hold numbers, with no address and no owner.
+- A slice of several values made from a `*T` is refused in this block too (`strict_err_one_value`): the callers only know that it shows one value, so
+  the parameter has to be a `[*] T`.
 - An application refuses these blocks unless its `module.swg` accepts them.
 - `swc audit` lists them for a module, or for each module of a workspace, with the files that are strict, the clauses and
   the pointer fields without a mark. It reads the syntax only, so `build --show-checks` counts the tests that stay. Two runs can be compared, so that a change that adds one is seen.

@@ -150,7 +150,10 @@ private func blake3HashPartialBlock(data: [..] const u8, destination: [*] u32)
     var block: [Blake3BlockSize / #sizeof(u32)] u32
     if data.count
     {
-        Swag.memcpy(block.buffer, data.buffer, data.count)
+        #[Swag.Trusted("The words are read as the bytes that they are")]
+        {
+            Slice.copy(cast([..] u8, block)[until data.count], data)
+        }
     }
 
     blake3CompressTo!{8, true}(Blake3Iv.buffer, block.buffer, 0, cast(u32, data.count), Flags, destination)
@@ -206,7 +209,12 @@ private func blake3HashChunkDigest(data: [..] const u8, destination: [*] u32)
     else
     {
         var block: [Blake3BlockSize / #sizeof(u32)] u32
-        Swag.memcpy(block.buffer, data.buffer + offset, remaining)
+
+        #[Swag.Trusted("The words are read as the bytes that they are")]
+        {
+            Slice.copy(cast([..] u8, block)[until remaining], data[offset until])
+        }
+
         blake3CompressTo!{8, true}(cv.buffer, block.buffer, 0, cast(u32, remaining), Flags, destination)
         Crypto.secureClear(block)
     }
@@ -264,7 +272,7 @@ private func blake3ChunkOutput(data: [..] const u8, counter: u64, key: Blake3Cv,
         var tail: [Blake3BlockSize] u8
         if remaining
         {
-            Swag.memcpy(ref tail[0], data.buffer + offset, remaining)
+            Slice.copy(tail[until remaining], data[offset until])
         }
 
         output.block = blake3ReadWords!{16}(ref tail[0])
@@ -819,7 +827,11 @@ private func blake3HashBatches(input: [*] const u8, output: [*] Blake3Cv, batche
     {
         let chunk = batch * Blake3ChunksPerBatch
         let cvs   = blake3BatchCvs!{false, Blake3ChunksPerBatch}(input + chunk * Blake3ChunkSize, firstChunk + chunk, key, flags)
-        Swag.memcpy(output + chunk, cvs.buffer, #sizeof(cvs))
+
+        #[Swag.Trusted("The caller gives storage for 'batches' batches, and each turn writes its own one")]
+        {
+            Swag.memcpy(output + chunk, cvs.buffer, #sizeof(cvs))
+        }
     }
 }
 
@@ -923,7 +935,7 @@ public impl Blake3
             }
 
             let count = Math.min(data.count - offset, Blake3BlockSize - .blockSize)
-            Swag.memcpy(ref .block[.blockSize], input + offset, count)
+            Slice.copy(.block[.blockSize until .blockSize + count], data[offset until offset + count])
             .blockSize += count
             offset     += count
         }
@@ -1091,7 +1103,12 @@ public impl Blake3
             if data.count == 8 * Blake3ChunkSize and Swag.hasCpuFeature(.PackedRotate)
             {
                 let digest = blake3HashCompleteSubtree!{true}(data.buffer, 0, Blake3Iv, 0)
-                Swag.memcpy(destination, digest.buffer, #sizeof(digest))
+
+                #[Swag.Trusted("The caller gives storage for the 8 words of a digest")]
+                {
+                    Swag.memcpy(destination, digest.buffer, #sizeof(digest))
+                }
+
                 return true
             }
 
@@ -1196,7 +1213,11 @@ public impl Blake3
         .chunkCv          = cv
         .blocksCompressed = Blake3BlocksPerChunk - 1
         .blockSize        = Blake3BlockSize
-        Swag.memcpy(.block.buffer, end - Blake3BlockSize, Blake3BlockSize)
+
+        #[Swag.Trusted("The caller gives the end of a whole chunk, which is longer than a block")]
+        {
+            Swag.memcpy(.block.buffer, end - Blake3BlockSize, Blake3BlockSize)
+        }
     }
 
     #[Swag.NoInline]
@@ -1352,7 +1373,11 @@ public impl Blake3
         {
             var words: [16] u32
             blake3CompressTo!{16, true}(output.inputCv.buffer, output.block.buffer, outputCounter, output.blockSize, flags, ref words[0])
-            Swag.memcpy(destination.buffer + written, ref words[0], destination.count - written)
+
+            #[Swag.Trusted("The words are read as the bytes that they are")]
+            {
+                Slice.copy(destination[written until], cast([..] const u8, words)[until destination.count - written])
+            }
         }
     }
 

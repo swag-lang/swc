@@ -107,6 +107,11 @@ impl MemoryChecker
         if .isEnd[at]
         {
             .readDrop(at, args, callee)
+            if callee != NoValue
+            {
+                .readClosures(at, args, callee)
+            }
+
             return
         }
 
@@ -1032,6 +1037,7 @@ impl MemoryChecker
                 for ref source in sources
                 {
                     let closure = MemoryPlace{region: source.region, first: source.first, size: ClosureWords * 8}
+                    .keepClosure(region, shifted(first, word.offset), {source.region, source.first})
                     discard .copyClosure(at, {region: region, first: shifted(first, word.offset), size: ClosureWords * 8}, closure, callee)
                 }
 
@@ -1427,8 +1433,6 @@ impl MemoryChecker
         .madeOf    = NoValue
         .deep.clear()
         .shownTypes.clear()
-        .shownCode.clear()
-        .isCodeShown = false
     }
 
     // Does the same as [[show]] for one address of a value: those of a same type show the same places.
@@ -1458,8 +1462,6 @@ impl MemoryChecker
 
             .shownTypes.add(ShownType{goal, NoValue, #move found})
         }
-
-        .keepClosures(region, type, sources)
 
         let parts = ref .shownTypes[known].parts
         if parts.isEmpty()

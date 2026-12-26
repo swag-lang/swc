@@ -60,7 +60,7 @@ struct StrictPlace
 // makes these clauses owed, and is judged again with them.
 func strictSecond(isTold: bool)->String
 {
-    return Format.toString(StrictSecond, isTold ? " where ends drawer.names" : "", isTold ? " where ends any Drawer.names" : "", isTold ? " where ends drawer.names" : "")
+    return Format.toString(StrictSecond, isTold ? " where ends drawer.names" : "", isTold ? " where ends any Drawer.names" : "", isTold ? " where ends drawer.names" : "", isTold ? "\n        where ends bell.all" : "")
 }
 
 private const StrictSecond = """
@@ -90,6 +90,19 @@ private const StrictSecond = """
         where never writes => drawer.names.count
 
     func runs(what: func||()) { what(); }
+
+    struct Bell
+    {
+        all: Array!{func||()}
+    }
+
+    func hang(bell: *Bell, what: func||())%
+        where bell keeps what { bell.all.add(what); }
+
+    func ring(bell: *Bell)
+    {
+        for i in bell.all.count { bell.all[i](); }
+    }
     """
 
 // What each source starts with.
@@ -1371,7 +1384,7 @@ impl StrictWriter
             .statement()
         }
 
-        switch .isWide ? .dice.below(4) : 3
+        switch .isWide ? .dice.below(6) : 5
         {
         case 0:
             let copy = .newName()
@@ -1383,8 +1396,37 @@ impl StrictWriter
             .line(Format.toString("let % = Button{%}", button, name))
             .line(Format.toString("%.onClick()", button))
 
+        case 2, 3:
+            .bell(name)
+
         default:
             .line(Format.toString("%()", name))
+        }
+    }
+
+    // Puts a closure in a list, which runs it or not: what the closure ends is only gone when something calls it.
+    private mtd bell(closure: string)
+    {
+        let bell = .newName()
+        var hung = String.from(bell)
+        .line(Format.toString("var %: Bell", bell))
+        if .dice.chance(30)
+        {
+            let other = .newName()
+            hung = .newName()
+            .line(Format.toString("var %: Bell", other))
+            .line(Format.toString("let % = flips() ? ref % : ref %", hung, bell, other))
+            .line(Format.toString("hang(%, %)", hung, closure))
+        }
+        else
+        {
+            .line(.dice.chance(50) ? Format.toString("hang(ref %, %)", hung, closure) : Format.toString("%.all.add(%)", hung, closure))
+        }
+
+        .statement()
+        if .dice.chance(40)
+        {
+            .line(.dice.chance(50) ? Format.toString("ring(ref %)", bell) : Format.toString("for i in %.all.count { %.all[i](); }", bell, bell))
         }
     }
 

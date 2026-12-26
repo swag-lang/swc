@@ -12,6 +12,15 @@ struct CastPlace
     place:  u32     // What the dynamic value shows
 }
 
+// Returns whether two types are the same, or two slices of the same elements: a cast can add `const` to them.
+private func isSameValue(types: *const TypeTable, left, right: TypeId)->bool
+{
+    return left == right or
+           types.kindOf(left) == .Slice and
+           types.kindOf(right) == .Slice and
+           types.plainOf(types.get(left).element) == types.plainOf(types.get(right).element)
+}
+
 impl MemoryChecker
 {
     // Reads the call of a function that the compiler writes to find a value of a type: its result is an address in what the
@@ -28,7 +37,7 @@ impl MemoryChecker
         var place = .placeAt(args[0], 0, WholeSize)
         let type  = .graph.regions[.graph.find(place.region)].type
         place.type = place.first == 0 ? type : Native.Invalid
-        if place.type == goal
+        if isSameValue(types, place.type, goal)
         {
             .bind(inst.dst, place.region, 0)
         }
@@ -70,7 +79,7 @@ impl MemoryChecker
                     let link  = .graph.links[at]
                     let other = .graph.find(link.region)
                     let type  = .graph.regions[other].type
-                    at            = link.next
+                    at = link.next
                     .graph.steps += 1
                     if link.kind != .Inside
                     {

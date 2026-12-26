@@ -1430,7 +1430,6 @@ public impl Json
 
     // Begins an object section.
     mtd beginSection(_: SectionKind) fail
-        where ends .containerRanges
         where ends me => try .beginObject()
 
     // Ends an object section.

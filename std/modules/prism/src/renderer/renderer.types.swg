@@ -277,6 +277,7 @@ internal struct ViewPassState
     overlayContext:       OverlayContext
     copyPass:             TransmissionCopyPass
     waterCapture:         WaterCapturePass
+    waterMedium:          WaterMediumPass
     transparentPass:      TransparentPass
     behindGlass:          TransparentPass
     overlappingBack:      TransparentPass

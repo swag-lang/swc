@@ -184,7 +184,10 @@ impl HashSet
             {
                 if slot.hash >= HashSet.HASH_DELETED
                 {
-                    Swag.drop(ref slot.key)
+                    #[Swag.Trusted("The state of the slot says that it has a key, and its table is released before anybody reads it again")]
+                    {
+                        Swag.drop(ref slot.key)
+                    }
                 }
             }
         }
@@ -428,7 +431,10 @@ impl HashSet
             }
             else if slot.hash == HashSet.HASH_DELETED
             {
-                Swag.drop(ref slot.key)
+                #[Swag.Trusted("The state of the slot says that it has a key, and its table is released before anybody reads it again")]
+                {
+                    Swag.drop(ref slot.key)
+                }
             }
         }
 

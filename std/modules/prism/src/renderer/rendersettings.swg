@@ -70,6 +70,22 @@ struct BloomSettings
     }
 }
 
+// Optical defocus of a perspective view, applied to linear scene color before tone mapping.
+//
+// The vertical field of view and a 24 mm sensor height determine the focal length. The effect
+// uses the nearest opaque depth, including masked surfaces. Transparent surfaces are blurred
+// with the depth behind them. Orthographic and neutral views, and devices without compute and
+// sampleable depth for the frame, keep the resolved image.
+struct DepthOfFieldSettings
+{
+    public
+    {
+        enabled:       bool            // Whether the camera defocuses the image. Off by default.
+        aperture:      f32 = 2.8       // Aperture as a finite, positive f-number. Lower values give more blur.
+        focusDistance: f32 = 5         // Axial distance to the plane in focus, in meters. Must exceed the focal length.
+    }
+}
+
 // Participating media in the scene: height-shaped density, detail noise the wind carries, and
 // light scattered from the scene's lights and the sky, held in a volume aligned with the camera
 // frustum.
@@ -312,6 +328,7 @@ struct RenderSettings
         exposure:   Exposure           // Camera exposure applied to scene radiance.
         toneMapper: ToneMapper = .PbrNeutral     // Curve from exposed radiance to display range.
         samples:    u32        = 4     // Samples per pixel of the scene color, for anti-aliasing.
+        depthOfField: DepthOfFieldSettings     // Optional optical defocus using the camera's opaque depth.
         #[Gui.Properties.Category("Environment")]
         background:           BackgroundMode = .Color     // What shows where no surface is drawn.
         environmentIntensity: f32 = 1     // Scale of the environment's radiance, linear.

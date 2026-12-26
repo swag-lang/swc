@@ -1,0 +1,1 @@
+L'aller-retour jungle canopy/impostor/géométrie réemploie le même advanceDetail et des vues choisies via placement inverse. J'ajoute Impostor.selectEye(eye, worldToMesh) et des réglages facultatifs sunHour/environnement au bake, sans changer l'API existante, pour rapprocher la lumière du terrain.

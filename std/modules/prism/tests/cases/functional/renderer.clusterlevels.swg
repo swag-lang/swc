@@ -291,8 +291,9 @@ func levelsSettled(renderer: *Renderer)->bool
     }
 }
 
-// Draw from afar, then move close enough to require the original geometry.
-func requireRestoredDetail(sharedOnly: bool)
+// Draw from afar, then move close enough to ask for the original geometry: a shared tier has it, and a local tier without room
+// for the pack keeps what the first load gave.
+func requireDetailUpClose(sharedOnly: bool)
 {
     var files     = documentFiles()
     let directory = cookDirectory()
@@ -337,13 +338,27 @@ func requireRestoredDetail(sharedOnly: bool)
         }
         else
         {
-            Swag.require(mesh.packless and mesh.resident > 0)
+            Swag.require(mesh.limitedCook and mesh.resident > 0)
         }
 
+        let coarse = mesh.resident
         renderer.setMeshLevelError(0)
-        drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreamingStats().resident == 1)
+        for sharedOnly ? 1 : 20
+        {
+            drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreamingStats().resident == 1)
+        }
+
         expect renderer.render(ref world, near, target, {0, 0, 0, 1})
-        Swag.require(mesh.resident == 0 and renderer.meshStreamingStats().drawnTriangles == 48 * 48 * 2)
+        let stats = renderer.meshStreamingStats()
+        Swag.require(stats.failed == 0)
+        if sharedOnly
+        {
+            Swag.require(mesh.resident == 0 and stats.drawnTriangles == 48 * 48 * 2)
+        }
+        else
+        {
+            Swag.require(mesh.resident == coarse and stats.drawnTriangles > 0 and stats.drawnTriangles < 48 * 48 * 2)
+        }
     }
 
     if sharedOnly
@@ -355,13 +370,13 @@ func requireRestoredDetail(sharedOnly: bool)
 // A read-only shared miss still needs a backing pack for its cuts.
 #test
 {
-    requireRestoredDetail(sharedOnly: true)
+    requireDetailUpClose(sharedOnly: true)
 }
 
-// A pack evicted before it can be opened cannot pin a coarse level.
+// A cache without room for the pack keeps the coarse levels until the next load.
 #test
 {
-    requireRestoredDetail(sharedOnly: false)
+    requireDetailUpClose(sharedOnly: false)
 }
 
 // A pack at the path of a paged primitive that cannot serve it is cooked again, once: one the

@@ -173,6 +173,21 @@ Four agents, one column each. For each file:
 4. Replace indices computed by hand in partitions with splitters.
 5. `#[Swag.StrictSafety]`, the tests of the module, its goldens, its speed.
 
+A module becomes strict after those that it imports: `core`, then `pixel`, then `gui`. The fields of a source that is not strict say less.
+`FileStream` keeps its handle in a `*const void`, which can be anything there, so that every type that owns a stream can own anything too:
+`Painter`, `Surface` and `Image` among them. In a strict source, such a field shows nothing. On 2026-12-26, with every source of the module
+checked, the errors are:
+
+| Fields read as strict | Errors of `gui` | Places | Errors of `pixel` |
+| --- | --- | --- | --- |
+| None | 76,009 | 8,011 | 26,963 |
+| Those of the module | 75,368 | | 26,963 |
+| With `core` and `runtime` | 70,602 | 7,798 | 26,925 |
+| With `pixel` | 68,648 | 7,791 | |
+| All of them | 68,638 | 7,791 | 26,912 |
+
+So `gui` waits for `core` above all. `pixel` gains almost nothing from `core`, and can be written at the same time.
+
 `gui` starts with the tree of windows, which decides for the applications. `compiler` is a good judge of the rules, as
 it shares large tables between threads.
 

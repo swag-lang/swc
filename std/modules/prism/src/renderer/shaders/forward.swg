@@ -194,9 +194,11 @@ func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options},
         clipLevelFade(push.levelFade)
     }
 
-    let isFront   = Swag.Gpu.isFrontFacing()
-    let normal    = key.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
-    let reader    = materialReader!{Key, Options}(ref input, push, frame)
+    let isFront = Swag.Gpu.isFrontFacing()
+    let normal  = key.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
+    var reader  = materialReader!{Key, Options}(ref input, push, frame)
+    reader.isFront = isFront
+    reader.applyParallax(normal, input.tangent, frame.towardCamera(input.place))
     let material  = reader.material
     let baseColor = reader.baseColor()
     if key.alphaMode() == .Mask and baseColor.w < reader.alphaCutoff()

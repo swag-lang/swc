@@ -165,6 +165,7 @@ struct MaterialInfo
     float diffuseTransmissionFactor;
     vec3  diffuseTransmissionColor;
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    float diffuseTransmissionDirectionality;
     float subsurface;
     vec3  subsurfaceWidth;
     vec3  subsurfaceColor;
@@ -175,6 +176,7 @@ struct MaterialInfo
     vec2  fiberView;
     float fiberViewAngle;
     float fiberWidth;
+    float fiberSpread;
     float fiberF0;
 #endif
 };
@@ -208,6 +210,67 @@ vec2 materialTexCoord(Surface s, int slot)
 #endif
 #endif
     return uv;
+}
+
+// The metallic-roughness map stores height in R when parallax depth is positive.
+void applyParallax(inout Surface s)
+{
+    float depth = matSpecularColor.w;
+    if (depth <= 0.0 || MATERIAL_RECORD.maps[SlotMetallicRoughness].x == 0u || dot(s.tangent.xyz, s.tangent.xyz) <= 1e-12)
+        return;
+
+    vec3 n = normalize(s.normal);
+    vec3 t = s.tangent.xyz - n * dot(n, s.tangent.xyz);
+    if (dot(t, t) <= 1e-12)
+        return;
+    t = normalize(t);
+    vec3 b = cross(n, t) * (s.tangent.w < 0.0 ? -1.0 : 1.0);
+    if (!s.frontFacing)
+    {
+        n = -n;
+        t = -t;
+        b = -b;
+    }
+    vec2 uv = materialTexCoord(s, SlotMetallicRoughness);
+#ifdef PASS_VISIBILITY_RESOLVE
+    vec2 dx = resolveUvDx;
+    vec2 dy = resolveUvDy;
+#else
+    vec2 dx = dFdx(uv);
+    vec2 dy = dFdy(uv);
+#endif
+
+    vec3 view = normalize(towardCamera(s.position));
+    float z = dot(view, n);
+    if (z <= 0.08)
+        return;
+
+    vec2 direction = vec2(dot(view, t), dot(view, b));
+    float grazing = clamp((z - 0.08) / 0.14, 0.0, 1.0);
+    vec2 travel = direction * (depth * grazing / max(z, 0.22));
+    vec2 row0 = matTextures[SlotMetallicRoughness * 2].xy;
+    vec2 row1 = matTextures[SlotMetallicRoughness * 2 + 1].xy;
+    vec2 delta = vec2(dot(row0, travel), dot(row1, travel));
+    float mipScale = exp2(viewport.w);
+    uint count = uint(8.0 + 24.0 * (1.0 - clamp(z, 0.0, 1.0)));
+    float step = 1.0 / float(count);
+    float previous = clamp(textureGrad(metallicRoughnessMap, uv, dx * mipScale, dy * mipScale).r, 0.0, 1.0) - 1.0;
+    if (previous >= 0.0)
+        return;
+    for (uint layer = 1u; layer <= count; ++layer)
+    {
+        float tLayer = float(layer) * step;
+        float height = clamp(textureGrad(metallicRoughnessMap, uv - delta * tLayer, dx * mipScale, dy * mipScale).r, 0.0, 1.0);
+        float hit = tLayer + height - 1.0;
+        if (hit >= 0.0)
+        {
+            float fraction = clamp(hit / max(hit - previous, 1e-6), 0.0, 1.0);
+            s.texCoords[0] -= travel * (tLayer - step * fraction);
+            return;
+        }
+        previous = hit;
+    }
+    s.texCoords[0] -= travel;
 }
 
 // A rendered view stores display-encoded RGB in a plain RGBA8 target.
@@ -402,8 +465,9 @@ void projectDecals(inout MaterialInfo m, vec3 position)
 #endif
 
 // Reads every input of the material at `s`.
-MaterialInfo evaluateMaterial(Surface s)
+MaterialInfo evaluateMaterial(inout Surface s)
 {
+    applyParallax(s);
     MaterialInfo m;
     m.baseColor = evaluateBaseColor(s);
 #if defined(PASS_GBUFFER) && defined(ALPHA_MASK)
@@ -669,6 +733,7 @@ MaterialInfo evaluateMaterial(Surface s)
     m.diffuseTransmissionFactor = 0.0;
     m.diffuseTransmissionColor  = vec3(1.0);
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    m.diffuseTransmissionDirectionality = matClearcoat.w;
     vec4 radius = matSubsurfaceRadius;
     m.subsurface = radius.w;
     if (m.subsurface > 0.0)
@@ -1772,11 +1837,11 @@ vec3 diffusedCosine(float facing, vec3 width)
 
 #ifdef MATERIAL_FIBER
 // A normalized longitudinal Gaussian widened by the apparent size of the emitter.
-float fiberLobe(float angle, float width, float variance, float azimuth)
+float fiberLobe(float angle, float width, float variance, float logAzimuth)
 {
     float inverse = inversesqrt(width * width + variance);
     float offset = angle * inverse;
-    return 0.19947114 * inverse * exp(azimuth - 0.5 * offset * offset);
+    return 0.19947114 * inverse * exp(logAzimuth - 0.5 * offset * offset);
 }
 
 // Reflected, transmitted and internally reflected paths of a cylindrical fiber (Marschner et al.).
@@ -1804,8 +1869,13 @@ vec3 shadeFiber(MaterialInfo m, vec3 v, LightIncidence light)
     vec3  tint     = clamp(m.baseColor.rgb, 0.0, 1.0);
     float pass     = 0.97 * (1.0 - inside) * (1.0 - inside);
     float reflected   = fresnel * fiberLobe(longitudinal + 2.0 * tilt, width, variance, 0.0) * (0.25 * sqrt(0.5 + 0.5 * cosAzimuth));
-    float transmitted = pass * fiberLobe(longitudinal - tilt, 0.5 * width, variance, -3.65 * cosAzimuth - 3.98);
-    float bounced     = pass * inside * fiberLobe(longitudinal - 4.0 * tilt, 2.0 * width, variance, 17.0 * cosAzimuth - 16.78);
+    // Project the light onto the cross section, then widen each azimuth lobe while
+    // approximately preserving its integral.
+    float azimuthVariance = m.fiberSpread + variance / max(cosLight * cosLight, 0.25);
+    float ttSpread  = 1.0 / (1.0 + 3.65 * azimuthVariance);
+    float trtSpread = 1.0 / (1.0 + 17.0 * azimuthVariance);
+    float transmitted = pass * sqrt(ttSpread) * fiberLobe(longitudinal - tilt, 0.5 * width, variance, -3.65 * ttSpread * (1.0 + cosAzimuth) - 0.33);
+    float bounced = pass * inside * sqrt(trtSpread) * fiberLobe(longitudinal - 4.0 * tilt, 2.0 * width, variance, -17.0 * trtSpread * (1.0 - cosAzimuth) + 0.22);
     // Convert the longitudinal response to projected solid angle. Near an axis the finite
     // width of a strand or card bounds the concentration. Redistribute a share over the groom.
     vec3 single   = (reflected + tint * (transmitted + tint * bounced)) / max(innerSquare, 0.25);
@@ -1850,6 +1920,13 @@ vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
         // Light from behind scatters through, seen as if mirrored on the surface.
         float behind    = clamp(dot(-n, l), 0.0, 1.0);
         vec3  scattered = li.intensity * behind * m.diffuseTransmissionColor / Pi;
+        if (m.diffuseTransmissionDirectionality > 0.0)
+        {
+            // Centering both directions about the cosine-weighted mean preserves total energy.
+            vec3 mean = n * (2.0 / 3.0);
+            float alignment = dot(-l - mean, v - mean);
+            scattered *= max(0.0, 1.0 + m.diffuseTransmissionDirectionality * alignment);
+        }
         vec3  mirrored  = normalize(l + 2.0 * n * dot(-l, n));
         dielectricFresnel = fresnelSchlick(dielectricF0, m.f90Dielectric, clamp(dot(v, halfDirection(v, mirrored)), 0.0, 1.0));
 #ifdef MATERIAL_VOLUME
@@ -1923,6 +2000,9 @@ void prepareLighting(inout MaterialInfo m, vec3 v)
         m.fiberViewAngle = asin(sine);
         // Convert the longitudinal deviation to the half-angle used by shadeFiber.
         m.fiberWidth = max(0.363 * m.perceptualRoughness + 0.406 * m.alphaRoughness, 0.045);
+        // The Chiang azimuthal logistic variance, less its value at roughness 0.5.
+        float scale = 0.166 * m.perceptualRoughness + 0.748 * m.alphaRoughness;
+        m.fiberSpread = max((Pi * Pi / 3.0) * scale * scale - 0.24, 0.0);
         float index = clamp(m.ior, 1.01, 2.5);
         float ratio = (index - 1.0) / (index + 1.0);
         m.fiberF0 = ratio * ratio;

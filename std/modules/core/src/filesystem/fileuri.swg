@@ -1,6 +1,6 @@
 #global public
 #global namespace Path
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 

@@ -42,6 +42,7 @@ struct HashTable!{K, V}
 
     private
     {
+        #[Swag.Owns]
         table:         maybe [*] HashTableEntry     // Contiguous memory block for the slots.
         deleted:       u64     // The number of slots marked as deleted.
         growThreshold: u64     // Used slot count that triggers a resize, derived from 'capacity'.

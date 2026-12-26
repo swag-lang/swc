@@ -86,6 +86,7 @@ func renderParallax(gpu: IDevice, depth: f32, yaw: f32, visibility: bool)->Pixel
     defer gpu.destroyTarget(target)
     var camera = OrbitCamera{distance: 3.2, yaw: Angle.fromDegrees(yaw), sceneRadius: 2}
     expect renderer.render(ref world, camera, target, {})
+    discard requireVisibilityPath(ref renderer, false, visibility)
     return expect gpu.readTarget(target)
 }
 

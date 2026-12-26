@@ -26,6 +26,7 @@ impl NavigationHistory
 
     // Appends `path`, discarding any forward branch after the current position.
     mtd push(path: string)
+        where ends .entries
     {
         if .index != Swag.U64.Max and .entries[.index] == path
         {
@@ -1554,6 +1555,7 @@ impl FileBrowserCtrl
     // The browsed folder (and the selected folder in folder mode) lands at the front of
     // [[Gui.FileDlgState.recentFolders]], served by the recent-folders drop-down.
     mtd noteAccepted()
+        where ends .options.state.recentFolders
     {
         if not .options.state
         {
@@ -1575,6 +1577,7 @@ impl FileBrowserCtrl
 
     // Puts `folder` at the front of the recent list, keeping at most eight unique entries.
     mtd recordRecentFolder(folder: string)
+        where ends .options.state.recentFolders
     {
         let state = .options.state
         if not state or not folder.count or not Directory.exists(folder)

@@ -636,6 +636,8 @@ impl PopupListCtrl
     // Appends a selectable item and returns its stable heap object.
     #[Swag.Discardable]
     mtd addItem(name: string, id: maybe WndId = null, icon: Icon = {}, userData0: maybe *void = null, userData1: maybe *void = null)->*PopupListCtrlItem
+        where result keeps icon.imageList
+        where .items keeps icon.imageList
         where ends .items
     {
         with let item = .items.allocate()

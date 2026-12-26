@@ -349,6 +349,9 @@ impl FormLayoutCtrl
     //
     // `icon` is displayed inside the editor when it refers to a valid atlas frame.
     mtd addTextField(label: string, text: string = "", placeholder: maybe string = null, help: maybe string = null, icon: Icon = {}, id: maybe WndId = null)->*EditBox
+        where result keeps icon.imageList
+        where .rows keeps icon.imageList
+        where me keeps icon.imageList
         where ends .children
         where ends .rows
         where ends me
@@ -417,6 +420,9 @@ impl FormLayoutCtrl
     // single trailing control, so this cannot follow [[Gui.FormLayoutCtrl.addRowChoice]] on
     // the same row.
     mtd addRowAction(text: string, icon: Icon = {}, id: maybe WndId = null)->*PushButton
+        where result keeps icon.imageList
+        where .rows keeps icon.imageList
+        where me keeps icon.imageList
         where ends .children
     {
         let result = PushButton.create(me, text, {}, id)
@@ -446,6 +452,7 @@ impl FormLayoutCtrl
     // The form owns its labels, so this is how a surface says a field name again after a
     // language switch without rebuilding the form and losing what the fields hold.
     mtd setRowLabel(index: u64, label: string)
+        where ends any Label.name
     {
         Swag.assert(index < .rows.count, "no such form row")
         .rows[index].label.setText(label)
@@ -454,6 +461,7 @@ impl FormLayoutCtrl
 
     // Replaces the help text of row `index`, which must already have one.
     mtd setRowHelp(index: u64, help: string)
+        where ends any Label.name
     {
         Swag.assert(index < .rows.count, "no such form row")
         let row = ref .rows[index]
@@ -464,6 +472,7 @@ impl FormLayoutCtrl
 
     // Removes every row and destroys its controls.
     mtd clear()
+        where ends .rows
     {
         for ref row in .rows
         {

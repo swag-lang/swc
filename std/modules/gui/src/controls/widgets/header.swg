@@ -592,9 +592,10 @@ impl Header
     // A negative `width` is clamped to zero.
     #[Swag.Discardable]
     mtd addColumn(name: string, width = 100_f32, icon: Icon = {}, align = StringHorzAlignment.Left)->*HeaderItem
-        where ends .items
         where result keeps .items
         where result keeps icon
+        where .items keeps icon.imageList
+        where ends .items
     {
         let item = .items.allocate()
         item.name      = name
@@ -613,6 +614,8 @@ impl Header
     //
     // Logical column identifiers restart at zero with the next [[Gui.Header.addColumn]].
     mtd clearColumns()
+        where ends .items
+        where drops HeaderItem
     {
         if .moving
         {

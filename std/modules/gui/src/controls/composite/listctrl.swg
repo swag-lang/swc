@@ -2283,9 +2283,14 @@ impl ListCtrl
     // Creates a row and initializes its first cell.
     #[Swag.Discardable]
     mtd createLine(name: string, icon: Icon = {}, parentLine: maybe *ListLine = null)->*ListLine
+        where result keeps icon.imageList
+        where result keeps parentLine
+        where .toFreeLines keeps icon.imageList
+        where parentLine keeps icon.imageList
         where ends .lines
         where ends .toFreeLines
         where ends parentLine.lines
+        where ends any ListItem.name
     {
         let line = .createLine(parentLine)
         line.setItem(0, name, icon)
@@ -2297,6 +2302,7 @@ impl ListCtrl
     mtd createSectionHeading(text: string)->*ListLine
         where ends .lines
         where ends .toFreeLines
+        where ends any ListItem.name
     {
         let line = .createLine(text)
         line.sectionHeading = true
@@ -2315,6 +2321,8 @@ impl ListCtrl
     // their branches but not shown. A hidden row keeps its selection and loses the keyboard focus.
     // Supply it again at each call, as any other root.
     mtd updateRootLines(roots: [..] const maybe *ListLine)
+        where .lines keeps roots
+        where drops ListLine
     {
         Swag.assert(not .isVirtual, "virtual lists do not retain root rows")
         var retained: HashSet!{u32}
@@ -2379,6 +2387,8 @@ impl ListCtrl
 
     // Removes all retained or virtual rows and clears selection, checks, and focus.
     mtd clear()
+        where ends .sections
+        where drops ListLine
     {
         .lines.clear()
         .toFreeLines.clear()
@@ -2411,6 +2421,7 @@ impl ListCtrl
     // `align` sets the title where the column's cells stand; a column of figures set to the
     // right carries its title on the right too.
     mtd addColumn(name: string, width: f32 = 100, icon: Icon = {}, align = StringHorzAlignment.Left)
+        where .header keeps icon.imageList
         where ends any Header.items
     {
         Swag.assert((.header != null))
@@ -2440,6 +2451,8 @@ impl ListCtrl
     //
     // Assign [[Gui.ListCtrl.onFillVirtualLine]] before painting a non-empty virtual list.
     mtd setVirtualCount(count: u32)
+        where ends .sections
+        where drops ListLine
     {
         .clear()
         .isVirtual    = true
@@ -2454,6 +2467,7 @@ impl ListCtrl
     // them. Give the sections in ascending row order, or none to show the rows undivided.
     // [[Gui.ListCtrl.setVirtualCount]] removes them.
     mtd setVirtualSections(sections: [..] const ListSection)
+        where ends .sections
     {
         Swag.assert(.isVirtual)
         var same = sections.count == .sections.count
@@ -2491,6 +2505,7 @@ impl ListCtrl
 
     // Updates the virtual row count while preserving state for indices still in range.
     mtd updateVirtualCount(count: u32)
+        where ends .sections
     {
         Swag.assert(.isVirtual)
         if count == .virtualCount
@@ -2950,6 +2965,9 @@ impl ListCtrl
 
     // Expands `line`, showing its child rows, and emits [[Gui.ListCtrl.sigExpanded]].
     mtd expand(line: *ListLine)
+        where .lines keeps line.lines
+        where .lines keeps line.parent
+        where .turningLine keeps line
     {
         if not line.canExpand() or line.expanded
         {
@@ -2999,6 +3017,7 @@ impl ListCtrl
     // A keyboard focus inside the hidden rows moves to `line`, which becomes the only selected row
     // unless the list has [[Gui.ListFlags.DetachedFocus]].
     mtd collapse(line: *ListLine)
+        where .turningLine keeps line
     {
         if not line.canExpand() or not line.expanded
         {
@@ -3099,6 +3118,9 @@ impl ListCtrl
 
     // Expands `line` when it is collapsed, and collapses it otherwise.
     mtd toggleExpand(line: *ListLine)
+        where .lines keeps line.lines
+        where .lines keeps line.parent
+        where .turningLine keeps line
     {
         if line.expanded
         {

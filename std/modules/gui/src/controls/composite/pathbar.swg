@@ -117,6 +117,7 @@ impl PathBar
     //
     // This operation does no filesystem I/O. Each level's tag is its absolute or relative path.
     mtd setPath(path: string)
+        where ends .breadcrumb.items
     {
         .setText(path)
         .breadcrumb.clear()

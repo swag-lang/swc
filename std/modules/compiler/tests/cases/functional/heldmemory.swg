@@ -72,6 +72,11 @@ struct HeldItem
     context.allocator = previous
     memory.close()
     Swag.require(memory.save(path))
+
+    // What is written can still be read and changed, and the file does not follow.
+    Swag.require(first.text.startsWith("a text that") and first.next.items[9999] == 9999)
+    first.next.items[9999] = 1
+    Swag.require(first.next.items[9999] == 1 and first.next.items[9998] == 9998)
     memory.drop()
 
     Swag.require(Driver.HeldMemory.read(path, key + 1) == null)

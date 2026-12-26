@@ -56,6 +56,16 @@ func emptyHeld(address, size: u64)
     discard madvise(cast(*void, address), size, DontNeed)
 }
 
+// Puts a file at `place`, in place of the `size` bytes that it was written from. The pages that nothing looks at any
+// more then take no memory.
+func followHeld(path: string, place, size: u64)
+{
+    const PrivateFixed = 0x12_s32
+    var stream = catch File.openRead(path) { return; }
+    let file   = catch stream.nativeFileDescriptor() { return; }
+    discard mmap(cast(*void, place), size, ReadWrite, PrivateFixed, file, 0)
+}
+
 // Puts a file of `size` bytes at `place`, where no more than `room` bytes are taken. What this process writes there
 // stays in it.
 func mapHeld(path: string, place, size, room: u64)->bool

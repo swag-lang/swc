@@ -153,6 +153,7 @@ struct MaterialInfo
     float sheenAlbedo;              // View-dependent albedo shared by all light sources.
     float transmissionFactor;
     float thickness;
+    bool  refractionPlane;
     vec3  attenuationColor;
     float attenuationDistance;
     float dispersion;
@@ -165,6 +166,7 @@ struct MaterialInfo
     float diffuseTransmissionFactor;
     vec3  diffuseTransmissionColor;
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    float diffuseTransmissionDirectionality;
     float subsurface;
     vec3  subsurfaceWidth;
     vec3  subsurfaceColor;
@@ -654,6 +656,7 @@ MaterialInfo evaluateMaterial(inout Surface s)
 #endif
 
     m.thickness           = 0.0;
+    m.refractionPlane     = false;
     m.attenuationColor    = vec3(1.0);
     m.attenuationDistance = 0.0;
     m.dispersion          = 0.0;
@@ -662,6 +665,7 @@ MaterialInfo evaluateMaterial(inout Surface s)
     m.attenuationDistance = matVolume.y;
     m.attenuationColor    = matAttenuationColor.rgb;
     m.dispersion          = matVolume.z;
+    m.refractionPlane     = matVolume.w > 0.0;
 #ifdef HAS_THICKNESS_MAP
     m.thickness *= materialTexture(thicknessMap, materialTexCoord(s, SlotThickness)).g;
 #endif
@@ -732,6 +736,7 @@ MaterialInfo evaluateMaterial(inout Surface s)
     m.diffuseTransmissionFactor = 0.0;
     m.diffuseTransmissionColor  = vec3(1.0);
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    m.diffuseTransmissionDirectionality = matClearcoat.w;
     vec4 radius = matSubsurfaceRadius;
     m.subsurface = radius.w;
     if (m.subsurface > 0.0)
@@ -872,7 +877,7 @@ vec3 modelScale()
 }
 
 // The path refracted light takes through the volume, from the entry point to the exit point.
-vec3 volumeTransmissionRay(vec3 n, vec3 v, float thickness, float ior)
+vec3 volumeTransmissionRay(vec3 n, vec3 v, float thickness, float ior, vec3 position, bool refractionPlane)
 {
     DrawRecord draw = drawRecord();
     if (thickness <= 0.0 || draw.normalMatrix[0].w == 0.0)
@@ -881,8 +886,24 @@ vec3 volumeTransmissionRay(vec3 n, vec3 v, float thickness, float ior)
     vec3 refracted = refract(-v, normalize(n), 1.0 / ior);
     // Measure the ray in mesh units to scale its length without bending its world-space direction.
     mat3 worldToMesh = transpose(mat3(draw.normalMatrix));
-    float meshLength = length(worldToMesh * refracted);
-    return meshLength > 0.0 ? refracted * (thickness / meshLength) : vec3(0.0);
+    vec3 local = worldToMesh * refracted;
+    float meshLength = length(local);
+    if (meshLength <= 0.0)
+        return vec3(0.0);
+
+    float pathLength = thickness / meshLength;
+    if (refractionPlane)
+    {
+        float height = dot(draw.normalMatrix[2].xyz, position - draw.model[3].xyz);
+        if (height > 0.0 && -local.z * pathLength > height)
+            pathLength = height / -local.z;
+    }
+    return refracted * pathLength;
+}
+
+vec3 volumeTransmissionRay(vec3 n, vec3 v, float thickness, float ior)
+{
+    return volumeTransmissionRay(n, v, thickness, ior, vec3(0.0), false);
 }
 
 // Light that travels through the volume. Dispersed wavelengths can travel different distances.
@@ -1028,7 +1049,7 @@ vec3 iblVolumeRefraction(MaterialInfo m, vec3 position, vec3 v)
     vec3 rayLength;
     for (int i = 0; i < 3; ++i)
     {
-        vec3 ray = volumeTransmissionRay(m.n, v, m.thickness, iors[i]);
+        vec3 ray = volumeTransmissionRay(m.n, v, m.thickness, iors[i], position, m.refractionPlane);
         rayLength[i]   = length(ray);
         transmitted[i] = transmissionSample(position, ray, v, m.perceptualRoughness, iors[i])[i];
     }
@@ -1038,7 +1059,7 @@ vec3 iblVolumeRefraction(MaterialInfo m, vec3 position, vec3 v)
     if (exitLight.a >= 1.0)
         return exitLight.rgb * m.baseColor.rgb;
 #endif
-    vec3  ray         = volumeTransmissionRay(m.n, v, m.thickness, m.ior);
+    vec3  ray         = volumeTransmissionRay(m.n, v, m.thickness, m.ior, position, m.refractionPlane);
     float rayLength   = length(ray);
     vec3  transmitted = transmissionSample(position, ray, v, m.perceptualRoughness, m.ior);
 #endif
@@ -1918,6 +1939,13 @@ vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
         // Light from behind scatters through, seen as if mirrored on the surface.
         float behind    = clamp(dot(-n, l), 0.0, 1.0);
         vec3  scattered = li.intensity * behind * m.diffuseTransmissionColor / Pi;
+        if (m.diffuseTransmissionDirectionality > 0.0)
+        {
+            // Centering both directions about the cosine-weighted mean preserves total energy.
+            vec3 mean = n * (2.0 / 3.0);
+            float alignment = dot(-l - mean, v - mean);
+            scattered *= max(0.0, 1.0 + m.diffuseTransmissionDirectionality * alignment);
+        }
         vec3  mirrored  = normalize(l + 2.0 * n * dot(-l, n));
         dielectricFresnel = fresnelSchlick(dielectricF0, m.f90Dielectric, clamp(dot(v, halfDirection(v, mirrored)), 0.0, 1.0));
 #ifdef MATERIAL_VOLUME

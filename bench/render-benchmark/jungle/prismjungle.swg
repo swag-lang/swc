@@ -6,14 +6,30 @@ const Columns        = 9
 const Rows           = 5
 const CellCount      = Columns * Rows
 const CellSize       = 24_u32
-const PrototypeCount = 12
+const KarstMesh      = 12
+const KarstLeaves    = KarstMesh + 1
+const UnderstoryMesh = KarstLeaves + 1
+const DeadfallMesh   = UnderstoryMesh + 1
+const PrototypeCount = DeadfallMesh + 1
 const FirstEye       = 30_f32
 const LastEye        = 186_f32
 const Background     = Vector4{0.56, 0.68, 0.72, 1}
 
+// Positions are in world meters. Each buttress belongs to the cell containing its anchor.
+const Outcrops = #run [{position: Vector3{40, -0.5, 23.8}, scale: Vector3{1.20, 0.58, 1.05}, yaw: 0.4_f32},
+                       {position: Vector3{43, -1.0, 4.5}, scale: Vector3{1.30, 0.69, 1.22}, yaw: -0.9_f32},
+                       {position: Vector3{61, -0.7, 18.5}, scale: Vector3{1.42, 1.26, 1.23}, yaw: 0.65_f32},
+                       {position: Vector3{73, -0.8, 2.8}, scale: Vector3{1.34, 1.04, 1.35}, yaw: -0.20_f32},
+                       {position: Vector3{89, -0.6, 24.9}, scale: Vector3{1.78, 1.53, 1.53}, yaw: 1.72_f32},
+                       {position: Vector3{112, -0.8, 1.5}, scale: Vector3{1.66, 1.58, 1.42}, yaw: -2.05_f32},
+                       {position: Vector3{151, -0.6, 25.0}, scale: Vector3{1.33, 1.01, 1.51}, yaw: 0.65_f32},
+                       {position: Vector3{175, -0.5, 4.0}, scale: Vector3{1.05, 0.89, 1.20}, yaw: 1.6_f32}]
+
 struct Options
 {
     cook:          bool
+    wind:          bool
+    still:         bool
     language:      ShaderLanguage = .Glsl
     meshError:     f32  = 2
     width:         u32  = 1280
@@ -30,6 +46,13 @@ struct Options
 }
 
 func trail(x: f32)->f32 => 12 + 3.4 * Math.sin(x * 0.065) + 1.1 * Math.sin(x * 0.155)
+
+func terrainHeight(x, z: f32)->f32
+{
+    let edge = Math.min(1, Math.abs(z - trail(x)) / 11)
+    return 0.55 * Math.sin(x * 0.076) + 0.38 * Math.cos(z * 0.24 + x * 0.067) +
+           edge * (0.52 * Math.sin(x * 0.16 - z * 0.28) + 0.33 * Math.cos(x * 0.37 + z * 0.29))
+}
 
 func coordinate(index: u64)->WorldCell => {cast(s32, index / Rows), cast(s32, index % Rows) - 2}
 
@@ -58,21 +81,64 @@ func cook(catalogPath, packPath: string) fail
     var cells:      Array!{WorldPack.Cell}
     var vegetation       = 0_u64
     var logicalTriangles = 0_u64
+    var landmarks        = 0_u32
     for index in CellCount
     {
         let cell     = coordinate(index)
         let ground   = PrototypeCount + index
         let zone     = cast(u32, cell.x / 3) * 4
         var receiver = Scatter.trianglesOf(ref scene.meshes[ground])
-        let layers: [5] {prototype: Scatter.Prototype, density, setback: f32} = [
+        let layers: [6] {prototype: Scatter.Prototype, density, setback: f32} = [
             {{zone, minScale: 0.73, maxScale: 1.22},                          0.026, 3.0},
-            {{zone + 1, minScale: 0.62, maxScale: 1.42},                      0.045, 2.4},
+            {{zone + 1, minScale: 0.62, maxScale: 1.42},                      0.031, 2.4},
             {{zone + 2, minScale: 0.50, maxScale: 1.52},                      0.30,  1.1},
             {{zone + 2, minScale: 0.17, maxScale: 0.55},                      0.44,  0.78},
-            {{zone + 3, minScale: 0.32, maxScale: 1.90, alignToNormal: true}, 0.047, 1.75}]
+            {{zone + 3, minScale: 0.32, maxScale: 1.90, alignToNormal: true}, 0.047, 1.75},
+            {{UnderstoryMesh, minScale: 0.58, maxScale: 1.42},                0.19,  1.1}]
 
         let values = ref placements[index]
         values.add({cast(u32, ground), Matrix4x4.createIdentity()})
+        let origin = Vector3{cast(f32, cell.x) * CellSize, 0, cast(f32, cell.z) * CellSize}
+        if cell.z == 0
+        {
+            let x        = origin.x + 14.5
+            let side     = cell.x % 2 == 0 ? 1_f32 : -1_f32
+            let z        = trail(x) + side * 2.6
+            let rotation = Quaternion.fromAxisAngle({0, 1, 0}, 0.30 * side + 0.68)
+            let local    = Vector3{x, terrainHeight(x, z) - 0.06, z} - origin
+            values.add({DeadfallMesh, Transform3{local, rotation, {1, 1, 1}}.toMatrix4x4()})
+            vegetation       += 1
+            logicalTriangles += meshTriangles[DeadfallMesh]
+        }
+
+        for outcrop, landmark in Outcrops
+        {
+            let local = outcrop.position - origin
+            if local.x < 0 or local.x >= CellSize or local.z < 0 or local.z >= CellSize
+            {
+                continue
+            }
+
+            let rotation  = Quaternion.fromAxisAngle({0, 1, 0}, outcrop.yaw)
+            let transform = Transform3{local, rotation, outcrop.scale}.toMatrix4x4()
+            values.add({KarstMesh, transform})
+            values.add({KarstLeaves, transform})
+            landmarks += 1
+
+            // Ferns root on the exposed upper shelves of the actual fractured surface.
+            var ledges = Scatter.trianglesOf(ref scene.meshes[KarstMesh], transform)
+            for ref triangle in ledges where triangle.a.y < 2 or triangle.a.y > 0.78 * outcrop.scale.y * 17
+            {
+                triangle.density = 0
+            }
+
+            let palette: [1] Scatter.Prototype = [{zone + 2, minScale: 0.38, maxScale: 0.85, alignToNormal: true}]
+            let plants = Scatter.cellPlacements(ref scene, ledges.toSlice(), palette, {density: 0.24, seed: 183_u32 + cast(u32, landmark), minUpDot: 0.49})
+            values.add(plants.toSlice())
+            vegetation       += plants.count
+            logicalTriangles += meshTriangles[KarstMesh] + meshTriangles[KarstLeaves] + plants.count * meshTriangles[zone + 2]
+        }
+
         for layer, layerIndex in layers
         {
             for ref triangle in receiver
@@ -98,11 +164,12 @@ func cook(catalogPath, packPath: string) fail
     }
 
     WorldPack.write(packPath, glb.toSlice(), cells.toSlice())
-    Console.printf("fixture cells=% prototypes=% source_triangles=% placements=% instanced_source_triangles=%\n",
+    Console.printf("fixture cells=% prototypes=% source_triangles=% placements=% landmarks=% instanced_source_triangles=%\n",
                    CellCount,
                    PrototypeCount,
                    sourceTriangles,
                    vegetation,
+                   landmarks,
                    logicalTriangles)
 }
 
@@ -184,7 +251,7 @@ impl Travel
 func cameraAt(x, heading: f32)->OrbitCamera
 {
     let z      = trail(x)
-    let base   = 0.55 * Math.sin(x * 0.076) + 0.38 * Math.cos(z * 0.24 + x * 0.067)
+    let base   = terrainHeight(x, z)
     let wobble = 13 * Math.sin(x * 0.065 + 0.8) + 6 * Math.cos(x * 0.155)
     var camera = OrbitCamera{distance: 9, sceneRadius: 62,
                              verticalFov: Angle.fromDegrees(52),
@@ -192,6 +259,57 @@ func cameraAt(x, heading: f32)->OrbitCamera
                              pitch: Angle.fromDegrees(-1.5 + 6.0 * Math.cos(x * 0.11))}
     camera.target = Vector3{x, base + 2.15, z} - camera.axes().back * camera.distance
     return camera
+}
+
+func portraitCamera()->OrbitCamera
+{
+    var camera = cameraAt(FirstEye, -83)
+    let eye    = camera.position()
+    camera.pitch       = Angle.fromDegrees(-10)
+    camera.verticalFov = Angle.fromDegrees(52)
+    camera.target      = eye - camera.axes().back * camera.distance
+    return camera
+}
+
+func lightPortrait(settings: *RenderSettings, shadows: bool)
+{
+    settings.solarSky                = {hour: 8.55, atmosphere: .Clear}
+    settings.toneMapper              = .AgxPunchy
+    settings.autoExposure.enabled    = false
+    settings.exposure                = {0.92}
+    settings.environmentIntensity    = 0.64
+    settings.shadows.enabled         = shadows
+    settings.shadows.virtual.enabled = false
+    settings.shadows.atlasSize       = 2048
+    settings.shadows.cascadeSize     = 1024
+    settings.shadows.cascadeCount    = 2
+    settings.shadows.cascadeDistance = 64
+    settings.volumetricFog           = {enabled: true, density: 0.0016, heightFalloff: 0.061, maxDistance: 115,
+                                        horizon: 145, ambient: 0.38, tileSize: 24, slices: 32, noiseStrength: 0.20}
+}
+
+#[Swag.Propagate]
+func savePortrait(device: IDevice, renderer: *Renderer, world: *const RenderWorld, travel: *Travel, target: TargetHandle, output: string, startFrame: u32, shadows: bool) fail
+{
+    lightPortrait(ref renderer.settings, shadows)
+    renderer.setMeshLevelFade(0)
+    renderer.setMeshShadowLevelError(4)
+    let portrait = portraitCamera()
+    var complete = 0_u32
+    for frame in 64
+    {
+        let cells = travel.update(FirstEye, 1, cast(s32, startFrame + frame))
+        renderer.render(world, portrait, target, Background)
+        complete = cells.missing ? 0 : complete + 1
+        if complete >= 10 and renderer.meshStreamingStats().residentRegions > 0
+        {
+            break
+        }
+    }
+
+    Swag.require(complete and world.instanceCount(), "The jungle cells in the still did not become ready")
+    let image = device.readTarget(target)
+    image.save(Format.toString("%.png", output))
 }
 
 func reportGpu(stats: *const FrameStats)
@@ -222,12 +340,13 @@ func run(packPath, output: string, options: *const Options) fail
     Swag.require(adapter.timestamps and adapter.indirectCount and adapter.primitiveIds,
                  "The jungle benchmark needs Vulkan timestamps, indirect count and primitive IDs")
     Console.printf("device %\n", adapter.identity)
-    Console.printf("run language=% software=% width=% height=% shadows=% capture_every=%\n",
+    Console.printf("run language=% software=% width=% height=% shadows=% wind=% capture_every=%\n",
                    options.language,
                    software,
                    options.width,
                    options.height,
                    options.shadows,
+                   options.wind,
                    options.captureEvery)
 
     var watch: Time.Stopwatch
@@ -245,7 +364,7 @@ func run(packPath, output: string, options: *const Options) fail
     renderer.settings.visibilityBuffer           = true
     renderer.settings.softwareRaster             = true
     renderer.settings.background                 = .Environment
-    renderer.settings.solarSky                   = {enabled: true, hour: 9.5}
+    renderer.settings.solarSky                   = {hour: 8.55, atmosphere: .Clear}
     renderer.settings.environmentIntensity       = 0.60
     renderer.settings.shadows.enabled            = options.shadows
     renderer.settings.tracedReflections.enabled  = false
@@ -263,9 +382,59 @@ func run(packPath, output: string, options: *const Options) fail
     var stream = WorldStreaming.create(ref renderer, ref world)
     let mount  = stream.mountPack(ref pack)
     stream.setGridOrigin({0, 0}, CellSize)
+    if options.wind
+    {
+        world.setWind({velocity: {3, 0, 1.65}, gustSpeed: 2.6, gustPeriod: 2.8, gustWavelength: 23})
+        for mesh in mount.meshCount
+        {
+            let index    = mount.firstMesh + cast(u32, mesh)
+            let authored = world.meshWindResponse(index)
+            if authored.branchBend > 0 or authored.leafFlutter > 0
+            {
+                continue
+            }
+
+            // Packs cooked before mesh wind use the same responses as the current catalog.
+            var response: MeshWind
+            if mesh < KarstMesh
+            {
+                switch mesh % 4
+                {
+                case 0: response = {0.52, 0.035}
+                case 1: response = {0.37, 0.042}
+                case 2: response = {0.16, 0.026}
+                }
+            }
+            else if mesh == UnderstoryMesh
+            {
+                response = {0.18, 0.034}
+            }
+
+            if response.branchBend > 0
+            {
+                world.setMeshWind(index, response)
+            }
+        }
+    }
+
     var travel = Travel{pack: ref pack, stream: ref stream, firstMesh: mount.firstMesh}
     travel.clock.start()
     Console.printf("mount_us=%\n", watch.elapsedMicroseconds())
+    if options.still
+    {
+        savePortrait(device, ref renderer, ref world, ref travel, target, output, 0, options.shadows)
+        let meshes = renderer.meshStreamingStats()
+        let images = renderer.imageStreamingStats()
+        let end    = vulkan.stats()
+        Swag.require(not meshes.failed and not images.failed and not end.validationMessages,
+                     "The jungle still reported a streaming or Vulkan validation error")
+        Console.printf("still instances=% pages=% mesh_bytes=% image_bytes=%\n",
+                       world.instanceCount(),
+                       meshes.residentRegions,
+                       meshes.residentBytes,
+                       images.resident)
+        return
+    }
 
     var warm       = 0_u32
     var firstReady = 0_u64
@@ -321,7 +490,12 @@ func run(packPath, output: string, options: *const Options) fail
             let heading   = turning ? Math.lerp(-90_f32, 90_f32, t) : (outward ? -90_f32 : 90_f32)
             lastCamera = cameraAt(x, heading)
             watch.restart()
-            let cells  = travel.update(x, (outward or turning) ? 1 : -1, cast(s32, frame))
+            let cells = travel.update(x, (outward or turning) ? 1 : -1, cast(s32, frame))
+            if options.wind
+            {
+                world.setWindTime(cast(f64, frame) * FramePacing.FrameSeconds)
+            }
+
             let update = watch.elapsedMicroseconds()
             renderer.render(ref world, lastCamera, target, Background)
             let submit = watch.elapsedMicroseconds()
@@ -369,23 +543,7 @@ func run(packPath, output: string, options: *const Options) fail
         reportGpu(stats)
     }
 
-    // Settle a view facing into the grove, outside the measured interval.
-    let portrait = cameraAt(FirstEye, -83)
-    var complete = 0_u32
-    for frame in 64
-    {
-        let cells = travel.update(FirstEye, 1, cast(s32, motion + frame))
-        renderer.render(ref world, portrait, target, Background)
-        complete = cells.missing ? 0 : complete + 1
-        if complete >= 6
-        {
-            break
-        }
-    }
-
-    Swag.require(complete, "The jungle cells in the still did not become ready")
-    let image = device.readTarget(target)
-    image.save(Format.toString("%.png", output))
+    savePortrait(device, ref renderer, ref world, ref travel, target, output, motion, options.shadows)
     let before         = renderer.meshStreamingStats()
     let residentImages = renderer.imageStreamingStats().resident
     for index in CellCount where travel.requested[index]

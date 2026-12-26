@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global if #os == Swag.TargetOs.Linux
 #global export
 
@@ -9,7 +10,8 @@ struct fuse_args
 {
     public
     {
-        argc:      s32
+        argc: s32
+        #[Swag.View]
         argv:      maybe [*]maybe *u8
         allocated: s32
     }

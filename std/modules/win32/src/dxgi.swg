@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 
 using Swag
@@ -83,14 +84,53 @@ struct DXGI_OUTDUPL_MOVE_RECT
     }
 }
 
-struct IDXGIDevice { public lpVtbl: *IDXGIDeviceVtbl }
-struct IDXGIAdapter { public lpVtbl: *IDXGIAdapterVtbl }
-struct IDXGIOutput { public lpVtbl: *IDXGIOutputVtbl }
-struct IDXGIOutput1 { public lpVtbl: *IDXGIOutput1Vtbl }
-struct IDXGIOutputDuplication { public lpVtbl: *IDXGIOutputDuplicationVtbl }
-struct IDXGIResource { public lpVtbl: *IUnknownVtbl }
-struct IDXGIFactory2 { public lpVtbl: *IDXGIFactory2Vtbl }
-struct IDXGISwapChain1 { public lpVtbl: *IDXGISwapChain1Vtbl }
+struct IDXGIDevice
+{
+    #[Swag.View]
+    public lpVtbl: *IDXGIDeviceVtbl
+}
+
+struct IDXGIAdapter
+{
+    #[Swag.View]
+    public lpVtbl: *IDXGIAdapterVtbl
+}
+
+struct IDXGIOutput
+{
+    #[Swag.View]
+    public lpVtbl: *IDXGIOutputVtbl
+}
+
+struct IDXGIOutput1
+{
+    #[Swag.View]
+    public lpVtbl: *IDXGIOutput1Vtbl
+}
+
+struct IDXGIOutputDuplication
+{
+    #[Swag.View]
+    public lpVtbl: *IDXGIOutputDuplicationVtbl
+}
+
+struct IDXGIResource
+{
+    #[Swag.View]
+    public lpVtbl: *IUnknownVtbl
+}
+
+struct IDXGIFactory2
+{
+    #[Swag.View]
+    public lpVtbl: *IDXGIFactory2Vtbl
+}
+
+struct IDXGISwapChain1
+{
+    #[Swag.View]
+    public lpVtbl: *IDXGISwapChain1Vtbl
+}
 
 #[Swag.CallingConvention(.C)]
 struct IDXGIDeviceVtbl

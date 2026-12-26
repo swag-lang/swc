@@ -511,11 +511,14 @@ internal namespace Gdi32Priv
         func CreateSolidBrush(color: COLORREF)->HBRUSH
         func CreatePen(iStyle: s32, cWidth: s32, color: COLORREF)->HPEN
         func CreateDIBSection(hdc: HDC, pbmi: *const BITMAPINFO, usage: UINT, ppvBits: *maybe *void, hSection: HANDLE, offset: DWORD)->HBITMAP
+            where result from nothing
         func GetDIBits(hdc: HDC, hbm: HBITMAP, start: UINT, cLines: UINT, lpvBits: LPVOID, lpbmi: *BITMAPINFO, usage: UINT)->s32
     }
 }
 
-#[Inline]
+// Who calls these functions answers for what the arguments show and for how much of it there is, as with the
+// functions of the system that receive them.
+#[Inline, Trusted("The arguments go unchanged to the function of the system with this name")]
 {
     func ChoosePixelFormat(hdc: HDC, ppfd: *const PIXELFORMATDESCRIPTOR)->s32 fail
     {

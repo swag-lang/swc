@@ -20,6 +20,27 @@ struct Padded
 #assert(not Slice.isNumberValue(*u8))
 #assert(not Slice.isNumberValue(string))
 
+struct Guarded
+{
+    private index: u32
+}
+
+struct Addressed
+{
+    #[Swag.View]
+    place: maybe *u8
+}
+
+// A struct of numbers can be read and written, but neither an address nor what only its owner can write.
+#assert(Slice.isRecordValue(Padded))
+#assert(Slice.isRecordValue([2] Padded))
+#assert(not Slice.isRecordValue(Guarded))
+#assert(not Slice.isRecordValue(Addressed))
+#assert(not Slice.isRecordValue(bool))
+#assert(not Slice.isRecordValue(maybe *u8))
+#assert(not Slice.isRecordValue(maybe [..] u8))
+#assert(not Slice.isRecordValue(String))
+
 #test
 {
     var words: [3] u32 = [0x04030201, 0x08070605, 0x0C0B0A09]
@@ -49,6 +70,10 @@ struct Padded
     Swag.require(bytes[0] == 0 and bytes[1] == 0xDD and bytes[4] == 0xAA and bytes[5] == 5)
     Slice.storeAt(bytes, 8, lanes + lanes)
     Swag.require(bytes[7] == 7 and bytes[8] == 16 and bytes[23] == 46)
+
+    Slice.storeAt(bytes, 3, Padded{7, 0x01020304})
+    let padded = Slice.loadAt!{Padded}(bytes, 3)
+    Swag.require(padded.byte == 7 and padded.word == 0x01020304)
 
     // The index counts the elements of the slice.
     var words: [6] u32 = [0, 1, 2, 3, 4, 5]

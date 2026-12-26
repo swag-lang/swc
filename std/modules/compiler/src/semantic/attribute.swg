@@ -704,7 +704,7 @@ func nameOfTarget(target: AttributeTarget)->string
 }
 
 // Returns the last token of a name such as `Swag.SafetyWhat.Overflow`.
-private func lastToken(program: *Program, unit: u32, node: NodeId)->TokenId
+private func lastToken(program: *const Program, unit: u32, node: NodeId)->TokenId
 {
     let tree = program.treeOf(unit)
     switch tree.kindOf(node)
@@ -822,7 +822,7 @@ private func readWarning(program: *Program, unit: u32, list: [..] const u32, res
 }
 
 // Reads the names of checks, joined with `|`.
-func readChecks(program: *Program, unit: u32, node: NodeId, result: *SafetyChecks)->bool
+func readChecks(program: *const Program, unit: u32, node: NodeId, result: *SafetyChecks)->bool
 {
     let tree = program.treeOf(unit)
     switch tree.kindOf(node)

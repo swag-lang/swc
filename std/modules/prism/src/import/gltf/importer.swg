@@ -31,6 +31,14 @@ The importer reads these extensions itself: `KHR_materials_emissive_strength`, `
 through decoders registered with [[Prism.Gltf.registerDecoder]], which also replace the built-in
 ones. Any other extension the document uses is listed in [[Prism.Scene.ignoredExtensions]].
 
+The optional mesh extension `PRISM_mesh_wind` sets `branchBend` and `leafFlutter`, in mesh
+units, for [[Prism.Mesh.wind]]. Both default to zero and must be finite and nonnegative.
+
+The optional material extension `PRISM_diffuse_transmission.directionality` sets
+[[Prism.DiffuseTransmissionParameters.directionality]] for `KHR_materials_diffuse_transmission`.
+Files without it use Lambertian diffuse transmission. It has no effect on a material whose diffuse
+transmission factor is zero.
+
 Two optional Prism extensions live on the document. `PRISM_lighting.sky` is a constant linear
 RGB radiance in nits. Each entry in `PRISM_lighting.rectangles` names a punctual point
 `light` and its full `width` and `height` in meters. The point intensity is the on-axis

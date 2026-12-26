@@ -199,6 +199,7 @@ struct VolumeParameters
         thickness:           f32     // Thickness in the node's units, 0 for a thin wall.
         attenuationDistance: f32     = Swag.F32.Inf     // Distance light travels before its color becomes `attenuationColor`.
         attenuationColor:    Vector3 = {1, 1, 1}        // Linear color that white light takes after `attenuationDistance`.
+        refractionPlane:     bool                       // Stop the projected transmission ray at local Z = 0 if it crosses from positive Z within `thickness`.
     }
 }
 
@@ -230,8 +231,9 @@ struct DiffuseTransmissionParameters
 {
     public
     {
-        factor: f32     // Share of diffuse light transmitted, 0 for none.
-        color:  Vector3 = {1, 1, 1}     // Linear color of the transmitted light.
+        factor:         f32     // Share of diffuse light transmitted, 0 for none.
+        color:          Vector3 = {1, 1, 1}     // Linear color of the transmitted light.
+        directionality: f32     // Forward scattering strength, from 0 (Lambertian) to 1.
     }
 }
 

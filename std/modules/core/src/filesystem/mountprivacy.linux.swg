@@ -26,14 +26,61 @@ internal func mountPrivacyProtectedRootNative(path: string)->String
     return result
 }
 
-internal func privacySharedName(channel: string)->String => Format.toString("/%.%", channel, Linux.getuid())
+// Returns the number of the account that runs this process.
+private func processAccount()->u32
+{
+    #[Swag.Trusted("The call gives a number")]
+    {
+        return Linux.getuid()
+    }
+}
+
+// Opens the object of shared memory `name`, and gives its descriptor or a negative number.
+private func openShared(name: *const String, flags: s32, permissions: u32)->s32
+{
+    #[Swag.Trusted("The name of a String ends with a zero")]
+    {
+        return Linux.shm_open(name.storage(), flags | Linux.O_CLOEXEC, permissions)
+    }
+}
+
+// Asks for a lock of what `descriptor` has open without waiting, and gives the native result.
+private func tryLockFile(descriptor, kind: s32)->s32
+{
+    #[Swag.Trusted("The call only takes numbers")]
+    {
+        return Linux.flock(descriptor, kind | Linux.LOCK_NB)
+    }
+}
+
+// Maps the publication that `descriptor` has open, or gives null with the cause in `errno`.
+private func mapPublication(descriptor, protection: s32)->maybe *MountPrivacyData
+{
+    #[Swag.Trusted("The system gives new pages of the size of the publication, that only 'unmapPublication' releases")]
+    {
+        let view = Linux.mmap(null, #sizeof(MountPrivacyData), protection, Linux.MAP_SHARED, descriptor, 0)
+        return not view or cast(s64, view) == -1 ? null : assume cast(*MountPrivacyData, view)
+    }
+}
+
+// Releases the pages that `mapPublication` gave.
+private func unmapPublication(data: maybe *MountPrivacyData)
+    where never locks
+{
+    #[Swag.Trusted("'mapPublication' gave these pages, and nobody uses them after this call")]
+    {
+        discard Linux.munmap(data, #sizeof(MountPrivacyData))
+    }
+}
+
+internal func privacySharedName(channel: string)->String => Format.toString("/%.%", channel, processAccount())
 
 internal impl MountPrivacyPublisher
 {
     mtd openNative() fail
     {
         let name       = privacySharedName(.channel)
-        let descriptor = Linux.shm_open(name.storage(), Linux.O_RDWR | Linux.O_CREAT | Linux.O_CLOEXEC, 0x180)
+        let descriptor = openShared(ref name, Linux.O_RDWR | Linux.O_CREAT, 0x180)
         if descriptor < 0
         {
             try Errors.failLinuxError(Linux.errno())
@@ -41,51 +88,56 @@ internal impl MountPrivacyPublisher
 
         defer if not .handle
         {
-            discard Linux.close(descriptor)
+            Posix.close(descriptor)
         }
 
         var info: Linux.stat
-        if Linux.fstat(descriptor, ref info) != 0
+        if Posix.status(descriptor, ref info) != 0
         {
             try Errors.failLinuxError(Linux.errno())
         }
 
-        if info.st_uid != Linux.getuid() or (info.st_mode & 0x3F) != 0
+        if info.st_uid != processAccount() or (info.st_mode & 0x3F) != 0
         {
             fail Errors.BadParameterError{}
         }
 
         // The kernel releases ownership after a crash. A new owner can safely reinitialize
         // an abandoned object, including a crash before its first snapshot was committed.
-        if Linux.flock(descriptor, Linux.LOCK_EX | Linux.LOCK_NB) != 0
+        if tryLockFile(descriptor, Linux.LOCK_EX) != 0
         {
             try Errors.failLinuxError(Linux.errno())
         }
 
-        if Linux.ftruncate(descriptor, #sizeof(MountPrivacyData)) != 0
+        if Posix.setSize(descriptor, #sizeof(MountPrivacyData)) != 0
         {
             try Errors.failLinuxError(Linux.errno())
         }
 
-        let view = Linux.mmap(null, #sizeof(MountPrivacyData), Linux.PROT_READ | Linux.PROT_WRITE, Linux.MAP_SHARED, descriptor, 0)
-        if not view or cast(s64, view) == -1
+        let data = mapPublication(descriptor, Linux.PROT_READ | Linux.PROT_WRITE)
+        if not data
         {
             try Errors.failLinuxError(Linux.errno())
+            return
         }
 
-        .data   = assume cast(*MountPrivacyData, view)
-        .handle = cast(*void, cast(u64, descriptor) + 1)
-        Atomic.exchange(ref .data.sequence, 0)
+        .data   = data
+        .handle = nativeFileHandle(descriptor)
+        Atomic.exchange(ref data.sequence, 0)
     }
 
     mtd closeNative()
         where never locks
     {
         let name = privacySharedName(.channel)
-        discard Linux.shm_unlink(name.storage())
-        discard Linux.munmap(.data, #sizeof(MountPrivacyData))
+        #[Swag.Trusted("The name of a String ends with a zero")]
+        {
+            discard Linux.shm_unlink(name.storage())
+        }
+
+        unmapPublication(.data)
         .data = null
-        discard Linux.close(cast(s32, cast(u64, .handle) - 1))
+        Posix.close(nativeFileDescriptor(.handle))
         .handle = null
     }
 }
@@ -94,7 +146,7 @@ internal func readMountPrivacyNative(channel: string, result: *MountPrivacy)->bo
     where ends result.reader
 {
     let name       = privacySharedName(channel)
-    let descriptor = Linux.shm_open(name.storage(), Linux.O_RDONLY | Linux.O_CLOEXEC, 0)
+    let descriptor = openShared(ref name, Linux.O_RDONLY, 0)
     if descriptor < 0
     {
         return false
@@ -103,33 +155,31 @@ internal func readMountPrivacyNative(channel: string, result: *MountPrivacy)->bo
     var attached = false
     defer if not attached
     {
-        discard Linux.close(descriptor)
+        Posix.close(descriptor)
     }
 
     var info: Linux.stat
-    if Linux.fstat(descriptor, ref info) != 0 or
+    if Posix.status(descriptor, ref info) != 0 or
        info.st_size != #sizeof(MountPrivacyData) or
-       info.st_uid != Linux.getuid() or
+       info.st_uid != processAccount() or
        (info.st_mode & 0x3F) != 0
     {
         return false
     }
 
-    let view = Linux.mmap(null, #sizeof(MountPrivacyData), Linux.PROT_READ, Linux.MAP_SHARED, descriptor, 0)
-    if not view or cast(s64, view) == -1
+    let data = mapPublication(descriptor, Linux.PROT_READ)
+    if not data
     {
         return false
     }
 
     defer if not attached
     {
-        discard Linux.munmap(view, #sizeof(MountPrivacyData))
+        unmapPublication(data)
     }
 
-    let data = assume cast(*MountPrivacyData, view)
-
     // An unlocked object has no live publisher, even if its last committed flags were public.
-    if Linux.flock(descriptor, Linux.LOCK_SH | Linux.LOCK_NB) == 0
+    if tryLockFile(descriptor, Linux.LOCK_SH) == 0
     {
         return false
     }
@@ -144,13 +194,13 @@ internal func readMountPrivacyNative(channel: string, result: *MountPrivacy)->bo
         return false
     }
 
-    result.reader = Shared!{MountPrivacyReader}.create({cast(*void, cast(u64, descriptor) + 1), data})
+    result.reader = Shared!{MountPrivacyReader}.create({nativeFileHandle(descriptor), data})
     attached      = true
     return true
 }
 
 internal func closeMountPrivacyReaderNative(reader: *MountPrivacyReader)
 {
-    discard Linux.munmap(reader.data, #sizeof(MountPrivacyData))
-    discard Linux.close(cast(s32, cast(u64, reader.handle) - 1))
+    unmapPublication(reader.data)
+    Posix.close(nativeFileDescriptor(reader.handle))
 }

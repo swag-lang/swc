@@ -290,7 +290,7 @@ struct RenderWorld
     generations:       Array!{u32}           // Generation of the handle naming each slot.
     freeSlots:         Array!{u32}
     liveCount:         u64
-    depthRevision:     u64     // Changes when the instance set or a directly placed transform changes.
+    depthRevision:     u64     // Changes when placements or wind can change the depth of the scene.
     localBoxes:        Array!{WorldBox}     // Box of each instance in its own space: its mesh's, or the deformed one.
 
     // Range reservations survive dropped tail slots so a returning instance can reuse them.
@@ -324,6 +324,14 @@ struct RenderWorld
     nodeRefreshes:    Array!{u64}      // Value of `refreshes` when each node was last placed.
     refreshes:        u64              // Refreshes since the extraction.
 
+    windField:        WindField
+    windSeconds:      f64
+    windOriginX:      f64
+    windOriginZ:      f64
+    windRevision:     u64
+    meshWind:         Array!{Vector4}
+    meshWindRevision: u64
+    windMeshes:       u32
     lights:           WorldLights         // Lights placed by nodes or added, see `lights.swg`.
     fogVolumes:       WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
     lightingRevision: u64                 // Identifies the current light and fog volume state.
@@ -668,6 +676,9 @@ impl RenderWorld
         .targetFirst.clear()
         .targetBoxes.clear()
         .meshBoxes.clear()
+        .meshWind.clear()
+        .windMeshes       = 0
+        .meshWindRevision += 1
         .meshFirst.clear()
         .primitiveBoxes.clear()
         .placements.clear()
@@ -770,7 +781,7 @@ internal impl RenderWorld
     }
 
     // Reports whether the instance of slot `slot` moved or deformed since it was added.
-    mtd const isMoving(slot: u64)->bool => slot < .moving.count and .moving[slot]
+    mtd const isMoving(slot: u64)->bool => slot < .moving.count and (.moving[slot] or (.hasWind() and .windReach(slot) > 0))
 
     // Records that slot `slot` changed. Writers of disjoint slots may record at the same time.
     // A world without a ring, being extracted, records nothing.
@@ -920,8 +931,14 @@ internal impl RenderWorld
 
         for mesh in scene.meshes
         {
+            let index = cast(u32, .meshBoxes.count)
             .addTargetBoxes(mesh)
             .meshBoxes.add(WorldBox.from(mesh.bounds()))
+            if mesh.wind.isValid()
+            {
+                discard .applyMeshWind(index, mesh.wind)
+            }
+
             .meshFirst.add(cast(u32, .primitiveBoxes.count))
             for primitive in mesh.primitives
             {
@@ -1211,7 +1228,7 @@ internal impl RenderWorld
                 continue
             }
 
-            if testParts and planes.classify(.primitiveBoxes[primitive].transformed(.transforms[slot])) == .Outside
+            if testParts and planes.classify(.windBox(.primitiveBoxes[primitive], slot).transformed(.transforms[slot])) == .Outside
             {
                 continue
             }
@@ -1298,7 +1315,7 @@ private impl RenderWorld
         .normalMatrices[slot] = rasterNormalMatrix(transform, determinant)
         .mirrored[slot]       = determinant < 0
         .singular[slot]       = determinant == 0
-        .boxes[slot]          = .localBoxes[slot].transformed(transform)
+        .boxes[slot]          = .windBox(.localBoxes[slot], slot).transformed(transform)
         .logChange(slot)
     }
 }

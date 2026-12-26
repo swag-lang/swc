@@ -292,6 +292,11 @@ compiler on both sides, before the clause: `core` 6,798 to 6,801 million instruc
 `gui` 74,479 to 74,494. `checkStrict` alone: 1,718 to 1,722, 12,226 to 12,234, 7,608 to 7,616 and 48,519 to 48,535. No error changes in `core`,
 `pixel`, the compiler, `swagvault` and `gui`.
 
+Strict code keeps the tests that the memory depends on, and the clauses of foreign functions with a calling convention are read. Whole command, one
+thread, every source strict: `core` 6,720 to 6,728 million instructions, `swagvault` 22,234 to 22,242, the compiler 30,286 to 30,334. `checkStrict`
+alone and `gui` were not measured: the whole difference is 0.2% at most. Eight sources of `core` and of the runtime no longer name a test that they need, and
+their functions give the same bits in the three configurations.
+
 The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
 `clock.swgs`, and leave 2,160 functions out of its program. With the second, `strictwatch` with 25 seeds accepts no fault, and refuses
 4,166 of the right programs for 8,530 accepted.

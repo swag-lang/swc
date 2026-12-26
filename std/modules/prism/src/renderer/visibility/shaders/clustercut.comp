@@ -415,8 +415,16 @@ uint appendDraw(uint bucketIndex, uint indexCount, uint firstIndex, uint first, 
 void slotRows(uint slot, out vec4 rows[4])
 {
     for (uint i = 0u; i < 4u; ++i)
-        rows[i] = vec4(FLOAT(push.drawTable, slot * 32u + i * 4u), FLOAT(push.drawTable, slot * 32u + i * 4u + 1u),
-                       FLOAT(push.drawTable, slot * 32u + i * 4u + 2u), FLOAT(push.drawTable, slot * 32u + i * 4u + 3u));
+        rows[i] = vec4(FLOAT(push.drawTable, slot * 36u + i * 4u), FLOAT(push.drawTable, slot * 36u + i * 4u + 1u),
+                       FLOAT(push.drawTable, slot * 36u + i * 4u + 2u), FLOAT(push.drawTable, slot * 36u + i * 4u + 3u));
+}
+
+float slotWindReach(uint slot)
+{
+    if (push.drawTable == 0u)
+        return 0.0;
+    uint wind = slot * 36u + 32u;
+    return FLOAT(push.drawTable, wind + 2u) + FLOAT(push.drawTable, wind + 3u);
 }
 
 // The seed `seed` of the work block: its instance slot, its primitive times two, plus one when
@@ -544,7 +552,8 @@ void main()
     uint clusterRecord = clusters + cluster * ClusterWords;
     vec3 low  = vec3(FLOAT(push.tables, clusterRecord), FLOAT(push.tables, clusterRecord + 1u), FLOAT(push.tables, clusterRecord + 2u));
     vec3 high = vec3(FLOAT(push.tables, clusterRecord + 3u), FLOAT(push.tables, clusterRecord + 4u), FLOAT(push.tables, clusterRecord + 5u));
-    if (occluded(low, high, model))
+    float wind = slotWindReach(slot);
+    if (occluded(low - wind, high + wind, model))
         return;
 
     atomicOr(WORD(push.visibility, bits + VisibilityHeader + cluster / 32u), 1u << (cluster % 32u));
@@ -977,7 +986,7 @@ void storeView(uint record)
     WORD(push.outputs, record + 48u) = floatBitsToUint(viewScale);
     WORD(push.outputs, record + 49u) = floatBitsToUint(viewError);
     WORD(push.outputs, record + 50u) = viewMesh;
-    if ((viewFlags & ConeFlag) != 0u && determinant(mat3(viewRows[0].xyz, viewRows[1].xyz, viewRows[2].xyz)) == 0.0)
+    if ((viewFlags & ConeFlag) != 0u && (slotWindReach(viewSlot) > 0.0 || determinant(mat3(viewRows[0].xyz, viewRows[1].xyz, viewRows[2].xyz)) == 0.0))
         viewFlags &= ~ConeFlag;
     WORD(push.outputs, record + 51u) = viewFlags;
     WORD(push.outputs, record + 52u) = viewRefine;
@@ -1081,7 +1090,7 @@ bool meetsFrustum(vec3 low, vec3 high)
         return false;
 
     precise vec3 center  = low * 0.5 + high * 0.5;
-    precise vec3 extents = max(center - low, high - center);
+    precise vec3 extents = max(center - low, high - center) + slotWindReach(viewSlot);
     for (uint i = 0u; i < 6u; ++i)
     {
         vec4 plane = viewPlanes[i];
@@ -1239,7 +1248,7 @@ void boundHidden(uint view, uint group)
     // Whether the reach lies inside every plane of the view.
     bool inside = true;
     precise vec3 center  = low * 0.5 + high * 0.5;
-    precise vec3 extents = max(center - low, high - center);
+    precise vec3 extents = max(center - low, high - center) + slotWindReach(viewSlot);
     for (uint i = 0u; i < 6u; ++i)
     {
         vec4 plane = viewPlanes[i];
@@ -1286,7 +1295,8 @@ bool recalls()
 bool reachHidden(uint group)
 {
     uint record = meshGroups + group * GroupWords;
-    return occluded(vectorAt(record, 12u), vectorAt(record, 15u), viewRows);
+    float wind = slotWindReach(viewSlot);
+    return occluded(vectorAt(record, 12u) - wind, vectorAt(record, 15u) + wind, viewRows);
 }
 
 // Keeps for the next frame whether the reach of `group` was hidden.
@@ -1878,7 +1888,8 @@ void emitClusters(bool gated)
             // the first phase alone; one that finds none leaves it out and asks for more room.
             if (lateStep)
             {
-                if (!occluded(vectorAt(entry, 0u), vectorAt(entry, 3u), viewRows) && (!gatedView || reserveRoom(view)))
+                float wind = slotWindReach(viewSlot);
+                if (!occluded(vectorAt(entry, 0u) - wind, vectorAt(entry, 3u) + wind, viewRows) && (!gatedView || reserveRoom(view)))
                 {
                     uint count = WORD(push.tables, entry + 8u);
                     atomicOr(WORD(push.visibility, bits + cluster / 32u), 1u << (cluster % 32u));

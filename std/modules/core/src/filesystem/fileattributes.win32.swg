@@ -49,7 +49,7 @@ internal impl FileAttributes
 // Returns the operating-system attributes of `fullName`.
 func attributes(fullName: string)->FileAttributes fail
 {
-    let winPath    = Utf16.toZeroTerminated(fullName)
+    let winPath    = try Path.nativePath(fullName)
     let attributes = catch GetFileAttributesW(winPath.buffer) as e
     {
         try Errors.transformWinErrors(e)

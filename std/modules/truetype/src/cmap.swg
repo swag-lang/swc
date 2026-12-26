@@ -1,4 +1,4 @@
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 using Swag, Core
 

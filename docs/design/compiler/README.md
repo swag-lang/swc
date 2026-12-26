@@ -488,6 +488,10 @@ it, so discuss the contract before the code.
   block whose places in memory follow the counter is left to `vectorizer.swg`. Then two floats at once, or two and two that
   read the same values, such as the near and the far side of two boxes. In a loop of one block whose turns give floats to each
   other, such as the filters of two sounds, the variables of two or four lanes become one vector for the whole loop.
+  Lanes that start as neighbor integers of 8, 16 or 32 bits are read with one load, widened and converted together.
+- `lanestorer.swg` does the same at the other end: the lanes of a vector that go to neighbor places, as floats or as
+  integers, are converted together and stored once. The distance between two places is known from what they add and
+  multiply, however it is written, and the stores that come first move to the last one when nothing in between touches them.
 - `loopstores.swg` tells which loads a loop cannot change, from the variables that its stores are in. Such a load leaves the
   loop, and the test at its end does not need to read it again.
 - `rootpairer.swg`, in the backend, computes two square roots or two divisions of `f64` at once when they do not depend on
@@ -791,6 +795,17 @@ it, so discuss the contract before the code.
   code is made, only when more than 3% of the functions changed.
 - What follows works on the whole module again: `mergeTails`, `mergeFunctions`, `splitEntries`, `carryCopies`, `shareSlots`, and
   the machine code.
+
+### Kept machine code
+
+- `KeptPieces` keeps the machine code of each function, in every configuration, in a `.machine` file next to the `.code` one.
+- A piece is found by a number made from everything that it depends on: the optimized code of its function, how those that
+  it calls receive their arguments, and a few facts of the module. The offsets of the data and the positions in the
+  sources are in it. The numbers of the functions are not, as nearly every edit changes them: a piece names the other
+  functions by their order in its own code.
+- A backend that starts to read something else of the module must add it to `KeptPieces.keyOf`.
+- A function whose loops start on a multiple of 32 bytes has two pieces, one for each way to put it after the others.
+- The file is written again when more than one piece of 32 changed. A damaged piece is not used.
 
 ### Scripts
 

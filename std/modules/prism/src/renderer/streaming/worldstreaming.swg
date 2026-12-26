@@ -84,6 +84,7 @@ private struct StreamCell
     coordinate: WorldCell
     fading:     bool
     fadeProxy:  u64
+    windMoved:  bool
 }
 
 private impl StreamCell
@@ -127,14 +128,73 @@ private impl StreamCell
 #[Swag.NoCopy, Swag.Opaque]
 struct WorldStreaming
 {
-    renderer: maybe *Renderer
-    world:    maybe *RenderWorld
-    mountId:  u64
-    cells:    HashTable!{u64, StreamCell}
-    fades:    HashTable!{u64, DetailFade}
-    origin:   WorldCell
-    cellSize: u32 = 1
+    renderer:      maybe *Renderer
+    world:         maybe *RenderWorld
+    mountId:       u64
+    cells:         HashTable!{u64, StreamCell}
+    fades:         HashTable!{u64, DetailFade}
+    origin:        WorldCell
+    cellSize:      u32 = 1
+    windResponses: HashTable!{u32, f32}
 }
+
+private struct SetWindArguments
+{
+    x, y, z:        f32
+    gustSpeed:      f32
+    gustPeriod:     f32 = 6
+    gustWavelength: f32 = 24
+}
+
+private struct SetMeshWindArguments
+{
+    mesh:        u32
+    branchBend:  f32
+    leafFlutter: f32
+}
+
+private struct MeshWindArguments
+{
+    mesh: u32
+}
+
+private const SetMeshWindCommand = Commands.Spec{
+    name: "prism.world.wind.mesh.set",
+    title: "Set Mesh Wind",
+    description: "Set the GPU vertex wind response of a catalog mesh",
+    argumentHelp: "Pass mesh: as the catalog index and branchBend: and leafFlutter: as peak offsets in mesh units",
+    argumentType: SetMeshWindArguments,
+    argumentRequired: true}
+
+private const MeshWindCommand = Commands.Spec{
+    name: "prism.world.wind.mesh.get",
+    title: "Read Mesh Wind",
+    description: "Read the branch bend and leaf flutter of a catalog mesh",
+    argumentHelp: "Pass mesh: as the catalog index",
+    argumentType: MeshWindArguments,
+    argumentRequired: true}
+
+private struct SampleWindArguments
+{
+    x, y, z: f64
+    seconds: f64
+}
+
+private const SetWindCommand = Commands.Spec{
+    name: "prism.world.wind.set",
+    title: "Set World Wind",
+    description: "Set the mean air velocity and travelling gusts of the streamed world.",
+    argumentHelp: "Pass x:, y:, z: and gustSpeed: in meters per second, gustPeriod: in seconds and gustWavelength: in meters.",
+    argumentType: SetWindArguments,
+    argumentRequired: true}
+
+private const SampleWindCommand = Commands.Spec{
+    name: "prism.world.wind.sample",
+    title: "Sample World Wind",
+    description: "Read wind velocity at an absolute world position and simulation time.",
+    argumentHelp: "Pass world x:, y:, z: in meters and seconds: on the simulation clock.",
+    argumentType: SampleWindArguments,
+    argumentRequired: true}
 
 impl WorldStreaming
 {
@@ -183,7 +243,7 @@ impl WorldStreaming
     // Releases the registered cells and their instances when the controller is dropped.
     mtd opDrop() => .clear()
 
-    // Registers the pack, HLOD reservation and memory commands for this controller.
+    // Registers pack, HLOD, memory and world wind commands for this controller.
     //
     // Run commands between frames on the renderer's thread. Keep this controller at its
     // original address until the target is removed. See [[Core.Commands.Catalog.add]]
@@ -193,7 +253,49 @@ impl WorldStreaming
     {
         let renderer = unwrap .renderer
         let hasStats = renderer.device is VulkanDevice
-        let bindings: [3] Commands.Binding = [
+        let world    = unwrap .world
+        let bindings: [7] Commands.Binding = [
+            {spec: SetMeshWindCommand, invoke: func|world|(_, arguments, receive) fail
+                {
+                    var input: SetMeshWindArguments
+                    discard try Commands.parse(ref input, arguments)
+                    try world.setMeshWind(input.mesh, {input.branchBend, input.leafFlutter})
+                    if receive
+                    {
+                        try receive(world.meshWindResponse(input.mesh))
+                    }
+                }},
+            {spec: MeshWindCommand, invoke: func|world|(_, arguments, receive) fail
+                {
+                    var input: MeshWindArguments
+                    discard try Commands.parse(ref input, arguments)
+                    if receive
+                    {
+                        try receive(world.meshWindResponse(input.mesh))
+                    }
+                }},
+            {spec: SetWindCommand, invoke: func|world|(_, arguments, receive) fail
+                {
+                    var input: SetWindArguments
+                    discard try Commands.parse(ref input, arguments)
+                    try world.setWind({{input.x, input.y, input.z}, input.gustSpeed,
+                                       input.gustPeriod, input.gustWavelength})
+                    if receive
+                    {
+                        try receive(world.wind())
+                    }
+                }},
+            {spec: SampleWindCommand, invoke: func|world|(_, arguments, receive) fail
+                {
+                    var input: SampleWindArguments
+                    discard try Commands.parse(ref input, arguments)
+                    let field    = world.wind()
+                    let velocity = try field.sample(input.x, input.y, input.z, input.seconds)
+                    if receive
+                    {
+                        try receive(velocity)
+                    }
+                }},
             {spec: MountPack, invoke: func|cells = me|(_, arguments, receive) fail
                 {
                     var input: WorldPackArguments
@@ -288,6 +390,7 @@ impl WorldStreaming
         .origin   = origin
         .cellSize = cellSize
         let world = unwrap .world
+        world.setWindOrigin(cast(f64, origin.x) * cellSize, cast(f64, origin.z) * cellSize)
         for ref id, cell in .cells
         {
             discard deref id
@@ -525,6 +628,114 @@ impl WorldStreaming
         }
 
         return true
+    }
+
+    // Sets a streamed mesh's instance sway in radians per meter per second of horizontal wind.
+    //
+    // Zero disables sway and restores the authored placements on the next [[Prism.WorldStreaming.advanceWind]].
+    // The catalog must contain `mesh`. A negative or non-finite response fails without changing it.
+    mtd setMeshWindSway(mesh: u32, radiansPerMeterPerSecond: f32) fail
+    {
+        let world = unwrap .world
+        if mesh >= world.meshBoxes.count or
+           not Math.isFinite(radiansPerMeterPerSecond) or
+           radiansPerMeterPerSecond < 0
+        {
+            fail Errors.BadParameterError{"Wind sway needs a catalog mesh and a finite nonnegative response"}
+        }
+
+        if radiansPerMeterPerSecond > 0
+        {
+            discard .windResponses.add(mesh, radiansPerMeterPerSecond)
+        }
+        else
+        {
+            .windResponses.remove(mesh)
+        }
+    }
+
+    // Samples the shared wind and updates visible instances with sway before rendering a frame.
+    //
+    // `focus` and `radius` use render-local meters. Sway fades out across the outer third of the
+    // radius and zero restores the rest pose. A grid rebase does not change the sampled wind.
+    // Normal instance transforms carry the motion to culling, shadows and temporal reprojection.
+    // Fails without moving instances if the focus, time or radius is invalid.
+    mtd advanceWind(seconds: f64, focus: Vector3, radius: f32) fail
+    {
+        if not Math.isFinite(seconds) or
+           not focus.isFinite() or
+           not Math.isFinite(radius) or
+           radius < 0
+        {
+            fail Errors.BadParameterError{"Wind animation needs finite time, focus and a nonnegative range"}
+        }
+
+        let world = unwrap .world
+        let field = world.wind()
+        for ref id, cell in .cells where cell.visible
+        {
+            discard id
+            var responsive = false
+            for mesh in cell.meshes where .windResponses.contains(mesh)
+            {
+                responsive = true
+                break
+            }
+
+            if not responsive and not cell.windMoved
+            {
+                continue
+            }
+
+            let offset = cell.offset(.origin, .cellSize)
+            let cellX  = cell.onGrid ? cast(f64, cell.coordinate.x) * .cellSize : 0
+            let cellZ  = cell.onGrid ? cast(f64, cell.coordinate.z) * .cellSize : 0
+            var moved  = false
+            for instance, index in cell.instances where world.contains(instance)
+            {
+                let placement = ref cell.placements[index]
+                let response  = .windResponses.tryFind(placement.mesh)
+                let rest      = StreamCell.translated(placement.transform, offset)
+                let pivot     = rest.transformPoint(Vector3.Zero)
+                let distance  = (pivot - focus).length()
+                if response and distance < radius
+                {
+                    let local = placement.transform.transformPoint(Vector3.Zero)
+                    let wind  = field.sampleFinite(cellX + local.x, local.y, cellZ + local.z, seconds)
+                    let axis  = Vector3{wind.z, 0, -wind.x}
+                    let speed = axis.length()
+                    let fade  = 1 - Math.smoothstep(radius * (2.0_f32 / 3.0_f32), radius, distance)
+                    let angle = Math.min(0.24, response.value * speed) * fade
+                    if angle > 0 and speed > 1e-5
+                    {
+                        let rotation = Quaternion.fromAxisAngle(axis / speed, angle)
+                        var pose     = rest.multiplied(rotation.toMatrix4x4())
+                        pose.m[3, 0] = pivot.x
+                        pose.m[3, 1] = pivot.y
+                        pose.m[3, 2] = pivot.z
+                        .applyWindPose(instance, pose)
+                        moved = true
+                        continue
+                    }
+                }
+
+                if cell.windMoved
+                {
+                    .applyWindPose(instance, rest)
+                }
+            }
+
+            cell.windMoved = moved
+        }
+    }
+
+    private mtd applyWindPose(instance: InstanceHandle, pose: Matrix4x4)
+    {
+        let world = unwrap .world
+        if Memory.compare(ref world.transforms[instance.slot], ref pose, #sizeof(Matrix4x4)) != 0
+        {
+            world.setTransform(instance, pose)
+        }
     }
 
     // Switches between one proxy cell and its detailed cells when the replacement is ready.
@@ -856,7 +1067,8 @@ impl WorldStreaming
         }
 
         cell.instances.clear()
-        cell.visible = false
+        cell.visible   = false
+        cell.windMoved = false
     }
 
     private mtd releaseCell(cell: *StreamCell)

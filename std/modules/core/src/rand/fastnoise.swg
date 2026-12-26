@@ -6,7 +6,7 @@
 // @NOTICE: /THIRDPARTY.md#fastnoise
 
 #global namespace Noise
-#global #[Swag.Safety(.All, false)]
+#global #[Swag.Safety(.Overflow | .Math | .NaN, false)]
 
 // The kinds of noise a [[Core.Noise.FastNoise]] can sample.
 public enum FastNoiseKind

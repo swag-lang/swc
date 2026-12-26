@@ -1,23 +1,42 @@
 # Prism jungle fixture
 
-This first-party Prism fixture generates a 216 × 120 m grove with a meandering trail. Three
-stands share 12 original meshes across 45 independently read world cells. Broadleaf trees use
-98,268 triangles each, palms 47,556, ferns 18,700 and mossy rocks 11,520. Bark, roots, fronds and
-leaves are modelled. The placement cook distributes 14,027 instances of these meshes on the
-terrain, with different scales and clearances for canopy, understory and ground cover. The same
-geometry and cell lists are used by both shader modes.
+This first-party Prism fixture generates a 216 × 120 m karst grove. A trail passes below eight
+layered limestone outcrops and through three stands of trees, palms, ferns and mossy rocks.
+The 45 independently read world cells share 16 original meshes. Broadleaf trees use 98,268
+triangles each, palms 47,556, ferns 18,700, rocks 11,520 and the karst mesh 32,400. Creepers add
+53,460 triangles per mesh. The placement cook distributes 17,207 instances, including ferns on
+exposed shelves, broad-leaf rosettes near the trail and fallen wood. Both shader modes use the
+same geometry and cell lists.
 
 `fixture.py` builds a self-contained GLB with no downloads or Python dependencies beyond the
-standard library. Its textures carry full KTX2 mip chains. `prismjungle` cooks the cell-local
-placements with `Prism.Scatter`, writes them and the catalog into a `Prism.WorldPack`, and mounts
-that pack with `Prism.WorldStreaming`. Visible cells wait for their drawable geometry and texture
-mips. An extra column is prefetched in the direction of travel. Cells that leave the corridor are
-removed. Dense meshes use Prism's regular paged geometry path. The measured render uses the Vulkan
-visibility buffer, daylight from the procedural sky, and shadows by default. It fixes the target
-size and the simulation step. Screen-space lighting, traced reflections, GI and volumetric fog are
-excluded from this fixture's rendering cost.
+standard library. Authored leaf pigments and vein masks share a texture. Its RGB describes
+reflected and transmitted color, while its alpha reduces diffuse transmission at the thicker
+veins. The leaves use `KHR_materials_diffuse_transmission` with opaque coverage and two-sided
+shading. `PRISM_diffuse_transmission.directionality` concentrates some direct transmission along
+the light's travel direction. Bark, soil and stone have relief normal maps. All images carry full
+KTX2 mip chains.
+
+`prismjungle` cooks the cell-local placements with `Prism.Scatter`, writes them and the catalog
+into a `Prism.WorldPack`, and mounts that pack with `Prism.WorldStreaming`. Visible cells wait for
+drawable geometry and textures. An extra column is prefetched along the route, and departed cells
+are removed. Dense meshes use Prism's regular paged geometry path.
+
+## Render the backlit portrait
+
+Build the driver as shown below, then pass `--still` to capture `glsl-still.png` and
+`swag-still.png`. Both use a fixed exposure, an AgX curve, low morning sunlight, shadows and
+height fog. The view looks from below the canopy toward a limestone tower. Use `--allow-software`
+for lavapipe. `--pack` lets the portrait and motion benchmark reuse the same cooked catalog.
 
 ## Run the paired benchmark
+
+The timed route uses the Vulkan visibility buffer, daylight from the procedural sky, and shadows
+by default. It fixes the target size and simulation step. Screen-space lighting, traced
+reflections, GI and volumetric fog are excluded from the timed workload.
+Pass `--wind` to evaluate branch bend and leaf flutter on the GPU at the fixed simulation
+step. The catalog authors responses per vegetation mesh. The visible geometry and raster
+shadows share the pose, including when a streamed level changes. The measured world update
+sets the wind clock once per frame.
 
 From the repository root, use a Release compiler and an absolute output directory outside the
 checkout. The default route goes 156 m along the trail, turns through 180 degrees and returns to
@@ -54,7 +73,7 @@ profile. Stable residency and pipeline specialization determine whether a cold s
 for a particular comparison.
 
 `report.json` holds the run summaries. The adjacent logs hold the individual frames and cell events.
-Each run writes a still after settling the opening viewpoint, outside the measured interval. Use
+Each run writes the backlit portrait outside the measured interval. Use
 `--capture-every 1` for an additional GLSL replay with a PNG for each camera frame. Image readback is
 restricted to that replay and the final still. `--validation` runs with the Vulkan validation layer.
 For a short software run, use `--allow-software --width 480 --height 270 --mesh-error 6

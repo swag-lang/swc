@@ -10,9 +10,11 @@ private func percentDecode(uri: string)->String fail
 }
 
 // Extensions the importer reads itself, whatever decoders are registered.
-private const BuiltinExtensions: [22] string = [
+private const BuiltinExtensions: [24] string = [
     "PRISM_lighting",
     "PRISM_decals",
+    "PRISM_diffuse_transmission",
+    "PRISM_mesh_wind",
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
     "KHR_materials_specular",
@@ -1139,9 +1141,16 @@ impl Parser
 
             imported.dispersion = extensions.KHR_materials_dispersion.dispersion
 
-            let diffuse = ref extensions.KHR_materials_diffuse_transmission
-            imported.diffuseTransmission.factor = diffuse.diffuseTransmissionFactor
-            imported.diffuseTransmission.color  = try vector3(diffuse.diffuseTransmissionColorFactor, {1, 1, 1}, user, "diffuse transmission color factor")
+            let diffuse        = ref extensions.KHR_materials_diffuse_transmission
+            let directionality = extensions.PRISM_diffuse_transmission.directionality
+            if not (directionality >= 0 and directionality <= 1)
+            {
+                fail invalidError("glTF % diffuse transmission directionality is outside [0, 1]", user)
+            }
+
+            imported.diffuseTransmission.directionality = directionality
+            imported.diffuseTransmission.factor         = diffuse.diffuseTransmissionFactor
+            imported.diffuseTransmission.color          = try vector3(diffuse.diffuseTransmissionColorFactor, {1, 1, 1}, user, "diffuse transmission color factor")
             imported.setTexture(.DiffuseTransmission, try .textureRef(diffuse.diffuseTransmissionTexture, user, ref sets))
             imported.setTexture(.DiffuseTransmissionColor, try .textureRef(diffuse.diffuseTransmissionColorTexture, user, ref sets))
 
@@ -1463,6 +1472,13 @@ impl Parser
             var imported: Mesh
             imported.name    = mesh.name
             imported.weights = mesh.weights
+            let wind = mesh.extensions.PRISM_mesh_wind
+            imported.wind = {wind.branchBend, wind.leafFlutter}
+            if not imported.wind.isValid()
+            {
+                fail invalidError("glTF mesh % wind needs finite nonnegative offsets", meshIndex)
+            }
+
             for primitive, primitiveIndex in mesh.primitives
             {
                 let user = Format.toString("mesh % primitive %", meshIndex, primitiveIndex)

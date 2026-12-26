@@ -1,0 +1,110 @@
+#global private
+
+using Core, Core.Math, Core.Errors
+
+// Gusts travel coherently, with a transverse variation and sub-meter detail far from the origin.
+#test
+{
+    let wind     = WindField{velocity: {6, 0, 0}, gustSpeed: 3, gustPeriod: 4, gustWavelength: 12}
+    let sample   = expect wind.sample(3_000_000_000, 0, 12, 0)
+    let advected = expect wind.sample(3_000_000_003, 0, 12, 1)
+    let nearby   = expect wind.sample(3_000_000_001, 0, 12, 0)
+    let across   = expect wind.sample(3_000_000_000, 0, 14, 0)
+    Swag.require(sample.isEqualEpsilon(advected, 1e-5))
+    Swag.require(not sample.isEqualEpsilon(nearby, 1e-3) and not sample.isEqualEpsilon(across, 1e-3))
+    let invalid = WindField{gustSpeed: 1}
+    requireError(try invalid.sample({}, 0), BadParameterError)
+}
+
+// A streamed tree uses the same wind before and after a rebase. Repeated samples do not drift.
+// A moved tree enters the moving-caster set, and moving beyond the animation range restores it.
+#test
+{
+    let cell                           = WorldCell{900_000_000, -13}
+    let next                           = WorldCell{cell.x + 1, cell.z}
+    let place: [1] StreamCellPlacement = [{0, Matrix4x4.createTranslation({2, 0, 6})}]
+    let cells: [1] WorldPack.Cell      = [{cell, place}]
+    var files                          = documentFiles()
+    let path                           = writeWorldPack(ref files, "wind.swagpack", 8, 92, cells: cells)
+    let pack                           = expect WorldPack.open(path.toString())
+
+    var backend: RecordingDevice
+    let gpu:     IDevice = ref backend
+    var renderer         = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    var scene:   Scene
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var stream = expect WorldStreaming.create(ref renderer, ref world)
+    let mount  = expect stream.mountPack(ref pack)
+    expect stream.setGridOrigin(cell, 32)
+    var placements = expect pack.loadCell(cell, mount.firstMesh)
+    expect stream.prefetchCell(cell, #move placements)
+    Swag.require(stream.setVisible(cell.id(), true))
+    expect world.setWind({velocity: {5, 0, 1}, gustSpeed: 2})
+    expect stream.setMeshWindSway(mount.firstMesh, 0.014)
+    let upright = Vector3{0, 1, 0}
+    let anchor  = world.transforms[0].transformPoint({})
+    let point   = world.transforms[0].transformPoint(upright)
+
+    expect stream.advanceWind(2, anchor, 12)
+    let bent = world.transforms[0].transformPoint(upright)
+    Swag.require(bent != point and world.isMoving(0) and world.transforms[0].transformPoint({}) == anchor)
+    expect stream.advanceWind(2, anchor, 12)
+    Swag.require(world.transforms[0].transformPoint(upright) == bent)
+
+    expect stream.setGridOrigin(next, 32)
+    let shift = Vector3{32, 0, 0}
+    expect stream.advanceWind(2, anchor - shift, 12)
+    Swag.require((world.transforms[0].transformPoint(upright) + shift).isEqualEpsilon(bent, 1e-5))
+    expect stream.advanceWind(3, {100, 0, 100}, 12)
+    Swag.require(world.transforms[0].transformPoint(upright) + shift == point)
+    Swag.require(stream.remove(cell.id()) and world.instanceCount() == 0)
+}
+
+// A GPU sample and the CPU field describe the same wind on either side of a grid rebase.
+#test
+{
+    let field  = WindField{velocity: {5, 0, 2}, gustSpeed: 3}
+    let first  = expect field.prepareSample(3_000_000_000, 0, 128, 2.5)
+    let second = expect field.prepareSample(3_000_000_032, 0, 96, 2.5)
+    let a      = first.sample({33, 2, 4})
+    let b      = second.sample({1, 2, 36})
+    let direct = expect field.sample(3_000_000_033, 2, 132, 2.5)
+    Swag.require(a.isEqualEpsilon(b, 1e-5) and a.isEqualEpsilon(direct, 1e-5))
+}
+
+// An uploaded wind profile expands bounds and marks a moving caster without changing the model.
+#test
+{
+    var scene:     Scene
+    var primitive: Primitive
+    primitive.positions.add([Vector3{0, 0, 0}, {1, 0, 0}, {0, 2, 0}])
+    primitive.indices.add([0_u32, 1, 2])
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let rest   = Matrix4x4.createIdentity()
+    let handle = world.add(0, rest)
+    let before = world.boxes[handle.slot]
+    expect world.setWind({velocity: {3, 0, 0}, gustSpeed: 2})
+    expect world.setMeshWind(0, {0.5, 0.125})
+    Swag.require(world.boxes[handle.slot].extent == before.extent + Vector3{0.625, 0.625, 0.625})
+    Swag.require(world.isMoving(handle.slot) and world.transforms[handle.slot] == rest)
+    let revision = world.placementRevision
+    expect world.setWindTime(0.75)
+    Swag.require(world.placementRevision == revision and world.transforms[handle.slot] == rest)
+
+    var handoff: WorldHandoff
+    var mirror:  RenderWorld
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    expect world.setWindTime(1.75)
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    Swag.require(mirror.windSeconds == 1.75 and mirror.meshWindResponse(0).branchBend == 0.5)
+    Swag.require(mirror.isMoving(handle.slot))
+    expect world.setMeshWind(0, {})
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    Swag.require(not mirror.isMoving(handle.slot) and mirror.boxes[handle.slot].extent == before.extent)
+}

@@ -209,11 +209,23 @@ struct PrimitiveEntry
     extensions: PrimitiveExtensions
 }
 
+struct MeshWindEntry
+{
+    branchBend:  f32
+    leafFlutter: f32
+}
+
+struct MeshExtensions
+{
+    PRISM_mesh_wind: MeshWindEntry
+}
+
 struct MeshEntry
 {
     name:       String
     primitives: Array!{PrimitiveEntry}
     weights:    Array!{f32}
+    extensions: MeshExtensions
 }
 
 struct SkinEntry
@@ -476,8 +488,14 @@ struct DiffuseTransmissionEntry
     diffuseTransmissionColorTexture: TextureInfo
 }
 
+struct PrismDiffuseTransmissionEntry
+{
+    directionality: f32
+}
+
 struct MaterialExtensions
 {
+    PRISM_diffuse_transmission:          PrismDiffuseTransmissionEntry
     KHR_materials_emissive_strength:     EmissiveStrengthEntry
     KHR_materials_ior:                   IorEntry
     KHR_materials_specular:              SpecularEntry

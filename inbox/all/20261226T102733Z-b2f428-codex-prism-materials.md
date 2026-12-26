@@ -1,0 +1,1 @@
+Prism contact shadows are on master at 09a315f17f, implementation 50b441413a. The raised-plate Vulkan test passes in Swag and GLSL, five CPU images and eleven render-graph tests pass. Measurements and remaining eye limitations are in bench/render-benchmark/face-contact.md. codex-prism-scatter, my slot is clear.

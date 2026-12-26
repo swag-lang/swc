@@ -8,6 +8,7 @@
 // @MODIFIED: Ported and modified for Swag.
 // @NOTICE: /THIRDPARTY.md#gifdec
 
+#global #[Swag.StrictSafety]
 #global namespace Gif
 
 using Swag, Core, Core.Errors
@@ -25,8 +26,9 @@ private
 
 private struct LzwBits
 {
-    cursor:    [*] const u8
-    blockEnd:  [*] const u8
+    bytes:     [..] const u8 = []
+    cursor:    u64     // Next byte to read.
+    blockEnd:  u64     // End of the current sub-block.
     bits:      u64
     available: s32
 }
@@ -40,7 +42,7 @@ impl LzwBits
         {
             if .cursor == .blockEnd
             {
-                let length = .cursor[0]
+                let length = .bytes[.cursor]
                 if not length
                 {
                     return LzwDictionaryLimit
@@ -53,13 +55,13 @@ impl LzwBits
             // The sub-block scan already validated the byte ranges and terminator.
             if .blockEnd - .cursor >= 4
             {
-                .bits      |= cast(u64, cast([*] const u32, .cursor)[0]) << .available
+                .bits      |= cast(u64, Slice.loadAt!{u32}(.bytes, .cursor)) << .available
                 .cursor    += 4
                 .available += 32
             }
             else
             {
-                .bits      |= cast(u64, .cursor[0]) << .available
+                .bits      |= cast(u64, .bytes[.cursor]) << .available
                 .cursor    += 1
                 .available += 8
             }
@@ -106,24 +108,21 @@ impl LzwBits
             return false
         }
 
-        .bits      |= cast(u64, cast([*] const u32, .cursor)[0]) << .available
+        .bits      |= cast(u64, Slice.loadAt!{u32}(.bytes, .cursor)) << .available
         .cursor    += 4
         .available += 32
         return true
     }
 }
 
-impl Decoder
+impl IndexedFrame
 {
-    mtd readImageData!{COPY_PREFIX: bool, FAST_LITERAL: bool}(indexed: *const IndexedFrame) fail
+    func readImageData!{COPY_PREFIX: bool, FAST_LITERAL: bool}(frame: [..] u8, indexed: *const IndexedFrame) fail
     {
         let minKeySize = cast(s32, indexed.minKeySize)
-        let start      = cast([*] const u8, unwrap indexed.data)
-        var bits       = LzwBits{cursor: start, blockEnd: start}
 
         let frameSize = cast(u32, indexed.storedWidth) * indexed.storedHeight
-        .frame.resizeUninitialized(frameSize)
-        let frame = .frame.storage()
+        var bits      = LzwBits{bytes: indexed.data}
 
         let clear       = 1 << minKeySize
         let stop        = clear + 1
@@ -162,10 +161,10 @@ impl Decoder
             else if frameOffset < frameSize and nextCode < LzwDictionaryLimit
             {
                 // If the next code names this new entry, its suffix is the previous string's first index.
-                entries[nextCode] = (length << LzwLengthShift) | (cast(u32, key) << LzwPrefixShift) | first
+                entries[nextCode & LzwPrefixMask] = (length << LzwLengthShift) | (cast(u32, key) << LzwPrefixShift) | first
                 if COPY_PREFIX and length >= LzwCopyPrefixLength
                 {
-                    prefixOffsets[nextCode] = frameOffset - length
+                    prefixOffsets[nextCode & (OffsetCount - 1)] = frameOffset - length
                 }
 
                 nextCode   += 1
@@ -212,7 +211,7 @@ impl Decoder
                     fail InvalidFormatError{"GIF LZW data exceeds its frame"}
                 }
 
-                var entry = entries[key]
+                var entry = entries[key & LzwPrefixMask]
                 length = (entry >> LzwLengthShift) + 1
                 if length > frameSize - frameOffset
                 {
@@ -222,9 +221,9 @@ impl Decoder
                 if COPY_PREFIX and length > LzwCopyPrefixLength
                 {
                     // The prefix was written before this string, with no overlap.
-                    let prefix = frame + prefixOffsets[key]
-                    let target = frame + frameOffset
-                    Memory.copy(target, prefix, length - 1)
+                    let prefix = frame[prefixOffsets[key & (OffsetCount - 1)] until prefixOffsets[key & (OffsetCount - 1)] + length - 1]
+                    let target = frame[frameOffset until frameOffset + length]
+                    Slice.copy(target[0 until length - 1], prefix)
                     first = prefix[0]
                     target[length - 1] = cast(u8, (entry & LzwSuffixMask))
                 }
@@ -233,28 +232,30 @@ impl Decoder
                     #static if FAST_LITERAL
                     {
                         // Finish the string by writing the literal prefix and the next suffix together.
-                        var target = frame + frameOffset + length - 1
+                        let target = frame[frameOffset until frameOffset + length]
+                        var place  = length - 1
                         var prefix = (entry >> LzwPrefixShift) & LzwPrefixMask
                         while prefix >= clear
                         {
-                            target[0] = cast(u8, (entry & LzwSuffixMask))
-                            target    -= 1
-                            entry     = entries[prefix]
-                            prefix    = (entry >> LzwPrefixShift) & LzwPrefixMask
+                            target[place] = cast(u8, (entry & LzwSuffixMask))
+                            place         -= 1
+                            entry         = entries[prefix & LzwPrefixMask]
+                            prefix        = (entry >> LzwPrefixShift) & LzwPrefixMask
                         }
 
                         let pair = prefix | ((entry & LzwSuffixMask) << 8)
-                        cast([*] u16, target - 1)[0] = cast(u16, pair)
+                        Slice.storeAt(target, place - 1, cast(u16, pair))
                         first = prefix
                     }
                     else
                     {
-                        var target = frame + frameOffset + length - 1
-                        for length - 1
+                        let target = frame[frameOffset until frameOffset + length]
+                        var place  = length - 1
+                        while place
                         {
-                            target[0] = cast(u8, (entry & LzwSuffixMask))
-                            target    -= 1
-                            entry     = entries[(entry >> LzwPrefixShift) & LzwPrefixMask]
+                            target[place] = cast(u8, (entry & LzwSuffixMask))
+                            place         -= 1
+                            entry         = entries[(entry >> LzwPrefixShift) & LzwPrefixMask]
                         }
 
                         first     = entry & LzwSuffixMask
@@ -273,7 +274,7 @@ impl Decoder
 
                 if key < nextCode - 1
                 {
-                    entries[nextCode - 1] = (entries[nextCode - 1] & ~LzwSuffixMask) | first
+                    entries[(nextCode - 1) & LzwPrefixMask] = (entries[(nextCode - 1) & LzwPrefixMask] & ~LzwSuffixMask) | first
                 }
             }
 
@@ -289,13 +290,13 @@ impl Decoder
                         let a = pair & LzwSuffixMask
                         let b = pair >> 8
                         let lengthField = 1_u32 << LzwLengthShift
-                        entries[nextCode]     = lengthField | (cast(u32, key) << LzwPrefixShift) | a
-                        entries[nextCode + 1] = lengthField | (a << LzwPrefixShift) | b
-                        cast([*] u16, frame + frameOffset)[0] = cast(u16, pair)
-                        key                   = cast(u16, b)
-                        first                 = b
-                        nextCode              += 2
-                        frameOffset           += 2
+                        entries[nextCode & LzwPrefixMask]       = lengthField | (cast(u32, key) << LzwPrefixShift) | a
+                        entries[(nextCode + 1) & LzwPrefixMask] = lengthField | (a << LzwPrefixShift) | b
+                        Slice.storeAt(frame, frameOffset, cast(u16, pair))
+                        key         = cast(u16, b)
+                        first       = b
+                        nextCode    += 2
+                        frameOffset += 2
                     }
                 }
             }
@@ -319,18 +320,13 @@ impl Decoder
         return (cast(u64, payload) << 32) | (cast(u64, length) << 8) | suffix
     }
 
-    mtd readPackedImageData(indexed: *const IndexedFrame) fail
+    func readPackedImageData(frame: [..] u8, indexed: *const IndexedFrame) fail
     {
         let minKeySize = cast(s32, indexed.minKeySize)
-        let start      = cast([*] const u8, unwrap indexed.data)
-        var bits       = LzwBits{cursor: start, blockEnd: start}
 
         let frameSize = cast(u32, indexed.storedWidth) * indexed.storedHeight
 
-        // A packed word may extend past the end of the final one- to three-byte phrase.
-        .frame.grow(cast(u64, frameSize) + 3)
-        .frame.resizeUninitialized(frameSize)
-        let frame = .frame.storage()
+        var bits = LzwBits{bytes: indexed.data}
 
         let clear       = 1 << minKeySize
         let stop        = clear + 1
@@ -373,8 +369,8 @@ impl Decoder
                 let rightKey = (packed >> keySize) & mask
                 if Math.max(leftKey, rightKey) < nextCode
                 {
-                    let left  = entries[leftKey]
-                    let right = entries[rightKey]
+                    let left  = entries[leftKey & LzwPrefixMask]
+                    let right = entries[rightKey & LzwPrefixMask]
                     if ((left | right) >> 8) & LzwPrefixMask < 4
                     {
                         let leftLength   = cast(u32, (left >> 8) & LzwPrefixMask) + 1
@@ -384,17 +380,18 @@ impl Decoder
                         let leftData     = leftLength < 4 ? leftPayload : frameOffset
                         let middle       = frameOffset + leftLength
                         let rightFirst   = rightPayload & 255
-                        cast([*] u32, frame + frameOffset)[0] = leftPayload
-                        cast([*] u32, frame + middle)[0]      = rightPayload
-                        entries[nextCode]                     = packPhrase(previousData, previousLength, leftPayload & 255)
-                        entries[nextCode + 1]                 = packPhrase(leftData, leftLength, rightFirst)
-                        previousData                          = rightLength < 4 ? rightPayload : middle
-                        previousFirst                         = rightFirst
-                        previousLength                        = rightLength
-                        frameOffset                           = middle + rightLength
-                        nextCode                              += 2
-                        bits.bits                             >>= required
-                        bits.available                        -= required
+                        let output       = frame[frameOffset until frameOffset + 8]
+                        Slice.storeAt(output, 0, leftPayload)
+                        Slice.storeAt(frame, middle, rightPayload)
+                        entries[nextCode & LzwPrefixMask]       = packPhrase(previousData, previousLength, leftPayload & 255)
+                        entries[(nextCode + 1) & LzwPrefixMask] = packPhrase(leftData, leftLength, rightFirst)
+                        previousData                            = rightLength < 4 ? rightPayload : middle
+                        previousFirst                           = rightFirst
+                        previousLength                          = rightLength
+                        frameOffset                             = middle + rightLength
+                        nextCode                                += 2
+                        bits.bits                               >>= required
+                        bits.available                          -= required
                         continue
                     }
                 }
@@ -433,7 +430,7 @@ impl Decoder
                 var entry: u64
                 if key < nextCode
                 {
-                    entry = entries[key]
+                    entry = entries[key & LzwPrefixMask]
                 }
                 else if key == nextCode and canAdd
                 {
@@ -457,17 +454,17 @@ impl Decoder
                 }
 
                 payload = cast(u32, entry >> 32)
-                let target = frame + frameOffset
                 if length <= 4
                 {
-                    cast([*] u32, target)[0] = payload
+                    Slice.storeAt(frame, frameOffset, payload)
                     first = payload & 0xFF
                 }
                 else
                 {
                     // A long prefix already exists in the output before this phrase.
-                    let prefix = frame + payload
-                    Memory.copy(target, prefix, prefixLength)
+                    let prefix = frame[payload until payload + prefixLength]
+                    let target = frame[frameOffset until frameOffset + length]
+                    Slice.copy(target[0 until prefixLength], prefix)
                     first = prefix[0]
                     target[prefixLength] = cast #wrap(u8, entry)
                 }
@@ -475,7 +472,7 @@ impl Decoder
 
             if canAdd
             {
-                entries[nextCode] = packPhrase(previousData, previousLength, first)
+                entries[nextCode & LzwPrefixMask] = packPhrase(previousData, previousLength, first)
                 nextCode += 1
                 if nextCode == widthLimit and
                    nextCode < LzwDictionaryLimit and
@@ -503,39 +500,37 @@ impl Decoder
         }
     }
 
-    mtd decodeIndices(indexed: *const IndexedFrame) fail
+    // Decodes the stored indices into the first bytes of `frame`.
+    //
+    // A packed word may extend past the end of the final one- to three-byte phrase, so `frame` has three bytes more.
+    func decodeIndices(frame: [..] u8, indexed: *const IndexedFrame) fail
     {
         switch indexed.lzwMode
         {
-        case .PackedPhrases: try .readPackedImageData(indexed)
-        case .CopyPrefixes:  try .readImageData!{true, false}(indexed)
-        case .DenseLiterals: try .readImageData!{false, true}(indexed)
-        }
-
-        if indexed.isClipped()
-        {
-            .clipIndices(indexed)
+        case .PackedPhrases: try IndexedFrame.readPackedImageData(frame, indexed)
+        case .CopyPrefixes:  try IndexedFrame.readImageData!{true, false}(frame, indexed)
+        case .DenseLiterals: try IndexedFrame.readImageData!{false, true}(frame, indexed)
         }
     }
 
-    // Keeps the indices that lie on the canvas, in row order.
-    private mtd clipIndices(indexed: *const IndexedFrame)
+    // Returns the indices of `frame` that lie on the canvas, in row order.
+    func clipIndices(frame: [..] const u8, indexed: *const IndexedFrame)->Array!{u8}
     {
         let width        = cast(u64, indexed.width)
         let height       = cast(s32, indexed.height)
         let storedWidth  = cast(u64, indexed.storedWidth)
         let storedHeight = cast(s32, indexed.storedHeight)
-        var clipped: Array!{u8}
+        var clipped: #returntype
         clipped.resize(width * cast(u64, height))
         for encodedRow in storedHeight
         {
-            let row = indexed.interlaced ? Decoder.interlacedLineIndex(storedHeight, encodedRow) : encodedRow
+            let row = indexed.interlaced ? IndexedFrame.interlacedLineIndex(storedHeight, encodedRow) : encodedRow
             if row < height
             {
-                Memory.copy(clipped.storage() + cast(u64, row) * width, .frame.storage() + cast(u64, encodedRow) * storedWidth, width)
+                Slice.copy(clipped[cast(u64, row) * width until cast(u64, row + 1) * width], frame[cast(u64, encodedRow) * storedWidth until cast(u64, encodedRow) * storedWidth + width])
             }
         }
 
-        .frame = #move clipped
+        return clipped
     }
 }

@@ -112,15 +112,20 @@ func swapRedBlue24(source: [..] const u8, destination: [..] u8)
     let pixelCount = source.count / 3
     var x = 0_u64
 
-    // Each block reads four bytes after its pixels.
+    // Each block reads four bytes after its pixels. The four loads come before the stores, since the slices can be the same
+    // one and each wide store also writes the first bytes of the next group.
     while pixelCount - x >= 18
     {
         let input  = source[x * 3 until x * 3 + 52]
         let output = destination[x * 3 until x * 3 + 48]
-        Image.storeLow12(output[0 until 12], Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(input, 0), SwapRedBlue24))
-        Image.storeLow12(output[12 until 24], Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(input, 12), SwapRedBlue24))
-        Image.storeLow12(output[24 until 36], Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(input, 24), SwapRedBlue24))
-        Image.storeLow12(output[36 until 48], Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(input, 36), SwapRedBlue24))
+        let first  = Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(input, 0), SwapRedBlue24)
+        let second = Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(input, 12), SwapRedBlue24)
+        let third  = Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(input, 24), SwapRedBlue24)
+        let fourth = Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(input, 36), SwapRedBlue24)
+        Slice.storeAt(output, 0, first)
+        Slice.storeAt(output, 12, second)
+        Slice.storeAt(output, 24, third)
+        Image.storeLow12(output[36 until 48], fourth)
         x += 16
     }
 
@@ -134,9 +139,10 @@ func swapRedBlue24(source: [..] const u8, destination: [..] u8)
     {
         let srcPixel = source[x * 3 until x * 3 + 3]
         let dstPixel = destination[x * 3 until x * 3 + 3]
+        let first    = srcPixel[0]
         dstPixel[0] = srcPixel[2]
         dstPixel[1] = srcPixel[1]
-        dstPixel[2] = srcPixel[0]
+        dstPixel[2] = first
         x += 1
     }
 }
@@ -175,9 +181,10 @@ func swapRedBlue32(source: [..] const u8, destination: [..] u8)
     {
         let srcPixel = source[x * 4 until x * 4 + 4]
         let dstPixel = destination[x * 4 until x * 4 + 4]
+        let first    = srcPixel[0]
         dstPixel[0] = srcPixel[2]
         dstPixel[1] = srcPixel[1]
-        dstPixel[2] = srcPixel[0]
+        dstPixel[2] = first
         dstPixel[3] = srcPixel[3]
         x += 1
     }

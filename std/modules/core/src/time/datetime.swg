@@ -1,5 +1,6 @@
 #global public
 #global namespace Time
+#global #[Swag.StrictSafety]
 
 using Errors
 
@@ -64,7 +65,8 @@ struct DateTime
 impl DateTime
 {
     // Returns the current UTC date and time.
-    func utcNow()->DateTime => readWallClock(.Utc)
+    func utcNow()->DateTime
+        where never locks => readWallClock(.Utc)
 
     // Returns this date and time, read as UTC, in the local time zone.
     //
@@ -73,7 +75,8 @@ impl DateTime
     mtd const toLocal()->DateTime => localWallClock(me)
 
     // Returns the current local date and time.
-    func now()->DateTime => readWallClock(.Local)
+    func now()->DateTime
+        where never locks => readWallClock(.Local)
 
     // Replaces this value with the current local date and time.
     mtd setNow()
@@ -82,7 +85,8 @@ impl DateTime
     }
 
     // Returns whether every component is in range and the day exists in its month.
-    mtd const isValid()->bool => .isDateValid() and .hour < 24 and .minute < 60 and .second < 60 and .millisecond < 1000
+    mtd const isValid()->bool
+        where never locks => .isDateValid() and .hour < 24 and .minute < 60 and .second < 60 and .millisecond < 1000
 
     private mtd const isDateValid()->bool
     {
@@ -96,6 +100,7 @@ impl DateTime
 
     // Returns the day of the week of this date. Panics when the date components are invalid.
     mtd const dayOfWeek()->DayOfWeek
+        where never locks
     {
         Swag.assert(.isDateValid(), "invalid date")
 
@@ -108,6 +113,7 @@ impl DateTime
     //
     // Panics when `month` is outside that range.
     func monthName(month: u16)->string
+        where never locks
     {
         Swag.assert(month >= 1 and month <= 12)
         return MonthNames[month - 1]
@@ -117,6 +123,7 @@ impl DateTime
     //
     // Panics when `day` is outside the supported range.
     func dayOfWeekName(day: DayOfWeek)->string
+        where never locks
     {
         Swag.assert(cast(u32, day) < DayOfWeekNames.count, "day is outside the supported range")
         return DayOfWeekNames[cast(u32, day)]
@@ -307,6 +314,7 @@ impl DateTime
     // The named `Date`, `DateTime`, and `DateTimeMs` layouts require a valid calendar date and
     // panic otherwise. Numeric layouts format the stored components without validating them.
     mtd const toString(fmt = DateTimeFormat.DateTime)->String
+        where never locks
     {
         switch #complete fmt
         {

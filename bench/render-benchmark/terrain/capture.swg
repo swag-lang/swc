@@ -175,7 +175,7 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
                     mesh.proxies >= mesh.active and
                     images.active > 0 and
                     images.drawable == images.active and
-                    not terrainStats.newRequests
+                    not terrainStats.newRequests and not terrainStats.morphingGroups
         readyFrames = ready ? readyFrames + 1 : 0
         if readyFrames >= 6
         {

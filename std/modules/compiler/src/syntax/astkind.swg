@@ -131,6 +131,7 @@ enum AstKind: u8
     AssignIgnore              // `_` in a pattern
     IfStmt                    // `if condition { ... }`
     WhileStmt                 // `while condition { ... }`
+    WhileVarDecl              // `while let name = value { ... }`
     ForeachStmt               // `for ref v, i in values { ... }`
     ForCStyleStmt             // `for var i = 0; i < 10; i += 1 { ... }`
     ForStmt                   // `for i in count { ... }`
@@ -280,6 +281,7 @@ namespace Slot
     enum AssignList: u32 { FieldNames, Children }
     enum IfStmt: u32 { Condition, Then, Else }
     enum WhileStmt: u32 { Condition, Body }
+    enum WhileVarDecl: u32 { Var, Where, Body }
     enum ForeachStmt: u32 { Names, What, Where, Body }
     enum ForCStyleStmt: u32 { Var, Condition, Step, Body }
     enum ForStmt: u32 { Names, What, Where, Body }
@@ -419,6 +421,7 @@ private func buildLayouts()->KindTable!{AstKind, AstLayout, AstKind.count}
     table.set(.AssignList, layoutOf(.TokenList, .List))
     table.set(.IfStmt, layoutOf(.Node, .Node, .Node))
     table.set(.WhileStmt, layoutOf(.Node, .Node))
+    table.set(.WhileVarDecl, layoutOf(.Node, .Node, .Node))
     table.set(.ForeachStmt, layoutOf(.TokenList, .Node, .Node, .Node))
     table.set(.ForCStyleStmt, layoutOf(.Node, .Node, .Node, .Node))
     table.set(.ForStmt, layoutOf(.TokenList, .Node, .Node, .Node))

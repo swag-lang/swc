@@ -510,3 +510,11 @@ func ifNullableBindingWhereTrue(value: maybe *s32)->s32     // swc-expected-erro
         return deref item
     }
 }
+
+func whileNullableBinding(value: maybe *s32)->s32     // swc-expected-error {{sema_err_missing_return}}
+{
+    while let item = value
+    {
+        return deref item
+    }
+}

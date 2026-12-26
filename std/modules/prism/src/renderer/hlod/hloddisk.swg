@@ -2,6 +2,8 @@
 
 using Core, Core.Math
 
+private const TerrainMagic = 0x314E494152524554_u64
+
 // Fixed-width records. The index is followed by one contiguous byte range per
 // primitive. Mesh numbers are relative to the start of this level, never scene IDs.
 private struct HlodHeader
@@ -28,7 +30,7 @@ internal struct HlodPart
     mesh:     u32
     material: u32
     flags:    u32
-    sets:     u32
+    sets:     u32     // UV set count for HLOD. Stored bytes for terrain, which always has one UV set.
     vertices: u32
     indices:  u32
     digest:   u64
@@ -148,14 +150,25 @@ internal impl PrimitiveFile
            .vertexCount > Swag.U32.Max or
            not .indexCount or
            .indexCount > Swag.U32.Max or
-           ranges.count != 1 or
-           ranges[0].count != hlodSize(.hlodFlags, .vertexCount, .indexCount) or
-           Hash.xxHash64(ranges[0]) != .hlodDigest
+           ranges.count != 1
         {
             fail Errors.InvalidFormatError{"invalid HLOD primitive payload"}
         }
 
-        let bytes = ranges[0]
+        let expected = hlodSize(.hlodFlags, .vertexCount, .indexCount)
+        var decoded: Array!{u8}
+        var bytes    = ranges[0]
+        if .terrain and bytes.count < expected
+        {
+            decoded = try Compress.Lz4.decompress(bytes, expected)
+            bytes   = decoded.toSlice()
+        }
+
+        if bytes.count != expected or Hash.xxHash64(bytes) != .hlodDigest
+        {
+            fail Errors.InvalidFormatError{"invalid HLOD primitive payload"}
+        }
+
         var result: Primitive
         var offset: u64
         take(ref result.positions, bytes, ref offset, .vertexCount)
@@ -192,7 +205,7 @@ internal impl PrimitiveFile
 
 // Use the same range checks and deferred descriptors for a fresh export
 // and for a regional index opened in a later session.
-private func hlodDescriptors(path: string, meshCount: u32, parts: [..] const HlodPart, start, size, materialCount: u64)->Array!{Mesh} fail
+private func hlodDescriptors(path: string, meshCount: u32, parts: [..] const HlodPart, start, size, materialCount: u64, terrain: bool = false)->Array!{Mesh} fail
 {
     // Check the whole index before expanding it into scene descriptors.
     // Count by mesh because the file may interleave their primitive ranges.
@@ -201,13 +214,23 @@ private func hlodDescriptors(path: string, meshCount: u32, parts: [..] const Hlo
     var offset = start
     for ref part in parts
     {
-        let length = hlodSize(part.flags, part.vertices, part.indices)
+        let decoded = hlodSize(part.flags, part.vertices, part.indices)
+        let length  = terrain ? cast(u64, part.sets) : decoded
+        let sets    = terrain ? 1 : part.sets
+        const MaxTerrainVertices = (TerrainMaxQuads + 1) * (TerrainMaxQuads + 5)
+        const MaxTerrainIndices  = 6 * TerrainMaxQuads * (TerrainMaxQuads + 4)
         if part.mesh >= meshCount or
            not part.vertices or
            not part.indices or
            part.indices % 3 or
-           part.sets > 29 or
-           ((part.flags >> 3) >> part.sets) or
+           sets > 29 or
+           ((part.flags >> 3) >> sets) or
+           (terrain and
+            (part.flags != 15 or
+             part.vertices > MaxTerrainVertices or
+             part.indices > MaxTerrainIndices)) or
+           not length or
+           length > decoded or
            length > size - offset or
            (part.material != NoMaterial and part.material >= materialCount) or
            not validHlodBounds(part.bounds)
@@ -240,15 +263,16 @@ private func hlodDescriptors(path: string, meshCount: u32, parts: [..] const Hlo
     offset = start
     for ref part in parts
     {
-        let length    = hlodSize(part.flags, part.vertices, part.indices)
+        let length    = terrain ? cast(u64, part.sets) : hlodSize(part.flags, part.vertices, part.indices)
         var primitive = Primitive{material: part.material}
         let file      = ref primitive.deferred
         file.bounds      = part.bounds
         file.vertexCount = part.vertices
         file.indexCount  = part.indices
         file.hlod        = true
+        file.terrain     = terrain
         file.hlodFlags   = part.flags
-        file.hlodSets    = part.sets
+        file.hlodSets    = terrain ? 1 : part.sets
         file.hlodDigest  = part.digest
         var range = GeometryRange{offset: offset, size: length}
         range.path = path
@@ -293,14 +317,40 @@ private func indexHlodBlock(payload: [..] const u8, mesh: u32, count: u64, parts
     }
 }
 
+// Terrain pages are independent LZ4 blocks. The vertex layout gives the decoded size,
+// and an equal stored size marks raw data when compression has no benefit.
+private func writeHlodPart(stream: *File.FileStream, entry: *HlodPart, offset: *u64, bytes: [..] const u8, terrain: bool) fail
+{
+    var compressed: Array!{u8}
+    var stored = bytes
+    if terrain
+    {
+        compressed = try Compress.Lz4.compress(bytes)
+        if compressed.count < bytes.count
+        {
+            stored = compressed.toSlice()
+        }
+
+        entry.sets = cast(u32, stored.count)
+    }
+
+    try stream.writeAllAt(deref offset, stored)
+    deref offset += stored.count
+}
+
 // Consume the generated blocks on every attempt. Cache entries can disappear
 // after lookup, so collect all affected indices for one repair pass.
-internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell, generated: *Array!{HlodOutput}, maxIndexBytes: u64, repair: maybe *Array!{bool} = null, descriptors: maybe *Array!{Mesh} = null, spool: maybe *HlodSpool = null)->bool fail
+internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell, generated: *Array!{HlodOutput}, maxIndexBytes: u64, repair: maybe *Array!{bool} = null, descriptors: maybe *Array!{Mesh} = null, spool: maybe *HlodSpool = null, terrain: bool = false)->bool fail
 {
     // The descriptors name the file, which is read long after the current directory may have changed.
     let location = try Path.absolute(path)
     var blocks   = #move deref generated
     var header   = HlodHeader{nodes: parents.count, cellSize: cellSize, meshes: cast(u32, blocks.count)}
+    if terrain
+    {
+        header.magic = TerrainMagic
+    }
+
     for ref output in blocks
     {
         header.parts += output.partCount ? output.partCount : output.mesh.primitives.count
@@ -380,8 +430,7 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
 
                 cursor += #sizeof(HlodPart)
                 let length = hlodSize(entry.flags, entry.vertices, entry.indices)
-                try stream.writeAllAt(offset, payload[cursor until cursor + length])
-                offset += length
+                try writeHlodPart(ref stream, entry, ref offset, payload[cursor until cursor + length], terrain)
                 cursor += length
             }
 
@@ -401,9 +450,9 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
             }
 
             bytes.clear()
-            parts.add(try appendHlodPart(part, cast(u32, index), ref bytes))
-            try stream.writeAllAt(offset, bytes.toSlice())
-            offset += bytes.count
+            var entry = try appendHlodPart(part, cast(u32, index), ref bytes)
+            try writeHlodPart(ref stream, ref entry, ref offset, bytes.toSlice(), terrain)
+            parts.add(entry)
         }
     }
 
@@ -435,7 +484,7 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
     var meshes: Array!{Mesh}
     if descriptors
     {
-        meshes = try hlodDescriptors(location, header.meshes, parts.toSlice(), start, offset, scene.materials.count)
+        meshes = try hlodDescriptors(location, header.meshes, parts.toSlice(), start, offset, scene.materials.count, terrain)
     }
 
     stream.close()
@@ -466,7 +515,7 @@ impl Scene
         return try .readHlodLevel(path, cellSize, maxIndexBytes, .materials.count)
     }
 
-    internal mtd readHlodLevel(path: string, cellSize: u32, maxIndexBytes, materialCount: u64)->Array!{HlodCell} fail
+    internal mtd readHlodLevel(path: string, cellSize: u32, maxIndexBytes, materialCount: u64, terrain: bool = false)->Array!{HlodCell} fail
         where ends .meshes
     {
         // The descriptors name the file, which is read long after the current directory may have changed.
@@ -477,13 +526,14 @@ impl Scene
         var header: HlodHeader
         if limit < #sizeof(HlodHeader) or
            not try stream.readValue(ref header) or
-           header.magic != HlodHeader{}.magic or
+           header.magic != (terrain ? TerrainMagic : HlodHeader{}.magic) or
            not cellSize or
            header.cellSize != cellSize or
            not header.nodes or
            not header.meshes or
            header.meshes > header.nodes or
            header.meshes > header.parts or
+           (terrain and (header.nodes != header.meshes or header.meshes != header.parts)) or
            .meshes.count + header.meshes > NoMesh or
            header.nodes > (limit - #sizeof(HlodHeader)) / #sizeof(HlodNode)
         {
@@ -511,14 +561,13 @@ impl Scene
         var result: Array!{HlodCell}
         result.reserve(header.nodes)
         var children: Array!{bool}
-        children.resize(header.nodes * 4)
+        children.resize(terrain ? header.nodes : header.nodes * 4)
         var childCount: u64
-        for node in nodes
+        for node, index in nodes
         {
             if node.mesh >= header.meshes or
-               not node.level or
-               node.level > 31 or
-               node.level != nodes[0].level
+               (terrain and (node.mesh != index or node.level > 30)) or
+               (not terrain and (not node.level or node.level > 31 or node.level != nodes[0].level))
             {
                 fail Errors.InvalidFormatError{"invalid HLOD node"}
             }
@@ -542,7 +591,7 @@ impl Scene
                 cell.children.add(child)
             }
 
-            if not cell.children.count
+            if not terrain and not cell.children.count
             {
                 fail Errors.InvalidFormatError{"empty HLOD node"}
             }
@@ -551,14 +600,14 @@ impl Scene
             result.add(#move cell)
         }
 
-        for index in childCount where not children[index]
+        for index in childCount where not terrain and not children[index]
         {
             fail Errors.InvalidFormatError{"noncontiguous HLOD child indices"}
         }
 
         nodes    = {}
         children = {}
-        var meshes = try hlodDescriptors(location, header.meshes, parts.toSlice(), offset, size, materialCount)
+        var meshes = try hlodDescriptors(location, header.meshes, parts.toSlice(), offset, size, materialCount, terrain)
         if .meshes.isEmpty()
         {
             .meshes = #move meshes
@@ -606,8 +655,13 @@ impl HlodRegion
     // until the renderer releases its catalog. File and index errors follow [[Prism.Scene.loadHlodLevel]].
     func open(path: string, cellSize: u32, maxIndexBytes: u64 = 64 * 1024 * 1024)->HlodRegion fail
     {
+        return try openFile(path, cellSize, maxIndexBytes)
+    }
+
+    internal func openFile(path: string, cellSize: u32, maxIndexBytes: u64, terrain: bool = false)->HlodRegion fail
+    {
         var region = HlodRegion{cellSize: cellSize}
-        region.nodes = try region.catalog.readHlodLevel(path, cellSize, maxIndexBytes, NoMaterial)
+        region.nodes = try region.catalog.readHlodLevel(path, cellSize, maxIndexBytes, NoMaterial, terrain)
         region.meshIds.reserve(region.catalog.meshes.count)
         for ref mesh in region.catalog.meshes
         {

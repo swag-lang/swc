@@ -119,3 +119,72 @@ for more complex and controlled iteration logic.
     Swag.require(b == 201)
     Swag.require(iterations == 10)
 }
+
+/**
+# Declaring a Value with 'while let'
+
+A `while` can declare a value with `let`, `var`, or `const`, with the rules of
+[an `if`](#_005_001_if_swg). The initializer is evaluated before each turn, and the loop ends once its value is null.
+This suits a call that gives the next item of something, or nothing when it is over.
+
+The name belongs to one turn: its value ends with the turn, also when `continue` or `break` leaves it.
+*/
+#test
+{
+    struct Node
+    {
+        value: s32
+        next:  maybe *Node
+    }
+
+    var last  = Node{3, null}
+    var first = Node{4, ref last}
+
+    var at: maybe *Node = ref first
+    var sum = 0
+    while let node = at
+    {
+        // Inside the loop, `node` is not null.
+        sum += node.value
+        at  = node.next
+    }
+
+    Swag.require(sum == 7)
+}
+
+/**
+An optional `where` adds a condition, which ends the loop when it is false.
+A declaration whose value cannot be null needs one.
+*/
+#test
+{
+    var left  = 5
+    var turns = 0
+    while let half = left / 2 where half > 0
+    {
+        left  = half
+        turns += 1
+    }
+
+    Swag.require(turns == 2)
+}
+
+/**
+`while value is T as name` goes on as long as a dynamic value holds a `T`, and binds it.
+*/
+#test
+{
+    var first  = 10
+    var second = 20
+    var last   = "end"
+    let values: [3] any = [first, second, last]
+    var i      = 0
+    var sum    = 0
+    while values[i] is s32 as number
+    {
+        sum += deref number
+        i   += 1
+    }
+
+    Swag.require(sum == 30)
+}

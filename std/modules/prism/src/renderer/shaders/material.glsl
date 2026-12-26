@@ -210,6 +210,67 @@ vec2 materialTexCoord(Surface s, int slot)
     return uv;
 }
 
+// The metallic-roughness map stores height in R when parallax depth is positive.
+void applyParallax(inout Surface s)
+{
+    float depth = matSpecularColor.w;
+    if (depth <= 0.0 || MATERIAL_RECORD.maps[SlotMetallicRoughness].x == 0u || dot(s.tangent.xyz, s.tangent.xyz) <= 1e-12)
+        return;
+
+    vec3 n = normalize(s.normal);
+    vec3 t = s.tangent.xyz - n * dot(n, s.tangent.xyz);
+    if (dot(t, t) <= 1e-12)
+        return;
+    t = normalize(t);
+    vec3 b = cross(n, t) * (s.tangent.w < 0.0 ? -1.0 : 1.0);
+    if (!s.frontFacing)
+    {
+        n = -n;
+        t = -t;
+        b = -b;
+    }
+    vec2 uv = materialTexCoord(s, SlotMetallicRoughness);
+#ifdef PASS_VISIBILITY_RESOLVE
+    vec2 dx = resolveUvDx;
+    vec2 dy = resolveUvDy;
+#else
+    vec2 dx = dFdx(uv);
+    vec2 dy = dFdy(uv);
+#endif
+
+    vec3 view = normalize(towardCamera(s.position));
+    float z = dot(view, n);
+    if (z <= 0.08)
+        return;
+
+    vec2 direction = vec2(dot(view, t), dot(view, b));
+    float grazing = clamp((z - 0.08) / 0.14, 0.0, 1.0);
+    vec2 travel = direction * (depth * grazing / max(z, 0.22));
+    vec2 row0 = matTextures[SlotMetallicRoughness * 2].xy;
+    vec2 row1 = matTextures[SlotMetallicRoughness * 2 + 1].xy;
+    vec2 delta = vec2(dot(row0, travel), dot(row1, travel));
+    float mipScale = exp2(viewport.w);
+    uint count = uint(8.0 + 24.0 * (1.0 - clamp(z, 0.0, 1.0)));
+    float step = 1.0 / float(count);
+    float previous = clamp(textureGrad(metallicRoughnessMap, uv, dx * mipScale, dy * mipScale).r, 0.0, 1.0) - 1.0;
+    if (previous >= 0.0)
+        return;
+    for (uint layer = 1u; layer <= count; ++layer)
+    {
+        float tLayer = float(layer) * step;
+        float height = clamp(textureGrad(metallicRoughnessMap, uv - delta * tLayer, dx * mipScale, dy * mipScale).r, 0.0, 1.0);
+        float hit = tLayer + height - 1.0;
+        if (hit >= 0.0)
+        {
+            float fraction = clamp(hit / max(hit - previous, 1e-6), 0.0, 1.0);
+            s.texCoords[0] -= travel * (tLayer - step * fraction);
+            return;
+        }
+        previous = hit;
+    }
+    s.texCoords[0] -= travel;
+}
+
 // A rendered view stores display-encoded RGB in a plain RGBA8 target.
 vec4 decodeViewColor(vec4 color, int slot)
 {
@@ -402,8 +463,9 @@ void projectDecals(inout MaterialInfo m, vec3 position)
 #endif
 
 // Reads every input of the material at `s`.
-MaterialInfo evaluateMaterial(Surface s)
+MaterialInfo evaluateMaterial(inout Surface s)
 {
+    applyParallax(s);
     MaterialInfo m;
     m.baseColor = evaluateBaseColor(s);
 #if defined(PASS_GBUFFER) && defined(ALPHA_MASK)

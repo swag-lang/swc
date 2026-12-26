@@ -36,6 +36,16 @@ Use the region index limit to bound metadata. Each tile has a skirt calculated f
 edge heights that can meet it across the cascades. Prism keeps the authored tile geometry intact
 when streaming it into the camera and shadow passes.
 
+## Cook geometric displacement at several scales
+
+Set [[Prism.TerrainCookOptions.displacement]] to add a vertical offset to the terrain mesh. A
+[[Prism.TerrainDisplacement]] receives the spacing in meters of the cascade it is cooking. Remove
+features whose wavelength is too small for that spacing. Prism uses the displaced mesh to build
+normals and edge coverage, and to draw the terrain in the camera, shadows and traced proxies.
+The runtime streams the resulting tile just as it streams the original height field.
+
+Use a normal and roughness map for grains smaller than the finest geometry. For loose stones or
+objects that cast distinct silhouettes, use shared meshes and [[Prism.Scatter.cellPlacements]].
 ## Advance the cut between frames
 
 Open a [[Prism.TerrainRegion]] on a loading thread. Opening reads the index. Keep the region file

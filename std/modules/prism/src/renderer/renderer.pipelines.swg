@@ -565,9 +565,24 @@ private impl Renderer
     const FragmentShader = #run shaderText(#include("shaders/forward.frag"))
 
     const MaterialRecordSource = #run shaderText(#include("shaders/materialrecord.glsl"))
-    const MaterialSource = #run shaderText(#include("shaders/material.glsl"))
+    const MaterialSource       = #run shaderText(#include("shaders/material.glsl"))
 
-    const PreludeSource = #run shaderText(#include("shaders/prelude.glsl"))
+    const FrameRecordSource = #run shaderText(#include("shaders/framerecord.glsl"))
+    const DrawRecordSource  = #run shaderText(#include("shaders/drawrecord.glsl"))
+    const WindFieldSource   = #run shaderText(WindSample.shaderSource(.Glsl))
+    const WindVertexSource  = #run shaderText(#include("shaders/windvertex.glsl"))
+
+    const PreludeSource = #run preludeSource()
+
+    func preludeSource()->string
+    {
+        var result = String.from(WindFieldSource)
+        result += FrameRecordSource
+        result += DrawRecordSource
+        result += shaderText(#include("shaders/prelude.glsl"))
+        result += WindVertexSource
+        return kept(result)
+    }
 
     const BrdfSource = #run shaderText(#include("../lighting/shaders/brdf.glsl"))
 

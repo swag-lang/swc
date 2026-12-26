@@ -49,6 +49,7 @@ func requireSameLayers(actual, expected: Material)
     Swag.require(isNear(actual.clearcoat.normalScale, expected.clearcoat.normalScale), name)
     Swag.require(isNear(actual.transmission, expected.transmission), name)
     Swag.require(isNear(actual.volume.thickness, expected.volume.thickness), name)
+    Swag.require(actual.volume.refractionPlane == expected.volume.refractionPlane, name)
     Swag.require(isNear(actual.volume.attenuationColor, expected.volume.attenuationColor), name)
     Swag.require(actual.volume.attenuationDistance == expected.volume.attenuationDistance or
                  isNear(actual.volume.attenuationDistance, expected.volume.attenuationDistance),
@@ -81,7 +82,7 @@ func requireSameLayers(actual, expected: Material)
     // A volume that absorbs nothing.
     var clear = amber
     clear.name   = "Clear"
-    clear.volume = {thickness: 0.5}
+    clear.volume = {thickness: 0.5, refractionPlane: true}
     let bubble  = Material{name: "Bubble", metallic: 0, iridescence: {0.5, 1.6, 350, 350}}
     let brushed = Material{name: "Brushed", roughness: 0.4, anisotropy: {0.7, Angle.fromDegrees(25)}}
     let leaf    = Material{name: "Leaf", metallic: 0, diffuseTransmission: {0.4, {0.25, 0.5, 0.1}}}

@@ -21,17 +21,6 @@ PRISM_PUSH_CONSTANTS
     uint capacity;      // Entries of the tail, the masked triangles from the last one down.
 } push;
 
-PRISM_BUFFER(VisibilityFrames) { mat4 viewProjection; } PRISM_BUFFER_INSTANCE(prismVisibilityFrames);
-
-struct DrawRecord
-{
-    mat4 model;
-    mat3 normalMatrix;
-    uvec4 deformation;
-};
-
-PRISM_BUFFER(DrawRecords) { DrawRecord records[]; } PRISM_BUFFER_INSTANCE(prismDrawTables);
-
 invariant gl_Position;
 
 // The draw of the triangle, as its position in the visibility pass or the identifier of an
@@ -84,7 +73,9 @@ void main()
     tailTexCoord = visibilityCornerTexCoord(draw, firstIndex, corner);
 #endif
     vec3 vertex = visibilityCornerPosition(draw, firstIndex, corner);
-    mat4 model  = prismBuffer(prismDrawTables, push.drawTable).records[instance].model;
-    vec4 world  = visibilityTransform(model, vec4(vertex, 1.0));
-    gl_Position = visibilityTransform(prismBuffer(prismVisibilityFrames, push.frameRecord).viewProjection, world);
+    DrawRecord record = prismBuffer(prismDrawTables, push.drawTable).records[instance];
+    FrameRecord frame = prismBuffer(prismFrameRecords, push.frameRecord).frameRecord;
+    WindBend bend = windBend(frame.wind, record.wind, record.model, vertex);
+    vec4 world = visibilityTransform(record.model, vec4(vertex + bend.offset, 1.0));
+    gl_Position = visibilityTransform(frame.viewProjection, world);
 }

@@ -527,8 +527,7 @@ private impl CallEvaluator
         var hash = cast(u64, index)
         for ref value in arguments
         {
-            hash = (hash ^ value.bits) * #wrap 0x9E37_79B9_7F4A_7C15
-            hash ^= hash >> 29
+            hash = mixHash(hash, value.bits)
         }
 
         return hash % BucketCount

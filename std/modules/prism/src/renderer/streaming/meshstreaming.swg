@@ -2123,7 +2123,7 @@ internal impl Renderer
         var box       = world.boxes[instance]
         if not world.isDeformed(instance)
         {
-            box = world.primitiveBoxes[primitive].transformed(transform)
+            box = world.windBox(world.primitiveBoxes[primitive], instance).transformed(transform)
         }
 
         if box.isEmpty()
@@ -2238,7 +2238,7 @@ internal impl Renderer
         var box = world.boxes[instance]
         if not world.isDeformed(instance)
         {
-            box = world.primitiveBoxes[primitive].transformed(transform)
+            box = world.windBox(world.primitiveBoxes[primitive], instance).transformed(transform)
         }
 
         if box.isEmpty()

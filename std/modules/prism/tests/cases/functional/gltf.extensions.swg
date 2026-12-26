@@ -110,6 +110,24 @@ const TrianglePositions = "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"
                  "glTF material 0 sheen color factor needs 3 numbers")
 }
 
+// Mesh wind is catalog metadata and survives extraction into a world.
+#test
+{
+    let json = #raw """
+        {"asset": {"version": "2.0"}, "extensionsRequired": ["PRISM_mesh_wind"],
+         "meshes": [{"primitives": [], "extensions": {"PRISM_mesh_wind": {"branchBend": 0.5, "leafFlutter": 0.125}}}]}
+        """
+    let scene = expect Scene.decode(json, "")
+    Swag.require(scene.meshes[0].wind.branchBend == 0.5 and scene.meshes[0].wind.leafFlutter == 0.125)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let wind = world.meshWindResponse(0)
+    Swag.require(wind.branchBend == 0.5 and wind.leafFlutter == 0.125)
+
+    Swag.require(decodeFailure(#raw """{"asset": {"version": "2.0"}, "meshes": [{"primitives": [], "extensions": {"PRISM_mesh_wind": {"branchBend": -1}}}]}""") ==
+                 "glTF mesh 0 wind needs finite nonnegative offsets")
+}
+
 // A texture transform scales, then rotates counter-clockwise, then offsets.
 #test
 {

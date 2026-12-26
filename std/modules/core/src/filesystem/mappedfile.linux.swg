@@ -1,6 +1,33 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace File
 
+// Copies at most `count` bytes from the position of `input` to the one of `output`, and gives the native result.
+private func sendBytes(output, input: s32, count: u64)->s64
+{
+    #[Swag.Trusted("The call only takes numbers, without an address for the offset")]
+    {
+        return Linux.sendfile(output, input, null, count)
+    }
+}
+
+// Returns the size of a page of memory.
+private func pageBytes()->u64
+{
+    #[Swag.Trusted("The call takes nothing")]
+    {
+        return cast(u64, Linux.getpagesize())
+    }
+}
+
+// Gives another descriptor for what `descriptor` has open, or a negative number.
+private func duplicateDescriptor(descriptor: s32)->s32
+{
+    #[Swag.Trusted("The call only takes numbers")]
+    {
+        return Linux.fcntl(descriptor, Linux.F_DUPFD_CLOEXEC, 0_s32)
+    }
+}
+
 internal func beginSnapshotCopyNative(source, destination: *FileStream, maxBytes: u64, progress: maybe SnapshotCopyProgress)->SnapshotCopyExtent fail
 {
     let input = nativeFileDescriptor(source.handle)
@@ -24,7 +51,7 @@ internal func beginSnapshotCopyNative(source, destination: *FileStream, maxBytes
     let transferLimit = progress ? 1_048_576_u64 : 0x7FFFF000_u64
     while remaining
     {
-        let copied = Linux.sendfile(output, input, null, Math.min(remaining, transferLimit))
+        let copied = sendBytes(output, input, Math.min(remaining, transferLimit))
         if copied > 0
         {
             remaining -= cast(u64, copied)
@@ -62,7 +89,7 @@ internal impl MappedRegion
 {
     mtd mapNative(sourceHandle: FileHandle, offset, length: u64, access: MapAccess) fail
     {
-        let pageSize      = cast(u64, Linux.getpagesize())
+        let pageSize      = pageBytes()
         let alignedOffset = offset / pageSize * pageSize
         let prefix        = offset - alignedOffset
         if length > Swag.U64.Max - prefix or alignedOffset > cast(u64, Swag.S64.Max)
@@ -72,11 +99,11 @@ internal impl MappedRegion
 
         let mappedLength = length + prefix
 
-        let descriptor = cast(s32, try Errors.callLinux(null, Linux.fcntl(nativeFileDescriptor(sourceHandle), Linux.F_DUPFD_CLOEXEC, 0_s32)))
+        let descriptor = cast(s32, try Errors.callLinux(null, duplicateDescriptor(nativeFileDescriptor(sourceHandle))))
 
         defer if not .fileHandle
         {
-            discard Linux.close(descriptor)
+            Posix.close(descriptor)
         }
 
         var protection = Linux.PROT_READ
@@ -86,36 +113,45 @@ internal impl MappedRegion
         }
 
         let flags = access == .CopyOnWrite ? Linux.MAP_PRIVATE : Linux.MAP_SHARED
-        let view  = Linux.mmap(null, mappedLength, protection, flags, descriptor, cast(s64, alignedOffset))
-        if cast(s64, view) == -1
+        #[Swag.Trusted("The system gives new pages for the prefix and the range, that only the end of this region releases")]
         {
-            try Errors.failLinuxError(Linux.errno())
-        }
+            let view = Linux.mmap(null, mappedLength, protection, flags, descriptor, cast(s64, alignedOffset))
+            if cast(s64, view) == -1
+            {
+                try Errors.failLinuxError(Linux.errno())
+            }
 
-        if not view
-        {
-            discard Linux.munmap(view, mappedLength)
-            fail Swag.SystemError{"the mapped file has an unusable null address"}
+            if not view
+            {
+                discard Linux.munmap(view, mappedLength)
+                fail Swag.SystemError{"the mapped file has an unusable null address"}
+            }
+
+            .nativeView = view
+            .view       = cast([*] u8, view) + prefix
         }
 
         .fileHandle = nativeFileHandle(descriptor)
-        .nativeView = view
-        .view       = cast([*] u8, view) + prefix
     }
 
     mtd closeNative()
+        where ends .view
     {
         if .nativeView
         {
             let prefix = cast(u64, .view) - cast(u64, .nativeView)
-            discard Linux.munmap(.nativeView, .length + prefix)
+            #[Swag.Trusted("'mapNative' mapped these pages, and the region forgets them here")]
+            {
+                discard Linux.munmap(.nativeView, .length + prefix)
+            }
+
             .nativeView = null
             .view       = null
         }
 
         if .fileHandle
         {
-            discard Linux.close(nativeFileDescriptor(.fileHandle))
+            Posix.close(nativeFileDescriptor(.fileHandle))
             .fileHandle = null
         }
 
@@ -128,14 +164,17 @@ internal impl MappedRegion
     mtd flushNative() fail
     {
         let prefix = cast(u64, .view) - cast(u64, .nativeView)
-        try Errors.callLinux(null, Linux.msync(unwrap .nativeView, .length + prefix, Linux.MS_SYNC))
+        #[Swag.Trusted("'mapNative' mapped these pages, and the region is open")]
+        {
+            try Errors.callLinux(null, Linux.msync(unwrap .nativeView, .length + prefix, Linux.MS_SYNC))
+        }
 
-        try Errors.callLinux(null, Linux.fsync(nativeFileDescriptor(.fileHandle)))
+        try Errors.callLinux(null, flushDescriptor(nativeFileDescriptor(.fileHandle)))
     }
 
     func releasePagesNative(bytes: [..] const u8)
     {
-        let pageSize = cast(u64, Linux.getpagesize())
+        let pageSize = pageBytes()
         let address  = cast(u64, bytes.buffer)
         let start    = address / pageSize * pageSize
         let prefix   = address - start
@@ -146,6 +185,9 @@ internal impl MappedRegion
 
         // Unlike MADV_DONTNEED, PAGEOUT preserves private dirty and anonymous bytes.
         // Unsupported or pinned pages may remain resident: this is only an accounting hint.
-        discard Linux.madvise(cast(*void, start), prefix + bytes.count, Linux.MADV_PAGEOUT)
+        #[Swag.Trusted("The pages keep their bytes, also those that share a page with the slice")]
+        {
+            discard Linux.madvise(cast(*void, start), prefix + bytes.count, Linux.MADV_PAGEOUT)
+        }
     }
 }

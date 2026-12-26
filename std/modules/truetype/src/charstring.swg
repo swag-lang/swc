@@ -648,6 +648,13 @@ private func execType2!{cff2: bool}(state: *Type2State, code: [..] const u8, dep
                 try fault(.InvalidPixelSize)
             }
         }
+        else
+        {
+            if let builder = state.builder
+            {
+                try checkPointCount(builder.face)
+            }
+        }
     }
 }
 
@@ -1025,8 +1032,8 @@ private func runCff2Charstring(state: *Type2State, code: [..] const u8, vsIndex:
 // Runs one Type 2 charstring and returns the advance width its font declares for the glyph.
 //
 // Pass a null `builder` to resolve the width alone, which stops at the first stack-clearing
-// operator instead of interpreting the whole outline.
-func runType2Charstring(font: *CffFont, gid: u32, builder: maybe *OutlineBuilder)->f64 fail
+// operator instead of interpreting the whole outline. `depth` counts the composed glyphs around this one.
+func runType2Charstring(font: *CffFont, gid: u32, builder: maybe *OutlineBuilder, depth: u32 = 0)->f64 fail
     where ends any FaceImpl.outlineContours
     where ends any FaceImpl.outlinePoints
 {
@@ -1060,17 +1067,23 @@ func runType2Charstring(font: *CffFont, gid: u32, builder: maybe *OutlineBuilder
     // charstring ended with. Both parts are named through StandardEncoding, never by index.
     if builder and state.composed.isDeclared()
     {
+        // A malformed glyph can name itself as one of its parts.
+        if depth >= MaxCharstringDepth
+        {
+            try fault(.InvalidComposite)
+        }
+
         let baseGid   = cffGlyphForStandardCode(font, cast(u8, state.composed.base))
         let accentGid = cffGlyphForStandardCode(font, cast(u8, state.composed.accent))
         if baseGid
         {
-            discard try runType2Charstring(font, baseGid, builder)
+            discard try runType2Charstring(font, baseGid, builder, depth + 1)
         }
 
         if accentGid
         {
             let first = builder.face.outlinePoints.count
-            discard try runType2Charstring(font, accentGid, builder)
+            discard try runType2Charstring(font, accentGid, builder, depth + 1)
             builder.translateFrom(first, state.composed.adx, state.composed.ady)
         }
     }

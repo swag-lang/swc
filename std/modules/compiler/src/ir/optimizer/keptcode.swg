@@ -142,16 +142,6 @@ const WholeData = NoValue - 1
 private const KeptMark = 0x3130_4544_4F43_5753_u64
 private const RowBits  = 6_u64     // Bytes of the data that share an item of `rows`, as a power of two
 
-// Two equal numbers must not cancel each other: `hash` is turned first.
-#[Swag.Inline]
-private func mix(hash, value: u64)->u64
-{
-    let product = ((hash << 23 | hash >> 41) ^ value) * #wrap 0x9E37_79B9_7F4A_7C15
-    return product ^ (product >> 29)
-}
-
-private func hashOf!{T}(items: [..] const T)->u64 => Hash.xxHash64(Swag.makeSlice(cast([*] const u8, items.buffer), items.count * #sizeof(T)))
-
 impl KeptCode
 {
     mtd opDrop() { .writing.wait() }
@@ -181,7 +171,7 @@ impl KeptCode
         .indexPlaces()
         Driver.forEachIndex(.sources.count, workers, func|me|(i: u64)
         {
-            me.sources[i].text = hashOf(me.texts[i])
+            me.sources[i].text = hashItems(me.texts[i])
         })
 
         if .isRead
@@ -645,7 +635,7 @@ private impl KeptCode
             for i in reversed(.old.functions.count) where .after[i] == NoValue
             {
                 let it    = ref .old.functions[i]
-                let key   = step == 0 ? mix(it.name, it.input) : it.name
+                let key   = step == 0 ? mixHash(it.name, it.input) : it.name
                 let entry = known.tryFind(key)
                 if entry
                 {
@@ -661,7 +651,7 @@ private impl KeptCode
             for i in cast(u32, count) where .before[i] == NoValue
             {
                 let it    = ref .functions[i]
-                let entry = known.tryFind(step == 0 ? mix(it.name, it.output) : it.name)
+                let entry = known.tryFind(step == 0 ? mixHash(it.name, it.output) : it.name)
                 if entry and entry.value != NoValue
                 {
                     .before[i]          = entry.value
@@ -985,13 +975,13 @@ private impl KeptCode
         let links     = ref .plan!.links
         let cycle     = links.cycleOf[index]
         var isMovable = true
-        var hash      = mix(function.code.count | function.values.count << 32, function.blocks.count | function.arguments.count << 32)
-        hash = mix(hash, hashOf(function.values.toSlice()))
-        hash = mix(hash, hashOf(function.blocks.toSlice()))
-        hash = mix(hash, hashOf(function.arguments.toSlice()))
+        var hash      = mixHash(function.code.count | function.values.count << 32, function.blocks.count | function.arguments.count << 32)
+        hash = mixHash(hash, hashItems(function.values.toSlice()))
+        hash = mixHash(hash, hashItems(function.blocks.toSlice()))
+        hash = mixHash(hash, hashItems(function.arguments.toSlice()))
         for ref slot in function.slots
         {
-            hash = mix(hash, cast(u64, slot.size) | cast(u64, slot.align) << 32)
+            hash = mixHash(hash, cast(u64, slot.size) | cast(u64, slot.align) << 32)
         }
 
         var now, before = hash
@@ -1022,7 +1012,7 @@ private impl KeptCode
                 imm -= .places[place].offset
                 if inst.detail
                 {
-                    hash = mix(hash, .contentOf(place))
+                    hash = mixHash(hash, .contentOf(place))
                 }
 
                 if inst.detail == 2
@@ -1031,10 +1021,10 @@ private impl KeptCode
                     let from = .places[place]
                     for ref it in .plan.addresses.within(from.offset, from.size)
                     {
-                        hash = mix(hash,
-                                   (it.offset - from.offset) |
-                                   cast(u64, it.parts) << 32 |
-                                   cast(u64, it.isFunction ? 1_u32 : 0) << 40)
+                        hash = mixHash(hash,
+                                       (it.offset - from.offset) |
+                                       cast(u64, it.parts) << 32 |
+                                       cast(u64, it.isFunction ? 1_u32 : 0) << 40)
                         let target = it.isFunction ? NoValue : .placeOf(it.target)
                         if target == NoValue
                         {
@@ -1043,8 +1033,8 @@ private impl KeptCode
                         }
 
                         names.add(target | 2_u32 << NameBits)
-                        hash = mix(hash, it.target - .places[target].offset)
-                        hash = it.leadsToFix ? mix(hash, .contentOf(target)) : hash
+                        hash = mixHash(hash, it.target - .places[target].offset)
+                        hash = it.leadsToFix ? mixHash(hash, .contentOf(target)) : hash
                     }
                 }
 
@@ -1052,18 +1042,18 @@ private impl KeptCode
                 break
             }
 
-            hash = mix(hash, cast(u64, inst.op) | cast(u64, inst.type) << 8 | cast(u64, inst.dst) << 32)
-            hash = mix(hash, cast(u64, a) | cast(u64, inst.b) << 32)
-            hash = mix(hash, imm ^ cast(u64, inst.detail) << 32)
-            now  = mix(now, inst.position)
+            hash = mixHash(hash, cast(u64, inst.op) | cast(u64, inst.type) << 8 | cast(u64, inst.dst) << 32)
+            hash = mixHash(hash, cast(u64, a) | cast(u64, inst.b) << 32)
+            hash = mixHash(hash, imm ^ cast(u64, inst.detail) << 32)
+            now  = mixHash(now, inst.position)
             if .isRead
             {
                 let position = .positionBefore(inst.position, ref last)
-                before = mix(before, position == NoValue and inst.position != NoValue ? Swag.U64.Max : position)
+                before = mixHash(before, position == NoValue and inst.position != NoValue ? Swag.U64.Max : position)
             }
         }
 
-        return {mix(hash, now), mix(hash, before), isMovable}
+        return {mixHash(hash, now), mixHash(hash, before), isMovable}
     }
 
     // Does it for an optimized function, with what the evaluator keeps of it.
@@ -1076,8 +1066,8 @@ private impl KeptCode
             let other = .readCode(copy, index, names)
 
             // Often the same code: these numbers must not cancel each other.
-            result.now    = mix(mix(result.now, 1), other.now)
-            result.before = mix(mix(result.before, 1), other.before)
+            result.now    = mixHash(mixHash(result.now, 1), other.now)
+            result.before = mixHash(mixHash(result.before, 1), other.before)
         }
 
         return result
@@ -1097,19 +1087,19 @@ private impl KeptCode
             flags = flags << 1 | cast(u64, flag ? 1_u32 : 0)
         }
 
-        var hash = mix(flags, cast(u64, function.returnType) | cast(u64, function.paramCount) << 32)
-        hash = mix(hash, cast(u64, function.words[0]) | cast(u64, function.words[1]) << 8)
-        hash = mix(hash, links.cycles[links.cycleOf[index] + 1] - links.cycles[links.cycleOf[index]] > 1 ? 1 : 0)
-        return mix(hash, hashOf(rangeOf(ref function.values, 0, function.paramCount)))
+        var hash = mixHash(flags, cast(u64, function.returnType) | cast(u64, function.paramCount) << 32)
+        hash = mixHash(hash, cast(u64, function.words[0]) | cast(u64, function.words[1]) << 8)
+        hash = mixHash(hash, links.cycles[links.cycleOf[index] + 1] - links.cycles[links.cycleOf[index]] > 1 ? 1 : 0)
+        return mixHash(hash, hashItems(rangeOf(ref function.values, 0, function.paramCount)))
     }
 
     mtd const outlineOf(index: u32)->u64
     {
         let use  = .plan!.parameters.uses[index]
-        var hash = mix(.functions[index].face, use.kept)
-        hash = mix(hash, use.read)
-        hash = mix(hash, use.written)
-        return mix(hash, outlineOfSize(ref .module!.functions[index], .plan.calls.hasOneCall(index), .plan.calls.hasTwoCalls(index)))
+        var hash = mixHash(.functions[index].face, use.kept)
+        hash = mixHash(hash, use.read)
+        hash = mixHash(hash, use.written)
+        return mixHash(hash, outlineOfSize(ref .module!.functions[index], .plan.calls.hasOneCall(index), .plan.calls.hasTwoCalls(index)))
     }
 
     // Lists what the optimizer read for a function.
@@ -1182,11 +1172,11 @@ private impl KeptCode
 
     func hashOfHost(host: *const IrHostFunction)->u64
     {
-        var hash = mix(Hash.xxHash64(cast([..] const u8, host.name.toString())), Hash.xxHash64(cast([..] const u8, host.library.toString())))
-        hash = mix(hash, Hash.xxHash64(cast([..] const u8, host.archive.toString())))
-        hash = mix(hash, hashOf(host.params.toSlice()))
-        hash = mix(hash, cast(u64, host.returnType) | cast(u64, host.words[0]) << 8 | cast(u64, host.words[1]) << 16)
-        return mix(hash, (host.isShared ? 1_u64 : 0) | (host.isIndirect ? 2_u64 : 0) | (host.isWindows ? 4_u64 : 0))
+        var hash = mixHash(Hash.xxHash64(cast([..] const u8, host.name.toString())), Hash.xxHash64(cast([..] const u8, host.library.toString())))
+        hash = mixHash(hash, Hash.xxHash64(cast([..] const u8, host.archive.toString())))
+        hash = mixHash(hash, hashItems(host.params.toSlice()))
+        hash = mixHash(hash, cast(u64, host.returnType) | cast(u64, host.words[0]) << 8 | cast(u64, host.words[1]) << 16)
+        return mixHash(hash, (host.isShared ? 1_u64 : 0) | (host.isIndirect ? 2_u64 : 0) | (host.isWindows ? 4_u64 : 0))
     }
 }
 

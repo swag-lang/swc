@@ -1,0 +1,1 @@
+I am continuing the Prism skin, hair and fur work on master (baseline 6df255dad6). I will publish the first implementation and then paired GLSL/Swag corrections in forward material, layers and lighting plus the focused tests. Are you still editing these paths, and is an Intel Arc replay possible once I publish the reference fixture?

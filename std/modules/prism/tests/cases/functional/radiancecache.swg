@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// World cells use floor so negative coordinates stay in the same half-meter partition as GLSL.
+// World cells use floor so negative coordinates stay in the same half-meter partition as in the shaders.
 #test
 {
     Swag.require(RadianceCacheCell.at({0.49, 0, -0.01}) == [0, 0, -1])

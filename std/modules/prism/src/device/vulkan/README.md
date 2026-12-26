@@ -2,7 +2,7 @@
 
 `Prism.VulkanDevice` is the one implementation of `Prism.IDevice`. It is built on the Vulkan
 binding module (`std/vulkan`: loader, instance and device tables, `PipelineLayout`) and the shader
-toolchain (`Vulkan.Shader`: compiler, cache, reflection, remap). Prism never parses SPIR-V and never
+tools (`Vulkan.Shader`: stages, reflection, layouts). Prism never parses SPIR-V and never
 writes a binding table by hand. The contract is described in `help/01-device-contract.md` and
 backlog entry std.prism.030. OpenGL was removed: there is no fallback.
 
@@ -12,7 +12,8 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   caches and `features()`.
 - `memory.swg`: the sub-allocator of device memory.
 - `resources.swg`: resource records, retirement, garbage, transient memory and upload commands.
-- `pipelines.swg`: the prelude, shader compilation, binding checks, pipeline variants and the
+- `stagecompiler.swg`: the compilation of a stage by the embedded `swc`.
+- `pipelines.swg`: shader compilation, binding checks, pipeline variants and the
   bindless tables.
 - `commands.swg`: state tracking, barriers and the translation of a `CommandList`.
 - `idevice.swg`: `impl IDevice for VulkanDevice`.
@@ -45,32 +46,25 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
 
 ## Shaders
 
-- Prism shaders are GLSL 4.50. The device replaces the `#version` line with `#version 450`, or
-  `#version 460` with ray queries, and the prelude of `pipelines.swg`: `PRISM_PUSH_CONSTANTS`,
-  `prismTexture2D`, `prismTexture2DShadow`, `prismTextureCube`, `prismTexture3D`,
-  `prismTextureArray`, `prismUTexture2D`, `prismTexture2DMS`, `PRISM_BUFFER`, `PRISM_BUFFER_INSTANCE` and
-  `prismBuffer` reach the bindless tables. With
-  storage textures the prelude adds `PRISM_STORAGE_TEXTURES`, `PRISM_IMAGE` and `prismImage`;
-  with ray queries, `GL_EXT_ray_query`, `PRISM_RAY_QUERY` and `PRISM_ACCELERATION_STRUCTURES`. The
-  prelude, and so every cache key, depends on these features.
-- A pipeline whose `ShaderSources.glslMesh` is set has an optional task stage, a mesh stage and
-  the fragment stage, and no vertex input or input assembly state. Its task and mesh stages get
-  `meshPrelude`: the prelude with `#extension GL_EXT_mesh_shader : require`. The fragment inputs
-  take the locations of the mesh outputs of the same name. It has no fallback and is never
+- Prism shaders are written in Swag. The text of a stage names its function and the bits of its generic
+  arguments, then has its files (`device/swagshader.swg`). `compileStage` gives it to the compiler
+  `swc`, which Prism holds as the module `compiler`. [The design](../../../../../../docs/design/shaders/README.md)
+  describes the shader functions of the language.
+- The tables are reached with the functions of `Swag.Gpu`, through `textureAt`, `samplerAt`, `bufferAt!{T}`,
+  `writableAt!{T}` and `imageAt!{format}` of `device/shaders/common.swg`. A ray query takes the address of
+  its top level. A stage that declares a resource other than the tables fails pipeline creation: shaders
+  read push constants and the tables only.
+- A pipeline whose `ShaderSources.mesh` is set has an optional task stage, a mesh stage and the
+  fragment stage, and no vertex input or input assembly state. It has no fallback and is never
   deferred, and creating one fails without `meshShaders` or with vertex attributes.
-- Sources follow `Vulkan.Shader.Dialect.Implicit`: varyings may omit their locations. Each stage
-  is compiled on its own; `Vulkan.Shader.Remap` then gives the fragment inputs the locations of
-  the vertex outputs of the same name. The compiler keeps the names of the sources for this
-  remap and for resource matching. A stage that declares a
-  resource other than the tables fails pipeline creation: shaders read push constants and the
-  tables only.
-- SPIR-V is cooked by `Prism.ShaderCache` on `Prism.Cook`: a stage is an asset keyed by its text, every
-  file it includes, its defines, the target environment, the compiler and the device features in
-  the prelude. The tiers are the local one, `<cacheDirectory>/shaders`; the baked set,
+- The outputs of a vertex or mesh stage and the inputs of a fragment stage are the fields of a structure,
+  whose order gives the locations.
+- SPIR-V is cooked by `Prism.ShaderCache` on `Prism.Cook`: a stage is an asset keyed by its text, its
+  kind and the number of the compiler, which changes with the code that it generates. The tiers are the local one, `<cacheDirectory>/shaders`; the baked set,
   read-only, `VulkanDeviceOptions.bakedShaders`, else the `SWAG_PRISM_SHADERS` variable, else
   `prism-shaders` beside the executable; and an optional shared one,
   `VulkanDeviceOptions.sharedShaders`. A stage no tier holds is compiled by
-  `Vulkan.Shader.Compiler`, which is part of Prism, and published to the writable tiers. With
+  the embedded `swc`, and published to the writable tiers. With
   `VulkanDeviceOptions.compileShaders` off the device runs from the tiers alone. Each tier names in
   `shader-toolchains.txt` the compilers whose cooks it holds.
 - A pipeline whose stages no tier holds and whose `PipelineDesc.fallback` stages a tier holds is
@@ -159,8 +153,8 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
 
 ## Bindless tables and pipeline layout
 
-- Set 0, bound once per command buffer, from `PipelineLayout.create` over the reflection of the
-  prelude probe:
+- Set 0, bound once per command buffer, from `PipelineLayout.create` over
+  `Vulkan.Shader.Layout.ofTables`:
   - binding 0: `texture2D[]`, `textureCube[]`, `texture3D[]`, `texture2DArray[]`,
     `utexture2D[]` and `texture2DMS[]` aliased, so one index names a texture of any shape;
   - binding 1: `sampler[]`;
@@ -169,8 +163,7 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   - binding 4: `ACCELERATION_STRUCTURE_KHR[]`, with ray queries, written through
     `VkWriteDescriptorSetAccelerationStructureKHR`.
 - One push constant range of 128 bytes for every stage. With `meshShaders` the bindings and the
-  range also name the task and mesh stages (`Vulkan.Shader.Layout.addStages`), which the probe
-  does not compile.
+  range also name the task and mesh stages.
 - Index 0 of each table holds a null entry: an opaque black 2D texture, a repeat sampler and a
   zeroed 64 KiB buffer. Index 0 of the storage image and acceleration structure tables stays
   unwritten.

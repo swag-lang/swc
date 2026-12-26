@@ -27,21 +27,21 @@ impl LightHandle
 // order and the GPU copy is a direct conversion of the array.
 internal struct RenderLight
 {
-    position:   Vector3     // Center of a point, spot or area light.
-    range:      f32         // Authored range, zero for none.
-    direction:  Vector3     // Unit direction the light travels, along the node's -Z axis.
-    kind:       LightKind
-    radiance:   Vector3     // Color times intensity: lux, candela or nits, by kind.
-    spotScale:  f32         // Scale of the cosine to the axis in the spot falloff.
-    spotOffset: f32         // Offset of the scaled cosine in the spot falloff.
-    axisX:      Vector3     // Unit node X axis: the tube axis, the width of a rectangle.
-    extentX:    f32         // Sphere or disk radius, half tube length, half rectangle width, or sine of the sun's angular radius.
-    axisY:      Vector3     // Unit node Y axis: the height of a rectangle.
-    extentY:    f32         // Tube radius, half rectangle height, disk radius, or cosine of the sun's angular radius.
-    twoSided:   bool        // Whether a rectangle or disk emits from both faces.
-    live:       bool        // Whether the slot holds a light.
+    position:        Vector3     // Center of a point, spot or area light.
+    range:           f32         // Authored range, zero for none.
+    direction:       Vector3     // Unit direction the light travels, along the node's -Z axis.
+    kind:            LightKind
+    radiance:        Vector3     // Color times intensity: lux, candela or nits, by kind.
+    spotScale:       f32         // Scale of the cosine to the axis in the spot falloff.
+    spotOffset:      f32         // Offset of the scaled cosine in the spot falloff.
+    axisX:           Vector3     // Unit node X axis: the tube axis, the width of a rectangle.
+    extentX:         f32         // Sphere or disk radius, half tube length, half rectangle width, or sine of the sun's angular radius.
+    axisY:           Vector3     // Unit node Y axis: the height of a rectangle.
+    extentY:         f32         // Tube radius, half rectangle height, disk radius, or cosine of the sun's angular radius.
+    twoSided:        bool        // Whether a rectangle or disk emits from both faces.
+    live:            bool        // Whether the slot holds a light.
     scatteringScale: f32 = 1
-    indirectScale: f32 = 1
+    indirectScale:   f32 = 1
 }
 
 internal impl RenderLight
@@ -53,13 +53,13 @@ internal impl RenderLight
     func from(light: Light)->RenderLight
     {
         var result: #returntype
-        result.kind     = light.kind
-        result.range    = Math.max(light.range, 0)
-        result.radiance = light.color * Math.max(light.intensity, 0)
+        result.kind            = light.kind
+        result.range           = Math.max(light.range, 0)
+        result.radiance        = light.color * Math.max(light.intensity, 0)
         result.scatteringScale = Math.max(light.scatteringScale, 0)
-        result.indirectScale = Math.max(light.indirectScale, 0)
-        result.twoSided = light.twoSided
-        result.live     = true
+        result.indirectScale   = Math.max(light.indirectScale, 0)
+        result.twoSided        = light.twoSided
+        result.live            = true
 
         // KHR_lights_punctual: the falloff is the square of the cosine to the axis mapped from
         // [cos outer, cos inner] to [0, 1]. A degenerate cone keeps a narrow transition.

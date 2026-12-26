@@ -131,10 +131,8 @@ impl SceneMarks
     // Vertices of a run: large clouds are culled run by run, and no buffer gets too large to bind.
     const RunVertices = 1_u64 << 20
 
-    const VertexShader   = #run shaderText(#include("shaders/marks.vert"))
-    const FragmentShader = #run shaderText(#include("shaders/marks.frag"))
-    const PlaceMarkSwag  = #run swagShader("placeMark", "marks.swg", #include("shaders/marks.swg"))
-    const PaintMarkSwag  = #run swagShader("paintMark", "marks.swg", #include("shaders/marks.swg"))
+    const PlaceMarkSwag = #run swagShader("placeMark", "marks.swg", #include("shaders/marks.swg"))
+    const PaintMarkSwag = #run swagShader("paintMark", "marks.swg", #include("shaders/marks.swg"))
 
     mtd const isEmpty()->bool => .sets.isEmpty()
 
@@ -341,7 +339,7 @@ impl SceneMarks
 
     private func pipelineDesc(attachments: AttachmentLayout, blend: BlendMode, depthWrite: bool)->PipelineDesc
     {
-        return {shaders: {VertexShader, FragmentShader, swagVertex: PlaceMarkSwag, swagFragment: PaintMarkSwag, name: "marks.frag"},
+        return {shaders: {vertex: PlaceMarkSwag, fragment: PaintMarkSwag, name: "marks.frag"},
                 cullMode: .None,
                 depthWrite: depthWrite,
                 depthCompare: .LessEqual,

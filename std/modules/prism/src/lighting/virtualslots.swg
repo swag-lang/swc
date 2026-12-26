@@ -43,7 +43,7 @@ impl VirtualSlotGate
 // for every page of the level the frame may ask for ([[ShadowMaps.addPageViews]]). The CPU does
 // not know which page a slot gets, nor whether it gets one: the allocation fills the slots on the
 // GPU. So every caster a slot draws goes through an indirect draw that the culling of the slots
-// (`shaders/virtualpages.comp`, `VIRTUAL_CULL`) writes once the slots have their pages: a caster
+// (`shaders/virtualpages.swg`, `VIRTUAL_CULL`) writes once the slots have their pages: a caster
 // key of the CPU draws its instance only when the world box of its instance reaches the tile of
 // the page, border included; a bucket of the view culled on the GPU ([[ShadowCulling]]) draws the
 // instances of its list that reach it, from an instance pool; a bucket of the cut

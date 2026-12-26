@@ -42,8 +42,6 @@ struct VulkanDeviceOptions
 
         // Bytes of `memoryBudget` reserved for allocations outside streaming uploads.
         renderMemoryReserve: u64
-
-        shaderLanguage: ShaderLanguage     // Language of the shaders, while Prism has them in GLSL and in Swag.
     }
 }
 
@@ -98,10 +96,10 @@ struct GpuMemoryBudgetError
 //
 // Where the device has them, it also enables storage images of the extended formats
 // (`storageTextures`), and acceleration structures with ray queries (`rayQuery`); [[Prism.IDevice.features]]
-// reports what it found. Shaders arrive as GLSL 4.50 written against the Prism prelude. Their
+// reports what it found. Shaders arrive in Swag ([[Prism.ShaderSources]]). Their
 // SPIR-V is a cooked asset ([[Prism.ShaderCache]]): the device finds it in its tiers (the local one under
 // `cacheDirectory`, the baked set shipped with the program, a shared one), and otherwise compiles
-// it with [[Prism.Vulkan.Shader.Compiler]]. A pipeline whose shaders no tier holds and that
+// it. A pipeline whose shaders no tier holds and that
 // names fallback shaders found in a tier is created from them at once, while its own shaders cook
 // on a thread of the device; a later submission swaps the cooked pipeline in, its compilation
 // done off the frame (unless `shaderFallbacks` is off). Clip depth runs from -1 to 1, as the
@@ -159,8 +157,6 @@ struct VulkanDevice
     blockFormats:               [3] bool     // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
     maxAccelerationInstances:   u64          // Maximum top-level instance count of the device.
     scratchAlignment:           u64          // Alignment of the scratch memory of acceleration structure builds.
-    prelude:                    String       // Version line and prelude inserted in every stage, for the features of the device.
-    meshPrelude:                String       // The prelude of the task and mesh stages, which enables their extension.
 
     buffers:    Array!{VulkanBuffer}
     textures:   Array!{VulkanTexture}
@@ -172,8 +168,6 @@ struct VulkanDevice
     heaps:      Array!{VulkanHeap}
 
     shaderCache:       ShaderCache
-    shaderLanguage:    ShaderLanguage
-    shaderFeatures:    String     // Device features in every shader key.
     pipelineCache:     VkPipelineCache
     pipelineCacheLock: Swag.RWLock     // Shared by the driver compilations, exclusive to a save of the cache meanwhile.
     imageExecutor:     Swag.Executor
@@ -190,7 +184,7 @@ struct VulkanDevice
     preparedJobs:      Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the lanes, until a creation takes them.
 
     // The bindless tables: one descriptor set bound by every command buffer.
-    bindless:     PipelineLayout     // Layout of set zero and the push constants, from the prelude.
+    bindless:     PipelineLayout     // Layout of set zero and the push constants.
     bindlessPool: VkDescriptorPool
     bindlessSet:  VkDescriptorSet
     tableSizes:   [DescriptorTableCount] u32             // Capacity of each bindless table.
@@ -971,7 +965,6 @@ internal impl VulkanDevice
             tiers.add(Cook.Tier{path: .options.sharedShaders, shared: true})
         }
 
-        .shaderLanguage = ShaderLanguage.chosen(.options.shaderLanguage)
         .shaderCache.profileCapture = .pipelineProfile
         .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders})
         .pipelineLaneLimit = VulkanPipelineLane.defaultCount()

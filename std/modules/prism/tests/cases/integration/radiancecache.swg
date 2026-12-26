@@ -4,11 +4,10 @@ using Core
 
 struct CacheStep
 {
-    table: u32
-    cells: u32     // Buffer table entry of the result.
-    frame: u32
-    edit:  u32     // Frame of the last edit of the lighting.
-    light: f32     // Radiance every lane publishes, negative to look the cell up instead.
+    table:  u32
+    cells:  u32     // Buffer table entry of the result.
+    volume: u32     // Buffer table entry of the constants of the probes.
+    light:  f32     // Radiance every lane publishes, negative to look the cell up instead.
 }
 
 struct CacheFixture
@@ -18,11 +17,35 @@ struct CacheFixture
     result:    BufferHandle
     pipeline:  PipelineHandle
     constants: CacheStep
+    frame:     u32
+    edit:      u32     // Frame of the last edit of the lighting.
 }
 
 impl CacheFixture
 {
-    const Source = #include("../../../src/lighting/shaders/radiancecache.glsl")
+    const Stage = #run testStage("stepCache", """
+        struct CachePush
+        {
+            table:  u32
+            cells:  u32
+            volume: u32
+            light:  f32
+        }
+
+        #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+        func stepCache(push: CachePush)
+        {
+            const Cell: S32x3 = [3, -2, 5]
+            let field = ProbeField{volume: push.volume}
+            let isHit = push.light >= 0
+            radianceCachePublish(ref field, push.table, {isHit, Cell, splat3(Swag.max(push.light, 0))})
+            if not isHit and Swag.Gpu.localInvocationIndex() == 0
+            {
+                writableAt!{F32x4}(push.cells)[0] = radianceCacheLookup(ref field, push.table, Cell)
+            }
+        }
+
+        """, files: [SwagProbes, SwagRadianceCache])
 
     // Compiles the shipped cache functions over an empty table.
     func open(gpu: IDevice)->CacheFixture
@@ -35,38 +58,7 @@ impl CacheFixture
         result.constants.table = (expect gpu.createBufferDescriptor(result.cache, 0, 0)).index
         result.constants.cells = (expect gpu.createBufferDescriptor(result.result, 0, 0)).index
 
-        var shader = String.from("""
-
-            #version 450
-            layout(push_constant) uniform Step { uint table; uint cells; uint frame; uint edit; float light; } pc;
-            layout(local_size_x = 64) in;
-            uvec4 probeVolumeTexel(uint index)
-            {
-            return index == 1u || index == 4u ? uvec4(0u, 0u, 0u, index == 1u ? pc.frame : pc.edit) : uvec4(0u);
-            }
-
-
-            """)
-        shader += cast(string, Source)
-        shader += """
-
-
-            PRISM_BUFFER(CacheResults) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(cacheResults);
-            void main()
-            {
-            cacheCell  = ivec3(3, -2, 5);
-            cacheHit   = pc.light >= 0.0;
-            cacheLight = vec3(max(pc.light, 0.0));
-            radianceCachePublish(pc.table);
-            if (cacheHit || gl_LocalInvocationIndex != 0u)
-            return;
-            vec3 light = vec3(0.0);
-            bool found = radianceCacheLookup(pc.table, cacheCell, light);
-            prismBuffer(cacheResults, pc.cells).texels[0] = vec4(light, found ? 1.0 : 0.0);
-            }
-
-            """
-        result.pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: shader, name: "test.radianceCache"},
+        result.pipeline = expect gpu.createComputePipeline({shaders: {compute: Stage, name: "test.radianceCache"},
                                                             pushConstantBytes: cast(u32, #sizeof(CacheStep))})
         return result
     }
@@ -74,7 +66,15 @@ impl CacheFixture
     // Runs one group of 64 lanes that publish `light`, or look the cell up when it is negative.
     mtd run(light: f32)
     {
-        .constants.light = light
+        var volume: Shading.ProbeConstants
+        volume.rays.w   = .frame
+        volume.params.w = cast #bit (f32, .edit)
+        let buffer = expect .gpu.createBuffer({size: #sizeof(volume), usage: .Storage}, Swag.makeSlice(cast([*] const u8, ref volume), #sizeof(volume)))
+        defer .gpu.destroyBuffer(buffer)
+        let entry = expect .gpu.createBufferDescriptor(buffer, 0, 0)
+        defer .gpu.destroyDescriptor(entry)
+        .constants.volume = entry.index
+        .constants.light  = light
         var commands: CommandList
         commands.barrier(Barrier.ofBuffer(.cache, .ShaderWrite, .ShaderWrite))
         commands.setPipeline(.pipeline)
@@ -114,14 +114,14 @@ impl CacheFixture
 
     var fixture = CacheFixture.open(gpu)
     defer fixture.close()
-    fixture.constants.frame = 10
-    fixture.constants.edit  = 5
+    fixture.frame = 10
+    fixture.edit  = 5
     fixture.run(2)
-    fixture.constants.frame = 12
+    fixture.frame = 12
     let kept = fixture.lookup()
     Swag.require(kept[3] == 1 and kept[0] == 2, "the cache must keep the light of the current lighting")
 
-    fixture.constants.edit = 11
+    fixture.edit = 11
     let edited = fixture.lookup()
     Swag.require(edited[3] == 0, "an edit must expire the light gathered before it")
 }
@@ -145,7 +145,7 @@ impl CacheFixture
         defer fixture.close()
         for frame in 32
         {
-            fixture.constants.frame = cast(u32, frame) + 1
+            fixture.frame = cast(u32, frame) + 1
             fixture.run(light)
         }
 

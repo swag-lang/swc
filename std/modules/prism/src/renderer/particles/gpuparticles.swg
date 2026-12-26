@@ -322,6 +322,5 @@ private const GpuParticleStepSource  = #run kept(swagStage("stepGpuParticles", [
 
 internal func gpuParticlePipeline(device: IDevice, source, name: string, pushBytes: u32)->PipelineHandle fail
 {
-    // The current Vulkan stage loader recognizes Swag in either shader slot.
-    return try device.createComputePipeline({shaders: {swagCompute: source, glslCompute: source, name: name}, pushConstantBytes: pushBytes})
+    return try device.createComputePipeline({shaders: {compute: source, name: name}, pushConstantBytes: pushBytes})
 }

@@ -36,12 +36,11 @@ compiler="$PWD/tools/compiler/swc/.output/release/swc"
 "$compiler" build --directory "$PWD/bench/render-benchmark/terrain" \
   --module-file "$PWD/bench/render-benchmark/module.swg" --artifact-name terrainviews \
   -bc release --out-dir "$output/bin"
-"$output/bin/terrainviews" "$output/swag" both 720 swag
+"$output/bin/terrainviews" "$output/views" both 720
 ```
 
 Select `alpine` or `canyon` for all views of one landscape, `wide` for the four aerial views, or
-`ground` for the two eye-height views. The third argument sets the width of the 16:9 images. The
-fourth selects the shader language for both rendering and the stone displacement compute pass.
+`ground` for the two eye-height views. The third argument sets the width of the 16:9 images.
 The references use the Linux CPU device, a procedural sky, cascaded sun shadows and three diffuse
 GI cascades. The aerial views also use distance haze.
 
@@ -69,9 +68,9 @@ The capture checks the terrain cut, geometry and texture budgets, the drawable l
 textures, shadows, traced proxies and passage across the region boundary.
 
 ```sh
-"$output/bin/terrainviews" "$output/flight-swag" flight 400 swag 30
-ffmpeg -framerate 24 -i "$output/flight-swag/frame-%d.png" \
-  -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -pix_fmt yuv420p "$output/flight-swag.mp4"
+"$output/bin/terrainviews" "$output/flight" flight 400 30
+ffmpeg -framerate 24 -i "$output/flight/frame-%d.png" \
+  -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -pix_fmt yuv420p "$output/flight.mp4"
 ```
 
 The flight writes numbered PNGs at 24 steps per simulated second and accepts 12 to 360 frames.
@@ -120,7 +119,7 @@ run both modes in separate output directories:
 ```sh
 for mode in hardware compute; do
   SWAG_PRISM_TERRAIN_VULKAN=1 SWAG_PRISM_TERRAIN_RASTER="$mode" \
-    "$output/bin/terrainviews" "$output/flight-$mode" flight 400 swag 30
+    "$output/bin/terrainviews" "$output/flight-$mode" flight 400 30
 done
 ```
 

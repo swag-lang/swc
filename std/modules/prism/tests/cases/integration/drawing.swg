@@ -2,23 +2,6 @@
 
 using Core, Core.Math
 
-const TriangleVertex = """
-
-    #version 450
-    layout(location = 0) in vec2 position;
-    void main() { gl_Position = vec4(position, 0.0, 1.0); }
-
-    """
-
-const TriangleFragment = """
-
-    #version 450
-    PRISM_PUSH_CONSTANTS { vec4 color; } paint;
-    out vec4 fragment;
-    void main() { fragment = paint.color; }
-
-    """
-
 // A recorded clear and draw reaches the target and reads back in Pixel.Image row order.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -33,7 +16,7 @@ const TriangleFragment = """
     let target           = expect gpu.createTarget({width: 32, height: 32, samples: 4})
 
     let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
-    let pipeline = expect gpu.createPipeline({shaders: {TriangleVertex, TriangleFragment, name: "test.TriangleFragment"},
+    let pipeline = expect gpu.createPipeline({shaders: {PlaceSwag, PaintSwag, name: "test.PaintSwag"},
                                               attributes: attributes,
                                               pushConstantBytes: cast(u32, #sizeof(Vector4)),
                                               cullMode: .None})

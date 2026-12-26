@@ -3,7 +3,7 @@
 using Core, Core.Math
 
 // The view of a frame as the screen-space passes read it, one record of a storage buffer, in the
-// std430 layout of `ScreenView` in `shaders/screenspace.glsl`.
+// std430 layout of `ScreenView` in `shaders/screenspace.swg`.
 struct ScreenView
 {
     viewProjection:         Matrix4x4     // World to clip, jittered as the frame draws.
@@ -66,7 +66,7 @@ enum ScreenTemporalSignal
     Gather
 }
 
-// Which histories of the frame `shaders/temporal.comp` can read.
+// Which histories of the frame `shaders/temporal.swg` can read.
 #[Swag.EnumFlags]
 enum ScreenTemporalFlags: u32
 {
@@ -176,7 +176,7 @@ struct ScreenShadowTracing
     sinRadius: f32         // Sine of the angular radius of the light's disk.
 }
 
-// Push constants of `shaders/tracedshadow.comp`: those of the traced scene, then the direction
+// Push constants of `shaders/tracedshadow.swg`: those of the traced scene, then the direction
 // toward the light and the sine of its angular radius, as bits.
 struct TracedShadowConstants
 {
@@ -326,47 +326,13 @@ impl ScreenSpaceLighting
     const MotionFormat      = TextureFormat.Rgba16Float
     const ReflectanceFormat = TextureFormat.Rgba8Srgb
 
-    private const CommonSource        = #run shaderText(#include("shaders/screenspace.glsl"))
-    const TemporalSource              = #run shaderText(#include("shaders/temporal.comp"))
-    private const GatherSurfaceSource = #run shaderText(#include("shaders/gathersurface.glsl"))
-    private const GatherTraceSource   = #run shaderText(#include("shaders/gathertrace.glsl"))
-    private const GatherProbeSource   = #run shaderText(#include("shaders/gatherprobe.glsl"))
-    private const GatherFilterSource  = #run shaderText(#include("shaders/gatherfilter.comp"))
-    private const GatherSource        = #run shaderText(#include("shaders/finalgather.comp"))
-
     // All world-space levels share one table. Each WorldGatherEntry holds
     // three header vectors followed by eight directional radiance vectors.
     const WorldGatherCapacity = 32768
     const WorldGatherBytes    = WorldGatherCapacity * 11 * 16_u64
 
-    // Cells of the gather a frame may refresh, as `gathersurface.glsl` counts them.
-    private const GatherClaims         = 32768
-    private const VerifySource         = #run shaderText(#include("shaders/probeverify.comp"))
-    private const OcclusionTraceSource = #run shaderText(#include("shaders/tracedocclusion.comp"))
-    private const ShadowTraceSource    = #run shaderText(#include("shaders/tracedshadow.comp"))
-    const TraceSource                  = #run shaderText(#include("shaders/trace.comp"))
-    const ResolveSource                = #run shaderText(#include("shaders/resolve.comp"))
-    private const ProbeGlueSource      = #run shaderText(#include("shaders/screenprobes.glsl"))
-    private const ProbesSource         = #run shaderText(#include("../../lighting/shaders/probes.glsl"))
-    const DebugSource                  = #run shaderText(#include("shaders/debugview.frag"))
-    const DepthCopySource              = #run shaderText(#include("shaders/depthcopy.frag"))
-
-    // GLSL of the passes that also have a text in Swag.
-    const TaaSource    = #run shaderText(#include("shaders/taa.comp"))
-    const HzbSource    = #run shaderText(#include("../visibility/shaders/hzb.comp"))
-    const GtaoSource   = #run shaderText(#include("shaders/gtao.comp"))
-    const CutSource    = #run shaderText(#include("shaders/cut.comp"))
-    const OpaqueSource = #run shaderText(#include("shaders/opaquecopy.comp"))
-    const GuideSource  = #run shaderText(#include("shaders/guide.comp"))
-
-    // Definitions of the variants of the temporal filter, the resolve and the trace.
-    const OcclusionTemporal  = "#define TEMPORAL_COLORS false\n#define TEMPORAL_FILTER true\n"
-    const ReflectionTemporal = "#define REFLECTIONS\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER false\n"
-    const DiffuseTemporal    = "#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n"
-    const GatherTemporal     = "#define SURFACE_GATHER\n#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n"
-    const WorldGatherUpdate  = "#define WORLD_GATHER_UPDATE\n"
-    const DiffuseResolve     = "#define INDIRECT_DIFFUSE\n"
-    const DiffuseTrace       = "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n"
+    // Cells of the gather a frame may refresh, as `gathersurface.swg` counts them.
+    private const GatherClaims = 32768
 
     // Reports whether a device with `features` runs the screen-space passes.
     func supports(features: DeviceFeatures)->bool
@@ -381,39 +347,28 @@ impl ScreenSpaceLighting
                features.maxBindlessBuffers >= 32
     }
 
-    // Returns the source of a screen-space stage: the version line, `defines`, the shared
-    // declarations, then `body`.
-    func source(body: string, defines: string = "")->String
-    {
-        var result = String.from("#version 450\n")
-        result += defines
-        result += CommonSource
-        result += body
-        return result
-    }
-
-    private const DepthCopySwag  = #run kept(swagStage("copyDepth", [SwagCommon, SwagDepthCopy]))
-    private const DebugViewSwag  = #run screenShader("showScreenSignal", "debugview.swg", #include("shaders/debugview.swg"))
-    private const CutSwag        = #run screenShader("detectCut", "cut.swg", #include("shaders/cut.swg"))
-    private const OpaqueCopySwag = #run screenShader("copyOpaque", "opaquecopy.swg", #include("shaders/opaquecopy.swg"))
-    private const TaaSwag        = #run screenShader("antiAlias", "taa.swg", #include("shaders/taa.swg"))
-    private const GuideSwag      = #run screenShader("writeGuide", "guide.swg", #include("shaders/guide.swg"))
-    private const GtaoSwag       = #run screenShader("traceAmbientOcclusion", "gtao.swg", #include("shaders/gtao.swg"))
-    private const TraceSwag      = #run traceShader(isDiffuse: false)
-    private const ResolveSwag    = #run screenShader("resolveScreenRays", "resolve.swg", #include("shaders/resolve.swg"), [0])
-    private const HzbSwag        = #run screenShader("reduceDepth", "hzb.swg", #include("../visibility/shaders/hzb.swg"), [0])
+    private const DepthCopySwag = #run kept(swagStage("copyDepth", [SwagCommon, SwagDepthCopy]))
+    private const DebugViewSwag = #run screenShader("showScreenSignal", "debugview.swg", #include("shaders/debugview.swg"))
+    const CutShaders            = ShaderSources{compute: #run screenShader("detectCut", "cut.swg", #include("shaders/cut.swg")), name: "cut.comp"}
+    const OpaqueCopyShaders     = ShaderSources{compute: #run screenShader("copyOpaque", "opaquecopy.swg", #include("shaders/opaquecopy.swg")), name: "opaquecopy.comp"}
+    const TaaShaders            = ShaderSources{compute: #run screenShader("antiAlias", "taa.swg", #include("shaders/taa.swg")), name: "taa.comp"}
+    const GuideShaders          = ShaderSources{compute: #run screenShader("writeGuide", "guide.swg", #include("shaders/guide.swg")), name: "guide.comp"}
+    const GtaoShaders           = ShaderSources{compute: #run screenShader("traceAmbientOcclusion", "gtao.swg", #include("shaders/gtao.swg")), name: "gtao.comp"}
+    const TraceShaders          = ShaderSources{compute: #run traceShader(isDiffuse: false), name: "trace.comp"}
+    const ResolveShaders        = ShaderSources{compute: #run screenShader("resolveScreenRays", "resolve.swg", #include("shaders/resolve.swg"), [0]), name: "resolve.comp"}
+    const HzbShaders            = ShaderSources{compute: #run screenShader("reduceDepth", "hzb.swg", #include("../visibility/shaders/hzb.swg"), [0]), name: "hzb.comp"}
 
     // The variants of the trace and of the resolve for diffuse light.
-    private const DiffuseTraceSwag   = #run traceShader(isDiffuse: true)
-    private const DiffuseResolveSwag = #run screenShader("resolveScreenRays", "resolve.swg", #include("shaders/resolve.swg"), [1])
+    const DiffuseTraceShaders   = ShaderSources{compute: #run traceShader(isDiffuse: true), name: "trace.comp"}
+    const DiffuseResolveShaders = ShaderSources{compute: #run screenShader("resolveScreenRays", "resolve.swg", #include("shaders/resolve.swg"), [1]), name: "resolve.comp"}
 
-    private const GatherFilterSwag = #run kept(swagStage("filterGather", [SwagCommon, SwagScreenSpace, SwagGatherProbe, swagFile("gatherfilter.swg", #include("shaders/gatherfilter.swg"))]))
-    private const SwagGatherProbe  = #run swagFile("gatherprobe.swg", #include("shaders/gatherprobe.swg"))
+    const GatherFilterShaders     = ShaderSources{compute: #run kept(swagStage("filterGather", [SwagCommon, SwagScreenSpace, SwagGatherProbe, swagFile("gatherfilter.swg", #include("shaders/gatherfilter.swg"))])), name: "gatherfilter.comp"}
+    private const SwagGatherProbe = #run swagFile("gatherprobe.swg", #include("shaders/gatherprobe.swg"))
 
     private const SwagGatherPoint = #run swagFile("gatherpoint.swg", #include("shaders/gatherpoint.swg"))
     private const SwagWorldGather = #run swagFile("worldgather.swg", #include("shaders/worldgather.swg"))
-    private const WorldGatherSwag = #run kept(swagStage("publishGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagWorldGather]))
-    private const GatherPlaceSwag = #run kept(swagStage("placeGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, SwagWorldGather, swagFile("gatherplace.swg", #include("shaders/gatherplace.swg"))]))
+    const WorldGatherShaders      = ShaderSources{compute: #run kept(swagStage("publishGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagWorldGather])), name: "worldgather.comp"}
+    const GatherPlaceShaders      = ShaderSources{compute: #run kept(swagStage("placeGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, SwagWorldGather, swagFile("gatherplace.swg", #include("shaders/gatherplace.swg"))])), name: "gatherplace.comp"}
 
     // The traced occlusion and the traced shadow, for a device without ray queries and for one that has them.
     private const TracedOcclusionSwag: [2] string = [#run occlusionShader(.None), #run occlusionShader(.Top)]
@@ -433,21 +388,21 @@ impl ScreenSpaceLighting
         return kept(swagStage(entry, files, [cast(u64, mode | .Panes | .Shells)]))
     }
 
-    // Returns the two texts of a pass that traces for the final gather, whose GLSL is that of [[gatherSource]].
-    func gatherShaders(glsl: string, diagnostics, refresh, hardware: bool)->ShaderSources
+    // Returns the stage of a pass that traces for the final gather.
+    func gatherShaders(diagnostics, refresh, hardware: bool)->ShaderSources
     {
         let variant = hardware ? 1_u32 : 0_u32
         if diagnostics
         {
-            return {glslCompute: glsl, swagCompute: ProbeVerifySwag[variant], name: "probeverify.comp"}
+            return {compute: ProbeVerifySwag[variant], name: "probeverify.comp"}
         }
 
         if refresh
         {
-            return {glslCompute: glsl, swagCompute: GatherRefreshSwag[variant], name: "gatherrefresh.comp"}
+            return {compute: GatherRefreshSwag[variant], name: "gatherrefresh.comp"}
         }
 
-        return {glslCompute: glsl, swagCompute: FinalGatherSwag[variant], name: "finalgather.comp"}
+        return {compute: FinalGatherSwag[variant], name: "finalgather.comp"}
     }
 
     private func occlusionShader(mode: Shading.TraceMode)->string
@@ -462,36 +417,24 @@ impl ScreenSpaceLighting
         return kept(swagStage("traceShadow", files, [cast(u64, mode | .Panes)]))
     }
 
-    // Returns the two texts of the traced occlusion, whose GLSL is that of [[tracedOcclusionSource]].
-    func tracedOcclusionShaders(device: IDevice, glsl: string)->ShaderSources
+    // Returns the stage of the traced occlusion.
+    func tracedOcclusionShaders(device: IDevice)->ShaderSources
     {
-        return {glslCompute: glsl, swagCompute: TracedOcclusionSwag[device.features().rayQuery ? 1 : 0], name: "tracedocclusion.comp"}
+        return {compute: TracedOcclusionSwag[device.features().rayQuery ? 1 : 0], name: "tracedocclusion.comp"}
     }
 
-    // Returns the two texts of the traced shadow, whose GLSL is that of [[tracedShadowSource]].
-    func tracedShadowShaders(device: IDevice, glsl: string)->ShaderSources
+    // Returns the stage of the traced shadow.
+    func tracedShadowShaders(device: IDevice)->ShaderSources
     {
-        return {glslCompute: glsl, swagCompute: TracedShadowSwag[device.features().rayQuery ? 1 : 0], name: "tracedshadow.comp"}
+        return {compute: TracedShadowSwag[device.features().rayQuery ? 1 : 0], name: "tracedshadow.comp"}
     }
 
     // The variants of the temporal filter.
-    private const SwagTemporal           = #include("shaders/temporal.swg")
-    private const OcclusionTemporalSwag  = #run screenShader("accumulateSignal", "temporal.swg", SwagTemporal, [cast(u64, Shading.TemporalSignal.Occlusion)])
-    private const ReflectionTemporalSwag = #run screenShader("accumulateSignal", "temporal.swg", SwagTemporal, [cast(u64, Shading.TemporalSignal.Reflections)])
-    private const DiffuseTemporalSwag    = #run screenShader("accumulateSignal", "temporal.swg", SwagTemporal, [cast(u64, Shading.TemporalSignal.Diffuse)])
-    private const GatherTemporalSwag     = #run screenShader("accumulateGather", "temporal.swg", SwagTemporal)
-
-    private func temporalSwag(defines: string)->string
-    {
-        switch defines
-        {
-        case OcclusionTemporal:  return OcclusionTemporalSwag
-        case ReflectionTemporal: return ReflectionTemporalSwag
-        case DiffuseTemporal:    return DiffuseTemporalSwag
-        case GatherTemporal:     return GatherTemporalSwag
-        default: return ""
-        }
-    }
+    private const SwagTemporal      = #include("shaders/temporal.swg")
+    const OcclusionTemporalShaders  = ShaderSources{compute: #run screenShader("accumulateSignal", "temporal.swg", SwagTemporal, [cast(u64, Shading.TemporalSignal.Occlusion)]), name: "temporal.comp"}
+    const ReflectionTemporalShaders = ShaderSources{compute: #run screenShader("accumulateSignal", "temporal.swg", SwagTemporal, [cast(u64, Shading.TemporalSignal.Reflections)]), name: "temporal.comp"}
+    const DiffuseTemporalShaders    = ShaderSources{compute: #run screenShader("accumulateSignal", "temporal.swg", SwagTemporal, [cast(u64, Shading.TemporalSignal.Diffuse)]), name: "temporal.comp"}
+    const GatherTemporalShaders     = ShaderSources{compute: #run screenShader("accumulateGather", "temporal.swg", SwagTemporal), name: "temporal.comp"}
 
     private func traceShader(isDiffuse: bool)->string
     {
@@ -499,155 +442,24 @@ impl ScreenSpaceLighting
         return kept(swagStage("traceScreenRays", files, [isDiffuse ? 1_u64 : 0]))
     }
 
-    // Returns the Swag text of a pass that has one, for the definitions that its GLSL starts with.
-    func swagOf(name: string, defines: string = "")->string
+    private func compute(device: IDevice, shaders: ShaderSources)->PipelineHandle fail
     {
-        switch name
-        {
-        case "cut.comp":          return CutSwag
-        case "gtao.comp":         return GtaoSwag
-        case "guide.comp":        return GuideSwag
-        case "gatherfilter.comp": return GatherFilterSwag
-        case "gatherplace.comp":  return GatherPlaceSwag
-        case "hzb.comp":          return HzbSwag
-        case "opaquecopy.comp":   return OpaqueCopySwag
-        case "taa.comp":          return TaaSwag
-        case "temporal.comp":     return temporalSwag(defines)
-        case "trace.comp":        return defines == DiffuseTrace ? DiffuseTraceSwag : TraceSwag
-        case "resolve.comp":      return defines == DiffuseResolve ? DiffuseResolveSwag : ResolveSwag
-        case "worldgather.comp":  return WorldGatherSwag
-        default:                  return ""
-        }
-    }
-
-    private func compute(device: IDevice, name, body: string, defines: string = "")->PipelineHandle fail
-    {
-        let text = ScreenSpaceLighting.source(body, defines)
-        return try device.createComputePipeline({shaders: {glslCompute: text, swagCompute: swagOf(name, defines), name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
-    }
-
-    // Returns the body of the volumetric fog variant `variant` of [[Prism.FogVariants]]: the
-    // injections read the probe volume, as the diffuse trace does, and the pages of the virtual
-    // shadow maps, which they mark, through the light data they declare after them.
-    private func fogBody(variant: u64)->String
-    {
-        let injection = variant == FogInjectPipeline or
-                        variant == FogCachedInjectPipeline or
-                        variant == FogMarkPipeline or
-                        variant == FogCachedMarkPipeline
-        var result = String.from(injection ? ProbeGlueSource : "")
-        if injection
-        {
-            result += ProbesSource
-            result += "#define PRISM_VIRTUAL_MARKS\nuvec4 lightTexel(uint index);\n"
-            result += LightGrid.virtualPagesSource()
-        }
-
-        result += LightGrid.heightIntegralSource()
-        if variant == Swag.U64.Max
-        {
-            result += #run shaderText(#include("../postprocess/shaders/fogtail.glsl"))
-        }
-
-        result += VolumetricFogSource
-        return result
-    }
-
-    // Returns the GLSL of a compute variant of the volumetric fog.
-    func fogSource(variant: u64)->String => source(cast(string, fogBody(variant)), FogVariants[variant])
-
-    // Returns the GLSL text of the fragment stage that composes the fog over the scene.
-    func fogComposeSource()->String => source(cast(string, fogBody(Swag.U64.Max)), FogComposeDefine)
-
-    // Returns the compute stage of the traced occlusion: the traced scene, whose push constants it
-    // shares, then the shared declarations and its body.
-    func tracedOcclusionSource()->String
-    {
-        var result = String.from("#version 450\n")
-        result += RayScene.ShaderSource
-        result += CommonSource
-        result += OcclusionTraceSource
-        return result
-    }
-
-    // Returns the compute stage of the traced shadow: the traced scene with its extra push
-    // constants and thin panes, then the shared declarations and its body.
-    func tracedShadowSource()->String
-    {
-        var result = String.from("#version 450\n#define TRACE_PASS_EXTRA\n#define TRACE_THIN_GLASS\n")
-        result += RayScene.ShaderSource
-        result += CommonSource
-        result += #run shaderText(#include("../shaders/depthguide.glsl"))
-        result += ShadowTraceSource
-        return result
-    }
-
-    // Both passes compare the distance atlas with rays through the same scene as the volume.
-    // `hardware` selects the traversal of the rays of the gather and of its refresh.
-    func gatherSource(diagnostics: bool, placement: bool = false, refresh: bool = false, hardware: bool = false)->String
-    {
-        var result = String.from("#version 450\n")
-        if not diagnostics and not placement
-        {
-            result += RayScene.traversalDefine(hardware)
-        }
-
-        result += "#define PRISM_PROBE_VERIFY\n#define TRACE_PASS_EXTRA\n#define TRACE_DIFFUSE_TRANSMISSION\n#define TRACE_THIN_GLASS\n#define TRACE_GLASS_SHELLS\n"
-        if not diagnostics
-        {
-            result += "#define TRACE_PROBE_HISTORY\n"
-        }
-
-        if refresh
-        {
-            result += "#define GATHER_REFRESH\n"
-        }
-
-        result += RayScene.ShaderSource
-        result += CommonSource
-        result += ProbeGlueSource
-        result += ProbesSource
-        if not diagnostics
-        {
-            result += GatherProbeSource
-            result += #run shaderText(#include("shaders/gatherpoint.glsl"))
-            if placement
-            {
-                result += #run shaderText(#include("shaders/worldgather.glsl"))
-                result += #run shaderText(#include("shaders/gatherplace.comp"))
-                return result
-            }
-
-            result += GatherSurfaceSource
-            result += GatherTraceSource
-        }
-
-        result += diagnostics ? VerifySource : GatherSource
-        return result
-    }
-
-    // Returns the body of the diffuse trace, which reads the probe volume.
-    func diffuseTraceBody()->String
-    {
-        var result = String.from(ProbeGlueSource)
-        result += ProbesSource
-        result += TraceSource
-        return result
+        return try device.createComputePipeline({shaders: shaders, pushConstantBytes: ScreenDispatch.PushConstantBytes})
     }
 
     // Returns the description of the pass that composes the volumetric fog over the scene.
-    func fogComposeDesc(fullScreenVertex, fragment: string)->PipelineDesc
+    func fogComposeDesc()->PipelineDesc
     {
-        return {shaders: {fullScreenVertex, fragment, swagVertex: CoverScreenSwag, swagFragment: FogComposeSwag, name: "volumetricfog.compose"},
+        return {shaders: {vertex: CoverScreenSwag, fragment: FogComposeSwag, name: "volumetricfog.compose"},
                 cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
                 attachments: {color: .Rgba16Float},
                 pushConstantBytes: cast(u32, #sizeof(FogComposeConstants))}
     }
 
     // Returns the description of the pass that copies the depth of a single-sampled frame.
-    func depthCopyDesc(fullScreenVertex, fragment: string)->PipelineDesc
+    func depthCopyDesc()->PipelineDesc
     {
-        return {shaders: {fullScreenVertex, fragment, swagVertex: CoverScreenSwag, swagFragment: DepthCopySwag, name: "depthcopy.frag"},
+        return {shaders: {vertex: CoverScreenSwag, fragment: DepthCopySwag, name: "depthcopy.frag"},
                 cullMode: .None,
                 depthCompare: .Always,
                 colorWrite: false,
@@ -656,88 +468,55 @@ impl ScreenSpaceLighting
     }
 
     // Returns the description of the pass that shows a result in place of the frame.
-    func debugDesc(fullScreenVertex, fragment: string)->PipelineDesc
+    func debugDesc()->PipelineDesc
     {
-        return {shaders: {fullScreenVertex, fragment, swagVertex: CoverScreenSwag, swagFragment: DebugViewSwag, name: "debugview.frag"},
+        return {shaders: {vertex: CoverScreenSwag, fragment: DebugViewSwag, name: "debugview.frag"},
                 cullMode: .None,
                 depthTest: false,
                 pushConstantBytes: cast(u32, #sizeof(Shading.DebugViewPush))}
     }
 
     // Prepares the common pipelines. Diagnostic and scene tracing variants compile on demand.
-    internal func preparePipelines(device: *VulkanDevice, fullScreenVertex: string)
+    internal func preparePipelines(device: *VulkanDevice)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        func prepare(device: *VulkanDevice, name, body: string, defines: string = "")
+        func prepare(device: *VulkanDevice, shaders: ShaderSources)
         {
-            let text = ScreenSpaceLighting.source(body, defines)
-            device.prepareComputePipeline({shaders: {glslCompute: text, swagCompute: swagOf(name, defines), name: name}})
+            device.prepareComputePipeline({shaders: shaders, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
 
-        func gather(device: *VulkanDevice, name, text: string)
+        prepare(device, HzbShaders)
+        prepare(device, CutShaders)
+        for variant in FogVariantCount
         {
-            device.prepareComputePipeline({shaders: {glslCompute: text, swagCompute: swagOf(name), name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            prepare(device, fogShaders(variant))
         }
 
-        prepare(device, "hzb.comp", HzbSource)
-        prepare(device, "cut.comp", CutSource)
-        for variant in FogVariants.count
+        device.preparePipeline(fogComposeDesc())
+        device.preparePipeline(depthCopyDesc())
+        for shaders in [GuideShaders, TaaShaders, OpaqueCopyShaders, GtaoShaders, OcclusionTemporalShaders, ReflectionTemporalShaders, TraceShaders,
+                        ResolveShaders, DiffuseTemporalShaders, DiffuseResolveShaders, DiffuseTraceShaders]
         {
-            let text = fogSource(variant)
-            device.prepareComputePipeline({shaders: fogShaders(cast(string, text), variant)})
+            prepare(device, shaders)
         }
-
-        let composeText   = fogComposeSource()
-        let depthCopyText = source(DepthCopySource)
-        device.preparePipeline(fogComposeDesc(fullScreenVertex, composeText))
-        device.preparePipeline(depthCopyDesc(fullScreenVertex, depthCopyText))
-        prepare(device, "guide.comp", GuideSource)
-        prepare(device, "taa.comp", TaaSource)
-        prepare(device, "opaquecopy.comp", OpaqueSource)
-        prepare(device, "gtao.comp", GtaoSource)
-        prepare(device, "temporal.comp", TemporalSource, OcclusionTemporal)
-        prepare(device, "temporal.comp", TemporalSource, ReflectionTemporal)
-        prepare(device, "trace.comp", TraceSource)
-        prepare(device, "resolve.comp", ResolveSource)
-        prepare(device, "temporal.comp", TemporalSource, DiffuseTemporal)
-        prepare(device, "resolve.comp", ResolveSource, DiffuseResolve)
-        prepare(device, "trace.comp", cast(string, diffuseTraceBody()), DiffuseTrace)
 
         // The adaptive final gather of `High` and `UltraHigh`: its placement, cell refresh, trace,
         // filter and history. Its diagnostic variant compiles on demand, and so does the software
         // traversal of a device with ray queries.
         if GlobalIllumination.supports(device.caps)
         {
-            gather(device, "gatherplace.comp", cast(string, gatherSource(false, true)))
+            prepare(device, GatherPlaceShaders)
             let hardware = device.caps.rayQuery
             for refresh in [true, false]
             {
-                let text = gatherSource(false, false, refresh, hardware)
-                device.prepareComputePipeline({shaders: gatherShaders(text, false, refresh, hardware), pushConstantBytes: ScreenDispatch.PushConstantBytes})
+                prepare(device, gatherShaders(false, refresh, hardware))
             }
 
-            prepare(device, "gatherfilter.comp", cast(string, gatherFilterBody()))
-            prepare(device, "worldgather.comp", cast(string, worldGatherBody()), WorldGatherUpdate)
-            prepare(device, "temporal.comp", TemporalSource, GatherTemporal)
+            prepare(device, GatherFilterShaders)
+            prepare(device, WorldGatherShaders)
+            prepare(device, GatherTemporalShaders)
         }
-    }
-
-    // Returns the body of the pass that filters the gathered light, before its prelude.
-    func gatherFilterBody()->String
-    {
-        var result = String.from(GatherProbeSource)
-        result += GatherFilterSource
-        return result
-    }
-
-    // Returns the body of the pass that publishes the gathered light into the world cache.
-    func worldGatherBody()->String
-    {
-        var result = String.from(GatherProbeSource)
-        result += #run shaderText(#include("shaders/worldgather.comp"))
-        result += #run shaderText(#include("shaders/worldgather.glsl"))
-        return result
     }
 
     // Compiles the common pipelines and creates the samplers and the view buffer, once.
@@ -750,12 +529,12 @@ impl ScreenSpaceLighting
 
         if not .hzbPipeline.id
         {
-            .hzbPipeline = try compute(device, "hzb.comp", HzbSource)
+            .hzbPipeline = try compute(device, HzbShaders)
         }
 
         if not .cutPipeline.id
         {
-            .cutPipeline = try compute(device, "cut.comp", CutSource)
+            .cutPipeline = try compute(device, CutShaders)
         }
 
         .nearestSampler = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, magFilter: .Nearest, minFilter: .Nearest, mipFilter: .Nearest})
@@ -798,12 +577,7 @@ impl ScreenSpaceLighting
                .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)].isValid()
     }
 
-    private func effectPipeline(device: IDevice, interactive: maybe *VulkanDevice, name, text: string, defines: string = "")->PipelineHandle fail
-    {
-        return try effectOf(device, interactive, {glslCompute: text, swagCompute: swagOf(name, defines), name: name})
-    }
-
-    private func effectOf(device: IDevice, interactive: maybe *VulkanDevice, shaders: ShaderSources)->PipelineHandle fail
+    private func effectPipeline(device: IDevice, interactive: maybe *VulkanDevice, shaders: ShaderSources)->PipelineHandle fail
     {
         let desc = ComputePipelineDesc{shaders: shaders, pushConstantBytes: ScreenDispatch.PushConstantBytes}
         return interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
@@ -813,22 +587,19 @@ impl ScreenSpaceLighting
     {
         if not .tracedShadowPipeline.isValid()
         {
-            let text = tracedShadowSource()
-            .tracedShadowPipeline = try effectOf(device, interactive, tracedShadowShaders(device, text))
+            .tracedShadowPipeline = try effectPipeline(device, interactive, tracedShadowShaders(device))
         }
 
         if not .guidePipeline.isValid()
         {
-            let text = source(GuideSource)
-            .guidePipeline = try effectPipeline(device, interactive, "guide.comp", text)
+            .guidePipeline = try effectPipeline(device, interactive, GuideShaders)
         }
 
         // The traced shadow and ambient occlusion share the visibility denoiser.
         let temporal = ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)]
         if not temporal.isValid()
         {
-            let text = source(TemporalSource, OcclusionTemporal)
-            deref temporal = try effectPipeline(device, interactive, "temporal.comp", text, OcclusionTemporal)
+            deref temporal = try effectPipeline(device, interactive, OcclusionTemporalShaders)
         }
 
         return .tracedShadowPipeline.isValid() and .guidePipeline.isValid() and temporal.isValid()
@@ -838,8 +609,7 @@ impl ScreenSpaceLighting
     {
         if not .tracedOcclusionPipeline.isValid()
         {
-            let text = tracedOcclusionSource()
-            .tracedOcclusionPipeline = try effectOf(device, interactive, tracedOcclusionShaders(device, text))
+            .tracedOcclusionPipeline = try effectPipeline(device, interactive, tracedOcclusionShaders(device))
         }
 
         return .tracedOcclusionPipeline.isValid()
@@ -848,13 +618,13 @@ impl ScreenSpaceLighting
     // Cache each optional pipeline independently. Hardware reflections share the
     // temporal resolve even when screen-space rays are disabled. `hardware` selects the final gather
     // that traces the top level of the frame.
-    mtd prepareEffects(device: IDevice, fullScreenVertex: string, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy, hardware: bool, interactive: maybe *VulkanDevice = null) fail
+    mtd prepareEffects(device: IDevice, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy, hardware: bool, interactive: maybe *VulkanDevice = null) fail
     {
-        func ensure(device: IDevice, pipeline: *PipelineHandle, name, body: string, defines: string = "") fail
+        func ensure(device: IDevice, pipeline: *PipelineHandle, shaders: ShaderSources) fail
         {
             if not pipeline.id
             {
-                deref pipeline = try ScreenSpaceLighting.compute(device, name, body, defines)
+                deref pipeline = try ScreenSpaceLighting.compute(device, shaders)
             }
         }
 
@@ -862,7 +632,7 @@ impl ScreenSpaceLighting
         if frame.volumetricFog.enabled
         {
             let sharesReach = frame.volumetricFog.slices >= FogSharedReachSlices
-            for i in FogVariants.count
+            for i in FogVariantCount
             {
                 // The column-depth pipeline serves both paths.
                 if i != FogTilePipeline and fogSharesReach(i) != sharesReach
@@ -872,16 +642,14 @@ impl ScreenSpaceLighting
 
                 if not .fogPipelines[i].isValid()
                 {
-                    let text = fogSource(i)
-                    let desc = ComputePipelineDesc{shaders: fogShaders(cast(string, text), i), pushConstantBytes: ScreenDispatch.PushConstantBytes}
+                    let desc = ComputePipelineDesc{shaders: fogShaders(i), pushConstantBytes: ScreenDispatch.PushConstantBytes}
                     .fogPipelines[i] = interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
                 }
             }
 
             if not .fogComposePipeline.id
             {
-                let composeText = fogComposeSource()
-                let desc        = fogComposeDesc(fullScreenVertex, composeText)
+                let desc = fogComposeDesc()
                 .fogComposePipeline = interactive ? interactive.adoptGraphics(desc) : try device.createPipeline(desc)
             }
         }
@@ -894,20 +662,17 @@ impl ScreenSpaceLighting
             {
                 if not .gatherPlacementPipeline.id
                 {
-                    let text = gatherSource(false, true)
-                    .gatherPlacementPipeline = try effectPipeline(device, interactive, "gatherplace.comp", text)
+                    .gatherPlacementPipeline = try effectPipeline(device, interactive, GatherPlaceShaders)
                 }
 
                 if not .gatherFilterPipeline.id
                 {
-                    let text = source(cast(string, gatherFilterBody()))
-                    .gatherFilterPipeline = try effectPipeline(device, interactive, "gatherfilter.comp", text)
+                    .gatherFilterPipeline = try effectPipeline(device, interactive, GatherFilterShaders)
                 }
 
                 if not .worldGatherPipeline.id
                 {
-                    let text = source(cast(string, worldGatherBody()), WorldGatherUpdate)
-                    .worldGatherPipeline = try effectPipeline(device, interactive, "worldgather.comp", text)
+                    .worldGatherPipeline = try effectPipeline(device, interactive, WorldGatherShaders)
                 }
 
                 if not .worldGatherCache.isValid()
@@ -925,14 +690,13 @@ impl ScreenSpaceLighting
                 let refresh = ref .gatherRefreshPipelines[cast(u32, hardware)]
                 if not refresh.id
                 {
-                    let text = gatherSource(false, false, true, hardware)
-                    deref refresh = try effectOf(device, interactive, gatherShaders(text, false, true, hardware))
+                    deref refresh = try effectPipeline(device, interactive, gatherShaders(false, true, hardware))
                 }
 
                 .gatherRefreshPipeline = deref refresh
 
                 // The table holds 131072 uvec4 entries, all free at first, then the counts of the
-                // claims and two entries for each of 32768 claims, as `gathersurface.glsl` counts them.
+                // claims and two entries for each of 32768 claims, as `gathersurface.swg` counts them.
                 if not .surfaceCache.isValid()
                 {
                     const CacheBytes = (131072 + 1 + 2 * GatherClaims) * 16_u64
@@ -949,16 +713,14 @@ impl ScreenSpaceLighting
                 let temporal = ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)]
                 if not temporal.isValid()
                 {
-                    let text = source(TemporalSource, GatherTemporal)
-                    deref temporal = try effectPipeline(device, interactive, "temporal.comp", text, GatherTemporal)
+                    deref temporal = try effectPipeline(device, interactive, GatherTemporalShaders)
                 }
             }
 
             let pipeline = diagnostics ? ref .verifyPipeline : ref .gatherPipelines[cast(u32, hardware)]
             if not pipeline.id
             {
-                let text = gatherSource(diagnostics, hardware: hardware)
-                deref pipeline = try effectOf(device, interactive, gatherShaders(text, diagnostics, false, diagnostics ? device.features().rayQuery : hardware))
+                deref pipeline = try effectPipeline(device, interactive, gatherShaders(diagnostics, false, diagnostics ? device.features().rayQuery : hardware))
             }
 
             if not diagnostics
@@ -969,12 +731,12 @@ impl ScreenSpaceLighting
 
         if (settings.debugView != .None or diagnostics) and not .debugPipeline.id
         {
-            .debugPipeline = try device.createPipeline(debugDesc(fullScreenVertex, source(DebugSource)))
+            .debugPipeline = try device.createPipeline(debugDesc())
         }
 
         if frame.samples <= 1
         {
-            try .prepareDepthCopy(device, fullScreenVertex)
+            try .prepareDepthCopy(device)
         }
 
         if reflects or
@@ -982,43 +744,43 @@ impl ScreenSpaceLighting
            settings.reflections.enabled or
            settings.diffuse.enabled
         {
-            try ensure(device, ref .guidePipeline, "guide.comp", GuideSource)
+            try ensure(device, ref .guidePipeline, GuideShaders)
         }
 
         if antiAliasing
         {
-            try ensure(device, ref .antiAliasingPipeline, "taa.comp", TaaSource)
+            try ensure(device, ref .antiAliasingPipeline, TaaShaders)
         }
 
         if opaqueCopy
         {
-            try ensure(device, ref .opaqueCopyPipeline, "opaquecopy.comp", OpaqueSource)
+            try ensure(device, ref .opaqueCopyPipeline, OpaqueCopyShaders)
         }
 
         if settings.occlusion.enabled
         {
-            try ensure(device, ref .gtaoPipeline, "gtao.comp", GtaoSource)
-            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)], "temporal.comp", TemporalSource, OcclusionTemporal)
+            try ensure(device, ref .gtaoPipeline, GtaoShaders)
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)], OcclusionTemporalShaders)
         }
 
         if settings.reflections.enabled or reflects
         {
-            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Reflections)], "temporal.comp", TemporalSource, ReflectionTemporal)
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Reflections)], ReflectionTemporalShaders)
         }
 
         if settings.reflections.enabled
         {
-            try ensure(device, ref .tracePipelines[0], "trace.comp", TraceSource)
-            try ensure(device, ref .resolvePipelines[0], "resolve.comp", ResolveSource)
+            try ensure(device, ref .tracePipelines[0], TraceShaders)
+            try ensure(device, ref .resolvePipelines[0], ResolveShaders)
         }
 
         if settings.diffuse.enabled
         {
-            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Diffuse)], "temporal.comp", TemporalSource, DiffuseTemporal)
-            try ensure(device, ref .resolvePipelines[1], "resolve.comp", ResolveSource, DiffuseResolve)
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Diffuse)], DiffuseTemporalShaders)
+            try ensure(device, ref .resolvePipelines[1], DiffuseResolveShaders)
             if not .tracePipelines[1].id
             {
-                .tracePipelines[1] = try compute(device, "trace.comp", cast(string, diffuseTraceBody()), DiffuseTrace)
+                .tracePipelines[1] = try compute(device, DiffuseTraceShaders)
             }
         }
     }
@@ -1431,12 +1193,11 @@ impl ScreenSpaceLighting
     }
 
     // Creates the pipeline that copies a depth image into a single-sampled scene color, once.
-    mtd prepareDepthCopy(device: IDevice, fullScreenVertex: string) fail
+    mtd prepareDepthCopy(device: IDevice) fail
     {
         if not .depthCopyPipeline.id
         {
-            let depthCopyText = source(DepthCopySource)
-            .depthCopyPipeline = try device.createPipeline(depthCopyDesc(fullScreenVertex, depthCopyText))
+            .depthCopyPipeline = try device.createPipeline(depthCopyDesc())
         }
     }
 
@@ -1785,7 +1546,7 @@ private impl ScreenSpaceLighting
     }
 
     // Returns the dispatch that traces the ambient occlusion `raw`, of `size`, through the traced
-    // scene, in the layout of `shaders/tracedocclusion.comp`.
+    // scene, in the layout of `shaders/tracedocclusion.swg`.
     mtd tracedOcclusion(occlusion: AmbientOcclusionSettings, raw: GraphResource, size: {width: u32, height: u32, scale: u32})->ScreenDispatch
     {
         var constants = .occlusionTracing.constants
@@ -1838,7 +1599,7 @@ private impl ScreenSpaceLighting
         dispatch.groupsX = (width + 15) / 16 + 1
         dispatch.groupsY = (height + 15) / 16 + 1
 
-        // Four adaptive probes per tile. See atlasCell in gatherprobe.glsl.
+        // Four adaptive probes per tile. See atlasCell in gatherprobe.swg.
         const Extra   = #sizeof(TraceConstants)
         const History = Extra + 16
         let atlas     = graph.createReprojectedHistory("screen probe history", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 13, format: .Rgba32Float, mipmaps: false, storage: true})
@@ -1910,7 +1671,7 @@ private impl ScreenSpaceLighting
             graph.read(pass, state.previous)
         }
 
-        // passExtra in raytrace.glsl follows TraceConstants. Importing the persistent buffer
+        // passExtra in tracerays.swg follows TraceConstants. Importing the persistent buffer
         // orders storage reads and writes across dispatches, including frames in flight.
         if graph.resources[.gbuffer.id - 1].desc.colorCount >= 3
         {

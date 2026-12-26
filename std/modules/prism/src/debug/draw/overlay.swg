@@ -304,7 +304,7 @@ impl Overlay
     }
 }
 
-// Returns a stage of the debug draw shaders written in Swag.
+// Returns a stage of the debug draw shaders.
 private func debugShader(entry, name: string, source: [..] const u8)->string
 {
     return kept(swagStage(entry, [SwagCommon, #run swagFile("debug.swg", #include("shaders/debug.swg")), swagFile(name, source)]))
@@ -620,14 +620,9 @@ private impl Overlay
         }
     }
 
-    const Prelude = #run shaderText(#include("shaders/debug.glsl"))
-
-    // Vertex and fragment shaders of each kind of record.
-    const DebugShaderNames: [6] string         = ["lines", "points", "rects", "glyphs", "wire", "solid"]
-    const VertexShaders:    [KindCount] string = [#run shaderText(#include("shaders/lines.vert")), #run shaderText(#include("shaders/points.vert")), #run shaderText(#include("shaders/rects.vert")), #run shaderText(#include("shaders/glyphs.vert")), #run shaderText(#include("shaders/wire.vert")), #run shaderText(#include("shaders/solid.vert"))]
-    const FragmentShaders:  [KindCount] string = [#run shaderText(#include("shaders/lines.frag")), #run shaderText(#include("shaders/points.frag")), #run shaderText(#include("shaders/rects.frag")), #run shaderText(#include("shaders/glyphs.frag")), #run shaderText(#include("shaders/lines.frag")), #run shaderText(#include("shaders/solid.frag"))]
-
-    const SwagLines: [..] const u8 = #include("shaders/lines.swg")
+    // Shaders of each kind of record.
+    const DebugShaderNames: [6] string    = ["lines", "points", "rects", "glyphs", "wire", "solid"]
+    const SwagLines:        [..] const u8 = #include("shaders/lines.swg")
 
     const VertexSwag: [KindCount] string = [
         #run debugShader("placeLine", "lines.swg", SwagLines),
@@ -668,7 +663,6 @@ private impl Overlay
 
         for kind in KindCount
         {
-            var vertex, fragment: String
             for pipeline, depth in DepthPipelines
             {
                 let index = kind * DepthPipelines.count + depth
@@ -677,15 +671,7 @@ private impl Overlay
                     continue
                 }
 
-                if vertex.isEmpty()
-                {
-                    vertex   = String.from(Prelude)
-                    fragment = String.from(Prelude)
-                    vertex   += VertexShaders[kind]
-                    fragment += FragmentShaders[kind]
-                }
-
-                var desc = PipelineDesc{shaders: {cast(string, vertex), cast(string, fragment), swagVertex: VertexSwag[kind], swagFragment: FragmentSwag[kind], name: DebugShaderNames[kind]},
+                var desc = PipelineDesc{shaders: {vertex: VertexSwag[kind], fragment: FragmentSwag[kind], name: DebugShaderNames[kind]},
                                         cullMode: .None,
                                         depthWrite: false,
                                         depthCompare: .LessEqual,

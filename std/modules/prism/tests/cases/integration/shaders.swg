@@ -2,32 +2,17 @@
 
 using Core, Core.Math, Prism.Vulkan
 
-const CoverVertex = """
-
-    #version 450
-    void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
-
-    """
-
-const CoverFragment = """
-
-    #version 450
-    PRISM_PUSH_CONSTANTS { vec4 color; } paint;
-    out vec4 fragment;
-    void main() { fragment = paint.color; }
-
-    """
-
 // Reads the same push constants as the cover fragment and draws its green channel in red: the
 // fallback of the cover pipeline.
-const RedFragment = """
+const RedFragment = #run testStage("paintRed", """
+    struct RedPush
+    {
+        color: F32x4
+    }
 
-    #version 450
-    PRISM_PUSH_CONSTANTS { vec4 color; } paint;
-    out vec4 fragment;
-    void main() { fragment = vec4(paint.color.g, 0.0, 0.0, 1.0); }
-
-    """
+    #[Swag.Shader(.Fragment)]
+    func paintRed(push: RedPush)->F32x4 => [push.color.y, 0, 0, 1]
+    """)
 
 // Returns a new directory under the temporary directory.
 func freshDirectory(name: string)->String
@@ -68,10 +53,10 @@ func drawCover(gpu: IDevice, pipeline: PipelineHandle)->Pixel.Color fail
 // Creates the cover pipeline drawing `fragment`, with `fallback` as its fallback fragment.
 func createCover(gpu: IDevice, fragment: string, fallback: string = "")->PipelineHandle fail
 {
-    var desc = PipelineDesc{shaders: {CoverVertex, fragment, name: "test.CoverVertex"}, pushConstantBytes: cast(u32, #sizeof(Vector4)), cullMode: .None, depthTest: false}
+    var desc = PipelineDesc{shaders: {CoverScreenSwag, fragment, name: "test.CoverScreenSwag"}, pushConstantBytes: cast(u32, #sizeof(Vector4)), cullMode: .None, depthTest: false}
     if fallback.count
     {
-        desc.fallback = {CoverVertex, fallback}
+        desc.fallback = {CoverScreenSwag, fallback}
     }
 
     return try gpu.createPipeline(desc)
@@ -83,14 +68,14 @@ func releasePipeline(gpu: IDevice, pipeline: PipelineHandle) => gpu.destroyPipel
 // Draws the cover pipeline in green and returns the center pixel.
 func coverColor(gpu: IDevice)->Pixel.Color fail
 {
-    let pipeline = try createCover(gpu, CoverFragment)
+    let pipeline = try createCover(gpu, PaintSwag)
     defer gpu.destroyPipeline(pipeline)
     return try drawCover(gpu, pipeline)
 }
 
 // A device cooks every shader it compiles into the `shaders` directory of its cache directory.
-// That directory, as the baked tier of a device without a compiler, is all it needs to open
-// and draw; without it, such a device cannot open. Opened again on the same directory, a
+// That directory, as the baked tier of a device without a compiler, is all it needs to
+// draw; without it, such a device opens but makes no pipeline. Opened again on the same directory, a
 // device compiles nothing. A device with an empty local tier finds in a shared tier what another
 // device cooked there.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -124,7 +109,9 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     Swag.require(compilerless.stats().shaderCompiles == 0)
     closeTestDevice(compilerless)
 
-    requireError(try VulkanDevice.open({cacheDirectory: shipped, bakedShaders: empty, compileShaders: false}))
+    let bare = expect VulkanDevice.open({validation: true, cacheDirectory: shipped, bakedShaders: empty, compileShaders: false})
+    requireError(try coverColor(bare))
+    closeTestDevice(bare)
 
     let writer = expect VulkanDevice.open({validation: true, cacheDirectory: first, bakedShaders: empty, sharedShaders: shared})
     Swag.require((expect coverColor(writer)).argb == Pixel.Argb.Lime)
@@ -157,7 +144,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     releasePipeline(gpu, red)
 
     let blocking = gpu.stats().blockingCompiles
-    let pipeline = expect createCover(gpu, CoverFragment, RedFragment)
+    let pipeline = expect createCover(gpu, PaintSwag, RedFragment)
     Swag.require(gpu.stats().fallbackPipelines == 1)
     Swag.require((expect drawCover(gpu, pipeline)).argb == Pixel.Argb.Red)
 
@@ -191,7 +178,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     closeTestDevice(baker)
 
     let compilerless = expect VulkanDevice.open({validation: true, cacheDirectory: shipped, bakedShaders: shaderTier(fallbackTier), compileShaders: false})
-    let stuck        = expect createCover(compilerless, CoverFragment, RedFragment)
+    let stuck        = expect createCover(compilerless, PaintSwag, RedFragment)
     Swag.require(compilerless.stats().fallbackPipelines == 1)
     Swag.require(compilerless.stats().pendingPipelines == 0)
     Swag.require((expect drawCover(compilerless, stuck)).argb == Pixel.Argb.Red)
@@ -215,7 +202,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty})
     defer closeTestDevice(gpu)
     let before   = gpu.stats()
-    let pipeline = expect gpu.queueMaterialPipeline({shaders: {CoverVertex, CoverFragment, name: "test.CoverFragment"}, pushConstantBytes: cast(u32, #sizeof(Vector4)),
+    let pipeline = expect gpu.queueMaterialPipeline({shaders: {CoverScreenSwag, PaintSwag, name: "test.PaintSwag"}, pushConstantBytes: cast(u32, #sizeof(Vector4)),
                                                      cullMode: .None, depthTest: false, attachments: {samples: 1}})
     defer releasePipeline(gpu, pipeline)
     Swag.require(not (expect gpu.materialPipelineReady(pipeline)))
@@ -265,9 +252,9 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
         return
     }
 
-    let cover = expect createCover(gpu, CoverFragment)
+    let cover = expect createCover(gpu, PaintSwag)
     defer gpu.destroyPipeline(cover)
-    let desc = ComputePipelineDesc{shaders: {glslCompute: "#version 450\nlayout(local_size_x = 1) in;\nvoid main() {}", name: "test.DeferredCompute"}}
+    let desc = ComputePipelineDesc{shaders: {compute: #run testStage("doNothing", "#[Swag.Shader(.Compute), Swag.Workgroup(1)] func doNothing() {}\n"), name: "test.DeferredCompute"}}
 
     // Install a prepared job with an explicit barrier before it enters the compiler.
     device.waitForShaderCooks()
@@ -367,7 +354,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     device.pipelineLanes[0].prepared = ref endless
     defer device.pipelineLanes[0].prepared = null
 
-    let desc = PipelineDesc{shaders: {CoverVertex, CoverFragment, name: "test.MaterialCookAdmission"},
+    let desc = PipelineDesc{shaders: {CoverScreenSwag, PaintSwag, name: "test.MaterialCookAdmission"},
                             pushConstantBytes: 16, cullMode: .None, depthTest: false, attachments: {samples: 1}}
     let material = expect device.queueMaterialPipeline(desc)
     defer gpu.destroyPipeline(material)

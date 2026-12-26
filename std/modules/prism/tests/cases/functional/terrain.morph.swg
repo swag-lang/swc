@@ -34,7 +34,7 @@ func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector
     var scene: Scene
     expect scene.writeTerrain(path, {0, 0}, 1, ref morphTestSurface, {cellSize: 4, quads: MorphTestQuads})
     var region = expect TerrainRegion.open(path, 4)
-    let device = expect openCpuTestDevice(language: .Swag)
+    let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})

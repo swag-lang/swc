@@ -9,7 +9,7 @@ using Core, Prism
     let args = Env.arguments()
     if args.count < 2
     {
-        Console.println("usage impostor-bake source: INPUT mesh: INDEX output: PACK [resolution: 128] [azimuths: 8] [elevations: 5] [sunHour: 10.25] [environmentIntensity: 0.65]")
+        Console.println("usage impostor-bake source: INPUT mesh: INDEX output: PACK [resolution: 128] [azimuths: 8] [elevations: 5] [sunHour: 10.25] [environmentIntensity: 0.65] [atlas: false]")
         Env.exit(2)
     }
 

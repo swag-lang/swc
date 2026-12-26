@@ -73,9 +73,9 @@ struct CameraMetering
 {
     public
     {
-        compensation: f32      // Additional exposure in stops, positive to brighten.
-        overrideRange: bool    // Whether this camera replaces the scene's exposure limits.
-        minEv100:      f32     // Lower EV100 limit when the range is overridden.
-        maxEv100:      f32     // Upper EV100 limit when the range is overridden.
+        compensation:  f32      // Additional exposure in stops, positive to brighten.
+        overrideRange: bool     // Whether this camera replaces the scene's exposure limits.
+        minEv100:      f32      // Lower EV100 limit when the range is overridden.
+        maxEv100:      f32      // Upper EV100 limit when the range is overridden.
     }
 }

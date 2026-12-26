@@ -232,22 +232,25 @@ internal impl Renderer
             pointLightsOnly = pointLightsOnly and light.kind == .Point
         }
 
-        .multisample         = multisample
-        .punctualOnly        = punctualOnly
-        .pointLightsOnly     = pointLightsOnly
-        .visibilityFrame     = false
-        .visibilityInGBuffer = false
-        .visibilityRaster.active = false
+        .multisample                   = multisample
+        .punctualOnly                  = punctualOnly
+        .pointLightsOnly               = pointLightsOnly
+        .visibilityFrame               = false
+        .visibilityInGBuffer           = false
+        .visibilityRaster.active       = false
         .visibilityRaster.countedFrame = false
-        .meshFrame           = .meshClustersFor(ref .settings)
+        .meshFrame                     = .meshClustersFor(ref .settings)
         try .expandClusterDraws(world, viewProjection, screenSpace, frame)
 
         .visibilityFrame = .supportsVisibilityBuffer() and
                            VisibilityTiles.fits(width, height, 0, .device.features().maxStorageBufferBytes)
+
         // A fog-only view can keep its depth and fog passes alongside a separate visibility
         // buffer. Use the combined material buffer when the screen-space lighting path needs it.
-        .visibilityInGBuffer = screenSpace and .settings.screenSpace.enabled and
-                               .visibilityFrame and .device.features().maxColorImages >= 4
+        .visibilityInGBuffer = screenSpace and
+                               .settings.screenSpace.enabled and
+                               .visibilityFrame and
+                               .device.features().maxColorImages >= 4
         if let device = .deferredPipelines where .visibilityFrame
         {
             if not try .visibilityDrawsReady(world, frame)

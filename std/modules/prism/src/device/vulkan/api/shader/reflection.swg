@@ -7,11 +7,11 @@ using Core
 enum ResourceKind: u32
 {
     Sampler                   // A sampler alone.
-    CombinedImageSampler      // A sampled image and its sampler, as a GLSL `sampler2D`.
-    SampledImage              // An image read through a separate sampler, as a GLSL `texture2D`.
-    StorageImage              // An image read and written without sampling, as a GLSL `image2D`.
-    UniformTexelBuffer        // A formatted buffer read through a sampler, as a GLSL `samplerBuffer`.
-    StorageTexelBuffer        // A formatted buffer read and written, as a GLSL `imageBuffer`.
+    CombinedImageSampler      // A sampled image and its sampler in one descriptor.
+    SampledImage              // An image read through a separate sampler.
+    StorageImage              // An image read and written without sampling.
+    UniformTexelBuffer        // A formatted buffer read through a sampler.
+    StorageTexelBuffer        // A formatted buffer read and written.
     UniformBuffer             // A uniform block.
     StorageBuffer             // A shader storage block.
     InputAttachment           // A render pass attachment read at the same pixel.

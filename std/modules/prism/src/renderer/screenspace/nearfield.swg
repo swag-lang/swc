@@ -15,7 +15,7 @@ using Core
 //
 // Within that reach the screen measures which directions nearby geometry blocks, and the probes say
 // how bright it is: a diffuse hit brings the probes' light at the hit, seen from the ray's origin,
-// rather than the previous frame's light there (`shaders/trace.comp`). That previous light already holds
+// rather than the previous frame's light there (`shaders/trace.swg`). That previous light already holds
 // the frame's own deficit (the occlusion, the reflections, the hits themselves), which reading it
 // back each frame kept in the enclosed views.
 const ProbeOcclusionReach = 0.5_f32     // Longest occlusion radius over probes, in probe spacings.

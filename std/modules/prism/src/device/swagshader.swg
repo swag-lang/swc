@@ -3,7 +3,7 @@
 using Core, Core.Math
 
 /*
-A stage of a pipeline is one text, whatever its language. One written in Swag starts with a line that names the function
+A stage of a pipeline is one text in Swag. It starts with a line that names the function
 and the bits of its generic arguments, then has the texts of its files, each after a line with its name:
 
 ```text
@@ -20,7 +20,7 @@ tiers of cooked shaders.
 const SwagEntryMark = "//@swag "
 const SwagFileMark  = "//@file "
 
-// The file that every shader written in Swag starts with.
+// The file that every shader starts with.
 const SwagCommon = #run swagFile("common.swg", #include("shaders/common.swg"))
 
 // The vertex stages of the passes that cover the screen, and the file that declares what they give.
@@ -41,7 +41,7 @@ const SwagVisibilityDraws     = #run swagFile("visibilitydraws.swg", #include(".
 
 private func frameFiles()->string
 {
-    var result = String.from(swagFile("windfield.swg", WindSample.shaderSource(.Swag)))
+    var result = String.from(swagFile("windfield.swg", WindSample.shaderSource()))
     result += swagFile("frame.swg", #include("../renderer/shaders/frame.swg"))
     return kept(result)
 }
@@ -56,7 +56,7 @@ private func lightShadowFiles()->string
     return kept(result)
 }
 
-// Returns a source of shaders written in Swag as the executable embeds it, without its comments.
+// Returns a source of shaders as the executable embeds it, without its comments.
 //
 // Call it through `#run`, as [[shaderText]].
 func swagFile(name: string, source: [..] const u8)->string
@@ -107,5 +107,5 @@ func swagShader(entry, name: string, source: [..] const u8, arguments: [..] cons
 // Returns a vector as the shaders have it.
 func vectorOf(value: Vector4)->Shading.F32x4 => [value.x, value.y, value.z, value.w]
 
-// Returns whether the text of a stage is written in Swag.
+// Returns whether a text names the function of a stage first.
 func isSwagStage(text: string)->bool => Utf8.startsWith(text, SwagEntryMark)

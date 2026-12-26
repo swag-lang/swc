@@ -526,7 +526,7 @@ impl Scene
         var stream   = try File.openRead(location)
         let size     = try stream.size()
         let limit    = Math.min(size, maxIndexBytes)
-        let terrain = terrainErrors != null
+        let terrain  = terrainErrors != null
         var header: HlodHeader
         if limit < #sizeof(HlodHeader) or
            not try stream.readValue(ref header) or
@@ -575,7 +575,7 @@ impl Scene
         var childCount: u64
         for node, index in nodes
         {
-            let mesh  = hasErrors ? cast(u32, index) : node.mesh
+            let mesh = hasErrors ? cast(u32, index) : node.mesh
             if mesh >= header.meshes or
                (terrain and (mesh != index or node.level > 30)) or
                (not terrain and (not node.level or node.level > 31 or node.level != nodes[0].level))

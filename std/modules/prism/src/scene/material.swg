@@ -196,7 +196,7 @@ struct VolumeParameters
 {
     public
     {
-        thickness:           f32     // Thickness in the node's units, 0 for a thin wall.
+        thickness:           f32                        // Thickness in the node's units, 0 for a thin wall.
         attenuationDistance: f32     = Swag.F32.Inf     // Distance light travels before its color becomes `attenuationColor`.
         attenuationColor:    Vector3 = {1, 1, 1}        // Linear color that white light takes after `attenuationDistance`.
         refractionPlane:     bool                       // Stop the projected transmission ray at local Z = 0 if it crosses from positive Z within `thickness`.
@@ -208,10 +208,10 @@ struct IrisParameters
 {
     public
     {
-        corneaRadius:   f32       // Curvature radius in mesh units. Zero selects ordinary surface lighting.
-        corneaCenterZ:  f32       // Local Z of the sphere's center. The optical axis is local +Z.
-        apertureRadius: f32       // Radius of the cap at the limbus in mesh units.
-        caustic:        f32       // Share of the refractive concentration of direct light, from zero to one.
+        corneaRadius:   f32     // Curvature radius in mesh units. Zero selects ordinary surface lighting.
+        corneaCenterZ:  f32     // Local Z of the sphere's center. The optical axis is local +Z.
+        apertureRadius: f32     // Radius of the cap at the limbus in mesh units.
+        caustic:        f32     // Share of the refractive concentration of direct light, from zero to one.
     }
 }
 
@@ -220,8 +220,12 @@ impl IrisParameters
     // Reports whether the parameters describe a finite cap.
     mtd const isPresent()->bool
     {
-        return .corneaRadius >= 1e-6 and Math.isFinite(.corneaRadius) and Math.isFinite(.corneaCenterZ) and
-               .apertureRadius > 0 and .apertureRadius <= .corneaRadius and Math.isFinite(.caustic)
+        return .corneaRadius >= 1e-6 and
+               Math.isFinite(.corneaRadius) and
+               Math.isFinite(.corneaCenterZ) and
+               .apertureRadius > 0 and
+               .apertureRadius <= .corneaRadius and
+               Math.isFinite(.caustic)
     }
 }
 

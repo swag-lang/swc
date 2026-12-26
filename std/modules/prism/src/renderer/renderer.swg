@@ -142,8 +142,8 @@ struct Renderer
     defaultEntry:                        Descriptor           // Sampler table entry of `defaultSampler`.
     decalGrid:                           ElementArray         // World-space projection lists in material paint order.
     wetnessFields:                       ElementArray         // Wetness sources of the current view.
-    wetnessLayout:                       Array!{Vector4}       // Uploaded rows of the wetness source table.
-    wetnessScratch:                      Array!{Vector4}       // Rows assembled for the next view.
+    wetnessLayout:                       Array!{Vector4}      // Uploaded rows of the wetness source table.
+    wetnessScratch:                      Array!{Vector4}      // Rows assembled for the next view.
     wetnessReceivers:                    bool                 // The material table contains a lit wetness receiver.
     materialBuffers:                     [2] ElementArray     // `materialTable` on the GPU, read by the forward shaders, by table slot.
     materialsDirty:                      [2] DirtyRecords     // Records of `materialTable` that each of `materialBuffers` does not hold yet.
@@ -158,8 +158,8 @@ struct Renderer
     batchSeeds:                          ClusterSeedSet       // The seeds of the views of [[Prism.Renderer.renderViews]], decided before each batch streams.
     instanceCullReady:                   Swag.AtomicFlag
     clusterCutReady:                     Swag.AtomicFlag
-    instanceCullPipelines:               [2] PipelineHandle          // `renderer/visibility/shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
-    occlusionPyramidPipeline:            PipelineHandle              // `renderer/visibility/shaders/hzb.comp` for the occlusion culling of instances, and of the clusters of the mesh stages, created by the first frame that occludes.
+    instanceCullPipelines:               [2] PipelineHandle          // `renderer/visibility/shaders/instancecull.swg`: reset and culling, created by the first frame that culls on the GPU.
+    occlusionPyramidPipeline:            PipelineHandle              // `renderer/visibility/shaders/hzb.swg` for the occlusion culling of instances, and of the clusters of the mesh stages, created by the first frame that occludes.
     visibilityInGBuffer:                 bool                        // Capture draw and triangle IDs with the opaque surface.
     visibilityFrame:                     bool                        // Whether the frame draws its opaque surfaces into the visibility buffer.
     meshFrame:                           bool                        // Whether the frame draws its opaque clusters through the mesh stages,
@@ -324,8 +324,7 @@ impl Renderer
                                                                                    pushConstantBytes: cast(u32, #sizeof(Shading.TransmissionRefreshPush))})
         }
 
-        let backgroundSource = backgroundShader()
-        result.backgroundPipeline = try device.createPipeline(backgroundDesc(backgroundSource))
+        result.backgroundPipeline = try device.createPipeline(backgroundDesc())
 
         result.defaultSampler = try device.createSampler({maxAnisotropy: 16})
         result.defaultEntry   = try device.createSamplerDescriptor(result.defaultSampler)

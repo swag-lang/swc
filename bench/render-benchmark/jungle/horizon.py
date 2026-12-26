@@ -4,6 +4,7 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import struct
 import sys
@@ -206,7 +207,7 @@ def bake(path, errors_path, crowns, side):
     return {'crowns': count, 'levels': counts, 'triangles_per_tile': GRID * GRID * 2 + GRID * 8}
 
 
-def read_views(log, prefix, frames, side, shadows, allow_software):
+def read_views(log, prefix, frames, side, shadows, allow_software, forest=False):
     measured = profile(log, allow_software, frames * len(VIEWS), require_pages=False, require_turnover=False)
     if shadows and 'shadow' not in measured['render']['gpu_pass_ms']:
         raise ValueError(f'{prefix.name} did not record its shadow pass')
@@ -216,6 +217,33 @@ def read_views(log, prefix, frames, side, shadows, allow_software):
     stamps = [float(row['total_ms']) for row in records(log, 'gpu')]
     declarations = list(records(log, 'view'))
     endings = list(records(log, 'view_end'))
+    coverage = list(records(log, 'forest_cut')) if forest else []
+    if forest:
+        streaming = measured['streaming']
+        streaming['frames_with_pending_canopy_cut'] = streaming.pop('frames_with_missing_visible_cell')
+        if len(coverage) != len(samples):
+            raise ValueError(f'{prefix.name} did not record every forest cut')
+        for sample, cut in zip(samples, coverage):
+            if (cut['frame'] != sample['frame'] or cut['instances'] != sample['instances']
+                    or int(cut['covered']) != side * side):
+                raise ValueError(f'{prefix.name} lost forest coverage')
+        final = coverage[-1]
+        if (int(final['visited']) < 2 or not int(final['geometry_entries'])
+                or not any(int(cut['impostor_tiles']) for cut in coverage)
+                or any(int(final[field]) for field in ('impostor_tiles', 'geometry_tiles', 'fading', 'pending'))
+                or int(final['promotions']) != int(final['retirements'])):
+            raise ValueError(f'{prefix.name} did not promote and retire foreground tiles along the route')
+        traveling_frames = max(2, frames // 2)
+        moving = [i for i in range(len(coverage)) if 0 < i % frames < traveling_frames]
+        moving_fades = sum(int(coverage[i]['fading']) > 0 for i in moving)
+        if not moving_fades:
+            raise ValueError(f'{prefix.name} did not fade any tiles while the camera moved')
+        measured['forest_cut'] = {key: int(value) for key, value in final.items()}
+        measured['forest_cut']['fade_frames_while_moving'] = moving_fades
+        measured['movement'] = {
+            'render_ms': distribution([stamps[i] for i in moving]),
+            'world_update_ms': distribution([int(samples[i]['update_us']) / 1000 for i in moving]),
+        }
     report = {}
     for index, name in enumerate(VIEWS):
         start = index * frames
@@ -223,21 +251,24 @@ def read_views(log, prefix, frames, side, shadows, allow_software):
             raise ValueError(f'{prefix.name} did not replay {name}')
         ended = endings[index]
         rows = samples[start:start + frames]
-        if (ended['name'] != name or int(ended['cells']) != side * side or int(rows[-1]['missing'])
-                or int(rows[-1]['proxy_cells']) != int(rows[-1]['wanted'])
-                or any(int(row['instances']) != int(row['proxy_cells']) + 1 for row in rows)):
+        if ended['name'] != name or int(ended['cells']) != side * side:
+            raise ValueError(f'{prefix.name} lost coverage in {name}')
+        if not forest and (int(rows[-1]['missing']) or int(rows[-1]['proxy_cells']) != int(rows[-1]['wanted'])
+                           or any(int(row['instances']) != int(row['proxy_cells']) + 1 for row in rows)):
             raise ValueError(f'{prefix.name} did not settle on the complete {name} cut')
         if any(not math.isfinite(value) or value <= 0 for value in stamps[start:start + frames]):
             raise ValueError(f'{prefix.name} reported an invalid frame timestamp after warm-up {offset}')
         image = prefix.with_name(f'{prefix.name}-{name}.png')
         if not image.is_file():
             raise ValueError(f'{prefix.name} did not save its {name} view')
-        settled = [i for i in range(frames // 2, frames) if not int(rows[i]['missing'])]
+        settled = range(frames) if forest else [i for i in range(frames // 2, frames) if not int(rows[i]['missing'])]
         report[name] = {
             'eye_height_m': float(ended['eye_y']), 'target_distance_m': float(ended['distance']),
             'nodes_final': int(rows[-1]['proxy_cells']), 'pending_cut_frames': sum(int(row['missing']) > 0 for row in rows),
             'camera_triangles': distribution([int(rows[i]['triangles']) for i in settled]),
             'shadow_triangles': distribution([int(rows[i]['shadow_triangles']) for i in settled]),
+            'camera_triangles_final': int(rows[-1]['triangles']),
+            'shadow_triangles_final': int(rows[-1]['shadow_triangles']),
             'render_ms': distribution([stamps[start + i] for i in settled]),
             'mesh_peak_bytes': max(int(row['mesh_bytes']) for row in rows),
             'mesh_final_bytes': int(rows[-1]['mesh_bytes']),
@@ -245,6 +276,19 @@ def read_views(log, prefix, frames, side, shadows, allow_software):
             'world_update_ms': distribution([int(row['update_us']) / 1000 for row in rows]),
             'image': image.name,
         }
+        if forest:
+            cuts = coverage[start:start + frames]
+            before = coverage[start - 1] if start else {}
+            report[name].update({
+                'impostor_tiles_peak': max(int(cut['impostor_tiles']) for cut in cuts),
+                'geometry_tiles_peak': max(int(cut['geometry_tiles']) for cut in cuts),
+                'fade_frames': sum(int(cut['fading']) > 0 for cut in cuts),
+                'foreground_pending_frames': sum(int(cut['pending']) > 0 for cut in cuts),
+                'image_peak_bytes': max(int(row['image_bytes']) for row in rows),
+                'placement_bytes': int(cuts[-1]['placement_bytes']) - int(before.get('placement_bytes', 0)),
+                'geometry_read_bytes': int(rows[-1]['mesh_reads']) - int(samples[start - 1]['mesh_reads'] if start else 0),
+                'image_read_bytes': int(rows[-1]['image_reads']) - int(samples[start - 1]['image_reads'] if start else 0),
+            })
     measured['views'] = report
     return measured
 
@@ -277,7 +321,7 @@ def main():
     parser.add_argument('--density', type=float, default=1.0, help='Scale the forest scatter density')
     parser.add_argument('--width', type=int, default=1280)
     parser.add_argument('--height', type=int, default=720)
-    parser.add_argument('--frames', type=int, default=24)
+    parser.add_argument('--frames', type=int, help='Frames per leg, defaults to 64 for the full forest and 24 otherwise')
     parser.add_argument('--error', type=float, default=2.0, help='Maximum projected canopy error in pixels')
     parser.add_argument('--allow-software', action='store_true')
     parser.add_argument('--no-shadows', action='store_true')
@@ -288,13 +332,20 @@ def main():
     junctions.add_argument('--junction', action='store_true', help='Capture the transition to detailed trees after the adaptive replay')
     junctions.add_argument('--impostor-junction', action='store_true',
                            help='Replay the canopy, impostor and geometry transitions in both directions')
-    parser.add_argument('--language', choices=('Glsl', 'Swag'), action='append', help='Select a shader mode, repeat for both')
+    junctions.add_argument('--forest-cut', nargs='?', const=4, type=int, metavar='TILES',
+                           help='Travel across the entire forest with up to TILES foreground regions')
     args = parser.parse_args()
+    forest = args.forest_cut is not None
+    if args.frames is None:
+        args.frames = 64 if forest else 24
     if min(args.width, args.height) < 1 or not 4 <= args.frames <= 360 or not 0 < args.error < math.inf:
         parser.error('give positive dimensions, 4 to 360 frames and a positive finite error')
 
     if not 0 < args.density <= 4:
         parser.error('give a forest density scale in (0, 4]')
+
+    if forest and not 1 <= args.forest_cut <= 24:
+        parser.error('give a foreground budget from 1 to 24 tiles')
 
     driver = args.driver.resolve(strict=True)
     output = args.output.resolve()
@@ -303,29 +354,29 @@ def main():
     crowns = output / 'forest.crowns'
     pack = output / 'canopy.swagpack'
     print('Cooking forest placements and baking canopy levels', flush=True)
-    languages = tuple(dict.fromkeys(args.language or ('Glsl', 'Swag')))
-    fixture.generate(detail, forest=True, forest_lods=args.junction or args.impostor_junction)
+    fixture.generate(detail, forest=True, forest_lods=args.junction or args.impostor_junction or forest)
     cook = execute(driver, (detail, output / 'forest.swagpack', '-cook', 'true', '-forest-side', args.side,
                             '-forest-density', args.density, '-crown-path', crowns), output / 'forest-cook.log')
-    forest, = records(cook, 'forest')
+    source, = records(cook, 'forest')
     glb = output / 'canopy.glb'
     info = bake(glb, pack.with_suffix('.swagpack.lod'), crowns, args.side)
-    if info['crowns'] != int(forest['trees']):
+    if info['crowns'] != int(source['trees']):
         raise ValueError('the canopy bake did not receive all the scattered crowns')
     execute(driver, (glb, pack, '-cook', 'true', '-horizon', 'true'), output / 'canopy-cook.log')
     impostors = output / 'impostors'
-    if args.impostor_junction:
+    if args.impostor_junction or forest:
         print('Baking the directional forest impostors', flush=True)
         impostors.mkdir(exist_ok=True)
-        bake_language = 'Swag' if 'Swag' in languages else languages[0]
         execute(driver, (detail, impostors, '-cook', 'true', '-cook-impostors', 'true',
-                         '-language', bake_language, '-shader-cache', output / 'cache' / 'impostor-bake'),
+                         '-horizon-forest', args.forest_cut or 0,
+                         '-shader-cache', output / 'cache' / 'impostor-bake'),
                 output / 'impostor-cook.log')
-    result = {'source': forest, 'bake': info, 'pack_bytes': pack.stat().st_size, 'pack_sha256': digest(pack),
+    result = {'source': source, 'bake': info, 'pack_bytes': pack.stat().st_size, 'pack_sha256': digest(pack),
               'error_px': args.error, 'width': args.width, 'height': args.height, 'wind': True,
               'shadows': not args.no_shadows, 'validation': args.validation,
-              'rasterization': 'forward' if args.forward else 'visibility-buffer', 'runs': []}
-    if args.impostor_junction:
+              'rasterization': 'forward' if args.forward else 'visibility-buffer',
+              'gallivm_perf': os.environ.get('GALLIVM_PERF'), 'runs': []}
+    if args.impostor_junction or forest:
         result['impostor_packs'] = {path.name: digest(path) for path in sorted(impostors.glob('*.swagpack'))}
     common = ('-horizon', 'true', '-horizon-forward', str(args.forward).lower(),
               '-forest-side', args.side, '-forest-frames', args.frames,
@@ -334,34 +385,35 @@ def main():
               '-validation', str(args.validation).lower(),
               '-allow-software', str(args.allow_software).lower())
     report = output / 'report.json'
-    modes = ('adaptive',) if args.adaptive_only else ('fine', 'adaptive')
+    modes = ('adaptive',) if args.adaptive_only or forest else ('fine', 'adaptive')
     for mode in modes:
-        for language in languages if mode == modes[0] else languages[::-1]:
-            print(f'Rendering {mode} canopy {language}', flush=True)
-            prefix = output / f'{mode}-{language.lower()}'
-            cache = output / 'cache' / language.lower()
-            junction = ()
-            if mode == 'adaptive' and (args.junction or args.impostor_junction):
-                junction = ('-horizon-detail', output / 'forest.swagpack')
-                if args.impostor_junction:
-                    junction += ('-horizon-impostors', impostors)
-            log = execute(driver, (pack, prefix, '-language', language, '-horizon-fine', str(mode == 'fine').lower(),
-                                   '-mesh-cache', cache / 'geometry', '-shader-cache', cache / 'shaders', *common, *junction),
-                          prefix.with_suffix('.log'))
-            measured = read_views(log, prefix, args.frames, args.side, not args.no_shadows, args.allow_software)
-            if junction and args.impostor_junction:
-                measured['impostor_junction'] = read_impostor_junction(log, prefix)
-            elif junction:
-                stats, = records(log, 'junction')
-                image = prefix.with_name(f'{prefix.name}-junction.png')
-                if not image.is_file():
-                    raise ValueError(f'{prefix.name} did not save its detailed junction')
-                measured['junction'] = {key: int(value) for key, value in stats.items()}
-                measured['junction']['image'] = image.name
-            if measured['language'] != language:
-                raise ValueError(f'{prefix.name} selected {measured["language"]}')
-            result['runs'].append({'cut': mode, **measured})
-            report.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+        print(f'Rendering {mode} canopy', flush=True)
+        prefix = output / mode
+        cache = output / 'cache'
+        junction = ()
+        if mode == 'adaptive' and (args.junction or args.impostor_junction or forest):
+            junction = ('-horizon-detail', output / 'forest.swagpack')
+            if args.impostor_junction or forest:
+                junction += ('-horizon-impostors', impostors)
+            if forest:
+                junction += ('-horizon-forest', args.forest_cut)
+        log = execute(driver, (pack, prefix, '-horizon-fine', str(mode == 'fine').lower(),
+                               '-mesh-cache', cache / 'geometry', '-shader-cache', cache / 'shaders', *common, *junction),
+                      prefix.with_suffix('.log'))
+        measured = read_views(log, prefix, args.frames, args.side, not args.no_shadows, args.allow_software, forest)
+        if junction and args.impostor_junction:
+            measured['impostor_junction'] = read_impostor_junction(log, prefix)
+        elif junction and not forest:
+            stats, = records(log, 'junction')
+            image = prefix.with_name(f'{prefix.name}-junction.png')
+            if not image.is_file():
+                raise ValueError(f'{prefix.name} did not save its detailed junction')
+            measured['junction'] = {key: int(value) for key, value in stats.items()}
+            measured['junction']['image'] = image.name
+        if result['runs'] and measured['device'] != result['runs'][0]['device']:
+            raise ValueError(f'{prefix.name} selected a different Vulkan device')
+        result['runs'].append({'cut': 'forest' if forest else mode, **measured})
+        report.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     print(report)
 
 

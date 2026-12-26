@@ -1,9 +1,0 @@
-// Publish one observation per active receiver, without tracing rays.
-layout(local_size_x = 4) in;
-PRISM_PUSH_CONSTANTS
-{
-    uint atlas;
-    uint worldCache;
-    uint worldFrame;
-    uint lightingAge;
-} pc;

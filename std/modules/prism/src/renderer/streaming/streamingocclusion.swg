@@ -100,8 +100,7 @@ struct StreamingOcclusion
 impl StreamingOcclusion
 {
     const DepthShaders = ShaderSources{
-        glslCompute: #run shaderText(#include("shaders/streamingdepth.comp")),
-        swagCompute: #run swagShader("reduceStreamingDepth", "streamingdepth.swg", #include("shaders/streamingdepth.swg")),
+        compute: #run swagShader("reduceStreamingDepth", "streamingdepth.swg", #include("shaders/streamingdepth.swg")),
         name: "streamingdepth.comp"}
 
     mtd reset()

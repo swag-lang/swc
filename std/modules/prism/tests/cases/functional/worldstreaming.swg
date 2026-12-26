@@ -91,10 +91,23 @@ impl Streaming.ISource for CatalogReadSource
     let origin = Matrix4x4.createIdentity()
     let firstCell: [1] StreamCellPlacement = [{firstMount.firstMesh, origin}]
     expect cells.prefetch(1, firstCell)
-    cells.setVisible(1, true)
+    expect cells.prefetch(19, firstCell)
     var commands: Commands.Catalog
     expect cells.registerCommands(ref commands, "world", "Test World")
-    Swag.require(commands.entries("world").count == 7)
+    Swag.require(commands.entries("world").count == 8)
+
+    let meshIndex  = renderer.streamedPrimitivesOf(firstMount.firstMesh)[0]
+    let imageIndex = (unwrap cells.cells.tryFind(1)).value.images[0].index
+    let mesh       = ref (unwrap renderer.meshStreaming).meshes[meshIndex]
+    let image      = ref (unwrap renderer.imageStreaming).images[imageIndex]
+    expect commands.run("world", WorldStreaming.HandoffPriority.name, ["cell: 1", "enabled: true"])
+    Swag.require(cells.setHandoffPriority(19, true) and cells.setHandoffPriority(19, true))
+    Swag.require(mesh.handoffRefs == 2 and image.handoffRefs == 2)
+    cells.setVisible(1, true)
+    Swag.require(mesh.handoffRefs == 1 and image.handoffRefs == 1)
+    Swag.require(cells.remove(19) and not cells.setHandoffPriority(19, true))
+    Swag.require(not mesh.handoffRefs and not image.handoffRefs)
+
     expect commands.run("world", "prism.world.wind.set", ["x: 4", "z: 2"])
     Swag.require(world.wind().velocity == Vector3{4, 0, 2})
     requireError(try commands.run("world", "prism.world.wind.set", ["gustPeriod: 0"]))

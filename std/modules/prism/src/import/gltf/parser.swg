@@ -121,7 +121,7 @@ impl Parser
         result.textures  = try .importTextures()
         result.materials = try .importMaterials()
         result.textures.add(.addedTextures.toSlice())
-        result.lights  = try .importLights()
+        result.lights = try .importLights()
         try .importProjections(ref result)
         result.cameras = try .importCameras()
         for variant in .document.extensions.KHR_materials_variants.variants
@@ -1201,35 +1201,64 @@ impl Parser
             scene.materials[index].shadowless = true
         }
 
-        if not lighting.exposure.isEmpty() or not lighting.colorGain.isEmpty() or lighting.saturation != 1 or
-           not lighting.colorPower.isEmpty() or not lighting.filmCurve.isEmpty() or not lighting.shadows.isEmpty() or
+        if not lighting.exposure.isEmpty() or
+           not lighting.colorGain.isEmpty() or
+           lighting.saturation != 1 or
+           not lighting.colorPower.isEmpty() or
+           not lighting.filmCurve.isEmpty() or
+           not lighting.shadows.isEmpty() or
            not lighting.localContrast.isEmpty()
         {
-            scene.metering = try readMetering(lighting.exposure, lighting.colorGain, lighting.colorPower, lighting.filmCurve, lighting.shadows,
-                                               lighting.localContrast, lighting.saturation)
+            scene.metering = try readMetering(lighting.exposure,
+                                              lighting.colorGain,
+                                              lighting.colorPower,
+                                              lighting.filmCurve,
+                                              lighting.shadows,
+                                              lighting.localContrast,
+                                              lighting.saturation)
         }
 
         for ref volume in lighting.meteringVolumes
         {
             let lo = try vector3(volume.min, {}, "PRISM_lighting", "min")
             let hi = try vector3(volume.max, {}, "PRISM_lighting", "max")
-            if volume.min.isEmpty() or volume.max.isEmpty() or lo.x > hi.x or lo.y > hi.y or lo.z > hi.z or
-               not Math.isFinite(lo.x + hi.x) or not Math.isFinite(lo.y + hi.y) or not Math.isFinite(lo.z + hi.z) or
-               not Math.isFinite(volume.blend) or volume.blend < 0
+            if volume.min.isEmpty() or
+               volume.max.isEmpty() or
+               lo.x > hi.x or
+               lo.y > hi.y or
+               lo.z > hi.z or
+               not Math.isFinite(lo.x + hi.x) or
+               not Math.isFinite(lo.y + hi.y) or
+               not Math.isFinite(lo.z + hi.z) or
+               not Math.isFinite(volume.blend) or
+               volume.blend < 0
             {
                 fail invalidError("glTF metering volume needs ordered bounds and a nonnegative blend distance")
             }
 
-            let meter = try readMetering(volume.exposure, volume.colorGain, volume.colorPower, volume.filmCurve, volume.shadows,
-                                               volume.localContrast, volume.saturation)
+            let meter = try readMetering(volume.exposure,
+                                         volume.colorGain,
+                                         volume.colorPower,
+                                         volume.filmCurve,
+                                         volume.shadows,
+                                         volume.localContrast,
+                                         volume.saturation)
             scene.meteringVolumes.add({bounds: {lo, hi}, blend: volume.blend, metering: meter})
         }
 
         let fog = lighting.fog
-        if not Math.isFinite(fog.density) or fog.density < 0 or not Math.isFinite(fog.baseHeight) or
-           not Math.isFinite(fog.heightFalloff) or fog.heightFalloff < 0 or not Math.isFinite(fog.maxDistance) or fog.maxDistance <= 0 or
-           not Math.isFinite(fog.albedo) or fog.albedo < 0 or fog.albedo > 1 or
-           not Math.isFinite(fog.anisotropy) or Math.abs(fog.anisotropy) > 0.95
+        if not Math.isFinite(fog.density) or
+           fog.density < 0 or
+           not Math.isFinite(fog.baseHeight) or
+           not Math.isFinite(fog.heightFalloff) or
+           fog.heightFalloff < 0 or
+           not Math.isFinite(fog.maxDistance) or
+           fog.maxDistance <= 0 or
+           not Math.isFinite(fog.albedo) or
+           fog.albedo < 0 or
+           fog.albedo > 1 or
+           not Math.isFinite(fog.anisotropy) or
+           Math.abs(fog.anisotropy) > 0.95
         {
             fail invalidError("glTF height fog has an invalid density, height, distance or scattering parameter")
         }
@@ -1294,12 +1323,18 @@ impl Parser
             }
 
             let area = rectangle.width * rectangle.height
-            if rectangle.width <= 0 or rectangle.height <= 0 or not Math.isFinite(area) or area <= 0 or not Math.isFinite(scene.lights[index].intensity / area)
+            if rectangle.width <= 0 or
+               rectangle.height <= 0 or
+               not Math.isFinite(area) or
+               area <= 0 or
+               not Math.isFinite(scene.lights[index].intensity / area)
             {
                 fail invalidError("glTF rectangle % needs positive finite dimensions", index)
             }
 
-            if not Math.isFinite(rectangle.visibleFraction) or rectangle.visibleFraction < 0 or rectangle.visibleFraction > 1
+            if not Math.isFinite(rectangle.visibleFraction) or
+               rectangle.visibleFraction < 0 or
+               rectangle.visibleFraction > 1
             {
                 fail invalidError("glTF rectangle % needs a visible fraction between zero and one", index)
             }
@@ -1321,7 +1356,9 @@ impl Parser
         for radius, index in lighting.sourceRadii
         {
             let kind = scene.lights[index].kind
-            if not Math.isFinite(radius) or radius < 0 or (radius > 0 and kind != .Point and kind != .Spot)
+            if not Math.isFinite(radius) or
+               radius < 0 or
+               (radius > 0 and kind != .Point and kind != .Spot)
             {
                 fail invalidError("glTF light % needs a nonnegative radius, zero for non-punctual sources", index)
             }
@@ -1343,7 +1380,12 @@ impl Parser
             }
 
             let det = box.determinant()
-            if box.m[0, 3] != 0 or box.m[1, 3] != 0 or box.m[2, 3] != 0 or box.m[3, 3] != 1 or det == 0 or not Math.isFinite(det)
+            if box.m[0, 3] != 0 or
+               box.m[1, 3] != 0 or
+               box.m[2, 3] != 0 or
+               box.m[3, 3] != 1 or
+               det == 0 or
+               not Math.isFinite(det)
             {
                 fail invalidError("glTF decal % needs an invertible affine box", index)
             }
@@ -1409,16 +1451,20 @@ impl Parser
             if not meter.exposureLimits.isEmpty()
             {
                 let limits = meter.exposureLimits
-                if limits.count != 2 or not Math.isFinite(limits[0] + limits[1]) or limits[0] > limits[1] or
-                   limits[0] < -32 or limits[1] > 32
+                if limits.count != 2 or
+                   not Math.isFinite(limits[0] + limits[1]) or
+                   limits[0] > limits[1] or
+                   limits[0] < -32 or
+                   limits[1] > 32
                 {
                     fail invalidError("glTF camera % needs two ordered exposure limits within 32 stops of EV zero", index)
                 }
 
                 camera.metering.overrideRange = true
-                camera.metering.minEv100 = limits[0]
-                camera.metering.maxEv100 = limits[1]
+                camera.metering.minEv100      = limits[0]
+                camera.metering.maxEv100      = limits[1]
             }
+
             switch entry.kind.toString()
             {
             case "perspective":
@@ -2290,14 +2336,22 @@ private func readMetering(exposure, colorGain, colorPower, filmCurve, shadows, l
 {
     let ev   = try vector3(exposure, {-4, 16, 0}, "PRISM_lighting", "exposure")
     let gain = try vector3(colorGain, {1, 1, 1}, "PRISM_lighting", "colorGain")
-    if not Math.isFinite(ev.x) or not Math.isFinite(ev.y) or not Math.isFinite(ev.z) or ev.x > ev.y or
-       ev.x - ev.z < -32 or ev.y - ev.z > 32
+    if not Math.isFinite(ev.x) or
+       not Math.isFinite(ev.y) or
+       not Math.isFinite(ev.z) or
+       ev.x > ev.y or
+       ev.x - ev.z < -32 or
+       ev.y - ev.z > 32
     {
         fail invalidError("glTF metering needs ordered exposure limits within 32 stops of EV zero after compensation")
     }
 
-    if not Math.isFinite(gain.x) or not Math.isFinite(gain.y) or not Math.isFinite(gain.z) or
-       gain.x <= 0 or gain.y <= 0 or gain.z <= 0
+    if not Math.isFinite(gain.x) or
+       not Math.isFinite(gain.y) or
+       not Math.isFinite(gain.z) or
+       gain.x <= 0 or
+       gain.y <= 0 or
+       gain.z <= 0
     {
         fail invalidError("glTF metering needs three positive color gains")
     }
@@ -2314,8 +2368,13 @@ private func readMetering(exposure, colorGain, colorPower, filmCurve, shadows, l
         fail invalidError("glTF metering needs three positive color exponents")
     }
 
-    if not filmCurve.isEmpty() and (film.x <= 0 or film.y < 0 or film.y > 0.82 or film.z < 0.18 or film.z > 1 or
-                                   not Math.isFinite(film.x + film.y + film.z))
+    if not filmCurve.isEmpty() and
+       (film.x <= 0 or
+        film.y < 0 or
+        film.y > 0.82 or
+        film.z < 0.18 or
+        film.z > 1 or
+        not Math.isFinite(film.x + film.y + film.z))
     {
         fail invalidError("glTF film curve needs a positive slope, toe from zero to 0.82 and shoulder from 0.18 to one")
     }
@@ -2325,8 +2384,13 @@ private func readMetering(exposure, colorGain, colorPower, filmCurve, shadows, l
     if not localContrast.isEmpty()
     {
         let local = try vector3(localContrast, {}, "PRISM_lighting", "localContrast")
-        if not Math.isFinite(local.x + local.y + local.z) or local.x < 0 or local.y < 0 or local.z <= 0 or
-           local.x > 2 or local.y > 2 or local.z > 2
+        if not Math.isFinite(local.x + local.y + local.z) or
+           local.x < 0 or
+           local.y < 0 or
+           local.z <= 0 or
+           local.x > 2 or
+           local.y > 2 or
+           local.z > 2
         {
             fail invalidError("glTF local contrast needs three scales from zero to two and positive detail")
         }

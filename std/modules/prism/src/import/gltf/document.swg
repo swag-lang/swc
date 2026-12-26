@@ -586,7 +586,7 @@ struct CameraExtensions
 struct CameraEntry
 {
     extensions: CameraExtensions
-    name: String
+    name:       String
     #[Serialization.Key("type")]
     kind:         String
     perspective:  PerspectiveEntry
@@ -627,9 +627,9 @@ struct VariantsEntry
 
 struct RectangleEntry
 {
-    light:           u32 = Missing
-    width:           f32
-    height:          f32
+    light:  u32 = Missing
+    width:  f32
+    height: f32
     visibleFraction: f32 = 1
 }
 
@@ -645,16 +645,16 @@ struct HeightFogEntry
 
 struct MeteringEntry
 {
-    min:        Array!{f32}
-    max:        Array!{f32}
-    blend:      f32
-    exposure:   Array!{f32}
-    colorGain:  Array!{f32}
-    filmCurve:  Array!{f32}
-    colorPower: Array!{f32}
-    shadows:    Array!{f32}
+    min:           Array!{f32}
+    max:           Array!{f32}
+    blend:         f32
+    exposure:      Array!{f32}
+    colorGain:     Array!{f32}
+    filmCurve:     Array!{f32}
+    colorPower:    Array!{f32}
+    shadows:       Array!{f32}
     localContrast: Array!{f32}
-    saturation: f32 = 1
+    saturation:    f32 = 1
 }
 
 struct LightingEntry
@@ -692,8 +692,8 @@ struct DecalsEntry
 
 struct DocumentExtensions
 {
-    PRISM_lighting:          LightingEntry
-    PRISM_decals:            DecalsEntry
+    PRISM_lighting:         LightingEntry
+    PRISM_decals:           DecalsEntry
     KHR_lights_punctual:    LightsEntry
     KHR_materials_variants: VariantsEntry
 }

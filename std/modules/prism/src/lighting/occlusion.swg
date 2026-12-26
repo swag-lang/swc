@@ -3,8 +3,8 @@
 using Core, Core.Math
 
 // The closed forms of ground-truth ambient and specular occlusion (Jimenez et al. 2016), as the
-// screen-space passes (`renderer/shaders/gtao.comp`) and the material functions
-// (`renderer/shaders/material.glsl`) evaluate them, kept on the CPU as their reference.
+// screen-space passes (`renderer/shaders/gtao.swg`) and the material functions
+// (`renderer/shaders/material.swg`) evaluate them, kept on the CPU as their reference.
 struct AmbientOcclusion {}
 
 impl AmbientOcclusion

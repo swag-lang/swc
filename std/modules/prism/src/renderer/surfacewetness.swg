@@ -11,7 +11,7 @@ using Core, Core.Math
 #[Swag.Opaque]
 struct SurfaceWetnessField
 {
-    texture:    TextureHandle  // Premultiplied mark height, film coverage, live water elevation and depth.
+    texture:    TextureHandle     // Premultiplied mark height, film coverage, live water elevation and depth.
     descriptor: Descriptor
     domain:     Vector4     // Minimum world XZ followed by reciprocal extent.
     elevation:  f32         // Reference for the coverage-premultiplied height in the red channel.

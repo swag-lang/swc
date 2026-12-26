@@ -164,4 +164,4 @@ cases, in `softgpu/spirv/checks.swg`.
 ## Validation
 
 Run `python3 tools/tool.py std test --module prism --test-file /softgpu/` for its functional tests.
-Its GLSL and SPIR-V fixtures are documented in `std/modules/prism/tests/fixtures/spirv/README.md`.
+Its SPIR-V fixtures and their sources are documented in `std/modules/prism/tests/fixtures/spirv/README.md`.

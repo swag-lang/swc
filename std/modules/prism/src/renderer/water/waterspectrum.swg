@@ -11,7 +11,6 @@ impl WaterSpectrum
 {
     const Size        = 64_u32
     const Bands       = 3_u32
-    const Source      = #run shaderText(#include("shaders/waterspectrum.comp"))
     const RowsSwag    = #run swagShader("transformWaterSpectrum", "waterspectrum.swg", #include("shaders/waterspectrum.swg"), [0])
     const ColumnsSwag = #run swagShader("transformWaterSpectrum", "waterspectrum.swg", #include("shaders/waterspectrum.swg"), [1])
 
@@ -27,15 +26,13 @@ impl WaterSpectrum
     {
         if not .rows.isValid()
         {
-            .rows = try device.createComputePipeline({shaders: {glslCompute: Source, swagCompute: RowsSwag, name: "water FFT rows"},
+            .rows = try device.createComputePipeline({shaders: {compute: RowsSwag, name: "water FFT rows"},
                                                       pushConstantBytes: cast(u32, #sizeof(Shading.WaterSpectrumPush))})
         }
 
         if not .columns.isValid()
         {
-            var source = String.from("#define WATER_FFT_COLUMNS\n")
-            source   += Source
-            .columns = try device.createComputePipeline({shaders: {glslCompute: source.toString(), swagCompute: ColumnsSwag, name: "water FFT columns"},
+            .columns = try device.createComputePipeline({shaders: {compute: ColumnsSwag, name: "water FFT columns"},
                                                          pushConstantBytes: cast(u32, #sizeof(Shading.WaterSpectrumPush))})
         }
     }

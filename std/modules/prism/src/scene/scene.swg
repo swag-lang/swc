@@ -22,9 +22,9 @@ struct MeteringVolume
 {
     public
     {
-        bounds:     Bounds           // Axis-aligned region in world space.
-        blend:      f32              // Width of the transition in scene units. Zero gives a hard boundary.
-        metering:   AutoExposure     // EV limits, compensation, color gain and saturation. The view controls enablement and adaptation.
+        bounds:   Bounds           // Axis-aligned region in world space.
+        blend:    f32              // Width of the transition in scene units. Zero gives a hard boundary.
+        metering: AutoExposure     // EV limits, compensation, color gain and saturation. The view controls enablement and adaptation.
     }
 }
 
@@ -55,8 +55,8 @@ struct Scene
         imageFiles:        Array!{ImageFile}           // Where each image the importer left undecoded is stored, indexed like `images`; empty otherwise.
         lights:            Array!{Light}               // Lights placed by nodes.
         metering:          AutoExposure                // When enabled, supplies EV limits, compensation, color gain and saturation to views using automatic exposure.
-        meteringVolumes:   Array!{MeteringVolume}       // Local overrides in increasing priority order, applied after scene metering.
-        fog:               VolumetricFogSettings      // Height fog used by a view without its own density. The view selects quality and enablement.
+        meteringVolumes:   Array!{MeteringVolume}      // Local overrides in increasing priority order, applied after scene metering.
+        fog:               VolumetricFogSettings       // Height fog used by a view without its own density. The view selects quality and enablement.
         decals:            Array!{Decal}               // World-space projections in paint order, last on top.
         cameras:           Array!{Camera}              // Cameras placed by nodes.
         environment:       Pixel.Image                 // Radiance around the scene, in nits, laid out as [[Prism.View.setEnvironment]] reads it; empty when the source gives none.

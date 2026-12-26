@@ -313,8 +313,7 @@ impl Renderer
         {
             for pass in cast(u32, EmissiveLighting.PassCount)
             {
-                let source = EmissiveLighting.source(pass)
-                device.prepareComputePipeline(EmissiveLighting.pipelineDesc(device, pass, source))
+                device.prepareComputePipeline(EmissiveLighting.pipelineDesc(device, pass))
             }
         }
 
@@ -627,8 +626,8 @@ internal impl Renderer
         .wetnessLayout.clear()
         .wetnessScratch.clear()
         .wetnessReceivers = false
-        .streamTrim  = false
-        .thinShadows = false
+        .streamTrim       = false
+        .thinShadows      = false
         .marks.clear(.device)
         .cullPrimitives.clear()
         .cullMeshes.clear()

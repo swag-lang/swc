@@ -13,77 +13,120 @@ struct MeshTestConstants
 }
 
 // One triangle whose clip corners a storage buffer holds, drawn in the pushed color.
-const TriangleMesh = """
-
-    #version 450
-    layout(local_size_x = 1) in;
-    layout(triangles, max_vertices = 3, max_primitives = 1) out;
-    PRISM_PUSH_CONSTANTS { vec4 color; uint positions; uint halves; } push;
-    PRISM_BUFFER(MeshCorners) { vec4 corners[]; } PRISM_BUFFER_INSTANCE(meshCorners);
-    layout(location = 0) out vec4 meshColor[];
-    void main()
+const TriangleMesh = #run testStage("buildTriangle", """
+    struct MeshPush
     {
-    SetMeshOutputsEXT(3, 1);
-    for (uint corner = 0u; corner < 3u; ++corner)
-    {
-    gl_MeshVerticesEXT[corner].gl_Position = prismBuffer(meshCorners, push.positions).corners[corner];
-    meshColor[corner] = push.color;
-    }
-    gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
+        color:     F32x4
+        positions: u32
+        halves:    u32
     }
 
-    """
+    struct ColorVertex
+    {
+        #[Swag.ShaderField(.Position)]
+        position: F32x4
+        color:    F32x4
+    }
+
+    #[Swag.Shader(.Mesh), Swag.Workgroup(1)]
+    func buildTriangle(push: MeshPush, vertices: *[3] ColorVertex, triangles: *[1] U32x3)
+    {
+        Swag.Gpu.setMeshOutputs(3, 1)
+        for corner in 3_u32
+        {
+            (deref vertices)[corner] = {bufferAt!{F32x4}(push.positions)[corner], push.color}
+        }
+
+        (deref triangles)[0] = [0, 1, 2]
+    }
+    """)
 
 // Launches one mesh workgroup per vertical band of the view, as many as the push constants say.
-const BandsTask = """
-
-    #version 450
-    layout(local_size_x = 1) in;
-    PRISM_PUSH_CONSTANTS { vec4 color; uint positions; uint halves; } push;
-    taskPayloadSharedEXT uint bandCount;
-    void main()
+const BandsTask = #run testStage("launchBands", """
+    struct MeshPush
     {
-    bandCount = push.halves;
-    EmitMeshTasksEXT(push.halves, 1u, 1u);
+        color:     F32x4
+        positions: u32
+        halves:    u32
     }
 
-    """
+    struct ColorVertex
+    {
+        #[Swag.ShaderField(.Position)]
+        position: F32x4
+        color:    F32x4
+    }
 
-// Covers band `gl_WorkGroupID.x` of the view with two triangles, red for the first band and lime
+    struct Bands
+    {
+        count: u32
+    }
+
+    #[Swag.Shader(.Task), Swag.Workgroup(1)]
+    func launchBands(push: MeshPush, payload: *Bands)
+    {
+        payload.count = push.halves
+        Swag.Gpu.emitMeshTasks([push.halves, 1, 1])
+    }
+    """)
+
+// Covers the band of a workgroup of the view with two triangles, red for the first band and lime
 // for the others.
-const BandsMesh = """
-
-    #version 450
-    layout(local_size_x = 4) in;
-    layout(triangles, max_vertices = 4, max_primitives = 2) out;
-    taskPayloadSharedEXT uint bandCount;
-    layout(location = 0) out vec4 meshColor[];
-    void main()
+const BandsMesh = #run testStage("buildBand", """
+    struct MeshPush
     {
-    SetMeshOutputsEXT(4, 2);
-    uint  corner = gl_LocalInvocationID.x;
-    float width  = 2.0 / float(bandCount);
-    float x      = -1.0 + width * float(gl_WorkGroupID.x + (corner & 1u));
-    float y      = (corner & 2u) != 0u ? 1.0 : -1.0;
-    gl_MeshVerticesEXT[corner].gl_Position = vec4(x, y, 0.0, 1.0);
-    meshColor[corner] = gl_WorkGroupID.x == 0u ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);
-    if (corner == 0u)
-    {
-    gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
-    gl_PrimitiveTriangleIndicesEXT[1] = uvec3(1u, 3u, 2u);
-    }
+        color:     F32x4
+        positions: u32
+        halves:    u32
     }
 
-    """
+    struct ColorVertex
+    {
+        #[Swag.ShaderField(.Position)]
+        position: F32x4
+        color:    F32x4
+    }
 
-const MeshColorFragment = """
+    struct Bands
+    {
+        count: u32
+    }
 
-    #version 450
-    layout(location = 0) in vec4 meshColor;
-    layout(location = 0) out vec4 fragment;
-    void main() { fragment = meshColor; }
+    #[Swag.Shader(.Mesh), Swag.Workgroup(4)]
+    func buildBand(_: MeshPush, payload: *const Bands, vertices: *[4] ColorVertex, triangles: *[2] U32x3)
+    {
+        Swag.Gpu.setMeshOutputs(4, 2)
+        let corner = Swag.Gpu.localInvocationId().x
+        let band   = Swag.Gpu.workgroupId().x
+        let x      = 2 / cast(f32, payload.count) * cast(f32, band + (corner & 1)) - 1
+        let y      = (corner & 2) != 0 ? 1.0_f32 : -1
+        (deref vertices)[corner] = {[x, y, 0, 1], band == 0 ? [1, 0, 0, 1] : [0, 1, 0, 1]}
+        if corner == 0
+        {
+            (deref triangles)[0] = [0, 1, 2]
+            (deref triangles)[1] = [1, 3, 2]
+        }
+    }
+    """)
 
-    """
+const MeshColorFragment = #run testStage("paintVertex", """
+    struct MeshPush
+    {
+        color:     F32x4
+        positions: u32
+        halves:    u32
+    }
+
+    struct ColorVertex
+    {
+        #[Swag.ShaderField(.Position)]
+        position: F32x4
+        color:    F32x4
+    }
+
+    #[Swag.Shader(.Fragment)]
+    func paintVertex(#[Swag.StageInput] point: ColorVertex)->F32x4 => point.color
+    """)
 
 // Draws into `target` after clearing it to blue, with `record` recording the draw, and returns
 // the colors of the left and right quarters of the middle row.
@@ -113,7 +156,7 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, co
     let features     = gpu.features()
     if not features.meshShaders
     {
-        requireError(try gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: MeshColorFragment, name: "test.MeshColorFragment"}}))
+        requireError(try gpu.createPipeline({shaders: {mesh: TriangleMesh, fragment: MeshColorFragment, name: "test.MeshColorFragment"}}))
         return
     }
 
@@ -132,12 +175,12 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, co
     let entry = expect gpu.createBufferDescriptor(positions, 0, 0)
     defer gpu.destroyDescriptor(entry)
 
-    let triangle = expect gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: MeshColorFragment, name: "test.MeshColorFragment"},
+    let triangle = expect gpu.createPipeline({shaders: {mesh: TriangleMesh, fragment: MeshColorFragment, name: "test.MeshColorFragment"},
                                               cullMode: .None,
                                               depthTest: false,
                                               pushConstantBytes: cast(u32, #sizeof(MeshTestConstants))})
     defer gpu.destroyPipeline(triangle)
-    let bands = expect gpu.createPipeline({shaders: {glslTask: BandsTask, glslMesh: BandsMesh, glslFragment: MeshColorFragment, name: "test.MeshColorFragment"},
+    let bands = expect gpu.createPipeline({shaders: {task: BandsTask, mesh: BandsMesh, fragment: MeshColorFragment, name: "test.MeshColorFragment"},
                                            cullMode: .None,
                                            depthTest: false,
                                            pushConstantBytes: cast(u32, #sizeof(MeshTestConstants))})
@@ -145,7 +188,7 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, co
 
     // A mesh pipeline reads no vertex attribute.
     var refused: Swag.Error
-    discard catch gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: MeshColorFragment, name: "test.MeshColorFragment"},
+    discard catch gpu.createPipeline({shaders: {mesh: TriangleMesh, fragment: MeshColorFragment, name: "test.MeshColorFragment"},
                                       attributes: [VertexAttribute{location: 0, format: .Float3}]}) into refused
     Swag.require(refused.value() != null)
 
@@ -854,22 +897,11 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
     Swag.require(device.stats().validationMessages == 0)
 }
 
-// The triangle of `TriangleMesh`, counter-clockwise on screen, drawn by a vertex stage.
-const FacingVertex = """
-
-    #version 450
-    void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
-
-    """
-
 // Lime where the triangle is front facing, red where it is not.
-const FacingFragment = """
-
-    #version 450
-    layout(location = 0) out vec4 fragment;
-    void main() { fragment = gl_FrontFacing ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); }
-
-    """
+const FacingFragment = #run testStage("paintSide", """
+    #[Swag.Shader(.Fragment)]
+    func paintSide()->F32x4 => Swag.Gpu.isFrontFacing() ? [0, 1, 0, 1] : [1, 0, 0, 1]
+    """)
 
 // A mesh pipeline takes the front face of its description as a vertex pipeline does: the same
 // triangle drawn by each stage is culled, and faces the camera, alike for both windings.
@@ -900,19 +932,19 @@ const FacingFragment = """
     {
         for cullMode in [CullMode.None, .Back]
         {
-            let vertexed = expect gpu.createPipeline({shaders: {glslVertex: FacingVertex, glslFragment: FacingFragment, name: "test.FacingFragment"},
+            let vertexed = expect gpu.createPipeline({shaders: {vertex: CoverScreenSwag, fragment: FacingFragment, name: "test.FacingFragment"},
                                                       cullMode: cullMode,
                                                       frontFace: frontFace,
                                                       depthTest: false,
                                                       pushConstantBytes: cast(u32, #sizeof(MeshTestConstants))})
             defer gpu.destroyPipeline(vertexed)
-            let meshed = expect gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: FacingFragment, name: "test.FacingFragment"},
+            let meshed = expect gpu.createPipeline({shaders: {mesh: TriangleMesh, fragment: FacingFragment, name: "test.FacingFragment"},
                                                     cullMode: cullMode,
                                                     frontFace: frontFace,
                                                     depthTest: false,
                                                     pushConstantBytes: cast(u32, #sizeof(MeshTestConstants))})
             defer gpu.destroyPipeline(meshed)
-            let tasked = expect gpu.createPipeline({shaders: {glslTask: BandsTask, glslMesh: BandsMesh, glslFragment: FacingFragment, name: "test.FacingFragment"},
+            let tasked = expect gpu.createPipeline({shaders: {task: BandsTask, mesh: BandsMesh, fragment: FacingFragment, name: "test.FacingFragment"},
                                                     cullMode: cullMode,
                                                     frontFace: frontFace,
                                                     depthTest: false,

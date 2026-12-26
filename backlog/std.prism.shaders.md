@@ -1,6 +1,6 @@
 # Prism shaders
 
-Correctness and performance work centered on GLSL, including material sampling, visibility, temporal reconstruction and post-processing.
+Correctness and performance work on the shaders, including material sampling, visibility, temporal reconstruction and post-processing.
 
 [Prism backlog](std.prism.md)
 

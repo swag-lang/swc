@@ -77,39 +77,14 @@ struct CpuStageTraits
     atomics: bool     // Executes an atomic, whose result depends on the order of the invocations.
 }
 
-// Where the CPU device turns GLSL into the modules SoftGpu runs.
+// Where the CPU device turns the stages of a pipeline into the modules SoftGpu runs.
 //
-// The stages are the Prism GLSL of the Vulkan device, with the same version line and prelude, and
-// the same SPIR-V: compiled from the GLSL, or found in a cook tier. The set and binding numbers
-// come from the SPIR-V, and are those of the prelude: set zero, binding zero for the texture
-// table, one for the samplers, two for the storage buffers, three for the storage images. This
+// The stages are those of the Vulkan device, with the same SPIR-V: compiled from their text, or found
+// in a cook tier. The set and binding numbers come from the SPIR-V: set zero, binding zero for the
+// texture table, one for the samplers, two for the storage buffers, three for the storage images. This
 // file and `bindings.swg` are the only ones that know it.
 impl CpuDevice
 {
-    // Returns one stage of Prism GLSL as the device compiles it: its version line and prelude, then
-    // the text.
-    mtd stageText(text: string)->String fail
-    {
-        if not text.count
-        {
-            fail Errors.BadParameterError{"the CPU device compiles GLSL, and the pipeline has none for one of its stages"}
-        }
-
-        return vulkanSource(text, .prelude)
-    }
-
-    // Returns the cook source of a stage whose text [[Prism.CpuDevice.stageText]] returned.
-    mtd stageSource(glsl: string, stage: Vulkan.Shader.Stage, fileName: string)->Vulkan.Shader.Source
-        where result from me or glsl or fileName
-    {
-        if isSwagStage(glsl)
-        {
-            return {text: glsl, stage: stage, fileName: fileName, dialect: .Swag}
-        }
-
-        return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, features: .shaderFeatures}
-    }
-
     // Returns the SPIR-V of `source`: found in a tier, else compiled on the calling thread.
     mtd loadStage(source: Vulkan.Shader.Source, name: string)->Array!{u32} fail
     {
@@ -331,20 +306,11 @@ impl CpuDevice
         }
     }
 
-    // Returns the SPIR-V of the fragment stage of `desc`, whose inputs take the locations of the outputs
-    // of the same name of `previous`, the stage before it.
-    mtd loadFragment(desc: PipelineDesc, previous: *const Vulkan.Shader.Reflection)->Array!{u32} fail
+    // Returns the SPIR-V of the fragment stage of `desc`.
+    mtd loadFragment(desc: PipelineDesc)->Array!{u32} fail
     {
-        let text  = try .stageText(desc.shaders.text(.Fragment, .shaderLanguage))
-        var words = try .loadStage(.stageSource(text, .Fragment, "fragment"), desc.shaders.name)
-        var locations: Array!{Vulkan.Shader.LocationAssignment}
-        for output in previous.outputs
-        {
-            locations.add(Vulkan.Shader.LocationAssignment{output.name, output.location})
-        }
-
-        try Vulkan.Shader.Remap{inputs: locations.toSlice()}.apply(words.toSlice())
-        return #move words
+        let text = try stageText(desc.shaders.fragment)
+        return try .loadStage(stageSource(text, .Fragment, "fragment"), desc.shaders.name)
     }
 
     // Gives a pipeline its fragment stage.
@@ -388,7 +354,7 @@ impl CpuDevice
         try desc.shaders.checkName()
         try checkPushConstants(desc.pushConstantBytes)
 
-        if desc.shaders.glslMesh.count
+        if desc.shaders.mesh.count
         {
             if .caps.meshShaders
             {
@@ -411,11 +377,11 @@ impl CpuDevice
             }
         }
 
-        let text          = try .stageText(desc.shaders.text(.Vertex, .shaderLanguage))
-        let vertex        = try .loadStage(.stageSource(text, .Vertex, "vertex"), desc.shaders.name)
+        let text          = try stageText(desc.shaders.vertex)
+        let vertex        = try .loadStage(stageSource(text, .Vertex, "vertex"), desc.shaders.name)
         let vertexWords   = vertex.toSlice()
         let vertexStage   = try Vulkan.Shader.Reflection.parse(vertexWords)
-        let fragment      = try .loadFragment(desc, ref vertexStage)
+        let fragment      = try .loadFragment(desc)
         let fragmentWords = fragment.toSlice()
         let stages: [2] Vulkan.Shader.Reflection = [vertexStage, try Vulkan.Shader.Reflection.parse(fragmentWords)]
         try VulkanDevice.checkBindings(stages)
@@ -436,8 +402,8 @@ impl CpuDevice
         try desc.shaders.checkName()
         try checkPushConstants(desc.pushConstantBytes)
 
-        let text  = try .stageText(desc.shaders.text(.Compute, .shaderLanguage))
-        let words = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
+        let text  = try stageText(desc.shaders.compute)
+        let words = try .loadStage(stageSource(text, .Compute, "compute"), desc.shaders.name)
         return try .createComputeOf(desc, words.toSlice())
     }
 

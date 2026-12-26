@@ -674,6 +674,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
         var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
         renderer.settings.screenSpace.enabled         = enabled == 1
         renderer.settings.screenSpace.diffuse.enabled = true
+        renderer.settings.contactShadows.enabled      = enabled == 1
         expect renderer.upload(ref scene)
         var world: Prism.RenderWorld
         world.extract(ref scene)

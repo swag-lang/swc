@@ -12,7 +12,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   lighting it needs exists in `src/lighting/`: `Prism.EnvironmentBaker` turns an equirectangular
   radiance image into a `Prism.Environment` through the device contract, with no compute shader: a
   radiance cube with its mips, a GGX-prefiltered specular cube (the Sample Viewer's 256 texels and
-  16-texel last level), and the split-sum BRDF table. `Prism.Environment.glslSource` holds the
+  16-texel last level), and the split-sum BRDF table. `lighting/shaders/ibl.swg` holds the
   Sample Viewer's `getDiffuseLight`, `getIBLRadianceGGX` and `getIBLGGXFresnel` with Fdez-Aguera
   multiple-scattering compensation.
 - Decision: diffuse light is nine spherical-harmonic coefficients (bands 0 to 2, convolved with

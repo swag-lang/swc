@@ -114,8 +114,6 @@ struct ClusterCutTables
 
 impl ClusterCutTables
 {
-    private const Source = #run shaderText(#include("shaders/clustercut.comp"))
-
     // Words of a mesh header, a group record and a cluster record in the tables.
     const MeshWords    = 9_u32
     const GroupWords   = 18_u32
@@ -422,29 +420,20 @@ impl ClusterCutTables
         .dirty.clear()
     }
 
-    const Modes: [3] string = ["CLUSTER_CUT_RESET", "CLUSTER_CUT_TEST", "CLUSTER_CUT_OCCLUSION"]
-    private const SwagStages: [3] string = #run [swagStageOf("resetCut"), swagStageOf("cutClusters"), swagStageOf("testClusters")]
+    // The reset, the cut, then the occlusion test.
+    const ModeCount = 3
+    private const SwagStages: [ModeCount] string = #run [swagStageOf("resetCut"), swagStageOf("cutClusters"), swagStageOf("testClusters")]
 
-    func stage(mode: string)->String
-    {
-        var source = String.from("#version 450\n#define ")
-        source += mode
-        source += "\n"
-        source += #run shaderText(#include("shaders/lod.glsl"))
-        source += Source
-        return source
-    }
-
-    // Returns an entry point of the cut in Swag.
+    // Returns the text of a stage of the cut.
     private func swagStageOf(entry: string)->string
     {
         return kept(swagStage(entry, [SwagCommon, Renderer.SwagLod, Renderer.SwagCutRecords, swagFile("clustercut.swg", #include("shaders/clustercut.swg"))]))
     }
 
-    // Returns pass `mode` of [[Modes]], whose GLSL is `glsl`.
-    func shaders(glsl: string, mode: u64)->ShaderSources
+    // Returns the stage of pass `mode`.
+    func shaders(mode: u64)->ShaderSources
     {
-        return {glslCompute: glsl, swagCompute: SwagStages[mode], name: "clustercut.comp"}
+        return {compute: SwagStages[mode], name: "clustercut.comp"}
     }
 
     // The first resident page can arrive mid-frame. Start its three compute
@@ -453,20 +442,18 @@ impl ClusterCutTables
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        for mode, index in Modes
+        for index in ModeCount
         {
-            let source = stage(mode)
-            device.prepareComputePipeline({shaders: shaders(source, index), pushConstantBytes: cast(u32, #sizeof(Shading.ClusterCutPush))})
+            device.prepareComputePipeline({shaders: shaders(index), pushConstantBytes: cast(u32, #sizeof(Shading.ClusterCutPush))})
         }
     }
 
     // Keep conventional draws until the whole cut is ready.
     mtd adoptPipelines(device: *VulkanDevice)
     {
-        for mode, index in Modes where not .pipelines[index].isValid()
+        for index in ModeCount where not .pipelines[index].isValid()
         {
-            let source = stage(mode)
-            .pipelines[index] = device.adoptCompute({shaders: shaders(source, index), pushConstantBytes: cast(u32, #sizeof(Shading.ClusterCutPush))})
+            .pipelines[index] = device.adoptCompute({shaders: shaders(index), pushConstantBytes: cast(u32, #sizeof(Shading.ClusterCutPush))})
             if not .pipelines[index].isValid()
             {
                 break
@@ -493,10 +480,9 @@ impl ClusterCutTables
             }
         }
 
-        for mode, index in Modes where not .pipelines[index].isValid()
+        for index in ModeCount where not .pipelines[index].isValid()
         {
-            let source = stage(mode)
-            .pipelines[index] = try device.createComputePipeline({shaders: shaders(source, index), pushConstantBytes: cast(u32, #sizeof(Shading.ClusterCutPush))})
+            .pipelines[index] = try device.createComputePipeline({shaders: shaders(index), pushConstantBytes: cast(u32, #sizeof(Shading.ClusterCutPush))})
         }
     }
 
@@ -531,7 +517,7 @@ struct ClusterCutBucket
 
 // The cut of cluster hierarchies on the GPU for the frames of one view (std.prism.012): the rule
 // of [[MeshClusterDag.cut]], [[MeshClusterDag.drawn]] and [[MeshClusterDag.demand]] for every
-// instance and view of a frame in one compute pass, `shaders/clustercut.comp`, over the tables
+// instance and view of a frame in one compute pass, `shaders/clustercut.swg`, over the tables
 // of [[ClusterCutTables]].
 //
 // The pass works on one queue of (view, group) entries shared by every view (std.prism.098): a
@@ -684,7 +670,7 @@ struct ClusterSeedPrimitive
 // within the camera's error, as [[Renderer.measureMeshClusters]] does. Either draws that level
 // instead of its clusters, the coarser of it and the finest resident one, when its wanted cut
 // draws more than two thirds of that level's indices or its run of buckets, or the pool of the
-// values of its views, has no room for its clusters (see `shaders/clustercut.comp`). An instance
+// values of its views, has no room for its clusters (see `shaders/clustercut.swg`). An instance
 // that finds no seed draws its finest resident level.
 //
 // The feedback of each such record, read back after the wanted indices of the views: its
@@ -915,7 +901,7 @@ impl GpuClusterCut
 
     // Words of the work block before the seeds: the counters of the queue, of the seeds and values
     // the gated views asked for, and the arguments of the indirect dispatches of the steps (see
-    // `shaders/clustercut.comp`), then the words of a seed: its slot, primitive and view.
+    // `shaders/clustercut.swg`), then the words of a seed: its slot, primitive and view.
     const SeedHeader = 32_u64
     const SeedWords  = 3_u64
 

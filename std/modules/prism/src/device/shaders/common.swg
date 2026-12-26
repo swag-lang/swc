@@ -1,7 +1,7 @@
 #global internal
 #global namespace Shading
 
-// What every shader written in Swag starts from: the vectors, and the tables of the device.
+// What every shader starts from: the vectors, and the tables of the device.
 //
 // The files of this namespace are compiled twice. They are a part of Prism, which shares their structures and checks their
 // code. Their text is also given to the compiler that Prism holds, for each shader and each of its variants. So they
@@ -140,7 +140,7 @@ func terrainHeightWeights(paint, heights: F32x4, strength: f32)->F32x4
 // Suppresses negligible axes smoothly. An axis-aligned surface uses a single projection.
 func terrainAxes(normal: F32x3)->F32x3
 {
-    let square = normal * normal
+    let square  = normal * normal
     let weights = clamp(square * square - 0.015, splat3(0), splat3(1))
     let total   = Swag.vecDot(weights, splat3(1))
     return total > 1e-6 ? weights / total : cast(F32x3, [0, 1, 0])

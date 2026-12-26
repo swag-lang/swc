@@ -95,8 +95,7 @@ private func displacementSubdivide(mesh: *Primitive)
 }
 
 private const DisplacementShaders = ShaderSources{
-    glslCompute: #run shaderText(#include("shaders/displace.comp")),
-    swagCompute: #run swagShader("displaceVertices", "displace.swg", #include("shaders/displace.swg")),
+    compute: #run swagShader("displaceVertices", "displace.swg", #include("shaders/displace.swg")),
     name: "displace.comp"}
 
 private func displacementOnDevice(mesh: *Primitive, values: [..] const f32, width, height: u32, options: DisplacementOptions, device: IDevice) fail
@@ -171,7 +170,7 @@ impl Primitive
     // The grid is bilinearly sampled in the selected texture coordinate set with clamp addressing.
     // The geometry and rebuilt tangent frame are available to every pass, including shadows and rays.
     // Joined edges share their new vertices. UV seams must supply matching heights where they meet.
-    // An optional device evaluates the displacement with its selected GLSL or Swag compute shader.
+    // An optional device evaluates the displacement with a compute shader.
     // Invoke it on that device's submission thread. Without a device, the same work runs natively.
     // Deferred, skinned or morphed input, invalid grids and work above the triangle budget fail.
     mtd const displaced(values: [..] const f32, width, height: u32, options: DisplacementOptions = {}, device: maybe IDevice = null)->Primitive fail

@@ -3,7 +3,7 @@
 using Core, Core.Math
 
 // Head of a packed cluster page, followed by its indices, its vertices and its second stream
-// ([[ClusterPage]]). Every field is a 32-bit word, as the shaders read it (`shaders/clusterpage.glsl`).
+// ([[ClusterPage]]). Every field is a 32-bit word, as the shaders read it (`shaders/clusterpage.swg`).
 struct ClusterPageHead
 {
     counts:      u32         // Vertices in the low 16 bits, triangles in the high 16 bits.

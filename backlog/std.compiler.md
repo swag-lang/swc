@@ -813,8 +813,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   imports one passes, except for `pixel`, `video`, `screen`, `gui` and `prism`: a `#run` cannot call a function whose
   code is only in a library. All of them stop on `Core.Latin1.compare` in `svg/parse.swg:1185` of `pixel`. Checked whole,
   their interfaces also stop in `image/decode/decode.swg:299` of `pixel`, `decode/reader.swg:26`, `encode/writer.swg:27`
-  and `encode/heif/jpeg.swg:117` of `video`, `controls/pdf/encode.swg:253` of `gui`, and
-  `device/vulkan/api/shader/glsl/builtintable.swg:100` of `prism`.
+  and `encode/heif/jpeg.swg:117` of `video`, `controls/pdf/encode.swg:253` of `gui`.
 - Next: let a `#run` load the library of the host. First say what happens when the target is another system, whose
   library cannot be loaded, and what the variables, the context and the `#init` of a loaded library are. Then compile the
   three applications on the interfaces.

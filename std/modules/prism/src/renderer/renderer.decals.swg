@@ -26,10 +26,10 @@ internal impl Renderer
             return
         }
 
-        let cube = Bounds{{-1, -1, -1}, {1, 1, 1}}
+        let cube        = Bounds{{-1, -1, -1}, {1, 1, 1}}
         var region: Bounds
-        var total: Vector3
-        var boxes: Array!{Bounds}
+        var total:  Vector3
+        var boxes:  Array!{Bounds}
         let placeholder = .imagePlaceholders[cast(u32, TexturePlaceholder.ColorWhite)].entry.index
         for decal in scene.decals
         {
@@ -45,12 +45,13 @@ internal impl Renderer
         }
 
         let span = region.size()
+
         // Aim for four cells across a typical projector on each axis. A
         // small number of large projectors can span many more cells.
         let average = total / cast(f32, scene.decals.count)
-        var nx = decalResolution(span.x, average.x)
-        var ny = decalResolution(span.y, average.y)
-        var nz = decalResolution(span.z, average.z)
+        var nx      = decalResolution(span.x, average.x)
+        var ny      = decalResolution(span.y, average.y)
+        var nz      = decalResolution(span.z, average.z)
         var ranges: Array!{DecalRange}
         ranges.resize(boxes.count)
         var scale: Vector3
@@ -69,7 +70,7 @@ internal impl Renderer
                 let z0 = decalCell(box.min.z, region.min.z, scale.z, nz)
                 let z1 = decalCell(box.max.z, region.min.z, scale.z, nz)
                 ranges[index] = {x0, x1, y0, y1, z0, z1}
-                entries += (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1)
+                entries       += (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1)
             }
 
             // Bound storage by the worst case of a 16 by 16 grid. Coarsening
@@ -99,7 +100,7 @@ internal impl Renderer
             }
 
             // The first inverse row measures signed depth, including the projector scale.
-            let axis = Vector3{inverse.m[0, 0], inverse.m[1, 0], inverse.m[2, 0]}
+            let axis   = Vector3{inverse.m[0, 0], inverse.m[1, 0], inverse.m[2, 0]}
             let facing = decal.facing > 0 ? -1 / (axis.length() * decal.facing) : 0
             rows.add({cast(f32, decal.material), cast(f32, placeholder), facing, 0})
         }
@@ -117,7 +118,7 @@ internal impl Renderer
                 {
                     let end = next + count
                     rows[3 + index] = {cast #bit (f32, next), cast #bit (f32, end), 0, 0}
-                    counts[index] = next
+                    counts[index]   = next
                     next = end
                 }
 
@@ -141,7 +142,7 @@ internal impl Renderer
                             }
 
                             let at = counts[cell]
-                            rows[at] = {cast #bit (f32, first), 0, 0, 0}
+                            rows[at]     = {cast #bit (f32, first), 0, 0, 0}
                             counts[cell] += 1
                         }
                     }

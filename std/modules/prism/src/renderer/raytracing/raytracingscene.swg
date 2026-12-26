@@ -11,7 +11,7 @@ struct RayPlacement
 }
 
 // The acceleration structures of a [[RayScene]], shared by traced lighting passes on devices
-// with ray queries through `shaders/raytrace.glsl`.
+// with ray queries through `shaders/tracerays.swg`.
 //
 // The bottom levels are built once per upload, one per primitive of the scene, from a copy of its
 // vertex positions and of its triangle records in record order: the primitive index of a hit,
@@ -665,7 +665,7 @@ impl RayTracingScene
         {
             let bottom = .bottoms[placement.primitive]
 
-            // traceHardware in raytrace.glsl uses bit 0 for rigid instances and bit 1 for the rest pose.
+            // traceHardware in tracerays.swg uses bit 0 for rigid instances and bit 1 for the rest pose.
             let mask = bottom.isValid() ? (scene.ordered[index].deforming() ? 2_u32 : 1_u32) : 0
             var instance: AccelerationInstance
             instance.transform       = placement.transform

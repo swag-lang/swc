@@ -21,31 +21,17 @@ struct ProbeDebug
 
 impl ProbeDebug
 {
-    private const CommonSource = #run shaderText(#include("shaders/probedebug.glsl"))
-    private const ProbesSource = #run shaderText(#include("shaders/probes.glsl"))
-    const VertexSource         = #run shaderText(#include("shaders/probedebug.vert"))
-    const FragmentSource       = #run shaderText(#include("shaders/probedebug.frag"))
-    private const SwagViews    = #run swagFile("probedebug.swg", #include("shaders/probedebug.swg"))
-    private const PlaceSwag    = #run kept(swagStage("placeProbeDebug", [SwagCommon, SwagProbes, SwagViews]))
-    private const PaintSwag    = #run kept(swagStage("paintProbeDebug", [SwagCommon, SwagProbes, SwagViews]))
+    private const SwagViews = #run swagFile("probedebug.swg", #include("shaders/probedebug.swg"))
+    private const PlaceSwag = #run kept(swagStage("placeProbeDebug", [SwagCommon, SwagProbes, SwagViews]))
+    private const PaintSwag = #run kept(swagStage("paintProbeDebug", [SwagCommon, SwagProbes, SwagViews]))
 
     // Fraction of a cascade's spacing a probe's sphere spans as its radius.
     const SphereRadius = 0.15_f32
 
-    // Returns the source of `stage`, [[VertexSource]] or [[FragmentSource]].
-    func source(stage: string)->String
+    // Returns the description of the pipeline.
+    func desc()->PipelineDesc
     {
-        var result = String.from("#version 450\n")
-        result += CommonSource
-        result += ProbesSource
-        result += stage
-        return result
-    }
-
-    // Returns the description of the pipeline, from the stages that [[source]] returned.
-    func desc(vertex, fragment: string)->PipelineDesc
-    {
-        return {shaders: {vertex, fragment, swagVertex: PlaceSwag, swagFragment: PaintSwag, name: "probedebug.frag"},
+        return {shaders: {vertex: PlaceSwag, fragment: PaintSwag, name: "probedebug.frag"},
                 cullMode: .None,
                 pushConstantBytes: cast(u32, #sizeof(Shading.ProbeDebugPush))}
     }
@@ -81,9 +67,7 @@ impl ProbeDebug
 
         if not .pipeline.isValid()
         {
-            let vertex   = source(VertexSource)
-            let fragment = source(FragmentSource)
-            .pipeline = try device.createPipeline(desc(vertex, fragment))
+            .pipeline = try device.createPipeline(desc())
         }
 
         .color     = color

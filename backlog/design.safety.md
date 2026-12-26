@@ -157,9 +157,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   kept step by step in the search (`MemoryRoot`), and in the fact (`StrictPlace.steps`). This is a debt, paid right after the instances of
   types that are not strict: `swagvault` comes under 5% of what it was, and `importOf`, `lexer.run()` in `tokenize`, and two setters of a painter in a
   row are right cases.
-- Bug: a call that changes a list can change the order of its elements, and needs no clause for it. A caller that has a slice of the list still tells
-  the elements apart by their constant places, so it does not see that a view changed place (`tests/strict/open/memory.block_order.swg`). To do: join
-  these places after such a call, right after this entry.
+- Evidence: what a view kept in one element of a block shows is known for all the elements together (`memory.element_places.swg`). An element with
+  a constant place after the first one was read as if nothing had come there, so `s[1].text` was accepted after the end of what it showed, and so was
+  an element that a call had moved. A value given to one element repairs none, unless the function names no other element.
 - Next: `tools/clauses.txt` accepts 37 clauses that the check finds without reason, or that a wider clause says: a move inside one parameter whose
   places it does not tell apart. They are `.tess keeps me` where `Painter` cuts polygons (`fillRect`, `fillRoundRect`, `fillCircle`, `fillEllipse`,
   `fillPath`, `fillPolygon`, `drawTexture`, `drawMath`, `drawMathCenter`, and `BackdropEffect.draw`, `ImageCanvas.toImage`, `Svg.Drawing.paint`);

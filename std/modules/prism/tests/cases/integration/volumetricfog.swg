@@ -435,25 +435,23 @@ func layeredGround(gpu: IDevice, scene: *const Scene, dims: bool)->u8 fail
         return
     }
 
-    var code = String.from("#version 450\n")
-    code += LightGrid.heightIntegralSource()
-    code += """
-
-        layout(local_size_x = 1) in;
-        PRISM_PUSH_CONSTANTS { uint destination; };
-        PRISM_IMAGE(rgba32f, image2D, outputImage);
-        void main()
+    const Stage = #run testStage("measureHeights", """
+        struct HeightPush
         {
-        vec3 medium = vec3(0.1, 0.0, 0.5);
-        vec4 value = vec4(heightOpticalDepth(medium, 2.0, -1.0, 12.0),
-                       heightOpticalDepth(medium, -10.0, 1.0, 12.0),
-                       heightOpticalDepth(medium, 2.0, 0.0, 12.0),
-                       heightOpticalDepth(vec3(0.1, 0.0, 0.0), 2.0, -1.0, 12.0));
-        imageStore(prismImage(outputImage, destination), ivec2(0), value);
+            destination: u32
         }
 
-        """
-    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code, name: "test.heightIntegral"}, pushConstantBytes: 4})
+        #[Swag.Shader(.Compute), Swag.Workgroup(1)]
+        func measureHeights(push: HeightPush)
+        {
+            const Medium: F32x3 = [0.1, 0, 0.5]
+            let value: F32x4 = [heightOpticalDepth(Medium, 2, -1, 12), heightOpticalDepth(Medium, -10, 1, 12), heightOpticalDepth(Medium, 2, 0, 12),
+                                heightOpticalDepth([0.1, 0, 0], 2, -1, 12)]
+            Swag.Gpu.store(imageAt!{.Rgba32F}(push.destination), [0, 0], value)
+        }
+
+        """, files: [SwagLightShadows])
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: Stage, name: "test.heightIntegral"}, pushConstantBytes: 4})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 1, height: 1, format: .Rgba32Float, storage: true}, [])
     defer gpu.destroyTexture(output)

@@ -15,15 +15,12 @@ struct MotionBlur
 
 impl MotionBlur
 {
-    private const Body        = #run shaderText(#include("shaders/motionblur.comp"))
     private const Shader      = #run swagFile("motionblur.swg", #include("shaders/motionblur.swg"))
     private const BoundsSwag  = #run kept(swagStage("boundMotion", [SwagCommon, SwagScreenSpace, Shader]))
     private const ResolveSwag = #run kept(swagStage("resolveMotion", [SwagCommon, SwagScreenSpace, Shader]))
-    private const BoundsGlsl  = #run kept(ScreenSpaceLighting.source(Body, "#define MOTION_BOUNDS\n"))
-    private const ResolveGlsl = #run kept(ScreenSpaceLighting.source(Body, "#define MOTION_RESOLVE\n"))
 
-    const BoundsShaders  = ShaderSources{glslCompute: BoundsGlsl, swagCompute: BoundsSwag, name: "motionblur.bounds.comp"}
-    const ResolveShaders = ShaderSources{glslCompute: ResolveGlsl, swagCompute: ResolveSwag, name: "motionblur.resolve.comp"}
+    const BoundsShaders  = ShaderSources{compute: BoundsSwag, name: "motionblur.bounds.comp"}
+    const ResolveShaders = ShaderSources{compute: ResolveSwag, name: "motionblur.resolve.comp"}
 
     func requested(settings: MotionBlurSettings, features: DeviceFeatures)->bool
     {

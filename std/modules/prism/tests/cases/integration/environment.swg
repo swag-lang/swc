@@ -2,60 +2,36 @@
 
 using Core, Core.Math
 
-// The fields of an EnvironmentRecord, in the push constants of the probe shaders.
-const EnvironmentPush = """
-
-    PRISM_PUSH_CONSTANTS
+// Reads the environment as the forward passes do, one function in each column.
+private const ProbeFragment = #run stageOver("probeSky", [SwagSurface, SwagSurfaceLight], """
+    #[Swag.Shader(.Fragment)]
+    func probeSky(push: EnvironmentConstants)->F32x4
     {
-     mat4  environmentRotation;
-     vec4  environmentParams;
-     uvec4 environmentMaps;
-     uvec4 environmentSamplers;
-    };
+        let sky    = Sky{ref push}
+        let normal = normalize([0.3, 0.8, -0.5])
+        let view   = normalize([0.1, 0.6, 0.2])
+        let nv     = clamp(Swag.vecDot(normal, view), 0.0_f32, 1.0_f32)
+        let fab    = sky.lobe(nv, 0.6)
+        let light  = sky.mirrored(mirrorDirection(normal, view, 0.6, 0), 0.6)
+        var value: F32x3
+        switch cast(u32, Swag.Gpu.fragmentPosition().x)
+        {
+        case 0: value = sky.diffuse(normal)
+        case 1: value = light
+        case 2: value = ggxReflectance(fab, splat3(1), 1)
+        case 3: value = mixDielectric(sky.diffuse(normal), light, ggxReflectance(fab, splat3(0.04), 1))
+        case 4: value = mirrorDirection([0, 1, 0], [1, 0, 0], 0, 1)
+        case 5: value = mirrorDirection([0, 1, 0], [1, 0, 0], 1, 1)
+        case 6: value = mirrorDirection([0, 1, 0], [1, 0, 0], 1, 0)
+        default: value = ggxReflectance(sky.lobe(0.25, 0), splat3(0.04), 1)
+        }
 
-
-    """
-
-// Evaluate the lighting, then the dominant reflection at a grazing angle.
-const ProbeFragment = """
-
-    out vec4 fragment;
-
-    void main()
-    {
-    vec3 n      = normalize(vec3(0.3, 0.8, -0.5));
-    vec3 v      = normalize(vec3(0.1, 0.6, 0.2));
-    int  column = int(gl_FragCoord.x);
-    vec3 value;
-    if (column == 0)
-    value = iblDiffuseLight(n);
-    else if (column == 1)
-    value = iblSpecularLight(n, v, 0.6);
-    else if (column == 2)
-    value = iblGgxFresnel(n, v, 0.6, vec3(1.0), 1.0);
-    else if (column == 3)
-    value = iblMetallicRoughness(n, v, vec3(1.0), 0.0, 0.6, vec3(0.04), 1.0);
-    else if (column == 7)
-    value = iblGgxFresnel(vec3(0, 1, 0), vec3(sqrt(0.9375), 0.25, 0), 0.0, vec3(0.04), 1.0);
-    else
-    {
-    n = vec3(0.0, 1.0, 0.0);
-    v = vec3(1.0, 0.0, 0.0);
-    float roughness = column == 4 ? 0.0 : 1.0;
-    float metallic = column == 6 ? 0.0 : 1.0;
-    value = iblReflectionDirection(n, v, roughness, metallic);
-    }
-    fragment = vec4(value, 1.0);
+        return withAlpha(value, 1)
     }
 
-    """
+    func mixDielectric(diffuse, specular, share: F32x3)->F32x3 => diffuse * (1 - share) + specular * share
 
-const FullScreenVertex = """
-
-    #version 450
-    void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
-
-    """
+    """)
 
 // Returns an equirectangular image whose texels take the color `paint` gives their direction,
 // as `u` from left to right and `v` from the top row.
@@ -125,23 +101,21 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
 
 // Evaluates a white sheen over a white Lambertian layer, the image-based way, for one pair of
 // view cosine and sheen roughness per column of a 4 by 1 texture.
-const SheenFurnaceFragment = """
-
-    out vec4 fragment;
-
-    void main()
+private const SheenFurnaceFragment = #run stageOver("probeSheen", [SwagSurface, SwagSurfaceLight], """
+    #[Swag.Shader(.Fragment)]
+    func probeSheen(push: EnvironmentConstants)->F32x4
     {
-    const vec2 cases[4] = vec2[4](vec2(0.2, 0.3), vec2(0.5, 0.8), vec2(0.9, 0.5), vec2(0.08, 1.0));
-    vec2  point = cases[int(gl_FragCoord.x)];
-    vec3  n     = normalize(vec3(0.3, 0.8, -0.5));
-    vec3  side  = normalize(cross(n, vec3(0.0, 0.0, 1.0)));
-    vec3  v     = point.x * n + sqrt(1.0 - point.x * point.x) * side;
-    vec3  sheen = iblSheenLight(n, v, point.y);
-    vec3  under = iblDiffuseLight(n) * (1.0 - iblSheenAlbedo(point.x, point.y));
-    fragment = vec4(sheen + under, 1.0);
+        const Cases: [4] F32x2 = [[0.2, 0.3], [0.5, 0.8], [0.9, 0.5], [0.08, 1]]
+        let point  = Cases[cast(u32, Swag.Gpu.fragmentPosition().x)]
+        let sky    = Sky{ref push}
+        let normal = normalize([0.3, 0.8, -0.5])
+        let side   = normalize(Swag.vecCross(normal, cast(F32x3, [0, 0, 1])))
+        let view   = normal * point.x + side * Swag.sqrt(1 - point.x * point.x)
+        let albedo = sky.sheenAlbedo(point.x, point.y)
+        return withAlpha(sky.cloth(mirrorDirection(normal, view, point.y, 0), point.y) * albedo + sky.diffuse(normal) * (1 - albedo), 1)
     }
 
-    """
+    """)
 
 // Returns the masking term of the sheen visibility of Estevez and Kulla, for a cosine and the
 // squared sheen roughness `alpha`, from the published fit.
@@ -252,11 +226,7 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
 
     // The shader functions, with the intensity doubled.
     environment.intensity = 2
-    var source = String.from("#version 450\n")
-    source += EnvironmentPush
-    source += Environment.glslSource()
-    source += ProbeFragment
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source, name: "test.FullScreenVertex"},
+    let pipeline = expect gpu.createPipeline({shaders: {CoverScreenSwag, ProbeFragment, name: "test.probeSky"},
                                               cullMode: .None,
                                               depthTest: false,
                                               pushConstantBytes: cast(u32, #sizeof(EnvironmentRecord))})
@@ -688,11 +658,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     var options     = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 64, sheenSize: 32, irradianceSize: 8}
     var environment = expect baker.bake(decoded, options)
 
-    var source = String.from("#version 450\n")
-    source += EnvironmentPush
-    source += Environment.glslSource()
-    source += SheenFurnaceFragment
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source, name: "test.FullScreenVertex"},
+    let pipeline = expect gpu.createPipeline({shaders: {CoverScreenSwag, SheenFurnaceFragment, name: "test.probeSheen"},
                                               cullMode: .None,
                                               depthTest: false,
                                               pushConstantBytes: cast(u32, #sizeof(EnvironmentRecord))})
@@ -725,25 +691,21 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    const Brdf = #include("../../../src/lighting/shaders/brdf.glsl")
-    var source = String.from("#version 450\n")
-    source += cast(string, Brdf)
-    source += """
-
-        out vec4 fragment;
-        void main()
+    let stage = #run stageOver("probeBrushed", [SwagSurface, SwagSurfaceLight], """
+        #[Swag.Shader(.Fragment)]
+        func probeBrushed()->F32x4
         {
-        float nv = 0.2 * gl_FragCoord.x;
-        float tv = sqrt(1.0 - nv * nv);
-        float a = 0.25;
-        fragment = vec4(distributionGgx(1.0, DirectMinAlpha) * Pi * DirectMinAlpha * DirectMinAlpha,
-                   visibilityGgx(nv, nv, a),
-                   visibilityGgxAnisotropic(nv, nv, 0.0, tv, -tv, 0.0, a, a),
-                   distributionGgxAnisotropic(0.0, 0.0, 0.0, a, a));
+            const Alpha = 0.25_f32
+            let nv = 0.2 * Swag.Gpu.fragmentPosition().x
+            let tv = Swag.sqrt(1 - nv * nv)
+            return [distributionGgx(DirectAlpha, 1) * Pi * DirectAlpha * DirectAlpha, visibilitySmith(Alpha, nv, nv),
+                    visibilityBrushed([tv, 0, nv], [-tv, 0, nv], nv, nv, Alpha, Alpha), distributionBrushed(splat3(0), Alpha, Alpha)]
         }
 
-        """
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source, name: "test.FullScreenVertex"}, cullMode: .None, depthTest: false})
+        const DirectAlpha = 0.001_f32
+
+        """)
+    let pipeline = expect gpu.createPipeline({shaders: {CoverScreenSwag, stage, name: "test.brushedLobe"}, cullMode: .None, depthTest: false})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 5, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)

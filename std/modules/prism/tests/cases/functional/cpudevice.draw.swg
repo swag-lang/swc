@@ -5,20 +5,73 @@ using Core, Core.Math
 // Returns the bytes of a u32 array.
 func bytesOfWords(values: [..] const u32)->[..] const u8 => Swag.makeSlice(cast([*] const u8, values.buffer), cast(u64, values.count) * 4)
 
-const SolidVertex = """
+const DrawSource = """
 
-    layout(location = 0) in vec2 position;
-    layout(location = 1) in vec3 color;
-    layout(location = 0) out vec3 vertexColor;
-    void main() { gl_Position = vec4(position, 0.0, 1.0); vertexColor = color; }
+    struct SolidCorner
+    {
+        position: F32x2
+        color:    F32x3
+    }
 
-    """
+    struct SolidPoint
+    {
+        #[Swag.ShaderField(.Position)]
+        position: F32x4
+        color:    F32x3
+    }
 
-const SolidFragment = """
+    #[Swag.Shader(.Vertex)]
+    func placeSolid(#[Swag.StageInput] corner: SolidCorner)->SolidPoint => {[corner.position.x, corner.position.y, 0, 1], corner.color}
 
-    layout(location = 0) in vec3 vertexColor;
-    layout(location = 0) out vec4 fragmentColor;
-    void main() { fragmentColor = vec4(vertexColor, 1.0); }
+    #[Swag.Shader(.Fragment)]
+    func paintSolid(#[Swag.StageInput] point: SolidPoint)->F32x4 => withAlpha(point.color, 1)
+
+    struct TexturedCorner
+    {
+        position: F32x3
+        place:    F32x2
+    }
+
+    struct TexturedPoint
+    {
+        #[Swag.ShaderField(.Position)]
+        position: F32x4
+        place:    F32x2
+    }
+
+    #[Swag.Shader(.Vertex)]
+    func placeTextured(#[Swag.StageInput] corner: TexturedCorner)->TexturedPoint => {withAlpha(corner.position, 1), corner.place}
+
+    struct TexturedPush
+    {
+        texture: u32
+        sampler: u32
+    }
+
+    #[Swag.Shader(.Fragment)]
+    func paintTextured(#[Swag.StageInput] point: TexturedPoint, push: TexturedPush)->F32x4
+    {
+        return Swag.Gpu.sample(textureAt(push.texture), samplerAt(push.sampler), point.place)
+    }
+
+    struct WordsPush
+    {
+        words: u32
+        count: u32
+    }
+
+    #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+    func writeWords(push: WordsPush)
+    {
+        let at = Swag.Gpu.globalInvocationId().x
+        writableAt!{u32}(push.words)[at] = at * 3 + 1
+    }
+
+    #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+    func writeRemainder(push: WordsPush)
+    {
+        writableAt!{u32}(push.words)[Swag.Gpu.globalInvocationId().x % push.count] = 1
+    }
 
     """
 
@@ -37,7 +90,7 @@ func pixelAt(image: *const Pixel.Image, x, y: u32)->[4] u8
     let gpu: IDevice = device
 
     let attributes: [2] VertexAttribute = [VertexAttribute{0, .Float2, 0, 0}, VertexAttribute{1, .Float3, 0, 8}]
-    let desc = PipelineDesc{shaders: {glslVertex: SolidVertex, glslFragment: SolidFragment, name: "test.SolidFragment"}, attributes: attributes,
+    let desc = PipelineDesc{shaders: {#run testStage("placeSolid", DrawSource), #run testStage("paintSolid", DrawSource), name: "test.solid"}, attributes: attributes,
                             cullMode: .None, depthTest: false}
     let pipeline = expect gpu.createPipeline(desc)
 
@@ -85,24 +138,6 @@ struct QuadPush
     sampler: u32
 }
 
-const TexturedVertex = """
-
-    layout(location = 0) in vec3 position;
-    layout(location = 1) in vec2 coord;
-    layout(location = 0) out vec2 vertexCoord;
-    void main() { gl_Position = vec4(position, 1.0); vertexCoord = coord; }
-
-    """
-
-const TexturedFragment = """
-
-    layout(location = 0) in vec2 vertexCoord;
-    layout(location = 0) out vec4 fragmentColor;
-    PRISM_PUSH_CONSTANTS { uint textureIndex; uint samplerIndex; } pc;
-    void main() { fragmentColor = texture(prismTexture2D(none, pc.textureIndex, pc.samplerIndex), vertexCoord); }
-
-    """
-
 // A near textured quad hides a far one drawn after it, the depth test decides, and texels are exact.
 #test
 {
@@ -111,7 +146,7 @@ const TexturedFragment = """
     let gpu: IDevice = device
 
     let attributes: [2] VertexAttribute = [VertexAttribute{0, .Float3, 0, 0}, VertexAttribute{1, .Float2, 0, 12}]
-    let desc = PipelineDesc{shaders: {glslVertex: TexturedVertex, glslFragment: TexturedFragment, name: "test.TexturedFragment"}, attributes: attributes,
+    let desc = PipelineDesc{shaders: {#run testStage("placeTextured", DrawSource), #run testStage("paintTextured", DrawSource), name: "test.textured"}, attributes: attributes,
                             cullMode: .None, pushConstantBytes: 8}
     let pipeline = expect gpu.createPipeline(desc)
 
@@ -160,15 +195,6 @@ const TexturedFragment = """
     gpu.destroyTarget(target)
 }
 
-const WriteCompute = """
-
-    layout(local_size_x = 4) in;
-    PRISM_PUSH_CONSTANTS { uint slot; } pc;
-    PRISM_BUFFER(OutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(outBuffers);
-    void main() { prismBuffer(outBuffers, pc.slot).words[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x * 3u + 1u; }
-
-    """
-
 // A compute dispatch writes a storage buffer through the bindless table.
 #test
 {
@@ -176,13 +202,13 @@ const WriteCompute = """
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
 
-    let pipeline = expect gpu.createComputePipeline(ComputePipelineDesc{shaders: {glslCompute: WriteCompute, name: "test.WriteCompute"}, pushConstantBytes: 4})
+    let pipeline = expect gpu.createComputePipeline(ComputePipelineDesc{shaders: {compute: #run testStage("writeWords", DrawSource), name: "test.writeWords"}, pushConstantBytes: 8})
     let buffer   = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage, memory: .Upload}, [])
     let index    = (expect gpu.createBufferDescriptor(buffer, 0, 0)).index
 
     var list: CommandList
     list.setPipeline(pipeline)
-    list.setPushConstants(index)
+    list.setPushConstants([index, 0_u32])
     list.dispatch(2)
     discard expect submitList(gpu, ref list)
 
@@ -196,15 +222,6 @@ const WriteCompute = """
     Swag.require(deref cast(*const u32, mapped.buffer + 32) == 0)
 }
 
-const FaultCompute = """
-
-    layout(local_size_x = 4) in;
-    PRISM_PUSH_CONSTANTS { uint slot; uint count; } pc;
-    PRISM_BUFFER(OutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(outBuffers);
-    void main() { prismBuffer(outBuffers, pc.slot).words[gl_GlobalInvocationID.x % pc.count] = 1u; }
-
-    """
-
 // A submission fails when a shader that it ran did something undefined, with the pipeline, the
 // operation and the invocation, and the next submission starts again.
 #test
@@ -213,7 +230,7 @@ const FaultCompute = """
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
 
-    let pipeline = expect gpu.createComputePipeline(ComputePipelineDesc{shaders: {glslCompute: FaultCompute, name: "test.FaultCompute"}, pushConstantBytes: 8})
+    let pipeline = expect gpu.createComputePipeline(ComputePipelineDesc{shaders: {compute: #run testStage("writeRemainder", DrawSource), name: "test.writeRemainder"}, pushConstantBytes: 8})
     let buffer   = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage, memory: .Upload}, [])
     let index    = (expect gpu.createBufferDescriptor(buffer, 0, 0)).index
 
@@ -230,7 +247,7 @@ const FaultCompute = """
     }
 
     let message = submitCount(gpu, pipeline, index, 0)
-    Swag.require(message.contains("test.FaultCompute"))
+    Swag.require(message.contains("test.writeRemainder"))
     Swag.require(message.contains("OpUMod"))
     Swag.require(message.contains("divides by zero"))
     Swag.require(message.contains("invocation 0, 0, 0"))

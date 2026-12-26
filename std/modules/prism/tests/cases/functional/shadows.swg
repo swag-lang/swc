@@ -352,7 +352,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
             case .SetPipeline:
                 let pipeline = device.pipeline(command.pipeline.id)
                 Swag.require(pipeline.cullMode == .None and not pipeline.colorWrite and pipeline.depthWrite)
-                Swag.require(pipeline.fragment.toString() == "#version 450\nvoid main() {}\n", "opaque casters use a depth-only fragment stage")
+                Swag.require(Utf8.startsWith(pipeline.fragment.toString(), "//@swag keepDepth"), "opaque casters use a depth-only fragment stage")
 
             case .DrawIndexed:
                 Swag.require(frame and command.count == 3)
@@ -374,7 +374,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     var lit = false
     for command in device.submissions[forwardAt].commands where command.kind == .SetPipeline
     {
-        Swag.require(device.pipeline(command.pipeline.id).fragment.contains("#define PRISM_LIGHTS\n"))
+        Swag.require(device.pipeline(command.pipeline.id).fragment.contains("//@file lights.swg\n"))
         lit = true
     }
 

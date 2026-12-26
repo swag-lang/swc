@@ -561,7 +561,7 @@ func encodeHConstant(codec: *HCompressTileWriter, width, height: u64, sample: s6
     const EmptyDepths: [3] u32 = [0, 0, 0]
     writeHHeader(raw, width, height, dc, EmptyDepths.buffer)
     raw[HPacketHeader] = 0
-    codec.packet.count = HPacketHeader + 1
+    codec.packet.resizeUninitialized(HPacketHeader + 1)
     return codec.packet.toSlice()
 }
 
@@ -672,7 +672,7 @@ func encodeHCompressWords!{Coefficient}(codec: *HCompressTileWriter, input: [*] 
     writer.write(4, 0)
     writer.finish()
     Memory.copy(writer.next, signStart, signBytes)
-    codec.packet.count = cast(u64, writer.next - raw) + signBytes
+    codec.packet.resizeUninitialized(cast(u64, writer.next - raw) + signBytes)
     return codec.packet.toSlice()
 }
 

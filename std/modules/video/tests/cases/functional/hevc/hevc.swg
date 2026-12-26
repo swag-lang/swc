@@ -93,12 +93,12 @@ private func assertInvalidDefaultReferences(payload: [..] const u8)
 {
     var pps:     Hevc.Pps
     var decoder: Hevc.Decoder
-    decoder.activePps = ref pps
-    decoder.tileId.resize(1)
-    decoder.ctbRsToTs.resize(2)
-    decoder.ctbSliceIndex.resize(2)
-    decoder.ctbSliceAddr.resize(2)
-    decoder.sliceParams.resize(65_537)
+    decoder.activePps     = ref pps
+    decoder.tileId        = Hevc.Decoder.sized(ref decoder.tables.tileId, 1)
+    decoder.ctbRsToTs     = Hevc.Decoder.sized(ref decoder.tables.ctbRsToTs, 2)
+    decoder.ctbSliceIndex = Hevc.Decoder.sized(ref decoder.tables.ctbSliceIndex, 2)
+    decoder.ctbSliceAddr  = Hevc.Decoder.sized(ref decoder.tables.ctbSliceAddr, 2)
+    decoder.sliceParams   = Hevc.Decoder.sized(ref decoder.tables.sliceParams, 65_537)
 
     // A wrapped 16-bit index would select entry zero and wrongly allow this edge across slices.
     decoder.sliceParams[0].loopFilterAcrossSlices = true
@@ -859,13 +859,13 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
     }
 
     var decoder: Hevc.Decoder
-    decoder.activeSps = ref sps
-    decoder.activePps = ref pps
-    decoder.current   = ref frame
-    decoder.gridWidth = 16
-    decoder.ctbRsToTs.resize(1)
-    decoder.tileId.resize(1)
-    decoder.ctbSliceAddr.resize(1)
+    decoder.activeSps    = ref sps
+    decoder.activePps    = ref pps
+    decoder.current      = ref frame
+    decoder.gridWidth    = 16
+    decoder.ctbRsToTs    = Hevc.Decoder.sized(ref decoder.tables.ctbRsToTs, 1)
+    decoder.tileId       = Hevc.Decoder.sized(ref decoder.tables.tileId, 1)
+    decoder.ctbSliceAddr = Hevc.Decoder.sized(ref decoder.tables.ctbSliceAddr, 1)
     var expected: [32 * 32] u16
     for log2Size in [2_u32, 3, 4, 5]
     {

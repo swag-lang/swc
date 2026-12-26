@@ -191,7 +191,7 @@ internal func decodePentaxSensor(bytes: [..] const u8, options: DecodeOptions)->
         let count = cast(u64, layout.width) * layout.height
         result.samples.reserve(count)
         try unpackPentaxSensor(bytes, ref layout, result.samples.storage())
-        result.samples.count = count
+        result.samples.resizeUninitialized(count)
     }
 
     return #move result

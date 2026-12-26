@@ -676,7 +676,7 @@ impl Decoder
         let origin  = .blockIndex(xPb, yPb)
         let stride  = cast(u64, .gridWidth)
         let value   = deref motion
-        var line    = .motion.storage() + origin
+        var line    = .motion.buffer + origin
         if blocksX & 3
         {
             for blocksY

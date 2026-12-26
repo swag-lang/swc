@@ -1805,8 +1805,7 @@ private func readSelectionCoverage!{T}(bytes: [..] const u8, layout: *const Layo
         fail UnsupportedFormatError{"XCF floating selection exceeds the decoded byte limit"}
     }
 
-    coverage.samples.grow(count)
-    coverage.samples.count = count
+    coverage.samples.resizeUninitialized(count)
     let firstX = cast(u64, x) / TileSide
     let firstY = cast(u64, y) / TileSide
     let endX   = (cast(u64, right) + TileSide - 1) / TileSide
@@ -2225,9 +2224,8 @@ private func allocateProjection(canvas: *Canvas, options: DecodeOptions, workByt
     }
     else
     {
-        canvas.storage.grow(count)
-        canvas.storage.count = count
-        canvas.pixels        = canvas.storage.toSlice()
+        canvas.storage.resizeUninitialized(count)
+        canvas.pixels = canvas.storage.toSlice()
     }
 
     Memory.clear(canvas.pixels.buffer, bytes)

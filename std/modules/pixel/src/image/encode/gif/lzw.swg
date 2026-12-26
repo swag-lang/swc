@@ -44,16 +44,9 @@ impl BitWriter
 
         if .bitCount >= 32
         {
-            let end = .bytes.count + 4
-            if end > .bytes.capacity
-            {
-                .bytes.grow(end)
-            }
-
-            cast([*] u32, .bytes.storage() + .bytes.count)[0] = cast #wrap(u32, .curBits)
-            .bytes.count = end
-            .curBits     >>= 32
-            .bitCount    -= 32
+            cast([*] u32, .bytes.emplaceSlice(4).buffer)[0] = cast #wrap(u32, .curBits)
+            .curBits  >>= 32
+            .bitCount -= 32
         }
     }
 
@@ -71,9 +64,9 @@ impl BitWriter
         .bitCount += codeSize
         let count = .bitCount >> 3
         cast([*] u32, .bytes.storage() + .bytes.count)[0] = cast #wrap(u32, .curBits)
-        .bytes.count += count
-        .curBits     >>= count * 8
-        .bitCount    &= 7
+        .bytes.resizeUninitialized(.bytes.count + count)
+        .curBits  >>= count * 8
+        .bitCount &= 7
     }
 
     #[Inline]

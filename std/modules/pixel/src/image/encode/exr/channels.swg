@@ -52,8 +52,7 @@ private impl PartJob
             let block    = first + index
             let firstRow = block * .blockRows
             let rows     = Math.min(.blockRows, .height - firstRow)
-            scratch.block.grow(rows * .rowBytes)
-            scratch.block.count = rows * .rowBytes
+            scratch.block.resizeUninitialized(rows * .rowBytes)
             for ref plane, index in .planes
             {
                 let bytes = plane.width * plane.sampleBytes

@@ -227,7 +227,7 @@ internal func decodeEpsonSensor(bytes: [..] const u8, options: DecodeOptions)->E
     {
         let area = cast(u64, width) * height
         result.samples.reserve(area)
-        result.samples.count = area
+        result.samples.resizeUninitialized(area)
         var target = result.samples.storage()
         for index in count
         {

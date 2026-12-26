@@ -104,7 +104,7 @@ impl ArrayPtr
             Memory.delete(item, .allocator)
         }
 
-        .count = 0
+        .truncate(0)
     }
 
     // Removes every pointer without deleting the pointed-to objects.
@@ -112,8 +112,9 @@ impl ArrayPtr
     // Use this when ownership of the objects has been transferred elsewhere, for example into a
     // free list or a pool. The capacity is unchanged.
     mtd detachAll()
+        where ends .buffer
     {
-        .count = 0
+        .truncate(0)
     }
 
     // Deletes the object `item` points to, without removing its pointer from the array.
@@ -161,7 +162,7 @@ impl ArrayPtr
             return null
         }
 
-        return .storage()[0]
+        return .toSlice()[0]
     }
 
     // Returns the last pointer, or null when the array is empty.
@@ -172,7 +173,7 @@ impl ArrayPtr
             return null
         }
 
-        return .storage()[.count - 1]
+        return .toSlice()[.count - 1]
     }
 
     // Returns the index of the first pointer equal to `item`, or `Swag.U64.Max` when it is absent.

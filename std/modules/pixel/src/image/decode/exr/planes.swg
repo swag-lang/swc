@@ -51,8 +51,7 @@ func layoutPlanes(channels: [..] const Channel, width, firstRow, rows: u64, unit
 // Gathers the row-interleaved samples of a chunk with subsampled channels into contiguous planes.
 func separatePlanes(source: [..] const u8, planes: [..] const ChunkPlane, firstRow, rows: u64, output: *Array!{u8})
 {
-    output.grow(source.count)
-    output.count = source.count
+    output.resizeUninitialized(source.count)
     var offset: u64
     for row in firstRow until firstRow + rows
     {

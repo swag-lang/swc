@@ -255,7 +255,7 @@ private func decodeOlympusSensor(bytes: [..] const u8, options: DecodeOptions)->
 
     let count = cast(u64, width) * height
     result.samples.reserve(count)
-    result.samples.count = count
+    result.samples.resizeUninitialized(count)
     let target = result.samples.storage()
     var table: [4096] u16
     table[0] = 0x0C0C

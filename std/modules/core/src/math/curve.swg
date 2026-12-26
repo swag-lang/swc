@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global namespace Math
 #global public
 
@@ -57,7 +58,8 @@ impl CurvePreset
     //
     // This reads the shared curve of the preset and allocates nothing, so plotting a preview and
     // running an animation go through one evaluator and cannot drift apart.
-    mtd const evaluate(x: f32)->f32 => Math.Curve.shared(me).evaluateNormalized(x)
+    mtd const evaluate(x: f32)->f32
+        where locks Core => Math.Curve.shared(me).evaluateNormalized(x)
 }
 
 // A curve of arbitrarily many keys, evaluated as one ordinate for one abscissa.
@@ -376,6 +378,8 @@ impl Curve
     // The table is built once, at the first call, and never changes afterwards, so an evaluator
     // that only reads a preset neither owns a curve nor rebuilds one, and takes no lock.
     func shared(preset: CurvePreset)->*const Curve
+        where result from g_CurvePresets
+        where locks Core
     {
         let presets = g_CurvePresets.get(func()->CurvePresets => makeCurvePresets())
         return ref presets.curves[preset]

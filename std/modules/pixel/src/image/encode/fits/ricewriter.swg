@@ -143,7 +143,7 @@ func writeRice!{Bits: u32, NativeWords: bool}(output: *Array!{u8}, input: [..] c
     }
 
     writer.finish()
-    output.count = writer.next - target
+    output.resizeUninitialized(writer.next - target)
 }
 
 internal func encodeRice(output: *Array!{u8}, input: [..] const u8, bits: s32, nativeWords = false)

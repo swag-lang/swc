@@ -55,6 +55,7 @@ impl Deque
     mtd reserve(newCapacity: u64)
         where ends .frontItems.buffer
         where ends .backItems.buffer
+        where drops T
     {
         if newCapacity <= .capacity()
         {
@@ -103,10 +104,17 @@ impl Deque
         where Reflection.canCopy(T)
         where .frontItems.buffer keeps value
         where .backItems.buffer keeps value
-        where ends .frontItems.buffer
-        where ends .backItems.buffer
+        where drops T
     {
-        deref .opIndexPtr(index) = value
+        Debug.safetyBoundCheck(index < .count, "index out of range")
+        if index < .frontItems.count
+        {
+            .frontItems[.frontItems.count - index - 1] = value
+        }
+        else
+        {
+            .backItems[index - .frontItems.count] = value
+        }
     }
 
     // Adds `value` at the front of the queue.
@@ -115,6 +123,7 @@ impl Deque
     mtd pushFront(value: #fwd T)
         where .frontItems.buffer keeps value
         where ends .frontItems.buffer
+        where drops T
     {
         .frontItems.add(#fwd value)
         .count += 1
@@ -126,6 +135,7 @@ impl Deque
     mtd pushBack(value: #fwd T)
         where .backItems.buffer keeps value
         where ends .backItems.buffer
+        where drops T
     {
         .backItems.add(#fwd value)
         .count += 1
@@ -133,6 +143,9 @@ impl Deque
 
     // Refills an empty front segment with the logical front half of the back segment.
     private mtd ensureFrontSegment()
+        where ends .frontItems
+        where ends .backItems
+        where drops T
     {
         if .frontItems.count or not .backItems.count
         {
@@ -162,6 +175,9 @@ impl Deque
 
     // Refills an empty back segment with the logical back half of the front segment.
     private mtd ensureBackSegment()
+        where ends .frontItems
+        where ends .backItems
+        where drops T
     {
         if .backItems.count or not .frontItems.count
         {
@@ -246,6 +262,7 @@ impl Deque
     mtd popFront()->T
         where ends .frontItems
         where ends .backItems
+        where drops T
     {
         Swag.assert(.count > 0, "deque is empty")
         .ensureFrontSegment()
@@ -257,6 +274,7 @@ impl Deque
     mtd popBack()->T
         where ends .frontItems
         where ends .backItems
+        where drops T
     {
         Swag.assert(.count > 0, "deque is empty")
         .ensureBackSegment()
@@ -268,6 +286,7 @@ impl Deque
     mtd clear()
         where ends .frontItems.buffer
         where ends .backItems.buffer
+        where drops T
     {
         .frontItems.clear()
         .backItems.clear()
@@ -278,6 +297,7 @@ impl Deque
     mtd free()
         where ends .frontItems.buffer
         where ends .backItems.buffer
+        where drops T
     {
         .frontItems.free()
         .backItems.free()

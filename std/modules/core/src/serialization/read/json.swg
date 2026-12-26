@@ -218,7 +218,7 @@ private func jsonScalarWidth(start, end: [*] const u8)->u64
 
     if first == 't' or first == 'f' or first == 'n'
     {
-        return StrConv.booleanLiteralWidth(start, end, includeNull: true)
+        return StrConv.booleanLiteralWidth(Swag.makeSlice(start, cast(u64, end - start)), includeNull: true)
     }
 
     if first == '-' or Latin1.isDigit(first)
@@ -238,7 +238,7 @@ private func scanBooleanPrefix(start, end: [*] const u8)->{next: [*] const u8, c
     var count = 0_u64
     while true
     {
-        let width = StrConv.booleanLiteralWidth(next, end)
+        let width = StrConv.booleanLiteralWidth(Swag.makeSlice(next, cast(u64, end - next)))
         if not width
         {
             break
@@ -1162,7 +1162,7 @@ public impl Json
 
             #static if NT == bool
             {
-                let width = StrConv.booleanLiteralWidth(next, end)
+                let width = StrConv.booleanLiteralWidth(Swag.makeSlice(next, cast(u64, end - next)))
                 if not width
                 {
                     // Reports the malformed literal.

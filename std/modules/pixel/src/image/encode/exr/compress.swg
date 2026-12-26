@@ -54,8 +54,7 @@ struct CompressScratch
 // previous one. This is the inverse of `undoZipPredictor`.
 func applyZipPredictor(source: [..] const u8, output: *Array!{u8})
 {
-    output.grow(source.count)
-    output.count = source.count
+    output.resizeUninitialized(source.count)
     let low   = output.storage()
     let high  = low + (source.count + 1) / 2
     let pairs = source.count / 2
@@ -217,7 +216,7 @@ func applyPxr24(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64,
         }
     }
 
-    output.count = cast(u64, target - output.storage())
+    output.resizeUninitialized(cast(u64, target - output.storage()))
 }
 
 // Divides by a power of two and rounds ties to the even result.

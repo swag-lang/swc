@@ -199,15 +199,10 @@ impl EncodeBitWriter
         {
             // Leave room for the whole word, then expose only its complete bytes.
             let offset = .bytes.count
-            if offset + 8 > .bytes.capacity
-            {
-                .bytes.grow(offset + 8)
-            }
-
-            cast([*] u64, (.bytes.storage() + offset))[0] = .bits
-            .bytes.count = offset + completeBytes
-            .bits        >>= completeBytes * 8
-            .bitCount    &= 7
+            cast([*] u64, .bytes.emplaceSlice(8).buffer)[0] = .bits
+            .bytes.truncate(offset + completeBytes)
+            .bits     >>= completeBytes * 8
+            .bitCount &= 7
         }
     }
 
@@ -229,10 +224,8 @@ impl EncodeBitWriter
         }
         else
         {
-            let count = fragment.bytes.count
-            let start = .bytes.count
-            .bytes.grow(start + count)
-            let output = .bytes.storage() + start
+            let count  = fragment.bytes.count
+            let output = .bytes.emplaceSlice(count).buffer
             let input  = fragment.bytes.storage()
             let shift  = .bitCount
             let words  = count / 8
@@ -252,8 +245,7 @@ impl EncodeBitWriter
                 carry      = value >> 8
             }
 
-            .bits        = carry
-            .bytes.count = start + count
+            .bits = carry
         }
 
         .writeBits(fragment.bits, fragment.bitCount)
@@ -937,8 +929,7 @@ impl Encoder
         where ends pixels
     {
         let count = cast(u64, image.width) * cast(u64, image.height)
-        pixels.grow(count)
-        pixels.count = count
+        pixels.resizeUninitialized(count)
         let rows = EncodePackRows!{Pixel}{cast([*] const u8, image.pixels.storage()), cast([*] Pixel, pixels.storage()),
                                           image.width, image.height, image.rowStride, image.pixelFormat, image.height - solidRows, solidColor}
         #static if Pixel == u8
@@ -1305,13 +1296,9 @@ impl Encoder
         let words = cast #bit(U64x2, shuffle(bytes, Order))
 
         let offset = writer.bytes.count
-        if offset + 16 > writer.bytes.capacity
-        {
-            writer.bytes.grow(offset + 16)
-        }
 
         // Whole bytes preserve the bit offset. Carry the remaining bits to the next write.
-        let destination = cast([*] u64, writer.bytes.storage() + offset)
+        let destination = cast([*] u64, writer.bytes.emplaceSlice(16).buffer)
         let shift       = writer.bitCount
         if shift
         {
@@ -1324,7 +1311,7 @@ impl Encoder
             store(destination, words)
         }
 
-        writer.bytes.count = offset + 4 * Channels
+        writer.bytes.truncate(offset + 4 * Channels)
         return true
     }
 
@@ -2453,8 +2440,7 @@ impl Encoder
 
         var packed: Array!{u8}
         let count = cast(u64, packedWidth) * cast(u64, height)
-        packed.grow(count)
-        packed.count = count
+        packed.resizeUninitialized(count)
         let output    = cast([*] u8, packed.storage())
         let groupSize = 1_s32 << bits
         let indexBits = 8_u32 >> bits

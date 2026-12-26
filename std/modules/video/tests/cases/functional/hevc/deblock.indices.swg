@@ -64,20 +64,22 @@ enum PictureBoundary
                     decoder.current           = ref frame
                     decoder.gridWidth         = 16
                     decoder.gridHeight        = 16
-                    decoder.edgeFlags.resize(256)
-                    decoder.predMode.resize(256)
-                    decoder.cbfLuma.resize(256)
-                    decoder.qpY.resize(256)
-                    decoder.motion.resize(256)
-                    decoder.ctbRsToTs.resize(4)
-                    decoder.tileId.resize(4)
-                    decoder.ctbSliceAddr.resize(4)
-                    decoder.ctbSliceIndex.resize(4)
-                    decoder.ctbRsToTs[1] = 2
-                    decoder.ctbRsToTs[2] = 1
-                    decoder.ctbRsToTs[3] = 3
-                    decoder.sliceParams.add(Hevc.SliceDeblock{false, true, 0, 0})
-                    decoder.sliceParams.add(Hevc.SliceDeblock{false, boundary == .SliceAllowed, 0, 0})
+                    decoder.edgeFlags         = Hevc.Decoder.sized(ref decoder.tables.edgeFlags, 256)
+                    decoder.predMode          = Hevc.Decoder.sized(ref decoder.tables.predMode, 256)
+                    decoder.cbfLuma           = Hevc.Decoder.sized(ref decoder.tables.cbfLuma, 256)
+                    decoder.qpY               = Hevc.Decoder.sized(ref decoder.tables.qpY, 256)
+                    decoder.motion            = Hevc.Decoder.sized(ref decoder.tables.motion, 256)
+                    decoder.ctbRsToTs         = Hevc.Decoder.sized(ref decoder.tables.ctbRsToTs, 4)
+                    decoder.tileId            = Hevc.Decoder.sized(ref decoder.tables.tileId, 4)
+                    decoder.ctbSliceAddr      = Hevc.Decoder.sized(ref decoder.tables.ctbSliceAddr, 4)
+                    decoder.ctbSliceIndex     = Hevc.Decoder.sized(ref decoder.tables.ctbSliceIndex, 4)
+                    decoder.ctbRsToTs[1]      = 2
+                    decoder.ctbRsToTs[2]      = 1
+                    decoder.ctbRsToTs[3]      = 3
+                    decoder.tables.sliceParams.add(Hevc.SliceDeblock{false, true, 0, 0})
+                    decoder.sliceParams = decoder.tables.sliceParams.toSlice()
+                    decoder.tables.sliceParams.add(Hevc.SliceDeblock{false, boundary == .SliceAllowed, 0, 0})
+                    decoder.sliceParams = decoder.tables.sliceParams.toSlice()
 
                     decoder.sliceParams[0].refPoc[0, 1] = 8
                     decoder.sliceParams[1].refPoc[0, 0] = 8

@@ -198,9 +198,7 @@ internal func appendDecimal(output: *ConcatBuffer, value: u64, negative = false)
     where ends output.firstBucket
 {
     var buffer: [20] u8
-    let end   = cast([*] u8, ref buffer[0]) + buffer.count
-    let start = StrConv.writeAsciiDecimal(end, value, negative)
-    output.addBytes(Swag.makeSlice(start, cast(u64, end - start)))
+    output.addBytes(StrConv.writeAsciiDecimal(buffer, value, negative))
 }
 
 internal func appendDecimal(output: *ConcatBuffer, value: s64)
@@ -209,16 +207,17 @@ internal func appendDecimal(output: *ConcatBuffer, value: s64)
     appendDecimal(output, Math.magnitude(value), value < 0)
 }
 
-private func writeDecimalValue!{T}(end: [*] u8, value: T)->[*] u8
+private func writeDecimalValue!{T}(target: [..] u8, value: T)->[..] u8
+    where result from target
 {
     #static if T == s8 or T == s16 or T == s32 or T == s64
     {
         let signed = cast(s64, value)
-        return StrConv.writeAsciiDecimal(end, Math.magnitude(signed), signed < 0)
+        return StrConv.writeAsciiDecimal(target, Math.magnitude(signed), signed < 0)
     }
     else
     {
-        return StrConv.writeAsciiDecimal(end, cast(u64, value), false)
+        return StrConv.writeAsciiDecimal(target, cast(u64, value), false)
     }
 }
 
@@ -229,7 +228,6 @@ internal func appendPrimitiveSequence!{T, Delimiter}(output: *ConcatBuffer, data
     var block: [1024] u8
     const MaxValueSize = T == bool ? 5 : 20
     var digits: [20] u8
-    let end           = cast([*] u8, ref digits[0]) + digits.count
     var length        = 0_u64
     var delimiterSize = 1_u64
     #static if Delimiter != u8
@@ -268,10 +266,9 @@ internal func appendPrimitiveSequence!{T, Delimiter}(output: *ConcatBuffer, data
         }
         else
         {
-            let start = writeDecimalValue(end, data[index])
-            let size  = cast(u64, end - start)
-            Memory.copy(ref block[length], start, size)
-            length += size
+            let text = writeDecimalValue(digits, data[index])
+            Slice.copy(block[length until length + text.count], text)
+            length += text.count
         }
     }
 

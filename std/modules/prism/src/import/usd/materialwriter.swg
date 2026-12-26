@@ -58,6 +58,11 @@ impl SceneWriter
             let prim = ref .layer.prims[material]
             prim.author(FiberCuticleAttribute, "float", scalarValue!{f32}(.Float, source.fiber.cuticleTilt.toDegrees()))
             prim.properties.backPtr().custom = true
+            if source.fiber.usesReflectance
+            {
+                prim.author(FiberReflectanceAttribute, "bool", scalarValue!{bool}(.Bool, true))
+                prim.properties.backPtr().custom = true
+            }
         }
 
         let iris = source.iris

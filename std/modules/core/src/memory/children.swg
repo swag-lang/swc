@@ -81,11 +81,13 @@ impl Children
     // `owner` is the object that has this field.
     mtd add(owner: *Owner, child: #move Own!{T}, loc = #callerlocation)->*T
         where hasUp(T)
+        where result from .items
         where ends .items.buffer => .insertAt(.count(), owner, #move child, loc)
 
     // Moves `value` to the heap, adds it after the others, and returns it.
     mtd addNew!{D}(owner: *Owner, value: #move D, loc = #callerlocation)->*T
         where hasUp(T)
+        where result from .items
         where ends .items.buffer => .add(owner, Own!{T}.create(#move value), loc)
 
     // Adds an object before the one at `index`, or after the last one, and returns it.
@@ -95,6 +97,7 @@ impl Children
     // This is not seen when `Owner` is another type than `T`.
     mtd insertAt(index: u64, owner: *Owner, child: #move Own!{T}, loc = #callerlocation)->*T
         where hasUp(T)
+        where result from .items
         where ends .items.buffer
     {
         let place = cast(u64, me)
@@ -158,10 +161,12 @@ impl Children
     mtd const isEmpty()->bool => .items.count == 0
 
     // Returns the object at `index`.
-    mtd const at(index: u64)->*const T => .items.opIndexPtr(index).get()
+    mtd const at(index: u64)->*const T
+        where result from .items => .items.opIndexPtr(index).get()
 
     // Returns the object at `index` for modification.
-    mtd atMutable(index: u64)->*T => .items.opIndexPtr(index).getMutable()
+    mtd atMutable(index: u64)->*T
+        where result from .items => .items.opIndexPtr(index).getMutable()
 
     // Returns the index of an object, compared by address, or `Swag.U64.Max` when it is not here.
     mtd const indexOf(child: *const T)->u64

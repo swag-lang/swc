@@ -484,7 +484,7 @@ impl FileStream
         }
 
         // Only complete units from the bytes actually read are passed to the decoder.
-        bytes.count = completeCount
+        bytes.resizeUninitialized(completeCount)
 
         // A high surrogate at the very end spells a character whose second half is in the next
         // segment. Leaving it there costs two bytes and keeps every segment self-contained. When
@@ -495,7 +495,7 @@ impl FileStream
             let lastUnit     = cast(u32, encoding == .Utf16Le ? littleEndian : Math.byteSwap(littleEndian))
             if lastUnit >= Utf16.Surr1 and lastUnit < Utf16.Surr2 and bytes.count > 2
             {
-                bytes.count -= 2
+                bytes.resizeUninitialized(bytes.count - 2)
             }
         }
 

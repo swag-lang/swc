@@ -298,6 +298,7 @@ struct MemoryChecker
     partsKnown:   MarkTable             // By type and part: the fields that can hide what it owns, in the next list. Both stay
     partHiders:   Array!{SelfPlace}
     casts:        Array!{CastPlace}     // Those of an `any` whose place is not known when the call is read
+    wholes:       Array!{u32}     // Regions of the whole structs that a cast found from one of their parts
     tolds:        Array!{MemoryPlace}   // Places given to the functions of the module that say what they do
     toldAt:       MarkTable             // Their numbers
     isTelling:    bool                  // The call that is read is to such a function
@@ -519,6 +520,7 @@ impl MemoryChecker
         .graph.clear()
         .tolds.clear()
         .casts.clear()
+        .wholes.clear()
         .toldAt.clear()
         .splitVariables()
         .start()
@@ -569,6 +571,12 @@ impl MemoryChecker
             {
                 let name = program.names.get(program.symbols[program.functions[mark.value].symbol].name)
                 finding.args[0] = {"value", Format.toString("Memory.%", name)}
+            }
+            else if mark.kind == .Danger
+            {
+                let info = ref program.functions[mark.value]
+                finding.args[0] = {"sym", String.from(program.names.get(program.symbols[info.symbol].name))}
+                finding.args[1] = {"reason", String.from(program.names.get(program.rareOf(ref info.attributes).danger))}
             }
             else
             {
@@ -1157,6 +1165,7 @@ private func textOfRaw(kind: RawKind)->string
     case .Memory:  return "what these bytes are, or how many,"
     case .Counted: return "how many bytes there are"
     case .Allocator: return "how long this allocator keeps what it gives"
+    case .Danger:  return "what this function asks of its callers"
     case .Bare:    return "what this function does with an address without a type"
     }
 }

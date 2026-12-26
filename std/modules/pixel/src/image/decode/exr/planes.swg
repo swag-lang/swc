@@ -69,13 +69,13 @@ func separatePlanes(source: [..] const u8, planes: [..] const ChunkPlane, firstR
 
 // Converts one sample to a float. Integers above 2^24 round to the nearest representable value.
 #[Swag.Inline]
-func readSample(source: [*] const u8, pixelType: u32)->f32
+func readSample(bytes: [..] const u8, offset: u64, pixelType: u32)->f32
 {
     switch pixelType
     {
-    case HalfSamples:  return halfToFloat(Math.readLittleEndian!{u16}(source))
-    case FloatSamples: return readF32(source)
-    default: return cast(f32, Math.readLittleEndian!{u32}(source))
+    case HalfSamples:  return halfToFloat(Math.readLittleEndian!{u16}(bytes, offset))
+    case FloatSamples: return readF32(bytes, offset)
+    default: return cast(f32, Math.readLittleEndian!{u32}(bytes, offset))
     }
 }
 
@@ -99,7 +99,7 @@ private func writePlane(image: *Image, source: [..] const u8, plane: ChunkPlane,
 
         for x in plane.width
         {
-            Slice.storeAt(output, ((firstX + x) * step + component) * 4, readSample(input[x * plane.sampleBytes to].buffer, plane.pixelType))
+            Slice.storeAt(output, ((firstX + x) * step + component) * 4, readSample(input, x * plane.sampleBytes, plane.pixelType))
         }
     }
 }

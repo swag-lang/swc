@@ -51,7 +51,7 @@ impl ImpostorWriter
         .count += 1
     }
 
-    private mtd writeView(bytes: [..] const u8, index: u32)->u32
+    mtd writeView(bytes: [..] const u8, index: u32)->u32
     {
         if index
         {
@@ -117,6 +117,94 @@ impl ImpostorWriter
         }
 
         Format.append(ref json, """],"samplers":[{"wrapS":33071,"wrapT":33071,"minFilter":9987,"magFilter":9729}],"scenes":[{}],"scene":0}""")
+        try .writePack(path, layout, ref json)
+    }
+
+    mtd addRelief(relief: *const ImpostorRelief)
+    {
+        let start = .count * 5
+        var bounds: Bounds
+        for position in relief.positions
+        {
+            bounds.add(position)
+        }
+
+        let positions = .writeView(Swag.makeSlice(cast([*] const u8, relief.positions.storage()), relief.positions.count * #sizeof(Vector3)), start)
+        let normals   = .writeView(Swag.makeSlice(cast([*] const u8, relief.normals.storage()), relief.normals.count * #sizeof(Vector3)), start + 1)
+        let tangents  = .writeView(Swag.makeSlice(cast([*] const u8, relief.tangents.storage()), relief.tangents.count * #sizeof(Vector4)), start + 2)
+        let uv        = .writeView(Swag.makeSlice(cast([*] const u8, relief.uv.storage()), relief.uv.count * #sizeof(Vector2)), start + 3)
+        let indices   = .writeView(Slice.asBytes!{u16}(relief.indices.toSlice()), start + 4)
+        if .count
+        {
+            .accessors.addNative(','_u8)
+        }
+
+        Format.append(ref .accessors,
+                      """{"bufferView":%,"componentType":5126,"count":%,"type":"VEC3","min":[%,%,%],"max":[%,%,%]}""",
+                      positions,
+                      relief.positions.count,
+                      bounds.min.x,
+                      bounds.min.y,
+                      bounds.min.z,
+                      bounds.max.x,
+                      bounds.max.y,
+                      bounds.max.z)
+        Format.append(ref .accessors,
+                      """,{"bufferView":%,"componentType":5126,"count":%,"type":"VEC3"},{"bufferView":%,"componentType":5126,"count":%,"type":"VEC4"},{"bufferView":%,"componentType":5126,"count":%,"type":"VEC2"},{"bufferView":%,"componentType":5123,"count":%,"type":"SCALAR"}""",
+                      normals,
+                      relief.normals.count,
+                      tangents,
+                      relief.tangents.count,
+                      uv,
+                      relief.uv.count,
+                      indices,
+                      relief.indices.count)
+        .count += 1
+    }
+
+    mtd saveRelief(path: string, layout: ImpostorLayout, color, normal: [..] const u8, wind: MeshWind) fail
+    {
+        let base = .writeView(color, .count * 5)
+        let map  = .writeView(normal, base + 1)
+        var json: ConcatBuffer
+        Format.append(ref json,
+                      """{"asset":{"version":"2.0"},"extensionsUsed":["PRISM_mesh_wind"],"buffers":[{"byteLength":%}],"bufferViews":[""",
+                      .binary.count())
+        .views.makeLinear()
+        .accessors.makeLinear()
+        json.addBytes(.views.toSlice())
+        Format.append(ref json, """],"accessors":[""")
+        json.addBytes(.accessors.toSlice())
+        Format.append(ref json,
+                      """],"images":[{"bufferView":%,"mimeType":"image/ktx2"},{"bufferView":%,"mimeType":"image/ktx2"}],"textures":[{"source":0,"sampler":0},{"source":1,"sampler":0}],"materials":[{"alphaMode":"MASK","doubleSided":true,"normalTexture":{"index":1},"pbrMetallicRoughness":{"metallicFactor":0,"roughnessFactor":0.86,"baseColorTexture":{"index":0}}}],"meshes":[""",
+                      base,
+                      map)
+
+        for view in .count
+        {
+            if view
+            {
+                json.addNative(','_u8)
+            }
+
+            let start = view * 5
+            Format.append(ref json,
+                          """{"extensions":{"PRISM_mesh_wind":{"branchBend":%,"leafFlutter":%}},"primitives":[{"attributes":{"POSITION":%,"NORMAL":%,"TANGENT":%,"TEXCOORD_0":%},"indices":%,"material":0}]}""",
+                          wind.branchBend,
+                          wind.leafFlutter,
+                          start,
+                          start + 1,
+                          start + 2,
+                          start + 3,
+                          start + 4)
+        }
+
+        Format.append(ref json, """],"samplers":[{"wrapS":33071,"wrapT":33071,"minFilter":9987,"magFilter":9729}],"scenes":[{}],"scene":0}""")
+        try .writePack(path, layout, ref json)
+    }
+
+    mtd writePack(path: string, layout: ImpostorLayout, json: *ConcatBuffer) fail
+    {
         for (4 - json.count() % 4) % 4
         {
             json.addNative(' '_u8)
@@ -142,8 +230,12 @@ impl ImpostorWriter
     }
 }
 
-// Crop in texel space and move the four quad vertices to the same pixel boundaries.
-internal func cropImpostor(image: *Pixel.Image, camera: OrbitCamera)->[4] Vector3
+internal struct ImpostorRegion
+{
+    left, right, bottom, top: s32
+}
+
+internal func impostorRegion(image: *const Pixel.Image)->ImpostorRegion
 {
     var left   = image.width
     var right  = 0_s32
@@ -173,11 +265,22 @@ internal func cropImpostor(image: *Pixel.Image, camera: OrbitCamera)->[4] Vector
     right  = Math.min(image.width, right + 2)
     bottom = Math.max(0, bottom - 2)
     top    = Math.min(image.height, top + 2)
-    let axes = camera.axes()
-    let x    = axes.right * camera.halfHeight
-    let y    = axes.up * camera.halfHeight
-    let low  = camera.target - x - y + x * (2 * cast(f32, left) / cast(f32, image.width)) +
-               y * (2 * cast(f32, bottom) / cast(f32, image.height))
+    return {left, right, bottom, top}
+}
+
+// Crop in texel space and move the four quad vertices to the same pixel boundaries.
+internal func cropImpostor(image: *Pixel.Image, camera: OrbitCamera)->[4] Vector3
+{
+    let region = impostorRegion(image)
+    let left   = region.left
+    let right  = region.right
+    let bottom = region.bottom
+    let top    = region.top
+    let axes   = camera.axes()
+    let x      = axes.right * camera.halfHeight
+    let y      = axes.up * camera.halfHeight
+    let low    = camera.target - x - y + x * (2 * cast(f32, left) / cast(f32, image.width)) +
+                 y * (2 * cast(f32, bottom) / cast(f32, image.height))
     let width  = x * (2 * cast(f32, right - left) / cast(f32, image.width))
     let height = y * (2 * cast(f32, top - bottom) / cast(f32, image.height))
     image.crop(left, image.height - top, right - left, top - bottom)

@@ -3,6 +3,8 @@
 For the archived Prism, Lumen and Cycles comparison with fixed cameras and inputs,
 see the [quality replay protocol](reports/quality-replay.md).
 
+See [hairstyle motion and optical references](groom/README.md) for animated USD grooms and path-traced hair comparisons.
+
 The harness renders a ladder of published 3D scenes with Prism and with a reference renderer, the
 Khronos glTF Sample Viewer, from the same camera, at the same size and under the same lighting
 settings. It scores each Prism frame against the reference with PSNR, SSIM, NVIDIA FLIP and the

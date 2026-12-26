@@ -68,6 +68,214 @@ func reachesHidden(body: *Body, type: TypeId)->bool
     return owner == 0 or body.receiver == type and not isOfOther(body, owner) or isInsideType(body, owner)
 }
 
+// Returns whether the code of `body` can write a field of the struct `type`, where it sees this field.
+func canWrite(body: *Body, type: TypeId, field: *const Field)->bool
+{
+    let isKept = field.isPrivate or field.isReadOnly or body.builder.isStrict and isOfBlock(body, type, field)
+    return not isKept or reachesHidden(body, type)
+}
+
+// Returns whether strict code leaves a field to the functions of its type: the address of a block without a bound, a number beside it, which can
+// tell how much is there, or the interface that can release it. The trusted code of the type believes them. In a union, each field has the bytes
+// of the address. A struct that nothing in its module reads, such as one of the system, is for the trusted code that gives it.
+func isOfBlock(body: *Body, type: TypeId, field: *const Field)->bool
+{
+    let program = body.program
+    let types   = ref program.types
+    return not body.isTrusted and
+           program.units[body.unit].asksStrict and
+           findBlock(types, type) != 0 and
+           (types.get(type).flags & .Union or holdsNumber(types, field.type)) and
+           isBelieved(program, type)
+}
+
+// Refuses the write of a field that the code of `body` cannot write, with `id` when its declaration says so.
+func reportKept(body: *Body, id: DiagnosticId, node: NodeId, type: TypeId, field: *const Field)
+{
+    let program = body.program
+    let name    = program.names.get(field.name)
+    if not field.isPrivate and not field.isReadOnly and isOfBlock(body, type, field)
+    {
+        let block = program.names.get(findBlock(ref program.types, type))
+        body.report(.StrictErrUntrustedOperation, node, {"sym", name}, {"type", program.typeName(type)}, {"value", block})
+    }
+    else if id == .SemaErrFieldReadonly
+    {
+        body.report(id, node, {"sym", name}, {"type", program.typeName(type)})
+    }
+    else
+    {
+        body.report(id, node, {"requested-type", program.typeName(type)}, {"value", name})
+    }
+}
+
+// Returns whether a struct can be taken as it is for another one, and refuses it when the code cannot write each field of this one.
+func acceptsFields(body: *Body, source, target: TypeId, node: NodeId)->bool
+{
+    let types = ref body.program.types
+    if types.plainOf(source) == types.plainOf(target) or
+       types.kindOf(source) != .Struct or
+       types.kindOf(target) != .Struct
+    {
+        return true
+    }
+
+    let layout = types.structOf(target)
+    for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount)
+    {
+        if not canWrite(body, target, field) or isForeign(body, layout, field)
+        {
+            reportKept(body, .SemaErrStructCastFieldAccess, node, target, field)
+            return false
+        }
+    }
+
+    return true
+}
+
+// Returns the name of the first field of a struct that shows a block without a bound, or zero. A union among its fields is a part of it.
+func findBlock(types: *const TypeTable, type: TypeId)->NameId
+{
+    let layout = types.structOf(type)
+    for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount)
+    {
+        var inner = types.plainOf(field.type)
+        while types.kindOf(inner) == .Array
+        {
+            inner = types.plainOf(types.get(inner).element)
+        }
+
+        if types.kindOf(inner) == .BlockPointer or
+           (types.kindOf(inner) == .Struct or types.kindOf(inner) == .Record) and
+           types.get(inner).flags & .Union and
+           findBlock(types, inner) != 0
+        {
+            return field.name
+        }
+    }
+
+    return 0
+}
+
+// Returns whether something in the module of a struct with a block can believe its fields: code that names the block, or code that no rule checks
+// and that names the struct. It is what the sources of this module say, whatever the program uses of them.
+private func isBelieved(program: *Program, type: TypeId)->bool
+{
+    let symbol = program.types.structOf(type).symbol
+    if symbol == 0
+    {
+        return true
+    }
+
+    let known = program.believers.tryFind(symbol)
+    if known
+    {
+        return known.value
+    }
+
+    let item   = program.symbols[symbol]
+    let block  = program.names.get(findBlock(ref program.types, type))
+    let owner  = program.names.get(item.name)
+    let module = program.units[item.unit].module
+    var isFound: bool
+    for ref source in program.units where source.module == module and not source.isSkipped
+    {
+        if namesBlock(source, block) or trustsStruct(source, owner)
+        {
+            isFound = true
+            break
+        }
+    }
+
+    program.believers.add(symbol, isFound)
+    return isFound
+}
+
+// Returns whether a source names a field, other than to declare it or to give it a value in a literal.
+private func namesBlock(source: *const SourceUnit, name: string)->bool
+{
+    let tokens = ref source.syntax.tokens
+    for i in tokens.items.count where isToken(source, i, name)
+    {
+        if i + 1 == tokens.items.count or tokens.items[i + 1].kind != .SymColon
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Returns whether a source that names a struct has code that no rule checks.
+private func trustsStruct(source: *const SourceUnit, name: string)->bool
+{
+    var isNamed, isTrusted: bool
+    for i in source.syntax.tokens.items.count
+    {
+        isNamed   = isNamed or isToken(source, i, name)
+        isTrusted = isTrusted or isToken(source, i, "Trusted")
+    }
+
+    if not isNamed or isTrusted or source.asksStrict
+    {
+        return isNamed and isTrusted
+    }
+
+    // The prototypes of the system have no code.
+    let tree = ref source.syntax.tree
+    for ref node, i in tree.nodes where node.kind == .FunctionDecl
+    {
+        if tree.child(cast(u32, i), Slot.FunctionDecl.Body) != 0
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Returns whether a token of a source is a name.
+private func isToken(source: *const SourceUnit, index: u64, name: string)->bool
+{
+    let token = source.syntax.tokens.items[index]
+    return token.kind == .Identifier and
+           token.shortLength == name.count and
+           source.source.slice(token.start, cast(u32, name.count)) == name
+}
+
+// Returns whether strict code can choose a number, an address of a block or an interface in a value of the type `type`. A struct answers for what it
+// hides, and for the numbers beside its own block.
+func holdsNumber(types: *const TypeTable, type: TypeId)->bool
+{
+    let plain = types.plainOf(type)
+    let kind  = types.storageKind(plain)
+    if kind == .Array
+    {
+        return holdsNumber(types, types.get(plain).element)
+    }
+
+    if kind != .Struct and kind != .Record
+    {
+        return kind == .BlockPointer or kind == .Interface or TypeTable.isInteger(kind)
+    }
+
+    if findBlock(types, plain) != 0
+    {
+        return false
+    }
+
+    let layout = types.structOf(plain)
+    for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount) where not field.isPrivate and not field.isReadOnly
+    {
+        if holdsNumber(types, field.type)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
 // ------------------------------------------------------------------------------------------------
 // Private names
 

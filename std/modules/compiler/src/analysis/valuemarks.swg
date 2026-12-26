@@ -220,6 +220,7 @@ enum RawKind: u8
     Counted     // The call of a function of `Core.Memory` that does the same; the value is this function
     Allocator   // The interface of an allocator, made from an object
     Bare        // The call of a function of a source that is not strict, with an address without a type
+    Danger      // The call of a function with `Swag.NeedsTrust`, or its address; the value is this function
 }
 
 // Tells where a strict source has such an operation.

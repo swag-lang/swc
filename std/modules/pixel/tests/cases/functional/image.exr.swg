@@ -380,7 +380,7 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
     var scratch: Exr.ScanlineScratch
     var planes:  Array!{Exr.ChunkPlane}
     Swag.require(Exr.layoutPlanes(Channels, 8, 0, 2, true, ref planes) == 96)
-    expect Exr.decodePxr24(Packed, 96, 0, 2, planes.toSlice(), ref scratch)
+    expect Exr.decodePxr24(Packed, 96, 0, 2, planes.toSlice(), ref scratch.unpacked, ref scratch.reordered)
     let fixture = exrZipFixture(8, Packed, rowsPerBlock: 16, compressionMode: Exr.Pxr24Compression, height: 2, withDepth: true)
     let image   = expect Image.decode("pxr24-depth.exr", nnBytes(fixture.toSlice()))
     assertImage(image, 8, 2, .GrayF16)
@@ -1300,7 +1300,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
             source[lane] = cast(u16, block * 4 + lane)
         }
 
-        let wide = cast #bit(Math.Simd.U32x4, Exr.widenHalfSamples(cast([*] const u8, source.buffer)))
+        let wide = cast #bit(Math.Simd.U32x4, Exr.widenHalfSamples(Slice.asBytes(source)))
         for lane in 4_u64
         {
             Swag.require(wide[lane] == cast #bit(u32, halfToFloat(source[lane])))

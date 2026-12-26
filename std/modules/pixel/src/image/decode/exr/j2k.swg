@@ -2,6 +2,7 @@
 //! after a table that maps its components to channels.
 //
 #global namespace Exr
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math
 
@@ -38,6 +39,7 @@ private func convertEarlySample(value: s32, sampleBytes: u64)->u32
 }
 
 func decodeJ2k(packed: [..] const u8, expected: u64, compression: u8, width, rows: s32, planes: [..] const ChunkPlane, reordered: *Array!{u8}) fail
+    where ends reordered
 {
     const ChunkMagic  = 0x4854_u16     // "HT".
     const LookupMagic = 0x484C_u16     // "HL", in which the codestream carries the curve of lossy samples.
@@ -47,15 +49,15 @@ func decodeJ2k(packed: [..] const u8, expected: u64, compression: u8, width, row
         fail InvalidFormatError{"OpenEXR JPEG 2000 chunk is truncated"}
     }
 
-    let magic = Math.readBigEndian!{u16}(packed.buffer)
+    let magic = Math.readBigEndian!{u16}(packed, 0)
     if magic != ChunkMagic and (magic != LookupMagic or compression != Lj2kCompression)
     {
         fail InvalidFormatError{"OpenEXR JPEG 2000 chunk has an invalid header"}
     }
 
     // Bytes after the component table are reserved.
-    let tableBytes = cast(u64, Math.readBigEndian!{u32}(packed.buffer + 2))
-    let count      = cast(u64, Math.readBigEndian!{u16}(packed.buffer + PrefixBytes))
+    let tableBytes = cast(u64, Math.readBigEndian!{u32}(packed, 2))
+    let count      = cast(u64, Math.readBigEndian!{u16}(packed, PrefixBytes))
     if tableBytes > packed.count - PrefixBytes or tableBytes < 2 + count * 2 or count != planes.count
     {
         fail InvalidFormatError{"OpenEXR JPEG 2000 chunk has an invalid channel table"}
@@ -67,7 +69,7 @@ func decodeJ2k(packed: [..] const u8, expected: u64, compression: u8, width, row
     seen.resize(count)
     for component in count
     {
-        let channel = Math.readBigEndian!{u16}(packed.buffer + PrefixBytes + 2 + component * 2)
+        let channel = Math.readBigEndian!{u16}(packed, PrefixBytes + 2 + component * 2)
         if channel >= count or seen[channel]
         {
             fail InvalidFormatError{"OpenEXR JPEG 2000 chunk has an invalid channel table"}
@@ -75,7 +77,12 @@ func decodeJ2k(packed: [..] const u8, expected: u64, compression: u8, width, row
 
         seen[channel] = true
         let plane = ref planes[channel]
-        targets.add({reordered.storage() + plane.offset, plane.stride, plane.sampleBytes, plane.width, plane.rows})
+        let count = plane.rows ? (plane.rows - 1) * plane.stride + plane.width * plane.sampleBytes : 0
+        let bytes = reordered.toSlice()[plane.offset until plane.offset + count]
+        #[Swag.Trusted("The slice has every row that the target describes, and `reordered` keeps its storage until the codestream is decoded")]
+        {
+            targets.add({bytes.buffer, plane.stride, plane.sampleBytes, plane.width, plane.rows})
+        }
     }
 
     let early = compression == Lj2kCompression and magic == ChunkMagic

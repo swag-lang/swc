@@ -486,9 +486,10 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Evidence: the [forest horizon benchmark](../bench/render-benchmark/jungle/README.md#travel-through-the-full-forest-cut)
   traverses the 3,072 m adaptive canopy hierarchy. Nearby tiles stream the same scatter placements
   as impostors or wind-responsive geometry. It checks the complete cut while fading individual
-  tiles, refreshing directions and retiring the foreground at the horizon.
-- Next: store depth and normals for angular blending, relighting and distant shadows. Measure
-  overlap and shader cost on hardware as the number of near tiles and the travel speed change.
+  tiles, refreshing directions and retiring the foreground at the horizon. Streamed impostors
+  use albedo and normal atlas mips and a depth mesh for relighting and wind-responsive shadows.
+- Next: measure overlap and shader cost on hardware as the near tile count and travel speed
+  change. Evaluate capture selection from the light direction for low-angle distant shadows.
 - Done when: the horizon of a streamed world shows its distant cells with no visible hole or
   popping as the camera crosses cell boundaries, within a fixed memory and draw budget.
 - Related: std.prism.geometry.001, std.prism.streaming.001

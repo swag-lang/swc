@@ -166,6 +166,12 @@ impl MemoryChecker
             return
         }
 
+        if callee == .signatures.ownerOf
+        {
+            .readWhole(at, inst, args)
+            return
+        }
+
         let isStored = returnsInMemory(program, info.returnType)
         var params: Array!{MemoryPlace}
         .readArguments(args[isStored and args.count != 0 ? 1_u64 : 0 to], info, ref params)

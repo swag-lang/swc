@@ -399,3 +399,40 @@ const Started = """
         }
     }
 }
+
+// Strict code fills a struct with a block as long as nothing in its module believes the fields: a source that starts to do it, there or in
+// another module, changes the answer of the next build, which takes the rest from what is kept.
+#test
+{
+    const Filled = "#global #[Swag.StrictSafety]\nfunc fill%(span: *%)->u64 { span.count = 5; return span.count }\n"
+    const Struct = "struct % { public data: maybe [*] u8; public count: u64; }\n"
+    const Reader = "func firstOf%(span: *%)->u8 => span.data ? span.data[0] : 0\n"
+    var work = workspaceOf()
+    work.add("modules/lib/src/span.swg", Format.toString(cast(string, String.join("#global public\n", Struct)), "Span").toString())
+    work.add("app/src/own.swg", Format.toString(Struct, "Own").toString())
+    work.add("app/src/fill.swg", Format.toString(Filled, "Span", "Lib.Span").toString())
+    work.add("app/src/fillown.swg", Format.toString(Filled, "Own", "Own").toString())
+    work.add("modules/lib/src/reader.swg", "")
+    work.add("app/src/reader.swg", "")
+    let checked = func|work = ref work|(refused: string, loc = #callerlocation)
+    {
+        for i in 3
+        {
+            work.add("app/src/app.swg", Format.toString("#main { Swag.print(Lib.sum(%)) }\n", i).toString())
+            let result = work.run(Command)
+            let text   = cast([..] const u8, result)
+            Swag.require(result.endsWith("exit 0\n") == (refused.count == 0), result.toString(), loc)
+            Swag.require(refused.count == 0 or Utf8.contains(text, refused) and Utf8.contains(text, "strict_err_untrusted_operation"), result.toString(), loc)
+        }
+    }
+
+    checked("")
+    work.add("modules/lib/src/reader.swg", String.join("#global public\n", Format.toString(Reader, "Span", "Span").toString()).toString())
+    checked("app/src/fill.swg:2:")
+    work.add("modules/lib/src/reader.swg", "")
+    checked("")
+    work.add("app/src/reader.swg", Format.toString(Reader, "Own", "Own").toString())
+    checked("app/src/fillown.swg:2:")
+    work.add("app/src/reader.swg", "")
+    checked("")
+}

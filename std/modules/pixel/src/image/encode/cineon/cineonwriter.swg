@@ -294,7 +294,7 @@ internal impl IImageEncoder for Encoder
         }
 
         let layout = try planWrite(ref img, settings)
-        let bytes  = buf.reserveInPlace(layout.total)
+        let bytes  = buf.reserveInPlace(layout.total).buffer
         writeHeader(bytes, img.width, img.height, ref layout)
         if layout.bigEndian
         {

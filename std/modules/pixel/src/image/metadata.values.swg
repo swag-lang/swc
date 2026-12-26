@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Role: Gives the metadata records of every format one vocabulary.
 
 #global public
@@ -56,9 +58,9 @@ func densityOf(metadata: [..] const ImageMetadata)->Density
     for ref record in metadata where record.signature == 0 and record.isTag(JfifTag) and record.value.count >= 7
     {
         // The unit follows the two bytes of the version: 1 per inch, and 2 per centimeter.
-        let bytes = record.value.storage()
-        let x     = cast(f64, Math.readBigEndian!{u16}(bytes + 3))
-        let y     = cast(f64, Math.readBigEndian!{u16}(bytes + 5))
+        let bytes = record.value.toSlice()
+        let x     = cast(f64, Math.readBigEndian!{u16}(bytes, 3))
+        let y     = cast(f64, Math.readBigEndian!{u16}(bytes, 5))
         if (bytes[2] == 1 or bytes[2] == 2) and x > 0 and y > 0
         {
             let scale = bytes[2] == 1 ? 1.0 : 2.54
@@ -342,7 +344,7 @@ private
             }
 
             let field  = catch layout.fieldBytes({entry.type, 1, entry.data}, size == 2 ? 2 : 8) { continue; }
-            let target = record.value.storage() + start + cast(u64, field.buffer - block.buffer)
+            let target = record.value.toSlice()[start + cast(u64, field.buffer - block.buffer) to]
             for byte in field.count
             {
                 let shift = (layout.littleEndian ? byte % size : size - 1 - byte % size) * 8

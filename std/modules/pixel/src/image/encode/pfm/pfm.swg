@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Portable FloatMap (PFM).
 //! Supported: GrayF32 and RGBF32 in either byte order.
 //! Role: Writes binary32 samples in bottom-up order and declares their byte order.
@@ -19,6 +21,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"PFM - Portable FloatMap", ".pfm"}
 
     mtd impl encode(buf: *ConcatBuffer, img: Image, options: maybe any) fail
+        where ends buf.firstBucket
     {
         if img.pixelFormat != .GrayF32 and img.pixelFormat != .RGBF32
         {
@@ -33,7 +36,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"PFM encoder options must be Pfm.EncodeOptions"}
             }
 
-            settings = deref cast(*const EncodeOptions, options.buffer)
+            settings = assume cast(EncodeOptions, options)
         }
 
         // Maximum header length for two positive s32 dimensions and a signed unit scale.
@@ -45,15 +48,15 @@ internal impl IImageEncoder for Encoder
 
         // Pixel and PFM both start with the bottom row. Copy bit patterns, including
         // signed zeros, infinities and NaNs, without floating-point operations.
-        let source = img.pixels.storage()
+        let source = img.pixels.toSlice()[until img.byteCount]
         let target = buf.reserveInPlace(img.byteCount)
         if settings.bigEndian == Core.BIG_ENDIAN
         {
-            Memory.copy(target, source, img.byteCount)
+            Slice.copy(target, source)
         }
         else
         {
-            Dpx.swapSampleBytes!{32}(source, target, img.byteCount / 4)
+            Dpx.swapSampleBytes!{32}(source.buffer, target.buffer, img.byteCount / 4)
         }
     }
 }

@@ -680,7 +680,7 @@ impl Encoder
         }
 
         // Write one bucket so encodeToBytes can transfer its storage.
-        let destination = result.reserveInPlace(12 + chunkBytes)
+        let destination = result.reserveInPlace(12 + chunkBytes).buffer
         Math.writeLittleEndian!{u32}(destination, WEBP_FOURCC_RIFF)
         Math.writeLittleEndian!{u32}(destination + 4, cast(u32, (4 + chunkBytes)))
         Math.writeLittleEndian!{u32}(destination + 8, WEBP_FOURCC_WEBP)

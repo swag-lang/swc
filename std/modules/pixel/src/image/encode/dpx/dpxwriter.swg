@@ -439,7 +439,7 @@ internal impl IImageEncoder for Encoder
             source    = ref converted
         }
 
-        let bytes = buf.reserveInPlace(layout.total)
+        let bytes = buf.reserveInPlace(layout.total).buffer
         writeHeader(bytes, source.width, source.height, ref layout)
         if layout.bigEndian
         {

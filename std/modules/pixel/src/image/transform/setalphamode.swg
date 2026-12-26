@@ -1,27 +1,30 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
-private func allPackedAlphaOpaque(pixels: [*] const u32, count: u64)->bool
+private func allPackedAlphaOpaque(pixels: [..] const u8)->bool
 {
     using Math.Simd
-    if pixels[0] >> 24 != 255 or pixels[count - 1] >> 24 != 255
+    let count = pixels.count
+    if pixels[3] != 255 or pixels[count - 1] != 255
     {
         return false
     }
 
     const Alpha = splatWide(0xFF000000_u32)
     var index: u64
-    while count - index >= 8
+    while count - index >= 32
     {
-        if not allTrue((loadWide(pixels + index) & Alpha) == Alpha)
+        if not allTrue((Slice.loadAt!{U32x8}(pixels, index) & Alpha) == Alpha)
         {
             return false
         }
 
-        index += 8
+        index += 32
     }
 
     // The caller supplies at least eight pixels, so this rereads only valid lanes.
-    if index != count and not allTrue((loadWide(pixels + count - 8) & Alpha) == Alpha)
+    if index != count and not allTrue((Slice.loadAt!{U32x8}(pixels, count - 32) & Alpha) == Alpha)
     {
         return false
     }
@@ -37,6 +40,7 @@ impl Image
     // non-zero alpha and defines fully transparent pixels as black. Floating-point formats retain
     // values outside zero through one; normalized integer formats round to their stored precision.
     public mtd convertAlphaTo(newMode: AlphaMode)
+        where lends me
     {
         Swag.assert(.isValid(), "image is invalid")
         Swag.assert(.pixelFormat.hasAlpha(), "alpha association requires an alpha channel")
@@ -51,7 +55,7 @@ impl Image
         {
             let pixels = .pixels.storage()
             let count  = .byteCount / 4
-            if count >= 1024 and allPackedAlphaOpaque(cast([*] const u32, pixels), count)
+            if count >= 1024 and allPackedAlphaOpaque(.pixels.toSlice()[until count * 4])
             {
                 .alphaMode = newMode
                 return

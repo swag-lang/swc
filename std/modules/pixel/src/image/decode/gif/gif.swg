@@ -51,8 +51,8 @@ public struct Decoder
         bgIndex:   u8             // Background color index of the logical screen.
         frame:     Array!{u8}     // Palette indices of the frame in encoded row order.
 
-        stream:           maybe [*] const u8     // Current read position in the input.
-        streamLen:        u64     // Bytes remaining from 'stream'.
+        #[Swag.View]
+        stream:           [..] const u8 = []     // The bytes not read yet.
         hasLoopExtension: bool
         reader:           ImageReader
         nextIndex:        u32
@@ -61,8 +61,20 @@ public struct Decoder
 
 impl Decoder
 {
-    mtd safeStream()->[*] const u8
-        where never writes => cast([*] const u8, unwrap .stream)
+    // Takes the next `len` bytes.
+    #[Swag.Inline]
+    mtd takeBytes(len: u64)->[..] const u8 fail
+        where result from .stream
+    {
+        if len > .stream.count
+        {
+            fail InvalidFormatError{"read error"}
+        }
+
+        let result = .stream[until len]
+        .stream = .stream[len to]
+        return result
+    }
 }
 
 public impl Decoder
@@ -89,20 +101,17 @@ public impl Decoder
         Swag.drop(me, 1)
         Swag.init(me, 1)
 
-        .stream    = buffer.buffer
-        .streamLen = buffer.count
+        .stream = buffer
 
         // Header
-        var sigver: [3] u8
-        .read(sigver, 3)
-        if Memory.compare(sigver, ("GIF").buffer, 3) != 0
+        if not Slice.equals(.takeBytes(3), "GIF")
         {
             fail InvalidFormatError{"invalid signature"}
         }
 
         // Version
-        .read(sigver, 3)
-        if Memory.compare(sigver, ("89a").buffer, 3) != 0 and Memory.compare(sigver, ("87a").buffer, 3) != 0
+        let version = .takeBytes(3)
+        if not Slice.equals(version, "89a") and not Slice.equals(version, "87a")
         {
             fail InvalidFormatError{"invalid version"}
         }
@@ -112,8 +121,7 @@ public impl Decoder
         .height = .readU16()
 
         // FDSZ
-        var fdsz: u8
-        .read(ref fdsz, 1)
+        let fdsz = .readU8()
 
         // Ignore sort flag
         // GCT Size
@@ -125,7 +133,7 @@ public impl Decoder
         // Aspect ratio
         discard .readU8()
 
-        .gct.colors = .stream
+        .gct.colors = .stream.buffer
         .seek(3_u64 * cast(u64, .gct.size))
     }
 

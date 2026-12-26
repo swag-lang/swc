@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Windows Bitmap (BMP) encoder component.
 //! Supported: Uncompressed 24- and 32-bit RGB/BGR source images with four-byte row alignment.
 //! Not supported: Paletted, RLE, bitfield, and embedded-compression output.
@@ -32,6 +34,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"BMP - Windows Bitmap", ".bmp"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result.firstBucket
     {
         var userOptions: EncodeOptions
         if options.buffer != null
@@ -41,7 +44,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"BMP encoder options must be Bmp.EncodeOptions"}
             }
 
-            userOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
+            userOptions = assume cast(EncodeOptions, options)
         }
 
         if image.width <= 0 or image.height <= 0 or not image.pixels.buffer
@@ -107,29 +110,29 @@ internal impl IImageEncoder for Encoder
         result.addStruct(header)
 
         let target  = result.reserveInPlace(imageSize)
-        let source  = image.pixels.storage()
+        let source  = image.pixels.toSlice()
         let padding = stride - rowBytes
         if not padding and (image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8)
         {
-            Memory.copy(target, source, imageSize)
+            Slice.copy(target, source[until imageSize])
             return
         }
 
         for y in image.height
         {
-            let src = source + cast(u64, y) * rowBytes
-            let dst = target + cast(u64, y) * stride
+            let src = source[cast(u64, y) * rowBytes until cast(u64, y + 1) * rowBytes]
+            let dst = target[cast(u64, y) * stride until cast(u64, y + 1) * stride]
             switch image.pixelFormat
             {
-            case .RGB8:         PackedPixel.swapRedBlue24Row(src, dst, image.width)
-            case .RGBA8:        PackedPixel.swapRedBlue32Row(src, dst, image.width)
-            case .BGR8, .BGRA8: Memory.copy(dst, src, rowBytes)
+            case .RGB8:         PackedPixel.swapRedBlue24Row(src.buffer, dst.buffer, image.width)
+            case .RGBA8:        PackedPixel.swapRedBlue32Row(src.buffer, dst.buffer, image.width)
+            case .BGR8, .BGRA8: Slice.copy(dst[until rowBytes], src)
             default:            unreachable
             }
 
             if padding
             {
-                Memory.set(dst + rowBytes, 0, padding)
+                Slice.clear(dst[rowBytes to])
             }
         }
     }

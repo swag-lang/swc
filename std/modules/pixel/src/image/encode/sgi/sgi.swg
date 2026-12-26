@@ -281,7 +281,7 @@ private func writeImage!{Sample, Channels: u64}(result: *ConcatBuffer, image: *c
     let rowCount = height * Channels
     let initial  = result.count()
     let prefix   = HeaderBytes + (compressed ? 8 * rowCount : image.byteCount)
-    let header   = result.reserveInPlace(prefix)
+    let header   = result.reserveInPlace(prefix).buffer
     writeHeader(header, cast(u16, width), cast(u16, height), Channels, SampleBytes, compressed)
     let pixels    = cast([*] const Sample, image.pixels.storage())
     let blueFirst = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8

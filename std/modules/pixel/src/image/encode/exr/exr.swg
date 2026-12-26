@@ -483,7 +483,7 @@ internal impl IImageEncoder for Encoder
         let fileOffset = result.count()
         if userOptions.compression == .None
         {
-            writeStoredScanlines(result.reserveInPlace(scanlineBytes), source, fileOffset, fullFloat)
+            writeStoredScanlines(result.reserveInPlace(scanlineBytes).buffer, source, fileOffset, fullFloat)
             return
         }
 

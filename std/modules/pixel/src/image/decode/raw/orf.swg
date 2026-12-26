@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Olympus and OM System ORF maker notes.
 //! Supported: JPEG thumbnails and CameraSettings previews in TIFF-based ORF containers.
 //! Role: Resolves the JPEG ranges and selects the preview using the camera RAW reader's policy.
@@ -59,7 +61,7 @@ private impl OrfMakerNote
         {
             // Legacy compact cameras store the JPEG in an 11 KiB slot padded with 0xFF.
             var end = length
-            while end >= 8 and deref cast(*const u64, jpeg.buffer + end - 8) == Swag.U64.Max
+            while end >= 8 and Slice.loadAt!{u64}(jpeg, end - 8) == Swag.U64.Max
             {
                 end -= 8
             }
@@ -135,19 +137,19 @@ internal func selectOrfNotePreview(bytes: [..] const u8,
 
     let data   = bytes[noteRange.offset until noteRange.offset + noteRange.length]
     let legacy = data.count >= LegacySignature.count and
-                 Memory.compare(data.buffer, LegacySignature.buffer, LegacySignature.count) == 0
+                 Slice.equals(data[until LegacySignature.count], LegacySignature)
     var headerBytes: u64
     if legacy
     {
         headerBytes = 8
     }
     else if data.count >= OlympusSignature.count and
-            Memory.compare(data.buffer, OlympusSignature.buffer, OlympusSignature.count) == 0
+            Slice.equals(data[until OlympusSignature.count], OlympusSignature)
     {
         headerBytes = 12
     }
     else if data.count >= OmSignature.count and
-            Memory.compare(data.buffer, OmSignature.buffer, OmSignature.count) == 0
+            Slice.equals(data[until OmSignature.count], OmSignature)
     {
         headerBytes = 16
     }

@@ -86,7 +86,7 @@ internal impl IImageEncoder for Encoder
         writeInteger(result, width)
         writeInteger(result, height)
 
-        let output = result.reserveInPlace(rasterBytes)
+        let output = result.reserveInPlace(rasterBytes).buffer
         Memory.set(output, 0, rasterBytes)
         let source = image.pixels.storage()
         for y in height

@@ -857,7 +857,7 @@ impl Encoder
     func writeColorTable(result: *ConcatBuffer, palette: PaletteData)
     {
         let tableSize = 1_u32 << palette.tableBits
-        var output    = result.reserveInPlace(cast(u64, tableSize) * 3)
+        var output    = result.reserveInPlace(cast(u64, tableSize) * 3).buffer
         for i in palette.count
         {
             let color = palette.colors[i]

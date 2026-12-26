@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: FITS compressed tile bitstreams.
 //! Role: Reads bounded most-significant-bit first fields in Rice and HCOMPRESS packets.
 
@@ -7,9 +9,10 @@ using Swag, Core, Core.Errors
 
 internal struct TileBits
 {
-    source, end: [*] const u8
-    window:      u64
-    available:   u32
+    #[Swag.View]
+    source:    [..] const u8     // The bytes not read yet.
+    window:    u64
+    available: u32
 }
 
 internal impl TileBits
@@ -23,25 +26,25 @@ internal impl TileBits
         }
 
         // Unread bits occupy the high end of the window, with zeros below.
-        if .end - .source >= 4
+        if .source.count >= 4
         {
-            let word = Math.bigEndianToNative(cast([*] const u32, .source)[0])
+            let word = Math.readBigEndian!{u32}(.source, 0)
             .window    |= cast(u64, word) << (32 - .available)
             .available += 32
-            .source    += 4
+            .source    = .source[4 to]
             return
         }
 
         while .available < count
         {
-            if .source == .end
+            if not .source.count
             {
                 fail InvalidFormatError{"FITS tile bitstream is truncated"}
             }
 
             .window    |= cast(u64, .source[0]) << (56 - .available)
             .available += 8
-            .source    += 1
+            .source    = .source[1 to]
         }
     }
 

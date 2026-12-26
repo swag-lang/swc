@@ -268,8 +268,8 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
                 }
             }
 
-            let entry = data.buffer + row * tiles.rowSize
-            try reconstructQuantized(decoded, integers, sampleCount, entry, row, layout, quantizedFloats)
+            let entry = data[row * tiles.rowSize until (row + 1) * tiles.rowSize]
+            try reconstructQuantized(Swag.makeSlice(decoded, sampleCount * (quantizedFloats ? 4 : bytesPerSample)), Swag.makeSlice(integers, sampleCount * 4), entry, row, layout, quantizedFloats)
         }
         else if tiles.compression == .Rice and not quantized
         {

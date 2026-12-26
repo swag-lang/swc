@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: UASTC LDR 4x4 to ASTC 4x4 transcoding.
 //! Supported: Every one of the 19 UASTC modes, solid blocks as LDR void-extent blocks.
 //! Role: This file rewrites one unpacked UASTC block as the ASTC block it encodes.
@@ -79,7 +81,7 @@ impl AstcBits
 // plain bits each and a trit (radix 3) or quint (radix 5) above them. A trailing partial group is
 // written whole, with zero values: ASTC codes trailing zero digits with zero bits.
 #[Swag.Safety(.Overflow, false)]
-func putSequence(target: *AstcBits, position: u64, codes: [*] const u8, count, bits, radix: u32)
+func putSequence(target: *AstcBits, position: u64, codes: [..] const u8, count, bits, radix: u32)
 {
     var at = position
     if not radix
@@ -143,8 +145,8 @@ func putSequence(target: *AstcBits, position: u64, codes: [*] const u8, count, b
 }
 
 // Transcodes one UASTC block, checked with [[isValidBlock]], into one ASTC 4x4 block at `target`.
-#[Swag.Safety(.Overflow | .BoundCheck, false)]
-func transcodeAstc(source: [*] const u8, target: [*] u8)
+#[Swag.Safety(.Overflow, false)]
+func transcodeAstc(source: [*] const u8, target: [..] u8)
 {
     var unpacked = unpackPacked(source)
     let mode     = unpacked.mode
@@ -243,7 +245,7 @@ func transcodeAstc(source: [*] const u8, target: [*] u8)
             bits.put(128 - weightCount * weightBits - 2, unpacked.planeSelector, 2)
         }
 
-        putSequence(ref bits, position, unpacked.codes.buffer, valueCount, ModeEndpointBits[mode], ModeEndpointRadix[mode])
+        putSequence(ref bits, position, unpacked.codes, valueCount, ModeEndpointBits[mode], ModeEndpointRadix[mode])
 
         // The weights fill the block from its top bit down, each with its bits reversed: bit `p`
         // of the packed weights lands at bit `127 - p`, which reverses the whole 128 bits.
@@ -251,9 +253,7 @@ func transcodeAstc(source: [*] const u8, target: [*] u8)
         bits.low  |= Math.reverse(unpacked.packedWeights[1] ^ mirror[1])
     }
 
-    let words = cast([*] u64, target)
-    words[0] = Core.BIG_ENDIAN ? Swag.byteSwap(bits.low) : bits.low
-    words[1] = Core.BIG_ENDIAN ? Swag.byteSwap(bits.high) : bits.high
+    Slice.storeAt(target, 0, [Math.nativeToLittleEndian(bits.low), Math.nativeToLittleEndian(bits.high)])
 }
 
 // Transcodes `count` UASTC blocks of `source` to as many ASTC 4x4 blocks.
@@ -266,7 +266,7 @@ func transcodeBlocksAstc(source: [..] const u8, count: u64)->Array!{u8} fail
 
     var result: #returntype
     result.resize(count * 16)
-    let target = result.storage()
+    let target = result.toSlice()
     for block in count
     {
         let blockSource = source.buffer + block * BlockBytes
@@ -275,7 +275,7 @@ func transcodeBlocksAstc(source: [..] const u8, count: u64)->Array!{u8} fail
             fail InvalidFormatError{"UASTC block has an undefined mode or partition pattern"}
         }
 
-        transcodeAstc(blockSource, target + block * 16)
+        transcodeAstc(blockSource, target[block * 16 until (block + 1) * 16])
     }
 
     return result

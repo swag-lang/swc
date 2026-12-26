@@ -142,7 +142,7 @@ private func writeRows(buf: *ConcatBuffer, image: *const Image, kind: EncodeKind
 
     buf.grow(bytes + HeaderCapacity)
     writeHeader(buf, kind, image.width, image.height, format)
-    let output = buf.reserveInPlace(bytes)
+    let output = buf.reserveInPlace(bytes).buffer
     let pixels = image.pixels.storage()
     for y in height
     {

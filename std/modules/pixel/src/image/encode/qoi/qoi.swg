@@ -118,7 +118,7 @@ private func writeUniformChunks!{CHANNELS: u64, SWAP: bool}(result: *ConcatBuffe
     }
 
     let full = runs / 62
-    Memory.set(result.reserveInPlace(full), 0xFD, full)
+    Slice.fill(result.reserveInPlace(full), 0xFD)
     let tail = runs % 62
     if tail
     {

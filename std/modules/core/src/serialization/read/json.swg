@@ -859,8 +859,8 @@ public impl Json
         scratch.append(prefix)
         discard try .readStringBody(scratch)
         let destination = .escapedKeys.reserveInPlace(scratch.count)
-        Memory.copy(destination, unwrap scratch.buffer, scratch.count)
-        return Swag.makeString(destination, scratch.count)
+        Slice.copy(destination, scratch.toSlice())
+        return cast(string, destination)
     }
 
     // Returns whether `key` already names a property of the object being scanned at `depth`,

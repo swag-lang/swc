@@ -349,6 +349,8 @@ public interface IImageDecoder
     //
     // Fails when the data is malformed, truncated, or uses unsupported features.
     mtd decode(buf: [..] const u8, opt: DecodeOptions)->Image fail
+        where ends me
+        where waits
 }
 
 // Built-in entries are immutable and can be dropped with the extension-based API.
@@ -470,7 +472,7 @@ impl Image
         var selected:     maybe *const ImageDecoder
         var selectedType: maybe *const TypeInfoStruct
         var matchedCount: u32
-        var extensionMatched    = false
+        var extensionMatched = false
 
         for signatureIndex in BuiltinImageSignatures.count
         {

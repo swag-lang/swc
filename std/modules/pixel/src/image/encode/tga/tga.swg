@@ -173,7 +173,7 @@ func writeTgaRle(result: *ConcatBuffer, image: Image)
             let runLength = tgaRunLength(src, index, rowEnd, bytesPerPixel)
             if runLength >= 2
             {
-                let packet = result.reserveInPlace(1 + bytesPerPixel)
+                let packet = result.reserveInPlace(1 + bytesPerPixel).buffer
                 packet[0] = cast(u8, (0x80 | (runLength - 1)))
                 writeTgaPixel(packet + 1, src + index * bytesPerPixel, image.pixelFormat)
                 index += runLength
@@ -187,7 +187,7 @@ func writeTgaRle(result: *ConcatBuffer, image: Image)
             let rawCount  = index - rawStart
             let rawSize   = rawCount * bytesPerPixel
             let rawSource = src + rawStart * bytesPerPixel
-            let packet    = result.reserveInPlace(1 + rawSize)
+            let packet    = result.reserveInPlace(1 + rawSize).buffer
             packet[0] = cast(u8, (rawCount - 1))
             let target = packet + 1
             switch image.pixelFormat
@@ -283,7 +283,7 @@ internal impl IImageEncoder for Encoder
             return
         }
 
-        let converted = result.reserveInPlace(pixelCount * bytesPerPixel)
+        let converted = result.reserveInPlace(pixelCount * bytesPerPixel).buffer
         if image.pixelFormat == .RGB8
         {
             PackedPixel.swapRedBlue24Row(src, converted, pixelCount)

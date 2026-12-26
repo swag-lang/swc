@@ -88,7 +88,7 @@ private func appendAll(result: *ConcatBuffer, images: [..] const Image) fail
     }
 
     // All offsets are relative to this icon's header.
-    let output  = result.reserveInPlace(bytes)
+    let output  = result.reserveInPlace(bytes).buffer
     let entries = cast([*] IconDirEntry, output + #sizeof(IconDir))
 
     // ICONDIR

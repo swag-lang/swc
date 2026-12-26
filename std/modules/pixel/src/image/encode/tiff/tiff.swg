@@ -366,7 +366,7 @@ impl EncodedPage
 
         if .compressionTag == COMPRESSION_NONE
         {
-            encodeFileRows(image, result.reserveInPlace(.storedBytes), .rowBytes)
+            encodeFileRows(image, result.reserveInPlace(.storedBytes).buffer, .rowBytes)
         }
         else
         {

@@ -270,6 +270,35 @@ func writeDistances(module: *IrModule, targets: [..] const u64)
     }
 }
 
+// Returns a number that is not zero and tells which value byte `offset` belongs to, even after [[Compiler.placeData]].
+//
+// Two of them that differ are in different values. The result is zero when the values are not known.
+func valueAt(module: *const IrModule, offset: u64)->u32
+{
+    if module.starts.isEmpty()
+    {
+        let owner = findVariable(module, offset)
+        return owner == NoValue ? 0 : owner + 1
+    }
+
+    var first = 0_u32
+    var end   = cast(u32, module.starts.count)
+    while first < end
+    {
+        let middle = (first + end) / 2
+        if module.starts[middle] <= offset
+        {
+            first = middle + 1
+        }
+        else
+        {
+            end = middle
+        }
+    }
+
+    return first
+}
+
 // Returns the value that byte `offset` belongs to, or [[Compiler.NoValue]].
 func findVariable(module: *const IrModule, offset: u64)->u32
 {

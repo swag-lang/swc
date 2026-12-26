@@ -236,6 +236,86 @@ private impl IndexSimplifier
         }
     }
 
+    // Tells whether `inst` adds a constant to a multiple of a greater power of two, such as the place of a byte in a pixel to
+    // the place of this pixel. The constant only sets bits that are zero, so the sum cannot wrap.
+    mtd isInGap(function: *IrFunction, inst: *const IrInst)->bool
+    {
+        var bits: u64
+        return inst.op == .Add and
+               .isConstant(function, inst.b, ref bits) and
+               bits < .multipleOf(function, inst.a, NoValue, MaxSteps)
+    }
+
+    // Returns a power of two that divides `value`, an integer of 32 bits or more, up to 2^31.
+    //
+    // All the numbers that `variable` gets are multiples of it when they are, starting from what does not depend on it.
+    mtd multipleOf(function: *IrFunction, value, variable, steps: u32)->u64
+    {
+        const Top = 1_u64 << 31
+
+        if value == variable
+        {
+            return Top
+        }
+
+        if not steps or sizeOf(function.values[value]) < 4
+        {
+            return 1
+        }
+
+        if .definitions!.isVariable[value]
+        {
+            if variable != NoValue or value < function.paramCount
+            {
+                return 1
+            }
+
+            var least  = Top
+            var writer = .firstWriter[value]
+            while writer != NoValue and least > 1
+            {
+                least  = Swag.min(least, .multipleOfResult(function, ref function.code[.writers[writer].at], value, steps - 1))
+                writer = .writers[writer].next
+            }
+
+            return least
+        }
+
+        let def = .definitionOf(function, value)
+        return def ? .multipleOfResult(function, def, variable, steps - 1) : 1
+    }
+
+    // Returns a power of two that divides the result of `inst`.
+    mtd multipleOfResult(function: *IrFunction, inst: *const IrInst, variable, steps: u32)->u64
+    {
+        const Top = 1_u64 << 31
+
+        var bits: u64
+        switch inst.op
+        {
+        case .Const:
+            let whole = inst.imm & maskOf(inst.type)
+            return whole ? Swag.min(whole & (0 - #wrap whole), Top) : Top
+
+        case .Copy, .ExtendU, .ExtendS, .Truncate:
+            return .multipleOf(function, inst.a, variable, steps)
+
+        case .Add, .Sub:
+            let a = .multipleOf(function, inst.a, variable, steps)
+            return a == 1 ? 1 : Swag.min(a, .multipleOf(function, inst.b, variable, steps))
+
+        case .Mul:
+            return Swag.min(.multipleOf(function, inst.a, variable, steps) * .multipleOf(function, inst.b, variable, steps), Top)
+
+        case .Shl:
+            let count = .isConstant(function, inst.b, ref bits) ? bits & (sizeOf(inst.type) * 8 - 1) : 0
+            return Swag.min(.multipleOf(function, inst.a, variable, steps) << Swag.min(count, 31), Top)
+
+        default:
+            return 1
+        }
+    }
+
     // Returns what `inst`, a sum on 32 bits, takes away when its constant is a negative number, or zero.
     mtd decreaseOf(function: *IrFunction, inst: *const IrInst)->u64
     {
@@ -543,7 +623,7 @@ private impl IndexSimplifier
                 if writesValue(ref inst) and
                    .isExtended[inst.dst] and
                    .canSplit(graph, ref inst) and
-                   .mostOfResult(function, graph, ref inst, MaxSteps) <= cast(u64, Swag.U32.Max)
+                   (.mostOfResult(function, graph, ref inst, MaxSteps) <= cast(u64, Swag.U32.Max) or .isInGap(function, ref inst))
                 {
                     let a    = .widen(function, inst.a, inst.position)
                     let less = .decreaseOf(function, ref inst)

@@ -590,12 +590,12 @@ internal impl Renderer
         }
 
         let hardware = .rayScene.frame.hasTop()
-        if let device = .deferredPipelines where not .tracedReflections.adoptPipelines(device, hardware)
+        if let device = .deferredPipelines where not .tracedReflections.adoptPipelines(device, hardware, .rayScene.traceMaterials)
         {
             return false
         }
 
-        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height, hardware, .deferredPipelines != null)
+        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height, hardware, .deferredPipelines != null, .rayScene.traceMaterials)
         return true
     }
 

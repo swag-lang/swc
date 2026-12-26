@@ -40,16 +40,47 @@ private const SceneHeight = ScreenScene.Height
     }
 }
 
-// The rays of the reflections that go to the scene, with the lights, the emitters and the probes at their hits.
+// The shadow that a scene without glass, then one whose surfaces all stop the rays, traces is the one of the widest shader.
 #test
 {
     for kind in 6_u32
     {
+        const Layers: [3] TracedLayers   = [.None, .Cutouts, .Opaque]
+        const Wanted: [3] TraceMaterials = [.Panes, .Cutout, .Plain]
+        let device = TracedTrial.open(kind & 1 != 0)
+        defer CpuDevice.close(device)
+        var trial        = TracedTrial.create(device, Layers[kind / 2])
+        let gpu: IDevice = device
+        let materials    = trial.renderer.rayScene.traceMaterials
+        Swag.require(materials == Wanted[kind / 2])
+
+        let scene   = ScreenScene.create(false)
+        let view    = trial.buffer([scene.view])
+        let depth   = trial.texture(SceneWidth, SceneHeight, .R32Float, scene.depth.toSlice())
+        let normals = trial.texture(SceneWidth, SceneHeight, .Rgba32Float, scene.normals.toSlice())
+        let toward  = Shading.normalize([0.6, 1, 0.4])
+        let push    = Shading.TracedShadowPush{scene: trial.trace, view: view, depth: depth, normals: normals, size: SceneWidth | (SceneHeight << 16), rays: 3 | (1 << 8), reach: 40, toward: [toward.x, toward.y, toward.z, 0.05]}
+        let stage   = ScreenSpaceLighting.tracedShadowStage(gpu, materials)
+        let place   = func(push: *Shading.TracedShadowPush, image: u32) { push.destination = image; }
+        let exact   = trial.run!{Shading.TracedShadowPush}(stage.sources(), push, place, SceneWidth, SceneHeight)
+        let widest  = trial.run!{Shading.TracedShadowPush}(ScreenSpaceLighting.tracedShadowShaders(gpu), push, place, SceneWidth, SceneHeight)
+        requireBoth(exact.toSlice())
+        Swag.require(exact.toSlice() == widest.toSlice())
+    }
+}
+
+// The rays of the reflections that go to the scene, with the lights, the emitters and the probes at their hits. In a
+// scene without glass, the shader without panes gives what the widest one does.
+#test
+{
+    for kind in 8_u32
+    {
         let hasProbes = kind >= 2
-        let hasCache  = kind >= 4
+        let hasCache  = kind == 4 or kind == 5
+        let hasPanes  = kind < 6
         let device    = TracedTrial.open(kind & 1 != 0)
         defer CpuDevice.close(device)
-        let traced = TracedTrial.create(device)
+        let traced = TracedTrial.create(device, hasPanes ? .None : .Cutouts)
         Swag.require(traced.renderer.rayScene.frame.counts[0] != 0 and traced.renderer.rayScene.frame.counts[3] & Shading.FrameEmittersLit != 0)
         let scene  = ScreenScene.create(kind == 2)
         var probes = ProbeScene.create(false, isCentered: true)
@@ -91,7 +122,7 @@ private const SceneHeight = ScreenScene.Height
 
         // Several groups can write the same cell of the cache, in any order.
         let push = Shading.ReflectionTracePush{scene: traced.trace, probeVolume: hasProbes ? 1 : 0, cache: hasCache ? 0 : 0xFFFFFFFF}
-        trial.run!{Shading.ReflectionTracePush}(TracedReflections.traceShaders(kind & 1 != 0), push, func(push: *Shading.ReflectionTracePush, tables: [..] const u32)
+        let place = func(push: *Shading.ReflectionTracePush, tables: [..] const u32)
         {
             push.view        = tables[0]
             push.parameters  = tables[1]
@@ -102,7 +133,19 @@ private const SceneHeight = ScreenScene.Height
             push.normals     = tables[7]
             push.rays        = tables[10]
             push.radiance    = tables[11]
-        }, [(count + 63) / 64, 1, 1])
+        }
+
+        trial.run!{Shading.ReflectionTracePush}(TracedReflections.traceShaders(kind & 1 != 0), push, place, [(count + 63) / 64, 1, 1])
+        if not hasPanes
+        {
+            let materials = traced.renderer.rayScene.traceMaterials
+            let made      = trial.results.count
+            let stage     = TracedReflections.traceStage(kind & 1 != 0, materials)
+            Swag.require(materials == .Cutout)
+            trial.run!{Shading.ReflectionTracePush}(stage.sources(), push, place, [(count + 63) / 64, 1, 1])
+            Swag.require(trial.results[6].toSlice() == trial.results[made + 6].toSlice())
+            Swag.require(trial.results[7].toSlice() == trial.results[made + 7].toSlice())
+        }
 
         var hits, misses, skips, lit, learned: u32
         for ray in Swag.makeSlice(cast([*] const Shading.F32x4, trial.results[6].toSlice().buffer), SceneWidth * SceneHeight)

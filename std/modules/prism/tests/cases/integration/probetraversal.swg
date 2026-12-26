@@ -125,7 +125,7 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.rayStructures.placements.count == 65 and renderer.rayStructures.capacity == Limit)
     Swag.require(renderer.rayScene.frame.hasTop() and renderer.globalIllumination.traceRayQuery)
-    let hardware = renderer.tracedReflections.hardwarePipeline
+    let hardware = renderer.tracedReflections.traces.find(renderer.rayScene.traceMaterials, true)
     Swag.require(hardware.isValid() and renderer.tracedReflections.trace.pipeline == hardware)
 
     for index in 2
@@ -139,7 +139,7 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.rayScene.ordered.count == Limit + 1)
     Swag.require(not renderer.rayScene.frame.hasTop() and not renderer.globalIllumination.traceRayQuery)
-    let general = renderer.tracedReflections.tracePipeline
+    let general = renderer.tracedReflections.traces.find(renderer.rayScene.traceMaterials, false)
     Swag.require(general.isValid() and renderer.tracedReflections.trace.pipeline == general)
     Swag.require(renderer.rayStructures.placements.isEmpty() and renderer.rayStructures.capacity == Limit)
 

@@ -156,7 +156,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
         defer reflections.release(gpu)
         expect reflections.prepare(gpu, {enabled: true}, {enabled: true}, 32, 24, false, adopted)
         let software = reflections.traceFor(false)
-        Swag.require(software.isValid() and not reflections.hardwarePipeline.isValid())
+        Swag.require(software.isValid() and not reflections.traces.find(.Panes, true).isValid())
 
         expect reflections.prepare(gpu, {enabled: true}, {enabled: true}, 32, 24, true, adopted)
         Swag.require(reflections.traceFor(false) == software)

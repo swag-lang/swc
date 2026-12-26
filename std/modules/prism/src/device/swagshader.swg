@@ -96,6 +96,21 @@ func swagStage(entry: string, files: [..] const string, arguments: [..] const u6
     return result
 }
 
+// Returns the text of a stage, made by [[swagStage]], for other generic arguments.
+func stageWith(text: string, arguments: [..] const u64)->String
+{
+    let lineEnd = Utf8.indexOf(text, "\n")
+    let name    = Utf8.indexOf(text, " ", SwagEntryMark.count)
+    var result  = String.from(text[0 until Math.min(name, lineEnd)])
+    for argument in arguments
+    {
+        result += Format.toString(" %", argument)
+    }
+
+    result += text[lineEnd until text.count]
+    return result
+}
+
 // Returns the text of a stage whose function `entry` is in one file, `name`, that needs no other one than the common one.
 //
 // Call it through `#run`, as [[shaderText]].

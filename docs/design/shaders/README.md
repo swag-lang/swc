@@ -403,6 +403,11 @@ func shadeMaterial!{Key: u64, Pass: ShadingPass}(input: SurfaceVaryings, push: D
 }
 ```
 
+A pass that traces rays is chosen the same way, by the materials of the whole scene (`TraceMaterials`). A scene without glass has
+no code for the panes that a ray goes through, and one whose surfaces all stop the rays reads no material to know it. The program
+only embeds the widest stage: the text of another one has other arguments on its first line, and is made when its pipeline is. While
+that pipeline compiles, a wider one gives the same image, and a narrower one sees new panes as surfaces for some frames.
+
 Fallback pipelines, pipeline lanes and the native cache of the driver stay as they are: they answer the cost of the
 driver, which this design does not change.
 

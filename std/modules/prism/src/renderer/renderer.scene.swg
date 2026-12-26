@@ -292,10 +292,18 @@ impl Renderer
             }
 
             if let vulkan = .deferredPipelines where .settings.tracedReflections.enabled and
-                                                     .rayStructures.isBuilt() and
-                                                     TracedReflections.supports(vulkan.caps)
+                                                     TracedReflections.supports(vulkan.caps) and
+                                                     (.rayStructures.isBuilt() or not vulkan.caps.rayQuery)
             {
-                TracedReflections.prepareHardwareTrace(vulkan)
+                TracedReflections.prepareTrace(vulkan, .rayStructures.isBuilt(), .rayScene.traceMaterials)
+            }
+
+            if let vulkan = .deferredPipelines where .settings.screenSpace.enabled and
+                                                     .settings.screenSpace.diffuse.enabled and
+                                                     .settings.screenSpace.diffuse.finalGather != .Off and
+                                                     probesUsed
+            {
+                ScreenSpaceLighting.prepareGather(vulkan, .rayScene.traceMaterials)
             }
 
             if let vulkan = .deferredPipelines where probesUsed

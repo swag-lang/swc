@@ -53,20 +53,20 @@ impl IRenderPass for TracedReflectionTrace
 #[Swag.NoCopy]
 struct TracedReflections
 {
-    prepared:         bool
-    tracePipeline:    PipelineHandle
-    hardwarePipeline: PipelineHandle
-    clearPipeline:    PipelineHandle
-    screenPipeline:   PipelineHandle
-    resolvePipeline:  PipelineHandle
-    composePipeline:  PipelineHandle
-    parameters:       BufferHandle     // The parameters of the frame.
-    parameterEntry:   Descriptor
-    record:           Shading.ReflectionParameters
-    clearMisses:      ScreenDispatch
-    screenTrace:      ScreenDispatch
-    trace:            TracedReflectionTrace
-    dispatches:       Array!{ScreenDispatch}     // The guide when the frame needs one, the resolve, shared denoiser and composition dispatches.
+    prepared:        bool
+    materials:       TraceMaterials     // Of the scene that the last prepared frame traces.
+    traces:          TraceVariants
+    clearPipeline:   PipelineHandle
+    screenPipeline:  PipelineHandle
+    resolvePipeline: PipelineHandle
+    composePipeline: PipelineHandle
+    parameters:      BufferHandle     // The parameters of the frame.
+    parameterEntry:  Descriptor
+    record:          Shading.ReflectionParameters
+    clearMisses:     ScreenDispatch
+    screenTrace:     ScreenDispatch
+    trace:           TracedReflectionTrace
+    dispatches:      Array!{ScreenDispatch}     // The guide when the frame needs one, the resolve, shared denoiser and composition dispatches.
 }
 
 impl TracedReflections
@@ -85,12 +85,19 @@ impl TracedReflections
     // The G-buffer and the software BVH both use the screen-space passes' compute features.
     func supports(features: DeviceFeatures)->bool => ScreenSpaceLighting.supports(features)
 
-    private func traceDesc(hardware: bool)->ComputePipelineDesc
+    // Returns the description of a trace. It borrows the text of the stage.
+    private func traceDesc(stage: *const TraceStage)->ComputePipelineDesc
     {
-        return {shaders: traceShaders(hardware), pushConstantBytes: cast(u32, #sizeof(Shading.ReflectionTracePush))}
+        return {shaders: stage.sources(), pushConstantBytes: cast(u32, #sizeof(Shading.ReflectionTracePush))}
     }
 
-    // Returns the stage of the trace.
+    // Returns the trace for the materials of a scene.
+    func traceStage(hardware: bool, materials: TraceMaterials)->TraceStage
+    {
+        return TraceStage.of(traceShaders(hardware), hardware ? .TopOnly : .None, .Panes, materials)
+    }
+
+    // Returns the stage of the trace, for any material.
     func traceShaders(hardware: bool)->ShaderSources
     {
         return {compute: TraceSwag[hardware ? 1 : 0], name: hardware ? "tracedreflections.hardware.comp" : "tracedreflections.trace.comp"}
@@ -129,28 +136,24 @@ impl TracedReflections
         return {shaders: shaders, pushConstantBytes: ScreenDispatch.PushConstantBytes}
     }
 
-    // Starts building the reflection passes that every scene uses. The trace through the software
-    // BVH, which is slow to compile, waits for a scene without a top level on a device with ray queries.
+    // Starts building the reflection passes that every scene uses. The trace waits for the materials of a scene.
     internal func preparePipelines(device: *VulkanDevice)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        if not device.caps.rayQuery
-        {
-            device.prepareComputePipeline(traceDesc(false))
-        }
-
         device.prepareComputePipeline(screenDesc(ClearShaders))
         device.prepareComputePipeline(screenDesc(ScreenShaders))
         device.prepareComputePipeline(screenDesc(ResolveShaders))
         device.prepareComputePipeline(screenDesc(ComposeShaders))
     }
 
-    internal func prepareHardwareTrace(device: *VulkanDevice)
+    // Starts building the trace that `materials` need.
+    internal func prepareTrace(device: *VulkanDevice, hardware: bool, materials: TraceMaterials)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        device.prepareComputePipeline(traceDesc(true))
+        let stage = traceStage(hardware, materials)
+        device.prepareComputePipeline(traceDesc(ref stage))
     }
 
     func adoptGlass(device: *VulkanDevice)->PipelineHandle
@@ -158,23 +161,22 @@ impl TracedReflections
         return device.adoptCompute(glassDesc(device))
     }
 
-    // The trace of a frame. The software one stands in while the hardware one compiles in the
+    // The trace of a frame. The one of other materials, else the software one, stands in while the hardware one compiles in the
     // background ([[adoptPipelines]]).
     mtd const traceFor(hardware: bool)->PipelineHandle
     {
-        return hardware and .hardwarePipeline.isValid() ? .hardwarePipeline : .tracePipeline
+        let pipeline = .traces.find(.materials, hardware)
+        return hardware and not pipeline.isValid() ? .traces.find(.materials, false) : pipeline
     }
 
-    mtd adoptPipelines(device: *VulkanDevice, hardware: bool)->bool
+    mtd adoptPipelines(device: *VulkanDevice, hardware: bool, materials: TraceMaterials)->bool
     {
-        if hardware and not .hardwarePipeline.isValid()
+        .materials = materials
+        let trace = .traces.slot(materials, hardware)
+        if not trace.isValid()
         {
-            .hardwarePipeline = device.adoptCompute(traceDesc(true))
-        }
-
-        if not hardware and not .tracePipeline.isValid()
-        {
-            .tracePipeline = device.adoptCompute(traceDesc(false))
+            let stage = traceStage(hardware, materials)
+            deref trace = device.adoptCompute(traceDesc(ref stage))
         }
 
         if not .clearPipeline.isValid()
@@ -212,22 +214,16 @@ impl TracedReflections
     // Compiles the pipelines and creates the parameter buffer, once, then writes the parameters
     // of a frame of `width` by `height` pixels. With `adopted`, [[adoptPipelines]] supplies the
     // pipelines, and a trace still compiling keeps its stand-in.
-    mtd prepare(device: IDevice, settings: TracedReflectionSettings, screen: ScreenSpaceSettings, width, height: u32, hardware, adopted: bool) fail
+    mtd prepare(device: IDevice, settings: TracedReflectionSettings, screen: ScreenSpaceSettings, width, height: u32, hardware, adopted: bool, materials = TraceMaterials.Panes) fail
     {
         // A scene drawn before its top level exists starts with the software trace. That trace must
         // not pass for the hardware one afterward: on an Arc GPU, it costs close to ten times as much.
-        let current = hardware and not adopted ? .hardwarePipeline : .traceFor(hardware)
-        if not current.isValid()
+        .materials = materials
+        let trace = .traces.slot(materials, hardware)
+        if not trace.isValid() and not (adopted and .traceFor(hardware).isValid())
         {
-            let pipeline = try device.createComputePipeline(traceDesc(hardware))
-            if hardware
-            {
-                .hardwarePipeline = pipeline
-            }
-            else
-            {
-                .tracePipeline = pipeline
-            }
+            let stage = traceStage(hardware, materials)
+            deref trace = try device.createComputePipeline(traceDesc(ref stage))
         }
 
         if not .prepared
@@ -279,15 +275,7 @@ impl TracedReflections
     // Releases what `prepare` created.
     mtd release(device: IDevice)
     {
-        if .tracePipeline.isValid()
-        {
-            device.destroyPipeline(.tracePipeline)
-        }
-
-        if .hardwarePipeline.isValid()
-        {
-            device.destroyPipeline(.hardwarePipeline)
-        }
+        .traces.release(device)
 
         if .clearPipeline.isValid()
         {
@@ -315,15 +303,13 @@ impl TracedReflections
         }
 
         device.destroyBuffer(.parameters)
-        .tracePipeline    = {}
-        .hardwarePipeline = {}
-        .clearPipeline    = {}
-        .screenPipeline   = {}
-        .resolvePipeline  = {}
-        .composePipeline  = {}
-        .parameters       = {}
-        .parameterEntry   = {}
-        .prepared         = false
+        .clearPipeline   = {}
+        .screenPipeline  = {}
+        .resolvePipeline = {}
+        .composePipeline = {}
+        .parameters      = {}
+        .parameterEntry  = {}
+        .prepared        = false
     }
 
     // Declares the screen trace, scene traversal and reconstruction into the view graph.

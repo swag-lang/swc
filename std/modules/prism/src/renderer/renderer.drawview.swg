@@ -194,7 +194,7 @@ internal impl Renderer
                        .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if d.screenSpace
         {
-            try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .rayScene.frame.hasTop() or .awaitsTopLevel(), .deferredPipelines)
+            try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .rayScene.frame.hasTop() or .awaitsTopLevel(), .rayScene.traceMaterials, .deferredPipelines)
         }
 
         // Sharpening and output overlays run at the resolved size.

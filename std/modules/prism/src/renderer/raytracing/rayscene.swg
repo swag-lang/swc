@@ -704,6 +704,7 @@ struct RayScene
     materialRevision:      u64              // Values of the renderer's animated materials that `materials` hold.
     hasDiffuseSheets:      bool
     advancedProbeSurfaces: bool     // A traced primitive needs coverage, transmission or glossy probe rays.
+    traceMaterials:        TraceMaterials     // What the materials of the traced primitives do to the rays, now or in a clip.
 }
 
 impl RayScene
@@ -850,6 +851,7 @@ impl RayScene
         .hasBlendedMaterials   = false
         .hasDiffuseSheets      = false
         .advancedProbeSurfaces = false
+        .traceMaterials        = .Plain
     }
 
     // Builds the primitive hierarchies and the material table of `scene`, as `renderer` uploaded
@@ -2032,10 +2034,19 @@ private impl RayScene
         .primitives.add(primitive)
     }
 
-    // Chooses the probe shader that can shade material `index`.
+    // Chooses the shaders that can trace and shade material `index`.
     mtd noteProbeSurface(index: u32)
     {
         let material = ref .materials[index]
+        if .animated[index] or (material.flags & (ThinGlassFlag | ProbeGlassFlag)) != 0
+        {
+            .traceMaterials = .Panes
+        }
+        else if .traceMaterials == .Plain and (material.flags & (AlphaFlags | ShadowlessFlag | FrontFaceShadowFlag)) != 0
+        {
+            .traceMaterials = .Cutout
+        }
+
         .advancedProbeSurfaces = .advancedProbeSurfaces or
                                  (material.flags & (RayCandidateFlags |
                                                     DiffuseTransmissionFlag |

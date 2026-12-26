@@ -305,3 +305,17 @@ Correctness and performance work on the shaders, including material sampling, vi
 - Next: give the rows of the shader type functions that pack and unpack them, such as `TraceNode.of(low, first, high,
   count)`, call them from the renderer, and compare the code of RADV.
 - Done when: no field of these records has its place written on both sides, and no traced stage got slower.
+
+### std.prism.shaders.087 — Time the traced passes of a scene without glass
+
+- Tags: #optim #gpu #3d
+- Evidence: the final gather, its refresh, the traced reflections and the traced shadow now have a shader for the
+  materials of the scene. For a scene without glass, RADV estimates on `navi31`, with ray queries: gather 13,796
+  instructions for 20,388 and 192 registers for 252; refresh 11,099 for 17,693 and 192 for 252; reflections 11,380 for
+  14,149 and 120 for 144; shadow 2,855 for 5,838. When every surface also stops the rays, they are 11,832, 9,645, 9,804
+  and 1,900. The CPU device gives the same images as with the widest shaders.
+- Analysis: these are counts of the compiler of a driver, not times. No GPU has run them.
+- Next: time Sponza and Bistro on an Intel Arc before and after the commit that adds `TraceVariants`, with the final gather and
+  the traced reflections on.
+- Done when: the measures of a device are here, with any pass that got no faster explained.
+- Related: std.prism.shaders.001

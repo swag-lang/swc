@@ -246,7 +246,7 @@ internal impl Renderer
                                                 (prepared.emissive or prepared.traces or prepared.reflects) and
                                                 not renderer.awaitsStreamedAcceleration() and
                                                 renderer.lightGrid.brightestDirectional() != Swag.U32.Max and
-                                                try renderer.screenSpace.prepareTracedShadow(renderer.device, renderer.deferredPipelines)
+                                                try renderer.screenSpace.prepareTracedShadow(renderer.device, renderer.rayScene.traceMaterials, renderer.deferredPipelines)
                         renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds, renderer.tracedCascades(prepared, request.waterBodies), virtual)
                         renderer.retainSettledShadows(world)
                         prepared.shadowViews = renderer.shadows.viewCount

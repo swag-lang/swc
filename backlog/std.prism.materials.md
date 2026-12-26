@@ -1010,17 +1010,19 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   timings are pending.
   The GPU sprite pool retains simulation state and compacts a visible indirect draw per view.
   It reclaims expired slots before admitting spawns. Simulation and view culling dispatch from
-  GPU live counts. It requires ordered alpha and counts the reserved capacity toward the
-  second pane's geometry budget.
+  GPU live counts. Authored effect bounds cull off-screen effects and crop alpha work. Views
+  can cap the sum of projected sprite rectangles and read live, drawn and rejected counts.
+  The same admitted sprites enter every captured alpha layer. The reserved capacity still
+  counts toward the second pane's geometry budget.
   CPU puffs inject extinction and emission into the fog grid with a 16-volume limit, filtered
   multiband noise and a dominant-light self-shadow approximation.
 - Next: capture active passes and fallback reasons while replaying 0 to 512 ribbons at two widths
   with one and two views. Cover 720p, native 1080p and dynamic resolution. Collect warmed GPU pass
   timings, CPU preparation and upload costs, and transient memory before setting the 1080p pane
   budget. Hardware profiling is deferred.
-  - Add effect bounds, counters for live, visible and dropped sprites, and coverage budgets.
-    Add a path for views that use sorted transparency. Compare CPU and GPU crossover at controlled emitter and camera counts.
-    Keep shader variants per output and material family.
+  - Add a path for views that use sorted transparency. Compare CPU and GPU crossover at
+    controlled emitter and camera counts. Profile coverage admission under saturation before
+    picking workload defaults. Keep shader variants per output and material family.
   - Add reusable emitter assets with curves, bursts, seeds, exposed parameters and preview.
     Extend the outputs with textured sprites, flipbooks, meshes, ribbon UVs and particle motion
     vectors. Add collision and sub-emission to the emitter lifecycle.

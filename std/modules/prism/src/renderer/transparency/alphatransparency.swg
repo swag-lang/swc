@@ -100,7 +100,9 @@ impl Renderer
     mtd const alphaCaptureRegion(stage: *const TransparentPass, frame: *const CameraFrame)->TransmissionRegion
     {
         let full = TransmissionRegion.full(frame.width, frame.height)
-        if stage.gpuParticles.isValid() or stage.keys.count + stage.unclipped.count > 64
+        if stage.gpuParticles.region.isFull(frame.width, frame.height) or
+           (stage.particles.keys.count and stage.particles.region.isEmpty()) or
+           stage.keys.count + stage.unclipped.count > 64
         {
             return full
         }
@@ -132,23 +134,7 @@ impl Renderer
         }
 
         let region = TransmissionRegion.projected(low, high, frame.width, frame.height)
-        if not stage.particles.keys.count
-        {
-            return region.isEmpty() ? full : region
-        }
-
-        let sprites = stage.particles.region
-        if region.isEmpty()
-        {
-            return sprites.isEmpty() ? full : sprites
-        }
-
-        if sprites.isEmpty()
-        {
-            return full
-        }
-
-        return {left: Math.min(region.left, sprites.left), top: Math.min(region.top, sprites.top),
-                right: Math.max(region.right, sprites.right), bottom: Math.max(region.bottom, sprites.bottom)}
+        let combined = region.united(stage.particles.region).united(stage.gpuParticles.region)
+        return combined.isEmpty() ? full : combined
     }
 }

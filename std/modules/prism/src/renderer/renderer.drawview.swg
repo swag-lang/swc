@@ -75,6 +75,7 @@ internal struct ViewDraw
     visibility:       GraphResource             // The visibility buffer in the graph.
     raster:           VisibilityRasterFrame     // The visibility raster results.
     tiles:            VisibilityTileFrame       // The visibility tile classification.
+    gpuParticleRegion: TransmissionRegion        // Conservative screen extent of the GPU sprite system.
     alphaStages:      [6] bool                  // Which transparent stages draw.
     overlap:          TransmissionRegion        // The region where blended draws overlap panes.
 }
@@ -179,9 +180,10 @@ internal impl Renderer
             .post.prepare(d.outputWidth, d.outputHeight, .settings.bloom)
         }
 
-        let gpuParticles = d.request.gpuParticles
+        .viewState.gpuParticleStatsAvailable = false
+        d.gpuParticleRegion = gpuParticleRegion(d)
         let particleGeometry = d.request.particles.count != 0 or d.request.particleTrails.count != 0 or
-                               (gpuParticles and gpuParticles.initialized)
+                               not d.gpuParticleRegion.isEmpty()
         if not d.neutral
         {
             d.transmission = .transmissionDraws(d.world, d.eye, forward, d.reflects and .settings.tracedReflections.frontLayer ? ref d.glassBounds : null, particleGeometry)
@@ -1737,7 +1739,7 @@ internal impl Renderer
             // Draw the blends wholly behind the glass before capturing the transmission source.
             var particles = try me.prepareParticleDraws(d, ref passes.particleKeys)
             let system = d.request.gpuParticles
-            let hasGpuParticles = system and system.initialized
+            let hasGpuParticles = not d.gpuParticleRegion.isEmpty()
             let hasParticles = particles.keys.count != 0 or hasGpuParticles
             if hasGpuParticles and not particles.depth.isValid()
             {
@@ -1761,9 +1763,9 @@ internal impl Renderer
             }
 
             var gpuParticles: GpuParticleDraws
-            if hasGpuParticles
+            if system
             {
-                gpuParticles = try me.declareGpuParticleDraws(d, passes, unwrap system)
+                gpuParticles = try me.declareGpuParticleDraws(d, passes, system)
             }
 
             let partitioned = d.transmits and
@@ -1774,7 +1776,7 @@ internal impl Renderer
             let splitsAlpha  = partitioned and (not blendKeys.isEmpty() or hasParticles)
             if partitioned and (not splitsAlpha or orderedAlpha)
             {
-                let reserved = system and system.initialized ? system.capacity : 0_u32
+                let reserved = system and hasGpuParticles ? system.capacity : 0_u32
                 d.overlap = me.paneOverlap(d.world, paneKeySlice, blendKeys.toSlice(), d.frame.viewProjection, d.width, d.height, particles.keys.count + reserved)
             }
 

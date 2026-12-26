@@ -36,6 +36,7 @@ struct RenderView
         waterBodies: [..] const WaterSurface   = []     // Water surfaces borrowed for this draw in declaration order.
         particles:   [..] const ParticleSprite = [] // Sprites borrowed for the draw, in render-world coordinates.
         gpuParticles: maybe *const GpuParticleSystem  // Borrowed from this renderer's device. Requires ordered alpha at one sample and sampled pane depth when glass is present.
+        gpuParticleCoveragePixels: u32            // Sum of projected GPU sprite rectangles in internal pixels. Zero leaves coverage unlimited.
         particleTrails: [..] const ParticleTrailStrip = [] // Ribbon paths borrowed for this draw.
         particleVolumes: [..] const ParticleVolume = [] // Volumetric particles borrowed for this draw.
         waterTime:   f64                               // Animation time in seconds, shared by its water bodies and finite at shader precision.

@@ -10,6 +10,8 @@ struct ParticlePipelines
     paneMasks: PipelineHandle
     gpuReset:  PipelineHandle
     gpuCompact: PipelineHandle
+    gpuMeasure: PipelineHandle
+    gpuPrefix:  PipelineHandle
 }
 
 impl ParticlePipelines
@@ -96,6 +98,22 @@ impl ParticlePipelines
         .gpuReset   = reset
     }
 
+    mtd prepareGpuCoverage(device: IDevice) fail
+    {
+        if .gpuPrefix.isValid()
+        {
+            return
+        }
+
+        const Measure = #run kept(swagStage("measureGpuParticleCoverage", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
+        const Prefix  = #run kept(swagStage("prefixGpuParticleCoverage", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
+        let bytes = #sizeof(Shading.GpuParticleCull)
+        let measure = try gpuParticlePipeline(device, Measure, "particle-coverage-measure", bytes)
+        defer #fail device.destroyPipeline(measure)
+        .gpuPrefix  = try gpuParticlePipeline(device, Prefix, "particle-coverage-prefix", bytes)
+        .gpuMeasure = measure
+    }
+
     mtd release(device: IDevice)
     {
         for pipeline in .sorted
@@ -107,6 +125,8 @@ impl ParticlePipelines
         device.destroyPipeline(.paneMasks)
         device.destroyPipeline(.gpuReset)
         device.destroyPipeline(.gpuCompact)
+        device.destroyPipeline(.gpuMeasure)
+        device.destroyPipeline(.gpuPrefix)
         device.destroyPipeline(.paneTiles)
         deref me = {}
     }

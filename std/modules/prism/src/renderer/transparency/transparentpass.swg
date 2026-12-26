@@ -31,6 +31,22 @@ impl TransmissionRegion
 
     mtd const isEmpty()->bool => .left >= .right or .top >= .bottom
 
+    mtd const united(other: TransmissionRegion)->TransmissionRegion
+    {
+        if .isEmpty()
+        {
+            return other
+        }
+
+        if other.isEmpty()
+        {
+            return me
+        }
+
+        return {Math.min(.left, other.left), Math.min(.top, other.top),
+                Math.max(.right, other.right), Math.max(.bottom, other.bottom)}
+    }
+
     mtd const isFull(width, height: u32)->bool => .left == 0 and .top == 0 and .right == width and .bottom == height
 
     // Every destination box that includes any area of a changed source texel must be rebuilt.

@@ -78,6 +78,10 @@ using Core, Core.Math
     let computedA = expect gpu.readTarget(targetA)
     let computedB = expect gpu.readTarget(targetB)
 
+    let counts = expect renderer.readGpuParticleStats(viewA)
+    Swag.require(counts.available and counts.live == 4 and counts.visible == 3 and counts.rejected == 1)
+    Swag.require(counts.budgetRejected == 0 and counts.spawnRejected == 0 and counts.coveragePixels == 0)
+
     for ref request in requests
     {
         request.gpuParticles = null
@@ -120,6 +124,64 @@ using Core, Core.Math
     let restarted = expect gpu.readTarget(targetA)
     Swag.require(changedParticlePixels(ref restarted, ref expired, 74, 94) > 8, "expected a sprite in front of both panes")
     Swag.require(changedParticlePixels(ref restarted, ref expired, 38, 57) == 0)
+
+    // Keep three sprites spanning the panes. A fourth exceeds the entire measured budget.
+    // The tight box must also leave the CPU ribbon's alpha resolve in place.
+    system.clear()
+    expect system.advance(0, wind, 0, {}, spawns[0 until 3])
+    requests[0].gpuParticleCoveragePixels = Swag.U32.Max
+    expect renderer.renderViews(ref world, requests[0 until 1])
+    let boundedReference = expect gpu.readTarget(targetA)
+    let coverage = expect renderer.readGpuParticleStats(viewA)
+    Swag.require(coverage.visible == 3 and coverage.coveragePixels > 0)
+
+    system.clear()
+    expect system.setBounds({{-0.83, -0.46, -0.91}, {0.64, 0.39, 0.79}})
+    expect system.advance(0, wind, 0, {}, spawns[0 until 3])
+    requests[0].gpuParticleCoveragePixels = coverage.coveragePixels
+    expect renderer.renderViews(ref world, requests[0 until 1])
+    let bounded = expect gpu.readTarget(targetA)
+    for y in 129_s32
+    {
+        for x in 129_s32
+        {
+            requireParticleColor(bounded.pixelColor(x, y), boundedReference.pixelColor(x, y))
+        }
+    }
+
+    system.clear()
+    expect system.setBounds({{-0.83, -0.5, -0.91}, {0.71, 1.13, 1.21}})
+    let budgetBatch = [spawns[0], spawns[1], spawns[2],
+                       Prism.ParticleSpawn{sprite: {position: {0, 0.56, 0.58}, radius: 0.39, emission: 4}}]
+    expect system.advance(0, wind, 0, {}, budgetBatch)
+    requests[1].particles = []
+    requests[1].gpuParticles = ref system
+    requests[1].gpuParticleCoveragePixels = coverage.coveragePixels
+    requests[1].camera.target.x = 24
+    expect renderer.renderViews(ref world, requests)
+    let budgeted = expect gpu.readTarget(targetA)
+    for y in 129_s32
+    {
+        for x in 129_s32
+        {
+            requireParticleColor(budgeted.pixelColor(x, y), boundedReference.pixelColor(x, y))
+        }
+    }
+
+    let accepted = expect renderer.readGpuParticleStats(viewA)
+    Swag.require(accepted.live == 4 and accepted.visible == 3 and accepted.rejected == 1 and accepted.budgetRejected == 1)
+    Swag.require(accepted.coveragePixels == coverage.coveragePixels)
+    let outside = expect renderer.readGpuParticleStats(viewB)
+    Swag.require(outside.available and outside.live == 4 and outside.visible == 0 and outside.rejected == 4)
+    Swag.require(outside.budgetRejected == 0 and outside.coveragePixels == 0)
+    expect renderer.registerGpuParticleViewCommands(viewA, ref catalog, "camera", "Particle camera")
+    var inspected: Prism.GpuParticleViewStats
+    expect catalog.run("camera", "prism.particles.viewStats", [], func|ref inspected|(value) fail
+    {
+        inspected = try cast(Prism.GpuParticleViewStats, value)
+    })
+    Swag.require(inspected.available and inspected.visible == accepted.visible and inspected.budgetRejected == 1)
+    requireError(try catalog.run("camera", "prism.particles.viewStats", ["extra: 1"]), Errors.BadParameterError)
 
     requests[0].settings.neutralLighting = true
     requireError(try renderer.renderViews(ref world, requests[0 until 1]), Errors.BadParameterError)
@@ -213,4 +275,32 @@ func changedParticlePixels(a, b: *const Pixel.Image, left, right: s32)->u32
     Swag.require(recycled.pixelColor(46, 64).r > 140, "the overflow must preserve resident sprites")
     Swag.require(center.b > 140 and center.g < 30, "the first eligible spawn must replace the expired sprite")
     Swag.require(recycled.pixelColor(82, 64).g < 30, "the excess spawn must be dropped")
+    let overflow = expect renderer.readGpuParticleStats(view)
+    Swag.require(overflow.live == Capacity and overflow.visible == 2 and overflow.spawnRejected == 1)
+    Swag.require(overflow.rejected == Capacity - 2 and overflow.budgetRejected == 0)
+
+    system.clear()
+    for ref spawn in fill
+    {
+        deref spawn = {sprite: {position: {0, 0, 0.5}, radius: 0.08, emission: 1}}
+    }
+
+    expect system.advance(0, {}, 0, {}, fill)
+    var budgeted = request
+    budgeted.gpuParticleCoveragePixels = Swag.U32.Max
+    expect renderer.renderViews(ref world, [budgeted])
+    let all = expect renderer.readGpuParticleStats(view)
+    Swag.require(all.visible == Capacity and all.coveragePixels > 0 and all.coveragePixels % Capacity == 0)
+    let each = all.coveragePixels / Capacity
+    budgeted.gpuParticleCoveragePixels = each * (Capacity - 1)
+    expect renderer.renderViews(ref world, [budgeted])
+    let limited = expect renderer.readGpuParticleStats(view)
+    Swag.require(limited.visible == Capacity - 1 and limited.budgetRejected == 1 and limited.rejected == 1)
+    Swag.require(limited.coveragePixels == budgeted.gpuParticleCoveragePixels)
+
+    system.clear()
+    expect renderer.renderViews(ref world, [budgeted])
+    let empty = expect renderer.readGpuParticleStats(view)
+    Swag.require(empty.available and empty.live == 0 and empty.rejected == 0 and empty.coveragePixels == 0)
+
 }

@@ -63,12 +63,13 @@ private const GlyphAxisChunks: [256] GlyphAxisChunk = #run
     return chunks
 }
 
-private func decodeGlyphAxis!{horizontal: bool}(data: [..] const u8, first: u64, flags: [*] u8, points: [*] Vector, count: u32, scaler: *const PointScale)->u64 fail
+private func decodeGlyphAxis!{horizontal: bool}(data: [..] const u8, first: u64, flags: [..] u8, points: [..] Vector, scaler: *const PointScale)->u64 fail
 {
     const ShortShift = horizontal ? 1 : 2
     const SameShift  = horizontal ? 3 : 4
     const ShortBit   = 1_u8 << ShortShift
     const SameBit    = 2_u8 << SameShift
+    let count  = cast(u32, points.count)
     var offset = first
     var index  = 0_u32
     var value  = 0_s32
@@ -77,17 +78,18 @@ private func decodeGlyphAxis!{horizontal: bool}(data: [..] const u8, first: u64,
     {
         if count >= 16
         {
-            let zero = Math.Simd.splat(0_u32)
+            let zero        = Math.Simd.splat(0_u32)
+            let coordinates = coordinatesOf(points)
             while count - index >= 4 and data.count - offset >= 16
             {
-                let packed = cast([*] const u32, flags + index)[0]
+                let packed = Slice.loadAt!{u32}(flags, index)
                 let modes  = ((packed >> ShortShift) & 0x0101_0101) | ((packed >> SameShift) & 0x0202_0202)
 
                 // Collect the low pair of bits from each flag byte into one table index.
                 let key   = cast(u32, ((cast(u64, modes) * 0x0104_1040) >> 24) & 255)
                 let chunk = ref GlyphAxisChunks[key]
-                let table = Math.Simd.load(ref chunk.shuffle[0])
-                let bytes = Math.Simd.load(data.buffer + offset)
+                let table = Slice.loadAt!{Math.Simd.U8x16}(chunk.shuffle)
+                let bytes = Slice.loadAt!{Math.Simd.U8x16}(data, offset)
                 let words = cast #bit(Math.Simd.S16x8, Math.Simd.shuffle(bytes, table))
                 let signs = cast #bit(Math.Simd.S16x8, Math.Simd.align(table, table, 8))
                 let delta = cast #bit(Math.Simd.U32x4, Math.Simd.widenLow((words ^ signs) - signs))
@@ -97,20 +99,22 @@ private func decodeGlyphAxis!{horizontal: bool}(data: [..] const u8, first: u64,
                 let pairs  = delta + Math.Simd.align(zero, delta, 12)
                 let sums   = cast #bit(Math.Simd.S32x4, pairs + Math.Simd.align(zero, pairs, 8)) + value
                 let scaled = cast #bit(Math.Simd.U32x4, try scaler.applyFour(sums))
-                let target = cast([*] u32, points + index)
+                let target = cast(u64, index) * 2
                 #static if horizontal
                 {
-                    Math.Simd.store(target, Math.Simd.interleaveLow(scaled, zero))
-                    Math.Simd.store(target + 4, Math.Simd.interleaveHigh(scaled, zero))
+                    Slice.storeAt(coordinates, target, Math.Simd.interleaveLow(scaled, zero))
+                    Slice.storeAt(coordinates, target + 4, Math.Simd.interleaveHigh(scaled, zero))
                 }
                 else
                 {
                     const MaskY = cast(Math.Simd.U32x4, [0_u32, 0xFFFF_FFFF, 0, 0xFFFF_FFFF])
                     let low  = Math.Simd.interleaveLow(zero, scaled)
                     let high = Math.Simd.interleaveHigh(zero, scaled)
-                    Math.Simd.store(target, Math.Simd.select(MaskY, low, Math.Simd.load(target)))
-                    Math.Simd.store(target + 4, Math.Simd.select(MaskY, high, Math.Simd.load(target + 4)))
-                    cast([*] u32, flags + index)[0] = packed & 0x0101_0101
+                    let oldLow  = Slice.loadAt!{Math.Simd.U32x4}(coordinates, target)
+                    let oldHigh = Slice.loadAt!{Math.Simd.U32x4}(coordinates, target + 4)
+                    Slice.storeAt(coordinates, target, Math.Simd.select(MaskY, low, oldLow))
+                    Slice.storeAt(coordinates, target + 4, Math.Simd.select(MaskY, high, oldHigh))
+                    Slice.storeAt(flags, index, packed & 0x0101_0101)
                 }
 
                 value  = sums[3]
@@ -120,20 +124,19 @@ private func decodeGlyphAxis!{horizontal: bool}(data: [..] const u8, first: u64,
         }
     }
 
-    var input = data.buffer + offset
     for point in index until count
     {
         let flag = flags[point]
         if (flag & ShortBit) != 0
         {
-            let delta = cast(s32, input[0])
-            input += 1
+            let delta = cast(s32, data[offset])
+            offset += 1
             value += (flag & SameBit) != 0 ? delta : -delta
         }
         else if (flag & SameBit) == 0
         {
-            value += Math.readBigEndian!{s16}(input)
-            input += 2
+            value  += Math.readBigEndian!{s16}(data, offset)
+            offset += 2
         }
 
         #static if horizontal
@@ -147,7 +150,7 @@ private func decodeGlyphAxis!{horizontal: bool}(data: [..] const u8, first: u64,
         }
     }
 
-    return cast(u64, input - data.buffer)
+    return offset
 }
 
 private const GlyfCoordinateBytes: [64] u8 = #run
@@ -184,11 +187,11 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPp
         try fault(.InvalidOutline)
     }
 
-    let contourEnds = glyphData.buffer + offset
+    let contourEnds = glyphData[offset until offset + cast(u64, contourCount) * 2]
     var previousEnd = 0_u32
     for index in contourCount
     {
-        let end = readPackedOffset(contourEnds + cast(u64, index) * 2, 2)
+        let end = Math.readBigEndian!{u16}(contourEnds, cast(u64, index) * 2)
         if index and end <= previousEnd
         {
             try fault(.InvalidOutline)
@@ -227,15 +230,14 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPp
     }
 
     // The output tags hold expanded flags until their coordinate deltas have been read.
-    let flags = faceData.outlineTags.emplaceAddress(pointCount)
-    let input = glyphData.buffer
+    let flags = faceData.outlineTags.emplaceSlice(pointCount)
     var coordinateBytes = 0_u64
     var i     = 0_u32
     while i < pointCount
     {
         if pointCount - i >= 4 and glyphData.count - offset >= 4
         {
-            let packed = cast([*] const u32, input + offset)[0]
+            let packed = Slice.loadAt!{u32}(glyphData, offset)
             if (packed & 0x0808_0808) == 0
             {
                 // Each axis uses one byte for a short delta, two for a long delta,
@@ -244,7 +246,7 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPp
                 let shortDeltas = packed & ShortBits
                 let longDeltas  = ~(packed | (packed >> 3)) & ShortBits
                 coordinateBytes += Math.countOnes(shortDeltas) + 2 * Math.countOnes(longDeltas)
-                cast([*] u32, flags + i)[0] = packed
+                Slice.storeAt(flags, i, packed)
                 i      += 4
                 offset += 4
                 continue
@@ -256,7 +258,7 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPp
             try fault(.InvalidOutline)
         }
 
-        let flag = input[offset]
+        let flag = glyphData[offset]
         offset   += 1
         flags[i] = flag
         i        += 1
@@ -268,14 +270,14 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPp
                 try fault(.InvalidOutline)
             }
 
-            repeat = input[offset]
+            repeat = glyphData[offset]
             offset += 1
             if repeat > pointCount - i
             {
                 try fault(.InvalidOutline)
             }
 
-            Memory.set(flags + i, flag, repeat)
+            Slice.fill(flags[i until i + repeat], flag)
             i += repeat
         }
 
@@ -302,20 +304,21 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPp
         faceData.pointScaleKey = scaleKey
     }
 
-    let points = faceData.outlinePoints.emplaceAddress(pointCount)
+    let points = faceData.outlinePoints.emplaceSlice(pointCount)
     try checkPointCount(faceData)
-    let yOffset = try decodeGlyphAxis!{true}(glyphData, offset, flags, points, pointCount, ref faceData.pointScaleX)
-    discard try decodeGlyphAxis!{false}(glyphData, yOffset, flags, points, pointCount, ref faceData.pointScaleY)
+    let yOffset = try decodeGlyphAxis!{true}(glyphData, offset, flags, points, ref faceData.pointScaleX)
+    discard try decodeGlyphAxis!{false}(glyphData, yOffset, flags, points, ref faceData.pointScaleY)
 
-    let contours = faceData.outlineContours.emplaceAddress(contourCount)
+    let contours = faceData.outlineContours.emplaceSlice(contourCount)
     for index in contourCount
     {
-        contours[index] = cast(s16, startPoint + readPackedOffset(contourEnds + cast(u64, index) * 2, 2))
+        contours[index] = cast(s16, startPoint + Math.readBigEndian!{u16}(contourEnds, cast(u64, index) * 2))
     }
 }
 
-private func translateGlyphPoints(points: [*] Vector, count: u64, dx, dy: f64)
+private func translateGlyphPoints(points: [..] Vector, dx, dy: f64)
 {
+    let count = points.count
     var index = 0_u64
     #static if Math.nativeToBigEndian(1_u32) != 1
     {
@@ -328,10 +331,11 @@ private func translateGlyphPoints(points: [*] Vector, count: u64, dx, dy: f64)
             let x      = cast #bit(u32, cast(s32, dx))
             let y      = cast #bit(u32, cast(s32, dy))
             let offset = cast(Math.Simd.U32x4, [x, y, x, y])
+            let coordinates = coordinatesOf(points)
             while count - index >= 2
             {
-                let target  = cast([*] u32, points + index)
-                let old     = Math.Simd.load(target)
+                let target  = index * 2
+                let old     = Slice.loadAt!{Math.Simd.U32x4}(coordinates, target)
                 let shifted = old + offset
 
                 // Any signed overflow falls back to the existing checked conversions.
@@ -340,7 +344,7 @@ private func translateGlyphPoints(points: [*] Vector, count: u64, dx, dy: f64)
                     break
                 }
 
-                Math.Simd.store(target, shifted)
+                Slice.storeAt(coordinates, target, shifted)
                 index += 2
             }
         }
@@ -429,7 +433,7 @@ func appendCompositeGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, 
 
         if addedPointCount
         {
-            let points = faceData.outlinePoints.storage() + basePointCount
+            let points = faceData.outlinePoints.toSlice()[basePointCount to]
             var dx     = 0.0
             var dy     = 0.0
             if isOffset
@@ -462,7 +466,7 @@ func appendCompositeGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, 
             // The scaled offsets and both anchors are already integer 26.6 coordinates.
             if dx != 0 or dy != 0
             {
-                translateGlyphPoints(points, addedPointCount, dx, dy)
+                translateGlyphPoints(points, dx, dy)
             }
         }
 
@@ -485,7 +489,7 @@ func appendGlyph(faceData: *FaceImpl, glyphIndex: u32, xPpem, yPpem: u16, depth:
     }
 
     // Both offsets were checked against this table when the face opened.
-    let data  = Swag.makeSlice(faceData.glyphOutlines.buffer + range.start, range.stop - range.start)
+    let data  = faceData.glyphOutlines[range.start until range.stop]
     let count = peekS16(data, 0)
     if count >= 0
     {
@@ -539,11 +543,7 @@ func loadGlyphInternal(face: *Face, glyphIndex: u32) fail
 
     faceData.emptyOutlineSize = faceData.outlinePoints.count ? 0 : (cast(u32, xPpem) << 16) | yPpem
 
-    slot.outline.setView(faceData.outlinePoints.count ? faceData.outlinePoints.buffer : null,
-                         faceData.outlineTags.count ? faceData.outlineTags.buffer : null,
-                         faceData.outlineContours.count ? faceData.outlineContours.buffer : null,
-                         cast(s16, faceData.outlinePoints.count),
-                         cast(s16, faceData.outlineContours.count))
+    faceData.showOutline()
 
     let advance = faceData.glyphAdvance(glyphIndex)
     slot.setAdvance(try scale26_6(advance, xPpem, faceData.unitsPerEm))

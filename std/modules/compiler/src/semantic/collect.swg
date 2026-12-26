@@ -51,6 +51,7 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
             let list = tree.child(child, Slot.CompilerGlobal.What)
             traits.attributes              = readAttributes(program, unit, list, .File, traits.attributes, parent)
             program.units[unit].isStrict   = cast(bool, traits.attributes.flags & .StrictSafety)
+            program.units[unit].asksStrict = program.units[unit].isStrict
             program.units[unit].isCalm     = program.units[unit].isStrict and deniesPanics(program, unit)
             program.units[unit].neverLocks = cast(bool, traits.attributes.flags & .NeverLocks)
             program.isStrict               = program.isStrict or program.units[unit].isStrict

@@ -75,6 +75,7 @@ struct StrictSignature
     makesResult: bool                        // A clause says that this can be a new object
     isInferred:  bool                        // Only its source calls it, and it has no clause: `found` is what its body does
     isFound:     bool                        // Its body was read, and `found` holds what it does
+    isAsked:     bool                        // Strict code of its module calls it by its name, or takes its address
     leaves:      u64                         // The same for the parameters whose objects can keep a view of a part that ended, one bit for each
     runsModule:  bool                        // It has a call that can end storage that no signature shows
     found:       Array!{StrictFact}
@@ -196,6 +197,30 @@ impl StrictSignatures
                 if callee != NoValue and program.functions[callee].unit != info.unit
                 {
                     .items[callee].isInferred = false
+                }
+            }
+        }
+    }
+
+    // Finds the functions that strict code of their own module names: it can also name the fields that other modules do not see.
+    mtd noteAsked(program: *const Program)
+    {
+        // A call through an interface names none of the functions that it can run.
+        for _, function in .methods where program.units[program.functions[function].unit].asksStrict
+        {
+            .items[function].isAsked = true
+        }
+
+        for ref info in program.functions where info.bodyState == .Done and
+                                                info.target < program.module.functions.count and
+                                                program.units[info.unit].asksStrict
+        {
+            for ref inst in program.module.functions[info.target].code
+            {
+                let callee = .namedBy(inst)
+                if callee != NoValue and program.units[program.functions[callee].unit].module == program.units[info.unit].module
+                {
+                    .items[callee].isAsked = true
                 }
             }
         }

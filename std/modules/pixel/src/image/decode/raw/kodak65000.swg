@@ -115,10 +115,11 @@ private func kodakPayloadBits(header: [*] const u8, count: u32)->s32
 }
 
 // A predictive block has two width codes per byte followed by a word-swapped bit stream.
-internal func unpackKodakBlock(data: [..] const u8, count: u32, output: [*] s16, littleEndian: bool, indexed: bool, packed: bool)->{bytes: u32, absolute: bool} fail
+internal func unpackKodakBlock(data: [..] const u8, count: u32, output: [..] s16, littleEndian: bool, indexed: bool, packed: bool)->{bytes: u32, absolute: bool} fail
 {
     let padded = (count + 3) & ~3_u32
     let header = padded / 2
+    let target = output[until padded].buffer
     if data.count < header
     {
         fail InvalidFormatError{"Kodak preview has a truncated block header"}
@@ -140,7 +141,7 @@ internal func unpackKodakBlock(data: [..] const u8, count: u32, output: [*] s16,
             fail InvalidFormatError{"Kodak preview has a truncated absolute block"}
         }
 
-        unpackKodakAbsolute(data.buffer, output, padded, littleEndian)
+        unpackKodakAbsolute(data.buffer, target, padded, littleEndian)
         return {bytes, true}
     }
 
@@ -162,7 +163,7 @@ internal func unpackKodakBlock(data: [..] const u8, count: u32, output: [*] s16,
     for pair in header
     {
         let code = cast(u32, data[pair])
-        differences.readPair(code, output + 2 * pair)
+        differences.readPair(code, target + 2 * pair)
     }
 
     return {bytes, false}

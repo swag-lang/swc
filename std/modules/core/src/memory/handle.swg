@@ -22,6 +22,7 @@ impl Handle
 
 private struct HandleSlot!{T}
 {
+    #[Swag.View]
     object:     maybe *T
     generation: u32     // Odd when the slot has an object
     nextFree:   u32     // Next slot without an object plus one, or zero
@@ -47,6 +48,8 @@ impl HandleTable
 {
     // Gives a handle to `object`, which needs to stay at this address until [[remove]].
     mtd add(object: *T)->Handle!{T}
+        where .slots.buffer keeps object
+        where ends .slots.buffer
     {
         if .firstFree == 0
         {

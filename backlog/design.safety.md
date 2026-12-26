@@ -367,11 +367,26 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   says it. The way through the owner is not followed as a part of the new object.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
-- Evidence: wrong code is accepted: a closure in a field without `Swag.View` counts as no view when the whole object is copied or given
-  (`memory.closure_in_field.swg` in `tests/strict/open`). A program without any error reads a variable that ended. To count each such field as
-  a view, except in the runtime, refuses the case and keeps every other one right. It is not possible yet for large types: the errors of `swagvault`
-  go from 17,304 to 26,715, its time grows with them, and `gui` needs more than 12 GB. A rule for what a stored closure can
-  capture would close it without this cost.
+- Evidence: a stored closure captures only values, constants and what it owns (`memory.closure_stays.swg`, `memory.closure_in_field.swg`). An
+  object that a group ends waits for the sweep: with the group alone, a program that keeps the closure after the end of the window was
+  accepted. With every source strict, 46 closures of `gui` capture an object and wait for the sweep and the group, or take a number that finds
+  the object again (`std.gui.081`), and 26 received ones need a clause or `Swag.View` on the field. `core` has 6 such places, the compiler 16
+  and `swagvault` 2.
+- Tried and left out: to count a closure in a field without `Swag.View` as a view. The errors of `swagvault` go from 17,304 to 26,715, its time
+  grows with them, and `gui` needs more than 12 GB. The rule on the captures closes the same hole without this cost.
+- Tried and left out: lists that show nothing because their field is private. With every source of `gui` strict, eight such lists take the first
+  round from 66,575 to 68,362 errors, and to hide all of them takes it from 74,517 to 108,758: an address that is hidden becomes unknown,
+  and what is unknown is refused.
+- Tried and left out: to read the body of a function of the same module where its signature says less. It saves at most 5 places of 118.
+- Evidence: right code is refused, and a prototype accepts it: a call that ends a field of `gui` refuses each window of an application that is
+  among its arguments, since the object of `gui` could show a part of this window. A part of an object that belongs to a strict struct of the
+  module, whose type is of another module, is shown only by code that this module wrote: a store, a call with `keeps`, a closure, a copy, or a
+  method that others call by its address. Without one of these the call ends nothing of it. `swagvault` goes from 1,684 to 1,630 errors and
+  `swagcapture` from 5,562 to 5,424 with every source strict. The other half is missing: what a function of `gui` received as a `*Wnd` leads
+  to this window and not to the object around it.
+- Evidence: right code is refused, and a prototype accepts it: the checker takes a pointer to a struct as one to any struct that starts with it,
+  for the elements of a block too. A block has whole elements, one after the other, so an element starts nothing larger. Without this, 172 of the
+  8,592 errors of `gui` go, all those of `drawIconText` and `paintCaption` with them.
 - Tried and left out: which part of its object a field shows. `Wnd.id` shows what `Wnd.idStorage` has, so the end of the storage of another
   field could leave it alone. Every strict case passes with this rule, of 200 lines. With every source of `gui` strict it takes away 2,066
   errors of 76,013, but only 4 of the 8,015 places that have one, because most of these places have another cause too. It takes away 91 errors

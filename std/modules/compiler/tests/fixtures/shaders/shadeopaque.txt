@@ -1,0 +1,7011 @@
+//@file common.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+
+
+alias F32x2 = #simd [2] f32
+alias F32x3 = #simd [3] f32
+alias F32x4 = #simd [4] f32
+alias U32x2 = #simd [2] u32
+alias U32x3 = #simd [3] u32
+alias U32x4 = #simd [4] u32
+alias S32x2 = #simd [2] s32
+alias S32x3 = #simd [3] s32
+alias S32x4 = #simd [4] s32
+
+
+alias Columns4x4 = [4] F32x4
+
+
+const TableSet    = 0_u32
+const BufferTable = 2_u32
+
+
+func splat2(x: f32)->F32x2 => [x, x]
+func splat3(x: f32)->F32x3 => [x, x, x]
+func splat4(x: f32)->F32x4 => [x, x, x, x]
+
+
+func bufferAt!{T}(descriptor: u32)->[*] const T => Swag.Gpu.readBuffer!{T}(TableSet, BufferTable, descriptor)
+
+
+func writableAt!{T}(descriptor: u32)->[*] T => Swag.Gpu.buffer!{T}(TableSet, BufferTable, descriptor)
+
+
+
+
+func recordAt!{T}(words: [*] const u32, at: u32)->*const T => cast(*const T, cast(*const void, ref words[at]))
+func recordTo!{T}(words: [*] u32, at: u32)->*T => cast(*T, cast(*void, ref words[at]))
+
+
+func transform(m: Columns4x4, v: F32x4)->F32x4 => m[3] * v.w + m[2] * v.z + m[1] * v.y + m[0] * v.x
+
+
+const TextureTable = 0_u32
+const SamplerTable = 1_u32
+
+const Pi = 3.14159265358979_f32
+
+
+const Luminance: F32x3 = [0.2126, 0.7152, 0.0722]
+
+
+func fetchTexel(texture: u32, at: S32x2, level = 0_s32)->F32x4 => Swag.Gpu.fetch(Swag.Gpu.texture2D(TableSet, TextureTable, texture), at, level)
+
+
+func clamp!{T}(x, low, high: T)->T => Swag.min(Swag.max(x, low), high)
+
+
+func textureAt(descriptor: u32)->*const Swag.Gpu.Texture2D => Swag.Gpu.texture2D(TableSet, TextureTable, descriptor)
+
+
+func samplerAt(descriptor: u32)->*const Swag.Gpu.Sampler => Swag.Gpu.sampler(TableSet, SamplerTable, descriptor)
+
+
+func sampleTexture(texture, sampler: u32, at: F32x2, level = 0.0_f32)->F32x4
+{
+return Swag.Gpu.sampleLevel(textureAt(texture), samplerAt(sampler), at, level)
+}
+
+
+func sampleCube(texture, sampler: u32, direction: F32x3, level = 0.0_f32)->F32x4
+{
+return Swag.Gpu.sampleLevel(Swag.Gpu.textureCube(TableSet, TextureTable, texture), samplerAt(sampler), direction, level)
+}
+
+
+func normalize(v: F32x3)->F32x3 => v * (1 / Swag.sqrt(Swag.vecDot(v, v)))
+
+
+func turn(m: Columns4x4, v: F32x3)->F32x3 => m[0].xyz * v.x + m[1].xyz * v.y + m[2].xyz * v.z
+
+
+func fraction!{T}(x: T)->T => x - Swag.floor(x)
+
+
+func smoothstep!{T}(low, high: f32, x: T)->T
+{
+let t = Swag.min(Swag.max((x - low) / (high - low), 0.0_f32), 1.0_f32)
+return t * t * (3 - 2 * t)
+}
+
+
+func mix!{T}(a, b: T, t: f32)->T => a + (b - a) * t
+
+
+const ImageTable = 3_u32
+
+
+func imageAt!{Format: Swag.Gpu.ImageFormat}(descriptor: u32)->*Swag.Gpu.Image2D => Swag.Gpu.image2D(TableSet, ImageTable, descriptor, Format)
+
+
+func withAlpha(color: F32x3, alpha: f32)->F32x4 => [color.x, color.y, color.z, alpha]
+
+
+func decodeOctahedral(encoded: F32x2)->F32x3
+{
+let f = encoded * 2 - 1
+let z = 1 - Swag.abs(f.x) - Swag.abs(f.y)
+let t = clamp(-z, 0.0_f32, 1.0_f32)
+return normalize([f.x + (f.x >= 0 ? -t : t), f.y + (f.y >= 0 ? -t : t), z])
+}
+
+
+func encodeOctahedral(normal: F32x3)->F32x2
+{
+let n      = normal / Swag.vecReduceAdd(Swag.abs(normal))
+let folded = n.z >= 0 ? n.xy : (1 - Swag.abs(n.yx)) * cast(F32x2, [n.x >= 0 ? 1.0_f32 : -1, n.y >= 0 ? 1.0_f32 : -1])
+return folded * 0.5 + 0.5
+}
+
+//@file brdf.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+func schlickWeight(vh: f32)->f32
+{
+let x  = clamp(1 - vh, 0.0_f32, 1.0_f32)
+let x2 = x * x
+return x2 * x2 * x
+}
+
+
+func charlieDistribution(sheenRoughness, nh: f32)->f32
+{
+let inverse = 1 / Swag.max(sheenRoughness * sheenRoughness, 1e-6)
+return (2 + inverse) * Swag.pow(Swag.max(1 - nh * nh, 0), inverse * 0.5) / (2 * Pi)
+}
+
+private func sheenLambdaFit(x, alpha: f32)->f32
+{
+let t = (1 - alpha) * (1 - alpha)
+let a = mix(21.5473_f32, 25.3245, t)
+let b = mix(3.82987_f32, 3.32435, t)
+let c = mix(0.19823_f32, 0.16801, t)
+let d = mix(-1.97760_f32, -1.27393, t)
+let e = mix(-4.32054_f32, -4.85967, t)
+return a / (1 + b * Swag.pow(x, c)) + d * x + e
+}
+
+private func sheenLambda(cosTheta, alpha: f32)->f32
+{
+if Swag.abs(cosTheta) < 0.5
+{
+return Swag.exp(sheenLambdaFit(cosTheta, alpha))
+}
+
+return Swag.exp(2 * sheenLambdaFit(0.5, alpha) - sheenLambdaFit(1 - cosTheta, alpha))
+}
+
+
+func sheenVisibility(nl, nv, sheenRoughness: f32)->f32
+{
+let alpha = Swag.max(sheenRoughness * sheenRoughness, 1e-6)
+return clamp(1 / ((1 + sheenLambda(nv, alpha) + sheenLambda(nl, alpha)) * (4 * nv * nl)), 0.0_f32, 1.0_f32)
+}
+
+//@file ibl.swg
+#global internal
+#global namespace Shading
+
+
+struct EnvironmentConstants
+{
+rotation: Columns4x4
+params:   F32x4
+maps:     U32x4
+samplers: U32x4
+}
+
+
+func sphericalHarmonic(index: u32, d: F32x3)->f32
+{
+switch index
+{
+case 0:  return 0.282095
+case 1:  return 0.488603 * d.y
+case 2:  return 0.488603 * d.z
+case 3:  return 0.488603 * d.x
+case 4:  return 1.092548 * d.x * d.y
+case 5:  return 1.092548 * d.y * d.z
+case 6:  return 0.315392 * (3 * d.z * d.z - 1)
+case 7:  return 1.092548 * d.x * d.z
+default: return 0.546274 * (d.x * d.x - d.y * d.y)
+}
+}
+
+impl EnvironmentConstants
+{
+mtd const toLocal(direction: F32x3)->F32x3 => turn(.rotation, direction)
+
+
+mtd const specular(direction: F32x3, level: f32)->F32x3
+{
+return sampleCube(.maps.x, .samplers.x, direction, level).xyz
+}
+}
+
+
+struct Sky
+{
+record: *const EnvironmentConstants
+isDark: bool
+}
+
+impl Sky
+{
+mtd const intensity()->f32 => .isDark ? 0.0_f32 : .record.params.x
+
+
+mtd const diffuse(normal: F32x3)->F32x3
+{
+let intensity = .intensity()
+if intensity == 0
+{
+return splat3(0)
+}
+
+let direction = .record.toLocal(normal)
+var sum: F32x3
+for i in 9_u32
+{
+sum += fetchTexel(.record.maps.y, [cast(s32, i), 0]).xyz * sphericalHarmonic(i, direction)
+}
+
+return Swag.max(sum, splat3(0)) * intensity
+}
+
+
+mtd const mirrored(direction: F32x3, roughness: f32)->F32x3
+{
+let intensity = .intensity()
+if intensity == 0
+{
+return splat3(0)
+}
+
+return .record.specular(.record.toLocal(normalize(direction)), roughness * (.record.params.y - 1)) * intensity
+}
+
+
+mtd const lobe(nv, roughness: f32)->F32x2
+{
+return sampleTexture(.record.maps.z, .record.samplers.y, clamp(cast(F32x2, [nv, roughness]), splat2(0), splat2(1))).xy
+}
+
+
+mtd const sheenAlbedo(nv, roughness: f32)->f32
+{
+return sampleTexture(.record.maps.z, .record.samplers.y, clamp(cast(F32x2, [nv, roughness]), splat2(0), splat2(1))).w
+}
+
+
+mtd const cloth(direction: F32x3, roughness: f32)->F32x3
+{
+let intensity = .intensity()
+if intensity == 0
+{
+return splat3(0)
+}
+
+let local = .record.toLocal(normalize(direction))
+return sampleCube(.record.maps.w, .record.samplers.x, local, roughness * (.record.params.z - 1)).xyz * intensity
+}
+}
+
+//@file frame.swg
+#global internal
+#global namespace Shading
+
+
+
+
+struct FrameConstants
+{
+viewProjection:           Columns4x4
+inverseViewProjection:    Columns4x4
+cameraPosition:           F32x4
+lightDirection:           F32x4
+lightColor:               F32x4
+exposure:                 F32x4
+viewport:                 F32x4
+screenTextures:           U32x4
+contactShadows:           U32x4
+emissiveLighting:         U32x4
+indirectOcclusion:        U32x4
+glassTextures:            U32x4
+glassExit:                U32x4
+transmissionDepth:        U32x4
+transparentLayers:        U32x4
+fogVolume:                U32x4
+fogView:                  F32x4
+unjitteredViewProjection: Columns4x4
+previousViewProjection:   Columns4x4
+environment:              EnvironmentConstants
+transmissionSource:       U32x4
+previousTransforms:       U32x4
+fogProfile:               F32x4
+fogExtra:                 F32x4
+fogRadiance:              F32x4
+fogAmbient:               F32x4
+fogLights:                U32x4
+lens:                     F32x4
+}
+
+
+struct ForwardPush
+{
+lightData:      u32
+drawTable:      u32
+materialTable:  u32
+draw:           u32
+material:       u32
+probeVolume:    u32
+probeData:      u32
+levelFade:      f32
+casterOffset:   f32
+drawSlots:      u32
+frame:          u32
+visibilityDraw: u32
+}
+
+#assert(#sizeof(ForwardPush) == 48)
+
+func frameAt(descriptor: u32)->*const FrameConstants => bufferAt!{FrameConstants}(descriptor)
+
+impl FrameConstants
+{
+
+mtd const isOrthographic()->bool => .lens.y != 0
+
+
+mtd const viewDepth(at: F32x4)->f32 => .isOrthographic() ? .lens.x + at.z * .lens.y : 1 / at.w
+mtd const nearness(at: F32x4)->f32  => .isOrthographic() ? 1 / (.lens.x + at.z * .lens.y) : at.w
+
+
+
+mtd const towardCamera(position: F32x3)->F32x3
+{
+if .isOrthographic()
+{
+return [-.viewProjection[0].z, -.viewProjection[1].z, -.viewProjection[2].z]
+}
+
+return .cameraPosition.xyz - position
+}
+}
+
+//@file surface.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+
+enum SurfacePass: u32
+{
+Depth
+Opaque
+Transparent
+Shadow
+GBuffer
+ShadowFilter
+Picking
+TransmissionDepth
+AlphaCapture
+Visibility
+VisibilityResolve
+}
+
+
+struct SurfaceOptions
+{
+bits: u64
+}
+
+impl SurfaceOptions
+{
+const Fallback     = 0x10_u64
+const Reflectance  = 0x20_u64
+const Lights       = 0x40_u64
+const PunctualOnly = 0x80_u64
+const NoShadowMaps = 0x100_u64
+const PointsOnly   = 0x200_u64
+const Probes       = 0x400_u64
+
+
+const FilteredShadows = 0x800_u64
+
+
+const MarksPages = 0x1000_u64
+
+const Deformed    = 0x2000_u64
+const DoubleSided = 0x4000_u64
+const Paged       = 0x8000_u64
+
+mtd const pass()->SurfacePass => cast #bit (SurfacePass, cast(u32, .bits & 15))
+mtd const has(bit: u64)->bool => (.bits & bit) != 0
+
+
+mtd const isBare(key: SurfaceKey)->bool => .pass() == .Shadow and key.alphaMode() == .Opaque
+
+
+mtd const isBlended()->bool => .pass() == .Transparent or .pass() == .AlphaCapture
+
+mtd const isShadow()->bool  => .pass() == .Shadow or .pass() == .ShadowFilter
+mtd const hasMotion()->bool => .pass() == .GBuffer
+mtd const hasIdentity(key: SurfaceKey)->bool => .pass() == .Visibility or (.pass() == .GBuffer and key.has(SurfaceKey.CapturesVisibility))
+}
+
+enum SurfaceAlpha: u32
+{
+Opaque
+Mask
+Blend
+}
+
+
+enum SurfaceMap: u32
+{
+BaseColor
+MetallicRoughness
+Normal
+Occlusion
+Emissive
+Clearcoat
+ClearcoatRoughness
+ClearcoatNormal
+SheenColor
+SheenRoughness
+Transmission
+Thickness
+Specular
+SpecularColor
+Iridescence
+IridescenceThickness
+Anisotropy
+DiffuseTransmission
+DiffuseTransmissionColor
+Opacity
+}
+
+
+struct SurfaceKey
+{
+bits: u64
+}
+
+impl SurfaceKey
+{
+const FeatureShift  = 20_u64
+const AlphaShift    = 32_u64
+const ExtraSetShift = 35_u64
+
+
+const Unlit               = 1_u64 << 20
+const Ior                 = 1_u64 << 21
+const Specular            = 1_u64 << 22
+const Clearcoat           = 1_u64 << 23
+const Sheen               = 1_u64 << 24
+const Transmission        = 1_u64 << 25
+const Volume              = 1_u64 << 26
+const Iridescence         = 1_u64 << 27
+const Anisotropy          = 1_u64 << 28
+const Dispersion          = 1_u64 << 29
+const DiffuseTransmission = 1_u64 << 30
+const TextureTransform    = 1_u64 << 31
+
+const VertexColor             = 1_u64 << 34
+const AlphaToCoverage         = 1_u64 << 39
+const FlatNormals             = 1_u64 << 44
+const LevelFade               = 1_u64 << 46
+const SharedTransmissionColor = 1_u64 << 48
+const Dielectric              = 1_u64 << 49
+const SharedOcclusion         = 1_u64 << 50
+const ViewTextures            = 1_u64 << 52
+const Decals                  = 1_u64 << 59
+const CapturesVisibility      = 1_u64 << 63
+
+
+const RecordedNormal = 1_u64 << 58
+
+mtd const has(bit: u64)->bool           => (.bits & bit) != 0
+mtd const hasMap(map: SurfaceMap)->bool => (.bits & (1_u64 << cast(u64, cast(u32, map)))) != 0
+mtd const alphaMode()->SurfaceAlpha     => cast #bit (SurfaceAlpha, cast(u32, (.bits >> AlphaShift) & 3))
+mtd const extraSets()->u64              => (.bits >> ExtraSetShift) & 3
+}
+
+
+struct SurfaceInput!{Key: u64, Options: u64}
+{
+#[Swag.ShaderField(.Smooth, 0)]
+position: F32x3
+#static if not SurfaceOptions{Options}.isBare({Key})
+{
+normal:   F32x3
+texCoord: F32x2
+tangent:  F32x4
+
+#static if SurfaceKey{Key}.extraSets() != 0
+{
+texCoords: [SurfaceKey{Key}.extraSets()] F32x2
+}
+
+#static if SurfaceKey{Key}.has(SurfaceKey.VertexColor)
+{
+#[Swag.ShaderField(.Smooth, 7)]
+color: F32x4
+}
+}
+
+#static if SurfaceOptions{Options}.has(SurfaceOptions.Deformed)
+{
+#[Swag.ShaderField(.Smooth, 8)]
+joints:  F32x4
+weights: F32x4
+}
+}
+
+
+struct SurfaceVertex!{Key: u64, Options: u64}
+{
+
+#[Swag.ShaderField(.StrictPosition)]
+position: F32x4
+
+#static if not SurfaceOptions{Options}.isBare({Key})
+{
+#[Swag.ShaderField(.Smooth, 0)]
+place:    F32x3
+normal:   F32x3
+tangent:  F32x4
+texCoord: F32x2
+
+#static if SurfaceKey{Key}.extraSets() != 0
+{
+texCoords: [SurfaceKey{Key}.extraSets()] F32x2
+}
+
+#static if SurfaceKey{Key}.has(SurfaceKey.VertexColor)
+{
+#[Swag.ShaderField(.Smooth, 7)]
+color: F32x4
+}
+
+#static if SurfaceOptions{Options}.hasMotion()
+{
+#[Swag.ShaderField(.Smooth, 8)]
+currentClip:  F32x4
+previousClip: F32x4
+}
+
+#static if SurfaceOptions{Options}.hasIdentity({Key})
+{
+#[Swag.ShaderField(.Flat, 14)]
+visibilityDraw: u32
+}
+
+#[Swag.ShaderField(.Flat, 15)]
+instance: u32
+}
+}
+
+
+struct DrawConstants
+{
+model:       Columns4x4
+normals:     [3] F32x4
+deformation: U32x4
+}
+
+private func isZero(v: F32x3)->bool => Swag.vecAll(v == 0)
+
+impl DrawConstants
+{
+
+mtd const normal(local: F32x3)->F32x3
+{
+let a     = .normals[0]
+let b     = .normals[1].xyz
+let c     = .normals[2].xyz
+let moved = a.xyz * local.x + b * local.y + c * local.z
+if a.w == 0 and isZero(moved)
+{
+
+var axis = Swag.vecDot(a.xyz, a.xyz) >= Swag.vecDot(b, b) ? a.xyz : b
+axis = Swag.vecDot(axis, axis) >= Swag.vecDot(c, c) ? axis : c
+return isZero(axis) ? cast(F32x3, [0, 1, 0]) : axis
+}
+
+return moved
+}
+}
+
+
+func strictPlace(m: Columns4x4, v: F32x3)->F32x4
+{
+let first  = Swag.fusedMulAdd(m[2], splat4(v.z), m[3])
+let second = Swag.fusedMulAdd(m[1], splat4(v.y), first)
+return Swag.fusedMulAdd(m[0], splat4(v.x), second)
+}
+
+func strictTransform(m: Columns4x4, v: F32x4)->F32x4
+{
+let first  = Swag.fusedMulAdd(m[2], splat4(v.z), m[3] * v.w)
+let second = Swag.fusedMulAdd(m[1], splat4(v.y), first)
+return Swag.fusedMulAdd(m[0], splat4(v.x), second)
+}
+
+
+struct SurfaceDraw
+{
+instance:     u32
+visibility:   u32
+casterOffset: f32
+}
+
+impl SurfaceDraw
+{
+
+func of!{Key: u64, Options: u64}(push: *const ForwardPush)->SurfaceDraw
+{
+let options = SurfaceOptions{Options}
+var result: #returntype
+result.instance = push.drawSlots == 0 ? push.draw : bufferAt!{u32}(push.drawSlots)[push.draw + Swag.Gpu.instanceIndex()]
+if options.hasIdentity({Key})
+{
+result.visibility = push.visibilityDraw + Swag.Gpu.instanceIndex()
+}
+
+if options.isShadow()
+{
+
+
+result.casterOffset = push.casterOffset
+if push.casterOffset < 0
+{
+result.casterOffset = cast #bit (f32, bufferAt!{u32}(push.drawSlots)[push.draw + cast(u32, -push.casterOffset) + Swag.Gpu.instanceIndex()])
+}
+}
+
+return result
+}
+}
+
+
+
+
+
+
+
+private func casterDepth(frame: *const FrameConstants, clip: F32x4, offset: f32)->f32
+{
+if offset == 0
+{
+return clip.z
+}
+
+let x            = frame.viewProjection[0]
+let y            = frame.viewProjection[1]
+let z            = frame.viewProjection[2]
+let depth: F32x3 = [x.z, y.z, z.z]
+let axis:  F32x3 = [x.w, y.w, z.w]
+let scale        = Swag.sqrt(Swag.vecDot(axis, axis))
+if scale == 0
+{
+return clip.z + offset * Swag.sqrt(Swag.vecDot(depth, depth))
+}
+
+if clip.w <= 0
+{
+return clip.z
+}
+
+return (clip.z + offset * Swag.vecDot(depth, axis) / scale) * (clip.w / (clip.w + offset * scale))
+}
+
+
+
+func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Options}, before: F32x3, push: *const ForwardPush, given: SurfaceDraw)->SurfaceVertex!{Key, Options}
+{
+let options = SurfaceOptions{Options}
+let frame   = frameAt(push.frame)
+let draw    = ref bufferAt!{DrawConstants}(push.drawTable)[given.instance]
+var world, clip: F32x4
+#[Swag.StrictFloat]
+{
+world = strictPlace(draw.model, input.position)
+clip  = strictTransform(frame.viewProjection, world)
+}
+
+if options.isShadow()
+{
+clip.z = casterDepth(frame, clip, given.casterOffset)
+}
+
+var result: #returntype
+result.position = clip
+#static if not SurfaceOptions{Options}.isBare({Key})
+{
+
+let side = draw.normals[1].w < 0 ? -input.tangent.w : input.tangent.w
+result.place    = world.xyz
+result.normal   = draw.normal(input.normal)
+result.tangent  = withAlpha(turn(draw.model, input.tangent.xyz), side)
+result.texCoord = input.texCoord
+result.instance = given.instance
+
+#static if SurfaceKey{Key}.extraSets() != 0
+{
+result.texCoords = input.texCoords
+}
+
+#static if SurfaceKey{Key}.has(SurfaceKey.VertexColor)
+{
+result.color = input.color
+}
+
+#static if SurfaceOptions{Options}.hasIdentity({Key})
+{
+result.visibilityDraw = given.visibility
+}
+
+#static if SurfaceOptions{Options}.hasMotion()
+{
+let previous = bufferAt!{Columns4x4}(frame.previousTransforms.x)
+result.currentClip  = transform(frame.unjitteredViewProjection, world)
+result.previousClip = transform(frame.previousViewProjection, transform(previous[given.instance], withAlpha(before, 1)))
+}
+}
+
+return result
+}
+
+
+#[Swag.Shader(.Vertex)]
+func placeSurface!{Key: u64, Options: u64}(#[Swag.StageInput] input: SurfaceInput!{Key, Options}, given: ForwardPush)->SurfaceVertex!{Key, Options}
+{
+let push = ref given
+return surfaceVertex!{Key, Options}(ref input, input.position, push, SurfaceDraw.of!{Key, Options}(push))
+}
+
+//@file material.swg
+#global internal
+#global namespace Shading
+
+
+
+
+struct MaterialConstants
+{
+baseColor:           F32x4
+emissive:            F32x4
+surface:             F32x4
+dielectric:          F32x4
+specularColor:       F32x4
+clearcoat:           F32x4
+sheen:               F32x4
+volume:              F32x4
+attenuationColor:    F32x4
+iridescence:         F32x4
+anisotropy:          F32x4
+diffuseTransmission: F32x4
+mappings:            [40] F32x4
+maps:                [20] U32x2
+}
+
+
+
+
+func filteredRoughness(dx, dy: F32x3, roughness, slopeVariance: f32)->f32
+{
+let variance = 0.15915494 * (Swag.vecDot(dx, dx) + Swag.vecDot(dy, dy))
+let kernel   = Swag.min(2 * variance + slopeVariance, 0.18)
+let alpha    = roughness * roughness
+return Swag.sqrt(Swag.sqrt(clamp(alpha * alpha + kernel, 0.0_f32, 1.0_f32)))
+}
+
+
+func decodeDisplay(color: F32x3)->F32x3
+{
+return Swag.vecSelect(color > 0.04045, Swag.pow((color + 0.055) / 1.055, splat3(2.4)), color / 12.92)
+}
+
+
+
+struct SurfaceQuad
+{
+side:         F32x2
+placeDx:      F32x3
+placeDy:      F32x3
+texDx:        [4] F32x2
+texDy:        [4] F32x2
+across, down: SurfaceFrame
+recorded:     F32x4
+}
+
+
+struct MappedNormal
+{
+normal, dx, dy: F32x3
+variance:       f32
+}
+
+
+struct MaterialReader
+{
+key:       SurfaceKey
+options:   SurfaceOptions
+material:  *const MaterialConstants
+table:     u32
+bias:      f32
+texCoords: [4] F32x2
+color:     F32x4
+isFront:   bool
+quad:      SurfaceQuad
+}
+
+impl MaterialReader
+{
+
+mtd const find(map: SurfaceMap, descriptors: *U32x2)->bool
+{
+deref descriptors = .material.maps[cast(u32, map)]
+return .options.has(SurfaceOptions.Fallback) ? descriptors.x != 0 : .key.hasMap(map)
+}
+
+
+mtd const coordinates(map: SurfaceMap)->F32x2
+{
+let place = cast(u32, map) * 2
+let row   = .material.mappings[place]
+let set   = .key.extraSets() != 0 ? cast(u32, clamp(cast(s32, row.w), 0_s32, 3_s32)) : 0
+let uv    = .texCoords[set]
+if not .key.has(SurfaceKey.TextureTransform) and not .options.has(SurfaceOptions.Fallback)
+{
+return uv
+}
+
+let next = .material.mappings[place + 1]
+return [Swag.vecDot(row.xy, uv) + row.z, Swag.vecDot(next.xy, uv) + next.z]
+}
+
+
+private mtd const isResolved()->bool => .options.pass() == .VisibilityResolve
+
+
+private mtd const steps(map: SurfaceMap)->{dx, dy: F32x2}
+{
+let place = cast(u32, map) * 2
+let row   = .material.mappings[place]
+let set   = .key.extraSets() != 0 ? cast(u32, clamp(cast(s32, row.w), 0_s32, 3_s32)) : 0
+let dx    = .quad.texDx[set]
+let dy    = .quad.texDy[set]
+if not .key.has(SurfaceKey.TextureTransform) and not .options.has(SurfaceOptions.Fallback)
+{
+return {dx, dy}
+}
+
+let next = .material.mappings[place + 1]
+return {[Swag.vecDot(row.xy, dx), Swag.vecDot(next.xy, dx)], [Swag.vecDot(row.xy, dy), Swag.vecDot(next.xy, dy)]}
+}
+
+
+mtd const placeSteps(place: F32x3)->{dx, dy: F32x3}
+{
+return .isResolved() ? {.quad.placeDx, .quad.placeDy} : {Swag.Gpu.dFdx(place), Swag.Gpu.dFdy(place)}
+}
+
+
+private mtd const sample(map: SurfaceMap, from: U32x2, at: F32x2, bias: f32)->F32x4
+{
+if .isResolved()
+{
+let {dx, dy} = .steps(map)
+let scale    = Swag.exp2(bias)
+return Swag.Gpu.sampleGradient(textureAt(from.x), samplerAt(from.y), at, dx * scale, dy * scale)
+}
+
+return Swag.Gpu.sample(textureAt(from.x), samplerAt(from.y), at, bias)
+}
+
+
+mtd const read(map: SurfaceMap)->F32x4
+{
+var found: U32x2
+return .find(map, ref found) ? .sample(map, found, .coordinates(map), .bias) : splat4(1)
+}
+
+
+
+mtd const readLobe(map: SurfaceMap)->F32x4
+{
+var found: U32x2
+return .find(map, ref found) ? .sample(map, found, .coordinates(map), 0) : splat4(1)
+}
+
+private mtd const showsView(map: SurfaceMap)->bool => (cast(u32, .material.emissive.w) & (1_u32 << cast(u32, map))) != 0
+
+
+mtd const readColor(map: SurfaceMap)->F32x4
+{
+let color = .read(map)
+if (.key.has(SurfaceKey.ViewTextures) or .options.has(SurfaceOptions.Fallback)) and .showsView(map)
+{
+return withAlpha(decodeDisplay(color.xyz), color.w)
+}
+
+return color
+}
+
+mtd const baseColor()->F32x4
+{
+var found: U32x2
+var result = .material.baseColor
+if .find(.BaseColor, ref found)
+{
+result *= .readColor(.BaseColor)
+}
+
+if .find(.Opacity, ref found)
+{
+result.w *= .read(.Opacity).x
+}
+
+return .key.has(SurfaceKey.VertexColor) ? result * .color : result
+}
+
+mtd const alphaCutoff()->f32 => .material.dielectric.z
+
+
+private mtd const normalTexel(map: SurfaceMap, uv: F32x2)->F32x3
+{
+let descriptors = .material.maps[cast(u32, map)]
+var result      = .sample(map, descriptors, uv, .bias).xyz
+
+
+let third = cast(u32, .material.mappings[cast(u32, map) * 2 + 1].w)
+if third != 0 and not .showsView(map)
+{
+result.z = .sample(map, [third, descriptors.y], uv, .bias).x
+}
+
+
+if result.z == 0
+{
+let xy = result.xy * 2 - 1
+result.z = 0.5 + 0.5 * Swag.sqrt(Swag.max(1 - Swag.vecDot(xy, xy), 0))
+}
+
+return result
+}
+}
+
+
+struct SurfaceFrame
+{
+normal, tangent, bitangent: F32x3
+isOriented: bool
+}
+
+
+func surfaceFrame(normal: F32x3, tangent: F32x4, isFront: bool)->SurfaceFrame
+{
+var ng         = normalize(normal)
+var t          = tangent.xyz - ng * Swag.vecDot(ng, tangent.xyz)
+let isOriented = Swag.vecDot(t, t) > 1e-12
+var b: F32x3
+if isOriented
+{
+t = normalize(t)
+b = Swag.vecCross(ng, t) * (tangent.w < 0 ? -1.0_f32 : 1.0)
+}
+else
+{
+let axis: F32x3 = Swag.abs(ng.y) < 0.999 ? [0, 1, 0] : [1, 0, 0]
+t = normalize(Swag.vecCross(axis, ng))
+b = Swag.vecCross(ng, t)
+}
+
+return isFront ? SurfaceFrame{ng, t, b, isOriented} : SurfaceFrame{-ng, -t, -b, isOriented}
+}
+
+impl SurfaceFrame
+{
+
+
+
+
+mtd const tilted(texel: F32x3, scale: f32, slopeVariance: *f32)->F32x3
+{
+let local  = texel * 2 - 1
+let length = Swag.min(Swag.sqrt(Swag.vecDot(local, local)) + 0.0068, 1)
+deref slopeVariance = scale * scale * (1 - length) / Swag.max(length, 1e-4)
+let turned = .tangent * (local.x * scale) + .bitangent * (local.y * scale) + .normal * local.z
+let square = Swag.vecDot(turned, turned)
+return square > 1e-12 ? turned * (1 / Swag.sqrt(square)) : .normal
+}
+}
+
+
+struct SurfaceCore
+{
+baseColor: F32x3
+normal:    F32x3
+metallic:  f32
+roughness: f32
+f0:        F32x3
+specular:  f32
+occlusion: f32
+}
+
+
+
+
+private struct Decal
+{
+depth, v, u: F32x4
+material:    F32x4
+}
+
+
+private func sampleDecal(map: U32x2, uv, dx, dy: F32x2)->F32x4
+{
+return Swag.Gpu.sampleGradient(textureAt(map.x), samplerAt(map.y), uv, dx, dy)
+}
+
+impl SurfaceCore
+{
+
+mtd projectDecals(table, materialTable: u32, place, face, dx, dy: F32x3)
+{
+
+let rows  = bufferAt!{F32x4}(table)
+let size  = rows[2].xyz
+let cell  = cast(U32x3, clamp((place - rows[0].xyz) * rows[1].xyz, splat3(0), size - 1))
+let range = cast #bit (U32x4, rows[3 + (cell.z * cast(u32, size.y) + cell.y) * cast(u32, size.x) + cell.x])
+for i in range.x until range.y
+{
+let decal        = cast(*const Decal, ref rows[cast #bit (u32, rows[i].x)])
+let at           = withAlpha(place, 1)
+let u            = decal.u
+let v            = decal.v
+let depth        = decal.depth
+let local: F32x3 = [Swag.vecDot(u, at), Swag.vecDot(v, at), Swag.vecDot(depth, at)]
+if Swag.vecAny(Swag.abs(local) > 1)
+{
+continue
+}
+
+let projector = decal.material
+let coverage  = projector.z == 0 ? 4 - 4 * Swag.abs(local.z) : Swag.vecDot(depth.xyz, face) * projector.z
+if coverage <= 0
+{
+continue
+}
+
+let material  = ref bufferAt!{MaterialConstants}(materialTable)[cast(u32, projector.x)]
+let uv        = local.xy * 0.5 + 0.5
+let du: F32x2 = [Swag.vecDot(u.xyz, dx) * 0.5, Swag.vecDot(v.xyz, dx) * 0.5]
+let dv: F32x2 = [Swag.vecDot(u.xyz, dy) * 0.5, Swag.vecDot(v.xyz, dy) * 0.5]
+var color     = material.baseColor
+let colorMap  = material.maps[cast(u32, SurfaceMap.BaseColor)]
+
+
+if colorMap.x != 0 and colorMap.x == cast(u32, projector.y)
+{
+continue
+}
+
+if colorMap.x != 0
+{
+color *= sampleDecal(colorMap, uv, du, dv)
+}
+
+let weight    = color.w * Swag.min(coverage, 1)
+let surface   = material.surface
+var factors   = surface.xy
+let lobeMap   = material.maps[cast(u32, SurfaceMap.MetallicRoughness)]
+let normalMap = material.maps[cast(u32, SurfaceMap.Normal)]
+.baseColor = mix(.baseColor, color.xyz, weight)
+if lobeMap.x != 0
+{
+factors *= sampleDecal(lobeMap, uv, du, dv).zy
+}
+
+.metallic  = mix(.metallic, factors.x, weight)
+.roughness = mix(.roughness, factors.y, weight)
+if normalMap.x != 0
+{
+let slope = sampleDecal(normalMap, uv, du, dv).xy * 2 - 1
+let tilt  = normalize(u.xyz) * slope.x + normalize(v.xyz) * slope.y
+.normal = normalize(.normal + (tilt - .normal * Swag.vecDot(tilt, .normal)) * (weight * surface.z))
+}
+}
+}
+}
+
+impl MaterialReader
+{
+
+mtd const mappedNormal(map: SurfaceMap, frame: *const SurfaceFrame, scale: f32)->MappedNormal
+{
+let isMapped = .key.hasMap(map) and frame.isOriented
+let uv       = .coordinates(map)
+var result   = MappedNormal{normal: frame.normal}
+if isMapped
+{
+result.normal = frame.tilted(.normalTexel(map, uv), scale, ref result.variance)
+}
+
+if .isResolved()
+{
+let {dx, dy} = .steps(map)
+let side     = .quad.side
+result.dx = side.x * (.neighborNormal(map, ref .quad.across, uv + side.x * dx, scale, isMapped) - result.normal)
+result.dy = side.y * (.neighborNormal(map, ref .quad.down, uv + side.y * dy, scale, isMapped) - result.normal)
+}
+
+return result
+}
+
+
+private mtd const neighborNormal(map: SurfaceMap, frame: *const SurfaceFrame, uv: F32x2, scale: f32, isMapped: bool)->F32x3
+{
+var variance: f32
+return isMapped and frame.isOriented ? frame.tilted(.normalTexel(map, uv), scale, ref variance) : frame.normal
+}
+
+
+mtd const lobeRoughness(mapped: *const MappedNormal, normal: F32x3, roughness: f32)->f32
+{
+let dx = .isResolved() ? mapped.dx : Swag.Gpu.dFdx(normal)
+let dy = .isResolved() ? mapped.dy : Swag.Gpu.dFdy(normal)
+return filteredRoughness(dx, dy, roughness, mapped.variance)
+}
+
+
+mtd const core(frame: *const SurfaceFrame, baseColor, place: F32x3)->SurfaceCore
+{
+let isRecorded = .key.has(SurfaceKey.RecordedNormal)
+let values     = .material.surface
+var result     = SurfaceCore{baseColor: baseColor, specular: 1, occlusion: 1}
+var mapped: MappedNormal
+if isRecorded
+{
+result.normal = .quad.recorded.xyz
+}
+else
+{
+mapped        = .mappedNormal(.Normal, frame, values.z)
+result.normal = mapped.normal
+}
+
+result.metallic  = .key.has(SurfaceKey.Dielectric) ? 0.0_f32 : values.x
+result.roughness = values.y
+if .key.hasMap(.MetallicRoughness)
+{
+let texel = .readLobe(.MetallicRoughness)
+result.roughness *= texel.y
+result.metallic  *= texel.z
+if .key.hasMap(.Occlusion) and .key.has(SurfaceKey.SharedOcclusion)
+{
+result.occlusion = texel.x
+}
+}
+
+result.metallic  = clamp(result.metallic, 0.0_f32, 1.0_f32)
+result.roughness = clamp(result.roughness, 0.0_f32, 1.0_f32)
+if .key.has(SurfaceKey.Decals)
+{
+let {dx, dy} = .placeSteps(place)
+let normal   = result.normal
+result.projectDecals(cast(u32, .material.attenuationColor.w), .table, place, frame.normal, dx, dy)
+if isRecorded
+{
+result.normal = normal
+}
+}
+
+result.roughness = isRecorded ? .quad.recorded.w : .lobeRoughness(ref mapped, result.normal, result.roughness)
+
+let ior   = .material.dielectric.x
+let ratio = (ior - 1) / (ior + 1)
+result.f0 = splat3(ratio * ratio)
+if .key.has(SurfaceKey.Specular)
+{
+var tint = .material.specularColor.xyz
+result.specular = .material.dielectric.y
+if .key.hasMap(.Specular)
+{
+result.specular *= .read(.Specular).w
+}
+
+if .key.hasMap(.SpecularColor)
+{
+tint *= .read(.SpecularColor).xyz
+}
+
+result.f0 = Swag.min(result.f0 * tint, splat3(1))
+}
+
+if .key.hasMap(.Occlusion)
+{
+if not .key.has(SurfaceKey.SharedOcclusion)
+{
+result.occlusion = .readLobe(.Occlusion).x
+}
+
+result.occlusion = 1 + values.w * (result.occlusion - 1)
+}
+
+return result
+}
+
+mtd const emission()->F32x3
+{
+var found: U32x2
+let result = .material.emissive.xyz
+return .find(.Emissive, ref found) ? result * .readColor(.Emissive).xyz : result
+}
+
+
+mtd const transmission()->f32
+{
+if not .key.has(SurfaceKey.Transmission)
+{
+return 0
+}
+
+let result = .material.dielectric.w
+return .key.hasMap(.Transmission) ? result * .read(.Transmission).x : result
+}
+
+
+mtd const diffuseTransmission()->f32
+{
+if not .key.has(SurfaceKey.DiffuseTransmission)
+{
+return 0
+}
+
+let result = .material.diffuseTransmission.w
+return .key.hasMap(.DiffuseTransmission) ? result * .read(.DiffuseTransmission).w : result
+}
+}
+
+//@file volume.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+private func refract(incident, normal: F32x3, ratio: f32)->F32x3
+{
+let cosine = Swag.vecDot(normal, incident)
+let square = 1 - ratio * ratio * (1 - cosine * cosine)
+return square < 0 ? splat3(0) : incident * ratio - normal * (ratio * cosine + Swag.sqrt(square))
+}
+
+
+func refractedRoughness(roughness, ior: f32)->f32 => roughness * clamp(ior * 2 - 2, 0.0_f32, 1.0_f32)
+
+impl DrawConstants
+{
+
+mtd const meanScale()->f32
+{
+var sum: f32
+for i in 3
+{
+let axis = .model[i].xyz
+sum += Swag.sqrt(Swag.vecDot(axis, axis))
+}
+
+return sum / 3
+}
+
+
+mtd const refractedPath(normal, toward: F32x3, thickness, ior: f32)->F32x3
+{
+let first = .normals[0]
+if thickness <= 0 or first.w == 0
+{
+return splat3(0)
+}
+
+
+let refracted    = refract(-toward, normalize(normal), 1 / ior)
+let local: F32x3 = [Swag.vecDot(first.xyz, refracted), Swag.vecDot(.normals[1].xyz, refracted), Swag.vecDot(.normals[2].xyz, refracted)]
+let length       = Swag.sqrt(Swag.vecDot(local, local))
+return length > 0 ? refracted * (thickness / length) : splat3(0)
+}
+}
+
+
+
+func attenuate(light, distance, color: F32x3, reach: f32)->F32x3
+{
+return reach == 0 ? light : Swag.pow(color, distance / reach) * light
+}
+
+//@file forward.swg
+#global internal
+#global namespace Shading
+
+
+
+
+func materialReader!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, push: *const ForwardPush, frame: *const FrameConstants)->MaterialReader
+{
+var texCoords: [4] F32x2 = [input.texCoord, input.texCoord, input.texCoord, input.texCoord]
+#static if SurfaceKey{Key}.extraSets() != 0
+{
+for i in SurfaceKey{Key}.extraSets()
+{
+texCoords[i + 1] = input.texCoords[i]
+}
+}
+
+var color = splat4(1)
+#static if SurfaceKey{Key}.has(SurfaceKey.VertexColor)
+{
+color = input.color
+}
+
+let material = ref bufferAt!{MaterialConstants}(push.materialTable)[push.material]
+return {{Key}, {Options}, material, push.materialTable, frame.viewport.w, texCoords, color}
+}
+
+
+
+
+
+func clipLevelFade(fade: f32)
+{
+if fade == 0
+{
+return
+}
+
+let p         = cast(U32x2, Swag.Gpu.fragmentPosition().xy) & 7
+let xy        = p.x ^ p.y
+let rank      = (xy & 1) << 5 | (p.y & 1) << 4 | (xy & 2) << 2 | (p.y & 2) << 1 | (xy & 4) >> 1 | (p.y & 4) >> 2
+let threshold = (cast(f32, rank) + 0.5) / 64
+if fade > 0 ? threshold >= fade : threshold < -fade
+{
+
+Swag.Gpu.demoteFragment()
+}
+}
+
+
+func faceNormal(frame: *const FrameConstants, place: F32x3)->F32x3
+{
+let face = normalize(Swag.vecCross(Swag.Gpu.dFdx(place), Swag.Gpu.dFdy(place)))
+return (Swag.vecDot(face, frame.towardCamera(place)) < 0) == Swag.Gpu.isFrontFacing() ? -face : face
+}
+
+
+
+private func identity(draw: u32)->U32x2 => [(draw + 1) << 1 | (Swag.Gpu.isFrontFacing() ? 1_u32 : 0), Swag.Gpu.primitiveIndex()]
+
+
+#[Swag.Shader(.Fragment)]
+func keepDepth() {}
+
+
+#[Swag.Shader(.Fragment)]
+func cutDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)
+{
+let push  = ref given
+let key   = SurfaceKey{Key}
+let frame = frameAt(push.frame)
+if key.has(SurfaceKey.LevelFade)
+{
+clipLevelFade(push.levelFade)
+}
+
+if SurfaceOptions{Options}.pass() == .TransmissionDepth and frame.transmissionDepth.z != 0
+{
+let at = Swag.Gpu.fragmentPosition()
+if at.z <= fetchTexel(frame.transmissionDepth.z, cast(S32x2, at.xy)).x
+{
+Swag.Gpu.demoteFragment()
+}
+}
+
+if key.alphaMode() == .Mask
+{
+let reader = materialReader!{Key, Options}(ref input, push, frame)
+if reader.baseColor().w < reader.alphaCutoff()
+{
+Swag.Gpu.discardFragment()
+}
+}
+}
+
+
+
+#[Swag.Shader(.Fragment)]
+func coverDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
+{
+let push = ref given
+if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
+{
+clipLevelFade(push.levelFade)
+}
+
+let reader = materialReader!{Key, Options}(ref input, push, frameAt(push.frame))
+let alpha  = reader.baseColor().w
+return [0, 0, 0, (alpha - reader.alphaCutoff()) / Swag.max(Swag.Gpu.fwidth(alpha), 1e-4) + 0.5]
+}
+
+
+#[Swag.Shader(.Fragment)]
+func identifySurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->U32x2
+{
+let push = ref given
+let key  = SurfaceKey{Key}
+if key.has(SurfaceKey.LevelFade)
+{
+clipLevelFade(push.levelFade)
+}
+
+if key.alphaMode() == .Mask
+{
+let reader = materialReader!{Key, Options}(ref input, push, frameAt(push.frame))
+if reader.baseColor().w < reader.alphaCutoff()
+{
+Swag.Gpu.discardFragment()
+}
+}
+
+return identity(input.visibilityDraw)
+}
+
+
+
+#[Swag.Shader(.Fragment)]
+func pickSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
+{
+let push = ref given
+let key  = SurfaceKey{Key}
+if key.has(SurfaceKey.LevelFade)
+{
+clipLevelFade(push.levelFade)
+}
+
+if key.alphaMode() != .Opaque
+{
+let reader = materialReader!{Key, Options}(ref input, push, frameAt(push.frame))
+let alpha  = reader.baseColor().w
+if key.alphaMode() == .Mask ? alpha < reader.alphaCutoff() : alpha <= 0
+{
+Swag.Gpu.discardFragment()
+}
+}
+
+return [Swag.Gpu.fragmentPosition().z, cast(f32, input.instance & 0xFFFF), cast(f32, input.instance >> 16), 1]
+}
+
+
+struct SurfaceRecord!{Key: u64, Options: u64}
+{
+surface: F32x4
+motion:  F32x4
+
+#static if SurfaceOptions{Options}.has(SurfaceOptions.Reflectance)
+{
+#[Swag.ShaderField(.Smooth, 2)]
+reflectance: F32x4
+}
+
+#static if SurfaceOptions{Options}.hasIdentity({Key})
+{
+#[Swag.ShaderField(.Flat, 3)]
+visibility: U32x2
+}
+}
+
+
+
+#[Swag.Shader(.Fragment)]
+func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->SurfaceRecord!{Key, Options}
+{
+
+
+const ViewReactive = 0.9_f32
+
+let push    = ref given
+let key     = SurfaceKey{Key}
+let options = SurfaceOptions{Options}
+let frame   = frameAt(push.frame)
+if key.has(SurfaceKey.LevelFade)
+{
+clipLevelFade(push.levelFade)
+}
+
+let isFront   = Swag.Gpu.isFrontFacing()
+let normal    = key.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
+let reader    = materialReader!{Key, Options}(ref input, push, frame)
+let material  = reader.material
+let baseColor = reader.baseColor()
+if key.alphaMode() == .Mask and baseColor.w < reader.alphaCutoff()
+{
+
+Swag.Gpu.demoteFragment()
+}
+
+let shape = surfaceFrame(normal, input.tangent, isFront)
+var core  = reader.core(ref shape, baseColor.xyz, input.place)
+if key.has(SurfaceKey.Unlit)
+{
+core.roughness = 1
+core.metallic  = 0
+}
+
+var result: #returntype
+#static if SurfaceOptions{Options}.has(SurfaceOptions.Reflectance)
+{
+if not key.has(SurfaceKey.Unlit)
+{
+let through = reader.transmission()
+let spread  = reader.diffuseTransmission()
+let albedo  = core.baseColor * (1 - core.metallic) * (1 - core.f0 * core.specular) * ((1 - through) * (1 - spread))
+
+
+
+
+let isStandard = core.specular == 1 and Swag.vecAll(Swag.abs(core.f0 - 0.04) <= 1e-6)
+let eligible   = ((isStandard ? 255.0_f32 : 254.0) - (spread > 0 ? 2.0_f32 : 0.0)) / 255
+result.reflectance = withAlpha(albedo, Swag.vecAny(reader.emission() > 0) ? 0 : eligible)
+}
+}
+
+#static if SurfaceOptions{Options}.hasIdentity({Key})
+{
+result.visibility = identity(input.visibilityDraw)
+}
+
+let packed = encodeOctahedral(core.normal)
+result.surface = [packed.x, packed.y, core.roughness, core.metallic]
+
+
+
+let now        = input.currentClip
+let before     = input.previousClip
+let depth      = frame.lens.w == 0 ? before.w : frame.lens.z + (before.z * 0.5 + 0.5) * frame.lens.w
+let wasVisible = depth > 0
+let velocity   = wasVisible ? (now.xy / now.w - before.xy / before.w) * 0.5 : splat2(0)
+result.motion = [velocity.x, velocity.y, wasVisible ? Swag.log2(depth) : -65504, cast(u32, material.emissive.w) != 0 ? ViewReactive : 0]
+return result
+}
+
+//@file shadowfilter.swg
+#global internal
+#global namespace Shading
+
+
+
+
+private struct LampFilter
+{
+absorption: F32x3
+toLight:    F32x3
+}
+
+private func fresnel(f0, f90, cosine: f32)->f32 => f0 + (f90 - f0) * schlickWeight(cosine)
+
+
+private func paneFilter(reader: *const MaterialReader, frame: *const FrameConstants, draw: *const DrawConstants, place, surfaceNormal: F32x3)->LampFilter
+{
+
+let material = reader.material
+let clip     = transform(frame.viewProjection, withAlpha(place, 1))
+let near     = transform(frame.inverseViewProjection, [clip.x / clip.w, clip.y / clip.w, -1, 1])
+let toLight  = near.xyz - place * near.w
+let square   = Swag.vecDot(toLight, toLight)
+let normal   = normalize(surfaceNormal)
+let cosine   = square > 0 ? clamp(Swag.abs(Swag.vecDot(normal, toLight) / Swag.sqrt(square)), 0.0_f32, 1.0_f32) : 1
+let ior      = Swag.max(material.dielectric.x, 0)
+let f0       = (ior - 1) / (ior + 1)
+let mirrored = ior != 1 ? fresnel(f0 * f0, 1, cosine) * clamp(material.dielectric.y, 0.0_f32, 1.0_f32) : 0
+var through  = 1 - mirrored
+var tint     = clamp(reader.baseColor().xyz, splat3(0), splat3(1))
+if material.volume.x > 0
+{
+
+var metallic = material.surface.x
+var map: U32x2
+if reader.find(.MetallicRoughness, ref map)
+{
+metallic *= reader.read(.MetallicRoughness).z
+}
+
+through *= (1 - mirrored) * (1 - clamp(metallic, 0.0_f32, 1.0_f32))
+if material.volume.y > 0 and square > 0
+{
+let light  = toLight * (1 / Swag.sqrt(square))
+let facing = Swag.vecDot(surfaceNormal, -light) < 0 ? normal : -normal
+let path   = draw.refractedPath(facing, light, material.volume.x, Swag.max(ior, 1))
+tint = attenuate(tint, splat3(Swag.sqrt(Swag.vecDot(path, path))), material.attenuationColor.xyz, material.volume.y)
+}
+}
+
+return {1 - tint * through, toLight}
+}
+
+
+
+private func sheetFilter(reader: *const MaterialReader)->LampFilter
+{
+let material     = reader.material
+var map: U32x2
+var transmission = material.diffuseTransmission
+var metallic     = material.surface.x
+if reader.find(.DiffuseTransmission, ref map)
+{
+transmission.w *= reader.read(.DiffuseTransmission).w
+}
+
+if reader.find(.DiffuseTransmissionColor, ref map)
+{
+transmission = withAlpha(transmission.xyz * reader.read(.DiffuseTransmissionColor).xyz, transmission.w)
+}
+
+if reader.find(.MetallicRoughness, ref map)
+{
+metallic *= reader.read(.MetallicRoughness).z
+}
+
+let through = transmission.xyz * transmission.w * (1 - clamp(metallic, 0.0_f32, 1.0_f32))
+return {1 - clamp(through, splat3(0), splat3(1)), splat3(0)}
+}
+
+
+
+#[Swag.Shader(.Fragment)]
+func filterLamp!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
+{
+let push         = ref given
+let key          = SurfaceKey{Key}
+let frame        = frameAt(push.frame)
+let reader       = materialReader!{Key, Options}(ref input, push, frame)
+let material     = reader.material
+let at           = Swag.Gpu.fragmentPosition()
+let reverseDepth = Swag.max(1 - at.z - Swag.Gpu.fwidth(at.z) - 2e-6, 0)
+let normal       = key.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
+var isKept       = true
+var filter: LampFilter
+if key.alphaMode() == .Blend
+{
+
+
+let opacity = clamp(reader.baseColor().w, 0.0_f32, 1.0_f32)
+filter = {splat3(opacity), splat3(0)}
+isKept = opacity > 0
+}
+else
+{
+if key.alphaMode() == .Mask and reader.baseColor().w < reader.alphaCutoff()
+{
+
+Swag.Gpu.demoteFragment()
+}
+
+if key.has(SurfaceKey.Transmission)
+{
+filter = paneFilter(ref reader, frame, ref bufferAt!{DrawConstants}(push.drawTable)[input.instance], input.place, normal)
+isKept = Swag.vecAny(filter.absorption != 0)
+}
+else
+{
+filter = sheetFilter(ref reader)
+}
+}
+
+let weight = Swag.vecDot(filter.absorption, splat3(1.0 / 3))
+let first  = frame.emissiveLighting.z
+if first != 0
+{
+
+if key.has(SurfaceKey.Transmission) and
+key.alphaMode() != .Blend and
+material.volume.x > 0 and
+Swag.vecDot(normal, filter.toLight) < 0
+{
+isKept = false
+}
+
+
+let texel = fetchTexel(first, cast(S32x2, at.xy))
+if texel.w <= reverseDepth * Swag.vecDot(texel.xyz, splat3(1.0 / 3)) * 1.002
+{
+isKept = false
+}
+}
+
+if not isKept
+{
+Swag.Gpu.discardFragment()
+}
+
+return withAlpha(filter.absorption, weight * reverseDepth)
+}
+
+//@file reflectance.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+
+
+func ggxReflectance(fab: F32x2, f0: F32x3, weight: f32)->F32x3
+{
+let single = (f0 * fab.x + fab.y) * weight
+
+
+let lost = 1 - (fab.x + fab.y)
+let mean = (f0 + (1 - f0) / 21) * weight
+return single + single * mean * lost / (1 - mean * lost)
+}
+
+
+func distributionGgx(alpha, nh: f32)->f32
+{
+
+let cosine = Swag.min(nh, 1)
+let a      = cosine * alpha
+let d      = alpha / ((1 - cosine) * (1 + cosine) + a * a)
+return d * d / Pi
+}
+
+
+func visibilitySmith(alpha, nl, nv: f32)->f32
+{
+let square = alpha * alpha
+let v      = nl * Swag.sqrt(nv * nv * (1 - square) + square)
+let l      = nv * Swag.sqrt(nl * nl * (1 - square) + square)
+let sum    = v + l
+return sum > 0 ? 0.5 / sum : 0
+}
+
+//@file screenspace.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+
+
+
+
+
+struct ScreenView
+{
+viewProjection:         Columns4x4
+inverseViewProjection:  Columns4x4
+view:                   Columns4x4
+inverseView:            Columns4x4
+previousViewProjection: Columns4x4
+projection:             F32x4
+viewport:               F32x4
+jitter:                 F32x4
+camera:                 F32x4
+exposure:               F32x4
+samplers:               U32x4
+lens:                   F32x4
+}
+
+
+
+
+func screenView(descriptor: u32)->ScreenView => bufferAt!{ScreenView}(descriptor)[0]
+
+
+
+
+func transparencyChange(color, opaque: F32x4)->f32
+{
+let delta = Swag.abs(color.xyz - opaque.xyz) / ((1 + color.xyz) * (1 + opaque.xyz))
+return Swag.max(Swag.max(delta.x, delta.y), Swag.max(delta.z, Swag.abs(color.w - opaque.w)))
+}
+
+func toYCoCg(c: F32x4)->F32x4
+{
+return [0.25 * c.x + 0.5 * c.y + 0.25 * c.z, 0.5 * c.x - 0.5 * c.z, -0.25 * c.x + 0.5 * c.y - 0.25 * c.z, c.w]
+}
+
+func fromYCoCg(c: F32x4)->F32x4 => [c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z, c.w]
+
+
+struct NearestDepth
+{
+depth: f32
+at:    S32x2
+}
+
+impl NearestDepth
+{
+
+
+
+mtd consider(depth: f32, at: S32x2)
+{
+if depth < .depth
+{
+.depth = depth
+.at    = at
+}
+}
+
+
+
+
+
+mtd considerNeighbors(view: *const ScreenView, texture: u32, center: S32x2)
+{
+let nearest = view.samplers.x
+let texels  = view.viewport.zw
+let low     = cast(F32x2, center) * texels
+let high    = cast(F32x2, center + 1) * texels
+let a       = Swag.Gpu.gather(textureAt(texture), samplerAt(nearest), low)
+let b       = Swag.Gpu.gather(textureAt(texture), samplerAt(nearest), [high.x, low.y])
+let c       = Swag.Gpu.gather(textureAt(texture), samplerAt(nearest), [low.x, high.y])
+let d       = Swag.Gpu.gather(textureAt(texture), samplerAt(nearest), high)
+.consider(a.w, center + cast(S32x2, [-1, -1]))
+.consider(a.z, center + cast(S32x2, [0, -1]))
+.consider(b.z, center + cast(S32x2, [1, -1]))
+.consider(a.x, center + cast(S32x2, [-1, 0]))
+.consider(b.y, center + cast(S32x2, [1, 0]))
+.consider(c.x, center + cast(S32x2, [-1, 1]))
+.consider(c.y, center + cast(S32x2, [0, 1]))
+.consider(d.y, center + cast(S32x2, [1, 1]))
+.at = Swag.min(Swag.max(.at, 0), cast(S32x2, view.viewport.xy) - 1)
+}
+}
+
+
+
+
+func sampleCubicHistory(history, sampler: u32, uv, size: F32x2, slope: f32)->F32x4
+{
+let position = uv * size
+let center   = Swag.floor(position - 0.5) + 0.5
+let f        = position - center
+let outer    = slope * f * (f - 1)
+let w0       = outer * (1 - f)
+let w2       = f * (slope + f * (3 - 2 * slope + (slope - 2) * f))
+let w3       = outer * f
+let w12      = 1 - outer
+let t0       = (center - 1) / size
+let t3       = (center + 2) / size
+let t12      = (center + w2 / w12) / size
+
+var result = sampleTexture(history, sampler, [t12.x, t0.y]) * (w12.x * w0.y)
+result += sampleTexture(history, sampler, [t0.x, t12.y]) * (w0.x * w12.y)
+let core = sampleTexture(history, sampler, t12)
+result += core * (w12.x * w12.y)
+result += sampleTexture(history, sampler, [t3.x, t12.y]) * (w3.x * w12.y)
+result += sampleTexture(history, sampler, [t12.x, t3.y]) * (w12.x * w3.y)
+
+
+result /= 1 - outer.x * outer.y
+
+
+
+let kept = Swag.max(result.xyz, 0.65 * core.xyz)
+return [kept.x, kept.y, kept.z, result.w]
+}
+
+
+func textureExtent(texture: u32, level = 0_s32)->S32x2 => Swag.Gpu.extent(textureAt(texture), level)
+
+
+func texelCenter(p: S32x2, size: F32x2)->F32x2 => (cast(F32x2, p) + 0.5) / size
+
+impl ScreenView
+{
+
+mtd const isOrthographic()->bool => .lens.y != 0
+
+
+mtd const spread(depth: f32)->f32 => .isOrthographic() ? 1.0_f32 : depth
+
+
+
+mtd const reach(depth: f32)->f32 => .isOrthographic() ? 2 / Swag.abs(.projection.y) : depth
+
+
+mtd const towardCamera(position: F32x3)->F32x3 => .isOrthographic() ? .inverseView[2].xyz : .camera.xyz - position
+
+
+mtd const stretch(position: F32x3, depth: f32)->f32
+{
+return .isOrthographic() ? 1.0_f32 : Swag.vecLength(.camera.xyz - position) / depth
+}
+
+
+mtd const linearDepth(stored: f32)->f32
+{
+if .isOrthographic()
+{
+return .lens.x + stored * .lens.y
+}
+
+return .projection.w / (stored * 2 - 1 + .projection.z)
+}
+
+
+mtd const viewPosition(uv: F32x2, stored: f32)->F32x3
+{
+let depth = .linearDepth(stored)
+let at    = (uv * 2 - 1 - .jitter.xy) * .spread(depth) / .projection.xy
+return [at.x, at.y, -depth]
+}
+
+
+mtd const worldPosition(uv: F32x2, stored: f32)->F32x3
+{
+let ndc   = uv * 2 - 1
+let world = transform(.inverseViewProjection, [ndc.x, ndc.y, stored * 2 - 1, 1])
+return world.xyz / world.w
+}
+
+
+mtd const projectWorld(world: F32x3)->F32x3
+{
+let clip = transform(.viewProjection, [world.x, world.y, world.z, 1])
+return clip.xyz / clip.w * 0.5 + 0.5
+}
+
+
+mtd const previousClip(world: F32x3)->F32x4 => transform(.previousViewProjection, [world.x, world.y, world.z, 1])
+
+
+mtd const previousCoordinates(world: F32x3)->F32x2
+{
+let clip = .previousClip(world)
+return clip.xy / clip.w * 0.5 + 0.5
+}
+
+
+
+
+
+
+
+mtd const previousBackgroundCoordinates(uv: F32x2)->F32x2
+{
+if .lens.y != 0 or .lens.w != 0
+{
+return uv - .jitter.xy * 0.5
+}
+
+let at        = (uv * 2 - 1 - .jitter.xy) / .projection.xy
+let direction = turn(.inverseView, [at.x, at.y, -1])
+let clip      = transform(.previousViewProjection, [direction.x, direction.y, direction.z, 0])
+return clip.xy / clip.w * 0.5 + 0.5
+}
+
+
+mtd const previousClipDepth(clip: F32x4)->f32
+{
+return .lens.w == 0 ? clip.w : .lens.z + (clip.z * 0.5 + 0.5) * .lens.w
+}
+
+
+mtd const previousDepth(world: F32x3)->f32 => .previousClipDepth(.previousClip(world))
+
+
+mtd const previousParallax(depth: f32)->f32 => .isOrthographic() ? depth : 1 / depth
+
+
+
+mtd const previousRay(uv: F32x2)->PreviousRay
+{
+if not .isOrthographic()
+{
+let base = .previousBackgroundCoordinates(uv)
+let eye  = .previousClip(.camera.xyz)
+return {base: base, baseline: 0.5 * eye.xy - (base - 0.5) * eye.w}
+}
+
+let at       = (uv * 2 - 1 - .jitter.xy) / .projection.xy
+let start    = transform(.previousViewProjection, transform(.inverseView, [at.x, at.y, 0, 1]))
+let axis     = .inverseView[2]
+let along    = transform(.previousViewProjection, [-axis.x, -axis.y, -axis.z, 0])
+let rate     = along.z * 0.5 * .lens.w
+let baseline = rate > 0 ? 0.5 * along.xy / rate : splat2(0)
+return {base: start.xy / start.w * 0.5 + 0.5 - baseline * .previousClipDepth(start), baseline: baseline}
+}
+
+
+mtd const isEyeStill()->bool
+{
+let eye = .previousClip(.camera.xyz)
+if not .isOrthographic()
+{
+return Swag.max(Swag.max(Swag.abs(eye.x), Swag.abs(eye.y)), Swag.abs(eye.w)) < 1e-5
+}
+
+let axis  = .inverseView[2]
+let along = transform(.previousViewProjection, [axis.x, axis.y, axis.z, 0])
+return Swag.max(Swag.max(Swag.abs(eye.x), Swag.abs(eye.y)), Swag.max(Swag.abs(along.x), Swag.abs(along.y)) * .lens.y) < 1e-5
+}
+
+
+
+
+
+
+mtd const previousRasterCoordinates(uv, motion: F32x2, depthTexture: u32)->F32x2
+{
+let jitter   = .jitter
+let previous = uv - motion + (jitter.zw - jitter.xy) * 0.5
+let edge     = depthTexture != 0 ? 0.5 / cast(F32x2, textureExtent(depthTexture)) : 0.5 * .viewport.zw
+let inside   = clamp(previous, edge, 1 - edge)
+return Swag.vecAll(Swag.abs(previous - inside) <= 2 * edge) ? inside : previous
+}
+
+
+
+
+
+mtd const visibleSupport(depthTexture: u32, uv, motion: F32x2, expected, tolerance: f32)->f32
+{
+let depths  = Swag.Gpu.gather(textureAt(depthTexture), samplerAt(.samplers.x), uv).wzxy
+var visible = Swag.vecSelect(depths >= expected * (1 - tolerance), splat4(1), splat4(0))
+if Swag.vecAll(visible == 1)
+{
+return 1
+}
+
+
+
+let previous   = uv - 0.5 * .jitter.zw
+let ray        = .previousRay(previous + motion + 0.5 * .jitter.xy)
+let residual   = (ray.base + ray.baseline * .previousParallax(expected) - previous) * .viewport.xy
+let stationary = 1 - smoothstep(0.0625, 0.5625, Swag.vecDot(residual, residual))
+let apart      = .isOrthographic() ? depths - expected : 1 / Swag.max(depths, 1e-5) - 1 / expected
+let separation = Swag.vecLength(ray.baseline * .viewport.xy) * Swag.abs(apart)
+visible = Swag.max(visible, stationary * (1 - smoothstep(0.15, 0.8, separation)))
+let f    = fraction(uv * cast(F32x2, textureExtent(depthTexture)) - 0.5)
+let rows = mix(visible.xz, visible.yw, f.x)
+return mix(rows.x, rows.y, f.y)
+}
+
+
+
+mtd const signalOffset(scale: u32)->S32x2
+{
+let frame = cast(u32, .camera.w)
+return scale > 1 ? cast(S32x2, [cast(s32, frame & 1), cast(s32, (frame >> 1) & 1)]) : cast(S32x2, [0, 0])
+}
+
+
+
+
+
+mtd const rayStart(uv: F32x2, stored: f32)->F32x3
+{
+let position = .worldPosition(uv, stored)
+let depth    = .linearDepth(stored)
+let next     = .linearDepth(cast #bit (f32, cast #bit (u32, stored) + 1))
+return position + normalize(.towardCamera(position)) * (4 * Swag.max(next - depth, 0) * .stretch(position, depth))
+}
+
+
+mtd const signalPixel(cell: S32x2, scale: u32, offset: S32x2)->S32x2
+{
+return Swag.min(cell * cast(s32, scale) + offset, cast(S32x2, .viewport.xy) - 1)
+}
+
+
+mtd const worldFromLinearDepth(uv: F32x2, depth: f32)->F32x3
+{
+let at = (uv * 2 - 1 - .jitter.xy) * .spread(depth) / .projection.xy
+return transform(.inverseView, [at.x, at.y, -depth, 1]).xyz
+}
+
+
+mtd const projectRay(origin, direction: F32x3, distance: f32)->ScreenRay
+{
+let viewOrigin    = transform(.view, [origin.x, origin.y, origin.z, 1]).xyz
+let viewDirection = turn(.view, direction)
+let nearDepth     = .linearDepth(0)
+var length        = distance
+if viewDirection.z > 0
+{
+
+length = Swag.min(length, (-nearDepth * 1.001 - viewOrigin.z) / viewDirection.z)
+}
+
+return {start: .projectWorld(origin), end: .projectWorld(origin + direction * Swag.max(length, 0))}
+}
+}
+
+
+
+struct PreviousRay
+{
+base, baseline: F32x2
+}
+
+
+struct ScreenRay
+{
+start, end: F32x3
+}
+
+
+
+
+func framesInsideView(uv, motion: F32x2)->f32
+{
+let inward = Swag.vecSelect(motion > 0, uv, 1 - uv)
+let age    = inward / Swag.max(Swag.abs(motion), 1e-6)
+return Swag.min(age.x, age.y)
+}
+
+
+struct GBufferSample
+{
+normal:    F32x3
+roughness: f32
+metallic:  f32
+}
+
+func readGBuffer(normals: u32, p: S32x2)->GBufferSample
+{
+let texel = fetchTexel(normals, p)
+return {decodeOctahedral(texel.xy), texel.z, texel.w}
+}
+
+
+
+
+
+func specularHistoryConfidence(toCamera, rayDirection: F32x3, roughness, metallic: f32)->f32
+{
+if metallic == 0
+{
+return 1
+}
+
+let sinHalf2 = 0.5 * (1 + clamp(Swag.vecDot(normalize(toCamera), rayDirection), -1.0_f32, 1.0_f32))
+let alpha    = Swag.max(roughness * roughness, 0.005)
+let alpha2   = alpha * alpha
+let overlap  = alpha2 / (alpha2 + (1 - alpha2) * sinHalf2)
+return mix(1.0_f32, overlap * overlap, metallic)
+}
+
+
+
+
+
+struct SignalGuide
+{
+depth:     f32
+normal:    F32x3
+roughness: f32
+}
+
+func readGuide(guide: u32, cell: S32x2)->SignalGuide
+{
+let texel = fetchTexel(guide, cell)
+return {texel.x, decodeOctahedral(texel.yz), texel.w}
+}
+
+
+
+
+func geometricSimilarity(depth: f32, normal: F32x3, otherDepth: f32, otherNormal: F32x3, depthSigma: f32)->f32
+{
+let depthTerm = Swag.exp(-Swag.abs(otherDepth - depth) / (depthSigma * depth))
+let cosine    = Swag.max(Swag.vecDot(normal, otherNormal), 0)
+let squared   = cosine * cosine
+let fourth    = squared * squared
+return depthTerm * (fourth * fourth)
+}
+
+
+
+
+func interleavedGradientNoise(p: F32x2, frame: u32)->f32
+{
+let at = p + cast(f32, frame % 64) * 5.588238
+return fraction(52.9829189 * fraction(Swag.vecDot(at, cast(F32x2, [0.06711056, 0.00583715]))))
+}
+
+
+
+
+func sampleNoise(p: S32x2, frame, index: u32)->F32x2
+{
+const Step: F32x2 = [0.7548776662, 0.5698402910]
+let x    = cast #bit (u32, p.x) * #wrap 1597334677
+let y    = cast #bit (u32, p.y) * #wrap 3812015801
+let hash = (x ^ y) * #wrap 1597334677
+let base = cast(F32x2, [cast(f32, hash >> 16), cast(f32, hash & 0xFFFF)]) / 65536
+return fraction(base + cast(f32, (index + frame) & 4095) * Step)
+}
+
+
+
+
+
+func reflectionNoise(cell: S32x2, frame, index: u32)->F32x2
+{
+let local   = cell & 3
+let stratum = (local & 1) * 2 + (local.yx >> 1)
+let shift   = sampleNoise(cell >> 2, frame, index)
+return fraction(shift + cast(F32x2, stratum) * 0.25)
+}
+
+
+struct TangentFrame
+{
+tangent, bitangent, normal: F32x3
+}
+
+impl TangentFrame
+{
+func of(n: F32x3)->TangentFrame
+{
+const Up:   F32x3 = [0, 0, 1]
+const Side: F32x3 = [1, 0, 0]
+let tangent = normalize(Swag.vecCross(Swag.abs(n.z) < 0.999 ? Up : Side, n))
+return {tangent, Swag.vecCross(n, tangent), n}
+}
+
+
+mtd const toWorld(v: F32x3)->F32x3 => .tangent * v.x + .bitangent * v.y + .normal * v.z
+
+
+mtd const toLocal(v: F32x3)->F32x3 => [Swag.vecDot(.tangent, v), Swag.vecDot(.bitangent, v), Swag.vecDot(.normal, v)]
+}
+
+
+func ggxDistribution(nh, alpha: f32)->f32
+{
+
+let cosine = Swag.min(nh, 1)
+let a      = cosine * alpha
+let f      = (1 - cosine) * (1 + cosine) + a * a
+let d      = alpha / f
+return d * d / Pi
+}
+
+
+func smithMasking(nx, alpha: f32)->f32
+{
+let a2 = alpha * alpha
+return 2 * nx / (nx + Swag.sqrt(a2 + (1 - a2) * nx * nx))
+}
+
+
+func smithVisibility(nl, nv, alpha: f32)->f32
+{
+let a2 = alpha * alpha
+let gv = nl * Swag.sqrt(nv * nv * (1 - a2) + a2)
+let gl = nv * Swag.sqrt(nl * nl * (1 - a2) + a2)
+return 0.5 / Swag.max(gv + gl, 1e-6)
+}
+
+
+
+func sampleVisibleNormal(v: F32x3, alpha: f32, u: F32x2)->F32x3
+{
+let vh   = normalize([alpha * v.x, alpha * v.y, v.z])
+let len2 = vh.x * vh.x + vh.y * vh.y
+let t1   = len2 > 0 ? cast(F32x3, [-vh.y, vh.x, 0]) * (1 / Swag.sqrt(len2)) : cast(F32x3, [1, 0, 0])
+let t2   = Swag.vecCross(vh, t1)
+let r    = Swag.sqrt(u.x)
+let phi  = 2 * Pi * u.y
+let p1   = r * Swag.cos(phi)
+let s    = 0.5 * (1 + vh.z)
+let p2   = (1 - s) * Swag.sqrt(1 - p1 * p1) + s * (r * Swag.sin(phi))
+let nh   = p1 * t1 + p2 * t2 + Swag.sqrt(Swag.max(0, 1 - p1 * p1 - p2 * p2)) * vh
+return normalize([alpha * nh.x, alpha * nh.y, Swag.max(0, nh.z)])
+}
+
+
+func reflect(v, n: F32x3)->F32x3 => v - 2 * Swag.vecDot(n, v) * n
+
+
+
+
+
+func sampleReflectionDirection(surface: *const GBufferSample, v: F32x3, minAlpha: f32, cell: S32x2, frame, stream: u32)->F32x3
+{
+let n = surface.normal
+if surface.roughness == 0
+{
+return reflect(-v, n)
+}
+
+let basis = TangentFrame.of(n)
+let alpha = Swag.max(surface.roughness * surface.roughness, minAlpha)
+let local = sampleVisibleNormal(basis.toLocal(v), alpha, reflectionNoise(cell, frame, stream))
+return reflect(-v, basis.toWorld(local))
+}
+
+
+func visibleNormalDensity(nv, nh, alpha: f32)->f32
+{
+return ggxDistribution(nh, alpha) * smithMasking(nv, alpha) / (4 * Swag.max(nv, 1e-4))
+}
+
+
+func sampleCosine(u: F32x2)->F32x3
+{
+let r   = Swag.sqrt(u.x)
+let phi = 2 * Pi * u.y
+return [r * Swag.cos(phi), r * Swag.sin(phi), Swag.sqrt(Swag.max(0, 1 - u.x))]
+}
+
+
+struct TraceResult
+{
+hit:         bool
+position:    F32x3
+texel:       S32x2
+storedDepth: f32
+roughness:   f32
+metallic:    f32
+}
+
+
+
+func cellExit(origin, direction, cell, cellSize: F32x2)->f32
+{
+let boundary = (cell + Swag.vecSelect(direction >= 0, splat2(1), splat2(0))) * cellSize
+let t        = Swag.vecSelect(direction == 0, splat2(1e30), (boundary - origin) / direction)
+return Swag.min(t.x, t.y)
+}
+
+
+struct DepthImages
+{
+pyramid: u32
+depth:   u32
+normals: u32
+levels:  s32
+}
+
+
+
+
+
+
+
+
+
+
+func traceHierarchicalDepth(view: *const ScreenView, images: DepthImages, ray: ScreenRay, worldDirection: F32x3, thickness: f32, maxIterations: s32)->TraceResult
+{
+let origin    = ray.start
+let direction = ray.end - origin
+let size      = view.viewport.xy
+var result    = TraceResult{position: origin, roughness: 1}
+
+
+
+let texelUv = view.viewport.zw
+let travel  = Swag.abs(direction.xy) * size
+let advance = Swag.max(0.001, Swag.max(size.x, size.y) * 4.76837158e-7) / Swag.max(Swag.max(travel.x, travel.y), 1e-8)
+
+
+
+var t     = cellExit(origin.xy, direction.xy, Swag.floor(origin.xy * size), texelUv) + advance
+var level = images.levels - 1
+var i     = 0_s32
+while i < maxIterations and level >= 0
+{
+i += 1
+if t > 1
+{
+return result
+}
+
+var position = origin + direction * t
+if Swag.vecAny(position.xy < 0) or Swag.vecAny(position.xy >= 1)
+{
+return result
+}
+
+let cellSize = texelUv * cast(f32, 2_s32 << cast(u32, level))
+let cell     = Swag.floor(position.xy / cellSize)
+let nearest  = fetchTexel(images.pyramid, cast(S32x2, cell), level).x
+let exitT    = cellExit(origin.xy, direction.xy, cell, cellSize)
+if position.z < nearest
+{
+
+
+let planeT = direction.z > 0 ? (nearest - origin.z) / direction.z : 1e30_f32
+if planeT < exitT
+{
+t     = Swag.max(planeT, t)
+level -= 1
+}
+else
+{
+t     = exitT + advance
+level = Swag.min(level + 1, images.levels - 1)
+}
+}
+else
+{
+level -= 1
+}
+
+if level < 0
+{
+
+
+if t > 1
+{
+return result
+}
+
+
+
+position = origin + direction * t
+let pixel = position.xy * size
+if Swag.vecAny(pixel < 0) or Swag.vecAny(pixel >= size)
+{
+return result
+}
+
+let texel      = cast(S32x2, pixel)
+let stored     = fetchTexel(images.depth, texel).x
+let sceneDepth = view.linearDepth(stored)
+let rayDepth   = view.linearDepth(position.z)
+let reach      = view.reach(sceneDepth)
+if rayDepth >= sceneDepth - 1e-4 * reach and rayDepth <= sceneDepth + reach * thickness
+{
+
+
+var surface = GBufferSample{roughness: 1}
+if images.normals != 0
+{
+surface = readGBuffer(images.normals, texel)
+}
+
+if images.normals == 0 or Swag.vecDot(surface.normal, worldDirection) < 0
+{
+return {true, position, texel, stored, surface.roughness, surface.metallic}
+}
+}
+
+t     = cellExit(origin.xy, direction.xy, Swag.floor(position.xy * size), texelUv) + advance
+level = 0
+}
+}
+
+return result
+}
+
+
+
+func borderFade(uv: F32x2, margin: f32)->f32
+{
+let distance = Swag.min(uv, 1 - uv)
+return clamp(Swag.min(distance.x, distance.y) / margin, 0.0_f32, 1.0_f32)
+}
+
+
+
+
+
+func encodeGuideDepth(depth: f32)->f32 => depth <= 256 ? depth : Swag.min(16 * Swag.sqrt(depth), 65504)
+
+
+func decodeGuideDepth(guide: f32)->f32 => guide <= 256 ? guide : guide * guide / 256
+
+//@file probes.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+
+
+
+
+
+
+struct ProbeCascade
+{
+origin:         S32x4
+spacing:        f32
+inverseSpacing: f32
+scaleKey:       u32
+baseSpacing:    f32
+}
+
+
+
+
+
+func probeDepthBound(moments: F32x2, distance, facing, height: f32)->f32
+{
+
+
+let excess = Swag.max(distance - moments.x, 0)
+
+
+
+
+let deviation = mix(0.05_f32, 0.20_f32, smoothstep(0.75, 0.95, facing) * smoothstep(0.35, 0.70, height))
+let variance  = clamp(moments.y - moments.x * moments.x, 0.0_f32, deviation * deviation)
+return excess > 0 ? variance / (variance + excess * excess) : 1.0_f32
+}
+
+
+struct ProbeConstants
+{
+counts:     U32x4
+rays:       U32x4
+atlases:    U32x4
+atlasScale: F32x4
+params:     F32x4
+rotation:   [3] F32x4
+cascades:   [4] ProbeCascade
+schedule:   U32x4
+storage:    U32x4
+}
+
+#assert(#sizeof(ProbeConstants) == 18 * 16)
+
+const ProbeIrradianceTexels = 8_u32
+const ProbeVisibilityTexels = 16_u32
+const ProbeDataTexels       = 3_u32
+
+const ProbeFresh    = 0_u32
+const ProbeActive   = 1_u32
+const ProbeInactive = 2_u32
+const ProbePending  = 3_u32
+
+
+
+
+
+
+
+const SheetCells  = 4096_u32
+const SheetAdded  = 0_u32
+const SheetKept   = 1_u32
+const SheetFrames = 32.0_f32
+const SheetLeast  = 8.0_f32
+const SheetIdle   = 128_u32
+
+func floatsOf(v: U32x4)->F32x4 => cast #bit (F32x4, v)
+
+
+func probeCoordinate(local: u32, counts: U32x3)->U32x3
+{
+return [local % counts.x, (local / counts.x) % counts.y, local / (counts.x * counts.y)]
+}
+
+
+func probeWrap(value, count: S32x3)->S32x3
+{
+
+
+
+let quotient = cast(S32x3, Swag.floor((cast(F32x3, value) + 0.5) / cast(F32x3, count)))
+let wrapped  = value - count * quotient
+if Swag.vecAll(cast #bit (U32x3, wrapped) < cast #bit (U32x3, count))
+{
+return wrapped
+}
+
+
+
+let isNegative = value < 0
+let positive   = cast #bit (U32x3, Swag.vecSelect(isNegative, value ^ -1, value))
+let size       = cast #bit (U32x3, count)
+let cell       = cast(S32x3, cast(U32x3, [positive.x % size.x, positive.y % size.y, positive.z % size.z]))
+return Swag.vecSelect(isNegative, count - 1 - cell, cell)
+}
+
+
+func probeEncode(direction: F32x3)->F32x2
+{
+let p = direction.xy / (Swag.abs(direction.x) + Swag.abs(direction.y) + Swag.abs(direction.z))
+return direction.z < 0 ? (1 - Swag.abs(p.yx)) * Swag.vecSelect(p >= 0, splat2(1), splat2(-1)) : p
+}
+
+func probeDecode(p: F32x2)->F32x3
+{
+let z    = 1 - Swag.abs(p.x) - Swag.abs(p.y)
+let fold = (1 - Swag.abs(p.yx)) * Swag.vecSelect(p >= 0, splat2(1), splat2(-1))
+let side = z < 0 ? fold : p
+return normalize([side.x, side.y, z])
+}
+
+
+func probeSphericalFibonacci(index, count: u32)->F32x3
+{
+let phi      = 2 * Pi * fraction((cast(f32, index) + 0.5) * 0.6180339887498949)
+let cosTheta = 1 - (2 * cast(f32, index) + 1) / cast(f32, count)
+let sinTheta = Swag.sqrt(clamp(1 - cosTheta * cosTheta, 0.0_f32, 1.0_f32))
+return [Swag.cos(phi) * sinTheta, Swag.sin(phi) * sinTheta, cosTheta]
+}
+
+
+struct ProbeCell
+{
+base:   S32x3
+alpha:  F32x3
+biased: F32x3
+}
+
+func probeCorner(corner: u32)->S32x3 => [cast(s32, corner & 1), cast(s32, (corner >> 1) & 1), cast(s32, (corner >> 2) & 1)]
+
+impl ProbeCell
+{
+
+mtd const influence(offset: S32x3)->f32
+{
+let weights = Swag.vecSelect(offset == 1, .alpha, 1 - .alpha)
+return weights.x * weights.y * weights.z
+}
+}
+
+
+
+
+
+struct ProbeRequest
+{
+position, normal: F32x3
+diffuse:          F32x3
+specular:         F32x3
+hasDiffuse, hasSpecular, hasLocal: bool
+}
+
+
+struct ProbeLight
+{
+irradiance:  F32x3
+coverage:    f32
+specular:    F32x3
+sky:         F32x4
+diagnostics: F32x4
+}
+
+
+
+struct ProbeMoments
+{
+rows: [3] F32x4
+}
+
+
+struct ProbeGuide
+{
+direction: F32x3
+contrast:  f32
+moments:   [3] F32x3
+}
+
+struct SheetPlace
+{
+at:    F32x2
+plane: u32
+}
+
+func sheetKey(cell: S32x2, plane: u32)->u32
+{
+let mixed = (cast #bit (u32, cell.x) * #wrap 73856093) ^
+(cast #bit (u32, cell.y) * #wrap 19349663) ^
+(plane * #wrap 83492791)
+let h = (mixed ^ (mixed >> 16)) * #wrap 0x7FEB352D
+return Swag.max(1, h ^ (h >> 15))
+}
+
+
+func sheetRate(rate, samples, count: f32)->f32 => samples > 0 ? mix(rate, count, 1.0_f32 / 16) : count
+
+
+
+func sheetBlend(mean: F32x3, samples, rate: f32, light: F32x3, count: f32)->F32x4
+{
+let total   = Swag.min(samples + count, Swag.max(Swag.max(rate * SheetFrames, SheetLeast), count))
+let blended = mix(mean, light, count / total)
+return [blended.x, blended.y, blended.z, total]
+}
+
+
+
+
+
+
+func probeReflectionShare(roughness, metallic: f32)->f32 => smoothstep(0.28, 0.46, roughness - 0.22 * metallic)
+
+
+struct ProbeField
+{
+volume:        u32
+data:          u32
+isTransport:   bool
+isLinear:      bool
+hasDirections: bool
+isWritten:     bool
+}
+
+impl ProbeField
+{
+mtd const constants()->*const ProbeConstants       => ref bufferAt!{ProbeConstants}(.volume)[0]
+mtd const cascade(level: u32)->*const ProbeCascade => ref bufferAt!{ProbeConstants}(.volume)[0].cascades[level]
+mtd const texel(index: u32)->U32x4                 => .isWritten ? writableAt!{U32x4}(.data)[index] : bufferAt!{U32x4}(.data)[index]
+mtd const scheduled(index: u32)->U32x4             => bufferAt!{U32x4}(.constants().schedule.x)[index]
+mtd const counts()->U32x4                          => .constants().counts
+mtd const storage()->U32x4                         => .constants().storage
+mtd const lightingEdit()->u32                      => cast #bit (u32, .constants().params.w)
+
+mtd const sampleAtlas(texture: u32, uv: F32x2)->F32x4 => sampleTexture(texture, .constants().atlases.z, uv)
+
+
+mtd const gridOf(index: u32)->S32x3
+{
+let storage = .storage()
+let origin  = .cascade(index / storage.w).origin.xyz
+return origin + probeWrap(cast(S32x3, probeCoordinate(index % storage.w, storage.xyz)) - origin, cast(S32x3, storage.xyz))
+}
+
+
+mtd const indexAt(cascade: u32, grid: S32x3)->u32
+{
+let storage = .storage()
+let slot    = cast(U32x3, probeWrap(grid, cast(S32x3, storage.xyz)))
+return cascade * storage.w + slot.x + storage.x * (slot.y + storage.y * slot.z)
+}
+
+
+mtd const activeIndex(index: u32, grid: *S32x3)->u32
+{
+let counts  = .counts()
+let active  = counts.x * counts.y * counts.z
+let cascade = index / active
+let origin  = .cascade(cascade).origin.xyz
+let place   = origin + probeWrap(cast(S32x3, probeCoordinate(index % active, counts.xyz)) - origin, cast(S32x3, counts.xyz))
+deref grid = place
+return active == .storage().w ? index : .indexAt(cascade, place)
+}
+
+
+mtd const isInCascade(cascade: u32, grid: S32x3)->bool
+{
+let offset = grid - .cascade(cascade).origin.xyz
+return Swag.vecAll(offset >= 0) and Swag.vecAll(offset < cast(S32x3, .counts().xyz))
+}
+
+
+
+
+
+mtd const momentIndex(index: u32)->u32 => .storage().w * .counts().w * ProbeDataTexels + 2 * index
+
+mtd const sheetBase(table: u32)->u32 => .momentIndex(.storage().w * .counts().w) + table * SheetCells * 2
+
+
+
+mtd const sheetPlace(position, normal, origin: F32x3)->SheetPlace
+{
+let n     = Swag.abs(normal)
+let axis  = n.x > n.y and n.x > n.z ? 0_u32 : n.y > n.z ? 1_u32 : 2_u32
+let side  = axis == 0 ? normal.x : axis == 1 ? normal.y : normal.z
+let pitch = .cascade(0).spacing
+let p     = (position - origin) / pitch
+let id    = cast #bit (U32x3, origin)
+let mixed = (id.x * #wrap 1664525) ^ (id.y * #wrap 1013904223) ^ (id.z * #wrap 2246822519)
+let bin   = cast #bit (u32, cast(s32, Swag.Gpu.roundEven(Swag.vecDot(p, normal) * 32)))
+let plane = bin * #wrap 7 + #wrap axis * 2 + #wrap (side < 0 ? 1_u32 : 0_u32)
+let at    = axis == 0 ? p.yz : axis == 1 ? p.xz : p.xy
+return {at * 2, plane ^ cast #bit (u32, pitch) ^ mixed}
+}
+
+
+
+
+mtd const sheetCell(key, frame, first: u32)->F32x4
+{
+let index   = (key % SheetCells) * 2
+var mean: F32x3
+var samples = 0.0_f32
+var rate    = 0.0_f32
+let kept    = .texel(.sheetBase(SheetKept) + index)
+if kept.x == key and kept.y >= first
+{
+mean    = floatsOf(.texel(.sheetBase(SheetKept) + index + 1)).xyz
+samples = cast #bit (f32, kept.z)
+rate    = cast #bit (f32, kept.w)
+}
+
+let added = .texel(.sheetBase(SheetAdded) + index)
+if added.x != key or added.z != frame or added.y == 0
+{
+return [mean.x, mean.y, mean.z, samples]
+}
+
+let count = cast(f32, Swag.min(added.y, 4096))
+let light = cast(F32x3, .texel(.sheetBase(SheetAdded) + index + 1).xyz) / (1024 * count)
+return sheetBlend(mean, samples, sheetRate(rate, samples, count), light, count)
+}
+
+
+mtd const sheetRadiance(position, normal, origin: F32x3)->F32x4
+{
+let schedule = .constants().schedule
+if schedule.w == 0
+{
+return splat4(0)
+}
+
+let place = .sheetPlace(position, normal, origin)
+let uv    = place.at - 0.5
+let base  = cast(S32x2, Swag.floor(uv))
+let f     = fraction(uv)
+let first = Swag.max(schedule.y, .lightingEdit())
+var sum: F32x4
+for i in 4_s32
+{
+let offset: S32x2 = [i & 1, i >> 1]
+let w    = Swag.vecSelect(offset == 1, f, 1 - f)
+let cell = .sheetCell(sheetKey(base + offset, place.plane), .constants().rays.w, first)
+
+
+
+let known = Swag.min(cell.w, 4) * w.x * w.y
+sum += cast(F32x4, [cell.x, cell.y, cell.z, 1]) * known
+}
+
+if sum.w <= 0
+{
+return splat4(0)
+}
+
+let light = sum.xyz * (Pi * .constants().params.z / sum.w)
+return [light.x, light.y, light.z, clamp(sum.w / 4, 0.0_f32, 1.0_f32)]
+}
+
+
+
+
+
+mtd const gridKey(cascade: u32, grid: S32x3)->U32x3 => cast #bit (U32x3, grid) ^ .cascade(cascade).scaleKey
+
+mtd const offset(index: u32)->F32x3 => floatsOf(.texel(index * ProbeDataTexels)).xyz
+mtd const state(index: u32)->u32    => .texel(index * ProbeDataTexels).w
+
+
+mtd const stored(index: u32)->U32x4 => .texel(index * ProbeDataTexels + 1)
+
+
+
+mtd const history(index: u32)->U32x4 => .texel(index * ProbeDataTexels + 2)
+
+mtd const isStoredAt(index: u32, grid: S32x3)->bool => Swag.vecAll(.stored(index).xyz == .gridKey(index / .storage().w, grid))
+
+
+mtd const isCurrent(index: u32, grid: S32x3)->bool => .isStoredAt(index, grid) and .state(index) != ProbeFresh
+
+
+
+
+
+mtd const isPlacementCurrent(index: u32, grid: S32x3)->bool
+{
+let state = .state(index)
+let stamp = .history(index).x
+return (state == ProbeActive or state == ProbeInactive) and
+.isStoredAt(index, grid) and
+stamp != 0 and
+stamp >= .constants().schedule.y
+}
+
+mtd const moments(address: u32)->ProbeMoments
+{
+func pair(a, b: u32)->F32x4
+{
+let low  = Swag.Gpu.unpackHalf2x16(a)
+let high = Swag.Gpu.unpackHalf2x16(b)
+return [low.x, low.y, high.x, high.y]
+}
+
+let a = .texel(address)
+let b = .texel(address + 1)
+return {[pair(a.x, a.y), pair(a.z, a.w), pair(b.x, b.y)]}
+}
+
+
+
+
+
+mtd const guide(position, normal: F32x3)->ProbeGuide
+{
+let params = .constants().params
+for level in .counts().w
+{
+let grid = cast(S32x3, Swag.floor(position * .cascade(level).inverseSpacing + normal * params.y + 0.5))
+if not .isInCascade(level, grid)
+{
+continue
+}
+
+let index = .indexAt(level, grid)
+if .state(index) != ProbeActive or not .isPlacementCurrent(index, grid)
+{
+continue
+}
+
+let radiance = .moments(.momentIndex(index))
+let energy   = radiance.rows[0] * Luminance.x + radiance.rows[1] * Luminance.y + radiance.rows[2] * Luminance.z
+let moment   = energy.xyz / Swag.max(energy.w, 1e-8)
+let contrast = Swag.vecLength(moment)
+if contrast > 1e-4 and Swag.vecDot(moment, normal) > 0
+{
+return {moment / contrast, Swag.min(contrast, 1), [radiance.rows[0].xyz * params.z, radiance.rows[1].xyz * params.z, radiance.rows[2].xyz * params.z]}
+}
+}
+
+return {direction: normal}
+}
+
+
+mtd const position(index: u32, grid: S32x3)->F32x3
+{
+let result = cast(F32x3, grid) * .cascade(index / .storage().w).spacing
+return .isCurrent(index, grid) ? result + .offset(index) : result
+}
+
+
+mtd const directionBase()->u32
+{
+let counts = .counts()
+return ProbeScheduleHeader + (counts.x * counts.y * counts.z * counts.w + 3) / 4
+}
+
+
+mtd const fixedRayDirection(ray: u32)->F32x3
+{
+return .hasDirections ? floatsOf(.scheduled(.directionBase() + ray)).xyz : probeSphericalFibonacci(ray, .constants().rays.y)
+}
+
+
+
+
+
+mtd const rayDirection(probe, ray: u32)->F32x3
+{
+let rays = .constants().rays
+if ray < rays.y
+{
+return .fixedRayDirection(ray)
+}
+
+let local   = .hasDirections ? floatsOf(.scheduled(.directionBase() + ray)).xyz : probeSphericalFibonacci(ray - rays.y, rays.x - rays.y)
+let pattern = ((probe ^ (probe >> 3)) * #wrap 0x9E3779B9) >> 30
+let x       = 1 - 2 * cast(f32, pattern & 1)
+let y       = 1 - 2 * cast(f32, pattern >> 1)
+let d       = local * cast(F32x3, [x, y, x * y])
+let turns   = .constants()
+return [Swag.vecDot(turns.rotation[0].xyz, d), Swag.vecDot(turns.rotation[1].xyz, d), Swag.vecDot(turns.rotation[2].xyz, d)]
+}
+
+
+
+mtd const localOffset()->u32 => .storage().z * .counts().w * (ProbeIrradianceTexels * 2 + 2)
+
+mtd const skyOffset()->u32 => .storage().z * .counts().w * (ProbeIrradianceTexels * 3 + 4)
+
+
+mtd const tileOrigin(index, texels: u32)->U32x2
+{
+let columns = .storage().x * .storage().y
+return cast(U32x2, [index % columns, index / columns]) * (texels + 2) + 1
+}
+
+
+
+mtd const atlasCoordinates(index: u32, direction: F32x3, texels: u32, scale: F32x2)->F32x2
+{
+return (cast(F32x2, .tileOrigin(index, texels)) + (probeEncode(direction) * 0.5 + 0.5) * cast(f32, texels)) * scale
+}
+
+
+
+mtd const cellOf(cascade: u32, position, normal: F32x3)->ProbeCell
+{
+let spacing = .cascade(cascade).spacing
+let biased  = position + normal * .constants().params.y * Swag.min(spacing, .cascade(0).baseSpacing)
+let cell    = biased / spacing
+let base    = Swag.floor(cell)
+return {cast(S32x3, base), cell - base, biased}
+}
+
+
+
+
+
+mtd const warmup(cascade, updates: u32)->f32
+{
+let counts    = .counts()
+let isHandoff = cascade + 1 < counts.w and .storage().w != counts.x * counts.y * counts.z
+return isHandoff ? smoothstep(0, 6, cast(f32, updates)) : Swag.min(cast(f32, updates) / 2, 1)
+}
+
+
+mtd const cascadeLight(level: u32, request: *const ProbeRequest, diffuseUv, specularUv: F32x2)->ProbeLight
+{
+const MinimumWrapWeight = 0.2_f32
+let atlases   = .constants().atlases
+let scale     = .constants().atlasScale
+let cascade   = .cascade(level)
+let spacing   = cascade.spacing
+let position  = request.position
+let normal    = request.normal
+let cell      = .cellOf(level, position, normal)
+let counts    = cast(S32x3, .counts().xyz)
+let storage   = cast(S32x3, .storage().xyz)
+let origin    = cascade.origin.xyz
+let firstTile = probeWrap(cell.base, storage)
+let columns   = cast(u32, storage.x * storage.y)
+let localUv   = cast(f32, .localOffset())
+let skyUv     = cast(f32, .skyOffset())
+
+
+
+var result: ProbeLight
+var weightSum       = 0.0_f32
+var visibleCoverage = 0.0_f32
+var eligible        = 0.0_f32
+for corner in 8_u32
+{
+let offset = probeCorner(corner)
+let grid   = cell.base + offset
+let local  = grid - origin
+if Swag.vecAny(local < 0) or Swag.vecAny(local >= counts)
+{
+continue
+}
+
+let influence = cell.influence(offset)
+if influence <= 0
+{
+continue
+}
+
+
+
+let next        = firstTile + offset
+let slot        = Swag.vecSelect(next == storage, next ^ next, next)
+let tile: U32x2 = [cast(u32, slot.x + storage.x * slot.y), cast(u32, slot.z + cast(s32, level) * storage.z)]
+let index       = tile.y * columns + tile.x
+let update      = .texel(index * ProbeDataTexels + 1)
+let placement   = .texel(index * ProbeDataTexels)
+let state       = Swag.vecAll(update.xyz == .gridKey(level, grid)) ? placement.w : ProbeFresh
+
+
+
+if state == ProbeInactive
+{
+continue
+}
+
+eligible += influence
+if state != ProbeActive or update.w == 0
+{
+continue
+}
+
+let covered = influence * .warmup(level, update.w)
+result.coverage += covered
+let center      = cast(F32x3, grid) * spacing + floatsOf(placement).xyz
+let toCenter    = center - position
+let alongNormal = Swag.vecDot(toCenter, normal)
+
+
+if alongNormal <= -0.15 * spacing
+{
+continue
+}
+
+
+let toProbe    = center - cell.biased
+let distance   = Swag.vecLength(toProbe)
+let ray        = distance > 1e-6 ? -toProbe : -normal
+let depthPlace = cast(F32x2, tile * (ProbeVisibilityTexels + 2) + 1) + (probeEncode(ray) * 0.5 + 0.5) * cast(f32, ProbeVisibilityTexels)
+let moments    = .sampleAtlas(atlases.y, depthPlace * scale.zw).xy
+let facing     = alongNormal * (1 / Swag.sqrt(Swag.max(Swag.vecDot(toCenter, toCenter), 1e-12)))
+let wrap       = 0.5 * (facing + 1)
+
+let bound = probeDepthBound(moments, distance * cascade.inverseSpacing, facing, alongNormal / spacing)
+
+
+
+let seen  = (wrap * wrap + MinimumWrapWeight) * (bound * bound * bound) * smoothstep(-0.15 * spacing, 0, alongNormal)
+let crush = Swag.min(seen * 5, 1)
+
+
+
+visibleCoverage += covered * (smoothstep(0.65, 0.95, bound) * smoothstep(0.1, 0.45, facing))
+let weight = seen * (crush * crush) * covered
+let place  = cast(F32x2, tile * (ProbeIrradianceTexels + 2) + 1)
+if request.hasDiffuse and weight != 0
+{
+let light = Swag.max(.sampleAtlas(atlases.x, (place + diffuseUv) * scale.xy).xyz, 0.0_f32)
+result.irradiance += (.isLinear ? light : Swag.sqrt(light)) * weight
+}
+
+result.diagnostics += cast(F32x4, [0, 0, covered * bound, 0])
+if request.hasSpecular and weight != 0
+{
+let pixel     = place + specularUv
+var reflected = pixel
+if request.hasLocal
+{
+reflected = pixel + cast(F32x2, [0, localUv])
+let incoming = .sampleAtlas(atlases.x, (pixel + cast(F32x2, [0, skyUv])) * scale.xy)
+let light    = Swag.sqrt(Swag.max(incoming.xyz, 0.0_f32))
+result.sky += cast(F32x4, [light.x, light.y, light.z, incoming.w]) * weight
+}
+
+result.specular += Swag.sqrt(Swag.max(.sampleAtlas(atlases.x, reflected * scale.xy).xyz, 0.0_f32)) * weight
+}
+
+weightSum += weight
+}
+
+if result.coverage <= 0
+{
+return {}
+}
+
+
+
+
+let coverage   = result.coverage
+let confidence = smoothstep(0.01, 0.15, visibleCoverage / coverage)
+let normalizer = Swag.max(weightSum, MinimumWrapWeight * coverage * mix(1.0_f32, 0.125_f32, confidence))
+let sky        = result.sky / normalizer
+let specular   = result.specular / normalizer
+let irradiance = result.irradiance / normalizer
+return {
+
+irradiance: .isLinear ? irradiance * (weightSum / normalizer) : irradiance * irradiance,
+coverage: coverage / Swag.max(eligible, 0.125),
+specular: specular * specular,
+sky: [sky.x * sky.x, sky.y * sky.y, sky.z * sky.z, sky.w],
+diagnostics: [confidence, weightSum / coverage, result.diagnostics.z / coverage, 0]}
+}
+
+
+
+
+
+mtd const cascadeCoverage(level: u32, position: F32x3)->f32
+{
+let counts  = .counts()
+let spacing = .cascade(level).spacing
+let low     = cast(F32x3, .cascade(level).origin.xyz) * spacing
+let high    = low + cast(F32x3, counts.xyz - 1) * spacing
+let inside  = Swag.min(position - low, high - position) / spacing
+let nearest = Swag.min(inside.x, Swag.min(inside.y, inside.z))
+if level + 1 == counts.w
+{
+return clamp(nearest + 1, 0.0_f32, 1.0_f32)
+}
+
+
+if level == 0 and Swag.vecAll(counts.xyz >= 6)
+{
+return smoothstep(0, 2, nearest)
+}
+
+return clamp(nearest, 0.0_f32, 1.0_f32)
+}
+
+
+mtd const coverage(position, normal: F32x3)->f32
+{
+let counts    = cast(S32x3, .counts().xyz)
+let storage   = cast(S32x3, .storage().xyz)
+let columns   = cast(u32, storage.x * storage.y)
+var remaining = 1.0_f32
+for level in .counts().w
+{
+if remaining <= 1e-5
+{
+break
+}
+
+let inside = .cascadeCoverage(level, position)
+if inside <= 0
+{
+continue
+}
+
+let cell      = .cellOf(level, position, normal)
+let origin    = .cascade(level).origin.xyz
+let firstTile = probeWrap(cell.base, storage)
+var eligible  = 0.0_f32
+var covered   = 0.0_f32
+for corner in 8_u32
+{
+let offset = probeCorner(corner)
+let grid   = cell.base + offset
+let local  = grid - origin
+if Swag.vecAny(local < 0) or Swag.vecAny(local >= counts)
+{
+continue
+}
+
+let influence = cell.influence(offset)
+let next      = firstTile + offset
+let slot      = Swag.vecSelect(next == storage, next ^ next, next)
+let index     = cast(u32, slot.z + cast(s32, level) * storage.z) * columns + cast(u32, slot.x + storage.x * slot.y)
+let update    = .texel(index * ProbeDataTexels + 1)
+let state     = Swag.vecAll(update.xyz == .gridKey(level, grid)) ? .state(index) : ProbeFresh
+if state == ProbeInactive
+{
+continue
+}
+
+eligible += influence
+if state == ProbeActive and update.w != 0
+{
+covered += influence * .warmup(level, update.w)
+}
+}
+
+remaining -= inside * clamp(covered / Swag.max(eligible, 0.125), 0.0_f32, 1.0_f32) * remaining
+}
+
+return 1 - remaining
+}
+
+
+mtd const gather(request: ProbeRequest)->ProbeLight
+{
+const Texels = cast(f32, ProbeIrradianceTexels)
+let diffuseUv  = (probeEncode(request.diffuse) * 0.5 + 0.5) * Texels
+let specularUv = request.hasSpecular ? (probeEncode(request.specular) * 0.5 + 0.5) * Texels : splat2(0)
+var result: ProbeLight
+var remaining  = 1.0_f32
+for level in .counts().w
+{
+if remaining <= 1e-5
+{
+break
+}
+
+let coverage = .cascadeCoverage(level, request.position)
+if coverage <= 0
+{
+continue
+}
+
+let light = .cascadeLight(level, ref request, diffuseUv, specularUv)
+let share = coverage * clamp(light.coverage, 0.0_f32, 1.0_f32) * remaining
+result.diagnostics += light.diagnostics * share
+result.irradiance  += light.irradiance * share
+result.specular    += light.specular * share
+result.sky         += light.sky * share
+remaining          -= share
+}
+
+let covered = 1 - remaining
+if covered <= 0
+{
+return {coverage: covered}
+}
+
+let intensity = (.isTransport ? 1.0_f32 : .constants().params.z) / covered
+result.coverage    = covered
+result.irradiance  *= intensity
+result.specular    *= intensity
+result.sky         *= cast(F32x4, [intensity, intensity, intensity, 1 / covered])
+result.diagnostics /= covered
+return result
+}
+
+
+
+mtd const irradiance(position, normal, direction: F32x3)->F32x4
+{
+let light = .gather({position: position, normal: normal, diffuse: direction, specular: direction, hasDiffuse: true})
+return [light.irradiance.x, light.irradiance.y, light.irradiance.z, light.coverage]
+}
+
+
+
+mtd const radiance(position, normal, direction: F32x3)->F32x4
+{
+let light = .gather({position: position, normal: normal, diffuse: direction, specular: direction, hasDiffuse: true, hasSpecular: true, hasLocal: true})
+let sum   = (light.specular + light.sky.xyz) / Pi
+return [sum.x, sum.y, sum.z, light.coverage]
+}
+}
+
+
+const ProbeScheduleHeader = 6_u32
+
+//@file lights.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+
+enum LightShape: u32
+{
+Directional
+Point
+Spot
+Tube
+Rect
+Disk
+}
+
+
+const NoShadowView = 0xFFFFFFFF_u32
+
+
+struct LightDataHeader
+{
+viewDepth:     F32x4
+clusterScale:  F32x4
+clusterCounts: U32x4
+sections:      U32x4
+directional:   [4] U32x4
+splits:        [4] F32x4
+shadow:        F32x4
+medium:        F32x4
+textures:      U32x4
+}
+
+#assert(#sizeof(LightDataHeader) == 15 * 16)
+
+
+struct LightRecord
+{
+position:  F32x4
+direction: F32x3
+kind:      u32
+intensity: F32x3
+shadow:    u32
+cone:      F32x2
+shadows:   U32x2
+axisX:     F32x4
+axisY:     F32x4
+}
+
+#assert(#sizeof(LightRecord) == 6 * 16)
+
+impl LightRecord
+{
+mtd const shape()->LightShape   => cast #bit (LightShape, .kind & 0xFF)
+mtd const isTwoSided()->bool    => (.kind & 0x100) != 0
+mtd const isDirectional()->bool => .shape() == .Directional
+mtd const isFlat()->bool        => .shape() == .Rect or .shape() == .Disk
+
+
+mtd const isSized()->bool => cast(u32, .shape()) >= cast(u32, LightShape.Tube) or .axisX.w > 0
+
+
+mtd const toward(place: F32x3)->F32x3 => .isDirectional() ? -.direction : .position.xyz - place
+
+
+mtd const window(distance: f32)->f32
+{
+if .position.w <= 0
+{
+return 1
+}
+
+let ratio  = distance / .position.w
+let square = ratio * ratio
+return Swag.max(1 - square * square, 0)
+}
+
+
+mtd const falloff(toLight: F32x3)->f32
+{
+
+let cone = clamp(Swag.vecDot(.direction, normalize(-toLight)) * .cone.x + .cone.y, 0.0_f32, 1.0_f32)
+return .shape() == .Spot ? cone * cone : 1.0_f32
+}
+
+
+mtd const illuminance(toLight: F32x3)->F32x3
+{
+return .isDirectional() ? .intensity : .localIlluminance(toLight)
+}
+
+
+mtd const localIlluminance(toLight: F32x3)->F32x3
+{
+let square = Swag.vecDot(toLight, toLight)
+return .intensity * (.window(Swag.sqrt(square)) / Swag.max(square, 1e-8) * .falloff(toLight))
+}
+
+
+
+mtd const luminance()->F32x3
+{
+if .isFlat()
+{
+return .intensity
+}
+
+let isTube = .shape() == .Tube
+let radius = isTube ? .axisY.w : .axisX.w
+return .intensity / (Pi * radius * (radius + (isTube ? .axisX.w : 0)))
+}
+
+
+mtd const centerIlluminance(toLight: F32x3)->F32x3
+{
+let square = Swag.max(Swag.vecDot(toLight, toLight), 1e-8)
+if not .isFlat()
+{
+return .intensity / square
+}
+
+let facing = Swag.vecDot(.direction, -toLight) * (1 / Swag.sqrt(square))
+let area   = .shape() == .Rect ? 4 * .axisX.w * .axisY.w : Pi * .axisX.w * .axisX.w
+return .intensity * (area * (.isTwoSided() ? Swag.abs(facing) : Swag.max(facing, 0)) / square)
+}
+}
+
+
+struct LightList
+{
+directional:  u32
+first, count: u32
+records:      u32
+depth:        f32
+}
+
+
+struct SceneLights
+{
+descriptor: u32
+onlyPoints: bool
+}
+
+impl SceneLights
+{
+mtd const texels()->[*] const U32x4        => bufferAt!{U32x4}(.descriptor)
+mtd const header()->*const LightDataHeader => ref bufferAt!{LightDataHeader}(.descriptor)[0]
+
+
+mtd const listAt(place: F32x3, pixel: F32x2)->LightList
+{
+let header = .header()
+let scale  = header.clusterScale
+let counts = header.clusterCounts
+let depth  = Swag.vecDot(withAlpha(place, 1), header.viewDepth)
+let tile   = clamp(Swag.floor(pixel * scale.xy), splat2(0), cast(F32x2, counts.xy) - 1)
+let slice  = clamp(Swag.floor(Swag.log(Swag.max(depth, 1e-6)) * scale.z + scale.w), 0.0_f32, cast(f32, counts.z) - 1)
+let across = cast(U32x2, tile)
+let index  = across.x + across.y * counts.x + cast(u32, slice) * counts.x * counts.y
+let texel  = .texels()[header.sections.z + index / 2]
+let range  = (index & 1) == 0 ? texel.xy : texel.zw
+let places = header.sections
+return {.onlyPoints ? 0_u32 : counts.w, places.w * 4 + range.x, range.y, places.x, depth}
+}
+
+
+
+mtd const directionalLight(list: *const LightList, slot: u32)->LightRecord => deref .recordAt(list, .header().directional[slot].x)
+
+
+mtd const localLight(list: *const LightList, position: u32)->LightRecord
+{
+let record = .recordAt(list, bufferAt!{u32}(.descriptor)[list.first + position])
+if .onlyPoints
+{
+return {position: record.position, kind: cast(u32, LightShape.Point), intensity: record.intensity, shadow: record.shadow}
+}
+
+return deref record
+}
+
+private mtd const recordAt(list: *const LightList, index: u32)->*const LightRecord => cast(*const LightRecord, ref .texels()[list.records + index * 6])
+
+
+
+mtd const mediumTransmittance(place, toward: F32x3)->f32
+{
+let medium = .header().medium
+return medium.x <= 0 ? 1.0_f32 : Swag.exp(-heightOpticalDepth(medium.xyz, place.y, toward.y, medium.w))
+}
+
+
+mtd const cosineEntry(nv, roughness: f32)->F32x4
+{
+let table = .header().textures.y
+let size  = Swag.Gpu.extent(textureAt(table), 0)
+let last  = cast(F32x2, size - 1)
+let at    = clamp(cast(F32x2, [roughness, Swag.sqrt(Swag.max(1 - nv, 0))]) * last, splat2(0), last)
+let base  = Swag.min(cast(S32x2, at), size - 2)
+let f     = at - cast(F32x2, base)
+let low   = mix(fetchTexel(table, base), fetchTexel(table, base + cast(S32x2, [1, 0])), f.x)
+let high  = mix(fetchTexel(table, base + cast(S32x2, [0, 1])), fetchTexel(table, base + 1), f.x)
+return mix(low, high, f.y)
+}
+}
+
+
+
+
+
+func heightOpticalDepth(medium: F32x3, height, slope, distance: f32)->f32
+{
+if medium.z <= 0
+{
+return medium.x * distance
+}
+
+let low      = height - medium.y + Swag.min(slope, 0) * distance
+let rise     = Swag.abs(slope)
+let below    = low < 0 ? (rise > 0 ? Swag.min(-low / rise, distance) : distance) : 0.0_f32
+let above    = distance - below
+let rate     = medium.z * rise
+let span     = rate * above
+let integral = span < 1e-3 ? above * (1 - 0.5 * span) : (1 - Swag.exp(-span)) / rate
+return medium.x * (below + Swag.exp(-Swag.max(low, 0) * medium.z) * integral)
+}
+
+
+func sunDirection(toward, mirrored, normal: F32x3, sine, cosine: f32)->F32x3
+{
+let along = Swag.vecDot(toward, mirrored)
+if along >= cosine
+{
+return mirrored
+}
+
+
+var tangent = mirrored - toward * along
+if Swag.vecDot(tangent, tangent) < 1e-12
+{
+tangent = normal - toward * Swag.vecDot(normal, toward)
+if Swag.vecDot(tangent, tangent) < 1e-12
+{
+tangent = Swag.vecCross(toward, Swag.abs(toward.z) < 0.9 ? cast(F32x3, [0, 0, 1]) : cast(F32x3, [0, 1, 0]))
+}
+}
+
+return normalize(toward * cosine + normalize(tangent) * sine)
+}
+
+
+struct CosineFrame
+{
+x, y, z: F32x3
+}
+
+impl CosineFrame
+{
+mtd const turned(v: F32x3)->F32x3 => [Swag.vecDot(.x, v), Swag.vecDot(.y, v), Swag.vecDot(.z, v)]
+
+
+func diffuse(normal: F32x3)->CosineFrame
+{
+let axis: F32x3 = Swag.abs(normal.x) < 0.9 ? [1, 0, 0] : [0, 1, 0]
+let x = normalize(axis - normal * Swag.vecDot(axis, normal))
+return {x, Swag.vecCross(normal, x), normal}
+}
+
+
+func ggx(entry: F32x4, normal, view: F32x3)->CosineFrame
+{
+var axis = view - normal * Swag.vecDot(view, normal)
+if Swag.vecDot(axis, axis) < 1e-10
+{
+axis = Swag.abs(normal.x) < 0.9 ? [1, 0, 0] : [0, 1, 0]
+}
+
+let x = normalize(axis - normal * Swag.vecDot(axis, normal))
+return {x * entry.x + normal * entry.y, Swag.vecCross(normal, x), x * entry.z + normal * entry.w}
+}
+}
+
+
+
+func capFormFactor(squaredSine, cosine: f32)->f32
+{
+let sin2 = clamp(squaredSine, 0.0_f32, 1.0_f32)
+let cosW = clamp(cosine, -1.0_f32, 1.0_f32)
+let sine = Swag.sqrt(sin2)
+
+
+if cosW <= -sine
+{
+return 0
+}
+
+if cosW >= sine
+{
+return sin2 * cosW
+}
+
+
+let cos2W = cosW * cosW
+let sin2W = 1 - cos2W
+let cos2G = clamp((sin2 - cos2W) / sin2W, 0.0_f32, sin2)
+let cosG  = Swag.sqrt(cos2G)
+let sinG  = Swag.sqrt((1 - sin2) / sin2W)
+
+
+
+let segment    = cosG < 0.125 ? cosG * cos2G * (2.0 / 3 + cos2G * (0.2 + cos2G * (3.0 / 28))) : Swag.asin(cosG) - cosG * sinG
+let correction = segment + cos2W * cosG * sinG - Swag.abs(cosW) * sin2 * Swag.asin(Swag.min(cosG / sine, 1))
+return sin2 * Swag.max(cosW, 0) + Swag.max(correction, 0) / Pi
+}
+
+
+private func clippedFormFactor(f: F32x3)->f32
+{
+let length = Swag.sqrt(Swag.vecDot(f, f))
+return length > 0 ? capFormFactor(length, f.z / length) : 0
+}
+
+
+private func cosineEdge(a, b: F32x3)->F32x3
+{
+let c     = Swag.vecCross(a, b)
+let sine  = Swag.sqrt(Swag.vecDot(c, c))
+let angle = Swag.atan2(sine, Swag.vecDot(a, b))
+return sine > 1e-7 ? c * (angle / sine) : c
+}
+
+impl CosineFrame
+{
+
+mtd const parallelogram(center, a, b: F32x3)->f32
+{
+let p0  = center - a - b
+let p1  = center + a - b
+let p2  = center + a + b
+let p3  = center - a + b
+let q0  = normalize(.turned(p0))
+let q1  = normalize(.turned(p1))
+let q2  = normalize(.turned(p2))
+let q3  = normalize(.turned(p3))
+let sum = (cosineEdge(q0, q1) + cosineEdge(q1, q2) + cosineEdge(q2, q3) + cosineEdge(q3, q0)) / (2 * Pi)
+
+
+return clippedFormFactor(Swag.vecDot(Swag.vecCross(p1 - p0, p3 - p0), p0 + p2) < 0 ? -sum : sum)
+}
+
+
+mtd const ellipse(center, a, b: F32x3)->f32
+{
+return clippedFormFactor(ellipseFormFactor(.turned(center), .turned(a), .turned(b)))
+}
+
+
+
+mtd const formFactor(light: *const LightRecord, place: F32x3)->f32
+{
+let center = light.position.xyz - place
+let axisX  = light.axisX.xyz
+switch light.shape()
+{
+case .Rect:
+return .parallelogram(center, axisX * light.axisX.w, light.axisY.xyz * light.axisY.w)
+
+case .Disk:
+return .ellipse(center, axisX * light.axisX.w, light.axisY.xyz * light.axisY.w)
+
+case .Tube:
+let radius = light.axisY.w
+var across = Swag.vecCross(axisX, center)
+if Swag.vecDot(across, across) < 1e-12
+{
+across = Swag.vecCross(axisX, Swag.abs(axisX.y) < 0.9 ? cast(F32x3, [0, 1, 0]) : cast(F32x3, [1, 0, 0]))
+}
+
+return .parallelogram(center, axisX * (light.axisX.w + 0.25 * Pi * radius), normalize(across) * radius)
+
+default:
+
+
+let square = Swag.max(Swag.vecDot(center, center), 1e-8)
+let sine2  = Swag.min(light.axisX.w * light.axisX.w / square, 0.9999)
+let w      = center * (1 / Swag.sqrt(square))
+let t      = normalize(Swag.vecCross(w, Swag.abs(w.y) < 0.9 ? cast(F32x3, [0, 1, 0]) : cast(F32x3, [1, 0, 0])))
+let radius = light.axisX.w * Swag.sqrt(1 - sine2)
+return .ellipse(center * (1 - sine2), t * radius, Swag.vecCross(w, t) * radius)
+}
+}
+}
+
+
+private func ellipseFormFactor(center, a, b: F32x3)->F32x3
+{
+var normal = Swag.vecCross(a, b)
+let area   = Swag.sqrt(Swag.vecDot(normal, normal))
+if area < 1e-12
+{
+return splat3(0)
+}
+
+normal /= area
+var distance = Swag.vecDot(center, normal)
+if distance < 0
+{
+normal   = -normal
+distance = -distance
+}
+
+
+let volume   = Swag.vecDot(Swag.vecCross(a, b), normal)
+let dualA    = Swag.vecCross(b, normal) / volume
+let dualB    = Swag.vecCross(normal, a) / volume
+let g1       = dualA * distance - normal * Swag.vecDot(center, dualA)
+let g2       = dualB * distance - normal * Swag.vecDot(center, dualB)
+var diagonal = g1 * g1 + g2 * g2 - normal * normal
+var others   = g1.xxy * g1.yzz + g2.xxy * g2.yzz - normal.xxy * normal.yzz
+let largest  = Swag.max(Swag.abs(diagonal), Swag.abs(others))
+let scale    = Swag.max(Swag.max(largest.x, largest.y), largest.z)
+diagonal /= scale
+others   /= scale
+
+
+let mean = (diagonal.x + diagonal.y + diagonal.z) / 3
+let rest = diagonal - mean
+let p    = Swag.sqrt((Swag.vecDot(rest, rest) + 2 * Swag.vecDot(others, others)) / 6)
+if p < 1e-12
+{
+return splat3(0)
+}
+
+let s           = rest / p
+let o           = others / p
+let determinant = s.x * (s.y * s.z - o.z * o.z) - o.x * (o.x * s.z - o.z * o.y) + o.y * (o.x * o.z - s.y * o.y)
+let phi         = Swag.acos(clamp(determinant * 0.5, -1.0_f32, 1.0_f32)) / 3
+let high        = mean + 2 * p * Swag.cos(phi)
+let low         = mean + 2 * p * Swag.cos(phi + 2 * Pi / 3)
+let middle      = 3 * mean - high - low
+if low >= 0 or middle <= 0
+{
+return splat3(0)
+}
+
+
+let d         = diagonal - low
+let r0: F32x3 = [d.x, others.x, others.y]
+let r1: F32x3 = [others.x, d.y, others.z]
+let r2: F32x3 = [others.y, others.z, d.z]
+let c01       = Swag.vecCross(r0, r1)
+let c02       = Swag.vecCross(r0, r2)
+let c12       = Swag.vecCross(r1, r2)
+var axis      = Swag.vecDot(c01, c01) > Swag.vecDot(c02, c02) ? c01 : c02
+axis = normalize(Swag.vecDot(c12, c12) > Swag.vecDot(axis, axis) ? c12 : axis)
+let t1   = -low / middle
+let t2   = -low / high
+let size = Swag.sqrt(t1 * t2 / ((1 + t1) * (1 + t2)))
+return axis * (Swag.vecDot(axis, center) < 0 ? -size : size)
+}
+
+//@file lightshadows.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+
+struct ShadowView
+{
+toView:        Columns4x4
+rect:          F32x4
+texelSize:     f32
+isPerspective: f32
+offset:        f32
+margin:        f32
+toDistance:    F32x2
+filter:        U32x2
+second:        U32x4
+}
+
+#assert(#sizeof(ShadowView) == 8 * 16)
+
+
+struct ShadowMap
+{
+depths:   u32
+comparer: u32
+sampler:  u32
+limits:   F32x4
+}
+
+
+struct ShadowSurface
+{
+place, normal: F32x3
+dx, dy:        F32x3
+depth:         f32
+}
+
+
+struct ShadowReceiver
+{
+at:            F32x3
+rect:          F32x4
+toView:        Columns4x4
+texelSize:     f32
+toDistance:    F32x2
+isPerspective: bool
+}
+
+
+private const DiskPoints = 16_u32
+private const ShadowDisk: [DiskPoints] F32x2 = [[0.176777, 0], [-0.225772, 0.206826], [0.034558, -0.393771], [0.284571, 0.371173],
+[-0.522223, -0.092374], [0.494695, -0.314685], [-0.165466, 0.615525], [-0.315561, -0.607594],
+[0.684642, 0.250030], [-0.712256, 0.294009], [0.343355, -0.733729], [0.253730, 0.808932],
+[-0.764746, -0.443186], [0.897134, -0.197232], [-0.547507, 0.778772], [-0.126487, -0.976090]]
+
+
+const Umbra = 15.999_f32
+
+
+private func planeDepths(depth: f32, slope: F32x2)->F32x4 => cast(F32x4, [slope.y, slope.x + slope.y, slope.x, 0]) + depth
+
+
+func tapWeights(f: F32x2)->F32x4 => [(1 - f.x) * f.y, f.x * f.y, f.x * (1 - f.y), (1 - f.x) * (1 - f.y)]
+
+
+func litWeight(receiver, depths, weights: F32x4)->f32 => Swag.vecReduceAdd(Swag.vecSelect(depths >= receiver, weights, splat4(0)))
+
+impl LightRecord
+{
+
+
+mtd const shadowRadius()->f32
+{
+switch .shape()
+{
+case .Directional: return .axisY.w > 0 ? .axisX.w / .axisY.w : 0
+case .Tube:        return 0.5 * (.axisX.w + .axisY.w)
+case .Rect:        return Swag.sqrt(4 * .axisX.w * .axisY.w / Pi)
+default:           return .axisX.w
+}
+}
+}
+
+impl ShadowMap
+{
+
+
+
+mtd const gather(first: F32x2)->F32x4 => Swag.Gpu.gather(textureAt(.depths), samplerAt(.sampler), (first + 1) / .limits.y)
+
+
+mtd const compare(uv: F32x2, receiver: F32x3, slope: F32x2)->f32
+{
+if Swag.vecAll(slope == 0)
+{
+return Swag.Gpu.sampleCompare(textureAt(.depths), samplerAt(.comparer), uv, receiver.z)
+}
+
+let position = uv * .limits.y - 0.5
+let base     = Swag.floor(position)
+let f        = position - base
+let first    = receiver.z + Swag.vecDot(slope, (uv - receiver.xy) * .limits.y - f)
+return litWeight(planeDepths(first, slope), .gather(base), tapWeights(f))
+}
+
+
+private mtd const compareBlock(first: F32x2, depth: f32, slope, across, down: F32x2)->f32
+{
+return litWeight(planeDepths(depth, slope), .gather(first), across.xyyx * down.yyxx)
+}
+
+
+
+private mtd const compareNine(receiver: F32x3, slope: F32x2, magnification: f32)->f32
+{
+if magnification == 1
+{
+return .compare(receiver.xy, receiver, slope)
+}
+
+let position = receiver.xy * .limits.y - 0.5
+let cell     = Swag.floor(position)
+let f        = position - cell
+let base     = cell - 1
+let first    = receiver.z - Swag.vecDot(slope, 1 + f)
+let step     = slope * 2
+let low      = 1 - f
+let left     = mix(cast(F32x2, [low.x, 1]), cast(F32x2, [0, 3 * low.x]), magnification)
+let right    = mix(cast(F32x2, [1, f.x]), cast(F32x2, [3 * f.x, 0]), magnification)
+let lower    = mix(cast(F32x2, [low.y, 1]), cast(F32x2, [0, 3 * low.y]), magnification)
+let upper    = mix(cast(F32x2, [1, f.y]), cast(F32x2, [3 * f.y, 0]), magnification)
+let sum      = .compareBlock(base, first, slope, left, lower) +
+.compareBlock(base + cast(F32x2, [2, 0]), first + step.x, slope, right, lower) +
+.compareBlock(base + cast(F32x2, [0, 2]), first + step.y, slope, left, upper) +
+.compareBlock(base + 2, first + step.x + step.y, slope, right, upper)
+return sum / 9
+}
+
+
+private mtd const compareFlat(receiver: F32x3)->f32
+{
+let position = receiver.xy * .limits.y - 0.5
+let cell     = Swag.floor(position)
+let f        = position - cell
+let near     = 2 - f
+let far      = 1 + f
+let center   = cell + 0.5
+let low      = (center - 1 + 1 / near) * .limits.x
+let high     = (center + 1 + f / far) * .limits.x
+let atlas    = textureAt(.depths)
+let comparer = samplerAt(.comparer)
+let lower    = near.x * Swag.Gpu.sampleCompare(atlas, comparer, low, receiver.z) + far.x * Swag.Gpu.sampleCompare(atlas, comparer, [high.x, low.y], receiver.z)
+let upper    = near.x * Swag.Gpu.sampleCompare(atlas, comparer, [low.x, high.y], receiver.z) + far.x * Swag.Gpu.sampleCompare(atlas, comparer, high, receiver.z)
+return (lower * near.y + upper * far.y) / 9
+}
+}
+
+impl ShadowReceiver
+{
+
+private mtd const distances(depths: F32x4)->F32x4
+{
+let line = .toDistance.x * depths + .toDistance.y
+return .isPerspective ? 1 / Swag.max(line, splat4(1e-6)) : line
+}
+
+private mtd const distance(depth: f32)->f32
+{
+let line = .toDistance.x * depth + .toDistance.y
+return .isPerspective ? 1 / line : line
+}
+
+
+private mtd const penumbra(receiver, blocker, radius: f32)->f32
+{
+let spread = Swag.max(receiver - blocker, 0) * radius
+return .isPerspective ? spread / (Swag.max(blocker, 1e-6) * .texelSize * Swag.max(receiver, 1e-6)) : spread / .texelSize
+}
+
+
+mtd const slope(size: f32, surface: *const ShadowSurface)->F32x2
+{
+return .orthographicSlope(size, surface.normal, turn(.toView, surface.dx), turn(.toView, surface.dy))
+}
+
+
+
+private mtd const orthographicSlope(size: f32, normal, dx, dy: F32x3)->F32x2
+{
+let meters: F32x3 = [.texelSize * size, .texelSize * size, .toDistance.x]
+var plane         = Swag.vecCross(dx * meters, dy * meters)
+if Swag.vecDot(plane, plane) <= 0
+{
+plane = turn(.toView, normal) * meters
+}
+
+let inverse = plane.z / Swag.max(plane.z * plane.z, Swag.max(0.01 * Swag.vecDot(plane, plane), 1e-30))
+return -plane.xy * (.texelSize / .toDistance.x * inverse)
+}
+
+
+
+mtd const findCasters(map: *const ShadowMap, slope: F32x2, radius: f32)->F32x2
+{
+let low     = .rect.xy + 0.5 * map.limits.x
+let high    = .rect.zw - 0.5 * map.limits.x
+var casters = splat2(0)
+for point in ShadowDisk
+{
+let uv       = clamp(.at.xy + point * (map.limits.x * radius), low, high)
+let position = uv * map.limits.y - 0.5
+let base     = Swag.floor(position)
+let f        = position - base
+let depths   = map.gather(base)
+
+
+let first   = .at.z + Swag.vecDot(slope, (uv - .at.xy) * map.limits.y - f)
+let weights = Swag.vecSelect(depths >= planeDepths(first, slope), splat4(0), tapWeights(f))
+casters += cast(F32x2, [Swag.vecDot(.distances(depths), weights), Swag.vecReduceAdd(weights)])
+}
+
+return casters
+}
+
+
+mtd const opaqueVisibility!{IsPunctual: bool}(map: *const ShadowMap, surface: *const ShadowSurface, radius: f32)->f32
+{
+
+let texel         = map.limits.x
+let least         = map.limits.z
+let widest        = map.limits.w
+let low           = .rect.xy + texel * 0.5
+let high          = .rect.zw - texel * 0.5
+let isSoft        = radius > 0 and widest > least
+var taps          = splat2(least)
+var magnification = 0.0_f32
+var slope         = splat2(0)
+if not .isPerspective
+{
+let dx = turn(.toView, surface.dx)
+let dy = turn(.toView, surface.dy)
+slope = .orthographicSlope(map.limits.y, surface.normal, dx, dy)
+
+
+
+let half = 0.5 * map.limits.y * (Swag.abs(dx.xy) + Swag.abs(dy.xy))
+let span = 2 * Swag.max(half.x, half.y)
+if least == 1 and span > 0
+{
+magnification = 1 - smoothstep(0.125, 0.625, span)
+}
+
+taps = clamp(half, splat2(least), splat2(Swag.max(least, 8)))
+}
+else if isSoft or least > 1
+{
+
+
+let dx    = transform(.toView, withAlpha(surface.dx, 0))
+let dy    = transform(.toView, withAlpha(surface.dy, 0))
+let plane = Swag.vecCross(dx.xyz - .at * dx.w, dy.xyz - .at * dy.w)
+let limit = splat2(10 * .texelSize * Swag.abs(.at.z + .toDistance.y / .toDistance.x))
+if Swag.abs(plane.z) > 1e-20
+{
+slope = clamp(-plane.xy * (texel / plane.z), -limit, limit)
+}
+}
+
+var softWeight, soft: f32
+#static if not IsPunctual
+{
+if isSoft and widest > Swag.min(taps.x, taps.y)
+{
+
+let receiver = .distance(.at.z)
+let nearest  = .isPerspective ? 1 / .toDistance.y : .toDistance.y
+let search   = clamp(.penumbra(receiver, nearest, radius), 1.0_f32, widest)
+let casters  = .findCasters(map, slope, search)
+let found    = casters.y
+
+
+let blurred = splat2(.penumbra(receiver, casters.x / Swag.max(found, 1e-6), radius))
+let size    = mix(taps, clamp(blurred, taps, Swag.max(taps, splat2(widest))), Swag.min(found, 1))
+
+
+
+if found >= Umbra and
+Swag.min(size.x, size.y) >= 0.5 * search and
+Swag.max(size.x, size.y) <= search
+{
+return 0
+}
+
+let growth = size - taps
+softWeight = smoothstep(0, 1, Swag.max(growth.x, growth.y))
+if softWeight > 0
+{
+if Swag.vecAll(size == search)
+{
+
+soft = clamp(1 - found / cast(f32, DiskPoints), 0.0_f32, 1.0_f32)
+}
+else
+{
+
+let turns = Swag.min(cast(u32, map.limits.y), DiskPoints)
+for i in turns
+{
+let point = ShadowDisk[i]
+soft += map.compare(clamp(.at.xy + point * size * texel, low, high), .at, slope)
+}
+
+soft /= cast(f32, DiskPoints)
+}
+
+if softWeight >= 1
+{
+return soft
+}
+}
+}
+}
+
+var lit: f32
+if Swag.vecAll(taps == 1) and
+Swag.vecAll(.at.xy - texel >= low) and
+Swag.vecAll(.at.xy + texel <= high)
+{
+lit = .isPerspective and not isSoft ? map.compareFlat(.at) : map.compareNine(.at, slope, magnification)
+}
+else
+{
+for y in -1_s32 to 1
+{
+for x in -1_s32 to 1
+{
+lit += map.compare(clamp(.at.xy + cast(F32x2, [cast(f32, x), cast(f32, y)]) * taps * texel, low, high), .at, slope)
+}
+}
+
+lit /= 9
+}
+
+return mix(lit, soft, softWeight)
+}
+}
+
+
+
+func filteredLight(texture, sampler: u32, uv: F32x2, depth: f32)->F32x3
+{
+let texel      = sampleTexture(texture, sampler, uv)
+let absorption = (texel.x + texel.y + texel.z) / 3
+
+
+return texel.w > (1 - depth) * absorption * 1.002 ? 1 - texel.xyz : splat3(1)
+}
+
+impl SceneLights
+{
+private mtd const shadowView(index: u32)->*const ShadowView => cast(*const ShadowView, ref .texels()[.header().sections.y + index * 8])
+
+
+
+
+private mtd const viewVisibility!{IsDirectional: bool, IsPunctual: bool, HasFilters: bool}(index: u32, surface: *const ShadowSurface, distance, radius, directionalTexel: f32, lit: *F32x3)->f32
+{
+let view      = .shadowView(index)
+let texelSize = IsDirectional ? directionalTexel : view.texelSize * distance
+let clip      = transform(view.toView, withAlpha(surface.place + surface.normal * (texelSize * view.offset), 1))
+if clip.w <= 0 or clip.z < 0 or clip.z > clip.w
+{
+return 0
+}
+
+
+let rect = view.rect
+let at   = clip.xyz / clip.w
+if Swag.vecAny(at.xy < rect.xy) or Swag.vecAny(at.xy > rect.zw)
+{
+return 0
+}
+
+var coverage = 1.0_f32
+if view.margin > 0
+{
+let edge = Swag.min(at.xy - rect.xy, rect.zw - at.xy)
+coverage = smoothstep(view.margin, view.margin + (rect.z - rect.x) * 0.075, Swag.min(edge.x, edge.y))
+if coverage <= 0
+{
+return 0
+}
+}
+
+let header   = .header()
+let map      = ShadowMap{header.textures.x, header.textures.z, header.textures.w, header.shadow}
+let receiver = ShadowReceiver{at, rect, view.toView, view.texelSize, view.toDistance, not IsDirectional}
+let opaque   = receiver.opaqueVisibility!{IsPunctual}(ref map, surface, radius)
+var result   = splat3(opaque)
+if HasFilters and opaque > 0 and view.filter.x != 0
+{
+let uv     = (at.xy - rect.xy) / (rect.zw - rect.xy)
+let second = view.second.x
+result *= filteredLight(view.filter.x, view.filter.y, uv, at.z)
+if second != 0
+{
+result *= filteredLight(second, view.filter.y, uv, at.z)
+}
+}
+
+deref lit = result
+return coverage
+}
+
+
+
+private mtd const cascadeVisibility!{IsPunctual: bool, HasFilters: bool}(light: *const LightRecord, surface: *const ShadowSurface, radius: f32)->F32x3
+{
+let splits = .header().splits[light.shadows.y]
+if surface.depth > splits[light.shadows.x - 1]
+{
+return splat3(1)
+}
+
+let texel      = .shadowView(light.shadow).texelSize
+var visibility = splat3(0)
+var remaining  = 1.0_f32
+for cascade in light.shadows.x
+{
+if remaining <= 0
+{
+break
+}
+
+var lit: F32x3
+let coverage = .viewVisibility!{true, IsPunctual, HasFilters}(light.shadow + cascade, surface, 1, radius, texel, ref lit)
+visibility += lit * (remaining * coverage)
+remaining  *= 1 - coverage
+}
+
+return visibility + remaining
+}
+
+
+private mtd const localVisibility!{IsPunctual: bool, HasFilters: bool}(light: *const LightRecord, surface: *const ShadowSurface, radius: f32)->F32x3
+{
+let away = surface.place - light.position.xyz
+var view = light.shadow
+if light.shape() != .Spot
+{
+let size = Swag.abs(away)
+let face = size.x >= size.y and size.x >= size.z ? (away.x > 0 ? 0_u32 : 1) : size.y >= size.z ? (away.y > 0 ? 2_u32 : 3) : (away.z > 0 ? 4_u32 : 5)
+let bit  = 1_u32 << face
+if (light.shadows.y & bit) == 0
+{
+return splat3(1)
+}
+
+view += Swag.countOnes(light.shadows.y & (bit - 1))
+}
+
+var lit: F32x3
+let coverage = .viewVisibility!{false, IsPunctual, HasFilters}(view, surface, Swag.sqrt(Swag.vecDot(away, away)), radius, 0, ref lit)
+return coverage > 0 ? lit : splat3(1)
+}
+
+
+
+
+mtd const casterVisibility!{IsDirectional: bool, IsPunctual: bool, HasFilters: bool, HasMarks: bool}(light: *const LightRecord, surface: *const ShadowSurface)->F32x3
+{
+let radius = IsPunctual ? 0.0_f32 : light.shadowRadius()
+#static if IsDirectional
+{
+let record = .header().directional[light.shadows.y].w
+if record != 0
+{
+let pages = ShadowPages{.descriptor, record}
+if HasMarks and pages.shadow().marks != 0
+{
+PageMarks.ofLight(pages.shadow().marks, light.shadows.y).markSurface(pages, surface.place, pages.shadow().levelAt(surface.place))
+}
+
+var lit: F32x3
+if pages.visibility!{IsPunctual, HasFilters}(surface, radius, ref lit)
+{
+return lit
+}
+}
+}
+
+if light.shadow == NoShadowView
+{
+return splat3(1)
+}
+
+#static if IsDirectional
+{
+return .cascadeVisibility!{IsPunctual, HasFilters}(light, surface, radius)
+}
+else
+{
+return .localVisibility!{IsPunctual, HasFilters}(light, surface, radius)
+}
+}
+}
+
+//@file shadowpages.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+
+private const NoPages      = 0xFFFFFFFF_u32
+private const PagesAcross  = 128_s32
+private const PageTexels   = 128.0_f32
+private const PageBorder   = 8.0_f32
+private const PageInterior = 112.0_f32
+private const SoftTexels   = PageBorder - 2
+
+
+struct PagedShadow
+{
+axisX, axisY: F32x4
+axisZ:        F32x4
+eye:          F32x4
+exponent:     s32
+levels:       s32
+poolAcross:   u32
+pool:         u32
+limits:       F32x4
+toDistance:   F32x2
+offset:       f32
+bias:         f32
+widest:       f32
+coarser:      f32
+blend:        f32
+lightRadius:  f32
+filter:       u32
+second:       u32
+sampler:      u32
+marks:        u32
+}
+
+#assert(#sizeof(PagedShadow) == 9 * 16)
+
+impl PagedShadow
+{
+
+mtd const levelOf(footprint: f32)->f32 => Swag.log2(Swag.max(footprint, 1e-30)) + .bias - cast(f32, .exponent)
+
+
+mtd const levelAt(place: F32x3)->f32
+{
+let away = place - .eye.xyz
+return .levelOf(.eye.w < 0 ? -.eye.w : Swag.sqrt(Swag.vecDot(away, away)) * .eye.w)
+}
+
+
+mtd const texelOf(level: s32)->f32 => Swag.exp2(cast(f32, .exponent + level))
+
+
+mtd const metersOf(place: F32x3)->F32x2
+{
+let point = withAlpha(place, 1)
+return [Swag.vecDot(point, .axisX), Swag.vecDot(point, .axisY)]
+}
+
+
+mtd const pageOf(level: s32, meters: F32x2)->S32x2 => cast(S32x2, Swag.floor(meters / (.texelOf(level) * PageInterior)))
+}
+
+
+struct ShadowPages
+{
+data:   u32
+record: u32
+}
+
+
+struct PagePlace
+{
+at:    F32x3
+tile:  F32x2
+texel: f32
+}
+
+impl ShadowPages
+{
+mtd const shadow()->*const PagedShadow => cast(*const PagedShadow, ref bufferAt!{U32x4}(.data)[.record])
+
+
+mtd const window(level: s32)->U32x4 => bufferAt!{U32x4}(.data)[.record + 9 + cast(u32, level)]
+
+
+mtd const holds(level: s32, page: S32x2)->bool
+{
+let local = page - cast(S32x2, .window(level).xy)
+return Swag.vecAll(cast(U32x2, local) < cast(u32, PagesAcross))
+}
+
+
+
+mtd const find(level: s32, place, normal: F32x3, result: *PagePlace)->bool
+{
+let window = .window(level)
+if window.z == NoPages
+{
+return false
+}
+
+let shadow        = .shadow()
+let texel         = shadow.texelOf(level)
+let receiver      = withAlpha(place + normal * (texel * shadow.offset), 1)
+let meters: F32x2 = [Swag.vecDot(receiver, shadow.axisX), Swag.vecDot(receiver, shadow.axisY)]
+let page          = cast(S32x2, Swag.floor(meters / (texel * PageInterior)))
+let local         = page - cast(S32x2, window.xy)
+if not Swag.vecAll(cast(U32x2, local) < cast(u32, PagesAcross))
+{
+return false
+}
+
+
+let slot  = cast(U32x2, page & (PagesAcross - 1))
+let index = slot.x + slot.y * cast(u32, PagesAcross)
+let entry = (bufferAt!{u32}(.data)[(.record + window.z) * 4 + index / 2] >> ((index & 1) * 16)) & 0xFFFF
+if entry == 0
+{
+return false
+}
+
+let physical = entry - 1
+let tile     = cast(F32x2, cast(U32x2, [physical % shadow.poolAcross, physical / shadow.poolAcross])) * PageTexels
+let inside   = (meters - cast(F32x2, page) * texel * PageInterior) / texel + PageBorder
+let at       = (tile + inside) * shadow.limits.x
+deref result = {[at.x, at.y, Swag.vecDot(receiver, shadow.axisZ)], tile * shadow.limits.x, texel}
+return true
+}
+
+private mtd const receiver(place: *const PagePlace)->ShadowReceiver
+{
+let shadow = .shadow()
+let scale  = 1 / (place.texel * shadow.limits.y)
+let x      = shadow.axisX * scale
+let y      = shadow.axisY * scale
+let z      = shadow.axisZ
+let last   = place.tile + PageTexels * shadow.limits.x
+return {place.at, [place.tile.x, place.tile.y, last.x, last.y],
+[cast(F32x4, [x.x, y.x, z.x, 0]), [x.y, y.y, z.y, 0], [x.z, y.z, z.z, 0], [x.w, y.w, z.w, 1]], place.texel, shadow.toDistance, false}
+}
+
+
+
+
+
+
+private mtd const levelVisibility!{IsPunctual: bool, HasFilters: bool}(level: s32, found: *const PagePlace, surface: *const ShadowSurface, given: f32)->F32x3
+{
+var place    = deref found
+let shadow   = .shadow()
+let textures = bufferAt!{LightDataHeader}(.data)[0].textures
+var map      = ShadowMap{shadow.pool, textures.z, textures.w, shadow.limits}
+var radius   = given
+var widest   = shadow.widest
+#static if not IsPunctual
+{
+if radius > 0 and widest > SoftTexels and shadow.coarser > 0
+{
+let coarse = Swag.min(level + cast(s32, shadow.coarser), shadow.levels - 1)
+var wide: PagePlace
+if coarse > level and .find(coarse, surface.place, surface.normal, ref wide)
+{
+let receiver = .receiver(ref wide)
+let casters  = receiver.findCasters(ref map, receiver.slope(map.limits.y, surface), SoftTexels)
+let gap      = casters.y > 0 ? Swag.max(shadow.toDistance.x * wide.at.z + shadow.toDistance.y - casters.x / casters.y, 0) : 0.0_f32
+let texels   = gap * radius / place.texel
+
+
+
+if casters.y >= Umbra and texels * place.texel >= 0.5 * SoftTexels * wide.texel
+{
+return splat3(0)
+}
+
+if texels <= 0.5
+{
+radius = 0
+}
+
+let shift = clamp(cast(s32, Swag.ceil(Swag.log2(Swag.max(texels / SoftTexels, 1)))), 0_s32, coarse - level)
+var shifted: PagePlace
+if shift > 0 and .find(level + shift, surface.place, surface.normal, ref shifted)
+{
+place  = shifted
+widest /= Swag.exp2(cast(f32, shift))
+}
+}
+}
+}
+
+map.limits.w = Swag.min(widest, SoftTexels)
+let receiver = .receiver(ref place)
+let opaque   = receiver.opaqueVisibility!{IsPunctual}(ref map, surface, radius)
+var result   = splat3(opaque)
+if HasFilters and opaque > 0 and shadow.filter != 0
+{
+result *= filteredLight(shadow.filter, shadow.sampler, place.at.xy, place.at.z)
+if shadow.second != 0
+{
+result *= filteredLight(shadow.second, shadow.sampler, place.at.xy, place.at.z)
+}
+}
+
+return result
+}
+
+
+
+
+
+
+mtd const visibility!{IsPunctual: bool, HasFilters: bool}(surface: *const ShadowSurface, radius: f32, lit: *F32x3)->bool
+{
+let shadow     = .shadow()
+let blend      = shadow.blend
+let levels     = shadow.levels
+let continuous = shadow.levelAt(surface.place)
+let own        = cast(s32, Swag.floor(continuous))
+
+
+var level = Swag.max(own, 0)
+var place: PagePlace
+while level < levels and not .find(level, surface.place, surface.normal, ref place)
+{
+level += 1
+}
+
+if level >= levels
+{
+return false
+}
+
+var visibility = .levelVisibility!{IsPunctual, HasFilters}(level, ref place, surface, radius)
+let toward     = (continuous - cast(f32, level) - 1 + blend) / Swag.max(blend, 1e-6)
+var next: PagePlace
+if level == own and
+blend > 0 and
+toward > 0 and
+level + 1 < levels and
+.find(level + 1, surface.place, surface.normal, ref next)
+{
+let coarser = .levelVisibility!{IsPunctual, HasFilters}(level + 1, ref next, surface, radius)
+visibility = mix(visibility, coarser, Swag.min(toward, 1))
+}
+
+deref lit = visibility
+return true
+}
+
+
+
+mtd const pointVisibility(place: F32x3, continuous: f32, sampler: u32, lit: *f32)->bool
+{
+let shadow = .shadow()
+for level in Swag.max(cast(s32, Swag.floor(continuous)), 0) until shadow.levels
+{
+var found: PagePlace
+if .find(level, place, splat3(0), ref found)
+{
+let f      = fraction(found.at.xy * shadow.limits.y - 0.5)
+let depths = Swag.Gpu.gather(textureAt(shadow.pool), samplerAt(sampler), found.at.xy)
+deref lit = litWeight(splat4(found.at.z - 1e-4), depths, tapWeights(f))
+return true
+}
+}
+
+return false
+}
+}
+
+
+
+struct PageMarks
+{
+descriptor: u32
+first:      u32
+}
+
+impl PageMarks
+{
+
+func ofLight(descriptor, index: u32)->PageMarks => {descriptor, index * 16 * cast(u32, PagesAcross * PagesAcross)}
+
+private mtd const mark(level: s32, page: S32x2)
+{
+let slot  = cast(U32x2, page & (PagesAcross - 1))
+let index = .first + (cast(u32, level) * cast(u32, PagesAcross) + slot.y) * cast(u32, PagesAcross) + slot.x
+let bit   = 1_u32 << (index & 31)
+let words = writableAt!{u32}(.descriptor)
+
+
+
+if (words[index / 32] & bit) == 0
+{
+Swag.Gpu.atomicOr(ref words[index / 32], bit)
+}
+}
+
+
+private mtd const markAround(pages: ShadowPages, level: s32, meters: F32x2)
+{
+let shadow = pages.shadow()
+let texel  = shadow.texelOf(level)
+let guard  = Swag.max(2, Swag.abs(shadow.offset)) * texel
+let origin = cast(S32x2, pages.window(level).xy)
+let pitch  = texel * PageInterior
+let low    = Swag.max(origin, cast(S32x2, Swag.floor((meters - guard) / pitch)))
+let high   = Swag.min(origin + (PagesAcross - 1), cast(S32x2, Swag.floor((meters + guard) / pitch)))
+var y      = low.y
+while y <= high.y
+{
+var x = low.x
+while x <= high.x
+{
+.mark(level, [x, y])
+x += 1
+}
+
+y += 1
+}
+}
+
+
+
+
+
+mtd const markSurface(pages: ShadowPages, place: F32x3, continuous: f32)
+{
+let shadow = pages.shadow()
+let meters = shadow.metersOf(place)
+let own    = cast(s32, Swag.floor(continuous))
+let wide   = shadow.lightRadius > 0 and shadow.widest > SoftTexels ? cast(s32, shadow.coarser) : 0
+for level in Swag.max(own, 0) until shadow.levels
+{
+if not pages.holds(level, shadow.pageOf(level, meters))
+{
+continue
+}
+
+.markAround(pages, level, meters)
+let isBlended = level == own and shadow.blend > 0 and continuous - cast(f32, level) > 1 - shadow.blend
+let last      = Swag.min(level + wide + (isBlended ? 1 : 0), shadow.levels - 1)
+for coarser in level + 1 until last + 1
+{
+.markAround(pages, coarser, meters)
+}
+
+.markFallback(pages, level, meters)
+break
+}
+}
+
+
+mtd const markPoint(pages: ShadowPages, place: F32x3, continuous: f32)
+{
+let shadow = pages.shadow()
+let meters = shadow.metersOf(place)
+for level in Swag.max(cast(s32, Swag.floor(continuous)), 0) until shadow.levels
+{
+let page = shadow.pageOf(level, meters)
+if pages.holds(level, page)
+{
+.mark(level, page)
+.markFallback(pages, level, meters)
+break
+}
+}
+}
+
+private mtd const markFallback(pages: ShadowPages, level: s32, meters: F32x2)
+{
+let shadow = pages.shadow()
+if level + 2 < shadow.levels
+{
+let page = shadow.pageOf(level + 2, meters)
+if pages.holds(level + 2, page)
+{
+.mark(level + 2, page)
+}
+}
+}
+}
+
+//@file lighting.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+
+
+private const DirectMinAlpha = 0.001_f32
+
+func largestOf(v: F32x3)->f32 => Swag.max(Swag.max(v.x, v.y), v.z)
+
+
+struct LitSurface
+{
+key:               SurfaceKey
+sky:               Sky
+core:              SurfaceCore
+layers:            SurfaceLayers
+face:              F32x3
+place:             F32x3
+view:              F32x3
+nv:                f32
+alpha:             f32
+lobe:              F32x2
+bentNormal:        F32x3
+ambientVisibility: f32
+nearVisibility:    f32
+specularOcclusion: f32
+}
+
+
+struct Incidence
+{
+toLight:    F32x3
+toward:     F32x3
+intensity:  F32x3
+irradiance: F32x3
+specular:   F32x3
+fresnel:    f32
+coat:       F32x3
+}
+
+private func reflectAround(v, normal: F32x3)->F32x3 => v - normal * (2 * Swag.vecDot(normal, v))
+
+
+private func halfDirection(a, b: F32x3)->F32x3
+{
+let h = a + b
+return h * (1 / Swag.sqrt(Swag.max(Swag.vecDot(h, h), 1e-20)))
+}
+
+impl LitSurface
+{
+
+func seen(key: SurfaceKey, core: SurfaceCore, face, place, view: F32x3, sky: Sky)->LitSurface
+{
+let nv    = clamp(Swag.vecDot(core.normal, view), 0.0_f32, 1.0_f32)
+let alpha = core.roughness * core.roughness
+return {key: key, sky: sky, core: core, face: face, place: place, view: view, nv: nv, alpha: alpha, lobe: sky.lobe(nv, core.roughness), bentNormal: core.normal, ambientVisibility: 1,
+nearVisibility: 1, specularOcclusion: reflectionVisibility(nv, core.occlusion, alpha)}
+}
+
+
+private mtd const alongFibers(alpha: f32)->f32 => mix(alpha, 1.0_f32, .layers.fibers * .layers.fibers)
+
+
+mtd const lobeToward(light, half: F32x3, alpha: f32)->f32
+{
+let normal = .core.normal
+let nl     = clamp(Swag.vecDot(normal, light), 0.0_f32, 1.0_f32)
+let nh     = clamp(Swag.vecDot(normal, half), 0.0_f32, 1.0_f32)
+if .key.has(SurfaceKey.Anisotropy)
+{
+let along    = .alongFibers(alpha)
+let tangent  = .layers.tangent
+let across   = Swag.vecCross(normal, tangent)
+let h: F32x3 = [Swag.vecDot(tangent, half), Swag.vecDot(across, half), nh]
+let l: F32x3 = [Swag.vecDot(tangent, light), Swag.vecDot(across, light), nl]
+let v: F32x3 = [Swag.vecDot(tangent, .view), Swag.vecDot(across, .view), .nv]
+return nl * visibilityBrushed(l, v, nl, .nv, along, alpha) * distributionBrushed(h, along, alpha)
+}
+
+return nl * visibilitySmith(alpha, nl, .nv) * distributionGgx(alpha, nh)
+}
+
+
+mtd const coatToward(light, half: F32x3, alpha: f32)->f32
+{
+let normal = .layers.coatNormal
+let nl     = clamp(Swag.vecDot(normal, light), 0.0_f32, 1.0_f32)
+let nv     = clamp(Swag.vecDot(normal, .view), 0.0_f32, 1.0_f32)
+let nh     = clamp(Swag.vecDot(normal, half), 0.0_f32, 1.0_f32)
+return nl * visibilitySmith(alpha, nl, nv) * distributionGgx(alpha, nh)
+}
+
+private mtd const coatAlpha()->f32 => Swag.max(.layers.coatRoughness * .layers.coatRoughness, DirectMinAlpha)
+
+
+
+mtd const pointIncidence(toLight, illuminance: F32x3, result: *Incidence)->bool
+{
+if largestOf(illuminance) <= 0 or (not .key.isLitBehind() and Swag.vecDot(.core.normal, toLight) <= 0)
+{
+return false
+}
+
+let toward = normalize(toLight)
+let half   = halfDirection(.view, toward)
+deref result = {toLight, toward, illuminance,
+illuminance * clamp(Swag.vecDot(.core.normal, toward), 0.0_f32, 1.0_f32),
+illuminance * .lobeToward(toward, half, Swag.max(.alpha, DirectMinAlpha)),
+schlickWeight(Swag.vecDot(.view, half)),
+.key.has(SurfaceKey.Clearcoat) ? illuminance * .coatToward(toward, half, .coatAlpha()) : splat3(0)}
+return true
+}
+
+
+
+
+
+
+mtd const sunIncidence(light: *const LightRecord, result: *Incidence)->bool
+{
+let toward = -light.direction
+let sine   = light.axisX.w
+if sine <= 0
+{
+return .pointIncidence(toward, light.intensity, result)
+}
+
+let square  = sine * sine
+let nearest = sunDirection(toward, reflectAround(-.view, .core.normal), .core.normal, sine, light.axisY.w)
+let half    = halfDirection(.view, nearest)
+let alpha   = Swag.max(.alpha, DirectMinAlpha)
+let energy  = alpha / Swag.min(alpha + 0.5 * sine, 1)
+deref result = {-light.direction, toward, light.intensity,
+light.intensity * (capFormFactor(square, Swag.vecDot(.core.normal, toward)) / square),
+light.intensity * (.lobeToward(nearest, half, alpha) * energy * energy),
+schlickWeight(Swag.vecDot(.view, half)),
+splat3(0)}
+if .key.has(SurfaceKey.Clearcoat)
+{
+let coatNormal = .layers.coatNormal
+let mirrored   = sunDirection(toward, reflectAround(-.view, coatNormal), coatNormal, sine, light.axisY.w)
+let coatAlpha  = .coatAlpha()
+let coatEnergy = coatAlpha / Swag.min(coatAlpha + 0.5 * sine, 1)
+result.coat = light.intensity * (.coatToward(mirrored, halfDirection(.view, mirrored), coatAlpha) * coatEnergy * coatEnergy)
+}
+
+return largestOf(light.intensity) > 0
+}
+
+
+mtd const incidence(lights: SceneLights, light: *const LightRecord, isDirectional, onlyPoints: bool, result: *Incidence)->bool
+{
+if isDirectional
+{
+return onlyPoints or light.axisX.w <= 0 ? .pointIncidence(-light.direction, light.intensity, result) : .sunIncidence(light, result)
+}
+
+let toLight = light.position.xyz - .place
+if onlyPoints or not light.isSized()
+{
+return .pointIncidence(toLight, light.localIlluminance(toLight), result)
+}
+
+let distance = Swag.sqrt(Swag.vecDot(toLight, toLight))
+let isHidden = light.isFlat() and not light.isTwoSided() and Swag.vecDot(light.direction, -toLight) <= 0
+let fade     = light.window(distance) * light.falloff(toLight)
+if isHidden or fade <= 0
+{
+return false
+}
+
+
+let radiance  = light.luminance() * fade
+var roughness = .core.roughness
+var lobe      = .lobe
+if .key.has(SurfaceKey.Anisotropy)
+{
+let across = Swag.max(.alpha, DirectMinAlpha)
+roughness = Swag.sqrt(Swag.sqrt(.alongFibers(across) * across))
+lobe      = .sky.lobe(.nv, roughness)
+}
+
+let whole = lobe.x + lobe.y
+let frame = CosineFrame.ggx(lights.cosineEntry(.nv, roughness), .core.normal, .view)
+deref result = {toLight,
+toLight / Swag.max(distance, 1e-6),
+light.centerIlluminance(toLight) * fade,
+radiance * (Pi * CosineFrame.diffuse(.core.normal).formFactor(light, .place)),
+radiance * (frame.formFactor(light, .place) * whole),
+lobe.y / Swag.max(whole, 1e-6),
+splat3(0)}
+if .key.has(SurfaceKey.Clearcoat)
+{
+let normal    = .layers.coatNormal
+let nv        = clamp(Swag.vecDot(normal, .view), 0.0_f32, 1.0_f32)
+let coatLobe  = .sky.lobe(nv, .layers.coatRoughness)
+let coatFrame = CosineFrame.ggx(lights.cosineEntry(nv, .layers.coatRoughness), normal, .view)
+result.coat = radiance * (coatFrame.formFactor(light, .place) * (coatLobe.x + coatLobe.y))
+}
+
+return true
+}
+
+
+
+
+mtd const response()->LobeResponse
+{
+let core      = ref .core
+let base      = core.baseColor
+let f0        = core.f0 * core.specular
+let edge      = core.specular - f0
+let lost      = 1 / Swag.max(.lobe.x + .lobe.y, 1e-4) - 1
+let rest      = 1 - core.metallic
+let diffuse   = base * (rest / Pi)
+let metal     = (1 + base * lost) * core.metallic
+let insulator = (1 + f0 * lost) * rest
+return {diffuse, f0, edge, insulator * f0 + metal * base, insulator * edge + metal * (1 - base)}
+}
+}
+
+
+struct LobeResponse
+{
+diffuse:  F32x3
+f0:       F32x3
+edge:     F32x3
+specular: F32x3
+gain:     F32x3
+}
+
+impl LobeResponse
+{
+mtd const shade(incidence: *const Incidence)->F32x3
+{
+let weight = incidence.fresnel
+return incidence.irradiance * .diffuse * (1 - .f0 - .edge * weight) + incidence.specular * (.specular + .gain * weight)
+}
+}
+
+impl LitSurface
+{
+
+mtd const shadeLayers(incidence: *const Incidence, draw: *const DrawConstants)->F32x3
+{
+let core    = ref .core
+let layers  = ref .layers
+let normal  = core.normal
+let base    = core.baseColor
+let toward  = incidence.toward
+let facing  = Swag.vecDot(normal, toward)
+let nl      = clamp(facing, 0.0_f32, 1.0_f32)
+let f0      = core.f0 * core.specular
+var fresnel = f0 + (core.specular - f0) * incidence.fresnel
+var diffuse = incidence.irradiance * base / Pi
+if .key.has(SurfaceKey.DiffuseTransmission)
+{
+diffuse *= 1 - layers.scatter
+if facing < 0
+{
+
+let mirrored  = normalize(toward - normal * (2 * facing))
+var scattered = incidence.intensity * layers.scatterColor * (clamp(-facing, 0.0_f32, 1.0_f32) / Pi)
+fresnel = f0 + (core.specular - f0) * schlickWeight(clamp(Swag.vecDot(.view, halfDirection(.view, mirrored)), 0.0_f32, 1.0_f32))
+if .key.has(SurfaceKey.Volume)
+{
+scattered = attenuate(scattered, splat3(layers.thickness * draw.meanScale()), layers.medium, layers.reach)
+}
+
+diffuse += scattered * layers.scatter
+}
+}
+
+if .key.has(SurfaceKey.Transmission)
+{
+diffuse = mix(diffuse, .crossed(incidence, draw), layers.transmission)
+}
+
+let lost     = 1 / Swag.max(.lobe.x + .lobe.y, 1e-4) - 1
+let bounced  = incidence.specular * (1 + base * lost)
+let specular = incidence.specular * (1 + f0 * lost)
+var metal    = (base + (1 - base) * incidence.fresnel) * bounced
+var rest     = diffuse + (specular - diffuse) * fresnel
+if .key.has(SurfaceKey.Iridescence)
+{
+metal = mix(metal, bounced * layers.filmMetal, layers.film)
+rest  = mix(rest, mixLayer(diffuse, specular, layers.filmInsulator), layers.film)
+}
+
+var color = mix(rest, metal, core.metallic)
+if .key.has(SurfaceKey.Sheen)
+{
+let nh    = clamp(Swag.vecDot(normal, halfDirection(.view, toward)), 0.0_f32, 1.0_f32)
+let cloth = incidence.irradiance * layers.sheen * (charlieDistribution(layers.sheenRadius, nh) * sheenVisibility(nl, .nv, layers.sheenRadius))
+color = cloth + color * (1 - largestOf(layers.sheen) * Swag.max(layers.sheenAlbedo, .sky.sheenAlbedo(nl, layers.sheenRadius)))
+}
+
+return .key.has(SurfaceKey.Clearcoat) ? mix(color, incidence.coat, layers.coat) : color
+}
+
+
+private mtd const crossed(incidence: *const Incidence, draw: *const DrawConstants)->F32x3
+{
+let normal = .core.normal
+if Swag.vecDot(.face, incidence.toward) >= 0
+{
+return splat3(0)
+}
+
+let ray     = draw.refractedPath(normal, .view, .layers.thickness, .layers.ior)
+let toLight = incidence.toLight - ray
+if Swag.vecDot(.face, toLight) >= 0
+{
+return splat3(0)
+}
+
+let through   = normalize(toLight)
+let mirrored  = normalize(through - normal * (2 * Swag.vecDot(through, normal)))
+let half      = halfDirection(.view, mirrored)
+let roughness = Swag.max(refractedRoughness(.alpha, .layers.ior), DirectMinAlpha)
+let nm        = clamp(Swag.vecDot(normal, mirrored), 0.0_f32, 1.0_f32)
+let lobe      = distributionGgx(roughness, clamp(Swag.vecDot(normal, half), 0.0_f32, 1.0_f32)) * visibilitySmith(roughness, nm, .nv)
+let light     = incidence.intensity * .core.baseColor * lobe
+return .key.has(SurfaceKey.Volume) ? attenuate(light, splat3(Swag.sqrt(Swag.vecDot(ray, ray))), .layers.medium, .layers.reach) : light
+}
+}
+
+
+
+func reflectionVisibility(nv, visibility, alpha: f32)->f32
+{
+return clamp(Swag.pow(nv + visibility, Swag.exp2(-16 * alpha - 1)) - 1 + visibility, 0.0_f32, 1.0_f32)
+}
+
+
+private func bounceVisibility(visibility: f32, albedo: F32x3)->F32x3
+{
+let a = 2.0404 * albedo - 0.3324
+let b = -4.7951 * albedo + 0.6417
+let c = 2.7552 * albedo + 0.6903
+return Swag.max(splat3(visibility), ((visibility * a + b) * visibility + c) * visibility)
+}
+
+
+
+private func coneVisibility(bentNormal: F32x3, visibility: f32, mirrored: F32x3, alpha: f32)->f32
+{
+let cosVisible  = Swag.sqrt(clamp(1 - visibility, 0.0_f32, 1.0_f32))
+let cosLobe     = Swag.exp2(-3.32193 * alpha * alpha)
+let cosDistance = clamp(Swag.vecDot(bentNormal, mirrored), -1.0_f32, 1.0_f32)
+let lobeArea    = 1 - cosLobe
+if lobeArea == 0
+{
+
+return visibility > 0 and cosDistance >= cosVisible ? 1 : 0
+}
+
+let r0       = Swag.acos(cosVisible)
+let r1       = Swag.acos(cosLobe)
+let distance = Swag.acos(cosDistance)
+let inner    = 1 - Swag.max(cosVisible, cosLobe)
+var area     = 0.0_f32
+if Swag.min(r0, r1) <= Swag.max(r0, r1) - distance
+{
+area = inner
+}
+else if r0 + r1 > distance
+{
+let delta = Swag.abs(r0 - r1)
+let x     = 1 - clamp((distance - delta) / Swag.max(r0 + r1 - delta, 1e-4), 0.0_f32, 1.0_f32)
+area = x * x * (3 - 2 * x) * inner
+}
+
+return clamp(area / lobeArea, 0.0_f32, 1.0_f32)
+}
+
+
+
+
+
+
+private func visibleBentNormal(normal, bent: F32x3, visibility: f32)->F32x3
+{
+let limit  = Swag.sqrt(visibility)
+let cosine = Swag.vecDot(bent, normal)
+if cosine >= limit
+{
+return bent
+}
+
+let tangent = bent - normal * cosine
+let square  = Swag.vecDot(tangent, tangent)
+return square < 1e-12 ? normal : normal * limit + tangent * (Swag.sqrt(1 - visibility) / Swag.sqrt(square))
+}
+
+impl LitSurface
+{
+
+mtd hide(ambient: F32x4)
+{
+let visibility = clamp(ambient.w, 0.0_f32, 1.0_f32)
+if Swag.vecDot(ambient.xyz, ambient.xyz) > 0
+{
+
+
+
+let mirrored = reflectAround(-.view, .core.normal)
+let lobe     = Swag.max(.alpha, 0.25)
+let open     = coneVisibility(.core.normal, 1, mirrored, lobe)
+.ambientVisibility = visibility
+.bentNormal        = visibleBentNormal(.core.normal, normalize(ambient.xyz), visibility)
+
+
+
+
+let cone   = clamp(coneVisibility(.bentNormal, visibility, mirrored, lobe) / Swag.max(open, 1e-4), 0.0_f32, 1.0_f32)
+let spread = reflectionVisibility(.nv, visibility, .alpha)
+.nearVisibility    = mix(spread, cone, smoothstep(0, 0.25, 1 - visibility))
+.specularOcclusion *= .nearVisibility
+}
+else if ambient.w < 1
+{
+.ambientVisibility = visibility
+.nearVisibility    = reflectionVisibility(.nv, visibility, .alpha)
+.specularOcclusion = reflectionVisibility(.nv, .core.occlusion * visibility, .alpha)
+}
+}
+}
+
+
+
+
+
+private func mirrorDirection(normal, view: F32x3, roughness, metallic: f32)->F32x3
+{
+
+let mirrored = reflectAround(-view, normal)
+if metallic == 0 or Swag.vecDot(normal, view) < 0
+{
+return mirrored
+}
+
+let alpha      = roughness * roughness
+let smoothness = Swag.max(1 - alpha, 0)
+let weight     = smoothness * (Swag.sqrt(smoothness) + alpha)
+return normalize(mix(mirrored, normal, metallic * (1 - weight)))
+}
+
+
+struct ScreenLight
+{
+reflection:   F32x4
+indirect:     F32x4
+hasDiffuse:   bool
+isGathered:   bool
+uncertainty:  f32
+needsDiffuse: bool
+
+
+
+openness:      f32 = 1
+reflected:     f32 = 1
+emission:      F32x3
+emissionShare: f32
+}
+
+
+struct ThroughLight
+{
+scattered: F32x3
+refracted: F32x3
+}
+
+
+private func skyConfidence(coverage: f32)->f32 => smoothstep(0, 0.02, coverage)
+
+
+
+
+
+func diffuseLight(sky: Sky, normal: F32x3, probes: F32x4, visibility: f32)->F32x3
+{
+let radiance = probes.xyz / Pi
+if probes.w >= 1
+{
+return radiance
+}
+
+let open     = sky.diffuse(normal) * visibility
+let fallback = mix(open, Swag.min(open, radiance), skyConfidence(probes.w))
+return mix(fallback, radiance, probes.w)
+}
+
+
+private struct MirrorLobe
+{
+direction: F32x3
+roughness: f32
+open:      f32
+near:      f32
+emission:  f32
+}
+
+
+
+private func mirroredLight(sky: Sky, lobe: MirrorLobe, probes: *const ProbeLight, nearLocal: bool)->F32x3
+{
+let environment = sky.mirrored(lobe.direction, lobe.roughness)
+let fallback    = environment * lobe.open
+if probes.coverage == 0
+{
+return fallback
+}
+
+
+
+let visible  = clamp(probes.sky.w, 0.0_f32, 1.0_f32)
+let rough    = smoothstep(0.5, 1, lobe.roughness)
+let filtered = mix(environment * visible, probes.sky.xyz / Pi, rough)
+let local    = probes.specular * ((1 - lobe.emission) * (nearLocal ? mix(1.0_f32, lobe.near, rough) : 1.0_f32) / Pi)
+return mix(fallback * mix(1.0_f32, visible, skyConfidence(probes.coverage)), local + filtered * lobe.near, probes.coverage)
+}
+
+
+private func brushedNormal(normal, view: F32x3, roughness, fibers: f32, across: F32x3)->F32x3
+{
+let bend   = 1 - fibers * (1 - roughness)
+let bent   = mix(Swag.vecCross(Swag.vecCross(across, view), across), normal, bend * bend * bend * bend)
+let square = Swag.vecDot(bent, bent)
+return square > 1e-12 ? bent * (1 / Swag.sqrt(square)) : normal
+}
+
+impl LitSurface
+{
+
+
+
+private mtd const clothLight(probes: *const ProbeLight)->F32x3
+{
+let normal      = .core.normal
+let open        = .specularOcclusion
+let environment = .sky.cloth(reflectAround(-.view, normal), .layers.sheenRadius)
+let fallback    = environment * open
+if probes.coverage == 0
+{
+return fallback
+}
+
+let radiance = probes.irradiance / Pi
+if .sky.intensity() == 0
+{
+return radiance * probes.coverage
+}
+
+let around  = .sky.diffuse(.bentNormal)
+let bright  = Swag.vecDot(around, Luminance)
+let visible = bright > 0 ? clamp(Swag.vecDot(radiance, Luminance) / bright, 0.0_f32, 1.0_f32) : 1.0
+let local   = Swag.max(radiance - around * visible, splat3(0))
+return mix(fallback * mix(1.0_f32, visible, skyConfidence(probes.coverage)), environment * (visible * open) + local, probes.coverage)
+}
+
+
+
+
+
+
+
+
+mtd const surroundings(given: ScreenLight, through: ThroughLight, field: ProbeField, hasProbes, isBlended: bool)->F32x3
+{
+let sky    = .sky
+let core   = ref .core
+var normal = core.normal
+if .key.has(SurfaceKey.Anisotropy)
+{
+normal = brushedNormal(normal, .view, core.roughness, .layers.fibers, Swag.vecCross(normal, .layers.tangent))
+}
+
+let mirrored = mirrorDirection(normal, .view, core.roughness, core.metallic)
+var screen   = given
+var probes: ProbeLight
+if hasProbes and field.volume != 0
+{
+let share      = isBlended ? 0.0_f32 : probeReflectionShare(core.roughness, core.metallic)
+let hasDiffuse = screen.needsDiffuse or .key.has(SurfaceKey.Sheen)
+probes = field.gather({.place, .face, .bentNormal, mirrored, hasDiffuse, screen.reflection.w < 1 or share > 0, true})
+if screen.isGathered and probes.sky.w > 0 and screen.indirect.w > 0.25
+{
+
+
+let local     = screen.indirect.xyz * (Pi / screen.indirect.w)
+let reference = Swag.max(largestOf(local), 1e-5)
+let support   = smoothstep(0.25, 0.75, screen.indirect.w)
+let excess    = smoothstep(2 * reference, 4 * reference, largestOf(probes.irradiance))
+let skyExcess = smoothstep(2 * reference, 4 * reference, largestOf(probes.sky.xyz))
+probes.irradiance = mix(probes.irradiance, local, excess * support)
+probes.sky        *= 1 - smoothstep(0.5, 0.75, core.roughness) * skyExcess * support
+}
+
+
+screen.reflection *= 1 - share * probes.coverage
+}
+
+let around  = withAlpha(probes.irradiance, probes.coverage)
+var diffuse = diffuseLight(sky, .bentNormal, around, core.occlusion) * core.baseColor
+if isBlended and screen.openness < 1
+{
+diffuse *= bounceVisibility(screen.openness, core.baseColor)
+}
+
+if screen.isGathered
+{
+let open = diffuse * bounceVisibility(.ambientVisibility, core.baseColor)
+diffuse = screen.indirect.xyz * core.baseColor + open * (1 - screen.indirect.w)
+if probes.coverage > 0.25 and screen.uncertainty > 0
+{
+let deficit = Swag.vecDot(open - diffuse, Luminance) / Swag.max(Swag.vecDot(open, Luminance), 1e-4)
+var weight  = screen.uncertainty * smoothstep(0.12, 0.55, deficit) * smoothstep(0.25, 0.75, probes.coverage)
+if sky.intensity() > 0
+{
+
+weight *= 1 - smoothstep(0.30, 0.55, deficit) * smoothstep(0.25, 0.75, screen.indirect.w)
+}
+
+diffuse = mix(diffuse, open, weight)
+}
+}
+else if screen.hasDiffuse
+{
+diffuse = screen.indirect.xyz * core.baseColor + diffuse * Swag.min(.ambientVisibility, 1 - screen.indirect.w)
+}
+else if .ambientVisibility < 1
+{
+diffuse *= bounceVisibility(.ambientVisibility, core.baseColor * (1 - core.metallic))
+}
+
+if .key.has(SurfaceKey.DiffuseTransmission)
+{
+diffuse = mix(diffuse, through.scattered, .layers.scatter)
+}
+
+if .key.has(SurfaceKey.Transmission)
+{
+
+diffuse = mix(diffuse, through.refracted, .layers.transmission)
+}
+
+var specular = screen.reflection.xyz
+if screen.reflection.w < 1
+{
+let lobe = MirrorLobe{mirrored, core.roughness, .specularOcclusion * screen.reflected, Swag.min(screen.reflected, .nearVisibility), screen.emissionShare}
+specular += (mirroredLight(sky, lobe, ref probes, not isBlended) + screen.emission) * (1 - screen.reflection.w)
+}
+
+if .key.hasMap(.Normal)
+{
+
+let horizon = clamp(1 + Swag.vecDot(reflectAround(-.view, normal), .face), 0.0_f32, 1.0_f32)
+specular *= horizon * horizon
+}
+
+var metal = ggxReflectance(.lobe, core.baseColor, 1) * specular
+var rest  = diffuse + (specular - diffuse) * ggxReflectance(.lobe, core.f0, core.specular)
+if .key.has(SurfaceKey.Iridescence)
+{
+metal = mix(metal, specular * .layers.filmMetal, .layers.film)
+rest  = mix(rest, mixLayer(diffuse, specular, .layers.filmInsulator), .layers.film)
+}
+
+let result = mix(rest, metal, core.metallic)
+return .key.has(SurfaceKey.Sheen | SurfaceKey.Clearcoat) ? .covered(result, ref probes, field, hasProbes, isBlended) : result
+}
+
+
+private mtd const covered(below: F32x3, probes: *const ProbeLight, field: ProbeField, hasProbes, isBlended: bool)->F32x3
+{
+let layers = ref .layers
+var color  = below
+if .key.has(SurfaceKey.Sheen)
+{
+color = .clothLight(probes) * layers.sheen * layers.sheenAlbedo + color * (1 - largestOf(layers.sheen) * layers.sheenAlbedo)
+}
+
+if .key.has(SurfaceKey.Clearcoat)
+{
+let mirrored = reflectAround(-.view, layers.coatNormal)
+var around: ProbeLight
+if hasProbes and field.volume != 0 and layers.coat > 0
+{
+around = field.gather({.place, .face, .core.normal, mirrored, true, true, true})
+}
+
+let lobe = MirrorLobe{mirrored, layers.coatRoughness, .specularOcclusion, .nearVisibility, 0}
+color = mix(color, mirroredLight(.sky, lobe, ref around, not isBlended), layers.coat)
+}
+
+return color
+}
+}
+
+//@file opaque.swg
+#global internal
+#global namespace Shading
+
+
+
+private const ShortHistory = 2.0_f32
+private const LongHistory  = 10.0_f32
+
+
+func screenLightAt(frame: *const FrameConstants, at: F32x4)->ScreenLight
+{
+var result = ScreenLight{needsDiffuse: true}
+let maps   = frame.screenTextures
+let uv     = at.xy / frame.viewport.xy
+if maps.w == 0
+{
+return result
+}
+
+if maps.y != 0
+{
+result.reflection = sampleTexture(maps.y, maps.w, uv)
+}
+
+if maps.z != 0
+{
+result.indirect   = sampleTexture(maps.z, maps.w, uv)
+result.hasDiffuse = true
+result.isGathered = frame.contactShadows.w != 0
+if result.isGathered
+{
+
+let state  = fetchTexel(frame.contactShadows.w, cast(S32x2, at.xy))
+let recent = smoothstep(0.05, 0.6, state.w)
+let losing = smoothstep(0.1, 0.55, -state.z)
+let short  = 1 - smoothstep(ShortHistory, LongHistory, state.x)
+result.uncertainty  = Swag.max(0.55 * short, recent * mix(0.24_f32, 0.45, losing))
+result.needsDiffuse = result.uncertainty > 0 or result.indirect.w < 0.998
+}
+}
+
+return result
+}
+
+
+func screenOcclusion(frame: *const FrameConstants, at: F32x4)->F32x4
+{
+let maps = frame.screenTextures
+if maps.x == 0 or maps.w == 0
+{
+return [0, 0, 0, 1]
+}
+
+let texel = sampleTexture(maps.x, maps.w, at.xy / frame.viewport.xy)
+return withAlpha(Swag.vecDot(texel.xyz, texel.xyz) > 0.25 ? texel.xyz : splat3(0), texel.w)
+}
+
+
+
+func emittedLight(frame: *const FrameConstants, at: F32x4, distance: f32)->F32x3
+{
+let table = frame.emissiveLighting
+if table.x == 0
+{
+return splat3(0)
+}
+
+let texels      = bufferAt!{F32x4}(table.x)
+let tolerance   = 0.02 * distance
+let grid: U32x2 = [table.y & 0xFFFF, table.y >> 16]
+if Swag.vecAll(grid == cast(U32x2, frame.viewport.xy))
+{
+let pixel = cast(U32x2, at.xy)
+let texel = texels[pixel.y * grid.x + pixel.x]
+return Swag.abs(texel.w - distance) <= tolerance ? texel.xyz : splat3(0)
+}
+
+
+let point = at.xy * cast(F32x2, grid) / frame.viewport.xy - 0.5
+let base  = Swag.floor(point)
+let phase = point - base
+var sum: F32x4
+for i in 4_u32
+{
+let delta: U32x2 = [i & 1, i >> 1]
+let tap          = cast(U32x2, clamp(cast(S32x2, base) + cast(S32x2, delta), [0, 0], cast(S32x2, grid) - 1))
+let texel        = texels[tap.y * grid.x + tap.x]
+let weights      = mix(1 - phase, phase, 0) + (2 * phase - 1) * cast(F32x2, delta)
+if Swag.abs(texel.w - distance) <= tolerance
+{
+sum += withAlpha(texel.xyz, 1) * (weights.x * weights.y)
+}
+}
+
+return sum.xyz / Swag.max(sum.w, 1e-6)
+}
+
+
+
+func contactVisibility(frame: *const FrameConstants, light: *const LightRecord, at: F32x4, depth: f32)->f32
+{
+let traced = frame.contactShadows
+if traced.x == 0 or light.shadows.y != traced.y
+{
+return 1
+}
+
+let size      = Swag.Gpu.extent(textureAt(traced.x), 0)
+let pixel     = cast(S32x2, at.xy)
+let tolerance = Swag.max(0.02, depth * 0.02)
+if Swag.vecAll(size == cast(S32x2, frame.viewport.xy))
+{
+let texel = fetchTexel(traced.x, pixel)
+return Swag.abs(decodeGuideDepth(texel.y) - depth) < tolerance ? texel.x : 1
+}
+
+
+let first = pixel / 2
+let last  = Swag.min((pixel + 1) / 2, size - 1)
+var visibility, total: f32
+for y in first.y to last.y
+{
+for x in first.x to last.x
+{
+let texel  = fetchTexel(traced.x, [x, y])
+let weight = Swag.max(1 - Swag.abs(decodeGuideDepth(texel.y) - depth) / tolerance, 0)
+visibility += texel.x * weight
+total      += weight
+}
+}
+
+
+return total > 1e-4 ? visibility / total : 1
+}
+
+
+
+func tracedVisibility(map: u32, at: F32x4, depth: f32)->f32
+{
+let pixel  = cast(S32x2, at.xy)
+var traced = fetchTexel(map, pixel)
+var error  = Swag.abs(decodeGuideDepth(traced.x) - depth)
+if error >= Swag.max(0.02, depth * 0.02)
+{
+let last = Swag.Gpu.extent(textureAt(map), 0) - 1
+for y in -1_s32 to 1
+{
+for x in -1_s32 to 1
+{
+let texel    = fetchTexel(map, clamp(pixel + cast(S32x2, [x, y]), [0, 0], last))
+let distance = Swag.abs(decodeGuideDepth(texel.x) - depth)
+if distance < error
+{
+traced = texel
+error  = distance
+}
+}
+}
+}
+
+return traced.w
+}
+
+
+func opaqueLight(frame: *const FrameConstants, at: F32x4, place, color: F32x3)->F32x4
+{
+var light = color
+if frame.exposure.y == 0
+{
+let away = place - frame.cameraPosition.xyz
+light += emittedLight(frame, at, Swag.sqrt(Swag.vecDot(away, away)))
+}
+
+return withAlpha(storedLight(light * frame.exposure.x), 1)
+}
+
+
+#[Swag.Shader(.Fragment), Swag.EarlyDepthTest]
+func shadeOpaque!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
+{
+let push = ref given
+if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
+{
+clipLevelFade(push.levelFade)
+}
+
+let frame = frameAt(push.frame)
+let at    = Swag.Gpu.fragmentPosition()
+return opaqueLight(frame, at, input.place, shadeSurface!{Key, Options}(ref input, push, frame, at).xyz)
+}
+
+//@file shading.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+func storedLight(color: F32x3)->F32x3 => Swag.min(color, splat3(65504))
+
+
+private func lightVisibility!{Options: u64, IsDirectional: bool}(frame: *const FrameConstants, lights: SceneLights, light: *const LightRecord, surface: *const ShadowSurface, at: F32x4)->F32x3
+{
+var share = 1.0_f32
+#static if IsDirectional
+{
+share = lights.mediumTransmittance(surface.place, -light.direction)
+#static if not SurfaceOptions{Options}.isBlended()
+{
+let traced = frame.contactShadows
+if traced.z != 0 and light.shadows.y == traced.y
+{
+return splat3(tracedVisibility(traced.x, at, surface.depth) * share)
+}
+
+share *= contactVisibility(frame, light, at, surface.depth)
+}
+}
+
+#static if not SurfaceOptions{Options}.has(SurfaceOptions.NoShadowMaps)
+{
+const IsPunctual = SurfaceOptions{Options}.has(SurfaceOptions.PunctualOnly)
+const HasFilters = SurfaceOptions{Options}.has(SurfaceOptions.FilteredShadows)
+const HasMarks   = SurfaceOptions{Options}.has(SurfaceOptions.MarksPages)
+return share > 0 ? lights.casterVisibility!{IsDirectional, IsPunctual, HasFilters, HasMarks}(light, surface) * share : splat3(0)
+}
+else
+{
+return splat3(share)
+}
+}
+
+impl LitSurface
+{
+
+private mtd const directLight!{Options: u64, IsDirectional: bool}(response: *const LobeResponse, lights: SceneLights, light: *const LightRecord, receiver: *const ShadowSurface, frame: *const FrameConstants, draw: *const DrawConstants, at: F32x4)->F32x3
+{
+var incidence: Incidence
+if not .incidence(lights, light, IsDirectional, SurfaceOptions{Options}.has(SurfaceOptions.PunctualOnly), ref incidence)
+{
+return splat3(0)
+}
+
+var shadowed = deref receiver
+if .key.has(SurfaceKey.DiffuseTransmission) and Swag.vecDot(.face, incidence.toward) < 0
+{
+shadowed.normal = -.face
+}
+
+
+let incoming = .key.isLayered() ? .shadeLayers(ref incidence, draw) : response.shade(ref incidence)
+#static if not SurfaceOptions{Options}.has(SurfaceOptions.MarksPages)
+{
+if not Swag.vecAny(incoming != 0)
+{
+return splat3(0)
+}
+}
+
+let visibility = lightVisibility!{Options, IsDirectional}(frame, lights, light, ref shadowed, at)
+if not Swag.vecAny(visibility > 0)
+{
+return splat3(0)
+}
+
+return incoming * visibility
+}
+}
+
+impl MaterialReader
+{
+
+private mtd const throughLight!{Options: u64}(surface: *const LitSurface, frame: *const FrameConstants, draw: *const DrawConstants, field: ProbeField, at: F32x4)->ThroughLight
+{
+let options = SurfaceOptions{Options}
+let layers  = ref surface.layers
+let normal  = surface.core.normal
+var result: ThroughLight
+if .key.has(SurfaceKey.DiffuseTransmission)
+{
+var back: F32x4
+if options.has(SurfaceOptions.Probes) and field.volume != 0
+{
+back = field.irradiance(surface.place, -surface.face, -normal)
+let sheet = field.sheetRadiance(surface.place, surface.face, draw.model[3].xyz)
+back = mix(back, withAlpha(sheet.xyz, 1), sheet.w)
+}
+
+result.scattered = diffuseLight(surface.sky, -normal, back, surface.core.occlusion) * layers.scatterColor
+if .key.has(SurfaceKey.Volume)
+{
+result.scattered = attenuate(result.scattered, splat3(layers.thickness * draw.meanScale()), layers.medium, layers.reach)
+}
+}
+
+if .key.has(SurfaceKey.Transmission)
+{
+result.refracted = frame.refractedLight(surface, draw, at)
+}
+
+return result
+}
+}
+
+
+func shadeSurface!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4)->F32x4
+{
+var reader = materialReader!{Key, Options}(input, push, frame)
+reader.isFront = Swag.Gpu.isFrontFacing()
+let normal = SurfaceKey{Key}.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
+return shadeRead!{Key, Options}(input, normal, ref reader, push, frame, at)
+}
+
+
+func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, normal: F32x3, reader: *const MaterialReader, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4)->F32x4
+{
+let key       = SurfaceKey{Key}
+let options   = SurfaceOptions{Options}
+let isBlended = options.isBlended()
+let baseColor = reader.baseColor()
+let toCamera  = frame.towardCamera(input.place)
+if frame.exposure.y > 0
+{
+
+let facing = Swag.abs(Swag.vecDot(normalize(normal), normalize(toCamera)))
+return withAlpha(mix(baseColor.xyz, splat3(1), 0.18) * mix(0.72_f32, 1.0, facing), baseColor.w)
+}
+
+if key.has(SurfaceKey.Unlit) or (key.alphaMode() == .Blend and baseColor.w <= 0)
+{
+return baseColor
+}
+
+let sky     = Sky{ref frame.environment, options.has(SurfaceOptions.PunctualOnly)}
+let shape   = surfaceFrame(normal, input.tangent, reader.isFront)
+let draw    = ref bufferAt!{DrawConstants}(push.drawTable)[input.instance]
+let core    = reader.core(ref shape, baseColor.xyz, input.place)
+var surface = LitSurface.seen(key, core, shape.normal, input.place, normalize(toCamera), sky)
+if key.isLayered()
+{
+surface.layers = reader.layers(ref shape, ref core)
+reader.finish(ref surface.layers, ref core, sky, surface.view, surface.nv)
+}
+
+let field  = ProbeField{volume: push.probeVolume, data: push.probeData}
+var screen = ScreenLight{needsDiffuse: true}
+#static if SurfaceOptions{Options}.isBlended()
+{
+screen = blendedLightAt!{Key, Options}(frame, ref surface, at)
+}
+else
+{
+surface.hide(screenOcclusion(frame, at))
+screen = screenLightAt(frame, at)
+}
+
+var through: ThroughLight
+if key.has(SurfaceKey.Transmission | SurfaceKey.DiffuseTransmission)
+{
+through = reader.throughLight!{Options}(ref surface, frame, draw, field, at)
+}
+
+var color    = surface.surroundings(screen, through, field, options.has(SurfaceOptions.Probes), isBlended)
+let response = surface.response()
+var incidence: Incidence
+if surface.pointIncidence(frame.lightDirection.xyz, frame.lightColor.xyz, ref incidence)
+{
+color += key.isLayered() ? surface.shadeLayers(ref incidence, draw) : response.shade(ref incidence)
+}
+
+if options.has(SurfaceOptions.Lights)
+{
+let lights   = SceneLights{push.lightData, options.has(SurfaceOptions.PointsOnly)}
+let list     = lights.listAt(input.place, at.xy)
+let {dx, dy} = reader.placeSteps(input.place)
+let receiver = ShadowSurface{input.place, surface.face, dx, dy, list.depth}
+
+
+for i in list.directional
+{
+let light = lights.directionalLight(ref list, i)
+color += surface.directLight!{Options, true}(ref response, lights, ref light, ref receiver, frame, draw, at)
+}
+
+for i in list.count
+{
+let light = lights.localLight(ref list, i)
+color += surface.directLight!{Options, false}(ref response, lights, ref light, ref receiver, frame, draw, at)
+}
+}
+
+let emission = reader.emission()
+return withAlpha(color + (key.has(SurfaceKey.Clearcoat) ? emission * (1 - surface.layers.coat) : emission), baseColor.w)
+}
+
+//@file layers.swg
+#global internal
+#global namespace Shading
+
+
+
+
+struct SurfaceLayers
+{
+coatNormal:    F32x3
+coat:          f32
+coatRoughness: f32
+sheenAlbedo:   f32
+sheenRadius:   f32
+film:          f32
+sheen:         F32x3
+filmMetal:     F32x3
+filmInsulator: F32x3
+tangent:       F32x3
+fibers:        f32
+transmission:  f32
+ior:           f32
+thickness:     f32
+dispersion:    f32
+medium:        F32x3
+reach:         f32
+scatter:       f32
+scatterColor:  F32x3
+}
+
+impl SurfaceKey
+{
+
+mtd const isLayered()->bool
+{
+return .has(.Clearcoat | .Sheen | .Transmission | .Iridescence | .Anisotropy | .DiffuseTransmission)
+}
+
+
+mtd const isLitBehind()->bool => .has(.Clearcoat | .Transmission | .DiffuseTransmission)
+}
+
+impl MaterialReader
+{
+
+mtd const layers(frame: *const SurfaceFrame, core: *const SurfaceCore)->SurfaceLayers
+{
+var result: SurfaceLayers
+if .key.has(SurfaceKey.Clearcoat)
+{
+let values = .material.clearcoat
+let mapped = .mappedNormal(.ClearcoatNormal, frame, values.z)
+result.coat          = values.x * .read(.Clearcoat).x
+result.coatNormal    = mapped.normal
+result.coatRoughness = clamp(values.y * .readLobe(.ClearcoatRoughness).y, 0.0_f32, 1.0_f32)
+result.coatRoughness = .lobeRoughness(ref mapped, result.coatNormal, result.coatRoughness)
+}
+
+if .key.has(SurfaceKey.Sheen)
+{
+let values = .material.sheen
+result.sheen       = values.xyz * .read(.SheenColor).xyz
+result.sheenRadius = clamp(values.w * .readLobe(.SheenRoughness).w, 0.0_f32, 1.0_f32)
+}
+
+if .key.has(SurfaceKey.Anisotropy)
+{
+.brush(frame, core, ref result)
+}
+
+result.transmission = .transmission()
+result.ior = .material.dielectric.x
+if .key.has(SurfaceKey.Volume)
+{
+let values = .material.volume
+result.thickness  = values.x * .read(.Thickness).y
+result.reach      = values.y
+result.dispersion = values.z
+result.medium     = .material.attenuationColor.xyz
+}
+
+if .key.has(SurfaceKey.DiffuseTransmission)
+{
+result.scatter      = .diffuseTransmission()
+result.scatterColor = .material.diffuseTransmission.xyz
+if .key.hasMap(.DiffuseTransmissionColor)
+{
+result.scatterColor *= .read(.key.has(SurfaceKey.SharedTransmissionColor) ? .BaseColor : .DiffuseTransmissionColor).xyz
+}
+}
+
+return result
+}
+
+
+private mtd const brush(frame: *const SurfaceFrame, core: *const SurfaceCore, result: *SurfaceLayers)
+{
+let values    = .material.anisotropy
+var direction = cast(F32x2, [1, 0])
+var strength  = 1.0_f32
+if .key.hasMap(.Anisotropy)
+{
+
+
+let texel  = .read(.Anisotropy)
+let local  = texel.xy * 2 - 1
+let square = Swag.vecDot(local, local)
+let isSure = square > 3.1e-5
+direction = isSure ? local * (1 / Swag.sqrt(square)) : direction
+strength  = isSure ? texel.z : 0.0_f32
+}
+
+let turned: F32x2 = [values.y * direction.x - values.z * direction.y, values.z * direction.x + values.y * direction.y]
+var axis = frame.tangent * turned.x + frame.bitangent * turned.y
+if .key.hasMap(.Normal)
+{
+
+let from = Swag.vecDot(frame.normal, core.normal) < 0 ? -frame.normal : frame.normal
+axis -= (from + core.normal) * (Swag.vecDot(axis, core.normal) / (1 + Swag.vecDot(from, core.normal)))
+}
+
+result.tangent = axis
+result.fibers  = clamp(values.x * strength, 0.0_f32, 1.0_f32)
+}
+}
+
+
+
+private func interfaceReflectance!{T}(transmitted: T, incident: f32)->T
+{
+let ratio = (transmitted - incident) / (transmitted + incident)
+return ratio * ratio
+}
+
+
+private func filmSensitivity(path: f32, shift: F32x3)->F32x3
+{
+const Heights: F32x3 = [5.4856e-13, 4.4201e-13, 5.2481e-13]
+const Places:  F32x3 = [1.6810e+06, 1.7953e+06, 2.2084e+06]
+const Widths:  F32x3 = [4.3278e+09, 9.3046e+09, 6.6121e+09]
+let phase = 2 * Pi * path * 1.0e-9
+var xyz   = Heights * Swag.sqrt(2 * Pi * Widths) * Swag.cos(Places * phase + shift) * Swag.exp(-phase * phase * Widths)
+xyz.x += 9.7470e-14 * Swag.sqrt(2 * Pi * 4.5282e+09_f32) * Swag.cos(2.2399e+06 * phase + shift.x) * Swag.exp(-4.5282e+09 * phase * phase)
+xyz   /= 1.0685e-7
+return cast(F32x3, [3.2404542, -0.9692660, 0.0556434]) * xyz.x + cast(F32x3, [-1.5371385, 1.8760108, -0.2040259]) * xyz.y +
+cast(F32x3, [-0.4985314, 0.0415560, 1.0572252]) * xyz.z
+}
+
+
+private func filmReflectance(index, cosine, thickness: f32, f0: F32x3)->F32x3
+{
+
+let film   = mix(1.0_f32, index, smoothstep(0, 0.03, thickness))
+let ratio  = 1 / film
+let square = 1 - ratio * ratio * (1 - cosine * cosine)
+if square < 0
+{
+return splat3(1)
+}
+
+let inner = Swag.sqrt(square)
+
+
+let r0  = interfaceReflectance!{f32}(film, 1)
+let r12 = r0 + (1 - r0) * schlickWeight(cosine)
+let t12 = 1 - r12
+
+
+let root  = Swag.sqrt(clamp(f0, splat3(0), splat3(0.9999)))
+let base  = (1 + root) / (1 - root)
+let r1    = interfaceReflectance!{F32x3}(base, film)
+let r23   = r1 + (1 - r1) * schlickWeight(inner)
+let outer = film < 1 ? 0.0_f32 : Pi
+let shift = Swag.vecSelect(base < film, splat3(Pi), splat3(0)) + outer
+
+
+let path     = 2 * film * thickness * inner
+let both     = clamp(r12 * r23, splat3(1e-5), splat3(0.9999))
+let decay    = Swag.sqrt(both)
+let returned = t12 * t12 * r23 / (1 - both)
+let first    = (returned - t12) * decay
+let result   = r12 + returned + first * 2 * filmSensitivity(path, shift) + first * decay * 2 * filmSensitivity(2 * path, 2 * shift)
+
+
+return Swag.max(result, splat3(0))
+}
+
+impl MaterialReader
+{
+
+mtd const finish(result: *SurfaceLayers, core: *const SurfaceCore, sky: Sky, view: F32x3, nv: f32)
+{
+if .key.has(SurfaceKey.Sheen)
+{
+result.sheenAlbedo = sky.sheenAlbedo(nv, result.sheenRadius)
+}
+
+if .key.has(SurfaceKey.Iridescence)
+{
+let values    = .material.iridescence
+var thickness = values.w
+result.film = values.x * .read(.Iridescence).x
+if .key.hasMap(.IridescenceThickness)
+{
+thickness = mix(values.z, values.w, .read(.IridescenceThickness).y)
+}
+
+if thickness == 0
+{
+result.film = 0
+}
+
+if result.film > 0
+{
+if core.metallic > 0
+{
+result.filmMetal = filmReflectance(values.y, nv, thickness, core.baseColor)
+}
+
+if core.metallic < 1
+{
+result.filmInsulator = filmReflectance(values.y, nv, thickness, core.f0)
+}
+}
+}
+
+if .key.has(SurfaceKey.Clearcoat)
+{
+let ior = .material.dielectric.x
+let r   = (ior - 1) / (ior + 1)
+let f0  = r * r
+result.coat *= f0 + (1 - f0) * schlickWeight(clamp(Swag.vecDot(result.coatNormal, view), 0.0_f32, 1.0_f32))
+}
+}
+}
+
+
+func mixLayer(base, layer, weight: F32x3)->F32x3 => base * (1 - largestOf(weight)) + weight * layer
+
+
+
+
+func distributionBrushed(half: F32x3, along, across: f32)->f32
+{
+let square = along * across
+let f      = half * cast(F32x3, [across, along, square])
+let length = Swag.vecDot(f, f)
+let w      = length > 0 ? square / length : 0.0_f32
+return square * w * w / Pi
+}
+
+
+
+func visibilityBrushed(light, view: F32x3, nl, nv, along, across: f32)->f32
+{
+let scale: F32x3 = [along, across, 1]
+let v   = view * scale
+let l   = light * scale
+let sum = nl * Swag.sqrt(Swag.vecDot(v, v)) + nv * Swag.sqrt(Swag.vecDot(l, l))
+return sum > 0 ? 0.5 / sum : 0
+}
+
+//@file refraction.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+
+
+private const SpreadLevels = 10.0_f32
+
+
+private func insideShare(scene: *const Swag.Gpu.Texture2D, uv: F32x2, level: s32)->f32
+{
+let edge   = Swag.min(uv, 1 - uv) * cast(F32x2, Swag.Gpu.extent(scene, level))
+let inside = clamp(edge + 0.5, splat2(0), splat2(1))
+return inside.x * inside.y
+}
+
+impl FrameConstants
+{
+
+private mtd const sceneThrough(surface: *const LitSurface, ray: F32x3, ior: f32, at: F32x4)->F32x3
+{
+let sky       = surface.sky
+let roughness = refractedRoughness(surface.core.roughness, ior)
+let square    = Swag.vecDot(ray, ray)
+let clip      = transform(.viewProjection, withAlpha(surface.place + ray, 1))
+var coverage: f32
+var texel:    F32x4
+if clip.w > 0
+{
+let texture = textureAt(.transmissionSource.x)
+let sampler = samplerAt(.transmissionSource.y)
+let level   = Swag.log2(1 + .viewport.z * (Swag.exp2(SpreadLevels * roughness) - 1) / Swag.exp2(SpreadLevels))
+let last    = cast(s32, Swag.Gpu.levelCount(texture)) - 1
+let lower   = Swag.min(cast(s32, level), last)
+let upper   = Swag.min(lower + 1, last)
+var uv      = clip.xy / clip.w * 0.5 + 0.5
+var fine    = insideShare(texture, uv, lower)
+var coarse  = insideShare(texture, uv, upper)
+coverage = mix(fine, coarse, fraction(level))
+if coverage > 0 and square > 0 and .transmissionDepth.x != 0
+{
+
+
+let depths        = Swag.Gpu.gather(textureAt(.transmissionDepth.x), samplerAt(.transmissionDepth.y), uv)
+let f             = fraction(uv * .viewport.xy - 0.5)
+let shares: F32x4 = [(1 - f.x) * f.y, f.x * f.y, f.x * (1 - f.y), (1 - f.x) * (1 - f.y)]
+if Swag.vecReduceAdd(Swag.vecSelect(depths + 1e-6 < at.z, shares, splat4(0))) > 0
+{
+uv       = at.xy / .viewport.xy
+fine     = 1
+coarse   = 1
+coverage = 1
+}
+}
+
+
+
+if coverage > 0
+{
+if fine == coarse
+{
+texel = Swag.Gpu.sampleLevel(texture, sampler, uv, level)
+}
+else
+{
+let near = Swag.Gpu.sampleLevel(texture, sampler, uv, cast(f32, lower)) * fine
+let far  = Swag.Gpu.sampleLevel(texture, sampler, uv, cast(f32, upper)) * coarse
+texel = mix(near, far, fraction(level)) / coverage
+}
+}
+}
+
+
+
+var scene     = texel.xyz * .exposure.z
+let hasGround = coverage > 0 and texel.w < 1 and square > 0 and sky.intensity() > 0
+if coverage >= 1 and not hasGround
+{
+return scene
+}
+
+let around = sky.mirrored(square > 0 ? ray : -surface.view, roughness)
+if hasGround
+{
+
+
+let bend      = normalize(ray) + surface.view
+let uncovered = (1 - texel.w) * smoothstep(0.02, 0.15, Swag.sqrt(Swag.vecDot(bend, bend)))
+let color     = Swag.Gpu.unpackUnorm2x16(.transmissionSource.z)
+let backdrop  = cast(F32x3, [color.x, color.y, Swag.Gpu.unpackUnorm2x16(.transmissionSource.w).x]) * .exposure.z
+scene = Swag.max(scene - uncovered * backdrop, splat3(0)) + uncovered * around
+}
+
+return mix(around, scene, coverage)
+}
+
+
+private mtd const tracedExit(thickness: f32, at: F32x4)->F32x4
+{
+let exit = .glassExit
+if exit.x == 0 or thickness <= 0 or not Swag.Gpu.isFrontFacing()
+{
+return splat4(0)
+}
+
+let texel = cast(S32x2, at.xy) - cast(S32x2, cast(U32x2, [exit.z & 0xFFFF, exit.z >> 16]))
+if Swag.vecAny(texel < 0) or Swag.vecAny(texel >= Swag.Gpu.extent(textureAt(exit.x), 0))
+{
+return splat4(0)
+}
+
+let light = fetchTexel(exit.x, texel)
+let depth = .viewDepth(at)
+if light.w <= 0 or Swag.abs(decodeGuideDepth(light.w) - depth) >= depth * 0.002
+{
+return splat4(0)
+}
+
+return withAlpha(light.xyz, cast #bit (f32, exit.w))
+}
+
+
+
+mtd const refractedLight(surface: *const LitSurface, draw: *const DrawConstants, at: F32x4)->F32x3
+{
+let key    = surface.key
+let layers = ref surface.layers
+let normal = surface.core.normal
+let tint   = surface.core.baseColor
+if key.has(SurfaceKey.Dispersion)
+{
+
+let spread = (layers.ior - 1) * 0.025 * layers.dispersion
+var light, lengths: F32x3
+for i in 3
+{
+let ior = layers.ior + (cast(f32, i) - 1) * spread
+let ray = draw.refractedPath(normal, surface.view, layers.thickness, ior)
+lengths[i] = Swag.sqrt(Swag.vecDot(ray, ray))
+light[i]   = .sceneThrough(surface, ray, ior, at)[i]
+}
+
+return attenuate(light, lengths, layers.medium, layers.reach) * tint
+}
+
+let traced = key.alphaMode() == .Opaque ? .tracedExit(layers.thickness, at) : splat4(0)
+if traced.w >= 1
+{
+return traced.xyz * tint
+}
+
+let ray   = draw.refractedPath(normal, surface.view, layers.thickness, layers.ior)
+var light = .sceneThrough(surface, ray, layers.ior, at)
+if key.has(SurfaceKey.Volume)
+{
+light = attenuate(light, splat3(Swag.sqrt(Swag.vecDot(ray, ray))), layers.medium, layers.reach)
+}
+
+return mix(light, traced.xyz, traced.w) * tint
+}
+}
+
+//@file fog.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+
+
+
+
+
+
+
+const FogScale = 256.0_f32
+const FogMost  = 65504.0_f32
+
+
+struct FogSlices
+{
+near: f32
+rate: f32
+}
+
+impl FogSlices
+{
+
+
+func of(view: *const ScreenView, count: u32, far: f32)->FogSlices => .between(Swag.max(view.linearDepth(0), far * 0.01), count, far)
+
+func between(near: f32, count: u32, far: f32)->FogSlices => {near, Swag.log(far / near) / cast(f32, count)}
+
+
+mtd const depthOf(slice: f32)->f32 => .near * Swag.exp(slice * .rate)
+
+
+mtd const at(depth: f32)->f32 => Swag.log(Swag.max(depth, .near) / .near) / .rate
+}
+
+
+func fogPhase(cosine, anisotropy: f32)->f32
+{
+let square      = anisotropy * anisotropy
+let denominator = Swag.max(1 + square - 2 * anisotropy * cosine, 1e-3)
+return (1 - square) / (4 * Pi * denominator * Swag.sqrt(denominator))
+}
+
+
+struct FogRay
+{
+origin:  F32x3
+toward:  F32x3
+stretch: f32
+}
+
+impl FogRay
+{
+
+func through(view: *const ScreenView, uv: F32x2)->FogRay
+{
+let at     = (uv * 2 - 1) / view.projection.xy
+let turned = view.inverseView[0].xyz * at.x + view.inverseView[1].xyz * at.y
+let eye    = view.inverseView[3].xyz
+let back   = view.inverseView[2].xyz
+if view.isOrthographic()
+{
+return {eye + turned, -back, 1}
+}
+
+return {eye, turned - back, Swag.sqrt(Swag.vecDot(at, at) + 1)}
+}
+}
+
+
+private func fogReach(depths: u32, column: S32x2)->f32
+{
+let last  = textureExtent(depths) - 1
+var reach = 0.0_f32
+for y in Swag.max(column.y - 1, 0) until Swag.min(column.y + 1, last.y) + 1
+{
+for x in Swag.max(column.x - 1, 0) until Swag.min(column.x + 1, last.x) + 1
+{
+reach = Swag.max(reach, fetchTexel(depths, [x, y]).x)
+}
+}
+
+return reach
+}
+
+struct FogColumnPush
+{
+view:        u32
+depth:       u32
+destination: u32
+unused:      u32
+columns:     U32x2
+size:        U32x2
+far:         f32
+}
+
+private groupshared var ColumnDepths: [64] f32
+
+
+#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+func measureColumns(push: FogColumnPush)
+{
+
+let column = Swag.Gpu.workgroupId().xy
+let first  = column * push.size / push.columns + Swag.Gpu.localInvocationId().xy
+let last   = Swag.min(((column + 1) * push.size + push.columns - 1) / push.columns, push.size)
+var stored = 0.0_f32
+var y      = first.y
+while y < last.y
+{
+var x = first.x
+while x < last.x
+{
+stored = Swag.max(stored, fetchTexel(push.depth, cast(S32x2, cast(U32x2, [x, y]))).x)
+x      += 8
+}
+
+y += 8
+}
+
+let index = Swag.Gpu.localInvocationIndex()
+ColumnDepths[index] = stored
+Swag.Gpu.workgroupBarrier()
+if index != 0 or Swag.vecAny(column >= push.columns)
+{
+return
+}
+
+for other in 1_u32 until 64
+{
+stored = Swag.max(stored, ColumnDepths[other])
+}
+
+let view  = screenView(push.view)
+let depth = stored < 1 ? Swag.min(view.linearDepth(stored), push.far) : push.far
+Swag.Gpu.store(imageAt!{.R32F}(push.destination), cast(S32x2, column), splat4(depth))
+}
+
+struct FogReachPush
+{
+source:      u32
+destination: u32
+size:        U32x2
+}
+
+
+#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+func dilateColumns(push: FogReachPush)
+{
+let column = Swag.Gpu.globalInvocationId().xy
+if Swag.vecAll(column < push.size)
+{
+let at = cast(S32x2, column)
+Swag.Gpu.store(imageAt!{.R32F}(push.destination), at, splat4(fogReach(push.source, at)))
+}
+}
+
+struct FogIntegratePush
+{
+view:        u32
+source:      u32
+destination: u32
+slices:      u32
+size:        U32x2
+far:         f32
+reach:       u32
+}
+
+
+#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+func integrateColumns!{IsDilated: bool}(push: FogIntegratePush)
+{
+let column = Swag.Gpu.globalInvocationId().xy
+if Swag.vecAny(column >= push.size)
+{
+return
+}
+
+let view    = screenView(push.view)
+let slices  = FogSlices.of(ref view, push.slices, push.far)
+let at      = cast(S32x2, column)
+let reach   = IsDilated ? fetchTexel(push.reach, at).x : fogReach(push.reach, at)
+let stretch = FogRay.through(ref view, (cast(F32x2, column) + 0.5) / cast(F32x2, push.size)).stretch
+let source  = Swag.Gpu.texture3D(TableSet, TextureTable, push.source)
+let output  = Swag.Gpu.image3D(TableSet, ImageTable, push.destination, .Rgba16F)
+var light   = splat3(0)
+var passing = 1.0_f32
+var start   = slices.near
+var slice   = 0_s32
+let count   = cast(s32, push.slices)
+while slice < count and start <= reach
+{
+let cell       = Swag.Gpu.fetch(source, [at.x, at.y, slice])
+let end        = slices.depthOf(cast(f32, slice + 1))
+let extinction = Swag.max(cell.w, 1e-7)
+let length     = (end - start) * stretch
+let depth      = extinction * length
+let segment    = Swag.exp(-depth)
+
+
+let integral = depth < 0.001 ? length * (1 - 0.5 * depth) : (1 - segment) / extinction
+
+
+light   += cell.xyz * (passing * integral)
+passing *= segment
+start   = end
+Swag.Gpu.store(output, [at.x, at.y, slice], withAlpha(Swag.min(light, splat3(FogMost)), passing))
+slice += 1
+}
+
+
+let rest = withAlpha(Swag.min(light, splat3(FogMost)), passing)
+while slice < count
+{
+Swag.Gpu.store(output, [at.x, at.y, slice], rest)
+slice += 1
+}
+}
+
+//@file fogtail.swg
+#global internal
+#global namespace Shading
+
+
+
+
+struct FogTail
+{
+profile:  F32x4
+extra:    F32x4
+radiance: F32x3
+ambient:  F32x4
+lights:   U32x4
+}
+
+impl FogTail
+{
+
+
+mtd const extend(medium: F32x4, origin, ray: F32x3, distance, reach: f32)->F32x4
+{
+let profile = .profile
+let ambient = .ambient
+let bias    = clamp(profile.w, -0.95_f32, 0.95_f32)
+let segment = Swag.exp(-heightOpticalDepth(profile.xyz, origin.y, ray.y, distance))
+var light: F32x3
+if ambient.y > 0
+{
+light = fetchTexel(cast #bit (u32, ambient.x), [0, 0]).xyz * (0.282095 * ambient.y)
+}
+
+if (.lights.z & 1) != 0 and ambient.z > 0
+{
+let texels = bufferAt!{U32x4}(.lights.x)
+let count  = texels[2].w
+let first  = texels[3].x
+for slot in count
+{
+let record    = cast([*] const F32x4, ref texels[first + texels[4 + slot].x * 6 + 1])
+let toward    = -record[0].xyz
+let reached   = Swag.exp(-heightOpticalDepth(profile.xyz, origin.y, toward.y, reach))
+let scattered = reached * fogPhase(Swag.vecDot(ray, toward), bias) + (1 - reached) * ambient.z / (4 * Pi)
+light += record[1].xyz * (scattered * ambient.z)
+}
+}
+
+if Swag.vecReduceAdd(.radiance) > 0
+{
+light += .radiance * fogPhase(Swag.vecDot(ray, normalize(.extra.xyz)), bias)
+}
+
+return withAlpha(medium.xyz + medium.w * (1 - segment) * light, medium.w * segment)
+}
+}
+
+//@file transparentemission.swg
+#global internal
+#global namespace Shading
+
+
+
+func packTransparentEmission(emission: F32x4)->u32
+{
+let peak     = Swag.max(emission.x, Swag.max(emission.y, emission.z))
+let exponent = clamp(Swag.ceil(Swag.log2(Swag.max(peak, 1.0 / 32768))), -15.0_f32, 16.0_f32)
+let mantissa = cast(U32x3, Swag.Gpu.roundEven(clamp(emission.xyz * Swag.exp2(-exponent), splat3(0), splat3(1)) * 31))
+let coverage = cast(u32, Swag.Gpu.roundEven(clamp(emission.w, 0.0_f32, 1.0_f32) * 15)) << 20
+
+
+let color = mantissa.x | (mantissa.y << 5) | (mantissa.z << 10)
+return color == 0 ? coverage : color | (cast(u32, exponent + 15) << 15) | coverage
+}
+
+
+func unpackTransparentEmission(packed: u32)->F32x4
+{
+let coverage = cast(f32, (packed >> 20) & 15) / 15
+if (packed & 0x7FFF) == 0
+{
+return [0, 0, 0, coverage]
+}
+
+let words: U32x3 = [packed & 31, (packed >> 5) & 31, (packed >> 10) & 31]
+let color        = cast(F32x3, words) * (Swag.exp2(cast(f32, (packed >> 15) & 31) - 15) / 31)
+return [color.x, color.y, color.z, coverage]
+}
+
+//@file alphalayers.swg
+#global internal
+#global namespace Shading
+
+
+struct AlphaLayers { nearest, second: u64 }
+
+
+const EmptyAlphaLayer = 0xFFFFFFFFFFFFFFFF_u64
+
+func unpackAlphaLayer(key: u64)->F32x4
+{
+let color = cast(u32, key)
+let mantissa: F32x3 = [cast(f32, color & 255), cast(f32, (color >> 8) & 255), cast(f32, (color >> 16) & 255)]
+let scale = cast #bit (f32, (((color >> 24) & 31) + 104) << 23)
+let alpha = cast(f32, cast(u32, key >> 29) & 2047) / 2047
+return withAlpha(mantissa * scale, alpha * alpha)
+}
+
+//@file blended.swg
+#global internal
+#global namespace Shading
+
+
+
+
+
+
+
+
+private func nearVisibility(frame: *const FrameConstants, at: F32x4, isMirror: bool, share: *f32)->F32x4
+{
+let map = frame.indirectOcclusion
+if map.x == 0
+{
+return [0, 0, 0, 1]
+}
+
+let size  = Swag.Gpu.extent(textureAt(map.x), 0)
+let cell  = at.xy / frame.viewport.xy * cast(F32x2, size) - 0.5
+let base  = Swag.floor(cell)
+let f     = cell - base
+let depth = frame.viewDepth(at)
+let reach = cast #bit (f32, map.z)
+var sum: F32x4
+var total, filled: f32
+for i in 4_u32
+{
+
+let offset: U32x2 = [i & 1, i >> 1]
+let texel         = clamp(cast(S32x2, base) + cast(S32x2, offset), [0, 0], size - 1)
+let pair          = fetchTexel(map.x, texel)
+let front         = pair.y > 0 and (pair.x < 0) == isMirror ? Swag.abs(pair.y - depth) : 1e27
+let rear          = pair.w > 0 and (pair.z < 0) == isMirror ? Swag.abs(pair.w - depth) : 1e27
+let tap           = front <= rear ? pair.xy : pair.zw
+if tap.y <= 0 or (tap.x < 0) != isMirror
+{
+continue
+}
+
+let near    = Swag.vecSelect(offset == 1, f, 1 - f)
+let weight  = near.x * near.y * clamp(1 - Swag.min(front, rear) / reach, 0.0_f32, 1.0_f32)
+let packed  = cast #bit (u32, Swag.abs(tap.x))
+let visible = (cast(f32, packed >> 24) - 1) / 125
+var signal: F32x3
+if isMirror
+{
+let emission = unpackTransparentEmission(packed)
+signal = emission.xyz
+filled += emission.w * weight
+}
+else
+{
+signal = Swag.Gpu.unpackSnorm4x8(packed).xyz
+}
+
+sum   += withAlpha(signal, 1 - visible) * weight
+total += weight
+}
+
+let scale = 1 / Swag.max(total, 0.25)
+deref share = filled * scale
+return withAlpha(sum.xyz * scale, 1 - sum.w * scale)
+}
+
+
+private struct GlassGrid
+{
+map:      u32
+origin:   S32x2
+size:     S32x2
+cells:    S32x2
+cell:     F32x2
+nearness: f32
+slope:    F32x2
+}
+
+impl GlassGrid
+{
+
+private mtd const find(offset: S32x2, texel: *S32x2)->bool
+{
+let result = clamp(cast(S32x2, Swag.floor(.cell)) + offset, [0, 0], .cells - 1) - .origin
+deref texel = result
+return Swag.vecAll(result >= 0) and Swag.vecAll(result < .size)
+}
+
+
+private mtd const sharp()->F32x4
+{
+let depth     = 1 / .nearness
+let tolerance = 0.02 * depth
+let f         = fraction(.cell)
+var result: F32x4
+for i in 4_u32
+{
+let offset: U32x2 = [i & 1, i >> 1]
+var texel:  S32x2
+if not .find(cast(S32x2, offset), ref texel)
+{
+continue
+}
+
+let tap = fetchTexel(.map, texel)
+if tap.w > 0
+{
+let near       = Swag.vecSelect(offset == 1, f, 1 - f)
+let compatible = clamp(1 - Swag.abs(decodeGuideDepth(tap.w) - depth) / tolerance, 0.0_f32, 1.0_f32)
+result += withAlpha(tap.xyz, 1) * (near.x * near.y * compatible)
+}
+}
+
+return result
+}
+
+
+
+
+private mtd const wide(isTemporal: bool)->F32x4
+{
+let f = fraction(.cell)
+var result: F32x4
+for y in -1_s32 to 2
+{
+for x in -1_s32 to 2
+{
+let offset: S32x2 = [x, y]
+var texel:  S32x2
+if not .find(offset, ref texel)
+{
+continue
+}
+
+let tap = fetchTexel(.map, texel)
+if tap.w >= 0 or tap.x < 0
+{
+continue
+}
+
+let delta      = cast(F32x2, offset) - f
+let weight     = Swag.max(1 - 0.5 * Swag.abs(delta), splat2(0))
+let expected   = .nearness + Swag.vecDot(.slope, delta)
+let guide      = isTemporal ? Swag.Gpu.unpackHalf2x16(cast #bit (u32, tap.w)) : cast(F32x2, [-tap.w, -2])
+let compatible = clamp(1 - Swag.abs(decodeGuideDepth(guide.x) * expected - 1) / 0.02, 0.0_f32, 1.0_f32)
+result += withAlpha(tap.xyz, -1 - guide.y) * (0.25 * weight.x * weight.y * compatible)
+}
+}
+
+return result
+}
+
+
+private mtd const findFiltered(frame: *const FrameConstants, result: *F32x4)->bool
+{
+let layers = frame.transparentLayers
+if layers.z == 0 or frame.transmissionDepth.y == 0
+{
+return false
+}
+
+let uv       = (.cell - cast(F32x2, .origin) + 0.5) / cast(F32x2, .size)
+let depths   = Swag.Gpu.gather(textureAt(layers.w), samplerAt(frame.transmissionDepth.y), uv).wzxy
+let slope    = .slope
+let first    = .nearness - Swag.vecDot(slope, fraction(.cell))
+let expected = first + slope.x * cast(F32x4, [0, 1, 0, 1]) + slope.y * cast(F32x4, [0, 0, 1, 1])
+if not Swag.vecAll(Swag.abs(depths - expected) <= 0.0015 * .nearness)
+{
+return false
+}
+
+deref result = sampleTexture(layers.z, frame.screenTextures.w, uv)
+return true
+}
+}
+
+
+
+private func glassReflection(frame: *const FrameConstants, at: F32x4, roughness: f32)->F32x4
+{
+let maps = frame.glassTextures
+if maps.x == 0
+{
+return splat4(0)
+}
+
+let cells    = cast(S32x2, cast(U32x2, [maps.w & 0xFFFF, maps.w >> 16]))
+let origin   = cast(S32x2, cast(U32x2, [maps.z & 0xFFFF, maps.z >> 16]))
+let scale    = cast(F32x2, cells) / frame.viewport.xy
+let nearness = frame.nearness(at)
+let slope    = cast(F32x2, [Swag.Gpu.dFdx(nearness), Swag.Gpu.dFdy(nearness)]) / scale
+let grid     = GlassGrid{maps.x, origin, Swag.Gpu.extent(textureAt(maps.x), 0), cells, at.xy * scale - 0.5, nearness, slope}
+if roughness <= 0.1
+{
+return grid.sharp()
+}
+
+let limit = cast #bit (f32, maps.y & 0x7FFFFFFF)
+if roughness >= limit
+{
+return splat4(0)
+}
+
+var result: F32x4
+if not grid.findFiltered(frame, ref result)
+{
+result = grid.wide((maps.y & 0x80000000) != 0)
+}
+
+return result * (1 - smoothstep(Swag.max(0.1, limit - 0.05), limit, roughness))
+}
+
+
+
+func blendedLightAt!{Key: u64, Options: u64}(frame: *const FrameConstants, surface: *LitSurface, at: F32x4)->ScreenLight
+{
+let key     = SurfaceKey{Key}
+let options = SurfaceOptions{Options}
+var result  = ScreenLight{needsDiffuse: true}
+if key.has(SurfaceKey.Transmission) and options.pass() == .Transparent
+{
+result.reflection = glassReflection(frame, at, surface.core.roughness)
+}
+
+if key.alphaMode() != .Blend or not options.has(SurfaceOptions.Probes)
+{
+return result
+}
+
+let metallic = surface.core.metallic
+if metallic < 1 and surface.layers.transmission < 1 and surface.layers.scatter < 1
+{
+var unused: f32
+let hidden = nearVisibility(frame, at, false, ref unused)
+
+
+let open = surface.bentNormal * (2.0 / 3) - hidden.xyz
+result.openness = hidden.w
+if hidden.w < 1 and Swag.vecDot(open, surface.bentNormal) > 0
+{
+surface.bentNormal = normalize(open)
+}
+}
+else if metallic >= 1 and result.reflection.w < 1
+{
+let mirrored = nearVisibility(frame, at, true, ref result.emissionShare)
+result.reflected = mirrored.w
+result.emission  = mirrored.xyz
+}
+
+return result
+}
+
+
+private func throughFog(frame: *const FrameConstants, color, place: F32x3, at: F32x4)->F32x3
+{
+let near = frame.fogView.w
+if near <= 0
+{
+return color
+}
+
+let volume  = frame.fogVolume
+let far     = cast #bit (f32, volume.w)
+let slices  = cast(f32, volume.z)
+let away    = place - frame.cameraPosition.xyz
+let depth   = Swag.vecDot(away, frame.fogView.xyz)
+let slice   = Swag.min(slices * Swag.log(Swag.max(depth, near) / near) / Swag.log(far / near), slices)
+let uv      = at.xy / frame.viewport.xy
+let texture = Swag.Gpu.texture3D(TableSet, TextureTable, volume.x)
+var medium  = Swag.Gpu.sampleLevel(texture, samplerAt(volume.y), [uv.x, uv.y, (Swag.max(slice, 1) - 0.5) / slices], 0)
+if slice < 1
+{
+medium = mix(cast(F32x4, [0, 0, 0, 1]), medium, slice)
+}
+
+medium *= cast(F32x4, [256, 256, 256, 1])
+if frame.fogExtra.w > far and depth > far
+{
+let delta = frame.isOrthographic() ? frame.fogView.xyz * depth : away
+let past  = 1 - far / depth
+let whole = Swag.sqrt(Swag.vecDot(delta, delta))
+let tail  = FogTail{frame.fogProfile, frame.fogExtra, frame.fogRadiance.xyz, frame.fogAmbient, frame.fogLights}
+medium = tail.extend(medium, place - delta * past, delta * (1 / whole), whole * past, far)
+}
+
+return color * medium.w + medium.xyz
+}
+
+private func paneDepth(descriptor: u32, at: F32x4)->f32 => fetchTexel(descriptor, cast(S32x2, at.xy)).x
+
+
+
+private func isInLayer(frame: *const FrameConstants, at: F32x4)->bool
+{
+let clip = frame.transmissionDepth
+if clip.z == 0
+{
+return true
+}
+
+let nearest  = paneDepth(clip.z, at)
+let isBehind = nearest < 1 and at.z >= nearest
+if clip.w == 0 or not isBehind
+{
+return (clip.w == 0) != isBehind
+}
+
+let second = frame.transparentLayers.y
+let rear   = second != 0 ? paneDepth(second, at) : 1
+return (rear < 1 and at.z < rear) == (clip.w == 4)
+}
+
+
+#[Swag.Shader(.Fragment), Swag.EarlyDepthTest]
+func shadeBlended!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
+{
+let push  = ref given
+let frame = frameAt(push.frame)
+let at    = Swag.Gpu.fragmentPosition()
+if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
+{
+clipLevelFade(push.levelFade)
+}
+
+if not isInLayer(frame, at)
+{
+Swag.Gpu.demoteFragment()
+}
+
+let shaded = shadeSurface!{Key, Options}(ref input, push, frame, at)
+let color  = throughFog(frame, shaded.xyz, input.place, at)
+return withAlpha(storedLight(color * (frame.exposure.x * shaded.w)), shaded.w)
+}
+
+
+#[Swag.Shader(.Fragment)]
+func shadePane!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
+{
+let push  = ref given
+let key   = SurfaceKey{Key}
+let frame = frameAt(push.frame)
+let at    = Swag.Gpu.fragmentPosition()
+let clip  = frame.transmissionDepth
+if key.has(SurfaceKey.LevelFade)
+{
+clipLevelFade(push.levelFade)
+}
+
+if clip.z != 0
+{
+let second  = frame.transparentLayers.y
+let nearest = paneDepth(clip.z, at)
+if clip.w != 2 ? at.z != nearest : second != 0 ? at.z != paneDepth(second, at) : at.z <= nearest
+{
+Swag.Gpu.demoteFragment()
+}
+}
+
+
+let shaded = shadeSurface!{Key, Options}(ref input, push, frame, at)
+if key.alphaMode() == .Mask and shaded.w < materialReader!{Key, Options}(ref input, push, frame).alphaCutoff()
+{
+Swag.Gpu.discardFragment()
+}
+
+return withAlpha(storedLight(shaded.xyz * frame.exposure.x), 1)
+}
+
+
+struct CapturedTail
+{
+color:        F32x4
+opticalDepth: f32
+}
+
+
+
+private func packAlphaLayer(surface: F32x4, depth: f32)->u64
+{
+let color    = clamp(surface.xyz, splat3(0), splat3(65280))
+let peak     = largestOf(color)
+var exponent = clamp(cast(s32, cast #bit (u32, peak) >> 23) - 111, 0_s32, 31_s32)
+var scale    = cast #bit (f32, cast(u32, 150 - exponent) << 23)
+if peak * scale >= 255.5 and exponent < 31
+{
+exponent += 1
+scale    *= 0.5
+}
+
+let mantissa = cast(U32x3, clamp(Swag.floor(color * scale + 0.5), splat3(0), splat3(255)))
+let bits     = mantissa.x | (mantissa.y << 8) | (mantissa.z << 16) | (cast(u32, exponent) << 24)
+let alpha    = cast(u32, Swag.Gpu.roundEven(Swag.sqrt(clamp(surface.w, 0.0_f32, 1.0_f32)) * 2047))
+let place    = cast(u32, Swag.Gpu.roundEven(depth * 16777214))
+return (cast(u64, place) << 40) | (cast(u64, alpha) << 29) | cast(u64, bits)
+}
+
+
+
+
+
+#[Swag.Shader(.Fragment), Swag.EarlyDepthTest]
+func captureSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->CapturedTail
+{
+let push  = ref given
+let frame = frameAt(push.frame)
+let at    = Swag.Gpu.fragmentPosition()
+if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
+{
+clipLevelFade(push.levelFade)
+}
+
+if not isInLayer(frame, at)
+{
+Swag.Gpu.demoteFragment()
+}
+
+let shaded = shadeSurface!{Key, Options}(ref input, push, frame, at)
+let color  = throughFog(frame, shaded.xyz, input.place, at)
+if shaded.w <= 0
+{
+Swag.Gpu.discardFragment()
+return {}
+}
+
+let pixel  = cast(U32x2, at.xy)
+let layers = ref writableAt!{AlphaLayers}(frame.transparentLayers.x)[pixel.y * cast(u32, frame.viewport.x) + pixel.x]
+var sample = packAlphaLayer(withAlpha(color * frame.exposure.x, shaded.w), at.z)
+sample = Swag.max(Swag.Gpu.atomicMin(ref layers.nearest, sample), sample)
+if sample != EmptyAlphaLayer
+{
+sample = Swag.max(Swag.Gpu.atomicMin(ref layers.second, sample), sample)
+}
+
+if sample == EmptyAlphaLayer
+{
+Swag.Gpu.discardFragment()
+return {}
+}
+
+
+let tail      = unpackAlphaLayer(sample)
+let proximity = 1 - cast(f32, sample >> 40) / 16777214
+let weight    = clamp(8 * proximity * proximity * proximity, 0.05_f32, 8.0_f32) / 1024
+return {withAlpha(storedLight(tail.xyz * (tail.w * weight)), tail.w * weight), -Swag.log(Swag.max(1 - tail.w, 1e-6))}
+}
+

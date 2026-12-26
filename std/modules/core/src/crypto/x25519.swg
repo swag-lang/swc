@@ -1,5 +1,6 @@
 #global public
 #global namespace Crypto
+#global #[Swag.StrictSafety]
 #global #[Swag.Safety(.Overflow, false)]
 
 // Size in bytes of an X25519 private or public key and shared secret.
@@ -273,11 +274,10 @@ internal func x25519Encode(value: X25519Field, destination: [..] u8)
 
     canonical[4] &= FieldLimbMask
 
-    let words = cast([*] u64, destination.buffer)
-    words[0] = Math.nativeToLittleEndian(canonical[0] | (canonical[1] << 51))
-    words[1] = Math.nativeToLittleEndian((canonical[1] >> 13) | (canonical[2] << 38))
-    words[2] = Math.nativeToLittleEndian((canonical[2] >> 26) | (canonical[3] << 25))
-    words[3] = Math.nativeToLittleEndian((canonical[3] >> 39) | (canonical[4] << 12))
+    Math.writeLittleEndian!{u64}(destination, 0, canonical[0] | (canonical[1] << 51))
+    Math.writeLittleEndian!{u64}(destination, 8, (canonical[1] >> 13) | (canonical[2] << 38))
+    Math.writeLittleEndian!{u64}(destination, 16, (canonical[2] >> 26) | (canonical[3] << 25))
+    Math.writeLittleEndian!{u64}(destination, 24, (canonical[3] >> 39) | (canonical[4] << 12))
 }
 
 private func x25519ConditionalSwap(left, right: *X25519Field, swap: u64)
@@ -294,7 +294,7 @@ private func x25519ConditionalSwap(left, right: *X25519Field, swap: u64)
 internal func x25519ClampScalar(privateKey: [..] const u8)->[X25519KeySize] u8
 {
     var result: #returntype
-    Swag.memcpy(result.buffer, privateKey.buffer, X25519KeySize)
+    Slice.copy(result, privateKey[until X25519KeySize])
     result[0]  &= 248
     result[31] = (result[31] & 63) | 64
     return result
@@ -304,7 +304,7 @@ private func x25519ScalarMult(privateKey, publicCoordinate: [..] const u8)->[X25
 {
     var scalar = x25519ClampScalar(privateKey)
     var coordinate: [X25519KeySize] u8
-    Swag.memcpy(coordinate.buffer, publicCoordinate.buffer, X25519KeySize)
+    Slice.copy(coordinate, publicCoordinate[until X25519KeySize])
     coordinate[31] &= 127
 
     var x1 = x25519Decode(coordinate)
@@ -414,5 +414,5 @@ func x25519SharedSecret(privateKey, peerPublicKey: [..] const u8, destination: [
         fail Errors.BadParameterError{"X25519 peer key has low order"}
     }
 
-    Swag.memcpy(destination.buffer, result.buffer, X25519KeySize)
+    Slice.copy(destination[until X25519KeySize], result)
 }

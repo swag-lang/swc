@@ -1,5 +1,6 @@
 #global public
 #global namespace Crypto
+#global #[Swag.StrictSafety]
 #global #[Swag.Safety(.Overflow, false)]
 
 // Ed25519 private seeds and public keys are 32 bytes; signatures are 64 bytes.
@@ -254,11 +255,31 @@ private func ed25519BuildGeneratorRadix16()->[32] Ed25519AffineTable
         let y     = x25519Multiply(points[index].y, inverseZ)
         let point = Ed25519Affine{yMinusX: x25519Subtract(y, x), yPlusX: x25519Add(y, x),
                                   twiceDT: x25519Multiply(twiceD, x25519Multiply(x, y))}
-        let words = cast([*] const u64, ref point)
-        for limb in Ed25519AffineWordCount
+        for field, order in [point.yMinusX, point.yPlusX, point.twiceDT]
         {
-            result[index / 8].words[limb][index & 7] = words[limb]
+            for limb, limbIndex in field.limbs
+            {
+                result[index / 8].words[order * field.limbs.count + limbIndex][index & 7] = limb
+            }
         }
+    }
+
+    return result
+}
+
+// Reads the whole table, and keeps for each word of a field the entry that `masks` selects.
+#[Swag.Inline]
+private func ed25519SelectField(table: [..] const ([8] u64), masks: [4] Math.Simd.U64x2)->X25519Field
+{
+    using Math.Simd
+    var result: #returntype
+    for index in result.limbs.count
+    {
+        let entries = table[index]
+        result.limbs[index] = sum((Slice.loadAt!{U64x2}(entries, 0) & masks[0]) |
+                                  (Slice.loadAt!{U64x2}(entries, 2) & masks[1]) |
+                                  (Slice.loadAt!{U64x2}(entries, 4) & masks[2]) |
+                                  (Slice.loadAt!{U64x2}(entries, 6) & masks[3]))
     }
 
     return result
@@ -275,13 +296,11 @@ private func ed25519SelectAffine(table: [..] const ([8] u64), digit: s8)->Ed2551
     let fourth    = desired == cast(Math.Simd.U64x2, [7_u64, 8])
 
     var result: #returntype
-    let words = cast([*] u64, ref result)
-    for index in Ed25519AffineWordCount
-    {
-        let pairs = cast([*] const Math.Simd.U64x2, table[index].buffer)
-        words[index] = Math.Simd.sum((pairs[0] & first) | (pairs[1] & second) |
-                                     (pairs[2] & third) | (pairs[3] & fourth))
-    }
+    let masks = [first, second, third, fourth]
+    const FieldWords = Ed25519AffineWordCount / 3
+    result.yMinusX = ed25519SelectField(table[until FieldWords], masks)
+    result.yPlusX  = ed25519SelectField(table[FieldWords until 2 * FieldWords], masks)
+    result.twiceDT = ed25519SelectField(table[2 * FieldWords until 3 * FieldWords], masks)
 
     let identity = cast(u64, magnitude == 0)
     result.yMinusX.limbs[0] |= identity
@@ -389,7 +408,7 @@ private func ed25519HashScalar(parts: [..] const Ed25519HashPart)->[32] u8
 private func ed25519DecodePoint(encoded: [..] const u8)->(Ed25519Point, bool)
 {
     var yBytes: [32] u8
-    Swag.memcpy(yBytes.buffer, encoded.buffer, 32)
+    Slice.copy(yBytes, encoded[until 32])
     let sign = yBytes[31] >> 7
     yBytes[31] &= 0x7F
     let y = x25519Decode(yBytes)
@@ -478,7 +497,7 @@ private func ed25519MultiplyWords(left, right: [..] const u64, result: [..] u64)
     }
 }
 
-private func ed25519SubtractWords(left, right: [5] u64, result: *[5] u64)->u64
+private func ed25519SubtractWords(left, right: [..] const u64, result: *[5] u64)->u64
 {
     var borrow = 0_u64
     for index in 5
@@ -503,14 +522,14 @@ private func ed25519Reduce(digest: [..] const u8)->[32] u8
 
     for index in 8
     {
-        scratch.input[index] = Math.readLittleEndian!{u64}(digest.buffer + index * 8)
+        scratch.input[index] = Math.readLittleEndian!{u64}(digest, index * 8)
     }
 
     // Barrett's quotient estimate uses the high five input words and the
     // reciprocal. The resulting remainder is in [0, 3*Ed25519Order).
     ed25519MultiplyWords(scratch.input[3 until 8], Ed25519Reciprocal, scratch.reciprocalProduct)
     ed25519MultiplyWords(scratch.reciprocalProduct[5 until 10], Ed25519Order[until 4], scratch.product)
-    discard ed25519SubtractWords(deref cast(*[5] u64, scratch.input.buffer), scratch.product, ref scratch.remainder)
+    discard ed25519SubtractWords(scratch.input[until 5], scratch.product, ref scratch.remainder)
 
     for 2
     {
@@ -525,7 +544,7 @@ private func ed25519Reduce(digest: [..] const u8)->[32] u8
     var result: #returntype
     for index in 4
     {
-        Math.writeLittleEndian!{u64}(result.buffer + index * 8, scratch.remainder[index])
+        Math.writeLittleEndian!{u64}(result, index * 8, scratch.remainder[index])
     }
 
     return result
@@ -539,9 +558,9 @@ private func ed25519ScalarMultiplyAdd(left, right, addend: [..] const u8)->[32] 
     for index in 16
     {
         let offset = index * 2
-        leftDigits[index]   = Math.readLittleEndian!{u16}(left.buffer + offset)
-        rightDigits[index]  = Math.readLittleEndian!{u16}(right.buffer + offset)
-        addendDigits[index] = Math.readLittleEndian!{u16}(addend.buffer + offset)
+        leftDigits[index]   = Math.readLittleEndian!{u16}(left, offset)
+        rightDigits[index]  = Math.readLittleEndian!{u16}(right, offset)
+        addendDigits[index] = Math.readLittleEndian!{u16}(addend, offset)
     }
 
     var wide: [32] u64
@@ -568,7 +587,7 @@ private func ed25519ScalarMultiplyAdd(left, right, addend: [..] const u8)->[32] 
     var bytes: [64] u8
     for index in 32
     {
-        Math.writeLittleEndian!{u16}(bytes.buffer + index * 2, cast(u16, wide[index]))
+        Math.writeLittleEndian!{u16}(bytes, index * 2, cast(u16, wide[index]))
     }
 
     let result = ed25519Reduce(bytes)
@@ -585,7 +604,7 @@ private func ed25519IsCanonicalScalar(value: [..] const u8)->bool
     var words, difference: [5] u64
     for index in 4
     {
-        words[index] = Math.readLittleEndian!{u64}(value.buffer + index * 8)
+        words[index] = Math.readLittleEndian!{u64}(value, index * 8)
     }
 
     return ed25519SubtractWords(words, Ed25519Order, ref difference) != 0
@@ -648,7 +667,7 @@ func ed25519PublicKey(privateSeed: [..] const u8, destination: [..] u8) fail
     var scalar = x25519ClampScalar(expanded[until 32])
     defer Crypto.secureClear(scalar)
     let encoded = ed25519EncodeGeneratorMultiple(scalar)
-    Swag.memcpy(destination.buffer, encoded.buffer, Ed25519KeySize)
+    Slice.copy(destination[until Ed25519KeySize], encoded)
 }
 
 // Signs `message` with a 32-byte Ed25519 seed and writes the 64-byte RFC 8032 signature.
@@ -673,8 +692,8 @@ func ed25519Sign(privateSeed, message: [..] const u8, signature: [..] u8) fail
     let publicKey = ed25519EncodeGeneratorMultiple(scalar)
     let challenge = ed25519HashScalar([encodedR, publicKey, message])
     let response  = ed25519ScalarMultiplyAdd(challenge, scalar, nonce)
-    Swag.memcpy(signature.buffer, encodedR.buffer, 32)
-    Swag.memcpy(signature.buffer + 32, response.buffer, 32)
+    Slice.copy(signature[until 32], encodedR)
+    Slice.copy(signature[32 until 64], response)
 }
 
 // Verifies an Ed25519 signature; malformed encodings and noncanonical scalars return false.

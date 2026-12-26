@@ -409,6 +409,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: causes 1 and 2 are one question, since a list that grows ends its block and not the objects that its elements own. Compare a word for
   it, `ends` for the block only, and nothing written, on the same dialogs and tab. A new word is a decision of the owner of the language.
 - Related: design.safety.003, design.safety.007
+- Problem: a function can give an address that it received to an allocator, by a request, and say nothing: `tests/strict/open/memory.raw_release.swg`.
 
 ### design.safety.005 — Check tasks, locks and waits in strict sources
 
@@ -432,8 +433,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   type does not say what it writes.
 - Evidence: an atomic field stays usable while a task has its object, unless the task writes something in the object without an
   atomic operation: the checker does not know then which field.
-- Evidence: the end of an `Own!{T}` counts for the locks that the end of a `T` takes. The rest of an object that only starts with a `T`
-  is not seen.
+- Evidence: the end of an `Own!{T}` counts for the locks that the end of a `T` takes. An object that only starts with a `T`, and whose end takes a
+  lock or waits when the one of `T` does not, is refused where the owner takes it (`threads.drops_hidden.swg`).
+- Evidence: `never locks` beside `drops T` leaves out the end of `T` (`threads.drops_lock.swg`). Limit: no clause says that a function copies a
+  `T`. A container that `never locks` is so refused in the instance of a type whose `opPostCopy` takes a lock. Question: a clause
+  `copies T`, or nothing until such a type exists?
+- Evidence: a task that has a list of views uses what they show, as the elements of `Array!{[..] u32}` (`threads.list_views.swg`). The list of
+  `tests/strict/support/core.swg` does not say that `add` keeps its value, as the one of `core` does, so that `tests/strict/open/threads.list_borrows.swg`
+  still passes. With this clause, three right cases of the memory are refused: `memory.made_after.swg`, `memory.own_view.swg` and `memory.self_view.swg`.
 - Evidence: `Mutex.waitUntil(condition, milliseconds)` is in the runtime. The condition is written in the call, and only reads what the
   lock guards. The limit is a number: only the constant `Swag.InfiniteWait` is refused for `Condition.waitFor`.
 - Evidence: `waitUntil` looks again after 1 to 8 milliseconds, and nothing wakes it. 100 threads that wait for 10 seconds take 0.7 seconds of

@@ -321,7 +321,9 @@ private impl TaskChecker
         for i in code.captureCount
         {
             let capture = ref program.closureCaptures[code.firstCapture + i]
-            let isView  = function.signatures.isView(program, capture.type)
+            let isShown = function.signatures.isView(program, capture.type)
+            let held    = isShown ? HeldViews{} : viewsHeld(program, function.signatures, capture.type)
+            let isView  = isShown or held.isAny
             if not capture.isAddress and not isView
             {
                 continue
@@ -330,6 +332,7 @@ private impl TaskChecker
             // The captured values follow the address of the code.
             var sent = SentValue{type: capture.type, name: capture.name, size: Swag.U64.Max}
             describe(program, effects, ref sent, capture)
+            sent.isWrite = sent.isWrite and (isShown or capture.isAddress or held.canWrite)
 
             // The type of what a loop captures says too much: its body tells the truth.
             sent.position = effects.writeOf(body, capture.offset, capture.isAddress ? #sizeof(u64) : program.types.sizeOf(capture.type))
@@ -378,7 +381,7 @@ private impl TaskChecker
                     .origins.findContent(program, function.signatures, sent.value, 0, program.types.sizeOf(capture.type), ref .found, end)
                 }
 
-                sent.isWrite  = canWrite(program, capture.type) and (not isLoop or sent.position != NoValue)
+                sent.isWrite  = canWrite(program, capture.type) and (isShown or held.canWrite) and (not isLoop or sent.position != NoValue)
                 sent.isShown  = TypeTable.isAggregate(program.types.storageKind(capture.type))
                 sent.isShared = false
                 sent.size     = Swag.U64.Max
@@ -1148,6 +1151,60 @@ private func describe(program: *const Program, effects: *const ThreadEffects, se
         sent.hasOwner = effects.hasOwner(program, element)
         sent.size     = program.types.kindOf(capture.type) == .Pointer ? program.types.sizeOf(element) : Swag.U64.Max
     }
+}
+
+// Tells what the things that a value owns show, as the elements of a list.
+private struct HeldViews
+{
+    isAny:    bool     // Something that the value does not own
+    canWrite: bool     // It can be written from there
+}
+
+// Returns what the things that a value of a type owns show.
+private func viewsHeld(program: *const Program, signatures: *const StrictSignatures, type: TypeId)->HeldViews
+{
+    var result:  HeldViews
+    var seen:    HashSet!{u32}
+    var waiting: Array!{TypeId}
+    waiting.add(type)
+    while not waiting.isEmpty()
+    {
+        let item   = program.types.plainOf(waiting.popBack())
+        let record = ref program.types.records[item]
+        if record.kind == .Array
+        {
+            waiting.add(record.element)
+            continue
+        }
+
+        if record.kind != .Struct and record.kind != .Record or seen.contains(program.types.structIndex(item))
+        {
+            continue
+        }
+
+        discard seen.add(program.types.structIndex(item))
+
+        // What the fields borrow is known: an address without a mark is the one of something that the struct owns.
+        let layout = ref program.types.structs[program.types.structIndex(item)]
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            let field = ref program.types.records[program.types.plainOf(program.types.fields[i].type)]
+            let use   = signatures.structs.useOf(i)
+            if field.kind == .Struct or field.kind == .Record or field.kind == .Array
+            {
+                waiting.add(program.types.fields[i].type)
+            }
+            else if (field.kind == .Pointer or field.kind == .BlockPointer) and (use == .None or use == .Owned)
+            {
+                let isView = signatures.isView(program, field.element)
+                result.isAny    = result.isAny or isView
+                result.canWrite = result.canWrite or isView and writesBelow(program, field.element, 0)
+                waiting.add(field.element)
+            }
+        }
+    }
+
+    return result
 }
 
 // Returns whether what a value shows can show something else in turn. A closure and an interface can hold anything.

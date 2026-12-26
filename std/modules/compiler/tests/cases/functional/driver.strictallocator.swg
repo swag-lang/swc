@@ -16,7 +16,7 @@ private const Code =
       {
           #[Swag.Level("Names")]
           lock: Swag.Mutex
-          #[Swag.GuardedBy("lock")]
+          #[Swag.View, Swag.GuardedBy("lock")]
           item: *Swag.AtomicValue!{u64}
       }
       func grows(size: u64)->u64

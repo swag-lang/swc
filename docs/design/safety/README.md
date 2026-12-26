@@ -625,6 +625,9 @@ The proof needs that a task that has started owes each thing that is waited for:
   lock. What is not said is refused, so that a forgotten clause cannot hide a circle.
 - `never locks` leaves out the locks of the runtime, such as the one of the memory: the runtime calls nothing of the program
   while it holds them, so that they are above all the others. `never waits` leaves out nothing.
+- Beside `drops T`, what a function says of its locks and waits leaves out the end of `T`, which generic code cannot know. Each caller adds the end
+  of the real type, unless it `drops T` too. An owner that only knows `T` cannot take an object whose end takes a lock or waits when the end
+  of `T` does not (`threads.drops_hidden.swg`).
 - A request for memory counts as one of these locks, whichever allocator is there: nothing in a function tells what the program installed,
   and the verdict on a body does not depend on who imports it. So an allocator only takes locks of this level, which
   `#[Swag.Level("Swag")]` gives, and does not wait. It is refused in its own body.
@@ -733,6 +736,9 @@ means "besides what the end of `T` does". Each caller adds the end of the real t
 when this end does not promise more, or is not known, as for what a closure captured. An owner such as `Own!{T}` can hold an object
 that only starts with `T`. Giving it one whose end writes, when the end of `T` does not, is refused where the object is given.
 
+Ending a value in place, by `Swag.drop` in a function that `drops` its type, follows the same rule. A call of a function that never comes
+back writes nothing for its caller, since nobody reads it after: `#[Swag.NoReturn]` says it, or the body of a private function.
+
 `never writes` leaves out the state of an allocator, which a value that ends changes. The fields of an object that implements
 `IAllocator` are forgotten at each call, and a condition of a signature or of `Swag.prove` on them is an error.
 
@@ -753,6 +759,8 @@ Only such a block can read or write an element of a `[*] T`, or give the address
 number or from another type, make a slice from a pointer and a count, as `p[0 until n]` does too, copy, fill or compare a count of bytes that is
 not a constant that fits in what each address shows, by `Swag.memcpy` or by a function of `Core.Memory` such as `Memory.copy`, call a foreign
 function, remove `const`, make a `Swag.IAllocator` from an object, which can release all that it gave at once, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
+When the attribute is on a whole function, somebody read it instead of the compiler, and its clauses are believed, `never writes` and `never locks` included.
+What it does under a lock that it holds is still checked. An allocator does no more than its interface tells, trusted or not.
 The text says why the block is right, for the next reader. A `[*] T` can be moved and kept without it, and the bytes of a number can be read
 one by one.
 

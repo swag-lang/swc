@@ -94,6 +94,8 @@ private struct FoundEffect
     isRead:       bool          // Its instructions were read
     clauses:      ClauseState
     stated:       ThreadEffect     // What its clauses say, when they are `Said`
+    firstDrop:    u32     // First of the `ends` of the types that its clauses `drops` name, plus one, or zero when their end runs nothing
+    endsThem:     bool    // Its body runs these ends, which `effect` leaves out
     firstSite:    u32     // First of the instructions of its body that matter here
     siteCount:    u32     // Number of these
 }
@@ -124,6 +126,8 @@ struct ThreadEffects
         owners:     HashTable!{u32, u32}        // For the end of an `Own`, the first of its `ends` plus one
         ends:       Array!{u32}                 // What the end of the object of an `Own` runs, then `NoValue`, for each one
         errors:     HashTable!{TypeId, u32}     // For the type of an error, the first of its `ends`
+        muted:      HashTable!{u32, TypeId}     // For a function that takes a value over in an owner that does not tell all the locks of its end, the type of this value
+        dropped:    HashTable!{TypeId, u32}     // For a type that a clause `drops` names, the first of its `ends` plus one, or zero
         firstError: u32                         // First of the `ends` of the errors
         tested:     Array!{u32}                 // Functions of the module that only test the code
         steps:      Array!{EffectStep}          // The functions being searched, each one called by the one before
@@ -151,6 +155,13 @@ struct ThreadGlobal
     isWatched: bool     // A lock guards it, or an executor owns it
 }
 
+// Tells where the ends of the types that a function drops start.
+private struct FunctionDrop
+{
+    function: u32
+    first:    u32     // Among the `ends`, plus one
+}
+
 // Holds a function whose body is being searched.
 private struct EffectStep
 {
@@ -165,10 +176,22 @@ impl ThreadEffects
     {
         .readOwners(program)
         .readErrors(program, functions)
+        let drops = .findDrops(program)
+        for ref start in signatures.heldStarts()
+        {
+            discard .dropOf(program, start.given)
+            discard .dropOf(program, start.known)
+        }
+
         .levels.read(program)
         .executors.read(program, ref .levels)
         .owner = program.names.intern("Up")
         .items.resize(program.functions.count)
+        for item in drops
+        {
+            .items[item.function].firstDrop = item.first
+        }
+
         .readers.resize(program.functions.count)
         for i in cast(u32, program.functions.count)
         {
@@ -231,6 +254,7 @@ impl ThreadEffects
             .search(program, .ends[i])
         }
 
+        .findMuted(program, signatures)
         for function in .closed where program.units[program.functions[function].unit].isStrict
         {
             .closures.readUses(program, signatures, me, function)
@@ -256,6 +280,16 @@ impl ThreadEffects
 
     // Returns the functions of the module that a configuration calls to test the code, which change nothing for the checkers.
     mtd const testCalls()->[..] const u32 => .tested.toSlice()
+
+    // Returns the type of a value that a function takes over in an owner that does not tell all the locks of its end, or `Invalid`.
+    mtd const mutedBy(function: u32)->TypeId
+    {
+        let found = .muted.tryFind(function)
+        return found == null ? Native.Invalid : found.value
+    }
+
+    // Returns whether `mutedBy` has something to tell for some function.
+    mtd const hasMuted()->bool => not .muted.isEmpty()
 
     // Returns the strict functions, each one after those that it calls.
     mtd const calledFirst()->*const Array!{u32} => ref .closed
@@ -564,14 +598,53 @@ impl ThreadEffects
     // Returns what a call of a function does.
     mtd const of(program: *const Program, function: u32)->ThreadEffect
     {
-        let item = ref .items[function]
-        if item.clauses != .Unread
+        let item   = ref .items[function]
+        var isSaid = false
+        var result = .ofItself(program, function, ref isSaid)
+        if item.firstDrop != 0 and (isSaid or item.endsThem)
         {
-            return item.clauses == .Said ? item.stated : item.effect
+            var at = item.firstDrop - 1
+            while .ends[at] != NoValue
+            {
+                result = .both(result, .ofItself(program, .ends[at], ref isSaid))
+                at     += 1
+            }
         }
 
-        var effect: ThreadEffect
-        return .isStated(program, function, ref effect) ? effect : item.effect
+        return result
+    }
+
+    // Returns what a call of `callee` does in `function`, without the end of the types that `function` says to drop: its callers add it.
+    mtd const ofCall(program: *const Program, function, callee: u32)->ThreadEffect
+    {
+        if .items[function].firstDrop == 0
+        {
+            return .of(program, callee)
+        }
+
+        if .isDrop(program, function, callee)
+        {
+            return {}
+        }
+
+        let item   = ref .items[callee]
+        var isSaid = false
+        var result = .ofItself(program, callee, ref isSaid)
+        if item.firstDrop != 0 and (isSaid or item.endsThem)
+        {
+            var at = item.firstDrop - 1
+            while .ends[at] != NoValue
+            {
+                if not .isDrop(program, function, .ends[at])
+                {
+                    result = .both(result, .ofItself(program, .ends[at], ref isSaid))
+                }
+
+                at += 1
+            }
+        }
+
+        return result
     }
 
     // Returns whether the end of an error of a type can take a lock of the program or wait.
@@ -877,6 +950,190 @@ private impl ThreadEffects
 
             .ends.add(NoValue)
         }
+    }
+
+    // Finds what the end of the types that the clauses `drops` name runs.
+    //
+    // A generic function does not know it, so that what it says of its locks leaves it out, and each caller adds it for the real type.
+    mtd findDrops(program: *Program)->Array!{FunctionDrop}
+    {
+        var result: Array!{FunctionDrop}
+        for i in cast(u32, program.functions.count)
+        {
+            var first = 0_u32
+            for number in program.functions[i].firstClause until program.functions[i].firstClause + program.functions[i].clauseCount
+            {
+                if program.clauses[number].kind != .Drops
+                {
+                    continue
+                }
+
+                let next = .dropOf(program, program.types.plainOf(program.clausePlaces[program.clauses[number].firstPlace].type))
+                if first == 0 or next == 0 or first == next
+                {
+                    first = first == 0 ? next : first
+                    continue
+                }
+
+                // One list has them all.
+                let start = cast(u32, .ends.count)
+                for from in [first, next]
+                {
+                    var at = from - 1
+                    while .ends[at] != NoValue
+                    {
+                        .ends.add(deref ref .ends[at])
+                        at += 1
+                    }
+                }
+
+                .ends.add(NoValue)
+                first = start + 1
+            }
+
+            if first != 0
+            {
+                result.add({i, first})
+            }
+        }
+
+        return result
+    }
+
+    // Returns the first of the `ends` of a type, plus one, or zero when its end runs nothing.
+    mtd dropOf(program: *Program, type: TypeId)->u32
+    {
+        let known = .dropped.tryFind(type)
+        if known != null
+        {
+            return known.value
+        }
+
+        let end   = endOf(program, type)
+        let first = end.types.isEmpty() ? 0_u32 : cast(u32, .ends.count) + 1
+        for item in end.types
+        {
+            .ends.add(program.symbols[hookOf(program, item, .Drop)].index)
+        }
+
+        if first != 0
+        {
+            .ends.add(NoValue)
+        }
+
+        .dropped.add(type, first)
+        return first
+    }
+
+    // Finds the functions that take over a value whose end takes a lock or waits, in an owner that only knows the end of its start.
+    mtd findMuted(program: *const Program, signatures: *const StrictSignatures)
+    {
+        for ref start in signatures.heldStarts()
+        {
+            let given = .effectOfDrop(program, .dropped[start.given])
+            let known = .effectOfDrop(program, .dropped[start.known])
+
+            // The owner releases its memory anyway.
+            if not .levels.isWithin(given.level, .levels.lowest(known.level, .levels.bottomOf(RuntimeModule))) or given.waits and not known.waits
+            {
+                .muted[start.function] = start.given
+            }
+        }
+    }
+
+    // Returns what the end of a type does. `first` is what `dropOf` gave.
+    mtd effectOfDrop(program: *const Program, first: u32)->ThreadEffect
+    {
+        var result: ThreadEffect
+        var at = first
+        while at != 0 and .ends[at - 1] != NoValue
+        {
+            .search(program, .ends[at - 1])
+            result = .both(result, .of(program, .ends[at - 1]))
+            at     += 1
+        }
+
+        return result
+    }
+
+    // Returns whether a function is a part of the end of a type that the clauses of another one drop.
+    mtd const isDrop(program: *const Program, function, callee: u32)->bool
+    {
+        let info = ref program.functions[callee]
+        if info.kind == .Hook
+        {
+            if info.hook != .Drop
+            {
+                return false
+            }
+
+            let owner = ref program.functions[function]
+            for i in owner.firstClause until owner.firstClause + owner.clauseCount where program.clauses[i].kind == .Drops
+            {
+                if program.types.plainOf(program.clausePlaces[program.clauses[i].firstPlace].type) == info.receiver
+                {
+                    return true
+                }
+            }
+
+            return false
+        }
+
+        var at = .items[function].firstDrop
+        while at != 0 and .ends[at - 1] != NoValue
+        {
+            if .ends[at - 1] == callee
+            {
+                return true
+            }
+
+            at += 1
+        }
+
+        return false
+    }
+
+    // Returns the first function that the end of what a call drops runs and whose effect is not known yet, or `NoValue`.
+    mtd unknownDrop(program: *const Program, function: u32)->u32
+    {
+        var at = .items[function].firstDrop
+        while at != 0 and .ends[at - 1] != NoValue
+        {
+            let callee = .ends[at - 1]
+            if .items[callee].state == .Unknown and not .isSaid(program, callee)
+            {
+                return callee
+            }
+
+            at += 1
+        }
+
+        return NoValue
+    }
+
+    // Returns what a function does without the end of the types that it says to drop. `isSaid` tells that its clauses say it.
+    mtd const ofItself(program: *const Program, function: u32, isSaid: *bool)->ThreadEffect
+    {
+        let item = ref .items[function]
+        if item.clauses != .Unread
+        {
+            deref isSaid = item.clauses == .Said
+            return item.clauses == .Said ? item.stated : item.effect
+        }
+
+        var effect: ThreadEffect
+        deref isSaid = .isStated(program, function, ref effect)
+        return deref isSaid ? effect : item.effect
+    }
+
+    // Returns what two calls do together.
+    mtd const both(first, second: ThreadEffect)->ThreadEffect
+    {
+        return {
+            level: .levels.lowest(first.level, second.level),
+            waits: first.waits or second.waits,
+            floor: .levels.lowest(first.floor, second.floor),
+            runs: first.runs or second.runs}
     }
 
     // Finds what the end and the copy of each error that the functions give run.
@@ -1398,6 +1655,13 @@ private impl ThreadEffects
                     return callee
                 }
 
+                let end = .unknownDrop(program, callee)
+                if end != NoValue
+                {
+                    step.at -= 1
+                    return end
+                }
+
                 .join(program, step.function, callee)
                 let body = .joinCallbacks(program, step.function, callee, code, inst)
                 if body != NoValue
@@ -1462,9 +1726,30 @@ private impl ThreadEffects
     // Adds to a function what one that it calls does.
     mtd join(program: *const Program, function, callee: u32)
     {
-        let item   = .items.opIndexPtr(function)
+        let item = .items.opIndexPtr(function)
+        if item.firstDrop != 0 and .isDrop(program, function, callee)
+        {
+            item.endsThem = true
+            return
+        }
+
         let isSaid = .isSaid(program, callee)
         let other  = ref .items[callee]
+        if other.firstDrop != 0 and (isSaid or other.endsThem) and callee != function
+        {
+            // It is only its own end, or one of those that come with it.
+            var at = other.firstDrop - 1
+            while .ends[at] != NoValue
+            {
+                if .ends[at] != callee
+                {
+                    .joinDrop(program, function, .ends[at])
+                }
+
+                at += 1
+            }
+        }
+
         var effect = isSaid ? other.stated : other.effect
         if not isSaid
         {
@@ -1484,6 +1769,27 @@ private impl ThreadEffects
         item.floor = effect.waits ? .levels.lowest(item.floor, effect.floor) : item.floor
     }
 
+    // Adds to a function what the end of a value does. The list of these ends has all that each one leads to.
+    mtd joinDrop(program: *const Program, function, callee: u32)
+    {
+        let item = .items.opIndexPtr(function)
+        if item.firstDrop != 0 and .isDrop(program, function, callee)
+        {
+            item.endsThem = true
+            return
+        }
+
+        var isSaid = .isSaid(program, callee)
+        let effect = .ofItself(program, callee, ref isSaid)
+        if not isSaid and .items[callee].state == .Open
+        {
+            item.low      = Math.min(item.low, .items[callee].low)
+            item.isCircle = true
+        }
+
+        item.effect = .both(item.effect, effect)
+    }
+
     // Ends the search of a function, and of those that wait for it.
     mtd close(program: *const Program, function: u32)
     {
@@ -1494,17 +1800,16 @@ private impl ThreadEffects
             return
         }
 
+        // What the first one leaves out is only for its own callers.
         let isOne = .opened.back() == function
+        let whole = isOne ? item.effect : .of(program, function)
         .items[function].isAlone = isOne and not item.isCircle
         while true
         {
             let last  = .opened.popBack()
             let known = .items.opIndexPtr(last)
-            known.level = .levels.lowest(known.level, item.level)
-            known.waits = known.waits or item.waits
-            known.runs  = known.runs or item.runs
-            known.floor = .levels.lowest(known.floor, item.floor)
-            known.state = .Done
+            known.effect = .both(known.effect, whole)
+            known.state  = .Done
 
             // Nothing tells where the others of a circle have a parameter, nor whether a source that is not strict runs it under its lock.
             let isLocked = not .levels.isWithin(known.level, .levels.bottomOf(RuntimeModule))

@@ -38,6 +38,7 @@ struct ThreadChecker
         waited:      bool                      // The function is the condition of a wait
         isStated:    bool                      // The signature tells what the function takes
         isAllocator: bool                      // It is a method of an allocator, which can run under any lock
+        isBelieved:  bool                      // Somebody read the function instead of the compiler, and its clauses are believed
         stated:      ThreadEffect              // This, or what its interface tells
     }
 }
@@ -101,6 +102,7 @@ impl ThreadChecker
         .start()
         .reportEscape()
         .checkErrors()
+        .checkMuted()
         if .waited or
            not .given.isEmpty() or
            .promises.owesSomething() or
@@ -187,6 +189,29 @@ private impl ThreadChecker
         .function = null
         .findings = null
         .places.forget()
+    }
+
+    // Checks the values that the function gives to an owner that does not tell which locks their end takes.
+    mtd checkMuted()
+    {
+        let function = unwrap .function
+        let program  = function.program
+        if not function.effects.hasMuted()
+        {
+            return
+        }
+
+        for at in function.effects.sitesOf(function.index)
+        {
+            let inst   = ref function.code.code[at]
+            let callee = inst.op == .Call ? program.owners[inst.a] : NoValue
+            let type   = callee == NoValue ? Native.Invalid : function.effects.mutedBy(callee)
+            if type != Native.Invalid
+            {
+                let ended = String.from(program.names.get(program.symbols[program.types.structOf(type).symbol].name))
+                .report(.StrictErrLockOrder, inst.position, {"sym", nameOfCallee(program, callee)}, {"func", ended})
+            }
+        }
     }
 
     // Checks the errors that the function gives: their end runs wherever a caller drops them, under any lock.
@@ -355,7 +380,8 @@ private impl ThreadChecker
         .stated      = {}
         .isAllocator = false
         let isSaid = effects.isStated(program, function.index, ref .stated)
-        .isStated = isSaid
+        .isStated   = isSaid
+        .isBelieved = isSaid and isTrustedWhole(function.info)
         let method = effects.methodOf(function.index)
         if method != NoValue
         {
@@ -363,6 +389,7 @@ private impl ThreadChecker
             // Memory is asked for under any lock, where nothing tells which allocator is there.
             .isAllocator = isOfAllocator(program, method)
             let asked = .isAllocator ? ThreadEffect{level: effects.levels.bottomOf(RuntimeModule)} : effects.of(program, method)
+            .isBelieved   = .isBelieved and not .isAllocator and effects.levels.isWithin(.stated.level, asked.level) and (asked.waits or not .stated.waits)
             .stated.level = isSaid and not effects.levels.isWithin(.stated.level, asked.level) ? asked.level : isSaid ? .stated.level : asked.level
             .stated.waits = asked.waits
             .stated.runs  = asked.runs
@@ -791,7 +818,7 @@ private impl ThreadChecker
         }
 
         .requireHeld(inst, callee)
-        .meet(at, effects.of(program, callee), nameOfCallee(program, callee).toString())
+        .meetOwn(at, effects.of(program, callee), effects.ofCall(program, function.index, callee), nameOfCallee(program, callee).toString())
 
         // What the callee can run during its call.
         let info = ref program.functions[callee]
@@ -865,7 +892,10 @@ private impl ThreadChecker
     }
 
     // Checks that a call can take what it takes with the locks that are held, and that the signature tells it.
-    mtd meet(at: u32, effect: ThreadEffect, name: string)
+    mtd meet(at: u32, effect: ThreadEffect, name: string) => .meetOwn(at, effect, effect, name)
+
+    // Does the same for a call, when the callers of the function add a part of what it does: `own` leaves this part out.
+    mtd meetOwn(at: u32, effect, own: ThreadEffect, name: string)
     {
         let function = unwrap .function
         let program  = function.program
@@ -909,7 +939,7 @@ private impl ThreadChecker
             return
         }
 
-        .requireStated(position, effect)
+        .requireStated(position, own)
     }
 
     // Checks that the signature tells what an instruction takes.
@@ -924,7 +954,12 @@ private impl ThreadChecker
             return
         }
 
-        let isTold   = function.info.isLambda and function.effects.closureUseOf(function.index) == null
+        if .isBelieved
+        {
+            return
+        }
+
+        let isTold = function.info.isLambda and function.effects.closureUseOf(function.index) == null
         if effect.waits and not .stated.waits and (.isStated or isTold)
         {
             .report(.StrictErrMissingClause, position, {"tok", "waits"})

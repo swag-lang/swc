@@ -454,7 +454,7 @@ impl Plane
             fail InvalidFormatError{"PSD PackBits row is truncated"}
         }
 
-        try PackedPixel.decodePackBits(target, rowBytes, .packed[0 until size])
+        try PackedPixel.decodePackBits(Swag.makeSlice(target, rowBytes), .packed[0 until size])
         .packed = .packed[size to]
         return target
     }

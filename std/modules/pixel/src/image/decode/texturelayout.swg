@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Pixel layouts and surfaces shared by the simple texture containers.
 //! Supported: Uncompressed, packed and block-compressed surfaces stored at a known offset, in either row order
 //!            and either byte order.
@@ -158,7 +159,9 @@ internal impl Layout
             let stride = cast(u64, result.rowStride)
             for y in height
             {
-                Memory.copy(result.pixels.storage() + (.topDown ? height - 1 - y : y) * stride, source.buffer + y * surface.pitch, stride)
+                let row   = .topDown ? height - 1 - y : y
+                let start = y * surface.pitch
+                Slice.copy(result.pixels.toSlice()[row * stride until (row + 1) * stride], source[start until start + stride])
             }
         }
 
@@ -183,7 +186,7 @@ private func swapUnits(source: [..] const u8, unit: u32)->Array!{u8}
 {
     var result: #returntype
     result.resize(source.count)
-    let target = result.storage()
+    let target = result.toSlice()
     for at in source.count / unit
     {
         for byte in unit

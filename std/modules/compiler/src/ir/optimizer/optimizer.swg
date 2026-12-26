@@ -174,6 +174,7 @@ internal struct Optimizer
     totals:    TotalPacker
     signs:     SignFlipper
     lanes:     LanePacker
+    ends:      LaneStorer
     twins:     TwinPacker
     work:      WorkSinker
     indices:   IndexSimplifier
@@ -385,7 +386,8 @@ internal impl Optimizer
 
             .graph.build(function)
             .graph.findLoops()
-            if .lanes.run(function, .plan.places.toSlice(), ref .graph)
+            let isPacked = .lanes.run(function, .plan.places.toSlice(), ref .graph)
+            if .ends.run(function, .plan.places.toSlice()) or isPacked
             {
                 .graph.forgetValues()
                 .numberValues(module, function)

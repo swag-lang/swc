@@ -393,6 +393,21 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   of 25,480 in `compiler`, 140 of 26,963 in `pixel`, and none in `core` and `swagvault`. The time is the same. On top of the three rules that
   are still to be decided (a window that only its group ends, an interface that only its implementations end, a closure that only its group
   ends), it takes away 71 places of 7,302. Without any field that shows its own object, 104 would go: no better rule of this kind can do more.
+- Evidence: what stops `gui`, from three sources corrected by hand in a trial, with every source strict and prototypes of the rules that wait.
+  The check box and its two helpers went from 32 errors to none. The tab went from 102 to 76 with clauses, and to 49 with prototypes. The
+  dialogs `dialog`, `editdlg` and `messagedlg` went from 47, 27 and 44 to 22, 16 and about 40. Clauses alone do not make `gui` strict: each
+  of three rounds of them raised the number of errors of the whole module. The causes, the heaviest first by judgment, since only some have a
+  count:
+  1. `Wnd.create` ends `parent.children`, so each control that a dialog creates ends what the dialog and the control before show. This is 35
+     of the lines left in `messagedlg` (`tests/strict/open/memory.tree_views.swg`). Only the slots of the list move, not the windows.
+  2. A cache that only grows, such as the one of the fonts, ends what every window shows. No count of its own.
+  3. An object that keeps a window, such as the theme of a tab, leads to all that this window leads to. No count of its own. `Swag.Up` keeps
+     the link to a parent right, but does not say that a function leaves alone what is behind it.
+  4. Nothing says that a text lives as long as the program, such as the identifier of a command: 324 errors.
+  5. An address of the elements of a block counts as one of any struct that starts with such an element: 172 of 8,592 errors. A rule is
+     written, and not merged.
+- Next: causes 1 and 2 are one question, since a list that grows ends its block and not the objects that its elements own. Compare a word for
+  it, `ends` for the block only, and nothing written, on the same dialogs and tab. A new word is a decision of the owner of the language.
 - Related: design.safety.003, design.safety.007
 
 ### design.safety.005 — Check tasks, locks and waits in strict sources

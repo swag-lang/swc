@@ -1,0 +1,40 @@
+layout(local_size_x = 64) in;
+
+PRISM_BUFFER(DisplaceVertices) { vec4 values[]; } PRISM_BUFFER_INSTANCE(displaceVertices);
+PRISM_BUFFER(DisplaceHeights) { float values[]; } PRISM_BUFFER_INSTANCE(displaceHeights);
+PRISM_BUFFER(DisplaceResult) { vec4 values[]; } PRISM_BUFFER_INSTANCE(displaceResult);
+PRISM_PUSH_CONSTANTS
+{
+    uint vertices, heights, outputIndex, count;
+    uint width, height;
+    float meters, midlevel;
+} displace;
+
+float heightAt(vec2 uv)
+{
+    uint width = displace.width;
+    uint height = displace.height;
+    vec2 at = clamp(uv, 0.0, 1.0) * vec2(width - 1u, height - 1u);
+    uvec2 p = uvec2(at);
+    uint right = min(p.x + 1u, width - 1u);
+    uint down = min(p.y + 1u, height - 1u);
+    vec2 f = at - vec2(p);
+    float a = mix(prismBuffer(displaceHeights, displace.heights).values[p.y * width + p.x],
+                  prismBuffer(displaceHeights, displace.heights).values[p.y * width + right], f.x);
+    float b = mix(prismBuffer(displaceHeights, displace.heights).values[down * width + p.x],
+                  prismBuffer(displaceHeights, displace.heights).values[down * width + right], f.x);
+    return mix(a, b, f.y);
+}
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= displace.count)
+        return;
+    uint vertex = i * 3u;
+    vec4 position = prismBuffer(displaceVertices, displace.vertices).values[vertex];
+    vec4 normal = prismBuffer(displaceVertices, displace.vertices).values[vertex + 1u];
+    vec2 uv = prismBuffer(displaceVertices, displace.vertices).values[vertex + 2u].xy;
+    float offset = (heightAt(uv) - displace.midlevel) * displace.meters;
+    prismBuffer(displaceResult, displace.outputIndex).values[i] = position + normal * offset;
+}

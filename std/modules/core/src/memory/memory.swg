@@ -1,6 +1,6 @@
 #global public
 #global namespace Memory
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 using Swag
 
@@ -10,6 +10,7 @@ using Swag
 // Use [[Core.Memory.copyOverlapping]] for regions that can overlap.
 #[Inline, Trusted("The caller has these bytes, which is what the parameters ask: strict code calls this in a trusted block")]
 func copy(destination: [*] void, source: [*] const void, size: u64)
+    where never locks
 {
     if size
     {
@@ -22,6 +23,7 @@ func copy(destination: [*] void, source: [*] const void, size: u64)
 // Both pointers must be non-null, including when `size` is zero.
 #[Inline, Trusted("The caller has these bytes, which is what the parameters ask: strict code calls this in a trusted block")]
 func copyOverlapping(destination: [*] void, source: [*] const void, size: u64)
+    where never locks
 {
     if size
     {
@@ -35,6 +37,7 @@ func copyOverlapping(destination: [*] void, source: [*] const void, size: u64)
 // after `right`. A zero `size` compares equal; both pointers must still be non-null.
 #[Inline, Trusted("The caller has these bytes, which is what the parameters ask: strict code calls this in a trusted block")]
 func compare(left, right: [*] const void, size: u64)->s32
+    where never locks
 {
     if not size
     {
@@ -46,13 +49,15 @@ func compare(left, right: [*] const void, size: u64)->s32
 
 // Returns whether two values have identical object representations.
 #[Inline, Trusted("Each address shows one value of this size")]
-func bytesEqual!{T}(left, right: *const T)->bool => Swag.memcmp(left, right, #sizeof(T)) == 0
+func bytesEqual!{T}(left, right: *const T)->bool
+    where never locks => Swag.memcmp(left, right, #sizeof(T)) == 0
 
 // Fills `size` bytes at `dest` with zeros.
 //
 // Use `Swag.init` instead when resetting a declared value to its language defaults.
 #[Inline, Trusted("The caller has these bytes, which is what the parameters ask: strict code calls this in a trusted block")]
 func clear(dest: [*] void, size: u64)
+    where never locks
 {
     if size
     {
@@ -63,6 +68,7 @@ func clear(dest: [*] void, size: u64)
 // Fills `size` bytes at `dest` with `value`.
 #[Inline, Trusted("The caller has these bytes, which is what the parameters ask: strict code calls this in a trusted block")]
 func set(dest: [*] void, value: u8, size: u64)
+    where never locks
 {
     if size
     {
@@ -77,6 +83,7 @@ func set(dest: [*] void, value: u8, size: u64)
 #[Inline]
 func align(value: u64, alignment: u32)->u64
     where never writes
+    where never locks
 {
     Swag.assert(not alignment or not (alignment & (alignment - 1)), "alignment must be a power of two")
     let effectiveAlignment = alignment != 0 ? alignment : cast(u32, #sizeof(*void))
@@ -95,7 +102,8 @@ func align(value: u64, alignment: u32)->u64
 // Rounds `value` up to an address that is a multiple of `alignment`, which must be a power of two.
 #[Inline]
 func align(value: [*] const void, alignment: u32)->[*] const void
-    where never writes => cast([*] const void, align(cast(u64, value), alignment))
+    where never writes
+    where never locks => cast([*] const void, align(cast(u64, value), alignment))
 
 // Releases every allocation owned by the context's temporary allocator.
 func releaseTemporaryAllocations()

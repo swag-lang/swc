@@ -1,4 +1,4 @@
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 //! Format: Calibration tags in Sony's scrambled SR2 metadata directory.
 

@@ -21,11 +21,11 @@ struct IrVectorWriter
 private const DataSize = 256
 
 // No float can come out of these as something that is not a number.
-private const VectorOps: [40] IrVector = [
+private const VectorOps: [43] IrVector = [
     .Add, .Sub, .Mul, .MulWideU, .MulWideS, .MulHighU, .MulHighS, .MulHighRound, .MulAddPairs, .MulAddPairsSat, .SumAbsDiff, .AddSatU,
     .AddSatS, .SubSatU, .SubSatS, .AverageU, .MinU, .MaxS, .And, .Or, .Xor, .AndNot, .Eq, .Gt, .PackU, .PackS, .UnpackLow, .UnpackHigh,
     .Permute, .ByteAlign, .PermuteWide, .Abs, .Select, .Splat,
-    .PermuteLanes, .RotateRight, .MulAdd52Low, .MulAdd52High, .PickHalves, .Blend]
+    .PermuteLanes, .RotateRight, .MulAdd52Low, .MulAdd52High, .PickHalves, .Blend, .WidenS, .WidenU, .TruncToInt]
 
 func buildVectorModule(seed: u64)->IrModule
 {
@@ -318,7 +318,7 @@ impl IrVectorWriter
         let first    = isWide ? .shared : 0
         let count    = cast(u32, .slots.count) - first
         var operand  = [.address(first + .dice.below(count)), .address(first + .dice.below(count)), .address(first + .dice.below(count))]
-        let selector = op == .ByteAlign ? .dice.below(17) : isRotation ? .dice.below(sizeOf(type) * 8) : op == .PickHalves or op == .Blend ? .dice.below(256) & (op == .Blend ? (isWide ? 0xFF_u32 : 0xF) : 0x33) : 0
+        let selector = op == .WidenS or op == .WidenU ? type == .I16 or .dice.chance(50) ? 2_u32 : 4 : op == .ByteAlign ? .dice.below(17) : isRotation ? .dice.below(sizeOf(type) * 8) : op == .PickHalves or op == .Blend ? .dice.below(256) & (op == .Blend ? (isWide ? 0xFF_u32 : 0xF) : 0x33) : 0
         if shift
         {
             // The number of bits is small, and often known.

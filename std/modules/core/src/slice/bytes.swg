@@ -21,6 +21,43 @@ internal func isNumberValue(type: maybe typeinfo)->bool
     }
 }
 
+// Returns whether any bytes are a valid value of a type: a number, an array or a struct of them. A struct with a field that only its own type
+// can write is refused, since the bytes could break what this type promises.
+#[Swag.ConstExpr]
+internal func isRecordValue(type: maybe typeinfo)->bool
+{
+    if isNumberValue(type)
+    {
+        return true
+    }
+
+    if not type or not Reflection.isPod(type) or not Reflection.canCopy(type)
+    {
+        return false
+    }
+
+    let concrete = Reflection.resolveAliases(type)
+    switch concrete.kind
+    {
+    case .Array:
+        return isRecordValue((assume cast(*const Swag.TypeInfoArray, concrete)).finalType)
+
+    case .Struct, .TypeListTuple:
+        for ref field in (assume cast(*const Swag.TypeInfoStruct, concrete)).fields
+        {
+            if field.flags & (Swag.TypeValueFlags.Private | Swag.TypeValueFlags.ReadOnly) or not isRecordValue(field.pointedType())
+            {
+                return false
+            }
+        }
+
+        return true
+
+    default:
+        return false
+    }
+}
+
 // Returns the bytes of the numbers of `values`, in the byte order of the target.
 //
 // `T` is a number, a vector or an array of them.
@@ -51,7 +88,7 @@ func asMutableBytes!{T}(values: [..] T)->[..] u8
     }
 }
 
-// Reads a number or a vector of type `V` that starts at the element `index` of `values`, which must hold all of it.
+// Reads a value of type `V`, a number, a vector or a struct of numbers, that starts at the element `index` of `values`, which must hold all of it.
 //
 // The place needs no particular alignment, and the bytes keep the order of the target. Use
 // [[Core.Math.readLittleEndian]] or [[Core.Math.readBigEndian]] for a stored format.
@@ -61,27 +98,28 @@ func asMutableBytes!{T}(values: [..] T)->[..] u8
 // ```
 #[Swag.Inline]
 func loadAt!{V, T}(values: [..] const T, index: u64 = 0)->V
-    where isNumberValue(V) and isNumberValue(T)
+    where isRecordValue(V) and isNumberValue(T)
+    where never writes
 {
     const Count = (#sizeof(V) + #sizeof(T) - 1) / #sizeof(T)
     let source = values[index until index + Count].buffer
-    #[Swag.Trusted("The slice above has the bytes of the value, and any bytes make a valid number")]
+    #[Swag.Trusted("The slice above has the bytes of the value, and any bytes make a valid one")]
     {
         return cast([*] const V, source)[0]
     }
 }
 
-// Writes a number or a vector at the element `index` of `values`, which must have room for all of it.
+// Writes a number, a vector or a struct of numbers at the element `index` of `values`, which must have room for all of it.
 //
 // The place needs no particular alignment, and the bytes keep the order of the target. Use
 // [[Core.Math.writeLittleEndian]] or [[Core.Math.writeBigEndian]] for a stored format.
 #[Swag.Inline]
 func storeAt!{T, V}(values: [..] T, index: u64, value: V)
-    where isNumberValue(V) and isNumberValue(T)
+    where isRecordValue(V) and isNumberValue(T)
 {
     const Count = (#sizeof(V) + #sizeof(T) - 1) / #sizeof(T)
     let target = values[index until index + Count].buffer
-    #[Swag.Trusted("The slice above has room for the bytes of the value, and any bytes make a valid number")]
+    #[Swag.Trusted("The slice above has room for the bytes of the value, and any bytes make valid numbers")]
     {
         cast([*] V, target)[0] = value
     }

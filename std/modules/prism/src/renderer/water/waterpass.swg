@@ -4,19 +4,18 @@ using Core, Core.Math
 
 struct WaterPipelines
 {
-    indexBuffer: BufferHandle
-    spectrum:    WaterSpectrum
-    details:     WaterDetail
-    surface:     [32] PipelineHandle
-    capture:     [2] PipelineHandle
+    indexBuffer:    BufferHandle
+    shallowIndices: BufferHandle
+    spectrum:       WaterSpectrum
+    details:        WaterDetail
+    surface:        [32] PipelineHandle
+    capture:        [2] PipelineHandle
 }
 
 impl WaterPipelines
 {
     const Cells          = 32_u32
-    const Half           = Cells / 2
-    const GridIndices    = Cells * Cells * 6
-    const RingIndices    = GridIndices - Half * Half * 6
+    const ShallowCells   = 64_u32
     const VertexSource   = #run shaderText(#include("shaders/water.vert"))
     const FragmentSource = #run shaderText(#include("shaders/water.frag"))
     const CommonSource   = #run shaderText(#include("shaders/water.glsl"))
@@ -28,37 +27,6 @@ impl WaterPipelines
 
     mtd prepareSurface(device: IDevice, samples: u32)->PipelineHandle fail
     {
-        if not .indexBuffer.isValid()
-        {
-            // The ring has the same vertices as the center grid, without its inner square.
-            var indices: Array!{u16}
-            indices.reserve(GridIndices + RingIndices)
-            for pattern in 2
-            {
-                for y in Cells
-                {
-                    for x in Cells
-                    {
-                        if pattern and
-                           x >= Half / 2 and
-                           x < Half + Half / 2 and
-                           y >= Half / 2 and
-                           y < Half + Half / 2
-                        {
-                            continue
-                        }
-
-                        let first = cast(u16, y * (Cells + 1) + x)
-                        let next  = first + cast(u16, Cells + 1)
-                        indices.add([first, next, first + 1, first + 1, next, next + 1])
-                    }
-                }
-            }
-
-            let bytes = Swag.makeSlice(cast([*] const u8, indices.toSlice().buffer), indices.count * #sizeof(u16))
-            .indexBuffer = try device.createBuffer({size: bytes.count, usage: .Index}, bytes)
-        }
-
         try .details.prepare(device)
 
         let slot = Math.trailingZeros(samples)
@@ -76,6 +44,50 @@ impl WaterPipelines
         }
 
         return .surface[slot]
+    }
+
+    mtd prepareGrid(device: IDevice, dense: bool)->BufferHandle fail
+    {
+        let grid = dense ? ref .shallowIndices : ref .indexBuffer
+        if not grid.isValid()
+        {
+            deref grid = try createGrid(device, dense ? ShallowCells : Cells)
+        }
+
+        return deref grid
+    }
+
+    private func createGrid(device: IDevice, cells: u32)->BufferHandle fail
+    {
+        let half = cells / 2
+
+        // The ring has the same vertices as the center grid, without its inner square.
+        var indices: Array!{u16}
+        indices.reserve(cells * cells * 6 + (cells * cells - half * half) * 6)
+        for pattern in 2
+        {
+            for y in cells
+            {
+                for x in cells
+                {
+                    if pattern and
+                       x >= half / 2 and
+                       x < half + half / 2 and
+                       y >= half / 2 and
+                       y < half + half / 2
+                    {
+                        continue
+                    }
+
+                    let first = cast(u16, y * (cells + 1) + x)
+                    let next  = first + cast(u16, cells + 1)
+                    indices.add([first, next, first + 1, first + 1, next, next + 1])
+                }
+            }
+        }
+
+        let bytes = Swag.makeSlice(cast([*] const u8, indices.toSlice().buffer), indices.count * #sizeof(u16))
+        return try device.createBuffer({size: bytes.count, usage: .Index}, bytes)
     }
 
     mtd prepareCapture(device: IDevice, multisampled: bool)->PipelineHandle fail
@@ -111,6 +123,11 @@ impl WaterPipelines
         if .indexBuffer.isValid()
         {
             device.destroyBuffer(.indexBuffer)
+        }
+
+        if .shallowIndices.isValid()
+        {
+            device.destroyBuffer(.shallowIndices)
         }
 
         .spectrum.release(device)
@@ -162,6 +179,7 @@ struct WaterPass
     columnPass:    WaterSpectrumPass
     repeatSampler: u32
     detailMap:     u32
+    simulation:    ShallowWaterFrame
 }
 
 impl WaterPass
@@ -172,13 +190,21 @@ impl WaterPass
         var center   = surface.center
         var baseCell = 0.0_f32
         var result: WaterPass
+        result.simulation = surface.simulation
+        let simulated = surface.simulation.texture.isValid()
         if surface.geometry == .Ocean
         {
             baseCell = Math.clamp(surface.wavelength / 24, 0.16, 0.75)
+            if simulated
+            {
+                let cellSize = surface.simulation.cells.x / surface.simulation.domain.z
+                baseCell = Math.clamp(cellSize, 0.14, 0.5)
+            }
+
             let snap = baseCell * 4
             center = {Math.floor(d.eye.x / snap) * snap, Math.floor(d.eye.z / snap) * snap}
             let far    = d.camera.depthRange().farPlane + snap
-            var extent = baseCell * WaterPipelines.Half
+            var extent = baseCell * (simulated ? WaterPipelines.ShallowCells : WaterPipelines.Cells) / 2
             while extent < far and result.lastLevel < 15
             {
                 extent *= 2
@@ -192,6 +218,8 @@ impl WaterPass
         constants.environmentRotation   = columns(environment.rotation)
         constants.eye                   = [d.eye.x, d.eye.y, d.eye.z, cast(f32, d.request.waterTime)]
         constants.origin                = [center.x, surface.elevation, center.y, baseCell]
+        constants.shallowDomain         = vectorOf(surface.simulation.domain)
+        constants.shallowTexel          = [surface.simulation.cells.x, surface.simulation.cells.y, 0, 0]
         constants.bounds                = [surface.halfSize.x, surface.halfSize.y, 0, 0]
         constants.flow                  = [surface.current.x, surface.current.y, surface.roughness, surface.shore.runup]
         constants.absorption            = [surface.absorption.x, surface.absorption.y, surface.absorption.z, 80]
@@ -268,12 +296,15 @@ impl IRenderPass for WaterPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
-        var push = Shading.WaterPush{constants: graph.writeRecord(commands, .constants),
-                                     scene: graph.textureDescriptor(.opaqueColor).index,
-                                     depth: .opaqueDepth.isValid() ? graph.textureDescriptor(.opaqueDepth).index : 0,
-                                     sampler: .sampler, firstLevel: 0, lastLevel: .lastLevel,
-                                     environment: .environment, environmentSampler: .cubeSampler,
-                                     repeatSampler: .repeatSampler, detailMap: .detailMap}
+        let cells       = .simulation.texture.isValid() ? WaterPipelines.ShallowCells : WaterPipelines.Cells
+        let gridIndices = cells * cells * 6
+        var push        = Shading.WaterPush{constants: graph.writeRecord(commands, .constants),
+                                            scene: graph.textureDescriptor(.opaqueColor).index,
+                                            depth: .opaqueDepth.isValid() ? graph.textureDescriptor(.opaqueDepth).index : 0,
+                                            sampler: .sampler, firstLevel: 0, lastLevel: .lastLevel,
+                                            environment: .environment, environmentSampler: .cubeSampler,
+                                            repeatSampler: .repeatSampler, detailMap: .detailMap,
+                                            simulation: .simulation.descriptor.index, gridCells: cells}
         if .columnPass.cascades[0].isValid()
         {
             for image, band in .columnPass.cascades
@@ -286,12 +317,12 @@ impl IRenderPass for WaterPass
         commands.setPipeline(.pipeline)
         commands.setIndexBuffer(.indexBuffer, .U16)
         commands.setPushConstants(push)
-        commands.drawIndexed(WaterPipelines.GridIndices)
+        commands.drawIndexed(gridIndices)
         if .lastLevel
         {
             push.firstLevel = 1
             commands.setPushConstants(push)
-            commands.drawIndexed(WaterPipelines.RingIndices, first: WaterPipelines.GridIndices, instances: .lastLevel)
+            commands.drawIndexed(gridIndices - cells * cells / 4 * 6, first: gridIndices, instances: .lastLevel)
         }
 
         commands.endPass()
@@ -329,7 +360,9 @@ internal impl Renderer
             let waveReach = body.waveHeight + body.shore.runup
             let bounds    = WorldBox{{body.center.x, body.elevation, body.center.y},
                                      {body.halfSize.x + waveReach, Math.max(waveReach, 0.001), body.halfSize.y + waveReach}}
-            if body.geometry == .Ocean or planes.classify(bounds) != .Outside
+            if body.geometry == .Ocean or
+               body.simulation.texture.isValid() or
+               planes.classify(bounds) != .Outside
             {
                 water.add(WaterPass.of(body, d, environment, sun))
             }
@@ -359,13 +392,36 @@ internal impl Renderer
         graph.write(copied, opaqueColor)
         graph.write(copied, opaqueDepth)
         passes.recorders.add(copyPass)
-        let indices = graph.importBuffer("water grid indices", .water.indexBuffer)
         let details = graph.importTexture("water surface detail", .water.details.texture, .ShaderRead)
         let FFT     = WaterSpectrum.supported(.device.features())
+        var grids:  [2] GraphResource
+        var fields: HashTable!{u64, GraphResource}
         for ref pass in deref water
         {
-            pass.pipeline      = pipeline
-            pass.indexBuffer   = .water.indexBuffer
+            pass.pipeline = pipeline
+            let simulated = pass.simulation.texture.isValid()
+            pass.indexBuffer = try .water.prepareGrid(.device, simulated)
+            let slot = cast(u32, simulated)
+            if not grids[slot].isValid()
+            {
+                grids[slot] = graph.importBuffer("water grid indices", pass.indexBuffer)
+            }
+
+            var shallow: GraphResource
+            if simulated
+            {
+                let id = pass.simulation.texture.id
+                if let found = fields.tryFind(id)
+                {
+                    shallow = found.value
+                }
+                else
+                {
+                    shallow = graph.importTexture("shallow-water state", pass.simulation.texture, .ShaderRead)
+                    discard fields.add(id, shallow)
+                }
+            }
+
             pass.target        = d.sceneColor
             pass.opaqueColor   = opaqueColor
             pass.opaqueDepth   = depth.isValid() ? opaqueDepth : GraphResource{}
@@ -395,7 +451,12 @@ internal impl Renderer
                 graph.read(shaded, image)
             }
 
-            graph.use(shaded, indices, .VertexInput)
+            if shallow.isValid()
+            {
+                graph.read(shaded, shallow)
+            }
+
+            graph.use(shaded, grids[slot], .VertexInput)
             graph.write(shaded, d.sceneColor)
             passes.recorders.add(pass)
         }

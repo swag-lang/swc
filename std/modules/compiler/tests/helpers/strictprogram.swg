@@ -412,7 +412,15 @@ impl StrictWriter
 
         if .dice.chance(10)
         {
-            .leaves(number)
+            if .dice.chance(50)
+            {
+                .leaves(number)
+            }
+            else
+            {
+                .many(number)
+            }
+
             return
         }
 
@@ -756,6 +764,51 @@ impl StrictWriter
         .line(Format.toString(.dice.chance(50) ? "% += #wrap 1" : "use(%)", used))
         .line("try group.join()")
         .line("try other.join()")
+        .close()
+        .text.append("\n")
+    }
+
+    // Writes a function that runs the closure of its caller, in several tasks or in one, and this caller. What the signature says of it can be false.
+    private mtd many(number: u32)
+    {
+        const Said = ["", "    where lends work", "    where lends work", "    where lends work", "    where lends work to group"]
+        const Runs = ["let shown = ref work\ngroup.spawn(func|shown|() { (deref shown)(); })\ngroup.spawn(func|shown|() { (deref shown)(); })",
+                      "let shown = ref work\ngroup.spawn(func|shown|() { (deref shown)(); })\n(deref shown)()",
+                      "let shown = ref work\nparallel for |shown| at in 2_u64 { use(cast(u32, at)); (deref shown)(); }",
+                      "group.spawn(work)\ngroup.spawn(work)",
+                      "group.spawn(work)"]
+        const Bodies = ["ref one|() { one += #wrap 1; }",
+                        "ref one|() { use(one); }",
+                        "ref all|() { discard all.add(1); }",
+                        "var one|() { one += #wrap 1; }"]
+        let said = Said[.dice.below(cast(u32, Said.count))]
+        let isIn = .dice.chance(50)
+        .indent = 0
+        .line(Format.toString("%func many%(%work: func||()) fail", .dice.chance(50) ? "private " : "", number, isIn ? "" : "group: *Swag.TaskGroup, "))
+        if said.count != 0 and not (isIn and Utf8.endsWith(said, "group"))
+        {
+            .line(said)
+        }
+
+        .open()
+        .line(isIn ? "var group: Swag.TaskGroup" : "group.spawn(func||() { use(1); })")
+
+        .line(Runs[.dice.below(cast(u32, Runs.count))])
+        if isIn or .dice.chance(40)
+        {
+            .line("try group.join()")
+        }
+
+        .close()
+        .line(Format.toString("func work%(seed: u32) fail", number))
+        .open()
+        .line("g_Dice.store(seed)")
+        .line("var one = 1_u32")
+        .line("var all: Swag.AtomicValue!{u32}")
+        .line("var group: Swag.TaskGroup")
+        .line(Format.toString("try many%(%func|%)", number, isIn ? "" : "ref group, ", Bodies[.dice.below(cast(u32, Bodies.count))]))
+        .line("try group.join()")
+        .line("use(one + #wrap all.load())")
         .close()
         .text.append("\n")
     }

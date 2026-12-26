@@ -14,13 +14,13 @@ struct ThreadChecker
         function:    maybe *const StrictFunction
         findings:    maybe *Array!{StrictFinding}
         places:      ThreadPlaces
-        origins:     ThreadOrigins             // Read when a field is shared
+        origins:     ThreadOrigins     // Read when a field is shared
         ways:        WayChecker
         found:       Array!{ThreadOrigin}
         tasks:       TaskChecker
         stale:       StaleChecker
         promises:    PromiseChecker
-        uses:        Array!{GuardedUse}        // Guarded storage that the code reaches
+        uses:        Array!{GuardedUse}     // Guarded storage that the code reaches
         waits:       Array!{GuardedWait}
         atomics:     Array!{LockedAtomic}
         held:        Array!{HeldLock}          // Those of the current instruction, in the order they were taken
@@ -315,7 +315,9 @@ private impl ThreadChecker
         if escape
         {
             let name = function.program.params[function.info.firstParam + escape.param].name
-            .report(.StrictErrMissingClause, function.code.code[escape.at].position, {"param", String.from(function.program.names.get(name))})
+            let inst = ref function.code.code[escape.at]
+            let many = inst.op == .Call and function.effects.runsByMany(function.program.owners[inst.a])
+            .report(.StrictErrMissingClause, inst.position, {many ? "name" : "param", String.from(function.program.names.get(name))})
         }
     }
 
@@ -389,7 +391,10 @@ private impl ThreadChecker
             // Memory is asked for under any lock, where nothing tells which allocator is there.
             .isAllocator = isOfAllocator(program, method)
             let asked = .isAllocator ? ThreadEffect{level: effects.levels.bottomOf(RuntimeModule)} : effects.of(program, method)
-            .isBelieved   = .isBelieved and not .isAllocator and effects.levels.isWithin(.stated.level, asked.level) and (asked.waits or not .stated.waits)
+            .isBelieved = .isBelieved and
+                          not .isAllocator and
+                          effects.levels.isWithin(.stated.level, asked.level) and
+                          (asked.waits or not .stated.waits)
             .stated.level = isSaid and not effects.levels.isWithin(.stated.level, asked.level) ? asked.level : isSaid ? .stated.level : asked.level
             .stated.waits = asked.waits
             .stated.runs  = asked.runs

@@ -83,6 +83,7 @@ private struct FoundEffect
     submitted:    u32           // The lowest level of the executors that it gives tasks to, or `NoLevel`
     callbacks:    u64           // Parameters whose closure it runs during its call, one bit for each
     isTurn:       bool          // It is the body of a parallel loop
+    isRunByMany:  bool          // It is a closure that several tasks can run at the same time
     isCircle:     bool          // It leads to itself, so that its callers cannot be told what its body does
     isOpen:       bool          // It starts one that nothing names, so that they can do anything
     isAlone:      bool          // Only itself was needed to know its effect, and not a circle of functions
@@ -139,12 +140,20 @@ struct ThreadEffects
         tasks:      Array!{u32}                 // Functions that tasks run, for each one that starts them
         places:     ThreadPlaces                // Those of `readCode`
         readCode:   maybe *const IrFunction
+        many:       Array!{ManyCapture}          // What the turns of loops captured of a closure that several tasks can run
         ownedBy:    maybe *const TaskChecker     // Tells the variables that no task has, while a function is read again
         globals:    Array!{ThreadGlobal}         // Variables of the program, in the order of their places
         promises:   bool                         // The program has a promise
         watches:    bool                         // The program has a variable that a lock guards or that an executor owns
         hasLighter: bool                         // A function has `isLighter`
     }
+}
+
+// Tells that a turn captured a closure that its function received, and that several tasks can run at the same time.
+private struct ManyCapture
+{
+    function: u32     // The body of the loop
+    offset:   u64     // Place of the captured value
 }
 
 // Holds a variable of the program.
@@ -488,6 +497,42 @@ impl ThreadEffects
 
     // Returns whether a function is the body of a parallel loop.
     mtd const isTurn(function: u32)->bool => .items[function].isTurn
+
+    // Returns whether a function is a closure that several tasks can run at the same time.
+    mtd const isRunByMany(function: u32)->bool => .items[function].isRunByMany
+
+    // Returns whether the signature of a function says that several tasks can run the closure of a parameter at the same time.
+    mtd const saysMany(function, param: u32)->bool
+    {
+        for ref lend in .statedLendsOf(function) where lend.isMany and lend.param == param
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns whether the signature of a function says that several tasks can run a closure that it receives.
+    mtd const runsByMany(function: u32)->bool
+    {
+        for ref lend in .statedLendsOf(function) where lend.isMany
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns whether a captured value of a turn is a closure that several tasks can run at the same time.
+    mtd const isManyCapture(function: u32, offset: u64)->bool
+    {
+        for ref item in .many where item.function == function and item.offset == offset
+        {
+            return true
+        }
+
+        return false
+    }
 
     // Returns the function that a call starts in a task, or `NoValue`.
     mtd const bodyStarted(program: *const Program, code: *const IrFunction, places: *const ThreadPlaces, inst: *const IrInst)->u32
@@ -1205,7 +1250,7 @@ private impl ThreadEffects
                         ? program.clausePlaces[clause.firstPlace].index
                         : NoValue
             let isShared = TypeTable.isAddress(program.types.kindOf(type)) and .isShareable(program, program.types.get(type).element)
-            .lent.add({clause.subject.index, group, canWrite(program, type), isShared})
+            .lent.add({clause.subject.index, group, canWrite(program, type), isShared, group == NoValue and isClosureParam(program, type)})
         }
 
         item.lendCount   = cast(u32, .lent.count) - item.firstLend
@@ -1292,7 +1337,7 @@ private impl ThreadEffects
             case .Call:
                 let callee = program.owners[inst.a]
                 let call   = .items[callee].call
-                let isOnce = call == .None and not .closures.hasCallback(callee)
+                let isOnce = call == .None and not .closures.hasCallback(callee) and not .runsByMany(callee)
                 isSite            = call != .Test and (not isOnce or .readers[callee] != function + 1)
                 .readers[callee]  = function + 1
                 item.locks        = item.locks or call == .Lock or call == .LockShared
@@ -1325,6 +1370,66 @@ private impl ThreadEffects
         }
 
         item.siteCount = cast(u32, .sites.count) - item.firstSite
+    }
+
+    // Finds the closures that a call lets several tasks run.
+    mtd readMany(program: *const Program, function: u32, code: *const IrFunction, inst: *const IrInst)
+    {
+        let callee = program.owners[inst.a]
+        let info   = ref program.functions[callee]
+        for ref lend in .statedLendsOf(callee) where lend.isMany
+        {
+            let places = .placesOf(program, function, code)
+            let body   = .closureAt(program, places, places.placeOf(code.arguments[inst.b + argumentOf(program, info, lend.param)]))
+            if body != NoValue
+            {
+                .items[body].isRunByMany = true
+            }
+        }
+    }
+
+    // Finds what the body of a loop captured of the closures that its function receives, when several tasks can run these.
+    mtd readManyCaptures(program: *const Program, function: u32, code: *const IrFunction, inst: *const IrInst, body: u32)
+        where ends .many
+    {
+        let places  = .placesOf(program, function, code)
+        let info    = ref program.functions[program.owners[inst.a]]
+        let started = ref program.functions[body]
+        var closure: ThreadPlace
+        for i in info.paramCount where isClosureParam(program, program.params[info.firstParam + i].type)
+        {
+            closure = places.placeOf(code.arguments[inst.b + argumentOf(program, info, i)])
+            break
+        }
+
+        for i in started.captureCount where closure.root == .Slot
+        {
+            let offset  = program.closureCaptures[started.firstCapture + i].offset
+            let place   = closure.at(#sizeof(u64) + offset)
+            var isKnown = false
+            var isRight = true
+            for ref write in code.code where write.op == .Store or write.op == .MemCopy
+            {
+                let target = places.placeOf(write.a).at(write.op == .Store ? write.imm : 0)
+                if target.root != .Slot or
+                   target.index != place.index or
+                   target.offset > place.offset or
+                   target.offset + (write.op == .Store ? 1 : write.imm) <= place.offset
+                {
+                    continue
+                }
+
+                let from  = places.placeOf(write.b).at(place.offset - target.offset)
+                let param = from.root == .Value and from.offset == 0 ? paramAt(program, ref program.functions[function], from.index) : NoValue
+                isKnown = true
+                isRight = isRight and param != NoValue and .saysMany(function, param)
+            }
+
+            if isKnown and isRight
+            {
+                .many.add({body, offset})
+            }
+        }
     }
 
     mtd open(program: *const Program, function: u32)
@@ -1382,6 +1487,11 @@ private impl ThreadEffects
         {
             let inst = code.code.opIndexPtr(.sites[item.firstSite + i])
             let call = inst.op == .Call ? .items[program.owners[inst.a]].call : ThreadCall.None
+            if inst.op == .Call and call == .None
+            {
+                .readMany(program, function, code, inst)
+            }
+
             if call == .Start or call == .WaitUntil
             {
                 let body = .bodyStarted(program, code, .placesOf(program, function, code), inst)
@@ -1398,6 +1508,10 @@ private impl ThreadEffects
                 else if body != NoValue and program.functions[program.owners[inst.a]].receiver == Native.Invalid
                 {
                     .items[body].isTurn = true
+                    if .runsByMany(function)
+                    {
+                        .readManyCaptures(program, function, code, inst, body)
+                    }
                 }
 
                 // The task ends what its closure owns.

@@ -501,6 +501,14 @@ lent only when nobody else can reach it:
 - `where lends d to g` is written even when the function joins before its end. At the call, no other argument may
   reach the lent place, and the place then stays lent until the caller joins `g`. Another field of the same variable, a range with other
   constant bounds and the other side of a `Swag.splitAt` are apart from it.
+- `where lends d` alone says that the task ends before the call returns, and the body is checked against it: `d` cannot go to a group of the
+  caller.
+- `where lends work`, for a closure, says that several tasks can run it before the call returns. The closure that the caller gives is checked
+  as the body of a `parallel for`, with no number that stands for its turn: two calls can receive the same one. So it reads what it
+  captured, or uses atomics, and writes only its own variables. Its own copy of a `var` capture is shared too. What it writes for another reason
+  needs a trusted block. The function that says so can share the closure between its tasks.
+- `where lends work to group` says that one task of `group` runs the closure. This task has a copy of it, since the caller can end its own
+  as soon as the call returns.
 - What a captured value shows is lent with it, not only the variable.
 - The type of a closure says that it captures by `ref`. Such a closure is moved, and starts one task.
 - The storage outlives the group, which joins its children before it ends, also after an error. A `Task` that outlives

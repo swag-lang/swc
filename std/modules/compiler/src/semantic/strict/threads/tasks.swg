@@ -15,6 +15,7 @@ struct TaskLend
     group:    u32      // Parameter that holds the group, or `NoValue` when the task ends before the call
     isWrite:  bool     // The task can write it
     isShared: bool     // Every task can use it at the same time
+    isMany:   bool     // It is a closure that several tasks can run at the same time
 }
 
 // Holds the first write of a closure through a value that it captured.
@@ -37,6 +38,8 @@ struct Loan
     isPlain:      bool     // The task can write it in another way than its atomics do
     isShared:     bool
     isRefused:    bool        // The task cannot have it
+    isMany:       bool        // It is a closure that nothing names, and several tasks can run it at the same time
+    isObject:     bool        // The task uses it where it is, and has no copy
     isRenewed:    bool        // `Swag.Lanes.take` gives another lane each time the code comes here
     hasOwner:     bool        // The object leads to the one that owns it
     name:         NameId      // Name in the source
@@ -61,6 +64,9 @@ private struct SentValue
     write:    u32     = NoValue     // The instruction that puts it in the closure
     shown:    u64      // Bytes of the variable that shows it, when the closure has the address of this variable
     isRead:   bool     // The closure only reads this variable
+    isMany:   bool     // It is a closure that nothing names, and several tasks can run it at the same time
+    item:     u32      // The parameter that receives the closure, plus one, or zero for the one of a new task
+    isObject: bool     // The task uses it where it is, and has no copy
     isWhole:  bool     // `name` is only the one of the parameter that receives the closure
     isKnown:  bool     // `position` is the only one, or there is no write
     isShown:  bool     // The captured value shows it, among other things
@@ -101,7 +107,7 @@ impl TaskChecker
         .loans.clear()
         if not lendsSomething(function)
         {
-            if function.effects.isTurn(function.index)
+            if function.effects.isTurn(function.index) or function.effects.isRunByMany(function.index)
             {
                 .turns.check(function, ref .loans, findings)
             }
@@ -114,8 +120,7 @@ impl TaskChecker
         .origins.read(function.code, function.info, function.effects.testCalls())
         .readLoans(function.effects, function.signatures)
         .walk()
-        .requireReadOnly()
-        if function.effects.isTurn(function.index)
+        if function.effects.isTurn(function.index) or function.effects.isRunByMany(function.index)
         {
             .turns.check(function, ref .loans, findings)
         }
@@ -233,35 +238,6 @@ private impl TaskChecker
         addFinding(unwrap .findings, function, id, positionShown(function, at, function.code.code[at].position), args)
     }
 
-    // Checks the closures given to a source that is not strict and that says `lends` of them, as `Wavefront.run` of `core`.
-    //
-    // Several tasks can run them at the same time, and no clause says it yet. A strict function cannot do it. So such a closure
-    // writes nothing that it captured, unless somebody read the call.
-    mtd requireReadOnly()
-    {
-        let function = unwrap .function
-        let program  = function.program
-        for ref inst, i in function.code.code where inst.op == .Call
-        {
-            let callee = program.owners[inst.a]
-            let info   = ref program.functions[callee]
-            for ref lend in function.effects.lendsOf(callee) where not program.units[info.unit].isStrict
-            {
-                if not isClosureParam(program, program.params[info.firstParam + lend.param].type)
-                {
-                    continue
-                }
-
-                let place = .origins.places.placeOf(.origins.places.argumentOf(inst, argumentOf(program, info, lend.param)))
-                let body  = function.effects.closureAt(program, ref .origins.places, place)
-                if body == NoValue or function.effects.canWriteAt(body, 0, Swag.U64.Max)
-                {
-                    .report(.StrictErrUntrustedOperation, cast(u32, i), {"func", nameOfCallee(program, callee)})
-                }
-            }
-        }
-    }
-
     // ------------------------------------------------------------------------------------------------
     // Loans
 
@@ -283,6 +259,16 @@ private impl TaskChecker
             let info = ref program.functions[callee]
             for ref lend in effects.lendsOf(callee)
             {
+                let isOne = lend.group != NoValue and isClosureParam(program, program.params[info.firstParam + lend.param].type)
+                if lend.isMany or isOne
+                {
+                    let closure = .origins.places.argumentOf(inst, argumentOf(program, info, lend.param))
+                    let body    = effects.closureAt(program, ref .origins.places, .origins.places.placeOf(closure))
+                    let group   = isOne ? .origins.places.placeOf(.origins.places.argumentOf(inst, argumentOf(program, info, lend.group))) : ThreadPlace{}
+                    .readClosure(at, closure, body, group, lend.isMany, {isMany: lend.isMany, item: lend.param + 1, name: program.params[info.firstParam + lend.param].name})
+                    continue
+                }
+
                 let type  = program.params[info.firstParam + lend.param].type
                 let name  = program.params[info.firstParam + lend.param].name
                 let place = lend.group == NoValue ? ThreadPlace{} : .origins.places.placeOf(.origins.places.argumentOf(inst, argumentOf(program, info, lend.group)))
@@ -293,6 +279,7 @@ private impl TaskChecker
                     name: name,
                     isWrite: lend.isWrite,
                     isShared: lend.isShared,
+                    isObject: true,
                     size: .reachOfArgument(inst, info, lend.param),
                     value: .origins.places.argumentOf(inst, argumentOf(program, info, lend.param))}
                 .addLoans(at, lend.param, place, lend.group == NoValue, ref sent)
@@ -305,19 +292,29 @@ private impl TaskChecker
     {
         let function = unwrap .function
         let program  = function.program
-        let effects  = function.effects
         let info     = ref program.functions[program.owners[inst.a]]
         let isLoop   = info.receiver == Native.Invalid
         let group    = isLoop ? ThreadPlace{} : .origins.places.placeOf(.origins.places.argumentOf(inst, 0))
-        let closure  = .closureOf(inst, info)
-        let body     = effects.bodyOf(program, function.index, ref .origins.places, inst)
+        let body     = function.effects.bodyOf(program, function.index, ref .origins.places, inst)
+        .readClosure(at, .closureOf(inst, info), body, group, isLoop, {name: nameOfBody(program, info)})
+    }
+
+    // Finds what a closure that goes to a task, or to each turn of a loop, captured. `whole` tells what it is when nothing names its body.
+    mtd readClosure(at: u32, closure: IrValue, body: u32, group: ThreadPlace, isLoop: bool, whole: SentValue)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let effects  = function.effects
         let end      = .endOf(at, group, isLoop)
         if body == NoValue
         {
             // Nothing tells what the closure holds: it is lent as a whole.
             .found.clear()
             .origins.find(program, function.signatures, closure, ref .found, end)
-            let sent = SentValue{name: nameOfBody(program, info), isWhole: true, isWrite: true, size: Swag.U64.Max}
+            var sent = whole
+            sent.isWhole = true
+            sent.isWrite = true
+            sent.size    = Swag.U64.Max
             .addLoans(at, 0, group, isLoop, ref sent)
             return
         }
@@ -336,7 +333,8 @@ private impl TaskChecker
             }
 
             // The captured values follow the address of the code.
-            var sent = SentValue{type: capture.type, name: capture.name, size: Swag.U64.Max}
+            var sent = SentValue{type: capture.type, name: capture.name, size: Swag.U64.Max, item: whole.item}
+            sent.isObject = capture.isAddress or program.types.kindOf(capture.type) != .Closure
             describe(program, effects, ref sent, capture)
             sent.isWrite = sent.isWrite and (isShown or capture.isAddress or held.canWrite)
 
@@ -548,12 +546,14 @@ private impl TaskChecker
                 origin: origin,
                 size: sent.size,
                 at: at,
-                item: item,
+                item: sent.item != 0 ? sent.item - 1 : item,
                 group: group,
                 isJoined: isJoined,
                 isWrite: isWrite,
                 isPlain: isWrite and not (sent.isKnown and sent.position == NoValue),
-                isShared: sent.isShared,
+                isShared: sent.isShared or .isManyParam(origin),
+                isMany: sent.isMany,
+                isObject: sent.isObject,
                 hasOwner: sent.hasOwner,
                 name: sent.isWhole ? nameOfOrigin(function, origin, sent.name) : sent.name,
                 value: sent.value,
@@ -562,6 +562,14 @@ private impl TaskChecker
                 shown: sent.shown,
                 isRead: sent.isRead})
         }
+    }
+
+    // Returns whether something is a closure that the function received, and that its signature lets several tasks run.
+    mtd const isManyParam(origin: *const ThreadOrigin)->bool
+    {
+        let function = unwrap .function
+        let param    = origin.root == .Value ? paramAt(function.program, function.info, origin.index) : NoValue
+        return param != NoValue and function.effects.saysMany(function.index, param)
     }
 
     // Returns whether what a task received is a constant of the program, which nothing can write.
@@ -573,6 +581,21 @@ private impl TaskChecker
         let function = unwrap .function
         let program  = function.program
         let name     = program.names.get(loan.name)
+        if loan.isMany and not .isManyParam(loan)
+        {
+            // What the closure writes is not known.
+            loan.isRefused = true
+            let param = loan.root == .Value ? paramAt(program, function.info, loan.index) : NoValue
+            if param != NoValue and isClosureParam(program, program.params[function.info.firstParam + param].type)
+            {
+                .report(.StrictErrMissingClause, loan.at, {"name", String.from(program.names.get(program.params[function.info.firstParam + param].name))})
+                return
+            }
+
+            .report(.StrictErrUntrustedOperation, loan.at, {"func", nameOfCallee(program, program.owners[function.code.code[loan.at].a])})
+            return
+        }
+
         if loan.isThread or loan.isHandle or loan.root == .Unknown or loan.hasOwner or .isGuarded(loan)
         {
             loan.isRefused = true
@@ -614,6 +637,15 @@ private impl TaskChecker
                     loan.isRefused = true
                     .report(.StrictErrNotSendable, loan.at, {"sym", String.from(name)})
                 }
+            }
+            else if loan.isObject and
+                    not loan.isJoined and
+                    loan.group.root != .Slot and
+                    isClosureParam(program, program.params[function.info.firstParam + param].type)
+            {
+                // The caller can end its closure as soon as the call returns: the task needs a copy.
+                loan.isRefused = true
+                .report(.StrictErrNotSendable, loan.at, {"sym", String.from(name)})
             }
             else if (function.effects.mustLend(program, function.index) or .isStated(param)) and
                     (loan.isWrite or not loan.isJoined) and

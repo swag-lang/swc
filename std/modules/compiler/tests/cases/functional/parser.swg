@@ -270,6 +270,8 @@ private func repeat(unit: string, count: u64)->String
                  "(FunctionDecl (FunctionParamList) (ClauseDecl (NamedType T)) (ClauseDecl) (ClauseDecl a (MemberAccessExpr b c)) (EmbeddedBlock))")
     Swag.require(shape("func f(v: *T) where result keeps v.x where result from v { }").toString() ==
                  "(FunctionDecl (FunctionParamList (SingleVarDecl (ValuePointerType (NamedType T)))) (ClauseDecl (MemberAccessExpr v x)) (ClauseDecl v) (EmbeddedBlock))")
+    Swag.require(shape("func f(v, w, x: *T) where v.y apart from w, x where apart { }").toString().contains("(ClauseDecl (MemberAccessExpr v y) w x) (ConstraintExpr apart)"))
+    Swag.require(errors("func f(v, w: *T) where v apart w { }") == "parser_err_clause_needs_word")
     Swag.require(shape("func f() where never touches disk where result == 1 where on(1) where locks.x { }").toString() ==
                  "(FunctionDecl (FunctionParamList) (ClauseDecl touches disk) (ConstraintExpr (RelationalExpr result 1)) (ConstraintExpr (CallExpr on 1)) (ConstraintExpr (MemberAccessExpr locks x)) (EmbeddedBlock))")
     Swag.require(errors("func f(v: *T) where result v { }") == "parser_err_clause_needs_word")

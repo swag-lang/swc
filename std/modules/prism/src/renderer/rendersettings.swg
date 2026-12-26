@@ -370,6 +370,7 @@ struct RenderSettings
         resolution:   ResolutionSettings     // Render size below the target's, and how the frame is upscaled to it.
         bloom:        BloomSettings          // Glow around light brighter than the display.
         autoExposure: AutoExposure           // Exposure metered from the frame, instead of `exposure`.
+        colorLutIntensity: f32 = 1            // Blend with the loaded SDR color LUT, from zero to one.
         #[AppliesOnLoad, Gui.Properties.After("tracedReflections"), Gui.Properties.Description("Applies when a scene is next loaded.")]
         emissiveLights: bool     // Whether emissive surfaces light the opaque surfaces of the raster frame, through shadow rays; set before uploading the scene.
         #[Gui.Properties.Category("Performance")]

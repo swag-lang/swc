@@ -452,9 +452,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   atomic operation: the checker does not know then which field.
 - Evidence: the end of an `Own!{T}` counts for the locks that the end of a `T` takes. An object that only starts with a `T`, and whose end takes a
   lock or waits when the one of `T` does not, is refused where the owner takes it (`threads.drops_hidden.swg`).
-- Evidence: `never locks` beside `drops T` leaves out the end of `T` (`threads.drops_lock.swg`). Limit: no clause says that a function copies a
-  `T`. A container that `never locks` is so refused in the instance of a type whose `opPostCopy` takes a lock. Question: a clause
-  `copies T`, or nothing until such a type exists?
+- Evidence: `never locks` beside `drops T` leaves out the end of `T` (`threads.drops_lock.swg`). A container
+  says `never locks` for its copies too, and needs no new word: an instance whose `T` takes a lock in its copy is refused. On 2026-12-26, no
+  copy in `std` and `apps` took a lock of its own. Of 3,901 types, 201 count as if they did, since they hold an `Error`, a `Task` or a
+  `TaskGroup`, and three of them are in an `Array`: `CompressedBlock`, `ViewerSession` and `VulkanPipeline`. The copies made with a lock held
+  are in 54 places. Proposal: keep this form. A clause `copies T` is only needed by a container of values whose copy locks.
+- Evidence: a `parallel for` whose body can fail was not judged until 2026-12-26 (`threads.fallible_loop.swg`): the checker did not know the
+  function of the runtime that it calls. The random programs of `strictwatch` have loops since, which find it.
+- Evidence: `Swag.splitAt(values, position)` gives two sides that are apart (`threads.split_at.swg`), which two slices with bounds that are not
+  constants are not. When the cut runs again in a loop, both sides have to come from its last run, by variables that are written once. The
+  tasks of a group can only have the sides of a cut that runs once.
 - Evidence: a task that has a list of views uses what they show, as the elements of `Array!{[..] u32}` (`threads.list_views.swg`). The list of
   `tests/strict/support/core.swg` does not say that `add` keeps its value, as the one of `core` does, so that `tests/strict/open/threads.list_borrows.swg`
   still passes. With this clause, three right cases of the memory are refused: `memory.made_after.swg`, `memory.own_view.swg` and `memory.self_view.swg`.

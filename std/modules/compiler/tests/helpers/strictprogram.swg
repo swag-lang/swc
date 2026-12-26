@@ -308,6 +308,15 @@ const StrictHeader = """
     discard g_Sum.add(value)
     }
 
+    func trip(value: u64) fail
+    where never locks
+    {
+    if value > 1000
+    {
+    fail "the loop is too long"
+    }
+    }
+
     func flips()->bool
     where never locks => (g_Dice.add(0x9E37_79B1) >> 15) & 1 == 0
 
@@ -1477,6 +1486,12 @@ impl StrictWriter
             return
         }
 
+        if .held.isEmpty() and .dice.chance(25)
+        {
+            .turns()
+            return
+        }
+
         if .group.isEmpty()
         {
             .group = .newName()
@@ -1532,5 +1547,57 @@ impl StrictWriter
         .line("})")
         .isTask = false
         .places = held
+    }
+
+    // Writes a parallel loop over numbers of its own. Its turns meet or not, and its body can fail or not.
+    private mtd turns()
+    {
+        let name = .newName()
+        let form = .dice.below(8)
+        let way  = .dice.below(4)
+        let isIn = form >= 6
+        .line(Format.toString("var %: [8] u32", name))
+        if isIn
+        {
+            // The other side of a cut comes from the same run of it, or from the one before.
+            .line(Format.toString("var %k: [..] u32 = []", name))
+            .line("for turn in 1_u64 to 2")
+            .open()
+        }
+
+        var captured = Format.toString("ref %", name)
+        var body     = Format.toString(form == 0 ? "%[at] += 1" : form == 1 ? "%[at / 2] += 1" : "%[at] = %[3 - at]", name, name)
+        if form >= 3
+        {
+            // What is read is on the other side of the cut, or not.
+            .line(Format.toString("let %c = Swag.splitAt(%, %)", name, name, isIn ? "8 - turn * 4" : "4"))
+            .line(Format.toString("let %p = Swag.partsOf(%c.%, 1)", name, name, form == 4 ? "before" : "after"))
+            .line(Format.toString(form == 7 ? "let %r = %k" : "let %r = %c.before", name, name))
+            captured = Format.toString("%r, const %p", name, name)
+            body     = Format.toString("let own = %p[at]; own[0] = %r.count > 3 ? %r[3 - at] : 1", name, name, name)
+        }
+
+        .line(Format.toString("%parallel for |%| at in 4_u64", way == 0 or way == 1 ? "" : way == 2 ? "try " : "catch ", captured))
+        .open()
+        if way >= 2
+        {
+            .line("try trip(at)")
+        }
+
+        .line(body)
+        .close()
+        if way == 3
+        {
+            .line("as e { discard e; }")
+        }
+
+        if isIn
+        {
+            .line(Format.toString("%k = %c.before", name, name))
+            .line(Format.toString("use(cast(u32, %k.count))", name))
+            .close()
+        }
+
+        .line(Format.toString("use(%[0])", name))
     }
 }

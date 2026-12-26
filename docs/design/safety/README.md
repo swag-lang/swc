@@ -499,7 +499,8 @@ lent only when nobody else can reach it:
 - Only a local that owns its storage can be lent, or a parameter whose function says `lends`. What is reached through
   a global, a `Handle`, an `Up`, a lock or an executor is moved out first, or guarded.
 - `where lends d to g` is written even when the function joins before its end. At the call, no other argument may
-  reach the lent place, and the place then stays lent until the caller joins `g`.
+  reach the lent place, and the place then stays lent until the caller joins `g`. Another field of the same variable, a range with other
+  constant bounds and the other side of a `Swag.splitAt` are apart from it.
 - What a captured value shows is lent with it, not only the variable.
 - The type of a closure says that it captures by `ref`. Such a closure is moved, and starts one task.
 - The storage outlives the group, which joins its children before it ends, also after an error. A `Task` that outlives
@@ -518,7 +519,9 @@ A partition writes only what no other one can reach:
   A fifth argument of `Swag.tilesOf` does the same with the first row of tiles.
   `rows.fromEnd(index)` counts the parts from the last one, for rows that are stored in the other order.
   `tiles.runs(count)` cuts these tiles in `count` ranges, and a turn writes the tiles `run[i]` of its own.
-  `Swag.lanesOf(pixels, width, count)` gives `count` ranges of whole rows, for work that is cut by the number of workers;
+  `Swag.lanesOf(pixels, width, count)` gives `count` ranges of whole rows, for work that is cut by the number of workers.
+  `Swag.splitAt(values, position)` cuts a slice in two sides, `before` and `after`, which are apart: the turns write parts of one and read
+  the other. A side can be cut again. When the cut is in a loop, both sides come from its last run;
 - its own part of a reduction, joined at the end: `reduce sum with +`. The variable is an integer and the operator is `+`, `&`, `|` or
   `^`, so that the order of the parts changes nothing. The body only adds to its part, and never reads it;
 - atomic and guarded storage.

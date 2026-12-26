@@ -42,6 +42,9 @@ struct Loan
     name:         NameId      // Name in the source
     value:        IrValue     // What the task receives, or `NoValue`
     position:     u32         // Where the task writes it first, or `NoValue`
+    write:        u32         // The instruction that puts it in the closure, or `NoValue` for an argument
+    shown:        u64         // Bytes of the variable that shows it, when the closure has the address of this variable
+    isRead:       bool        // The closure only reads this variable
 }
 
 // Holds a value that goes to a task, before it is known what it leads to.
@@ -55,6 +58,9 @@ private struct SentValue
     size:     u64
     value:    IrValue = NoValue
     position: u32     = NoValue
+    write:    u32     = NoValue     // The instruction that puts it in the closure
+    shown:    u64      // Bytes of the variable that shows it, when the closure has the address of this variable
+    isRead:   bool     // The closure only reads this variable
     isWhole:  bool     // `name` is only the one of the parameter that receives the closure
     isKnown:  bool     // `position` is the only one, or there is no write
     isShown:  bool     // The captured value shows it, among other things
@@ -287,7 +293,7 @@ private impl TaskChecker
                     name: name,
                     isWrite: lend.isWrite,
                     isShared: lend.isShared,
-                    size: Swag.U64.Max,
+                    size: .reachOfArgument(inst, info, lend.param),
                     value: .origins.places.argumentOf(inst, argumentOf(program, info, lend.param))}
                 .addLoans(at, lend.param, place, lend.group == NoValue, ref sent)
             }
@@ -355,6 +361,7 @@ private impl TaskChecker
             {
                 let from = function.code.code.opIndexPtr(write)
                 sent.value = from.b
+                sent.write = write
                 if from.op == .Store
                 {
                     .readSize(at, place.index, offset, capture.type, ref sent)
@@ -381,10 +388,14 @@ private impl TaskChecker
                     .origins.findContent(program, function.signatures, sent.value, 0, program.types.sizeOf(capture.type), ref .found, end)
                 }
 
-                sent.isWrite  = canWrite(program, capture.type) and (isShown or held.canWrite) and (not isLoop or sent.position != NoValue)
+                sent.isWrite = canWrite(program, capture.type) and
+                               (isShown or held.canWrite) and
+                               (not isLoop or sent.position != NoValue)
                 sent.isShown  = TypeTable.isAggregate(program.types.storageKind(capture.type))
                 sent.isShared = false
                 sent.size     = Swag.U64.Max
+                sent.shown    = program.types.sizeOf(capture.type)
+                sent.isRead   = capture.flags & .Mutable == .Zero
                 sent.value    = NoValue
                 .addLoans(at, i, group, isLoop, ref sent)
             }
@@ -399,6 +410,7 @@ private impl TaskChecker
                 sent.isShared = false
                 sent.size     = Swag.U64.Max
                 sent.value    = NoValue
+                sent.write    = NoValue
                 .addLoans(at, i, group, isLoop, ref sent)
             }
 
@@ -545,7 +557,10 @@ private impl TaskChecker
                 hasOwner: sent.hasOwner,
                 name: sent.isWhole ? nameOfOrigin(function, origin, sent.name) : sent.name,
                 value: sent.value,
-                position: sent.position})
+                position: sent.position,
+                write: sent.write,
+                shown: sent.shown,
+                isRead: sent.isRead})
         }
     }
 
@@ -774,6 +789,81 @@ private impl TaskChecker
         }
     }
 
+    // Returns the bytes that a task or a call can reach from an argument: anywhere, when the elements show something in turn.
+    mtd const reachOfArgument(inst: *const IrInst, info: *const FunctionInfo, param: u32)->u64
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let isDeep   = showsViews(program, function.signatures, program.params[info.firstParam + param].type, false)
+        return isDeep ? Swag.U64.Max : .sizeOfArgument(inst, info, param)
+    }
+
+    // Returns the bytes that an argument shows, when the code tells it, or the largest number.
+    mtd const sizeOfArgument(inst: *const IrInst, info: *const FunctionInfo, param: u32)->u64
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let type     = program.params[info.firstParam + param].type
+        let kind     = program.types.kindOf(type)
+        var count    = 1_u64
+        if kind != .Pointer and kind != .Slice
+        {
+            return Swag.U64.Max
+        }
+
+        let number = argumentOf(program, info, param) + 1
+        if kind == .Slice and not .origins.places.isConstant(.origins.places.argumentOf(inst, number), ref count) or count > Swag.U32.Max
+        {
+            return Swag.U64.Max
+        }
+
+        return count * program.types.sizeOf(program.types.get(type).element)
+    }
+
+    // Returns whether a loan and something else are the two sides of one cut, which does not run again.
+    mtd const areCut(loan: *const Loan, origin: *const ThreadOrigin)->bool
+    {
+        let cut = loan.cut == 0 or origin.cut == 0 ? NoValue : .origins.cutBetween(loan.origin, origin)
+        return cut != NoValue and not .origins.reaches(cut, cut, NoValue)
+    }
+
+    // Returns whether two values that a call receives are the two sides of one cut. When it runs again, both have to come from its last run.
+    mtd const areCutFor(at: u32, left, right: *const Loan)->bool
+    {
+        let cut = left.cut == 0 or right.cut == 0 ? NoValue : .origins.cutBetween(left.origin, right.origin)
+        return cut != NoValue and
+               (not .origins.reaches(cut, cut, NoValue) or .isLastOf(at, left, cut) and .isLastOf(at, right, cut))
+    }
+
+    // Returns whether what a call receives comes from the last run of `cut`.
+    mtd const isLastOf(at: u32, loan: *const Loan, cut: u32)->bool
+    {
+        let function = unwrap .function
+        let program  = function.program
+        if loan.write == NoValue
+        {
+            return loan.value != NoValue and .origins.isFresh(program, function.signatures, at, loan.value, cut)
+        }
+
+        let inst = function.code.code.opIndexPtr(loan.write)
+        if .origins.reaches(cut, at, loan.write)
+        {
+            return false
+        }
+
+        // The closure has the address of a variable, or a copy of a value.
+        if loan.shown != 0
+        {
+            let place = .origins.places.placeOf(inst.b)
+            return inst.op == .Store and
+                   .origins.isPlaceFresh(program, function.signatures, loan.write, place, loan.shown, cut, 0, loan.isRead ? loan.write : NoValue)
+        }
+
+        return inst.op == .Store
+               ? .origins.isFresh(program, function.signatures, loan.write, inst.b, cut)
+               : inst.op == .MemCopy and .origins.isPlaceFresh(program, function.signatures, loan.write, .origins.places.placeOf(inst.b), inst.imm, cut)
+    }
+
     // Checks that the code does not touch what a task has.
     mtd access(at: u32, address: IrValue, offset, size: u64, isWrite: bool)
     {
@@ -881,7 +971,7 @@ private impl TaskChecker
     {
         for ref loan, i in .loans where .live[i] and not loan.isShared and (isWrite or loan.isWrite)
         {
-            for ref origin in .others.toSlice()[first until .others.count] where meets(loan, origin, offset, size)
+            for ref origin in .others.toSlice()[first until .others.count] where meets(loan, origin, offset, size) and not .areCut(loan, origin)
             {
                 // Two values of the same type take their first bytes from one constant.
                 if .isConstant(loan)
@@ -979,7 +1069,8 @@ private impl TaskChecker
                 if not isBefore and
                    not .isConstant(other) and
                    not .isConstant(loan) and
-                   meets(other, loan, 0, loan.isExact ? loan.size : Swag.U64.Max)
+                   meets(other, loan, 0, loan.isExact ? loan.size : Swag.U64.Max) and
+                   not .areCut(other, loan.origin)
                 {
                     .reportOnce(.StrictErrSharedWrite, at, loan)
                     break
@@ -998,7 +1089,8 @@ private impl TaskChecker
                 if not (loan.isShared and other.isShared) and
                    not .isConstant(other) and
                    meets(other, loan, 0, loan.size) and
-                   .isLast
+                   .isLast and
+                   not .areCutFor(at, loan, other)
                 {
                     addFinding(unwrap .findings, function, .StrictErrSharedWrite, loan.position, {"sym", String.from(program.names.get(loan.name))})
                     break
@@ -1055,8 +1147,7 @@ private impl TaskChecker
                 continue
             }
 
-            let size = TypeTable.isAddress(program.types.kindOf(type)) ? program.types.sizeOf(program.types.get(type).element) : Swag.U64.Max
-            .access(at, value, 0, size, canWrite(program, type) or .behind.writes(function, program.owners[inst.a], i))
+            .access(at, value, 0, .sizeOfArgument(inst, info, i), canWrite(program, type) or .behind.writes(function, program.owners[inst.a], i))
             if showsViews(program, function.signatures, type, false)
             {
                 .accessShown(at, value, writesBelow(program, type, 1))
@@ -1077,10 +1168,18 @@ private impl TaskChecker
                 continue
             }
 
+            let value = .origins.places.argumentOf(inst, argumentOf(program, info, i))
+            let size  = .reachOfArgument(inst, info, i)
             .others.clear()
-            .origins.find(program, function.signatures, .origins.places.argumentOf(inst, argumentOf(program, info, i)), ref .others, .origins.endAt(at))
-            for ref origin in .others where meets(loan, origin, 0, Swag.U64.Max)
+            .origins.find(program, function.signatures, value, ref .others, .origins.endAt(at))
+            for ref origin in .others where meets(loan, origin, 0, size)
             {
+                let other = Loan{origin: origin, value: value, write: NoValue}
+                if .areCutFor(at, loan, ref other)
+                {
+                    continue
+                }
+
                 .reportOnce(.StrictErrSharedArgument, at, loan)
                 return
             }

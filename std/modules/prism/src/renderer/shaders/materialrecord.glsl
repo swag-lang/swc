@@ -19,7 +19,9 @@ struct MaterialRecord
     vec4  textures[40];           // Two rows per texture slot: transform rows, coordinate set in the first W.
     uvec2 maps[20];               // Texture and sampler table entries of each texture slot.
     uvec4 terrainLayers;
-    vec4  terrainParameters;
+    vec2  terrainParameters;
+    float wetnessResponse;
+    float padding;
     vec4  iris;                   // Inverse radius, axial center and limbus in radii, caustic weight.
 };
 

@@ -331,6 +331,7 @@ struct Material
         fiber:               FiberParameters                   // Hair and fur reflectance along the mesh tangents.
         iris:                IrisParameters                    // Direct light that reaches a matte iris through its corneal cap.
         terrain:             TerrainMaterial                   // Layer palette read from the vertex's RGBA weights.
+        wetnessResponse:     f32                               // Strength of the local wetness layer on an opaque lit surface, from 0 to 1. Zero opts out.
     }
 }
 

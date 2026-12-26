@@ -528,7 +528,41 @@ float filteredRoughness(vec3 n, float roughness, float slopeVariance)
     return sqrt(sqrt(clamp(alpha2 + kernel, 0.0, 1.0)));
 }
 
-#ifdef PRISM_DECALS
+#ifdef PRISM_SURFACE_LAYERS
+struct WetnessSource
+{
+    vec4 domain;
+    vec4 field;
+};
+PRISM_BUFFER(WetnessSources) { WetnessSource sources[]; } PRISM_BUFFER_INSTANCE(prismWetnessTables);
+
+float wetnessAt(uvec4 sources, vec3 position)
+{
+    float coverage = 0.0;
+    float immersion = 0.0;
+    for (uint i = 0u; i < sources.y; ++i)
+    {
+        WetnessSource field = prismBuffer(prismWetnessTables, sources.x).sources[i];
+        vec2 uv = (position.xz - field.domain.xy) * field.domain.zw;
+        if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
+            continue;
+
+        vec4 column = textureLod(prismTexture2D(none, floatBitsToUint(field.field.x), sources.z), uv, 0.0);
+        if (column.y > 0.001)
+        {
+            float height = position.y - field.field.y - column.x / column.y;
+            coverage = max(coverage, column.y * (1.0 - smoothstep(-0.035, 0.09, height)));
+        }
+
+        // The film is at the air/solid interface. The live water surface
+        // supplies the reflection and refraction on a submerged bed.
+        float flooded = smoothstep(0.004, 0.008, column.w);
+        float exposed = smoothstep(-0.005, 0.022, position.y - column.z);
+        immersion = max(immersion, flooded * (1.0 - exposed));
+    }
+    return coverage * (1.0 - immersion);
+}
+
 // Grid origin, scale, cell counts, 3D cell ranges, inverse projection rows and ordered cell lists.
 PRISM_BUFFER(DecalRecords) { vec4 rows[]; } PRISM_BUFFER_INSTANCE(prismDecalTables);
 
@@ -702,8 +736,16 @@ MaterialInfo evaluateMaterial(inout Surface s)
     }
     m.metallic            = clamp(m.metallic, 0.0, 1.0);
     m.perceptualRoughness = clamp(m.perceptualRoughness, 0.0, 1.0);
-#ifdef PRISM_DECALS
-    projectDecals(m, s.position);
+#ifdef PRISM_SURFACE_LAYERS
+    if (matAttenuationColor.w != 0.0)
+        projectDecals(m, s.position);
+    float response = MATERIAL_RECORD.wetnessResponse;
+    if (response > 0.0 && prismFrame.wetnessSources.y != 0u)
+    {
+        float wet = response * wetnessAt(prismFrame.wetnessSources, s.position);
+        m.baseColor.rgb *= 1.0 - wet * (0.50 - 0.35 * m.metallic);
+        m.perceptualRoughness = mix(m.perceptualRoughness, min(m.perceptualRoughness, 0.24), 0.78 * wet);
+    }
 #endif
 #ifdef REUSE_GBUFFER_NORMAL
     m.perceptualRoughness = surface.z;

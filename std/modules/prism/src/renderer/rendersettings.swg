@@ -327,6 +327,8 @@ struct SolarSkySettings
     }
 }
 
+internal const MaxChromaticAberration = 8.0_f32
+
 // How a [[Prism.Renderer]] lights a scene and turns its light into display colors.
 //
 // Surfaces are lit by a terrestrial solar atmosphere by default, or by the renderer's environment
@@ -346,6 +348,7 @@ struct RenderSettings
         depthOfField: DepthOfFieldSettings     // Optional optical defocus using the camera's opaque depth.
         motionBlur:   MotionBlurSettings       // Optional shutter blur of camera and surface motion.
         vignetteStops: f32                      // Optical falloff at the sensor corners in stops, from 0 to 4. Zero disables it.
+        chromaticAberration: f32                // Red and blue displacement from green at each corner, in output pixels from 0 to 8. Zero disables it.
         #[Gui.Properties.Category("Environment")]
         background:           BackgroundMode = .Color     // What shows where no surface is drawn.
         environmentIntensity: f32 = 1     // Scale of the environment's radiance, linear.
@@ -471,7 +474,7 @@ impl RenderSettings
         .screenSpace.occlusion.resolution   = ultra ? .Full : .Half
         .screenSpace.reflections.enabled    = not low
         .screenSpace.reflections.resolution = ultra ? .Full : .Half
-        .contactShadows.enabled             = not low
+        .contactShadows.enabled             = false
         .contactShadows.resolution          = ultra ? .Full : .Half
 
         // Match Unreal 5.9's High and Epic opaque reflection budgets.
@@ -615,7 +618,7 @@ impl RenderSettings
         .shadows.traced.enabled               = false
         .shadows.virtual.enabled              = false
 
-        // The direct light: the shadow budgets and the contact shadows of the structs' defaults.
+        // Keep the default shadow maps and leave contact shadows disabled.
         .contactShadows.enabled      = base.contactShadows.enabled
         .contactShadows.resolution   = base.contactShadows.resolution
         .contactShadows.samples      = base.contactShadows.samples

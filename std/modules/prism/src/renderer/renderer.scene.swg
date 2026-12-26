@@ -841,6 +841,7 @@ private impl Renderer
         record.terrainParameters.x = material.terrain.heightBlend
         let period = material.terrain.triplanarPeriod
         record.terrainParameters.y = period != 0 ? 1.0 / cast(f32, period) : 0
+        record.terrainMacro = material.terrain.macroVariation
         record.wetnessResponse = Math.isFinite(material.wetnessResponse) ? Math.saturate(material.wetnessResponse) : 0
         if record.terrainLayers[0]
         {

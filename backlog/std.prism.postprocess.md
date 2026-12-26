@@ -99,9 +99,16 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 - Evidence: on llvmpipe at 1001 × 561, the three-dial chart matches pixel for pixel in GLSL and
   Swag, both at zero and at two stops. Over 80 frames per setting and language, the median
   output pass on that chart goes from 4.68 to 5.00 ms in GLSL and from 5.30 to 5.23 ms in Swag.
+- Evidence: lateral chromatic aberration magnifies red and blue in opposite directions around
+  green. Both tone-map shaders take two bilinear taps in the existing output pass when enabled.
+  The displacement is given in output pixels at the corners. A ramp and a cutout check subpixel
+  sampling, radial direction and coverage on both backends.
+- Evidence: on llvmpipe at 1001 × 561, the three-dial chart matches pixel for pixel in both
+  languages at zero and at eight pixels of dispersion. Over 40 frames per setting and language,
+  median output time goes from 5.53 to 8.90 ms in GLSL and from 5.91 to 9.15 ms in Swag.
 - Next: compare fine silhouettes and HDR highlights against a thin-lens reference, compare the
   shutter to integrated subframes at moving silhouettes, and measure both effects on hardware.
-  Add optional chromatic aberration and film grain before tone mapping.
+  Add optional film grain before tone mapping.
 - Done when: a moving camera and moving objects match an offline camera at matching focus,
   aperture and shutter settings, including at depth edges, and each optical effect can be
   toggled independently.

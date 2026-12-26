@@ -1,25 +1,33 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 #global if #os == Swag.TargetOs.Linux
 #global namespace Cups
 
+// An option belongs to the destination that holds it.
 struct cups_option_t
 {
     public
     {
-        name:  maybe [*] const u8
+        #[Swag.View]
+        name: maybe [*] const u8
+        #[Swag.View]
         value: maybe [*] const u8
     }
 }
 
+// The library owns what a destination shows, until `cupsFreeDests` receives the array.
 struct cups_dest_t
 {
     public
     {
-        name:        maybe [*] const u8
+        #[Swag.View]
+        name: maybe [*] const u8
+        #[Swag.View]
         instance:    maybe [*] const u8
         is_default:  s32
         num_options: s32
-        options:     maybe [*] cups_option_t
+        #[Swag.View]
+        options: maybe [*] cups_option_t
     }
 }
 

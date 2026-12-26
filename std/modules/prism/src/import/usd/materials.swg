@@ -835,6 +835,7 @@ impl MaterialAssembly
         .material.volume.thickness           = .placeScalar(.Thickness, 1, surface.thickness, Swag.F32.Max)
         .material.volume.attenuationDistance = surface.attenuationDistance
         .material.volume.attenuationColor    = surface.attenuationColor
+        .material.volume.refractionPlane     = surface.refractionPlane
         .material.anisotropy                 = {Math.saturate(surface.anisotropy), surface.anisotropyRotation}
         if surface.anisotropyMap.isTextured()
         {

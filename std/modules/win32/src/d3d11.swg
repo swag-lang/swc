@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 
 #foreignlib("d3d11")
@@ -62,10 +63,29 @@ struct D3D11_BOX
     }
 }
 
-struct ID3D11Device { public lpVtbl: *ID3D11DeviceVtbl }
-struct ID3D11DeviceContext { public lpVtbl: *ID3D11DeviceContextVtbl }
-struct ID3D11Resource { public lpVtbl: *IUnknownVtbl }
-struct ID3D11Texture2D { public lpVtbl: *IUnknownVtbl }
+struct ID3D11Device
+{
+    #[Swag.View]
+    public lpVtbl: *ID3D11DeviceVtbl
+}
+
+struct ID3D11DeviceContext
+{
+    #[Swag.View]
+    public lpVtbl: *ID3D11DeviceContextVtbl
+}
+
+struct ID3D11Resource
+{
+    #[Swag.View]
+    public lpVtbl: *IUnknownVtbl
+}
+
+struct ID3D11Texture2D
+{
+    #[Swag.View]
+    public lpVtbl: *IUnknownVtbl
+}
 
 const IID_ID3D11Texture2D = GUID{0x6F15AAF2, 0xD208, 0x4E89,
                                  [0x9A, 0xB4, 0x48, 0x95, 0x35, 0xD3, 0x4F, 0x9C]}

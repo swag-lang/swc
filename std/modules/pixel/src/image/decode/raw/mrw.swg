@@ -1,4 +1,4 @@
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 //! Format: Minolta and Konica Minolta MRW with a TTW TIFF record.
 //! Role: Selects a JPEG from the TIFF directories and Minolta maker note.

@@ -821,6 +821,7 @@ impl Decoder
     //
     // Success returns a non-null pointer. The caller owns it and releases it with [[Core.Memory.delete]].
     mtd readAll!{TR}(input: [..] const u8)->*TR fail
+        where result from nothing
         where .serializer.source keeps input
         where ends me
         where ends any Array!{UnknownField}

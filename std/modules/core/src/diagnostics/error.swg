@@ -1,5 +1,5 @@
 #global public
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 namespace Console
 {

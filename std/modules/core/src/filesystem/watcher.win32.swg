@@ -4,7 +4,7 @@
 
 using Win32
 
-private struct WatcherNative
+internal struct WatcherNative
 {
     directory:     HANDLE
     event:         HANDLE
@@ -15,7 +15,35 @@ private struct WatcherNative
     cancelled:     Swag.AtomicValue!{u32}
 }
 
-private func watcherNative(value: maybe *void)->*WatcherNative => cast(*WatcherNative, unwrap value)
+// Waits for the event of `state`, and returns whether it came before the end of the delay.
+private func waitForRead(state: *WatcherNative, waitMilliseconds: u32)->bool fail
+{
+    #[Swag.Trusted("The state has its event open")]
+    {
+        return try WaitForSingleObject(state.event, waitMilliseconds) != WAIT_TIMEOUT
+    }
+}
+
+// Gives the count of bytes that the read of `state`, which has ended, wrote in its buffer.
+private func finishRead(state: *WatcherNative)->u32 fail
+{
+    var transferred: DWORD
+    #[Swag.Trusted("The state has its directory open, and the system writes one number")]
+    {
+        try GetOverlappedResult(state.directory, ref state.overlapped, ref transferred, FALSE)
+    }
+
+    return transferred
+}
+
+// Asks the system to stop the read of `state`, which can have ended already.
+private func cancelRead(state: *WatcherNative)
+{
+    #[Swag.Trusted("The state has its directory open")]
+    {
+        discard catch CancelIoEx(state.directory, ref state.overlapped)
+    }
+}
 
 private func watchFilterNative(filter: WatchFilter)->DWORD
 {
@@ -78,43 +106,63 @@ private func appendChange(changes: *Array!{Change}, kind: ChangeKind, root, rela
     changes.add(#move change)
 }
 
+// Ends a state whose read has ended.
+private func dropWatcherNative(state: *WatcherNative)
+{
+    if state.event
+    {
+        WinApi.closeHandle(state.event)
+    }
+
+    if state.directory
+    {
+        WinApi.closeHandle(state.directory)
+    }
+
+    Memory.delete(state)
+}
+
 internal impl Watcher
 {
+    // Opens the directory `root` for the notifications of its changes.
+    private func openDirectory(root: string)->HANDLE fail
+        where result from nothing
+    {
+        let winPath = Utf16.toZeroTerminated(root)
+        return try CreateFileW(winPath.buffer,
+                               FILE_LIST_DIRECTORY,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               null,
+                               OPEN_EXISTING,
+                               FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
+                               null)
+    }
+
+    // Makes the event that the end of each read sets.
+    private func openEvent()->HANDLE fail
+        where result from nothing
+    {
+        return try CreateEventW(null, TRUE, FALSE, null)
+    }
+
     mtd openNative() fail
     {
-        let raw   = Memory.alloc(#sizeof(WatcherNative))
-        let state = cast(*WatcherNative, raw)
-        Swag.init(state, 1)
-        defer if not .native
+        let state = Memory.new!{WatcherNative}()
+        .native = state
+        var isOpened = false
+        defer if not isOpened
         {
-            Swag.drop(state, 1)
-            Memory.free(raw, #sizeof(WatcherNative))
+            .native = null
+            dropWatcherNative(state)
         }
 
-        let winPath = Utf16.toZeroTerminated(.root.toString())
-        state.directory = try CreateFileW(winPath.buffer,
-                                          FILE_LIST_DIRECTORY,
-                                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                          null,
-                                          OPEN_EXISTING,
-                                          FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
-                                          null)
-        defer if not .native and state.directory
-        {
-            CloseHandle(state.directory)
-        }
-
-        state.event = try CreateEventW(null, TRUE, FALSE, null)
-        defer if not .native and state.event
-        {
-            CloseHandle(state.event)
-        }
-
+        state.directory = try openDirectory(.root.toString())
+        state.event     = try openEvent()
         state.buffer.reserve(.options.bufferSize)
         state.buffer.count      = .options.bufferSize
         state.overlapped.hEvent = state.event
-        try .issueRead(state)
-        .native = state
+        try .issueRead()
+        isOpened = true
     }
 
     mtd closeNative()
@@ -125,36 +173,33 @@ internal impl Watcher
             return
         }
 
-        let state = watcherNative(.native)
+        let state = .native
         .cancelNative()
         if state.pending
         {
-            discard catch WaitForSingleObject(state.event, Swag.U32.Max)
-            var transferred: DWORD
-            discard catch GetOverlappedResult(state.directory, ref state.overlapped, ref transferred, FALSE)
+            discard catch waitForRead(state, Swag.U32.Max)
+            discard catch finishRead(state)
             state.pending = false
         }
 
-        CloseHandle(state.event)
-        CloseHandle(state.directory)
-        Swag.drop(state, 1)
-        Memory.free(cast([*] void, state), #sizeof(WatcherNative))
         .native = null
+        dropWatcherNative(state)
     }
 
     mtd cancelNative()
     {
-        let state = watcherNative(.native)
+        let state = unwrap .native
         if state.cancelled.exchange(1)
         {
             return
         }
 
-        discard catch CancelIoEx(state.directory, ref state.overlapped)
+        cancelRead(state)
     }
 
-    private mtd issueRead(state: *WatcherNative) fail
+    private mtd issueRead() fail
     {
+        let state = unwrap .native
         if state.pending
         {
             return
@@ -168,37 +213,60 @@ internal impl Watcher
             .hEvent       = state.event
         }
 
-        catch ResetEvent(state.event)
-        discard try ReadDirectoryChangesW(state.directory,
-                                          state.buffer.buffer,
-                                          cast(DWORD, state.buffer.count),
-                                          .options.recurse ? TRUE : FALSE,
-                                          watchFilterNative(.options.filter),
-                                          null,
-                                          ref state.overlapped,
-                                          null)
+        #[Swag.Trusted("The buffer and the request stay in the state, whose end waits for the read")]
+        {
+            catch ResetEvent(state.event)
+            discard try ReadDirectoryChangesW(state.directory,
+                                              state.buffer.buffer,
+                                              cast(DWORD, state.buffer.count),
+                                              .options.recurse ? TRUE : FALSE,
+                                              watchFilterNative(.options.filter),
+                                              null,
+                                              ref state.overlapped,
+                                              null)
+        }
+
         state.pending = true
 
         // Cancellation can race the interval between the caller's state check and submission.
         // Rechecking after publication closes that gap without serializing the common path.
         if state.cancelled.load()
         {
-            discard catch CancelIoEx(state.directory, ref state.overlapped)
+            cancelRead(state)
         }
     }
 
-    private mtd parseChanges(state: *WatcherNative, transferred: u32)->WatchBatch
+    // Returns the record at `offset`, that the system wrote.
+    private func recordAt(bytes: [..] const u8, offset: u64)->*const FILE_NOTIFY_INFORMATION
+        where result from bytes
     {
+        let record = bytes[offset until offset + #sizeof(FILE_NOTIFY_INFORMATION)]
+        #[Swag.Trusted("The slice above has the bytes of the record, and the system aligns each one")]
+        {
+            return cast(*const FILE_NOTIFY_INFORMATION, record.buffer)
+        }
+    }
+
+    // Returns the name after a record, that the system wrote.
+    private func recordName(info: *const FILE_NOTIFY_INFORMATION)->[..] const u16
+    {
+        #[Swag.Trusted("The system writes this count of bytes after the record")]
+        {
+            return Swag.makeSlice(cast([*] const u16, ref info.FileName[0]), cast(u64, info.FileNameLength) / #sizeof(u16))
+        }
+    }
+
+    private mtd parseChanges(transferred: u32)->WatchBatch
+    {
+        let state = unwrap .native
         var result: #returntype
         result.status = .Changes
 
         var offset = 0_u32
         for
         {
-            let info      = cast(*const FILE_NOTIFY_INFORMATION, (state.buffer.storage() + offset))
-            let nameData  = cast([*] const u16, ref info.FileName[0])
-            let nameUnits = cast(u64, info.FileNameLength) / #sizeof(u16)
-            var name      = Utf8.fromUtf16(Swag.makeSlice(nameData, nameUnits))
+            let info = recordAt(state.buffer.toSlice(), offset)
+            var name = Utf8.fromUtf16(recordName(info))
             Path.normalize(ref name)
             let relative = name.toString()
 
@@ -264,21 +332,21 @@ internal impl Watcher
     mtd nextNative(waitMilliseconds: u32)->WatchBatch fail
         where ends .native
     {
-        let state = watcherNative(.native)
+        let state = unwrap .native
         if state.cancelled.load()
         {
             return {status: .Cancelled}
         }
 
-        try .issueRead(state)
-        if try WaitForSingleObject(state.event, waitMilliseconds) == WAIT_TIMEOUT
+        try .issueRead()
+        if not try waitForRead(state, waitMilliseconds)
         {
             return {status: .TimedOut}
         }
 
-        var transferred: DWORD
+        var transferred: u32
         var errOutcome:  Swag.Error
-        catch GetOverlappedResult(state.directory, ref state.overlapped, ref transferred, FALSE) into errOutcome
+        catch { transferred = try finishRead(state) } into errOutcome
         let err = errOutcome.value()
         state.pending = false
         if err != null
@@ -300,6 +368,6 @@ internal impl Watcher
             return {status: .Overflow}
         }
 
-        return .parseChanges(state, transferred)
+        return .parseChanges(transferred)
     }
 }

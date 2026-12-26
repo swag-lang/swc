@@ -5,17 +5,29 @@
 internal func nativeMetadataAt(directory: s32, name: string, flags = Linux.AT_SYMLINK_NOFOLLOW)->Linux.Structs.statx fail
 {
     let native = try Path.nativePath(name)
-    return try queryNativeMetadata(directory, native.storage(), name, flags)
+    return try queryNativeMetadata(directory, ref native, name, flags)
 }
 
-internal func nativeMetadataForDescriptor(descriptor: s32)->Linux.Structs.statx fail =>
-    try queryNativeMetadata(descriptor, "".buffer, "", Linux.AT_EMPTY_PATH)
+internal func nativeMetadataForDescriptor(descriptor: s32)->Linux.Structs.statx fail
+{
+    let empty = String.from("")
+    return try queryNativeMetadata(descriptor, ref empty, "", Linux.AT_EMPTY_PATH)
+}
 
-private func queryNativeMetadata(directory: s32, native: [*] const u8, name: string, flags: s32)->Linux.Structs.statx fail
+private func queryNativeMetadata(directory: s32, native: *const String, name: string, flags: s32)->Linux.Structs.statx fail
 {
     var result: #returntype
-    try Errors.callLinux(name, Linux.statx(directory, native, flags, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, ref result))
+    try Errors.callLinux(name, readMetadata(directory, native, flags, ref result))
     return result
+}
+
+// Reads the metadata of the entry `path` from the directory `directory`, and gives the native result.
+private func readMetadata(directory: s32, path: *const String, flags: s32, result: *Linux.Structs.statx)->s32
+{
+    #[Swag.Trusted("The path of a String ends with a zero, and the system writes one block of metadata")]
+    {
+        return Linux.statx(directory, path.storage(), flags, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, result)
+    }
 }
 
 internal func nativeInfoAt(directory: s32, name, fullName: string)->FileInfo fail

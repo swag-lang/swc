@@ -5,15 +5,6 @@
 
 using Core.Errors
 
-// Reads the native state of the file `name` in `status`, and gives the native result.
-private func readStatus(name: *const String, status: *Linux.stat)->s32
-{
-    #[Swag.Trusted("the path of a String ends with a zero, and the system writes one stat")]
-    {
-        return Linux.fstatat(Linux.AT_FDCWD, name.storage(), status, 0)
-    }
-}
-
 // Gives the permissions `mode` to the file `name`, and gives the native result.
 private func changeMode(name: *const String, mode: u32)->s32
 {
@@ -29,9 +20,9 @@ private func changeMode(name: *const String, mode: u32)->s32
 func makeExecutable(fullName: string) fail
 {
     try Env.guardWrite(fullName)
-    let name = String.from(fullName)
+    let name = try Path.nativePath(fullName)
     var status: Linux.stat
-    try Errors.callLinux(fullName, readStatus(ref name, ref status))
+    try Errors.callLinux(fullName, Posix.pathStatus(Linux.AT_FDCWD, ref name, ref status))
 
     let mode = status.st_mode & 0xFFF
     try Errors.callLinux(fullName, changeMode(ref name, mode | ((mode & 0x124) >> 2)))
@@ -41,13 +32,13 @@ func makeExecutable(fullName: string) fail
 internal func keepPermissions(target, staged: string) fail
 {
     var status: Linux.stat
-    let previous = String.from(target)
-    if readStatus(ref previous, ref status) != 0
+    let previous = try Path.nativePath(target)
+    if Posix.pathStatus(Linux.AT_FDCWD, ref previous, ref status) != 0
     {
         return
     }
 
     try Env.guardWrite(staged)
-    let name = String.from(staged)
+    let name = try Path.nativePath(staged)
     try Errors.callLinux(staged, changeMode(ref name, status.st_mode & 0xFFF))
 }

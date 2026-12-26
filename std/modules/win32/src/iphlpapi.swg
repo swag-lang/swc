@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 
 #foreignlib("iphlpapi")
@@ -25,6 +26,7 @@ struct IP_ADDR_STRING
 {
     public
     {
+        #[Swag.View]
         next:      maybe *IP_ADDR_STRING
         ipAddress: IP_ADDRESS_STRING
         ipMask:    IP_MASK_STRING
@@ -36,15 +38,17 @@ struct IP_ADAPTER_INFO
 {
     public
     {
-        next:                maybe *IP_ADAPTER_INFO
-        comboIndex:          DWORD
-        adapterName:         [MAX_ADAPTER_NAME_LENGTH + 4] u8
-        description:         [MAX_ADAPTER_DESCRIPTION_LENGTH + 4] u8
-        addressLength:       UINT
-        address:             [MAX_ADAPTER_ADDRESS_LENGTH] BYTE
-        index:               DWORD
-        type:                UINT
-        dhcpEnabled:         UINT
+        #[Swag.View]
+        next:          maybe *IP_ADAPTER_INFO
+        comboIndex:    DWORD
+        adapterName:   [MAX_ADAPTER_NAME_LENGTH + 4] u8
+        description:   [MAX_ADAPTER_DESCRIPTION_LENGTH + 4] u8
+        addressLength: UINT
+        address:       [MAX_ADAPTER_ADDRESS_LENGTH] BYTE
+        index:         DWORD
+        type:          UINT
+        dhcpEnabled:   UINT
+        #[Swag.View]
         currentIpAddress:    maybe *IP_ADDR_STRING
         ipAddressList:       IP_ADDR_STRING
         gatewayList:         IP_ADDR_STRING

@@ -90,7 +90,7 @@ struct MaterialRecord
     specularColor:       Vector4     // Dielectric specular color in RGB, parallax depth in W.
     clearcoat:           Vector4     // Clearcoat factor, roughness, normal scale, diffuse transmission directionality.
     sheen:               Vector4     // Sheen color, then sheen roughness in W.
-    volume:              Vector4     // Thickness, attenuation distance (zero for none), dispersion.
+    volume:              Vector4     // Thickness, attenuation distance (zero for none), dispersion, refraction plane flag.
     attenuationColor:    Vector4     // Color white light takes after the attenuation distance.
     iridescence:         Vector4     // Iridescence factor, film index of refraction, thickness range in nanometers.
     anisotropy:          Vector4     // Strength and rotation, then the fiber cuticle angle plus one, or zero.
@@ -145,7 +145,7 @@ impl MaterialRecord
 
             // The shader reads an infinite distance as zero: no attenuation.
             let distance = .volume.attenuationDistance
-            result.volume = {.volume.thickness, distance < Swag.F32.Inf ? distance : 0, .dispersion, 0}
+            result.volume = {.volume.thickness, distance < Swag.F32.Inf ? distance : 0, .dispersion, .volume.refractionPlane ? 1 : 0}
         }
 
         for reference, slot in material.textures

@@ -111,6 +111,15 @@ using Core, Core.Math
         twins.compare(ref scene, settings, strays: 12)
     }
 
+    // A close receiver stops the projected ray before it travels the full thickness of the lens.
+    scene.materials[1] = list[1]
+    let fixed = expect renderImage(first, ref glsl, ref scene, lightingCamera(), settings, 96, 1)
+    scene.materials[1].volume.refractionPlane = true
+    let planar = expect renderImage(first, ref glsl, ref scene, lightingCamera(), settings, 96, 1)
+    Swag.require(differ(ref fixed, ref planar))
+    twins.compare(ref scene, settings, strays: 12)
+    scene.materials[1] = list.back()
+
     // The fog, near and past the end of its volume.
     settings.volumetricFog.enabled     = true
     settings.volumetricFog.density     = 0.08

@@ -303,6 +303,11 @@ private func execType1(state: *Type1State, code: [..] const u8, depth: u32) fail
         default:
             state.depth = 0
         }
+
+        if let builder = state.builder
+        {
+            try checkPointCount(builder.face)
+        }
     }
 }
 
@@ -452,8 +457,8 @@ func type1CharstringWidth(font: *const Type1Font, gid: u32)->f64 fail
 // Runs one Type 1 charstring and returns the advance width it declares.
 //
 // Pass a null `builder` to resolve the width alone, which stops at the sidebearing operator
-// every charstring opens with.
-func runType1Charstring(font: *const Type1Font, gid: u32, builder: maybe *OutlineBuilder)->f64 fail
+// every charstring opens with. `depth` counts the composed glyphs around this one.
+func runType1Charstring(font: *const Type1Font, gid: u32, builder: maybe *OutlineBuilder, depth: u32 = 0)->f64 fail
     where ends any FaceImpl.outlineContours
     where ends any FaceImpl.outlinePoints
 {
@@ -472,11 +477,17 @@ func runType1Charstring(font: *const Type1Font, gid: u32, builder: maybe *Outlin
 
     if builder and state.composed.isDeclared()
     {
+        // A malformed glyph can name itself as one of its parts.
+        if depth >= MaxCharstringDepth
+        {
+            try fault(.InvalidComposite)
+        }
+
         let baseGid   = type1GlyphForStandardCode(font, cast(u8, state.composed.base))
         let accentGid = type1GlyphForStandardCode(font, cast(u8, state.composed.accent))
         if baseGid
         {
-            discard try runType1Charstring(font, baseGid, builder)
+            discard try runType1Charstring(font, baseGid, builder, depth + 1)
         }
 
         // The accent is placed relative to the base glyph's own sidebearing, which is what
@@ -484,7 +495,7 @@ func runType1Charstring(font: *const Type1Font, gid: u32, builder: maybe *Outlin
         if accentGid
         {
             let first = builder.face.outlinePoints.count
-            discard try runType1Charstring(font, accentGid, builder)
+            discard try runType1Charstring(font, accentGid, builder, depth + 1)
             builder.translateFrom(first, state.composed.adx - state.accentSideBearing + state.sideBearingX, state.composed.ady)
         }
     }

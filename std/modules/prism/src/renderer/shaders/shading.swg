@@ -51,7 +51,7 @@ impl LitSurface
         }
 
         var shadowed = deref receiver
-        if .key.has(SurfaceKey.DiffuseTransmission) and Swag.vecDot(.face, incidence.toward) < 0
+        if .layers.scatter > 0 and Swag.vecDot(.face, incidence.toward) < 0
         {
             shadowed.normal = -.face
         }
@@ -85,7 +85,7 @@ impl MaterialReader
         let layers  = ref surface.layers
         let normal  = surface.core.normal
         var result: ThroughLight
-        if .key.has(SurfaceKey.DiffuseTransmission)
+        if .key.has(SurfaceKey.DiffuseTransmission) and layers.scatter > 0
         {
             var back: F32x4
             if options.has(SurfaceOptions.Probes) and field.volume != 0
@@ -147,8 +147,17 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     var surface = LitSurface.seen(key, core, shape.normal, input.place, normalize(toCamera), sky)
     if key.isLayered()
     {
-        surface.layers = reader.layers(ref shape, ref core)
-        reader.finish(ref surface.layers, ref core, sky, surface.view, surface.nv)
+        surface.layers = reader.layers(ref shape, ref core, input.tangent.xyz, surface.view)
+        let layers = ref surface.layers
+        if key.has(SurfaceKey.DiffuseTransmission) and reader.material.subsurfaceRadius.w > 0
+        {
+            layers.subsurface      = reader.material.subsurfaceRadius.w
+            layers.subsurfaceWidth = reader.subsurfaceWidth(shape.normal, input.place)
+            let color = reader.material.subsurfaceColor
+            layers.subsurfaceColor = color.w > 0 ? color.xyz : core.baseColor
+        }
+
+        reader.finish(layers, ref core, sky, surface.view, surface.nv)
     }
 
     let field  = ProbeField{volume: push.probeVolume, data: push.probeData}
@@ -164,7 +173,7 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     }
 
     var through: ThroughLight
-    if key.has(SurfaceKey.Transmission | SurfaceKey.DiffuseTransmission)
+    if key.has(SurfaceKey.Transmission) or (key.has(SurfaceKey.DiffuseTransmission) and surface.layers.scatter > 0)
     {
         through = reader.throughLight!{Options}(ref surface, frame, draw, field, at)
     }

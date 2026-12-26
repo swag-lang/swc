@@ -620,7 +620,7 @@ impl SceneReader
         }
 
         let material = ref builder.scene.materials[reader]
-        if material.readsTangentFrame()
+        if material.readsTangentFrame() and primitive.tangents.isEmpty()
         {
             primitive.generateTangents(material.tangentTexCoord())
         }

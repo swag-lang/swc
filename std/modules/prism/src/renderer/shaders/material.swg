@@ -18,6 +18,8 @@ struct MaterialConstants
     iridescence:         F32x4          // Factor, film index of refraction, thickness range in nanometers.
     anisotropy:          F32x4          // Strength, cosine and sine of the rotation.
     diffuseTransmission: F32x4          // Color, factor.
+    subsurfaceRadius:    F32x4          // World-space RGB lengths, then the share scattered.
+    subsurfaceColor:     F32x4          // Linear scattering albedo when W is set.
     mappings:            [40] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W.
     maps:                [20] U32x2     // Texture and sampler of each map.
 }
@@ -122,6 +124,16 @@ impl MaterialReader
     mtd const placeSteps(place: F32x3)->{dx, dy: F32x3}
     {
         return .isResolved() ? {.quad.placeDx, .quad.placeDy} : {Swag.Gpu.dFdx(place), Swag.Gpu.dFdy(place)}
+    }
+
+    // Converts scattering lengths to angular widths using the change of the underlying smooth normal per world unit.
+    mtd const subsurfaceWidth(normal, place: F32x3)->F32x3
+    {
+        let {dx, dy}  = .placeSteps(place)
+        let nx        = .isResolved() ? .quad.across.normal - normal : Swag.Gpu.dFdx(normal)
+        let ny        = .isResolved() ? .quad.down.normal - normal : Swag.Gpu.dFdy(normal)
+        let curvature = Swag.sqrt((Swag.vecDot(nx, nx) + Swag.vecDot(ny, ny)) / Swag.max(Swag.vecDot(dx, dx) + Swag.vecDot(dy, dy), 1e-20))
+        return clamp(.material.subsurfaceRadius.xyz * curvature, splat3(0), splat3(1))
     }
 
     // Samples a texture of `map` at `at`, with a bias of its level.

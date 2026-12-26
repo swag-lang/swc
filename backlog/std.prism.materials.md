@@ -975,14 +975,16 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.004 — Shade skin, hair and dense translucent materials
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: the material model covers the ratified glTF extensions (std.prism.materials.002), including
-  diffuse transmission and volume, but light does not scatter under a surface across pixels, and
-  strands have no hair model.
-- Next: subsurface scattering for skin, wax and marble: a screen-space Burley diffusion profile
-  pass on the diffuse light of marked materials, with offline random-walk scattering as its reference; then a hair BSDF (Marschner, with the dual-scattering approximation) for
-  strand geometry and cards.
-- Done when: a skin and a marble test scene match the offline reference within the
-  benchmark's thresholds, and a strand head renders with highlights that move with the light.
+- Evidence: solid scattering approximates diffusion with the curvature of the smooth normal.
+  Fiber materials shade direct light with reflected, transmitted and internally reflected lobes,
+  with an anisotropic environment approximation. USD curves supply the strand direction, including
+  animated curves.
+- Next: compare skin and marble against offline random-walk scattering. Implement screen-space
+  diffusion of marked diffuse light if the local approximation misses the image thresholds.
+  Compare a hair groom and dense fur against a path-traced reference, then measure the budget
+  and decide where the indirect fiber model and geometry coverage need refinement.
+- Done when: the skin, marble and groom scenes match offline references within the benchmark's
+  image thresholds, remain stable in motion and meet the frame budget on a physical GPU.
 - Related: std.prism.materials.002, std.prism.gi.002
 
 ### std.prism.materials.005 — Project decals onto surfaces

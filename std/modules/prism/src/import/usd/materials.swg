@@ -206,6 +206,12 @@ impl MaterialReader
             material                 = #move assembly.material
         }
 
+        let tilt = .builder.stage.prims[source].numberAt(FiberCuticleAttribute, .builder.timeStart, -1)
+        if tilt >= 0
+        {
+            material.fiber = {enabled: true, cuticleTilt: Angle.fromDegrees(cast(f32, tilt))}
+        }
+
         material.doubleSided = isDoubleSided
         result.material      = cast(u32, .builder.scene.materials.count)
         .builder.scene.materials.add(#move material)
@@ -825,6 +831,7 @@ impl MaterialAssembly
 
         .material.transmission               = .placeScalar(.Transmission, 0, surface.transmission)
         .material.dispersion                 = surface.dispersion
+        .material.subsurface                 = surface.subsurface
         .material.volume.thickness           = .placeScalar(.Thickness, 1, surface.thickness, Swag.F32.Max)
         .material.volume.attenuationDistance = surface.attenuationDistance
         .material.volume.attenuationColor    = surface.attenuationColor

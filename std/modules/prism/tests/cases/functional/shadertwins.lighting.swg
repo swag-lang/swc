@@ -112,3 +112,55 @@ func finish(scene: *Prism.Scene)
     twins.compare(ref soft, settings)
     twins.compare(ref scene, settings, strays: 12)
 }
+
+// Skin and fiber materials shade the same in both languages and measurably change the image.
+#test
+{
+    let first  = openTwin(.Glsl)
+    let second = openTwin(.Swag)
+    defer CpuDevice.close(first)
+    defer CpuDevice.close(second)
+    var glsl  = expect createLightingRenderer(first)
+    var swag  = expect createLightingRenderer(second)
+    var twins = LightTwins{[first, second], [ref glsl, ref swag]}
+
+    let sun      = Light{kind: .Directional, intensity: 1.8, angularDiameter: Angle.fromDegrees(5)}
+    let lamp     = Light{kind: .Point, intensity: 3}
+    let panel    = Light{kind: .Rect, intensity: 14, width: 0.6, height: 0.4}
+    var scene    = lightingScene([sun, lamp, panel], [lightAt({-2, 2, -1}, {}), Matrix4x4.createTranslation({1.2, 1.0, -0.5}), lightAt({1, 2.5, 2}, {})])
+    let material = ref scene.materials[1]
+    let sphere   = ref scene.meshes[0].primitives[1]
+    for sphere.positions.count
+    {
+        sphere.tangents.add({0, 1, 0, 1})
+    }
+
+    deref material = Material{baseColor: {0.72, 0.42, 0.24, 1}, metallic: 0, roughness: 0.42}
+    var settings  = openSettings()
+    let reference = expect renderImage(first, ref glsl, ref scene, lightingCamera(), settings, 96, 1)
+    material.subsurface = {factor: 0.85, radius: {0.22, 0.07, 0.025}}
+    twins.compare(ref scene, settings)
+    let skin = expect renderImage(first, ref glsl, ref scene, lightingCamera(), settings, 96, 1)
+    Swag.require(differ(ref reference, ref skin))
+
+    settings.visibilityBuffer = true
+    twins.compare(ref scene, settings, strays: 8, peak: 4)
+
+    material.subsurface       = {}
+    material.fiber            = {enabled: true, cuticleTilt: Angle.fromDegrees(4)}
+    settings.visibilityBuffer = false
+    twins.compare(ref scene, settings)
+    let hair = expect renderImage(first, ref glsl, ref scene, lightingCamera(), settings, 96, 1)
+    Swag.require(differ(ref reference, ref hair))
+    for ref tangent in sphere.tangents
+    {
+        deref tangent = {1, 0, 0, 1}
+    }
+
+    let turned = expect renderImage(first, ref glsl, ref scene, lightingCamera(), settings, 96, 1)
+    Swag.require(differ(ref hair, ref turned))
+
+    material.baseColor.w = 0.7
+    material.alphaMode   = .Blend
+    twins.compare(ref scene, settings)
+}

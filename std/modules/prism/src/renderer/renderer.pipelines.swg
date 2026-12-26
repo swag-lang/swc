@@ -863,6 +863,11 @@ private func shaderDefines(key: ShaderKey)->String
         result += "#define VIEW_TEXTURES\n"
     }
 
+    if key.has(ShaderKey.FiberBit)
+    {
+        result += "#define MATERIAL_FIBER\n"
+    }
+
     let mask = key.textureMask()
     for name, slot in SlotNames where mask & (1 << cast(u32, slot))
     {

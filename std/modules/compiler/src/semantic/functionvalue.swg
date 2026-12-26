@@ -134,7 +134,7 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
         return body.unsupported(node, "the address of a method of an interface")
     }
 
-    if body.isConstant and program.units[body.unit].isStrict
+    if body.isConstant and program.units[body.unit].asksStrict
     {
         // No code around says who answers for the calls: a constant, a variable of the program or a default value.
         let danger = program.names.get(program.rareOf(ref program.function(found).attributes).danger)

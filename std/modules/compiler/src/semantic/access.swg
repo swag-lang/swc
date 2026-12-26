@@ -82,7 +82,7 @@ func isOfBlock(body: *Body, type: TypeId, field: *const Field)->bool
     let types = ref body.program.types
     let kind  = types.storageKind(field.type)
     if body.isTrusted or
-       not body.program.units[body.unit].isStrict or
+       not body.program.units[body.unit].asksStrict or
        kind != .BlockPointer and
        kind != .Interface and
        not TypeTable.isInteger(kind)

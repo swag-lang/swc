@@ -90,7 +90,7 @@ private func decodePayload!{CHANNELS: u32, DENSE_RGB: bool = false}(image: *Imag
                 else
                 {
                     let pixel = previous
-                    PackedPixel.fillBgr24Row(cast([*] const u8, ref pixel), target, span)
+                    PackedPixel.fillBgr24Row(Swag.makeSlice(cast([*] const u8, ref pixel), 3), Swag.makeSlice(target, span * 3))
                 }
 
                 target   += span * CHANNELS

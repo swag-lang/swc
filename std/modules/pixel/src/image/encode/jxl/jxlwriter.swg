@@ -29,6 +29,7 @@ impl BitOutput
 {
     #[Swag.Inline]
     internal mtd put(width: u32, value: u64)
+        where ends .bytes
     {
         .word    |= value << .pending
         .pending += width
@@ -70,6 +71,7 @@ impl BitOutput
     }
 
     internal mtd tier(value: u32, tiers: [..] const Tier) fail
+        where ends .bytes
     {
         for ref option, selector in tiers where value >= option.offset and value - option.offset < 1_u32 << option.width
         {
@@ -82,6 +84,7 @@ impl BitOutput
     }
 
     internal mtd variable(value: u32)
+        where ends .bytes
     {
         if not value
         {
@@ -116,6 +119,7 @@ internal struct CodestreamSettings
 }
 
 internal func writeImageHeader(output: *BitOutput, settings: *const CodestreamSettings) fail
+    where ends output.bytes
 {
     let gamma  = settings.gamma
     let wide   = settings.wide
@@ -236,6 +240,7 @@ func writeBlend(output: *BitOutput, frame: *const FrameSettings)
 }
 
 internal func writeFrameHeader(output: *BitOutput, frame: *const FrameSettings, alpha: bool) fail
+    where ends output.bytes
 {
     output.put(1, 0)     // Explicit frame parameters.
     output.put(2, 0)     // Regular frame.
@@ -436,6 +441,7 @@ internal struct OutputRun
 impl OutputRun
 {
     internal mtd finish(output: *BitOutput, model: *const EncodeModel)
+        where ends output.bytes
     {
         let width = cast(u32, .literal & 63)
         if .count >= 4
@@ -504,6 +510,7 @@ func writeGroupHeader(output: *BitOutput, transformColor: bool)
 }
 
 internal func writeRow!{T, Sample, Runs: bool, Top: bool}(output: *BitOutput, model: *const EncodeModel, run: *OutputRun, row, preceding: [*] const T, width, stride: u32)
+    where ends output.bytes
 {
     var diagonal = Top ? 0_s32 : cast(s32, preceding[0])
     var left     = cast(s32, row[0])
@@ -805,6 +812,7 @@ internal func sampleBytes(format: PixelFormat)->u32 fail
 }
 
 internal func writeFrameData(output: *ConcatBuffer, image: *const Image) fail
+    where ends output.firstBucket
 {
     let bytes    = try sampleBytes(image.pixelFormat)
     let channels = cast(u32, image.pixelFormat.bitsPerPixel()) / (8 * bytes)
@@ -856,7 +864,7 @@ internal func readEncodeMetadata(image: *const Image)->EncodeMetadata
     {
         if record.isTag("gAMA") and record.value.count == 4
         {
-            let value = boxWord(record.value.storage())
+            let value = boxWord(record.value.toSlice())
             if value <= 100_000
             {
                 result.gamma = value * 100
@@ -874,6 +882,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => Format
 
     mtd impl encode(buffer: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends buffer.firstBucket
     {
         if options != null
         {

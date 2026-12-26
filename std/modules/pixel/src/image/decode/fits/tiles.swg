@@ -255,7 +255,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
             }
             else if tiles.compression == .Plio
             {
-                try decodePlio(integers, sampleCount, encoded, 4, false, false)
+                try decodePlio(Swag.makeSlice(integers, sampleCount * 4), sampleCount, encoded, 4, false, false)
             }
             else
             {
@@ -281,7 +281,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
         }
         else if tiles.compression == .Plio and not quantized
         {
-            try decodePlio(decoded, sampleCount, encoded, bytesPerSample, tiles.plioUnsigned, nativeWords, plioFloats)
+            try decodePlio(Swag.makeSlice(decoded, decodedBytes), sampleCount, encoded, bytesPerSample, tiles.plioUnsigned, nativeWords, plioFloats)
         }
         else
         {
@@ -312,7 +312,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
                 try unpackGzipTile(ref gzip, decoded, decodedBytes, packet)
                 if quantizedFloats and not BIG_ENDIAN
                 {
-                    Dpx.swapSampleBytes!{32}(decoded, decoded, sampleCount)
+                    Dpx.swapSampleBytes!{32}(Swag.makeSlice(decoded, sampleCount * 4), Swag.makeSlice(decoded, sampleCount * 4), sampleCount)
                 }
             }
         }
@@ -366,6 +366,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
 }
 
 internal func decodeTiles(target: [*] u8, data: [..] const u8, layout: *const Layout, nativeWords = false, doubleTiles = false) fail
+    where lends target
 {
     const MaxWorkers      = 4_u32
     const MinEncodedBytes = 512_u64 * 1024

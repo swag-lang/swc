@@ -176,11 +176,11 @@ func writeTga16Pixel(dst: [*] u8, value: u16, writeAlpha, alphaFromBit: bool)
     let r     = expand5((pixel >> 10) & 0x1F)
     if writeAlpha
     {
-        PackedPixel.writeBgra(dst, b, g, r, alphaFromBit ? (value & 0x8000 ? 255_u8 : 0_u8) : 255_u8)
+        PackedPixel.writeBgra(Swag.makeSlice(dst, 4), b, g, r, alphaFromBit ? (value & 0x8000 ? 255_u8 : 0_u8) : 255_u8)
     }
     else
     {
-        PackedPixel.writeBgr(dst, b, g, r)
+        PackedPixel.writeBgr(Swag.makeSlice(dst, 3), b, g, r)
     }
 }
 
@@ -227,8 +227,8 @@ func writePalettePixel(dst: [*] u8, palette: Palette, index: u32, alphaFromBit: 
     {
     case 15: writeTga16Pixel(dst, deref cast(*const u16, entry), false, false)
     case 16: writeTga16Pixel(dst, deref cast(*const u16, entry), true, alphaFromBit)
-    case 24: PackedPixel.writeBgr(dst, entry[0], entry[1], entry[2])
-    case 32: PackedPixel.writeBgra(dst, entry[0], entry[1], entry[2], entry[3])
+    case 24: PackedPixel.writeBgr(Swag.makeSlice(dst, 3), entry[0], entry[1], entry[2])
+    case 32: PackedPixel.writeBgra(Swag.makeSlice(dst, 4), entry[0], entry[1], entry[2], entry[3])
     }
 }
 
@@ -245,11 +245,11 @@ func writeSourcePixel(dst: [*] u8, header: Header, palette: Palette, src: [*] co
         let gray = src[0]
         if header.bitsPerPixel == 16
         {
-            PackedPixel.writeBgra(dst, gray, gray, gray, src[1])
+            PackedPixel.writeBgra(Swag.makeSlice(dst, 4), gray, gray, gray, src[1])
         }
         else
         {
-            PackedPixel.writeBgr(dst, gray, gray, gray)
+            PackedPixel.writeBgr(Swag.makeSlice(dst, 3), gray, gray, gray)
         }
 
         return
@@ -259,8 +259,8 @@ func writeSourcePixel(dst: [*] u8, header: Header, palette: Palette, src: [*] co
     {
     case 15: writeTga16Pixel(dst, deref cast(*const u16, src), false, false)
     case 16: writeTga16Pixel(dst, deref cast(*const u16, src), true, (header.descriptorByte & DESC_ALPHA_MASK) != 0)
-    case 24: PackedPixel.writeBgr(dst, src[0], src[1], src[2])
-    case 32: PackedPixel.writeBgra(dst, src[0], src[1], src[2], hasAttributeBits(header) ? src[3] : 255_u8)
+    case 24: PackedPixel.writeBgr(Swag.makeSlice(dst, 3), src[0], src[1], src[2])
+    case 32: PackedPixel.writeBgra(Swag.makeSlice(dst, 4), src[0], src[1], src[2], hasAttributeBits(header) ? src[3] : 255_u8)
     }
 }
 
@@ -371,11 +371,11 @@ private func writeGraySpan!{HAS_ALPHA: bool}(destination: [*] u8, source: [*] co
         let luma   = pixel[0]
         #static if HAS_ALPHA
         {
-            PackedPixel.writeBgra(target, luma, luma, luma, pixel[1])
+            PackedPixel.writeBgra(Swag.makeSlice(target, 4), luma, luma, luma, pixel[1])
         }
         else
         {
-            PackedPixel.writeBgr(target, luma, luma, luma)
+            PackedPixel.writeBgr(Swag.makeSlice(target, 3), luma, luma, luma)
         }
     }
 }
@@ -473,11 +473,11 @@ func decodeRaw(result: *Image, header: Header, palette: Palette, src, last: [*] 
             {
                 if header.bitsPerPixel == 24
                 {
-                    PackedPixel.reverseBgr24Row(p, dst, result.width)
+                    PackedPixel.reverseBgr24Row(Swag.makeSlice(p, result.width * 3), Swag.makeSlice(dst, result.width * 3))
                 }
                 else
                 {
-                    PackedPixel.reverseBgra32Row(p, dst, result.width)
+                    PackedPixel.reverseBgra32Row(Swag.makeSlice(p, result.width * 4), Swag.makeSlice(dst, result.width * 4))
                 }
             }
             else
@@ -551,11 +551,11 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: [*] 
                 {
                     if segmentCount == 1
                     {
-                        PackedPixel.writeBgr(dst, color[0], color[1], color[2])
+                        PackedPixel.writeBgr(Swag.makeSlice(dst, 3), color[0], color[1], color[2])
                     }
                     else
                     {
-                        PackedPixel.fillBgr24Row(color, dst, segmentCount)
+                        PackedPixel.fillBgr24Row(Swag.makeSlice(color, 3), Swag.makeSlice(dst, segmentCount * 3))
                     }
                 }
                 else if segmentCount == 1
@@ -564,7 +564,7 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: [*] 
                 }
                 else
                 {
-                    PackedPixel.fillBgra32Row(color, dst, segmentCount)
+                    PackedPixel.fillBgra32Row(Swag.makeSlice(color, 4), Swag.makeSlice(dst, segmentCount * 4))
                 }
             }
             else
@@ -579,11 +579,11 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: [*] 
                 }
                 else if outputBytes == 3
                 {
-                    PackedPixel.reverseBgr24Row(source, dst, segmentCount)
+                    PackedPixel.reverseBgr24Row(Swag.makeSlice(source, segmentCount * 3), Swag.makeSlice(dst, segmentCount * 3))
                 }
                 else
                 {
-                    PackedPixel.reverseBgra32Row(source, dst, segmentCount)
+                    PackedPixel.reverseBgra32Row(Swag.makeSlice(source, segmentCount * 4), Swag.makeSlice(dst, segmentCount * 4))
                 }
 
                 source += segmentCount * pixelBytes

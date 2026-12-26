@@ -1,6 +1,7 @@
 //! Role: Develops a camera-white-balanced Nikon D4S small NEF without a stored preview.
 //! Format: 12-bit packed YCbCr 4:2:2 with a Nikon transfer curve.
 
+#global #[Swag.StrictSafety]
 #global namespace Raw
 
 using Swag, Core, Core.Errors
@@ -69,10 +70,10 @@ private struct NikonSmallRawPair
 }
 
 #[Swag.Inline]
-private func readNikonSmallRawPair(source: [*] const u8)->NikonSmallRawPair
+private func readNikonSmallRawPair(source: [..] const u8)->NikonSmallRawPair
 {
-    let luma   = cast(u32, Tiff.rd16(source, true)) | (cast(u32, source[2]) << 16)
-    let chroma = cast(u32, Tiff.rd16(source + 3, true)) | (cast(u32, source[5]) << 16)
+    let luma   = cast(u32, Tiff.rd16(source, 0, true)) | (cast(u32, source[2]) << 16)
+    let chroma = cast(u32, Tiff.rd16(source, 3, true)) | (cast(u32, source[5]) << 16)
     return {luma & 4095, luma >> 12, chroma & 4095, chroma >> 12}
 }
 
@@ -80,7 +81,7 @@ private func readNikonSmallRawPair(source: [*] const u8)->NikonSmallRawPair
 private func nikonSmallRawIndex(value: f32)->u32 => cast(u32, Math.saturate(value) * 3072.0)
 
 #[Swag.Inline]
-private func writeNikonSmallRawPixel(target: [*] u8, luminance, chromaBlue, chromaRed: u32)
+private func writeNikonSmallRawPixel(target: [..] u8, luminance, chromaBlue, chromaRed: u32)
 {
     let y = NikonSmallRawLuma[luminance]
     if y > 0.803
@@ -104,7 +105,7 @@ private func writeNikonSmallRawPixel(target: [*] u8, luminance, chromaBlue, chro
 }
 
 // Fills whole rows of an image, stored from the bottom one. The first of them is the row `last - 1` from the top.
-private func renderNikonSmallRawRows(output: [..] u8, cols, width, height, step: u32, encoded: [*] const u8, last: u32) fail
+private func renderNikonSmallRawRows(output: [..] u8, cols, width, height, step: u32, encoded: [..] const u8, last: u32) fail
 {
     let stride = cast(u64, cols) * 3
     let count  = cast(u32, output.count / stride)
@@ -117,19 +118,19 @@ private func renderNikonSmallRawRows(output: [..] u8, cols, width, height, step:
 
         let offsetY = row * step
         let sourceY = offsetY + Math.min(step, height - offsetY) / 2
-        let source  = encoded + cast(u64, sourceY) * width * 3
-        var target  = output.buffer + cast(u64, last - row - 1) * stride
+        let source  = encoded[cast(u64, sourceY) * width * 3 to]
+        var target  = output[cast(u64, last - row - 1) * stride to]
         if step == 1
         {
             let pairs = cols / 2
             var pair  = readNikonSmallRawPair(source)
             for index in pairs
             {
-                let next = index + 1 < pairs ? readNikonSmallRawPair(source + (index + 1) * 6) : pair
+                let next = index + 1 < pairs ? readNikonSmallRawPair(source[(index + 1) * 6 to]) : pair
                 writeNikonSmallRawPixel(target, pair.firstLuma, pair.cb, pair.cr)
-                writeNikonSmallRawPixel(target + 3, pair.secondLuma, (pair.cb + next.cb) / 2, (pair.cr + next.cr) / 2)
+                writeNikonSmallRawPixel(target[3 to], pair.secondLuma, (pair.cb + next.cb) / 2, (pair.cr + next.cr) / 2)
                 pair   = next
-                target += 6
+                target = target[6 to]
             }
         }
         else
@@ -138,10 +139,10 @@ private func renderNikonSmallRawRows(output: [..] u8, cols, width, height, step:
             {
                 let offset = col * step
                 let x      = offset + Math.min(step, width - offset) / 2
-                let pair   = readNikonSmallRawPair(source + (x / 2) * 6)
+                let pair   = readNikonSmallRawPair(source[(x / 2) * 6 to])
                 if x & 1
                 {
-                    let next = x + 1 < width ? readNikonSmallRawPair(source + (x / 2 + 1) * 6) : pair
+                    let next = x + 1 < width ? readNikonSmallRawPair(source[(x / 2 + 1) * 6 to]) : pair
                     writeNikonSmallRawPixel(target, pair.secondLuma, (pair.cb + next.cb) / 2, (pair.cr + next.cr) / 2)
                 }
                 else
@@ -149,13 +150,13 @@ private func renderNikonSmallRawRows(output: [..] u8, cols, width, height, step:
                     writeNikonSmallRawPixel(target, pair.firstLuma, pair.cb, pair.cr)
                 }
 
-                target += 3
+                target = target[3 to]
             }
         }
     }
 }
 
-private func renderNikonSmallRaw(result: *Image, width, height, step: u32, encoded: [*] const u8) fail
+private func renderNikonSmallRaw(result: *Image, width, height, step: u32, encoded: [..] const u8) fail
 {
     result.allocPixels()
     let rows  = cast(u32, result.height)
@@ -249,11 +250,11 @@ internal func developNikonSmallRaw(reader: *Reader, root: *const Directory, opti
         {
             var early: Image
             early.init(cast(s32, (width + reducedStep - 1) / reducedStep), cast(s32, (height + reducedStep - 1) / reducedStep), .RGB8)
-            try renderNikonSmallRaw(ref early, width, height, reducedStep, encoded.buffer)
+            try renderNikonSmallRaw(ref early, width, height, reducedStep, encoded)
             publish(ref early, orientation)
         }
     }
 
-    try renderNikonSmallRaw(ref result.image, width, height, step, encoded.buffer)
+    try renderNikonSmallRaw(ref result.image, width, height, step, encoded)
     return #move result
 }

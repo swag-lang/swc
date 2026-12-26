@@ -49,7 +49,7 @@ func decodeRle8(result: *Image, src, last: [*] const u8, palette: [*] const u8, 
             else
             {
                 let entry = palette + cast(u64, value) * paletteEntrySize
-                PackedPixel.fillBgr24Row(entry, dst, visible)
+                PackedPixel.fillBgr24Row(Swag.makeSlice(entry, 3), Swag.makeSlice(dst, visible * 3))
             }
 
             offset += visible * 3
@@ -117,7 +117,7 @@ private func fillPalettePair(destination: [*] u8, count: u64, pair: u64)
     var dst   = destination
     for count / 4
     {
-        Image.storeLow12(dst, block)
+        Image.storeLow12(Swag.makeSlice(dst, 12), block)
         dst += 12
     }
 

@@ -124,8 +124,8 @@ internal impl IImageEncoder for Encoder
             let dst = target[cast(u64, y) * stride until cast(u64, y + 1) * stride]
             switch image.pixelFormat
             {
-            case .RGB8:         PackedPixel.swapRedBlue24Row(src.buffer, dst.buffer, image.width)
-            case .RGBA8:        PackedPixel.swapRedBlue32Row(src.buffer, dst.buffer, image.width)
+            case .RGB8:         PackedPixel.swapRedBlue24(src, dst)
+            case .RGBA8:        PackedPixel.swapRedBlue32(src, dst)
             case .BGR8, .BGRA8: Slice.copy(dst[until rowBytes], src)
             default:            unreachable
             }

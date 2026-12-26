@@ -165,11 +165,11 @@ private func writeRows(buf: *ConcatBuffer, image: *const Image, kind: EncodeKind
         }
         else if format == .BGRA8
         {
-            PackedPixel.swapRedBlue32Row(source, target, width)
+            PackedPixel.swapRedBlue32(Swag.makeSlice(source, width * 4), Swag.makeSlice(target, width * 4))
         }
         else if wide and not Core.BIG_ENDIAN
         {
-            Dpx.swapSampleBytes!{16}(source, target, pitch / 2)
+            Dpx.swapSampleBytes!{16}(Swag.makeSlice(source, (pitch / 2) * 2), Swag.makeSlice(target, (pitch / 2) * 2), pitch / 2)
         }
         else
         {

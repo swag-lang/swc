@@ -211,7 +211,7 @@ func decodeIndexedDib!{BIT_COUNT: u16, CHECK_INDEX: bool}(result: *Image, palett
 
         for i in x until width
         {
-            let index = PackedPixel.indexAt(source, BIT_COUNT, i)
+            let index = PackedPixel.indexAt(Swag.makeSlice(source, cast(u64, i) + 1), BIT_COUNT, i)
             if CHECK_INDEX and index >= paletteCount
             {
                 fail InvalidFormatError{"invalid palette index"}
@@ -345,7 +345,7 @@ func decodeDib(result: *Image, dib: DibHeader, src, last: [*] const u8) fail
         let target = output + y * width
         for x in width
         {
-            let index = PackedPixel.indexAt(xorRow, dib.bitCount, x)
+            let index = PackedPixel.indexAt(Swag.makeSlice(xorRow, cast(u64, x) + 1), dib.bitCount, x)
             if index >= paletteCount
             {
                 fail InvalidFormatError{"invalid palette index"}

@@ -235,7 +235,7 @@ func writeRows!{Big: bool}(image: *const Image, target: [*] u8, layout: *const W
             {
                 #static if Big != (Math.bigEndianToNative(1_u16) == 1)
                 {
-                    Dpx.swapSampleBytes!{16}(source, row, count)
+                    Dpx.swapSampleBytes!{16}(Swag.makeSlice(source, count * 2), Swag.makeSlice(row, count * 2), count)
                 }
                 else
                 {

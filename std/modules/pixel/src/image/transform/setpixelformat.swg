@@ -177,7 +177,7 @@ impl Image
 
             if src.bytesPerPixel == 4 and dst.bytesPerPixel == 4
             {
-                PackedPixel.swapRedBlue32Row(srcRow, dstRow, src.width)
+                PackedPixel.swapRedBlue32(Swag.makeSlice(srcRow, src.width * 4), Swag.makeSlice(dstRow, src.width * 4))
                 x = src.width
             }
             else if src.bytesPerPixel == 4
@@ -188,7 +188,7 @@ impl Image
                 {
                     let source = srcRow + cast(u64, x) * 4
                     let target = dstRow + cast(u64, x) * 3
-                    Image.storeLow12(target, Math.Simd.shuffle(Math.Simd.load(source), shuffle))
+                    Image.storeLow12(Swag.makeSlice(target, 12), Math.Simd.shuffle(Math.Simd.load(source), shuffle))
                     x += 4
                 }
             }
@@ -199,7 +199,7 @@ impl Image
             }
             else
             {
-                PackedPixel.swapRedBlue24Row(srcRow, dstRow, src.width)
+                PackedPixel.swapRedBlue24(Swag.makeSlice(srcRow, src.width * 3), Swag.makeSlice(dstRow, src.width * 3))
                 x = src.width
             }
 

@@ -77,7 +77,7 @@ func tgaRunLength(src: [*] const u8, index, rowEnd, bytesPerPixel: u64)->u64
     let remaining = limit - result
     if bytesPerPixel == 4
     {
-        result += PackedPixel.countSame32(first, first + result * 4, remaining)
+        result += PackedPixel.countSame32(Swag.makeSlice(first, 4), Swag.makeSlice(first + result * 4, remaining * 4))
         return result
     }
 
@@ -94,7 +94,7 @@ func tgaRunLength(src: [*] const u8, index, rowEnd, bytesPerPixel: u64)->u64
 
     if result < limit and bytesPerPixel == 3
     {
-        result += PackedPixel.countSame24(first, first + result * 3, limit - result)
+        result += PackedPixel.countSame24(Swag.makeSlice(first, 3), Swag.makeSlice(first + result * 3, (limit - result) * 3))
     }
 
     return result
@@ -193,8 +193,8 @@ func writeTgaRle(result: *ConcatBuffer, image: Image)
             switch image.pixelFormat
             {
             case .Gray8, .BGR8, .BGRA8: Memory.copy(target, rawSource, rawSize)
-            case .RGB8:  PackedPixel.swapRedBlue24Row(rawSource, target, rawCount)
-            case .RGBA8: PackedPixel.swapRedBlue32Row(rawSource, target, rawCount)
+            case .RGB8:  PackedPixel.swapRedBlue24(Swag.makeSlice(rawSource, rawCount * 3), Swag.makeSlice(target, rawCount * 3))
+            case .RGBA8: PackedPixel.swapRedBlue32(Swag.makeSlice(rawSource, rawCount * 4), Swag.makeSlice(target, rawCount * 4))
             default:     unreachable
             }
         }
@@ -286,11 +286,11 @@ internal impl IImageEncoder for Encoder
         let converted = result.reserveInPlace(pixelCount * bytesPerPixel).buffer
         if image.pixelFormat == .RGB8
         {
-            PackedPixel.swapRedBlue24Row(src, converted, pixelCount)
+            PackedPixel.swapRedBlue24(Swag.makeSlice(src, pixelCount * 3), Swag.makeSlice(converted, pixelCount * 3))
         }
         else
         {
-            PackedPixel.swapRedBlue32Row(src, converted, pixelCount)
+            PackedPixel.swapRedBlue32(Swag.makeSlice(src, pixelCount * 4), Swag.makeSlice(converted, pixelCount * 4))
         }
     }
 }

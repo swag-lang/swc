@@ -336,7 +336,7 @@ internal func decodeFilled12!{Big: bool, Shift: u32}(source: [*] const u8, targe
     }
 }
 
-internal func swapSampleBytes!{Depth: u8}(source: [*] const u8, target: [*] u8, count: u64)
+internal func swapSampleBytes!{Depth: u8}(source: [..] const u8, target: [..] u8, count: u64)
 {
     using Math.Simd
     const Bytes = Depth / 8
@@ -353,18 +353,18 @@ internal func swapSampleBytes!{Depth: u8}(source: [*] const u8, target: [*] u8, 
     var i = 0_u64
     while count - i >= Lanes * 4
     {
-        let input  = source + i * Bytes
-        let output = target + i * Bytes
-        store(output, shuffle(load(input), Order))
-        store(output + 16, shuffle(load(input + 16), Order))
-        store(output + 32, shuffle(load(input + 32), Order))
-        store(output + 48, shuffle(load(input + 48), Order))
+        let input  = source[i * Bytes until i * Bytes + 64]
+        let output = target[i * Bytes until i * Bytes + 64]
+        Slice.storeAt(output, 0, shuffle(Slice.loadAt!{U8x16}(input, 0), Order))
+        Slice.storeAt(output, 16, shuffle(Slice.loadAt!{U8x16}(input, 16), Order))
+        Slice.storeAt(output, 32, shuffle(Slice.loadAt!{U8x16}(input, 32), Order))
+        Slice.storeAt(output, 48, shuffle(Slice.loadAt!{U8x16}(input, 48), Order))
         i += Lanes * 4
     }
 
     while count - i >= Lanes
     {
-        store(target + i * Bytes, shuffle(load(source + i * Bytes), Order))
+        Slice.storeAt(target, i * Bytes, shuffle(Slice.loadAt!{U8x16}(source, i * Bytes), Order))
         i += Lanes
     }
 
@@ -372,11 +372,11 @@ internal func swapSampleBytes!{Depth: u8}(source: [*] const u8, target: [*] u8, 
     {
         #static if Depth == 16
         {
-            cast([*] u16, target)[index] = Swag.byteSwap(cast([*] const u16, source)[index])
+            Slice.storeAt(target, index * 2, Swag.byteSwap(Slice.loadAt!{u16}(source, index * 2)))
         }
         else
         {
-            cast([*] u32, target)[index] = Swag.byteSwap(cast([*] const u32, source)[index])
+            Slice.storeAt(target, index * 4, Swag.byteSwap(Slice.loadAt!{u32}(source, index * 4)))
         }
     }
 }
@@ -489,7 +489,7 @@ func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: 
     case 16:
         if Big != (Math.bigEndianToNative(1_u16) == 1)
         {
-            swapSampleBytes!{16}(source, target, count)
+            swapSampleBytes!{16}(Swag.makeSlice(source, count * 2), Swag.makeSlice(target, count * 2), count)
         }
         else
         {
@@ -499,7 +499,7 @@ func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: 
     case 32:
         if Big != (Math.bigEndianToNative(1_u16) == 1)
         {
-            swapSampleBytes!{32}(source, target, count)
+            swapSampleBytes!{32}(Swag.makeSlice(source, count * 4), Swag.makeSlice(target, count * 4), count)
         }
         else
         {

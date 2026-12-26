@@ -257,7 +257,7 @@ func writeRaster(output: [*] u8, image: *const Image, layout: WriteLayout)
             }
             else
             {
-                Dpx.swapSampleBytes!{32}(input, output, count)
+                Dpx.swapSampleBytes!{32}(Swag.makeSlice(input, count * 4), Swag.makeSlice(output, count * 4), count)
             }
         }
 
@@ -782,7 +782,7 @@ func writeTiled(buffer: *ConcatBuffer, image: *const Image, layout: WriteLayout,
                 }
                 else
                 {
-                    try encodePlio(ref packet, tile.data, tile.rows * nativeRaster.width, layout.planes, bytes)
+                    try encodePlio(ref packet, Swag.makeSlice(tile.data, tile.rows * nativeRaster.width * layout.planes * bytes), tile.rows * nativeRaster.width, layout.planes, bytes)
                     let payload = Swag.makeSlice(cast([*] const u8, packet.storage()), packet.count * 2)
                     try appendTile(buffer, descriptor, heapStart, payload, wide, 2)
                 }
@@ -839,6 +839,7 @@ internal impl IImageEncoder for Encoder
     }
 
     mtd impl encode(buffer: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends buffer.firstBucket
     {
         var settings: EncodeOptions
         if options

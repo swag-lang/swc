@@ -98,7 +98,8 @@ public impl AnimationWriter
         result.width   = width
         result.height  = height
         result.options = options
-        try result.sink.write(result.animationHeader(0))
+        let header = result.animationHeader(0)
+        try result.sink.write(header)
         return result
     }
 
@@ -110,6 +111,8 @@ public impl AnimationWriter
     // exceed the RIFF size limit fails before writing the frame. An I/O failure can leave a
     // partial file and closes the writer's output.
     mtd addFrame(image: Image, durationMs: u32) fail
+        where ends .previous
+        where ends any ConcatBuffer.firstBucket
     {
         if not .width or .isEnded
         {
@@ -145,6 +148,8 @@ public impl AnimationWriter
     // At least one frame is required. After success, calling `end` again has no effect.
     // An I/O failure can leave a partial file.
     mtd end() fail
+        where ends .previous
+        where ends any ConcatBuffer.firstBucket
     {
         if .isEnded
         {
@@ -191,11 +196,11 @@ private impl AnimationWriter
             let bottom            = cast(u64, image.height - area.y - area.height)
             let sourceStride      = cast(u64, image.rowStride)
             let destinationStride = cast(u64, cropped.rowStride)
-            let source            = image.pixels.storage() + bottom * sourceStride + cast(u64, area.x) * image.bytesPerPixel
-            let destination       = cropped.pixels.storage()
+            let source            = image.pixels.toSlice()[bottom * sourceStride + cast(u64, area.x) * image.bytesPerPixel to]
+            let destination       = cropped.pixels.toSlice()
             for row in cast(u64, area.height)
             {
-                Memory.copy(destination + row * destinationStride, source + row * sourceStride, destinationStride)
+                Slice.copy(destination[row * destinationStride until (row + 1) * destinationStride], source[row * sourceStride until row * sourceStride + destinationStride])
             }
 
             try .writeFrame(cropped, area, durationMs)
@@ -220,12 +225,12 @@ private impl AnimationWriter
     {
         let pixelBytes = cast(s32, after.bytesPerPixel)
         let stride     = cast(u64, after.rowStride)
-        let first      = before.pixels.storage()
-        let second     = after.pixels.storage()
+        let first      = before.pixels.toSlice()
+        let second     = after.pixels.toSlice()
         let topRow     = cast(u64, after.height - 1) * stride
         let lastColumn = cast(u64, after.width - 1) * cast(u64, pixelBytes)
-        if Memory.compare(first + topRow, second + topRow, cast(u64, pixelBytes)) != 0 and
-           Memory.compare(first + lastColumn, second + lastColumn, cast(u64, pixelBytes)) != 0
+        if not Slice.equals(first[topRow until topRow + cast(u64, pixelBytes)], second[topRow until topRow + cast(u64, pixelBytes)]) and
+           not Slice.equals(first[lastColumn until lastColumn + cast(u64, pixelBytes)], second[lastColumn until lastColumn + cast(u64, pixelBytes)])
         {
             return {width: after.width, height: after.height}
         }
@@ -235,7 +240,7 @@ private impl AnimationWriter
         for y in after.height
         {
             let offset  = cast(u64, after.height - 1 - y) * stride
-            let changed = PackedPixel.changedPackedRow(first + offset, second + offset, after.rowStride, false)
+            let changed = PackedPixel.changedPackedRow(first[offset to], second[offset to], after.rowStride, false)
             if changed.right < 0
             {
                 continue

@@ -76,6 +76,7 @@ public impl AnimationWriter
     // 2 GiB minus one byte. The selected pixel format must be RGBA8 or RGBA16.
     // File failures are reported through `fail`.
     func create(fileName: string, width, height: s32, options: AnimationOptions = {})->AnimationWriter fail
+        where ends any ConcatBuffer.firstBucket
     {
         if width <= 0 or height <= 0
         {
@@ -112,6 +113,10 @@ public impl AnimationWriter
     // Invalid input is rejected before writing a frame. An I/O error can leave
     // a partial file and closes the writer's output.
     mtd addFrame(image: Image, duration: u16, ticksPerSecond = 1000_u16) fail
+        where ends .previous
+        where ends .sink
+        where ends any ConcatBuffer.firstBucket
+        where ends any u8
     {
         if not .width or .isEnded
         {
@@ -160,6 +165,9 @@ public impl AnimationWriter
     // An animation needs at least one frame. An I/O failure can leave a partial file.
     // After success, calling `end` again has no effect.
     mtd end() fail
+        where ends .previous
+        where ends .sink
+        where ends any ConcatBuffer.firstBucket
     {
         if .isEnded
         {
@@ -240,7 +248,7 @@ private impl AnimationWriter
 
         if area.width == .width and area.height == .height
         {
-            Memory.copy(.previous.pixels.storage(), image.pixels.storage(), image.byteCount)
+            Slice.copy(.previous.pixels.toSlice(), image.pixels.toSlice()[until image.byteCount])
             return
         }
 
@@ -261,12 +269,12 @@ private impl AnimationWriter
         const PixelBytes = cast(s32, #sizeof(PixelWord))
         let width       = after.width
         let height      = after.height
-        let first       = before.pixels.storage()
-        let second      = after.pixels.storage()
+        let first       = before.pixels.toSlice()
+        let second      = after.pixels.toSlice()
         let topRow      = cast(u64, height - 1) * cast(u64, after.rowStride)
         let rightColumn = cast(u64, width - 1) * PixelBytes
-        if cast([*] const PixelWord, first + topRow)[0] != cast([*] const PixelWord, second + topRow)[0] and
-           cast([*] const PixelWord, first + rightColumn)[0] != cast([*] const PixelWord, second + rightColumn)[0]
+        if Slice.loadAt!{PixelWord}(first, topRow) != Slice.loadAt!{PixelWord}(second, topRow) and
+           Slice.loadAt!{PixelWord}(first, rightColumn) != Slice.loadAt!{PixelWord}(second, rightColumn)
         {
             return {width: width, height: height}
         }
@@ -276,7 +284,7 @@ private impl AnimationWriter
         for y in height
         {
             let offset  = cast(u64, height - 1 - y) * cast(u64, after.rowStride)
-            let changed = PackedPixel.changedPackedRow(first + offset, second + offset, after.rowStride, false)
+            let changed = PackedPixel.changedPackedRow(first[offset to], second[offset to], after.rowStride, false)
             if changed.right < 0
             {
                 continue

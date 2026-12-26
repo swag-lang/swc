@@ -56,7 +56,7 @@ internal impl IImageEncoder for Encoder
         }
         else
         {
-            Dpx.swapSampleBytes!{32}(source.buffer, target.buffer, img.byteCount / 4)
+            Dpx.swapSampleBytes!{32}(source, target, img.byteCount / 4)
         }
     }
 }

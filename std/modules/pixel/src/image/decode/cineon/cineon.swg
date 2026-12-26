@@ -297,7 +297,7 @@ func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: 
         {
             #static if Big != (Math.bigEndianToNative(1_u16) == 1)
             {
-                Dpx.swapSampleBytes!{16}(source, target, samples)
+                Dpx.swapSampleBytes!{16}(Swag.makeSlice(source, samples * 2), Swag.makeSlice(target, samples * 2), samples)
             }
             else
             {

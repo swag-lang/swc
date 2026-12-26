@@ -1,6 +1,7 @@
 //! Format: JPEG XL modular squeeze transform.
 //! Role: Restores integer component planes from their averages and residuals.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -92,6 +93,7 @@ func squeezeTendency!{T}(previous, average, next: T)->T
 }
 
 internal func restoreSqueezed!{T}(mean: *ModularPlane, detail: *const ModularPlane, horizontal: bool) fail
+    where ends mean.samples
 {
     let width  = horizontal ? mean.width + detail.width : mean.width
     let height = horizontal ? mean.height : mean.height + detail.height
@@ -105,9 +107,9 @@ internal func restoreSqueezed!{T}(mean: *ModularPlane, detail: *const ModularPla
     var result: Array!{s32}
     result.reserve(cast(u64, width) * height)
     result.count = cast(u64, width) * height
-    let output       = result.storage()
-    let averages     = mean.samples.storage()
-    let errors       = detail.samples.storage()
+    let output       = result.toSlice()
+    let averages     = mean.samples.toSlice()
+    let errors       = detail.samples.toSlice()
     let rows         = horizontal ? height : width
     let inputStep    = horizontal ? 1_u32 : width
     let outputStep   = inputStep
@@ -118,9 +120,9 @@ internal func restoreSqueezed!{T}(mean: *ModularPlane, detail: *const ModularPla
     let available    = horizontal ? mean.width : mean.height
     for y in rows
     {
-        let average     = averages + cast(u64, y) * meanStride
-        let residual    = errors + cast(u64, y) * errorStride
-        let destination = output + cast(u64, y) * packedStride
+        let average     = averages[cast(u64, y) * meanStride to]
+        let residual    = errors[cast(u64, y) * errorStride to]
+        let destination = output[cast(u64, y) * packedStride to]
         var previous    = cast(T, average[0])
         for x in pairs
         {

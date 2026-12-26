@@ -97,7 +97,7 @@ public impl Image
                         let gray16   = weighted >> 8
                         let gray8    = Math.Simd.packUnsigned(cast #bit(Math.Simd.S16x8, gray16), zeros)
                         let result   = Math.Simd.shuffle(gray8, output)
-                        Image.storeLow12(block, result)
+                        Image.storeLow12(Swag.makeSlice(block, 12), result)
                         x += 4
                     }
                 }

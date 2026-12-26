@@ -53,8 +53,7 @@ impl Image
            newMode == .Straight and
            (.pixelFormat == .RGBA8 or .pixelFormat == .BGRA8)
         {
-            let pixels = .pixels.storage()
-            let count  = .byteCount / 4
+            let count = .byteCount / 4
             if count >= 1024 and allPackedAlphaOpaque(.pixels.toSlice()[until count * 4])
             {
                 .alphaMode = newMode
@@ -71,12 +70,12 @@ impl Image
                 parallel for |batches| batch in batches.count()
                 {
                     let target = batches[batch]
-                    PackedPixel.writeStraightAlpha8(target.buffer, target.buffer, target.count / 4, false)
+                    PackedPixel.writeStraightAlpha8(target, target, false)
                 }
             }
             else
             {
-                PackedPixel.writeStraightAlpha8(pixels, pixels, count, false)
+                PackedPixel.writeStraightAlpha8(.pixels.toSlice()[until count * 4], .pixels.toSlice(), false)
             }
 
             .alphaMode = newMode

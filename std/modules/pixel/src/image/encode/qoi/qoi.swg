@@ -94,11 +94,11 @@ private func writeUniformChunks!{CHANNELS: u64, SWAP: bool}(result: *ConcatBuffe
     var matched: u64
     #static if CHANNELS == 4
     {
-        matched = PackedPixel.countSame32(pixels, pixels + CHANNELS, count - 1)
+        matched = PackedPixel.countSame32(Swag.makeSlice(pixels, 4), Swag.makeSlice(pixels + CHANNELS, (count - 1) * 4))
     }
     else
     {
-        matched = PackedPixel.countSame24(pixels, pixels + CHANNELS, count - 1)
+        matched = PackedPixel.countSame24(Swag.makeSlice(pixels, 3), Swag.makeSlice(pixels + CHANNELS, (count - 1) * 3))
     }
 
     if matched != count - 1

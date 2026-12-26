@@ -123,8 +123,8 @@ private func encodeFileRows(image: Image, output: [*] u8, rowBytes: u64)
         let destination = output + cast(u64, fileY) * rowBytes
         switch image.pixelFormat
         {
-        case .BGR8:  PackedPixel.swapRedBlue24Row(source, destination, cast(u64, image.width))
-        case .BGRA8: PackedPixel.swapRedBlue32Row(source, destination, cast(u64, image.width))
+        case .BGR8:  PackedPixel.swapRedBlue24(Swag.makeSlice(source, cast(u64, image.width) * 3), Swag.makeSlice(destination, cast(u64, image.width) * 3))
+        case .BGRA8: PackedPixel.swapRedBlue32(Swag.makeSlice(source, cast(u64, image.width) * 4), Swag.makeSlice(destination, cast(u64, image.width) * 4))
         default:     Memory.copy(destination, source, rowBytes)
         }
     }
@@ -148,11 +148,11 @@ private func encodePackBitsRows(output: *Array!{u8}, image: Image, rowBytes: u64
             let destination = converted.storage()
             if image.pixelFormat == .BGR8
             {
-                PackedPixel.swapRedBlue24Row(source, destination, cast(u64, image.width))
+                PackedPixel.swapRedBlue24(Swag.makeSlice(source, cast(u64, image.width) * 3), Swag.makeSlice(destination, cast(u64, image.width) * 3))
             }
             else
             {
-                PackedPixel.swapRedBlue32Row(source, destination, cast(u64, image.width))
+                PackedPixel.swapRedBlue32(Swag.makeSlice(source, cast(u64, image.width) * 4), Swag.makeSlice(destination, cast(u64, image.width) * 4))
             }
 
             packBitsRow(output, destination, rowBytes)

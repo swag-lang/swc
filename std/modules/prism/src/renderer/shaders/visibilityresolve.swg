@@ -116,10 +116,11 @@ func resolveSurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x
 
     var forward = push.forward
     forward.material = draw.material
-    let a    = surfaceVertex!{Key, Options}(ref inputs[0], inputs[0].position, ref forward, seen.y)
-    let b    = surfaceVertex!{Key, Options}(ref inputs[1], inputs[1].position, ref forward, seen.y)
-    let c    = surfaceVertex!{Key, Options}(ref inputs[2], inputs[2].position, ref forward, seen.y)
-    var face = Swag.vecCross(b.place - a.place, c.place - a.place)
+    let which = SurfaceDraw{instance: seen.y}
+    let a     = surfaceVertex!{Key, Options}(ref inputs[0], inputs[0].position, ref forward, which)
+    let b     = surfaceVertex!{Key, Options}(ref inputs[1], inputs[1].position, ref forward, which)
+    let c     = surfaceVertex!{Key, Options}(ref inputs[2], inputs[2].position, ref forward, which)
+    var face  = Swag.vecCross(b.place - a.place, c.place - a.place)
 
     // A triangle with no finite normal gives no surface.
     let frame   = frameAt(forward.frame)

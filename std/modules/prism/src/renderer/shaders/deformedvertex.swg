@@ -187,9 +187,9 @@ impl DeformedPush
 func placeDeformedSurface!{Key: u64, Options: u64}(#[Swag.StageInput] input: SurfaceInput!{Key, Options}, given: DeformedPush)->SurfaceVertex!{Key, Options}
 {
     const HasBefore = SurfaceOptions{Options}.hasMotion()
-    let push     = ref given
-    let instance = push.forward.vertexInstance()
-    var moved    = input
+    let push  = ref given
+    let draw  = SurfaceDraw.of!{Key, Options}(ref push.forward)
+    var moved = input
     var vertex: DeformedVertex
     vertex.position = input.position
     #static if not SurfaceOptions{Options}.isBare({Key})
@@ -198,7 +198,7 @@ func placeDeformedSurface!{Key: u64, Options: u64}(#[Swag.StageInput] input: Sur
         vertex.tangent = input.tangent.xyz
     }
 
-    let range = push.rangeOf(instance)
+    let range = push.rangeOf(draw.instance)
     var older = vertex
     if HasBefore
     {
@@ -214,5 +214,5 @@ func placeDeformedSurface!{Key: u64, Options: u64}(#[Swag.StageInput] input: Sur
         moved.tangent = withAlpha(vertex.tangent, input.tangent.w * vertex.side)
     }
 
-    return surfaceVertex!{Key, Options}(ref moved, older.position, ref push.forward, instance)
+    return surfaceVertex!{Key, Options}(ref moved, older.position, ref push.forward, draw)
 }

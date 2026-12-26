@@ -456,7 +456,8 @@ internal impl Renderer
         // (shaders/meshclusters.glsl). Indexed draws cover its preparation.
         if mesh
         {
-            desc.shaders           = {glslTask: shaders.task, glslMesh: shaders.mesh, glslFragment: shaders.fragment, name: MaterialPipelineNames[cast(u64, pass)]}
+            desc.shaders = {glslTask: shaders.task, glslMesh: shaders.mesh, glslFragment: shaders.fragment, name: MaterialPipelineNames[cast(u64, pass)],
+                            swagTask: shaders.swagTask, swagMesh: shaders.swagMesh, swagFragment: shaders.swagFragment}
             desc.fallback          = {}
             desc.attributes        = []
             desc.pushConstantBytes = #sizeof(MeshForwardConstants)
@@ -662,12 +663,11 @@ internal impl Renderer
         }
 
         var result: #returntype
-        if not mesh
-        {
-            let {vertex, fragment} = #move swagSurfaceStages(key, .device.features().maxColorImages >= 3, lights, .device.features().fragmentStores)
-            result.swagVertex   = #move vertex
-            result.swagFragment = #move fragment
-        }
+        var stages = swagSurfaceStages(key, .device.features().maxColorImages >= 3, lights, .device.features().fragmentStores, mesh, doubleSidedTask or key.has(ShaderKey.DoubleSidedBit))
+        result.swagVertex   = #move stages.vertex
+        result.swagFragment = #move stages.fragment
+        result.swagTask     = #move stages.task
+        result.swagMesh     = #move stages.mesh
 
         if pass == .VisibilityResolve
         {

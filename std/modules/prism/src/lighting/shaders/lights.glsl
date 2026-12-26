@@ -800,7 +800,7 @@ float lightOpaqueVisibility(uint atlas, vec4 shadow, vec3 p, vec4 rect, vec4 par
 // of shadow radius `lightRadius` casts a contact-hardening shadow: the casters found around the
 // point give the width of the penumbra, which the comparisons then cover.
 vec3 lightShadowView(uint view, vec3 worldPosition, vec3 normal, mat2x3 footprint, float distanceToLight, float lightRadius,
-                      float directionalTexel, out float coverage)
+                      float directionalTexel, bool perspective, out float coverage)
 {
     coverage = 0.0;
     uint base   = lightSections().y + view * 8u;
@@ -815,7 +815,6 @@ vec3 lightShadowView(uint view, vec3 worldPosition, vec3 normal, mat2x3 footprin
 
     // A receiver keeps the same world-space offset across a directional light's cascades.
     // A local shadow scales the offset by the texel footprint at the receiver.
-    bool  perspective = params.y > 0.5;
     float texelSize   = perspective ? params.x * distanceToLight : directionalTexel;
     vec4  clip        = toView * vec4(worldPosition + normal * texelSize * params.z, 1.0);
     if (clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w)
@@ -1276,11 +1275,11 @@ vec3 lightVirtualVisibility(uint record, vec3 worldPosition, vec3 normal, mat2x3
 
 // Returns the fraction of `light` that reaches `worldPosition` past the shadow casters, one
 // without a shadow. Directional shadows select the finest usable window in light space.
-vec3 lightCasterVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
+vec3 lightCasterVisibility(bool directional, SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
 {
     // A directional light with a virtual shadow map reads its drawn pages first, and the cascades
     // where no page holds the point.
-    if (light.kind == LightDirectional)
+    if (directional)
     {
         uint record = lightDirectional(light.directionalSlot).w;
         if (record != 0u)
@@ -1302,7 +1301,7 @@ vec3 lightCasterVisibility(SceneLight light, vec3 worldPosition, vec3 normal, ma
         return vec3(1.0);
 
     float radius = lightShadowRadius(light);
-    if (light.kind == LightDirectional)
+    if (directional)
     {
         vec4 splits = uintBitsToFloat(lightTexel(8u + light.directionalSlot));
         if (viewDepth > splits[light.shadowViewCount - 1u])
@@ -1315,7 +1314,7 @@ vec3 lightCasterVisibility(SceneLight light, vec3 worldPosition, vec3 normal, ma
         {
             uint view = light.shadowView + cascade;
             float coverage;
-            vec3 lit = lightShadowView(view, worldPosition, normal, footprint, 1.0, radius, directionalTexel, coverage);
+            vec3 lit = lightShadowView(view, worldPosition, normal, footprint, 1.0, radius, directionalTexel, false, coverage);
             if (lit.x < 0.0)
                 continue;
 
@@ -1347,21 +1346,26 @@ vec3 lightCasterVisibility(SceneLight light, vec3 worldPosition, vec3 normal, ma
     }
 
     float coverage;
-    vec3 lit = lightShadowView(view, worldPosition, normal, footprint, distance, radius, 0.0, coverage);
+    vec3 lit = lightShadowView(view, worldPosition, normal, footprint, distance, radius, 0.0, true, coverage);
     return lit.x < 0.0 ? vec3(1.0) : lit;
 }
 
 // Returns the fraction of `light` that reaches `worldPosition` past the shadow casters, one
 // without a shadow, and for a directional light past the fog's height profile. Directional
 // shadows select the finest usable window in light space.
-vec3 lightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
+vec3 lightVisibility(bool directional, SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
 {
-    float medium = light.kind == LightDirectional ? lightMediumTransmittance(worldPosition, -light.direction) : 1.0;
+    float medium = directional ? lightMediumTransmittance(worldPosition, -light.direction) : 1.0;
 #ifdef PRISM_NO_SHADOW_MAPS
     return vec3(medium);
 #else
-    return lightCasterVisibility(light, worldPosition, normal, footprint, viewDepth) * medium;
+    return lightCasterVisibility(directional, light, worldPosition, normal, footprint, viewDepth) * medium;
 #endif
+}
+
+vec3 lightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
+{
+    return lightVisibility(light.kind == LightDirectional, light, worldPosition, normal, footprint, viewDepth);
 }
 
 float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)

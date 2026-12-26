@@ -284,12 +284,9 @@ impl Decoder
             leaf.perPrimitive = range.perPrimitive
             leaf.flat         = leaf.flat or range.perPrimitive
             leaf.written      = true
-            if element.kind != .Struct
-            {
-                continue
-            }
 
-            for m in element.count
+            // An output can also be a variable of its own, without a block around it.
+            for m in element.kind == .Struct ? element.count : 0
             {
                 let member = ref .mod.members[element.first + m]
                 let offset = leaf.slot - range.first

@@ -91,6 +91,9 @@ impl Thread
 
     // Creates a suspended thread that runs `lambda` with the calling thread's context settings.
     //
+    // The thread starts from the default allocator, whatever allocator is installed where it is created. A body that needs
+    // another one installs it with [[Core.Memory.withAllocator]].
+    //
     // `tempAllocSize` sets the capacity of the thread's temporary allocator in bytes; zero
     // leaves it without capacity. Error storage and propagation state are never shared with the
     // creating thread. The body receives a pointer to this value: it reads `userParam` through
@@ -108,8 +111,13 @@ impl Thread
         .context = deref Swag.getContext()
         let inheritedCapacity = .context.tempAllocator.capacity
 
-        // A worker inherits allocator policy, not the creator's live scratch blocks or errors.
+        // The thread takes the settings of its creator, but not its live scratch blocks, its errors, nor the allocator of the
+        // block that starts it: the thread can last longer than this block.
         .context.resetThreadState()
+        if let known = .context.defaultAllocator
+        {
+            .context.allocator = known
+        }
 
         var initialized = false
         defer if not initialized

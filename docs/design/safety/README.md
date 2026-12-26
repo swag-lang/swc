@@ -133,10 +133,9 @@ arena.release()
   not go to another task. The end of such an owner after the arena is a use of it, so that it is declared after the arena or in the block.
 - In a block inside another one, a call gives the inner arena only. An owner that already shows the outer one then shows both. A test of the
   runtime allocates in both blocks and looks at which arena grew, also after the inner block and after an error that leaves it.
-- A task or a thread that starts in the block must not get the arena: `Arena` is for one task. The runtime does not do this yet. The thread that
-  waits for a task can run it itself, with the allocator that it has at this moment, and `Thread.init` copies the allocator of the
-  one who makes the thread. So `runWork` installs the default allocator around each task, and a new thread starts from it, before
-  `withArena` exists. A test starts tasks and a thread in the block, waits for them there, and compares their allocator with the default one.
+- A task or a thread that starts in the block must not get the arena: `Arena` is for one task. The thread that waits for a task can run it
+  itself, in the block. So `runWork` installs the default allocator around each task, and a new thread starts from it. Tests start tasks and a
+  thread in such a block, wait for them there, and compare their allocator with the default one (`tests/native/runtime/task_allocator.swg`).
 - `Memory.withTemporaryAllocator` is the same thing with an arena that the context has, and that `Memory.releaseTemporaryAllocations` ends for everybody.
   Nothing names this place, so strict code uses `withArena`.
 
@@ -426,7 +425,8 @@ this question: reading through a `const` view reaches no storage that a writer h
 
 So a function cannot write through a `const` view what the value owns (`Swag.Owns`), unless it is atomic or guarded. What the value only
 shows with a pointer that is not `const` can be written, and the signature of the function does not tell it. A call that receives
-such a value counts as a write when tasks or turns share it. A callee that only reads says `never writes`.
+such a value counts as a write when tasks or turns share it. A callee that only reads says `never writes`. The body of a private function
+of the same source, with the private functions that it calls, answers without a clause, also when the function writes its other arguments.
 
 ```swag
 var total: Swag.AtomicValue!{u64}
@@ -464,7 +464,8 @@ A partition writes only what no other one can reach:
   in the body, the reads too, have the same form. The rule compares the forms, and proves nothing else;
 - the part that a splitter gives it: `rows[index]`, where `rows` is `Swag.partsOf(pixels, width)`. A splitter is a type of the runtime,
   checked once. No loop goes over the parts themselves: the form with an index says the same. `Swag.tilesOf(pixels, stride, 64, 64)` gives
-  tiles, or columns, whose rows are `tile[y]`. A turn can give its part or its tile to a function.
+  tiles, or columns, whose rows are `tile[y]`. A turn can give its part or its tile to a function, alone or in a structure with others.
+  `Swag.partsOf(pixels, width * 64, width * 16)` gives a shorter first part, for rows that are split from the other end.
   `rows.fromEnd(index)` counts the parts from the last one, for rows that are stored in the other order.
   `Swag.lanesOf(pixels, width, count)` gives `count` ranges of whole rows, for work that is cut by the number of workers;
 - its own part of a reduction, joined at the end: `reduce sum with +`. The variable is an integer and the operator is `+`, `&`, `|` or

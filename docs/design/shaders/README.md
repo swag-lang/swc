@@ -883,6 +883,22 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `proberelocate` | 4856 for 5696 | 607 for 712 | Yes |
 | `probeupdate`, for the irradiance | 4120 for 5109 | 1373 for 1703 | Yes, with 72 registers for 60 |
 | `probeupdate`, for the distances | 4031 for 4098 | 504 for 512 | Yes |
+| `visibilitytail`, vertices | 7099 for 8389 | 469 for 542 | Yes, with 38 reads for 40 |
+| `visibilitytail`, vertices of masked materials | 9323 for 11578 | 639 for 750 | Yes, with 44 reads for 49 and 48 registers for 36 |
+| `visibilitytail`, fragments of masked materials | 2105 for 2764 | 132 for 173 | Yes, with 10 reads for 12 |
+| Vertices of a mesh, opaque pass | 1240 for 1287 | 77 for 80 | Yes |
+| Vertices of packed pages, opaque pass | 5422 for 5739 | 339 for 359 | Yes |
+| Vertices of packed pages, four sets of coordinates and colors | 11600 for 17694 | 967 for 1769 | Yes, with 67 reads for 88 |
+| Deformed vertices, opaque pass | 12996 for 14229 | 812 for 889 | Yes |
+| Deformed vertices, G-buffer | 43539 for 46128 | 2721 for 2883 | Yes |
+| `forward.task`, opaque pass | 2615 for 7806 | 391 for 976 | Yes. The GLSL reads each level of the pyramid in a branch of its own |
+| `forward.task`, depth pass | 2450 for 3104 | 370 for 476 | Yes, with 16 reads for 30 |
+| `forward.task`, shadows | 5398 for 5543 | 675 for 693 | Yes, with 22 reads for 32 |
+| `forward.mesh`, opaque pass | 9141 for 13700 | 1143 for 1713 | Yes, with 10 reads for 11 |
+| `forward.mesh`, visibility pass | 9466 for 13935 | 1183 for 1742 | Yes, with 11 reads for 12 |
+| `forward.mesh`, shadows | 7873 for 10646 | 984 for 1331 | Yes, with 2 % less throughput on `navi21` |
+| `forward.mesh` of packed pages, opaque pass | 37582 for 41053 | 4698 for 5132 | Yes |
+| `forward.mesh` of packed pages, shadows | 18434 for 21223 | 2304 for 2653 | Yes, with 4 % less throughput on `navi21` |
 
 These are estimates of the driver, which counts a loop that it keeps for a fixed number of turns, whatever the real one. `bloom` has fewer such loops, so its
 real gain is smaller.
@@ -911,6 +927,9 @@ whether the higher estimate is real. `bench/render-benchmark/languages.py` measu
 **The images of both versions differ by one level at most, except where a ray grazes an edge.** Such a ray hits or misses for
 a difference in the last digit of its origin. With `trace` in Swag, 13 and 24 pixels of two images of 96 by 96 change, by
 16 levels at most. A change of the last digit of the origin in the GLSL version moves 27 and 28 pixels of the same images.
+The accumulation over time has such an edge too: the history of a very bright pixel beside a dark one is kept or limited.
+With the G-buffer in Swag, 6 pixels of an image of a mirror that moves change by 28 levels at most, and so do they when the
+GLSL version moves its motion vectors by one last digit.
 
 The resolve of the visibility buffer has a second reason: the place of a pixel in a sliver depends on the last bits of the
 corners. A few pixels of an image of 96 by 96 change by 8 levels at most, and others do when only the rounding of the GLSL

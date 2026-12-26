@@ -42,8 +42,9 @@ struct ProgramOptions
     public libraryArchives: [..] const string = []     // Path of each one that is an archive, or nothing for a shared library
     public ownModule:       u32
 
-    // File that keeps the optimized code for the next time, or nothing. It is written again when much of it changed, and
-    // changes nothing to the bytes of the program. `keptState` must change with the compiler and with its options.
+    // File that keeps the optimized code for the next time, or nothing. Another one next to it, whose name also ends with
+    // `.machine`, keeps the machine code. They are written again when much of them changed, and
+    // change nothing to the bytes of the program. `keptState` must change with the compiler and with its options.
     public keptPath:  string = ""
     public keptState: u64
 
@@ -367,7 +368,11 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     let size = module.data.count
     Semantic.placeSources(module, sources, native.fault != NoValue, options.workers)
     native.constantSize += module.data.count - size
-    result.bytes        = try buildNative(module, native, options.workers, ref result.debugFile)
+
+    var pieces = X64.KeptPieces{state: options.keptState}
+    let path   = X64.KeptPieces.pathNextTo(options.keptPath)
+    pieces.path  = path.toString()
+    result.bytes = try buildNativeAgain(module, native, options.workers, ref result.debugFile, options.keptPath.count != 0 ? ref pieces : null)
     return result
 }
 

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 
 #foreignlib("user32")
@@ -313,7 +314,9 @@ struct WNDCLASSA
         hIcon:         HICON
         hCursor:       HCURSOR
         hbrBackground: HBRUSH
-        lpszMenuName:  LPCSTR
+        #[Swag.View]
+        lpszMenuName: LPCSTR
+        #[Swag.View]
         lpszClassName: LPCSTR
     }
 }
@@ -330,7 +333,9 @@ struct WNDCLASSW
         hIcon:         HICON
         hCursor:       HCURSOR
         hbrBackground: HBRUSH
-        lpszMenuName:  LPCWSTR
+        #[Swag.View]
+        lpszMenuName: LPCWSTR
+        #[Swag.View]
         lpszClassName: LPCWSTR
     }
 }
@@ -348,9 +353,11 @@ struct CREATESTRUCTA
         y:              s32
         x:              s32
         style:          LONG
-        lpszName:       LPCSTR
-        lpszClass:      LPCSTR
-        dwExStyle:      DWORD
+        #[Swag.View]
+        lpszName: LPCSTR
+        #[Swag.View]
+        lpszClass: LPCSTR
+        dwExStyle: DWORD
     }
 }
 
@@ -367,9 +374,11 @@ struct CREATESTRUCTW
         y:              s32
         x:              s32
         style:          LONG
-        lpszName:       LPCWSTR
-        lpszClass:      LPCWSTR
-        dwExStyle:      DWORD
+        #[Swag.View]
+        lpszName: LPCWSTR
+        #[Swag.View]
+        lpszClass: LPCWSTR
+        dwExStyle: DWORD
     }
 }
 
@@ -397,7 +406,8 @@ struct NCCALCSIZE_PARAMS
 {
     public
     {
-        rgrc:  [3] RECT
+        rgrc: [3] RECT
+        #[Swag.View]
         lppos: *WINDOWPOS
     }
 }
@@ -862,15 +872,20 @@ struct UPDATELAYEREDWINDOWINFO
 {
     public
     {
-        cbSize:   DWORD
-        hdcDst:   HDC
-        pptDst:   maybe *const POINT
-        psize:    maybe *const SIZE
-        hdcSrc:   HDC
-        pptSrc:   maybe *const POINT
-        crKey:    COLORREF
-        pblend:   maybe *const BLENDFUNCTION
-        dwFlags:  DWORD
+        cbSize: DWORD
+        hdcDst: HDC
+        #[Swag.View]
+        pptDst: maybe *const POINT
+        #[Swag.View]
+        psize:  maybe *const SIZE
+        hdcSrc: HDC
+        #[Swag.View]
+        pptSrc: maybe *const POINT
+        crKey:  COLORREF
+        #[Swag.View]
+        pblend:  maybe *const BLENDFUNCTION
+        dwFlags: DWORD
+        #[Swag.View]
         prcDirty: maybe *const RECT
     }
 }
@@ -1355,7 +1370,9 @@ internal namespace User32Priv
     }
 }
 
-#[Inline]
+// Who calls these functions answers for what the arguments show and for how much of it there is, as with the
+// functions of the system that receive them.
+#[Inline, Trusted("The arguments go unchanged to the function of the system with this name")]
 {
     // Reports a native failure as [[Swag.SystemError]] instead of returning FALSE.
     func SystemParametersInfoW(uiAction, uiParam: UINT, pvParam: LPVOID, fWinIni: UINT) fail

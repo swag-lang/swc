@@ -209,6 +209,12 @@ struct NativeOptions
 // ```
 func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u32, debugFile: maybe *Array!{u8} = null)->Array!{u8} fail
 {
+    return try buildNativeAgain(module, options, workers, debugFile, null)
+}
+
+// Does it with the machine code that `kept` has, and gives it the one of this time.
+internal func buildNativeAgain(module: *const IrModule, options: NativeOptions, workers: u32, debugFile: maybe *Array!{u8}, kept: maybe *X64.KeptPieces)->Array!{u8} fail
+{
     try checkOptions(module, options)
 
     let isRelocatable = options.isPositionIndependent or options.output == .SharedLibrary
@@ -229,7 +235,7 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
     let systemCalls = try collectSystemCalls(module, options)
     let isWindows   = options.format == .Pe
     let hasStart    = options.entry != NoValue or (isWindows and options.output == .SharedLibrary)
-    program.code         = try X64.generateNative(module, X64.abiOf(isWindows ? .Windows : .SystemV), options.trap, hasStart ? ref start : null, systemCalls.toSlice(), workers, options.fault)
+    program.code         = try X64.generateNative(module, X64.abiOf(isWindows ? .Windows : .SystemV), options.trap, hasStart ? ref start : null, systemCalls.toSlice(), workers, options.fault, kept)
     program.constantSize = options.constantSize
     program.hasSymbols   = options.hasSymbols
     program.hasWindow    = options.hasWindow

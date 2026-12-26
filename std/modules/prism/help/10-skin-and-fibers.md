@@ -36,3 +36,15 @@ falls back to the material's regular shading.
 Analytic lights use reflected, transmitted and internally reflected fiber lobes. The environment
 uses an anisotropic approximation and unresolved scattering has a broad lobe. The base alpha and
 `alphaMode` still control coverage and shadow casting.
+
+## Corneal refraction
+
+Use a curved transmissive front surface over the iris and pupil. For the screen
+projection, set `volume.refractionPlane` and place the iris at local Z = 0 in the
+cornea's mesh. The cornea's front is on the positive Z side. `volume.thickness`
+is the maximum ray length in mesh units. The ray stops at the plane if it
+reaches it within that distance. This uses the opaque scene already captured by
+the transmission pass and inherits that pass's screen visibility limits.
+
+Author `custom bool prism:refractionPlane = true` on an OpenPBR USD material,
+alongside `prism:thickness`. The USD exporter preserves both attributes.

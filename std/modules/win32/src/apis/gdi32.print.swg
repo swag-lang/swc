@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 #global if #os == Swag.TargetOs.Windows
 #global namespace Gdi32
@@ -6,9 +7,12 @@ struct DOCINFOW
 {
     public
     {
-        cbSize:       INT
-        lpszDocName:  LPCWSTR
-        lpszOutput:   LPCWSTR
+        cbSize: INT
+        #[Swag.View]
+        lpszDocName: LPCWSTR
+        #[Swag.View]
+        lpszOutput: LPCWSTR
+        #[Swag.View]
         lpszDatatype: LPCWSTR
         fwType:       DWORD
     }

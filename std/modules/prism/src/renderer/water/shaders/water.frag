@@ -64,7 +64,7 @@ vec3 reflectedLight(vec3 origin, vec3 direction, float roughness)
             float edge = min(min(hit.x, hit.y), 1.0 - max(hit.x, hit.y));
             float confidence = smoothstep(0.0, 0.08, edge)
                              * (1.0 - smoothstep(0.24, 0.9 + high * 0.035, separation))
-                             * (1.0 - smoothstep(0.15, 0.32, roughness));
+                             * (1.0 - smoothstep(0.15, 0.32, roughness)) * smoothstep(0.015, 0.085, direction.y);
             return mix(incoming, waterScene(hit.xy), confidence);
         }
         previous = distance;
@@ -101,13 +101,17 @@ void main()
     float footprint = max(length(dFdx(p)), length(dFdy(p)));
     float signedDepth = shoreDepth(p);
     vec4 field = vec4(0.0);
+    vec2 velocity = vec2(0.0);
     float simulated = 0.0;
     if (water.simulation != 0u)
     {
         vec2 flowUV = (worldCoordinate - body.shallowDomain.xy) * body.shallowDomain.zw;
         simulated = shallowWeight(flowUV);
         if (simulated > 0.0)
+        {
             field = shallowState(flowUV);
+            velocity = textureLod(prismTexture2D(none, water.velocity, water.samplerIndex), flowUV, 0.0).rg;
+        }
         if (simulated >= 0.85 && field.y < 0.008)
             discard;
     }
@@ -129,7 +133,29 @@ void main()
     vec4 micro = textureLod(prismTexture2D(none, water.detailMap, water.repeatSampler), rippleUv, lod);
     vec4 rough = textureLod(prismTexture2D(none, water.detailMap, water.repeatSampler), secondUv, max(lod - 0.65, 0.0));
     vec2 ripples = (micro.rg * 2.0 - 1.0) * 0.21 + (rough.gr * 2.0 - 1.0) * 0.135;
-    vec3 n = normalize(waterNormal + vec3(ripples.x, 0.0, ripples.y) * detail);
+    // Two short backtraces in world space keep the phase continuous through bends.
+    // Suppress slopes along the current to stretch highlights downstream.
+    float speed = length(velocity);
+    float streamed = simulated * smoothstep(0.05, 0.85, speed);
+    vec4 strands = rough;
+    if (streamed > 0.0 && detail > 0.0)
+    {
+        vec2 along = velocity / max(speed, 0.01);
+        vec2 lanes = worldCoordinate * 0.76;
+        float phase = fract(body.eye.w * 0.62);
+        float alternate = fract(phase + 0.5);
+        float blend = 1.0 - abs(2.0 * phase - 1.0);
+        vec2 travel = velocity * (0.76 / 0.62);
+        float strandLod = max(log2(max(footprint * 128.0 * 0.76, 0.25)), 0.0);
+        vec4 first = textureLod(prismTexture2D(none, water.detailMap, water.repeatSampler), lanes - phase * travel, strandLod);
+        vec4 second = textureLod(prismTexture2D(none, water.detailMap, water.repeatSampler), lanes + vec2(0.41, 0.29) - alternate * travel, strandLod);
+        strands = mix(second, first, blend);
+        vec2 slope = strands.rg * 2.0 - 1.0;
+        vec2 stretched = slope - along * (0.78 * dot(slope, along));
+        ripples = mix(ripples, ripples * 0.53 + 0.28 * stretched, streamed);
+    }
+
+    vec3 n = normalize(waterNormal + vec3(ripples.x, 0.0, ripples.y) * (detail * body.wind.w));
     bool above = dot(v, waterNormal) >= 0.0;
     n = above ? n : -n;
     float nv = clamp(dot(n, v), 0.0, 1.0);
@@ -181,6 +207,9 @@ void main()
         }
     }
 
+    if (simulated > 0.0 && above)
+        verticalDepth = mix(verticalDepth, min(verticalDepth, field.y), simulated);
+
     vec3 sigma = max(body.absorption.rgb + body.scattering.rgb, vec3(0.0001));
     float opticalLength = above ? path : min(length(body.eye.xyz - waterPosition), body.absorption.w);
     vec3 transmission = exp(-sigma * opticalLength);
@@ -193,7 +222,7 @@ void main()
         refracted += waterScene(sampleUv) * transmission * (1.0 + focus);
     }
 
-    float rapids = simulated * smoothstep(0.45, 2.4, field.w);
+    float rapids = simulated * smoothstep(0.32, 2.4, speed);
     float roughness = clamp(body.flow.z + 0.075 * (1.0 - detail) + 0.042 * rapids, 0.025, 0.8);
     vec3 reflection = reflectedLight(waterPosition, reflect(-v, n), roughness);
     vec3 lit = mix(refracted, reflection, fresnel);
@@ -217,30 +246,40 @@ void main()
     {
         float crest = smoothstep(0.14, 0.44, waterCompression);
         float contact = smoothstep(0.008, 0.048, verticalDepth) * (1.0 - smoothstep(0.065, 0.24, verticalDepth));
-        float speed = length(body.flow.xy);
-        vec2 downstream = body.flow.xy / max(speed, 0.01);
+        float authoredSpeed = length(body.flow.xy);
+        vec2 downstream = body.flow.xy / max(authoredSpeed, 0.01);
         vec2 lateral = vec2(-downstream.y, downstream.x);
         vec2 trail = vec2(dot(advected, lateral) * 0.42, dot(advected, downstream) * 0.11);
         vec4 streaks = rough;
-        if (speed > 0.4)
+        if (authoredSpeed > 0.4)
             streaks = textureLod(prismTexture2D(none, water.detailMap, water.repeatSampler), trail, max(lod - 0.6, 0.0));
-        float current = smoothstep(0.45, 2.4, speed) * smoothstep(0.22, 0.58, streaks.a)
+        float current = smoothstep(0.45, 2.4, authoredSpeed) * smoothstep(0.22, 0.58, streaks.a)
                       * (0.16 + 0.40 * contact) * (1.0 - smoothstep(0.14, 0.75, footprint));
 
         float bubbles = smoothstep(0.14, 0.86, micro.b);
         float holes = smoothstep(0.26, 0.60, rough.a);
         float lace = mix(0.33 + 0.31 * bubbles + 0.36 * holes, 0.58, 1.0 - detail);
         float front = waterSurf * mix(0.55, 1.65, holes);
-        float transported = field.z * mix(0.35 + 0.48 * holes, 1.92, bubbles) + 0.055 * contact;
-        float coverage = mix((crest + 0.48 * contact + front + current) * lace, transported, simulated);
-        float foam = clamp(coverage * body.scattering.w, 0.0, 1.0);
-        vec3 foamLight = 0.76 * (body.sky.rgb * 0.9 + body.sunlight.rgb * (0.24 * max(body.sunDirection.y, 0.0)));
+        float density = 1.0 - exp(-field.z * body.scattering.w);
+        float cellular = mix(micro.b, strands.b, streamed * 0.78);
+        float grain = mix(rough.a, strands.a, streamed);
+        float clumps = (grain - 0.50) * (0.32 + 1.18 * detail);
+        float sheet = smoothstep(0.46, 0.85, density + clumps);
+        float threads = smoothstep(0.49, 0.87, cellular + 0.33 * density + clumps);
+        float sparse = smoothstep(0.055, 0.40, density);
+        float openCells = sheet * (0.23 + 0.57 * threads) + (1.0 - sheet) * (0.76 * sparse * threads);
+        float coverage = mix(0.36 * sparse, openCells, detail);
+        float transported = coverage * smoothstep(0.01, 0.050, field.y);
+        float fallback = clamp((crest + 0.48 * contact + front + current) * lace * body.scattering.w, 0.0, 1.0);
+        float foam = mix(fallback, transported, simulated);
+        vec3 light = body.sky.rgb * 0.9 + body.sunlight.rgb * (0.24 * max(body.sunDirection.y, 0.0));
+        vec3 foamLight = light * mix(0.76, 1.13 + 0.22 * cellular, simulated);
         lit = mix(lit, foamLight, foam);
     }
 
     // A sub-centimeter film approaches the color of the lit bed at a wet edge.
     if (above && verticalDepth < 0.072)
-        lit = mix(waterScene(uv), lit, smoothstep(0.0, 0.072, verticalDepth));
+        lit = mix(waterScene(uv), lit, smoothstep(0.0, mix(0.072, 0.028, simulated), verticalDepth));
 
     fragment = vec4(lit, 1.0);
 }

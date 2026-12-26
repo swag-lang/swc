@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global if #os == Swag.TargetOs.Linux
 #global export
 
@@ -43,11 +44,11 @@ const ECONNREFUSED = 111_s32
 func errnoLocation()->*s32
 
 // Reads the calling thread's native errno value; Swag exposes the C macro as a function.
-#[Swag.Inline]
+#[Swag.Inline, Swag.Trusted("Each thread has an errno, which stays in place until the thread ends")]
 func errno()->s32 => deref errnoLocation()
 
 // Replaces the calling thread's native errno value before an operation whose null result is ambiguous.
-#[Swag.Inline]
+#[Swag.Inline, Swag.Trusted("Each thread has an errno, which stays in place until the thread ends")]
 func errno(value: s32)
 {
     deref errnoLocation() = value

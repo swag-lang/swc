@@ -1,0 +1,1 @@
+Found residual: ALL GLSL but language=Swag (PRISM_BESIDE_SWAG) reproduces 0.832 MAE +0.253 mean vs normal GLSL, similar Swag 0.891 +0.244! Suspect different rounding of strictTransform/visibilityTransform. Planning to test unconditional FMA on GLSL, any known contraindication? Are you touching these files?

@@ -61,6 +61,7 @@ public impl AnimationWriter
     // Dimensions must be positive. Finite loop counts can be at most 2147483646.
     // Invalid settings are rejected before creating the file.
     func create(fileName: string, width, height: s32, options: AnimationOptions = {})->AnimationWriter fail
+        where ends any ConcatBuffer.firstBucket
     {
         if width <= 0 or height <= 0
         {
@@ -97,6 +98,7 @@ public impl AnimationWriter
     // Premultiplied alpha is converted to straight alpha. Invalid input is rejected before
     // appending the frame. An I/O failure can leave a partial file and closes the output.
     mtd addFrame(image: Image, durationMs: u32) fail
+        where ends any ConcatBuffer.firstBucket
     {
         if not .width or .isEnded
         {
@@ -128,6 +130,7 @@ public impl AnimationWriter
     // The animation requires at least one frame. After success, calling `end` again has no
     // effect. An I/O failure can leave a partial file.
     mtd end() fail
+        where ends any ConcatBuffer.firstBucket
     {
         if .isEnded
         {

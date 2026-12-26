@@ -282,6 +282,7 @@ impl SoftwareRecording
     // the previous picture again for a dropped capture slot. Invalid slots and pictures leave
     // the video sequence count unchanged. Audio may be appended before or after a video call.
     mtd addFrame(image: *const Image, slot: FrameSlot) fail
+        where ends any ConcatBuffer.firstBucket
     {
         try .checkFailure()
         if .ended
@@ -367,6 +368,7 @@ impl SoftwareRecording
     // The slot must directly follow the last written video slot. A recorder can call this once
     // for each gap reported by [[Video.FramePacer]] while a screen source is unavailable.
     mtd repeatLastFrame(slot: FrameSlot) fail
+        where ends any ConcatBuffer.firstBucket
     {
         try .checkFailure()
         if .ended or not .frameCount
@@ -440,6 +442,7 @@ impl SoftwareRecording
     // Input is consumed synchronously; the writer copies completed AAC packets before this
     // method returns. An invalid channel layout leaves the audio encoder unchanged.
     mtd addAudioFrames(samples: [..] const s16, trackIndex: u32 = 0) fail
+        where ends any ConcatBuffer.firstBucket
     {
         try .checkFailure()
         if .ended
@@ -485,6 +488,7 @@ impl SoftwareRecording
 
     // Flushes completed fragments so an interrupted process leaves a playable media prefix.
     mtd flush() fail
+        where ends any ConcatBuffer.firstBucket
     {
         .muxMutex.lock()
         defer .muxMutex.unlock()
@@ -503,6 +507,7 @@ impl SoftwareRecording
     // for AAC encoding; the final MP4 edit list omits that padding and encoder priming.
     // FFmpeg versions that ignore edit lists in fragmented MP4 may still expose the padding.
     mtd end() fail
+        where ends any ConcatBuffer.firstBucket
     {
         try .checkFailure()
         if .ended

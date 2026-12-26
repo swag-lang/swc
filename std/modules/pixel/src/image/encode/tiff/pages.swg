@@ -53,6 +53,7 @@ public impl PageWriter
 
     // Adds a page with the default compression of the file.
     mtd addPage(image: Image, name: string = "") fail
+        where ends any ConcatBuffer.firstBucket
     {
         try .addPage(image, name, .options)
     }
@@ -62,6 +63,7 @@ public impl PageWriter
     // Premultiplied images are converted to straight alpha. An invalid image, or a page that would
     // take the file past 4 GB, fails before anything is written and leaves the previous pages intact.
     mtd addPage(image: Image, name: string, options: EncodeOptions) fail
+        where ends any ConcatBuffer.firstBucket
     {
         if not .isOpen
         {

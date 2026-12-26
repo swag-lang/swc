@@ -137,7 +137,7 @@ func put!{T}(goal: *T, value: T)
 
 internal func byAGeneric(goal: *func||(*Window))
 {
-    put(goal, func||(window: *Window) { clearAll(window) })     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_shared_argument}}
+    put(goal, func||(window: *Window) { clearAll(window) })     // swc-expected-error {{strict_err_missing_clause}}
 }
 
 // ------------------------------------------------------------------------------------------------

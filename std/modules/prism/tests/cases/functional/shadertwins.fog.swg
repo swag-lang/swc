@@ -232,3 +232,43 @@ struct FogRun
         }, [2, 1, 1])
     }
 }
+
+// Composes the fog over the surfaces, and past the end of its volume to the horizon.
+#test
+{
+    for isOrthographic in [false, true]
+    {
+        var scene = ScreenScene.create(isOrthographic)
+        var pages = LightPages.create(ref scene.view)
+        let views:  [1] Shading.ScreenView = [scene.view]
+        var random: Random.Generator
+        var cells:  Array!{Shading.F32x4}
+        for Cells
+        {
+            cells.add([random.nextF32(0, 0.004), random.nextF32(0, 0.002), random.nextF32(0, 0.003), random.nextF32(0.3, 1)])
+        }
+
+        // The end of the volume is inside the scene, then behind everything that it holds.
+        for far in [4.0_f32, 30]
+        {
+            var twins = ShaderTwins{tolerance: 1.0 / 1024}
+            twins.add(views)
+            twins.add(pages.texels.toSlice())
+            twins.addTexture(ScreenScene.Width, ScreenScene.Height, .R32Float, scene.depth.toSlice())
+            let sky: [1] Shading.F32x4 = [[0.5, 0.8, 1.2, 0]]
+            twins.addTexture(1, 1, .Rgba32Float, sky)
+            twins.addVolume(Columns, Rows, Slices, .Rgba32Float, cells.toSlice())
+            let glsl = ScreenSpaceLighting.fogComposeSource()
+            let push = Shading.FogComposePush{slices: Slices, size: [ScreenScene.Width, ScreenScene.Height], far: far, exposure: 1.3, medium: [0.12, 0.5, 0.4, 0.6], extra: [0.4, 0.8, 0.45, 60],
+                                              extraRadiance: [0.2, 0.3, 0.1, 0], ambient: [0, 0.7, 0.5, 0], lights: [0, 0, 1, 0]}
+            twins.draw!{Shading.FogComposePush}({desc: ScreenSpaceLighting.fogComposeDesc(Renderer.FullScreenShader, glsl), width: ScreenScene.Width, height: ScreenScene.Height}, push, func(push, tables)
+            {
+                push.view      = tables[0]
+                push.lights.x  = tables[1]
+                push.depth     = tables[2]
+                push.ambient.x = cast #bit (f32, tables[3])
+                push.fog       = tables[4]
+            })
+        }
+    }
+}

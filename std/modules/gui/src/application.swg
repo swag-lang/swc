@@ -1039,6 +1039,13 @@ private impl Application
 
         for surface in .surfaces
         {
+            // A modal loop can keep a closed surface for hours, but not its picture of a whole screen.
+            if surface.wnd.isPendingDestroy
+            {
+                surface.releasePictures()
+                continue
+            }
+
             // Nobody sees a hidden window, and showing it paints it: it keeps its pending
             // repaint and only settles its layout.
             if .renderer.needsNativeWindow() and surface.isOffDesktop()
@@ -1132,7 +1139,8 @@ private impl Application
     // applications process the cycle without waiting.
     //
     // What closed during the cycle is released at the end of it, except inside a modal loop: the
-    // event that opened the loop can still read it, and the outer cycle releases it.
+    // event that opened the loop can still read it, and the outer cycle releases it. An event
+    // handler that waits calls [[Gui.Application.runModalFrame]].
     public mtd runFrame()
     {
         if .inModalLoop
@@ -1149,10 +1157,17 @@ private impl Application
         .finishFrame(startedAt)
     }
 
-    // Processes a cycle inside an event, which can still read what closes meanwhile. It reaches no
-    // release: windows, timers, themes and sent events stay in memory until the outer cycle, however
-    // long the modal loop runs.
-    internal mtd runModalFrame()
+    // Processes one cycle for code that waits inside an event, and releases nothing.
+    //
+    // Call it, and not [[Gui.Application.runFrame]], in a loop that a command or another event
+    // handler runs until something is over. The handler, and what called it, can still read a window
+    // that closes meanwhile. Closed windows, removed timers, replaced themes and sent events stay in
+    // memory until the cycle that sent the event ends, however long the loop runs. A closed surface
+    // is hidden at once, gives up its picture, and stays in [[Gui.Application.surfaces]] until then.
+    //
+    // It opens no modal loop: every surface keeps its input, and [[Gui.Application.isInModalLoop]]
+    // does not change. Use [[Gui.Application.doModalLoop]] to wait for one surface.
+    public mtd runModalFrame()
     {
         let startedAt = Time.monotonicMicroseconds()
         .sendEvents()

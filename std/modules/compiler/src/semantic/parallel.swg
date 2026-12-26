@@ -3,19 +3,28 @@
 
 using Core
 
-// Shares the range between threads, as the runtime does. What an interpreter runs has one thread.
+// Shares the range between threads, as the runtime does. What an interpreter runs has one thread, and the same allocator as
+// a turn has there.
 private const RangeText = """
 
     func __parallelRange(begin, end: u64, body: func||(u64, u64))
     {
     if Swag.__isInterpreted == 0 { Swag.__parallelRange(begin, end, body) }
-    else if begin < end { body(begin, end) }
+    else if begin < end { let last = __rangeAllocator(null); body(begin, end); discard __rangeAllocator(last) }
     }
 
     func __parallelRangeFallible(begin, end: u64, body: func||(u64, u64) fail) fail
     {
     if Swag.__isInterpreted == 0 { try Swag.__parallelRangeFallible(begin, end, body) }
-    else if begin < end { try body(begin, end) }
+    else if begin < end { let last = __rangeAllocator(null); defer discard __rangeAllocator(last); try body(begin, end) }
+    }
+
+    func __rangeAllocator(wanted: maybe Swag.IAllocator)->maybe Swag.IAllocator
+    {
+    let context  = Swag.getContext()
+    let previous = context.allocator
+    context.allocator = wanted orelse context.defaultAllocator
+    return previous
     }
 
     """

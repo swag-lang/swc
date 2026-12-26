@@ -496,7 +496,7 @@ impl RichEditCtrl
     // table two spellings of the same operations.
     mtd showContextMenu(surfacePos: Math.Point)
         where ends any SurfaceWnd.children
-        where ends any Wnd
+        where ends any Wnd.children
     {
         let readOnly = .isReadOnly()
         let hasSel   = not .isSelectionEmpty()

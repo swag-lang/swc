@@ -1016,9 +1016,8 @@ impl MemoryChecker
         }
 
         let first = .shiftOf[value] == AnyOffset ? AnyOffset : .shiftOf[value] - #wrap shift
-        var found: Array!{MemoryClosure}
-        .findClosures(.regionOf[value], first, ClosureCaptureSize + 8, ref found)
-        for ref closure in found
+        let found = .closuresOf(.regionOf[value], first, ClosureCaptureSize + 8)
+        for ref closure in rangeOf(ref .codeSearch.listed, found.first, found.count)
         {
             let word   = .codeAt(closure.region, closure.first)
             let target = word != NoValue ? .graph.find(.graph.words[word].target) : NoValue
@@ -1033,7 +1032,7 @@ impl MemoryChecker
             }
         }
 
-        return not found.isEmpty()
+        return found.count != 0
     }
 
     private mtd const isQuiet(function: u32)->bool
@@ -1115,7 +1114,7 @@ impl MemoryChecker
     }
 
     // Returns whether a value of a type can lead to code that its caller chose.
-    private mtd hasCode(type: TypeId)->bool
+    mtd hasCode(type: TypeId)->bool
     {
         let known = .codeOfType.find(type)
         if known != Swag.U64.Max

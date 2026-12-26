@@ -244,7 +244,7 @@ private func signedByte(word, shift: u32)->s32 => cast #bit (s32, word << (24 - 
 private func largestOf(width: u32)->f32 => cast(f32, (1_u32 << (width & 31)) - 1)
 
 // Returns the unit direction of two octahedral coordinates of `count` bits each.
-private func unfoldDirection(u, v, count: u32)->F32x3
+func unfoldDirection(u, v, count: u32)->F32x3
 {
     let scale = cast(f32, (1_u32 << count) - 1)
     let x     = cast(f32, u) / scale * 2 - 1

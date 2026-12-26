@@ -522,17 +522,31 @@ impl Surface
 
     internal mtd destroyRendering()
     {
-        if .rc.data and (.rt.colorBuffer.isValid() or .presentationTarget.colorBuffer.isValid())
+        .releasePictures()
+        .app.renderer.deleteContext(ref .rc)
+        .giveBackContext()
+    }
+
+    // Releases the pictures of a surface that nobody sees any more. Its windows can wait for their release much longer.
+    internal mtd releasePictures()
+    {
+        if .rt.colorBuffer.isValid() or .presentationTarget.colorBuffer.isValid()
         {
-            .app.renderer.setCurrentContext(.rc)
+            if .rc.data
+            {
+                .app.renderer.setCurrentContext(.rc)
+            }
+
             .app.renderer.deleteRenderTarget(ref .rt)
             .app.renderer.deleteRenderTarget(ref .presentationTarget)
+            .giveBackContext()
         }
+    }
 
-        .app.renderer.deleteContext(ref .rc)
-
-        // Textures are created and released between frames, through whichever drawable is current:
-        // without one, OpenGL drops the request. Hand over to the surface that stays.
+    // Textures are created and released between frames, through whichever drawable is current:
+    // without one, OpenGL drops the request. Hand over to the surface that stays.
+    private mtd giveBackContext()
+    {
         let main = .app.mainSurface
         if main and main != me and main.rc.data
         {

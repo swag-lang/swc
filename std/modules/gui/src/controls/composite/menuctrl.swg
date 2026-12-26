@@ -1933,7 +1933,7 @@ public impl MenuCtrl
     func createPopup(parent: *Wnd, id: maybe WndId = null, owner: maybe *Wnd = null)->*MenuCtrl
         where result from nothing
         where ends any SurfaceWnd.children
-        where ends any Wnd
+        where ends any Wnd.children
     {
         Swag.assert(parent != null)
         with let res = Wnd.create!{MenuCtrl}(parent.popupParent(), null, {}, id)

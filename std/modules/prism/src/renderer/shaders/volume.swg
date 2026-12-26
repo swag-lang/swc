@@ -12,8 +12,24 @@ private func refract(incident, normal: F32x3, ratio: f32)->F32x3
     return square < 0 ? splat3(0) : incident * ratio - normal * (ratio * cosine + Swag.sqrt(square))
 }
 
+// Returns the roughness of a lobe past a surface: an index near one bends the light less, and spreads it less.
+func refractedRoughness(roughness, ior: f32)->f32 => roughness * clamp(ior * 2 - 2, 0.0_f32, 1.0_f32)
+
 impl DrawConstants
 {
+    // Returns the mean scale of the transform along the axes of the mesh.
+    mtd const meanScale()->f32
+    {
+        var sum: f32
+        for i in 3
+        {
+            let axis = .model[i].xyz
+            sum += Swag.sqrt(Swag.vecDot(axis, axis))
+        }
+
+        return sum / 3
+    }
+
     // Returns the path that refracted light takes through the volume, from the point where it enters to the one where it leaves.
     mtd const refractedPath(normal, toward: F32x3, thickness, ior: f32)->F32x3
     {

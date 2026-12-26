@@ -1,6 +1,5 @@
 #global public
 #global namespace File
-#global #[Swag.StrictSafety]
 
 // Access policy for a memory-mapped file and its regions.
 enum MapAccess

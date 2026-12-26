@@ -685,10 +685,10 @@ func requireWholeFileText(value: *const String, expected: string)
     let bytes = expect File.readAllBytes(fileName, maxBytes: 0)
     Swag.require(bytes.isEmpty())
 
-    var stream   = expect File.open(fileName, .Open, .ReadWrite, .Read)
-    var guard    = [0xA5_u8]
-    let read     = expect stream.read(guard[until 0])
-    let write    = expect stream.write(guard[until 0])
+    var stream = expect File.open(fileName, .Open, .ReadWrite, .Read)
+    var guard  = [0xA5_u8]
+    let read   = expect stream.read(guard[until 0])
+    let write  = expect stream.write(guard[until 0])
     Swag.require(read == 0 and write == 0 and guard[0] == 0xA5)
     Swag.require(expect stream.position() == 0)
 }

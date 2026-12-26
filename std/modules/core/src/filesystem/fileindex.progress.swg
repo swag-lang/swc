@@ -18,7 +18,9 @@ impl VolumeProgress
     {
         .stream = try File.open(path, .OpenOrCreate, .ReadWrite, .Zero)
         var header: [3] u64
-        if (try .stream.readExact(Slice.asMutableBytes(header))) and header[0] == ProgressMagic and header[1] == journal.id
+        if (try .stream.readExact(Slice.asMutableBytes(header))) and
+           header[0] == ProgressMagic and
+           header[1] == journal.id
         {
             let next = cast(s64, header[2])
             if next >= firstUsn and next <= journal.next

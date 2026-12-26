@@ -17,16 +17,16 @@ struct ByteSink
 {
     internal
     {
-        stream:       File.FileStream          // Open file, when the sink writes to a file.
+        stream: File.FileStream     // Open file, when the sink writes to a file.
         #[Swag.View]
-        buffer:       maybe *ConcatBuffer      // Borrowed destination, when the sink writes to memory.
-        origin:       u64                      // Count of bytes that the borrowed buffer held when the sink took it.
-        fileName:     String                   // File the sink writes, empty for a memory sink.
-        pending:      Array!{u8}               // Storage for bytes not yet handed to the file. `pendingCount` tracks the bytes written here.
-        pendingCount: u64                      // Number of valid bytes in the write window.
-        written:      u64                      // Total number of bytes accepted by this sink.
-        isFile:       bool                     // Whether the sink writes to `stream`.
-        failed:       bool                     // Whether a file operation failed after I/O began.
+        buffer:       maybe *ConcatBuffer     // Borrowed destination, when the sink writes to memory.
+        origin:       u64            // Count of bytes that the borrowed buffer held when the sink took it.
+        fileName:     String         // File the sink writes, empty for a memory sink.
+        pending:      Array!{u8}     // Storage for bytes not yet handed to the file. `pendingCount` tracks the bytes written here.
+        pendingCount: u64            // Number of valid bytes in the write window.
+        written:      u64            // Total number of bytes accepted by this sink.
+        isFile:       bool           // Whether the sink writes to `stream`.
+        failed:       bool           // Whether a file operation failed after I/O began.
     }
 }
 
@@ -306,6 +306,7 @@ impl ByteSink
             {
                 target.setPosition(resume)
             }
+
             return
         }
 

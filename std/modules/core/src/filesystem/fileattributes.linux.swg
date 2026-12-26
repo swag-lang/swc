@@ -1,7 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global public
 #global namespace File
-#global #[Swag.StrictSafety]
 
 internal func nativeAttributes(directory: s32, name: string, metadata: Linux.Structs.statx)->FileAttributes
 {

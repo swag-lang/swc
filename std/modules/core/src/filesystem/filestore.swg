@@ -1108,6 +1108,7 @@ private func rewriteUserInfo(path: string, info: *const UserInfo) fail
     }
 
     let bytes = try storeEncodeUserInfo(info)
+
     // The call closes the reader that shows the chunk.
     let userChunk = #copy deref found
     try replaceChunk(ref source, ref userChunk, bytes.toSlice(), info)

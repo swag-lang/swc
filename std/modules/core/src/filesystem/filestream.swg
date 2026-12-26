@@ -1,6 +1,5 @@
 #global public
 #global namespace File
-#global #[Swag.StrictSafety]
 
 // Opaque platform handle of an open file, owned by a [[Core.File.FileStream]].
 alias FileHandle         = maybe *const void

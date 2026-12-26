@@ -1,7 +1,6 @@
 #global if WINDOWS
 #global public
 #global namespace Directory
-#global #[Swag.StrictSafety]
 
 using Win32
 

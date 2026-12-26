@@ -1,7 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global public
 #global namespace File
-#global #[Swag.StrictSafety]
 
 // Removes the entry `path`, and gives the native result.
 internal func unlinkPath(path: *const String, flags = 0_s32)->s32

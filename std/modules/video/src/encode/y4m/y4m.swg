@@ -394,9 +394,9 @@ impl IEncoder for Encoder
             samples = .payload.toSlice()
         }
 
-        let luma    = samples[until lumaSize]
-        let cb      = samples[lumaSize until lumaSize + chromaSize]
-        let cr      = samples[lumaSize + chromaSize until]
+        let luma = samples[until lumaSize]
+        let cb   = samples[lumaSize until lumaSize + chromaSize]
+        let cr   = samples[lumaSize + chromaSize until]
         switch .options.chroma
         {
         case .Yuv411: convertPlanes411(ref image, width, height, chromaWidth, luma, cb, cr)

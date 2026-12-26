@@ -1,6 +1,5 @@
 #global public
 #global namespace File
-#global #[Swag.StrictSafety]
 
 // Owns a process-local name for immutable bytes. Readers using the Core file APIs can open,
 // seek, and map that name. It has no filesystem entry, and cannot be passed to another process.

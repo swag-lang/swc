@@ -1,6 +1,5 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace File
-#global #[Swag.StrictSafety]
 
 // Encode fd + 1 so descriptor zero is distinct from the closed handle sentinel.
 internal func nativeFileHandle(descriptor: s32)->FileHandle

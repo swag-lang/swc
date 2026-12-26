@@ -1,7 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global internal
 #global namespace File
-#global #[Swag.StrictSafety]
 
 func versionNative(fileName: string)->Version fail
 {

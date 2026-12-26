@@ -63,9 +63,11 @@ The `flight` scene follows one camera down a glacial valley from 259.55 meters a
 to 1.55 meters. The camera crosses the boundary of two independently cooked 1,024-meter terrain
 regions in the same world. Both regions use one palette of meadow, gravel, bedrock and snow,
 with separate color, normal and height-roughness textures and triplanar projection.
-The sampler paints the palette from
-elevation, slope and drainage. Displaced rocks and grass occupy cell-local placements around the
-landing. The camera brings its near clip plane closer while keeping the same panoramic radius.
+The sampler paints the palette from elevation, slope and drainage. Two broad albedo bands and a
+smooth UV warp vary the surface between texture repeats. The cook preserves their phase across
+region boundaries. Displaced rocks and grass use the cooked terrain triangles and painted
+materials as scatter receivers. The camera brings its near clip plane closer while keeping the
+same panoramic radius.
 The capture checks the terrain cut, geometry and texture budgets, the drawable layer
 textures, shadows, traced proxies and passage across the region boundary.
 
@@ -77,21 +79,48 @@ ffmpeg -framerate 24 -i "$output/flight-swag/frame-%d.png" \
 ```
 
 Use a separate output directory per shader language. The flight writes numbered PNGs at 24 steps
-per simulated second and accepts 12 to 360 frames. The last six frames hold the final pose for
-streaming and probe updates. It cooks the same geometry and uses the same camera track in both
-shader languages. CPU rendering is appropriate for comparisons and regression checks.
+per simulated second and accepts 12 to 360 frames. It holds the final pose for up to twelve
+frames for streaming and probe updates. It cooks the same geometry and uses the same camera
+track in both shader languages. CPU rendering is appropriate for comparisons and regression checks.
 
-The streamed cut targets a 1.5-pixel geometric error. Near the eye, the GPU generates up
-to six patches with four times as many samples along each side. Each generated patch starts
-on the original terrain and blends in up to 14 cm of relief. The camera and shadows share
-the refined mesh. GI retains the streamed terrain proxies.
+The streamed cut targets a 1.5-pixel geometric error. The view ranks the near-eye lattice and
+the projected errors of every mounted region before spending the tile budget. Near the eye, the
+GPU generates up to six patches with four times as many samples along each side. Each generated
+patch starts on the original terrain and blends in up to 14 cm of relief from the material
+height maps. The camera and shadows share the refined mesh. GI retains the streamed terrain
+proxies.
 
-The earlier 30-frame forward CPU reference reached 110 requested tiles, 110 traced proxies and five published
-patches with raised relief. Peak residency was 22.0 MiB of geometry and 1.1 MiB of textures.
-At the final pose the camera drew 408,900 triangles, up from 345,156 with the streamed cut
-alone. Across the two 400 × 225 sequences, the mean absolute difference was 0.006 of 255 RGB
-levels per channel. A difference above eight levels in at least one channel occurred in
-0.007% of pixels.
+Scatter cells prefetch detail meshes and streamable, directional impostors from four local packs.
+Both representations share the same cell-local placements. A coarse terrain cut can show the
+impostors within its vertical error budget. Detail meshes wait for a closer cut. The shared
+`WorldStreaming.advanceDetail` keeps the previous representation until its replacement is ready.
+At a view change, the proxy requests the new direction before releasing the old one.
+
+Set `SWAG_PRISM_TERRAIN_ROUNDTRIP=1` for the return to the panorama, preferably with 60 or more
+frames. Use `SWAG_PRISM_TERRAIN_HEIGHT=pebbles`, `SWAG_PRISM_TERRAIN_MACRO=0`,
+`SWAG_PRISM_TERRAIN_IMPOSTORS=0` or `SWAG_PRISM_TERRAIN_SHADOWS=0` to isolate the material height,
+surface variation, scatter LOD or shadow contributions. Use the same baked impostor packs in
+both language output directories for a shader comparison.
+
+The 30-frame CPU compute runs at 400 × 225 used the same baked packs and camera track in
+Swag and GLSL, with shadows and GI enabled. Both peaked at six refined patches, 25.37 MiB
+of geometry and 1.31 MiB of textures. At step 25, both showed 3,327 detailed instances and
+1,944 impostors, with 153 traced proxies and about 2.6 million shadow triangles. Across
+the full sequence the mean absolute RGB difference was 0.010 of 255 levels per channel.
+A difference above eight levels in at least one channel occurred in 0.009% of pixels.
+
+A separate 42-frame Swag CPU round trip at 192 × 108 used `SWAG_PRISM_TERRAIN_SHADOWS=0`
+to isolate the transition. It showed up to 3,333 detailed instances and 4,063 impostor
+placements, then released both representations by step 33 on return to the panorama.
+The counters track the two representations independently, including during handoff.
+
+The reference images are from the paired CPU compute runs.
+
+| View | Swag | GLSL |
+| --- | --- | --- |
+| Panorama | [Frame 0](reference/flight-panorama-swag.png) | [Frame 0](reference/flight-panorama-glsl.png) |
+| Descent | [Frame 10](reference/flight-descent-swag.png) | [Frame 10](reference/flight-descent-glsl.png) |
+| Ground | [Frame 25](reference/flight-ground-swag.png) | [Frame 25](reference/flight-ground-glsl.png) |
 
 ### Compare visibility rasterizers
 
@@ -119,7 +148,8 @@ rasterized on the compute path, `terrain_samples` includes overdraw, and `terrai
 counts triangles sent to the indexed graphics fallback. The flight requires compute work
 and covered samples at the landing.
 
-The reference captures use the Vulkan backend with Mesa lavapipe and Khronos validation.
+The published microraster baseline in `c669781394` uses Vulkan with Mesa lavapipe and
+Khronos validation. It predates the material-height and scatter handoff changes above.
 Each mode renders 30 frames at 400 × 225 on the same camera track. The streaming requests
 remain asynchronous, so frames at the same camera pose can receive different tile cuts.
 The last six frames hold the camera at the landing for a more stable comparison.
@@ -136,9 +166,3 @@ Over the same six frames, the graphics-to-compute mean difference was 0.53 level
 and 4.74 levels in Swag. The last graphics frame in Swag drew 478,788 camera triangles with
 six refined patches. The other three runs drew 445,764 camera triangles with three patches.
 The comparison therefore includes differences in the resident geometry as well as rasterization.
-
-| View | Swag | GLSL |
-| --- | --- | --- |
-| Panorama | [Frame 0](reference/flight-panorama-swag.png) | [Frame 0](reference/flight-panorama-glsl.png) |
-| Descent | [Frame 14](reference/flight-descent-swag.png) | [Frame 14](reference/flight-descent-glsl.png) |
-| Ground | [Frame 25](reference/flight-ground-swag.png) | [Frame 25](reference/flight-ground-glsl.png) |

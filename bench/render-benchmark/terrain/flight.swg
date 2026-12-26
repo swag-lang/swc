@@ -177,36 +177,208 @@ private func flightFocus(camera: OrbitCamera)->WorldCell
             FlightOrigin.z + cast(s32, Math.floor(eye.z / FlightCell))}
 }
 
-private func flightGroundCover(stream: *WorldStreaming) fail
+private struct FlightScatterCell
 {
-    const Cell = 8_u32
-    for row in 99_s32 to 105_s32
+    coordinate: WorldCell
+    placements: Array!{StreamCellPlacement}
+    requested:  bool
+    proxy:      bool
+    proxySlot:  u32
+    proxyView:  u32
+    pendingView: u32 = Swag.U32.Max
+}
+
+private struct FlightImpostor
+{
+    asset: Impostor
+    firstMesh: u32
+}
+
+private func bakeFlightImpostors(gpu: IDevice, source: *const Scene, output: string)->Array!{FlightImpostor} fail
+{
+    var result: #returntype
+    for mesh in 4_u32
     {
-        for column in 63_s32 to 67_s32
+        let path = Path.combine(output, Format.toString("flight-impostor-%.pack", mesh))
+        if not File.exists(path)
         {
-            var placements: Array!{StreamCellPlacement}
-            for i in 46_s32
+            try Impostor.bake(gpu, source, mesh, path, {resolution: 64, azimuths: 4, elevations: 3})
+        }
+
+        result.add({try Impostor.open(path)})
+    }
+
+    return result
+}
+
+private func flightGroundCover(scene: *const Scene, region: *const TerrainRegion, cells: *Array!{FlightScatterCell}) fail
+{
+    let origin = region.cellOrigin()
+    let level  = region.rootLevel()
+    let stones: [3] Scatter.Prototype = [{mesh: 0, minScale: 0.06, maxScale: 0.26, weight: 5, alignToNormal: true},
+                                         {mesh: 1, minScale: 0.14, maxScale: 0.40, weight: 2, alignToNormal: true},
+                                         {mesh: 2, minScale: 0.24, maxScale: 0.75, alignToNormal: true}]
+    let grass: [1] Scatter.Prototype = [{mesh: 3, minScale: 0.44, maxScale: 0.83}]
+    for row in 22_s32 to 28_s32
+    {
+        for column in 14_s32 to 18_s32
+        {
+            let cell = WorldCell{FlightOrigin.x + column, FlightOrigin.z + row}
+            if (cell.x >> level) != (origin.x >> level) or (cell.z >> level) != (origin.z >> level)
             {
-                let index = cast(s32, i)
-                let seed  = 1229 + column * 23 + row * 37
-                let x     = cast(f32, column) * Cell + Cell * lattice(index, row, seed)
-                let z     = cast(f32, row) * Cell + Cell * lattice(column, index, seed + 31)
-                let localX = x - cast(f32, column) * Cell
-                let localZ = z - cast(f32, row) * Cell
-                let rock   = lattice(index, column, seed + 71)
-                let mesh   = rock < 0.18 ? 3_u32 : cast(u32, index % 3)
-                let scale  = lattice(index, row, seed + 61)
-                let meters = mesh == 3 ? 0.52 + scale * 0.37 : 0.025 + scale * scale * scale * 0.53
-                let spin   = Quaternion.fromAxisAngle(Vector3.UnitY, Math.ConstF32.TwoPi * lattice(index, seed, 53))
-                let pose   = Matrix4x4.createTRS({localX, flightHeight(x, z) - meters * 0.08, localZ}, spin, {meters, meters, meters})
-                placements.add({mesh, pose})
+                continue
             }
 
-            let cell = WorldCell{FlightOrigin.x * 4 + column, FlightOrigin.z * 4 + row}
-            try stream.prefetchCell(cell, #move placements)
-            stream.setVisible(cell.id(), true)
+            let seed = cast(u32, 1229 + column * 23 + row * 37)
+            let rockSurface = try region.scatterSurface(cell, 0b0111)
+            var placements = try Scatter.cellPlacements(scene, rockSurface.toSlice(), stones,
+                                                         {density: 0.13, seed: seed, maxInstances: 132, minUpDot: 0.65})
+            let grassSurface = try region.scatterSurface(cell, 1)
+            let blades = try Scatter.cellPlacements(scene, grassSurface.toSlice(), grass,
+                                                    {density: 0.16, seed: seed ^ 71219, maxInstances: 108, minUpDot: 0.78})
+            placements.add(blades.toSlice())
+            cells.add({cell, #move placements})
         }
     }
+}
+
+private struct FlightScatterStats
+{
+    placed: u32
+    proxies: u32
+    covered: u32
+    ready: u32
+}
+
+private func flightProxyId(cell: WorldCell, slot: u32)->u64 => cell.id() ^ (1_u64 << 63) ^ (cast(u64, slot) << 62)
+
+private func prefetchFlightProxy(stream: *WorldStreaming, cell: *const FlightScatterCell, impostors: [..] const FlightImpostor,
+                                 id: u64, eyeInCell: Vector3) fail
+{
+    var proxies: Array!{StreamCellPlacement}
+    proxies.reserve(cell.placements.count)
+    for ref placement in cell.placements
+    {
+        let source = ref impostors[placement.mesh]
+        let view = source.asset.selectEye(eyeInCell, placement.transform.inverted())
+        proxies.add({source.firstMesh + view, placement.transform})
+    }
+
+    try stream.prefetchCell(id, cell.coordinate, #move proxies)
+}
+
+private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *WorldStreaming, cells: [..] FlightScatterCell,
+                                    impostors: [..] const FlightImpostor, focus: WorldCell, eye: Vector3)->FlightScatterStats fail
+{
+    var result: FlightScatterStats
+    for ref cell in cells
+    {
+        let distance = Math.max(Math.abs(cell.coordinate.x - focus.x), Math.abs(cell.coordinate.z - focus.z))
+        let id = cell.coordinate.id()
+        var proxyId = flightProxyId(cell.coordinate, cell.proxySlot)
+        let nextProxyId = flightProxyId(cell.coordinate, cell.proxySlot ^ 1)
+        let hasImpostors = impostors.count != 0
+        if distance > (hasImpostors ? 8 : 4)
+        {
+            if cell.requested
+            {
+                stream.remove(id)
+            }
+            if cell.proxy
+            {
+                stream.remove(proxyId)
+            }
+            if cell.pendingView != Swag.U32.Max
+            {
+                stream.remove(nextProxyId)
+            }
+
+            cell.requested = false
+            cell.proxy     = false
+            cell.pendingView = Swag.U32.Max
+            continue
+        }
+
+        if distance <= 3 and not cell.requested
+        {
+            try stream.prefetchCell(cell.coordinate, cell.placements.toSlice())
+            cell.requested = true
+        }
+
+        if hasImpostors
+        {
+            let offset = Vector3{cast(f32, cell.coordinate.x - FlightOrigin.x) * FlightCell,
+                                 0, cast(f32, cell.coordinate.z - FlightOrigin.z) * FlightCell}
+            let eyeInCell = eye - offset
+            let groundY = cell.placements.isEmpty() ? 0 : cell.placements[0].transform.transformPoint(Vector3.Zero).y
+            let heading = impostors[0].asset.select(eyeInCell - Vector3{FlightCell * 0.5, groundY, FlightCell * 0.5})
+            if not cell.proxy
+            {
+                try prefetchFlightProxy(stream, cell, impostors, proxyId, eyeInCell)
+                cell.proxy     = true
+                cell.proxyView = heading
+            }
+            else if distance > 3 and stream.isVisible(proxyId) and not stream.isVisible(id)
+            {
+                if cell.pendingView == Swag.U32.Max and heading != cell.proxyView
+                {
+                    try prefetchFlightProxy(stream, cell, impostors, nextProxyId, eyeInCell)
+                    cell.pendingView = heading
+                }
+
+                if cell.pendingView != Swag.U32.Max and stream.isReady(nextProxyId, .SecondaryTextureFallbacks)
+                {
+                    stream.setVisible(nextProxyId, true)
+                    stream.remove(proxyId)
+                    proxyId = nextProxyId
+                    cell.proxySlot  ^= 1
+                    cell.proxyView   = cell.pendingView
+                    cell.pendingView = Swag.U32.Max
+                }
+            }
+        }
+
+        let covered = distance <= 3 and terrain.hasCoverage(cell.coordinate, 2, 0.65)
+        let ready   = cell.requested and stream.isReady(id, .SecondaryTextureFallbacks)
+        let detailed = covered and ready
+        result.covered += cast(u32, covered)
+        result.ready   += cast(u32, ready)
+        if not hasImpostors
+        {
+            stream.setVisible(id, detailed)
+            if detailed
+            {
+                result.placed += cast(u32, cell.placements.count)
+            }
+            continue
+        }
+
+        let coarse = terrain.hasCoverage(cell.coordinate, 4, distance > 3 ? 5 : 1)
+        if not coarse and not detailed
+        {
+            stream.setVisible(id, false)
+            stream.setVisible(proxyId, false)
+            continue
+        }
+
+        let children: [1] u64 = [id]
+        let finished = stream.advanceDetail(proxyId, children, detailed, 1.0 / 24)
+        if stream.isVisible(id)
+        {
+            result.placed += cast(u32, cell.placements.count)
+        }
+        if stream.isVisible(proxyId)
+        {
+            result.proxies += cast(u32, cell.placements.count)
+        }
+        if not detailed and finished and distance > 4 and cell.requested
+        {
+            stream.remove(id)
+            cell.requested = false
+        }
+    }
+
+    return result
 }
 
 func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
@@ -217,6 +389,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     }
 
     let rasterMode = Env.variable("SWAG_PRISM_TERRAIN_RASTER")
+    let roundTrip = Env.variable("SWAG_PRISM_TERRAIN_ROUNDTRIP") == "1"
     if rasterMode != "" and rasterMode != "forward" and rasterMode != "hardware" and rasterMode != "compute"
     {
         fail Errors.BadParameterError{"flight raster mode must be forward, hardware or compute"}
@@ -228,7 +401,8 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         try addFlightLayer(ref scene, output, cast(s32, i))
     }
 
-    scene.materials.add(Material{metallic: 0, terrain: {layers: [0, 1, 2, 3], heightBlend: 1.8, triplanarPeriod: 8}})
+    let macro = Env.variable("SWAG_PRISM_TERRAIN_MACRO") != "0"
+    scene.materials.add(Material{metallic: 0, terrain: {layers: [0, 1, 2, 3], heightBlend: 1.8, triplanarPeriod: 8, macroVariation: macro ? 0.35 : 0}})
     scene.materials.add(Material{baseColor: {0.28, 0.25, 0.20, 1}, metallic: 0, roughness: 0.84})
     scene.materials.add(Material{baseColor: {0.19, 0.23, 0.049, 1}, metallic: 0, roughness: 0.92, doubleSided: true, emissive: {0.019, 0.024, 0.003}, visibleEmissionOnly: true})
     for seed in 3_s32
@@ -237,6 +411,12 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     }
 
     scene.meshes.add(grassMesh(6))
+    var impostors: Array!{FlightImpostor}
+    if Env.variable("SWAG_PRISM_TERRAIN_IMPOSTORS") != "0"
+    {
+        impostors = try bakeFlightImpostors(gpu, ref scene, output)
+    }
+
     var renderer = try Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 32, brdfTableSamples: 64})
     renderer.settings = renderSettings(.Alpine)
     let features   = gpu.features()
@@ -250,6 +430,8 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
 
     renderer.settings.visibilityBuffer = visibility
     renderer.settings.softwareRaster   = compute
+    let shadows = Env.variable("SWAG_PRISM_TERRAIN_SHADOWS") != "0"
+    renderer.settings.shadows.enabled = shadows
     Console.printf("flight raster=%\n", compute ? "compute" : visibility ? "hardware" : "forward")
     renderer.settings.solarSky.hour                   = 11.35
     renderer.settings.shadows.atlasSize               = 1024
@@ -275,13 +457,15 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     var world: RenderWorld
     world.extract(ref scene)
     let tessellate = Env.variable("SWAG_PRISM_TERRAIN_TESSELLATION") != "0"
+    let materialHeight = Env.variable("SWAG_PRISM_TERRAIN_HEIGHT") != "pebbles"
     var terrain = try TerrainStreaming.create(ref renderer, ref world, FlightOrigin, FlightCell, FlightRoot,
                                               {maxTiles: FlightTiles, refineDistance: 1.2, requestsPerFrame: 16, pixelError: 1.5,
-                                               tessellation: {radius: 56, relief: 0.14, maxPatches: tessellate ? 6_u8 : 0_u8}})
+                                               tessellation: {radius: 56, relief: 0.14, maxPatches: tessellate ? 6_u8 : 0_u8, materialHeight: materialHeight}})
     let mounts: [2] WorldCell = [FlightOrigin, {FlightOrigin.x, FlightOrigin.z + (1_s32 << FlightRoot)}]
+    var scatterCells: Array!{FlightScatterCell}
     for origin, i in mounts
     {
-        let path = Path.combine(output, Format.toString("flight-projected-%.terrain", i))
+        let path = Path.combine(output, Format.toString("flight-%-%.terrain", macro ? "macro" : "projected", i))
         if not File.exists(path)
         {
             try scene.writeTerrain(path, origin, FlightRoot, ref flightSample, {cellSize: FlightCell, quads: 32, material: FlightTerrainMaterial,
@@ -289,12 +473,18 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         }
 
         var region = try TerrainRegion.open(path, FlightCell)
+        try flightGroundCover(ref scene, ref region, ref scatterCells)
         try terrain.mount(ref region)
     }
 
     var scatter = try WorldStreaming.create(ref renderer, ref world)
-    try scatter.setGridOrigin({FlightOrigin.x * 4, FlightOrigin.z * 4}, 8)
-    try flightGroundCover(ref scatter)
+    try terrain.setScatterOrigin(ref scatter, FlightCell)
+    for ref impostor in impostors
+    {
+        let mount = try impostor.asset.mount(ref scatter)
+        impostor.firstMesh = mount.firstMesh
+    }
+
     let initial = flightCamera(0)
     let height = width * 9 / 16
     try warmCamera(gpu, ref renderer, ref terrain, ref world, initial, flightFocus(initial), height)
@@ -308,9 +498,14 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     var refined: u32
     var terrainRaster: VisibilityRasterStats
     var peakRaster: u64
+    var placed: u32
+    var peakPlaced: u32
+    var peakImpostors: u32
     for i in frames
     {
-        let t      = Math.clamp(cast(f32, i) / cast(f32, frames - 7), 0, 1)
+        let hold   = Math.min(12, frames / 2)
+        let travel = Math.clamp(cast(f32, i) / cast(f32, frames - 1 - hold), 0, 1)
+        let t = roundTrip ? Math.clamp(1.5 - Math.abs(3 * travel - 1.5), 0, 1) : travel
         let camera = flightCamera(t)
         let focus  = flightFocus(camera)
         let eye    = camera.position()
@@ -322,6 +517,10 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         low  = Math.min(low, focus.z >> FlightRoot)
         high = Math.max(high, focus.z >> FlightRoot)
         let cut = try terrain.updateView(camera, height, 1.0 / 24)
+        let scatterStats = try updateFlightGroundCover(ref terrain, ref scatter, scatterCells.toSlice(), impostors.toSlice(), focus, eye)
+        placed = scatterStats.placed
+        peakPlaced = Math.max(placed, peakPlaced)
+        peakImpostors = Math.max(scatterStats.proxies, peakImpostors)
         try renderer.render(ref world, camera, target, {})
         let meshes = renderer.meshStreamingStats()
         let images = renderer.imageStreamingStats()
@@ -329,7 +528,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         worstTexture = Math.max(worstTexture, images.resident)
         refined      = Math.max(refined, cut.refinedPatches)
         if cut.refinedPatches > 6 or cut.requested > FlightTiles or cut.newRequests > 16 or meshes.failed or images.failed or
-           meshes.drawnTriangles == 0 or meshes.shadowTriangles == 0 or meshes.proxies == 0 or
+           meshes.drawnTriangles == 0 or (shadows and meshes.shadowTriangles == 0) or meshes.proxies == 0 or
            images.drawable < 12 or meshes.residentBytes > FlightGeometry or images.resident > FlightTextures
         {
             fail Errors.BadParameterError{"flight lost material or terrain coverage or exceeded its streaming budget"}
@@ -345,9 +544,9 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         try image.save(Path.combine(output, Format.toString("frame-%.png", i)))
         if i % 8 == 0 or i + 1 == frames
         {
-            Console.printf("flight %/% cell=%/% tiles=% patches=% triangles=% shadow_triangles=% proxies=% terrain_compute=% terrain_samples=% terrain_tail=%\n",
+            Console.printf("flight %/% cell=%/% tiles=% patches=% scatter=% impostors=% scatter_covered=% scatter_ready=% triangles=% shadow_triangles=% proxies=% terrain_compute=% terrain_samples=% terrain_tail=%\n",
                            i + 1, frames, focus.x - start.x, focus.z - start.z, cut.requested, cut.refinedPatches,
-                           meshes.drawnTriangles, meshes.shadowTriangles, meshes.proxies,
+                           placed, scatterStats.proxies, scatterStats.covered, scatterStats.ready, meshes.drawnTriangles, meshes.shadowTriangles, meshes.proxies,
                            terrainRaster.computeTriangles, terrainRaster.computeSamples, terrainRaster.hardwareTail)
         }
     }
@@ -357,7 +556,8 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         fail Errors.BadParameterError{"flight did not cross a terrain region boundary"}
     }
 
-    if tessellate and not terrain.streamingStats().refinedPatches and gpu.features().compute and gpu.features().storageBuffers
+    let publishedPatches = roundTrip ? refined : terrain.streamingStats().refinedPatches
+    if tessellate and not publishedPatches and gpu.features().compute and gpu.features().storageBuffers
     {
         fail Errors.BadParameterError{"flight did not publish near-field terrain patches"}
     }
@@ -367,12 +567,18 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         fail Errors.BadParameterError{"the flight's landing did not rasterize terrain samples in compute"}
     }
 
+    if not peakPlaced or (not impostors.isEmpty() and not peakImpostors) or (not roundTrip and not placed) or (roundTrip and placed)
+    {
+        fail Errors.BadParameterError{"failed to publish or retire the flight's scatter at the expected coverage"}
+    }
+
+    scatter.clear()
     terrain.clear()
     if renderer.meshStreamingStats().residentBytes != eagerGeometry
     {
         fail Errors.BadParameterError{"flight retained terrain geometry after clearing the cut"}
     }
 
-    Console.printf("flight frames=% peak_geometry_bytes=% peak_texture_bytes=% peak_patches=% peak_terrain_compute=%\n",
-                   frames, worstMesh, worstTexture, refined, peakRaster)
+    Console.printf("flight frames=% peak_geometry_bytes=% peak_texture_bytes=% peak_patches=% peak_terrain_compute=% peak_scatter=% peak_impostors=%\n",
+                   frames, worstMesh, worstTexture, refined, peakRaster, peakPlaced, peakImpostors)
 }

@@ -1,3 +1,3 @@
-updated: 20261226T022230Z
-doing: shaders of Prism in Swag: all migrated; waiting for GPU times and for the owner's agreement to remove the GLSL
-files: std/modules/prism/src/**/shaders, device/swagshader.swg
+updated: 20261226T053844Z
+doing: optimizer of the compiler for shaders (optimizeForDevice, backend/spirv), no change for x64
+files: std/modules/compiler/src/backend/spirv, ir/optimizer/optimizer.swg (optimizeForDevice), isForDevice parts of the shared passes, docs/design/shaders

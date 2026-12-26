@@ -216,22 +216,8 @@ VisibilityBarycentrics visibilityBarycentrics(vec4 c0, vec4 c1, vec4 c2, vec2 nd
 }
 
 #ifdef VISIBILITY_MASK_SAMPLE
-// What the alpha test of a masked draw reads of its material record (material.glsl,
-// Prism.MaterialRecord): the base color, the cutoff, and the maps of the base color and opacity.
-struct VisibilityMaskMaterial
-{
-    vec4  baseColor;
-    vec4  emissive;
-    vec4  surface;
-    vec4  dielectric;     // Index of refraction, specular factor, alpha cutoff, transmission.
-    vec4  unused[8];
-    vec4  textures[40];   // Two rows per texture slot: transform rows, coordinate set in the first W.
-    uvec2 maps[20];       // Texture and sampler table entries of each texture slot.
-};
-
-PRISM_BUFFER(VisibilityMaskMaterials) { VisibilityMaskMaterial records[]; } PRISM_BUFFER_INSTANCE(prismVisibilityMaskMaterials);
-
-#define VISIBILITY_MASK_RECORD prismBuffer(prismVisibilityMaskMaterials, table).records[material]
+// The alpha test reads the same records as forward and resolve (materialrecord.glsl).
+#define VISIBILITY_MASK_RECORD prismBuffer(prismMaterialTables, table).records[material]
 
 // Samples map `slot` of the record at the first coordinates `uv`, through the transform of the
 // slot, as material.glsl reads it: VISIBILITY_MASK_SAMPLE(map, uv, dx, dy, bias) takes the

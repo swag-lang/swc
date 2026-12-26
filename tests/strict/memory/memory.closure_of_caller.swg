@@ -43,7 +43,7 @@ func storedBehind(tower: *Tower, name: *String, isLeft: bool)
     where ends name
 {
     let text = name.toString()
-    bellOf(tower, isLeft).onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_missing_clause}}
+    bellOf(tower, isLeft).onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_missing_clause}} {{strict_err_stored_capture}}
     tower.left.onRing!()     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_shared_argument}}
     discard text.count       // swc-expected-error {{strict_err_ended_view}}
 }
@@ -53,7 +53,7 @@ func calledBehind(tower: *Tower, name: *String, isLeft: bool)
     where ends name
 {
     let text = name.toString()
-    tower.left.onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_missing_clause}}
+    tower.left.onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_stored_capture}}
     bellOf(tower, isLeft).onRing!()     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_shared_argument}}
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -63,7 +63,7 @@ func storedBehindFar(town: *Town, name: *String, isLeft: bool)
     where ends name
 {
     let text = name.toString()
-    bellIn(town, isLeft).onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_missing_clause}}
+    bellIn(town, isLeft).onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_missing_clause}} {{strict_err_stored_capture}}
     town.tower.left.onRing!()     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_shared_argument}}
     discard text.count            // swc-expected-error {{strict_err_ended_view}}
 }
@@ -73,7 +73,7 @@ func calledBehindFar(town: *Town, name: *String, isLeft: bool)
     where ends name
 {
     let text = name.toString()
-    town.tower.left.onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_missing_clause}}
+    town.tower.left.onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_stored_capture}}
     bellIn(town, isLeft).onRing!()     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_shared_argument}}
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -86,7 +86,7 @@ func twoResults(town: *Town, name: *String, isLeft: bool)
     let one   = bellIn(town, isLeft)
     let other = bellIn(town, not isLeft)
     discard other.onRing
-    one.onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_missing_clause}}
+    one.onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_missing_clause}} {{strict_err_stored_capture}}
     other.onRing!()        // swc-expected-error {{strict_err_missing_clause}} {{strict_err_shared_argument}}
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -96,7 +96,7 @@ func givenBehind(town: *Town, name: *String, isLeft: bool)
     where ends name
 {
     let text = name.toString()
-    bellIn(town, isLeft).onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_missing_clause}}
+    bellIn(town, isLeft).onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_missing_clause}} {{strict_err_stored_capture}}
     ringsLeft(town)        // swc-expected-error {{strict_err_missing_clause}} {{strict_err_shared_argument}}
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -106,7 +106,7 @@ func givenAPart(town: *Town, name: *String, isLeft: bool)
     where ends name
 {
     let text = name.toString()
-    bellIn(town, isLeft).onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_missing_clause}}
+    bellIn(town, isLeft).onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_missing_clause}} {{strict_err_stored_capture}}
     rings(town.tower.left)     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_shared_argument}}
     discard text.count         // swc-expected-error {{strict_err_ended_view}}
 }
@@ -119,7 +119,7 @@ func namedByAWord(town: *Town, name: *String, isLeft: bool)
     let tower = town.tower
     let left  = tower.left
     discard left.onRing
-    bellIn(town, isLeft).onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_missing_clause}}
+    bellIn(town, isLeft).onRing = func|name|() { name.clear(); }     // swc-expected-error {{strict_err_escaping_view}} {{strict_err_missing_clause}} {{strict_err_stored_capture}}
     left.onRing!()         // swc-expected-error {{strict_err_missing_clause}} {{strict_err_shared_argument}}
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }

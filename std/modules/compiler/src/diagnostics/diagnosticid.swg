@@ -596,6 +596,7 @@ enum DiagnosticId: u16
     StrictErrUnsaidEffect
     StrictErrWrongResult
     StrictErrSharedArgument
+    StrictErrStoredCapture
     StrictErrUnmarkedPointer
     StrictErrUpOutsideChildren
     StrictErrFunctionTooLarge
@@ -1334,6 +1335,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "'{field}' can show a part of its own '{type}' after this, which only the source of '{type}' can do; [help] do it in a method of '{type}'"},
     {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "this view leaves for a place that outlives what it shows; [help] keep an owner of its own in this place"},
     {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "'{tok}' ends before the task that uses it; [help] declare it before the group of the task"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "'{value}' keeps '{name}', and the signature of this function does not say it; [help] add 'where <place> keeps {name}', with the fields that lead there from '{param}'"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "'{value}' needs a clause in the signature of this function; [help] add 'where {what}'"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "'{value}' keeps something far behind '{param}', which no clause can say; [help] take what is kept as a parameter of its own"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "'{sym}' has a clause '{tok}' and cannot be called through a type that does not say it; [help] call '{sym}' by its name"},
@@ -1352,6 +1354,12 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "this argument cannot show what '{value}' ends; [help] copy the argument before the call"},
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "the call leaves '{sym}' to a task, and another argument leads to it too; [help] give storage that is apart"},
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "this field cannot show what '{field}' ends through another field of the object; [help] copy the value"},
+    {.StrictErrStoredCapture,                      "strict_err_stored_capture",                         .Error,   "this closure stays after the call, and '{sym}' is a {what} of this function; [help] capture its value"},
+    {.StrictErrStoredCapture,                      "strict_err_stored_capture",                         .Error,   "this closure stays after the call with '{sym}', a '{type}' that can end before it; [help] capture a value, such as a number that finds the object again"},
+    {.StrictErrStoredCapture,                      "strict_err_stored_capture",                         .Error,   "this closure stays after the call with '{sym}', a text or a list that can end before it; [help] capture a value, such as a number that finds it again"},
+    {.StrictErrStoredCapture,                      "strict_err_stored_capture",                         .Error,   "'{param}' goes to a field that does not say that it shows something; [help] add 'where {what}' to this function, or '#[Swag.View]' to the field"},
+    {.StrictErrStoredCapture,                      "strict_err_stored_capture",                         .Error,   "'{param}' goes to a field that does not say that it shows something; [help] add '#[Swag.View]' to the field, or 'where <place> keeps {param}' to this function, with the object that has the field"},
+    {.StrictErrStoredCapture,                      "strict_err_stored_capture",                         .Error,   "this field does not say that it shows something, and nothing tells what the closure that goes there captured; [help] add '#[Swag.View]' to the field"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "{what} is not proven here; [help] use a type that knows its bounds, such as a slice, an 'Array' or an 'Own'"},
     {.StrictErrUnmarkedPointer,                    "strict_err_unmarked_pointer",                       .Error,   "pointer field '{sym}' needs a mark that says who owns what it shows; [help] add '#[Swag.View]', or use an owner such as 'Own'"},
     {.StrictErrPossibleCircle,                     "strict_err_possible_circle",                        .Error,   "this value can have the '{type}' that receives it inside, and nobody would release them; [help] add a field '#[Swag.Up]' to '{type}', and hold it in 'Children'"},

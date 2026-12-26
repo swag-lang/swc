@@ -101,6 +101,11 @@ impl Renderer
                 planner.raise += 1
                 let mesh    = ref streaming.meshes[load.mesh]
                 let cluster = ref mesh.clusters.clusters[load.cluster]
+                if mesh.stage == .Dormant
+                {
+                    continue
+                }
+
                 if cluster.uploadSequence
                 {
                     try .writeMeshCluster(streaming, mesh, load.cluster)
@@ -150,7 +155,7 @@ impl Renderer
             }
 
             // Inactive or failed pages go after the last eligible page and are retired.
-            let eligible = mesh.pack and not mesh.clustersFailed and mesh.priority > 0
+            let eligible = mesh.stage != .Dormant and mesh.pack and not mesh.clustersFailed and mesh.priority > 0
             let key      = eligible ? ~orderedBits(cluster.priority) : Swag.U32.Max
             planner.order.add((cast(u64, key) << 32) | planner.entries.count)
             planner.entries.add({load, eligible ? cluster.poolBytes() : Swag.U64.Max, cluster.resident})

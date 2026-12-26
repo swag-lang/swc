@@ -729,7 +729,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   persistent failure as a retry-throttling control.
 - Done when: classic fallback stays drawable during the failure and
   the same mesh can return to cluster draws after recovery.
-- Related: std.prism.geometry.006, std.prism.streaming.013
+- Related: std.prism.geometry.006
 
 ### std.prism.geometry.018 — Rebuild instance hierarchies when internal bounds spread
 
@@ -1150,3 +1150,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   coverage and the usual reversible fade or immediate switch
   completes once ready, with no synchronous pipeline build.
 - Related: std.prism.streaming.147
+
+### std.prism.geometry.085 — Cull streamed single-level prototypes on the GPU
+
+- Tags: #optim #gpu #3d #streaming
+- Evidence: a `prismscatter` camera pass over one million placements of the deferred cube
+  draws through the classic path. `refreshCullEligibility` runs before the geometry of a
+  deferred primitive arrives, and the GPU's indexed buckets require a primitive with no
+  level table. A streamed prototype can have one fixed level and still miss that path.
+- Next: admit resident, undeformed opaque primitives with one drawable level to the
+  indexed indirect buckets. Refresh their eligibility when the level arrives or leaves,
+  and verify binding offsets and visibility coverage against classic draws.
+- Done when: the same field streams in and out with the same pixels, and the CPU does
+  not prepare a classic draw for each visible placement of its resident fixed level.
+- Related: std.prism.geometry.007, std.prism.streaming.001

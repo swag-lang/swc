@@ -1,5 +1,6 @@
 #global namespace Hash
 #global #[Swag.Safety(.Overflow, false)]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Size in bytes of one BLAKE2b input block.
 public const Blake2bBlockSize = 128
@@ -73,16 +74,7 @@ private func planBlake2bSelections()->[48] Blake2bWordSelection
 
 private const Blake2bSelections = #run planBlake2bSelections()
 
-#[Swag.Inline]
-private func loadBlake2bRow(source: [*] const u64)->Blake2bRow => cast([*] const Blake2bRow, source)[0]
-
-#[Swag.Inline]
-private func storeBlake2bRow(destination: [*] u64, value: Blake2bRow)
-{
-    cast([*] Blake2bRow, destination)[0] = value
-}
-
-private func blake2bRounds(message: [*] const u64, state: *[4] Blake2bRow)
+private func blake2bRounds(block: [..] const u8, state: *[4] Blake2bRow)
 {
     var a = (deref state)[0]
     var b = (deref state)[1]
@@ -108,26 +100,24 @@ private func blake2bRounds(message: [*] const u64, state: *[4] Blake2bRow)
         return cast #bit(Blake2bRow, Swag.vecShuffle(cast #bit(Blake2bShuffle, row), order))
     }
 
-    let blocks = cast([*] const Blake2bShuffle, message)
-
     // Each selection plan is a compile-time constant, so a group gathers its words with
     // constant permutations and only the sources it actually reads.
     #[Swag.Inline]
-    func loadWords!{Group: u64}(blocks: [*] const Blake2bShuffle)->Blake2bRow
+    func loadWords!{Group: u64}(block: [..] const u8)->Blake2bRow
     {
         const Plan = Blake2bSelections[Group]
         #static if not Plan.lower
         {
-            return cast #bit(Blake2bRow, Swag.vecShuffle2(blocks[2], blocks[3], Plan.indices))
+            return cast #bit(Blake2bRow, Swag.vecShuffle2(Slice.loadAt!{Blake2bShuffle}(block, 64), Slice.loadAt!{Blake2bShuffle}(block, 96), Plan.indices))
         }
 
         #static if not Plan.upper
         {
-            return cast #bit(Blake2bRow, Swag.vecShuffle2(blocks[0], blocks[1], Plan.indices))
+            return cast #bit(Blake2bRow, Swag.vecShuffle2(Slice.loadAt!{Blake2bShuffle}(block, 0), Slice.loadAt!{Blake2bShuffle}(block, 32), Plan.indices))
         }
 
-        let low  = Swag.vecShuffle2(blocks[0], blocks[1], Plan.indices)
-        let high = Swag.vecShuffle2(blocks[2], blocks[3], Plan.indices)
+        let low  = Swag.vecShuffle2(Slice.loadAt!{Blake2bShuffle}(block, 0), Slice.loadAt!{Blake2bShuffle}(block, 32), Plan.indices)
+        let high = Swag.vecShuffle2(Slice.loadAt!{Blake2bShuffle}(block, 64), Slice.loadAt!{Blake2bShuffle}(block, 96), Plan.indices)
         return cast #bit(Blake2bRow, Swag.vecShuffle2(low, high, Plan.merge))
     }
 
@@ -138,11 +128,11 @@ private func blake2bRounds(message: [*] const u64, state: *[4] Blake2bRow)
     #[Swag.Mixin]
     func runRound!{Round: u64}()
     {
-        mix(loadWords!{Round * 4}(blocks), loadWords!{Round * 4 + 1}(blocks))
+        mix(loadWords!{Round * 4}(block), loadWords!{Round * 4 + 1}(block))
         a = shuffle(a, Right)
         c = shuffle(c, Left)
         d = shuffle(d, Across)
-        mix(loadWords!{Round * 4 + 2}(blocks), loadWords!{Round * 4 + 3}(blocks))
+        mix(loadWords!{Round * 4 + 2}(block), loadWords!{Round * 4 + 3}(block))
         a = shuffle(a, Left)
         c = shuffle(c, Right)
         d = shuffle(d, Across)
@@ -223,8 +213,8 @@ public impl Blake2b
         // as RFC 7693 specifies; its length is already bound into the first state word.
         if key.count
         {
-            Swag.memmove(.buffer.buffer, key.buffer, key.count)
-            Swag.memset(.buffer.buffer + key.count, 0, Blake2bBlockSize - key.count)
+            Slice.copyOverlapping(.buffer[until key.count], key)
+            Slice.clear(.buffer[key.count until])
             .bufferCount = Blake2bBlockSize
         }
     }
@@ -259,19 +249,19 @@ public impl Blake2b
             // follow, because the last block takes the finalization flag.
             if .bufferCount == Blake2bBlockSize
             {
-                .compress(ref .buffer[0], .bufferCount, false)
+                .compress(.buffer, .bufferCount, false)
                 .bufferCount = 0
             }
 
             if .bufferCount == 0 and data.count - offset > Blake2bBlockSize
             {
-                .compress(data.buffer + offset, Blake2bBlockSize, false)
+                .compress(data[offset until offset + Blake2bBlockSize], Blake2bBlockSize, false)
                 offset += Blake2bBlockSize
                 continue
             }
 
             let count = Math.min(data.count - offset, Blake2bBlockSize - .bufferCount)
-            Swag.memcpy(ref .buffer[.bufferCount], data.buffer + offset, count)
+            Slice.copy(.buffer[.bufferCount until .bufferCount + count], data[offset until offset + count])
             .bufferCount += count
             offset       += count
         }
@@ -332,28 +322,27 @@ public impl Blake2b
         computeBlake2(ref hash, data, destination)
     }
 
-    internal mtd compress(input: [*] const u8, count: u64, last: bool)
+    internal mtd compress(input: [..] const u8, count: u64, last: bool)
     {
-        let words = cast([*] const u64, input)
         #static if BIG_ENDIAN
         {
             var converted: [16] u64
             for index in 16
             {
-                converted[index] = Math.littleEndianToNative(words[index])
+                converted[index] = Math.readLittleEndian!{u64}(input, index * #sizeof(u64))
             }
 
-            .compressWords(converted.buffer, count, last)
+            .compressWords(Slice.asBytes(converted[until converted.count]), count, last)
             Crypto.secureClear(converted)
         }
         else
         {
-            .compressWords(words, count, last)
+            .compressWords(input, count, last)
         }
     }
 
     #[Swag.Inline]
-    private mtd compressWords(m: [*] const u64, count: u64, last: bool)
+    private mtd compressWords(block: [..] const u8, count: u64, last: bool)
     {
         .counterLow += count
         if .counterLow < count
@@ -364,14 +353,14 @@ public impl Blake2b
         let lastFlag = last ? Swag.U64.Max : 0
         let flags    = cast(Blake2bRow, [.counterLow, .counterHigh, lastFlag, 0_u64])
         var work     = [
-            loadBlake2bRow(.state.buffer),
-            loadBlake2bRow(.state.buffer + 4),
-            loadBlake2bRow(Sha512InitialState.buffer),
-            loadBlake2bRow(Sha512InitialState.buffer + 4) ^ flags]
+            Slice.loadAt!{Blake2bRow}(.state, 0),
+            Slice.loadAt!{Blake2bRow}(.state, 4),
+            Slice.loadAt!{Blake2bRow}(Sha512InitialState, 0),
+            Slice.loadAt!{Blake2bRow}(Sha512InitialState, 4) ^ flags]
 
-        blake2bRounds(m, ref work)
-        storeBlake2bRow(.state.buffer, loadBlake2bRow(.state.buffer) ^ work[0] ^ work[2])
-        storeBlake2bRow(.state.buffer + 4, loadBlake2bRow(.state.buffer + 4) ^ work[1] ^ work[3])
+        blake2bRounds(block, ref work)
+        Slice.storeAt(.state, 0, Slice.loadAt!{Blake2bRow}(.state, 0) ^ work[0] ^ work[2])
+        Slice.storeAt(.state, 4, Slice.loadAt!{Blake2bRow}(.state, 4) ^ work[1] ^ work[3])
         Crypto.secureClear(work)
     }
 }

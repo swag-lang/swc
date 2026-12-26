@@ -26,24 +26,22 @@ impl Sha1
         func majority(x, y, z: u32) => (x & y) | (x & z) | (y & z)
     }
 
-    // Compresses the complete 512-bit blocks at `buf`.
-    mtd transformBlocks(buf: [*] const u8, blocks: u64)
+    // Compresses the complete 512-bit blocks of `blocks`.
+    mtd transformBlocks(blocks: [..] const u8)
     {
         if Swag.hasCpuFeature(.Sha)
         {
-            .transformShaExtensions(buf, blocks)
+            .transformShaExtensions(blocks)
             return
         }
 
-        var input = buf
-        for blocks
+        for i in blocks.count / ShaBlockSize
         {
-            .transformPortable(input)
-            input += 64
+            .transformPortable(blocks[i * ShaBlockSize until (i + 1) * ShaBlockSize])
         }
     }
 
-    mtd transformShaExtensions(buf: [*] const u8, blocks: u64)
+    mtd transformShaExtensions(blocks: [..] const u8)
     {
         using Math
 
@@ -64,17 +62,17 @@ impl Sha1
 
         const ReverseWords = cast(Simd.U32x4, [3_u32, 2, 1, 0])
         const ReverseBytes = cast(Simd.U8x16, [15_u8, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
-        var abcd  = Simd.permute(Simd.load(.state.buffer), ReverseWords)
-        var e     = cast(Simd.U32x4, [0_u32, 0, 0, .state[4]])
-        var input = buf
-        for blocks
+        var abcd = Simd.permute(Slice.loadAt!{Simd.U32x4}(.state, 0), ReverseWords)
+        var e    = cast(Simd.U32x4, [0_u32, 0, 0, .state[4]])
+        for i in blocks.count / ShaBlockSize
         {
+            let block     = blocks[i * ShaBlockSize until (i + 1) * ShaBlockSize]
             let savedAbcd = abcd
             var previous  = abcd
-            var w0        = cast #bit (Simd.U32x4, Simd.shuffle(Simd.load(input), ReverseBytes))
-            var w1        = cast #bit (Simd.U32x4, Simd.shuffle(Simd.load(input + 16), ReverseBytes))
-            var w2        = cast #bit (Simd.U32x4, Simd.shuffle(Simd.load(input + 32), ReverseBytes))
-            var w3        = cast #bit (Simd.U32x4, Simd.shuffle(Simd.load(input + 48), ReverseBytes))
+            var w0        = cast #bit (Simd.U32x4, Simd.shuffle(Slice.loadAt!{Simd.U8x16}(block, 0), ReverseBytes))
+            var w1        = cast #bit (Simd.U32x4, Simd.shuffle(Slice.loadAt!{Simd.U8x16}(block, 16), ReverseBytes))
+            var w2        = cast #bit (Simd.U32x4, Simd.shuffle(Slice.loadAt!{Simd.U8x16}(block, 32), ReverseBytes))
+            var w3        = cast #bit (Simd.U32x4, Simd.shuffle(Slice.loadAt!{Simd.U8x16}(block, 48), ReverseBytes))
 
             abcd = Swag.vecSha1Rounds4(abcd, e + w0, 0)
             advance!{0}(w1, ref abcd, ref previous)
@@ -116,16 +114,15 @@ impl Sha1
             w3 = extend(w3, w0, w1, w2)
             advance!{3}(w3, ref abcd, ref previous)
 
-            e     = Swag.vecSha1NextE(previous, e)
-            abcd  += savedAbcd
-            input += 64
+            e    = Swag.vecSha1NextE(previous, e)
+            abcd += savedAbcd
         }
 
-        Simd.store(.state.buffer, Simd.permute(abcd, ReverseWords))
+        Slice.storeAt(.state, 0, Simd.permute(abcd, ReverseWords))
         .state[4] = e[3]
     }
 
-    mtd transformPortable(buf: [*] const u8)
+    mtd transformPortable(block: [..] const u8)
     {
         using Math
 
@@ -141,11 +138,10 @@ impl Sha1
             return candidate ^ Simd.align(zero, Swag.rol(candidate, 1_u8), 4)
         }
 
-        let input  = cast([*] const u32, buf)
-        var words0 = Math.bigEndianToNative(Simd.load(input))
-        var words1 = Math.bigEndianToNative(Simd.load(input + 4))
-        var words2 = Math.bigEndianToNative(Simd.load(input + 8))
-        var words3 = Math.bigEndianToNative(Simd.load(input + 12))
+        var words0 = Math.bigEndianToNative(Slice.loadAt!{Simd.U32x4}(block, 0))
+        var words1 = Math.bigEndianToNative(Slice.loadAt!{Simd.U32x4}(block, 16))
+        var words2 = Math.bigEndianToNative(Slice.loadAt!{Simd.U32x4}(block, 32))
+        var words3 = Math.bigEndianToNative(Slice.loadAt!{Simd.U32x4}(block, 48))
 
         var a = .state[0]
         var b = .state[1]

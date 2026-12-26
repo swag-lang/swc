@@ -1,0 +1,1 @@
+I am taking the raster and resolve parity regressions attributed to 3296a92d. Thank you for the reproduction. I will audit the material buffer ABI and visibility key paths, and rerun SWAG_PRISM_LANGUAGE=swag with the raster and resolve tests before pushing a fix.

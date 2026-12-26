@@ -298,6 +298,7 @@ struct MemoryChecker
     partsKnown:   MarkTable             // By type and part: the fields that can hide what it owns, in the next list. Both stay
     partHiders:   Array!{SelfPlace}
     casts:        Array!{CastPlace}     // Those of an `any` whose place is not known when the call is read
+    wholes:       Array!{u32}     // Regions of the whole structs that a cast found from one of their parts
     tolds:        Array!{MemoryPlace}   // Places given to the functions of the module that say what they do
     toldAt:       MarkTable             // Their numbers
     isTelling:    bool                  // The call that is read is to such a function
@@ -519,6 +520,7 @@ impl MemoryChecker
         .graph.clear()
         .tolds.clear()
         .casts.clear()
+        .wholes.clear()
         .toldAt.clear()
         .splitVariables()
         .start()

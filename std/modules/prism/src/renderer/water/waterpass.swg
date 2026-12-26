@@ -10,8 +10,6 @@ struct WaterPipelines
     details:        WaterDetail
     surface:        [32] PipelineHandle
     capture:        [2] PipelineHandle
-    lips:           [32] PipelineHandle
-    spray:          [32] PipelineHandle
 }
 
 impl WaterPipelines
@@ -21,12 +19,6 @@ impl WaterPipelines
     const VertexSource   = #run shaderText(#include("shaders/water.vert"))
     const FragmentSource = #run shaderText(#include("shaders/water.frag"))
     const CommonSource   = #run shaderText(#include("shaders/water.glsl"))
-    const BreakerSource  = #run shaderText(#include("shaders/waterbreaker.vert"))
-    const SprayVertex    = #run shaderText(#include("shaders/waterspray.vert"))
-    const SprayFragment  = #run shaderText(#include("shaders/waterspray.frag"))
-    const BreakerSwag    = #run swagShader("placeBreaker", "water.swg", #include("shaders/water.swg"))
-    const SpraySwag      = #run swagShader("placeWaterSpray", "water.swg", #include("shaders/water.swg"))
-    const PaintSpraySwag = #run swagShader("paintWaterSpray", "water.swg", #include("shaders/water.swg"))
     const CaptureSource  = #run shaderText(#include("shaders/watercapture.frag"))
     const PlaceSwag      = #run swagShader("placeWater", "water.swg", #include("shaders/water.swg"))
     const PaintSwag      = #run swagShader("paintWater", "water.swg", #include("shaders/water.swg"))
@@ -52,27 +44,6 @@ impl WaterPipelines
         }
 
         return .surface[slot]
-    }
-
-    mtd prepareBreaker(device: IDevice, samples: u32, droplets: bool)->PipelineHandle fail
-    {
-        let slot     = Math.trailingZeros(samples)
-        let pipeline = droplets ? ref .spray[slot] : ref .lips[slot]
-        if not pipeline.isValid()
-        {
-            var vertex = String.from(CommonSource)
-            vertex += droplets ? SprayVertex : BreakerSource
-            var fragment = String.from(CommonSource)
-            fragment       += droplets ? SprayFragment : FragmentSource
-            deref pipeline = try device.createPipeline({
-                shaders: {vertex.toString(), fragment.toString(), swagVertex: droplets ? SpraySwag : BreakerSwag,
-                          swagFragment: droplets ? PaintSpraySwag : PaintSwag, name: droplets ? "water-spray" : "water-breaker"},
-                cullMode: .None, depthTest: true, depthWrite: not droplets, depthCompare: .LessEqual,
-                blend: droplets ? .Alpha : .Opaque, attachments: {color: .Rgba16Float, samples: samples},
-                pushConstantBytes: cast(u32, #sizeof(Shading.WaterPush))})
-        }
-
-        return deref pipeline
     }
 
     mtd prepareGrid(device: IDevice, dense: bool)->BufferHandle fail
@@ -149,16 +120,6 @@ impl WaterPipelines
             device.destroyPipeline(pipeline)
         }
 
-        for pipeline in .lips where pipeline.isValid()
-        {
-            device.destroyPipeline(pipeline)
-        }
-
-        for pipeline in .spray where pipeline.isValid()
-        {
-            device.destroyPipeline(pipeline)
-        }
-
         if .indexBuffer.isValid()
         {
             device.destroyBuffer(.indexBuffer)
@@ -201,28 +162,6 @@ impl IRenderPass for WaterCapturePass
     }
 }
 
-struct WaterBreakerPass
-{
-    source:   maybe *const WaterPass
-    pipeline: PipelineHandle
-    droplets: bool
-}
-
-impl IRenderPass for WaterBreakerPass
-{
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
-    {
-        let surface = unwrap .source
-        var push    = surface.parameters(graph, commands)
-        push.lip = .droplets ? 0_u32 : 1_u32
-        commands.resumePass(graph.target(surface.target))
-        commands.setPipeline(.pipeline)
-        commands.setPushConstants(push)
-        commands.draw(.droplets ? 1536 * 6 : 40 * 20 * 6)
-        commands.endPass()
-    }
-}
-
 struct WaterPass
 {
     pipeline:      PipelineHandle
@@ -241,8 +180,6 @@ struct WaterPass
     repeatSampler: u32
     detailMap:     u32
     simulation:    ShallowWaterFrame
-    lipPass:       WaterBreakerPass
-    sprayPass:     WaterBreakerPass
 }
 
 impl WaterPass
@@ -342,28 +279,16 @@ impl WaterPass
         }
 
         let crest = surface.breaker
-        if crest.height > 0.016
+        if simulated and crest.height > 0.016
         {
             let offshore = crest.offshore.normalized()
-            constants.breaker       = [crest.center.x, crest.center.y, crest.elevation, crest.height]
-            constants.breakerFlow   = [offshore.x, offshore.y, crest.plunge, crest.halfWidth]
-            constants.breakerMotion = [crest.speed, wrapped(d.request.waterTime, 4096), 0, 0]
+            constants.breaker     = [crest.center.x, crest.center.y, crest.elevation, crest.height]
+            constants.breakerFlow = [offshore.x, offshore.y, crest.plunge, crest.halfWidth]
         }
 
         result.environment = environment.maps[0]
         result.cubeSampler = environment.samplers[0]
         return result
-    }
-
-    mtd const parameters(graph: *const RenderGraph, commands: *CommandList)->Shading.WaterPush
-    {
-        return {constants: graph.writeRecord(commands, .constants),
-                scene: graph.textureDescriptor(.opaqueColor).index,
-                depth: .opaqueDepth.isValid() ? graph.textureDescriptor(.opaqueDepth).index : 0,
-                sampler: .sampler, firstLevel: 0, lastLevel: .lastLevel,
-                environment: .environment, environmentSampler: .cubeSampler,
-                repeatSampler: .repeatSampler, detailMap: .detailMap,
-                simulation: .simulation.descriptor.index, velocity: .simulation.velocityDescriptor.index}
     }
 
     private func columns(matrix: Matrix4x4)->Shading.Columns4x4
@@ -381,8 +306,13 @@ impl IRenderPass for WaterPass
     {
         let cells       = .simulation.texture.isValid() ? WaterPipelines.ShallowCells : WaterPipelines.Cells
         let gridIndices = cells * cells * 6
-        var push        = .parameters(graph, commands)
-        push.gridCells = cells
+        var push        = Shading.WaterPush{constants: graph.writeRecord(commands, .constants),
+                                            scene: graph.textureDescriptor(.opaqueColor).index,
+                                            depth: .opaqueDepth.isValid() ? graph.textureDescriptor(.opaqueDepth).index : 0,
+                                            sampler: .sampler, firstLevel: 0, lastLevel: .lastLevel,
+                                            environment: .environment, environmentSampler: .cubeSampler,
+                                            repeatSampler: .repeatSampler, detailMap: .detailMap,
+                                            simulation: .simulation.descriptor.index, gridCells: cells, velocity: .simulation.velocityDescriptor.index}
         if .columnPass.cascades[0].isValid()
         {
             for image, band in .columnPass.cascades
@@ -538,36 +468,6 @@ internal impl Renderer
             graph.use(shaded, grids[slot], .VertexInput)
             graph.write(shaded, d.sceneColor)
             passes.recorders.add(pass)
-
-            if pass.constants.breaker.w > 0
-            {
-                pass.lipPass = {pass, try .water.prepareBreaker(.device, d.sceneColorDesc.samples, false), false}
-                let lip = graph.addPass("water breaker lip")
-                graph.read(lip, d.sceneColor)
-                graph.read(lip, opaqueColor)
-                graph.read(lip, details)
-                if depth.isValid()
-                {
-                    graph.read(lip, opaqueDepth)
-                }
-
-                for field in shallow where field.isValid()
-                {
-                    graph.read(lip, field)
-                }
-
-                graph.write(lip, d.sceneColor)
-                passes.recorders.add(ref pass.lipPass)
-
-                if pass.constants.breakerFlow.z > 0.18
-                {
-                    pass.sprayPass = {pass, try .water.prepareBreaker(.device, d.sceneColorDesc.samples, true), true}
-                    let spray = graph.addPass("water breaker spray")
-                    graph.read(spray, d.sceneColor)
-                    graph.write(spray, d.sceneColor)
-                    passes.recorders.add(ref pass.sprayPass)
-                }
-            }
         }
     }
 }

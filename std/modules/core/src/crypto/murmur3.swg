@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 // @LICENCE: LicenseRef-Public-Domain
 // @ORIGIN: MurmurHash3 by Austin Appleby, https://github.com/aappleby/smhasher
 // @MODIFIED: Ported and modified for Swag.
@@ -10,7 +12,7 @@ using Swag
 // Returns the MurmurHash3 finalizer mix of the integer `h`.
 //
 // Every input bit affects every output bit, which suits hash-table keys that are already integers.
-#[Inline, Safety(.All, false)]
+#[Inline, Safety(.Overflow, false)]
 public func murmur3(h: u32)->u32
 {
     var key = h ^ (h >> 16)
@@ -22,7 +24,7 @@ public func murmur3(h: u32)->u32
 }
 
 // Returns the MurmurHash3 64-bit finalizer mix of the integer `h`.
-#[Inline, Safety(.All, false)]
+#[Inline, Safety(.Overflow, false)]
 public func murmur3(h: u64)->u64
 {
     var key = h ^ (h >> 33)
@@ -34,7 +36,7 @@ public func murmur3(h: u64)->u64
 }
 
 // Combines the hashes `a` and `b` into one hash.
-#[Inline, Safety(.All, false)]
+#[Inline, Safety(.Overflow, false)]
 public func murmur3(a, b: u32)->u32
 {
     var na = a * 0xCC9E2D51
@@ -45,7 +47,7 @@ public func murmur3(a, b: u32)->u32
 }
 
 // Combines the 64-bit hashes `a` and `b` into one hash.
-#[Inline, Safety(.All, false)]
+#[Inline, Safety(.Overflow, false)]
 public func murmur3(a, b: u64)->u64
 {
     const K = 0x9DDFEA08EB382D69
@@ -56,31 +58,32 @@ public func murmur3(a, b: u64)->u64
     return nb * K
 }
 
-// Returns a hash of the `len` bytes at `key`, seeded with `seed`.
+// Returns a hash of the bytes in `buffer`, seeded with `seed`.
 //
 // The byte hash is MurmurHash64A, which reads little-endian eight-byte blocks.
-#[Safety(.All, false)]
-public func murmur3(key: [*] const u8, len: u64, seed: u64)->u64
+#[Safety(.Overflow, false)]
+public func murmur3(buffer: [..] const u8, seed: u64)->u64
 {
     const m = 0xC6A4A7935BD1E995_u64
     const r = 47
 
-    var h = seed ^ (len * m)
+    let len = buffer.count
+    var h   = seed ^ (len * m)
 
-    var words = cast([*] const u64, key)
-    let end   = words + len / 8
-    while words != end
+    let whole = len & ~7_u64
+    var index = 0_u64
+    while index != whole
     {
-        var k = Math.littleEndianToNative(words[0])
+        var k = Math.readLittleEndian!{u64}(buffer, index)
         k     *= m
         k     ^= k >> r
         k     *= m
         h     ^= k
         h     *= m
-        words += 1
+        index += 8
     }
 
-    let tail = cast([*] const u8, words)
+    let tail = buffer[whole until]
     switch len & 7
     {
     case 7:
@@ -96,7 +99,7 @@ public func murmur3(key: [*] const u8, len: u64, seed: u64)->u64
         fallthrough
 
     case 4:
-        h ^= Math.readLittleEndian!{u32}(tail)
+        h ^= Math.readLittleEndian!{u32}(tail, 0)
         h *= m
 
     case 3:

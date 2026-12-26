@@ -117,7 +117,8 @@ impl TraceScene
         let values   = material.surface
         let textures = material.textures
         let samplers = material.samplers
-        var base     = material.base * .vertexColor(triangle.xyz, primitive.w, w)
+        let paint    = .vertexColor(triangle.xyz, primitive.w, w)
+        var base     = material.base * paint
         if textures.x != 0
         {
             base *= .sampleHitMap(textures.x, samplers.x, ref at, primitive.z, flags, MapBaseColor)
@@ -148,6 +149,11 @@ impl TraceScene
             normal = .tiltedNormal(normal, rows, ref at, ref toWorld, isMirrored, primitive.z, flags, textures.z, samplers.z, values.z)
         }
 
+        if material.terrainLayers.x != 0
+        {
+            normal = .terrainHit(ref result, material, paint, ref at, normal, area, rows, ref toWorld, isMirrored)
+        }
+
         result.normal    = result.isFront ? normal : -normal
         result.geometric = result.isFront ? geometric : -geometric
         if result.isFront or (flags & MaterialDoubleSided) != 0
@@ -169,8 +175,89 @@ impl TraceScene
         return result
     }
 
+    // Resolves the same terrain palette at the ray's footprint on its proxy triangle.
+    private mtd const terrainHit(surface: *TraceSurface, material: *const TraceMaterial, paint: F32x4, at: *const TraceCoordinates,
+                                normal, area: F32x3, rows: U32x3, toWorld: *const TraceRows, mirrored: bool)->F32x3
+    {
+        let scale = material.terrainParameters.y
+        if scale == 0
+        {
+            let mapped = .terrainHitPlane(surface, material, paint, at)
+            return .mapHitNormal(normal, rows, at, toWorld, mirrored, mapped)
+        }
+
+        let point: F32x3 = [at.uv.x, surface.position.y * scale, at.uv.y]
+        let weights     = terrainAxes(normal)
+        var mapped: F32x3
+        surface.baseColor = splat3(0)
+        surface.roughness = 0
+        surface.metallic  = 0
+        for axis in 3_u32 where weights[axis] > 0
+        {
+            var sample    = deref at
+            sample.uv     = terrainPlanar(point, axis)
+            sample.uvArea = at.footprint * Swag.abs(area[axis]) * scale * scale
+            var shaded: TraceSurface
+            let local  = .terrainHitPlane(ref shaded, material, paint, ref sample)
+            let weight = weights[axis]
+            surface.baseColor += shaded.baseColor * weight
+            surface.roughness += shaded.roughness * shaded.roughness * weight
+            surface.metallic  += shaded.metallic * weight
+            mapped            += terrainProjectedNormal(local, normal, axis) * weight
+        }
+
+        surface.roughness = Swag.sqrt(surface.roughness)
+        return Swag.vecDot(mapped, mapped) > 1e-12 ? normalize(mapped) : normal
+    }
+
+    private mtd const terrainHitPlane(surface: *TraceSurface, material: *const TraceMaterial, paint: F32x4, at: *const TraceCoordinates)->F32x3
+    {
+        let layers = material.terrainLayers
+        let mask   = terrainPaint(paint, layers)
+        var parameters: [4] F32x4
+        var heights: F32x4
+        for i in 4 where layers[i] != 0 and mask[i] > 0
+        {
+            let index = layers[i] - 1
+            let layer = .material(index)
+            let flags = cast #bit (u32, layer.emission.w)
+            parameters[i] = layer.textures.y != 0 ? .sampleHitMap(layer.textures.y, layer.samplers.y, at, index, flags, MapMetallicRoughness) : [0.5, 1, 1, 1]
+            heights[i]    = clamp(parameters[i].x, 0_f32, 1_f32)
+        }
+
+        let weights = terrainHeightWeights(mask, heights, material.terrainParameters.x)
+        var mixed: F32x3
+        surface.baseColor = splat3(0)
+        surface.roughness = 0
+        surface.metallic  = 0
+        for i in 4 where weights[i] > 0
+        {
+            let index = layers[i] - 1
+            let layer = .material(index)
+            let flags = cast #bit (u32, layer.emission.w)
+            let color = layer.textures.x != 0 ? .sampleHitMap(layer.textures.x, layer.samplers.x, at, index, flags, MapBaseColor).xyz : splat3(1)
+            let r     = clamp(parameters[i].y * layer.surface.y, 0_f32, 1_f32)
+            surface.baseColor += color * layer.base.xyz * weights[i]
+            surface.roughness += r * r * weights[i]
+            surface.metallic  += clamp(parameters[i].z * layer.surface.x, 0_f32, 1_f32) * weights[i]
+            let n = layer.textures.z != 0 ? .hitNormalTexel(at, index, flags, layer.textures.z, layer.samplers.z, layer.surface.z) : cast(F32x3, [0, 0, 1])
+            mixed += n * weights[i]
+        }
+
+        surface.baseColor *= material.base.xyz
+        surface.roughness  = Swag.sqrt(surface.roughness)
+        return mixed
+    }
+
     // Returns the normal that the normal map of a material gives to a point.
     private mtd const tiltedNormal(normal: F32x3, rows: U32x3, at: *const TraceCoordinates, toWorld: *const TraceRows, isMirrored: bool, material, flags, texture, sampler: u32, scale: f32)->F32x3
+    {
+        let mapped = .hitNormalTexel(at, material, flags, texture, sampler, scale)
+        return .mapHitNormal(normal, rows, at, toWorld, isMirrored, mapped)
+    }
+
+    private mtd const mapHitNormal(normal: F32x3, rows: U32x3, at: *const TraceCoordinates, toWorld: *const TraceRows,
+                                  isMirrored: bool, mapped: F32x3)->F32x3
     {
         let w     = at.weights
         let local = .vertexRow(rows.x + 2) * w.x + .vertexRow(rows.y + 2) * w.y + .vertexRow(rows.z + 2) * w.z
@@ -185,7 +272,14 @@ impl TraceScene
         // A reflection reverses the orientation of the frame of the tangent.
         let side      = (local.w < 0) != isMirrored ? -1.0_f32 : 1.0_f32
         let bitangent = Swag.vecCross(normal, tangent) * side
-        var mapped    = .sampleHitMap(texture, sampler, at, material, flags, MapNormal).xyz * 2 - 1
+        let tilted = tangent * mapped.x + bitangent * mapped.y + normal * mapped.z
+        let square = Swag.vecDot(tilted, tilted)
+        return square > 1e-12 ? tilted * (1 / Swag.sqrt(square)) : normal
+    }
+
+    private mtd const hitNormalTexel(at: *const TraceCoordinates, material, flags, texture, sampler: u32, scale: f32)->F32x3
+    {
+        var mapped = .sampleHitMap(texture, sampler, at, material, flags, MapNormal).xyz * 2 - 1
 
         // A map of two channels can have a third one in another texture, with the same coordinates.
         let third = cast(u32, .material(material).mappings[MapNormal * 2 + 1].w)
@@ -200,9 +294,7 @@ impl TraceScene
             mapped.z = Swag.sqrt(Swag.max(1 - mapped.x * mapped.x - mapped.y * mapped.y, 0))
         }
 
-        let tilted = tangent * (mapped.x * scale) + bitangent * (mapped.y * scale) + normal * mapped.z
-        let square = Swag.vecDot(tilted, tilted)
-        return square > 1e-12 ? tilted * (1 / Swag.sqrt(square)) : normal
+        return [mapped.x * scale, mapped.y * scale, mapped.z]
     }
 }
 

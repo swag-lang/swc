@@ -23,6 +23,8 @@ struct WaterConstants
     wind:                  F32x4
     shallowDomain:         F32x4
     shallowTexel:          F32x4
+    breaker:               F32x4
+    breakerFlow:           F32x4
 }
 
 struct WaterPush
@@ -63,6 +65,31 @@ private impl WaterConstants
     {
         let distance = Swag.min(uv, 1 - uv) / .shallowDomain.zw
         return smoothstep(0.0, 2.2, Swag.min(distance.x, distance.y))
+    }
+
+    // Remap the continuous surface around the moving hydraulic front.
+    mtd const foldBreaker(world: F32x2)->F32x4
+    {
+        let inland   = -.breakerFlow.xy
+        let across   = cast(F32x2, [-inland.y, inland.x])
+        let delta    = world - .breaker.xy
+        let lateral  = Swag.vecDot(delta, across) / .breakerFlow.w
+        let halfSpan = Swag.max(0.94, 3.05 * .breaker.w)
+        let u        = Swag.vecDot(delta, inland) / halfSpan + 0.15 * lateral * lateral
+        if Swag.abs(u) >= 1 or Swag.abs(lateral) >= 1
+        {
+            return [0, 0, 0, 0]
+        }
+
+        let taper        = 1 - smoothstep(0.50, 1.0, Swag.abs(lateral))
+        let phaseAtCrest = .breakerFlow.z + 0.07 * Swag.sin(10 * lateral - 1.5 * .eye.w)
+        let plunge       = smoothstep(0.15, 0.63, phaseAtCrest)
+        let falloff      = (1 - u * u) * (1 - u * u)
+        let push         = falloff * (0.25 * .breaker.w - u * halfSpan * 2.15 * plunge)
+        let shoulder     = smoothstep(-1.0, -0.62, u) * (1 - smoothstep(-0.62, 0.82, u))
+        let height       = .breaker.w * shoulder * (0.50 + 0.48 * plunge)
+        let foam         = smoothstep(-0.38, -0.12, u) * (1 - smoothstep(0.18, 0.58, u)) * plunge
+        return cast(F32x4, [inland.x * push, height, inland.y * push, foam]) * taper
     }
 
     mtd const shoreDepth(p: F32x2)->f32 => Swag.vecDot(.shore.xy, p) * .shore.w + .shore.z
@@ -234,6 +261,19 @@ func placeWater(push: WaterPush)->WaterVertex
         displaced.y += (field.x - body.origin.y) * simulated
         dx.y        += slope.x * simulated
         dz.y        += slope.y * simulated
+        if body.breaker.w > 0
+        {
+            let foldWeight = simulated * (1 - smoothstep(0.43, 0.84, pixel / Swag.max(0.94, 3.05 * body.breaker.w)))
+            let worldXZ    = p + body.origin.xz
+            let folded     = body.foldBreaker(worldXZ)
+            let stepSize   = 0.27 * texel / body.shallowDomain.zw
+            let alongX     = body.foldBreaker(worldXZ + cast(F32x2, [stepSize.x, 0.0])).xyz
+            let alongZ     = body.foldBreaker(worldXZ + cast(F32x2, [0.0, stepSize.y])).xyz
+            displaced += folded.xyz * foldWeight
+            dx        += (alongX - folded.xyz) * (foldWeight / stepSize.x)
+            dz        += (alongZ - folded.xyz) * (foldWeight / stepSize.y)
+            surf      += folded.w * foldWeight
+        }
     }
 
     let world = displaced + body.origin.xyz
@@ -532,7 +572,8 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let sparse      = smoothstep(0.055, 0.40, density)
         let openCells   = sheet * (0.23 + 0.57 * threads) + (1 - sheet) * (0.76 * sparse * threads)
         let coverage    = mix(0.36 * sparse, openCells, detail)
-        let transported = coverage * smoothstep(0.01, 0.050, field.y)
+        let breaking    = vertex.surf * mix(0.50_f32, 0.98_f32, cellular)
+        let transported = Swag.max(coverage, breaking) * smoothstep(0.01, 0.050, field.y)
         let fallback    = clamp((crest + 0.48 * contact + front + current) * lace * body.scattering.w, 0.0, 1.0)
         let foam        = mix(fallback, transported, simulated)
         let light       = body.sky.xyz * 0.9 + body.sunlight.xyz * (0.24 * Swag.max(body.sunDirection.y, 0.0))

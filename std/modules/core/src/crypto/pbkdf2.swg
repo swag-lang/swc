@@ -1,5 +1,6 @@
 #global public
 #global namespace Crypto
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Core.Errors
 
@@ -16,8 +17,8 @@ private func loadShaPrefix(state: *const Sha256State)->ShaHalves
 
     const Abef: Simd.U32x4 = [5, 4, 1, 0]
     const Cdgh: Simd.U32x4 = [7, 6, 3, 2]
-    let low  = Simd.load((deref state).buffer)
-    let high = Simd.load((deref state).buffer + 4)
+    let low  = Slice.loadAt!{Simd.U32x4}(deref state, 0)
+    let high = Slice.loadAt!{Simd.U32x4}(deref state, 4)
     return [Simd.permute2(low, high, Abef), Simd.permute2(low, high, Cdgh)]
 }
 
@@ -38,23 +39,33 @@ private func loadSha2Digest!{DigestSize: u64}(digest: *const ([DigestSize] u8))-
 {
     using Math
 
-    let words = cast([*] const u32, (deref digest).buffer)
     #static if DigestSize == #sizeof(Sha256State)
     {
-        let high = Simd.load(words + 4)
+        let high = Slice.loadAt!{Simd.U32x4}(deref digest, 16)
     }
     else
     {
-        let high: Simd.U32x4 = [words[4], words[5], words[6], 0]
+        let last = Slice.loadAt!{[3] u32}(deref digest, 16)
+        let high: Simd.U32x4 = [last[0], last[1], last[2], 0]
     }
 
-    return [Math.bigEndianToNative(Simd.load(words)), Math.bigEndianToNative(high)]
+    return [Math.bigEndianToNative(Slice.loadAt!{Simd.U32x4}(deref digest, 0)), Math.bigEndianToNative(high)]
 }
 
 #[Swag.Inline]
 private func storeSha2Digest!{DigestSize: u64}(words: *const ShaHalves, digest: *[DigestSize] u8)
 {
-    writeSha2Digest!{u32, DigestSize / #sizeof(u32)}(cast([*] const u32, words), (deref digest).buffer)
+    let low  = Math.nativeToBigEndian((deref words)[0])
+    let high = Math.nativeToBigEndian((deref words)[1])
+    Slice.storeAt(deref digest, 0, low)
+    #static if DigestSize == #sizeof(Sha256State)
+    {
+        Slice.storeAt(deref digest, 16, high)
+    }
+    else
+    {
+        Slice.storeAt(deref digest, 12, Math.Simd.align(low, high, 12))
+    }
 }
 
 // Returns the second quarter of a digest block. The padding of SHA-224 starts in its last word.
@@ -144,8 +155,9 @@ private func compressSha2DigestPair!{DigestSize: u64}(prefix: *const ShaHalves, 
     deref compressed = Hash.Sha256.compressShaDigestPair(prefix, digests, sha2DigestPadding!{DigestSize}(), sha2DigestLength!{DigestSize}())
     for index in 2
     {
-        let halves = ref (deref compressed)[index]
-        (deref digests)[index] = shaDigestWords((deref halves)[0] + (deref prefix)[0], (deref halves)[1] + (deref prefix)[1])
+        let abef = (deref compressed)[index][0] + (deref prefix)[0]
+        let cdgh = (deref compressed)[index][1] + (deref prefix)[1]
+        (deref digests)[index] = shaDigestWords(abef, cdgh)
     }
 }
 
@@ -186,18 +198,18 @@ private func repeatPbkdf2!{Hasher, Word, DigestSize: u64, BlockSize: u64}(inner,
 
     var block: [BlockSize] u8
     defer secureClear(block)
-    Swag.memcpy(block.buffer, (deref first).buffer, DigestSize)
+    Slice.copy(block[until DigestSize], deref first)
     block[DigestSize] = 0x80
-    Math.writeBigEndian!{u64}(block.buffer + BlockSize - #sizeof(u64), (BlockSize + DigestSize) * 8)
+    Math.writeBigEndian!{u64}(block, BlockSize - #sizeof(u64), (BlockSize + DigestSize) * 8)
 
     var hash: Hasher
     defer secureClear(ref hash)
     for rounds
     {
-        writeSha2Digest!{Word, DigestWords}(hash.compressHmacDigestBlock(inner, block), block.buffer)
+        writeSha2Digest!{Word, DigestWords}(hash.compressHmacDigestBlock(inner, block), block)
         let digest = hash.compressHmacDigestBlock(outer, block)
-        writeSha2Digest!{Word, DigestWords}(digest, block.buffer)
-        writeSha2Digest!{Word, DigestWords, true}(digest, (deref result).buffer)
+        writeSha2Digest!{Word, DigestWords}(digest, block)
+        writeSha2Digest!{Word, DigestWords, true}(digest, deref result)
     }
 }
 
@@ -236,9 +248,10 @@ private func derivePbkdf2!{Hmac, DigestSize: u64}(password, salt: [..] const u8,
     #[Swag.Inline]
     func firstDigest(hmac: *Hmac, salted: *const Hmac, block: u64)->[DigestSize] u8
     {
-        let suffix = Math.nativeToBigEndian(cast(u32, block))
+        var suffix: [#sizeof(u32)] u8
+        Math.writeBigEndian!{u32}(suffix, 0, cast(u32, block))
         restoreHmacPrefix(hmac, salted)
-        hmac.update(Swag.makeSlice(cast([*] const u8, ref suffix), #sizeof(u32)))
+        hmac.update(suffix)
         return hmac.finalize()
     }
 
@@ -259,8 +272,8 @@ private func derivePbkdf2!{Hmac, DigestSize: u64}(password, salt: [..] const u8,
                 repeatPbkdf2DigestPair!{DigestSize}(inner, outer, ref first, ref second, iterations - 1)
 
                 let count = Math.min(remaining.count - DigestSize, DigestSize)
-                Swag.memcpy(remaining.buffer, first.buffer, DigestSize)
-                Swag.memcpy(remaining.buffer + DigestSize, second.buffer, count)
+                Slice.copy(remaining[until DigestSize], first)
+                Slice.copy(remaining[DigestSize until DigestSize + count], second[until count])
                 secureClear(first)
                 secureClear(second)
                 remaining = remaining[DigestSize + count to]
@@ -290,7 +303,7 @@ private func derivePbkdf2!{Hmac, DigestSize: u64}(password, salt: [..] const u8,
         }
 
         let count = Math.min(remaining.count, DigestSize)
-        Swag.memcpy(remaining.buffer, result.buffer, count)
+        Slice.copy(remaining[until count], result[until count])
         remaining = remaining[count to]
         secureClear(current)
         secureClear(result)

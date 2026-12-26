@@ -135,6 +135,13 @@ impl PieceNames
         .numbers.resize(module.functions.count + module.hosts.count)
     }
 
+    // Forgets the functions of a part, once [[next]] has ended the last one.
+    mtd clear()
+    {
+        .list.clear()
+        .first = 0
+    }
+
     // Starts the numbers of another function, and returns their start in the list.
     mtd next()->u32
     {

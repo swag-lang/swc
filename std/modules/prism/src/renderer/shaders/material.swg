@@ -22,6 +22,8 @@ struct MaterialConstants
     subsurfaceColor:     F32x4          // Linear scattering albedo when W is set.
     mappings:            [40] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W.
     maps:                [20] U32x2     // Texture and sampler of each map.
+    terrainLayers:       U32x4
+    terrainParameters:   F32x4
 }
 
 // Returns a perceptual roughness widened by the variation of the unit normal across the pixel, whose derivatives are `dx` and `dy`, so
@@ -75,8 +77,122 @@ struct MaterialReader
     quad:      SurfaceQuad     // For the resolve only.
 }
 
+struct TerrainSurfacePoint
+{
+    color:               F32x3
+    tangentNormal:       F32x3
+    roughness, metallic: f32
+    variance:            f32
+}
+
 impl MaterialReader
 {
+    mtd const hasTerrain()->bool => .material.terrainLayers.x != 0
+
+    // Samples one UV0 map of a layer. Gradients are taken before branching on the paint weights.
+    private mtd const terrainTexel(layer: *const MaterialConstants, map: SurfaceMap, coord, dx, dy: F32x2, fallback: F32x4)->F32x4
+    {
+        let descriptors = layer.maps[cast(u32, map)]
+        if descriptors.x == 0
+        {
+            return fallback
+        }
+
+        let offset = cast(u32, map) * 2
+        let first  = layer.mappings[offset]
+        let second = layer.mappings[offset + 1]
+        let at: F32x2 = [Swag.vecDot(first.xy, coord) + first.z, Swag.vecDot(second.xy, coord) + second.z]
+        let sx: F32x2 = [Swag.vecDot(first.xy, dx), Swag.vecDot(second.xy, dx)]
+        let sy: F32x2 = [Swag.vecDot(first.xy, dy), Swag.vecDot(second.xy, dy)]
+        let sampler = samplerAt(descriptors.y)
+        var result  = Swag.Gpu.sampleGradient(textureAt(descriptors.x), sampler, at, sx, sy)
+        if map == .Normal
+        {
+            let third = cast(u32, second.w)
+            if third
+            {
+                result.z = Swag.Gpu.sampleGradient(textureAt(third), sampler, at, sx, sy).x
+            }
+            else if result.z == 0
+            {
+                let xy   = result.xy * 2 - 1
+                result.z = 0.5 + 0.5 * Swag.sqrt(Swag.max(1 - Swag.vecDot(xy, xy), 0))
+            }
+        }
+
+        return result
+    }
+
+    mtd const terrainSurface(normal, place: F32x3)->TerrainSurfacePoint
+    {
+        let uv    = .texCoords[0]
+        let dx    = .isResolved() ? .quad.texDx[0] : Swag.Gpu.dFdx(uv)
+        let dy    = .isResolved() ? .quad.texDy[0] : Swag.Gpu.dFdy(uv)
+        let scale = .material.terrainParameters.y
+        if scale == 0
+        {
+            return .terrainPlane(uv, dx, dy)
+        }
+
+        let {dx: px, dy: py} = .placeSteps(place)
+        let point: F32x3     = [uv.x, place.y * scale, uv.y]
+        let gx:    F32x3     = [dx.x, px.y * scale, dx.y]
+        let gy:    F32x3     = [dy.x, py.y * scale, dy.y]
+        let weights         = terrainAxes(normal)
+        var result: TerrainSurfacePoint
+        for axis in 3_u32 where weights[axis] > 0
+        {
+            let surface = .terrainPlane(terrainPlanar(point, axis), terrainPlanar(gx, axis), terrainPlanar(gy, axis))
+            let weight  = weights[axis]
+            result.color         += surface.color * weight
+            result.metallic      += surface.metallic * weight
+            result.roughness     += surface.roughness * surface.roughness * weight
+            result.tangentNormal += terrainProjectedNormal(surface.tangentNormal, normal, axis) * weight
+            result.variance      += surface.variance * weight
+        }
+
+        result.roughness = Swag.sqrt(result.roughness)
+        return result
+    }
+
+    private mtd const terrainPlane(uv, dx, dy: F32x2)->TerrainSurfacePoint
+    {
+        let layers = .material.terrainLayers
+        let paint  = terrainPaint(.color, layers)
+        let scale  = Swag.exp2(.bias)
+        let table  = bufferAt!{MaterialConstants}(.table)
+        var sr: [4] F32x4
+        var heights: F32x4
+        for i in 4 where layers[i] != 0 and paint[i] > 0
+        {
+            let layer  = ref table[layers[i] - 1]
+            sr[i]      = .terrainTexel(layer, .MetallicRoughness, uv, dx, dy, [0.5, 1, 1, 1])
+            heights[i] = clamp(sr[i].x, 0_f32, 1_f32)
+        }
+
+        let weights = terrainHeightWeights(paint, heights, .material.terrainParameters.x)
+        var result: TerrainSurfacePoint
+        for i in 4 where weights[i] > 0
+        {
+            let layer    = ref table[layers[i] - 1]
+            let color    = .terrainTexel(layer, .BaseColor, uv, dx * scale, dy * scale, splat4(1))
+            let n        = .terrainTexel(layer, .Normal, uv, dx * scale, dy * scale, [0.5, 0.5, 1, 1]).xyz * 2 - 1
+            let strength = layer.surface.z
+            let r        = clamp(sr[i].y * layer.surface.y, 0_f32, 1_f32)
+            let m        = clamp(sr[i].z * layer.surface.x, 0_f32, 1_f32)
+            result.color         += color.xyz * layer.baseColor.xyz * weights[i]
+            result.roughness     += r * r * weights[i]
+            result.metallic      += m * weights[i]
+            result.tangentNormal += cast(F32x3, [n.x * strength, n.y * strength, n.z]) * weights[i]
+        }
+
+        let mean         = Swag.min(Swag.sqrt(Swag.vecDot(result.tangentNormal, result.tangentNormal)) + 0.0068, 1)
+        result.variance  = (1 - mean) / Swag.max(mean, 1e-4)
+        result.color    *= .material.baseColor.xyz
+        result.roughness = Swag.sqrt(result.roughness)
+        return result
+    }
+
     // Offsets the shared UV0 lookup by the first crossing of the height field in tangent space.
     mtd applyParallax(normal: F32x3, tangent: F32x4, toCamera: F32x3)
     {
@@ -241,6 +357,11 @@ impl MaterialReader
 
     mtd const baseColor()->F32x4
     {
+        if .hasTerrain()
+        {
+            return withAlpha(.material.baseColor.xyz, 1)
+        }
+
         var found: U32x2
         var result = .material.baseColor
         if .find(.BaseColor, ref found)
@@ -493,6 +614,26 @@ impl MaterialReader
             {
                 result.occlusion = texel.x
             }
+        }
+
+        if .hasTerrain()
+        {
+            let terrain      = .terrainSurface(frame.normal, place)
+            result.baseColor = terrain.color
+            result.metallic  = terrain.metallic
+            result.roughness = terrain.roughness
+            if not isRecorded and (.material.terrainParameters.y != 0 or frame.isOriented)
+            {
+                let n = terrain.tangentNormal
+                let world = .material.terrainParameters.y != 0 ? n :
+                            frame.tangent * n.x + frame.bitangent * n.y + frame.normal * n.z
+                if Swag.vecDot(world, world) > 1e-12
+                {
+                    result.normal = normalize(world)
+                }
+            }
+
+            mapped.variance = terrain.variance
         }
 
         result.metallic  = clamp(result.metallic, 0.0_f32, 1.0_f32)

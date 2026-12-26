@@ -269,7 +269,8 @@ void main()
         float sparse = smoothstep(0.055, 0.40, density);
         float openCells = sheet * (0.23 + 0.57 * threads) + (1.0 - sheet) * (0.76 * sparse * threads);
         float coverage = mix(0.36 * sparse, openCells, detail);
-        float transported = coverage * smoothstep(0.01, 0.050, field.y);
+        float breaking = waterSurf * mix(0.50, 0.98, cellular);
+        float transported = max(coverage, breaking) * smoothstep(0.01, 0.050, field.y);
         float fallback = clamp((crest + 0.48 * contact + front + current) * lace * body.scattering.w, 0.0, 1.0);
         float foam = mix(fallback, transported, simulated);
         vec3 light = body.sky.rgb * 0.9 + body.sunlight.rgb * (0.24 * max(body.sunDirection.y, 0.0));

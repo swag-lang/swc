@@ -69,7 +69,7 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
         }
         interface Shape { mtd const name()->string where result from me }
         func reset(pool: *Pool) where ends Kept.bag.items where ends pool.node { pool.node = null }
-        func movePool(to, from: *Pool) where ends to.bag where to.bag.items apart from from { to.node = from.node }
+        func movePool(goal, other: *Pool) where ends goal.bag where goal.bag.items apart from other { goal.node = other.node }
         func none(a: string)->string where result from nothing { discard a; return "x" }
         func give!{T}(value: *T) where #sizeof(T) == 8 where drops T where lends value to value where on Main { discard value }
         func pure() where never panics where never touches disk {}
@@ -89,7 +89,7 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
         {"keep",     "Keeps me.bag.node value, Locks Cache, Holds me.count"},
         {"name",     "Result me"},
         {"reset",    "Ends Kept.bag.items, Ends pool.bag.node"},
-        {"movePool", "Ends to.bag, Apart to.bag.items from"},
+        {"movePool", "Ends goal.bag, Apart goal.bag.items other"},
         {"none",     "Result nothing"},
         {"pure",     ""}]
     for item in Cases

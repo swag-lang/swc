@@ -517,8 +517,8 @@ internal namespace Gdi32Priv
 }
 
 // Who calls these functions answers for what the arguments show and for how much of it there is, as with the
-// functions of the system that receive them.
-#[Inline, Trusted("The arguments go unchanged to the function of the system with this name")]
+// functions of the system that receive them: this source stays out of the strict ones, so that a strict caller says it.
+#[Inline]
 {
     func ChoosePixelFormat(hdc: HDC, ppfd: *const PIXELFORMATDESCRIPTOR)->s32 fail
     {

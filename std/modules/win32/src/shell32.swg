@@ -555,8 +555,8 @@ const SHCNE_ASSOCCHANGED = 0x08000000_s32
 const SHCNF_IDLIST       = 0x0000_u32
 
 // Who calls these functions answers for what the arguments show and for how much of it there is, as with the
-// functions of the system that receive them.
-#[Inline, Trusted("The arguments go unchanged to the function of the system with this name")]
+// functions of the system that receive them: this source stays out of the strict ones, so that a strict caller says it.
+#[Inline]
 {
     func SHGetSpecialFolderPathA(hwnd: HWND, pszPath: LPSTR, csidl: s32, fCreate: BOOL) fail
     {

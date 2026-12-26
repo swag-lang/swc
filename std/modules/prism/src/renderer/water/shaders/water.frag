@@ -73,7 +73,7 @@ vec3 reflectedLight(vec3 origin, vec3 direction, float roughness)
     return incoming;
 }
 
-float causticFocus(vec2 receiver, float depth, vec2 rippleUv, vec2 surface, float footprint, float lod)
+float causticFocus(vec2 receiver, float depth, vec2 rippleUv, vec2 surface, float footprint, float lod, float transmittedLight)
 {
     vec3 sun = body.sunDirection.xyz;
     float altitude = max(sun.y, 0.0) * body.sunDirection.w;
@@ -81,7 +81,9 @@ float causticFocus(vec2 receiver, float depth, vec2 rippleUv, vec2 surface, floa
     float incoming = (0.54 + body.suspended.w / cosWaterSun) * depth;
     float visibility = altitude * (1.0 - smoothstep(0.13, 0.62, footprint))
                      * smoothstep(0.025, 0.32, depth) * exp(-incoming);
-    if (visibility <= 0.004)
+    // The projected detail can only modulate the transmitted scene.
+    float accepted = smoothstep(0.0015, 0.004, visibility * transmittedLight);
+    if (visibility <= 0.004 || accepted <= 0.0)
         return 0.0;
 
     // Locate the refracting patch by tracing from the receiver toward the sun.
@@ -144,7 +146,7 @@ float causticFocus(vec2 receiver, float depth, vec2 rippleUv, vec2 surface, floa
     // A finite angular spread caps the gain at a fold of the projected patch.
     const float Spread2 = 0.16;
     float focus = inversesqrt(area * area + Spread2) - inversesqrt(1.0 + Spread2);
-    return clamp(focus, -0.22, 1.35) * visibility;
+    return clamp(focus, -0.22, 1.35) * visibility * accepted;
 }
 
 void main()
@@ -281,9 +283,12 @@ void main()
     vec3 refracted = scattered * (1.0 - transmission);
     if (fresnel < 0.999)
     {
+        vec3 transmitted = waterScene(sampleUv) * transmission;
+        float transmittedLight = max(max(transmitted.r, transmitted.g), transmitted.b) * (1.0 - fresnel);
         float focus = above && causticDepth > 0.025
-                    ? causticFocus(causticPoint, causticDepth, rippleUv, waterPosition.xz, footprint, lod) : 0.0;
-        refracted += waterScene(sampleUv) * transmission * (1.0 + focus);
+                    ? causticFocus(causticPoint, causticDepth, rippleUv, waterPosition.xz,
+                                   footprint, lod, transmittedLight) : 0.0;
+        refracted += transmitted * (1.0 + focus);
     }
 
     float rapids = simulated * smoothstep(0.32, 2.4, speed);

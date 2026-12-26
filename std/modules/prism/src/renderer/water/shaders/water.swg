@@ -365,7 +365,7 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, o
 }
 
 private func waterCaustic(body: *const WaterConstants, push: WaterPush, receiver: F32x2,
-                         depth: f32, rippleUv, surface: F32x2, footprint, lod: f32)->f32
+                         depth: f32, rippleUv, surface: F32x2, footprint, lod, transmittedLight: f32)->f32
 {
     let sun         = body.sunDirection.xyz
     let altitude    = Swag.max(sun.y, 0.0_f32) * body.sunDirection.w
@@ -373,7 +373,9 @@ private func waterCaustic(body: *const WaterConstants, push: WaterPush, receiver
     let incoming    = (0.54 + body.suspended.w / cosWaterSun) * depth
     var visibility  = altitude * (1 - smoothstep(0.13, 0.62, footprint)) *
                       smoothstep(0.025, 0.32, depth) * Swag.exp(-incoming)
-    if visibility <= 0.004
+    // The projected detail can only modulate the transmitted scene.
+    let accepted = smoothstep(0.0015, 0.004, visibility * transmittedLight)
+    if visibility <= 0.004 or accepted <= 0
     {
         return 0
     }
@@ -444,7 +446,7 @@ private func waterCaustic(body: *const WaterConstants, push: WaterPush, receiver
     // A finite angular spread caps the gain at a fold of the projected patch.
     const Spread2 = 0.16_f32
     let focus = 1 / Swag.sqrt(area * area + Spread2) - 1 / Swag.sqrt(1 + Spread2)
-    return clamp(focus, -0.22, 1.35) * visibility
+    return clamp(focus, -0.22, 1.35) * visibility * accepted
 }
 
 #[Swag.Shader(.Fragment)]
@@ -598,14 +600,16 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     var refracted     = scattered * (1 - transmission)
     if fresnel < 0.999
     {
-        var focus = 0.0_f32
+        let transmitted = sampleTexture(push.scene, push.sampler, sampleUv).xyz * transmission
+        var focus       = 0.0_f32
         if above and causticDepth > 0.025
         {
+            let energy = Swag.max(Swag.max(transmitted.x, transmitted.y), transmitted.z)
             focus = waterCaustic(body, push, causticPoint, causticDepth, rippleUv,
-                                 vertex.world.xz, footprint, lod)
+                                 vertex.world.xz, footprint, lod, energy * (1 - fresnel))
         }
 
-        refracted += sampleTexture(push.scene, push.sampler, sampleUv).xyz * transmission * (1 + focus)
+        refracted += transmitted * (1 + focus)
     }
 
     let rapids     = simulated * smoothstep(0.32, 2.4, speed)

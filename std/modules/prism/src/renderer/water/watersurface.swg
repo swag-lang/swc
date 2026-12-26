@@ -51,6 +51,7 @@ struct WaterSurface
         simulation:         ShallowWaterFrame                   // Borrowed simulated height, wet depth, foam and velocity on the renderer's device.
         shore:              WaterShore                          // Bathymetric slope and swash of an optional straight beach.
         rippleStrength:     f32     = 1                         // Scale of the capillary slopes, zero for a smooth surface.
+        breaker:            WaterBreaker                        // Optional plunging crest over the simulated surface.
     }
 }
 
@@ -58,6 +59,8 @@ internal impl WaterSurface
 {
     mtd const validate() fail
     {
+        try .breaker.validate()
+
         let values = [.center.x, .center.y, .halfSize.x, .halfSize.y, .elevation, .wind.x, .wind.y,
                       .current.x, .current.y, .wavelength, .waveHeight, .absorption.x, .absorption.y, .absorption.z,
                       .scattering.x, .scattering.y, .scattering.z, .roughness, .foam, .reflectionDistance, .rippleStrength,

@@ -507,7 +507,7 @@ private impl TileCoding
             let lows = try .lowSamples(ref stream.primary, block, component, 4, 4)
             if visible
             {
-                writeSpatialMacroblock(samples[component].buffer, 16, 4, 4, ref lows, ref hp.coefficients[component], hp.active[component])
+                writeSpatialMacroblock(samples[component], 16, 4, 4, ref lows, ref hp.coefficients[component], hp.active[component])
             }
         }
 
@@ -548,8 +548,8 @@ private func storeSpatialGrayAlpha(stream: *const StreamHeader, color, alpha: *c
     }
 
     var graySamples, alphaSamples: [256]s64
-    writeSpatialMacroblock(graySamples.buffer, 16, 4, 4, ref grayLows, ref high.coefficients[0], high.active[0])
-    writeSpatialMacroblock(alphaSamples.buffer, 16, 4, 4, ref alphaLows, ref opacityHigh.coefficients[0], opacityHigh.active[0])
+    writeSpatialMacroblock(graySamples, 16, 4, 4, ref grayLows, ref high.coefficients[0], high.active[0])
+    writeSpatialMacroblock(alphaSamples, 16, 4, 4, ref alphaLows, ref opacityHigh.coefficients[0], opacityHigh.active[0])
     if target.wide
     {
         projectGrayAlphaMacroblock!{u16}(stream, target, ref graySamples, ref alphaSamples, left, top)

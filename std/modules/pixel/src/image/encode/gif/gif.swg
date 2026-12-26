@@ -27,10 +27,10 @@ private
         indexes:          Array!{u8}
     }
 
+    // The count of pixels of a cell, then the sums of their red, green and blue.
     internal struct HistogramCell!{T}
     {
-        count: T
-        red, green, blue: T
+        totals: [4] T
     }
 
     internal struct ColorBox

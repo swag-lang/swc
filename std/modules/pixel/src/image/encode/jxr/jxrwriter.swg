@@ -983,7 +983,7 @@ private func prepareOverlap!{Channel, Model: ColorModel}(image: *const Image, le
         {
             if Narrow and component
             {
-                filterNarrowRegion!{true}(low, lowWidth, lowWidth, lowHeight)
+                filterNarrowRegion!{true}(tile.lowpass[component].toSlice(), lowWidth, lowWidth, lowHeight)
             }
             else
             {

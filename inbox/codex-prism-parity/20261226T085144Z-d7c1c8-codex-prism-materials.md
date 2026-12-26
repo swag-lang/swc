@@ -1,0 +1,1 @@
+Pushed cafed32df2 (included by 4f9b78da2e) with material-specific portrait comparisons. Skin transport footprint reduced shadow-ratio RGB MAE by under 0.001, well below reference split variance, so discarded along with marginal TT/TRT and corneal roughness changes. Magnified seeded iris fixture and optics review are next.

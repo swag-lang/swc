@@ -342,6 +342,48 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     Swag.require(fetches[2] < sums[0] and sums[1] < fetches[3])
 }
 
+// A group holds a few of them: a device lacks registers for the results of many.
+#test
+{
+    let report = shaders("""
+            #[Swag.Shader(.Compute)]
+            func total(push: Push)
+            {
+                let at      = cast(#simd [2] s32, Gpu.globalInvocationId().xy)
+                let texture = Gpu.texture2D(0, 0, push.source)
+                var sum: F32x4
+                for i in 8_u32
+                {
+                    sum += Gpu.fetch(texture, [at.x + cast(s32, i), at.y])
+                }
+
+                Gpu.buffer!{F32x4}(0, 2, push.target)[at.x] = sum
+            }
+        """)
+
+    let sums    = report.placesOf(.FAdd)
+    let fetches = report.placesOf(.ImageFetch)
+    Swag.require(fetches.count == 8 and sums.count >= 7)
+    Swag.require(fetches[3] < sums[0] and sums[2] < fetches[4])
+}
+
+// The driver repeats the turns of a large loop when it has the registers.
+#test
+{
+    for steps in [4_u32, 64]
+    {
+        var text = String.from("#[Swag.Shader(.Compute)] func repeat(push: Push)\n{\n")
+        text += "let out = Gpu.buffer!{F32x4}(0, 2, push.target)\nvar value = push.scale\nfor i in 4_u32\n{\n"
+        for step in steps
+        {
+            text += Format.toString("value = value * out[i * 64 + %].x + out[i * 64 + %].y\n", step, step)
+        }
+
+        text += "}\nout[0].x = value\n}\n"
+        Swag.require(shaders(text).count(.LoopMerge) == (steps == 64 ? 1 : 0))
+    }
+}
+
 // Each kind of texture is read by its coordinates, and what does not depend on a lane goes with its number.
 #test
 {

@@ -2274,6 +2274,11 @@ private impl ValueNumbering
                 return a
             }
 
+            if inst.op == .Shl and left.bits == 1
+            {
+                .shiftFromTop(inst, b)
+            }
+
         case .LtU:
 
             // `0 < x`
@@ -2295,6 +2300,34 @@ private impl ValueNumbering
         }
 
         return NoValue
+    }
+
+    // Makes `1 << (31 - x)` the last bit shifted to the right by `x`, with the bits of the count that matter.
+    mtd shiftFromTop(inst: *IrInst, count: u32)
+    {
+        let width = cast(u64, sizeOf(inst.type)) * 8
+        let outer = .facts[count]
+        if outer.op != .And
+        {
+            return
+        }
+
+        // The operands of the key are in no order of their own.
+        let isFirst = .constantOf(outer.a).isKnown
+        let mask    = .constantOf(isFirst ? outer.a : outer.b)
+        if not mask.isKnown or mask.bits != width - 1
+        {
+            return
+        }
+
+        let sub  = .facts[isFirst ? outer.b : outer.a]
+        let from = sub.op == .Sub ? .constantOf(sub.a) : Folded{}
+        if from.isKnown and (from.bits & mask.bits) == mask.bits and .canMaterialize(sub.b)
+        {
+            inst.op = .ShrU
+            inst.a  = .constant(inst.type, 1_u64 << (width - 1))
+            inst.b  = .materialize(.compute(.And, outer.result, sub.b, .numberOfConstant(outer.result, mask.bits)))
+        }
     }
 
     // Simplifies an integer operation whose last operand is a constant.

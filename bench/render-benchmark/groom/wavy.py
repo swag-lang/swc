@@ -81,9 +81,9 @@ def groom(head, faces):
     crown = roots + normal * (0.011 + 0.016 * shell[:, None]) + 0.048 * flow
     body = cubic(roots, crown, bridge, tip, t)
     # Two swells, combed in a common direction within neighboring locks.
-    phase = 2 * np.pi * (1.48 * t[None] + .083 * np.cos(phi[:, None]) + .025 * layer[:, None])
-    envelope = smooth((t - .19) / .48) * (1 - .16 * t)
-    wave = np.sin(phase) * envelope * (.023 + .030 * layer[:, None])
+    phase = 2 * np.pi * (1.48 * t[None] + 0.083 * np.cos(phi[:, None]) + 0.025 * layer[:, None])
+    envelope = smooth((t - 0.19) / 0.48) * (1 - 0.16 * t)
+    wave = np.sin(phase) * envelope * (0.023 + 0.030 * layer[:, None])
     body += wave[..., None] * np.column_stack((0.83 * side, 0 * side, 0.39 + 0.16 * np.cos(phi)))[:, None]
     body[:, 0] += 0.0005 * normal
 

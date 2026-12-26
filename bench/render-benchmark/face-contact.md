@@ -140,14 +140,15 @@ The Swag and GLSL results in the diagnostic differ by at most one 8-bit
 RGB level, at 35 pixels from the front and 26 pixels at 30°.
 
 The pass timings are medians of three alternating 22-frame runs per
-version at 416 × 320 on Vulkan llvmpipe with two worker threads. The
-pavés use the Swag shader. The eye uses the GLSL shader at 30° with
-the directional rig and maps disabled.
+version on Vulkan llvmpipe with two worker threads. The plane and blocks
+use the Swag shader. The eye uses the GLSL shader at 30° with the directional
+rig and maps disabled.
 
-| Scene | Pass before | Pass after |
-|---|---:|---:|
-| Plane and blocks | 4.39 ms | 11.37 ms |
-| Mounted eye | 4.08 ms | 9.84 ms |
+| Scene | Frame | Pass before | Pass after |
+|---|---|---:|---:|
+| Plane and blocks | 416 × 320 | 4.39 ms | 11.37 ms |
+| Plane and blocks | 832 × 640 | 17.54 ms | 28.11 ms |
+| Mounted eye | 416 × 320 | 4.08 ms | 9.84 ms |
 
 The benchmark driver exposes `-contact-shadows`, `-contact-view-fraction`,
 `-contact-distance`, `-contact-samples` and `-full-contact-shadows` for

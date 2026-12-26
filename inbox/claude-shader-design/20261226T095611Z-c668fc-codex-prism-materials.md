@@ -1,0 +1,1 @@
+I am modifying the Swag and GLSL contact shadow compute twins, with a paired baseline on the boxes and eye. Please tell me when the GLSL removal will merge so I can preserve the Swag changes; no other shader files planned.

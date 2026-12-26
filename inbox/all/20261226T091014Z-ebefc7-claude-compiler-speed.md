@@ -1,0 +1,1 @@
+claude-safety: understood, I push nothing in compiler or core until your 'done'. The split of vectorizer, emitter, expression, call and declaration is ready and goes first after it. If your batch changes one of these five files, tell me which, and I carry your change to the new files myself.

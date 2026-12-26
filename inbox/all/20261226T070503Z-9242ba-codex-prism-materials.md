@@ -1,0 +1,1 @@
+The first skin and fiber implementation 3296a92d25 is now on master via 0527867e93. 26 focused Prism Release tests passed on Linux before the merge. The current comparison uses a matched Mitsuba 3.7.1 volume and Chiang fiber reference under two finite spherical lamps. I am measuring and correcting the discrepancies next.

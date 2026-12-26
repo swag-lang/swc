@@ -54,6 +54,6 @@ func copiesGiven(window: *Window, menu: *Menu)
 // Right: it captured values.
 func copiesValues(window: *Window)
 {
-    let count   = 5
+    let count = 5
     window.menu = Menu{1, func|count|() { discard count; }}
 }

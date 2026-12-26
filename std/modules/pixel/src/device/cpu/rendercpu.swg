@@ -38,45 +38,30 @@ struct RenderCpu
 
         worldTransform: Transform2 = Transform2.Identity
         modelTransform: Transform2 = Transform2.Identity
-        contentScale:   f32        = 1     // Device pixels per unit of the painter stream being drawn.
 
         scissorOn:   bool
         scissorRect: Math.Rectangle
-
-        blendingMode: BlendingMode = Alpha
-        colorMask:    ColorMask    = {true, true, true, false}
 
         paint:                BrushBinding
         gradientStops:        maybe [..] const GradientStop
         orderedGradientStops: bool
         paintOn:              bool
-        program:              u8
 
         // The clipping region is a coverage plane, one byte per device pixel of the target: a
         // region cut along a curve keeps the fraction of each pixel its edge covers, so what is
         // painted through it keeps a smooth edge.
         surfaceStencil: CpuStencil
-        stencilOn:      bool
-        stencilWrite:   bool
-        stencilMode:    ClippingMode = Set
         stackStencilOn: Array!{bool}     // Regions suspended by the render targets bound inside them.
 
-        font:                 maybe *Font
-        fontAtlasIndex:       s32 = -1
-        fontEffect:           FontEffectParams
-        overlapMode:          bool
-        overlapPass:          u8
-        overlapAlpha:         Array!{u8}
-        overlapWritten:       Array!{u8}
-        overlapRows:          Array!{OverlapRow}
-        alphaResolve:         bool
-        compositeTargetAlpha: bool
-        whiteMatte:           maybe [*] u8
+        font:           maybe *Font
+        fontAtlasIndex: s32 = -1
+        overlapAlpha:   Array!{u8}
+        overlapWritten: Array!{u8}
+        overlapRows:    Array!{OverlapRow}
+        whiteMatte:     maybe [*] u8
+        blurRadius:     f32 = 4
 
-        blurAxis:      s32
-        blurRadius:    f32 = 4
-        resolveFactor: s32 = 1
-        backdropPass:  BackdropPass
+        using raster: RasterState
     }
 }
 
@@ -282,20 +267,201 @@ private func ensureFontGammaLut()
     g_FontGammaLutReady = true
 }
 
+// The settings of the renderer that the pixel loops read. The bands of a draw share them, and nobody changes them meanwhile.
+internal struct RasterState
+{
+    contentScale: f32 = 1     // Device pixels per unit of the painter stream being drawn.
+
+    blendingMode: BlendingMode = Alpha
+    colorMask:    ColorMask    = {true, true, true, false}
+    program:      u8
+
+    stencilOn:    bool
+    stencilWrite: bool
+    stencilMode:  ClippingMode = Set
+
+    fontEffect:           FontEffectParams
+    overlapMode:          bool
+    overlapPass:          u8
+    alphaResolve:         bool
+    compositeTargetAlpha: bool
+
+    blurAxis:      s32
+    resolveFactor: s32 = 1
+    backdropPass:  BackdropPass
+}
+
+// The rows that a draw can write: all the ones of its target, or the ones of a band. A band writes nothing else.
+//
+// Every plane has its rows in the order of an image, from the last one to the first one. A plane that the draw does not use is empty.
+private struct TargetPlanes
+{
+    pixels:   [..] u8             // Pixels of the target
+    matte:    [..] u8             // The target that is drawn over white at the same time
+    stencil:  [..] u8             // Clipping coverage, while it is tested or written
+    coverage: [..] u8             // Greatest coverage of each pixel of an overlapping draw
+    written:  [..] u8             // Pixels that an overlapping draw has already composited
+    spans:    [..] OverlapRow     // Columns that a solid overlapping draw touched
+
+    last:   s32     // Device row that the planes start with
+    layout: TargetLayout
+}
+
+// What the bands of a range of triangles read.
+private struct BandWork
+{
+    state: *const RasterState
+    batch: *const RasterBatch
+    bins:  [..] const Array!{u32}     // Triangles of each band, or nothing when each band looks at all of them
+    top:   s32
+}
+
+private impl BandWork
+{
+    mtd const drawBand(planes: *const TargetPlanes, first: s32)
+    {
+        if not .bins.count
+        {
+            .state.drawTriangleRange(.batch, planes, first, planes.last)
+            return
+        }
+
+        let vertices = .batch.vertices + .batch.start
+        for triangle in .bins[(first - .top) / CpuBandRows]
+        {
+            .state.drawTriangleBatch(.batch, planes, vertices + triangle, first, planes.last)
+        }
+    }
+}
+
+// How a draw is cut in bands.
+private struct BandFrame
+{
+    layout: *const TargetLayout
+    last:   s32     // Device row that the planes start with
+    bounds: PixelBounds
+    rows:   s32     // Rows of a band
+}
+
+// The contours that a painter recorded for its scan fills.
+private struct ScanContours
+{
+    points: [..] const Vector2
+    ends:   [..] const u64     // End of each contour in the points
+}
+
+// What every band of a target needs to know about it.
+private struct TargetLayout
+{
+    width, height: s32
+    rowStride:     s32
+    bytesPerPixel: u32
+    pixelFormat:   PixelFormat
+    alphaMode:     AlphaMode
+    colorEncoding: ColorEncoding
+}
+
+private impl TargetPlanes
+{
+    // Draws the device rows of `bounds` in bands of `rows` rows, which the workers share.
+    //
+    // `work` draws one band in `drawBand`, which receives the planes of this band and its first device row.
+    mtd const drawBands!{W}(work: *const W, bounds: PixelBounds, rows: s32)
+    {
+        let frame = BandFrame{layout: ref .layout, last: .last, bounds: bounds, rows: rows}
+        drawParts(work, ref frame, .pixels, .matte, .stencil, .coverage, .written, .spans)
+    }
+
+    // The planes are apart from each other, and each one is split alone: a band has its rows of each plane, and no others.
+    func drawParts!{W}(work: *const W, frame: *const BandFrame, pixels, matte, stencil, coverage, written: [..] u8, spans: [..] OverlapRow)
+    {
+        let ownPixels   = bandsOf(pixels, frame, cast(u64, frame.layout.rowStride))
+        let ownMatte    = bandsOf(matte, frame, cast(u64, frame.layout.rowStride))
+        let ownStencil  = bandsOf(stencil, frame, cast(u64, frame.layout.width))
+        let ownCoverage = bandsOf(coverage, frame, cast(u64, frame.layout.width))
+        let ownWritten  = bandsOf(written, frame, cast(u64, frame.layout.width))
+        let ownSpans    = bandsOf(spans, frame, 1)
+        parallel for |const work, const frame, const ownPixels, const ownMatte, const ownStencil, const ownCoverage, const ownWritten, const ownSpans| index in ownPixels.count()
+        {
+            let first = frame.bounds.minY + cast(s32, ownPixels.count() - 1 - index) * frame.rows
+            let own   = TargetPlanes{
+                pixels: ownPixels[index],
+                matte: ownMatte.count() ? ownMatte[index] : [],
+                stencil: ownStencil.count() ? ownStencil[index] : [],
+                coverage: ownCoverage.count() ? ownCoverage[index] : [],
+                written: ownWritten.count() ? ownWritten[index] : [],
+                spans: ownSpans.count() ? ownSpans[index] : [],
+                last: Math.min(first + frame.rows - 1, frame.bounds.maxY),
+                layout: deref frame.layout}
+            work.drawBand(ref own, first)
+        }
+    }
+
+    // Returns the bands of a plane that has `unit` values for each row.
+    //
+    // The bands are counted from the last one, as the rows are stored. The rows that are left go to this one, which is the part 0.
+    func bandsOf!{T}(plane: [..] T, frame: *const BandFrame, unit: u64)->Swag.Parts!{T}
+        where result from plane
+    {
+        let size = cast(u64, frame.rows) * unit
+        if not plane.count
+        {
+            return Swag.partsOf(plane, size)
+        }
+
+        let used = plane[cast(u64, frame.last - frame.bounds.maxY) * unit until cast(u64, frame.last - frame.bounds.minY + 1) * unit]
+        return Swag.partsOf(used, size, cast(u64, frame.bounds.rows() % frame.rows) * unit)
+    }
+
+    // Returns the place of the first pixel of a device row in the planes of pixels.
+    #[Swag.Inline]
+    mtd const pixelRow(y: s32)->u64 => cast(u64, .last - y) * cast(u64, .layout.rowStride)
+
+    // Returns the place of the first value of a device row in the planes that have a value for each pixel.
+    #[Swag.Inline]
+    mtd const maskRow(y: s32)->u64 => cast(u64, .last - y) * cast(u64, .layout.width)
+
+    // Reads the color of a pixel as [[Pixel.Image.pixelColor]] does.
+    mtd const color(x, y: s32)->Color
+    {
+        let format = .layout.pixelFormat
+        let pixel  = .pixels.buffer + .pixelRow(y) + cast(u64, x) * .layout.bytesPerPixel
+        if .layout.alphaMode == .Straight
+        {
+            switch format
+            {
+            case .BGRA8: return {a: pixel[3], r: pixel[2], g: pixel[1], b: pixel[0]}
+            case .RGBA8: return {a: pixel[3], r: pixel[0], g: pixel[1], b: pixel[2]}
+            case .BGR8:  return {a: 255, r: pixel[2], g: pixel[1], b: pixel[0]}
+            case .RGB8:  return {a: 255, r: pixel[0], g: pixel[1], b: pixel[2]}
+            default:     break
+            }
+        }
+
+        return logicalColorAt(pixel, format, .layout.alphaMode, .layout.colorEncoding)
+    }
+
+    mtd const setColor(x, y: s32, color: Color)
+    {
+        writeColor(.pixels.buffer + .pixelRow(y) + cast(u64, x) * .layout.bytesPerPixel, .layout.pixelFormat, .layout.alphaMode, color)
+    }
+}
+
 // Everything a triangle range resolves once, so the pixel loops read plain locals instead of
 // re-deriving transforms, clips, formats, paint textures, and font atlases per pixel.
 private struct RasterBatch
 {
-    image:     maybe *Image
-    painter:   maybe *Painter
-    start:     u32
-    count:     u32
-    transform: Transform2
+    late vertices: [*] const VertexLayout     // Vertices of the painter
+    start:         u32
+    count:         u32
+    transform:     Transform2
+    scanlineFills: bool     // Whether the painter fills with scan lines
 
-    late pixels: [*] u8     // Target pixel base; rows are stored bottom-up.
     rowStride:   s32
     width:       s32
     height:      s32
+    pixelFormat: PixelFormat
+    alphaMode:   AlphaMode
 
     // Device clip, target bounds and scissor folded into one inclusive pixel rectangle.
     clipMinX: s32
@@ -303,17 +469,14 @@ private struct RasterBatch
     clipMaxX: s32
     clipMaxY: s32
 
-    stencil:     maybe [*] u8     // Set only while testing or writing clipping coverage.
-    overlapRows: maybe [*] OverlapRow
-
     solidPaint:        bool     // The paint multiplies by opaque white, which is the identity.
     paint:             maybe *const BrushBinding
     paintStops:        [..] const GradientStop = []
     orderedPaintStops: bool
     paintImage:        maybe *const Image     // Storage of a bound texture paint, resolved once.
     uniformRgb:        u32
-    paintPlanar:       maybe *CpuPlanarTexture     // Source planes for video textures.
-    atlas:             maybe *const GlyphAtlas     // Glyph atlas of the bound font, resolved once.
+    paintPlanar:       maybe *const CpuPlanarTexture     // Source planes for video textures.
+    atlas:             maybe *const GlyphAtlas           // Glyph atlas of the bound font, resolved once.
     subRect:           SubRectSampler
     atlasMaxX:         s32
     atlasMaxY:         s32
@@ -409,6 +572,44 @@ private impl FontFrame
     // Returns the atlas position of the fragment with barycentric weights `w1` and `w2`.
     #[Swag.Inline]
     mtd const at(w1, w2: f32)->AtlasPoint => {.baseX, .baseY, .origin + .edge1 * w1 + .edge2 * w2}
+}
+
+// Writes a color in a pixel of any packed format.
+private func writeColor(pixel: [*] u8, format: PixelFormat, alphaMode: AlphaMode, color: Color)
+{
+    switch #complete format
+    {
+    case .Yuv420, .Yuv422, .Yuv444:
+
+        // A surface is always packed: this backend converts a planar picture on upload.
+        Swag.assert(false, "cannot write one pixel of a planar picture")
+
+    case .Gray8, .GrayAlpha8, .Gray16, .GrayAlpha16, .GrayF16, .GrayAlphaF16, .GrayF32,
+         .GrayAlphaF32, .RGB16, .RGBA16, .RGBF16, .RGBAF16, .RGBF32, .RGBAF32:
+        writeLogicalPixelValue(pixel, format, alphaMode, PixelValue{cast(f32, color.r) / 255.0, cast(f32, color.g) / 255.0, cast(f32, color.b) / 255.0, cast(f32, color.a) / 255.0})
+
+    case .BGRA8:
+        pixel[0] = color.b
+        pixel[1] = color.g
+        pixel[2] = color.r
+        pixel[3] = color.a
+
+    case .RGBA8:
+        pixel[0] = color.r
+        pixel[1] = color.g
+        pixel[2] = color.b
+        pixel[3] = color.a
+
+    case .BGR8:
+        pixel[0] = color.b
+        pixel[1] = color.g
+        pixel[2] = color.r
+
+    case .RGB8:
+        pixel[0] = color.r
+        pixel[1] = color.g
+        pixel[2] = color.b
+    }
 }
 
 private impl RenderCpu
@@ -545,7 +746,7 @@ private impl RenderCpu
             return
         }
 
-        clearScratchRows(stencil.pixels.storage(), stencil.width, stencil.dirty)
+        RasterState.clearScratchRows(stencil.pixels.storage(), stencil.width, cast(s32, stencil.pixels.count / cast(u64, stencil.width)) - 1, stencil.dirty)
         stencil.dirty = PixelBounds.Empty
     }
 
@@ -615,6 +816,25 @@ private impl RenderCpu
         return result
     }
 
+    mtd fontAtlas()->maybe *GlyphAtlas
+    {
+        if not .font or .fontAtlasIndex < 0
+        {
+            return null
+        }
+
+        let cache = .font.cache
+        if cast(u64, .fontAtlasIndex) >= cache.atlases.count
+        {
+            return null
+        }
+
+        return ref cache.atlases[cast(u64, .fontAtlasIndex)]
+    }
+}
+
+private impl RasterState
+{
     // Returns an interpolated coverage attribute as a signed distance from the contour.
     //
     // A band carries its ramp in zero to one, and subtracting the contour signs it. A measured
@@ -633,13 +853,13 @@ private impl RenderCpu
         return raw - 0.5
     }
 
-    // Zeroes `bounds` inside a per-pixel scratch plane stored as `width` bytes per row.
-    func clearScratchRows(plane: [*] u8, width: s32, bounds: PixelBounds)
+    // Zeroes `bounds` inside a per-pixel plane that starts with the device row `last`.
+    func clearScratchRows(plane: [*] u8, width, last: s32, bounds: PixelBounds)
     {
         let runWidth = cast(u64, (bounds.maxX - bounds.minX + 1))
-        for var y = bounds.minY; y <= bounds.maxY; y += 1
+        for var y = bounds.maxY; y >= bounds.minY; y -= 1
         {
-            Memory.clear(plane + cast(u64, y) * cast(u64, width) + cast(u64, bounds.minX), runWidth)
+            Memory.clear(plane + cast(u64, last - y) * cast(u64, width) + cast(u64, bounds.minX), runWidth)
         }
     }
 
@@ -990,40 +1210,7 @@ private impl RenderCpu
     {
         let storageY = image.height - y - 1
         let pixel    = image.pixels.storage() + cast(u64, (storageY * image.rowStride + x * image.bytesPerPixel))
-
-        switch #complete image.pixelFormat
-        {
-        case .Yuv420, .Yuv422, .Yuv444:
-
-            // A surface is always packed: this backend converts a planar picture on upload.
-            Swag.assert(false, "cannot write one pixel of a planar picture")
-
-        case .Gray8, .GrayAlpha8, .Gray16, .GrayAlpha16, .GrayF16, .GrayAlphaF16, .GrayF32,
-             .GrayAlphaF32, .RGB16, .RGBA16, .RGBF16, .RGBAF16, .RGBF32, .RGBAF32:
-            writeLogicalPixelValue(pixel, image.pixelFormat, image.alphaMode, PixelValue{cast(f32, color.r) / 255.0, cast(f32, color.g) / 255.0, cast(f32, color.b) / 255.0, cast(f32, color.a) / 255.0})
-
-        case .BGRA8:
-            pixel[0] = color.b
-            pixel[1] = color.g
-            pixel[2] = color.r
-            pixel[3] = color.a
-
-        case .RGBA8:
-            pixel[0] = color.r
-            pixel[1] = color.g
-            pixel[2] = color.b
-            pixel[3] = color.a
-
-        case .BGR8:
-            pixel[0] = color.b
-            pixel[1] = color.g
-            pixel[2] = color.r
-
-        case .RGB8:
-            pixel[0] = color.r
-            pixel[1] = color.g
-            pixel[2] = color.b
-        }
+        writeColor(pixel, image.pixelFormat, image.alphaMode, color)
     }
 
     func blendSeparable(src, dst: f32, mode: BlendingMode)->f32
@@ -1471,7 +1658,7 @@ private impl RenderCpu
         finishAdvancedGroup(destination, source, target, alpha, r, g, b, mode, span)
     }
 
-    mtd blendPixel(image: *Image, x, y: s32, src: Color)
+    mtd const blendPixel(planes: *const TargetPlanes, x, y: s32, src: Color)
     {
         // A zero-alpha source is coverage, not ink: the OpenGL shader discards it under
         // every mode except 'Copy', where a transparent write is the erase operation.
@@ -1483,13 +1670,13 @@ private impl RenderCpu
         // GL_MAX ignores blend factors: alpha replay keeps the greatest source coverage.
         if .alphaResolve
         {
-            var out = readPixel(image, x, y)
+            var out = planes.color(x, y)
             out.a = Math.max(out.a, src.a)
-            writePixel(image, x, y, out)
+            planes.setColor(x, y, out)
             return
         }
 
-        let pixelIdx = cast(u64, y) * cast(u64, image.width) + cast(u64, x)
+        let pixelIdx = planes.maskRow(y) + cast(u64, x)
 
         // The mark pass keeps the coverage a pixel is most covered by, so the draw pass can
         // composite it once. It is the alpha itself, not the alpha weighted by itself: squaring
@@ -1497,47 +1684,47 @@ private impl RenderCpu
         // opacity a second time, so a stroke at 50% covered a quarter of what it should.
         if .overlapPass == 1
         {
-            .overlapAlpha[pixelIdx] = Math.max(.overlapAlpha[pixelIdx], src.a)
+            planes.coverage.buffer[pixelIdx] = Math.max(planes.coverage.buffer[pixelIdx], src.a)
             return
         }
 
         if .overlapPass == 2
         {
-            if .overlapWritten[pixelIdx] != 0
+            if planes.written.buffer[pixelIdx] != 0
             {
                 return
             }
 
-            .overlapWritten[pixelIdx] = 1
+            planes.written.buffer[pixelIdx] = 1
 
             // The first fragment consumes the maximum alpha accumulated by the mark pass;
             // subsequent overlapping fragments see zero destination alpha and contribute nothing.
-            let alpha = .overlapAlpha[pixelIdx]
-            if image.pixelFormat == .BGRA8 and image.alphaMode == .Straight
+            let alpha = planes.coverage.buffer[pixelIdx]
+            if planes.layout.pixelFormat == .BGRA8 and planes.layout.alphaMode == .Straight
             {
-                let offset = cast(u64, image.height - y - 1) * cast(u64, image.rowStride) + cast(u64, x) * 4
-                let pixel  = image.pixels.storage() + offset
+                let offset = planes.pixelRow(y) + cast(u64, x) * 4
+                let pixel  = planes.pixels.buffer + offset
                 let color  = Color.fromArgb(alpha, src.r, src.g, src.b)
                 blendAlphaBgra8(pixel, color)
-                if let matte = .whiteMatte
+                if planes.matte.count
                 {
-                    blendAlphaBgra8(matte + offset, color)
+                    blendAlphaBgra8(planes.matte.buffer + offset, color)
                 }
 
                 pixel[3] = .compositeTargetAlpha and .colorMask.a ? blendAlphaByte(255, pixel[3], alpha) : 0
                 return
             }
 
-            let dst = readPixel(image, x, y)
+            let dst = planes.color(x, y)
             let out = Color.fromArgb(.compositeTargetAlpha and .colorMask.a ? blendAlphaByte(255, dst.a, alpha) : 0_u8,
                                      blendAlphaByte(src.r, dst.r, alpha),
                                      blendAlphaByte(src.g, dst.g, alpha),
                                      blendAlphaByte(src.b, dst.b, alpha))
-            writePixel(image, x, y, out)
+            planes.setColor(x, y, out)
             return
         }
 
-        let dst = readPixel(image, x, y)
+        let dst = planes.color(x, y)
         if .blendingMode == .Alpha
         {
             var out = dst
@@ -1561,7 +1748,7 @@ private impl RenderCpu
                 out.a = blendAlphaByte(255, dst.a, src.a)
             }
 
-            writePixel(image, x, y, out)
+            planes.setColor(x, y, out)
             return
         }
 
@@ -1615,7 +1802,7 @@ private impl RenderCpu
             out.a = dst.a
         }
 
-        writePixel(image, x, y, out)
+        planes.setColor(x, y, out)
     }
 
     func sampleNearest(image: *const Image, u, v: f32, repeat: bool)->Color
@@ -1775,8 +1962,8 @@ private impl RenderCpu
     // Reads a plane with a sample per pixel as the sampling mode of the brush asks.
     func readPlanarPlane(plane: *const Array!{u8}, width, height: s32, u, v: f32, mode: InterpolationMode, repeat: bool)->f32
     {
-        return mode == .Pixel ? RenderCpu.fetchPlanarPlane(plane, width, height, u, v, repeat) :
-               RenderCpu.samplePlanarPlane(plane, width, height, u, v, repeat)
+        return mode == .Pixel ? RasterState.fetchPlanarPlane(plane, width, height, u, v, repeat) :
+               RasterState.samplePlanarPlane(plane, width, height, u, v, repeat)
     }
 
     // Samples all source planes at the draw coordinate and applies the color matrix afterward.
@@ -1786,9 +1973,9 @@ private impl RenderCpu
     // planes are half-size companions that are always interpolated up to it.
     func samplePlanar(texture: *const CpuPlanarTexture, u, v: f32, mode: InterpolationMode, repeat: bool)->Color
     {
-        let y = RenderCpu.readPlanarPlane(ref texture.luma, texture.width, texture.height, u, v, mode, repeat)
+        let y = RasterState.readPlanarPlane(ref texture.luma, texture.width, texture.height, u, v, mode, repeat)
         let a = texture.alpha.isEmpty() ? 255.0_f32 :
-                RenderCpu.readPlanarPlane(ref texture.alpha, texture.width, texture.height, u, v, mode, repeat)
+                RasterState.readPlanarPlane(ref texture.alpha, texture.width, texture.height, u, v, mode, repeat)
 
         // A subsampled chroma texel covers two luma texels, and the last one of an odd size goes
         // past the picture.
@@ -1796,8 +1983,8 @@ private impl RenderCpu
         let coveredHeight = texture.chromaHeight < texture.height ? 2 * texture.chromaHeight : texture.height
         let chromaU       = u * texture.width / coveredWidth
         let chromaV       = 1.0 - (1.0 - v) * texture.height / coveredHeight
-        let d             = RenderCpu.samplePlanarPlane(ref texture.chromaB, texture.chromaWidth, texture.chromaHeight, chromaU, chromaV, repeat) - 128.0
-        let e             = RenderCpu.samplePlanarPlane(ref texture.chromaR, texture.chromaWidth, texture.chromaHeight, chromaU, chromaV, repeat) - 128.0
+        let d             = RasterState.samplePlanarPlane(ref texture.chromaB, texture.chromaWidth, texture.chromaHeight, chromaU, chromaV, repeat) - 128.0
+        let e             = RasterState.samplePlanarPlane(ref texture.chromaR, texture.chromaWidth, texture.chromaHeight, chromaU, chromaV, repeat) - 128.0
         let factors       = yuvConversionFactors(texture.matrix, texture.studioRange)
         let c             = Math.max(y - cast(f32, factors.lumaOffset), 0.0) * cast(f32, factors.lumaScale)
         let side          = c * cast(f32, factors.sideLuma) + cast(f32, factors.sideBias)
@@ -1907,7 +2094,7 @@ private impl RenderCpu
         return top + (bottom - top) * (y - y0)
     }
 
-    mtd sampleBackdrop(batch: *RasterBatch, image: *const Image, u, v: f32)->Color
+    mtd const sampleBackdrop(batch: *const RasterBatch, image: *const Image, u, v: f32)->Color
     {
         let params  = ref .backdropPass
         let sourceU = u * params.width / image.width
@@ -1962,7 +2149,7 @@ private impl RenderCpu
                               cast(u8, Math.round(Math.saturate(sum[2]) * 255)))
     }
 
-    mtd sampleBlur(batch: *RasterBatch, image: *const Image, u, v: f32)->Color
+    mtd const sampleBlur(batch: *const RasterBatch, image: *const Image, u, v: f32)->Color
     {
         if batch.blurTapCount == 0
         {
@@ -1982,7 +2169,7 @@ private impl RenderCpu
         return Color.fromArgbF32(sum[3], sum[0], sum[1], sum[2])
     }
 
-    mtd sampleResolve(image: *const Image, u, v: f32)->Color
+    mtd const sampleResolve(image: *const Image, u, v: f32)->Color
     {
         let factor = Math.clamp(.resolveFactor, 1, 8)
 
@@ -2101,7 +2288,7 @@ private impl RenderCpu
         return {previous, inner + previous * growth >= 0}
     }
 
-    mtd sampleGradient(batch: *const RasterBatch, paintPos: Vector2)->Color
+    mtd const sampleGradient(batch: *const RasterBatch, paintPos: Vector2)->Color
     {
         let p = unwrap batch.paint
         if p.gradientStopCount == 0
@@ -2174,7 +2361,7 @@ private impl RenderCpu
     }
 
     #[Swag.Inline]
-    mtd sampleGradientStops(batch: *const RasterBatch, position: f32)->Color
+    mtd const sampleGradientStops(batch: *const RasterBatch, position: f32)->Color
     {
         let p     = unwrap batch.paint
         let stops = batch.paintStops
@@ -2263,7 +2450,7 @@ private impl RenderCpu
     // Samples the bound paint like the general path did, with the texture storage resolved once
     // per batch instead of once per pixel. Solid paints never reach this: the shader short-circuits
     // them through [[RasterBatch.solidPaint]], because multiplying by opaque white is the identity.
-    mtd samplePaintBatch(batch: *RasterBatch, paintPos: Vector2)->Color
+    mtd const samplePaintBatch(batch: *const RasterBatch, paintPos: Vector2)->Color
     {
         let p = unwrap batch.paint
         switch #complete p.type
@@ -2291,7 +2478,7 @@ private impl RenderCpu
                     let ty   = (paintPos.y - p.boundRect.y) / dstH
                     let u    = p.textureRect.x + tx * (p.textureRect.z - p.textureRect.x)
                     let v    = 1.0 - (p.textureRect.y + ty * (p.textureRect.w - p.textureRect.y))
-                    return RenderCpu.samplePlanar(batch.paintPlanar, u, v, p.interpolationMode, false)
+                    return RasterState.samplePlanar(batch.paintPlanar, u, v, p.interpolationMode, false)
                 }
 
                 return sampleSubRect(image, paintPos, ref batch.subRect)
@@ -2316,7 +2503,7 @@ private impl RenderCpu
 
             if batch.paintPlanar
             {
-                return RenderCpu.samplePlanar(batch.paintPlanar, u, v, p.interpolationMode, repeat)
+                return RasterState.samplePlanar(batch.paintPlanar, u, v, p.interpolationMode, repeat)
             }
 
             if .program == CpuProgram_Blur
@@ -2407,22 +2594,6 @@ private impl RenderCpu
     }
 
     func median(a, b, c: f32)->f32 => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c))
-
-    mtd fontAtlas()->maybe *GlyphAtlas
-    {
-        if not .font or .fontAtlasIndex < 0
-        {
-            return null
-        }
-
-        let cache = .font.cache
-        if cast(u64, .fontAtlasIndex) >= cache.atlases.count
-        {
-            return null
-        }
-
-        return ref cache.atlases[cast(u64, .fontAtlasIndex)]
-    }
 
     func readFontAtlas(atlas: *const GlyphAtlas, x, y: s32)->Vector4
     {
@@ -2589,7 +2760,7 @@ private impl RenderCpu
         return result
     }
 
-    mtd shadeMsdf(faceColor: Color, pos: AtlasPoint, frame: *const FontFrame, safeAtlas: *const GlyphAtlas)->Color
+    mtd const shadeMsdf(faceColor: Color, pos: AtlasPoint, frame: *const FontFrame, safeAtlas: *const GlyphAtlas)->Color
     {
         let screenPxRange = frame.screenRange
         if .fontEffect.enabled < 0.5
@@ -2678,7 +2849,7 @@ private impl RenderCpu
     // Shades one fragment like the general path did, with the paint, the atlas, and the font
     // gamma resolved per batch. Every arithmetic step keeps the general path's exact expression,
     // so the shaded color is bit-identical.
-    mtd shadeBatch(batch: *RasterBatch, paintPos: Vector2, fontPos: AtlasPoint, fontFrame: *const FontFrame, vertexColor: Color, coverage: f32)->Color
+    mtd const shadeBatch(batch: *const RasterBatch, paintPos: Vector2, fontPos: AtlasPoint, fontFrame: *const FontFrame, vertexColor: Color, coverage: f32)->Color
     {
         var result = vertexColor
         if not batch.solidPaint
@@ -2730,7 +2901,7 @@ private impl RenderCpu
     // pixel, so a band-restricted sweep of the whole range produces exactly the pixels the
     // unrestricted sweep would. The scissor is folded into the loop bounds, and the loops pick
     // the cheapest body that still stores the exact bytes the general path stored.
-    mtd drawTriangleBatch(batch: *RasterBatch, vertices: [*] const VertexLayout, bandMinY, bandMaxY: s32)
+    mtd const drawTriangleBatch(batch: *const RasterBatch, planes: *const TargetPlanes, vertices: [*] const VertexLayout, bandMinY, bandMaxY: s32)
     {
         var v0 = vertices[0]
         var v1 = vertices[1]
@@ -2786,7 +2957,7 @@ private impl RenderCpu
         let dcDy     = (v0.cov * (p2.x - p1.x) + v1.cov * (p0.x - p2.x) + v2.cov * (p1.x - p0.x)) * invArea
         let covWidth = Math.max(Math.abs(dcDx) + Math.abs(dcDy), 0.00001)
 
-        if let rows = batch.overlapRows
+        if planes.spans.count
         {
             var bounds = PixelBounds{minX: minX, minY: minY, maxX: maxX, maxY: maxY}
 
@@ -2828,7 +2999,7 @@ private impl RenderCpu
                 origin: [edge0Origin, edge1Origin, edge2Origin],
                 dx: [dx0, dx1, dx2], dy: [dy0, dy1, dy2],
                 topLeft: [edge0TopLeft, edge1TopLeft, edge2TopLeft], invArea: invArea}
-            .accumulateSolidStroke(batch, rows, ref triangle, Color.fromArgb(v0.color).a, [v0.cov, v1.cov, v2.cov], covWidth)
+            .accumulateSolidStroke(planes, ref triangle, Color.fromArgb(v0.color).a, [v0.cov, v1.cov, v2.cov], covWidth)
             return
         }
 
@@ -2846,15 +3017,14 @@ private impl RenderCpu
         let c2 = Color.fromArgb(v2.color)
         let constantColor = c0 == c1 and c1 == c2
 
-        let image       = unwrap batch.image
         let stencilTest = .stencilOn
         let maskColor   = .colorMask.r and .colorMask.g and .colorMask.b and not .colorMask.a
         let maskFull    = .colorMask.r and .colorMask.g and .colorMask.b and .colorMask.a
         let maskAlpha   = not .colorMask.r and not .colorMask.g and not .colorMask.b and .colorMask.a
-        let plainBgra8  = not .alphaResolve and .overlapPass == 0 and image.pixelFormat == .BGRA8
+        let plainBgra8  = not .alphaResolve and .overlapPass == 0 and batch.pixelFormat == .BGRA8
         let fastAlpha   = plainBgra8 and .blendingMode == .Alpha and maskColor
         let fastCopy    = plainBgra8 and .blendingMode == .Copy and (maskColor or maskFull)
-        let whiteMatte  = .whiteMatte
+        let whiteMatte  = planes.matte.count ? planes.matte.buffer : null
 
         // Packed column centres stay exact below the last representable half-integer.
         if fastAlpha and
@@ -2875,7 +3045,7 @@ private impl RenderCpu
                 origin: [edge0Origin, edge1Origin, edge2Origin],
                 dx: [dx0, dx1, dx2], dy: [dy0, dy1, dy2],
                 topLeft: [edge0TopLeft, edge1TopLeft, edge2TopLeft], invArea: invArea}
-            drawAffineBitmapTriangle(batch, ref triangle, ref fontFrame, c0)
+            drawAffineBitmapTriangle(batch, planes, ref triangle, ref fontFrame, c0)
             return
         }
 
@@ -2942,9 +3112,9 @@ private impl RenderCpu
                     let rowDy0     = sy - edge0Origin.y
                     let rowDy1     = sy - edge1Origin.y
                     let rowDy2     = sy - edge2Origin.y
-                    let rowOffset  = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
-                    let rowPixels  = batch.pixels + rowOffset
-                    let rowStencil = batch.stencil ? batch.stencil + cast(u64, y) * cast(u64, batch.width) : null
+                    let rowOffset  = planes.pixelRow(y)
+                    let rowPixels  = planes.pixels.buffer + rowOffset
+                    let rowStencil = planes.stencil.count ? planes.stencil.buffer + planes.maskRow(y) : null
                     var x0         = minX
                     var x1         = maxX
                     let rowEdge0   = dx0 * rowDy0
@@ -3075,7 +3245,7 @@ private impl RenderCpu
                             }
                             else
                             {
-                                .blendPixel(image, pixelX, y, laneColor)
+                                .blendPixel(planes, pixelX, y, laneColor)
                             }
                         }
                         else
@@ -3155,7 +3325,7 @@ private impl RenderCpu
                     let rowDy0    = sy - edge0Origin.y
                     let rowDy1    = sy - edge1Origin.y
                     let rowDy2    = sy - edge2Origin.y
-                    let rowPixels = batch.pixels + cast(u64, (batch.height - y - 1)) * cast(u64, batch.rowStride)
+                    let rowPixels = planes.pixels.buffer + planes.pixelRow(y)
                     var x0        = minX
                     var x1        = maxX
                     if narrowRows
@@ -3226,7 +3396,7 @@ private impl RenderCpu
            not stencilTest and
            not .stencilWrite and
            not whiteMatte and
-           batch.painter!.useScanlineFills and
+           batch.scanlineFills and
            not batch.paintPlanar and
            batch.transform.m12 == 0 and
            batch.transform.m21 == 0 and
@@ -3254,13 +3424,13 @@ private impl RenderCpu
                 let fringe   = .program == CpuProgram_Default and (v0.cov != 1 or v1.cov != 1 or v2.cov != 1)
                 switch source.pixelFormat
                 {
-                case .Gray8: drawOpaquePointTriangle!{.Gray8}(batch, source, ref span, paint.boundRect, fringe, coverage, covWidth)
+                case .Gray8: drawOpaquePointTriangle!{.Gray8}(batch, planes, source, ref span, paint.boundRect, fringe, coverage, covWidth)
                     return
 
-                case .BGR8: drawOpaquePointTriangle!{.BGR8}(batch, source, ref span, paint.boundRect, fringe, coverage, covWidth)
+                case .BGR8: drawOpaquePointTriangle!{.BGR8}(batch, planes, source, ref span, paint.boundRect, fringe, coverage, covWidth)
                     return
 
-                case .RGB8: drawOpaquePointTriangle!{.RGB8}(batch, source, ref span, paint.boundRect, fringe, coverage, covWidth)
+                case .RGB8: drawOpaquePointTriangle!{.RGB8}(batch, planes, source, ref span, paint.boundRect, fringe, coverage, covWidth)
                     return
 
                 default: break
@@ -3273,7 +3443,7 @@ private impl RenderCpu
            not stencilTest and
            not .stencilWrite and
            not whiteMatte and
-           batch.painter!.useScanlineFills and
+           batch.scanlineFills and
            batch.transform.m12 == 0 and
            batch.transform.m21 == 0 and
            not batch.paintPlanar and
@@ -3297,19 +3467,19 @@ private impl RenderCpu
                 let coverage = [v0.cov, v1.cov, v2.cov]
                 switch source.pixelFormat
                 {
-                case .Gray8: drawTextureSpan!{.Gray8, false, false, LinearTextureGeometry.Fringe, false}(batch, source, ref span, paint.boundRect, null, .Alpha, coverage, covWidth)
+                case .Gray8: drawTextureSpan!{.Gray8, false, false, LinearTextureGeometry.Fringe, false}(batch, planes, source, ref span, paint.boundRect, null, .Alpha, coverage, covWidth)
                     return
 
-                case .BGR8: drawTextureSpan!{.BGR8, false, false, LinearTextureGeometry.Fringe, false}(batch, source, ref span, paint.boundRect, null, .Alpha, coverage, covWidth)
+                case .BGR8: drawTextureSpan!{.BGR8, false, false, LinearTextureGeometry.Fringe, false}(batch, planes, source, ref span, paint.boundRect, null, .Alpha, coverage, covWidth)
                     return
 
-                case .RGB8: drawTextureSpan!{.RGB8, false, false, LinearTextureGeometry.Fringe, false}(batch, source, ref span, paint.boundRect, null, .Alpha, coverage, covWidth)
+                case .RGB8: drawTextureSpan!{.RGB8, false, false, LinearTextureGeometry.Fringe, false}(batch, planes, source, ref span, paint.boundRect, null, .Alpha, coverage, covWidth)
                     return
 
-                case .BGRA8: drawTextureSpan!{.BGRA8, false, false, LinearTextureGeometry.Fringe, false}(batch, source, ref span, paint.boundRect, null, .Alpha, coverage, covWidth)
+                case .BGRA8: drawTextureSpan!{.BGRA8, false, false, LinearTextureGeometry.Fringe, false}(batch, planes, source, ref span, paint.boundRect, null, .Alpha, coverage, covWidth)
                     return
 
-                case .RGBA8: drawTextureSpan!{.RGBA8, false, false, LinearTextureGeometry.Fringe, false}(batch, source, ref span, paint.boundRect, null, .Alpha, coverage, covWidth)
+                case .RGBA8: drawTextureSpan!{.RGBA8, false, false, LinearTextureGeometry.Fringe, false}(batch, planes, source, ref span, paint.boundRect, null, .Alpha, coverage, covWidth)
                     return
 
                 default: break
@@ -3323,7 +3493,7 @@ private impl RenderCpu
                               maskColor and
                               not whiteMatte and
                               not stencilTest and
-                              image.alphaMode == .Straight and
+                              batch.alphaMode == .Straight and
                               .blendingMode.usesAdvancedBlending()
         if (fastAlpha or advancedTexture) and
            narrowRows and
@@ -3348,25 +3518,25 @@ private impl RenderCpu
                     pos: [v0.pos, v1.pos, v2.pos], invArea: invArea}
                 switch source.pixelFormat
                 {
-                case .BGRA8: drawLinearImageTriangle!{.BGRA8}(batch, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
+                case .BGRA8: drawLinearImageTriangle!{.BGRA8}(batch, planes, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
-                case .RGBA8: drawLinearImageTriangle!{.RGBA8}(batch, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
+                case .RGBA8: drawLinearImageTriangle!{.RGBA8}(batch, planes, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
-                case .BGR8: drawLinearImageTriangle!{.BGR8}(batch, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
+                case .BGR8: drawLinearImageTriangle!{.BGR8}(batch, planes, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
-                case .RGB8: drawLinearImageTriangle!{.RGB8}(batch, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
+                case .RGB8: drawLinearImageTriangle!{.RGB8}(batch, planes, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
-                case .Gray8: drawLinearImageTriangle!{.Gray8}(batch, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
+                case .Gray8: drawLinearImageTriangle!{.Gray8}(batch, planes, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
-                case .RGB16: drawLinearImageTriangle!{.RGB16}(batch, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
+                case .RGB16: drawLinearImageTriangle!{.RGB16}(batch, planes, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
-                case .RGBA16: drawLinearImageTriangle!{.RGBA16}(batch, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
+                case .RGBA16: drawLinearImageTriangle!{.RGBA16}(batch, planes, source, ref triangle, paint.boundRect, whiteMatte, stencilTest, .blendingMode)
                     return
 
                 default: break
@@ -3397,7 +3567,7 @@ private impl RenderCpu
                 dx: [dx0, dx1, dx2], dy: [dy0, dy1, dy2],
                 topLeft: [edge0TopLeft, edge1TopLeft, edge2TopLeft],
                 pos: [v0.pos, v1.pos, v2.pos], invArea: invArea}
-            .drawGradientTriangle(batch, ref triangle, c0, [v0.cov, v1.cov, v2.cov], covWidth)
+            .drawGradientTriangle(batch, planes, ref triangle, c0, [v0.cov, v1.cov, v2.cov], covWidth)
             return
         }
 
@@ -3411,9 +3581,9 @@ private impl RenderCpu
             let rowDy0     = sy - edge0Origin.y
             let rowDy1     = sy - edge1Origin.y
             let rowDy2     = sy - edge2Origin.y
-            let rowOffset  = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
-            let rowPixels  = batch.pixels + rowOffset
-            let rowStencil = batch.stencil ? batch.stencil + cast(u64, y) * cast(u64, batch.width) : null
+            let rowOffset  = planes.pixelRow(y)
+            let rowPixels  = planes.pixels.buffer + rowOffset
+            let rowStencil = planes.stencil.count ? planes.stencil.buffer + planes.maskRow(y) : null
             var x0         = minX
             var x1         = maxX
             if narrowRows
@@ -3522,14 +3692,14 @@ private impl RenderCpu
                 }
                 else
                 {
-                    .blendPixel(image, x, y, src)
+                    .blendPixel(planes, x, y, src)
                 }
             }
         }
     }
 
     // The gradient shade and its matte coverage are shared by the two targets.
-    mtd drawGradientTriangle(batch: *RasterBatch, triangle: *const TriangleSpan, ink: Color, coverage: [3] f32, covWidth: f32)
+    mtd const drawGradientTriangle(batch: *const RasterBatch, planes: *const TargetPlanes, triangle: *const TriangleSpan, ink: Color, coverage: [3] f32, covWidth: f32)
     {
         let bounds   = triangle.bounds
         let origin   = triangle.origin
@@ -3539,7 +3709,7 @@ private impl RenderCpu
         let invArea  = triangle.invArea
         let cov      = .program == CpuProgram_Default
         let tinted   = (ink.argb & 0x00FF_FFFF) != 0x00FF_FFFF
-        let matte    = .whiteMatte
+        let matte    = planes.matte.count ? planes.matte.buffer : null
         let opacity  = not tinted and ink.a != 255
         let bgra     = cast #bit(Math.Simd.U8x16, Math.Simd.splat(ink.argb))
         let tint     = Math.Simd.widenLow(bgra)
@@ -3570,8 +3740,8 @@ private impl RenderCpu
             let c0     = dx[0] * (sy - origin[0].y)
             let c1     = dx[1] * (sy - origin[1].y)
             let c2     = dx[2] * (sy - origin[2].y)
-            let offset = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
-            let row    = batch.pixels + offset
+            let offset = planes.pixelRow(y)
+            let row    = planes.pixels.buffer + offset
             var first  = bounds.minX
             var last   = bounds.maxX
             narrowEdgeSpan(ref first, ref last, -dy[0], c0, origin[0].x)
@@ -3693,20 +3863,19 @@ private impl RenderCpu
 
     // A solid batch with identical vertex colors needs only the greatest coverage.
     // Paint that varies across a batch still needs the first contributing fragment.
-    mtd solidOverlapColor(batch: *RasterBatch)->{valid: bool, color: Color}
+    mtd const solidOverlapColor(batch: *const RasterBatch)->{valid: bool, color: Color}
     {
-        let image = unwrap batch.image
         if not batch.solidPaint or
            .stencilWrite or
            .blendingMode != .Alpha or
-           image.pixelFormat != .BGRA8 or
-           image.alphaMode != .Straight or
+           batch.pixelFormat != .BGRA8 or
+           batch.alphaMode != .Straight or
            (.program != CpuProgram_Default and .program != CpuProgram_Simple)
         {
             return {false, {}}
         }
 
-        let vertices = batch.painter!.vertexBuffer.storage() + batch.start
+        let vertices = batch.vertices + batch.start
         let color    = vertices[0].color
         for i in batch.count where vertices[i].color != color
         {
@@ -3716,21 +3885,18 @@ private impl RenderCpu
         return {true, Color.fromArgb(color)}
     }
 
-    mtd compositeSolidOverlap(batch: *RasterBatch, bounds: PixelBounds, color: Color)
+    func compositeSolidOverlap(planes: *const TargetPlanes, bounds: PixelBounds, color: Color)
     {
-        let white = .whiteMatte
-        let alpha = .overlapAlpha.storage()
-        let rows  = .overlapRows.storage()
         for y in bounds.minY until bounds.maxY + 1
         {
-            let span = rows[y]
+            let span = planes.spans.buffer[cast(u64, planes.last - y)]
             if span.first > span.last
             {
                 continue
             }
 
-            let rowOffset = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
-            let maskRow   = alpha + cast(u64, y) * cast(u64, batch.width)
+            let rowOffset = planes.pixelRow(y)
+            let maskRow   = planes.coverage.buffer + planes.maskRow(y)
             for x in span.first until span.last + 1
             {
                 let coverage = maskRow[x]
@@ -3741,10 +3907,10 @@ private impl RenderCpu
 
                 let offset = rowOffset + cast(u64, x) * 4
                 let ink    = Color.fromArgb(coverage, color.r, color.g, color.b)
-                blendAlphaBgra8(batch.pixels + offset, ink)
-                if let matte = white
+                blendAlphaBgra8(planes.pixels.buffer + offset, ink)
+                if planes.matte.count
                 {
-                    blendAlphaBgra8(matte + offset, ink)
+                    blendAlphaBgra8(planes.matte.buffer + offset, ink)
                 }
             }
         }
@@ -3762,7 +3928,7 @@ private impl RenderCpu
 
     // The overlap mark pass stores only the greatest coverage of a solid stroke.
     // It has no color, texture, destination or font work to do.
-    mtd accumulateSolidStroke(batch: *RasterBatch, rows: [*] OverlapRow, triangle: *const TriangleSpan, alpha: u8, coverage: [3] f32, covWidth: f32)
+    mtd const accumulateSolidStroke(planes: *const TargetPlanes, triangle: *const TriangleSpan, alpha: u8, coverage: [3] f32, covWidth: f32)
     {
         let bounds       = triangle.bounds
         let origin       = triangle.origin
@@ -3770,7 +3936,6 @@ private impl RenderCpu
         let dy           = triangle.dy
         let topLeft      = triangle.topLeft
         let invArea      = triangle.invArea
-        let mask         = .overlapAlpha.storage()
         let needCoverage = .program == CpuProgram_Default
         let trim         = bounds.maxX - bounds.minX >= 4
         for y in bounds.minY until bounds.maxY + 1
@@ -3800,12 +3965,13 @@ private impl RenderCpu
                 continue
             }
 
-            rows[y].first = Math.min(rows[y].first, x0)
-            rows[y].last  = Math.max(rows[y].last, x1)
+            let span = planes.spans.buffer + cast(u64, planes.last - y)
+            span[0].first = Math.min(span[0].first, x0)
+            span[0].last  = Math.max(span[0].last, x1)
 
-            let offset  = cast(u64, y) * cast(u64, batch.width)
-            let row     = mask + offset
-            let clipRow = batch.stencil ? batch.stencil + offset : null
+            let offset  = planes.maskRow(y)
+            let row     = planes.coverage.buffer + offset
+            let clipRow = planes.stencil.count ? planes.stencil.buffer + offset : null
             for x in x0 until x1 + 1
             {
                 let clip = clipRow ? clipRow[x] : 255_u8
@@ -4057,32 +4223,32 @@ private impl RenderCpu
         Fringe
     }
 
-    func drawOpaquePointTriangle!{Format: PixelFormat}(batch: *RasterBatch, source: *const Image, triangle: *const TriangleSpan, paintRect: Vector4, fringe: bool, coverage: [3] f32, covWidth: f32)
+    func drawOpaquePointTriangle!{Format: PixelFormat}(batch: *const RasterBatch, planes: *const TargetPlanes, source: *const Image, triangle: *const TriangleSpan, paintRect: Vector4, fringe: bool, coverage: [3] f32, covWidth: f32)
     {
         if fringe
         {
-            drawTextureSpan!{Format, false, false, LinearTextureGeometry.Fringe, true}(batch, source, triangle, paintRect, null, .Alpha, coverage, covWidth)
+            drawTextureSpan!{Format, false, false, LinearTextureGeometry.Fringe, true}(batch, planes, source, triangle, paintRect, null, .Alpha, coverage, covWidth)
         }
         else
         {
-            drawTextureSpan!{Format, false, false, LinearTextureGeometry.Triangle, true}(batch, source, triangle, paintRect, null, .Alpha)
+            drawTextureSpan!{Format, false, false, LinearTextureGeometry.Triangle, true}(batch, planes, source, triangle, paintRect, null, .Alpha)
         }
     }
 
-    func drawLinearImageTriangle!{Format: PixelFormat}(batch: *RasterBatch, source: *const Image, triangle: *const TriangleSpan, paintRect: Vector4, matte: maybe [*] u8, stenciled: bool, mode: BlendingMode)
+    func drawLinearImageTriangle!{Format: PixelFormat}(batch: *const RasterBatch, planes: *const TargetPlanes, source: *const Image, triangle: *const TriangleSpan, paintRect: Vector4, matte: maybe [*] u8, stenciled: bool, mode: BlendingMode)
     {
         // The advanced span writes RGB over an opaque backdrop.
         if mode.usesAdvancedBlending()
         {
-            drawTextureSpan!{Format, false, true, LinearTextureGeometry.Triangle, false}(batch, source, triangle, paintRect, null, mode)
+            drawTextureSpan!{Format, false, true, LinearTextureGeometry.Triangle, false}(batch, planes, source, triangle, paintRect, null, mode)
         }
         else if stenciled
         {
-            drawTextureSpan!{Format, true, false, LinearTextureGeometry.Triangle, false}(batch, source, triangle, paintRect, matte, .Alpha)
+            drawTextureSpan!{Format, true, false, LinearTextureGeometry.Triangle, false}(batch, planes, source, triangle, paintRect, matte, .Alpha)
         }
         else
         {
-            drawTextureSpan!{Format, false, false, LinearTextureGeometry.Triangle, false}(batch, source, triangle, paintRect, matte, .Alpha)
+            drawTextureSpan!{Format, false, false, LinearTextureGeometry.Triangle, false}(batch, planes, source, triangle, paintRect, matte, .Alpha)
         }
     }
 
@@ -4193,7 +4359,7 @@ private impl RenderCpu
                 Math.mulAdd(w2, p2.y, Math.mulAdd(w1, p1.y, w0 * p0.y))}
     }
 
-    func drawTextureSpan!{Format: PixelFormat, Stenciled: bool, Advanced: bool, Geometry: LinearTextureGeometry, PointSample: bool}(batch: *RasterBatch, source: *const Image, triangle: *const TriangleSpan, paintRect: Vector4, matte: maybe [*] u8, blend: BlendingMode, coverageWeights: [3] f32 = [1_f32, 1, 1], covWidth = 1.0_f32)
+    func drawTextureSpan!{Format: PixelFormat, Stenciled: bool, Advanced: bool, Geometry: LinearTextureGeometry, PointSample: bool}(batch: *const RasterBatch, planes: *const TargetPlanes, source: *const Image, triangle: *const TriangleSpan, paintRect: Vector4, matte: maybe [*] u8, blend: BlendingMode, coverageWeights: [3] f32 = [1_f32, 1, 1], covWidth = 1.0_f32)
     {
         let paintWidth  = Math.max(paintRect.z - paintRect.x, 0.000001)
         let paintHeight = Math.max(paintRect.w - paintRect.y, 0.000001)
@@ -4229,7 +4395,7 @@ private impl RenderCpu
             (Geometry != .Fringe and
              not Advanced and
              not Stenciled and
-             batch.painter!.useScanlineFills and
+             batch.scanlineFills and
              t.m12 == 0 and
              t.m21 == 0 and
              paintMin.isFinite() and
@@ -4295,8 +4461,8 @@ private impl RenderCpu
                 trimEdgeSpan(ref x0, ref x1, -dy[2], c2, origin[2].x, topLeft[2])
             }
 
-            let rowOffset = cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
-            let row       = batch.pixels + rowOffset
+            let rowOffset = planes.pixelRow(y)
+            let row       = planes.pixels.buffer + rowOffset
             let white     = matte ? matte + rowOffset : null
             #static if CanFilterRows
             {
@@ -4524,7 +4690,7 @@ private impl RenderCpu
                 }
             }
 
-            let maskOffset = cast(u64, y) * cast(u64, batch.width)
+            let maskOffset = planes.maskRow(y)
             var first      = x0
             #static if (Stenciled or Advanced) and
                        (Format == .BGRA8 or Format == .RGBA8) and
@@ -4537,7 +4703,7 @@ private impl RenderCpu
                         var lanes = 0xFFFF_FFFF_u32
                         #static if Stenciled
                         {
-                            let mask = (unwrap batch.stencil) + maskOffset
+                            let mask = planes.stencil.buffer + maskOffset
                             lanes = cast([*] const u32, mask + first)[0]
                         }
 
@@ -4714,7 +4880,7 @@ private impl RenderCpu
 
             for x in first until x1 + 1
             {
-                let clip = Stenciled ? (unwrap batch.stencil)[maskOffset + cast(u64, x)] : 255_u8
+                let clip = Stenciled ? planes.stencil.buffer[maskOffset + cast(u64, x)] : 255_u8
                 if not clip
                 {
                     continue
@@ -4812,7 +4978,7 @@ private impl RenderCpu
     }
 
     // Samples opaque bitmap text in packed groups with the same rounded edge equations.
-    func drawAffineBitmapTriangle(batch: *RasterBatch, triangle: *const TriangleSpan, frame: *const FontFrame, color: Color)
+    func drawAffineBitmapTriangle(batch: *const RasterBatch, planes: *const TargetPlanes, triangle: *const TriangleSpan, frame: *const FontFrame, color: Color)
     {
         let atlas   = unwrap batch.atlas
         let pixels  = atlas.data.storage()
@@ -4830,7 +4996,7 @@ private impl RenderCpu
             let c0      = triangle.dx[0] * (centerY - triangle.origin[0].y)
             let c1      = triangle.dx[1] * (centerY - triangle.origin[1].y)
             let c2      = triangle.dx[2] * (centerY - triangle.origin[2].y)
-            let row     = batch.pixels + cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride)
+            let row     = planes.pixels.buffer + planes.pixelRow(y)
             var x       = bounds.minX
             var end     = bounds.maxX
             if end - x >= 8
@@ -4884,7 +5050,7 @@ private impl RenderCpu
 
     // A bitmap glyph at its raster size has one atlas byte per destination pixel. Its triangles
     // are only a transport for the quad, so composite the mask as rows without interpolating.
-    mtd tryDrawBitmapGlyph(batch: *RasterBatch, vertices: [*] const VertexLayout, bandMinY, bandMaxY: s32)->bool
+    mtd const tryDrawBitmapGlyph(batch: *const RasterBatch, planes: *const TargetPlanes, vertices: [*] const VertexLayout, bandMinY, bandMaxY: s32)->bool
     {
         let first   = vertices[0]
         let last    = vertices[5]
@@ -4983,7 +5149,7 @@ private impl RenderCpu
         {
             let row    = batch.atlasMaxY - (srcY + y - top)
             let mask   = pixels + cast(u64, row) * atlas.width + cast(u64, srcX)
-            let target = batch.pixels + cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride) + cast(u64, left) * 4
+            let target = planes.pixels.buffer + planes.pixelRow(y) + cast(u64, left) * 4
             var x      = 0_s32
             if alpha == 255 and not .stencilOn
             {
@@ -5003,9 +5169,9 @@ private impl RenderCpu
                 let value = mask[column]
                 ink.a = alpha == 255 ? g_FontGammaOpaque[value] :
                         cast(u8, Math.clamp(Math.round(cast(f32, alpha) * g_FontGammaLut[value]), 0.0, 255.0))
-                if let stencil = batch.stencil
+                if planes.stencil.count
                 {
-                    let clip = stencil[cast(u64, y) * cast(u64, batch.width) + cast(u64, left + column)]
+                    let clip = planes.stencil.buffer[planes.maskRow(y) + cast(u64, left + column)]
                     ink.a = cast(u8, (cast(u32, ink.a) * clip) / 255)
                 }
 
@@ -5046,7 +5212,7 @@ private impl RenderCpu
         return true
     }
 
-    func drawPointTextureRows!{Format: PixelFormat}(batch: *RasterBatch, source: *const Image, rect: PixelBounds, columns, rows: [..] const s32)
+    func drawPointTextureRows!{Format: PixelFormat}(batch: *const RasterBatch, planes: *const TargetPlanes, source: *const Image, rect: PixelBounds, columns, rows: [..] const s32)
     {
         var colors:     [128] u32
         var wideColors: Array!{u32}
@@ -5072,7 +5238,7 @@ private impl RenderCpu
             }
 
             let y      = rect.minY + cast(s32, index)
-            let row    = batch.pixels + cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride) + cast(u64, rect.minX) * 4
+            let row    = planes.pixels.buffer + planes.pixelRow(y) + cast(u64, rect.minX) * 4
             var column = 0_u64
             while columns.count - column >= 4
             {
@@ -5089,7 +5255,7 @@ private impl RenderCpu
         }
     }
 
-    func tryDrawOpaquePointRectangle(batch: *RasterBatch, source: *const Image, rect: PixelBounds, first, last, a, b: Vector2, paint: Vector4)->bool
+    func tryDrawOpaquePointRectangle(batch: *const RasterBatch, planes: *const TargetPlanes, source: *const Image, rect: PixelBounds, first, last, a, b: Vector2, paint: Vector4)->bool
     {
         #static if Core.BIG_ENDIAN
         {
@@ -5147,9 +5313,9 @@ private impl RenderCpu
 
         switch source.pixelFormat
         {
-        case .Gray8: drawPointTextureRows!{.Gray8}(batch, source, rect, columnIndices, rowIndices)
-        case .BGR8:  drawPointTextureRows!{.BGR8}(batch, source, rect, columnIndices, rowIndices)
-        case .RGB8:  drawPointTextureRows!{.RGB8}(batch, source, rect, columnIndices, rowIndices)
+        case .Gray8: drawPointTextureRows!{.Gray8}(batch, planes, source, rect, columnIndices, rowIndices)
+        case .BGR8:  drawPointTextureRows!{.BGR8}(batch, planes, source, rect, columnIndices, rowIndices)
+        case .RGB8:  drawPointTextureRows!{.RGB8}(batch, planes, source, rect, columnIndices, rowIndices)
         default:     return false
         }
 
@@ -5158,7 +5324,7 @@ private impl RenderCpu
 
     // The pair of interior triangles of an axis-aligned image shares one sample grid.
     // Keep the surrounding antialiased fringe in the normal triangle pass.
-    mtd tryDrawTextureRect(batch: *RasterBatch, vertices: [*] const VertexLayout, bandMinY, bandMaxY: s32)->bool
+    mtd const tryDrawTextureRect(batch: *const RasterBatch, planes: *const TargetPlanes, vertices: [*] const VertexLayout, bandMinY, bandMaxY: s32)->bool
     {
         let first = vertices[0].pos
         let last  = vertices[2].pos
@@ -5230,33 +5396,33 @@ private impl RenderCpu
         let source = unwrap batch.paintImage
         if paint.interpolationMode == .Pixel
         {
-            return tryDrawOpaquePointRectangle(batch, source, rect, first, last, a, b, ext)
+            return tryDrawOpaquePointRectangle(batch, planes, source, rect, first, last, a, b, ext)
         }
 
         let span = TriangleSpan{bounds: rect}
         switch source.pixelFormat
         {
-        case .Gray8: drawTextureSpan!{.Gray8, false, false, LinearTextureGeometry.Rectangle, false}(batch, source, ref span, ext, null, .Alpha)
-        case .BGR8:  drawTextureSpan!{.BGR8, false, false, LinearTextureGeometry.Rectangle, false}(batch, source, ref span, ext, null, .Alpha)
-        case .RGB8:  drawTextureSpan!{.RGB8, false, false, LinearTextureGeometry.Rectangle, false}(batch, source, ref span, ext, null, .Alpha)
-        case .BGRA8: drawTextureSpan!{.BGRA8, false, false, LinearTextureGeometry.Rectangle, false}(batch, source, ref span, ext, null, .Alpha)
-        case .RGBA8: drawTextureSpan!{.RGBA8, false, false, LinearTextureGeometry.Rectangle, false}(batch, source, ref span, ext, null, .Alpha)
+        case .Gray8: drawTextureSpan!{.Gray8, false, false, LinearTextureGeometry.Rectangle, false}(batch, planes, source, ref span, ext, null, .Alpha)
+        case .BGR8:  drawTextureSpan!{.BGR8, false, false, LinearTextureGeometry.Rectangle, false}(batch, planes, source, ref span, ext, null, .Alpha)
+        case .RGB8:  drawTextureSpan!{.RGB8, false, false, LinearTextureGeometry.Rectangle, false}(batch, planes, source, ref span, ext, null, .Alpha)
+        case .BGRA8: drawTextureSpan!{.BGRA8, false, false, LinearTextureGeometry.Rectangle, false}(batch, planes, source, ref span, ext, null, .Alpha)
+        case .RGBA8: drawTextureSpan!{.RGBA8, false, false, LinearTextureGeometry.Rectangle, false}(batch, planes, source, ref span, ext, null, .Alpha)
         default:     return false
         }
 
         return true
     }
 
-    mtd drawTriangleRange(batch: *RasterBatch, bandMinY, bandMaxY: s32)
+    mtd const drawTriangleRange(batch: *const RasterBatch, planes: *const TargetPlanes, bandMinY, bandMaxY: s32)
     {
-        let vertices = batch.painter!.vertexBuffer.storage()
+        let vertices = batch.vertices
         var i        = batch.start
         let end      = batch.start + batch.count
         let bitmap   = .program == CpuProgram_Font and
                        batch.solidPaint and
                        batch.atlas and
                        batch.atlas.bytesPerPixel == 1 and
-                       batch.image!.pixelFormat == .BGRA8 and
+                       batch.pixelFormat == .BGRA8 and
                        .blendingMode == .Alpha and
                        .colorMask.r and
                        .colorMask.g and
@@ -5265,7 +5431,7 @@ private impl RenderCpu
                        not .stencilWrite and
                        .overlapPass == 0 and
                        not .alphaResolve and
-                       not .whiteMatte and
+                       planes.matte.count == 0 and
                        batch.transform.m12 == 0 and
                        batch.transform.m21 == 0 and
                        batch.transform.m11 > 0 and
@@ -5279,13 +5445,13 @@ private impl RenderCpu
                            image.pixelFormat == .Gray8 or
                            image.pixelFormat == .BGRA8 or
                            image.pixelFormat == .RGBA8) and
-                          batch.image!.pixelFormat == .BGRA8 and
-                          batch.painter.useScanlineFills and
+                          batch.pixelFormat == .BGRA8 and
+                          batch.scanlineFills and
                           not batch.paintPlanar and
                           not batch.solidPaint and
                           (.program == CpuProgram_Default or .program == CpuProgram_Simple) and
-                          .paint.uvMode == .Fill and
-                          (.paint.interpolationMode == .Linear or
+                          batch.paint!.uvMode == .Fill and
+                          (batch.paint!.interpolationMode == .Linear or
                            image.pixelFormat == .BGR8 or
                            image.pixelFormat == .RGB8 or
                            image.pixelFormat == .Gray8) and
@@ -5299,26 +5465,30 @@ private impl RenderCpu
                           .overlapPass == 0 and
                           not .overlapMode and
                           not .alphaResolve and
-                          not .whiteMatte and
+                          planes.matte.count == 0 and
                           batch.transform.m12 == 0 and
                           batch.transform.m21 == 0 and
                           batch.transform.m11 > 0 and
                           batch.transform.m22 > 0
 
-        if textureRect and i + 5 < end and .tryDrawTextureRect(batch, vertices + i, bandMinY, bandMaxY)
+        if textureRect and
+           i + 5 < end and
+           .tryDrawTextureRect(batch, planes, vertices + i, bandMinY, bandMaxY)
         {
             i += 6
         }
 
         while i + 2 < end
         {
-            if bitmap and i + 5 < end and .tryDrawBitmapGlyph(batch, vertices + i, bandMinY, bandMaxY)
+            if bitmap and
+               i + 5 < end and
+               .tryDrawBitmapGlyph(batch, planes, vertices + i, bandMinY, bandMaxY)
             {
                 i += 6
                 continue
             }
 
-            .drawTriangleBatch(batch, vertices + i, bandMinY, bandMaxY)
+            .drawTriangleBatch(batch, planes, vertices + i, bandMinY, bandMaxY)
             i += 3
         }
     }
@@ -5328,13 +5498,13 @@ private impl RenderCpu
     // Bands partition the rows, so each pixel — color, stencil, and overlap scratch alike — is
     // owned by exactly one worker and the triangles of a pixel keep their submission order. The
     // rasterized image is therefore identical to the serial one, band split or not.
-    mtd rasterizeRange(batch: *RasterBatch, bounds: PixelBounds)
+    mtd const rasterizeRange(batch: *const RasterBatch, planes: *const TargetPlanes, bounds: PixelBounds)
     {
-        func binTriangles(batch: *RasterBatch, bounds: PixelBounds, bandCount: s32)->Array!{Array!{u32}}
+        func binTriangles(batch: *const RasterBatch, bounds: PixelBounds, bandCount: s32)->Array!{Array!{u32}}
         {
             var bins: #returntype
             bins.resize(cast(u64, bandCount))
-            let vertices      = batch.painter!.vertexBuffer.storage() + batch.start
+            let vertices      = batch.vertices + batch.start
             let triangleCount = batch.count / 3
             var references    = 0_u64
             for triangle in triangleCount
@@ -5381,14 +5551,14 @@ private impl RenderCpu
 
         // Interpolated paint has more work per pixel than a constant-color range.
         let gradient = not batch.solidPaint and
-                       batch.image!.pixelFormat == .BGRA8 and
+                       batch.pixelFormat == .BGRA8 and
                        not .stencilOn and
                        not .stencilWrite and
                        not .overlapMode and
                        not .alphaResolve and
-                       (.paint.type == .LinearGradient or
-                        .paint.type == .RadialGradient or
-                        .paint.type == .SweepGradient) and
+                       (batch.paint!.type == .LinearGradient or
+                        batch.paint.type == .RadialGradient or
+                        batch.paint.type == .SweepGradient) and
                        (.program == CpuProgram_Simple or .program == CpuProgram_Default) and
                        .blendingMode == .Alpha and
                        .colorMask.r and
@@ -5400,7 +5570,7 @@ private impl RenderCpu
            bounds.rows() <= CpuBandRows or
            Swag.workerCount() <= 1
         {
-            .drawTriangleRange(batch, bounds.minY, bounds.maxY)
+            .drawTriangleRange(batch, planes, bounds.minY, bounds.maxY)
             return
         }
 
@@ -5408,41 +5578,76 @@ private impl RenderCpu
         // keep triangle order and exclusive row ownership; the final block may be shorter.
         let bandCount = (bounds.rows() - 1) / CpuBandRows + 1
         let bins      = bandCount >= 4 and batch.count >= 384 ? binTriangles(batch, bounds, bandCount) : {}
-        let indexed   = bins.toSlice()
-        let renderer  = me
-        parallel for |renderer, batch, bounds, indexed| index in cast(u64, bandCount)
+        let work      = BandWork{state: me, batch: batch, bins: bins.toSlice(), top: bounds.minY}
+        planes.drawBands(ref work, bounds, CpuBandRows)
+    }
+
+    // Zeroes the destination alpha over `bounds`, the scratch channel of the overlap resolve.
+    //
+    // OpenGL does this with an alpha-masked `glClear` bounded by the scissor, which it narrows to
+    // the same range for the same reason: the scratch only has to start from zero where the batch
+    // can write, and zeroing the whole clipping rectangle instead costs its area once per batch
+    // and destroys alpha the batch never touches. The two backends narrow identically, so the
+    // alpha they leave behind stays comparable.
+    //
+    // The alpha byte is written in place: routing a single-channel reset through a `Color` round
+    // trip made this the dominant cost of rasterizing a vector atlas.
+    func clearAlpha(planes: *const TargetPlanes, bounds: PixelBounds)
+    {
+        if not planes.layout.pixelFormat.hasAlpha()
         {
-            let bandY = bounds.minY + cast(s32, index) * CpuBandRows
-            let lastY = bandY + Math.min(CpuBandRows - 1, bounds.maxY - bandY)
-            if indexed.count
+            return
+        }
+
+        let minX = Math.clamp(bounds.minX, 0, planes.layout.width)
+        let minY = Math.clamp(bounds.minY, 0, planes.layout.height)
+        let maxX = Math.clamp(bounds.maxX + 1, 0, planes.layout.width)
+        let maxY = Math.clamp(bounds.maxY + 1, 0, planes.layout.height)
+
+        // Every format carrying alpha stores it in the fourth byte, and rows are stored bottom-up.
+        let pixels = planes.pixels.buffer
+        let stride = cast(u64, planes.layout.bytesPerPixel)
+        let zero   = Math.Simd.splat(0_u8)
+        for var y = minY; y < maxY; y += 1
+        {
+            let row    = pixels + planes.pixelRow(y) + cast(u64, minX) * stride
+            var offset = 3_u64
+            var x      = minX
+            while maxX - x >= 4
             {
-                let vertices = batch.painter!.vertexBuffer.storage() + batch.start
-                for triangle in indexed[index]
-                {
-                    renderer.drawTriangleBatch(batch, vertices + triangle, bandY, lastY)
-                }
+                let block = row + offset - 3
+                Math.Simd.store(block, Math.Simd.select(CpuBgraAlphaMask, zero, Math.Simd.load(block)))
+                offset += 4 * stride
+                x      += 4
             }
-            else
+
+            while x < maxX
             {
-                renderer.drawTriangleRange(batch, bandY, lastY)
+                row[offset] = 0
+                offset      += stride
+                x           += 1
             }
         }
     }
+}
 
+private impl RenderCpu
+{
     // Resolves everything a triangle range needs exactly once: transform, clip, target bytes,
     // stencil plane, paint texture, and font atlas. Command state cannot change inside a range,
     // so per-pixel work then reads plain locals.
-    mtd setupBatch(batch: *RasterBatch, image: *Image, painter: *Painter, triangles: *const TriangleBatch, transform: Transform2, gradient: maybe *const BrushBinding = null)
+    mtd setupBatch(batch: *RasterBatch, image: *const Image, painter: *Painter, triangles: *const TriangleBatch, transform: Transform2, gradient: maybe *const BrushBinding = null)
     {
-        batch.image     = image
-        batch.painter   = painter
-        batch.start     = triangles.start
-        batch.count     = triangles.count
-        batch.transform = transform
-        batch.pixels    = image.pixels.storage()
-        batch.rowStride = image.rowStride
-        batch.width     = image.width
-        batch.height    = image.height
+        batch.vertices      = painter.vertexBuffer.storage()
+        batch.scanlineFills = painter.useScanlineFills
+        batch.start         = triangles.start
+        batch.count         = triangles.count
+        batch.transform     = transform
+        batch.rowStride     = image.rowStride
+        batch.width         = image.width
+        batch.height        = image.height
+        batch.pixelFormat   = image.pixelFormat
+        batch.alphaMode     = image.alphaMode
 
         // The general path skipped a pixel whose integer coordinate fell outside the float
         // scissor; folding the scissor with a ceiling keeps exactly that pixel set.
@@ -5457,8 +5662,6 @@ private impl RenderCpu
             batch.clipMaxX = Math.min(batch.clipMaxX, cast(s32, Math.ceil(.scissorRect.right())) - 1)
             batch.clipMaxY = Math.min(batch.clipMaxY, cast(s32, Math.ceil(.scissorRect.bottom())) - 1)
         }
-
-        batch.stencil = .stencilOn ? .currentStencil().pixels.storage() : null
 
         batch.paint      = gradient ? gradient : ref .paint
         batch.solidPaint = not gradient and (not .paintOn or .paint.type == .SolidColor)
@@ -5532,7 +5735,24 @@ private impl RenderCpu
         }
     }
 
-    mtd tryDrawHorizontalGradientRect(batch: *RasterBatch)->bool
+    // Returns all the rows of a target.
+    mtd targetPlanes(image: *Image)->TargetPlanes
+    {
+        let layout = TargetLayout{
+            width: image.width, height: image.height, rowStride: image.rowStride, bytesPerPixel: image.bytesPerPixel,
+            pixelFormat: image.pixelFormat, alphaMode: image.alphaMode, colorEncoding: image.colorEncoding}
+        return {
+            pixels: image.pixels.toSlice()[until image.byteCount],
+            matte: .whiteMatte ? Swag.makeSlice(.whiteMatte, image.byteCount) : [],
+            stencil: .stencilOn ? .currentStencil().pixels.toSlice() : [],
+            coverage: [],
+            written: [],
+            spans: [],
+            last: image.height - 1,
+            layout: layout}
+    }
+
+    mtd tryDrawHorizontalGradientRect(batch: *const RasterBatch, target: *Image)->bool
     {
         if batch.count != 6 or .program != CpuProgram_Default and .program != CpuProgram_Simple
         {
@@ -5554,12 +5774,10 @@ private impl RenderCpu
             return false
         }
 
-        let target             = batch.image
-        let paint              = batch.paint
+        let paint = batch.paint
         let horizontalGradient = paint and paint.gradientEnd.y == paint.gradientStart.y
         let verticalGradient   = paint and paint.gradientEnd.x == paint.gradientStart.x
-        if not target or
-           target.pixelFormat != .BGRA8 or
+        if target.pixelFormat != .BGRA8 or
            not paint or
            paint.type != .LinearGradient or
            paint.gradientStopCount != 2 or
@@ -5568,7 +5786,7 @@ private impl RenderCpu
             return false
         }
 
-        let vertices    = batch.painter!.vertexBuffer.storage() + batch.start
+        let vertices    = batch.vertices + batch.start
         let topLeft     = Vector2{paint.boundRect.x, paint.boundRect.y}
         let topRight    = Vector2{paint.boundRect.z, paint.boundRect.y}
         let bottomRight = Vector2{paint.boundRect.z, paint.boundRect.w}
@@ -5656,11 +5874,11 @@ private impl RenderCpu
                     let source      = Math.Simd.load(sourcePixel)
                     let alpha       = Math.Simd.shuffle(source, ExpandAlpha)
                     let pixel       = targetRow + column * 4
-                    Math.Simd.store(pixel, blendAlphaBgra8x4(source, Math.Simd.load(pixel), alpha))
+                    Math.Simd.store(pixel, RasterState.blendAlphaBgra8x4(source, Math.Simd.load(pixel), alpha))
                     if let matte = .whiteMatte
                     {
                         let mattePixel = matte + dstOffset + column * 4
-                        Math.Simd.store(mattePixel, blendAlphaBgra8x4(source, Math.Simd.load(mattePixel), alpha))
+                        Math.Simd.store(mattePixel, RasterState.blendAlphaBgra8x4(source, Math.Simd.load(mattePixel), alpha))
                     }
 
                     column += 4
@@ -5676,10 +5894,10 @@ private impl RenderCpu
                     }
 
                     let color = Color.fromArgb(alpha, sourcePixel[2], sourcePixel[1], sourcePixel[0])
-                    blendAlphaBgra8(targetRow + column * 4, color)
+                    RasterState.blendAlphaBgra8(targetRow + column * 4, color)
                     if let matte = .whiteMatte
                     {
-                        blendAlphaBgra8(matte + dstOffset + column * 4, color)
+                        RasterState.blendAlphaBgra8(matte + dstOffset + column * 4, color)
                     }
                 }
             }
@@ -5704,11 +5922,11 @@ private impl RenderCpu
             while right - left - column >= 4
             {
                 let pixel = targetRow + column * 4
-                Math.Simd.store(pixel, blendAlphaBgra8x4(source, Math.Simd.load(pixel), alpha))
+                Math.Simd.store(pixel, RasterState.blendAlphaBgra8x4(source, Math.Simd.load(pixel), alpha))
                 if let matte = .whiteMatte
                 {
                     let mattePixel = matte + dstOffset + column * 4
-                    Math.Simd.store(mattePixel, blendAlphaBgra8x4(source, Math.Simd.load(mattePixel), alpha))
+                    Math.Simd.store(mattePixel, RasterState.blendAlphaBgra8x4(source, Math.Simd.load(mattePixel), alpha))
                 }
 
                 column += 4
@@ -5716,10 +5934,10 @@ private impl RenderCpu
 
             for column in column until right - left
             {
-                blendAlphaBgra8(targetRow + column * 4, color)
+                RasterState.blendAlphaBgra8(targetRow + column * 4, color)
                 if let matte = .whiteMatte
                 {
-                    blendAlphaBgra8(matte + dstOffset + column * 4, color)
+                    RasterState.blendAlphaBgra8(matte + dstOffset + column * 4, color)
                 }
             }
         }
@@ -5729,7 +5947,7 @@ private impl RenderCpu
 
     // Copies or blends an aligned texture rectangle with direct or nearest-pixel mapping.
     // SVG coverage tiles and window presentation use these mappings.
-    mtd tryDrawTextureRect(batch: *RasterBatch)->bool
+    mtd tryDrawTextureRect(batch: *const RasterBatch, target: *Image)->bool
     {
         if batch.count != 6 or .program != CpuProgram_Default and .program != CpuProgram_Simple
         {
@@ -5756,9 +5974,7 @@ private impl RenderCpu
         }
 
         let source = batch.paintImage
-        let target = batch.image
         if not source or
-           not target or
            source == target or
            target.pixelFormat != .BGRA8
         {
@@ -5788,7 +6004,7 @@ private impl RenderCpu
             return false
         }
 
-        let vertices    = batch.painter!.vertexBuffer.storage() + batch.start
+        let vertices    = batch.vertices + batch.start
         let topLeft     = Vector2{params.boundRect.x, params.boundRect.y}
         let topRight    = Vector2{params.boundRect.z, params.boundRect.y}
         let bottomRight = Vector2{params.boundRect.z, params.boundRect.w}
@@ -5891,13 +6107,13 @@ private impl RenderCpu
             for column in sourceColumns.count
             {
                 let destinationX = left + cast(s32, column)
-                sourceColumns[column] = Math.clamp(nearestTexel(cast(f32, srcX) + (cast(f32, destinationX - dstX) + 0.5) * sourceScaleX), srcX, srcRight - 1)
+                sourceColumns[column] = Math.clamp(RasterState.nearestTexel(cast(f32, srcX) + (cast(f32, destinationX - dstX) + 0.5) * sourceScaleX), srcX, srcRight - 1)
             }
         }
 
         for y in top until bottom
         {
-            let sourceY   = scaledSample ? Math.clamp(nearestTexel(cast(f32, srcY) + (cast(f32, y - dstY) + 0.5) * sourceScaleY), srcY, srcBottom - 1) : srcY + y - dstY
+            let sourceY   = scaledSample ? Math.clamp(RasterState.nearestTexel(cast(f32, srcY) + (cast(f32, y - dstY) + 0.5) * sourceScaleY), srcY, srcBottom - 1) : srcY + y - dstY
             let sourceX   = scaledSample ? 0 : srcX + left - dstX
             let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * sourceBytes
             let dstOffset = cast(u64, target.height - y - 1) * cast(u64, target.rowStride) + cast(u64, left) * 4
@@ -6087,11 +6303,11 @@ private impl RenderCpu
                     let sourcePixels = Math.Simd.load(cast([*] const u8, ref colors[0]))
                     let weights      = Math.Simd.load(cast([*] const u8, ref alphas[0]))
                     let targetPixel  = targetRow + column * 4
-                    Math.Simd.store(targetPixel, blendAlphaBgra8x4(sourcePixels, Math.Simd.load(targetPixel), weights))
+                    Math.Simd.store(targetPixel, RasterState.blendAlphaBgra8x4(sourcePixels, Math.Simd.load(targetPixel), weights))
                     if let matte = .whiteMatte
                     {
                         let mattePixel = matte + dstOffset + column * 4
-                        Math.Simd.store(mattePixel, blendAlphaBgra8x4(sourcePixels, Math.Simd.load(mattePixel), weights))
+                        Math.Simd.store(mattePixel, RasterState.blendAlphaBgra8x4(sourcePixels, Math.Simd.load(mattePixel), weights))
                     }
 
                     column += 4
@@ -6107,10 +6323,10 @@ private impl RenderCpu
                     }
 
                     let color = Color.fromArgb(alpha, sourcePixel[sourceRed], sourcePixel[1], sourcePixel[sourceBlue])
-                    blendAlphaBgra8(targetRow + column * 4, color)
+                    RasterState.blendAlphaBgra8(targetRow + column * 4, color)
                     if let matte = .whiteMatte
                     {
-                        blendAlphaBgra8(matte + dstOffset + column * 4, color)
+                        RasterState.blendAlphaBgra8(matte + dstOffset + column * 4, color)
                     }
                 }
 
@@ -6125,11 +6341,11 @@ private impl RenderCpu
                 let weights = cast #bit(Math.Simd.U8x16, alpha * 0x0101_0101_u32)
                 let bgra    = rgba ? ((src & 0x00FF_0000_u32) >> 16) | (src & 0xFF00_FF00_u32) | ((src & 0xFF_u32) << 16) : src
                 let pixel   = targetRow + x * 4
-                Math.Simd.store(pixel, blendAlphaBgra8x4(cast #bit(Math.Simd.U8x16, bgra), Math.Simd.load(pixel), weights))
+                Math.Simd.store(pixel, RasterState.blendAlphaBgra8x4(cast #bit(Math.Simd.U8x16, bgra), Math.Simd.load(pixel), weights))
                 if let matte = .whiteMatte
                 {
                     let dst = matte + dstOffset + x * 4
-                    Math.Simd.store(dst, blendAlphaBgra8x4(cast #bit(Math.Simd.U8x16, bgra), Math.Simd.load(dst), weights))
+                    Math.Simd.store(dst, RasterState.blendAlphaBgra8x4(cast #bit(Math.Simd.U8x16, bgra), Math.Simd.load(dst), weights))
                 }
 
                 x += 4
@@ -6142,10 +6358,10 @@ private impl RenderCpu
                 if alpha
                 {
                     let color = Color.fromArgb(alpha, texel[sourceRed], texel[1], texel[sourceBlue])
-                    blendAlphaBgra8(targetRow + column * 4, color)
+                    RasterState.blendAlphaBgra8(targetRow + column * 4, color)
                     if let matte = .whiteMatte
                     {
-                        blendAlphaBgra8(matte + dstOffset + column * 4, color)
+                        RasterState.blendAlphaBgra8(matte + dstOffset + column * 4, color)
                     }
                 }
             }
@@ -6157,7 +6373,7 @@ private impl RenderCpu
     // An aligned full-target resolve has one source block per destination pixel. Skip the
     // triangle coverage, interpolated paint coordinates and format dispatch for this case.
     // Other mappings and render states keep the general shader path.
-    mtd tryResolveTextureRect(batch: *RasterBatch)->bool
+    mtd tryResolveTextureRect(batch: *const RasterBatch, target: *Image)->bool
     {
         if batch.count != 6 or .program != CpuProgram_Resolve or not batch.transform.isIdentity()
         {
@@ -6179,9 +6395,7 @@ private impl RenderCpu
         }
 
         let source = batch.paintImage
-        let target = batch.image
         if not source or
-           not target or
            source == target or
            source.pixelFormat != .BGRA8 or
            target.pixelFormat != .BGRA8
@@ -6206,7 +6420,7 @@ private impl RenderCpu
             return false
         }
 
-        let vertices = batch.painter!.vertexBuffer.storage() + batch.start
+        let vertices = batch.vertices + batch.start
         let corners  = [Vector2{0, 0}, Vector2{target.width, 0}, Vector2{target.width, target.height},
                         Vector2{0, 0}, Vector2{target.width, target.height}, Vector2{0, target.height}]
         for i in 6 where vertices[i].pos != corners[i] or vertices[i].color != Argb.White
@@ -6301,7 +6515,7 @@ private impl RenderCpu
 
     // A solid, device-aligned rectangle shades one color across its full span. Avoid
     // testing both triangles against their shared diagonal before writing that span.
-    mtd tryDrawSolidRect(batch: *RasterBatch, bounds: PixelBounds)->bool
+    mtd tryDrawSolidRect(batch: *const RasterBatch, target: *Image, bounds: PixelBounds)->bool
     {
         if batch.count != 6 or
            not batch.solidPaint or
@@ -6315,7 +6529,7 @@ private impl RenderCpu
             return false
         }
 
-        if batch.image!.pixelFormat != .BGRA8
+        if target.pixelFormat != .BGRA8
         {
             return false
         }
@@ -6326,7 +6540,7 @@ private impl RenderCpu
             return false
         }
 
-        let vertices   = batch.painter!.vertexBuffer.storage() + batch.start
+        let vertices   = batch.vertices + batch.start
         let color      = Color.fromArgb(vertices[0].color)
         let copy       = .blendingMode == .Copy
         let alphaBlend = .blendingMode == .Alpha and
@@ -6412,7 +6626,7 @@ private impl RenderCpu
                 {
                     if alphaBlend
                     {
-                        Math.Simd.store(pixel, blendAlphaBgra8x4(fill, Math.Simd.load(pixel), alphaWeights))
+                        Math.Simd.store(pixel, RasterState.blendAlphaBgra8x4(fill, Math.Simd.load(pixel), alphaWeights))
                     }
                     else
                     {
@@ -6426,7 +6640,7 @@ private impl RenderCpu
                 {
                     if alphaBlend
                     {
-                        blendAlphaBgra8(pixel, color)
+                        RasterState.blendAlphaBgra8(pixel, color)
                     }
                     else if writeBlue
                     {
@@ -6454,7 +6668,7 @@ private impl RenderCpu
         }
 
         let stride     = cast(u64, batch.rowStride)
-        let rows       = Swag.makeSlice(batch.pixels + cast(u64, batch.height - maxY) * stride, cast(u64, maxY - minY) * stride)
+        let rows       = target.pixels.toSlice()[cast(u64, batch.height - maxY) * stride until cast(u64, batch.height - minY) * stride]
         let pixelCount = cast(u64, width) * cast(u64, maxY - minY)
         if pixelCount >= CpuBandPixelThreshold and maxY - minY > CpuBandRows and Swag.workerCount() > 1
         {
@@ -6529,10 +6743,13 @@ private impl RenderCpu
 
         return area
     }
+}
 
-    func firstScanPoint(painter: *const Painter, fill: *const ScanFillBatch)->u64
+private impl RasterState
+{
+    func firstScanPoint(contours: *const ScanContours, fill: *const ScanFillBatch)->u64
     {
-        return fill.first == 0 ? 0_u64 : painter.scanContourEnds[fill.first - 1]
+        return fill.first == 0 ? 0_u64 : contours.ends[fill.first - 1]
     }
 
     const ScanBandCrossingBudget = 1_048_576_u64
@@ -6557,11 +6774,11 @@ private impl RenderCpu
         bounds: Array!{ScanContourBounds}
     }
 
-    func projectContours(projected: *ProjectedContours, painter: *const Painter, fill: *const ScanFillBatch, transform: *const Transform2, first, pointCount: u64, left, right: s32)
+    func projectContours(projected: *ProjectedContours, contours: *const ScanContours, fill: *const ScanFillBatch, transform: *const Transform2, first, pointCount: u64, left, right: s32)
     {
         const CoordinateLimit = 1_048_576_f32
-        let points = painter.scanPoints.toSlice()
-        let ends   = painter.scanContourEnds.toSlice()[fill.first until fill.end]
+        let points = contours.points
+        let ends   = contours.ends[fill.first until fill.end]
         let mapped = projected.points.emplaceAddress(cast(u32, pointCount))
         projected.bounds.reserve(ends.count)
         var point = first
@@ -6640,12 +6857,12 @@ private impl RenderCpu
         return bands
     }
 
-    func gatherProjectedRows(scratch: *ScanScratch, painter: *const Painter, fill: *const ScanFillBatch, projected: *const ProjectedContours, origin: Vector2, minX, maxX: f32, height, firstRow: s32, indices: maybe *const Array!{u32})->[..] ScanSample
+    func gatherProjectedRows(scratch: *ScanScratch, contours: *const ScanContours, fill: *const ScanFillBatch, projected: *const ProjectedContours, origin: Vector2, minX, maxX: f32, height, firstRow: s32, indices: maybe *const Array!{u32})->[..] ScanSample
     {
         let crossings = scratch.startRows(height)
         let points    = projected.points.toSlice()
-        let ends      = painter.scanContourEnds.toSlice()[fill.first until fill.end]
-        let first     = firstScanPoint(painter, fill)
+        let ends      = contours.ends[fill.first until fill.end]
+        let first     = firstScanPoint(contours, fill)
         let identity  = Transform2.Identity
         if indices
         {
@@ -6679,12 +6896,12 @@ private impl RenderCpu
         return crossings
     }
 
-    func gatherScanRows(scratch: *ScanScratch, painter: *const Painter, fill: *const ScanFillBatch, transform: *const Transform2, origin: Vector2, minX, maxX: f32, height, firstRow: s32)->[..] ScanSample
+    func gatherScanRows(scratch: *ScanScratch, contours: *const ScanContours, fill: *const ScanFillBatch, transform: *const Transform2, origin: Vector2, minX, maxX: f32, height, firstRow: s32)->[..] ScanSample
     {
         let crossings = scratch.startRows(height)
-        let points    = painter.scanPoints.toSlice()
-        let ends      = painter.scanContourEnds.toSlice()
-        var point     = firstScanPoint(painter, fill)
+        let points    = contours.points
+        let ends      = contours.ends
+        var point     = firstScanPoint(contours, fill)
         for end in ends[fill.first until fill.end]
         {
             addScanContour(crossings, points[point until end], transform, 1, origin, false, maxX, minX, firstRow, fill.snapToGrid)
@@ -6701,7 +6918,7 @@ private impl RenderCpu
         return roundScanAlpha4(scaled)
     }
 
-    mtd tryDrawStrokeIntervalBand(scratch: *ScanScratch, painter: *const Painter, fill: *const ScanFillBatch, image: *Image, transform: *const Transform2, left, y, width, height, firstRow: s32, minX, maxX: f32)->bool
+    mtd const tryDrawStrokeIntervalBand(scratch: *ScanScratch, contours: *const ScanContours, fill: *const ScanFillBatch, planes: *const TargetPlanes, transform: *const Transform2, left, y, width, height, firstRow: s32, minX, maxX: f32)->bool
     {
         let direction = cast(f64, transform.m11) * transform.m22 - cast(f64, transform.m12) * transform.m21
         if direction == 0 or not Math.isFinite(direction)
@@ -6711,9 +6928,9 @@ private impl RenderCpu
 
         let rows   = scratch.startIntervalRows(height)
         let origin = Vector2{cast(f32, left), cast(f32, y)}
-        let points = painter.scanPoints.toSlice()
-        let ends   = painter.scanContourEnds.toSlice()[fill.first until fill.end]
-        var point  = firstScanPoint(painter, fill)
+        let points = contours.points
+        let ends   = contours.ends[fill.first until fill.end]
+        var point  = firstScanPoint(contours, fill)
         for end in ends
         {
             if not addStrokeIntervals(rows, points[point until end], transform, origin, direction > 0, firstRow, minX, maxX)
@@ -6727,36 +6944,34 @@ private impl RenderCpu
         let color      = fill.color
         let tint       = cast #bit(Math.Simd.U8x16, Math.Simd.splat(color.argb))
         let alphaScale = Math.Simd.splat(cast(f32, color.a) / VerticalSamples)
-        let stencil    = .stencilOn ? .currentStencil().pixels.storage() : null
         for row in firstRow until height
         {
             let deviceY = y + cast(s32, row)
             let {values: coverage, first: firstX, end: endX} = scratch.resolveIntervals(rows, cast(s32, row), width)
-            .drawScanCoverageRow(image, left, deviceY, color, tint, alphaScale, stencil, coverage, firstX, endX)
+            .drawScanCoverageRow(planes, left, deviceY, color, tint, alphaScale, coverage, firstX, endX)
         }
 
         return true
     }
 
-    mtd drawScanFillBand(scratch: *ScanScratch, crossings: [..] ScanSample, image: *Image, fill: *const ScanFillBatch, left, y, width, height, firstRow: s32)
+    mtd const drawScanFillBand(scratch: *ScanScratch, crossings: [..] ScanSample, planes: *const TargetPlanes, fill: *const ScanFillBatch, left, y, width, height, firstRow: s32)
     {
         let color      = fill.color
         let tint       = cast #bit(Math.Simd.U8x16, Math.Simd.splat(color.argb))
         let alphaScale = Math.Simd.splat(cast(f32, color.a) / VerticalSamples)
         let evenOdd    = fill.rule == .EvenOdd
-        let stencil    = .stencilOn ? .currentStencil().pixels.storage() : null
         for row in firstRow until height
         {
             let deviceY = y + cast(s32, row)
             let {values: coverage, first: firstX, end: endX} = scratch.resolveRow(crossings, cast(s32, row), width, evenOdd, false)
-            .drawScanCoverageRow(image, left, deviceY, color, tint, alphaScale, stencil, coverage, firstX, endX)
+            .drawScanCoverageRow(planes, left, deviceY, color, tint, alphaScale, coverage, firstX, endX)
         }
     }
 
     #[Swag.Inline]
-    mtd drawScanCoverageRow(image: *Image, left, deviceY: s32, color: Color, tint: Math.Simd.U8x16, alphaScale: Math.Simd.F32x4, stencil: maybe [*] u8, coverage: [*] f32, firstX, endX: u64)
+    mtd const drawScanCoverageRow(planes: *const TargetPlanes, left, deviceY: s32, color: Color, tint: Math.Simd.U8x16, alphaScale: Math.Simd.F32x4, coverage: [*] f32, firstX, endX: u64)
     {
-        let maskRow = stencil ? stencil + cast(u64, deviceY) * cast(u64, image.width) + left : null
+        let maskRow = planes.stencil.count ? planes.stencil.buffer + planes.maskRow(deviceY) + left : null
         if .stencilWrite
         {
             let stencilPixels = unwrap maskRow
@@ -6779,8 +6994,8 @@ private impl RenderCpu
         let mode = .blendingMode
         if mode.usesAdvancedBlending()
         {
-            if image.pixelFormat == .BGRA8 and
-               image.alphaMode == .Straight and
+            if planes.layout.pixelFormat == .BGRA8 and
+               planes.layout.alphaMode == .Straight and
                .colorMask.r and
                .colorMask.g and
                .colorMask.b and
@@ -6788,8 +7003,8 @@ private impl RenderCpu
                not .alphaResolve and
                not .overlapPass
             {
-                let offset    = cast(u64, image.height - deviceY - 1) * cast(u64, image.rowStride) + cast(u64, left) * 4
-                let pixels    = image.pixels.storage() + offset
+                let offset    = planes.pixelRow(deviceY) + cast(u64, left) * 4
+                let pixels    = planes.pixels.buffer + offset
                 let source    = Math.Vector3{cast(f32, color.r) / 255.0, cast(f32, color.g) / 255.0, cast(f32, color.b) / 255.0}
                 var column    = firstX
                 let separated = mode.isSeparable()
@@ -6884,14 +7099,14 @@ private impl RenderCpu
                     ink.a = cast(u8, (cast(u32, ink.a) * maskRow[column]) / 255)
                 }
 
-                .blendPixel(image, left + cast(s32, column), deviceY, ink)
+                .blendPixel(planes, left + cast(s32, column), deviceY, ink)
             }
 
             return
         }
 
-        let dstOffset = cast(u64, image.height - deviceY - 1) * cast(u64, image.rowStride) + cast(u64, left) * 4
-        let dst       = image.pixels.storage() + dstOffset
+        let dstOffset = planes.pixelRow(deviceY) + cast(u64, left) * 4
+        let dst       = planes.pixels.buffer + dstOffset
         var x         = firstX
         while endX - x >= 4
         {
@@ -6907,9 +7122,9 @@ private impl RenderCpu
             let weights = cast #bit(Math.Simd.U8x16, weight * 0x0101_0101_u32)
             let target  = dst + x * 4
             Math.Simd.store(target, blendAlphaBgra8x4(tint, Math.Simd.load(target), weights))
-            if let matte = .whiteMatte
+            if planes.matte.count
             {
-                let white = matte + dstOffset + x * 4
+                let white = planes.matte.buffer + dstOffset + x * 4
                 Math.Simd.store(white, blendAlphaBgra8x4(tint, Math.Simd.load(white), weights))
             }
 
@@ -6931,53 +7146,31 @@ private impl RenderCpu
             }
 
             blendAlphaBgra8(dst + column * 4, ink)
-            if let matte = .whiteMatte
+            if planes.matte.count
             {
-                blendAlphaBgra8(matte + dstOffset + column * 4, ink)
+                blendAlphaBgra8(planes.matte.buffer + dstOffset + column * 4, ink)
             }
         }
     }
 
-    mtd drawScanFill(painter: *Painter, fill: *const ScanFillBatch)
-    {
-        let image = .currentImage()
-        if not image
-        {
-            return
-        }
-
-        let transform = .deviceTransform()
-        let area      = .scanBounds(image, fill, ref transform)
-        if not area.isEmpty()
-        {
-            .rasterScanFill(ref .scanScratch, ref .areaScratch, painter, fill, image, ref transform, area, 0, image.height, true)
-        }
-    }
-
-    mtd rasterScanFill(scratch: *ScanScratch, areaScratch: *AreaScratch, painter: *Painter, fill: *const ScanFillBatch, image: *Image, transform: *const Transform2, area: Rectangle, startRow, endRow: s32, allowParallel: bool)
+    mtd const rasterScanFill(scratch: *ScanScratch, areaScratch: *AreaScratch, contours: *const ScanContours, fill: *const ScanFillBatch, planes: *const TargetPlanes, transform: *const Transform2, area: Rectangle, stencilDirty: PixelBounds, startRow, endRow: s32, allowParallel: bool)
     {
         // Each row range keeps the same origin and sample grid as the full fill.
-        let left       = cast(s32, Math.floor(area.x))
-        let top        = cast(s32, Math.floor(area.y))
-        let right      = cast(s32, Math.ceil(area.right()))
-        let bottom     = cast(s32, Math.ceil(area.bottom()))
-        let width      = right - left
-        let firstPoint = firstScanPoint(painter, fill)
-        let pointCount = painter.scanContourEnds[fill.end - 1] - firstPoint
-        let bandHeight = scanBandHeight(pointCount)
-        if .stencilWrite and .stencilMode == .Set
-        {
-            .markStencilDirty({left, top, right - 1, bottom - 1})
-        }
-
+        let left          = cast(s32, Math.floor(area.x))
+        let top           = cast(s32, Math.floor(area.y))
+        let right         = cast(s32, Math.ceil(area.right()))
+        let bottom        = cast(s32, Math.ceil(area.bottom()))
+        let width         = right - left
+        let firstPoint    = firstScanPoint(contours, fill)
+        let pointCount    = contours.ends[fill.end - 1] - firstPoint
+        let bandHeight    = scanBandHeight(pointCount)
         var visibleLeft   = left
         var visibleRight  = right
         var visibleTop    = Math.max(top, startRow)
         var visibleBottom = Math.min(bottom, endRow)
         if .stencilOn and (not .stencilWrite or .stencilMode == .Clear)
         {
-            let dirty = .currentStencil().dirty
-            if dirty.isEmpty() or dirty.maxX < left or dirty.minX >= right
+            if stencilDirty.isEmpty() or stencilDirty.maxX < left or stencilDirty.minX >= right
             {
                 return
             }
@@ -6985,12 +7178,12 @@ private impl RenderCpu
             // Keep a whole pixel representable at either end of the coverage interval.
             if width <= 16_777_216
             {
-                visibleLeft  = Math.max(left, dirty.minX)
-                visibleRight = Math.min(right, dirty.maxX + 1)
+                visibleLeft  = Math.max(left, stencilDirty.minX)
+                visibleRight = Math.min(right, stencilDirty.maxX + 1)
             }
 
-            visibleTop    = Math.max(visibleTop, dirty.minY)
-            visibleBottom = Math.min(visibleBottom, dirty.maxY + 1)
+            visibleTop    = Math.max(visibleTop, stencilDirty.minY)
+            visibleBottom = Math.min(visibleBottom, stencilDirty.maxY + 1)
         }
 
         if visibleTop >= visibleBottom
@@ -7006,7 +7199,7 @@ private impl RenderCpu
            not .stencilWrite
         {
             var local: [32] Vector2
-            let source = painter.scanPoints.storage() + firstPoint
+            let source = contours.points.buffer + firstPoint
             let origin = Vector2{cast(f32, left), cast(f32, top)}
             for i in pointCount
             {
@@ -7021,11 +7214,10 @@ private impl RenderCpu
                 let color      = fill.color
                 let tint       = cast #bit(Math.Simd.U8x16, Math.Simd.splat(color.argb))
                 let alphaScale = Math.Simd.splat(cast(f32, color.a) / VerticalSamples)
-                let stencil    = .stencilOn ? .currentStencil().pixels.storage() : null
                 for deviceY in visibleTop until visibleBottom
                 {
                     let {values: coverage, first: lo, end: hi} = areaScratch.resolve(deviceY - top, width)
-                    .drawScanCoverageRow(image, left, deviceY, color, tint, alphaScale, stencil, coverage, lo, hi)
+                    .drawScanCoverageRow(planes, left, deviceY, color, tint, alphaScale, coverage, lo, hi)
                 }
 
                 return
@@ -7047,10 +7239,10 @@ private impl RenderCpu
            pointCount <= ScanBandCrossingBudget and
            visibleBottom - firstBand > bandHeight * 2
         {
-            projectContours(ref projected, painter, fill, transform, firstPoint, pointCount, visibleLeft, visibleRight)
+            projectContours(ref projected, contours, fill, transform, firstPoint, pointCount, visibleLeft, visibleRight)
         }
 
-        var indexed = projected.bounds.count ? indexProjectedContours(ref projected, firstBand, visibleBottom, bandHeight, bandCount) : {}
+        let indexed = projected.bounds.count ? indexProjectedContours(ref projected, firstBand, visibleBottom, bandHeight, bandCount) : {}
         if allowParallel and projected.bounds.count and Swag.workerCount() > 1
         {
             // Each worker holds one band's crossings. Bound their total on machines with many workers.
@@ -7059,27 +7251,16 @@ private impl RenderCpu
             let jobs         = Math.min(bandCount, cast(u64, Swag.workerCount()), scratchJobs)
             if jobs > 1
             {
-                let renderer = me
-                var bands    = {image: image, fill: fill, painter: painter, left: left, top: firstBand, bottom: visibleBottom,
-                                visibleTop: visibleTop, width: width, minX: minX, maxX: maxX,
-                                height: bandHeight, count: bandCount, jobs: jobs}
+                // Without a limit on the crossings, more parts than workers balance the localized contours. A part keeps its storage
+                // from one of its bands to the next.
+                let shares = scratchJobs > jobs ? Math.min(bandCount, jobs * 4) : jobs
+                let share  = cast(s32, (bandCount - 1) / shares + 1)
+                let work   = ScanWork{
+                    state: me, contours: contours, fill: fill, projected: ref projected, indexed: indexed.toSlice(),
+                    left: left, top: firstBand, visibleTop: visibleTop, width: width, minX: minX, maxX: maxX, height: bandHeight}
 
                 // A tile row belongs to one worker, and this join keeps fills in submission order.
-                parallel for |renderer, ref bands, ref projected, ref indexed| job in jobs
-                {
-                    var localScratch: ScanScratch
-                    for var band = job; band < bands.count; band += bands.jobs
-                    {
-                        let y         = bands.top + cast(s32, band) * bands.height
-                        let height    = Math.min(bands.height, bands.bottom - y)
-                        let firstRow  = Math.max(0, bands.visibleTop - y)
-                        let origin    = Vector2{cast(f32, bands.left), cast(f32, y)}
-                        let indices   = indexed.count ? ref indexed[band] : null
-                        let crossings = gatherProjectedRows(ref localScratch, bands.painter, bands.fill, ref projected, origin, bands.minX, bands.maxX, height, firstRow, indices)
-                        renderer.drawScanFillBand(ref localScratch, crossings, bands.image, bands.fill, bands.left, y, bands.width, height, firstRow)
-                    }
-                }
-
+                planes.drawBands(ref work, {minX: 0, minY: firstBand, maxX: 0, maxY: visibleBottom - 1}, share * bandHeight)
                 return
             }
         }
@@ -7095,18 +7276,87 @@ private impl RenderCpu
                fill.end - fill.first >= 8 and
                not projected.bounds.count and
                not .stencilWrite and
-               .tryDrawStrokeIntervalBand(scratch, painter, fill, image, transform, left, y, width, height, firstRow, minX, maxX)
+               .tryDrawStrokeIntervalBand(scratch, contours, fill, planes, transform, left, y, width, height, firstRow, minX, maxX)
             {
                 continue
             }
 
             let indices   = indexed.count ? ref indexed[band] : null
-            let crossings = projected.bounds.count ? gatherProjectedRows(scratch, painter, fill, ref projected, origin, minX, maxX, height, firstRow, indices) :
-                            gatherScanRows(scratch, painter, fill, transform, origin, minX, maxX, height, firstRow)
+            let crossings = projected.bounds.count ? gatherProjectedRows(scratch, contours, fill, ref projected, origin, minX, maxX, height, firstRow, indices) :
+                            gatherScanRows(scratch, contours, fill, transform, origin, minX, maxX, height, firstRow)
 
-            .drawScanFillBand(scratch, crossings, image, fill, left, y, width, height, firstRow)
+            .drawScanFillBand(scratch, crossings, planes, fill, left, y, width, height, firstRow)
         }
     }
+
+    // What the bands of one scan fill read.
+    struct ScanWork
+    {
+        state:      *const RasterState
+        contours:   *const ScanContours
+        fill:       *const ScanFillBatch
+        projected:  *const ProjectedContours
+        indexed:    [..] const Array!{u32}     // Contours of each band, or nothing when each band looks at all of them
+        left:       s32
+        top:        s32     // First row of the first band, above `visibleTop` when this one starts inside
+        visibleTop: s32
+        width:      s32
+        minX, maxX: f32
+        height:     s32     // Rows of a band
+    }
+
+    impl ScanWork
+    {
+        // Draws a few bands of the fill, which share their storage.
+        mtd const drawBand(planes: *const TargetPlanes, first: s32)
+        {
+            var scratch: ScanScratch
+            for var y = first; y <= planes.last; y += .height
+            {
+                let height    = Math.min(.height, planes.last + 1 - y)
+                let firstRow  = Math.max(0, .visibleTop - y)
+                let origin    = Vector2{cast(f32, .left), cast(f32, y)}
+                let indices   = .indexed.count ? ref .indexed[(y - .top) / .height] : null
+                let crossings = gatherProjectedRows(ref scratch, .contours, .fill, .projected, origin, .minX, .maxX, height, firstRow, indices)
+                .state.drawScanFillBand(ref scratch, crossings, planes, .fill, .left, y, .width, height, firstRow)
+            }
+        }
+    }
+}
+
+private impl RenderCpu
+{
+    mtd drawScanFill(painter: *Painter, fill: *const ScanFillBatch)
+    {
+        let image = .currentImage()
+        if not image
+        {
+            return
+        }
+
+        let transform = .deviceTransform()
+        let area      = .scanBounds(image, fill, ref transform)
+        if not area.isEmpty()
+        {
+            .markScanFill(area)
+            let contours = ScanContours{points: painter.scanPoints.toSlice(), ends: painter.scanContourEnds.toSlice()}
+            let planes   = .targetPlanes(image)
+            .rasterScanFill(ref .scanScratch, ref .areaScratch, ref contours, fill, ref planes, ref transform, area, .stencilBounds(), 0, image.height, true)
+        }
+    }
+
+    // Adds the pixels of a fill to the ones that the clipping coverage has, when the fill adds some.
+    mtd markScanFill(area: Rectangle)
+    {
+        if .stencilWrite and .stencilMode == .Set
+        {
+            .markStencilDirty({cast(s32, Math.floor(area.x)), cast(s32, Math.floor(area.y)),
+                               cast(s32, Math.ceil(area.right())) - 1, cast(s32, Math.ceil(area.bottom())) - 1})
+        }
+    }
+
+    // Returns the pixels that can have a clipping coverage, for a fill that tests or clears it.
+    mtd stencilBounds()->PixelBounds => .stencilOn ? .currentStencil().dirty : PixelBounds.Empty
 
     // Short or custom stop lists still use their authored order.
     func orderedStops(stops: [..] const GradientStop)->bool
@@ -7132,6 +7382,24 @@ private impl RenderCpu
     {
         batch:  RasterBatch
         bounds: PixelBounds
+    }
+
+    // What the bands of a series of gradient draws read.
+    struct GradientGroup
+    {
+        state: *const RasterState
+        plans: [..] const GradientWork
+    }
+
+    impl GradientGroup
+    {
+        mtd const drawBand(planes: *const TargetPlanes, first: s32)
+        {
+            for ref drawing in .plans where drawing.bounds.maxY >= first and drawing.bounds.minY <= planes.last
+            {
+                .state.drawTriangleRange(ref drawing.batch, planes, first, planes.last)
+            }
+        }
     }
 
     // Consecutive gradient bindings and draws share one raster state. Each band
@@ -7215,19 +7483,9 @@ private impl RenderCpu
 
         if plans.count
         {
-            let bandRows  = Math.max(16, (bottom - top - 1) / cast(s32, Math.min(available, 8_u64) * 4) + 1)
-            let bandCount = cast(u64, (bottom - top - 1) / bandRows + 1)
-            let work      = plans.toSlice()
-            let renderer  = me
-            parallel for |renderer, work, top, bottom, bandRows| job in bandCount
-            {
-                let y    = top + cast(s32, job) * bandRows
-                let last = Math.min(y + bandRows, bottom) - 1
-                for ref drawing in work where drawing.bounds.maxY >= y and drawing.bounds.minY <= last
-                {
-                    renderer.drawTriangleRange(ref drawing.batch, y, last)
-                }
-            }
+            let bandRows = Math.max(16, (bottom - top - 1) / cast(s32, Math.min(available, 8_u64) * 4) + 1)
+            let group    = GradientGroup{state: ref .raster, plans: plans.toSlice()}
+            .targetPlanes(image).drawBands(ref group, {minX: 0, minY: top, maxX: 0, maxY: bottom - 1}, bandRows)
         }
 
         // The next command still sees the last brush bound by the group.
@@ -7240,6 +7498,40 @@ private impl RenderCpu
         start, count: u32
         bounds:       PixelBounds
         color:        Color
+    }
+
+    // What the bands of a series of overlapping draws read.
+    struct OverlapGroup
+    {
+        state: *const RasterState
+        batch: *const RasterBatch
+        draws: [..] const OverlapWork
+    }
+
+    impl OverlapGroup
+    {
+        mtd const drawBand(planes: *const TargetPlanes, first: s32)
+        {
+            var local = deref .batch
+            for ref drawing in .draws where drawing.bounds.maxY >= first and drawing.bounds.minY <= planes.last
+            {
+                var bounds = drawing.bounds
+                bounds.minY = Math.max(bounds.minY, first)
+                bounds.maxY = Math.min(bounds.maxY, planes.last)
+                local.start = drawing.start
+                local.count = drawing.count
+
+                RasterState.clearScratchRows(planes.coverage.buffer, local.width, planes.last, bounds)
+                for row in bounds.minY until bounds.maxY + 1
+                {
+                    planes.spans[cast(u64, planes.last - row)] = {}
+                }
+
+                RasterState.clearAlpha(planes, bounds)
+                .state.drawTriangleRange(ref local, planes, bounds.minY, bounds.maxY)
+                RasterState.compositeSolidOverlap(planes, bounds, drawing.color)
+            }
+        }
     }
 
     // Replays a series of solid overlap draws in row bands. Each band applies the draws in
@@ -7315,7 +7607,6 @@ private impl RenderCpu
 
         let bands      = Math.min(available, 8_u64)
         let bandRows   = (bottom - top - 1) / cast(s32, bands) + 1
-        let bandCount  = cast(u64, (bottom - top - 1) / bandRows + 1)
         let pixelCount = cast(u64, image.width) * cast(u64, image.height)
         if .overlapAlpha.count != pixelCount
         {
@@ -7323,7 +7614,6 @@ private impl RenderCpu
         }
 
         .overlapRows.resize(cast(u64, image.height))
-        batch.overlapRows = .overlapRows.storage()
 
         .overlapMode = true
         .overlapPass = 1
@@ -7333,34 +7623,12 @@ private impl RenderCpu
             .overlapMode = false
         }
 
-        let renderer    = me
-        let drawings    = work.toSlice()
-        let sharedBatch = ref batch
-        parallel for |renderer, sharedBatch, drawings, top, bottom, bandRows| band in bandCount
-        {
-            var local = deref sharedBatch
-            let y     = top + cast(s32, band) * bandRows
-            let last  = Math.min(y + bandRows, bottom) - 1
-            for drawing in drawings where drawing.bounds.maxY >= y and drawing.bounds.minY <= last
-            {
-                var bounds = drawing.bounds
-                bounds.minY = Math.max(bounds.minY, y)
-                bounds.maxY = Math.min(bounds.maxY, last)
-                local.start = drawing.start
-                local.count = drawing.count
+        var planes = .targetPlanes(image)
+        planes.coverage = .overlapAlpha.toSlice()
+        planes.spans    = .overlapRows.toSlice()
 
-                clearScratchRows(renderer.overlapAlpha.storage(), local.width, bounds)
-                for row in bounds.minY until bounds.maxY + 1
-                {
-                    renderer.overlapRows[row] = {}
-                }
-
-                renderer.clearAlpha(unwrap local.image, bounds)
-                renderer.drawTriangleRange(ref local, bounds.minY, bounds.maxY)
-                renderer.compositeSolidOverlap(ref local, bounds, drawing.color)
-            }
-        }
-
+        let group = OverlapGroup{state: ref .raster, batch: ref batch, draws: work.toSlice()}
+        planes.drawBands(ref group, {minX: 0, minY: top, maxX: 0, maxY: bottom - 1}, bandRows)
         return true
     }
 
@@ -7369,6 +7637,33 @@ private impl RenderCpu
         fill:        *const ScanFillBatch
         area:        Rectangle
         top, bottom: s32
+    }
+
+    // What the bands of a series of scan fills read.
+    struct ScanGroup
+    {
+        state:        *const RasterState
+        contours:     *const ScanContours
+        transform:    *const Transform2
+        fills:        [..] const ScanFillWork
+        bands:        [..] const Array!{u32}     // Fills of each band, in their order
+        top:          s32
+        height:       s32     // Rows of a band
+        stencilDirty: PixelBounds
+    }
+
+    impl ScanGroup
+    {
+        mtd const drawBand(planes: *const TargetPlanes, first: s32)
+        {
+            var scratch:     ScanScratch
+            var areaScratch: AreaScratch
+            for at in .bands[(first - .top) / .height]
+            {
+                let item = ref .fills[at]
+                .state.rasterScanFill(ref scratch, ref areaScratch, .contours, item.fill, planes, .transform, item.area, .stencilDirty, first, planes.last + 1, false)
+            }
+        }
     }
 
     mtd tryDrawScanGroup(painter: *Painter, commands: [..] const Command, available: u64)->bool
@@ -7392,8 +7687,8 @@ private impl RenderCpu
         var work: Array!{ScanFillWork}
         work.reserve(commands.count)
         var top = image.height
-        var bottom: s32
-        var pixels: f64
+        var bottom:  s32
+        var surface: f64
         for ref cmd in commands
         {
             if not (cmd.op is .DrawScanFill)
@@ -7410,12 +7705,13 @@ private impl RenderCpu
 
             let first = cast(s32, Math.floor(area.y))
             let last  = cast(s32, Math.ceil(area.bottom()))
+            .markScanFill(area)
             work.add({fill, area, first, last})
             top    = Math.min(top, first)
             bottom = Math.max(bottom, last)
             if measureArea
             {
-                pixels += cast(f64, area.width) * area.height
+                surface += cast(f64, area.width) * area.height
             }
         }
 
@@ -7424,7 +7720,7 @@ private impl RenderCpu
             return true
         }
 
-        let workers = measureArea and pixels >= 64 * 1024 ? shortWorkers : regularWorkers
+        let workers = measureArea and surface >= 64 * 1024 ? shortWorkers : regularWorkers
         if bottom - top < 32 or workers < 2
         {
             return false
@@ -7450,22 +7746,12 @@ private impl RenderCpu
             }
         }
 
-        // Each row job follows the original compositing order for the pixels it owns.
-        let renderer = me
-        var state    = {painter: painter, image: image, transform: transform, top: top, bottom: bottom, height: bandHeight}
-        parallel for |renderer, ref state, ref work, ref bands| job in bandCount
-        {
-            var scratch:     ScanScratch
-            var areaScratch: AreaScratch
-            let first = state.top + cast(s32, job) * state.height
-            let last  = first + Math.min(state.bottom - first, state.height)
-            for index in bands[job]
-            {
-                let item = ref work[index]
-                renderer.rasterScanFill(ref scratch, ref areaScratch, state.painter, item.fill, state.image, ref state.transform, item.area, first, last, false)
-            }
-        }
-
+        // Each row job follows the original compositing order for the surface it owns.
+        let contours = ScanContours{points: painter.scanPoints.toSlice(), ends: painter.scanContourEnds.toSlice()}
+        let group    = ScanGroup{
+            state: ref .raster, contours: ref contours, transform: ref transform, fills: work.toSlice(), bands: bands[until bandCount],
+            top: top, height: bandHeight, stencilDirty: .stencilBounds()}
+        .targetPlanes(image).drawBands(ref group, {minX: 0, minY: top, maxX: 0, maxY: bottom - 1}, bandHeight)
         return true
     }
 
@@ -7503,8 +7789,9 @@ private impl RenderCpu
         let right      = cast(s32, Math.ceil(area.right()))
         let bottom     = cast(s32, Math.ceil(area.bottom()))
         let width      = right - left
-        let points     = painter.scanContourEnds[shapes[shapes.count - 1].end - 1] - firstScanPoint(painter, ref shapes[0])
-        let bandHeight = scanBandHeight(points)
+        let contours   = ScanContours{points: painter.scanPoints.toSlice(), ends: painter.scanContourEnds.toSlice()}
+        let points     = contours.ends[shapes[shapes.count - 1].end - 1] - RasterState.firstScanPoint(ref contours, ref shapes[0])
+        let bandHeight = RasterState.scanBandHeight(points)
         let stencil    = .currentStencil().pixels.storage()
         let alphaScale = Math.Simd.splat(255.0_f32 / VerticalSamples)
         const Pack = cast(Math.Simd.U8x16, [0_u8, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
@@ -7521,7 +7808,7 @@ private impl RenderCpu
             var covered = true
             for ref shape, index in shapes
             {
-                let crossings = gatherScanRows(ref .scanScratch, painter, shape, ref transform, origin, 0, cast(f32, width), height, 0)
+                let crossings = RasterState.gatherScanRows(ref .scanScratch, ref contours, shape, ref transform, origin, 0, cast(f32, width), height, 0)
                 covered = .scanClip.intersect(ref .scanScratch, crossings, shape.rule == .EvenOdd, index == 0)
                 if not covered
                 {
@@ -7538,18 +7825,18 @@ private impl RenderCpu
             for row in height
             {
                 let {values, first: startX, end: endX} = .scanScratch.resolveRow(rows, cast(s32, row), width, false, false, sortedRows: true)
-                let dst = stencil + cast(u64, y + row) * cast(u64, image.width) + left
+                let dst = stencil + cast(u64, image.height - 1 - y - row) * cast(u64, image.width) + left
                 var x   = startX
                 while endX - x >= 4
                 {
-                    let alpha = cast #bit(Math.Simd.U8x16, scanAlpha4(values + x, alphaScale))
+                    let alpha = cast #bit(Math.Simd.U8x16, RasterState.scanAlpha4(values + x, alphaScale))
                     Math.Simd.storeLow4(dst + x, Math.Simd.shuffle(alpha, Pack))
                     x += 4
                 }
 
                 for column in x until endX
                 {
-                    dst[column] = coverageAlpha(255, values[column] / VerticalSamples)
+                    dst[column] = RasterState.coverageAlpha(255, values[column] / VerticalSamples)
                 }
             }
         }
@@ -7587,10 +7874,10 @@ private impl RenderCpu
 
         var batch: RasterBatch
         .setupBatch(ref batch, image, painter, triangles, transform)
-        if .tryDrawSolidRect(ref batch, bounds) or
-           .tryDrawHorizontalGradientRect(ref batch) or
-           .tryDrawTextureRect(ref batch) or
-           .tryResolveTextureRect(ref batch)
+        if .tryDrawSolidRect(ref batch, image, bounds) or
+           .tryDrawHorizontalGradientRect(ref batch, image) or
+           .tryDrawTextureRect(ref batch, image) or
+           .tryResolveTextureRect(ref batch, image)
         {
             return
         }
@@ -7640,11 +7927,12 @@ private impl RenderCpu
             batch.blurWeightCount = blurWeights.count
         }
 
+        var planes = .targetPlanes(image)
         if not .overlapMode or .alphaResolve
         {
-            if not .rasterizeCachedBackdrop(ref batch, bounds)
+            if not .rasterizeCachedBackdrop(ref batch, image, bounds)
             {
-                .rasterizeRange(ref batch, bounds)
+                .rasterizeRange(ref batch, ref planes, bounds)
             }
 
             return
@@ -7658,7 +7946,8 @@ private impl RenderCpu
             .overlapAlpha.resize(pixelCount)
         }
 
-        clearScratchRows(.overlapAlpha.storage(), image.width, bounds)
+        planes.coverage = .overlapAlpha.toSlice()
+        RasterState.clearScratchRows(.overlapAlpha.storage(), image.width, planes.last, bounds)
         var solid         = .solidOverlapColor(ref batch)
         let preserveAlpha = .compositeTargetAlpha and .colorMask.a
         if preserveAlpha
@@ -7673,24 +7962,24 @@ private impl RenderCpu
             .overlapRows.resize(cast(u64, image.height))
             for y in bounds.minY until bounds.maxY + 1
             {
-                .overlapRows[y] = {}
+                .overlapRows[planes.last - y] = {}
             }
 
-            batch.overlapRows = .overlapRows.storage()
+            planes.spans = .overlapRows.toSlice()
         }
 
         // RGB-only draws can leave scratch in alpha. When the caller writes RGBA,
         // the CPU scratch arrays let the new stroke composite over the existing coverage.
         if not preserveAlpha
         {
-            .clearAlpha(image, bounds)
+            RasterState.clearAlpha(ref planes, bounds)
         }
 
         .overlapPass = 1
-        .rasterizeRange(ref batch, bounds)
+        .rasterizeRange(ref batch, ref planes, bounds)
         if solid.valid
         {
-            .compositeSolidOverlap(ref batch, bounds, solid.color)
+            RasterState.compositeSolidOverlap(ref planes, bounds, solid.color)
         }
         else
         {
@@ -7699,9 +7988,10 @@ private impl RenderCpu
                 .overlapWritten.resize(pixelCount)
             }
 
-            clearScratchRows(.overlapWritten.storage(), image.width, bounds)
+            planes.written = .overlapWritten.toSlice()
+            RasterState.clearScratchRows(.overlapWritten.storage(), image.width, planes.last, bounds)
             .overlapPass = 2
-            .rasterizeRange(ref batch, bounds)
+            .rasterizeRange(ref batch, ref planes, bounds)
         }
 
         .overlapPass = 0
@@ -7710,7 +8000,7 @@ private impl RenderCpu
     // Gaussian intermediates overwrite a complete rectangle. Compare their useful source
     // texels exactly: redraws of an unchanged scene can reuse the convolution, while even a
     // one-byte edit invalidates it. Other drawing states keep the general raster path.
-    mtd rasterizeCachedBackdrop(batch: *RasterBatch, bounds: PixelBounds)->bool
+    mtd rasterizeCachedBackdrop(batch: *const RasterBatch, target: *Image, bounds: PixelBounds)->bool
     {
         if .program != CpuProgram_Backdrop or .backdropPass.mode >= 2 or batch.count != 6
         {
@@ -7732,11 +8022,9 @@ private impl RenderCpu
         }
 
         let source = batch.paintImage
-        let target = batch.image
         let width  = .backdropPass.width
         let height = .backdropPass.height
         if not source or
-           not target or
            source == target or
            source.pixelFormat != .BGRA8 or
            target.pixelFormat != .BGRA8 or
@@ -7773,7 +8061,7 @@ private impl RenderCpu
             return false
         }
 
-        let vertices = batch.painter!.vertexBuffer.storage() + batch.start
+        let vertices = batch.vertices + batch.start
         if vertices[0].pos != topLeft or
            vertices[1].pos != topRight or
            vertices[2].pos != bottomRight or
@@ -7858,14 +8146,15 @@ private impl RenderCpu
                 let row = samples.storage() + cast(u64, y) * cast(u64, width)
                 for x in width
                 {
-                    row[x] = normalizedChannels(fetchBgra8(source, x, y))
+                    row[x] = RasterState.normalizedChannels(RasterState.fetchBgra8(source, x, y))
                 }
             }
 
             prepared.backdropPixels = samples.storage()
         }
 
-        .rasterizeRange(ref prepared, bounds)
+        let planes = .targetPlanes(target)
+        .rasterizeRange(ref prepared, ref planes, bounds)
         for y in height
         {
             let input  = target.pixels.storage() + cast(u64, target.height - y - 1) * cast(u64, target.rowStride)
@@ -7892,54 +8181,6 @@ private impl RenderCpu
         result.maxX = Math.clamp(cast(s32, .scissorRect.right()) - 1, 0, image.width - 1)
         result.maxY = Math.clamp(cast(s32, .scissorRect.bottom()) - 1, 0, image.height - 1)
         return result
-    }
-
-    // Zeroes the destination alpha over `bounds`, the scratch channel of the overlap resolve.
-    //
-    // OpenGL does this with an alpha-masked `glClear` bounded by the scissor, which it narrows to
-    // the same range for the same reason: the scratch only has to start from zero where the batch
-    // can write, and zeroing the whole clipping rectangle instead costs its area once per batch
-    // and destroys alpha the batch never touches. The two backends narrow identically, so the
-    // alpha they leave behind stays comparable.
-    //
-    // The alpha byte is written in place: routing a single-channel reset through a `Color` round
-    // trip made this the dominant cost of rasterizing a vector atlas.
-    mtd clearAlpha(image: *Image, bounds: PixelBounds)
-    {
-        if not image.pixelFormat.hasAlpha()
-        {
-            return
-        }
-
-        let minX = Math.clamp(bounds.minX, 0, image.width)
-        let minY = Math.clamp(bounds.minY, 0, image.height)
-        let maxX = Math.clamp(bounds.maxX + 1, 0, image.width)
-        let maxY = Math.clamp(bounds.maxY + 1, 0, image.height)
-
-        // Every format carrying alpha stores it in the fourth byte, and rows are stored bottom-up.
-        let pixels = image.pixels.storage()
-        let stride = cast(u64, image.bytesPerPixel)
-        let zero   = Math.Simd.splat(0_u8)
-        for var y = minY; y < maxY; y += 1
-        {
-            let row    = pixels + cast(u64, ((image.height - y - 1) * image.rowStride + minX * image.bytesPerPixel))
-            var offset = 3_u64
-            var x      = minX
-            while maxX - x >= 4
-            {
-                let block = row + offset - 3
-                Math.Simd.store(block, Math.Simd.select(CpuBgraAlphaMask, zero, Math.Simd.load(block)))
-                offset += 4 * stride
-                x      += 4
-            }
-
-            while x < maxX
-            {
-                row[offset] = 0
-                offset      += stride
-                x           += 1
-            }
-        }
     }
 
     mtd clearCurrent(color: Color, forceColorMask = false)
@@ -7972,7 +8213,7 @@ private impl RenderCpu
                                       Math.min(maxX - 1, stencil.dirty.maxX), Math.min(maxY - 1, stencil.dirty.maxY)}
             if not cleared.isEmpty()
             {
-                clearScratchRows(stencil.pixels.storage(), image.width, cleared)
+                RasterState.clearScratchRows(stencil.pixels.storage(), image.width, image.height - 1, cleared)
             }
         }
 
@@ -8045,11 +8286,11 @@ private impl RenderCpu
             {
                 if forceColorMask
                 {
-                    writePixel(image, x, y, color)
+                    RasterState.writePixel(image, x, y, color)
                     continue
                 }
 
-                let old = readPixel(image, x, y)
+                let old = RasterState.readPixel(image, x, y)
                 var out = color
                 if not .colorMask.r
                 {
@@ -8071,7 +8312,7 @@ private impl RenderCpu
                     out.a = old.a
                 }
 
-                writePixel(image, x, y, out)
+                RasterState.writePixel(image, x, y, out)
             }
         }
     }
@@ -8111,7 +8352,8 @@ private impl RenderCpu
 
         // The replay rebuilds the whole alpha plane rather than one batch's scratch, so it starts
         // from the whole clipped region and not from any batch's bounds.
-        .clearAlpha(image, .clipBounds(image))
+        let planes = .targetPlanes(image)
+        RasterState.clearAlpha(ref planes, .clipBounds(image))
 
         // The clipping region is replayed with the geometry, so the alpha plane is carved by the
         // same clips the color plane was. That only reproduces the color pass from a region the
@@ -8287,7 +8529,7 @@ private impl RenderCpu
             {
                 for x in cast(s32, rect.width)
                 {
-                    writePixel(ref target.image, x, y, readPixel(source, x + cast(s32, rect.x), y + cast(s32, rect.y)))
+                    RasterState.writePixel(ref target.image, x, y, RasterState.readPixel(source, x + cast(s32, rect.x), y + cast(s32, rect.y)))
                 }
             }
 

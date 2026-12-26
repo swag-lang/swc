@@ -515,14 +515,17 @@ A partition writes only what no other one can reach:
   checked once. No loop goes over the parts themselves: the form with an index says the same. `Swag.tilesOf(pixels, stride, 64, 64)` gives
   tiles, or columns, whose rows are `tile[y]`. A turn can give its part or its tile to a function, alone or in a structure with others.
   `Swag.partsOf(pixels, width * 64, width * 16)` gives a shorter first part, for rows that are split from the other end.
+  A fifth argument of `Swag.tilesOf` does the same with the first row of tiles.
   `rows.fromEnd(index)` counts the parts from the last one, for rows that are stored in the other order.
+  `tiles.runs(count)` cuts these tiles in `count` ranges, and a turn writes the tiles `run[i]` of its own.
   `Swag.lanesOf(pixels, width, count)` gives `count` ranges of whole rows, for work that is cut by the number of workers;
 - its own part of a reduction, joined at the end: `reduce sum with +`. The variable is an integer and the operator is `+`, `&`, `|` or
   `^`, so that the order of the parts changes nothing. The body only adds to its part, and never reads it;
 - atomic and guarded storage.
 
-The tasks of a group take the lanes of `Swag.lanesOf` one by one: `lanes.take()` never gives the same lane twice, so two tasks whose lanes
-come from two calls, or from the same call that runs again before each start, are apart. The checker sees it when the splitter is
+The tasks of a group take the lanes of `Swag.lanesOf` and the runs of `tiles.runs(count)` one by one: `lanes.take()` never gives the same
+lane twice, so two tasks whose lanes come from two calls, or from the same call that runs again before each start, are apart. The
+checker sees it when a task captures the lane or the run itself, and not its address, and when the splitter is
 a local that is made once, outside a loop, and that only its own methods change. A copy of the splitter, a second splitter of the
 same values, `lanes[index]` or the values themselves can reach what a task has, and are refused until the `join`.
 
@@ -531,8 +534,12 @@ to storage that others can reach, so only what the element owns belongs to the p
 can share only this part.
 
 A partition that the form does not show, such as `values[order[index]]`, goes through `Swag.Partition`: with
-`let order = Swag.Partition.from(indices)`, a turn writes `values[order[index]]`. It copies the indices, so that nothing changes them
+`let order = try Swag.Partition.from(indices)`, a turn writes `values[order[index]]`. It copies the indices, so that nothing changes them
 later, and tests at run time that none comes twice. The test stays in the program.
+
+Rectangles that a file places go through `Swag.rectsOf(values, stride, rects)`, with the same copy and the same test: a turn writes the
+rows of `rects[index]`, and `rects.runs(count)` gives ranges of them, as for tiles. Both functions fail when the table is wrong, so that
+the reader of a damaged file answers with its own error.
 
 ### Guarded storage
 
@@ -630,8 +637,17 @@ The proof needs that a task that has started owes each thing that is waited for:
   only what runs under a lock says what it locks: at most 13% of the functions, and not all the ones that lead to a
   lock. What is not said is refused, so that a forgotten clause cannot hide a circle.
 - `never locks` leaves out the locks of the runtime, such as the one of the memory: the runtime calls nothing of the program
-  while it holds them, so that they are above all the others. When the program brings its own allocator, what this one
-  locks counts at each request. `never waits` leaves out nothing.
+  while it holds them, so that they are above all the others. `never waits` leaves out nothing.
+- Beside `drops T`, what a function says of its locks and waits leaves out the end of `T`, which generic code cannot know. Each caller adds the end
+  of the real type, unless it `drops T` too. An owner that only knows `T` cannot take an object whose end takes a lock or waits when the end
+  of `T` does not (`threads.drops_hidden.swg`).
+- A request for memory counts as one of these locks, whichever allocator is there: nothing in a function tells what the program installed,
+  and the verdict on a body does not depend on who imports it. So an allocator only takes locks of this level, which
+  `#[Swag.Level("Swag")]` gives, and does not wait. It is refused in its own body.
+- Under a lock of the level "Swag", nothing is taken: no other lock, no memory, and no wait. This belongs to the lock and not to the
+  allocator. A task that has this lock and waits for `cache.lock`, beside one that has `cache.lock` and asks for memory, would
+  stop both. An allocator that asks another one gives its own lock back before. Only a lock can have this level, since a channel or an
+  executor waits for what a task does.
 - The name after `waits` is a level or an executor: the lowest one that the function waits for. `where waits` alone says that it can
   wait for something without a level: a task, a promise, a group. Its caller has no lock, and says it too. A name that is neither a
   level nor an executor says the same.
@@ -733,6 +749,9 @@ means "besides what the end of `T` does". Each caller adds the end of the real t
 when this end does not promise more, or is not known, as for what a closure captured. An owner such as `Own!{T}` can hold an object
 that only starts with `T`. Giving it one whose end writes, when the end of `T` does not, is refused where the object is given.
 
+Ending a value in place, by `Swag.drop` in a function that `drops` its type, follows the same rule. A call of a function that never comes
+back writes nothing for its caller, since nobody reads it after: `#[Swag.NoReturn]` says it, or the body of a private function.
+
 `never writes` leaves out the state of an allocator, which a value that ends changes. The fields of an object that implements
 `IAllocator` are forgotten at each call, and a condition of a signature or of `Swag.prove` on them is an error.
 
@@ -753,6 +772,8 @@ Only such a block can read or write an element of a `[*] T`, or give the address
 number or from another type, make a slice from a pointer and a count, as `p[0 until n]` does too, copy, fill or compare a count of bytes that is
 not a constant that fits in what each address shows, by `Swag.memcpy` or by a function of `Core.Memory` such as `Memory.copy`, call a foreign
 function, remove `const`, make a `Swag.IAllocator` from an object, which can release all that it gave at once, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
+When the attribute is on a whole function, somebody read it instead of the compiler, and its clauses are believed, `never writes` and `never locks` included.
+What it does under a lock that it holds is still checked. An allocator does no more than its interface tells, trusted or not.
 The text says why the block is right, for the next reader. A `[*] T` can be moved and kept without it, and the bytes of a number can be read
 one by one.
 
@@ -774,6 +795,7 @@ of what it was given.
 - An application refuses these blocks unless its `module.swg` accepts them.
 - `swc audit` lists them for a module, or for each module of a workspace, with the files that are strict, the clauses and
   the pointer fields without a mark. It reads the syntax only, so `build --show-checks` counts the tests that stay. Two runs can be compared, so that a change that adds one is seen.
+- `swc audit` also lists each allocator of a source that is not strict, since nothing checks what this one locks.
 - A module that is not strict counts as one trusted block.
 - An agent that meets an error must not answer it with this block. The message never proposes it.
 

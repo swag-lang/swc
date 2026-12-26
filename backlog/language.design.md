@@ -74,7 +74,7 @@ propose language declarations where they can express facts that the compiler can
 
 - Tags: #design #safety #language #compiler
 - Evidence: `.buffer` carries the `maybe` of its value, whether that is a text, an `any` or an interface
-  ([expression.swg](../std/modules/compiler/src/semantic/expression.swg), `bufferOf`).
+  ([sequence.swg](../std/modules/compiler/src/semantic/sequence.swg), `bufferOf`).
   `Swag.makeAny` of a `maybe` pointer gives a `maybe const any`, so its buffer is `maybe` too. An interface
   whose `obj` was never set is the case left: its type does not say it, and its buffer is null.
   `encoder.swg` and `decoder.swg` test the raw `itf.obj` field because `.buffer` cannot ask. A raw
@@ -802,7 +802,7 @@ propose language declarations where they can express facts that the compiler can
 
 - Tags: #feature #design #language
 - Evidence: the compiler often binds a value, tests it and leaves, as `lender` then `next.isError()` in
-  [call.swg](../std/modules/compiler/src/semantic/call.swg) and `convert` then `item.isError()` in
+  [callee.swg](../std/modules/compiler/src/semantic/callee.swg) and `convert` then `item.isError()` in
   [conversion.swg](../std/modules/compiler/src/semantic/conversion.swg). `orelse return` is not accepted, and `try`
   only covers `fail`.
 - Proposed contract: `let item = convert() orelse return item` binds the value or leaves the block. A type such as

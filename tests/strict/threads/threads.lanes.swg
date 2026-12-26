@@ -499,3 +499,30 @@ func startsForSomeLanes(pixels: [..] u32, skipped: u64)
     }
     catch group.join()
 }
+
+struct Held
+{
+    lane:  [..] u32
+    first: u32
+}
+
+func fillsHeld(held: Held)
+{
+    for i in held.lane.count
+    {
+        let lane = held.lane
+        lane[i] = held.first
+    }
+}
+
+// Right. The function gives its own lane in a structure.
+func givesAStruct(pixels: [..] u32)
+{
+    var lanes = Swag.lanesOf(pixels, 8, 4)
+    let a     = lanes.take()
+    let b     = Held{lane: lanes.take(), first: 1}
+    var group: Swag.TaskGroup
+    group.spawn(func|a|() { fills(a); })
+    fillsHeld(b)
+    catch group.join()
+}

@@ -569,7 +569,7 @@ struct Tiles!{T}
         width:  u32     // Elements of a row of a tile
         height: u32     // Rows of a tile
         across: u32     // Tiles beside each other
-        down:   u32     // Rows of tiles
+        first:  u32     // Rows of the first row of tiles
     }
 }
 
@@ -588,7 +588,11 @@ struct Tile!{T}
 impl Tiles
 {
     // Returns the number of tiles.
-    mtd const count()->u64 => cast(u64, .across) * .down
+    mtd const count()->u64
+    {
+        let rows = .values.count / .stride
+        return rows == 0 ? 0 : .across * (1 + (rows - .first + .height - 1) / .height)
+    }
 
     // Returns the number of tiles, for `#countof` and a loop.
     mtd const opCount()->u64 => .count()
@@ -602,12 +606,138 @@ impl Tiles
         }
 
         let left   = index % .across * .width
-        let top    = index / .across * .height
+        let down   = index / .across
+        let top    = down == 0 ? 0 : .first + (down - 1) * .height
         let size   = Swag.min(cast(u64, .width), .stride - left)
-        let rows   = Swag.min(cast(u64, .height), .values.count / .stride - top)
+        let rows   = Swag.min(down == 0 ? cast(u64, .first) : .height, .values.count / .stride - top)
         let first  = top * .stride + left
         let length = (rows - 1) * .stride + size
         return {values: Swag.makeSlice(.values.buffer + first, length), stride: .stride, rows: rows, size: size}
+    }
+
+    // Returns at most `count` runs of tiles that follow each other, whose numbers of tiles differ by one at most. There are never more runs
+    // than tiles. A `count` of zero panics.
+    //
+    // It is for work that is cut by the number of workers, when a worker needs a scratch or stops at its first error. In a source with
+    // [[Swag.StrictSafety]], a turn or a task can write the tiles of its run.
+    //
+    // ```swag
+    // var pixels: [64] u32
+    // let tiles = Swag.tilesOf(pixels, 8, 4, 4)
+    // var runs  = tiles.runs(2)
+    // var group: Swag.TaskGroup
+    // for runs.count()
+    // {
+    //     let run = runs.take()
+    //     group.spawn(func|run|()
+    //     {
+    //         for i in run.count()
+    //         {
+    //             run[i][0][0] = cast(u32, run.first() + i)
+    //         }
+    //     })
+    // }
+    //
+    // try group.join()
+    // ```
+    mtd const runs(count: u64)->TileRuns!{T}
+    {
+        if count == 0
+        {
+            Swag.panic("tiles need at least one run", #curlocation)
+        }
+
+        let total = .count()
+        if total > Swag.U32.Max
+        {
+            Swag.panic("there are too many tiles for runs", #curlocation)
+        }
+
+        return {tiles: deref me, total: cast(u32, Swag.min(count, total)), taken: 0}
+    }
+}
+
+// Splits tiles into ranges that follow each other, for a `parallel for` or for the tasks of a group. See [[Swag.Tiles.runs]].
+struct TileRuns!{T}
+{
+    private
+    {
+        tiles: Tiles!{T}
+        total: u32     // Number of runs
+        taken: u32     // Runs that `take` gave
+    }
+}
+
+// Holds tiles that follow each other in the order of [[Swag.Tiles]].
+struct TileRun!{T}
+{
+    private
+    {
+        tiles: Tiles!{T}
+        start: u32
+        size:  u32
+    }
+}
+
+impl TileRuns
+{
+    // Returns the number of runs.
+    mtd const count()->u64 => .total
+
+    // Returns the number of runs, for `#countof` and a loop.
+    mtd const opCount()->u64 => .total
+
+    // Returns the run `index`, which panics when there is none.
+    mtd const opIndex(index: u64)->TileRun!{T}
+    {
+        if index >= .total
+        {
+            Swag.panic("there is no run of tiles with this index", #curlocation)
+        }
+
+        // The first runs have the tiles that are left.
+        let count = .tiles.count()
+        let least = count / .total
+        let more  = count % .total
+        return {tiles: .tiles,
+                start: cast(u32, index * least + Swag.min(index, more)),
+                size: cast(u32, least + (index < more ? 1_u64 : 0_u64))}
+    }
+
+    // Returns the next run, from the first one, for a task that has it alone. Panics when every run was taken.
+    mtd take()->TileRun!{T}
+    {
+        let index = .taken
+        if index >= .total
+        {
+            Swag.panic("every run of tiles was taken", #curlocation)
+        }
+
+        .taken += 1
+        return me[index]
+    }
+}
+
+impl TileRun
+{
+    // Returns the number in [[Swag.Tiles]] of the first tile of the run.
+    mtd const first()->u64 => .start
+
+    // Returns the number of tiles.
+    mtd const count()->u64 => .size
+
+    // Returns the number of tiles, for `#countof` and a loop.
+    mtd const opCount()->u64 => .size
+
+    // Returns the tile `index` of the run, which panics when there is none.
+    mtd const opIndex(index: u64)->Tile!{T}
+    {
+        if index >= .size
+        {
+            Swag.panic("there is no tile with this index in the run", #curlocation)
+        }
+
+        return .tiles[.start + index]
     }
 }
 
@@ -636,33 +766,454 @@ impl Tile
 
 // Returns the tiles of `width` elements by `height` rows of `values`, whose rows have `stride` elements.
 //
-// The last tile of a row and the last row of tiles take what is left. A size of zero, or a last row that is not complete, panics.
-func tilesOf!{T}(values: [..] T, stride: u64, width, height: u32)->Tiles!{T}
+// The last tile of a row and the last row of tiles take what is left. The tiles of the first row have `first` rows when it is not zero,
+// for rows that are kept from the bottom to the top. A size of zero, a `first` larger than `height`, or a last row that is not complete,
+// panics.
+func tilesOf!{T}(values: [..] T, stride: u64, width, height: u32, first = 0_u32)->Tiles!{T}
 {
     if stride == 0 or width == 0 or height == 0
     {
         Swag.panic("a tile needs at least one element", #curlocation)
     }
 
+    if first > height
+    {
+        Swag.panic("the first tiles cannot have more rows than the others", #curlocation)
+    }
+
     let rows   = values.count / stride
     let across = (stride + width - 1) / width
-    let down   = (rows + height - 1) / height
-    if rows * stride != values.count or across > Swag.U32.Max or down > Swag.U32.Max
+    if rows * stride != values.count or across > Swag.U32.Max
     {
         Swag.panic("the rows of tiles need to be complete", #curlocation)
     }
 
-    return {values: values, stride: stride, width: width, height: height, across: cast(u32, across), down: cast(u32, down)}
+    let top = Swag.min(cast(u64, first == 0 ? height : first), rows)
+    return {values: values, stride: stride, width: width, height: height, across: cast(u32, across), first: cast(u32, top)}
+}
+
+// Holds a rectangle of the rows of a slice, for [[Swag.Rects]].
+struct Rect2
+{
+    left, top:     u32     // Its first element in a row, and its first row
+    width, height: u32
+}
+
+// Splits the rows of a slice into rectangles that a table gives, so that each turn of a `parallel for` has one of its own.
+//
+// [[Swag.rectsOf]] copies the table and fails when two rectangles meet or when one leaves the rows. It is for places that come from a file:
+// [[Swag.tilesOf]] is enough for tiles of the same size. In a source with [[Swag.StrictSafety]], a turn can write `rects[index]`,
+// and nothing else of the slice.
+//
+// ```swag
+// var pixels: [32] u32
+// let rects = try Swag.rectsOf(pixels, 8, [{0, 0, 3, 4}, {3, 0, 5, 1}])
+// parallel for |const rects| index in rects.count()
+// {
+//     let rect = rects[index]
+//     for y in rect.count()
+//     {
+//         rect[y][0] = cast(u32, index)
+//     }
+// }
+// ```
+#[Swag.NoCopy]
+struct Rects!{T}
+{
+    private
+    {
+        values: [..] T
+        stride: u64           // Elements of a row
+        table:  RectTable     // A type of its own, so that `Rects` is a view of the values and owns no more than the table
+    }
+}
+
+// Owns the rectangles of [[Swag.Rects]].
+#[Swag.NoCopy]
+private struct RectTable
+{
+    items:     maybe [*] Rect2
+    total:     u64     // Number of rectangles
+    allocator: maybe IAllocator
+}
+
+private impl RectTable
+{
+    mtd opDrop()
+    {
+        if let items = .items
+        {
+            releaseIndices(unwrap .allocator, cast([*] u64, items), .total * 2)
+        }
+
+        .items = null
+        .total = 0
+    }
+}
+
+impl Rects
+{
+    // Returns the number of rectangles.
+    mtd const count()->u64 => .table.total
+
+    // Returns the number of rectangles, for `#countof` and a loop.
+    mtd const opCount()->u64 => .table.total
+
+    // Returns the rectangle `index`, which panics when there is none.
+    mtd const opIndex(index: u64)->Tile!{T}
+    {
+        if index >= .table.total
+        {
+            Swag.panic("there is no rectangle with this index", #curlocation)
+        }
+
+        return rectOf(.values, .stride, (unwrap .table.items)[index])
+    }
+
+    // Returns at most `count` runs of rectangles that follow each other, whose numbers of rectangles differ by one at most. There are never
+    // more runs than rectangles. A `count` of zero panics. See [[Swag.Tiles.runs]].
+    mtd const runs(count: u64)->RectRuns!{T}
+        where result from me
+    {
+        if count == 0
+        {
+            Swag.panic("rectangles need at least one run", #curlocation)
+        }
+
+        return {values: .values, stride: .stride, items: .table.items, size: .table.total, total: cast(u32, Swag.min(Swag.min(count, .table.total), cast(u64, Swag.U32.Max))), taken: 0}
+    }
+}
+
+// Splits rectangles into ranges that follow each other, for a `parallel for` or for the tasks of a group. See [[Swag.Rects.runs]].
+struct RectRuns!{T}
+{
+    private
+    {
+        values: [..] T
+        stride: u64
+        items:  maybe [*] const Rect2
+        size:   u64     // Number of rectangles
+        total:  u32     // Number of runs
+        taken:  u32     // Runs that `take` gave
+    }
+}
+
+// Holds rectangles that follow each other in the order of [[Swag.Rects]].
+struct RectRun!{T}
+{
+    private
+    {
+        values: [..] T
+        stride: u64
+        items:  maybe [*] const Rect2     // Those of the run
+        start:  u32
+        size:   u32
+    }
+}
+
+impl RectRuns
+{
+    // Returns the number of runs.
+    mtd const count()->u64 => .total
+
+    // Returns the number of runs, for `#countof` and a loop.
+    mtd const opCount()->u64 => .total
+
+    // Returns the run `index`, which panics when there is none.
+    mtd const opIndex(index: u64)->RectRun!{T}
+    {
+        if index >= .total
+        {
+            Swag.panic("there is no run of rectangles with this index", #curlocation)
+        }
+
+        // The first runs have the rectangles that are left.
+        let least = .size / .total
+        let more  = .size % .total
+        let start = index * least + Swag.min(index, more)
+        return {values: .values,
+                stride: .stride,
+                items: unwrap .items + start,
+                start: cast(u32, start),
+                size: cast(u32, least + (index < more ? 1_u64 : 0_u64))}
+    }
+
+    // Returns the next run, from the first one, for a task that has it alone. Panics when every run was taken.
+    mtd take()->RectRun!{T}
+    {
+        let index = .taken
+        if index >= .total
+        {
+            Swag.panic("every run of rectangles was taken", #curlocation)
+        }
+
+        .taken += 1
+        return me[index]
+    }
+}
+
+impl RectRun
+{
+    // Returns the number in [[Swag.Rects]] of the first rectangle of the run.
+    mtd const first()->u64 => .start
+
+    // Returns the number of rectangles.
+    mtd const count()->u64 => .size
+
+    // Returns the number of rectangles, for `#countof` and a loop.
+    mtd const opCount()->u64 => .size
+
+    // Returns the rectangle `index` of the run, which panics when there is none.
+    mtd const opIndex(index: u64)->Tile!{T}
+    {
+        if index >= .size
+        {
+            Swag.panic("there is no rectangle with this index in the run", #curlocation)
+        }
+
+        return rectOf(.values, .stride, (unwrap .items)[index])
+    }
+}
+
+// Returns the rectangles of a table in `values`, whose rows have `stride` elements. The last row can be shorter.
+//
+// Fails with [[Swag.PartsMeet]] when a rectangle leaves the rows or meets another one. Rectangles that share an edge are apart. A rectangle
+// without a row or a column reaches nothing, so that its place is not checked.
+func rectsOf!{T}(values: [..] T, stride: u64, rects: [..] const Rect2)->Rects!{T} fail
+    where result from values
+{
+    if rects.count == 0
+    {
+        return {values: values, stride: stride}
+    }
+
+    let allocator = __runtimeAllocator()
+    if not areInside(values.count, stride, rects) or not areApart(allocator, rects)
+    {
+        fail PartsMeet{}
+    }
+
+    let items = cast([*] Rect2, allocateIndices(allocator, rects.count * 2))
+    for rect, i in rects
+    {
+        items[i] = rect
+    }
+
+    return {values: values, stride: stride, table: {items, rects.count, allocator}}
+}
+
+// Raised by [[Swag.rectsOf]] and [[Swag.Partition.from]] when the table would give something twice, or something that is not there.
+struct PartsMeet
+{
+    using base: BaseError = {"two parts of the table meet, or one is outside"}
+}
+
+// Returns the rows of a rectangle that [[Swag.rectsOf]] checked.
+#[Swag.Inline]
+private func rectOf!{T}(values: [..] T, stride: u64, rect: Rect2)->Tile!{T}
+{
+    if rect.width == 0 or rect.height == 0
+    {
+        return {values: values[until 0], stride: stride, rows: 0, size: 0}
+    }
+
+    let first  = rect.top * stride + rect.left
+    let length = (cast(u64, rect.height) - 1) * stride + rect.width
+    return {values: Swag.makeSlice(values.buffer + first, length), stride: stride, rows: rect.height, size: rect.width}
+}
+
+// Returns whether rectangles are inside the rows of `count` elements. The places can be any number: nothing here can wrap.
+private func areInside(count, stride: u64, rects: [..] const Rect2)->bool
+{
+    for rect in rects where rect.width != 0 and rect.height != 0
+    {
+        let right = cast(u64, rect.left) + rect.width
+        let last  = cast(u64, rect.top) + rect.height - 1
+        if right > stride or count == 0 or last > (count - 1) / stride or right > count - last * stride
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+// Returns whether no rectangle meets another one.
+//
+// A line goes down the rows. It keeps how many of the rectangles that it crosses start and end at each column, so that a new rectangle
+// meets as many of them as start before its right edge, less those that end before its left one.
+private func areApart(allocator: IAllocator, rects: [..] const Rect2)->bool
+{
+    var count: u64
+    for rect in rects where rect.width != 0 and rect.height != 0
+    {
+        count += 1
+    }
+
+    if count < 2
+    {
+        return true
+    }
+
+    if rects.count > Swag.U32.Max
+    {
+        Swag.panic("there are too many rectangles", #curlocation)
+    }
+
+    let size    = count * 8 + 2
+    let scratch = allocateIndices(allocator, size)
+    let columns = Swag.makeSlice(scratch, count * 2)
+    let starts  = Swag.makeSlice(scratch + count * 2, count)
+    let ends    = Swag.makeSlice(scratch + count * 3, count)
+    let lefts   = Swag.makeSlice(scratch + count * 4, count * 2 + 1)
+    let rights  = Swag.makeSlice(scratch + count * 6 + 1, count * 2 + 1)
+    for i in lefts.count
+    {
+        lefts[i]  = 0
+        rights[i] = 0
+    }
+
+    var at: u64
+    for rect, i in rects where rect.width != 0 and rect.height != 0
+    {
+        columns[at * 2]     = rect.left
+        columns[at * 2 + 1] = cast(u64, rect.left) + rect.width
+        starts[at]          = (cast(u64, rect.top) << 32) | i
+        ends[at]            = ((cast(u64, rect.top) + rect.height - 1) << 32) | i
+        at                  += 1
+    }
+
+    sortIndices(columns)
+    sortIndices(starts)
+    sortIndices(ends)
+
+    var isApart = true
+    var ended:  u64
+    for start in starts
+    {
+        // A rectangle whose last row is above this one started before.
+        while ends[ended] >> 32 < start >> 32
+        {
+            let old = rects[ends[ended] & Swag.U32.Max]
+            addAt(lefts, rankOf(columns, old.left), -1)
+            addAt(rights, rankOf(columns, cast(u64, old.left) + old.width), -1)
+            ended += 1
+        }
+
+        let rect  = rects[start & Swag.U32.Max]
+        let left  = rankOf(columns, rect.left)
+        let right = rankOf(columns, cast(u64, rect.left) + rect.width)
+        if sumUntil(lefts, right) != sumUntil(rights, left + 1)
+        {
+            isApart = false
+            break
+        }
+
+        addAt(lefts, left, 1)
+        addAt(rights, right, 1)
+    }
+
+    releaseIndices(allocator, scratch, size)
+    return isApart
+}
+
+// Returns the number of sorted values that are smaller than `value`.
+private func rankOf(sorted: [..] const u64, value: u64)->u64
+{
+    var low  = 0_u64
+    var high = sorted.count
+    while low < high
+    {
+        let middle = (low + high) / 2
+        if sorted[middle] < value
+        {
+            low = middle + 1
+        }
+        else
+        {
+            high = middle
+        }
+    }
+
+    return low
+}
+
+// Adds to the place `index` of a tree of sums, whose first element is not used.
+private func addAt(sums: [..] u64, index: u64, change: s64)
+{
+    var at = index + 1
+    while at < sums.count
+    {
+        sums[at] = cast(u64, cast(s64, sums[at]) + change)
+        at       += at & (~at + #wrap 1)
+    }
+}
+
+// Returns the sum of the places before `index`.
+private func sumUntil(sums: [..] const u64, index: u64)->u64
+{
+    var result: u64
+    var at = index
+    while at != 0
+    {
+        result += sums[at]
+        at     &= at - 1
+    }
+
+    return result
+}
+
+// Sorts numbers in place. The number of steps does not depend on their order.
+private func sortIndices(values: [..] u64)
+{
+    var start = values.count / 2
+    var end   = values.count
+    while end > 1
+    {
+        if start != 0
+        {
+            start -= 1
+        }
+        else
+        {
+            end -= 1
+            let last = values[end]
+            values[end] = values[0]
+            values[0]   = last
+        }
+
+        // Moves one value down until it is not smaller than those below.
+        let value = values[start]
+        var root  = start
+        while root * 2 + 1 < end
+        {
+            var child = root * 2 + 1
+            if child + 1 < end and values[child] < values[child + 1]
+            {
+                child += 1
+            }
+
+            if values[child] <= value
+            {
+                break
+            }
+
+            values[root] = values[child]
+            root         = child
+        }
+
+        values[root] = value
+    }
 }
 
 // Gives to each turn of a `parallel for` an index of its own, from a table that decides the order.
 //
-// [[Swag.Partition.from]] copies the table and checks that no index comes twice, so that two turns never reach the same element. In a
+// [[Swag.Partition.from]] copies the table and fails when an index comes twice, so that two turns never reach the same element. In a
 // source with [[Swag.StrictSafety]], a turn can write `values[partition[index]]`.
 //
 // ```swag
 // var values: [3] u32
-// let order = Swag.Partition.from([2, 0, 1])
+// let order = try Swag.Partition.from([2, 0, 1])
 // parallel for |ref values, const order| index in order.count()
 // {
 //     values[order[index]] = cast(u32, index)
@@ -687,8 +1238,8 @@ impl Partition
     // Returns the number of indices, for `#countof` and a loop.
     mtd const opCount()->u64 => .total
 
-    // Copies a table of indices. An index that comes twice panics.
-    func from(order: [..] const u64)->Partition
+    // Copies a table of indices. Fails with [[Swag.PartsMeet]] when an index comes twice.
+    func from(order: [..] const u64)->Partition fail
     {
         var result: Partition
         if order.count == 0
@@ -732,7 +1283,7 @@ impl Partition
         releaseIndices(allocator, places, size)
         if isTwice
         {
-            Swag.panic("an index comes twice in a partition", #curlocation)
+            fail PartsMeet{}
         }
 
         return result
@@ -769,7 +1320,7 @@ private func allocateIndices(allocator: IAllocator, count: u64)->[*] u64
     allocator.alloc(ref request)
     if not request.address
     {
-        Swag.panic("cannot allocate the table of a partition", #curlocation)
+        Swag.panic("cannot allocate a table of indices", #curlocation)
     }
 
     return cast([*] u64, request.address)

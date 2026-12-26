@@ -2,8 +2,8 @@
 #global private
 using Core
 
-// Right code that is refused: each task receives by '#move' a table that owns its rows and shows its own array. The move counts as another use
-// of the variable. A table without the rows is accepted. The program must be accepted.
+// Right: each task receives by '#move' a table that owns its rows and shows its own array.
+// The variable is free after the move.
 
 struct Table
 {

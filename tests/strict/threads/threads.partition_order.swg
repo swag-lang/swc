@@ -60,8 +60,8 @@ func writesOneOfTwo(pixels: [..] u32, width: u64)
 func withTwoOrders(order: [..] const u64)
 {
     var values: [8] u32
-    let first  = Swag.Partition.from(order)
-    let second = Swag.Partition.from(order)
+    let first  = expect Swag.Partition.from(order)
+    let second = expect Swag.Partition.from(order)
     parallel for |ref values, const first, const second| index in first.count()
     {
         values[first[index]]  = 1     // swc-expected-error@+0..+1 {{strict_err_shared_write}}
@@ -72,7 +72,7 @@ func withTwoOrders(order: [..] const u64)
 func withAnIndexToo(order: [..] const u64)
 {
     var values: [8] u32
-    let parts = Swag.Partition.from(order)
+    let parts = expect Swag.Partition.from(order)
     parallel for |ref values, const parts| index in parts.count()
     {
         values[parts[index] + index] = 1     // swc-expected-error {{strict_err_shared_write}}
@@ -91,7 +91,7 @@ func withTheTable(order: [..] const u64)
 func atTheSamePlace(order: [..] const u64)
 {
     var values: [8] u32
-    let parts = Swag.Partition.from(order)
+    let parts = expect Swag.Partition.from(order)
     parallel for |ref values, const parts| parts.count()
     {
         values[parts[0]] = 1     // swc-expected-error {{strict_err_shared_write}}
@@ -134,7 +134,7 @@ func copiesRows(pixels: [..] u32, source: [..] const u32, width: u64)
 func throughATable(order: [..] const u64)
 {
     var values: [8] u32
-    let parts = Swag.Partition.from(order)
+    let parts = expect Swag.Partition.from(order)
     parallel for |ref values, const parts| index in parts.count()
     {
         values[parts[index]] += 1
@@ -144,7 +144,7 @@ func throughATable(order: [..] const u64)
 func blocksThroughATable(order: [..] const u64)
 {
     var values: [32] u32
-    let parts = Swag.Partition.from(order)
+    let parts = expect Swag.Partition.from(order)
     parallel for |ref values, const parts| index in parts.count()
     {
         for k in 4

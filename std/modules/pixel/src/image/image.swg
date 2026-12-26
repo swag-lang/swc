@@ -352,6 +352,26 @@ internal func readLogicalPixelValue(source: [*] const u8, format: PixelFormat, a
 }
 
 #[Swag.Inline]
+// Reads a pixel of any packed format as a straight-alpha 8-bit color.
+internal func logicalColorAt(source: [*] const u8, format: PixelFormat, alphaMode: AlphaMode, encoding: ColorEncoding)->Color
+{
+    var value = readLogicalPixelValue(source, format, alphaMode)
+    if encoding == .Linear
+    {
+        value = encodeLight(value, .RGBA8)
+    }
+
+    with var result: #returntype
+    {
+        .r = normalizedToU8(value.r)
+        .g = normalizedToU8(value.g)
+        .b = normalizedToU8(value.b)
+        .a = normalizedToU8(value.a)
+    }
+
+    return result
+}
+
 internal func writeLogicalPixelValue(destination: [*] u8, format: PixelFormat, alphaMode: AlphaMode, value: PixelValue)
 {
     var stored = value
@@ -972,21 +992,7 @@ impl Image
         let x      = Math.clamp(pixX, 0, .width - 1)
         let y      = .height - Math.clamp(pixY, 0, .height - 1) - 1
         let source = .pixels.storage() + cast(u64, y) * cast(u64, .rowStride) + cast(u64, x) * .bytesPerPixel
-        var value  = readLogicalPixelValue(source, .pixelFormat, .alphaMode)
-        if .colorEncoding == .Linear
-        {
-            value = encodeLight(value, .RGBA8)
-        }
-
-        with var result: #returntype
-        {
-            .r = normalizedToU8(value.r)
-            .g = normalizedToU8(value.g)
-            .b = normalizedToU8(value.b)
-            .a = normalizedToU8(value.a)
-        }
-
-        return result
+        return logicalColorAt(source, .pixelFormat, .alphaMode, .colorEncoding)
     }
 
     // Returns the color at a top-left pixel coordinate, clamped to the image bounds.

@@ -5,6 +5,8 @@ using Core, Core.Math, Prism, Pixel
 private const ForestOrigin = WorldCell{5_000_000, -5_000_000}
 private const GroundPeriod = 4
 private const GroundCount  = GroundPeriod * GroundPeriod
+private const ProxyFirst   = PrototypeCount + GroundCount
+private const ProxyCount   = KarstMesh + 1
 private const ViewNames: [4] string = ["ground", "canopy", "panorama", "return"]
 
 func cookForest(catalogPath, packPath: string, side: u32, density: f32) fail
@@ -16,7 +18,7 @@ func cookForest(catalogPath, packPath: string, side: u32, density: f32) fail
 
     let glb   = try File.readAllBytes(catalogPath)
     let scene = try Scene.load(catalogPath, {deferImageFiles: true})
-    if scene.meshes.count != PrototypeCount + GroundCount
+    if scene.meshes.count != ProxyFirst and scene.meshes.count != ProxyFirst + ProxyCount
     {
         fail Errors.BadParameterError{"Forest cook needs the forest catalog"}
     }
@@ -87,36 +89,108 @@ func cookForest(catalogPath, packPath: string, side: u32, density: f32) fail
                    triangles)
 }
 
+private struct ForestView
+{
+    center: WorldCell
+    radius: s32
+    eye:    Vector3
+    pixels: f32
+}
+
+private impl ForestView
+{
+    mtd const contains(cell: WorldCell, ring: s32 = 0)->bool
+    {
+        return Math.abs(cell.x - .center.x) <= .radius + ring and
+               Math.abs(cell.z - .center.z) <= .radius + ring
+    }
+
+    mtd const useProxy(cell: WorldCell, alreadyProxy: bool)->bool
+    {
+        // Bound the near side of the cell's vegetation instead of measuring its center.
+        let x    = cast(f32, cell.x - ForestOrigin.x) * CellSize
+        let z    = cast(f32, cell.z - ForestOrigin.z) * CellSize
+        let near = Vector3{Math.clamp(.eye.x, x - 8, x + CellSize + 8),
+                           Math.clamp(.eye.y, -2, 20),
+                           Math.clamp(.eye.z, z - 8, z + CellSize + 8)}
+        let tolerance = alreadyProxy ? 2_f32 : 1.65_f32
+        return (.eye - near).length() * tolerance >= .pixels * 0.14
+    }
+}
+
 private struct ForestCell
 {
     coordinate:     WorldCell
     requestedUs:    u64
     requestedFrame: s32
-    ready:          bool
+    request:        Streaming.Request
+    positions:      Array!{StreamCellPlacement}
+    registered:     [2] bool
+    visible:        s32 = -1
+    logged:         bool
 }
+
+private func forestId(cell: WorldCell, level: s32)->u64 => cell.id() ^ (cast(u64, level) << 63)
 
 struct ForestTravel
 {
-    pack:       *const WorldPack
+    reader:     *WorldPackCellReader
     stream:     *WorldStreaming
     firstMesh:  u32
+    proxies:    bool
     active:     HashTable!{u64, ForestCell}
+    requests:   HashTable!{u64, u64}
+    finished:   Array!{Streaming.Request}
     departures: Array!{u64}
     clock:      Time.Stopwatch
 }
 
 impl ForestTravel
 {
-    mtd update(center: WorldCell, radius: s32, frame: s32)->CellCounts fail
+    private mtd remove(cell: *ForestCell)
     {
-        let reach = radius + 1
+        if cell.request.isValid()
+        {
+            .reader.cancel(cell.request)
+            .requests.remove(cell.request.id())
+        }
+
+        for registered, level in cell.registered where registered
+        {
+            Swag.require(.stream.remove(forestId(cell.coordinate, cast(s32, level))))
+        }
+    }
+
+    private mtd register(cell: *ForestCell, level: s32) fail
+    {
+        var placements: Array!{StreamCellPlacement}
+        placements.add(cell.positions.toSlice())
+        if level == 1
+        {
+            for ref placement in placements
+            {
+                let original = placement.mesh - .firstMesh
+                if original < KarstMesh or original == UnderstoryMesh
+                {
+                    let proxy = original == UnderstoryMesh ? KarstMesh : original
+                    placement.mesh = .firstMesh + ProxyFirst + proxy
+                }
+            }
+        }
+
+        try .stream.prefetchCell(forestId(cell.coordinate, level), cell.coordinate, #move placements)
+        cell.registered[level] = true
+    }
+
+    mtd update(current, ahead: ForestView, frame: s32)->CellCounts fail
+    {
+        const MaxRegistrations = 24
+        const MaxActivations   = 96
         var counts: CellCounts
         .departures.clear()
         for ref id, resident in .active
         {
-            let x = resident.coordinate.x - center.x
-            let z = resident.coordinate.z - center.z
-            if Math.abs(x) > reach or Math.abs(z) > reach
+            if not current.contains(resident.coordinate, 1) and not ahead.contains(resident.coordinate, 1)
             {
                 .departures.add(deref id)
             }
@@ -124,46 +198,103 @@ impl ForestTravel
 
         for id in .departures
         {
-            Swag.require(.stream.remove(id))
+            .remove(ref (unwrap .active.tryFind(id)).value)
             .active.remove(id)
             counts.left += 1
         }
 
-        for x in -reach to reach
+        let start = .clock.elapsedMicroseconds()
+        .finished.clear()
+        .reader.pump(ref .finished)
+        for request in .finished
         {
-            for z in -reach to reach
+            let id       = (unwrap .requests.tryFind(request.id())).value
+            let resident = ref (unwrap .active.tryFind(id)).value
+            resident.positions = try .reader.take(request)
+            resident.request   = {}
+            .requests.remove(request.id())
+        }
+
+        counts.readUs = .clock.elapsedMicroseconds() - start
+        let left   = Math.min(current.center.x - current.radius, ahead.center.x - ahead.radius) - 1
+        let right  = Math.max(current.center.x + current.radius, ahead.center.x + ahead.radius) + 1
+        let bottom = Math.min(current.center.z - current.radius, ahead.center.z - ahead.radius) - 1
+        let top    = Math.max(current.center.z + current.radius, ahead.center.z + ahead.radius) + 1
+        var registrations, activations: u32
+        for phase in 2
+        {
+            for x in left to right
             {
-                let cell    = WorldCell{center.x + x, center.z + z}
-                let id      = cell.id()
-                let visible = Math.abs(x) <= radius and Math.abs(z) <= radius
-                if not .active.contains(id)
+                for z in bottom to top
                 {
-                    let start     = .clock.elapsedMicroseconds()
-                    var positions = try .pack.loadCell(cell, .firstMesh)
-                    counts.readUs += .clock.elapsedMicroseconds() - start
-                    Swag.require(positions.count > 1, "The forest cell has no placement payload")
-                    try .stream.prefetchCell(cell, #move positions)
-                    discard .active.add(id, {cell, start, frame, false})
-                    counts.entered += 1
-                }
+                    let coordinate = WorldCell{x, z}
+                    let visible    = current.contains(coordinate)
+                    if (phase == 0) != visible or
+                       (not current.contains(coordinate, 1) and not ahead.contains(coordinate, 1))
+                    {
+                        continue
+                    }
 
-                let resident = unwrap .active.tryFind(id)
-                if not resident.value.ready and .stream.isReady(id)
-                {
-                    resident.value.ready = true
-                    Console.printf("ready first=% frame=% cell_x=% cell_z=% elapsed_us=%\n",
-                                   resident.value.requestedFrame,
-                                   frame,
-                                   cell.x,
-                                   cell.z,
-                                   .clock.elapsedMicroseconds() - resident.value.requestedUs)
-                }
+                    let id = coordinate.id()
+                    if not .active.contains(id)
+                    {
+                        let request = try .reader.request(coordinate, visible ? 2 : 1)
+                        Swag.require(request.isValid())
+                        discard .requests.add(request.id(), id)
+                        discard .active.add(id, {coordinate, .clock.elapsedMicroseconds(), frame, request})
+                        counts.entered += 1
+                    }
 
-                Swag.require(.stream.setVisible(id, visible and resident.value.ready))
-                if visible
-                {
+                    let cell     = ref (unwrap .active.tryFind(id)).value
+                    let useProxy = .proxies and (visible ? current : ahead).useProxy(coordinate, cell.visible == 1)
+                    let next     = useProxy ? 1 : 0
+                    let nextId   = forestId(coordinate, next)
+                    if not cell.registered[next] and
+                       cell.positions.count and
+                       registrations < MaxRegistrations
+                    {
+                        try .register(cell, next)
+                        registrations += 1
+                    }
+
+                    let ready = cell.registered[next] and .stream.isReady(nextId)
+                    if ready and not cell.logged
+                    {
+                        cell.logged = true
+                        Console.printf("ready first=% frame=% cell_x=% cell_z=% elapsed_us=%\n",
+                                       cell.requestedFrame,
+                                       frame,
+                                       x,
+                                       z,
+                                       .clock.elapsedMicroseconds() - cell.requestedUs)
+                    }
+
+                    if not visible
+                    {
+                        if cell.visible >= 0
+                        {
+                            Swag.require(.stream.setVisible(forestId(coordinate, cell.visible), false))
+                            cell.visible = -1
+                        }
+
+                        continue
+                    }
+
+                    if ready and cell.visible != next and activations < MaxActivations
+                    {
+                        if cell.visible >= 0
+                        {
+                            Swag.require(.stream.setVisible(forestId(coordinate, cell.visible), false))
+                        }
+
+                        Swag.require(.stream.setVisible(nextId, true))
+                        cell.visible = next
+                        activations  += 1
+                    }
+
                     counts.visible += 1
-                    counts.missing += resident.value.ready ? 0 : 1
+                    counts.missing += cell.visible < 0 ? 1 : 0
+                    counts.proxies += cell.visible == 1 ? 1 : 0
                 }
             }
         }
@@ -190,6 +321,15 @@ private func forestCamera(view: u32, x: f32, radius: s32)->OrbitCamera
             verticalFov: Angle.fromDegrees(49)}
 }
 
+private func forestView(view: u32, window: u32, x, height: f32)->ForestView
+{
+    let kind   = view == 3 ? 0 : view
+    let radius = cast(s32, window << kind)
+    let camera = forestCamera(kind, x, radius)
+    return {{ForestOrigin.x + Math.floorS32(x / CellSize), ForestOrigin.z}, radius,
+            camera.position(), height * 0.5 / camera.halfHeightAt(1)}
+}
+
 func runForest(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld, target: TargetHandle, travel: *ForestTravel, output: string, options: *const Options) fail
 {
     let window = options.forestWindow
@@ -209,18 +349,27 @@ func runForest(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld, 
     try travel.stream.setGridOrigin(ForestOrigin, CellSize)
     renderer.setMeshMemoryBudget(cast(u64, options.meshBudgetMiB) * 1024 * 1024)
     renderer.setImageMemoryBudget(cast(u64, options.imageBudgetMiB) * 1024 * 1024)
-    renderer.settings.autoExposure.enabled = false
-    renderer.settings.toneMapper = .AgxPunchy
-    renderer.settings.exposure   = {0.92}
+    renderer.settings.autoExposure.enabled    = false
+    renderer.settings.toneMapper              = .AgxPunchy
+    renderer.settings.exposure                = {0.92}
+    renderer.settings.shadows.virtual.enabled = false
+    renderer.settings.shadows.atlasSize       = 2048
+    renderer.settings.shadows.cascadeSize     = 1024
+    renderer.settings.shadows.cascadeCount    = 2
+    renderer.settings.shadows.cascadeDistance = 150 * cast(f32, window)
+    renderer.setMeshShadowLevelError(4)
 
     let firstRadius = cast(s32, window)
+    let height      = cast(f32, options.height)
+    let initial     = forestView(0, window, 12, height)
+    let firstMove   = forestView(0, window, 36, height)
     var camera      = forestCamera(0, 12, firstRadius)
     var warm        = 0_u32
     var firstReady  = 0_u64
     let warmLimit   = options.warmFrames + 60
     for frame in warmLimit
     {
-        let cells = try travel.update(ForestOrigin, firstRadius, cast(s32, frame) - cast(s32, warmLimit))
+        let cells = try travel.update(initial, firstMove, cast(s32, frame) - cast(s32, warmLimit))
         try renderer.render(world, camera, target, Background)
         warm += 1
         if not firstReady and not cells.missing
@@ -261,15 +410,16 @@ func runForest(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld, 
         let view         = cast(u32, viewIndex)
         let radius       = cast(s32, window << (view == 3 ? 0 : view))
         let movingFrames = Math.max(2_u32, options.forestFrames / 2)
+        let nextView     = Math.min(view + 1, 3)
+        let lookAhead    = forestView(nextView, window, view % 2 == 0 ? 36 : 12, height)
         Console.printf("view name=% first=% count=% radius=%\n", name, globalFrame, options.forestFrames, radius)
         for frame in options.forestFrames
         {
-            let t     = cast(f32, Math.min(frame, movingFrames - 1)) / (movingFrames - 1)
-            let x     = 12 + CellSize * (view % 2 == 0 ? t : 1 - t)
-            let focus = WorldCell{ForestOrigin.x + Math.floorS32(x / CellSize), ForestOrigin.z}
+            let t = cast(f32, Math.min(frame, movingFrames - 1)) / (movingFrames - 1)
+            let x = 12 + CellSize * (view % 2 == 0 ? t : 1 - t)
             camera = forestCamera(view == 3 ? 0 : view, x, radius)
             timer.restart()
-            let cells = try travel.update(focus, radius, cast(s32, globalFrame))
+            let cells = try travel.update(forestView(view, window, x, height), lookAhead, cast(s32, globalFrame))
             if options.wind
             {
                 try world.setWindTime(cast(f64, globalFrame) * FramePacing.FrameSeconds)

@@ -127,7 +127,7 @@ impl SurfaceKey
     const Dielectric              = 1_u64 << 49
     const SharedOcclusion         = 1_u64 << 50     // The occlusion is in the red channel of the metallic and roughness map.
     const ViewTextures            = 1_u64 << 52
-    const Decals                  = 1_u64 << 59
+    const SurfaceLayers           = 1_u64 << 59
     const Fiber                   = 1_u64 << 60
     const CapturesVisibility      = 1_u64 << 63
 

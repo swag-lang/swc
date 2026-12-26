@@ -136,8 +136,8 @@ whose colors come from the texture. The MakeHuman head isolates the neutral
 face and neck with millimeter-scale scattering lengths. These scenes exercise
 the shape and material together. The controlled path-traced scores above use
 the synthetic sphere and grooms.
-The default fox expands to 110,576 triangles and the head, including the eyes,
-uses 13,912. Their generated USD files are under 600 KiB each.
+The default fox expands to 110,576 triangles. The full head uses 33,432
+triangles. Its generated layer is 365 KiB in USD crate form.
 
 The pinned source models stay outside the checkout. The fox model is by
 PixelMannen (CC0), with rigging and animation by tomkranis and glTF conversion
@@ -168,7 +168,9 @@ curl --fail --location --output "$bench/MakeHuman-base.obj" \
 ## Corneal refraction
 
 The head fixture uses a curved transmissive cornea, a matte pupil, a colored
-iris and a sclera joined around the limbus. Each eye uses 2,928 triangles.
+iris and a sclera joined around the limbus. The detailed globe, iris, pupil
+and cornea use 9,696 triangles per eye. The [mounted face comparison](face-contact.md)
+adds lashes and lower tear menisci to the existing MakeHuman eyelids.
 `prism:refractionPlane` places the receiving plane at the iris in the cornea's
 local coordinates. The renderer reuses the scene color it already captures for
 transmission. The plane changes the refracted path length in the shader.

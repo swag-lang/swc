@@ -181,57 +181,54 @@ private impl PanasonicC8Cell
     }
 }
 
-internal func decodePanasonicC8Tile(output: [..] u16, bytes: [..] const u8, imageWidth, imageHeight: u32, tile: *const PanasonicC8Tile, table: *const PanasonicC8Lookup, seeds: *const ([4] u16), maximum: u16) fail
+// What the tiles of a sensor share.
+private struct PanasonicC8Work
+{
+    bytes:   [..] const u8
+    tiles:   [..] const PanasonicC8Tile
+    table:   *const PanasonicC8Lookup
+    seeds:   *const ([4] u16)
+    maximum: u16
+}
+
+// Decodes a tile to its rectangle of the sensor.
+private func decodePanasonicC8Tile(output: Swag.Tile!{u16}, work: *const PanasonicC8Work, tile: *const PanasonicC8Tile) fail
 {
     let byteCount = tile.bits / 8 + (tile.bits & 7 ? 1_u64 : 0_u64)
-    if not tile.width or
-       not tile.height or
+    if not output.count() or
        (tile.width | tile.height | tile.x | tile.y) & 1 or
-       tile.x > imageWidth or
-       tile.y > imageHeight or
-       tile.width > imageWidth - tile.x or
-       tile.height > imageHeight - tile.y or
-       output.count != cast(u64, imageWidth) * imageHeight or
        tile.bits < 8 or
-       tile.offset > bytes.count or
-       byteCount > bytes.count - tile.offset
+       tile.offset > work.bytes.count or
+       byteCount > work.bytes.count - tile.offset
     {
         fail InvalidFormatError{"Panasonic C8 tile exceeds its sensor or encoded data"}
     }
 
     let end     = tile.offset + byteCount
-    var entropy = PanasonicC8Bits{bytes: bytes[tile.offset until end], tail: cast(u32, tile.bits & 7)}
+    let seeds   = work.seeds
+    let table   = work.table
+    let maximum = work.maximum
+    var entropy = PanasonicC8Bits{bytes: work.bytes[tile.offset until end], tail: cast(u32, tile.bits & 7)}
     var start   = PanasonicC8Cell{cast(s32, (deref seeds)[0]), cast(s32, (deref seeds)[1]), cast(s32, (deref seeds)[2]), cast(s32, (deref seeds)[3])}
-    for row in tile.height / 2
+    for row in output.count() / 2
     {
         if Swag.isCancelled()
         {
             fail PanasonicDecodeCancelledError{"Panasonic sensor decoding was cancelled"}
         }
 
-        let top    = output.buffer + (cast(u64, tile.y) + row * 2) * imageWidth + tile.x
-        let bottom = top + imageWidth
+        let top    = output[row * 2].buffer
+        let bottom = output[row * 2 + 1].buffer
         var cell   = start
         try cell.read(ref entropy, table, maximum)
         cell.write(top, bottom)
         start = cell
-        for column in 1_u32 until tile.width / 2
+        for column in 1_u64 until output.width() / 2
         {
             try cell.read(ref entropy, table, maximum)
             cell.write(top + column * 2, bottom + column * 2)
         }
     }
-}
-
-private struct PanasonicC8Work
-{
-    output:        [..] u16
-    bytes:         [..] const u8
-    width, height: u32
-    tiles:         [..] const PanasonicC8Tile
-    table:         *const PanasonicC8Lookup
-    seeds:         *const ([4] u16)
-    maximum:       u16
 }
 
 internal func decodePanasonicC8Tiles(output: [..] u16, bytes: [..] const u8, width, height: u32, tiles: [..] const PanasonicC8Tile, table: *const PanasonicC8Lookup, seeds: *const ([4] u16), maximum: u16) fail
@@ -242,14 +239,25 @@ internal func decodePanasonicC8Tiles(output: [..] u16, bytes: [..] const u8, wid
         fail InvalidFormatError{"Panasonic C8 has too many encoded tiles"}
     }
 
-    if tiles.count > 1 and cast(u64, width) * height >= 1_000_000 and Swag.workerCount() > 1
+    var places: [MaxTiles] Swag.Rect2
+    for tile, index in tiles
     {
-        // Metadata validation makes the destination rectangle of each tile disjoint.
-        var work = PanasonicC8Work{output, bytes, width, height, tiles, table, seeds, maximum}
+        places[index] = {tile.x, tile.y, tile.width, tile.height}
+    }
+
+    let rects = try placeRects(output, width, places[until tiles.count], "Panasonic C8 tile exceeds its sensor or meets another one")
+    if output.count != cast(u64, width) * height
+    {
+        fail InvalidFormatError{"Panasonic C8 tiles need the whole sensor"}
+    }
+
+    let work = PanasonicC8Work{bytes, tiles, table, seeds, maximum}
+    if tiles.count > 1 and output.count >= 1_000_000 and Swag.workerCount() > 1
+    {
         var errors: [MaxTiles] Swag.Error
-        parallel for |ref work, ref errors| index in tiles.count
+        parallel for |const rects, const work, ref errors| index in rects.count()
         {
-            catch decodePanasonicC8Tile(work.output, work.bytes, work.width, work.height, ref work.tiles[index], work.table, work.seeds, work.maximum) as e
+            catch decodePanasonicC8Tile(rects[index], ref work, ref work.tiles[index]) as e
             {
                 errors[index].capture(e)
             }
@@ -262,9 +270,9 @@ internal func decodePanasonicC8Tiles(output: [..] u16, bytes: [..] const u8, wid
     }
     else
     {
-        for ref tile in tiles
+        for ref tile, index in tiles
         {
-            try decodePanasonicC8Tile(output, bytes, width, height, tile, table, seeds, maximum)
+            try decodePanasonicC8Tile(rects[index], ref work, tile)
         }
     }
 }

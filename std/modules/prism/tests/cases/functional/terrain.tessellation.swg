@@ -1,0 +1,216 @@
+#global private
+
+using Core, Core.Math
+
+struct TessellatedTestTile
+{
+    vertices: Array!{Vertex}
+    paint:    Array!{Vector4}
+    indices:  Array!{u32}
+}
+
+func tessellatedTestTile(language: ShaderLanguage, amount: f32)->TessellatedTestTile
+{
+    const Quads = 2_u32
+    const Factor = 4_u32
+    const Dense = Quads * Factor
+    const Side = Dense + 1
+    const Vertices = Side * Side + 4 * (Quads + 1)
+    const Indices = 6 * (Dense * Dense + 4 * Quads)
+    const VertexBytes = Vertices * #sizeof(Vertex)
+    const PaintBytes = Vertices * #sizeof(Vector4)
+    const IndexBytes = Indices * #sizeof(u32)
+
+    let device = expect openCpuTestDevice(language: language)
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    var source: Array!{Vertex}
+    var colors: Array!{Vector4}
+    for z in Quads + 1
+    {
+        for x in Quads + 1
+        {
+            source.add({position: {cast(f32, x), cast(f32, x * z), cast(f32, z)}, normal: Vector3.UnitY,
+                        texCoord: {cast(f32, x), cast(f32, z)}, tangent: {1, 0, 0, -1}})
+            colors.add({cast(f32, x) / 2, cast(f32, z) / 2, 0, 1})
+        }
+    }
+
+    for 4 * (Quads + 1)
+    {
+        source.add({position: {0, -3, 0}})
+        colors.add({1, 0, 0, 0})
+    }
+
+    let packed = Swag.makeSlice(cast([*] const u8, source.storage()), source.count * #sizeof(Vertex))
+    let tint   = Swag.makeSlice(cast([*] const u8, colors.storage()), colors.count * #sizeof(Vector4))
+    let input    = expect gpu.createBuffer({size: packed.count, usage: .Storage}, packed)
+    let paint    = expect gpu.createBuffer({size: tint.count, usage: .Storage}, tint)
+    let vertices = expect gpu.createBuffer({size: VertexBytes, usage: .Storage | .CopySource}, [])
+    let weights  = expect gpu.createBuffer({size: PaintBytes, usage: .Storage | .CopySource}, [])
+    let indices  = expect gpu.createBuffer({size: IndexBytes, usage: .Storage | .CopySource}, [])
+    let readback = expect gpu.createBuffer({size: VertexBytes + PaintBytes + IndexBytes, usage: .CopyDest, memory: .Readback}, [])
+    defer
+    {
+        for buffer in [input, paint, vertices, weights, indices, readback]
+        {
+            gpu.destroyBuffer(buffer)
+        }
+    }
+
+    let inputEntry = expect gpu.createBufferDescriptor(input, 0, packed.count)
+    let paintEntry = expect gpu.createBufferDescriptor(paint, 0, tint.count)
+    let vertexEntry = expect gpu.createBufferDescriptor(vertices, 0, VertexBytes)
+    let weightEntry = expect gpu.createBufferDescriptor(weights, 0, PaintBytes)
+    let indexEntry  = expect gpu.createBufferDescriptor(indices, 0, IndexBytes)
+    defer
+    {
+        for entry in [inputEntry, paintEntry, vertexEntry, weightEntry, indexEntry]
+        {
+            gpu.destroyDescriptor(entry)
+        }
+    }
+
+    let pipeline = expect gpu.createComputePipeline({shaders: TerrainTessellationShaders,
+                                                     pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)})
+    defer gpu.destroyPipeline(pipeline)
+    let push = Shading.TerrainTessellationPush{inputEntry.index, paintEntry.index, vertexEntry.index, weightEntry.index, indexEntry.index,
+                                              Quads, Factor, 131, 1, amount, 0.25}
+    var commands: CommandList
+    for buffer in [vertices, weights, indices]
+    {
+        commands.barrier(Barrier.ofBuffer(buffer, .AnyRead, .ShaderWrite))
+    }
+
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(push)
+    commands.dispatch((Math.max(Vertices, Indices / 6) + 63) / 64)
+    for buffer in [vertices, weights, indices]
+    {
+        commands.barrier(Barrier.ofBuffer(buffer, .ShaderWrite, .CopySource))
+    }
+
+    commands.copyBuffer(vertices, 0, readback, 0, VertexBytes)
+    commands.copyBuffer(weights, 0, readback, VertexBytes, PaintBytes)
+    commands.copyBuffer(indices, 0, readback, VertexBytes + PaintBytes, IndexBytes)
+    let lists: [1] *const CommandList = [ref commands]
+    expect gpu.wait(expect gpu.submit({lists: lists}))
+    expect gpu.invalidateBuffer(readback, 0, VertexBytes + PaintBytes + IndexBytes)
+    let bytes = expect gpu.mapBuffer(readback)
+    var result: TessellatedTestTile
+    result.vertices.add(Swag.makeSlice(cast([*] const Vertex, bytes.buffer), Vertices))
+    result.paint.add(Swag.makeSlice(cast([*] const Vector4, bytes.buffer + VertexBytes), Vertices))
+    result.indices.add(Swag.makeSlice(cast([*] const u32, bytes.buffer + VertexBytes + PaintBytes), Indices))
+    return result
+}
+
+// The generated patch starts on the source triangles, including the saddle's
+// diagonal. The detail changes no border, paint, indices or skirt during a morph.
+#test
+{
+    let base = tessellatedTestTile(.Swag, 0)
+    let swag = tessellatedTestTile(.Swag, 0.15)
+    let glsl = tessellatedTestTile(.Glsl, 0.15)
+    Swag.require(base.indices.toSlice() == swag.indices.toSlice() and glsl.indices.toSlice() == swag.indices.toSlice())
+    let first: [6] u32 = [0, 9, 1, 1, 9, 10]
+    let skirt: [6] u32 = [0, 4, 81, 4, 82, 81]
+    Swag.require(base.indices.toSlice()[0 until 6] == first)
+    Swag.require(base.indices.toSlice()[384 until 390] == skirt)
+    for index in base.indices
+    {
+        Swag.require(index < base.vertices.count)
+    }
+
+    Swag.require(base.vertices[2 * 9 + 2].position == Vector3{0.5, 0, 0.5})
+    Swag.require(base.vertices[3 * 9 + 3].position == Vector3{0.75, 0.5, 0.75})
+    Swag.require(swag.paint.toSlice() == base.paint.toSlice() and glsl.paint.toSlice() == base.paint.toSlice())
+    var maxLift: f32
+    for vertex, index in base.vertices
+    {
+        let other = swag.vertices[index]
+        let lift  = other.position.y - vertex.position.y
+        Swag.require(lift >= 0 and lift <= 0.15 + 1e-6 and other.texCoord == vertex.texCoord)
+        Swag.require((other.position - glsl.vertices[index].position).length() < 1e-6)
+        Swag.require((other.normal - glsl.vertices[index].normal).length() < 1e-6)
+        if index >= 81 or index % 9 == 0 or index % 9 == 8 or index < 9 or index >= 72
+        {
+            Swag.require(other.position == vertex.position and other.normal == vertex.normal)
+        }
+
+        maxLift = Math.max(maxLift, lift)
+    }
+
+    Swag.require(maxLift > 0.025)
+}
+
+// A resident tile grows a patch and returns to the same streamed allocation.
+// Its world instance and traced coverage remain present throughout.
+#test
+{
+    var files = documentFiles()
+    let path  = Path.combine(files.directory, "tessellation.terrain")
+    files.names.add("tessellation.terrain")
+    var scene: Scene
+    expect scene.writeTerrain(path, {0, 0}, 0, func||(_, _) fail => TerrainSample{}, {cellSize: 4, quads: 4})
+    var region = expect TerrainRegion.open(path, 4)
+    let device = expect openCpuTestDevice(language: .Swag)
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 16, brdfTableSamples: 16})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.globalIllumination = {enabled: true, probeCounts: [3, 3, 3], probeSpacing: 4, cascades: 1, raysPerProbe: 16, rayBudget: 64}
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, {0, 0}, 4, 0,
+                                                 {regionRadius: 0, maxTiles: 1,
+                                                  tessellation: {radius: 6, seconds: 0.1, subdivisions: 1, maxPatches: 1}})
+    // An unload can remove the last patch before its submission completes.
+    // Once that ticket retires, new tiles must be allowed to submit again.
+    let commands = CommandList{}
+    let lists: [1] *const CommandList = [ref commands]
+    var retired = TerrainRefinement{ticket: expect gpu.submit({lists: lists})}
+    Swag.require(retired.ticket.isValid())
+    retired.begin(ref terrain.cells, 0.12)
+    Swag.require(not retired.ticket.isValid())
+
+    expect terrain.mount(ref region)
+    let target = expect gpu.createTarget({width: 9, height: 9})
+    defer gpu.destroyTarget(target)
+    var camera = OrbitCamera{target: {2, 1, 2}, distance: 1, pitch: Angle.fromDegrees(75), sceneRadius: 8}
+    let eager = renderer.meshStreamingStats().residentBytes
+    var baseBytes: u64
+    var before: InstanceHandle
+    Threading.waitUntil("the terrain patch becomes drawable", func|renderer = ref renderer, terrain = ref terrain,
+                        world = ref world, camera = ref camera, baseBytes = ref baseBytes, before = ref before, eager, target|()->bool
+    {
+        let cut = expect terrain.updateView(deref camera, 9, 0.025)
+        expect renderer.render(world, deref camera, target, {})
+        let stats = renderer.meshStreamingStats()
+        if not deref baseBytes and stats.residentBytes > eager
+        {
+            deref baseBytes = stats.residentBytes
+        }
+
+        if world.instanceCount() == 1 and not before.isValid()
+        {
+            deref before = {slot: 0, generation: world.generations[0]}
+        }
+
+        return cut.refinedPatches == 1 and stats.proxies == 1
+    })
+    let high = renderer.meshStreamingStats().residentBytes
+    Swag.require(high > baseBytes and baseBytes > eager)
+
+    camera.target.y = 25
+    Threading.waitUntil("the terrain patch returns to the streamed tile", func|renderer = ref renderer, terrain = ref terrain,
+                        world = ref world, camera = ref camera, baseBytes, target|()->bool
+    {
+        discard expect terrain.updateView(deref camera, 9, 0.025)
+        expect renderer.render(world, deref camera, target, {})
+        return renderer.meshStreamingStats().residentBytes == baseBytes
+    })
+    Swag.require(renderer.meshStreamingStats().proxies == 1 and world.instanceCount() == 1 and world.contains(before))
+    terrain.clear()
+    Swag.require(renderer.meshStreamingStats().residentBytes == eager and world.instanceCount() == 0)
+}

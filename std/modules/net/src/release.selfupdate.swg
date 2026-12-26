@@ -20,17 +20,26 @@ struct SelfUpdateOptions
 
 private struct SelfUpdateState
 {
-    source:       maybe ReleaseSource
-    application:  String
-    installed:    String
-    directory:    String
-    release:      Release
-    root:         String     // The folder of the prepared files.
-    cancellation: Http.Cancellation
+    source:      maybe ReleaseSource
+    application: String
+    installed:   String
+    directory:   String
+    release:     Release
+    root:        String     // The folder of the prepared files.
 }
 
-// One program updates one installation.
+// One program updates one installation. The steps run on several threads, and each one works on its own copy.
+#[Swag.Level("SelfUpdate")]
+private var g_SelfUpdateLock: Swag.Mutex
+#[Swag.GuardedBy("g_SelfUpdateLock")]
 private var g_SelfUpdate: SelfUpdateState
+private var g_SelfUpdateCancellation: Http.Cancellation
+
+private func selfState()->SelfUpdateState
+{
+    Sync.scopedLock(ref g_SelfUpdateLock)
+    return g_SelfUpdate
+}
 
 // Returns the steps that replace the running installation with a newer release.
 //
@@ -57,30 +66,35 @@ func selfUpdate(options: SelfUpdateOptions)->Env.UpdateSteps
         }
     }
 
-    g_SelfUpdate.source      = options.source
-    g_SelfUpdate.application = String.from(options.application)
-    g_SelfUpdate.installed   = String.from(options.installed)
-    g_SelfUpdate.directory   = #move directory
-
+    var state = SelfUpdateState{source: options.source,
+                                application: options.application,
+                                installed: options.installed,
+                                directory: directory}
     var result: Env.UpdateSteps
-    result.available = options.source and
-                       not g_SelfUpdate.directory.isEmpty() and
-                       File.exists(Path.combine(g_SelfUpdate.directory, FileListName))
+    result.available = state.source and
+                       not directory.isEmpty() and
+                       File.exists(Path.combine(directory, FileListName))
+    scope
+    {
+        Sync.scopedLock(ref g_SelfUpdateLock)
+        g_SelfUpdate = #move state
+    }
+
     if not result.available
     {
         return result
     }
 
-    discard catch Env.finishReplacement(g_SelfUpdate.directory)
+    discard catch Env.finishReplacement(directory)
     result.check    = func||()->String fail => try selfCheck()
     result.prepare  = func||(progress: *Env.UpdateProgress) fail { try selfPrepare(progress) }
     result.install  = func||() fail { try selfInstall() }
-    result.cancel   = func||() { g_SelfUpdate.cancellation.cancel() }
-    result.openPage = func||() { discard Env.openUrl(g_SelfUpdate.release.pageUrl) }
+    result.cancel   = func||() { g_SelfUpdateCancellation.cancel() }
+    result.openPage = func||() { discard Env.openUrl(selfState().release.pageUrl) }
     return result
 }
 
-private func selfAsset()->maybe *const ReleaseAsset
+private func selfAsset(state: *const SelfUpdateState)->maybe *const ReleaseAsset
 {
     #static if #os == Swag.TargetOs.Windows
     {
@@ -95,10 +109,10 @@ private func selfAsset()->maybe *const ReleaseAsset
     }
 
     let suffix = #cfg == "devmode" ? "-devmode" : ""
-    var name   = Format.toString("%-%-%-x86_64", g_SelfUpdate.application, g_SelfUpdate.release.version, System)
+    var name   = Format.toString("%-%-%-x86_64", state.application, state.release.version, System)
     name += suffix
     name += Extension
-    for ref asset in g_SelfUpdate.release.assets
+    for ref asset in state.release.assets
     {
         if asset.name == name
         {
@@ -111,16 +125,19 @@ private func selfAsset()->maybe *const ReleaseAsset
 
 private func selfCheck()->String fail
 {
-    let source = unwrap g_SelfUpdate.source
-    let status = try checkForUpdate(source, g_SelfUpdate.installed)
+    var state  = selfState()
+    let status = try checkForUpdate(unwrap state.source, state.installed)
     var result: String
     if status.isNewer
     {
-        g_SelfUpdate.release = status.release
-        if selfAsset()
+        state.release = status.release
+        if selfAsset(ref state)
         {
-            result = g_SelfUpdate.release.version
+            result = state.release.version
         }
+
+        Sync.scopedLock(ref g_SelfUpdateLock)
+        g_SelfUpdate.release = #move state.release
     }
 
     return result
@@ -128,14 +145,15 @@ private func selfCheck()->String fail
 
 private func selfPrepare(progress: *Env.UpdateProgress) fail
 {
-    let asset = selfAsset()
+    let state = selfState()
+    let asset = selfAsset(ref state)
     if not asset
     {
         fail InvalidFormatError{"the release has no archive for this system"}
     }
 
-    g_SelfUpdate.cancellation = {}
-    let work = Path.combine(g_SelfUpdate.directory, WorkName)
+    g_SelfUpdateCancellation.flag.reset()
+    let work = Path.combine(state.directory, WorkName)
     if Directory.exists(work)
     {
         try Directory.delete(work.toString(), recurse: true)
@@ -145,7 +163,7 @@ private func selfPrepare(progress: *Env.UpdateProgress) fail
     let archive = Path.combine(work, "archive")
     try downloadAsset(asset, archive, {
         progress: func|progress|(received, total: u64) { progress.report(received, total) },
-        cancellation: ref g_SelfUpdate.cancellation})
+        cancellation: ref g_SelfUpdateCancellation})
 
     let staged = Path.combine(work, "staged")
     #static if #os == Swag.TargetOs.Windows
@@ -179,13 +197,15 @@ private func selfPrepare(progress: *Env.UpdateProgress) fail
         fail InvalidFormatError{"the archive does not list its files"}
     }
 
+    Sync.scopedLock(ref g_SelfUpdateLock)
     g_SelfUpdate.root = #move root
 }
 
 private func selfInstall() fail
 {
-    let installed = try File.readAllText(Path.combine(g_SelfUpdate.directory, FileListName))
-    let next      = try File.readAllText(Path.combine(g_SelfUpdate.root, FileListName))
+    let state     = selfState()
+    let installed = try File.readAllText(Path.combine(state.directory, FileListName))
+    let next      = try File.readAllText(Path.combine(state.root, FileListName))
 
     var kept: HashTable!{string, bool}
     for line in Tokenize.splitLines(next.toString())
@@ -203,6 +223,6 @@ private func selfInstall() fail
         }
     }
 
-    try Env.replaceInstallation(g_SelfUpdate.root, g_SelfUpdate.directory, removed.toSlice())
-    discard catch Directory.delete(Path.combine(g_SelfUpdate.directory, WorkName).toString(), recurse: true)
+    try Env.replaceInstallation(state.root, state.directory, removed.toSlice())
+    discard catch Directory.delete(Path.combine(state.directory, WorkName).toString(), recurse: true)
 }

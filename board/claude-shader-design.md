@@ -1,3 +1,3 @@
-updated: 20261226T073526Z
-doing: Optimizations of swc for shaders; follows the visual parity of codex-prism-parity
-files: ir/optimizer (device parts), backend/spirv, driver/shadertext.swg, prism shaders in Swag
+updated: 20261226T094802Z
+doing: Prepare the removal of GLSL from Prism: shaders in Swag only
+files: std/modules/prism: every .glsl/.vert/.frag/.comp/.mesh/.task, device/vulkan/api/shader/glsl, shader sources and pipelines, shadertwins tests

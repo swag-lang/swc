@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Identifies which representation is active in a [[TrueType.GlyphSlot]].
@@ -63,6 +64,7 @@ public struct GlyphSlot
 
     public readonly
     {
+        #[Swag.View]
         late face:  *Face            // Borrowed pointer to the owning face.
         index:      u32              // Glyph index represented by this slot.
         metrics:    GlyphMetrics     // Scaled measurements for the glyph.

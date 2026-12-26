@@ -376,6 +376,12 @@ it, so discuss the contract before the code.
 - `totalpacker.swg` gives vectors to totals that a loop of one block adds side by side, such as the four of
   `loopjammer.swg`, when each of them divides: a division of two numbers takes no longer than one. It brings the operands
   together without moving any access to the memory, and gives the totals back after the loop.
+- `zerotrimmer.swg` does not clear the bytes of a variable that are written before they are read, by the instructions that
+  follow or by a loop that fills an array from one element to the next.
+- `rowpacker.swg` gives vectors to a block that does the same integer work on the four columns of a table, then on its
+  diagonals, as ciphers do. It starts from the loads of four neighbors, which are rows. Four instructions that read the
+  same rows in different lanes make another one, and only the order of the lanes changes between a column and a
+  diagonal. The block must touch memory only by whole rows, which it then reads first and writes last.
 - `twinpacker.swg` gives vectors of two `f64` to a block that does the same work on neighboring places, such as the
   `x` and `y` of a body. It starts from the stores of neighbors, and judges together all the operations that use each
   other, with what it costs to put numbers in the vectors and to take them out. It then writes a part of the block
@@ -487,6 +493,9 @@ it, so discuss the contract before the code.
   an address that stays the same fills a vector when the loop writes elsewhere. Whether two arrays touch is known from their
   variables, or tested before the loop: pair by pair, or group by group when there would be too many tests
   (`vectoroverlaps.swg`).
+- `vectorhalves.swg` lets it read an array at the half of an index, such as the colors that two pixels of a picture share: each
+  element fills two lanes. The first index must be even, which a test before the loop tells. Bytes and words that are eight
+  bytes apart come from a vector of whole elements, of which shifts and masks keep the parts.
 - `multipletester.swg` tells whether a number is a multiple of a constant with one product and a comparison, without its
   remainder.
 - `signflipper.swg` replaces a branch between a number and its opposite by an exclusive or, when one bit of an integer tells
@@ -763,6 +772,14 @@ it, so discuss the contract before the code.
 - The build that writes the file has the syntax of the imports twice, so it frees the first one once it is copied. On
   Linux it then puts the file in place of the memory, whose pages only take room when something looks at them: its own
   memory goes from 1.8 to 0.95 GB for `swagscope`. Windows can only map a file at a free place, and keeps the memory.
+- The analyses of the values, the views and the releases run on the imports before the memory closes, and `KeptJudgments`
+  keeps what the last two found. What they find in a function comes from its code, from the functions that it calls and from
+  the constants that it reads, and the analyzer notes these constants. `GroupSchedule.takeKept` takes the result of a group
+  in a program where none of these changed. It is never a guess: a function with a mistake, or whose analysis asked what the whole
+  program does with a variable, is judged again. The functions that look for a type, which the compiler writes, change with
+  each program: they are judged first, and those that call them stay when their summary is still the same.
+- An expression that uses a variable of an imported module needs what gives it a value when this module starts. Finding it
+  runs these functions once. The memory of the imports also has this list, but for what asks the system something.
 - `BuildInputs.stateOfImports` is the key, with `placeOfCompiler`, as the memory also holds addresses of the compiler,
   which Windows can load elsewhere after a restart. The name of the memory is the hash of the `.use` file that it was made
   from: writing another one puts the memory aside. Windows refuses to delete a file that a process maps. The files that

@@ -14,16 +14,12 @@ struct WaterPipelines
 
 impl WaterPipelines
 {
-    const Cells          = 32_u32
-    const ShallowCells   = 64_u32
-    const VertexSource   = #run shaderText(#include("shaders/water.vert"))
-    const FragmentSource = #run shaderText(#include("shaders/water.frag"))
-    const CommonSource   = #run shaderText(#include("shaders/water.glsl"))
-    const CaptureSource  = #run shaderText(#include("shaders/watercapture.frag"))
-    const PlaceSwag      = #run swagShader("placeWater", "water.swg", #include("shaders/water.swg"))
-    const PaintSwag      = #run swagShader("paintWater", "water.swg", #include("shaders/water.swg"))
-    const CaptureSwag    = #run swagShader("captureWaterScene", "watercapture.swg", #include("shaders/watercapture.swg"), [0])
-    const CaptureMsSwag  = #run swagShader("captureWaterScene", "watercapture.swg", #include("shaders/watercapture.swg"), [1])
+    const Cells         = 32_u32
+    const ShallowCells  = 64_u32
+    const PlaceSwag     = #run swagShader("placeWater", "water.swg", #include("shaders/water.swg"))
+    const PaintSwag     = #run swagShader("paintWater", "water.swg", #include("shaders/water.swg"))
+    const CaptureSwag   = #run swagShader("captureWaterScene", "watercapture.swg", #include("shaders/watercapture.swg"), [0])
+    const CaptureMsSwag = #run swagShader("captureWaterScene", "watercapture.swg", #include("shaders/watercapture.swg"), [1])
 
     mtd prepareSurface(device: IDevice, samples: u32)->PipelineHandle fail
     {
@@ -32,12 +28,8 @@ impl WaterPipelines
         let slot = Math.trailingZeros(samples)
         if not .surface[slot].isValid()
         {
-            var vertex = String.from(CommonSource)
-            vertex += VertexSource
-            var fragment = String.from(CommonSource)
-            fragment       += FragmentSource
             .surface[slot] = try device.createPipeline({
-                shaders: {vertex.toString(), fragment.toString(), swagVertex: PlaceSwag, swagFragment: PaintSwag, name: "water"},
+                shaders: {vertex: PlaceSwag, fragment: PaintSwag, name: "water"},
                 cullMode: .None, depthTest: true, depthWrite: true, depthCompare: .LessEqual,
                 attachments: {color: .Rgba16Float, samples: samples},
                 pushConstantBytes: cast(u32, #sizeof(Shading.WaterPush))})
@@ -95,11 +87,9 @@ impl WaterPipelines
         let slot = cast(u32, multisampled)
         if not .capture[slot].isValid()
         {
-            var fragment = String.from(multisampled ? "#define WATER_MULTISAMPLED_DEPTH\n" : "")
-            fragment       += CaptureSource
             .capture[slot] = try device.createPipeline({
-                shaders: {Renderer.FullScreenShader, fragment.toString(), swagVertex: CoverScreenSwag,
-                          swagFragment: multisampled ? CaptureMsSwag : CaptureSwag, name: "watercapture"},
+                shaders: {vertex: CoverScreenSwag,
+                          fragment: multisampled ? CaptureMsSwag : CaptureSwag, name: "watercapture"},
                 cullMode: .None, depthTest: false, depthWrite: false,
                 attachments: {color: .Rgba16Float, samples: 1, depth: false, colorCount: 2, extraColors: [.R32Float, .Rgba8, .Rgba8]},
                 pushConstantBytes: cast(u32, #sizeof(Shading.WaterCapturePush))})
@@ -179,6 +169,7 @@ struct WaterPass
     columnPass:    WaterSpectrumPass
     repeatSampler: u32
     detailMap:     u32
+    curvatureMap:  u32
     simulation:    ShallowWaterFrame
 }
 
@@ -286,6 +277,10 @@ impl WaterPass
             let offshore = crest.offshore.normalized()
             constants.breaker     = [crest.center.x, crest.center.y, crest.elevation, crest.height]
             constants.breakerFlow = [offshore.x, offshore.y, crest.plunge, crest.halfWidth]
+            for section, i in crest.sections
+            {
+                constants.breakerSections[i] = [section.x, section.y, section.z, 0]
+            }
         }
 
         result.environment = environment.maps[0]
@@ -314,6 +309,7 @@ impl IRenderPass for WaterPass
                                             sampler: .sampler, firstLevel: 0, lastLevel: .lastLevel,
                                             environment: .environment, environmentSampler: .cubeSampler,
                                             repeatSampler: .repeatSampler, detailMap: .detailMap,
+                                            curvatureMap: .curvatureMap,
                                             simulation: .simulation.descriptor.index, gridCells: cells, velocity: .simulation.velocityDescriptor.index}
         if .columnPass.cascades[0].isValid()
         {
@@ -402,7 +398,8 @@ internal impl Renderer
         graph.write(copied, opaqueColor)
         graph.write(copied, opaqueDepth)
         passes.recorders.add(copyPass)
-        let details = graph.importTexture("water surface detail", .water.details.texture, .ShaderRead)
+        let details   = graph.importTexture("water surface detail", .water.details.texture, .ShaderRead)
+        let curvature = graph.importTexture("capillary slope differences", .water.details.curvature, .ShaderRead)
         let FFT     = WaterSpectrum.supported(.device.features())
         var grids:  [2] GraphResource
         var fields: HashTable!{u64, [2] GraphResource}
@@ -428,7 +425,7 @@ internal impl Renderer
                 else
                 {
                     shallow = [graph.importTexture("shallow-water state", pass.simulation.texture, .ShaderRead),
-                               graph.importTexture("shallow-water velocity", pass.simulation.velocity, .ShaderRead)]
+                               graph.importTexture("shallow-water velocity and curvature", pass.simulation.velocity, .ShaderRead)]
                     discard fields.add(id, shallow)
                 }
             }
@@ -439,6 +436,7 @@ internal impl Renderer
             pass.sampler       = .clampEntry.index
             pass.repeatSampler = .defaultEntry.index
             pass.detailMap     = .water.details.entry.index
+            pass.curvatureMap  = .water.details.curvatureEntry.index
 
             if FFT and pass.spectrum.wind.w > 0
             {
@@ -452,6 +450,7 @@ internal impl Renderer
             graph.read(shaded, d.sceneColor)
             graph.read(shaded, opaqueColor)
             graph.read(shaded, details)
+            graph.read(shaded, curvature)
             if depth.isValid()
             {
                 graph.read(shaded, opaqueDepth)

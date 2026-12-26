@@ -311,6 +311,14 @@ private impl Vectorizer
                 return .extend(.startOf(inst.a), inst.op == .ExtendS)
             }
 
+        case .ShrU, .ShrS:
+            let source = .startOf(inst.a)
+            if source.kind == .Constant and hasImm and inst.imm < 32
+            {
+                let count = cast(u32, inst.imm)
+                return constant(inst.type, inst.op == .ShrU ? zeroExtend(inst.type, source.bits) >> count : cast #bit(u64, cast #bit(s64, source.bits) >> count))
+            }
+
         case .Truncate:
             let source = .startOf(inst.a)
             if source.kind == .Constant
@@ -385,6 +393,11 @@ private impl Vectorizer
         for guard in .guards
         {
             .need(guard.source)
+        }
+
+        for value in .halves
+        {
+            .need(value)
         }
 
         for total in .totals where total.kind == .Position

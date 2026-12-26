@@ -1,6 +1,7 @@
 #global if WINDOWS
 #global public
 #global namespace File
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Win32
 
@@ -12,6 +13,7 @@ internal func deleteNative(fullName: string) fail
 }
 
 internal func moveNative(newName, oldName: string, replace = true) fail
+    where locks Core
 {
     let winOld = try Path.nativePath(oldName)
     let winNew = try Path.nativePath(newName)
@@ -100,6 +102,7 @@ internal func touchNative(fullName: string) fail
 //
 // A directory, an empty name, or a path the process cannot query reports false.
 func exists(fullName: string)->bool
+    where locks Core
 {
     if memoryFileData(fullName).version.host == .Memory
     {
@@ -167,9 +170,13 @@ internal func openNative(fullName: string, mode: FileMode, access: FileAccess, s
     var securityPtr: maybe *SECURITY_ATTRIBUTES
     if share.has(.Inheritable)
     {
-        security.nLength        = #sizeof(SECURITY_ATTRIBUTES)
-        security.bInheritHandle = TRUE
-        securityPtr             = ref security
+        #[Swag.Trusted("The size is the one of the struct, and it shows no descriptor")]
+        {
+            security.nLength        = #sizeof(SECURITY_ATTRIBUTES)
+            security.bInheritHandle = TRUE
+        }
+
+        securityPtr = ref security
     }
 
     let winPath = try Path.nativePath(fullName)

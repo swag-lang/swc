@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 // @LICENCE: BSD-3-Clause
 // @ORIGIN: Go standard library, https://github.com/golang/go
 // @MODIFIED: Ported and modified for Swag.
@@ -932,7 +934,7 @@ private func shortNumber(s: [..] const u8, numberFormat: NumberFormatInfo)->{ f:
     {
         while position + 8 <= s.count
         {
-            var chunk = deref cast(*const u64, ref s[position])
+            var chunk = Slice.loadAt!{u64}(s, position)
             if ((chunk + 0x4646464646464646) | (chunk - 0x3030303030303030)) & 0x8080808080808080
             {
                 break

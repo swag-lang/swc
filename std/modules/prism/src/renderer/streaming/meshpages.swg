@@ -74,7 +74,7 @@ internal func clusterLodDepth(projection: Matrix4x4)->Vector4
     return {forward.x, forward.y, forward.z, 1 / Math.sqrt(1 + u * u + v * v)}
 }
 
-// Matches the perspective bound in visibility/shaders/lod.glsl.
+// Matches the perspective bound in visibility/shaders/lod.swg.
 internal func lodDistance(offset, extent: Vector3, depth: Vector4)->f32
 {
     let forward = Vector3{depth.x, depth.y, depth.z}

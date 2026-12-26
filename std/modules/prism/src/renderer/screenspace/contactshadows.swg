@@ -6,50 +6,43 @@ using Core, Core.Math
 #[Swag.NoCopy]
 struct ScreenContactShadows
 {
-    pipeline: PipelineHandle
-    prepared: bool
+    pipelines: [2] PipelineHandle
 }
 
 impl ScreenContactShadows
 {
-    private const CommonSource = #run shaderText(#include("shaders/screenspace.glsl"))
-    private const ShadowSource = #run shaderText(#include("shaders/contactshadow.comp"))
+    private const FastSwag    = #run screenShader("traceContactShadow", "contactshadow.swg", #include("shaders/contactshadow.swg"), [0])
+    private const RefinedSwag = #run screenShader("traceContactShadow", "contactshadow.swg", #include("shaders/contactshadow.swg"), [1])
 
-    const ShadowSwag = #run screenShader("traceContactShadow", "contactshadow.swg", #include("shaders/contactshadow.swg"))
-
-    // Returns the compute stage of the pass.
-    func source()->String
+    // The fast stage has no refinement code.
+    func shaders(refined: bool = false)->ShaderSources
     {
-        var result = String.from("#version 450\n")
-        result += #run shaderText(#include("../shaders/depthguide.glsl"))
-        result += CommonSource
-        result += ShadowSource
-        return result
+        return {compute: refined ? RefinedSwag : FastSwag, name: refined ? "contactshadow.refined.comp" : "contactshadow.comp"}
     }
 
-    // Creates the compute pipeline once, on a device that supports the screen-space passes.
-    mtd prepare(device: IDevice) fail
+    mtd const isPrepared()->bool => .pipelines[0].isValid() or .pipelines[1].isValid()
+
+    // Creates the requested pipeline on first use.
+    mtd prepare(device: IDevice, refined: bool) fail
     {
-        if .prepared
+        let handle = ref .pipelines[cast(u32, refined)]
+        if not handle.isValid()
         {
-            return
+            deref handle = try device.createComputePipeline({shaders: ScreenContactShadows.shaders(refined), pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
-
-        let source = ScreenContactShadows.source()
-        .pipeline = try device.createComputePipeline({shaders: {glslCompute: source, swagCompute: ShadowSwag, name: "contactshadow.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
-        .prepared = true
     }
 
-    // Releases the compute pipeline created by `prepare`.
+    // Releases every pipeline that was used by this view.
     mtd release(device: IDevice)
     {
-        if not .prepared
+        for ref pipeline in .pipelines
         {
-            return
+            if pipeline.isValid()
+            {
+                device.destroyPipeline(pipeline)
+                deref pipeline = {}
+            }
         }
-
-        device.destroyPipeline(.pipeline)
-        .prepared = false
     }
 
     // Declares a short depth ray toward `direction` and returns its visibility texture.
@@ -58,7 +51,8 @@ impl ScreenContactShadows
         where ends dispatches
         where ends graph
     {
-        if not .prepared or not settings.enabled or settings.strength <= 0 or settings.maxDistance <= 0
+        let pipeline = .pipelines[cast(u32, settings.refineIntersections)]
+        if not pipeline.isValid() or not settings.enabled or settings.strength <= 0 or settings.maxDistance <= 0
         {
             return {}
         }
@@ -66,6 +60,7 @@ impl ScreenContactShadows
         let size       = signalSize(settings.resolution, width, height)
         let visibility = graph.createTexture("contact shadows", {width: size.width, height: size.height, format: .Rg16Float, mipmaps: false, storage: true})
         let constants  = Shading.ContactShadowPush{view: viewIndex,
+                                                   viewFraction: Math.saturate(settings.viewFraction),
                                                    size: [size.width, size.height],
                                                    scale: size.scale,
                                                    samples: Math.clamp(settings.samples, 1, 24),
@@ -75,7 +70,7 @@ impl ScreenContactShadows
                                                    maxDistance: settings.maxDistance,
                                                    thickness: Math.max(settings.thickness, 0.001),
                                                    strength: Math.clamp(settings.strength, 0, 1)}
-        var dispatch = ScreenDispatch.of(.pipeline, constants, size.width, size.height)
+        var dispatch = ScreenDispatch.of(pipeline, constants, size.width, size.height)
         dispatch.bind(#offsetof(Shading.ContactShadowPush.depth), gbuffer, .Depth)
         dispatch.bind(#offsetof(Shading.ContactShadowPush.destination), visibility, .Storage)
         let pass = graph.addPass("contact shadows", .Compute)

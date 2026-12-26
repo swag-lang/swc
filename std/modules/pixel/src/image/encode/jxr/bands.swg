@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Encode JPEG XR lowpass and highpass bands using the decoder's adaptive models.
 #global namespace Jxr
 
@@ -22,6 +24,7 @@ private func writeFraction(output: *BitOutput, value: s64, bits: u32, trim = 0_u
 internal impl LowContext
 {
     mtd encode!{Model: ColorModel}(output: *BitOutput, plane: *const PlaneHeader, coefficients: *const ([4][16]s64), reset, adapt: bool)
+        where ends any ConcatBuffer.firstBucket
     {
         if reset
         {
@@ -328,6 +331,7 @@ private func writeBlockPatterns!{Model: ColorModel}(state: *HighContext, output:
 internal impl HighContext
 {
     mtd encode!{Model: ColorModel}(output, flex: *BitOutput, plane: *const PlaneHeader, highs: *const ([3][16][16]s64), current: *[16]u32, left, above: maybe *const ([16]u32), prediction: HighPrediction, trim: u32, reset, adapt: bool)
+        where ends any ConcatBuffer.firstBucket
     {
         if reset
         {
@@ -349,12 +353,11 @@ internal impl HighContext
             {
                 let blockIndex = width == 4 ? BlockOrder[encodedIndex] : encodedIndex
                 var gain: s64
-                let values     = ref (deref highs)[component][blockIndex]
                 if bits
                 {
                     for coefficient in 1 until 16
                     {
-                        let value = coarse((deref values)[coefficient], bits)
+                        let value = coarse((deref highs)[component][blockIndex][coefficient], bits)
                         integer[component][blockIndex][coefficient] = value
                         gain |= value
                     }
@@ -363,7 +366,7 @@ internal impl HighContext
                 {
                     for coefficient in 1 until 16
                     {
-                        gain |= (deref values)[coefficient]
+                        gain |= (deref highs)[component][blockIndex][coefficient]
                     }
                 }
 
@@ -395,8 +398,14 @@ internal impl HighContext
                 let blockIndex = width == 4 ? BlockOrder[encodedIndex] : encodedIndex
                 if mask & (1_u32 << encodedIndex)
                 {
-                    let coefficients = bits ? ref integer[component][blockIndex] : ref (deref highs)[component][blockIndex]
-                    count[group] += .levels.encode!{true}(output, group, scan, coefficients)
+                    if bits
+                    {
+                        count[group] += .levels.encode!{true}(output, group, scan, ref integer[component][blockIndex])
+                    }
+                    else
+                    {
+                        count[group] += .levels.encode!{true}(output, group, scan, ref (deref highs)[component][blockIndex])
+                    }
                 }
 
                 if refine

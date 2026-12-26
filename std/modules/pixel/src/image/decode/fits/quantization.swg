@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: FITS floating-point tile quantization.
 //! Role: Restores scaled samples, undefined pixels, and subtractive dithering.
 
@@ -24,15 +26,14 @@ private func buildDitherSequence()->[DitherLength] f32
 
 private const DitherSequence = #run buildDitherSequence()
 
-private func readTileScalar(row: [*] const u8, field: TileScalar)->f64
+private func readTileScalar(row: [..] const u8, field: TileScalar)->f64
 {
-    let address = row + field.column
     if field.bytes == 4
     {
-        return cast(f64, cast #bit(f32, Math.bigEndianToNative(cast([*] const u32, address)[0])))
+        return cast(f64, cast #bit(f32, Math.readBigEndian!{u32}(row, field.column)))
     }
 
-    return cast #bit(f64, Math.bigEndianToNative(cast([*] const u64, address)[0]))
+    return cast #bit(f64, Math.readBigEndian!{u64}(row, field.column))
 }
 
 private struct Quantization
@@ -45,14 +46,14 @@ private struct Quantization
 }
 
 #[Swag.Safety(.NaN, false)]
-private func restoreQuantized!{T}(output: [*] T, input: [*] const u32, count: u64, parameters: *const Quantization)
+private func restoreQuantized!{T}(output: [..] u8, input: [..] const u8, parameters: *const Quantization)
 {
     let mode = parameters.dithered
     var seed = parameters.seed
     var at   = mode ? cast(u64, DitherSequence[seed] * 500.0_f32) : 0_u64
-    for index in count
+    for index in input.count / 4
     {
-        let q = cast #bit(s32, Math.bigEndianToNative(input[index]))
+        let q = cast #bit(s32, Math.readBigEndian!{u32}(input, index * 4))
         var value: f64
         if parameters.hasBlank and q == parameters.blank
         {
@@ -67,15 +68,15 @@ private func restoreQuantized!{T}(output: [*] T, input: [*] const u32, count: u6
 
         #static if T == f32
         {
-            output[index] = cast(f32, value)
+            Slice.storeAt(output, index * 4, cast(f32, value))
         }
         else if T == u32
         {
-            output[index] = Math.nativeToBigEndian(cast #bit(u32, cast(f32, value)))
+            Slice.storeAt(output, index * 4, Math.nativeToBigEndian(cast #bit(u32, cast(f32, value))))
         }
         else
         {
-            output[index] = Math.nativeToBigEndian(cast #bit(u64, value))
+            Slice.storeAt(output, index * 8, Math.nativeToBigEndian(cast #bit(u64, value)))
         }
 
         if mode
@@ -90,7 +91,7 @@ private func restoreQuantized!{T}(output: [*] T, input: [*] const u32, count: u6
     }
 }
 
-internal func reconstructQuantized(output: [*] u8, input: [*] const u8, count: u64, row: [*] const u8, index: u64, layout: *const Layout, nativeFloats: bool) fail
+internal func reconstructQuantized(output: [..] u8, input: [..] const u8, row: [..] const u8, index: u64, layout: *const Layout, nativeFloats: bool) fail
 {
     let format = ref layout.tile.quantized
     let scale  = readTileScalar(row, format.scale)
@@ -101,23 +102,22 @@ internal func reconstructQuantized(output: [*] u8, input: [*] const u8, count: u
     }
 
     let blank = format.blank.bytes ?
-                cast #bit(s32, Math.bigEndianToNative(cast([*] const u32, row + format.blank.column)[0])) :
+                cast #bit(s32, Math.readBigEndian!{u32}(row, format.blank.column)) :
                 format.defaultBlank
     let dithered  = format.mode != .Nearest
     let seed      = dithered ? (index + format.ditherSeed - 1) % DitherLength : 0_u64
     let transform = Quantization{scale * layout.scale, zero * layout.scale + layout.zero, format.hasBlank,
                                  blank, dithered, format.mode == .PreserveZero, seed}
-    let words = cast([*] const u32, input)
     if nativeFloats
     {
-        restoreQuantized!{f32}(cast([*] f32, output), words, count, ref transform)
+        restoreQuantized!{f32}(output, input, ref transform)
     }
     else if layout.bitpix == -32
     {
-        restoreQuantized!{u32}(cast([*] u32, output), words, count, ref transform)
+        restoreQuantized!{u32}(output, input, ref transform)
     }
     else
     {
-        restoreQuantized!{u64}(cast([*] u64, output), words, count, ref transform)
+        restoreQuantized!{u64}(output, input, ref transform)
     }
 }

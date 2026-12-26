@@ -156,7 +156,7 @@ internal impl IImageEncoder for Encoder
         let dataOffset = (dfdOffset + dfdLength + alignment - 1) / alignment * alignment
 
         result.grow(dataOffset + image.byteCount)
-        let header = cast([*] u32, result.reserveInPlace(dataOffset))
+        let header = cast([*] u32, result.reserveInPlace(dataOffset).buffer)
         Memory.clear(header, dataOffset)
         Memory.copy(header, Identifier.buffer, Identifier.count)
         header[3]  = vk
@@ -183,7 +183,7 @@ internal impl IImageEncoder for Encoder
             }
         }
 
-        let target = result.reserveInPlace(image.byteCount)
+        let target = result.reserveInPlace(image.byteCount).buffer
         let pixels = image.pixels.storage()
         let stride = cast(u64, image.rowStride)
         for y in image.height

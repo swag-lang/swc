@@ -27,6 +27,7 @@ public interface IImageEncoder
     // `opt` is `null` for defaults or points to the encoder-specific options
     // structure. Fails for invalid images or unsupported dimensions/formats.
     mtd encode(buf: *ConcatBuffer, img: Image, opt: maybe any) fail
+        where ends buf
 }
 
 // Built-in entries are immutable and can be dropped with the extension-based API.

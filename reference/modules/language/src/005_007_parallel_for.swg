@@ -284,6 +284,8 @@ tasks of a group can also take one by one. 'Swag.Partition' copies a table of in
 twice, so that each index of the loop has an element of its own in any order.
 'Swag.rectsOf' does the same with a table of rectangles, and gives the rows of
 each one.
+'Swag.splitAt' cuts a slice in two at a position, so that a loop can write one
+side and read the other.
 In a file with 'Swag.StrictSafety', the compiler accepts both, where it refuses
 an index that it cannot tell from the one of another partition.
 */
@@ -340,6 +342,18 @@ an index that it cannot tell from the one of another partition.
     }
 
     Swag.require(pixels[0] == 8 and pixels[8] == 4)
+
+    // The second row, from the first one.
+    let cut    = Swag.splitAt(pixels, 4)
+    let before = cut.before
+    let after  = Swag.partsOf(cut.after[until 4], 1)
+    parallel for |before, after| index in after.count()
+    {
+        let part = after[index]
+        part[0] = before[index] + 1
+    }
+
+    Swag.require(pixels[4] == pixels[0] + 1 and pixels[7] == pixels[3] + 1)
 
     var places: [3] u32
     let order = expect Swag.Partition.from([2, 0, 1])

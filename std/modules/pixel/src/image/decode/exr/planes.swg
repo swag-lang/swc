@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Locates the channel planes of a decoded OpenEXR chunk and copies them into an image.
 //
 #global namespace Exr
@@ -50,16 +52,16 @@ func layoutPlanes(channels: [..] const Channel, width, firstRow, rows: u64, unit
 
 // Gathers the row-interleaved samples of a chunk with subsampled channels into contiguous planes.
 func separatePlanes(source: [..] const u8, planes: [..] const ChunkPlane, firstRow, rows: u64, output: *Array!{u8})
+    where ends output.buffer
 {
-    output.grow(source.count)
-    output.count = source.count
+    output.resizeUninitialized(source.count)
     var offset: u64
     for row in firstRow until firstRow + rows
     {
         for ref plane in planes where row % plane.ySampling == 0
         {
             let target = plane.offset + (row / plane.ySampling - plane.firstRow) * plane.stride
-            Memory.copy(output.storage() + target, source.buffer + offset, plane.stride)
+            Slice.copy(output.toSlice()[target until target + plane.stride], source[offset until offset + plane.stride])
             offset += plane.stride
         }
     }
@@ -83,23 +85,21 @@ private func writePlane(image: *Image, source: [..] const u8, plane: ChunkPlane,
     let half = image.pixelFormat.bitDepth() == 16
     for row in plane.rows
     {
-        let input  = source.buffer + plane.offset + row * plane.stride
-        let output = image.pixels.storage() + (cast(u64, image.height) - 1 - plane.firstRow - row) * cast(u64, image.rowStride)
+        let input  = source[plane.offset + row * plane.stride to]
+        let output = image.pixels.toSlice()[(cast(u64, image.height) - 1 - plane.firstRow - row) * cast(u64, image.rowStride) to]
         if half
         {
-            let target = cast([*] u16, output)
             for x in plane.width
             {
-                target[(firstX + x) * step + component] = canonicalHalf(Math.readLittleEndian!{u16}(input + x * 2))
+                Slice.storeAt(output, ((firstX + x) * step + component) * 2, canonicalHalf(Math.readLittleEndian!{u16}(input, x * 2)))
             }
 
             continue
         }
 
-        let target = cast([*] f32, output)
         for x in plane.width
         {
-            target[(firstX + x) * step + component] = readSample(input + x * plane.sampleBytes, plane.pixelType)
+            Slice.storeAt(output, ((firstX + x) * step + component) * 4, readSample(input[x * plane.sampleBytes to].buffer, plane.pixelType))
         }
     }
 }

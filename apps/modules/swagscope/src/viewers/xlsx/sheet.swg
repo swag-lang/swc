@@ -252,8 +252,8 @@ impl Sheet
         }
 
         let storage = .cellStrings.reserveInPlace(value.count)
-        Memory.copy(storage, value.buffer, value.count)
-        return Swag.makeString(storage, value.count)
+        Slice.copy(storage, value)
+        return cast(string, storage)
     }
 
     // Groups the rows whose automatic height depends on the same cell styles, so the grid measures

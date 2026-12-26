@@ -368,8 +368,7 @@ func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8}
             return source + 1
         }
 
-        alpha.grow(pixelCount)
-        alpha.count = pixelCount
+        alpha.resizeUninitialized(pixelCount)
         Memory.copy(cast([*] u8, alpha.storage()), source + 1, pixelCount)
 
     case 1:
@@ -384,8 +383,7 @@ func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8}
         var reader = LosslessBitReader{ptr: source + 1, last: source + container.alpha.size}
         var rgba: Array!{u8}
         try losslessDecodeStream(ref reader, ref rgba, width, height)
-        alpha.grow(pixelCount)
-        alpha.count = pixelCount
+        alpha.resizeUninitialized(pixelCount)
 
         const GreenBytes = cast(U8x16, [1_u8, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
         let alphaData = alpha.storage()
@@ -644,7 +642,7 @@ func vp8WriteReducedRgbaRow(decoder: *Vp8Decoder, alpha: maybe [*] const u8, res
 func decodeLossy(container: Container, options: DecodeOptions, previewFactor: u32 = 1)->Image fail
 {
     let imageData = Swag.makeSlice(cast([*] const u8, unwrap container.image.data), container.image.size)
-    var decoder: Vp8Decoder = Vp8Decoder{source: imageData.buffer}
+    var decoder: Vp8Decoder = Vp8Decoder{source: imageData}
     try vp8DecodeFrameHeader(ref decoder, imageData)
 
     if container.hasExtendedHeader and

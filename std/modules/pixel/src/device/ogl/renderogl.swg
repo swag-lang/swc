@@ -407,7 +407,7 @@ private impl RenderOgl
         log.reserve(cast(u64, logLength) + 1)
         var written: GLsizei
         glGetShaderInfoLog(shaderID, logLength, ref written, log.buffer)
-        log.length = cast(u64, written)
+        log.resizeUninitialized(cast(u64, written))
         fail Swag.SystemError{Errors.mkString(Format.toString("cannot compile a shader: %", log))}
     }
 
@@ -427,7 +427,7 @@ private impl RenderOgl
         log.reserve(cast(u64, logLength) + 1)
         var written: GLsizei
         glGetProgramInfoLog(programID, logLength, ref written, log.buffer)
-        log.length = cast(u64, written)
+        log.resizeUninitialized(cast(u64, written))
         fail Swag.SystemError{Errors.mkString(Format.toString("cannot link a shader program: %", log))}
     }
 

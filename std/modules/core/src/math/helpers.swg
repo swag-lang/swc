@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global public
 #global namespace Math
 
@@ -99,49 +100,46 @@ func nativeToLittleEndian!{T}(x: T)->T
     }
 }
 
-// Reads the big-endian integer of type `T` stored at `source`, which needs no alignment.
-#[ConstExpr, Inline]
-func readBigEndian!{T}(source: [*] const u8)->T => bigEndianToNative(cast([*] const T, source)[0])
-
 // Reads the big-endian integer of type `T` at byte `offset` of `bytes`, which must hold all of it.
 #[ConstExpr, Inline]
 func readBigEndian!{T}(bytes: [..] const u8, offset: u64)->T
-    => readBigEndian!{T}(bytes[offset until offset + #sizeof(T)].buffer)
-
-// Reads the little-endian integer of type `T` stored at `source`, which needs no alignment.
-#[ConstExpr, Inline]
-func readLittleEndian!{T}(source: [*] const u8)->T
-    where never writes => littleEndianToNative(cast([*] const T, source)[0])
+{
+    let source = bytes[offset until offset + #sizeof(T)].buffer
+    #[Swag.Trusted("The slice above has the bytes of the value, and any bytes make a valid number")]
+    {
+        return bigEndianToNative(cast([*] const T, source)[0])
+    }
+}
 
 // Reads the little-endian integer of type `T` at byte `offset` of `bytes`, which must hold all of it.
 #[ConstExpr, Inline]
 func readLittleEndian!{T}(bytes: [..] const u8, offset: u64)->T
-    => readLittleEndian!{T}(bytes[offset until offset + #sizeof(T)].buffer)
+{
+    let source = bytes[offset until offset + #sizeof(T)].buffer
+    #[Swag.Trusted("The slice above has the bytes of the value, and any bytes make a valid number")]
+    {
+        return littleEndianToNative(cast([*] const T, source)[0])
+    }
+}
 
 // Stores `value` at byte `offset` of `bytes` as a big-endian integer. `bytes` must have room for all of it.
 #[ConstExpr, Inline]
 func writeBigEndian!{T}(bytes: [..] u8, offset: u64, value: T)
 {
-    writeBigEndian!{T}(bytes[offset until offset + #sizeof(T)].buffer, value)
-}
-
-// Stores `value` at `target` as a big-endian integer. `target` needs no alignment.
-#[ConstExpr, Inline]
-func writeBigEndian!{T}(target: [*] u8, value: T)
-{
-    cast([*] T, target)[0] = nativeToBigEndian(value)
+    let target = bytes[offset until offset + #sizeof(T)].buffer
+    #[Swag.Trusted("The slice above has room for the bytes of the value")]
+    {
+        cast([*] T, target)[0] = nativeToBigEndian(value)
+    }
 }
 
 // Stores `value` at byte `offset` of `bytes` as a little-endian integer. `bytes` must have room for all of it.
 #[ConstExpr, Inline]
 func writeLittleEndian!{T}(bytes: [..] u8, offset: u64, value: T)
 {
-    writeLittleEndian!{T}(bytes[offset until offset + #sizeof(T)].buffer, value)
-}
-
-// Stores `value` at `target` as a little-endian integer. `target` needs no alignment.
-#[ConstExpr, Inline]
-func writeLittleEndian!{T}(target: [*] u8, value: T)
-{
-    cast([*] T, target)[0] = nativeToLittleEndian(value)
+    let target = bytes[offset until offset + #sizeof(T)].buffer
+    #[Swag.Trusted("The slice above has room for the bytes of the value")]
+    {
+        cast([*] T, target)[0] = nativeToLittleEndian(value)
+    }
 }

@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 public impl Keyboard
 {
@@ -204,13 +205,25 @@ public impl Keyboard
         {
             let context    = catch LinuxDesktop.ensure() { return false; }
             let connection = unwrap context.connection
-            let pointer    = context.xcb_query_pointer_reply(connection, context.xcb_query_pointer(connection, context.screen.root), null)
+            var pointer: maybe *Linux.xcb_query_pointer_reply_t
+            #[Swag.Trusted("The display is open while the program runs, and the library reads only what the request says")]
+            {
+                pointer = context.xcb_query_pointer_reply(connection, context.xcb_query_pointer(connection, context.screen.root), null)
+            }
+
             if not pointer
             {
                 return false
             }
 
-            defer Linux.free(pointer)
+            defer
+            {
+                #[Swag.Trusted("The server library gave this reply, and nothing uses it after this scope")]
+                {
+                    Linux.free(pointer)
+                }
+            }
+
             return (pointer.mask & button) != 0
         }
 

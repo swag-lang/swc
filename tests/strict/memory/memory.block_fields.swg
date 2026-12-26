@@ -73,3 +73,9 @@ func setsRatio(p: *KeptParts) { p.ratio = 9 }
 func setsName(p: *KeptOver) { p.name = "a" }
 func setsSpan(p: *KeptSpan) { p.count = 9 }
 func readsParts(p: *KeptParts)->u64 => p.span.count + p.sizes[1] + p.size
+
+func makesFalseList(p: [*] u8)->u64
+{
+    let list = Array!{u8}{buffer: p, count: 9}     // swc-expected-error {{strict_err_untrusted_operation}} {{strict_err_untrusted_operation}}
+    return list.count
+}

@@ -13,7 +13,7 @@ struct Thing
 
 func arrays!{T}(a: *Array!{T}, v: T, s: [..] const T, w: [..] T, m: [..] T)
 {
-    a[0] = v
+    a[0]    = v
     deref a = s
     a.fill(v)
     a.addOnce(v)
@@ -86,7 +86,7 @@ func sets!{T}(a: *HashSet!{T}, v: T, s: [..] const T)
 
 func statics!{T}(a: *StaticArray!{T, 4}, v: T, s: [..] const T, w: [..] T)
 {
-    a[0] = v
+    a[0]    = v
     deref a = s
     a.addOnce(v)
     a.add(v)
@@ -115,7 +115,7 @@ func statics!{T}(a: *StaticArray!{T, 4}, v: T, s: [..] const T, w: [..] T)
 func tables!{K, V}(a: *HashTable!{K, V}, k: K, v: V, s: [..] const { k: K, v: V })
 {
     deref a = s
-    a[k] = v
+    a[k]    = v
     discard a.add(k, v)
     discard a.addBorrowed(ref k, ref v)
     a.remove(k)
@@ -239,7 +239,7 @@ func ofOwners()
     discard shared.hasValue()
     discard shared.get()
     discard shared.getMutable()
-    var thing: Thing
+    var thing:   Thing
     var handles: HandleTable!{Thing}
     let handle = handles.add(ref thing)
     discard handles.find(handle)
@@ -279,6 +279,8 @@ func ofSlices!{T}(values: [..] T)
     Slice.sort(values, func(a, b) => 0)
     discard Slice.isSorted(values, func(a, b) => 0)
     Slice.reverse(values)
+    var generator: Random.Generator
+    generator.shuffle(values)
 }
 
 func ofStreams(sink: *ByteSink, source: *ByteSource, stream: *ByteStream, buffer: *ConcatBuffer) fail

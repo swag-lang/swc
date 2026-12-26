@@ -5,33 +5,25 @@ using Core
 
 const ImageSize = 64_u32
 
-const VertexText = """
-
-    #version 450
+const VertexStage = #run testStage("placeTriangle", """
     // Three vertices from the vertex index: no vertex buffer is bound.
-    const vec2 positions[3] = vec2[](vec2(-0.8, -0.8), vec2(0.8, -0.8), vec2(0.0, 0.8));
-    void main() { gl_Position = vec4(positions[gl_VertexIndex], 0.0, 1.0); }
-
-    """
-
-const FragmentText = """
-
-    #version 450
-    layout(push_constant) uniform Draw { vec4 color; } draw;
-    layout(location = 0) out vec4 result;
-    void main() { result = draw.color; }
-
-    """
+    #[Swag.Shader(.Vertex)]
+    func placeTriangle()->ScreenVertex
+    {
+        const Corners: [3] F32x2 = [[-0.8, -0.8], [0.8, -0.8], [0, 0.8]]
+        let corner = Corners[Swag.Gpu.vertexIndex()]
+        return {[corner.x, corner.y, 0, 1]}
+    }
+    """)
 
 // A vertex and a fragment shader compile at run time, their merged reflection gives the
 // pipeline layout, and dynamic rendering draws a triangle into an image read back by a copy.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    var compiler: Vulkan.Shader.Compiler
     var context       = createTestContext()
-    let vertexWords   = expect compiler.compile({text: VertexText, stage: .Vertex, fileName: "triangle.vert"})
-    let fragmentWords = expect compiler.compile({text: FragmentText, stage: .Fragment, fileName: "triangle.frag"})
+    let vertexWords   = expect compileStage(VertexStage)
+    let fragmentWords = expect compileStage(PaintSwag)
     let vertex        = expect Vulkan.Shader.Reflection.parse(vertexWords.toSlice())
     let fragment      = expect Vulkan.Shader.Reflection.parse(fragmentWords.toSlice())
     let shaders       = expect Vulkan.Shader.Layout.merge([vertex, fragment])

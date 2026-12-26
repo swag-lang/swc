@@ -1,18 +1,31 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 // Returns the cursor in physical X11 desktop pixels, or zero without an available display.
 public func mousePosition()->Math.Point
 {
     let context    = catch LinuxDesktop.ensure() { return {} }
     let connection = unwrap context.connection
-    let reply      = context.xcb_query_pointer_reply(connection, context.xcb_query_pointer(connection, context.screen.root), null)
+    var reply: maybe *Linux.xcb_query_pointer_reply_t
+    #[Swag.Trusted("The display is open while the program runs, and the library reads only what the request says")]
+    {
+        reply = context.xcb_query_pointer_reply(connection, context.xcb_query_pointer(connection, context.screen.root), null)
+    }
+
     if not reply
     {
         return {}
     }
 
-    defer Linux.free(reply)
+    defer
+    {
+        #[Swag.Trusted("The server library gave this reply, and nothing uses it after this scope")]
+        {
+            Linux.free(reply)
+        }
+    }
+
     if not reply.same_screen
     {
         return {}
@@ -32,16 +45,14 @@ public func setMousePosition(x, y: s32)
     }
 
     let context = catch LinuxDesktop.ensure() { return; }
-    catch LinuxDesktop.check(context,
-                             context.xcb_warp_pointer_checked(unwrap context.connection,
-                                                              0,
-                                                              context.screen.root,
-                                                              0,
-                                                              0,
-                                                              0,
-                                                              0,
-                                                              cast(s16, x),
-                                                              cast(s16, y)))
+    let root    = context.screen.root
+    var request: Linux.xcb_void_cookie_t
+    #[Swag.Trusted("The display is open while the program runs, and the library reads only what the request says")]
+    {
+        request = context.xcb_warp_pointer_checked(unwrap context.connection, 0, root, 0, 0, 0, 0, cast(s16, x), cast(s16, y))
+    }
+
+    catch LinuxDesktop.check(context, request)
 }
 
 // Shows or hides the cursor on the selected X11 screen.

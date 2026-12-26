@@ -108,7 +108,7 @@ internal func buildExactPalette(result: *IndexedPixels, pixels: [..] const u32, 
     var table: ColorTable
     table.open(10)
     result.indexes.reserve(pixels.count)
-    result.indexes.count = pixels.count
+    result.indexes.resizeUninitialized(pixels.count)
     let target   = result.indexes.storage()
     var previous = ~pixels[0]
     var index: u32
@@ -618,7 +618,7 @@ internal func buildQuantizedPalette(result: *IndexedPixels, pixels: [..] const u
     }
 
     result.indexes.reserve(pixels.count)
-    result.indexes.count = pixels.count
+    result.indexes.resizeUninitialized(pixels.count)
     if dither
     {
         ditherPixels(result, pixels, width, points.toSlice())

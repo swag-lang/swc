@@ -2,23 +2,6 @@
 
 using Core, Core.Math, Pixel
 
-const EdgeVertex = """
-
-    #version 450
-    layout(location = 0) in vec2 position;
-    void main() { gl_Position = vec4(position, 0.0, 1.0); }
-
-    """
-
-const EdgeFragment = """
-
-    #version 450
-    PRISM_PUSH_CONSTANTS { vec4 color; } paint;
-    out vec4 fragment;
-    void main() { fragment = paint.color; }
-
-    """
-
 // Size of the targets, in pixels.
 const EdgeSize = 16_u32
 
@@ -42,7 +25,7 @@ impl EdgeScene
         let corners:    [6] f32              = [-1, -1, 1, -0.35, -1, 1]
         let attributes: [1] VertexAttribute  = [{location: 0, format: .Float2, slot: 0}]
         let vertices                         = expect gpu.createBuffer(BufferDesc{size: #sizeof(corners), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
-        let pipeline                         = expect gpu.createPipeline({shaders: {EdgeVertex, EdgeFragment, name: "test.EdgeFragment"},
+        let pipeline                         = expect gpu.createPipeline({shaders: {PlaceSwag, PaintSwag, name: "test.PaintSwag"},
                                                                           attributes: attributes,
                                                                           pushConstantBytes: cast(u32, #sizeof(Vector4)),
                                                                           cullMode: .None,

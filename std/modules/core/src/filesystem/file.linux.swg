@@ -1,6 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global public
 #global namespace File
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Removes the entry `path`, and gives the native result.
 internal func unlinkPath(path: *const String, flags = 0_s32)->s32
@@ -55,6 +56,7 @@ internal func nativeDescriptorInfo(descriptor: s32, path: string)->Linux.stat fa
 // Symbolic links are followed. An empty or invalid name, a missing target, or a path the
 // process cannot query returns false.
 func exists(fullName: string)->bool
+    where locks Core
 {
     if memoryFileData(fullName).version.host == .Memory
     {

@@ -3,6 +3,7 @@
 //! Not supported: Huffman/delta-compressed TGA 2.0 images and unsupported palette or pixel depths.
 //! Role: This file owns TGA header parsing, packet traversal, and top-level decoding.
 //
+#global #[Swag.StrictSafety]
 #global namespace Tga
 
 using Core, Core.Errors
@@ -37,8 +38,8 @@ struct Header
 
 struct Palette
 {
-    data:          maybe [*] const u8
-    colors:        maybe [*] const u32
+    data:          [..] const u8
+    colors:        [..] const u32
     first:         u16
     count:         u16
     bitsPerPixel:  u8
@@ -168,7 +169,7 @@ func pixelFormat(header: Header, palette: Palette)->PixelFormat fail
 
 func expand5(value: u32)->u8 => cast(u8, ((value * 255 + 15) / 31))
 
-func writeTga16Pixel(dst: [*] u8, value: u16, writeAlpha, alphaFromBit: bool)
+func writeTga16Pixel(dst: [..] u8, value: u16, writeAlpha, alphaFromBit: bool)
 {
     let pixel = cast(u32, value)
     let b     = expand5(pixel & 0x1F)
@@ -184,55 +185,54 @@ func writeTga16Pixel(dst: [*] u8, value: u16, writeAlpha, alphaFromBit: bool)
     }
 }
 
-func decodeTga15Row(source: [*] const u8, destination: [*] u8, pixelCount: u64)
+func decodeTga15Row(source: [..] const u8, destination: [..] u8, pixelCount: u64)
 {
-    PackedPixel.decodeBgr555Row(source, destination, pixelCount)
+    PackedPixel.decodeBgr555Row(source[0 until pixelCount * 2], destination[0 until pixelCount * 3], pixelCount)
 }
 
-func decodeTga16Row(source: [*] const u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
+func decodeTga16Row(source: [..] const u8, destination: [..] u8, pixelCount: u64, alphaFromBit: bool)
 {
-    PackedPixel.decodeBgra5551Row(source, destination, pixelCount, alphaFromBit)
+    PackedPixel.decodeBgra5551Row(source[0 until pixelCount * 2], destination[0 until pixelCount * 4], pixelCount, alphaFromBit)
 }
 
-func decodeTga15RowReversed(source: [*] const u8, destination: [*] u8, pixelCount: u64)
+func decodeTga15RowReversed(source: [..] const u8, destination: [..] u8, pixelCount: u64)
 {
-    PackedPixel.decodeBgr555RowReversed(source, destination, pixelCount)
+    PackedPixel.decodeBgr555RowReversed(source[0 until pixelCount * 2], destination[0 until pixelCount * 3], pixelCount)
 }
 
-func decodeTga16RowReversed(source: [*] const u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
+func decodeTga16RowReversed(source: [..] const u8, destination: [..] u8, pixelCount: u64, alphaFromBit: bool)
 {
-    PackedPixel.decodeBgra5551RowReversed(source, destination, pixelCount, alphaFromBit)
+    PackedPixel.decodeBgra5551RowReversed(source[0 until pixelCount * 2], destination[0 until pixelCount * 4], pixelCount, alphaFromBit)
 }
 
-func paletteIndex(src: [*] const u8, bpp: u8)->u32
+func paletteIndex(src: [..] const u8, bpp: u8)->u32
 {
     if bpp == 16
     {
-        return deref cast(*const u16, src)
+        return Slice.loadAt!{u16}(src, 0)
     }
 
     return src[0]
 }
 
-func writePalettePixel(dst: [*] u8, palette: Palette, index: u32, alphaFromBit: bool) fail
+func writePalettePixel(dst: [..] u8, palette: Palette, index: u32, alphaFromBit: bool) fail
 {
     if index < palette.first or index >= cast(u32, palette.first) + palette.count
     {
         fail InvalidFormatError{"invalid palette index"}
     }
 
-    let paletteData = cast([*] const u8, unwrap palette.data)
-    let entry       = paletteData + cast(u64, (index - palette.first)) * palette.bytesPerPixel
+    let entry = palette.data[cast(u64, (index - palette.first)) * palette.bytesPerPixel to]
     switch palette.bitsPerPixel
     {
-    case 15: writeTga16Pixel(dst, deref cast(*const u16, entry), false, false)
-    case 16: writeTga16Pixel(dst, deref cast(*const u16, entry), true, alphaFromBit)
+    case 15: writeTga16Pixel(dst, Slice.loadAt!{u16}(entry, 0), false, false)
+    case 16: writeTga16Pixel(dst, Slice.loadAt!{u16}(entry, 0), true, alphaFromBit)
     case 24: PackedPixel.writeBgr(dst, entry[0], entry[1], entry[2])
     case 32: PackedPixel.writeBgra(dst, entry[0], entry[1], entry[2], entry[3])
     }
 }
 
-func writeSourcePixel(dst: [*] u8, header: Header, palette: Palette, src: [*] const u8) fail
+func writeSourcePixel(dst: [..] u8, header: Header, palette: Palette, src: [..] const u8) fail
 {
     if isMappedType(header.imageTypeCode)
     {
@@ -257,50 +257,48 @@ func writeSourcePixel(dst: [*] u8, header: Header, palette: Palette, src: [*] co
 
     switch header.bitsPerPixel
     {
-    case 15: writeTga16Pixel(dst, deref cast(*const u16, src), false, false)
-    case 16: writeTga16Pixel(dst, deref cast(*const u16, src), true, (header.descriptorByte & DESC_ALPHA_MASK) != 0)
+    case 15: writeTga16Pixel(dst, Slice.loadAt!{u16}(src, 0), false, false)
+    case 16: writeTga16Pixel(dst, Slice.loadAt!{u16}(src, 0), true, (header.descriptorByte & DESC_ALPHA_MASK) != 0)
     case 24: PackedPixel.writeBgr(dst, src[0], src[1], src[2])
     case 32: PackedPixel.writeBgra(dst, src[0], src[1], src[2], hasAttributeBits(header) ? src[3] : 255_u8)
     }
 }
 
-private func writeOpaqueSpan(destination: [*] u8, source: [*] const u8, count: u64, rightOrigin: bool)
+private func writeOpaqueSpan(destination: [..] u8, source: [..] const u8, count: u64, rightOrigin: bool)
 {
     using Math.Simd
 
     const Reverse = cast(U8x16, [12_u8, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3])
     const Opaque  = 0xFF00_0000_u32
-    let mask    = splat(Opaque)
-    let samples = cast([*] const u32, source)
-    let pixels  = cast([*] u32, destination)
-    var offset  = 0_u64
+    let mask   = splat(Opaque)
+    var offset = 0_u64
     while count - offset >= 4
     {
         let start  = rightOrigin ? count - offset - 4 : offset
-        var values = load(samples + start) | mask
+        var values = Slice.loadAt!{U32x4}(source, start * 4) | mask
         if rightOrigin
         {
             values = cast #bit(U32x4, shuffle(cast #bit(U8x16, values), Reverse))
         }
 
-        store(pixels + offset, values)
+        Slice.storeAt(destination, offset * 4, values)
         offset += 4
     }
 
     while offset < count
     {
         let index = rightOrigin ? count - offset - 1 : offset
-        pixels[offset] = samples[index] | Opaque
-        offset         += 1
+        Slice.storeAt(destination, offset * 4, Slice.loadAt!{u32}(source, index * 4) | Opaque)
+        offset += 1
     }
 }
 
-private func writePaletteSpan!{Index}(destination: [*] u8, source: [*] const Index, count: u64, palette: Palette, destinationBytes: s32, rightOrigin: bool) fail
+private func writePaletteSpan!{Index}(destination: [..] u8, source: [..] const u8, count: u64, palette: Palette, destinationBytes: s32, rightOrigin: bool) fail
 {
-    let colors = cast([*] const u32, unwrap palette.colors)
+    let colors = palette.colors
     for x in count
     {
-        let index = cast(u32, source[rightOrigin ? count - x - 1 : x])
+        let index = cast(u32, Slice.loadAt!{Index}(source, (rightOrigin ? count - x - 1 : x) * #sizeof(Index)))
         let key   = index - #wrap palette.first
         if key >= palette.count
         {
@@ -308,20 +306,20 @@ private func writePaletteSpan!{Index}(destination: [*] u8, source: [*] const Ind
         }
 
         let color = colors[key]
-        let pixel = destination + x * cast(u64, destinationBytes)
+        let pixel = x * cast(u64, destinationBytes)
         if destinationBytes == 4
         {
-            cast([*] u32, pixel)[0] = color
+            Slice.storeAt(destination, pixel, color)
         }
         else
         {
-            cast([*] u16, pixel)[0] = cast #wrap(u16, color)
-            pixel[2] = cast(u8, (color >> 16))
+            Slice.storeAt(destination, pixel, cast #wrap(u16, color))
+            destination[pixel + 2] = cast(u8, (color >> 16))
         }
     }
 }
 
-private func writeGraySpan!{HAS_ALPHA: bool}(destination: [*] u8, source: [*] const u8, count: u64, rightOrigin: bool)
+private func writeGraySpan!{HAS_ALPHA: bool}(destination: [..] u8, source: [..] const u8, count: u64, rightOrigin: bool)
 {
     using Math.Simd
 
@@ -341,12 +339,12 @@ private func writeGraySpan!{HAS_ALPHA: bool}(destination: [*] u8, source: [*] co
     while count - offset >= Pixels
     {
         let index  = rightOrigin ? count - offset - Pixels : offset
-        let target = destination + offset * OutputBytes
-        var luma   = load(source + index * InputBytes)
+        let target = offset * OutputBytes
+        var luma   = Slice.loadAt!{U8x16}(source, index * InputBytes)
         #static if HAS_ALPHA
         {
-            store(target, shuffle(luma, rightOrigin ? ReverseQuadruplets0 : Quadruplets0))
-            store(target + 16, shuffle(luma, rightOrigin ? ReverseQuadruplets1 : Quadruplets1))
+            Slice.storeAt(destination, target, shuffle(luma, rightOrigin ? ReverseQuadruplets0 : Quadruplets0))
+            Slice.storeAt(destination, target + 16, shuffle(luma, rightOrigin ? ReverseQuadruplets1 : Quadruplets1))
         }
         else
         {
@@ -355,9 +353,9 @@ private func writeGraySpan!{HAS_ALPHA: bool}(destination: [*] u8, source: [*] co
                 luma = shuffle(luma, Reverse)
             }
 
-            store(target, shuffle(luma, Triplets0))
-            store(target + 16, shuffle(luma, Triplets1))
-            store(target + 32, shuffle(luma, Triplets2))
+            Slice.storeAt(destination, target, shuffle(luma, Triplets0))
+            Slice.storeAt(destination, target + 16, shuffle(luma, Triplets1))
+            Slice.storeAt(destination, target + 32, shuffle(luma, Triplets2))
         }
 
         offset += Pixels
@@ -366,8 +364,8 @@ private func writeGraySpan!{HAS_ALPHA: bool}(destination: [*] u8, source: [*] co
     for x in offset until count
     {
         let index  = rightOrigin ? count - x - 1 : x
-        let pixel  = source + index * InputBytes
-        let target = destination + x * OutputBytes
+        let pixel  = source[index * InputBytes until (index + 1) * InputBytes]
+        let target = destination[x * OutputBytes until (x + 1) * OutputBytes]
         let luma   = pixel[0]
         #static if HAS_ALPHA
         {
@@ -380,7 +378,7 @@ private func writeGraySpan!{HAS_ALPHA: bool}(destination: [*] u8, source: [*] co
     }
 }
 
-private func writeSourceSpan(destination: [*] u8, source: [*] const u8, count: u64, header: Header, palette: Palette, sourceBytes: u8, destinationBytes: s32, rightOrigin: bool) fail
+private func writeSourceSpan(destination: [..] u8, source: [..] const u8, count: u64, header: Header, palette: Palette, sourceBytes: u8, destinationBytes: s32, rightOrigin: bool) fail
 {
     if isMonoType(header.imageTypeCode)
     {
@@ -396,7 +394,7 @@ private func writeSourceSpan(destination: [*] u8, source: [*] const u8, count: u
         return
     }
 
-    if palette.colors
+    if palette.colors.count
     {
         if sourceBytes == 1
         {
@@ -404,7 +402,7 @@ private func writeSourceSpan(destination: [*] u8, source: [*] const u8, count: u
         }
         else
         {
-            try writePaletteSpan!{u16}(destination, cast([*] const u16, source), count, palette, destinationBytes, rightOrigin)
+            try writePaletteSpan!{u16}(destination, source, count, palette, destinationBytes, rightOrigin)
         }
 
         return
@@ -448,18 +446,18 @@ private func writeSourceSpan(destination: [*] u8, source: [*] const u8, count: u
         }
     }
 
-    let step  = rightOrigin ? -destinationBytes : destinationBytes
-    let first = destination + (rightOrigin ? (count - 1) * cast(u64, destinationBytes) : 0)
+    let step = cast(u64, destinationBytes)
     for x in count
     {
-        try writeSourcePixel(first + cast(s64, x) * step, header, palette, source + x * sourceBytes)
+        let at = (rightOrigin ? count - 1 - x : x) * step
+        try writeSourcePixel(destination[at until at + step], header, palette, source[x * sourceBytes until (x + 1) * sourceBytes])
     }
 }
 
-func decodeRaw(result: *Image, header: Header, palette: Palette, src, last: [*] const u8, pixelBytes: u8, pixelCount: u64) fail
+func decodeRaw(result: *Image, header: Header, palette: Palette, src: [..] const u8, pixelBytes: u8, pixelCount: u64) fail
 {
     var p = src
-    try checkBuffer(p, last, pixelCount * pixelBytes)
+    try checkBytes(p, pixelCount * pixelBytes)
     if header.imageTypeCode == TYPE_RGB and
        (header.bitsPerPixel == 24 or (header.bitsPerPixel == 32 and hasAttributeBits(header)))
     {
@@ -468,24 +466,24 @@ func decodeRaw(result: *Image, header: Header, palette: Palette, src, last: [*] 
         for y in result.height
         {
             let dstY = header.descriptorByte & DESC_ORIGIN_TOP ? result.height - y - 1 : y
-            let dst  = cast([*] u8, result.pixels.storage()) + cast(u64, dstY) * cast(u64, result.rowStride)
+            let dst  = result.pixels[cast(u64, dstY) * cast(u64, result.rowStride) until cast(u64, dstY + 1) * cast(u64, result.rowStride)]
             if rightOrigin
             {
                 if header.bitsPerPixel == 24
                 {
-                    PackedPixel.reverseBgr24Row(p, dst, result.width)
+                    PackedPixel.reverseBgr24Row(p[0 until rowBytes], dst[0 until rowBytes])
                 }
                 else
                 {
-                    PackedPixel.reverseBgra32Row(p, dst, result.width)
+                    PackedPixel.reverseBgra32Row(p[0 until rowBytes], dst[0 until rowBytes])
                 }
             }
             else
             {
-                Memory.copy(dst, p, rowBytes)
+                Slice.copy(dst[0 until rowBytes], p[0 until rowBytes])
             }
 
-            p += rowBytes
+            p = p[rowBytes to]
         }
 
         return
@@ -493,17 +491,17 @@ func decodeRaw(result: *Image, header: Header, palette: Palette, src, last: [*] 
 
     let rightOrigin  = (header.descriptorByte & DESC_ORIGIN_RIGHT) != 0
     let sourceStride = cast(u64, header.width) * pixelBytes
-    let output       = result.pixels.storage()
+    let output       = result.pixels.toSlice()
     for y in result.height
     {
         let dstY = header.descriptorByte & DESC_ORIGIN_TOP ? result.height - y - 1 : y
-        let dst  = output + cast(u64, dstY) * cast(u64, result.rowStride)
+        let dst  = output[cast(u64, dstY) * cast(u64, result.rowStride) until cast(u64, dstY + 1) * cast(u64, result.rowStride)]
         try writeSourceSpan(dst, p, header.width, header, palette, pixelBytes, result.bytesPerPixel, rightOrigin)
-        p += sourceStride
+        p = p[sourceStride to]
     }
 }
 
-func decodeRle(result: *Image, header: Header, palette: Palette, src, last: [*] const u8, pixelBytes: u8, pixelCount: u64) fail
+func decodeRle(result: *Image, header: Header, palette: Palette, src: [..] const u8, pixelBytes: u8, pixelCount: u64) fail
 {
     let plain = header.imageTypeCode == TYPE_RLE_RGB and
                 (header.bitsPerPixel == 24 or (header.bitsPerPixel == 32 and hasAttributeBits(header)))
@@ -511,18 +509,19 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: [*] 
     let topOrigin   = (header.descriptorByte & DESC_ORIGIN_TOP) != 0
     let outputBytes = result.bytesPerPixel
     let width       = cast(u64, result.width)
-    let stride      = topOrigin ? -result.rowStride : result.rowStride
-    let first       = topOrigin ? result.height - 1 : 0
-    var row         = result.pixels.storage() + cast(u64, first) * cast(u64, result.rowStride)
+    let stride      = cast(u64, result.rowStride)
+    let raster      = result.pixels.toSlice()
+    var y           = topOrigin ? cast(u64, result.height - 1) : 0_u64
+    var row         = raster[y * stride until (y + 1) * stride]
     var rowLeft     = width
     var decoded: [4] u8
     var index:   u64
     var p           = src
     while index < pixelCount
     {
-        try checkBuffer(p, last, 1)
+        try checkBytes(p, 1)
         let packet = p[0]
-        p += 1
+        p = p[1 to]
 
         let count = cast(u64, ((packet & 0x7F) + 1))
         if index + count > pixelCount
@@ -531,10 +530,10 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: [*] 
         }
 
         let repeated = (packet & 0x80) != 0
-        try checkBuffer(p, last, repeated ? pixelBytes : count * pixelBytes)
+        try checkBytes(p, repeated ? pixelBytes : count * pixelBytes)
         if repeated and not plain
         {
-            try writeSourcePixel(ref decoded[0], header, palette, p)
+            try writeSourcePixel(decoded, header, palette, p)
         }
 
         var remaining = count
@@ -543,10 +542,10 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: [*] 
         {
             let segmentCount = Math.min(remaining, rowLeft)
             let x   = rightOrigin ? rowLeft - segmentCount : width - rowLeft
-            let dst = row + x * outputBytes
+            let dst = row[x * outputBytes until (x + segmentCount) * outputBytes]
             if repeated
             {
-                let color = plain ? p : cast([*] const u8, ref decoded[0])
+                let color = plain ? p : decoded[0 to]
                 if outputBytes == 3
                 {
                     if segmentCount == 1
@@ -555,16 +554,16 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: [*] 
                     }
                     else
                     {
-                        PackedPixel.fillBgr24Row(color, dst, segmentCount)
+                        PackedPixel.fillBgr24Row(color[0 until 3], dst)
                     }
                 }
                 else if segmentCount == 1
                 {
-                    cast([*] u32, dst)[0] = cast([*] const u32, color)[0]
+                    Slice.storeAt(dst, 0, Slice.loadAt!{u32}(color, 0))
                 }
                 else
                 {
-                    PackedPixel.fillBgra32Row(color, dst, segmentCount)
+                    PackedPixel.fillBgra32Row(color[0 until 4], dst)
                 }
             }
             else
@@ -575,18 +574,18 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: [*] 
                 }
                 else if not rightOrigin
                 {
-                    Memory.copy(dst, source, segmentCount * pixelBytes)
+                    Slice.copy(dst, source[0 until segmentCount * pixelBytes])
                 }
                 else if outputBytes == 3
                 {
-                    PackedPixel.reverseBgr24Row(source, dst, segmentCount)
+                    PackedPixel.reverseBgr24Row(source[0 until segmentCount * 3], dst)
                 }
                 else
                 {
-                    PackedPixel.reverseBgra32Row(source, dst, segmentCount)
+                    PackedPixel.reverseBgra32Row(source[0 until segmentCount * 4], dst)
                 }
 
-                source += segmentCount * pixelBytes
+                source = source[segmentCount * pixelBytes to]
             }
 
             index     += segmentCount
@@ -594,12 +593,13 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: [*] 
             rowLeft   -= segmentCount
             if not rowLeft and index < pixelCount
             {
-                row     += stride
+                y       = topOrigin ? y - 1 : y + 1
+                row     = raster[y * stride until (y + 1) * stride]
                 rowLeft = width
             }
         }
 
-        p += repeated ? pixelBytes : count * pixelBytes
+        p = p[(repeated ? cast(u64, pixelBytes) : count * pixelBytes) to]
     }
 }
 
@@ -609,17 +609,13 @@ internal impl IImageDecoder for Decoder
 
     func impl decode(me, buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
-        var dataof  = buffer.buffer
-        let countof = buffer.count
-        let last    = dataof + countof
-
-        if countof < #sizeof(Header)
+        if buffer.count < #sizeof(Header)
         {
             fail InvalidFormatError{"invalid source buffer"}
         }
 
-        let header = deref cast(*const Header, dataof)
-        dataof += #sizeof(Header)
+        let header = Slice.loadAt!{Header}(buffer, 0)
+        var data   = buffer[#sizeof(Header) to]
 
         if header.width == 0 or header.height == 0
         {
@@ -637,19 +633,21 @@ internal impl IImageDecoder for Decoder
         }
 
         let pixelBytes = try sourcePixelBytes(header)
-        try checkBuffer(dataof, last, header.idLength)
-        dataof += header.idLength
+        try checkBytes(data, header.idLength)
+        data = data[header.idLength to]
 
-        var palette: Palette
+        var palette = Palette{data: [], colors: []}
         if header.colorMapType
         {
             palette.first         = header.colorMapFirst
             palette.count         = header.colorMapLength
             palette.bitsPerPixel  = header.colorMapBpp
             palette.bytesPerPixel = try palettePixelBytes(header.colorMapBpp)
-            palette.data          = dataof
-            try checkBuffer(dataof, last, cast(u64, palette.count) * palette.bytesPerPixel)
-            dataof += cast(u64, palette.count) * palette.bytesPerPixel
+
+            let paletteBytes = cast(u64, palette.count) * palette.bytesPerPixel
+            try checkBytes(data, paletteBytes)
+            palette.data = data[0 until paletteBytes]
+            data         = data[paletteBytes to]
         }
 
         if isMappedType(header.imageTypeCode) and not palette.count
@@ -676,27 +674,27 @@ internal impl IImageDecoder for Decoder
         if isMappedType(header.imageTypeCode) and pixelCount >= palette.count
         {
             colors.resize(palette.count)
-            let packed = cast([*] u8, colors.storage())
+            let packed = Slice.asMutableBytes(colors.toSlice())
             for i in palette.count
             {
-                try writePalettePixel(packed + i * 4, palette, cast(u32, palette.first) + i, hasAttributeBits(header))
+                try writePalettePixel(packed[i * 4 until i * 4 + 4], palette, cast(u32, palette.first) + i, hasAttributeBits(header))
             }
 
-            palette.colors = colors.storage()
+            palette.colors = colors.toSlice()
         }
 
         if isRleType(header.imageTypeCode)
         {
-            try decodeRle(ref result, header, palette, dataof, last, pixelBytes, pixelCount)
+            try decodeRle(ref result, header, palette, data, pixelBytes, pixelCount)
         }
         else
         {
-            try decodeRaw(ref result, header, palette, dataof, last, pixelBytes, pixelCount)
+            try decodeRaw(ref result, header, palette, data, pixelBytes, pixelCount)
         }
 
         // Many writers reserve attribute bits and never set them, which must not hide the picture.
         if result.pixelFormat == .BGRA8 and
-           not PackedPixel.hasPacked32Alpha(cast([*] const u32, result.pixels.storage()), pixelCount) and
+           not PackedPixel.hasPacked32Alpha(result.pixels.toSlice()[until pixelCount * 4]) and
            not declaresUsefulAlpha(buffer)
         {
             result.setAlpha(255)

@@ -1,6 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global public
 #global namespace Directory
+#global #[Swag.StrictSafety]
 
 // Creates the directory `path`, and gives the native result.
 private func makeDirectory(path: *const String, permissions: u32)->s32
@@ -78,6 +79,7 @@ func exists(dirName: string)->bool
 //
 // Fails when the current directory has been removed or cannot be represented by the host.
 func currentPath()->String fail
+    where never locks
 {
     var buffer: Array!{u8}
     buffer.reserve(256)

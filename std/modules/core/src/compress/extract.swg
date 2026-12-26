@@ -1,5 +1,6 @@
 #global namespace Compress
 #global public
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 
@@ -81,6 +82,8 @@ impl ExtractPlan
 {
     // Accepts one member as the archive names it, or refuses the whole archive.
     mtd add(name: string, member: #move ExtractMember) fail
+        where ends .claimed
+        where ends .members
     {
         var path = name
         while Utf8.startsWith(path, "./")

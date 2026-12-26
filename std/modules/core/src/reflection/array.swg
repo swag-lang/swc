@@ -62,7 +62,7 @@ internal func reserveDynamicArray(arrayPointer: maybe *void, elementType: maybe 
     let elementBytes = elementType.sizeof
     if not elementBytes
     {
-        arrayView.capacity = newCapacity
+        arrayView.setRuntimeStorage(arrayView.allocator, arrayView.buffer, newCapacity)
         return
     }
 
@@ -81,9 +81,7 @@ internal func reserveDynamicArray(arrayPointer: maybe *void, elementType: maybe 
                                    allocator,
                                    runtimeTypeAlignment(elementBytes))
     let isMoved = buffer != arrayView.buffer
-    arrayView.allocator = allocator
-    arrayView.buffer    = cast([*] u8, buffer)
-    arrayView.capacity  = grownCapacity
+    arrayView.setRuntimeStorage(allocator, cast([*] u8, buffer), grownCapacity)
 
     // Relocated elements fix up the references they hold to themselves.
     if isMoved and hasPostMove(elementType)
@@ -116,7 +114,7 @@ func clearDynamicArray(arrayPointer: maybe *void, elementType: maybe typeinfo)
         }
     }
 
-    arrayView.count = 0
+    arrayView.truncate(0)
 }
 
 // Removes the element at `index` from the [[Core.Array]] at `arrayPointer`, whose element type is `elementType`.
@@ -161,7 +159,7 @@ func removeDynamicArrayElement(arrayPointer: maybe *void, elementType: maybe typ
         }
     }
 
-    arrayView.count -= 1
+    arrayView.truncate(arrayView.count - 1)
     Memory.clear(arrayView.buffer + arrayView.count * elementBytes, elementBytes)
 }
 
@@ -226,7 +224,7 @@ func appendDynamicArrayElement(arrayPointer: maybe *void, elementType: maybe typ
 
     // The buffer holds at least one free slot here.
     let result = unwrap arrayView.buffer + (arrayView.count * elementBytes)
-    arrayView.count += 1
+    arrayView.resizeUninitialized(arrayView.count + 1)
     if initialize
     {
         Memory.defaultInit(result, elementType)

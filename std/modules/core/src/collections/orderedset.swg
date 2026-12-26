@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global export
 
 using Swag
@@ -12,7 +13,7 @@ struct OrderedSet!{K}
     private
     {
         keys:       Array!{K}
-        comparator: maybe *void
+        comparator: maybe func(*const K, *const K)->s32
     }
 
     public readonly count: u64     // The number of keys in the set.
@@ -22,6 +23,7 @@ struct OrderedSet!{K}
 #[Swag.Opaque]
 struct ReversedOrderedSet!{K}
 {
+    #[Swag.View]
     source: *const OrderedSet!{K}
 }
 
@@ -75,7 +77,7 @@ impl OrderedSet
     {
         Swag.assert(comparator != null)
         Swag.assert(.isEmpty(), "ordered set is not empty")
-        .comparator = cast(*void, comparator)
+        .comparator = comparator
     }
 
     // Returns the number of keys in the set.
@@ -112,7 +114,7 @@ impl OrderedSet
     {
         if .comparator
         {
-            return cast(func(*const K, *const K)->s32, unwrap .comparator)(ref left, ref right)
+            return (unwrap .comparator)(ref left, ref right)
         }
 
         Swag.assert(false, "ordered set has not been initialized with a comparator")
@@ -174,10 +176,10 @@ impl OrderedSet
         let last  = .lowerBound(upper)
         if last <= first
         {
-            return Swag.makeSlice(.keys.storage(), 0)
+            return []
         }
 
-        return Swag.makeSlice(.keys.storage() + first, last - first)
+        return .keys.toSlice()[first until last]
     }
 
     // Returns whether the set contains `key`.

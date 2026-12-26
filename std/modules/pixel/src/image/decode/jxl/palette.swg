@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: JPEG XL modular implicit and predicted palettes.
 //! Role: Reconstructs entries outside the stored table and applies sample deltas.
 
@@ -31,7 +32,7 @@ const ImplicitDeltas: [72][3] s16 = [
     [64, 64, -64], [128, 128, 0], [0, 0, -128], [-24, 45, -45]]
 
 #[Swag.Inline]
-internal func paletteValue(colors: [*] const s32, index: s32, size, component, depth: u32)->s32
+internal func paletteValue(colors: [..] const s32, index: s32, size, component, depth: u32)->s32
 {
     if index >= 0 and cast(u32, index) < size
     {
@@ -65,7 +66,7 @@ internal func paletteValue(colors: [*] const s32, index: s32, size, component, d
     return cast(s32, (shade * range) >> 2)
 }
 
-internal func restorePalettePlane!{Rows, T}(output: [..] s32, indices, colors: [*] const s32, palette: *const ModularStep, width, height, component, storedDepth: u32, weights: *const Weights) fail
+internal func restorePalettePlane!{Rows, T}(output: [..] s32, indices: [*] const s32, colors: [..] const s32, palette: *const ModularStep, width, height, component, storedDepth: u32, weights: *const Weights) fail
 {
     let depth    = Math.min(storedDepth, MaximumColorDepth)
     let mode     = palette.predictor

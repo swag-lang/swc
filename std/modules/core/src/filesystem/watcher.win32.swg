@@ -1,6 +1,7 @@
 #global if WINDOWS
 #global public
 #global namespace Directory
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Win32
 
@@ -158,8 +159,7 @@ internal impl Watcher
 
         state.directory = try openDirectory(.root.toString())
         state.event     = try openEvent()
-        state.buffer.reserve(.options.bufferSize)
-        state.buffer.count      = .options.bufferSize
+        state.buffer.resizeUninitialized(.options.bufferSize)
         state.overlapped.hEvent = state.event
         try .issueRead()
         isOpened = true

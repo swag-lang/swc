@@ -51,6 +51,7 @@ struct CameraFrame
     jitter:            Vector2
     jitterPhases:      u32
     screenSpace:       bool
+    motionBlur:        bool
     temporalUpscaling: bool
     antiAliasing:      bool
     gpuCulling:        bool     // Whether the opaque passes draw the instances the GPU culls ([[GpuCulling]]).
@@ -80,7 +81,7 @@ impl CameraFrame
         .measuredFrame  = previous.measuredFrame
         .measured       = measured
         .requestedScale = requestedScale
-        .temporalFrame  = previous.screenSpace ? previous.temporalFrame + 1 : previous.temporalFrame
+        .temporalFrame  = previous.usesGBuffer() ? previous.temporalFrame + 1 : previous.temporalFrame
     }
 
     // Prepares the projections and the culling planes of the frame, which [[CameraFrame.follow]]
@@ -120,6 +121,9 @@ impl CameraFrame
         .screenSpace = not settings.neutralLighting and
                        (settings.screenSpace.enabled or settings.volumetricFog.enabled) and
                        ScreenSpaceLighting.supports(features)
+        .motionBlur  = not settings.neutralLighting and .probeDebug == .None and
+                       (not .screenSpace or settings.screenSpace.debugView == .None) and
+                       MotionBlur.requested(settings.motionBlur, features)
 
         // A dynamic view with temporal AA keeps the same reconstruction at full scale so
         // that reaching it does not switch to a different history.
@@ -144,6 +148,9 @@ impl CameraFrame
 
         .planes = CullPlanes.from(.viewProjection)
     }
+
+    // Both the screen lighting and shutter blur use the opaque depth and motion of the view.
+    mtd const usesGBuffer()->bool => .screenSpace or .motionBlur
 
     func renderSize(width, height: u32, scale: f32, upscaling: bool)->{width: u32, height: u32}
     {

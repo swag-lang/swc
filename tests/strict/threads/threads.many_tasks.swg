@@ -1,7 +1,7 @@
 #global #[Swag.StrictSafety]
 #global private
 
-// A source that is not strict can run a closure in several tasks at the same time, and no clause says it.
+// A source that is not strict says that several tasks run a closure, as a strict one does: see `threads.lends_many.swg`.
 
 struct Shown
 {
@@ -38,12 +38,6 @@ func fillsAll(values: [..] u32)
     }
 }
 
-func givesAClosureThatItReceived(work: func||(u32))
-    where lends work
-{
-    Core.runInTasks(4, work)     // swc-expected-error {{strict_err_untrusted_operation}}
-}
-
 func writesInOneOfTwo(values: [..] u32, isFirst: bool)
 {
     let reads  = func|values|(index: u32) { Swag.assert(values[index] != 1); }
@@ -71,6 +65,13 @@ func readsALocal()
     var limit = 4_u32
     limit += 1
     Core.runInTasks(4, func|ref limit|(index) { Swag.assert(index < limit); })
+}
+
+// Right: its own signature says it too.
+func givesAClosureThatItReceived(work: func||(u32))
+    where lends work
+{
+    Core.runInTasks(4, work)
 }
 
 // Right: somebody read the call.

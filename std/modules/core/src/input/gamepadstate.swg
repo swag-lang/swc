@@ -1,5 +1,6 @@
 #global public
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 using Math
 
@@ -110,7 +111,7 @@ impl GamepadState
     // Releases every button and centers every analog control.
     mtd clear()
     {
-        Memory.clear(ref .pressed, #sizeof(.pressed))
-        Memory.clear(ref .position, #sizeof(.position))
+        Slice.clear(.pressed)
+        Slice.fill(.position, Point{})
     }
 }

@@ -648,8 +648,7 @@ internal func appendUnicode!{Swapped: bool}(result: *String, src: [..] const run
     result.grow(result.length + capacity + 1)
     let target = result.storage() + result.length
     let count  = encodeUnicode!{Swapped}(Swag.makeSlice(target, capacity), src)
-    result.length += count
-    target[count] = 0
+    result.resizeUninitialized(result.length + count)
 }
 
 // Converts the UTF-16 units of `src` to UTF-8 in `dest` and returns the number of bytes written.
@@ -876,8 +875,7 @@ internal func appendUtf16!{Swapped: bool}(result: *String, src: [..] const u16)
     result.grow(result.length + capacity + 1)
     let target = result.storage() + result.length
     let count  = encodeUtf16!{Swapped}(Swag.makeSlice(target, capacity), src)
-    result.length += count
-    target[count] = 0
+    result.resizeUninitialized(result.length + count)
 }
 
 // Returns whether `c` is a Unicode scalar value, which UTF-8 can encode.

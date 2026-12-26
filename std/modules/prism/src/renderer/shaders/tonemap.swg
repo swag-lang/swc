@@ -5,17 +5,19 @@
 struct TonemapPush
 {
     background:                         F32x4     // Display color shown where nothing was drawn.
-    toneMapper:                         s32       // [[Prism.ToneMapper]] value.
+    toneAndGrain:                       u32       // Tone curve in bits 0–7, grain strength in bits 8–15, frame phase above.
     bloomLevels:                        s32       // Levels of the bloom chain the upsampled level zero adds up.
     localGrid:                          S32x2     // Local exposure map size, or zero when it is off.
     bloom, bloomTexel, exposure, local: u32       // Bloom chain, first texel of its upsampled level zero, exposure state and local map; zero for none.
-    post:                               F32x4     // Bloom intensity, width and height of level zero, saturation minus one.
+    post:                               F32x4     // Bloom intensity, width and height of the bloom and metering source, saturation minus one.
     contrast:                           u32       // Two half floats for scene contrast, zero for standard local exposure.
-    sourceWidth, sourceHeight, spacing: f32       // Metered image, and texels between two cells of its map.
+    lutTexture:                         u32       // Texture table entry of the sRGB color LUT, or zero when it is off.
+    lutControls:                        u32       // 24-bit normalized blend, then the LUT dimension in the high byte.
+    spacing:                            f32       // Texels between two cells of the local exposure map.
     source, sampler:                    u32       // Table entries of the resolved scene color.
     shadowRange:                        f32
     grade:                              [8] u32     // Three gain and power pairs per range, then film controls, as pairs of half floats.
-    dither:                             f32         // Quantization step of the display the dither spans, zero for none.
+    effects:                            u32         // Dither mode in bits 0–1, dispersion in bits 2–15, vignette coefficient as float16 above.
 }
 
 private func saturate(x: F32x3)->F32x3 => clamp(x, splat3(0), splat3(1))
@@ -135,7 +137,7 @@ private func localCell(push: *const TonemapPush, at: S32x2)->F32x4
 private func localLuminance(push: *const TonemapPush, fragment, outputSize: F32x2, pixelLog: f32)->f32
 {
     // A partial last cell samples the last texel instead of its nominal center.
-    let metered:    F32x2 = [push.sourceWidth, push.sourceHeight]
+    let metered = push.post.yz
     let source = fragment * metered / outputSize
     let first  = splat2(Swag.floor(push.spacing * 0.5) + 0.5)
     let base   = cast(S32x2, Swag.floor((source - first) / push.spacing))
@@ -178,6 +180,7 @@ private func filmResponse(rgb: F32x3, slope, toe, shoulder: f32)->F32x3
 
 private func toneMap(push: *const TonemapPush, linear: F32x3)->F32x3
 {
+    let mapper = push.toneAndGrain & 255
     var color = linear
     if push.exposure != 0
     {
@@ -206,37 +209,35 @@ private func toneMap(push: *const TonemapPush, linear: F32x3)->F32x3
         }
 
         let film = Swag.Gpu.unpackHalf2x16(push.grade[6])
-        if push.toneMapper == 0 and film.x > 0
+        if mapper == 0 and film.x > 0
         {
             return filmResponse(color, film.x, film.y, Swag.Gpu.unpackHalf2x16(push.grade[7]).x)
         }
     }
 
-    if push.toneMapper == 1
+    if mapper == 1
     {
         return toneMapAces(color)
     }
 
-    if push.toneMapper == 2
+    if mapper == 2
     {
         return color
     }
 
-    if push.toneMapper >= 3
+    if mapper >= 3
     {
-        return toneMapAgx(color, push.toneMapper == 4)
+        return toneMapAgx(color, mapper == 4)
     }
 
     return toneMapPbrNeutral(color)
 }
 
-// A triangular noise from -1 to 1, fixed on the screen. A display of 8 or 10 bits rounds a smooth gradient, a sky or a wall in soft
-// light, into bands of one step, and the edge of a band crawls as its value drifts by a fraction of a step from frame to frame. Adding
-// a step of this noise before the rounding spreads it into a fine grain the eye averages; a pattern fixed on the screen does not
-// flicker.
-private func displayDither(p: U32x2)->f32
+// Triangular noise from -1 to 1. The fixed phase spreads display quantization without flicker,
+// and the grain uses a separate phase for each frame.
+private func triangularNoise(p: U32x2, phase: u32)->f32
 {
-    var h = (p.x * #wrap 1597334677) ^ (p.y * #wrap 3812015801)
+    var h = (p.x * #wrap 1597334677) ^ (p.y * #wrap 3812015801) ^ (phase * #wrap 1013904223)
     h = h * #wrap 747796405 + #wrap 2891336453
     h = ((h >> ((h >> 28) + 4)) ^ h) * #wrap 277803737
     h ^= h >> 22
@@ -247,20 +248,31 @@ private func displayDither(p: U32x2)->f32
 #[Swag.Shader(.Fragment)]
 func presentScene(given: TonemapPush)->F32x4
 {
-    let push       = ref given
-    let place      = Swag.Gpu.fragmentPosition().xy
-    let outputSize = cast(F32x2, Swag.Gpu.extent(textureAt(push.source)))
-    let scene      = fetchTexel(push.source, cast(S32x2, place))
-    let covered    = clamp(scene.w, 0.0_f32, 1.0_f32)
-    let scale      = push.exposure != 0 ? bufferAt!{F32x4}(push.exposure)[0].y : 1.0_f32
+    let push         = ref given
+    let place        = Swag.Gpu.fragmentPosition().xy
+    let outputSize   = cast(F32x2, Swag.Gpu.extent(textureAt(push.source)))
+    let scene        = fetchTexel(push.source, cast(S32x2, place))
+    let covered      = clamp(scene.w, 0.0_f32, 1.0_f32)
+    var transmission = 1.0_f32
+    if push.effects > 0xFFFF and (covered > 0 or push.bloom != 0)
+    {
+        // cos^4 falloff of an ideal lens. Measure radius in sensor pixels for any aspect ratio.
+        let vignette      = Swag.Gpu.unpackHalf2x16(push.effects).y
+        let p             = place * 2 - outputSize
+        let radiusSquared = Swag.vecDot(p, p) / Swag.vecDot(outputSize, outputSize)
+        let cosSquared    = 1 / (1 + vignette * radiusSquared)
+        transmission = cosSquared * cosSquared
+    }
+
+    let scale  = push.exposure != 0 ? bufferAt!{F32x4}(push.exposure)[0].y : 1.0_f32
     var glow: F32x3
-    var behind     = push.background.xyz
+    var behind = push.background.xyz
     if push.bloom != 0
     {
         glow = bloomAt(push, place, outputSize) / cast(f32, push.bloomLevels) * push.post.x
         if covered < 1
         {
-            behind = encodeSrgb(saturate(decodeSrgb(behind) + toneMap(push, glow * scale)))
+            behind = encodeSrgb(saturate(decodeSrgb(behind) + toneMap(push, glow * scale * transmission)))
         }
     }
 
@@ -295,6 +307,21 @@ func presentScene(given: TonemapPush)->F32x4
         }
     }
 
+    let dispersion = (push.effects & 0xFFFF) >> 2
+    if dispersion != 0
+    {
+        let uv      = place / outputSize
+        let texture = textureAt(push.source)
+        let sampler = samplerAt(push.sampler)
+        // Opposite magnification changes about the optical center give the red and blue positions.
+        let shift = (uv * 2 - 1) * (cast(f32, dispersion) * (1.0 / 256.0) / Swag.sqrt(Swag.vecDot(outputSize, outputSize)))
+        let red   = Swag.Gpu.sampleLevel(texture, sampler, uv - shift, 0)
+        let blue  = Swag.Gpu.sampleLevel(texture, sampler, uv + shift, 0)
+        // A shifted sample can see through the scene. Fill its uncovered portion with the native channel.
+        color.x = Swag.max(0, red.x + color.x * (1 - clamp(red.w, 0.0_f32, 1.0_f32)))
+        color.z = Swag.max(0, blue.z + color.z * (1 - clamp(blue.w, 0.0_f32, 1.0_f32)))
+    }
+
     // Bloom replaces a share of the frame by the average of its blurred levels.
     if push.bloom != 0
     {
@@ -302,7 +329,31 @@ func presentScene(given: TonemapPush)->F32x4
     }
 
     // Edges blend with the background in display space, as the background is a display color.
-    let display = encodeSrgb(saturate(toneMap(push, color * scale * localScale)))
-    let shown   = mix(behind, display, covered) + displayDither(cast(U32x2, place)) * push.dither
+    var display     = encodeSrgb(saturate(toneMap(push, color * scale * localScale * transmission)))
+    if push.lutTexture != 0
+    {
+        let cube   = Swag.Gpu.texture3D(TableSet, TextureTable, push.lutTexture)
+        let texel  = 1.0_f32 / cast(f32, push.lutControls >> 24)
+        let weight = cast(f32, push.lutControls & 0xFFFFFF) * (1.0_f32 / 16777215.0)
+        // The unit interval addresses the first and last texel centers.
+        let uvw = display * (1 - texel) + texel * 0.5
+        let look = Swag.Gpu.sampleLevel(cube, samplerAt(push.sampler), uvw, 0).xyz
+        display = mix(display, saturate(look), weight)
+    }
+
+    let pixel       = cast(U32x2, place)
+    let grainAmount = (push.toneAndGrain >> 8) & 255
+    if grainAmount != 0
+    {
+        // Keep the grain strongest in the midtones and fade it to zero at black and white.
+        let luma      = Swag.vecDot(display, Luminance)
+        let amplitude = luma * (1 - luma) * (cast(f32, grainAmount) * (0.32 / 255.0))
+        let phase     = (push.toneAndGrain >> 16) + 65536
+        display = saturate(display + triangularNoise(pixel, phase) * amplitude)
+    }
+
+    let mode    = push.effects & 3
+    let dither  = mode == 1 ? 1.0_f32 / 255 : (mode == 2 ? 1.0_f32 / 1023 : 0)
+    let shown   = mix(behind, display, covered) + triangularNoise(pixel, 0) * dither
     return withAlpha(saturate(shown), mix(push.background.w, 1.0_f32, covered))
 }

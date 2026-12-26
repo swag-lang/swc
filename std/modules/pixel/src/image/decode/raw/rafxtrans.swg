@@ -2,6 +2,7 @@
 //! Supported: Packed 12- and 14-bit samples and lossless compressed strips.
 //! Role: Exposes the original mosaic with its calibration and develops a one-third resolution preview.
 
+#global #[Swag.StrictSafety]
 #global namespace Raw
 
 using Swag, Core, Core.Errors
@@ -94,7 +95,7 @@ private func findRafXTransProfile(bytes: [..] const u8)->maybe *const RafColorPr
         length += 1
     }
 
-    let model = Swag.makeString(field.buffer, length)
+    let model = cast(string, field[until length])
     for ref profile in RafXTransProfiles
     {
         for name in profile.models
@@ -184,8 +185,9 @@ private func inspectRafXTrans(bytes: [..] const u8)->RafXTransLayout fail
     return layout
 }
 
-private func unpackRafSamples(samples: [*] u16, source: [*] const u8, count: u64, bits: u32)
+private func unpackRafSamples(samples: [..] u16, source: [..] const u8, bits: u32)
 {
+    let count = samples.count
     if bits == 14
     {
         for index in count
@@ -198,7 +200,7 @@ private func unpackRafSamples(samples: [*] u16, source: [*] const u8, count: u64
 
     for pair in count / 2
     {
-        let input = source + pair * 3
+        let input = source[pair * 3 until pair * 3 + 3]
         samples[pair * 2]     = cast(u16, input[0]) | ((cast(u16, input[1]) & 15) << 8)
         samples[pair * 2 + 1] = cast(u16, input[1] >> 4) | (cast(u16, input[2]) << 4)
     }
@@ -222,9 +224,8 @@ private func readRafXTransSamples(bytes: [..] const u8, layout: *const RafXTrans
     }
     else
     {
-        result.reserve(area)
-        result.count = area
-        unpackRafSamples(result.storage(), data.buffer, area, layout.bits)
+        result.resizeUninitialized(area)
+        unpackRafSamples(result.toSlice(), data, layout.bits)
     }
 
     return #move result
@@ -271,8 +272,10 @@ internal func decodeFujifilmSensor(bytes: [..] const u8, options: DecodeOptions)
 // Averages the photosites of square cells. Every 3×3 window of the arrangement holds the three colors.
 private struct RafXTransRaster
 {
+    #[Swag.View]
     layout:       *const RafXTransLayout
-    samples:      [*] const u16
+    #[Swag.View]
+    samples:      [..] const u16
     inverseRange: f32
     toSrgb:       Math.Matrix3x3
 }
@@ -286,7 +289,6 @@ private impl RafXTransRaster
         let top    = row * side
         let bottom = Math.min(top + side, crop.height / 3 * 3)
         let right  = crop.width / 3 * 3
-        var pixel  = output.buffer
         for column in cast(u32, output.count / 3)
         {
             let first = column * side
@@ -294,7 +296,8 @@ private impl RafXTransRaster
             var sums, counts: [3] u64
             for y in top until bottom
             {
-                let source = .samples + cast(u64, crop.y + y) * layout.width + crop.x
+                let start  = cast(u64, crop.y + y) * layout.width + crop.x
+                let source = .samples[start until start + right]
                 let phases = (crop.y + y) % 6 * 6
                 var phase  = (crop.x + first) % 6
                 for x in first until end
@@ -314,10 +317,10 @@ private impl RafXTransRaster
             let linear = .toSrgb.transformVector({Math.saturate(camera.x * .inverseRange),
                                                   Math.saturate(camera.y * .inverseRange),
                                                   Math.saturate(camera.z * .inverseRange)})
+            let pixel = output[column * 3 until column * 3 + 3]
             pixel[0] = dngDisplayChannel(linear.x)
             pixel[1] = dngDisplayChannel(linear.y)
             pixel[2] = dngDisplayChannel(linear.z)
-            pixel    += 3
         }
     }
 
@@ -368,7 +371,7 @@ internal func developRafXTransPreview(bytes: [..] const u8, options: DecodeOptio
 
     let samples     = try readRafXTransSamples(bytes, ref layout, options)
     let cameraToXyz = try adaptDngColorMatrixToD50(profile.xyzToCamera, try rafNeutral(layout.balance))
-    let raster      = RafXTransRaster{layout: ref layout, samples: samples.storage(),
+    let raster      = RafXTransRaster{layout: ref layout, samples: samples.toSlice(),
                                       inverseRange: 1.0 / cast(f32, (1_u32 << layout.bits) - 1 - highest),
                                       toSrgb: cameraXyzToSrgb(cameraToXyz, 1.0)}
     if let publish = progress.onReady where progress.side and

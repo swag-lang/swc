@@ -247,18 +247,17 @@ impl Generator
 
     // Randomizes the order of the elements of `slice` in place with a Fisher-Yates shuffle.
     mtd shuffle!{V}(slice: [..] V)
+        where drops V
     {
-        let count = slice.count
-        if count < 2
+        if slice.count < 2
         {
             return
         }
 
-        let data = slice.buffer
-        for var index = count - 1; index > 0; index -= 1
+        for var index = slice.count - 1; index > 0; index -= 1
         {
             let other = .nextU64(0, index + 1)
-            Core.swap(data + index, data + other)
+            Core.swap(ref slice[index], ref slice[other])
         }
     }
 }

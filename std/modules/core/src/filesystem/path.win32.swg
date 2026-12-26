@@ -1,6 +1,7 @@
 #global if WINDOWS
 #global public
 #global namespace Path
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Win32
 
@@ -38,7 +39,7 @@ func absolute(path: string)->String fail
         buffer.reserve(length)
     }
 
-    buffer.count = length
+    buffer.resizeUninitialized(length)
     var result = Utf8.fromUtf16(buffer.toSlice())
     normalize(ref result)
     return result

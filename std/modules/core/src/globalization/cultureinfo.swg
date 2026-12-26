@@ -1,4 +1,5 @@
 #global namespace Globalization
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 
@@ -510,9 +511,8 @@ private func immortalCopy(culture: CultureInfo)->u64
     // The allocator of the caller can end before the program.
     Memory.withAllocator(Swag.getContext().defaultAllocator)
     {
-        let copy = Memory.new!{CultureInfo}()
-        deref copy = culture
-        copy.currencyFormat.symbol = immortalText(copy.currencyFormat.symbol)
+        var copy = culture
+        copy.currencyFormat.symbol = immortalText(culture.currencyFormat.symbol)
         with copy.dateTimeFormat
         {
             for ref name in .monthNames
@@ -533,13 +533,19 @@ private func immortalCopy(culture: CultureInfo)->u64
             .pmDesignator     = immortalText(.pmDesignator)
         }
 
-        return cast(u64, copy)
+        let result = Memory.new!{CultureInfo}()
+        deref result = copy
+        return cast(u64, result)
     }
 }
 
 private func immortalText(text: string)->string
+    where result from nothing
 {
-    let copy = cast([*] u8, Memory.alloc(text.count + 1))
-    Memory.copy(copy, text.buffer, text.count)
-    return Swag.makeString(copy, text.count)
+    #[Swag.Trusted("The block has the size of the text, which the copy fills, and nothing gives it back")]
+    {
+        let copy = cast([*] u8, Memory.alloc(text.count + 1))
+        Memory.copy(copy, text.buffer, text.count)
+        return Swag.makeString(copy, text.count)
+    }
 }

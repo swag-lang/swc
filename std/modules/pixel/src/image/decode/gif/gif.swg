@@ -51,8 +51,8 @@ public struct Decoder
         bgIndex:   u8             // Background color index of the logical screen.
         frame:     Array!{u8}     // Palette indices of the frame in encoded row order.
 
-        stream:           maybe [*] const u8     // Current read position in the input.
-        streamLen:        u64     // Bytes remaining from 'stream'.
+        #[Swag.View]
+        stream:           [..] const u8 = []     // The bytes not read yet.
         hasLoopExtension: bool
         reader:           ImageReader
         nextIndex:        u32
@@ -61,8 +61,20 @@ public struct Decoder
 
 impl Decoder
 {
-    mtd safeStream()->[*] const u8
-        where never writes => cast([*] const u8, unwrap .stream)
+    // Takes the next `len` bytes.
+    #[Swag.Inline]
+    mtd takeBytes(len: u64)->[..] const u8 fail
+        where result from .stream
+    {
+        if len > .stream.count
+        {
+            fail InvalidFormatError{"read error"}
+        }
+
+        let result = .stream[until len]
+        .stream = .stream[len to]
+        return result
+    }
 }
 
 public impl Decoder
@@ -89,20 +101,17 @@ public impl Decoder
         Swag.drop(me, 1)
         Swag.init(me, 1)
 
-        .stream    = buffer.buffer
-        .streamLen = buffer.count
+        .stream = buffer
 
         // Header
-        var sigver: [3] u8
-        .read(sigver, 3)
-        if Memory.compare(sigver, ("GIF").buffer, 3) != 0
+        if not Slice.equals(.takeBytes(3), "GIF")
         {
             fail InvalidFormatError{"invalid signature"}
         }
 
         // Version
-        .read(sigver, 3)
-        if Memory.compare(sigver, ("89a").buffer, 3) != 0 and Memory.compare(sigver, ("87a").buffer, 3) != 0
+        let version = .takeBytes(3)
+        if not Slice.equals(version, "89a") and not Slice.equals(version, "87a")
         {
             fail InvalidFormatError{"invalid version"}
         }
@@ -112,8 +121,7 @@ public impl Decoder
         .height = .readU16()
 
         // FDSZ
-        var fdsz: u8
-        .read(ref fdsz, 1)
+        let fdsz = .readU8()
 
         // Ignore sort flag
         // GCT Size
@@ -125,7 +133,7 @@ public impl Decoder
         // Aspect ratio
         discard .readU8()
 
-        .gct.colors = .stream
+        .gct.colors = .stream.buffer
         .seek(3_u64 * cast(u64, .gct.size))
     }
 
@@ -429,7 +437,7 @@ private func writeGatheredColors!{HAS_ALPHA: bool}(target: [*] u8, table: [*] co
     }
     else
     {
-        Image.storeLow12(target, Math.Simd.shuffle(pixels, PackedPixel.PaletteDropAlpha))
+        Image.storeLow12(Swag.makeSlice(target, 12), Math.Simd.shuffle(pixels, PackedPixel.PaletteDropAlpha))
     }
 }
 
@@ -600,8 +608,7 @@ impl Decoder
         let indices     = .frame.storage()
         let step        = hasAlpha ? 4 : 3
 
-        var tables          = PackedPixel.smallPaletteTables(packed, cast(u64, paletteSize))
-        let tableData       = cast([*] const Math.Simd.U8x16, ref tables[0])
+        var tables = PackedPixel.smallPaletteTables(Swag.makeSlice(packed, cast(u64, paletteSize)))
         var combinedIndices = 0_u8
         var combinedVectors = Math.Simd.splat(0_u8)
         for y in height
@@ -609,8 +616,8 @@ impl Decoder
             let source = indices + cast(u64, y) * cast(u64, width)
             let row    = indexed.interlaced and not indexed.isClipped() ? Decoder.interlacedLineIndex(height, y) : y
             let target = pixels + cast(u64, (height - row - 1)) * cast(u64, stride)
-            let start  = hasAlpha ? PackedPixel.writeSmallPaletteRow!{true}(source, target, width, tableData, ref combinedVectors) :
-                         PackedPixel.writeSmallPaletteRow!{false}(source, target, width, tableData, ref combinedVectors)
+            let start  = hasAlpha ? PackedPixel.writeSmallPaletteRow!{true}(Swag.makeSlice(source, cast(u64, width)), Swag.makeSlice(target, cast(u64, width) * 4), width, tables, ref combinedVectors) :
+                         PackedPixel.writeSmallPaletteRow!{false}(Swag.makeSlice(source, cast(u64, width)), Swag.makeSlice(target, cast(u64, width) * 3), width, tables, ref combinedVectors)
             for x in start until width
             {
                 let paletteIndex = source[x]
@@ -916,8 +923,8 @@ impl Decoder
         let width       = cast(s32, indexed.width)
         let height      = cast(s32, indexed.height)
         let indices     = .frame.storage()
-        let low         = PackedPixel.smallPaletteTables(packed, 16)
-        let high        = PackedPixel.smallPaletteTables(packed + 16, 16)
+        let low         = PackedPixel.smallPaletteTables(Swag.makeSlice(packed, 16))
+        let high        = PackedPixel.smallPaletteTables(Swag.makeSlice(packed + 16, 16))
         let transparent = Math.Simd.splat(indexed.control.tindex)
         let allOpaque   = Math.Simd.splat(indexed.control.transparency ? 0_u8 : 255_u8)
         let highBit     = Math.Simd.splat(128_u8)
@@ -944,8 +951,8 @@ impl Decoder
                 let blue     = Math.Simd.shuffle(low[2], lo) | Math.Simd.shuffle(high[2], hi)
                 let alpha    = HAS_ALPHA ? ((keys != transparent) | allOpaque) : zero
                 let output   = target + x * Step
-                PackedPixel.writeSmallPaletteHalf!{HAS_ALPHA}(output, Math.Simd.interleaveLow(red, green), Math.Simd.interleaveLow(blue, alpha))
-                PackedPixel.writeSmallPaletteHalf!{HAS_ALPHA}(output + 8 * Step, Math.Simd.interleaveHigh(red, green), Math.Simd.interleaveHigh(blue, alpha))
+                PackedPixel.writeSmallPaletteHalf!{HAS_ALPHA}(Swag.makeSlice(output, 8 * Step), Math.Simd.interleaveLow(red, green), Math.Simd.interleaveLow(blue, alpha))
+                PackedPixel.writeSmallPaletteHalf!{HAS_ALPHA}(Swag.makeSlice(output + 8 * Step, 8 * Step), Math.Simd.interleaveHigh(red, green), Math.Simd.interleaveHigh(blue, alpha))
                 x += 16
             }
 

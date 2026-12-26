@@ -2,7 +2,7 @@
 
 using Core, Core.Math, Core.Math.Geometry
 
-// Push constants of the composite variant of `shaders/volumetricfog.comp`.
+// Push constants of the composite variant of `shaders/fog.swg`.
 struct FogComposeConstants
 {
     fog:           u32
@@ -23,14 +23,8 @@ struct FogComposeConstants
 
 #assert(#sizeof(Shading.FogShape) == FogVolumeTexels * #sizeof(Vector4))
 
-const VolumetricFogSource = #run shaderText(#include("shaders/volumetricfog.comp"))
-
-// Defines of the compute pipelines of `shaders/volumetricfog.comp`, in the order of
-// [[ScreenSpaceLighting.fogPipelines]]; `FogComposeDefine` selects its fragment stage.
-const FogVariants: [8] string = ["#define FOG_TILES\n", "#define FOG_INJECT\n", "#define FOG_INTEGRATE\n",
-                                 "#define FOG_REACH\n", "#define FOG_INJECT\n#define FOG_CACHED_REACH\n",
-                                 "#define FOG_INTEGRATE\n#define FOG_CACHED_REACH\n",
-                                 "#define FOG_INJECT\n#define FOG_MARK\n", "#define FOG_INJECT\n#define FOG_CACHED_REACH\n#define FOG_MARK\n"]
+// The compute pipelines of the fog, by their place in [[ScreenSpaceLighting.fogPipelines]].
+const FogVariantCount            = 8
 const FogTilePipeline            = 0
 const FogInjectPipeline          = 1
 const FogIntegratePipeline       = 2
@@ -47,10 +41,10 @@ func fogSharesReach(variant: u64)->bool => variant == FogReachPipeline or
                                            variant == FogCachedIntegratePipeline or
                                            variant == FogCachedMarkPipeline
 
-// The same variants in Swag, in the same order.
-const FogSwag: [8] string = #run [fogColumnShader("measureColumns"), fogCellShader(false, false), fogColumnShader("integrateColumns", [0]),
-                                  fogColumnShader("dilateColumns"), fogCellShader(true, false), fogColumnShader("integrateColumns", [1]),
-                                  fogCellShader(false, true), fogCellShader(true, true)]
+// The stages of the pipelines, in the order of the constants above.
+const FogSwag: [FogVariantCount] string = #run [fogColumnShader("measureColumns"), fogCellShader(false, false), fogColumnShader("integrateColumns", [0]),
+                                                fogColumnShader("dilateColumns"), fogCellShader(true, false), fogColumnShader("integrateColumns", [1]),
+                                                fogCellShader(false, true), fogCellShader(true, true)]
 
 private func fogColumnShader(entry: string, arguments: [..] const u64 = [])->string
 {
@@ -63,17 +57,16 @@ private func fogCellShader(isDilated, onlyMarks: bool)->string
     return kept(swagStage("lightCells", files, [isDilated ? 1_u64 : 0, onlyMarks ? 1_u64 : 0]))
 }
 
-// Returns the two texts of a compute variant of the fog, whose GLSL is that of [[ScreenSpaceLighting.fogSource]].
-func fogShaders(glsl: string, variant: u64)->ShaderSources => {glslCompute: glsl, swagCompute: FogSwag[variant], name: "volumetricfog.comp"}
+// Returns the stage of a compute variant of the fog.
+func fogShaders(variant: u64)->ShaderSources => {compute: FogSwag[variant], name: "volumetricfog.comp"}
 
 const SwagFog = #run swagFile("fog.swg", #include("shaders/fog.swg"))
 
-// The stage that composes the fog over the scene, beside the fragment stage of [[FogComposeDefine]].
+// The stage that composes the fog over the scene.
 const FogComposeSwag = #run kept(swagStage("composeFog", [SwagCommon, SwagScreenSpace, SwagLightShadows, SwagFog, SwagFogTail, swagFile("fogcompose.swg", #include("shaders/fogcompose.swg"))]))
 
 // A separate 2D dilation pays off at the 128-slice budget, where every column reuses it most.
 const FogSharedReachSlices = 128_u32
-const FogComposeDefine     = "#define FOG_COMPOSE\n"
 
 // Texels of one fog volume in the fog volume data: the three columns of its transform from world
 // space to its own, then its density, edge and shape.
@@ -182,13 +175,13 @@ impl ScreenSpaceLighting
     // over the opaque scene in `sceneColor`, seen through `camera`. Returns the integrated volume,
     // which transparent surfaces read at their own depth, invalid when the fog is off or the world holds
     // no medium for it ([[Prism.VolumetricFogSettings.hasMedium]]).
-    mtd declareVolumetricFog(device: IDevice, graph: *RenderGraph, camera: *const CameraFrame, sceneColor: GraphResource, gbuffer: GraphResource, settings: VolumetricFogSettings, lighting: FogLighting, world: *const RenderWorld, historyValid: bool, recorders: *Array!{IRenderPass})->IntegratedFog fail
+    mtd declareVolumetricFog(device: IDevice, graph: *RenderGraph, camera: *const CameraFrame, sceneColor: GraphResource, gbuffer: GraphResource, settings: VolumetricFogSettings, lighting: FogLighting, world: *const RenderWorld, historyValid: bool, recorders: *Array!{IRenderPass}, particles: [..] const ParticleVolume = [])->IntegratedFog fail
         where recorders keeps me
         where ends .fogVolumeTexels
         where ends graph
         where ends recorders
     {
-        if not .fogFrame.declared and not try .declareFogColumns(device, graph, camera, gbuffer, settings, lighting, world, historyValid, recorders)
+        if not .fogFrame.declared and not try .declareFogColumns(device, graph, camera, gbuffer, settings, lighting, world, historyValid, recorders, particles)
         {
             return {}
         }
@@ -229,7 +222,7 @@ impl ScreenSpaceLighting
         }
 
         let injecting = graph.addPass("volumetric fog", .Compute)
-        if fog.marked
+        if fog.marked and (inject.flags & Shading.FogParticleBins) == 0
         {
             .fogDispatches[2].bind(#offsetof(Shading.FogLightPush.volumes), fog.density, .Texture)
             graph.read(injecting, fog.density)
@@ -332,13 +325,16 @@ impl ScreenSpaceLighting
         .fogDispatches[4].bind(#offsetof(Shading.FogLightPush.depth), gbuffer, .Depth)
         .fogDispatches[4].bind(#offsetof(Shading.FogLightPush.reach), fog.reach, .Texture)
 
-        // The mark pass never reads temporal history. Reuse that binding for the
-        // scalar field, leaving the full injection constants within the device limit.
-        fog.density = graph.createTexture("fog extinction", {width: fog.columns, height: fog.rows, depth: fog.slices,
-                                                             dimension: .Texture3D, format: .R32Float, mipmaps: false, storage: true})
-        .fogDispatches[4].bind(#offsetof(Shading.FogLightPush.history), fog.density, .Storage)
         let marking = graph.addPass("volumetric fog page marks", .Compute)
-        graph.write(marking, fog.density)
+        if (constants.flags & Shading.FogParticleBins) == 0
+        {
+            // Static extinction can be reused by lighting. A particle view needs both
+            // extinction and emission, so its lighting reads the binned records directly.
+            fog.density = graph.createTexture("fog extinction", {width: fog.columns, height: fog.rows, depth: fog.slices,
+                                                                 dimension: .Texture3D, format: .R32Float, mipmaps: false, storage: true})
+            .fogDispatches[4].bind(#offsetof(Shading.FogLightPush.history), fog.density, .Storage)
+            graph.write(marking, fog.density)
+        }
         graph.read(marking, gbuffer)
         graph.use(marking, gbuffer, .DepthRead)
         graph.read(marking, fog.reach)
@@ -352,18 +348,21 @@ impl ScreenSpaceLighting
     // describes them: the farthest visible depth of each cell column, and their dilation, then
     // keeps what its injection needs ([[FogFrame]]). Returns false, declaring nothing, when the
     // fog is off or the world holds no medium for it.
-    mtd declareFogColumns(device: IDevice, graph: *RenderGraph, camera: *const CameraFrame, gbuffer: GraphResource, settings: VolumetricFogSettings, lighting: FogLighting, world: *const RenderWorld, historyValid: bool, recorders: *Array!{IRenderPass})->bool fail
+    mtd declareFogColumns(device: IDevice, graph: *RenderGraph, camera: *const CameraFrame, gbuffer: GraphResource, settings: VolumetricFogSettings, lighting: FogLighting, world: *const RenderWorld, historyValid: bool, recorders: *Array!{IRenderPass}, particles: [..] const ParticleVolume = [])->bool fail
         where recorders keeps me
         where ends .fogVolumeTexels
         where ends graph
         where ends recorders
     {
         .fogFrame = {}
-        if not settings.hasMedium(world.fogVolumeCount()) or
+        let hasCandidates = settings.particleLimit > 0 and particles.count > 0
+        let hasSceneFog = settings.hasMedium(world.fogVolumeCount())
+        if not settings.enabled or (not hasSceneFog and not hasCandidates) or
            not gbuffer.isValid() or
            not .fogComposePipeline.isValid()
         {
             .fogClock.reset()
+            .previousParticleFog.clear()
             return false
         }
 
@@ -378,10 +377,19 @@ impl ScreenSpaceLighting
         // A volume that ends at or before the near plane keeps a thin range past it, so that the
         // slices stay finite and the medium beyond starts there.
         let projection = camera.projection.m
-        let nearPlane  = projection[3, 2] / (projection[2, 2] - 1)
+        let nearPlane  = camera.lens.y != 0 ? camera.lens.x : projection[3, 2] / (projection[2, 2] - 1)
         let far        = Math.max(Math.max(settings.maxDistance, 0.01), nearPlane * FogLeastRange)
         let volume     = TextureDesc{width: columns, height: rows, depth: slices, dimension: .Texture3D,
                                      format: .Rgba16Float, mipmaps: false, storage: true}
+
+        let grid = ParticleFogGrid{columns, rows, slices, Math.max(nearPlane, far * 0.01), far}
+        let volumes = try .uploadFogVolumes(device, world, camera, grid, particles, settings.particleLimit)
+        if not hasSceneFog and not volumes.particles
+        {
+            .fogClock.reset()
+            .previousParticleFog.clear()
+            return false
+        }
 
         // The wind carries the noise by the time since the previous fogged frame.
         var elapsed = .fogClock.isRunning() ? Math.min(cast(f32, .fogClock.elapsedMicroseconds()) / 1_000_000, FogMaxFrameTime) : 0
@@ -426,7 +434,6 @@ impl ScreenSpaceLighting
             }
         }
 
-        let volumes     = try .uploadFogVolumes(device, world, camera, far)
         let localLights = Math.min(settings.localLights, 32_u32)
         let noise       = Math.clamp(settings.noiseStrength, 0, 1)
 
@@ -469,8 +476,8 @@ impl ScreenSpaceLighting
         let inject = Shading.FogLightPush{view: .viewDescriptor.index,
                                           size: columns | (rows << 16),
                                           probes: .probes.volume,
-                                          slices: slices | (volumes << 16),
-                                          volumes: volumes ? .fogVolumeEntry.index : 0,
+                                          slices: slices | (volumes.scenes << 16) | (volumes.particles << 24),
+                                          volumes: volumes.scenes or volumes.bins ? .fogVolumeEntry.index : 0,
                                           medium: vectorOf(medium),
                                           toward: [lighting.towardLight.x, lighting.towardLight.y, lighting.towardLight.z],
                                           far: far,
@@ -484,6 +491,9 @@ impl ScreenSpaceLighting
                                           atlas: lighting.atlasEntry,
                                           flags: flags |
                                           (valid ? Shading.FogHistory : 0) |
+                                          (volumes.bins ? Shading.FogParticleBins : 0) |
+                                          (volumes.particles and settings.particleSelfShadows ? Shading.FogParticleShadows : 0) |
+                                          (volumes.particles and settings.particleDepthSamples > 1 ? Shading.FogParticleTwoSamples : 0) |
                                           (localLights << 8),
                                           wind: [.fogDrift.x, .fogDrift.y, .fogDrift.z],
                                           probeShare: albedo * Math.max(settings.ambient, 0)}
@@ -495,13 +505,10 @@ impl ScreenSpaceLighting
 
     // Uploads the fog volumes of `world` that reach the cells of `camera`, in view and up to `far` in
     // front of it, the nearest first, at most [[Prism.MaxFogVolumes]], and returns how many.
-    private mtd uploadFogVolumes(device: IDevice, world: *const RenderWorld, camera: *const CameraFrame, far: f32)->u32 fail
+    private mtd uploadFogVolumes(device: IDevice, world: *const RenderWorld, camera: *const CameraFrame, grid: ParticleFogGrid,
+                                 particles: [..] const ParticleVolume, limit: u32)->{scenes, particles: u32, bins: bool} fail
     {
-        if not world.fogVolumes.liveCount
-        {
-            return 0
-        }
-
+        let far = grid.far
         let eye     = camera.view.inverted().transformPoint({0, 0, 0})
         let frustum = Frustum3.fromMatrix(camera.viewProjection)
         var sides   = [frustum.left, frustum.right, frustum.bottom, frustum.top, frustum.near]
@@ -549,11 +556,6 @@ impl ScreenSpaceLighting
         }
 
         let count = cast(u32, Math.min(nearest.count, cast(u64, MaxFogVolumes)))
-        if not count
-        {
-            return 0
-        }
-
         .fogVolumeTexels.clear()
         for i in count
         {
@@ -567,19 +569,29 @@ impl ScreenSpaceLighting
             .fogVolumeTexels.add(Vector4{record.volume.density, Math.clamp(record.volume.edge, 0, 1), cast(f32, record.volume.shape), 0})
         }
 
+        let dynamic = .appendParticleFog(camera, grid, particles, limit)
         let bytes = .fogVolumeTexels.count * #sizeof(Vector4)
+        if not bytes
+        {
+            return {0, 0, false}
+        }
+
         if bytes > .fogVolumeCapacity
         {
+            let least    = cast(u64, MaxFogVolumes) * FogVolumeTexels * #sizeof(Vector4)
+            let capacity = Math.max(bytes, Math.max(least, .fogVolumeCapacity * 2))
+            let buffer = try device.createBuffer(BufferDesc{size: capacity, usage: .Storage}, [])
+            defer #fail device.destroyBuffer(buffer)
+            let entry = try device.createBufferDescriptor(buffer, 0, capacity)
             device.destroyDescriptor(.fogVolumeEntry)
             device.destroyBuffer(.fogVolumeBuffer)
-            let capacity = cast(u64, MaxFogVolumes) * FogVolumeTexels * #sizeof(Vector4)
-            .fogVolumeBuffer   = try device.createBuffer(BufferDesc{size: capacity, usage: .Storage}, [])
-            .fogVolumeEntry    = try device.createBufferDescriptor(.fogVolumeBuffer, 0, capacity)
+            .fogVolumeBuffer   = buffer
+            .fogVolumeEntry    = entry
             .fogVolumeCapacity = capacity
         }
 
         try device.writeBuffer(.fogVolumeBuffer, 0, Swag.makeSlice(cast([*] const u8, .fogVolumeTexels.buffer), bytes))
-        return count
+        return {count, dynamic.count, dynamic.bins}
     }
 
     // Returns the table entry of the irradiance texture `texture`, made once for each texture.

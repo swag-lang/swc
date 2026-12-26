@@ -1,5 +1,6 @@
 #global public
 #global namespace Time
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Number of 100-nanosecond ticks in one millisecond.
 const TicksPerMillisecond: u64 = 10000
@@ -43,6 +44,10 @@ const DaysPer400Years = (DaysPer100Years * 4) + 1
 internal const DaysToMonth365 = [0_u16, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365]
 
 internal const DaysToMonth366 = [0_u16, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, 366]
+
+// Returns the number of days before each month of a year, and before the next year.
+#[Swag.Inline]
+private func monthStarts(leapYear: bool)->[..] const u16 => leapYear ? DaysToMonth366[0 until] : DaysToMonth365[0 until]
 
 internal const DaysTo1601:  u64 = (DaysPer400Years * 4)            // Number of days from 1/1/0001 to 12/31/1600
 internal const DaysTo1970:  u64 = (DaysPer400Years * 4) + (DaysPer100Years * 3) + (DaysPer4Years * 17) + DaysPerYear     // Number of days from 1/1/0001 to 12/31/1969
@@ -100,7 +105,7 @@ func dateToTicks(year, month, day: u16)->Ticks
     Swag.assert(1 <= month and month <= 12)
     Swag.assert(1 <= day and day <= daysInMonth(year, month))
 
-    let monthStartDays = isLeapYear(year) ? DaysToMonth366.buffer : DaysToMonth365.buffer
+    let monthStartDays = monthStarts(isLeapYear(year))
     let completeYears  = cast(u64, (year - 1))
     let daysSinceYear1 = completeYears * 365 + #wrap completeYears / 4 + #wrap completeYears / 400 +
                          #wrap monthStartDays[month - 1] + #wrap day - 1 - #wrap completeYears / 100
@@ -131,7 +136,7 @@ func ticksToDate(ticks: Ticks)->{ year: u16, month: u16, day: u16 }
 
     // These cycle counts are relative to year 1, so the leap-year calculation differs from isLeapYear.
     let leapYear       = yearsWithin4YearCycle == 3 and (complete4YearCycles != 24 or complete100YearCycles == 3)
-    let monthStartDays = leapYear ? DaysToMonth366.buffer : DaysToMonth365.buffer
+    let monthStartDays = monthStarts(leapYear)
 
     // All months have fewer than 32 days, so this is a conservative starting estimate.
     var month = (remainingDays >> 5) + 1
@@ -156,6 +161,6 @@ func isLeapYear(year: u16)->bool => year % 4 == 0 and (year % 100 != 0 or year %
 func daysInMonth(year, month: u16)->u16
 {
     Swag.assert(1 <= month and month <= 12)
-    let monthStartDays = isLeapYear(year) ? DaysToMonth366.buffer : DaysToMonth365.buffer
+    let monthStartDays = monthStarts(isLeapYear(year))
     return monthStartDays[month] - monthStartDays[month - 1]
 }

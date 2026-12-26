@@ -12,7 +12,7 @@ struct PriorityQueue!{T}
     private
     {
         items:      Array!{T}
-        comparator: maybe *void
+        comparator: maybe func(*const T, *const T)->s32
     }
 
     public readonly count: u64     // The number of elements in the queue.
@@ -35,7 +35,7 @@ impl PriorityQueue
     {
         Swag.assert(comparator != null)
         Swag.assert(.isEmpty(), "priority queue is not empty")
-        .comparator = cast(*void, comparator)
+        .comparator = comparator
     }
 
     // Returns the number of elements in the queue.
@@ -104,7 +104,7 @@ impl PriorityQueue
             result.add(item)
         }
 
-        let compare = cast(func(*const T, *const T)->s32, unwrap .comparator)
+        let compare = unwrap .comparator
         result.sort(func|compare|(left, right) => compare(left, right))
         return result
     }
@@ -118,6 +118,7 @@ impl PriorityQueue
     // Requests at or below the current capacity, including zero, do nothing.
     mtd reserve(newCapacity: u64)
         where ends .items.buffer
+        where drops T
     {
         if newCapacity <= .capacity()
         {
@@ -131,7 +132,7 @@ impl PriorityQueue
     {
         if .comparator
         {
-            return cast(func(*const T, *const T)->s32, unwrap .comparator)(ref left, ref right)
+            return (unwrap .comparator)(ref left, ref right)
         }
 
         Swag.assert(false, "priority queue has not been initialized with a comparator")
@@ -144,6 +145,7 @@ impl PriorityQueue
     mtd push(value: #fwd T)
         where .items.buffer keeps value
         where ends .items.buffer
+        where drops T
     {
         .items.add(#fwd value)
         .count += 1
@@ -191,6 +193,7 @@ impl PriorityQueue
     // Removes and returns the highest-priority element and asserts if the queue is empty.
     mtd pop()->T
         where ends .items.buffer
+        where drops T
     {
         Swag.assert(.count > 0, "priority queue is empty")
         .items.swap(0, .count - 1)
@@ -228,6 +231,7 @@ impl PriorityQueue
     // Removes all elements while retaining allocated storage and the selected comparator.
     mtd clear()
         where ends .items.buffer
+        where drops T
     {
         .items.clear()
         .count = 0
@@ -236,6 +240,7 @@ impl PriorityQueue
     // Removes all elements and releases allocated storage.
     mtd free()
         where ends .items.buffer
+        where drops T
     {
         .items.free()
         .count = 0

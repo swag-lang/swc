@@ -80,7 +80,7 @@ impl Decoder
         let state = ref .state
         defer
         {
-            state.source         = null
+            state.source         = []
             state.firstPart.data = null
             for index in state.otherPartCount
             {
@@ -116,8 +116,7 @@ impl Decoder
                 fail InvalidFormatError{"VP8 data ends inside the control partition"}
             }
 
-            state.source = source.buffer
-            state.size   = cast(u32, source.count)
+            state.source = source
         }
 
         if state.header.width != width or state.header.height != height

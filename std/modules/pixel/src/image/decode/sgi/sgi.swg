@@ -2,6 +2,7 @@
 //! Supported: 8- and 16-bit Gray, RGB, and RGBA channels, stored verbatim or in RLE rows.
 //! Role: Validates SGI layout and packs its bottom-up channel planes into Pixel images.
 //
+#global #[Swag.StrictSafety]
 #global namespace Sgi
 
 using Core, Core.Errors, Core.Math
@@ -30,19 +31,18 @@ private impl Layout
             fail InvalidFormatError{"SGI image header is truncated"}
         }
 
-        let words = cast([*] const u16, bytes.buffer)
-        if Math.bigEndianToNative(words[0]) != Magic
+        if Math.readBigEndian!{u16}(bytes, 0) != Magic
         {
             fail InvalidFormatError{"SGI image signature is invalid"}
         }
 
         let storage     = bytes[2]
         let sampleBytes = bytes[3]
-        let dimension   = Math.bigEndianToNative(words[2])
-        let width       = Math.bigEndianToNative(words[3])
-        let height      = Math.bigEndianToNative(words[4])
-        let channels    = Math.bigEndianToNative(words[5])
-        let mapKind     = Math.bigEndianToNative(cast([*] const u32, bytes.buffer + 104)[0])
+        let dimension   = Math.readBigEndian!{u16}(bytes, 4)
+        let width       = Math.readBigEndian!{u16}(bytes, 6)
+        let height      = Math.readBigEndian!{u16}(bytes, 8)
+        let channels    = Math.readBigEndian!{u16}(bytes, 10)
+        let mapKind     = Math.bigEndianToNative((Slice.loadAt!{u32}(bytes, 104)))
         if not width or
            not height or
            dimension < 1 or
@@ -86,16 +86,16 @@ private impl Layout
 
         if storage == 1
         {
-            let startTable = cast([*] const u32, bytes.buffer + HeaderSize)
-            let sizeTable  = cast([*] const u32, bytes.buffer + HeaderSize + tableBytes)
+            let startTable = bytes[HeaderSize until HeaderSize + tableBytes]
+            let sizeTable  = bytes[HeaderSize + tableBytes until HeaderSize + tableBytes * 2]
             let raster     = HeaderSize + tableBytes * 2
 
             // Each packet uses at least two words and holds at most 127 samples.
             let minRowBytes = ((cast(u64, width) + 126) / 127 * 2) * sampleBytes
             for row in rowCount
             {
-                let start  = cast(u64, Math.bigEndianToNative(startTable[row]))
-                let length = cast(u64, Math.bigEndianToNative(sizeTable[row]))
+                let start  = cast(u64, Math.readBigEndian!{u32}(startTable, row * 4))
+                let length = cast(u64, Math.readBigEndian!{u32}(sizeTable, row * 4))
                 if start < raster or
                    start > bytes.count or
                    length > bytes.count - start or
@@ -115,13 +115,13 @@ private impl Layout
             bytes: bytes}
     }
 
-    mtd const expandRow!{B: u64}(rowIndex: u64, destination: [*] u8, width: u64) fail
+    mtd const expandRow!{B: u64}(rowIndex: u64, destination: [..] u8, width: u64) fail
     {
-        let startTable = cast([*] const u32, .bytes.buffer + HeaderSize)
-        let sizeTable  = cast([*] const u32, .bytes.buffer + HeaderSize + .tableBytes)
-        let start      = cast(u64, Math.bigEndianToNative(startTable[rowIndex]))
-        let length     = cast(u64, Math.bigEndianToNative(sizeTable[rowIndex]))
-        let source     = .bytes.buffer + start
+        let startTable = .bytes[HeaderSize until HeaderSize + .tableBytes]
+        let sizeTable  = .bytes[HeaderSize + .tableBytes until HeaderSize + .tableBytes * 2]
+        let start      = cast(u64, Math.readBigEndian!{u32}(startTable, rowIndex * 4))
+        let length     = cast(u64, Math.readBigEndian!{u32}(sizeTable, rowIndex * 4))
+        let source     = .bytes[start until start + length]
         let size       = width * B
         var written, offset: u64
         while length - offset >= B
@@ -148,10 +148,10 @@ private impl Layout
                 fail InvalidFormatError{"SGI image run exceeds its scanline range"}
             }
 
-            let target = destination + written
+            let target = destination[written until written + bytesToWrite]
             if literal
             {
-                copySgiLiteral(target, source + offset, bytesToWrite)
+                copySgiLiteral(target, source[offset until offset + bytesToWrite], bytesToWrite)
             }
             else
             {
@@ -161,25 +161,24 @@ private impl Layout
                 }
                 else
                 {
-                    let sample = cast([*] const u16, source + offset)[0]
-                    let words  = cast([*] u16, target)
+                    let sample = Slice.loadAt!{u16}(source, offset)
                     if count >= 8
                     {
                         let block = Simd.splat(sample)
                         var cursor: u64
                         while cursor < count - 8
                         {
-                            Simd.store(words + cursor, block)
+                            Slice.storeAt(target, cursor * 2, block)
                             cursor += 8
                         }
 
-                        Simd.store(words + count - 8, block)
+                        Slice.storeAt(target, (count - 8) * 2, block)
                     }
                     else
                     {
                         for i in count
                         {
-                            words[i] = sample
+                            Slice.storeAt(target, i * 2, sample)
                         }
                     }
                 }
@@ -209,7 +208,7 @@ private impl Layout
             {
                 for y in height
                 {
-                    try .expandRow!{B}(y, image.pixels.storage() + y * resultBytes, width)
+                    try .expandRow!{B}(y, image.pixels[y * resultBytes until (y + 1) * resultBytes], width)
                 }
 
                 return
@@ -219,62 +218,58 @@ private impl Layout
         var scratch: Array!{u8}
         if .compressed
         {
-            scratch.grow(sourceBytes * CHANNELS)
-            scratch.count = sourceBytes * CHANNELS
+            scratch.resizeUninitialized(sourceBytes * CHANNELS)
         }
 
         // SGI and Pixel both store their first row at the bottom of the image.
         for y in height
         {
-            let target = image.pixels.storage() + y * resultBytes
-            var source: [*] const u8
+            let target = image.pixels[y * resultBytes until (y + 1) * resultBytes]
             if .compressed
             {
-                let planes = scratch.storage()
+                let planes = scratch.toSlice()
                 for channel in CHANNELS
                 {
-                    try .expandRow!{B}(channel * height + y, planes + channel * sourceBytes, width)
+                    try .expandRow!{B}(channel * height + y, planes[channel * sourceBytes until (channel + 1) * sourceBytes], width)
                 }
 
-                source = planes
+                packRow!{CHANNELS, B}(target, planes, width, planeStride)
             }
             else
             {
-                source = .bytes.buffer + HeaderSize + y * sourceBytes
+                packRow!{CHANNELS, B}(target, .bytes[HeaderSize + y * sourceBytes to], width, planeStride)
             }
-
-            packRow!{CHANNELS, B}(target, source, width, planeStride)
         }
     }
 }
 
 #[Swag.Inline]
-private func copySgiLiteral(target: [*] u8, source: [*] const u8, count: u64)
+private func copySgiLiteral(target: [..] u8, source: [..] const u8, count: u64)
 {
     // The first and last fixed-width blocks cover the packet without reading beyond it.
     if count > 32
     {
-        Memory.copy(target, source, count)
+        Slice.copy(target, source)
     }
     else if count >= 16
     {
-        Simd.store(target, Simd.load(source))
-        Simd.store(target + count - 16, Simd.load(source + count - 16))
+        Slice.storeAt(target, 0, Slice.loadAt!{Simd.U8x16}(source, 0))
+        Slice.storeAt(target, count - 16, Slice.loadAt!{Simd.U8x16}(source, count - 16))
     }
     else if count >= 8
     {
-        cast([*] u64, target)[0] = cast([*] const u64, source)[0]
-        cast([*] u64, target + count - 8)[0] = cast([*] const u64, source + count - 8)[0]
+        Slice.storeAt(target, 0, Slice.loadAt!{u64}(source, 0))
+        Slice.storeAt(target, count - 8, Slice.loadAt!{u64}(source, count - 8))
     }
     else if count >= 4
     {
-        cast([*] u32, target)[0] = cast([*] const u32, source)[0]
-        cast([*] u32, target + count - 4)[0] = cast([*] const u32, source + count - 4)[0]
+        Slice.storeAt(target, 0, Slice.loadAt!{u32}(source, 0))
+        Slice.storeAt(target, count - 4, Slice.loadAt!{u32}(source, count - 4))
     }
     else if count >= 2
     {
-        cast([*] u16, target)[0] = cast([*] const u16, source)[0]
-        cast([*] u16, target + count - 2)[0] = cast([*] const u16, source + count - 2)[0]
+        Slice.storeAt(target, 0, Slice.loadAt!{u16}(source, 0))
+        Slice.storeAt(target, count - 2, Slice.loadAt!{u16}(source, count - 2))
     }
     else
     {
@@ -283,7 +278,7 @@ private func copySgiLiteral(target: [*] u8, source: [*] const u8, count: u64)
 }
 
 #[Swag.Inline]
-private func storeSgiRepeat(target: [*] u8, sample: u8, count: u64)
+private func storeSgiRepeat(target: [..] u8, sample: u8, count: u64)
 {
     if count <= 4
     {
@@ -291,20 +286,20 @@ private func storeSgiRepeat(target: [*] u8, sample: u8, count: u64)
         target[count - 1] = sample
         if count >= 3
         {
-            cast([*] u16, target + 1)[0] = cast(u16, sample) * 0x0101_u16
+            Slice.storeAt(target, 1, cast(u16, sample) * 0x0101_u16)
         }
     }
     else if count < 8
     {
         let word = cast(u32, sample) * 0x0101_0101_u32
-        cast([*] u32, target)[0] = word
-        cast([*] u32, target + count - 4)[0] = word
+        Slice.storeAt(target, 0, word)
+        Slice.storeAt(target, count - 4, word)
     }
     else if count < 16
     {
         let word = cast(u64, sample) * 0x0101_0101_0101_0101_u64
-        cast([*] u64, target)[0] = word
-        cast([*] u64, target + count - 8)[0] = word
+        Slice.storeAt(target, 0, word)
+        Slice.storeAt(target, count - 8, word)
     }
     else
     {
@@ -312,32 +307,32 @@ private func storeSgiRepeat(target: [*] u8, sample: u8, count: u64)
         var cursor: u64
         while cursor < count - 16
         {
-            Simd.store(target + cursor, block)
+            Slice.storeAt(target, cursor, block)
             cursor += 16
         }
 
-        Simd.store(target + count - 16, block)
+        Slice.storeAt(target, count - 16, block)
     }
 }
 
 #[Swag.Inline]
-private func loadBlock!{B: u64}(source: [*] const u8)->Simd.U8x16
+private func loadBlock!{B: u64}(source: [..] const u8, offset: u64)->Simd.U8x16
 {
     #static if B == 1
     {
-        return Simd.load(source)
+        return Slice.loadAt!{Simd.U8x16}(source, offset)
     }
     else
     {
-        return cast #bit(Simd.U8x16, Math.bigEndianToNative(Simd.load(cast([*] const u16, source))))
+        return cast #bit(Simd.U8x16, Math.bigEndianToNative(Slice.loadAt!{Simd.U16x8}(source, offset)))
     }
 }
 
-private func packRow!{CHANNELS: u64, B: u64}(target: [*] u8, source: [*] const u8, width, planeStride: u64)
+private func packRow!{CHANNELS: u64, B: u64}(target: [..] u8, source: [..] const u8, width, planeStride: u64)
 {
     #static if CHANNELS == 1 and B == 1
     {
-        Memory.copy(target, source, width)
+        Slice.copy(target[0 until width], source[0 until width])
     }
     else
     {
@@ -345,24 +340,24 @@ private func packRow!{CHANNELS: u64, B: u64}(target: [*] u8, source: [*] const u
         var x: u64
         while width - x >= Samples
         {
-            let src = source + x * B
-            let dst = target + x * CHANNELS * B
-            let red = loadBlock!{B}(src)
+            let src = x * B
+            let dst = target[x * CHANNELS * B until (x + Samples) * CHANNELS * B]
+            let red = loadBlock!{B}(source, src)
             #static if CHANNELS == 1
             {
-                Simd.store(dst, red)
+                Slice.storeAt(dst, 0, red)
             }
             else
             {
-                let green = loadBlock!{B}(src + planeStride)
-                let blue  = loadBlock!{B}(src + 2 * planeStride)
+                let green = loadBlock!{B}(source, src + planeStride)
+                let blue  = loadBlock!{B}(source, src + 2 * planeStride)
                 #static if CHANNELS == 3
                 {
                     PackedPixel.storeTriplets!{B}(dst, red, green, blue)
                 }
                 else
                 {
-                    let alpha = loadBlock!{B}(src + 3 * planeStride)
+                    let alpha = loadBlock!{B}(source, src + 3 * planeStride)
                     #static if B == 1
                     {
                         PackedPixel.storeQuads16(dst, red, green, blue, alpha)
@@ -379,18 +374,18 @@ private func packRow!{CHANNELS: u64, B: u64}(target: [*] u8, source: [*] const u
 
         for pixel in x until width
         {
-            let src = source + pixel * B
-            let dst = target + pixel * CHANNELS * B
+            let src = pixel * B
+            let dst = pixel * CHANNELS * B
             for channel in CHANNELS
             {
                 #static if B == 1
                 {
-                    dst[channel] = src[channel * planeStride]
+                    target[dst + channel] = source[src + channel * planeStride]
                 }
                 else
                 {
-                    let sample = cast([*] const u16, src + channel * planeStride)[0]
-                    cast([*] u16, dst)[channel] = Math.bigEndianToNative(sample)
+                    let sample = Math.readBigEndian!{u16}(source, src + channel * planeStride)
+                    Slice.storeAt(target, dst + channel * 2, sample)
                 }
             }
         }

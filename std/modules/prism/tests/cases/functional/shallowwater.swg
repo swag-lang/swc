@@ -76,6 +76,47 @@ using Core, Core.Math
 
 #test
 {
+    const Width  = 40_u32
+    const Height = 25_u32
+    const Cell   = 0.25_f32
+    var bed: [Width * Height] f32
+    for ref level in bed
+    {
+        deref level = -0.8
+    }
+
+    var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: Cell}, bed)
+    for ref cell, i in simulation.cells
+    {
+        let x = i % Width
+        let z = i / Width
+        let front: u64 = z < 12 ? 18 : 20
+        cell.x = x >= front ? 0.78 : 0.33
+        cell.y = -1.5 * cell.x
+    }
+
+    let zone = WaterBreakerZone{center: {4.75, 3.125}, offshore: {1, 0}, halfWidth: 2.7,
+                                 searchRadius: 1.3}
+    let crest = expect simulation.breakingWave(zone)
+    Swag.require(crest.height > 0.3)
+    Swag.require(crest.sections[7].x - crest.sections[1].x > 0.18)
+    expect simulation.entrainBreakerFoam(crest, 0.1)
+
+    var foam: [2] Vector2
+    for cell, i in simulation.cells
+    {
+        let z    = i / Width
+        let side = z < 12 ? 0 : 1
+        let at   = (cast(f32, i % Width) + 0.5) * Cell
+        foam[side] += Vector2{cell.w, at * cell.w}
+    }
+
+    Swag.require(foam[0].x > 0 and foam[1].x > 0)
+    Swag.require(foam[1].y / foam[1].x - foam[0].y / foam[0].x > 0.10)
+}
+
+#test
+{
     const Width  = 88_u32
     const Height = 5_u32
     const Speed  = 1.4_f32
@@ -242,4 +283,90 @@ using Core, Core.Math
 
     Swag.require(wave > 0.006)
     Swag.require(Math.abs(depth - cast(f64, Side * Side) * 1.1) < 0.0007)
+}
+
+#test
+{
+    const Size = 5_u32
+    var bed: [Size * Size] f32
+    for ref level in bed
+    {
+        deref level = -1
+    }
+
+    var simulation = expect ShallowWater.create({width: Size, height: Size, cellSize: 0.5}, bed)
+    for ref cell, i in simulation.cells
+    {
+        let x = cast(f32, i % Size) - 2
+        let z = cast(f32, i / Size) - 2
+        cell.x = 0.6 + 0.05 * x * x + 0.03 * x * z + 0.10 * z * z
+    }
+
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    var texture = expect ShallowWaterTexture.create(device, ref simulation)
+    const Center = (2 * Size + 2) * 4
+    let xx = SoftGpu.Image.halfToFloat(texture.texels[Center + 3])
+    let xz = SoftGpu.Image.halfToFloat(texture.flow[Center + 2])
+    let zz = SoftGpu.Image.halfToFloat(texture.flow[Center + 3])
+    Swag.require(Math.abs(xx + 0.40) < 0.001)
+    Swag.require(Math.abs(xz + 0.12) < 0.001)
+    Swag.require(Math.abs(zz + 0.80) < 0.001)
+
+    // A formerly wet neighbor must stop contributing to every derivative.
+    simulation.cells[2 * Size + 3].x = 0
+    expect texture.update(ref simulation)
+    Swag.require(texture.texels[Center + 3] == 0)
+    Swag.require(texture.flow[Center + 2] == 0 and texture.flow[Center + 3] == 0)
+}
+
+#test
+{
+    var bed: [16 * 12] f32
+    for ref level, i in bed
+    {
+        deref level = i % 16 < 12 ? -0.5 : 1
+    }
+
+    var water   = expect ShallowWater.create({width: 16, height: 12, cellSize: 0.25}, bed)
+    var emitter = WaterSprayEmitter.create(67)
+    var storage: [12] ParticleSpawn
+    var crest   = WaterBreaker{center: {1.65, 1.5}, offshore: {1, 0}, halfWidth: 0.9,
+                               height: 0.5, speed: 1.4, plunge: 0.22}
+    Swag.require((expect emitter.spawn(ref water, crest, 1, storage)).count == 0)
+
+    crest.plunge   = 0.85
+    crest.center.x = 3.8
+    Swag.require((expect emitter.spawn(ref water, crest, 1, storage)).count == 0)
+
+    crest.center.x = 1.65
+    Swag.require((expect emitter.spawn(ref water, crest, 1, [])).count == 0)
+    Swag.require((expect emitter.spawn(ref water, crest, 0, storage)).count == 0)
+    let drops = expect emitter.spawn(ref water, crest, 1, storage)
+    Swag.require(drops.count == storage.count)
+    var sameSeed  = WaterSprayEmitter.create(67)
+    var repeated: [12] ParticleSpawn
+    let sameDrops = expect sameSeed.spawn(ref water, crest, 1, repeated)
+    Swag.require(sameDrops.count == drops.count)
+
+    var particles = expect ParticleSystem.create(12)
+    for drop, i in drops
+    {
+        let p = drop.sprite.position
+        Swag.require(Math.abs(p.x - (1.65 - crest.height * 0.76)) < 0.1 and p.y > 0)
+        Swag.require(Math.abs(p.z - crest.center.y) < crest.halfWidth)
+        Swag.require(drop.velocity.x < 0 and drop.velocity.y > 0)
+        Swag.require(p == sameDrops[i].sprite.position and drop.velocity == sameDrops[i].velocity)
+        Swag.require(expect particles.emit(drop))
+    }
+
+    expect particles.advance(0.04, {}, 1.65, {0, -9.80665, 0})
+    Swag.require(particles.sprites().count == drops.count)
+    for sprite, i in particles.sprites()
+    {
+        Swag.require(sprite.position.y > drops[i].sprite.position.y)
+    }
+
+    expect particles.advance(1, {}, 1.65, {0, -9.80665, 0})
+    Swag.require(particles.sprites().count == 0)
 }

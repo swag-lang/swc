@@ -116,7 +116,7 @@ impl RichEditCtrl
             .currentUndo += 1
         }
 
-        .toUndo.count = 0
+        .toUndo.detachAll()
     }
 
     // Returns whether an edit can be undone.

@@ -160,6 +160,7 @@ impl Encoder
     }
 
     mtd finishIDat(deferHeader: bool) fail
+        where ends any ConcatBuffer.firstBucket
     {
         var zlib: Compress.ZLib
         var packed    = #move try zlib.compressParallelChunks(.bufferToCompress.toSlice(), .userOptions.compressionLevel)
@@ -186,12 +187,14 @@ impl Encoder
             target += part.count
         }
 
-        .bufferToCompress.count = 0
+        .bufferToCompress.clear()
 
         .finishChunk()
     }
 
     mtd encodeRow(row: [*] u8, native16Rows: bool)->bool fail
+        where .prevScanline keeps .scanline
+        where .scanline keeps .prevScanline
     {
         let pass = .rowInfo.pass
 
@@ -248,6 +251,8 @@ impl Encoder
     }
 
     mtd encodeScanLine(sl: [*] u8, native16Row = false)->bool fail
+        where .prevScanline keeps .scanline
+        where .scanline keeps .prevScanline
     {
         let pass = .rowInfo.pass
 
@@ -260,11 +265,11 @@ impl Encoder
             }
             else if .swapRB and .bytesPerPixel == 3
             {
-                PackedPixel.swapRedBlue24Row(sl, unwrap .scanline, (scanlineWidth - 1) / 3)
+                PackedPixel.swapRedBlue24(Swag.makeSlice(sl, ((scanlineWidth - 1) / 3) * 3), Swag.makeSlice(unwrap .scanline, ((scanlineWidth - 1) / 3) * 3))
             }
             else if .swapRB and .bytesPerPixel == 4
             {
-                PackedPixel.swapRedBlue32Row(sl, unwrap .scanline, (scanlineWidth - 1) / 4)
+                PackedPixel.swapRedBlue32(Swag.makeSlice(sl, ((scanlineWidth - 1) / 4) * 4), Swag.makeSlice(unwrap .scanline, ((scanlineWidth - 1) / 4) * 4))
             }
             else
             {
@@ -313,7 +318,7 @@ impl Encoder
             .filterScanline(output + 1, rowBytes, filter)
         }
 
-        .bufferToCompress.count += scanlineWidth
+        .bufferToCompress.resizeUninitialized(.bufferToCompress.count + scanlineWidth)
 
         swap(ref .prevScanline, ref .scanline)
         return .updateRowInfo()

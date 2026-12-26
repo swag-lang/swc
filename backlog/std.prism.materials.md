@@ -12,7 +12,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   lighting it needs exists in `src/lighting/`: `Prism.EnvironmentBaker` turns an equirectangular
   radiance image into a `Prism.Environment` through the device contract, with no compute shader: a
   radiance cube with its mips, a GGX-prefiltered specular cube (the Sample Viewer's 256 texels and
-  16-texel last level), and the split-sum BRDF table. `Prism.Environment.glslSource` holds the
+  16-texel last level), and the split-sum BRDF table. `lighting/shaders/ibl.swg` holds the
   Sample Viewer's `getDiffuseLight`, `getIBLRadianceGGX` and `getIBLGGXFresnel` with Fdez-Aguera
   multiple-scattering compensation.
 - Decision: diffuse light is nine spherical-harmonic coefficients (bands 0 to 2, convolved with
@@ -1002,18 +1002,36 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.006 — Render particles and volumetric effects lit like the scene
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: Prism draws meshes, but smoke, fire, sparks and dust, which games and visualizations
-  need, have no path, and transparent surfaces miss the volumetric lighting of the scene.
-- Next: GPU-simulated particle buffers drawn as soft particles (depth-faded billboards and
-  meshes), lit per vertex or per tile from the light clusters, the probes and the fog volume
-  (std.prism.032), sorted or drawn through the order-independent transparency of
-  std.prism.materials.003, with flipbook motion vectors for the temporal passes. Add a scene with
-  interpenetrating smoke, sparks and independent glass panes. Check attenuation and lighting
-  in front of, behind and between the panes, then compare reversed submissions and moving
-  emitters. Set a memory and work budget for high overlap before increasing particle counts.
-- Done when: the scene's lights and probes illuminate the effects, the glass and opaque
-  surfaces occlude them at the correct depths, and the dense moving view meets its GPU budget
-  with stable color and coverage.
+- Evidence: sprites and ribbons share the ordered alpha passes with transparent meshes. The
+  mixed two-pane path is capped at 1,048,576 internal pixels and 196,608 indices. Ordered alpha
+  keeps two exact fragments per pixel and a weighted tail, with 64-bit fragment atomics and a
+  32 MiB exact-layer budget. At 640 x 400 and 512 ribbons, conservative pane masks reduced
+  median alpha work from 472 to 358 ms on llvmpipe including their compute cost. Hardware
+  timings are pending.
+  The GPU sprite pool retains simulation state and compacts a visible indirect draw per view.
+  It reclaims expired slots before admitting spawns. Simulation and view culling dispatch from
+  GPU live counts. Authored effect bounds cull off-screen effects and crop alpha work. Views
+  can cap the sum of projected sprite rectangles and read live, drawn and rejected counts.
+  The same admitted sprites enter every captured alpha layer. The reserved capacity still
+  counts toward the second pane's geometry budget.
+  CPU puffs inject extinction and emission into the fog grid with a 16-volume limit, filtered
+  multiband noise and a dominant-light self-shadow approximation.
+- Next: capture active passes and fallback reasons while replaying 0 to 512 ribbons at two widths
+  with one and two views. Cover 720p, native 1080p and dynamic resolution. Collect warmed GPU pass
+  timings, CPU preparation and upload costs, and transient memory before setting the 1080p pane
+  budget. Hardware profiling is deferred.
+  - Add a path for views that use sorted transparency. Compare CPU and GPU crossover at
+    controlled emitter and camera counts. Profile coverage admission under saturation before
+    picking workload defaults. Keep shader variants per output and material family.
+  - Add reusable emitter assets with curves, bursts, seeds, exposed parameters and preview.
+    Extend the outputs with textured sprites, flipbooks, meshes, ribbon UVs and particle motion
+    vectors. Add collision and sub-emission to the emitter lifecycle.
+  - Keep procedural puffs for light smoke, use six-way lit flipbooks for mid-range smoke, and
+    budget resolution, self-shadowing and fallback for textured volumes or local fluid grids.
+    Share the scene's fog and glass composition.
+- Done when: lit sprites, ribbons and smoke stay legible in front of, behind and between glass
+  panes at the target resolution. Reversing submission order and moving emitters preserve
+  composition within the image tolerance, and the dense moving view meets its hardware budget.
 - Related: std.prism.materials.003, std.prism.032
 
 ### std.prism.materials.007 — Remove the bright green specks on Sponza's green curtain
@@ -1038,13 +1056,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.008 — Project wave caustics onto submerged surfaces
 
 - Tags: #feature #optim #gpu #rendering #3d
-- Evidence: the opaque scene seen through water can be modulated in the water pass.
-  A depth-averaged solve already drives the coastal wave fronts and river currents
-  on the Tern Inlet, Alder Run and Alder Lake fixtures.
-- Next: use the slope of the shallow-water field and the capillary normal map to focus
-  sunlight on the visible bed. Compare against the same beach shot with procedural caustics
-  and capture the cost of the water surface pass. Use a reusable projection for sun
-  visibility and contributions to opaque receivers, with depth and turbid extinction.
+- Evidence: the water pass uses cached shallow-water curvature and filtered capillary
+  derivatives to focus the sun on the visible submerged bed. Thin depth, dry source cells
+  and suspended matter reduce the effect. The opaque lighting pass cannot see this estimate.
+- Next: project and reuse the refracted irradiance on receivers with sun visibility.
+  Compare against the water-pass estimate on the same shallow beach. Include a shadowing
+  boulder, a receiver seen from below the waterline and a second level of turbidity.
 - Done when: caustics follow moving slopes and respect flooded geometry, shadows and
   attenuation in clear and turbid water, within a measured budget in the beach close-up.
 - Related: std.prism.materials.020, std.prism.032
@@ -1218,12 +1235,13 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.018 — Resolve the crest and foam of a plunging breaker
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: the Tern Inlet solver transports foam with the water flux and tracks the
-  front. A folded surface gives the lip a regular silhouette, and dense coverage can
-  look like a sheet in the backwash.
-- Next: use front speed and turning phase to vary the lip's thickness and breakup along
-  its span. Preserve entrained foam in the reflux. Compare the same close-up with
-  and without the change before designing localized spray and bubble emission.
+- Evidence: the Tern Inlet solve fits the position, height and turning phase along
+  the crest. The folded surface and the impact use the same local sections. Impact
+  foam follows the water flux into the backwash. The optional spray emitter samples
+  the wet impact line and gives the particle system short-lived airborne droplets.
+- Next: measure spray and foam coverage against beach reference footage on a physical
+  GPU. Use river contact to validate that aeration stays near rapids and obstacles.
+  Couple returning droplets and subsurface bubbles to the water when collision is available.
 - Done when: a beach sequence shows an irregular plunging lip, separable spray and
   advected foam in the retreating water, and the river contact shot keeps aeration
   confined to rapids and obstacles.
@@ -1232,13 +1250,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.019 — Stabilize water reflection and refraction across the waterline
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: water traces the visible opaque depth for reflections, falls back to the
-  environment and refracts a shared opaque capture. Grazing views and occluders can
-  expose transitions between these sources.
-- Next: measure reflection confidence during a low camera move alongside the Tern Inlet
-  rocks. Make the screen hit and off-screen sources agree across disocclusions. Exercise
-  water behind glass and establish a separate camera waterline test for volumetric
-  absorption, scattering and underwater depth.
+- Evidence: the grazing camera pan in Tern Inlet exercises a clipped screen ray with
+  a world-space hit check and fades to the environment at the edges. Refraction reads
+  the shared opaque capture. Nearby off-screen objects can still disappear from reflections.
+- Next: use the grazing pan to match the sources across disocclusions and evaluate
+  temporal reuse with water velocities. Exercise water behind glass and establish a
+  separate camera waterline test for volumetric absorption, scattering and underwater depth.
 - Done when: the moving waterline and shallow foreground keep continuous reflections,
   refraction and extinction as the camera moves past the rocks and through the surface.
 - Related: std.prism.gi.001, std.prism.materials.003, std.prism.materials.020

@@ -205,7 +205,7 @@ impl FontSource
         let allocator = storage.allocator
         let tables    = Memory.new!{ProgramTables}(allocator)
         defer #fail Memory.delete(tables, allocator)
-        tables.advances.allocator = allocator
+        tables.advances.setAllocator(allocator)
         Memory.withAllocator(allocator)
         {
             try buildCharstringMetrics(face, ref tables.advances)
@@ -284,7 +284,7 @@ impl FontSource
         let allocator = storage.allocator
         let names     = Memory.new!{GlyphNames}(allocator)
         defer #fail Memory.delete(names, allocator)
-        names.entries.allocator = allocator
+        names.entries.setAllocator(allocator)
         Memory.withAllocator(allocator)
         {
             try parsePostGlyphNames(names, glyphCount, table, format)
@@ -321,13 +321,13 @@ impl FontSource
     private func takeBytes(bytes: #move Array!{u8}, allocator: IAllocator)->FontSource
     {
         var storage: FontSourceStorage
-        storage.allocator                 = allocator
-        storage.bytes                     = #move bytes
-        storage.cffPrograms.allocator     = allocator
-        storage.cmapSelections.allocator  = allocator
-        storage.verticalMetrics.allocator = allocator
-        storage.postNames.allocator       = allocator
-        storage.glyphLocations.allocator  = allocator
+        storage.allocator = allocator
+        storage.bytes     = #move bytes
+        storage.cffPrograms.setAllocator(allocator)
+        storage.cmapSelections.setAllocator(allocator)
+        storage.verticalMetrics.setAllocator(allocator)
+        storage.postNames.setAllocator(allocator)
+        storage.glyphLocations.setAllocator(allocator)
         return {Shared!{FontSourceStorage}.create(#move storage, allocator)}
     }
 }

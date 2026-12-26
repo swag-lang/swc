@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Groups OpenEXR channels into images: the colors of each layer or view, luminance and chroma
 //! triplets, and every remaining channel by itself.
 //
@@ -201,7 +202,7 @@ func groupChannels(channels: [..] const Channel)->Array!{ChannelGroup}
             start -= 1
         }
 
-        let prefix = cast(string, Swag.makeSlice(name.buffer, start))
+        let prefix = name[until start]
         var slot   = layers.count
         if let found = known.tryFind(prefix)
         {
@@ -219,7 +220,7 @@ func groupChannels(channels: [..] const Channel)->Array!{ChannelGroup}
             layers.add(layer)
         }
 
-        let member = memberSlot(cast(string, Swag.makeSlice(name.buffer + start, name.count - start)))
+        let member = memberSlot(name[start to])
         if member < LayerSlots
         {
             layers[slot].members[member] = cast(u32, index)
@@ -232,7 +233,6 @@ func groupChannels(channels: [..] const Channel)->Array!{ChannelGroup}
     var result: #returntype
     var used:   Array!{bool}
     used.resize(channels.count)
-    Memory.clear(used.storage(), used.count)
     for pass in 2
     {
         for ref layer in layers where (layer.prefix.count == 0) == (pass == 0)

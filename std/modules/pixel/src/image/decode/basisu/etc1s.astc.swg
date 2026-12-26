@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: ETC1S to ASTC 4x4 transcoding.
 //! Supported: Opaque ETC1S slices, and slices with an alpha slice as dual-plane blocks.
 //! Role: This file turns decoded ETC1S codebook indices directly into ASTC block bytes.
@@ -100,12 +101,12 @@ func putTrits(low, high: *u64, codes: [8] u32)
 impl Etc1sCodebook
 {
     // Writes one ASTC 4x4 block per ETC1S block. `alpha` holds the alpha slice, or is empty.
-    #[Swag.Safety(.Overflow | .BoundCheck, false)]
+    #[Swag.Safety(.Overflow, false)]
     mtd transcodeAstc(color, alpha: [..] const Etc1sBlock)->Array!{u8}
     {
         var result: #returntype
         result.resize(color.count * 16)
-        let target = result.storage()
+        let target = result.toSlice()
 
         // Fits are computed the first time a block uses their selector.
         var fits: Array!{Bc7SelectorFit}
@@ -198,9 +199,7 @@ impl Etc1sCodebook
                 high = reverse64(spreadPairs(colorIndex) | (spreadPairs(alphaIndex) << 2))
             }
 
-            let words = cast([*] u64, target + index * 16)
-            words[0] = Core.BIG_ENDIAN ? Swag.byteSwap(low) : low
-            words[1] = Core.BIG_ENDIAN ? Swag.byteSwap(high) : high
+            Slice.storeAt(target, index * 16, [Math.nativeToLittleEndian(low), Math.nativeToLittleEndian(high)])
         }
 
         return result

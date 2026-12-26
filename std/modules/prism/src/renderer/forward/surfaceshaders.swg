@@ -26,7 +26,7 @@ using Core
 #assert(#sizeof(Shading.MeshCluster) == #sizeof(MeshClusterRecord))
 #assert(Shading.TaskClusters == MeshClusterTable.TaskClusters)
 
-// The files of the forward passes in Swag.
+// The files of the forward passes.
 const SwagSurface = #run surfaceFiles()
 
 private func surfaceFiles()->string
@@ -93,13 +93,13 @@ private func lightFiles()->string
 private const StateMask = ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit | (7_u64 << ShaderKey.PassShift) | ShaderKey.ProbesBit | ShaderKey.FilteredLightBit |
                           ShaderKey.PunctualOnlyBit | ShaderKey.SamplesMask | ShaderKey.PagedBit | ShaderKey.DeformedBit | ShaderKey.NeutralBit | ShaderKey.NoShadowMapsBit | ShaderKey.PointLightsOnlyBit
 
-// Returns the stages of the variant `key` of a forward pass in Swag, empty for the opaque materials of the transparent pass, which nothing
+// Returns the stages of the variant `key` of a forward pass, empty for the opaque materials of the transparent pass, which nothing
 // draws. `hasReflectance` tells whether the G-buffer has a third image, `hasLights` whether the pass reads the lights of the frame, and
 // `hasStores` whether its fragments can write in a buffer.
 //
 // With `mesh`, a mesh stage and its task stage take the place of the vertex stage. `isDoubleSided` keeps the clusters that show their back
 // faces.
-func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, isDoubleSided: bool)->{vertex, fragment, task, mesh: String}
+func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, isDoubleSided: bool)->ShaderTexts
 {
     var result: #returntype
     let pass = key.pass()

@@ -108,6 +108,16 @@ internal func checkBuffer(ptr, last: [*] const u8, size: u64) fail
     }
 }
 
+// Fails when `bytes` holds less than `size` bytes.
+#[Swag.Inline]
+internal func checkBytes(bytes: [..] const u8, size: u64) fail
+{
+    if size > bytes.count
+    {
+        fail InvalidFormatError{"invalid source buffer"}
+    }
+}
+
 // Runs a decoding step once per lane. Lanes must write to disjoint memory.
 internal func runLanes!{T}(work: *T, lanes: u32, step: func(*T, u32, u32) fail) fail
 {
@@ -349,6 +359,8 @@ public interface IImageDecoder
     //
     // Fails when the data is malformed, truncated, or uses unsupported features.
     mtd decode(buf: [..] const u8, opt: DecodeOptions)->Image fail
+        where ends me
+        where waits
 }
 
 // Built-in entries are immutable and can be dropped with the extension-based API.
@@ -470,7 +482,7 @@ impl Image
         var selected:     maybe *const ImageDecoder
         var selectedType: maybe *const TypeInfoStruct
         var matchedCount: u32
-        var extensionMatched    = false
+        var extensionMatched = false
 
         for signatureIndex in BuiltinImageSignatures.count
         {

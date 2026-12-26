@@ -103,7 +103,7 @@ impl VulkanPreparedPipeline
 
         if .compute
         {
-            let words = catch device.loadStage(device.stageSource(.vertex, .Compute, "compute"), .state.name, blocking: false) orelse Array!{u32}{}
+            let words = catch device.loadStage(stageSource(.vertex, .Compute, "compute"), .state.name, blocking: false) orelse Array!{u32}{}
             if words.isEmpty()
             {
                 return
@@ -114,8 +114,8 @@ impl VulkanPreparedPipeline
             return
         }
 
-        var vertex   = catch device.loadStage(device.stageSource(.vertex, .Vertex, "vertex"), .state.name, blocking: false) orelse Array!{u32}{}
-        var fragment = catch device.loadStage(device.stageSource(.fragment, .Fragment, "fragment"), .state.name, blocking: false) orelse Array!{u32}{}
+        var vertex   = catch device.loadStage(stageSource(.vertex, .Vertex, "vertex"), .state.name, blocking: false) orelse Array!{u32}{}
+        var fragment = catch device.loadStage(stageSource(.fragment, .Fragment, "fragment"), .state.name, blocking: false) orelse Array!{u32}{}
         if vertex.isEmpty() or fragment.isEmpty()
         {
             return
@@ -203,16 +203,16 @@ impl VulkanCookJob
             var stages: #returntype
             if .task.count
             {
-                stages.task = try device.loadStage(device.stageSource(.task, .Task, "task"), .state.name, blocking: false)
+                stages.task = try device.loadStage(stageSource(.task, .Task, "task"), .state.name, blocking: false)
             }
 
-            stages.mesh     = try device.loadStage(device.stageSource(.mesh, .Mesh, "mesh"), .state.name, blocking: false)
-            stages.fragment = try device.loadStage(device.stageSource(.fragment, .Fragment, "fragment"), .state.name, blocking: false)
+            stages.mesh     = try device.loadStage(stageSource(.mesh, .Mesh, "mesh"), .state.name, blocking: false)
+            stages.fragment = try device.loadStage(stageSource(.fragment, .Fragment, "fragment"), .state.name, blocking: false)
             return stages
         }
 
-        let vertex   = device.stageSource(.vertex, .Vertex, "vertex")
-        let fragment = device.stageSource(.fragment, .Fragment, "fragment")
+        let vertex   = stageSource(.vertex, .Vertex, "vertex")
+        let fragment = stageSource(.fragment, .Fragment, "fragment")
         if .fallback.vertex.count
         {
             var knownVertex   = device.shaderCache.find(vertex)
@@ -222,8 +222,8 @@ impl VulkanCookJob
                 return {#move knownVertex.words, #move knownFragment.words, {}, {}}
             }
 
-            return {try device.loadStage(device.stageSource(.fallback.vertex, .Vertex, "fallback-vertex"), .state.name, blocking: false),
-                    try device.loadStage(device.stageSource(.fallback.fragment, .Fragment, "fallback-fragment"), .state.name, blocking: false), {}, {}}
+            return {try device.loadStage(stageSource(.fallback.vertex, .Vertex, "fallback-vertex"), .state.name, blocking: false),
+                    try device.loadStage(stageSource(.fallback.fragment, .Fragment, "fallback-fragment"), .state.name, blocking: false), {}, {}}
         }
 
         return {try device.loadStage(vertex, .state.name, blocking: false), try device.loadStage(fragment, .state.name, blocking: false), {}, {}}
@@ -352,8 +352,8 @@ public impl VulkanDevice
     private mtd queueGraphicsPipeline(desc: PipelineDesc)->maybe *VulkanPreparedPipeline
     {
         if not desc.shaders.name.count or
-           not desc.shaders.glslVertex.count or
-           not desc.shaders.glslFragment.count
+           not desc.shaders.vertex.count or
+           not desc.shaders.fragment.count
         {
             return null
         }
@@ -363,8 +363,8 @@ public impl VulkanDevice
             return null
         }
 
-        var vertex   = vulkanSource(desc.shaders.text(.Vertex, .shaderLanguage), .prelude)
-        var fragment = vulkanSource(desc.shaders.text(.Fragment, .shaderLanguage), .prelude)
+        var vertex   = String.from(desc.shaders.vertex)
+        var fragment = String.from(desc.shaders.fragment)
         let key      = preparedKey(vertex, fragment, desc.shaders.name)
         if let existing = .findPrepared(false, key, state)
         {
@@ -396,12 +396,12 @@ impl VulkanDevice
         where ends .preparedJobs
         where ends any DebugDraw.Hud.groups
     {
-        if not desc.shaders.name.count or not desc.shaders.glslCompute.count or not .caps.compute
+        if not desc.shaders.name.count or not desc.shaders.compute.count or not .caps.compute
         {
             return null
         }
 
-        var compute = vulkanSource(desc.shaders.text(.Compute, .shaderLanguage), .prelude)
+        var compute = String.from(desc.shaders.compute)
         let key     = preparedKey(compute, "", desc.shaders.name)
         if let job = .findPrepared(true, key, null)
         {
@@ -663,22 +663,12 @@ impl VulkanDevice
         return result
     }
 
-    // Builds a graphics pipeline from the SPIR-V of its stages, which it remaps, and the variants
-    // `state` lists.
+    // Builds a graphics pipeline from the SPIR-V of its stages and the variants `state` lists.
     //
     // Reads only what the device fixed when it opened, so that the lanes build pipelines
     // while the device thread records and submits.
     mtd buildPipeline(state: *const VulkanPipelineState, vertex, fragment: *Array!{u32})->VulkanPipeline fail
     {
-        // Fragment inputs take the locations of the vertex outputs of the same name.
-        let vertexOutputs = try Vulkan.Shader.Reflection.parse(vertex.toSlice())
-        var locations: Array!{Vulkan.Shader.LocationAssignment}
-        for output in vertexOutputs.outputs
-        {
-            locations.add(Vulkan.Shader.LocationAssignment{output.name, output.location})
-        }
-
-        try Vulkan.Shader.Remap{inputs: locations.toSlice()}.apply(fragment.toSlice())
         let stages: [2] Vulkan.Shader.Reflection = [try Vulkan.Shader.Reflection.parse(vertex.toSlice()), try Vulkan.Shader.Reflection.parse(fragment.toSlice())]
 
         var result: #returntype
@@ -692,25 +682,16 @@ impl VulkanDevice
     }
 
     // Builds a mesh pipeline from the SPIR-V of its task stage (empty for none), its mesh stage
-    // and its fragment stage, which it remaps, and the variants `state` lists.
+    // and its fragment stage, and the variants `state` lists.
     mtd buildMeshPipeline(state: *const VulkanPipelineState, task, mesh, fragment: *Array!{u32})->VulkanPipeline fail
     {
-        // Fragment inputs take the locations of the mesh outputs of the same name.
-        let meshOutputs = try Vulkan.Shader.Reflection.parse(mesh.toSlice())
-        var locations: Array!{Vulkan.Shader.LocationAssignment}
-        for output in meshOutputs.outputs
-        {
-            locations.add(Vulkan.Shader.LocationAssignment{output.name, output.location})
-        }
-
-        try Vulkan.Shader.Remap{inputs: locations.toSlice()}.apply(fragment.toSlice())
         var stages: Array!{Vulkan.Shader.Reflection}
         if task.count
         {
             stages.add(try Vulkan.Shader.Reflection.parse(task.toSlice()))
         }
 
-        stages.add(meshOutputs)
+        stages.add(try Vulkan.Shader.Reflection.parse(mesh.toSlice()))
         stages.add(try Vulkan.Shader.Reflection.parse(fragment.toSlice()))
 
         var result: #returntype
@@ -863,28 +844,28 @@ impl VulkanDevice
         var state = try .pipelineState(desc)
         Swag.assert(state.variants.count == 1)
         var vertex, task, mesh: String
-        if desc.shaders.glslMesh.count
+        if desc.shaders.mesh.count
         {
-            if desc.shaders.glslTask.count
+            if desc.shaders.task.count
             {
-                task = try .meshStageText(desc.shaders.text(.Task, .shaderLanguage))
+                task = try .meshStageText(desc.shaders.task)
             }
 
-            mesh = try .meshStageText(desc.shaders.text(.Mesh, .shaderLanguage))
+            mesh = try .meshStageText(desc.shaders.mesh)
         }
         else
         {
-            vertex = try .stageText(desc.shaders.text(.Vertex, .shaderLanguage))
+            vertex = try stageText(desc.shaders.vertex)
         }
 
-        let fragment = try .stageText(desc.shaders.text(.Fragment, .shaderLanguage))
+        let fragment = try stageText(desc.shaders.fragment)
         var fallback: VulkanShaderText
         if not .shaderCache.canCompile() and
-           desc.fallback.glslVertex.count and
-           desc.fallback.glslFragment.count
+           desc.fallback.vertex.count and
+           desc.fallback.fragment.count
         {
-            fallback.vertex   = try .stageText(desc.fallback.text(.Vertex, .shaderLanguage))
-            fallback.fragment = try .stageText(desc.fallback.text(.Fragment, .shaderLanguage))
+            fallback.vertex   = try stageText(desc.fallback.vertex)
+            fallback.fragment = try stageText(desc.fallback.fragment)
         }
 
         let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)

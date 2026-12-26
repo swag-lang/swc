@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: PNG-style chunk framing shared by PNG, MNG, and JNG.
 //! Role: Writes a big-endian size, chunk type and payload, and the CRC over the type and payload.
 
@@ -6,6 +8,9 @@
 using Core
 
 internal func writeFramedChunk(sink: *ByteSink, kind: [4] const u8, payload: [..] const u8, prefix: [..] const u8 = "") fail
+    where ends any ConcatBuffer.firstBucket
+    where ends sink.pending
+    where ends sink.stream
 {
     let length = prefix.count + payload.count
     try validateChunkLength(length)

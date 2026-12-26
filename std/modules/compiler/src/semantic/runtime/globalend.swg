@@ -281,7 +281,7 @@ private func isImported(program: *const Program, module: u32)->bool
 private func findReached(program: *Program, result: *const LoweredProgram, links: *DataLinks)
 {
     let module = ref program.module
-    links.build(module)
+    links.build(module, program.workers)
     for place in [module.interpreted, module.sources] where place != 0
     {
         links.reach(module, place - 1)
@@ -320,7 +320,7 @@ private func findReached(program: *Program, result: *const LoweredProgram, links
     isEnded.resize(program.globals.count)
     while true
     {
-        follow(module, links, ref isKnown, ref waiting)
+        follow(module, links, ref isKnown, ref waiting, program.workers)
         for ref it, i in program.globals where not isEnded[i] and lifetimeOf(program, it.type) & .Drop
         {
             if isAlwaysThere(program, it) or isReached(program, links, it.offset)
@@ -338,25 +338,63 @@ private func findReached(program: *Program, result: *const LoweredProgram, links
     }
 }
 
-private func follow(module: *const IrModule, links: *DataLinks, isKnown: *Array!{bool}, waiting: *Array!{u32})
+// What some functions lead to and that was not known before them.
+private struct LedTo
 {
+    functions: Array!{u32}
+    values:    Array!{u32}     // As the ones of [[DataLinks]]
+}
+
+// Marks the functions of `waiting` and all that they lead to. Several threads read the code of those that are as far.
+private func follow(module: *const IrModule, links: *DataLinks, isKnown: *Array!{bool}, waiting: *Array!{u32}, workers: u32)
+    where ends waiting
+{
+    var current: Array!{u32}
+    var parts:   Array!{LedTo}
     links.follow(module, waiting)
     while not waiting.isEmpty()
     {
-        let function = waiting.popBack()
-        if isKnown[function]
+        current.clear()
+        for function in waiting where not isKnown[function]
         {
-            continue
+            isKnown[function] = true
+            current.add(function)
         }
 
-        isKnown[function] = true
-        for ref inst in module.functions[function].code
+        waiting.clear()
+        parts.clear()
+        parts.resize((current.count + GroupSize - 1) / GroupSize)
+        forEachGroup(current.count, workers, func|module, ref links, ref isKnown, ref current, ref parts|(start, end: u64)
         {
-            switch inst.op
+            let part = ref parts[start / GroupSize]
+            for i in start until end
             {
-            case .Call, .FuncAddress: waiting.add(inst.a)
-            case .GlobalAddress:      links.reach(module, inst.imm)
-            default: break
+                for ref inst in module.functions[current[i]].code
+                {
+                    switch inst.op
+                    {
+                        case .Call, .FuncAddress where not isKnown[inst.a]:
+                        part.functions.add(inst.a)
+
+                        case .GlobalAddress where not links.isWhole:
+                        let value = findVariable(module, inst.imm)
+                        if value == NoValue or not links.isReached[value]
+                        {
+                            part.values.add(value)
+                        }
+
+                        default:
+                        break
+                    }
+                }
+            }
+        })
+        for ref part in parts
+        {
+            waiting.add(part.functions.toSlice())
+            for value in part.values
+            {
+                links.reachValue(value)
             }
         }
 

@@ -1,6 +1,7 @@
 //! Format: JPEG XL modular prediction trees and residual streams.
 //! Role: Reads prefix-coded contexts and reconstructs bounded residual runs.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -58,7 +59,7 @@ func readToken(input: *BitInput, coding: *const EntropyCode, state: *EntropyStat
         return try coding.prefixes[cluster].read(input)
     }
 
-    let slot = coding.states[cluster].slots.storage()[state.value & (AnsRange - 1)]
+    let slot = coding.states[cluster].slots[state.value & (AnsRange - 1)]
     state.value = ((slot & (AnsRange - 1)) + 1) * (state.value >> AnsPrecision) + ((slot >> AnsPrecision) & (AnsRange - 1))
     if state.value < 0x10000
     {
@@ -225,11 +226,10 @@ func makeFusedLiterals(coding: *const EntropyCode)->Array!{Array!{u32}}
         let highMask   = (1_u32 << config.most) - 1
         let lowMask    = (1_u32 << config.least) - 1
         let indexMask  = (1_u32 << table.width) - 1
-        let source     = table.lookup.storage()
+        let source     = table.lookup.toSlice()
         let entries    = 1_u32 << FusedLiteralBits
-        result[cluster].reserve(entries)
-        result[cluster].count = entries
-        let destination = result[cluster].storage()
+        result[cluster].resizeUninitialized(entries)
+        let destination = result[cluster].toSlice()
         for key in entries
         {
             destination[key] = 0
@@ -474,15 +474,17 @@ impl ResidualPlan
 }
 
 #[Swag.Inline]
-internal func predictionIn(tree: [*] const FlatNode, properties: *const ([PropertyCount] s32))->u32
+internal func predictionIn(tree: [..] const FlatNode, properties: *const ([PropertyCount] s32))->u32
 {
-    var node = tree
+    var index = 0_u64
+    var node  = ref tree[0]
     while node.property != LeafProperty
     {
         let first  = cast(u32, (deref properties)[node.properties[0]] <= node.limits[0])
         let second = cast(u32, (deref properties)[node.properties[1]] <= node.limits[1])
         let side   = (deref properties)[node.property] <= node.limit
-        node = tree + node.child + (side ? second + 2 : first)
+        index = node.child + (side ? second + 2 : first)
+        node  = ref tree[index]
     }
 
     return node.child
@@ -524,7 +526,7 @@ impl ResidualRun
         if not .repeatOnly
         {
             let size = 1_u32 << (32 - Math.leadingZeros(Math.min(capacity, LzWindow) - 1))
-            .history.reserve(size)
+            .history.resizeUninitialized(size)
             .windowMask = size - 1
         }
     }
@@ -533,9 +535,9 @@ impl ResidualRun
     internal mtd emit(value: u32)->u32
     {
         .last = value
-        if .history.capacity
+        if .history.count
         {
-            .history.storage()[.produced & .windowMask] = value
+            .history[.produced & .windowMask] = value
         }
 
         .produced += 1
@@ -551,7 +553,7 @@ impl ResidualRun
             return .emit(.copyZeros ? 0_u32 : .last)
         }
 
-        let value = .history.storage()[.copyIndex & .windowMask]
+        let value = .history[.copyIndex & .windowMask]
         .copyIndex += 1
         return .emit(value)
     }

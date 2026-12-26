@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 private struct EvdevDevice
 {
@@ -8,82 +9,148 @@ private struct EvdevDevice
 }
 
 internal func evdevHasBit(bits: [..] const u8, bit: u32)->bool
+    where never locks
 {
     return bit / 8 < bits.count and (bits[bit / 8] & (1 << (bit % 8))) != 0
 }
 
-internal func evdevIoctl(fd: s32, request: u64, destination: *void)->s32 fail
-    where never locks
+// Reads into `destination` with `request`, which holds the greatest number of bytes that the kernel writes.
+internal func evdevRead(fd: s32, request: u64, destination: [..] u8)->s32 fail
+    where locks Swag
 {
-    return cast(s32, try Errors.callLinux(null, Linux.ioctl(fd, request, destination)))
+    var result: s32
+    #[Swag.Trusted("This function checks that the slice has the count of bytes of the request")]
+    {
+        Swag.assert(((request >> 16) & 0x3FFF) <= destination.count)
+        result = Linux.ioctl(fd, request, destination.buffer)
+    }
+
+    return cast(s32, try Errors.callLinux(null, result))
+}
+
+// Returns the number of an event file, or a negative one for another name.
+private func eventNumber(name: [..] const u8)->s64
+{
+    if name[0] != 'e' or name[1] != 'v' or name[2] != 'e' or name[3] != 'n' or name[4] != 't'
+    {
+        return -1
+    }
+
+    var number = 0_s64
+    var digits = 0_u32
+    for position in 5_u32 until name.count
+    {
+        let digit = name[position]
+        if digit < '0' or digit > '9'
+        {
+            break
+        }
+
+        number = number * 10 + cast(s64, digit - '0')
+        digits += 1
+        if digits > 10
+        {
+            return -1
+        }
+    }
+
+    return not digits or number > Swag.U32.Max or name[5 + digits] ? -1 : number
+}
+
+// Shows the entries of the directory of the input devices, and closes it at its end.
+#[Swag.NoCopy]
+private struct DeviceDirectory
+{
+    opened: maybe *void
+}
+
+private impl DeviceDirectory
+{
+    func open()->DeviceDirectory fail
+    {
+        var result: #returntype
+        #[Swag.Trusted("The literal ends with a zero")]
+        {
+            result.opened = Linux.opendir("/dev/input".buffer)
+        }
+
+        if not result.opened
+        {
+            try Errors.failLinuxError(Linux.errno(), "/dev/input")
+        }
+
+        return result
+    }
+
+    #[Swag.Trusted("Only 'open' gives the address, and nothing uses it after this end")]
+    mtd opDrop()
+    {
+        if .opened
+        {
+            discard Linux.closedir(.opened)
+        }
+    }
+
+    // Goes back to the first entry.
+    #[Swag.Trusted("'open' gives the address of an open directory")]
+    mtd rewind()
+    {
+        Linux.rewinddir(unwrap .opened)
+    }
+
+    // Gives the number of the next entry, negative when it is not an event file, and returns false at the end.
+    #[Swag.Trusted("'open' gives the address of an open directory, and the entry stays in place until the next read")]
+    mtd next(number: *s64)->bool
+    {
+        let entry = Linux.readdir(unwrap .opened)
+        if not entry
+        {
+            return false
+        }
+
+        deref number = eventNumber(entry.d_name)
+        return true
+    }
+
+    // Opens the event file `number`, and gives a negative number when it fails.
+    #[Swag.Trusted("A String ends with a zero, and 'open' gives the address of an open directory")]
+    mtd openEvent(number: s64, access: s32)->s32
+    {
+        let name = Format.toString("event%", number)
+        return Linux.openat(Linux.dirfd(unwrap .opened), name.storage(), access | Linux.O_NONBLOCK | Linux.O_CLOEXEC)
+    }
 }
 
 // Enumeration always uses read permission. Asking for rumble must not renumber read-only pads.
 internal func openEvdevGamepad(padIndex: u32, writable: bool = false)->EvdevDevice fail
-    where never locks
+    where locks Swag
 {
-    let directory = Linux.opendir("/dev/input".buffer)
-    if not directory
-    {
-        try Errors.failLinuxError(Linux.errno(), "/dev/input")
-    }
-
-    let opened = unwrap directory
-    defer discard Linux.closedir(opened)
-    var previous = -1_s64
+    var directory = try DeviceDirectory.open()
+    var previous  = -1_s64
     for index in cast(u64, padIndex) + 1
     {
         var candidate = Swag.S64.Max
         var selected  = -1_s32
         defer if selected >= 0
         {
-            discard Linux.close(selected)
+            Posix.close(selected)
         }
 
-        Linux.rewinddir(opened)
+        directory.rewind()
         for
         {
-            let entry = Linux.readdir(opened)
-            if not entry
+            var number: s64
+            if not directory.next(ref number)
             {
                 break
             }
 
-            let name = entry.d_name
-            if name[0] != 'e' or name[1] != 'v' or name[2] != 'e' or name[3] != 'n' or name[4] != 't'
+            if number <= previous or number >= candidate
             {
                 continue
             }
 
-            var number = 0_s64
-            var digits = 0_u32
-            for position in 5_u32 until name.count
-            {
-                let digit = name[position]
-                if digit < '0' or digit > '9'
-                {
-                    break
-                }
-
-                number = number * 10 + cast(s64, digit - '0')
-                digits += 1
-                if digits > 10
-                {
-                    break
-                }
-            }
-
-            if not digits or
-               digits > 10 or
-               number > Swag.U32.Max or
-               name[5 + digits] or
-               number <= previous or
-               number >= candidate
-            {
-                continue
-            }
-
-            let fd = Linux.openat(Linux.dirfd(opened), ref entry.d_name[0], Linux.O_RDONLY | Linux.O_NONBLOCK | Linux.O_CLOEXEC)
+            let fd = directory.openEvent(number, Linux.O_RDONLY)
             if fd < 0
             {
                 continue
@@ -92,13 +159,13 @@ internal func openEvdevGamepad(padIndex: u32, writable: bool = false)->EvdevDevi
             var keep = false
             defer if not keep
             {
-                discard Linux.close(fd)
+                Posix.close(fd)
             }
 
             var keys: [96] u8
             var axes: [8] u8
-            let keyResult  = catch evdevIoctl(fd, Linux.EVIOCGBIT(Linux.EV_KEY, keys.count), ref keys) { continue }
-            let axisResult = catch evdevIoctl(fd, Linux.EVIOCGBIT(Linux.EV_ABS, axes.count), ref axes) { continue }
+            let keyResult  = catch evdevRead(fd, Linux.EVIOCGBIT(Linux.EV_KEY, keys.count), keys) { continue }
+            let axisResult = catch evdevRead(fd, Linux.EVIOCGBIT(Linux.EV_ABS, axes.count), axes) { continue }
             if keyResult == 0 or
                axisResult == 0 or
                not evdevHasBit(keys, Linux.BTN_GAMEPAD) or
@@ -110,7 +177,7 @@ internal func openEvdevGamepad(padIndex: u32, writable: bool = false)->EvdevDevi
 
             if selected >= 0
             {
-                discard Linux.close(selected)
+                Posix.close(selected)
             }
 
             selected  = fd
@@ -127,8 +194,7 @@ internal func openEvdevGamepad(padIndex: u32, writable: bool = false)->EvdevDevi
         {
             if writable
             {
-                let name = Format.toString("event%", candidate)
-                let fd   = Linux.openat(Linux.dirfd(opened), name.storage(), Linux.O_RDWR | Linux.O_NONBLOCK | Linux.O_CLOEXEC)
+                let fd = directory.openEvent(candidate, Linux.O_RDWR)
                 if fd < 0
                 {
                     try Errors.failLinuxError(Linux.errno())
@@ -137,11 +203,17 @@ internal func openEvdevGamepad(padIndex: u32, writable: bool = false)->EvdevDevi
                 var keep = false
                 defer if not keep
                 {
-                    discard Linux.close(fd)
+                    Posix.close(fd)
                 }
 
                 var original, replacement: Linux.stat
-                if Linux.fstat(selected, ref original) != 0 or Linux.fstat(fd, ref replacement) != 0
+                var known: bool
+                #[Swag.Trusted("The system writes one description in each")]
+                {
+                    known = Linux.fstat(selected, ref original) == 0 and Linux.fstat(fd, ref replacement) == 0
+                }
+
+                if not known
                 {
                     try Errors.failLinuxError(Linux.errno())
                 }
@@ -178,7 +250,7 @@ public impl Gamepad
     func isConnected(padIndex: u32)->bool
     {
         let device = catch openEvdevGamepad(padIndex) { return false }
-        discard Linux.close(device.descriptor)
+        Posix.close(device.descriptor)
         return true
     }
 }
@@ -201,12 +273,12 @@ internal func normalizeEvdevAxis(info: Linux.input_absinfo, maximum: u16, invert
 internal func readRawGamepadState(padIndex: u32)->RawGamepadState fail
 {
     let device = try openEvdevGamepad(padIndex)
-    defer discard Linux.close(device.descriptor)
+    defer Posix.close(device.descriptor)
     let fd = device.descriptor
     var keys: [96] u8
     var axes: [8] u8
-    discard try evdevIoctl(fd, Linux.EVIOCGKEY(keys.count), ref keys)
-    discard try evdevIoctl(fd, Linux.EVIOCGBIT(Linux.EV_ABS, axes.count), ref axes)
+    discard try evdevRead(fd, Linux.EVIOCGKEY(keys.count), keys)
+    discard try evdevRead(fd, Linux.EVIOCGBIT(Linux.EV_ABS, axes.count), axes)
     var result: #returntype
     let mappings = [Linux.BTN_SOUTH, Linux.BTN_EAST, Linux.BTN_WEST, Linux.BTN_NORTH,
                     Linux.BTN_THUMBL, Linux.BTN_THUMBR, Linux.BTN_START, Linux.BTN_SELECT,
@@ -221,13 +293,14 @@ internal func readRawGamepadState(padIndex: u32)->RawGamepadState fail
 
     func axis(fd: s32, axes: [..] const u8, code: u32)->Linux.input_absinfo fail
     {
-        var info: #returntype
+        // The kernel writes the six numbers of the record in their order.
+        var values: [6] s32
         if evdevHasBit(axes, code)
         {
-            discard try evdevIoctl(fd, Linux.EVIOCGABS(code), ref info)
+            discard try evdevRead(fd, Linux.EVIOCGABS(code), Slice.asMutableBytes(values))
         }
 
-        return info
+        return {values[0], values[1], values[2], values[3], values[4], values[5]}
     }
 
     func stick(info: Linux.input_absinfo, invert: bool = false)->s16

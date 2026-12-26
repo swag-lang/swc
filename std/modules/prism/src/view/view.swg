@@ -99,6 +99,8 @@ struct View
     playersSet:       bool            // Whether `players` changed since the worker last took them.
     environment:      Pixel.Image     // Radiance panorama waiting to be baked; empty for the studio.
     relight:          bool            // Whether `environment` changed since the worker last took it.
+    colorLut:         ColorLut        // Table waiting to be uploaded on the render thread.
+    colorLutSet:      bool            // Whether the next rendered frame changes its table.
     requested:        bool
     serial:           u64
     sharedFrames:     bool
@@ -236,7 +238,7 @@ impl View
         .sceneMetering = owned.metering
         .sceneFog      = owned.fog
         .scene         = owned
-        .variant = NoVariant
+        .variant       = NoVariant
         .wake.signal()
     }
 
@@ -273,10 +275,13 @@ impl View
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool)->u64
     {
         Sync.scopedLock(ref .mutex)
-        .serial    += 1
-        .wanted    = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking}
-        if .settings.autoExposure.enabled and (.sceneMetering.enabled or not .sceneVolumes.isEmpty() or
-                                               camera.metering.overrideRange or camera.metering.compensation != 0)
+        .serial += 1
+        .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking}
+        if .settings.autoExposure.enabled and
+           (.sceneMetering.enabled or
+            not .sceneVolumes.isEmpty() or
+            camera.metering.overrideRange or
+            camera.metering.compensation != 0)
         {
             var meter = .sceneMetering
             if not meter.enabled
@@ -296,8 +301,8 @@ impl View
             }
 
             meter.compensation += camera.metering.compensation
-            .wanted.settings.autoExposure.minEv100      = meter.minEv100
-            .wanted.settings.autoExposure.maxEv100      = meter.maxEv100
+            .wanted.settings.autoExposure.minEv100     = meter.minEv100
+            .wanted.settings.autoExposure.maxEv100     = meter.maxEv100
             .wanted.settings.autoExposure.compensation += meter.compensation
             .wanted.settings.autoExposure.colorGain    *= meter.colorGain
             .wanted.settings.autoExposure.saturation   *= meter.saturation
@@ -331,6 +336,7 @@ impl View
             .wanted.settings.volumetricFog.horizon       = .sceneFog.horizon
             .wanted.settings.volumetricFog.noiseStrength = .sceneFog.noiseStrength
         }
+
         .requested = true
         .wake.signal()
         return .serial
@@ -355,6 +361,15 @@ impl View
     {
         Sync.scopedLock(ref .mutex)
         .settings = settings
+    }
+
+    // Queues a table for the next requested frame. An empty table clears the current look.
+    // If upload fails, the view keeps the previous table and reports the failed frame.
+    mtd setColorLut(lut: #move ColorLut)
+    {
+        Sync.scopedLock(ref .mutex)
+        .colorLut    = #move lut
+        .colorLutSet = true
     }
 
     // Sets the overlays drawn over the scene in the frames requested from now on.
@@ -990,6 +1005,8 @@ internal impl View
             var newScene:       maybe *Scene
             var replacingScene     = false
             var newEnvironment: Pixel.Image
+            var newColorLut:    ColorLut
+            var changeColorLut      = false
             var request:        FrameRequest
             var requested          = false
             var relight            = false
@@ -1059,6 +1076,12 @@ internal impl View
                 if requested
                 {
                     view.requested = false
+                    if view.colorLutSet
+                    {
+                        newColorLut       = #move view.colorLut
+                        changeColorLut    = true
+                        view.colorLutSet  = false
+                    }
                 }
 
                 if view.playersSet
@@ -1098,7 +1121,7 @@ internal impl View
             // it, first.
             let profiler  = renderer.profiler()
             let measuring = profiler.isEnabled() != profiling or profiler.isPipelineStatisticsEnabled() != pipelineStatistics
-            if pickRequests.count or newScene or relight or newOverlays or sharedSlot or measuring
+            if pickRequests.count or newScene or relight or changeColorLut or newOverlays or sharedSlot or measuring
             {
                 renderer.finishFrames()
                 output.presenting.wait()
@@ -1158,6 +1181,14 @@ internal impl View
             // A new scene is extracted and uploaded, and a new environment baked, by the first jobs
             // of the next frame, or here when no frame runs them.
             var failure: String
+            if changeColorLut
+            {
+                catch renderer.setColorLut(ref newColorLut) as error
+                {
+                    failure = Format.toString("cannot upload the color LUT. %", Errors.message(error))
+                }
+            }
+
             var work:    ViewSceneWork
             if newScene
             {
@@ -1384,9 +1415,9 @@ internal func fallbacksChanged(vulkan: *VulkanDevice, swapped: *u32)->bool
 
 private func blendMetering(meter: *AutoExposure, volume: *const MeteringVolume, eye: Vector3)
 {
-    let lo = volume.bounds.min
-    let hi = volume.bounds.max
-    let closest = Vector3{Math.clamp(eye.x, lo.x, hi.x), Math.clamp(eye.y, lo.y, hi.y), Math.clamp(eye.z, lo.z, hi.z)}
+    let lo       = volume.bounds.min
+    let hi       = volume.bounds.max
+    let closest  = Vector3{Math.clamp(eye.x, lo.x, hi.x), Math.clamp(eye.y, lo.y, hi.y), Math.clamp(eye.z, lo.z, hi.z)}
     let distance = (eye - closest).length()
     if distance > volume.blend
     {
@@ -1406,9 +1437,9 @@ private func blendMetering(meter: *AutoExposure, volume: *const MeteringVolume, 
         meter.localContrast += (local.localContrast - meter.localContrast) * weight
     }
 
-    meter.shadowRange  += (local.shadowRange - meter.shadowRange) * weight
-    meter.shadowGain   += (local.shadowGain - meter.shadowGain) * weight
-    meter.shadowPower  += (local.shadowPower - meter.shadowPower) * weight
+    meter.shadowRange += (local.shadowRange - meter.shadowRange) * weight
+    meter.shadowGain  += (local.shadowGain - meter.shadowGain) * weight
+    meter.shadowPower += (local.shadowPower - meter.shadowPower) * weight
     if local.filmCurve.x > 0
     {
         meter.filmCurve += (local.filmCurve - meter.filmCurve) * weight

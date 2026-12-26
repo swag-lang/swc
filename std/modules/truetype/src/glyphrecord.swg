@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 const TAG_GDEF = tableTag("GDEF")
@@ -164,7 +165,7 @@ public impl Face
             try fault(.GlyphIndex)
         }
 
-        let faceData = cast(*const FaceImpl, cast(*const void, me))
+        let faceData = faceImpl(me)
         var result: #returntype
         switch #complete faceData.outlineSource
         {
@@ -175,7 +176,7 @@ public impl Face
             if range.stop > range.start
             {
                 result.length = range.stop - range.start
-                try result.readOutline(Swag.makeSlice(faceData.glyphOutlines.buffer + range.start, result.length))
+                try result.readOutline(faceData.glyphOutlines[range.start until range.stop])
             }
 
         case .Cff:
@@ -233,7 +234,7 @@ public impl Face
     // fails.
     mtd const charMapRecords()->Array!{CharMapRecord} fail
     {
-        let faceData = cast(*const FaceImpl, cast(*const void, me))
+        let faceData = faceImpl(me)
         let record   = findTable(faceData, TAG_CMAP)
         var result: #returntype
         if not record.tag
@@ -269,7 +270,7 @@ public impl Face
     // sequences makes no call. Keep the face alive for the duration of the visit.
     mtd const visitVariationSequences(visitor: func||(rune, rune, u32)->bool)
     {
-        let faceData = cast(*const FaceImpl, cast(*const void, me))
+        let faceData = faceImpl(me)
         if let cmap = faceData.variationCMap
         {
             visitVariations(cmap, visitor)

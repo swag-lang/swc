@@ -1,6 +1,7 @@
 #global if WINDOWS
 #global internal
 #global namespace File
+#global #[Swag.StrictSafety]
 
 using Win32
 

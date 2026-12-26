@@ -79,3 +79,12 @@ func status(descriptor: s32, result: *Linux.stat)->s32
         return Linux.fstat(descriptor, result)
     }
 }
+
+// Gives the size `size` to the file that `descriptor` has open.
+func setSize(descriptor: s32, size: u64)->s32
+{
+    #[Swag.Trusted("The call only takes numbers")]
+    {
+        return Linux.ftruncate(descriptor, cast(s64, size))
+    }
+}

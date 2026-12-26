@@ -1,5 +1,6 @@
 #global public
 #global namespace Path
+#global #[Swag.StrictSafety]
 
 using Swag
 

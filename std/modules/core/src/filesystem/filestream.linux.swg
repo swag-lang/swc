@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace File
+#global #[Swag.StrictSafety]
 
 // Encode fd + 1 so descriptor zero is distinct from the closed handle sentinel.
 internal func nativeFileHandle(descriptor: s32)->FileHandle
@@ -10,7 +11,11 @@ internal func nativeFileHandle(descriptor: s32)->FileHandle
     }
 }
 
-internal func nativeFileDescriptor(handle: FileHandle)->s32 => cast(s32, cast(s64, handle) - 1)
+internal func nativeFileDescriptor(handle: FileHandle)->s32
+    where never locks
+{
+    return cast(s32, cast(s64, handle) - 1)
+}
 
 // Shows `bytes` to a call that only reads them, such as `writev`.
 private func vectorOf(bytes: [..] const u8)->Linux.iovec

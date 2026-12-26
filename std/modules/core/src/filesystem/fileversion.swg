@@ -1,5 +1,6 @@
 #global public
 #global namespace File
+#global #[Swag.StrictSafety]
 
 // Identifies a file and its observed revision on the local host.
 //

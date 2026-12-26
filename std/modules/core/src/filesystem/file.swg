@@ -1,5 +1,6 @@
 #global public
 #global namespace File
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 
@@ -89,6 +90,7 @@ func touch(fullName: string) fail
 // handles are rejected before ownership is returned.
 // `Append` moves the initial cursor to the end but permits later explicit seeks.
 func open(fullName: string, mode: FileMode, access: FileAccess, share: FileShare)->FileStream fail
+    where result from nothing
 {
     if not access.has(.Read) and not access.has(.Write)
     {
@@ -152,7 +154,8 @@ func open(fullName: string, mode: FileMode, access: FileAccess, share: FileShare
 }
 
 // Opens an existing file for shared reading.
-func openRead(fullName: string)->FileStream fail => try open(fullName, .Open, .Read, .Read)
+func openRead(fullName: string)->FileStream fail
+    where result from nothing => try open(fullName, .Open, .Read, .Read)
 
 // The host cannot reopen the regular file without following its path again.
 struct RegularFileAccessUnavailableError
@@ -167,6 +170,7 @@ struct RegularFileAccessUnavailableError
 // If procfs is unavailable, the call reports [[Core.File.RegularFileAccessUnavailableError]].
 // Other file types are rejected. The stream retains the opened object until it closes.
 func openReadRegular(fullName: string)->FileStream fail
+    where result from nothing
 {
     let memory = memoryFileData(fullName)
     if memory.version.host == .Memory
@@ -187,6 +191,7 @@ func openReadRegular(fullName: string)->FileStream fail
 // operations observe the current path and can fail. No native handle is retained while idle,
 // so even an exclusive Windows writer can save the source. This is not a consistent snapshot.
 func openReadLive(fullName: string)->FileStream fail
+    where result from nothing
 {
     var result = try open(fullName, .Open, .Read, .ReadWrite | .Delete)
     if result.isMemory()
@@ -202,7 +207,8 @@ func openReadLive(fullName: string)->FileStream fail
 // Creates or replaces a file for writing.
 //
 // Windows opens exclusively. Linux permits other handles and unlinking under POSIX sharing.
-func openWrite(fullName: string)->FileStream fail => try open(fullName, .Create, .Write, .Zero)
+func openWrite(fullName: string)->FileStream fail
+    where result from nothing => try open(fullName, .Create, .Write, .Zero)
 
 // Reads a whole UTF-8 file and returns its text.
 //

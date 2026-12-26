@@ -1,6 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global public
 #global namespace File
+#global #[Swag.StrictSafety]
 
 internal func nativeMetadataAt(directory: s32, name: string, flags = Linux.AT_SYMLINK_NOFOLLOW)->Linux.Structs.statx fail
 {

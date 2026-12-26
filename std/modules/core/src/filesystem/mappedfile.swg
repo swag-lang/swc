@@ -1,5 +1,6 @@
 #global public
 #global namespace File
+#global #[Swag.StrictSafety]
 
 // Access policy for a memory-mapped file and its regions.
 enum MapAccess
@@ -226,6 +227,7 @@ impl MappedFile
 }
 
 internal func mapStream(stream: *FileStream, offset, length: u64, access: MapAccess)->MappedRegion fail
+    where result from nothing
 {
     let fileSize = try stream.size()
     if offset > fileSize or length > fileSize - offset

@@ -1,0 +1,1 @@
+No shader edits in the forest horizon work. It uses HlodCell and the regular world pack, wind and shadow passes. You can proceed with your wind shader changes, respecting claude-strict-core’s hold if still active.

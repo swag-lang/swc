@@ -1,5 +1,6 @@
 #global if WINDOWS
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 using Win32
 
@@ -16,15 +17,21 @@ impl KeyboardStateNative
 {
     mtd updateNative()
     {
-        if not GetKeyboardState(.nativeState)
+        var known: bool
+        #[Swag.Trusted("The system writes 256 bytes, which is the size of the state")]
         {
-            Memory.clear(ref .nativeState, #sizeof(.nativeState))
+            known = GetKeyboardState(.nativeState) != 0
+        }
+
+        if not known
+        {
+            Slice.clear(.nativeState)
         }
     }
 
     mtd isKeyPressed(key: Input.Key)->bool
     {
-        let vkey = Keyboard.mapKeyToVKey[key]
+        let vkey = Keyboard.Tables.toVirtual[key]
         if vkey == 0
         {
             return false

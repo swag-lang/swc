@@ -64,7 +64,7 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
                 }
             }
 
-            let target = bytes.buffer + (block - firstRun) * BlockBytes
+            let target = bytes[(block - firstRun) * BlockBytes until (block - firstRun + 1) * BlockBytes]
             #static if FORMAT == .BC1
             {
                 #static if MEASURE
@@ -83,10 +83,10 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
             else if FORMAT == .BC5
             {
                 encodeBc4Block!{0}(texels, target)
-                encodeBc4Block!{8}(texels, target + 8)
+                encodeBc4Block!{8}(texels, target[8 to])
                 #static if BLUE
                 {
-                    encodeBc4Block!{16}(texels, tints.buffer + (block - firstRun) * 8)
+                    encodeBc4Block!{16}(texels, tints[(block - firstRun) * 8 until (block - firstRun + 1) * 8])
                 }
             }
             else
@@ -95,9 +95,9 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
                 // read across runs, since another worker owns the preceding block.
                 if block > firstRun and
                    texels[0] == previous[0] and
-                   Memory.compare(ref texels, ref previous, #sizeof(texels)) == 0
+                   Slice.equals(texels, previous)
                 {
-                    Memory.copy(target, target - BlockBytes, BlockBytes)
+                    Slice.copy(target, bytes[(block - firstRun - 1) * BlockBytes until (block - firstRun) * BlockBytes])
                     continue
                 }
 

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 // @LICENCE: BSD-3-Clause
 // @ORIGIN: Go standard library, https://github.com/golang/go
 // @MODIFIED: Ported and modified for Swag.
@@ -240,10 +242,9 @@ impl FloatExt
 
         // Write the digits of integer: the digits of rest are omitted.
         var buf: [24] u8
-        let end   = cast([*] u8, ref buf[0]) + buf.count
-        let start = writeAsciiDecimal(end, cast(u64, integer), false)
-        d.nd = end - start
-        Memory.copy(d.d.buffer, start, cast(u64, d.nd))
+        let text = writeAsciiDecimal(buf, cast(u64, integer), false)
+        Slice.copy(d.d[until text.count], text)
+        d.nd = cast(s64, text.count)
         d.dp = integerDigits + exp10
 
         // Emit digits for the fractional part. Each time, 10*fraction

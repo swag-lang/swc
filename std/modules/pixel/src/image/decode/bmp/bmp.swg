@@ -3,6 +3,7 @@
 //! Not supported: JPEG/PNG-compressed BMP payloads and other compression modes.
 //! Role: This file owns container header parsing, validation, decoder registration, and top-level pixel dispatch.
 //
+#global #[Swag.StrictSafety]
 #global namespace Bmp
 
 using Core, Core.Errors
@@ -65,6 +66,17 @@ struct FileHeader
     bfOffBits:   u32
 }
 
+// The fields that every version of the DIB header but the first has.
+#[Swag.Pack(1)]
+private struct ShortHeader
+{
+    biSize:     u32
+    biWidth:    s32
+    biHeight:   s32
+    biPlanes:   u16
+    biBitCount: u16
+}
+
 // The file signature also begins ordinary words. Read enough of the DIB header to recognize a
 // bitmap without needing its palette or pixels.
 internal func hasBitmapHeader(bytes: [..] const u8)->bool
@@ -75,17 +87,17 @@ internal func hasBitmapHeader(bytes: [..] const u8)->bool
         return false
     }
 
-    let fileHeader = cast(*const FileHeader, bytes.buffer)
+    let fileHeader = Slice.loadAt!{FileHeader}(bytes, 0)
     if fileHeader.bfType != BMP_SIGNATURE
     {
         return false
     }
 
-    let dib  = bytes.buffer + FileHeaderSize
-    let size = deref cast(*const u32, dib)
+    let dib  = bytes[FileHeaderSize to]
+    let size = Slice.loadAt!{u32}(dib, 0)
     if size == #sizeof(CoreHeader)
     {
-        let header = cast(*const CoreHeader, dib)
+        let header = Slice.loadAt!{CoreHeader}(dib, 0)
         return header.bcWidth != 0 and header.bcHeight != 0 and header.bcPlanes == 1
     }
 
@@ -94,7 +106,7 @@ internal func hasBitmapHeader(bytes: [..] const u8)->bool
         return false
     }
 
-    let header = cast(*const Header, dib)
+    let header = Slice.loadAt!{ShortHeader}(dib, 0)
     return header.biWidth > 0 and header.biHeight != 0 and header.biPlanes == 1
 }
 
@@ -206,21 +218,23 @@ func makeDefaultMasks(bitCount: u16, compression: u32)->Masks
 
 struct Layout
 {
-    header:           Header
-    height:           s32
-    format:           PixelFormat
-    masks:            Masks
-    palette:          [*] const u8
+    header: Header
+    height: s32
+    format: PixelFormat
+    masks:  Masks
+    #[Swag.View]
+    palette:          [..] const u8     // At least `paletteCount` entries.
     paletteEntrySize: u32
     paletteCount:     u32
-    data, last:       [*] const u8
+    #[Swag.View]
+    data: [..] const u8     // The pixels, up to the end of the input.
 }
 
 func readLayout(buffer: [..] const u8)->Layout fail
+    where result from buffer
 {
-    var dataof  = buffer.buffer
+    var dataof: u64
     let countof = buffer.count
-    let last    = dataof + countof
 
     if countof < 4
     {
@@ -232,7 +246,7 @@ func readLayout(buffer: [..] const u8)->Layout fail
     var bfOffBits:     u32
     if countof >= #sizeof(FileHeader)
     {
-        let fh = cast(*const FileHeader, dataof)
+        let fh = Slice.loadAt!{FileHeader}(buffer, 0)
         if fh.bfType == BMP_SIGNATURE
         {
             hasFileHeader = true
@@ -247,9 +261,9 @@ func readLayout(buffer: [..] const u8)->Layout fail
         }
     }
 
-    try checkBuffer(dataof, last, #sizeof(u32))
+    try checkBytes(buffer[dataof to], #sizeof(u32))
     let headerStart = dataof
-    let size        = deref cast(*const u32, dataof)
+    let size        = Slice.loadAt!{u32}(buffer, dataof)
     if size < #sizeof(CoreHeader)
     {
         fail UnsupportedFormatError{"unsupported BMP header"}
@@ -260,8 +274,8 @@ func readLayout(buffer: [..] const u8)->Layout fail
     var paletteEntrySize = 4_u32
     if size == #sizeof(CoreHeader)
     {
-        try checkBuffer(dataof, last, #sizeof(CoreHeader))
-        let ch = cast(*const CoreHeader, dataof)
+        try checkBytes(buffer[dataof to], #sizeof(CoreHeader))
+        let ch = Slice.loadAt!{CoreHeader}(buffer, dataof)
         dataof += #sizeof(CoreHeader)
         paletteEntrySize = 3
 
@@ -280,8 +294,11 @@ func readLayout(buffer: [..] const u8)->Layout fail
         }
 
         // An OS/2 header can end after any field, and the missing ones are zero.
-        try checkBuffer(dataof, last, size)
-        Memory.copy(ref bh, dataof, Math.min(cast(u64, size), #sizeof(Header)))
+        try checkBytes(buffer[dataof to], size)
+        let stored = Math.min(cast(u64, size), #sizeof(Header))
+        var fields: [#sizeof(Header)] u8
+        Slice.copy(fields[until stored], buffer[dataof until dataof + stored])
+        bh     = Slice.loadAt!{Header}(fields, 0)
         dataof = headerStart + size
     }
 
@@ -303,20 +320,20 @@ func readLayout(buffer: [..] const u8)->Layout fail
         let maskPtr = headerStart + #sizeof(Header)
         if size >= 52
         {
-            masks.r = readMask(deref cast(*const u32, maskPtr))
-            masks.g = readMask(deref cast(*const u32, (maskPtr + 4)))
-            masks.b = readMask(deref cast(*const u32, (maskPtr + 8)))
+            masks.r = readMask(Slice.loadAt!{u32}(buffer, maskPtr))
+            masks.g = readMask(Slice.loadAt!{u32}(buffer, maskPtr + 4))
+            masks.b = readMask(Slice.loadAt!{u32}(buffer, maskPtr + 8))
             if size >= 56
             {
-                masks.a = readMask(deref cast(*const u32, (maskPtr + 12)))
+                masks.a = readMask(Slice.loadAt!{u32}(buffer, maskPtr + 12))
             }
         }
         else if size == #sizeof(Header)
         {
-            try checkBuffer(dataof, last, 12)
-            masks.r = readMask(deref cast(*const u32, dataof))
-            masks.g = readMask(deref cast(*const u32, (dataof + 4)))
-            masks.b = readMask(deref cast(*const u32, (dataof + 8)))
+            try checkBytes(buffer[dataof to], 12)
+            masks.r = readMask(Slice.loadAt!{u32}(buffer, dataof))
+            masks.g = readMask(Slice.loadAt!{u32}(buffer, dataof + 4))
+            masks.b = readMask(Slice.loadAt!{u32}(buffer, dataof + 8))
             dataof  += 12
         }
         else
@@ -382,10 +399,10 @@ func readLayout(buffer: [..] const u8)->Layout fail
 
     var paletteCount = bh.biClrUsed ? bh.biClrUsed : defaultPaletteCount(bh.biBitCount)
     let palette      = dataof
-    var pixelData: maybe [*] const u8
+    var pixelData: u64     // Zero when the pixels follow the colors.
     if hasFileHeader and bfOffBits
     {
-        let declared = buffer.buffer + bfOffBits
+        let declared = cast(u64, bfOffBits)
         if declared < palette
         {
             fail InvalidFormatError{"invalid source buffer"}
@@ -396,14 +413,13 @@ func readLayout(buffer: [..] const u8)->Layout fail
         if declared != palette or bh.biBitCount > 8
         {
             pixelData    = declared
-            paletteCount = cast(u32, Math.min(cast(u64, paletteCount), cast(u64, declared - palette) / paletteEntrySize))
+            paletteCount = cast(u32, Math.min(cast(u64, paletteCount), (declared - palette) / paletteEntrySize))
         }
     }
 
-    try checkBuffer(palette, last, cast(u64, paletteCount) * paletteEntrySize)
-    dataof += cast(u64, paletteCount) * paletteEntrySize
-
-    return {bh, height, format, masks, palette, paletteEntrySize, paletteCount, pixelData orelse dataof, last}
+    try checkBytes(buffer[palette to], cast(u64, paletteCount) * paletteEntrySize)
+    let pixels = pixelData ? pixelData : palette + cast(u64, paletteCount) * paletteEntrySize
+    return {bh, height, format, masks, buffer[palette to], paletteEntrySize, paletteCount, buffer[pixels to]}
 }
 
 // Forgets the alpha of a 32-bit `BI_RGB` picture that never sets it.
@@ -419,8 +435,8 @@ func dropUnusedAlpha(layout: *Layout) fail
     }
 
     let pixelCount = cast(u64, bh.biWidth) * cast(u64, layout.height)
-    try checkBuffer(layout.data, layout.last, pixelCount * 4)
-    if not PackedPixel.hasPacked32Alpha(cast([*] const u32, layout.data), pixelCount)
+    try checkBytes(layout.data, pixelCount * 4)
+    if not PackedPixel.hasPacked32Alpha(layout.data[until pixelCount * 4])
     {
         layout.masks.a = {}
     }
@@ -459,7 +475,6 @@ internal impl IImageDecoder for Decoder
 
         // Decode
         let dataof           = layout.data
-        let last             = layout.last
         let palette          = layout.palette
         let paletteEntrySize = layout.paletteEntrySize
         let paletteCount     = layout.paletteCount
@@ -467,7 +482,7 @@ internal impl IImageDecoder for Decoder
         if bh.biCompression == BI_RLE8
         {
             result.clear()
-            try decodeRle8(ref result, dataof, last, palette, paletteEntrySize, paletteCount)
+            try decodeRle8(ref result, dataof, palette, paletteEntrySize, paletteCount)
             if topDown
             {
                 result.flip()
@@ -476,7 +491,7 @@ internal impl IImageDecoder for Decoder
         else if bh.biCompression == BI_RLE4
         {
             result.clear()
-            try decodeRle4(ref result, dataof, last, palette, paletteEntrySize, paletteCount)
+            try decodeRle4(ref result, dataof, palette, paletteEntrySize, paletteCount)
             if topDown
             {
                 result.flip()
@@ -487,22 +502,22 @@ internal impl IImageDecoder for Decoder
             switch bh.biBitCount
             {
             case 1, 4, 8:
-                try decodePackedPalette(ref result, dataof, last, palette, paletteEntrySize, paletteCount, bh.biBitCount, topDown)
+                try decodePackedPalette(ref result, dataof, palette, paletteEntrySize, paletteCount, bh.biBitCount, topDown)
 
             case 16:
-                try decode16(ref result, dataof, last, layout.masks, topDown)
+                try decode16(ref result, dataof, layout.masks, topDown)
 
             case 24:
-                try decodeUncompressedDirect(ref result, dataof, last, bh.biBitCount, topDown)
+                try decodeUncompressedDirect(ref result, dataof, bh.biBitCount, topDown)
 
             case 32:
                 if bh.biCompression == BI_BITFIELDS or not layout.masks.a.value
                 {
-                    try decode32(ref result, dataof, last, layout.masks, topDown)
+                    try decode32(ref result, dataof, layout.masks, topDown)
                 }
                 else
                 {
-                    try decodeUncompressedDirect(ref result, dataof, last, bh.biBitCount, topDown)
+                    try decodeUncompressedDirect(ref result, dataof, bh.biBitCount, topDown)
                 }
             }
         }
@@ -529,7 +544,7 @@ internal impl IImageRegionDecoder for Decoder
         var layout = try readLayout(buffer)
         try dropUnusedAlpha(ref layout)
         let stride = rowStride(layout.header.biWidth, layout.header.biBitCount)
-        try checkBuffer(layout.data, layout.last, packedBytes(layout.header.biWidth, layout.header.biBitCount, layout.height))
+        try checkBytes(layout.data, packedBytes(layout.header.biWidth, layout.header.biBitCount, layout.height))
 
         let width  = region.sampleWidth()
         let height = region.sampleHeight()
@@ -539,8 +554,8 @@ internal impl IImageRegionDecoder for Decoder
         {
             let sourceY = region.sampleY(y)
             let storedY = layout.header.biHeight < 0 ? sourceY : layout.height - 1 - sourceY
-            let source  = layout.data + stride * cast(u64, storedY)
-            let target  = result.pixels.storage() + cast(u64, height - 1 - y) * cast(u64, result.rowStride)
+            let source  = layout.data[stride * cast(u64, storedY) to]
+            let target  = result.pixels.toSlice()[cast(u64, height - 1 - y) * cast(u64, result.rowStride) to]
             try decodeRegionRow(ref layout, region, source, target, width)
         }
 
@@ -551,6 +566,7 @@ internal impl IImageRegionDecoder for Decoder
 internal impl IImagePreviewDecoder for Decoder
 {
     mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32, sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+        where ends target
     {
         if index or maximumSide <= 0
         {

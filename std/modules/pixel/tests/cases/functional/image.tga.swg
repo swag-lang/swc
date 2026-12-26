@@ -82,7 +82,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
             expected[3 + i * 4 + 3] = alphaFromBit ? (value & 0x8000 ? 255 : 0) : 255
         }
 
-        Tga.decodeTga16Row(source.storage() + 1, actual.storage() + 3, Pixels, alphaFromBit)
+        Tga.decodeTga16Row(source[1 to], actual[3 to], Pixels, alphaFromBit)
         for i in actual.count
         {
             Swag.require(actual[i] == expected[i])
@@ -103,7 +103,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
             expected[3 + i * 4 + 3] = alphaFromBit ? (value & 0x8000 ? 255 : 0) : 255
         }
 
-        Tga.decodeTga16RowReversed(source.storage() + 1, actual.storage() + 3, Pixels, alphaFromBit)
+        Tga.decodeTga16RowReversed(source[1 to], actual[3 to], Pixels, alphaFromBit)
         for i in actual.count
         {
             Swag.require(actual[i] == expected[i])
@@ -126,7 +126,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
         expected[3 + i * 3 + 2] = Tga.expand5((value >> 10) & 31)
     }
 
-    Tga.decodeTga15RowReversed(source.storage() + 1, actual.storage() + 3, Pixels)
+    Tga.decodeTga15RowReversed(source[1 to], actual[3 to], Pixels)
     for i in actual.count
     {
         Swag.require(actual[i] == expected[i])
@@ -168,11 +168,11 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
 
             if bytesPerPixel == 3
             {
-                PackedPixel.fillBgr24Row(source.storage() + 1, actual.storage() + 3, pixelCount)
+                PackedPixel.fillBgr24Row(Swag.makeSlice(source.storage() + 1, 3), Swag.makeSlice(actual.storage() + 3, pixelCount * 3))
             }
             else
             {
-                PackedPixel.fillBgra32Row(source.storage() + 1, actual.storage() + 3, pixelCount)
+                PackedPixel.fillBgra32Row(Swag.makeSlice(source.storage() + 1, 4), Swag.makeSlice(actual.storage() + 3, pixelCount * 4))
             }
 
             for i in actual.count
@@ -220,11 +220,11 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
 
             if bytesPerPixel == 3
             {
-                PackedPixel.reverseBgr24Row(source.storage() + 1, actual.storage() + 3, pixelCount)
+                PackedPixel.reverseBgr24Row(Swag.makeSlice(source.storage() + 1, pixelCount * 3), Swag.makeSlice(actual.storage() + 3, pixelCount * 3))
             }
             else
             {
-                PackedPixel.reverseBgra32Row(source.storage() + 1, actual.storage() + 3, pixelCount)
+                PackedPixel.reverseBgra32Row(Swag.makeSlice(source.storage() + 1, pixelCount * 4), Swag.makeSlice(actual.storage() + 3, pixelCount * 4))
             }
 
             for i in actual.count
@@ -263,7 +263,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
             candidates[1 + mismatch * 4 + 2] ^= 0xFF
         }
 
-        Swag.require(PackedPixel.countSame32(pixel.storage() + 1, candidates.storage() + 1, Candidates) == mismatch)
+        Swag.require(PackedPixel.countSame32(Swag.makeSlice(pixel.storage() + 1, 4), Swag.makeSlice(candidates.storage() + 1, Candidates * 4)) == mismatch)
     }
 }
 

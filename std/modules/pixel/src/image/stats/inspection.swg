@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -124,8 +125,8 @@ impl Image
         parallel for |source, rows, const inspection| rowIndex in rows.count()
         {
             var input  = source.pixels.storage() + rowIndex * cast(u64, source.rowStride)
-            var output = rows[rowIndex].buffer
-            for source.width
+            let output = rows[rowIndex]
+            for column in cast(u64, source.width)
             {
                 var value = readLogicalPixelValue(input, source.pixelFormat, source.alphaMode)
                 if source.pixelFormat.isFloat()
@@ -135,12 +136,11 @@ impl Image
                 }
 
                 let color = inspection.render(value, source.colorEncoding == .Linear)
-                output[0] = color.r
-                output[1] = color.g
-                output[2] = color.b
-                output[3] = color.a
-                input     += source.bytesPerPixel
-                output    += 4
+                output[column * 4]     = color.r
+                output[column * 4 + 1] = color.g
+                output[column * 4 + 2] = color.b
+                output[column * 4 + 3] = color.a
+                input += source.bytesPerPixel
             }
         }
 

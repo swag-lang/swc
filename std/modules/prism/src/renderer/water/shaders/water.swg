@@ -26,6 +26,7 @@ struct WaterConstants
     breaker:               F32x4
     breakerFlow:           F32x4
     suspended:             F32x4
+    breakerSections:       [9] F32x4
 }
 
 struct WaterPush
@@ -72,26 +73,41 @@ private impl WaterConstants
     // Remap the continuous surface around the moving hydraulic front.
     mtd const foldBreaker(world: F32x2)->F32x4
     {
-        let inland   = -.breakerFlow.xy
-        let across   = cast(F32x2, [-inland.y, inland.x])
-        let delta    = world - .breaker.xy
-        let lateral  = Swag.vecDot(delta, across) / .breakerFlow.w
-        let halfSpan = Swag.max(0.94, 3.05 * .breaker.w)
-        let u        = Swag.vecDot(delta, inland) / halfSpan + 0.15 * lateral * lateral
-        if Swag.abs(u) >= 1 or Swag.abs(lateral) >= 1
+        let inland  = -.breakerFlow.xy
+        let across  = cast(F32x2, [inland.y, -inland.x])
+        let delta   = world - .breaker.xy
+        let lateral = Swag.vecDot(delta, across) / .breakerFlow.w
+        let travel  = Swag.vecDot(delta, inland)
+        let reach   = 0.8 + 1.15 * Swag.max(0.94, 3.965 * .breaker.w)
+        if Swag.abs(lateral) >= 1 or Swag.abs(travel) >= reach
         {
             return [0, 0, 0, 0]
         }
 
-        let taper        = 1 - smoothstep(0.50, 1.0, Swag.abs(lateral))
-        let phaseAtCrest = .breakerFlow.z + 0.07 * Swag.sin(10 * lateral - 1.5 * .eye.w)
-        let plunge       = smoothstep(0.15, 0.63, phaseAtCrest)
-        let falloff      = (1 - u * u) * (1 - u * u)
-        let push         = falloff * (0.25 * .breaker.w - u * halfSpan * 2.15 * plunge)
-        let shoulder     = smoothstep(-1.0, -0.62, u) * (1 - smoothstep(-0.62, 0.82, u))
-        let height       = .breaker.w * shoulder * (0.50 + 0.48 * plunge)
-        let foam         = smoothstep(-0.38, -0.12, u) * (1 - smoothstep(0.18, 0.58, u)) * plunge
-        return cast(F32x4, [inland.x * push, height, inland.y * push, foam]) * taper
+        // Interpolate the solver's front in the same offshore/span basis as the foam source.
+        let station = (lateral + 1) * 4
+        let index   = Swag.min(cast(s32, station), 7)
+        let blend   = smoothstep(0.0, 1.0, station - cast(f32, index))
+        let profile = mix(.breakerSections[index].xyz, .breakerSections[index + 1].xyz, blend)
+        let height  = .breaker.w * (1 + profile.y)
+        let halfSpan = Swag.max(0.94, 3.05 * height)
+        let u       = (travel + profile.x) / halfSpan + 0.15 * lateral * lateral
+        if Swag.abs(u) >= 1
+        {
+            return [0, 0, 0, 0]
+        }
+
+        let taper    = 1 - smoothstep(0.50, 1.0, Swag.abs(lateral))
+        let phase    = .breakerFlow.z + profile.z
+        let plunge   = smoothstep(0.13, 0.60, phase)
+        let falloff  = (1 - u * u) * (1 - u * u)
+        let push     = falloff * ((0.25 + 0.20 * plunge) * height - u * halfSpan * 2.25 * plunge)
+        let peak     = mix(-0.62_f32, -0.41_f32, plunge)
+        let foot     = mix(0.82_f32, 0.68_f32, plunge)
+        let shoulder = smoothstep(-1.0, peak, u) * (1 - smoothstep(peak, foot, u))
+        let lift     = height * shoulder * (0.50 + 0.48 * plunge)
+        let foam     = smoothstep(-0.34, -0.12, u) * (1 - smoothstep(0.12, 0.51, u)) * plunge
+        return cast(F32x4, [inland.x * push, lift, inland.y * push, foam]) * taper
     }
 
     mtd const shoreDepth(p: F32x2)->f32 => Swag.vecDot(.shore.xy, p) * .shore.w + .shore.z
@@ -694,13 +710,15 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let flecks        = smoothstep(0.56, 0.91, cellular + 0.31 * density + (grain - 0.50) * (0.12 + 0.46 * detail))
         let closeCoverage = mix(0.58 * flecks, 0.23 + 0.57 * flecks, packed)
         let coverage      = envelope * mix(0.075 + 0.25 * packed, closeCoverage, detail)
-        let breaking      = vertex.surf * mix(0.50_f32, 0.98_f32, cellular)
-        let transported   = Swag.max(coverage, breaking) * smoothstep(0.01, 0.050, field.y)
-        let contactFoam   = 0.48 * contact * Swag.max(crest, smoothstep(0.45, 1.8, authoredSpeed))
-        let fallback      = clamp((crest + contactFoam + front + current) * lace * body.scattering.w, 0.0, 1.0)
-        let foam          = mix(fallback, transported, simulated)
-        let light         = body.sky.xyz * 0.9 + body.sunlight.xyz * (0.24 * Swag.max(body.sunDirection.y, 0.0))
-        let foamLight     = light * mix(0.76_f32, 0.98 + 0.16 * cellular, simulated)
+        // Open small gaps in the lip where its air coverage is thin.
+        let pores       = smoothstep(0.28, 0.72, cellular * 0.77 + grain * 0.23)
+        let breaking    = vertex.surf * mix(0.58_f32, 0.24 + 0.72 * pores, detail)
+        let transported = Swag.max(coverage, breaking) * smoothstep(0.01, 0.050, field.y)
+        let contactFoam = 0.48 * contact * Swag.max(crest, smoothstep(0.45, 1.8, authoredSpeed))
+        let fallback    = clamp((crest + contactFoam + front + current) * lace * body.scattering.w, 0.0, 1.0)
+        let foam        = mix(fallback, transported, simulated)
+        let light       = body.sky.xyz * 0.9 + body.sunlight.xyz * (0.24 * Swag.max(body.sunDirection.y, 0.0))
+        let foamLight   = light * mix(0.76_f32, 0.98 + 0.16 * cellular, simulated)
         lit = mix(lit, foamLight, foam)
     }
 

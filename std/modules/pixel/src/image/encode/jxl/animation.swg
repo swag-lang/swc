@@ -2,6 +2,7 @@
 //! Supported: 8- and 16-bit grayscale and RGB, with optional alpha, changed rectangles, delays, and looping.
 //! Role: Owns the public animation writer.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 
 using Core, Core.Errors
@@ -88,6 +89,8 @@ public impl AnimationWriter
     // profile or gamma of the first image applies to the whole animation.
     mtd addFrame(image: Image, durationMs: u32) fail
         where ends any Array!{u8}
+        where ends .previous
+        where ends any ConcatBuffer.firstBucket
     {
         if .isEnded
         {
@@ -131,6 +134,8 @@ public impl AnimationWriter
     // At least one frame is required. After success, calling `end` again has no effect.
     // An I/O failure can leave a partial file.
     mtd end() fail
+        where ends .previous
+        where ends any ConcatBuffer.firstBucket
     {
         if .isEnded
         {
@@ -183,7 +188,7 @@ private impl AnimationWriter
         let space = .channels >= 3 ? "RGB " : "GRAY"
         if records.profile.count and
            (records.profile.count < SpaceAt + 4 or
-            Memory.compare(records.profile.storage() + SpaceAt, space.buffer, 4) != 0)
+            not Slice.equals(records.profile.toSlice()[SpaceAt until SpaceAt + 4], space))
         {
             fail UnsupportedFormatError{"JPEG XL animation pixel format does not match the ICC profile of the frame"}
         }
@@ -225,7 +230,7 @@ private impl AnimationWriter
         .frame   = frame
         if .previous.isValid()
         {
-            Memory.copy(.previous.pixels.storage(), image.pixels.storage(), image.byteCount)
+            Slice.copy(.previous.pixels.toSlice(), image.pixels.toSlice()[until image.byteCount])
         }
         else if .options.cropChangedFrames
         {
@@ -247,14 +252,14 @@ private impl AnimationWriter
     {
         let pixelBytes         = after.bytesPerPixel
         let stride             = cast(u64, after.rowStride)
-        let first              = before.pixels.storage()
-        let second             = after.pixels.storage()
+        let first              = before.pixels.toSlice()
+        let second             = after.pixels.toSlice()
         var left               = after.width
         var right, top, bottom = -1
         for y in after.height
         {
             let offset  = cast(u64, after.height - 1 - y) * stride
-            let changed = PackedPixel.changedPackedRow(first + offset, second + offset, after.rowStride, false)
+            let changed = PackedPixel.changedPackedRow(first[offset to], second[offset to], after.rowStride, false)
             if changed.right < 0
             {
                 continue

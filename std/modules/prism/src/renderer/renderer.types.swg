@@ -231,6 +231,7 @@ internal struct ViewPasses
 internal struct ViewPassStorage
 {
     recorders:     Array!{IRenderPass}
+    particleKeys:  Array!{u64}
     paneKeys:      Array!{u64}
     blendKeys:     Array!{u64}
     shadowPasses:  Array!{ShadowPass}
@@ -246,6 +247,7 @@ internal impl ViewPassStorage
     mtd clear()
     {
         .recorders.clear()
+        .particleKeys.clear()
         .paneKeys.clear()
         .blendKeys.clear()
         .shadowPasses.clear()
@@ -284,6 +286,9 @@ internal struct ViewPassState
     rearCopyPass:         TransmissionCopyPass
     paneDepthPass:        TransmissionDepthPass
     rearDepthPass:        TransmissionDepthPass
+    gpuParticleDraw:      GpuParticleDrawPass
+    particlePaneTiles:    ParticlePaneTilesPass
+    particlePaneMasks:    ParticlePaneMaskPass
     alphaClearPasses:     [6] AlphaClearPass
     alphaResolvePasses:   [6] AlphaResolvePass
     blendOcclusion:       TransparentVisibilityPass

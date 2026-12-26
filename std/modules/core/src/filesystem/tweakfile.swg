@@ -169,11 +169,10 @@ impl TweakFile
     private func assignKeptText(destination: [*] u8, texts: *ConcatBuffer, value: *const String)
         where ends texts.firstBucket
     {
-        let storage = texts.reserveInPlace(value.length)
-        #[Swag.Trusted("The buffer reserved this count of bytes, and keeps them for the field, whose type says that a 'string' is there")]
+        let bytes = texts.reserveInPlace(value.length)
+        Slice.copy(bytes, value.toSlice())
+        #[Swag.Trusted("The buffer keeps these bytes for the field, whose type says that a 'string' is there")]
         {
-            let bytes = Swag.makeSlice(storage, value.length)
-            Slice.copy(bytes, value.toSlice())
             deref cast(*string, destination) = cast(string, bytes)
         }
     }

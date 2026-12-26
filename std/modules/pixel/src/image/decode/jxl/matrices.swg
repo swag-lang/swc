@@ -1,6 +1,7 @@
 //! Format: JPEG XL dequantization matrices.
 //! Role: Reads or derives the frequency weights of every transform size.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -252,13 +253,13 @@ func expandCorners(rule: *const MatrixRule, weights: [..] f32) fail
     let quarters = try expandBands(ref rule.inner, 4, 4)
     for channel in 3
     {
-        let source = ref rule.factors[channel]
-        let target = weights.buffer + channel * 64
+        let source = rule.factors[channel][0 to]
+        let target = weights[channel * 64 until (channel + 1) * 64]
         var steps: [4] f32
-        steps[0] = (deref source)[5]
+        steps[0] = source[5]
         for i in 1 until 4
         {
-            let value = (deref source)[5 + i]
+            let value = source[5 + i]
             steps[i] = steps[i - 1] * (value > 0 ? 1 + value : 1 / (1 - value))
         }
 
@@ -268,11 +269,11 @@ func expandCorners(rule: *const MatrixRule, weights: [..] f32) fail
         }
 
         target[0]  = 1
-        target[8]  = (deref source)[0]
-        target[1]  = (deref source)[1]
-        target[16] = (deref source)[2]
-        target[2]  = (deref source)[3]
-        target[18] = (deref source)[4]
+        target[8]  = source[0]
+        target[1]  = source[1]
+        target[16] = source[2]
+        target[2]  = source[3]
+        target[18] = source[4]
         for y in 4_u32
         {
             for x in 4_u32
@@ -311,6 +312,7 @@ impl BlockMatrices
     internal mtd read(input: *BitInput, shared: *const ResidualPlan, firstStream: u32) fail
         where ends .rules
         where ends .steps
+        where ends .scales
     {
         if try input.read(1)
         {
@@ -402,6 +404,7 @@ impl BlockMatrices
 
     // Derives the multipliers of one matrix, three channels in a row.
     internal mtd prepare(kind: u32) fail
+        where ends .scales
     {
         if .scales[kind].count
         {

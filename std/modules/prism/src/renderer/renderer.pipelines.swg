@@ -567,3 +567,19 @@ internal func forwardAttributes(key: ShaderKey)->Array!{VertexAttribute}
 
     return result
 }
+
+
+internal impl Renderer
+{
+    func particleShaders(capture: bool)->ShaderTexts
+    {
+        const Particle = #run swagFile("particle.swg", #include("particles/shaders/particle.swg"))
+        const Place = #run kept(swagStage("placeParticle", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle]))
+        const Paint = #run kept(swagStage("paintParticle", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle]))
+        const Capture = #run kept(swagStage("captureParticle", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle]))
+        var result: #returntype
+        result.vertex   = String.from(Place)
+        result.fragment = String.from(capture ? Capture : Paint)
+        return result
+    }
+}

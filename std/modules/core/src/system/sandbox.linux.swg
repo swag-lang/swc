@@ -1,8 +1,26 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Env
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Linux startup publishes argv before module initialization, in both JIT and native runs.
 internal func findRunArgument(name: string)->{ found: bool, value: String } => findRunArgumentIn(Swag.args(), name)
+
+// Gives the path that `path` leads to without any link, and returns whether it exists.
+private func resolveLinks(path: *const String, result: *String)->bool
+{
+    #[Swag.Trusted("A String ends with a zero. The system gives a new text that ends with a zero, which this function gives back")]
+    {
+        let resolved = Linux.realpath(path.storage(), null)
+        if not resolved
+        {
+            return false
+        }
+
+        defer Linux.free(resolved)
+        deref result = cast(string, cast(cstring, resolved))
+        return true
+    }
+}
 
 // Canonicalize the longest existing prefix with the filesystem, then collapse the missing
 // suffix lexically. A link followed by '..' must be resolved before removing that component.
@@ -20,11 +38,9 @@ internal func absolutePath(path: string)->String
         }
 
         let candidate = String.from(full[until end])
-        let resolved  = Linux.realpath(candidate.storage(), null)
-        if resolved
+        var result: String
+        if resolveLinks(ref candidate, ref result)
         {
-            defer Linux.free(resolved)
-            var result = String.from(cast(string, cast(cstring, resolved)))
             for part in Tokenize.split(full[end to], '/'_u8)
             {
                 if part == "."
@@ -34,7 +50,8 @@ internal func absolutePath(path: string)->String
 
                 if part == ".."
                 {
-                    result = Path.directoryName(result) orelse "/"
+                    let parent = String.from(Path.directoryName(result) orelse "/")
+                    result = #move parent
                 }
                 else
                 {

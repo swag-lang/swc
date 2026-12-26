@@ -163,9 +163,10 @@ automatically. Tern Inlet uses an eight-second drying time. Its preview applies 
 Set up a [[Prism.WaterBreakerZone]] over the beach. After advancing the solver, use
 [[Prism.ShallowWater.breakingWave]] to find the approaching crest and pass the result in
 [[Prism.WaterSurface.breaker]]. Call [[Prism.ShallowWater.entrainBreakerFoam]] before uploading
-that frame. The impact deposits foam into the same field that the water carries back down
-the beach. The renderer folds the existing water mesh around the active front, using the
-crest's phase to control its horizontal overturn. The crest shares the water's material,
+that frame. The solver samples the front along its span, using the local rise, depth and
+shoreward speed to fit the position, height and turning phase of each section. The renderer
+folds the water mesh along that profile and the impact deposits foam along the same sections.
+The water flux carries that foam in the retreating flow. The crest shares the water material,
 depth and silhouette. A calm reach leaves the deformation inactive.
 
 The crest provides a world-space location, direction and velocity at impact. These describe

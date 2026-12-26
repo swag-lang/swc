@@ -86,10 +86,14 @@ using Swag, Core, Core.Errors
     var layout = Raw.SonySensorLayout{width: Side, height: Side, bits: 14}
     layout.tiles.tileWidth = 4
     layout.tiles.rows      = 4
-    for (Side / 4) * (Side / 4) { layout.tiles.ranges.add({TileOffset, Tile.count}); }
+    for (Side / 4) * (Side / 4)
+    {
+        layout.tiles.ranges.add({TileOffset, Tile.count})
+    }
+
     var mosaic: Array!{u16}
     mosaic.resize(cast(u64, Side) * Side)
-    expect Raw.unpackSonySensor(fixture.toSlice(), ref layout, mosaic.storage())
+    expect Raw.unpackSonySensor(fixture.toSlice(), ref layout, mosaic.toSlice())
     var isExact = true
     for sample, i in mosaic.toSlice()
     {

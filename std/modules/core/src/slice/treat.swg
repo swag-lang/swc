@@ -15,6 +15,9 @@ func forEachMutable!{T}(values: [..] T, action: func||(*T))
 
 // Returns an array holding the result of `transform` for every element, in order.
 func map!{T, R}(values: [..] const T, transform: func||(T)->R)->Array!{R}
+    where result from values
+    where result from transform
+    where drops R
 {
     var result: #returntype
     for v in values
@@ -30,6 +33,9 @@ func map!{T, R}(values: [..] const T, transform: func||(T)->R)->Array!{R}
 // The first element is the initial accumulator, and `combine` receives the accumulator and the
 // next element. The slice must not be empty.
 func reduce!{T}(values: [..] const T, combine: func||(T, T)->T)->T
+    where result from values
+    where result from combine
+    where drops T
 {
     Swag.assert(values.count > 0, "cannot reduce an empty slice")
     var result = values[0]
@@ -45,6 +51,10 @@ func reduce!{T}(values: [..] const T, combine: func||(T, T)->T)->T
 //
 // An empty slice returns `initial` unchanged. The accumulator may have a different type from the elements.
 func fold!{T, A}(values: [..] const T, initial: A, combine: func||(A, T)->A)->A
+    where result from values
+    where result from initial
+    where result from combine
+    where drops A
 {
     var result = initial
     for value in values
@@ -136,6 +146,7 @@ func noneOf!{T}(values: [..] const T, predicate: func||(T)->bool)->bool
 
 // Reverses the order of the elements in place.
 func reverse!{T}(values: [..] T)
+    where drops T
 {
     if values.count <= 1
     {
@@ -144,10 +155,9 @@ func reverse!{T}(values: [..] T)
 
     var i = 0_u64
     var j = values.count - 1
-    let d = values.buffer
     while i < j
     {
-        swap(d + i, d + j)
+        swap(ref values[i], ref values[j])
         i += 1
         j -= 1
     }
@@ -159,6 +169,7 @@ func reverse!{T}(values: [..] T)
 // the descending order. Starting from ascending order and calling it until it returns false visits
 // every distinct permutation once.
 func nextPermutation!{T}(values: [..] T)->bool
+    where drops T
 {
     let count = values.count
     if count < 2

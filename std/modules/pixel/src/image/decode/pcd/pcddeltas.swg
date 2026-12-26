@@ -71,8 +71,7 @@ private func newPlanes(width, height: u64)->Planes
 {
     var result = Planes{width: width, height: height}
     let size   = width * height * 3 / 2
-    result.bytes.grow(size)
-    result.bytes.count = size
+    result.bytes.resizeUninitialized(size)
     return #move result
 }
 
@@ -305,8 +304,7 @@ internal func readEnhanced(buffer: [..] const u8, level: u32)->Array!{u8} fail
     var packed: Array!{u8}
     let width = planes.width
     let size  = width * planes.height * 3 / 2
-    packed.grow(size)
-    packed.count = size
+    packed.resizeUninitialized(size)
     let output = packed.storage()
     let source = planes.view()
     for i in planes.height / 2

@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Calibrated Pentax Bayer previews when no rendered image is stored.
 
 #global namespace Raw
@@ -108,7 +109,7 @@ internal func developPentaxPreview(bytes: [..] const u8, options: DecodeOptions,
 
         var words: Array!{u16}
         let samples = words.emplaceSlice(count)
-        try unpackPentaxSensor(bytes, ref sensor, samples.buffer)
+        try unpackPentaxSensor(bytes, ref sensor, samples)
         let pixels = Slice.asBytes(samples)
         layout.data.length = pixels.count
         image = try decodeDngSensorPreview(pixels, ref layout, options, rasterSide, progress)

@@ -150,11 +150,11 @@ private func writeSyccRow8!{Sample, ChromaShift: u32}(target: [*] u8, width: u32
             let a2         = try syccRgb8Samples(alphaSamples + x + 8) + splat(128_s32)
             let a3         = try syccRgb8Samples(alphaSamples + x + 12) + splat(128_s32)
             let alphaBytes = packUnsigned(packSigned(a0, a1), packSigned(a2, a3))
-            PackedPixel.storeQuads16(target + x * 4, redBytes, greenBytes, blueBytes, alphaBytes)
+            PackedPixel.storeQuads16(Swag.makeSlice(target + x * 4, 64), redBytes, greenBytes, blueBytes, alphaBytes)
         }
         else
         {
-            PackedPixel.storeTriplets16(target + x * 3, redBytes, greenBytes, blueBytes)
+            PackedPixel.storeTriplets16(Swag.makeSlice(target + x * 3, 48), redBytes, greenBytes, blueBytes)
         }
     }
 

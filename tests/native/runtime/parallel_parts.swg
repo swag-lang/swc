@@ -330,7 +330,9 @@
         for ref value in values { deref value = 0; }
         let tiles = Swag.tilesOf(values, 7, 4, 3, first)
         let rows  = first == 0 ? 3_u64 : first
-        Swag.require(tiles.count() == 2 * (1 + (5 - rows + 2) / 3) and tiles[0].count() == rows and tiles[2][0].buffer == ref values[rows * 7])
+        Swag.require(tiles.count() == 2 * (1 + (5 - rows + 2) / 3) and
+                     tiles[0].count() == rows and
+                     tiles[2][0].buffer == ref values[rows * 7])
         for i in tiles.count()
         {
             for y in tiles[i].count()
@@ -364,4 +366,23 @@
     Swag.require(isBeyond.raised)
     let isTaken = Swag.catchPanic(func() { var values: [4] u32; var runs = Swag.tilesOf(values, 2, 1, 1).runs(1); discard runs.take(); discard runs.take(); })
     Swag.require(isTaken.raised)
+}
+
+#test
+{
+    var values: [6] u32 = [1, 2, 3, 0, 0, 0]
+    let cut    = Swag.splitAt(values, 3)
+    let before = cut.before
+    let after  = Swag.partsOf(cut.after, 1)
+    Swag.require(before.count == 3 and cut.after.count == 3)
+    parallel for |before, after| index in after.count()
+    {
+        let part = after[index]
+        part[0] = before[index] * 2
+    }
+
+    Swag.require(values == [1, 2, 3, 2, 4, 6])
+    Swag.require(Swag.splitAt(values, 0).before.count == 0 and Swag.splitAt(values, 6).after.count == 0)
+    let isBeyond = Swag.catchPanic(func() { var values: [4] u32; discard Swag.splitAt(values, 5); })
+    Swag.require(isBeyond.raised)
 }

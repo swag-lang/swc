@@ -277,6 +277,10 @@ impl WaterPass
             let offshore = crest.offshore.normalized()
             constants.breaker     = [crest.center.x, crest.center.y, crest.elevation, crest.height]
             constants.breakerFlow = [offshore.x, offshore.y, crest.plunge, crest.halfWidth]
+            for section, i in crest.sections
+            {
+                constants.breakerSections[i] = [section.x, section.y, section.z, 0]
+            }
         }
 
         result.environment = environment.maps[0]

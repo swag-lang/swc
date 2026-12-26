@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: BC6H signed and unsigned HDR blocks in DDS and KTX2.
 //! Supported: All fourteen endpoint layouts, with packed RGBF16 output.
 //! Role: Reconstructs the two or four endpoints and interpolates the 4 × 4 block.
@@ -208,18 +210,18 @@ private func readBc6hField(bits: *BlockBits, width: s8)->s32
 }
 
 #[Swag.NoInline]
-internal func decodeBc6hBlock!{Signed: bool}(source: [*] const u8, output: *[16, 3] u16)
+internal func decodeBc6hBlock!{Signed: bool}(source: [..] const u8, output: *[16, 3] u16)
 {
     let prefix = source[0] & 31
     let index  = Bc6hModeIndex[prefix]
     if index == 255
     {
         // Reserved modes decode to black.
-        Memory.clear(cast([*] u8, output), 96)
+        Slice.clear(Slice.asMutableBytes(deref output))
         return
     }
 
-    var bits = BlockBits{loadAlphaBits(source), loadAlphaBits(source + 8)}
+    var bits = BlockBits{loadAlphaBits(source.buffer), loadAlphaBits(source[8 to].buffer)}
     discard bits.read((prefix & 3) <= 1 ? 2 : 5)
     let mode = ref Bc6hModes[index]
     var components: [12] s32
@@ -259,7 +261,7 @@ internal func decodeBc6hBlock!{Signed: bool}(source: [*] const u8, output: *[16,
         }
     }
 
-    let weights = separated ? BlockWeights3.buffer : BlockWeights4.buffer
+    let weights: [..] const u8 = separated ? BlockWeights3[to] : BlockWeights4[to]
     let width   = separated ? 3_u32 : 4_u32
     var anchors = shape >> 32
     var subsets = cast #wrap(u32, shape)
@@ -281,30 +283,32 @@ internal func decodeBc6hBlock!{Signed: bool}(source: [*] const u8, output: *[16,
     }
 }
 
-internal func decodeBc6hRange!{Signed: bool}(image: *Image, source: [*] const u8, columns, first, end: u64, sourceTopDown: bool)
+internal func decodeBc6hRange!{Signed: bool}(image: *Image, source: [..] const u8, columns, first, end: u64, sourceTopDown: bool)
 {
     const PixelBytes = 6_u64
     let width  = cast(u64, image.width)
     let height = cast(u64, image.height)
     let stride = cast(u64, image.rowStride)
-    let pixels = image.pixels.storage()
+    let pixels = image.pixels.toSlice()
 
     for blockY in first until end
     {
         let firstY    = blockY * 4
         let countY    = Math.min(4_u64, height - firstY)
-        let sourceRow = source + blockY * columns * 16
+        let sourceRow = source[blockY * columns * 16 to]
         for blockX in columns
         {
             let firstX   = blockX * 4
             let rowBytes = Math.min(4_u64, width - firstX) * PixelBytes
             var block: [16, 3] u16
-            decodeBc6hBlock!{Signed}(sourceRow + blockX * 16, ref block)
-            let blockData = cast([*] const u8, block.buffer)
+            decodeBc6hBlock!{Signed}(sourceRow[blockX * 16 until (blockX + 1) * 16], ref block)
+            let blockData = Slice.asBytes(block)
             for row in countY
             {
-                let y = sourceTopDown ? height - 1 - firstY - row : firstY + row
-                Memory.copy(pixels + y * stride + firstX * PixelBytes, blockData + row * 4 * PixelBytes, rowBytes)
+                let y    = sourceTopDown ? height - 1 - firstY - row : firstY + row
+                let into = y * stride + firstX * PixelBytes
+                let from = row * 4 * PixelBytes
+                Slice.copy(pixels[into until into + rowBytes], blockData[from until from + rowBytes])
             }
         }
     }

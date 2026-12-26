@@ -87,7 +87,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     }
 
     output = {pipeline: renderer.toneMapPipeline, sceneColor: lit, display: shown, sampler: renderer.clampEntry.index}
-    output.constants.toneMapper = cast(s32, settings.autoExposure.filmCurve.x > 0 ? ToneMapper.PbrNeutral : ToneMapper.Clamp)
+    output.constants.toneAndGrain = packToneAndGrain(settings.autoExposure.filmCurve.x > 0 ? ToneMapper.PbrNeutral : ToneMapper.Clamp)
     renderer.post.declare(graph, lit, settings, ref output, ref recorders)
 
     let mapped = graph.addPass("output")

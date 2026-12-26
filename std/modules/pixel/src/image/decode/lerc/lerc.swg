@@ -81,7 +81,7 @@ private func readHeader(reader: *Reader)->Header fail
     const LastVersion   = 6
     const ChecksumStart = 14_u64
     const ExactInteger  = 0.5
-    if not Slice.equals(Swag.makeSlice(try reader.take(Key.count), Key.count), cast([..] const u8, Key))
+    if not Slice.equals(try reader.take(Key.count), cast([..] const u8, Key))
     {
         fail InvalidFormatError{"invalid LERC signature"}
     }
@@ -168,7 +168,7 @@ private func readMask(reader: *Reader, header: Header, valid: *Array!{u8}) fail
     }
 
     const EndOfRuns = -32768_s16
-    var source    = Reader{Swag.makeSlice(try reader.take(cast(u64, size)), cast(u64, size)), 0}
+    var source    = Reader{try reader.take(cast(u64, size)), 0}
     var bits: Array!{u8}
     let byteCount = (pixels + 7) / 8
     bits.reserve(byteCount)
@@ -188,7 +188,7 @@ private func readMask(reader: *Reader, header: Header, valid: *Array!{u8}) fail
 
         if run > 0
         {
-            bits.add(Swag.makeSlice(try source.take(count), count))
+            bits.add(try source.take(count))
         }
         else
         {
@@ -282,8 +282,8 @@ private impl Blob
         if header.version >= 4
         {
             let highs = lows + depth
-            Memory.copy(lows, try .reader.take(depth * #sizeof(T)), depth * #sizeof(T))
-            Memory.copy(highs, try .reader.take(depth * #sizeof(T)), depth * #sizeof(T))
+            Slice.copy(Slice.asMutableBytes(Swag.makeSlice(lows, depth)), try .reader.take(depth * #sizeof(T)))
+            Slice.copy(Slice.asMutableBytes(Swag.makeSlice(highs, depth)), try .reader.take(depth * #sizeof(T)))
             if Slice.equals(Swag.makeSlice(lows, depth), Swag.makeSlice(highs, depth))
             {
                 .fill(lows)
@@ -337,8 +337,8 @@ private impl Blob
         var source = try .reader.take(.header.validCount * bytes)
         for pixel in .header.width * .header.height where .isValid(pixel)
         {
-            Memory.copy(.samples + pixel * depth, source, bytes)
-            source += bytes
+            Memory.copy(.samples + pixel * depth, source.buffer, bytes)
+            source = source[bytes to]
         }
     }
 
@@ -349,11 +349,11 @@ private impl Blob
             let header = ref .header
             if header.depth == 1
             {
-                try readFloats(ref .reader, .samples, header.width, header.height)
+                try readFloats(ref .reader, Swag.makeSlice(.samples, header.width * header.height), header.width, header.height)
             }
             else
             {
-                try readFloats(ref .reader, .samples, header.depth, header.width * header.height)
+                try readFloats(ref .reader, Swag.makeSlice(.samples, header.depth * header.width * header.height), header.depth, header.width * header.height)
             }
         }
     }
@@ -374,7 +374,7 @@ private impl Blob
             var decoded: Array!{u8}
             decoded.reserve(count)
             var symbols: [*] const u8 = decoded.storage()
-            try codes.decode(ref .reader, decoded.storage(), count)
+            try codes.decode(ref .reader, Swag.makeSlice(decoded.storage(), count))
             if not differences
             {
                 for pixel in width * header.height where .isValid(pixel)
@@ -550,7 +550,7 @@ private impl Blob
 
         case Packed:
             base  = try .readBase(difference, flags >> 6)
-            count = try .reader.readPacked(ref .values, width * height, version)
+            count = try .reader.readPacked(.values[until width * height], version)
 
         case Constant:
             base = try .readBase(difference, flags >> 6)

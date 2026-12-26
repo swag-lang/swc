@@ -85,6 +85,7 @@ impl Prediction
 
     mtd decodePicture(state: *Webp.Vp8Decoder, current: u8) fail
         where ends .above
+        where state.firstPart.data keeps state.source
     {
         let savedTokens        = state.tokenProb
         let savedProbabilities = .probabilities
@@ -248,7 +249,7 @@ impl Prediction
     private mtd readIntraModes(state: *Webp.Vp8Decoder)
     {
         let partition = ref state.firstPart
-        let luma      = cast([*] const u8, ref .probabilities.luma[0])
+        let luma      = .probabilities.luma
         state.usePredY16 = true
         state.predY16    = Webp.VP8_PRED_DC
         if partition.readBit(luma[0])
@@ -274,7 +275,7 @@ impl Prediction
             }
         }
 
-        let chroma = cast([*] const u8, ref .probabilities.chroma[0])
+        let chroma = .probabilities.chroma
         state.predC8 = Webp.VP8_PRED_DC
         if partition.readBit(chroma[0])
         {

@@ -26,16 +26,20 @@ struct RenderView
 {
     public
     {
-        view:          RenderViewHandle                        // Persistent history created by the renderer.
-        camera:        OrbitCamera                             // Camera for this draw.
-        target:        TargetHandle                            // Destination on the renderer's device.
-        settings:      RenderSettings                          // Rendering settings for this draw.
-        background:    Vector4                                 // Display color under uncovered pixels.
-        overlays:      [..] const IRenderOverlay      = []     // Overlays borrowed for this draw.
-        textures:      [..] const ViewTexture         = []     // Sampled targets bound to raster materials in this draw.
-        waterBodies:   [..] const WaterSurface        = []     // Water surfaces borrowed for this draw in declaration order.
-        waterTime:     f64                                     // Animation time in seconds, shared by its water bodies and finite at shader precision.
-        wetnessFields: [..] const SurfaceWetnessField = []     // Extra wetness fields borrowed for this draw on the renderer's device.
+        view:       RenderViewHandle                   // Persistent history created by the renderer.
+        camera:     OrbitCamera                        // Camera for this draw.
+        target:     TargetHandle                       // Destination on the renderer's device.
+        settings:   RenderSettings                     // Rendering settings for this draw.
+        background: Vector4                            // Display color under uncovered pixels.
+        overlays:   [..] const IRenderOverlay = []     // Overlays borrowed for this draw.
+        textures:    [..] const ViewTexture    = []     // Sampled targets bound to raster materials in this draw.
+        waterBodies: [..] const WaterSurface   = []     // Water surfaces borrowed for this draw in declaration order.
+        particles:   [..] const ParticleSprite = [] // Sprites borrowed for the draw, in render-world coordinates.
+        gpuParticles: maybe *const GpuParticleSystem  // Borrowed from this renderer's device. Requires ordered alpha at one sample and sampled pane depth when glass is present.
+        particleTrails: [..] const ParticleTrailStrip = [] // Ribbon paths borrowed for this draw.
+        particleVolumes: [..] const ParticleVolume = [] // Volumetric particles borrowed for this draw.
+        waterTime:   f64                               // Animation time in seconds, shared by its water bodies and finite at shader precision.
+        wetnessFields: [..] const SurfaceWetnessField = []  // Extra wetness fields borrowed for this draw on the renderer's device.
     }
 }
 

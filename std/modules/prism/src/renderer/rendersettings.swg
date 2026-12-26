@@ -136,7 +136,7 @@ struct VolumetricFogSettings
 {
     public
     {
-        enabled:       bool               // Whether the renderer integrates the medium; a frame pays for it only where a medium exists: a `density` above zero, or a fog volume in the world.
+        enabled:       bool               // Enables integration when the view has height fog, local fog or volumetric particles.
         density:       f32                // Extinction per world unit at `baseHeight`; zero leaves the medium to the world's fog volumes.
         baseHeight:    f32                // World-space height where the density is `density`.
         heightFalloff: f32     = 0.08     // Density decay above `baseHeight`; zero keeps it uniform.
@@ -153,6 +153,9 @@ struct VolumetricFogSettings
         wind:          Vector3 = {0.6, 0, 0.3}     // World units per second the noise drifts by.
         localLights:   u32     = 8        // Most point, spot and area lights each cell scatters, up to 32; zero for none.
         localShadows:  bool    = true     // Whether local lights read their shadow views in the medium.
+        particleLimit: u32     = 16       // Most visible volumetric particles per view, from 0 to 16.
+        particleSelfShadows: bool = true  // Attenuates the dominant direct light through visible particle media.
+        particleDepthSamples: u32 = 1      // Stable samples through the depth of an occupied cell, one or two.
     }
 }
 
@@ -349,6 +352,7 @@ struct RenderSettings
         motionBlur:   MotionBlurSettings       // Optional shutter blur of camera and surface motion.
         vignetteStops: f32                      // Optical falloff at the sensor corners in stops, from 0 to 4. Zero disables it.
         chromaticAberration: f32                // Red and blue displacement from green at each corner, in output pixels from 0 to 8. Zero disables it.
+        filmGrain:    f32                       // Strength of the animated monochrome grain on the tone-mapped scene, from 0 to 1. Zero disables it.
         #[Gui.Properties.Category("Environment")]
         background:           BackgroundMode = .Color     // What shows where no surface is drawn.
         environmentIntensity: f32 = 1     // Scale of the environment's radiance, linear.

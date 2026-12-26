@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: CCITT Group 3 (T.4) and Group 4 (T.6) facsimile codes.
 //! Supported: One-dimensional, two-dimensional and mixed lines, optional byte alignment, and JBIG2 MMR regions.
 //! Not supported: The uncompressed extension mode.
@@ -93,7 +95,7 @@ private impl Bits
         var window: u32
         if index + 3 < .data.count
         {
-            let word = cast([*] const u32, .data.buffer + index)[0]
+            let word = Slice.loadAt!{u32}(.data, index)
             window = Math.bigEndianToNative(word) >> 8
         }
         else
@@ -318,7 +320,7 @@ private func decodeLine2D(bits: *Bits, reference: [..] const s32, current: *Arra
     fail InvalidFormatError{"CCITT fax two-dimensional line does not advance"}
 }
 
-private func writeBlackRun!{BlackIs1: bool}(row: [*] u8, first, last: s32)
+private func writeBlackRun!{BlackIs1: bool}(row: [..] u8, first, last: s32)
 {
     #[Swag.Inline]
     func setBits(byte: *u8, bits: u8)
@@ -339,15 +341,15 @@ private func writeBlackRun!{BlackIs1: bool}(row: [*] u8, first, last: s32)
     let lastMask  = 0xFF_u8 << cast(u32, 7 - ((last - 1) & 7))
     if left == right
     {
-        setBits(row + left, firstMask & lastMask)
+        setBits(ref row[left], firstMask & lastMask)
         return
     }
 
-    setBits(row + left, firstMask)
-    setBits(row + right, lastMask)
+    setBits(ref row[left], firstMask)
+    setBits(ref row[right], lastMask)
     if right - left > 1
     {
-        Memory.set(row + left + 1, BlackIs1 ? 0xFF : 0, cast(u64, right - left - 1))
+        Slice.fill(row[left + 1 until right], BlackIs1 ? 0xFF_u8 : 0_u8)
     }
 }
 
@@ -355,8 +357,8 @@ private func writeBlackRun!{BlackIs1: bool}(row: [*] u8, first, last: s32)
 private func writeRow!{BlackIs1: bool}(result: *Array!{u8}, changes: [..] const s32, columns: s32)
 {
     let rowBytes = (cast(u64, columns) + 7) / 8
-    let row      = result.emplaceAddress(cast(u32, rowBytes))
-    Memory.set(row, BlackIs1 ? 0 : 0xFF, rowBytes)
+    let row      = result.emplaceSlice(rowBytes)
+    Slice.fill(row, BlackIs1 ? 0_u8 : 0xFF_u8)
 
     var color = 0_u32
     var at    = 0_s32
@@ -474,8 +476,8 @@ public func decodeFax(data: [..] const u8, params: Parameters)->Array!{u8} fail
     // A stream that stopped early still describes an image of the declared height.
     while params.rows > 0 and rows < params.rows
     {
-        let row = result.emplaceAddress(cast(u32, rowBytes))
-        Memory.set(row, params.blackIs1 ? 0 : 0xFF, rowBytes)
+        let row = result.emplaceSlice(rowBytes)
+        Slice.fill(row, params.blackIs1 ? 0_u8 : 0xFF_u8)
         rows += 1
     }
 

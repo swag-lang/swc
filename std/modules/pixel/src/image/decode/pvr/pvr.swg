@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: PowerVR texture container decoder.
 //! Supported: Version 2 and 3 files with mip levels, array layers, cube faces, and depth slices; normalized 8- and
 //!            16-bit, packed, half and full float pixels; PVRTC, ETC1, ETC2, EAC, BC1 through BC7, and
@@ -215,7 +217,6 @@ private impl Decoder
             fail InvalidFormatError{"PVR header is truncated"}
         }
 
-        .bytes  = buffer
         .layout = {}
         .surfaces.clear()
         if Math.readLittleEndian!{u32}(buffer.buffer) == Magic3
@@ -361,9 +362,9 @@ private impl Decoder
         var rest = metadata
         while rest.count >= 12
         {
-            let owner = Math.readLittleEndian!{u32}(rest.buffer)
-            let key   = Math.readLittleEndian!{u32}(rest.buffer + 4)
-            let size  = Math.readLittleEndian!{u32}(rest.buffer + 8)
+            let owner = Math.readLittleEndian!{u32}(rest, 0)
+            let key   = Math.readLittleEndian!{u32}(rest, 4)
+            let size  = Math.readLittleEndian!{u32}(rest, 8)
             if size > rest.count - 12
             {
                 fail InvalidFormatError{"PVR metadata is truncated"}
@@ -374,7 +375,7 @@ private impl Decoder
                 .layout.topDown = rest[13] == 0
             }
 
-            rest = Swag.makeSlice(rest.buffer + 12 + size, rest.count - 12 - size)
+            rest = rest[12 + size to]
         }
     }
 }
@@ -384,6 +385,7 @@ impl IImageDecoder for Decoder
     mtd impl format()->ImageFormat => {"PVR - PowerVR Texture", ".pvr"}
 
     mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
+        where ends .surfaces
     {
         try .index(buffer, options)
         return try .layout.decode(buffer, .surfaces[0], options)
@@ -393,8 +395,11 @@ impl IImageDecoder for Decoder
 impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where .bytes keeps buffer
+        where ends .surfaces
     {
         try .index(buffer, options)
+        .bytes = buffer
         return TextureFile.describe(.surfaces.toSlice())
     }
 

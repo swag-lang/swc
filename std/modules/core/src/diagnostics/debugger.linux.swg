@@ -1,6 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global public
 #global namespace Debugger
+#global #[Swag.StrictSafety]
 
 // Returns whether the calling Linux thread is being traced.
 //
@@ -51,7 +52,7 @@ func log(msg: string)
     var offset = 0_u64
     while offset < msg.count
     {
-        let written = Linux.write(2, msg.buffer + offset, Math.min(msg.count - offset, 0x7FFFF000_u64))
+        let written = writeBytes(msg[offset until offset + Math.min(msg.count - offset, 0x7FFFF000_u64)])
         if written > 0
         {
             offset += cast(u64, written)
@@ -70,5 +71,14 @@ func log(msg: string)
         }
 
         return
+    }
+}
+
+// Writes the start of `bytes` to the standard error, and gives the native result.
+private func writeBytes(bytes: [..] const u8)->s64
+{
+    #[Swag.Trusted("The system reads no more than the bytes of the slice")]
+    {
+        return Linux.write(2, bytes.buffer, bytes.count)
     }
 }

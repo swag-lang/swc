@@ -1,6 +1,7 @@
 //! Format: FITS PLIO_1 pixel-list tiles.
 //! Role: Packs nonnegative image labels into big-endian IRAF line lists.
 
+#global #[Swag.StrictSafety]
 #global namespace Fits
 #global private
 
@@ -30,14 +31,15 @@ func appendPlioRuns(packet: *Array!{u16}, count: u64, opcode: u16)
     }
 }
 
-func encodePlioRuns!{Sample, Step: u64}(packet: *Array!{u16}, input: [*] const Sample, count: u64)
+func encodePlioRuns!{Sample, Step: u64}(packet: *Array!{u16}, input: [..] const u8, count: u64)
 {
+    const Bytes = Step * #sizeof(Sample)
     var cursor: u64
     var currentLabel = 1_s32
     while cursor < count
     {
         var first = cursor
-        while first < count and not input[first * Step]
+        while first < count and not Slice.loadAt!{Sample}(input, first * Bytes)
         {
             first += 1
         }
@@ -48,9 +50,9 @@ func encodePlioRuns!{Sample, Step: u64}(packet: *Array!{u16}, input: [*] const S
             return
         }
 
-        let label = input[first * Step]
+        let label = Slice.loadAt!{Sample}(input, first * Bytes)
         var end   = first + 1
-        while end < count and input[end * Step] == label
+        while end < count and Slice.loadAt!{Sample}(input, end * Bytes) == label
         {
             end += 1
         }
@@ -99,7 +101,7 @@ func encodePlioRuns!{Sample, Step: u64}(packet: *Array!{u16}, input: [*] const S
     }
 }
 
-internal func encodePlio(packet: *Array!{u16}, input: [*] const u8, count, planes, bytes: u64) fail
+internal func encodePlio(packet: *Array!{u16}, input: [..] const u8, count, planes, bytes: u64) fail
     where ends packet
 {
     packet.clear()
@@ -117,14 +119,13 @@ internal func encodePlio(packet: *Array!{u16}, input: [*] const u8, count, plane
     }
     else
     {
-        let words = cast([*] const u16, input)
         if planes == 1
         {
-            encodePlioRuns!{u16, 1}(packet, words, count)
+            encodePlioRuns!{u16, 1}(packet, input, count)
         }
         else
         {
-            encodePlioRuns!{u16, 3}(packet, words, count)
+            encodePlioRuns!{u16, 3}(packet, input, count)
         }
     }
 
@@ -134,8 +135,8 @@ internal func encodePlio(packet: *Array!{u16}, input: [*] const u8, count, plane
         fail UnsupportedFormatError{"FITS PLIO tile exceeds its line list length range"}
     }
 
-    let header = packet.storage()
-    Memory.clear(header, PlioHeaderWords * 2)
+    let header = packet.toSlice()[until PlioHeaderWords]
+    Slice.clear(header)
     header[1] = Math.nativeToBigEndian(cast(u16, PlioHeaderWords))
     header[2] = Math.nativeToBigEndian(0xFF9C_u16)
     header[3] = Math.nativeToBigEndian(cast(u16, words & 0x7FFF))

@@ -1,6 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global public
 #global namespace Hardware
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Returns the logical processor count permitted by the calling thread's Linux affinity mask.
 //
@@ -9,9 +10,12 @@
 func processorCount()->u32
 {
     var mask: [1024] u8
-    if Linux.sched_getaffinity(0, #sizeof(mask), ref mask[0]) != 0
+    #[Swag.Trusted("The system writes no more than the bytes of the mask")]
     {
-        return 1
+        if Linux.sched_getaffinity(0, mask.count, mask) != 0
+        {
+            return 1
+        }
     }
 
     var count = 0_u32
@@ -30,45 +34,55 @@ func processorCount()->u32
 func macAddress()->u64
 {
     var first: maybe *Linux.ifaddrs
-    if Linux.getifaddrs(ref first) != 0 or not first
+    #[Swag.Trusted("The system writes one address, and its list stays whole until this function gives it back")]
     {
-        return 0
-    }
-
-    defer Linux.freeifaddrs(unwrap first)
-    var current = first
-    while current
-    {
-        let adapter = current
-        current = adapter.ifa_next
-        if (adapter.ifa_flags & Linux.IFF_LOOPBACK) != 0 or not adapter.ifa_addr
+        if Linux.getifaddrs(ref first) != 0 or not first
         {
-            continue
+            return 0
         }
 
-        let address = adapter.ifa_addr
-        if address.sa_family != Linux.AF_PACKET
+        defer Linux.freeifaddrs(unwrap first)
+        var current = first
+        while current
         {
-            continue
-        }
+            let adapter = current
+            current = adapter.ifa_next
+            if (adapter.ifa_flags & Linux.IFF_LOOPBACK) != 0 or not adapter.ifa_addr
+            {
+                continue
+            }
 
-        let link = cast(*const Linux.sockaddr_ll, cast(*const void, address))
-        if link.sll_halen != 6
-        {
-            continue
-        }
+            let address = adapter.ifa_addr
+            if address.sa_family != Linux.AF_PACKET
+            {
+                continue
+            }
 
-        var result = 0_u64
-        for i in 6
-        {
-            result |= cast(u64, link.sll_addr[i]) << (i * 8)
-        }
-
-        if result != 0
-        {
-            return result
+            // The family says which record starts with this one.
+            let packed = packAddress(deref cast(*const Linux.sockaddr_ll, cast(*const void, address)))
+            if packed != 0
+            {
+                return packed
+            }
         }
     }
 
     return 0
+}
+
+// Packs an address of six bytes, or gives zero for another one.
+private func packAddress(link: Linux.sockaddr_ll)->u64
+{
+    if link.sll_halen != 6
+    {
+        return 0
+    }
+
+    var result = 0_u64
+    for i in 6
+    {
+        result |= cast(u64, link.sll_addr[i]) << (i * 8)
+    }
+
+    return result
 }

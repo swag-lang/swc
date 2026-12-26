@@ -250,11 +250,11 @@ private func writeRow!{HAS_ALPHA: bool}(source: [*] const u8, target: [*] u8, wi
         let b      = Simd.load(blue + x)
         #static if HAS_ALPHA
         {
-            PackedPixel.storeQuads16(output, r, g, b, Simd.load(source + x))
+            PackedPixel.storeQuads16(Swag.makeSlice(output, 64), r, g, b, Simd.load(source + x))
         }
         else
         {
-            PackedPixel.storeTriplets16(output, r, g, b)
+            PackedPixel.storeTriplets16(Swag.makeSlice(output, 48), r, g, b)
         }
 
         x += 16

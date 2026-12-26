@@ -380,14 +380,14 @@ struct Wnd
         backdrop: BackdropEffect = {opacity: 0}
     }
 
-    tabSequence:          u64      // Attachment order among siblings, independent of paint order.
-    nextTabSequence:      u64      // Attachment order to assign to the next child.
-    releasingFocus:       bool     // Excludes this subtree while it hands the keyboard off.
-    hiddenAtPaint:        u32      // Value of 'Surface.completePaints' when destruction hid the window.
+    tabSequence:          u64                // Attachment order among siblings, independent of paint order.
+    nextTabSequence:      u64                // Attachment order to assign to the next child.
+    releasingFocus:       bool               // Excludes this subtree while it hands the keyboard off.
+    hiddenAtPaint:        u32                // Value of 'Surface.completePaints' when destruction hid the window.
     allocation:           maybe *void        // Object that destruction releases, which has this window; `null` when a value holds it.
     allocatedType:        maybe typeinfo     // Type of `allocation`. The one of `itf` can be a window that this type embeds.
-    paintsWhenHidden:     bool     // Whether a transition keeps this logically hidden subtree in the paint order.
-    paintsBehindSiblings: bool     // Whether the hidden subtree is the outgoing page behind its replacement.
+    paintsWhenHidden:     bool               // Whether a transition keeps this logically hidden subtree in the paint order.
+    paintsBehindSiblings: bool               // Whether the hidden subtree is the outgoing page behind its replacement.
 
     // Layout bookkeeping. The layout pass owns it: reading it tells what the window is doing,
     // writing it from outside would desynchronize the pass from the tree.
@@ -2078,7 +2078,7 @@ impl Wnd
             .children.insertAt(index + i, .children[.children.count - count + i])
         }
 
-        .children.count -= count
+        .children.truncate(.children.count - count)
     }
 
     // Moves this window before all siblings so it is painted behind them.

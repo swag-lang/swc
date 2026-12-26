@@ -22,7 +22,7 @@ struct OrderedMap!{K, V}
     private
     {
         entries:    Array!{OrderedMapEntry!{K, V}}
-        comparator: maybe *void
+        comparator: maybe func(*const K, *const K)->s32
     }
 
     public readonly count: u64     // The number of key-value pairs in the map.
@@ -32,6 +32,7 @@ struct OrderedMap!{K, V}
 #[Swag.Opaque]
 struct ReversedOrderedMap!{K, V}
 {
+    #[Swag.View]
     source: *OrderedMap!{K, V}
 }
 
@@ -75,6 +76,7 @@ impl ReversedOrderedMap
 #[Swag.Opaque]
 struct ConstReversedOrderedMap!{K, V}
 {
+    #[Swag.View]
     source: *const OrderedMap!{K, V}
 }
 
@@ -131,7 +133,7 @@ impl OrderedMap
     {
         Swag.assert(comparator != null)
         Swag.assert(.isEmpty(), "ordered map is not empty")
-        .comparator = cast(*void, comparator)
+        .comparator = comparator
     }
 
     // Returns the number of entries in the map.
@@ -169,7 +171,7 @@ impl OrderedMap
     {
         if .comparator
         {
-            return cast(func(*const K, *const K)->s32, unwrap .comparator)(ref left, ref right)
+            return (unwrap .comparator)(ref left, ref right)
         }
 
         Swag.assert(false, "ordered map has not been initialized with a comparator")
@@ -231,10 +233,10 @@ impl OrderedMap
         let last  = .lowerBound(upper)
         if last <= first
         {
-            return Swag.makeSlice(.entries.storage(), 0)
+            return []
         }
 
-        return Swag.makeSlice(.entries.storage() + first, last - first)
+        return .entries.toSlice()[first until last]
     }
 
     // Returns whether the map contains `key`.
@@ -252,7 +254,7 @@ impl OrderedMap
             return null
         }
 
-        return .entries.storage() + index
+        return ref .entries.toSlice()[index]
     }
 
     // Returns the entry for `key`, or `null` when the key is absent.
@@ -267,7 +269,7 @@ impl OrderedMap
             return null
         }
 
-        return .entries.storage() + index
+        return ref .entries.toSlice()[index]
     }
 
     // Returns the entry for `key` and asserts if the key is absent.
@@ -315,12 +317,12 @@ impl OrderedMap
         if index < .count and .compareKeys(.entries[index].key, key) == 0
         {
             .entries[index].value = #fwd value
-            return .entries.storage() + index
+            return ref .entries.toSlice()[index]
         }
 
         .entries.insertAt(index, OrderedMapEntry!{K, V}{key: #fwd key, value: #fwd value})
         .count += 1
-        return .entries.storage() + index
+        return ref .entries.toSlice()[index]
     }
 
     // Assigns `value` to `key`, inserting the key when necessary.

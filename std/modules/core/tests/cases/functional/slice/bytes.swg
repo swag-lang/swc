@@ -103,3 +103,13 @@ struct Addressed
     Swag.require(Slice.equals(bytes.toSlice(), [7_u8, 9, 9, 9]))
     Swag.require(bytes.emplaceSlice(0).count == 0 and bytes.count == 4)
 }
+
+#test
+{
+    // One value is a slice of one element, which shows the value and not a copy.
+    var value = 5_u32
+    let one   = Slice.ofValue(ref value)
+    value = 7
+    Swag.require(one.count == 1 and one[0] == 7)
+    Swag.require(Slice.asBytes(one).count == #sizeof(u32))
+}

@@ -1,4 +1,5 @@
 //! Tag-based JPEG XR file parsing, as specified by ITU-T T.832 Annex A.
+#global #[Swag.StrictSafety]
 #global namespace Jxr
 
 using Swag, Core, Core.Errors
@@ -49,10 +50,10 @@ internal struct Container
 }
 
 #[Swag.Inline]
-private func little16(data: [*] const u8)->u32 => cast(u32, data[0]) | (cast(u32, data[1]) << 8)
+private func little16(data: [..] const u8, offset: u64 = 0)->u32 => Math.readLittleEndian!{u16}(data, offset)
 
 #[Swag.Inline]
-private func little32(data: [*] const u8)->u32 => little16(data) | (little16(data + 2) << 16)
+private func little32(data: [..] const u8, offset: u64 = 0)->u32 => Math.readLittleEndian!{u32}(data, offset)
 
 private func imageData(bytes: [..] const u8, offset, length: u64)->[..] const u8 fail
 {
@@ -64,18 +65,18 @@ private func imageData(bytes: [..] const u8, offset, length: u64)->[..] const u8
     return bytes[offset until offset + length]
 }
 
-private func tagValue(entry: [*] const u8)->u32 fail
+private func tagValue(entry: [..] const u8)->u32 fail
 {
-    if little32(entry + 4) != 1
+    if little32(entry, 4) != 1
     {
         fail InvalidFormatError{"JPEG XR scalar tag has an invalid element count"}
     }
 
-    switch little16(entry + 2)
+    switch little16(entry, 2)
     {
     case 1: return entry[8]
-    case 3: return little16(entry + 8)
-    case 4: return little32(entry + 8)
+    case 3: return little16(entry, 8)
+    case 4: return little32(entry, 8)
     }
 
     fail InvalidFormatError{"JPEG XR scalar tag has an invalid element type"}
@@ -84,10 +85,10 @@ private func tagValue(entry: [*] const u8)->u32 fail
 private func identifyPixelFormat(result: *Container, guid: [..] const u8) fail
 {
     const Rgb32: [16]u8 = [0x95, 0x6B, 0x8C, 0xD9, 0xFE, 0x3E, 0xD6, 0x47, 0xBB, 0x25, 0xEB, 0x17, 0x48, 0xAB, 0x0C, 0xF1]
-    if Memory.compare(guid.buffer, PixelGuidPrefix.buffer, PixelGuidPrefix.count) != 0
+    if not Slice.equals(guid[until PixelGuidPrefix.count], PixelGuidPrefix)
     {
-        let premultiplied = Memory.compare(guid.buffer, PremultipliedRgbaGuid.buffer, PremultipliedRgbaGuid.count) == 0
-        if premultiplied or Memory.compare(guid.buffer, RgbaGuid.buffer, RgbaGuid.count) == 0
+        let premultiplied = Slice.equals(guid[until PremultipliedRgbaGuid.count], PremultipliedRgbaGuid)
+        if premultiplied or Slice.equals(guid[until RgbaGuid.count], RgbaGuid)
         {
             result.depth         = .Byte
             result.channels      = 3
@@ -96,14 +97,14 @@ private func identifyPixelFormat(result: *Container, guid: [..] const u8) fail
             return
         }
 
-        if Memory.compare(guid.buffer, Rgb32.buffer, Rgb32.count) == 0
+        if Slice.equals(guid[until Rgb32.count], Rgb32)
         {
             result.depth    = .Byte
             result.channels = 3
             return
         }
 
-        if Memory.compare(guid.buffer, RgbFloatGuid.buffer, RgbFloatGuid.count) == 0
+        if Slice.equals(guid[until RgbFloatGuid.count], RgbFloatGuid)
         {
             result.depth    = .Float
             result.channels = 3
@@ -217,13 +218,13 @@ internal func readContainer(bytes: [..] const u8)->Container fail
         fail UnsupportedFormatError{"unsupported JPEG XR container version"}
     }
 
-    let ifd = cast(u64, little32(bytes.buffer + 4))
+    let ifd = cast(u64, little32(bytes, 4))
     if ifd < 8 or (ifd & 1) or ifd > bytes.count - 2
     {
         fail InvalidFormatError{"invalid JPEG XR image directory offset"}
     }
 
-    let entries = cast(u64, little16(bytes.buffer + ifd))
+    let entries = cast(u64, little16(bytes, ifd))
     let records = try imageData(bytes, ifd + 2, entries * 12 + 4)
     var result: Container
     Swag.init(ref result)
@@ -231,16 +232,16 @@ internal func readContainer(bytes: [..] const u8)->Container fail
     var hasImageLength, hasAlphaLength: bool
     for index in entries
     {
-        let entry = records.buffer + index * 12
+        let entry = records[index * 12 until index * 12 + 12]
         switch little16(entry)
         {
         case 0xBC01:
-            if little16(entry + 2) != 1 or little32(entry + 4) != 16 or result.channels
+            if little16(entry, 2) != 1 or little32(entry, 4) != 16 or result.channels
             {
                 fail InvalidFormatError{"invalid JPEG XR pixel format record"}
             }
 
-            let guid = try imageData(bytes, little32(entry + 8), 16)
+            let guid = try imageData(bytes, little32(entry, 8), 16)
             try identifyPixelFormat(ref result, guid)
 
         case 0xBC02:
@@ -268,17 +269,17 @@ internal func readContainer(bytes: [..] const u8)->Container fail
             alphaLength    = try tagValue(entry)
 
         case 0x02BC:
-            if little16(entry + 2) == 1
+            if little16(entry, 2) == 1
             {
-                let size = little32(entry + 4)
-                result.xmp = size <= 4 ? Swag.makeSlice(entry + 8, size) : try imageData(bytes, little32(entry + 8), size)
+                let size = little32(entry, 4)
+                result.xmp = size <= 4 ? entry[8 until 8 + size] : try imageData(bytes, little32(entry, 8), size)
             }
 
         case 0x8773:
-            if little16(entry + 2) == 7
+            if little16(entry, 2) == 7
             {
-                let size = little32(entry + 4)
-                result.icc = size <= 4 ? Swag.makeSlice(entry + 8, size) : try imageData(bytes, little32(entry + 8), size)
+                let size = little32(entry, 4)
+                result.icc = size <= 4 ? entry[8 until 8 + size] : try imageData(bytes, little32(entry, 8), size)
             }
         }
     }

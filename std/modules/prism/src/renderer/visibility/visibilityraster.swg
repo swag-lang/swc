@@ -183,6 +183,7 @@ impl VisibilityRaster
     private const TailFragmentSource = #run shaderText(#include("shaders/visibilitytail.frag"))
     const DepthSource                = #run shaderText(#include("shaders/visibilitydepth.frag"))
     private const DepthSwag          = #run kept(swagStage("copyVisibilityDepth", [SwagCommon, SwagDepthCopy, SwagVisibilityDraws, swagFile("visibilitydepth.swg", #include("shaders/visibilitydepth.swg"))]))
+    private const MaterialSource     = #run shaderText(#include("../shaders/materialrecord.glsl"))
     const DrawsSource                = #run shaderText(#include("shaders/visibilitydraws.glsl"))
     private const FullScreenSource   = #run shaderText(#include("../shaders/fullscreen.vert"))
 
@@ -209,12 +210,17 @@ impl VisibilityRaster
     private const TailVertexSwags:   [2] string = [#run kept(swagStage("placeTail", [RasterFiles], [0])), #run kept(swagStage("placeTail", [RasterFiles], [1]))]
     private const TailFragmentSwags: [2] string = [#run kept(swagStage("identifyTail", [RasterFiles], [0])), #run kept(swagStage("identifyTail", [RasterFiles], [1]))]
 
-    // Returns `body` after the version line and `extensions`, then the declarations of the draws.
-    func source(body: string, extensions: string = "")->String
+    // Returns `body` after the shader header and draw declarations, with materials for the alpha test.
+    func source(body: string, extensions: string = "", samplesMask = false)->String
     {
         var result = String.from("#version 450\n")
         result += extensions
         result += ClusterPagePool.Source
+        if samplesMask
+        {
+            result += MaterialSource
+        }
+
         result += DrawsSource
         result += body
         return result
@@ -412,7 +418,7 @@ impl VisibilityRaster
         }
 
         extensions += modes[index]
-        return source(RasterSource, extensions)
+        return source(RasterSource, extensions, samplesMask: index == 3)
     }
 
     // Returns the stages of the hardware tail `index`: of the opaque triangles, then of the masked
@@ -427,7 +433,7 @@ impl VisibilityRaster
         // The vertex stage samples nothing: only the fragment stage tests the alpha.
         const Masked = "#define VISIBILITY_TAIL_MASKED\n"
         const Sample = "#define VISIBILITY_TAIL_MASKED\n#define VISIBILITY_MASK_SAMPLE(map, uv, dx, dy, bias) texture(map, uv, bias)\n"
-        return {source(TailVertexSource, Masked), source(TailFragmentSource, Sample)}
+        return {source(TailVertexSource, Masked), source(TailFragmentSource, Sample, samplesMask: true)}
     }
 
     // Returns compute pipeline `index`, from its GLSL, which [[VisibilityRaster.computeSource]] returned.

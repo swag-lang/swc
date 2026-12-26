@@ -1143,6 +1143,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.exposure                         = {options.exposure}
     settings.background                       = .Environment
     settings.solarSky.enabled                 = false
+    settings.shadows.enabled                  = options.shadows
     settings.globalIllumination               = probeSettings(options)
     settings.screenSpace.enabled              = options.screenSpace
     settings.screenSpace.diffuse.enabled      = options.screenSpace

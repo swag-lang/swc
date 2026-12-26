@@ -975,14 +975,14 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.004 — Shade skin, hair and dense translucent materials
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: solid scattering approximates diffusion with the curvature of the smooth normal.
-  Fiber materials shade direct light with reflected, transmitted and internally reflected lobes,
-  with an anisotropic environment approximation. USD curves supply the strand direction, including
-  animated curves.
-- Next: compare skin and marble against offline random-walk scattering. Implement screen-space
-  diffusion of marked diffuse light if the local approximation misses the image thresholds.
-  Compare a hair groom and dense fur against a path-traced reference, then measure the budget
-  and decide where the indirect fiber model and geometry coverage need refinement.
+- Evidence: the [organic benchmark](../bench/render-benchmark/organic.md) compares local skin
+  diffusion and the fiber lobes to Mitsuba under frontal and rim lighting. The remaining
+  discrepancies include the frontal fur highlight pattern, missing indirect transport in the
+  groom and the behavior of skin around cast-shadow boundaries. Software frame times vary
+  with depth and shadow pass times. The head and fox provide compact inspection fixtures.
+- Next: use the fuller skin and groom fixtures to judge a diffuse-only screen-space diffusion
+  pass and grazing fiber highlights. Compare marble against the same random-walk reference,
+  and measure the cost on a physical GPU at fixed resolution.
 - Done when: the skin, marble and groom scenes match offline references within the benchmark's
   image thresholds, remain stable in motion and meet the frame budget on a physical GPU.
 - Related: std.prism.materials.002, std.prism.gi.002
@@ -1038,15 +1038,16 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.008 — Render water surfaces
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: transmission and refraction exist for glass (std.prism.materials.003), but no surface moves
-  like water, and lakes, rivers and seas have no path.
-- Next: an FFT ocean spectrum in compute, sampled as displacement and normal cascades on a
-  camera-projected grid; shade it with the transparent path's refraction, reflections from the
-  screen, the probes and traced rays, depth-based absorption and foam; let bounded water bodies
-  reuse the same shading on authored meshes.
-- Done when: a sea and a bounded lake render with waves that stay stable under camera motion,
-  refract and reflect the scene consistently with glass, and show depth-dependent color, at a
-  cost a mid-range GPU affords.
+- Evidence: a view can draw a bounded surface or a three-band FFT ocean with advection,
+  localized shore wavelets, advected foam detail and scene-depth transmission. It reads the
+  opaque HDR scene and the environment.
+- Next: use a bathymetry and velocity field for curved shores and river reaches. Carry the
+  breaker state and foam density through that field with a depth-limited shallow-water solver.
+  Include off-screen geometry in reflection rays and add near-shore caustic projection that
+  contributes to the opaque lighting.
+- Done when: curved shorelines and currents preserve their motion under camera travel, water
+  and glass agree where transparent layers overlap, and hardware measurements report the
+  quality and time budgets of both shader languages on the water fixture.
 - Related: std.prism.gi.001, std.prism.materials.003, std.prism.032
 
 ### std.prism.materials.009 — Render dense vegetation that moves in the wind

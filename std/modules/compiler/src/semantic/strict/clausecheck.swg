@@ -458,7 +458,7 @@ private impl ClauseCheck
     // Returns whether a signature already has the clause that says something: no other one can tell more.
     mtd isWritten(info: *const FunctionInfo, signature: *const StrictSignature, fact: *const StrictFact, text: string)->bool
     {
-        if fact.kind != .Ends and fact.kind != .Keeps
+        if fact.kind == .Drops
         {
             return false
         }
@@ -468,8 +468,8 @@ private impl ClauseCheck
             for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
             {
                 let place = placeOf(.program, info, written)
-                let known = clause.kind == .Ends ? StrictFact{kind: .Ends, place: place} :
-                            StrictFact{kind: .Keeps, place: placeOf(.program, info, ref clause.subject), source: place}
+                let known = clause.kind == .Keeps ? StrictFact{kind: .Keeps, place: placeOf(.program, info, ref clause.subject), source: place} :
+                            StrictFact{kind: clause.kind, place: place, isMade: clause.isNew}
                 var said: String
                 discard .write(info, ref known, ref said)
                 if said == text
@@ -532,7 +532,7 @@ private impl ClauseCheck
                 if known.root == place.root and
                    known.index == place.index and
                    (known.count == 0 or place.count != 0 and startsPlace(ref known, place)) and
-                   (not clause.isNew or fact.isMade and .isNextTo(info, known.count, place))
+                   (not clause.isNew or (fact.isMade or fact.isNew) and .isNextTo(info, known.count, place))
                 {
                     return true
                 }
@@ -589,7 +589,7 @@ private impl ClauseCheck
             // `result keeps` is about an object that has a name. What a hidden field of it leads to only goes with the object.
             var name: String
             let isNamed = .writePlace(info, ref fact.place, ref name, false)
-            text.append(fact.isMade and (isNamed or .isNextTo(info, 0, ref fact.place)) ? "result keeps " : "result from ")
+            text.append((fact.isMade or fact.isNew) and (isNamed or .isNextTo(info, 0, ref fact.place)) ? "result keeps " : "result from ")
 
         case .Drops:
             text.append("drops ")

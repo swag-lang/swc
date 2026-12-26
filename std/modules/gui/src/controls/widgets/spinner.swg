@@ -103,7 +103,7 @@ impl Spinner
     // Creates a spinner, square by default and sized by the theme when `position` says nothing.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*Spinner
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         Swag.assert(parent != null)

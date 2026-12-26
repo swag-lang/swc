@@ -238,3 +238,349 @@ const Missing = [
         Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
     }
 }
+
+// An object that a function made is no object of a caller, even in a list that the function received: what it does with this object needs
+// no clause. A clause `result keeps` says what this object shows itself, and is judged so.
+#test
+{
+    const Made = """
+        #global public
+
+        using Core
+
+        struct Style { public font: maybe *Item }
+
+        struct Item
+        {
+            public parent:   maybe *Item
+            public other:    maybe *Item
+            public style:    maybe *Style
+            public names:    Array!{String}
+            #[Swag.Owns]
+            public children: Array!{*Item}
+        }
+
+        impl Item
+        {
+            mtd clear()
+                where ends .names { .names.clear() }
+        }
+
+        private func put(parent: *Item)->*Item
+            where result keeps parent
+        {
+            let item = Memory.new!{Item}()
+            item.parent = parent
+            parent.children.add(item)
+            return item
+        }
+
+        private func putSilent(parent: *Item)->*Item
+        {
+            let item = Memory.new!{Item}()
+            item.parent = parent
+            parent.children.add(item)
+            return item
+        }
+
+        func make(parent: *Item)->*Item
+            where result keeps parent
+            where parent keeps parent
+            where ends parent.children
+        {
+            let item = put(parent)
+            item.clear()
+            return item
+        }
+
+        func makeSilent(parent: *Item)->*Item
+            where parent keeps parent
+            where ends parent.children
+        {
+            let item = putSilent(parent)
+            item.clear()
+            return item
+        }
+
+        func makeOther(parent, other: *Item)->*Item
+            where result keeps parent
+            where parent keeps parent
+            where parent keeps other
+            where ends parent.children
+        {
+            let item = put(parent)
+            item.other = other
+            return item
+        }
+
+        func makeStyled(parent, from: *Item)->*Item
+            where result keeps parent
+            where parent keeps parent
+            where parent keeps from.style
+            where ends parent.children
+        {
+            let item = put(parent)
+            item.style = from.style
+            return item
+        }
+
+        func makeThrough(parent: *Item)->*Item
+            where result from nothing
+            where parent keeps parent
+            where ends parent.children => make(parent)
+
+        func keepMade(list: *Array!{*Item}, parent: *Item)
+            where parent keeps parent
+            where ends list
+            where ends parent.children
+        {
+            list.add(make(parent))
+        }
+
+        func clearLast(parent: *Item)
+        {
+            parent.children.back().clear()
+        }
+
+        func clearOld(parent: *Item, isNew: bool)->*Item
+            where result from parent
+            where parent keeps parent
+            where ends parent.children
+        {
+            var item = parent.children.back()
+            if isNew
+            {
+                item = put(parent)
+            }
+
+            item.clear()
+            return item
+        }
+        """
+
+    var work: DriverWorkspace
+    work.root = rootOfSources()
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Made)
+    let result = work.run("sema --module m --check-clauses")
+    for text in ["'M.makeOther' does not say 'result keeps other', which",
+                 "'M.makeStyled' does not say 'result keeps from.style', which",
+                 "'M.makeThrough' does not say 'result keeps parent', which",
+                 "'M.keepMade' does not say 'list keeps parent'",
+                 "'M.clearLast' does not say 'ends any Item.names', which",
+                 "'M.clearOld' does not say 'ends parent', which",
+                 "sema m, 6 errors"]
+    {
+        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+    }
+}
+
+// A class that a private function ends is known by the part of its argument that leads there: a function that gives it an object of its own
+// has nothing to say.
+#test
+{
+    const Origin = """
+        #global public
+
+        using Core
+
+        struct Path { public points: Array!{String} }
+        struct Shape
+        {
+            public path: maybe *Path
+            public next: maybe *Shape
+        }
+        private struct Reader
+        {
+            shapes: Array!{*Shape}
+            current: maybe *Shape
+        }
+
+        // An opaque variable: anything can hang from it.
+        private var g_Any: maybe any
+
+        private func clearDeep(reader: *Reader)
+        {
+            let shape = reader.shapes.back()
+            if shape.next and shape.next.path
+            {
+                shape.next.path.points.clear()
+            }
+        }
+
+        private func clearTwice(reader: *Reader)
+        {
+            clearDeep(reader)
+        }
+
+        private func clearOne(reader: *Reader)
+        {
+            clearTwice(reader)
+        }
+
+        // Everything is its own.
+        func parse(text: string)->u64
+        {
+            var shape: Shape
+            var next:  Shape
+            var path:  Path
+            next.path  = ref path
+            shape.next = ref next
+            var reader: Reader
+            reader.shapes.add(ref shape)
+            clearOne(ref reader)
+            return reader.shapes.count + text.count
+        }
+
+        // One shape is of the caller.
+        func parseInto(shape: *Shape)->u64
+        {
+            var reader: Reader
+            reader.shapes.add(shape)
+            clearOne(ref reader)
+            return reader.shapes.count
+        }
+
+        struct Drawing
+        {
+            public shapes: Array!{Shape}
+        }
+
+        private struct Parser { drawing: *Drawing }
+
+        private func fill(parser: *Parser)
+        {
+            let shape = parser.drawing.shapes.backPtr()
+            if shape.next and shape.next.path
+            {
+                shape.next.path.points.clear()
+            }
+        }
+
+        // The result is new.
+        func parseNew()->Drawing
+        {
+            var result: #returntype
+            var parser = Parser{drawing: ref result}
+            fill(ref parser)
+            return result
+        }
+
+        private func parseWith(load: maybe func(*Parser))->Drawing
+        {
+            var result: #returntype
+            var parser = Parser{drawing: ref result}
+            fill(ref parser)
+            if load
+            {
+                load(ref parser)
+            }
+
+            return result
+        }
+
+        func parseLoaded()->Drawing => parseWith(func(parser) => fill(parser))
+
+        func parseNull()->Drawing => parseWith(null)
+
+        private struct Loader
+        {
+            drawing: *Drawing
+            load:    maybe func||(string)->bool
+        }
+
+        private func fillFor(loader: *Loader)
+        {
+            let shape = loader.drawing.shapes.backPtr()
+            if shape.next and shape.next.path
+            {
+                shape.next.path.points.clear()
+            }
+        }
+
+        // What the closure has is no part of the drawing.
+        func parseBeside(load: func||(string)->bool)->Drawing
+        {
+            var result: #returntype
+            var loader = Loader{drawing: ref result, load: load}
+            fillFor(ref loader)
+            return result
+        }
+
+        private func attachNext(reader: *Reader, shape: *Shape) 
+        {
+            reader.shapes.back().next = shape
+        }
+
+        private struct Two
+        {
+            first:  *Reader
+            second: *Reader
+        }
+
+        private func clearSecond(t: *Two)
+        {
+            clearDeep(t.second)
+        }
+
+        private func swapped(t: *Two) 
+        {
+            let x = t.first
+            t.first = t.second
+            t.second = x
+            clearDeep(t.first)
+        }
+
+        // Each of these has something of the caller.
+        func clearNext(shape: *Shape)
+        {
+            var reader: Reader
+            var own: Shape
+            reader.shapes.add(ref own)
+            attachNext(ref reader, shape)
+            clearOne(ref reader)
+        }
+
+        func clearOther(shape: *Shape)
+        {
+            var a, b: Reader
+            b.shapes.add(shape)
+            var t = Two{first: ref a, second: ref b}
+            swapped(ref t)
+        }
+
+        func clearPath(path: *Path)
+        {
+            var a: Reader
+            var own, next: Shape
+            next.path = path
+            own.next = ref next
+            a.shapes.add(ref own)
+            clearOne(ref a)
+        }
+
+        func clearOwn(shape: *Shape)->bool
+        {
+            var a, b: Reader
+            a.shapes.add(shape)
+            var own: Shape
+            b.shapes.add(ref own)
+            var t = Two{first: ref a, second: ref b}
+            clearSecond(ref t)
+            return shape.next != null
+        }
+        """
+
+    var work: DriverWorkspace
+    work.root = rootOfSources()
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Origin)
+    let result = work.run("sema --module m --check-clauses")
+    for name in ["parseInto", "clearNext", "clearOther", "clearPath"]
+    {
+        let text = Format.toString("'M.%' does not say 'ends any Path.points', which", name)
+        Swag.require(Utf8.contains(cast([..] const u8, result), text.toString()), result.toString())
+    }
+
+    Swag.require(Utf8.contains(cast([..] const u8, result), "sema m, 4 errors"), result.toString())
+}

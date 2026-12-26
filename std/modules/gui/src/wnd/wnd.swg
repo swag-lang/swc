@@ -698,13 +698,15 @@ impl Wnd
     // Allocates a concrete window with an empty name and rectangle.
     #[Swag.Inline]
     func create!{T}(parent: maybe *Wnd = null, id: maybe WndId = null, hook: maybe HookEvent = null)->*T
-        where result from nothing
+        where result keeps hook
+        where result keeps parent
         where ends parent.children => create!{T}(parent, "", {}, id, hook)
 
     // Allocates a concrete window with an empty name at `position`.
     #[Swag.Inline]
     func create!{T}(parent: maybe *Wnd, position: Math.Rectangle, id: maybe WndId = null, hook: maybe HookEvent = null)->*T
-        where result from nothing
+        where result keeps hook
+        where result keeps parent
         where ends parent.children => create!{T}(parent, "", position, id, hook)
 
     // Allocates a concrete window of type `T` named `name` at `position`.
@@ -713,7 +715,8 @@ impl Wnd
     // events; without one, it waits for [[Gui.Wnd.setParent]]. `position` also becomes the
     // preferred layout size. The application releases the window after [[Gui.Wnd.destroy]].
     func create!{T}(parent: maybe *Wnd, name: maybe string, position: Math.Rectangle, id: maybe WndId = null, hook: maybe HookEvent = null)->*T
-        where result from nothing
+        where result keeps hook
+        where result keeps parent
         where ends parent.children
     {
         with let res = Memory.new!{T}()

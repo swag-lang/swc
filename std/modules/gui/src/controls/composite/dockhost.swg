@@ -199,7 +199,7 @@ impl DockHost
     // Creates an empty host whose panes are owned until closed or the host is destroyed.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*DockHost
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         Swag.assert(parent != null)

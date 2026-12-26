@@ -1812,6 +1812,8 @@ impl View
     // Creates an empty Markdown document view.
     #[Swag.Discardable]
     func create(contentParent: *Wnd, documentStyle: Style = {})->*View
+        where result keeps contentParent
+        where result keeps documentStyle
     {
         with let result = Wnd.create!{View}(contentParent, "gui.markdown")
         {
@@ -1991,7 +1993,9 @@ impl View
     // `fenceHighlighter` can assign syntax colors to supported code fences. The view keeps
     // the callback for its lifetime. Any context it borrows must live at least as long as the view.
     func createText(contentParent: *Wnd, source: string, documentStyle: Style = {}, fenceHighlighter: maybe FenceHighlighter = null)->*View
-        where result from nothing
+        where result keeps contentParent
+        where result keeps documentStyle
+        where result keeps fenceHighlighter
     {
         let result = View.create(contentParent, documentStyle)
         result.fenceHighlighter = fenceHighlighter
@@ -2020,7 +2024,9 @@ impl View
     // offsets. `fenceHighlighter` follows the same lifetime contract as
     // [[Gui.Markdown.View.createText]].
     func createSource(contentParent: *Wnd, source: #move Source, documentStyle: Style = {}, fenceHighlighter: maybe FenceHighlighter = null)->*View
-        where result from nothing
+        where result keeps contentParent
+        where result keeps documentStyle
+        where result keeps fenceHighlighter
     {
         let result = View.create(contentParent, documentStyle)
         result.fenceHighlighter = fenceHighlighter
@@ -2038,7 +2044,9 @@ impl View
     // [[Gui.Markdown.View.failureReason]] and [[Gui.Markdown.View.sigLoadFailed]].
     // `fenceHighlighter` follows the same lifetime contract as [[Gui.Markdown.View.createText]].
     func createFile(contentParent: *Wnd, fileName: string, documentStyle: Style = {}, fenceHighlighter: maybe FenceHighlighter = null)->*View
-        where result from nothing
+        where result keeps contentParent
+        where result keeps documentStyle
+        where result keeps fenceHighlighter
     {
         let result = View.create(contentParent, documentStyle)
         result.fenceHighlighter = fenceHighlighter

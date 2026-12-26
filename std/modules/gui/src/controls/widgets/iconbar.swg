@@ -110,7 +110,7 @@ impl IconBar
     // Creates an empty icon bar with a non-negative icon size, item padding, and item spacing.
     #[Swag.Discardable]
     func create(parent: *Wnd, iconSize: f32, position: Math.Rectangle = {}, id: maybe WndId = null, orientation = IconBarOrientation.Horizontal, itemPadding = 4_f32, itemSpacing = 8_f32)->*IconBar
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         Swag.assert(parent != null)

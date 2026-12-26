@@ -551,7 +551,7 @@ public impl Painter
     mtd fillPath(pathList: *LinePathList, color: Color)
         where ends .commandBuffer
         where ends .vertexBuffer
-        where ends any LinePath.polygon.points
+        where ends pathList.paths.polygon.points
     {
         if pathList.paths.isEmpty()
         {
@@ -685,7 +685,7 @@ public impl Painter
     mtd fillPath(pathList: *LinePathList, brush: Brush)
         where ends .commandBuffer
         where ends .vertexBuffer
-        where ends any LinePath.polygon.points
+        where ends pathList.paths.polygon.points
     {
         // Flatten all paths
         pathList.flatten(.curState.paintQuality, .curFlattenScale)
@@ -718,7 +718,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
-        where ends any LinePath.polygon.points
+        where ends pathList.paths.polygon.points
     {
         if brush.type == .SolidColor and .recordScanFill(pathList, brush.color, rule)
         {
@@ -740,7 +740,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
-        where ends any LinePath.polygon.points
+        where ends pathList.paths.polygon.points
     {
         .fillPath(pathList, Brush.createSolid(color), rule)
     }
@@ -998,7 +998,7 @@ public impl FillPreparer
     // Asking for less leaves the frame to flatten the geometry again; asking for more only costs
     // the extra segments.
     mtd prepare(pathList: *LinePathList, scale: f32, rule: PathFillRule, quality = PaintQuality.Normal)
-        where ends any LinePath.polygon.points
+        where ends pathList.paths.polygon.points
     {
         pathList.flatten(quality, Painter.quantizeFlattenScale(scale))
         .prepareRegions(pathList.normalizedFill(rule == .EvenOdd ? Clipper.PolyFillType.EvenOdd : Clipper.PolyFillType.NonZero, byDirection: false), true)
@@ -1006,7 +1006,7 @@ public impl FillPreparer
 
     // Prepares what the winding-direction [[Pixel.Painter.fillPath]] would build for `pathList`.
     mtd prepare(pathList: *LinePathList, scale: f32, quality = PaintQuality.Normal)
-        where ends any LinePath.polygon.points
+        where ends pathList.paths.polygon.points
     {
         pathList.flatten(quality, Painter.quantizeFlattenScale(scale))
         .prepareRegions(pathList.normalizedFill(.NonZero, byDirection: true), false)
@@ -1017,7 +1017,7 @@ public impl FillPreparer
     // A stroked path is turned into geometry by the frame that draws it, so there is no
     // tessellation to build for one; flattening it here still keeps the frame from doing it.
     mtd flatten(pathList: *LinePathList, scale: f32, quality = PaintQuality.Normal)
-        where ends any LinePath.polygon.points
+        where ends pathList.paths.polygon.points
     {
         pathList.flatten(quality, Painter.quantizeFlattenScale(scale))
     }

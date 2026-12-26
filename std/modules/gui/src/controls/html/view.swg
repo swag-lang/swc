@@ -2701,7 +2701,7 @@ internal impl HtmlView
     // Later changes of width, style or theme are laid out on the worker too while the previous
     // layout stays on screen, so the interface never waits for the document.
     public func createText(contentParent: *Wnd, source: string, documentStyle: HtmlStyle = {}, progressive = false)->*HtmlView
-        where result from nothing
+        where result keeps contentParent
     {
         let result = HtmlView.createBase(contentParent, documentStyle)
         result.progressive = progressive
@@ -2883,7 +2883,7 @@ internal impl HtmlView
     // Embedded fragments leave keyboard focus with their host during progressive loading.
     // A supplied image cache is consumed before layout; it must not own uploaded textures.
     func createEmbedded(contentParent: *Wnd, source: string, basePath: string, documentStyle: HtmlStyle = {}, preparedImages: maybe *HtmlImageCache = null)->*HtmlView
-        where result from nothing
+        where result keeps contentParent
     {
         let result = HtmlView.createBase(contentParent, documentStyle)
         result.embedded = true
@@ -2919,7 +2919,7 @@ internal impl HtmlView
     // When supplied, `localResourceRoot` confines linked stylesheets and images to that folder;
     // root-relative references resolve from that folder as well.
     public func createFile(contentParent: *Wnd, fileName: string, documentStyle: HtmlStyle = {}, localResourceRoot: string = "")->*HtmlView
-        where result from nothing
+        where result keeps contentParent
     {
         let result = HtmlView.createBase(contentParent, documentStyle)
         result.progressive = true

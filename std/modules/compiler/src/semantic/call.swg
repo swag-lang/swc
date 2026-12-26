@@ -2353,6 +2353,9 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     let holds   = guardsBorrows(body) and info.kind != .Foreign and info.kind != .Host
     let count   = info.paramCount
     let owner   = signalOwner(body, site, index)
+    let isCount = body.builder.isStrict and countsBytes(program, ref info)
+    var given:  Array!{Operand}
+    var shown:  Array!{NodeId}
     values.resize(count)
 
     // The arguments are evaluated in the order they are written, even when names change their place.
@@ -2402,6 +2405,13 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
                 values[place] = value
                 continue
             }
+        }
+
+        // The conversion below forgets what the address shows.
+        if isCount and place + 1 < count and body.kindOf(param.type) == .BlockPointer
+        {
+            given.add(value)
+            shown.add(argument.node)
         }
 
         // What a function of a source that is not strict makes of an address without a type is not known.
@@ -2557,6 +2567,15 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     if givesClosure
     {
         forgetShared(body)
+    }
+
+    if isCount
+    {
+        for ref address, i in given where not provesBytes(body, address, values[count - 1], shown[i])
+        {
+            markRaw(body, .Counted, site.node, index)
+            break
+        }
     }
 
     // The table of an interface tells which function its object has.

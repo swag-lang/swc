@@ -122,7 +122,7 @@ impl Button
 // Creates a check box or a radio button. A zero extent takes the theme size, and a zero width then
 // follows the caption, with the theme width as a floor.
 func createMarkerButton!{T}(parent: *Wnd, name: string, position: Math.Rectangle, id: maybe WndId)->*T
-    where result from nothing
+    where result keeps parent
     where ends parent.children
 {
     let metrics = parent.themeMetrics()

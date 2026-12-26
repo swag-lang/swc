@@ -47,7 +47,7 @@ private func aesCcmMacAppend(aes: *Aes, state: *[AesBlockSize] u8, block: *[AesB
         if deref position == AesBlockSize
         {
             try aesCcmMacBlock(aes, state, block)
-            Memory.set(ref (deref block)[0], 0_u8, AesBlockSize)
+            Slice.clear(deref block)
             deref position = 0
         }
     }
@@ -307,7 +307,7 @@ private func aesCcmEncryptMacFullBlocksHardware(aes: *Aes, prefix: U64x2, source
 private func aesCcmEncryptMacTailHardware(aes: *Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8, state: *[AesBlockSize] u8, block: u64)
 {
     var plaintext: [AesBlockSize] u8
-    Memory.set(ref plaintext[0], 0_u8, AesBlockSize)
+    Slice.clear(plaintext)
     Slice.copy(plaintext[until source.count], source)
     defer Crypto.secureClear(plaintext)
 

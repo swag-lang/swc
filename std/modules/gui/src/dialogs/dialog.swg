@@ -118,7 +118,7 @@ impl Dialog
     // [[Gui.Dialog.fitHeightToContent]] — replaces the height.
     #[Swag.Discardable]
     func create(from: *Surface, width = 512, height = 300, title: maybe string = null, flags = SurfaceFlags.None)->*Dialog
-        where result from nothing
+        where result keeps from
         where ends from
     {
         let dlg = Wnd.create!{Dialog}()

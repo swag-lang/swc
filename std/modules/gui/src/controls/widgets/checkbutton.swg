@@ -111,7 +111,7 @@ impl CheckButton
     // Creates a check button with an optional command identifier and initial options.
     #[Swag.Discardable]
     func create(parent: *Wnd, name: string, position: Math.Rectangle = {}, id: maybe WndId = null, flags = CheckButtonFlags.None)->*CheckButton
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         Swag.assert(parent != null)

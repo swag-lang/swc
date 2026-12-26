@@ -47,6 +47,7 @@ struct MemoryEvent
     isGiven:     bool                   // The caller of the function does not see it: a value that goes away at its end
     callee:      u32    = NoValue       // Function of the program that does it
     param:       u32    = NoValue       // Its parameter that the place is a part of
+    origin:      StrictOrigin           // Its only parameter that leads to the class that it ends, for the check of the clauses
     wayFirst:    u64    = AnyOffset     // Field of this parameter that shows the place, when it only shows it
     waySize:     u64
     given:       u32    = NoValue       // Parameter of the called function that receives the closure that does it
@@ -432,6 +433,7 @@ struct MemoryChecker
     madeValues:   Array!{u64}              // Values that were followed to find them
     movedObjects: Array!{MovedObjects}     // Lists that went elsewhere, when the function says `result keeps`
     writers:      Array!{u32}              // By value: the last instruction that writes it
+    hasWriters:   bool                     // `writers` is read
     madeAt:       u32 = NoValue            // Store of the last result whose objects were all judged this way
     keptTypes:    Array!{TypeId}          // What the views of the place that keeps can show
     keptObjects:  Array!{ShownObject}     // The objects that they show
@@ -532,10 +534,20 @@ impl MemoryChecker
     // Refuses the operations that nothing proves. Trusted code keeps them.
     private mtd judgeRaws()
     {
+        let program = unwrap .program
         for ref mark in .marks!.raws
         {
             var finding = StrictFinding{unit: mark.unit, start: mark.start, length: mark.length, id: .StrictErrUntrustedOperation}
-            finding.args[0] = {"what", String.from(textOfRaw(mark.kind))}
+            if mark.kind == .Counted
+            {
+                let name = program.names.get(program.symbols[program.functions[mark.value].symbol].name)
+                finding.args[0] = {"value", Format.toString("Memory.%", name)}
+            }
+            else
+            {
+                finding.args[0] = {"what", String.from(textOfRaw(mark.kind))}
+            }
+
             .findings!.add(#move finding)
         }
     }
@@ -635,6 +647,7 @@ impl MemoryChecker
         reset(ref .baseOf, count, NoValue)
         reset(ref .pairOf, count, NoValue)
         reset(ref .writes, count, 0_u32)
+        .hasWriters = false
         reset(ref .constants, count, AnyOffset)
         reset(ref .indexFrom, count, AnyOffset)
         reset(ref .scales, count, 1_u64)
@@ -1111,6 +1124,7 @@ private func textOfRaw(kind: RawKind)->string
     case .Slice:   return "the count of this view"
     case .Foreign: return "what a foreign function does"
     case .Memory:  return "what these bytes are, or how many,"
+    case .Counted: return "how many bytes there are"
     case .Allocator: return "how long this allocator keeps what it gives"
     case .Bare:    return "what this function does with an address without a type"
     }

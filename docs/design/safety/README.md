@@ -402,7 +402,8 @@ loop, does not run. Where the code of a closure can be one that a function gave,
 
 Two shapes are still missed. Two parameters can be the same object: a closure stored in the first and run by the second is not seen
 (`tests/strict/open/memory.closure_two_params.swg`). And a caller does not know the code of a closure that a function put in a struct
-(`tests/strict/open/memory.closure_stored.swg`).
+(`tests/strict/open/memory.closure_stored.swg`). An allocator that runs such a closure is the
+same shape, at each request (`tests/strict/open/memory.allocator_runs.swg`).
 
 A closure can be called again. It can move what it owns when the value is then empty, as a `String` or an `Array`, and the next call
 finds it empty. It cannot move an `Own`: the next call would find no object there.
@@ -730,8 +731,8 @@ A module can state a promise for everything it exports. Who imports it then know
 
 Only such a block can read or write an element of a `[*] T`, or give the address of one to something that trusts it, make a pointer from a
 number or from another type, make a slice from a pointer and a count, as `p[0 until n]` does too, copy, fill or compare a count of bytes that is
-not a constant that fits in what each address shows, call a foreign function, remove `const`, make a `Swag.IAllocator` from an object, which can
-release all that it gave at once, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
+not a constant that fits in what each address shows, by `Swag.memcpy` or by a function of `Core.Memory` such as `Memory.copy`, call a foreign
+function, remove `const`, make a `Swag.IAllocator` from an object, which can release all that it gave at once, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
 The text says why the block is right, for the next reader. A `[*] T` can be moved and kept without it, and the bytes of a number can be read
 one by one.
 

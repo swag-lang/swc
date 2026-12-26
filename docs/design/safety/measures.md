@@ -273,6 +273,8 @@ the second judgment would take the regions that each call can reach, which the f
 | 2026-12-26 | Memory: the check of the clauses asks for the narrowest clause | 3,742, 3,744 | 11,715, 11,659 | 12,665, 12,531 | 37,888, 37,787 |
 | 2026-12-26 | Memory: closures that a call only stores, and where the code finds a closure | 3,692, 3,698 | 17,458, 15,111 | 12,367, 12,648 | 39,234, 39,735 |
 | 2026-12-26 | Memory: a cast reads what an `any` shows, and a copy of bytes asks for its size | 6,755, 6,733 | 22,815, 22,785 | 22,414, 22,371 | 72,256, 72,233 |
+| 2026-12-26 | Memory: the check of the clauses knows new objects, and where a class was found | 3,747, 3,748 | 11,734, 11,748 | 13,195, 13,195 | 38,703, 38,714 |
+| 2026-12-26 | Memory: the functions of `Core.Memory` that count bytes ask for their size | 6,739, 6,756 | 22,801, 22,813 | 22,541, 22,544 | 73,520, 73,528 |
 
 The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
 `clock.swgs`, and leave 2,160 functions out of its program. With the second, `strictwatch` with 25 seeds accepts no fault, and refuses
@@ -290,6 +292,9 @@ the end of a value that runs a closure, and a closure behind another name of its
 
 The cast of an `any` and the copies of bytes, in `checkStrict` alone: 1,672 to 1,664 in `core`, 11,867 to 11,892 in the compiler, 7,167 to 7,163 in
 `swagvault` and 46,207 to 46,283 in `gui`, measured on master before the closures above.
+
+The functions of `Core.Memory`, in `checkStrict` alone: 1,670 to 1,676 in `core`, 11,909 to 11,911 in the compiler, 7,332 in `swagvault` and
+47,569 in `gui` before and after.
 
 **`8f2422a269` was slower, and why.** Before it, a function above a limit of work was refused. All functions are now judged to the
 end. The time went to three things:

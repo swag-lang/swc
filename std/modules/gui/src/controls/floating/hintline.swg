@@ -148,7 +148,7 @@ impl HintLine
     // Creates an empty hint line floating over `parent`.
     #[Swag.Discardable]
     func create(parent: *Wnd, id: maybe WndId = null)->*HintLine
-        where result from nothing
+        where result keeps parent
         where ends parent.children
     {
         with let result = Wnd.create!{HintLine}(parent, null, {}, id)

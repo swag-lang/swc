@@ -255,18 +255,19 @@ def ground(column, row):
     return mesh
 
 
+def forest_height(x, z):
+    period = 4 * CELL
+    x, z = math.tau * x / period, math.tau * z / period
+    return 2.4 * math.sin(x) * math.cos(z) + 0.6 * math.cos(2 * x + z)
+
+
 def forest_ground(column, row):
     mesh = Surface()
-    period = 4 * CELL
-
-    def height(x, z):
-        x, z = math.tau * x / period, math.tau * z / period
-        return 2.4 * math.sin(x) * math.cos(z) + 0.6 * math.cos(2 * x + z)
 
     def sample(t, u):
         x, z = (column + u) * CELL, (row + t) * CELL
-        h = height(x, z)
-        normal = unit((h - height(x + 0.015, z), 0.015, h - height(x, z + 0.015)))
+        h = forest_height(x, z)
+        normal = unit((h - forest_height(x + 0.015, z), 0.015, h - forest_height(x, z + 0.015)))
         shade = 0.73 + 0.14 * math.sin(x * 0.56) * math.cos(z * 0.62)
         return (u * CELL, h, t * CELL), normal, (x * 0.42, z * 0.42), (shade, shade, shade)
 

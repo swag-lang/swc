@@ -856,14 +856,12 @@ impl GlyphCache
         ca.nextY = Math.max(ca.nextY, ca.curY + cellRows + cast(s32, gutter))
 
         // Copy the rendered glyph to the atlas datas
-        var buffer = ca.data.storage() + x + (ca.width * (ca.height - 1))
-        buffer -= (y * ca.width)
-        var src = bmpRef.buffer
-        for bmpRef.rows
+        let pixels = ca.data.toSlice()
+        for row in cast(u64, bmpRef.rows)
         {
-            Memory.copy(buffer, unwrap src, cast(u64, rowBytes))
-            src    += bmpRef.pitch
-            buffer -= ca.width
+            let source = row * cast(u64, bmpRef.pitch)
+            let target = (ca.height - 1 - cast(u64, y) - row) * ca.width + cast(u64, x)
+            Slice.copy(pixels[target until target + rowBytes], bmpRef.buffer[source until source + rowBytes])
         }
 
         // 'x' and the atlas width are measured in bytes; both numerator and

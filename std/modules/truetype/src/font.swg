@@ -330,6 +330,12 @@ impl FaceImpl
         }
     }
 
+    // Shows in the slot the outline that the reusable arrays hold.
+    mtd showOutline()
+    {
+        .face.glyph.outline.setView(.outlinePoints.toSlice(), .outlineTags.toSlice(), .outlineContours.toSlice())
+    }
+
     #[Swag.Inline]
     mtd cffFont()->*CffFont => .sharedCff orelse ref .cff
 

@@ -206,13 +206,13 @@ impl X11Capture
 
     func symbol!{T}(library: *void, name: string)->T fail
     {
-        let address = Linux.dlsym(library, name.buffer)
-        if not address
+        let function = NativeLibrary.loadFrom!{T}(library, name)
+        if not function
         {
             fail Swag.SystemError{"X11 capture cannot resolve a required native function"}
         }
 
-        return cast(T, address)
+        return function
     }
 
     func create()->X11Capture fail

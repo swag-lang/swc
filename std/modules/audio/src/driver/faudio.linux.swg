@@ -44,13 +44,13 @@ impl FAudioBackend
 {
     private mtd symbol!{T}(name: string)->T fail
     {
-        let address = .library.symbol(name)
-        if not address
+        let function = .library.load!{T}(name)
+        if not function
         {
             fail Swag.SystemError{"required FAudio entry point is unavailable"}
         }
 
-        return cast(T, address)
+        return function
     }
 }
 

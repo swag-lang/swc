@@ -61,7 +61,8 @@ private func addAppends(module: *IrModule, isSame: bool)
     let count = b.op(.GlobalAddress, .I64, NoValue, NoValue, isSame ? 16 : 80)
     for 2
     {
-        let at = b.op(.Load, .I64, count)
+        // With `isSame`, the count can become any number.
+        let at = b.op(.And, .I64, b.op(.Load, .I64, count), b.integer(.I64, 63))
         b.store(.I8, b.op(.Add, .I64, items, at), b.op(.Truncate, .I8, 0))
         b.store(.I64, count, b.op(.Add, .I64, b.op(.Load, .I64, count), b.integer(.I64, 1)))
     }

@@ -1,5 +1,6 @@
 #global public
 #global namespace Math
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Provides mathematical constants in the floating-point type `T`.
 //

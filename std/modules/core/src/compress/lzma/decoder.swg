@@ -1,4 +1,5 @@
 #global namespace Compress.Lzma
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Core.Errors
 

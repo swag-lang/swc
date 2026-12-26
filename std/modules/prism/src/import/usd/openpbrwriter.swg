@@ -35,7 +35,8 @@ func needsOpenPbr(material: Material, isTinted: bool)->bool
                    .Transmission |
                    .Iridescence |
                    .Anisotropy |
-                   .DiffuseTransmission
+                   .DiffuseTransmission |
+                   .Subsurface
     if material.unlit
     {
         return false
@@ -107,6 +108,7 @@ private impl OpenPbrWriter
         try .writeCoat()
         try .writeEmission()
         try .writeTransmission()
+        .writeSubsurface()
 
         let sheen = .source.sheen
         if sheen.color != Vector3.Zero or .writer.animates(.SheenColor)
@@ -267,6 +269,33 @@ private impl OpenPbrWriter
         }
     }
 
+    // Writes a solid scattering layer when the OpenPBR slot is available.
+    mtd writeSubsurface()
+    {
+        let scatter = .source.subsurface
+        if not (.source.features() & .Subsurface) or
+           .source.diffuseTransmission.factor > 0 or
+           .writer.animates(.DiffuseTransmission) or
+           .source.volume.thickness > 0 or
+           .writer.animates(.Thickness)
+        {
+            return
+        }
+
+        let surface = ref .writer.layer.prims[.surface]
+        surface.author("inputs:geometry_thin_walled", "bool", scalarValue!{bool}(.Bool, false))
+        let radius = Math.max(scatter.radius.x, Math.max(scatter.radius.y, scatter.radius.z))
+        .setNumber("subsurface_weight", scatter.factor)
+        .setNumber("subsurface_radius", cast(f32, cast(f64, radius) / .writer.options.metersPerUnit))
+        .setColor("subsurface_radius_scale", scatter.radius / radius)
+        let base = .source.baseColor
+        .setColor("subsurface_color", scatter.useBaseColor ? Vector3{base.x, base.y, base.z} : scatter.color)
+        if scatter.useBaseColor
+        {
+            .setCustom(SubsurfaceBaseAttribute, "bool", scalarValue!{bool}(.Bool, true))
+        }
+    }
+
     // Writes the light that goes through: refracted, absorbed, dispersed or scattered.
     mtd writeTransmission() fail
     {
@@ -281,7 +310,11 @@ private impl OpenPbrWriter
         }
 
         let surface = ref .writer.layer.prims[.surface]
-        surface.author("inputs:geometry_thin_walled", "bool", scalarValue!{bool}(.Bool, isThin))
+        if not (.source.features() & .Subsurface) or isMilky or not isThin
+        {
+            surface.author("inputs:geometry_thin_walled", "bool", scalarValue!{bool}(.Bool, isThin))
+        }
+
         if isClear
         {
             .setNumber("transmission_weight", .source.transmission, try .scalarOf(.Transmission, 0, .source.transmission))

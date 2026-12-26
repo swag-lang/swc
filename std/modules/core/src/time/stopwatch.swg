@@ -1,4 +1,5 @@
 #global namespace Time
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Measures elapsed monotonic time across one or more start/stop periods.
 public struct Stopwatch

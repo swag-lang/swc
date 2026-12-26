@@ -1,4 +1,5 @@
 #global public
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 

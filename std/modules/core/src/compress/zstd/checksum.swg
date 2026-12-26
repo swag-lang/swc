@@ -1,5 +1,6 @@
 #global namespace Compress.Zstd
 #global internal
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 private const Prime1 = 0x9E3779B185EBCA87_u64
 private const Prime2 = 0xC2B2AE3D27D4EB4F_u64

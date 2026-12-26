@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 //! DC coefficient prediction shared by JPEG XR macroblock packets.
 #global namespace Jxr
 

@@ -496,6 +496,10 @@ it, so discuss the contract before the code.
 - `packer.swg` also computes the four bytes of a pixel on lanes of 32 bits, as the scalar code does, and takes the low byte
   of each lane at the end. The operations need the same shifts and neighbor bytes, in any order of the stores. A division
   by a constant becomes a product and a shift when the dividend is known to have 16 bits: an exact one, not a rounded one.
+  Its loads and stores can change places when they are in two variables: an address of the backend keeps the number of the
+  variable of the module it starts from, found in `IrModule.starts` once `placeData` has emptied the list of the values.
+- `indexsimplifier.swg` computes an index on 64 bits when its sums cannot wrap on 32 bits: from the greatest value of the
+  counters, or as a constant that only sets low bits which are zero, such as the place of a byte in a pixel.
 - In `packer.swg`, the lanes of a vector can differ by a sign: some add and the others subtract, or some use the opposite of a
   number. A vector that is there already also gives its lanes in another order. Both make the product of two complex
   numbers, or the rotation of a point, a few operations on one vector.

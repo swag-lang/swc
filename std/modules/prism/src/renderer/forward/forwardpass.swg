@@ -91,8 +91,10 @@ struct MaterialRecord
     volume:              Vector4     // Thickness, attenuation distance (zero for none), dispersion.
     attenuationColor:    Vector4     // Color white light takes after the attenuation distance.
     iridescence:         Vector4     // Iridescence factor, film index of refraction, thickness range in nanometers.
-    anisotropy:          Vector4     // Anisotropy strength, cosine and sine of its rotation.
+    anisotropy:          Vector4     // Strength and rotation, then the fiber cuticle angle plus one, or zero.
     diffuseTransmission: Vector4     // Diffuse transmission color, then its factor in W.
+    subsurfaceRadius:    Vector4     // Scattering lengths in world units, then the share scattered.
+    subsurfaceColor:     Vector4     // Scattering albedo, with W set when supplied.
     textures:            [TextureSlotCount] TextureMapping
     maps:                [TextureSlotCount] MaterialMap     // Set by the renderer from the textures it uploaded.
 }
@@ -108,17 +110,30 @@ impl MaterialRecord
         var result: #returntype
         with material
         {
-            result.baseColor           = .baseColor
-            result.emissive            = {.emissive.x * .emissiveStrength, .emissive.y * .emissiveStrength, .emissive.z * .emissiveStrength, 0}
-            result.surface             = {.metallic, .roughness, .normalScale, .occlusionStrength}
-            result.dielectric          = {.ior, .specular.factor, .alphaCutoff, .transmission}
-            result.specularColor       = {.specular.color.x, .specular.color.y, .specular.color.z, 0}
-            result.clearcoat           = {.clearcoat.factor, .clearcoat.roughness, .clearcoat.normalScale, 0}
-            result.sheen               = {.sheen.color.x, .sheen.color.y, .sheen.color.z, .sheen.roughness}
-            result.attenuationColor    = {.volume.attenuationColor.x, .volume.attenuationColor.y, .volume.attenuationColor.z, 0}
-            result.iridescence         = {.iridescence.factor, .iridescence.ior, .iridescence.thicknessMinimum, .iridescence.thicknessMaximum}
-            result.anisotropy          = {.anisotropy.strength, rotation.cos(), rotation.sin(), 0}
+            result.baseColor        = .baseColor
+            result.emissive         = {.emissive.x * .emissiveStrength, .emissive.y * .emissiveStrength, .emissive.z * .emissiveStrength, 0}
+            result.surface          = {.metallic, .roughness, .normalScale, .occlusionStrength}
+            result.dielectric       = {.ior, .specular.factor, .alphaCutoff, .transmission}
+            result.specularColor    = {.specular.color.x, .specular.color.y, .specular.color.z, 0}
+            result.clearcoat        = {.clearcoat.factor, .clearcoat.roughness, .clearcoat.normalScale, 0}
+            result.sheen            = {.sheen.color.x, .sheen.color.y, .sheen.color.z, .sheen.roughness}
+            result.attenuationColor = {.volume.attenuationColor.x, .volume.attenuationColor.y, .volume.attenuationColor.z, 0}
+            result.iridescence      = {.iridescence.factor, .iridescence.ior, .iridescence.thicknessMinimum, .iridescence.thicknessMaximum}
+            let fiber = .fiber.enabled ? 1 + Math.clamp(.fiber.cuticleTilt.radians, 0, Math.ConstF32.Pi / 18) : 0
+            result.anisotropy = {.anisotropy.strength, rotation.cos(), rotation.sin(), fiber}
             result.diffuseTransmission = {.diffuseTransmission.color.x, .diffuseTransmission.color.y, .diffuseTransmission.color.z, .diffuseTransmission.factor}
+
+            let radius = .subsurface.radius
+            if .subsurface.factor > 0 and (radius.x > 0 or radius.y > 0 or radius.z > 0)
+            {
+                result.subsurfaceRadius = {Math.max(radius.x, 0), Math.max(radius.y, 0), Math.max(radius.z, 0), Math.saturate(.subsurface.factor)}
+            }
+
+            if not .subsurface.useBaseColor
+            {
+                let color = .subsurface.color
+                result.subsurfaceColor = {Math.saturate(color.x), Math.saturate(color.y), Math.saturate(color.z), 1}
+            }
 
             // The shader reads an infinite distance as zero: no attenuation.
             let distance = .volume.attenuationDistance

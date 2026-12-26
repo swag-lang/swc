@@ -1,5 +1,6 @@
 #global public
 #global namespace File
+#global #[Swag.StrictSafety]
 
 // Owns named memory files that can resolve relative references inside a common root.
 //

@@ -15,13 +15,6 @@ struct HlodCell
 }
 
 // Compare only packed mesh indices and matrix elements, with no padding.
-#assert(#sizeof(StreamCellPlacement) == #sizeof(u32) + 16 * #sizeof(f32))
-
-private func placementBytes(placements: [..] const StreamCellPlacement)->[..] const u8
-{
-    return Swag.makeSlice(cast([*] const u8, placements.buffer), placements.count * #sizeof(StreamCellPlacement))
-}
-
 private func collectHlodPlacements(parent: *const HlodCell, cells: [..] const HlodCell, cellSize: u32, placements: *Array!{StreamCellPlacement})
 {
     placements.clear()
@@ -134,13 +127,13 @@ impl Scene
         for index in parents.count
         {
             collectHlodPlacements(ref parents[index], cells, cellSize, ref placements)
-            let bytes = placementBytes(placements.toSlice())
+            let bytes = StreamCellPlacement.bytesOf(placements.toSlice())
             let key   = Hash.xxHash64(bytes)
             if let found = layouts.tryFind(key)
             {
                 let first = ref parents[found.value]
                 collectHlodPlacements(first, cells, cellSize, ref candidate)
-                if placementBytes(candidate.toSlice()) == bytes
+                if StreamCellPlacement.bytesOf(candidate.toSlice()) == bytes
                 {
                     let shared = first.placements[0]
                     parents[index].placements.add(shared)

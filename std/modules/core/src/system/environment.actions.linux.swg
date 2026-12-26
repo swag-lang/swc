@@ -1,6 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global public
 #global namespace Env
+#global #[Swag.StrictSafety]
 
 private func quietStartInfo(tool: string, arguments: [..] const string)->StartInfo
 {
@@ -82,8 +83,8 @@ func showInFileExplorer(path: string)->bool
         return false
     }
 
-    let absolute    = catch Path.absolute(path) { return false }
-    let uri = Path.toFileUri(absolute.toString())
+    let absolute = catch Path.absolute(path) { return false }
+    let uri      = Path.toFileUri(absolute.toString())
 
     // URI encoding also keeps quotes and variant syntax out of this typed string array.
     let items     = Format.toString("['%']", uri.toString())

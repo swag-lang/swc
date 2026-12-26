@@ -64,6 +64,7 @@ struct PrimitiveFile
 
     recipe:     Gltf.PrimitiveRecipe
     hlod:       bool
+    terrain:    bool     // A terrain page owns its detail level and may be compressed.
     hlodFlags:  u32
     hlodSets:   u32
     hlodDigest: u64

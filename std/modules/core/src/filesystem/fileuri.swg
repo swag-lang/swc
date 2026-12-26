@@ -1,5 +1,6 @@
 #global public
 #global namespace Path
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Core.Errors
 
@@ -16,7 +17,7 @@ func toFileUri(path: string)->String
         normal.replace("\\", "/")
     }
 
-    var text = normal.toString()
+    var text   = normal.toString()
     var result = String.from("file://")
     if Utf8.startsWith(text, "//")
     {

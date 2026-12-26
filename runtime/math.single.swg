@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 // The 'f32' functions of 'math.swg'. They compute with 'f64' operations, whose spare digits replace the pairs
 // and the rounding errors that the 'f64' functions carry, and round once at the end.
 

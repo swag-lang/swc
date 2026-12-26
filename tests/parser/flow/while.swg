@@ -35,3 +35,28 @@ func while_control_flow_ok()
         counter += 1
     }
 }
+
+#test
+{
+    while let a = 1
+    {
+    }
+
+    while var b = 0 where b == 1
+    {
+        b = 1
+    }
+
+    while const c = 4 where c > 5 {
+        break
+    }
+
+    while value is s32 as number
+    {
+        continue
+    }
+
+    while value is s32 as number where number > 2
+    {
+    }
+}

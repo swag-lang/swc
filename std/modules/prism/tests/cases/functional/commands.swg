@@ -278,6 +278,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     var stats: String
     expect catalog.run("main", "prism.scene.stats", [], func|ref stats|(value) fail { stats = Format.toString("%", value) })
     Swag.require(Utf8.contains(stats.toString(), "triangles") and Utf8.contains(stats.toString(), "24"))
+    Swag.require(Utf8.contains(stats.toString(), "meshPlacements") and summary.counts.meshPlacements == 2)
 
     var nodes: String
     expect catalog.run("main", "prism.scene.node.list", ["offset:", "1", "count:", "1"], func|ref nodes|(value) fail { nodes = Format.toString("%", value) })

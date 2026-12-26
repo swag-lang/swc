@@ -1,5 +1,6 @@
 #global public
 #global namespace Env
+#global #[Swag.StrictSafety]
 
 // Owns an exclusive application presence for the current user and desktop session.
 //

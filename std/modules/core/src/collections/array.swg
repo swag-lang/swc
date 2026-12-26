@@ -588,6 +588,21 @@ impl Array
         return unwrap .buffer + .count - num
     }
 
+    // Appends `num` uninitialized elements and returns them.
+    //
+    // `T` holds only numbers, so that any bytes are a valid value until the caller writes the elements.
+    // A later change of the array can move them. Use [[Core.Array.emplaceInitAddress]] for other types.
+    mtd emplaceSlice(num: u64)->[..] T
+        where Slice.isPlainValue(T)
+        where result from .buffer
+        where ends .buffer
+    {
+        let first = .count
+        .grow(first + num)
+        .count += num
+        return .toSlice()[first until]
+    }
+
     // Appends `num` default-initialized elements and returns the address of the first one.
     mtd emplaceInitAddress(num: u32 = 1)->[*] T
         where ends .buffer

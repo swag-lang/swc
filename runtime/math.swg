@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 // The transcendental functions of 'Swag', from 'Swag.sin' to 'Swag.pow'.
 //
 // They are computed here, and not by the C library of the platform, so that a result has the same bits on every

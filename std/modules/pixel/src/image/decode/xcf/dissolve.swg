@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 //! The reproducible XCF Dissolve coverage sequence.
 #global namespace Xcf
 

@@ -40,6 +40,7 @@ struct Incidence
     specular:   F32x3     // Of the GGX lobe, without its Fresnel term.
     fresnel:    f32       // Weight of the reflectance at grazing incidence in this term.
     coat:       F32x3     // Of the lobe of the coat, without its Fresnel term.
+    radius:     f32       // Apparent half-width of a light seen by a fiber.
 }
 
 private func reflectAround(v, normal: F32x3)->F32x3 => v - normal * (2 * Swag.vecDot(normal, v))
@@ -101,18 +102,25 @@ impl LitSurface
     // whether it reaches the surface.
     mtd const pointIncidence(toLight, illuminance: F32x3, result: *Incidence)->bool
     {
-        if largestOf(illuminance) <= 0 or (not .key.isLitBehind() and Swag.vecDot(.core.normal, toLight) <= 0)
+        let isFiber = .key.has(SurfaceKey.Fiber) and .layers.fiberTilt > 0
+        if largestOf(illuminance) <= 0 or (not isFiber and not .key.isLitBehind() and Swag.vecDot(.core.normal, toLight) <= 0)
         {
             return false
         }
 
         let toward = normalize(toLight)
-        let half   = halfDirection(.view, toward)
+        if isFiber
+        {
+            deref result = {toLight: toLight, toward: toward, intensity: illuminance}
+            return true
+        }
+
+        let half = halfDirection(.view, toward)
         deref result = {toLight, toward, illuminance,
                         illuminance * clamp(Swag.vecDot(.core.normal, toward), 0.0_f32, 1.0_f32),
                         illuminance * .lobeToward(toward, half, Swag.max(.alpha, DirectMinAlpha)),
                         schlickWeight(Swag.vecDot(.view, half)),
-                        .key.has(SurfaceKey.Clearcoat) ? illuminance * .coatToward(toward, half, .coatAlpha()) : splat3(0)}
+                        .key.has(SurfaceKey.Clearcoat) ? illuminance * .coatToward(toward, half, .coatAlpha()) : splat3(0), 0}
         return true
     }
 
@@ -130,6 +138,12 @@ impl LitSurface
             return .pointIncidence(toward, light.intensity, result)
         }
 
+        if .key.has(SurfaceKey.Fiber) and .layers.fiberTilt > 0
+        {
+            deref result = {toLight: toward, toward: toward, intensity: light.intensity, radius: sine}
+            return largestOf(light.intensity) > 0
+        }
+
         let square  = sine * sine
         let nearest = sunDirection(toward, reflectAround(-.view, .core.normal), .core.normal, sine, light.axisY.w)
         let half    = halfDirection(.view, nearest)
@@ -139,7 +153,7 @@ impl LitSurface
                         light.intensity * (capFormFactor(square, Swag.vecDot(.core.normal, toward)) / square),
                         light.intensity * (.lobeToward(nearest, half, alpha) * energy * energy),
                         schlickWeight(Swag.vecDot(.view, half)),
-                        splat3(0)}
+                        splat3(0), 0}
         if .key.has(SurfaceKey.Clearcoat)
         {
             let coatNormal = .layers.coatNormal
@@ -174,7 +188,16 @@ impl LitSurface
             return false
         }
 
-        // The lobe of the fibers is integrated as the round one of the same area.
+        let toward   = toLight / Swag.max(distance, 1e-6)
+        let centered = light.centerIlluminance(toLight) * fade
+        if .key.has(SurfaceKey.Fiber) and .layers.fiberTilt > 0
+        {
+            let extent = Swag.max(light.axisX.w, light.axisY.w)
+            deref result = {toLight: toLight, toward: toward, intensity: centered, radius: extent / Swag.max(distance, extent + 1e-6)}
+            return true
+        }
+
+        // The brushed lobe is integrated as the round one of the same area.
         let radiance  = light.luminance() * fade
         var roughness = .core.roughness
         var lobe      = .lobe
@@ -188,12 +211,12 @@ impl LitSurface
         let whole = lobe.x + lobe.y
         let frame = CosineFrame.ggx(lights.cosineEntry(.nv, roughness), .core.normal, .view)
         deref result = {toLight,
-                        toLight / Swag.max(distance, 1e-6),
-                        light.centerIlluminance(toLight) * fade,
+                        toward,
+                        centered,
                         radiance * (Pi * CosineFrame.diffuse(.core.normal).formFactor(light, .place)),
                         radiance * (frame.formFactor(light, .place) * whole),
                         lobe.y / Swag.max(whole, 1e-6),
-                        splat3(0)}
+                        splat3(0), 0}
         if .key.has(SurfaceKey.Clearcoat)
         {
             let normal    = .layers.coatNormal
@@ -243,13 +266,71 @@ impl LobeResponse
     }
 }
 
+// A cosine averaged over a uniform range and renormalized over the sphere.
+// Two widths approximate the narrow core and broad tail of a diffusion profile.
+func diffusedCosine(facing: f32, width: F32x3)->F32x3
+{
+    let span = clamp(facing + width, splat3(0), width * 2)
+    return (Swag.max(facing - width, splat3(0)) + span * span / Swag.max(4 * width, splat3(1e-6))) / (1 + width * width / 3)
+}
+
+// A normalized longitudinal Gaussian widened by the apparent size of the emitter.
+private func fiberLobe(angle, width, variance: f32)->f32
+{
+    let inverse = 1 / Swag.sqrt(width * width + variance)
+    let offset  = angle * inverse
+    return 0.19947114 * inverse * Swag.exp(-0.5 * offset * offset)
+}
+
 impl LitSurface
 {
+    // Evaluates the reflected, transmitted and internally reflected paths of a cylindrical fiber
+    // (Marschner et al.). Broad scattering between fibers approximates unresolved bounces.
+    mtd const shadeFiber(light: *const Incidence)->F32x3
+    {
+        let layers       = ref .layers
+        let sinLight     = clamp(Swag.vecDot(layers.fiberAxis, light.toward), -1.0_f32, 1.0_f32)
+        let cosLight     = Swag.sqrt(Swag.max(1 - sinLight * sinLight, 0))
+        let sinView      = layers.fiberView.x
+        let cosView      = layers.fiberView.y
+        let directions   = Swag.vecDot(.view, light.toward)
+        let along        = sinLight * sinView
+        let across       = cosLight * cosView
+        let cosAzimuth   = clamp((directions - along) / Swag.max(across, 1e-4), -1.0_f32, 1.0_f32)
+        let longitudinal = 0.5 * (Swag.asin(sinLight) + layers.fiberViewAngle)
+
+        let f0          = layers.fiberF0
+        let towardHalf  = Swag.sqrt(Swag.max(0.5 + 0.5 * directions, 0))
+        let innerSquare = Swag.max(0.5 + 0.5 * (along + across), 0)
+        let fresnel     = f0 + (1 - f0) * schlickWeight(towardHalf)
+        let inside      = f0 + (1 - f0) * schlickWeight(Swag.sqrt(innerSquare))
+
+        let tilt        = layers.fiberTilt - 1
+        let width       = layers.fiberWidth
+        let variance    = 0.25 * light.radius * light.radius
+        let tint        = clamp(.core.baseColor, splat3(0), splat3(1))
+        let pass        = 0.97 * (1 - inside) * (1 - inside)
+        let reflected   = fresnel * fiberLobe(longitudinal + 2 * tilt, width, variance) * (0.25 * Swag.sqrt(0.5 + 0.5 * cosAzimuth))
+        let transmitted = pass * fiberLobe(longitudinal - tilt, 0.5 * width, variance) * Swag.exp(-3.65 * cosAzimuth - 3.98)
+        let bounced     = pass * inside * fiberLobe(longitudinal - 4 * tilt, 2 * width, variance) * Swag.exp(17 * cosAzimuth - 16.78)
+
+        // Convert from longitudinal angle to projected solid angle. A finite fiber footprint bounds
+        // the concentration near its axis, and a share of the light spreads over the groom.
+        let single   = (reflected + tint * (transmitted + tint * bounced)) / Swag.max(innerSquare, 0.25)
+        let multiple = tint * tint * ((1 - f0) / (Pi * Pi))
+        return light.intensity * cosLight * mix(single, multiple, 0.08)
+    }
+
     // Returns what the layers of the surface send to the viewer of the light of `incidence`. `draw` places the volume behind it.
     mtd const shadeLayers(incidence: *const Incidence, draw: *const DrawConstants)->F32x3
     {
-        let core    = ref .core
-        let layers  = ref .layers
+        let core   = ref .core
+        let layers = ref .layers
+        if .key.has(SurfaceKey.Fiber) and layers.fiberTilt > 0
+        {
+            return .shadeFiber(incidence)
+        }
+
         let normal  = core.normal
         let base    = core.baseColor
         let toward  = incidence.toward
@@ -258,7 +339,15 @@ impl LitSurface
         let f0      = core.f0 * core.specular
         var fresnel = f0 + (core.specular - f0) * incidence.fresnel
         var diffuse = incidence.irradiance * base / Pi
-        if .key.has(SurfaceKey.DiffuseTransmission)
+        if .key.has(SurfaceKey.DiffuseTransmission) and layers.subsurface > 0
+        {
+            let width   = layers.subsurfaceWidth
+            let profile = 0.25 * diffusedCosine(facing, width) + 0.75 * diffusedCosine(facing, Swag.min(width * 3, splat3(1)))
+            let energy  = Swag.max(incidence.irradiance + incidence.intensity * (profile - nl), splat3(0))
+            diffuse = mix(diffuse, energy * layers.subsurfaceColor / Pi, layers.subsurface)
+        }
+
+        if .key.has(SurfaceKey.DiffuseTransmission) and layers.scatter > 0
         {
             diffuse *= 1 - layers.scatter
             if facing < 0
@@ -576,7 +665,7 @@ impl LitSurface
         let sky    = .sky
         let core   = ref .core
         var normal = core.normal
-        if .key.has(SurfaceKey.Anisotropy)
+        if .key.has(SurfaceKey.Anisotropy | SurfaceKey.Fiber)
         {
             normal = brushedNormal(normal, .view, core.roughness, .layers.fibers, Swag.vecCross(normal, .layers.tangent))
         }
@@ -606,8 +695,10 @@ impl LitSurface
             screen.reflection *= 1 - share * probes.coverage
         }
 
-        let around  = withAlpha(probes.irradiance, probes.coverage)
-        var diffuse = diffuseLight(sky, .bentNormal, around, core.occlusion) * core.baseColor
+        let around = withAlpha(probes.irradiance, probes.coverage)
+        let albedo = .key.has(SurfaceKey.DiffuseTransmission) and .layers.subsurface > 0 ?
+                     mix(core.baseColor, .layers.subsurfaceColor, .layers.subsurface) : core.baseColor
+        var diffuse = diffuseLight(sky, .bentNormal, around, core.occlusion) * albedo
         if isBlended and screen.openness < 1
         {
             diffuse *= bounceVisibility(screen.openness, core.baseColor)
@@ -616,7 +707,7 @@ impl LitSurface
         if screen.isGathered
         {
             let open = diffuse * bounceVisibility(.ambientVisibility, core.baseColor)
-            diffuse = screen.indirect.xyz * core.baseColor + open * (1 - screen.indirect.w)
+            diffuse = screen.indirect.xyz * albedo + open * (1 - screen.indirect.w)
             if probes.coverage > 0.25 and screen.uncertainty > 0
             {
                 let deficit = Swag.vecDot(open - diffuse, Luminance) / Swag.max(Swag.vecDot(open, Luminance), 1e-4)
@@ -632,7 +723,7 @@ impl LitSurface
         }
         else if screen.hasDiffuse
         {
-            diffuse = screen.indirect.xyz * core.baseColor + diffuse * Swag.min(.ambientVisibility, 1 - screen.indirect.w)
+            diffuse = screen.indirect.xyz * albedo + diffuse * Swag.min(.ambientVisibility, 1 - screen.indirect.w)
         }
         else if .ambientVisibility < 1
         {

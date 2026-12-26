@@ -146,7 +146,7 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     let sky     = Sky{ref frame.environment, options.has(SurfaceOptions.PunctualOnly)}
     let shape   = surfaceFrame(normal, input.tangent, reader.isFront)
     let draw    = ref bufferAt!{DrawConstants}(push.drawTable)[input.instance]
-    let core    = reader.core(ref shape, baseColor.xyz, input.place)
+    let core    = reader.core(ref shape, baseColor.xyz, input.place, frame.wetnessSources)
     var surface = LitSurface.seen(key, core, shape.normal, input.place, normalize(toCamera), sky)
     #static if SurfaceKey{Key}.has(SurfaceKey.Specular)
     {

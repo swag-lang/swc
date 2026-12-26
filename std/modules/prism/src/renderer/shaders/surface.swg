@@ -127,7 +127,7 @@ impl SurfaceKey
     const Dielectric              = 1_u64 << 49
     const SharedOcclusion         = 1_u64 << 50     // The occlusion is in the red channel of the metallic and roughness map.
     const ViewTextures            = 1_u64 << 52
-    const Decals                  = 1_u64 << 59
+    const SurfaceLayers           = 1_u64 << 59
     const Fiber                   = 1_u64 << 60
     const CapturesVisibility      = 1_u64 << 63
 
@@ -336,8 +336,9 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
 {
     let options = SurfaceOptions{Options}
     let frame   = frameAt(push.frame)
-    let draw    = ref bufferAt!{DrawConstants}(push.drawTable)[given.instance]
-    let bend    = windBend(frame.wind, draw.wind, draw.model, input.position)
+    let draw    = bufferAt!{DrawConstants}(push.drawTable)[given.instance]
+    let wind    = frame.wind
+    let bend    = windBend(wind, draw.wind, draw.model, input.position)
     var world, clip: F32x4
     #[Swag.StrictFloat]
     {

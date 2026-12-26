@@ -140,6 +140,10 @@ struct Renderer
     topPending:                          bool                 // The top level of the traced scene was still preparing in the last traced frame.
     defaultEntry:                        Descriptor           // Sampler table entry of `defaultSampler`.
     decalGrid:                           ElementArray         // World-space projection lists in material paint order.
+    wetnessFields:                       ElementArray         // Wetness sources of the current view.
+    wetnessLayout:                       Array!{Vector4}       // Uploaded rows of the wetness source table.
+    wetnessScratch:                      Array!{Vector4}       // Rows assembled for the next view.
+    wetnessReceivers:                    bool                 // The material table contains a lit wetness receiver.
     materialBuffers:                     [2] ElementArray     // `materialTable` on the GPU, read by the forward shaders, by table slot.
     materialsDirty:                      [2] DirtyRecords     // Records of `materialTable` that each of `materialBuffers` does not hold yet.
     drawTables:                          [2] DrawTable        // The draw table of the last frame, and the one the frame before may read.

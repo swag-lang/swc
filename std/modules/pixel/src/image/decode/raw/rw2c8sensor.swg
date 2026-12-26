@@ -7,7 +7,7 @@
 
 using Swag, Core, Core.Errors
 
-private func readPanasonicC8Tag(fields: *const DngSensorIfd, tag, length, count: u32)->[*] const u8 fail
+private func readPanasonicC8Tag(fields: *const DngSensorIfd, tag, length, count: u32)->[..] const u8 fail
 {
     let field = try fields.field(tag)
     if field.kind != 7 or field.count != length
@@ -15,13 +15,13 @@ private func readPanasonicC8Tag(fields: *const DngSensorIfd, tag, length, count:
         fail InvalidFormatError{"Panasonic C8 metadata has an invalid field size"}
     }
 
-    let data = fields.reader.bytes.buffer + field.data
-    if Tiff.rd16(data, true) != count
+    let data = fields.reader.bytes[field.data until field.data + length]
+    if Tiff.rd16(data, 0, true) != count
     {
         fail InvalidFormatError{"Panasonic C8 metadata array count is inconsistent"}
     }
 
-    return data + 2
+    return data[2 until]
 }
 
 private func readPanasonicC8Tiles(fields: *const DngSensorIfd, tiles: [..] PanasonicC8Tile, width, height: u32)->u32 fail
@@ -43,7 +43,7 @@ private func readPanasonicC8Tiles(fields: *const DngSensorIfd, tiles: [..] Panas
     for row in rows
     {
         let first     = row * columns
-        let rowHeight = cast(u32, Tiff.rd16(heights + first * 2, true))
+        let rowHeight = cast(u32, Tiff.rd16(heights, first * 2, true))
         if not rowHeight or rowHeight & 1 or rowHeight > height - y
         {
             fail InvalidFormatError{"Panasonic C8 tile row exceeds the Bayer mosaic"}
@@ -53,18 +53,18 @@ private func readPanasonicC8Tiles(fields: *const DngSensorIfd, tiles: [..] Panas
         for column in columns
         {
             let index     = first + column
-            let tileWidth = cast(u32, Tiff.rd16(widths + index * 2, true))
+            let tileWidth = cast(u32, Tiff.rd16(widths, index * 2, true))
             if not tileWidth or
                tileWidth & 1 or
                tileWidth > width - x or
-               Tiff.rd32(left + index * 4, true) != x or
-               Tiff.rd16(heights + index * 2, true) != rowHeight
+               Tiff.rd32(left, index * 4, true) != x or
+               Tiff.rd16(heights, index * 2, true) != rowHeight
             {
                 fail InvalidFormatError{"Panasonic C8 tile does not match the Bayer grid"}
             }
 
-            let offset = cast(u64, Tiff.rd32(offsets + index * 4, true))
-            let bits   = cast(u64, Tiff.rd32(sizes + index * 4, true))
+            let offset = cast(u64, Tiff.rd32(offsets, index * 4, true))
+            let bits   = cast(u64, Tiff.rd32(sizes, index * 4, true))
             let length = (bits + 7) / 8
             if offset < fields.reader.headerBytes or bits < 8
             {
@@ -126,7 +126,7 @@ internal func loadPanasonicC8Sensor(bytes: [..] const u8, fields: *const DngSens
     let knots  = try readPanasonicC8Tag(fields, 0x003A, 26, 6)
     for index in 6_u32
     {
-        if Tiff.rd32(curves + index * 4, true) & 0x1F or Tiff.rd32(knots + index * 4, true)
+        if Tiff.rd32(curves, index * 4, true) & 0x1F or Tiff.rd32(knots, index * 4, true)
         {
             fail UnsupportedFormatError{"Panasonic C8 sensor linearization is unsupported"}
         }
@@ -161,13 +161,13 @@ internal func loadPanasonicC8Sensor(bytes: [..] const u8, fields: *const DngSens
     var codes: [17] u32
     for index in 17_u32
     {
-        if Tiff.rd16(implicit + index * 2, true)
+        if Tiff.rd16(implicit, index * 2, true)
         {
             fail UnsupportedFormatError{"Panasonic C8 implicit residual bits are unsupported"}
         }
 
-        let length = cast(u32, Tiff.rd16(prefixes + index * 4, true))
-        let prefix = cast(u32, Tiff.rd16(prefixes + index * 4 + 2, true))
+        let length = cast(u32, Tiff.rd16(prefixes, index * 4, true))
+        let prefix = cast(u32, Tiff.rd16(prefixes, index * 4 + 2, true))
         codes[index] = (length << 16) | prefix
     }
 
@@ -193,7 +193,11 @@ internal func loadPanasonicC8Sensor(bytes: [..] const u8, fields: *const DngSens
     {
         let count = cast(u64, width) * height
         result.samples.reserve(count)
-        result.samples.count = count
+        #[Swag.Trusted("'decodePanasonicC8Tiles' writes every sample, since the tiles cover the mosaic, or it fails and the result is dropped")]
+        {
+            result.samples.resizeUninitialized(count)
+        }
+
         try decodePanasonicC8Tiles(result.samples.toSlice(), bytes, width, height, tiles[until tileCount], ref lookup, ref seeds, cast(u16, maximum))
     }
 

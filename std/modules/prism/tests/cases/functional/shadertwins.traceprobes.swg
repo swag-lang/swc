@@ -77,14 +77,16 @@ private func compareSheets(twins: *ShaderTwins)
     }
 }
 
-// The rays of the probes, in a scene with glass, sheets and emitters or with neither, and the pass that lights their hits.
+// The rays of the probes, in a scene with glass, sheets and emitters or with neither, and the pass that lights their hits. The last
+// scene is on the layers of a terrain.
 #test
 {
-    for hasTop in [false, true]
+    for setup in 3
     {
+        let hasTop = setup == 1
         let device = TracedTwins.open(hasTop)
         defer CpuDevice.close(device)
-        let traced = TracedTwins.create(device)
+        let traced = TracedTwins.create(device, setup == 2 ? .Terrain : .None)
         for kind in hasTop ? 6_u32 : 3_u32
         {
             // Rich, rich with the emitters for the image and the cache, plain, then the light of the hits of the two, and a trace that leaves them.

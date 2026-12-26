@@ -144,22 +144,30 @@ func tessellatedTestTile(language: ShaderLanguage, amount: f32)->TessellatedTest
 }
 
 // A resident tile grows a patch and returns to the same streamed allocation.
-// Its world instance and traced coverage remain present throughout.
+// Its world instance and traced coverage remain present while the new indexed
+// geometry is consumed by the visibility rasterizer.
 #test
 {
     var files = documentFiles()
     let path  = Path.combine(files.directory, "tessellation.terrain")
     files.names.add("tessellation.terrain")
     var scene: Scene
-    expect scene.writeTerrain(path, {0, 0}, 0, func||(_, _) fail => TerrainSample{}, {cellSize: 4, quads: 4})
+    scene.materials.add(Material{metallic: 0, terrain: {layers: [1, NoMaterial, NoMaterial, NoMaterial]}})
+    scene.materials.add(Material{baseColor: {0.35, 0.6, 0.2, 1}, metallic: 0})
+    expect scene.writeTerrain(path, {0, 0}, 0, func||(_, _) fail => TerrainSample{}, {cellSize: 4, quads: 4, material: 0})
     var region = expect TerrainRegion.open(path, 4)
     let device = expect openCpuTestDevice(language: .Swag)
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 16, brdfTableSamples: 16})
     renderer.settings = cpuRenderSettings()
+    renderer.settings.visibilityBuffer = true
+    renderer.settings.softwareRaster = true
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.volumetricFog = {enabled: true, density: 0.001, maxDistance: 16}
     renderer.settings.globalIllumination = {enabled: true, probeCounts: [3, 3, 3], probeSpacing: 4, cascades: 1, raysPerProbe: 16, rayBudget: 64}
     expect renderer.upload(ref scene)
+    expect renderer.setVisibilityRasterCounting(true, 0)
     var world: RenderWorld
     world.extract(ref scene)
     var terrain = expect TerrainStreaming.create(ref renderer, ref world, {0, 0}, 4, 0,
@@ -201,6 +209,27 @@ func tessellatedTestTile(language: ShaderLanguage, amount: f32)->TessellatedTest
     })
     let high = renderer.meshStreamingStats().residentBytes
     Swag.require(high > baseBytes and baseBytes > eager)
+    let terrainRaster = expect renderer.visibilityRasterStats()
+    Swag.require(livePasses(ref renderer, "volumetric fog composite") > 0)
+    Swag.require(terrainRaster.computeTriangles > 0 and terrainRaster.computeSamples > 0)
+
+    // The layer is sampled during shading. It submits no geometry of its own.
+    expect renderer.setVisibilityRasterCounting(true, 1)
+    Swag.require(not (expect renderer.visibilityRasterStats()).computeTriangles)
+    expect renderer.render(ref world, camera, target, {})
+    let layerRaster = expect renderer.visibilityRasterStats()
+    Swag.require(not layerRaster.computeTriangles and not layerRaster.computeSamples and not layerRaster.hardwareTail)
+    expect renderer.setVisibilityRasterCounting(true, 0)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require((expect renderer.visibilityRasterStats()).computeTriangles > 0)
+
+    renderer.settings.softwareRaster = false
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not (expect renderer.visibilityRasterStats()).computeTriangles)
+    renderer.settings.softwareRaster = true
+    expect renderer.setVisibilityRasterCounting(false)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not (expect renderer.visibilityRasterStats()).computeTriangles)
 
     camera.target.y = 25
     Threading.waitUntil("the terrain patch returns to the streamed tile", func|renderer = ref renderer, terrain = ref terrain,

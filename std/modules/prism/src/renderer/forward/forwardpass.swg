@@ -39,6 +39,7 @@ struct FrameRecord
     lens:                     Vector4     // Near plane and depth range of an orthographic camera, then those of the previous frame; zero ranges in perspective.
     wind:                     WindSample
     previousWind:             WindSample
+    wetnessSources:           [4] u32     // Table, count and clamped sampler of the projected wetness fields.
 }
 
 #assert(#sizeof(FrameRecord) <= GraphRecords.RecordBytes)
@@ -100,7 +101,9 @@ struct MaterialRecord
     textures:            [TextureSlotCount] TextureMapping
     maps:                [TextureSlotCount] MaterialMap     // Set by the renderer from the textures it uploaded.
     terrainLayers:       [4] u32                            // Material indices plus one. Zero terminates the palette.
-    terrainParameters:   Vector4                            // Height blending strength in X.
+    terrainParameters:   Vector2                            // Height blending and projection scale.
+    wetnessResponse:     f32
+    padding:             f32
     iris:                Vector4                            // Inverse radius, axial center and limbus in radii, caustic weight.
 }
 

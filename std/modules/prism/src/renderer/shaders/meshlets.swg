@@ -127,7 +127,8 @@ impl MeshletPush
     // Reports whether the box of a cluster can reach the view.
     private mtd const isVisible(cluster: *const MeshCluster)->bool
     {
-        let model  = .drawOf(cluster.instance).model
+        let draw   = .drawOf(cluster.instance)
+        let model  = draw.model
         let frame  = frameAt(.forward.frame)
         let center = transform(frame.viewProjection, transform(model, withAlpha(cluster.center.xyz, 1)))
         var sides: [3] F32x4
@@ -137,7 +138,7 @@ impl MeshletPush
         }
 
         // Half the size of the box along W plus and less each other axis of clip space.
-        let extent = cluster.extent.xyz
+        let extent = cluster.extent.xyz + draw.wind.z + draw.wind.w
         for axis in 3
         {
             let along: F32x3 = [sides[0][axis], sides[1][axis], sides[2][axis]]
@@ -165,7 +166,7 @@ impl MeshletPush
 
         // The rows of the inverse of the model are the cross products of its columns, by its determinant.
         let draw = .drawOf(cluster.instance)
-        if draw.normals[0].w == 0
+        if draw.normals[0].w == 0 or draw.wind.z + draw.wind.w > 0
         {
             return false
         }
@@ -199,13 +200,14 @@ impl MeshletPush
             return false
         }
 
-        let model  = .drawOf(cluster.instance).model
+        let draw   = .drawOf(cluster.instance)
+        let model  = draw.model
         let frame  = frameAt(.forward.frame)
         let center = transform(frame.viewProjection, transform(model, withAlpha(cluster.center.xyz, 1)))
         var sides: [3] F32x4
         for i in 3
         {
-            sides[i] = transform(frame.viewProjection, withAlpha(model[i].xyz * cluster.extent[i], 0))
+            sides[i] = transform(frame.viewProjection, withAlpha(model[i].xyz * (cluster.extent[i] + draw.wind.z + draw.wind.w), 0))
         }
 
         var box = ProjectedBox{low: splat2(1), high: splat2(-1), nearest: 1}
@@ -235,11 +237,13 @@ impl MeshletPush
     {
         let page     = ClusterPageView{cluster.vertices, cluster.firstIndex >> ClusterPageCornerBits}
         let box      = page.box()
-        let model    = .drawOf(cluster.instance).model
+        let draw     = .drawOf(cluster.instance)
+        let model    = draw.model
+        let wind     = draw.wind.z + draw.wind.w
         let view     = frameAt(.forward.frame).viewProjection
         let center   = (box.low + box.high) * 0.5
-        let extent   = (box.high - box.low) * 0.5
-        let far      = Swag.max(Swag.abs(box.low), Swag.abs(box.high))
+        let extent   = (box.high - box.low) * 0.5 + wind
+        let far      = Swag.max(Swag.abs(box.low), Swag.abs(box.high)) + wind
         let place    = transform(view, transform(model, withAlpha(center, 1))).xy
         var radius   = splat2(0)
         var reach    = Swag.abs(model[3].xyz)

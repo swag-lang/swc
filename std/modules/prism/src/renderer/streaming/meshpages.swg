@@ -105,6 +105,23 @@ struct MeshClusterView
     resident:  bool        // Whether the cut refines only as far as the resident clusters allow.
 }
 
+// Enlarges the local frustum by the maximum motion of the vertices along each plane.
+private func clusterFrustum(matrix: Matrix4x4, padding: f32)->Frustum3
+{
+    var result = Frustum3.fromMatrix(matrix)
+    if padding > 0
+    {
+        let planes = [ref result.left, ref result.right, ref result.bottom, ref result.top, ref result.near, ref result.far]
+        for plane in planes
+        {
+            let axis = plane.normal
+            plane.distance -= (Math.abs(axis.x) + Math.abs(axis.y) + Math.abs(axis.z)) * padding
+        }
+    }
+
+    return result
+}
+
 impl MeshClusterView
 {
     // Returns the distance from the view of the nearest point of `box`, in world space.
@@ -646,7 +663,7 @@ private impl Renderer
         .gpuCulling.cpuClusterDraws += 1
         let streaming = unwrap .meshStreaming
         let transform = world.transforms[item.instance]
-        let view      = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(viewProjection)),
+        let view      = MeshClusterView{frustum: clusterFrustum(transform.multiplied(viewProjection), world.windReach(item.instance)),
                                         transform: transform,
                                         depth: clusterLodDepth(viewProjection),
                                         eye: eye,
@@ -736,7 +753,7 @@ private impl Renderer
 
         let transform = world.transforms[item.instance]
         let texels    = shadowTexels(view)
-        let cut       = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(view.viewProjection)),
+        let cut       = MeshClusterView{frustum: clusterFrustum(transform.multiplied(view.viewProjection), world.windReach(item.instance)),
                                         transform: transform,
                                         depth: texels.depth,
                                         shadow: true,

@@ -1,4 +1,3 @@
-#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global namespace Math
 #global public
 

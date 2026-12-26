@@ -303,6 +303,7 @@ public impl FontCache
     // A cache measuring text on another thread then resolves the same faces as the one drawing it.
     mtd copyFallback(other: *const FontCache)
         where ends .fallbackTypeFaces
+        where .fallbackTypeFaces keeps other.fallbackTypeFaces
     {
         .setFallbackTypeFaces(other.fallbackTypeFaces.toSlice(), other.useSystemFallback)
     }

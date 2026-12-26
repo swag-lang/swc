@@ -308,12 +308,13 @@ impl String
         where ends .buffer
     {
         let copied = .toString()
-        .buffer   = null
-        .capacity = 0
+        .buffer            = null
+        .capacity, .length = 0
         #[Swag.Trusted("The bytes belong to the string that was copied, and this one has no storage yet that 'reserve' could end")]
         {
             .reserve(copied.count + 1)
             Slice.copy(.slots()[until copied.count], copied)
+            .length = copied.count
         }
 
         .slots()[.length] = 0

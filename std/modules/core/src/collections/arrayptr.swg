@@ -112,6 +112,7 @@ impl ArrayPtr
     // Use this when ownership of the objects has been transferred elsewhere, for example into a
     // free list or a pool. The capacity is unchanged.
     mtd detachAll()
+        where ends .buffer
     {
         .truncate(0)
     }

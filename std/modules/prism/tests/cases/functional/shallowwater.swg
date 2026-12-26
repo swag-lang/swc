@@ -69,7 +69,7 @@ using Core, Core.Math
     }
 
     var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.18, drag: 0, foamLifetime: 3,
-                                                 west: {open: true, inwardSpeed: Speed}, east: {open: true, inwardSpeed: -Speed}},
+                                                 west: {open: true, inwardSpeed: Speed}, east: {open: true, transmissive: true}},
                                                 bed)
     var originalFoam   = 0.0_f32
     var originalMoment = 0.0_f32
@@ -98,4 +98,36 @@ using Core, Core.Math
     let travel = (moment / foam - originalMoment / originalFoam) * 0.18
     Swag.require(Math.abs(travel - Speed * 1.05) < 0.025)
     Swag.require(Math.abs(foam / originalFoam - Math.exp(-1.05_f32 / 3)) < 0.002)
+}
+
+#test
+{
+    const Side = 36_u32
+    var bed: [Side * Side] f32
+    for ref cell in bed
+    {
+        deref cell = -1.1
+    }
+
+    var lake = expect ShallowWater.create({width: Side, height: Side, cellSize: 0.25, origin: {-4.5, -4.5}}, bed)
+    expect lake.disturb({}, 1.4, 1.6)
+    let east = expect lake.sample(20, 18)
+    let west = expect lake.sample(15, 18)
+    let far  = expect lake.sample(30, 18)
+    Swag.require(east.velocity.x > 0.25 and west.velocity.x < -0.25 and far.velocity.lengthSquared() == 0)
+    Swag.require(east.depth == west.depth and east.depth == far.depth)
+    expect lake.advance(0.52)
+    var depth = 0.0_f64
+    var wave  = 0.0_f32
+    for cell, i in lake.cells
+    {
+        depth += cell.x
+        if i % Side >= 24 and i % Side <= 29
+        {
+            wave = Math.max(wave, Math.abs(cell.x - 1.1))
+        }
+    }
+
+    Swag.require(wave > 0.006)
+    Swag.require(Math.abs(depth - cast(f64, Side * Side) * 1.1) < 0.0007)
 }

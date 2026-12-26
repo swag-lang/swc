@@ -9,13 +9,15 @@ using Core, Core.Math
 #[Swag.Opaque]
 struct ShallowWaterFrame
 {
-    texture:    TextureHandle
-    descriptor: Descriptor
-    domain:     Vector4     // Minimum world XZ followed by reciprocal extent.
-    cells:      Vector2     // Reciprocal grid dimensions.
+    texture:            TextureHandle
+    descriptor:         Descriptor
+    velocity:           TextureHandle
+    velocityDescriptor: Descriptor
+    domain:             Vector4     // Minimum world XZ followed by reciprocal extent.
+    cells:              Vector2     // Reciprocal grid dimensions.
 }
 
-// Owns a device texture for the elevation, wet depth, foam and speed of a
+// Owns textures for the elevation, wet depth, foam and velocity of a
 // [[Prism.ShallowWater]] simulation. The device must outlive the texture.
 #[Swag.Opaque, Swag.NoCopy]
 struct ShallowWaterTexture
@@ -27,6 +29,7 @@ struct ShallowWaterTexture
     origin:   Vector2
     cellSize: f32
     texels:   Array!{u16}
+    flow:     Array!{u16}
 }
 
 impl ShallowWaterTexture
@@ -42,10 +45,13 @@ impl ShallowWaterTexture
         result.origin   = grid.origin
         result.cellSize = grid.cellSize
         result.texels.resize(simulation.cells.count * 4)
+        result.flow.resize(simulation.cells.count * 2)
         result.writeTexels(simulation)
-        result.frame.texture    = try device.createTexture({grid.width, grid.height, format: .Rgba16Float, mipmaps: false}, result.bytes())
-        result.frame.descriptor = try device.createTextureDescriptor(result.frame.texture)
-        result.frame.cells      = {1 / cast(f32, grid.width), 1 / cast(f32, grid.height)}
+        result.frame.texture            = try device.createTexture({grid.width, grid.height, format: .Rgba16Float, mipmaps: false}, bytes(result.texels.toSlice()))
+        result.frame.descriptor         = try device.createTextureDescriptor(result.frame.texture)
+        result.frame.velocity           = try device.createTexture({grid.width, grid.height, format: .Rg16Float, mipmaps: false}, bytes(result.flow.toSlice()))
+        result.frame.velocityDescriptor = try device.createTextureDescriptor(result.frame.velocity)
+        result.frame.cells              = {1 / cast(f32, grid.width), 1 / cast(f32, grid.height)}
         return result
     }
 
@@ -64,7 +70,8 @@ impl ShallowWaterTexture
         }
 
         .writeTexels(simulation)
-        try .device.writeTexture({.frame.texture}, .bytes())
+        try .device.writeTexture({.frame.texture}, bytes(.texels.toSlice()))
+        try .device.writeTexture({.frame.velocity}, bytes(.flow.toSlice()))
     }
 
     // Borrows the latest uploaded surface for a [[Prism.WaterSurface]].
@@ -76,6 +83,12 @@ impl ShallowWaterTexture
         {
             .device.destroyDescriptor(.frame.descriptor)
             .device.destroyTexture(.frame.texture)
+        }
+
+        if .frame.velocity.isValid()
+        {
+            .device.destroyDescriptor(.frame.velocityDescriptor)
+            .device.destroyTexture(.frame.velocity)
         }
     }
 
@@ -89,11 +102,13 @@ impl ShallowWaterTexture
             let at     = i * 4
             let bed    = simulation.bed[i]
             let height = cell.x > 0.003 ? bed + cell.x : dryElevation(simulation, i)
-            let speed  = Math.sqrt(cell.y * cell.y + cell.z * cell.z) / Math.max(cell.x, 0.018)
-            .texels[at]     = half(height)
-            .texels[at + 1] = half(cell.x)
-            .texels[at + 2] = half(cell.w / Math.max(cell.x, 0.00001))
-            .texels[at + 3] = half(speed)
+            let flow   = Vector2{cell.y, cell.z} / Math.max(cell.x, 0.018)
+            .flow[i * 2]     = half(flow.x)
+            .flow[i * 2 + 1] = half(flow.y)
+            .texels[at]      = half(height)
+            .texels[at + 1]  = half(cell.x)
+            .texels[at + 2]  = half(cell.w / Math.max(cell.x, 0.00001))
+            .texels[at + 3]  = 0
         }
     }
 
@@ -119,9 +134,9 @@ impl ShallowWaterTexture
         return Math.min(surface, simulation.bed[i])
     }
 
-    private mtd const bytes()->[..] const u8
+    private func bytes(texels: [..] const u16)->[..] const u8
     {
-        return Swag.makeSlice(cast([*] const u8, .texels.toSlice().buffer), .texels.count * #sizeof(u16))
+        return Swag.makeSlice(cast([*] const u8, texels.buffer), texels.count * #sizeof(u16))
     }
 
     private func half(value: f32)->u16 => cast(u16, CpuTexel.floatToHalf(Math.clamp(value, -65504, 65504)))

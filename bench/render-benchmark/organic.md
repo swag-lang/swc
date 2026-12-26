@@ -208,3 +208,9 @@ runs do not isolate the cost of the plane intersection on GPU hardware.
 "$bench/organic-venv/bin/python" bench/render-benchmark/eye_reference.py \
   --output "$bench/eyes" --driver "$bench/out/prismbench" --mode planar --label planar
 ```
+
+## Stylized portrait
+
+The [woodland portrait](stylized-portrait.md) puts the skin, fibers and eye
+materials on two original stylized busts under the same rig in Prism and
+Mitsuba.

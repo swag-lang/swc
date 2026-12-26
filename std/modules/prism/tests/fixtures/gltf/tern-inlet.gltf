@@ -1081,10 +1081,16 @@
         },
         "south": {
           "open": true,
-          "amplitude": 0.68,
+          "amplitude": 0.82,
           "period": 3.65,
           "wavenumber": 0.17
         }
+      },
+      "breaker": {
+        "center": {"x": 16.5, "y": 4.05},
+        "offshore": {"x": 0.27, "y": 1},
+        "halfWidth": 3.65,
+        "searchRadius": 3.8
       },
       "bathymetry": [
         "Beach, seabed and winding river channel",

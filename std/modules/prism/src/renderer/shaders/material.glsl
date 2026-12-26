@@ -335,6 +335,141 @@ vec3 decodeNormalMap(vec3 mapped, vec2 uv, int slot)
     return mapped;
 }
 
+struct TerrainSurfacePoint
+{
+    vec3 color;
+    vec3 tangentNormal;
+    float roughness, metallic, variance;
+};
+
+#define terrainLayerRecord(index) prismBuffer(prismMaterialTables, prismPush.materialTable).records[index]
+
+vec4 terrainTexel(uint layer, int slot, vec2 uv, vec2 dx, vec2 dy, vec4 fallback)
+{
+    uvec2 map = terrainLayerRecord(layer).maps[slot];
+    if (map.x == 0u)
+        return fallback;
+
+    vec4 first  = terrainLayerRecord(layer).textures[slot * 2];
+    vec4 second = terrainLayerRecord(layer).textures[slot * 2 + 1];
+    mat2 rows = transpose(mat2(first.xy, second.xy));
+    vec2 at = rows * uv + vec2(first.z, second.z);
+    vec2 sx = rows * dx;
+    vec2 sy = rows * dy;
+    vec4 result = textureGrad(prismTexture2D(none, map.x, map.y), at, sx, sy);
+    if (slot == SlotNormal)
+    {
+        uint third = uint(second.w);
+        if (third != 0u)
+            result.b = textureGrad(prismTexture2D(none, third, map.y), at, sx, sy).r;
+        else if (result.b == 0.0)
+        {
+            vec2 xy = result.rg * 2.0 - 1.0;
+            result.b = 0.5 + 0.5 * sqrt(max(1.0 - dot(xy, xy), 0.0));
+        }
+    }
+    return result;
+}
+
+TerrainSurfacePoint evaluateTerrainPlane(vec4 colorWeights, vec2 uv, vec2 dx, vec2 dy)
+{
+    uvec4 layers = MATERIAL_RECORD.terrainLayers;
+    vec4 paint = mix(vec4(0.0), clamp(colorWeights, 0.0, 1.0), notEqual(layers, uvec4(0u)));
+    if (dot(paint, vec4(1.0)) <= 1e-6)
+        paint = vec4(1.0, 0.0, 0.0, 0.0);
+
+    vec4 sr[4];
+    vec4 heights = vec4(0.0);
+    for (int i = 0; i < 4; ++i)
+    {
+        if (layers[i] == 0u || paint[i] <= 0.0)
+            continue;
+        sr[i] = terrainTexel(layers[i] - 1u, SlotMetallicRoughness, uv, dx, dy, vec4(0.5, 1.0, 1.0, 1.0));
+        heights[i] = clamp(sr[i].r, 0.0, 1.0);
+    }
+
+    vec4 relief = 1.0 + heights * MATERIAL_RECORD.terrainParameters.x;
+    vec4 weights = paint * relief * relief;
+    weights /= dot(weights, vec4(1.0));
+    TerrainSurfacePoint result = TerrainSurfacePoint(vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
+    float scale = exp2(viewport.w);
+    for (int i = 0; i < 4; ++i)
+    {
+        if (weights[i] <= 0.0)
+            continue;
+        uint layer = layers[i] - 1u;
+        vec4 surface = terrainLayerRecord(layer).surface;
+        vec3 color = terrainTexel(layer, SlotBaseColor, uv, dx * scale, dy * scale, vec4(1.0)).rgb;
+        vec3 n = terrainTexel(layer, SlotNormal, uv, dx * scale, dy * scale, vec4(0.5, 0.5, 1.0, 1.0)).xyz * 2.0 - 1.0;
+        float r = clamp(sr[i].g * surface.y, 0.0, 1.0);
+        float m = clamp(sr[i].b * surface.x, 0.0, 1.0);
+        result.color += color * terrainLayerRecord(layer).baseColor.rgb * weights[i];
+        result.roughness += r * r * weights[i];
+        result.metallic += m * weights[i];
+        result.tangentNormal += vec3(n.xy * surface.z, n.z) * weights[i];
+    }
+
+    float meanLength = min(length(result.tangentNormal) + 0.0068, 1.0);
+    result.variance = (1.0 - meanLength) / max(meanLength, 1e-4);
+    result.color *= matBaseColor.rgb;
+    result.roughness = sqrt(result.roughness);
+    return result;
+}
+
+vec2 terrainPlanar(vec3 value, int axis)
+{
+    return axis == 0 ? value.zy : axis == 1 ? value.xz : value.xy;
+}
+
+vec3 terrainProjectedNormal(vec3 value, vec3 normal, int axis)
+{
+    vec3 tilt = axis == 0 ? vec3(0.0, value.y, value.x) :
+                axis == 1 ? vec3(value.x, 0.0, value.y) : vec3(value.xy, 0.0);
+    return normal * (value.z - dot(tilt, normal)) + tilt;
+}
+
+TerrainSurfacePoint evaluateTerrain(Surface s, vec3 normal)
+{
+    vec2 uv = s.texCoords[0];
+#ifdef PASS_VISIBILITY_RESOLVE
+    vec2 dx = resolveTexCoordDx[0];
+    vec2 dy = resolveTexCoordDy[0];
+    float zx = resolvePositionDx.y;
+    float zy = resolvePositionDy.y;
+#else
+    vec2 dx = dFdx(uv);
+    vec2 dy = dFdy(uv);
+    float zx = dFdx(s.position.y);
+    float zy = dFdy(s.position.y);
+#endif
+    float scale = MATERIAL_RECORD.terrainParameters.y;
+    if (scale == 0.0)
+        return evaluateTerrainPlane(s.color, uv, dx, dy);
+
+    vec3 point = vec3(uv.x, s.position.y * scale, uv.y);
+    vec3 gx = vec3(dx.x, zx * scale, dx.y);
+    vec3 gy = vec3(dy.x, zy * scale, dy.y);
+    vec3 square = normal * normal;
+    vec3 weights = clamp(square * square - 0.015, 0.0, 1.0);
+    float total = dot(weights, vec3(1.0));
+    weights = total > 1e-6 ? weights / total : vec3(0.0, 1.0, 0.0);
+    TerrainSurfacePoint result = TerrainSurfacePoint(vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        float weight = weights[axis];
+        if (weight <= 0.0)
+            continue;
+        TerrainSurfacePoint surface = evaluateTerrainPlane(s.color, terrainPlanar(point, axis), terrainPlanar(gx, axis), terrainPlanar(gy, axis));
+        result.color += surface.color * weight;
+        result.metallic += surface.metallic * weight;
+        result.roughness += surface.roughness * surface.roughness * weight;
+        result.tangentNormal += terrainProjectedNormal(surface.tangentNormal, normal, axis) * weight;
+        result.variance += surface.variance * weight;
+    }
+    result.roughness = sqrt(result.roughness);
+    return result;
+}
+
 // Returns the normal a tangent-space map tilts the frame `t`, `b`, `ng` to.
 vec3 tiltNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng, out float slopeVariance)
 {
@@ -548,6 +683,19 @@ MaterialInfo evaluateMaterial(inout Surface s)
     m.perceptualRoughness *= metallicRoughness.g;
     m.metallic            *= metallicRoughness.b;
 #endif
+    if (MATERIAL_RECORD.terrainLayers.x != 0u)
+    {
+        TerrainSurfacePoint terrain = evaluateTerrain(s, m.ng);
+        m.baseColor = vec4(terrain.color, 1.0);
+        m.metallic = terrain.metallic;
+        m.perceptualRoughness = terrain.roughness;
+#ifndef REUSE_GBUFFER_NORMAL
+        bool projected = MATERIAL_RECORD.terrainParameters.y != 0.0;
+        vec3 n = projected ? terrain.tangentNormal : mat3(m.t, m.b, m.ng) * terrain.tangentNormal;
+        m.n = (projected || hasFrame) && dot(n, n) > 1e-12 ? normalize(n) : m.ng;
+        normalVariance = terrain.variance;
+#endif
+    }
     m.metallic            = clamp(m.metallic, 0.0, 1.0);
     m.perceptualRoughness = clamp(m.perceptualRoughness, 0.0, 1.0);
 #ifdef PRISM_DECALS

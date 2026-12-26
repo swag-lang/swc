@@ -57,6 +57,29 @@ func readTerrainTile(region: *const TerrainRegion, index: u64, bytes: [..] const
     Swag.require(root.colors[0] == Vector4{0.25, 0.5, 0.75, 1})
 }
 
+// The cook keeps paint in the region's geometry, including the fourth weight and the skirts.
+#test
+{
+    var files = documentFiles()
+    let path  = Path.combine(files.directory, "painted.terrain")
+    files.names.add("painted.terrain")
+    var scene: Scene
+    scene.materials.add(Material{metallic: 0})
+    scene.materials.add(Material{terrain: {layers: [0, 0, 0, 0]}})
+    let options = TerrainCookOptions{cellSize: 4, quads: 4, material: 1}
+    expect scene.writeTerrain(path, {0, 0}, 1, func||(x, _) fail
+    {
+        let weight = Math.clamp(cast(f32, x / 8), 0, 1)
+        return TerrainSample{weights: {0, 0, 1 - weight, weight}}
+    }, options)
+    let region = expect TerrainRegion.open(path, options.cellSize)
+    let bytes  = expect File.readAllBytes(path)
+    let parent = expect readTerrainTile(ref region, 0, bytes.toSlice())
+    let child  = expect readTerrainTile(ref region, 1, bytes.toSlice())
+    Swag.require(parent.colors[2] == Vector4{0, 0, 0.5, 0.5})
+    Swag.require(child.colors[4] == parent.colors[2] and child.colors[29] == child.colors[4])
+}
+
 func terrainRavine(x: f64, _: f64)->TerrainSample fail
 {
     if x == 8

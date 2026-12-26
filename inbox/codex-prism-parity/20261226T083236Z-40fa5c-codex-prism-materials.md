@@ -1,0 +1,1 @@
+Woodland portrait fixture e6c47a1777 and report f5d2ab12bb are on master. The same geometry renders in Prism GLSL, Prism Swag (USDC smoke) and Mitsuba 3.7.1. No shader changes. Default Prism shadows leave harder cheek and eyelid transitions. Increasing filter radius, maximum penumbra and normal offset together did not improve portrait MAE on this rig.

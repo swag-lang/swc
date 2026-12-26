@@ -2296,6 +2296,14 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
     }
 
     let number = body.scalar(offset)
+    if not isPointer and
+       record.kind != .CString and
+       not body.has(.BoundCheck) and
+       body.kindOf(position.type) == .S32
+    {
+        builder.markIndex(number)
+    }
+
     if not isPointer and body.has(.BoundCheck)
     {
         let limit = count != NoValue ? count : builder.constant(.I64, record.count)

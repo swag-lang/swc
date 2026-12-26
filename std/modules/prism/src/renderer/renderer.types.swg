@@ -38,13 +38,13 @@ internal const PipelineSlots = 4 * (cast(u32, ShadingPass.VisibilityResolve) + 1
 // What the passes read for one material.
 internal struct GpuMaterial
 {
-    maps:          [TextureSlotCount] MaterialMap     // Table entries of each slot's texture and sampler.
-    key:           u64      // Shader key bits of the material.
-    viewTextures:  u64      // Texture slot bits overridden by the current view.
-    transparent:   bool     // Whether it is drawn by the transparent pass.
-    filtersLight:  bool     // Whether the shadow filter draws this material.
+    maps:            [TextureSlotCount] MaterialMap     // Table entries of each slot's texture and sampler.
+    key:             u64      // Shader key bits of the material.
+    viewTextures:    u64      // Texture slot bits overridden by the current view.
+    transparent:     bool     // Whether it is drawn by the transparent pass.
+    filtersLight:    bool     // Whether the shadow filter draws this material.
     frontFaceShadow: bool
-    castsNoShadow: bool     // Whether light passes it without being filtered.
+    castsNoShadow:   bool     // Whether light passes it without being filtered.
 }
 
 // Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
@@ -199,6 +199,12 @@ internal struct ShaderTexts
     fragment: String
     task:     String     // Task stage of a mesh permutation.
     mesh:     String     // Mesh stage of a mesh permutation, instead of `vertex`.
+
+    // The stages in Swag, empty for a permutation that only exists in GLSL.
+    swagVertex:   String
+    swagFragment: String
+    swagTask:     String
+    swagMesh:     String
 }
 
 // What the preparation of a view hands to the job that draws its passes.

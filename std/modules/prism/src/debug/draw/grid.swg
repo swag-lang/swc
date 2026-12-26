@@ -5,6 +5,8 @@ using Core, Core.Math
 
 private const GridVertexShader   = #run shaderText(#include("shaders/grid.vert"))
 private const GridFragmentShader = #run shaderText(#include("shaders/grid.frag"))
+private const PlaceGridSwag      = #run swagShader("placeGrid", "grid.swg", #include("shaders/grid.swg"))
+private const PaintGridSwag      = #run swagShader("paintGrid", "grid.swg", #include("shaders/grid.swg"))
 
 /*
 How the reference grid of a viewer looks.
@@ -45,36 +47,19 @@ impl GridSettings
     }
 }
 
-// Per-frame data consumed by the grid shaders, from a storage buffer of the buffer table.
-private struct GridUniforms
-{
-    camera:     Vector4
-    rayCenter:  Vector4
-    rayStepX:   Vector4
-    rayStepY:   Vector4
-    stripEdges: Vector4
-    grid:       Vector4
-    projection: Vector4
-    minorColor: Vector4
-    majorColor: Vector4
-    axisXColor: Vector4
-    axisZColor: Vector4
-}
-
 // Records the ground strips into the scene pass.
 private struct GridRecorder
 {
     pipeline: PipelineHandle
-    entry:    u32     // Buffer table entry of the frame's [[GridUniforms]].
+    entry:    u32     // Buffer table entry of the frame's [[Shading.GridConstants]].
 }
 
 internal impl IOverlayRecorder for GridRecorder
 {
     mtd impl record(commands: *CommandList)
     {
-        let constants: [4] u32 = [.entry, 0, 0, 0]
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(constants)
+        commands.setPushConstants(Shading.GridPush{.entry})
         commands.draw(18)
     }
 }
@@ -98,7 +83,7 @@ struct Grid
     mutex:    Swag.Mutex
     settings: GridSettings
     pipeline: PipelineHandle
-    uniforms: GridUniforms
+    uniforms: Shading.GridConstants
     drawer:   GridRecorder
     slots:    [FrameRing.MaxFramesInFlight] GridSlot     // Constants of each frame slot, which the GPU is done with when the slot comes back.
 }
@@ -127,10 +112,10 @@ private impl Grid
         let from  = Math.clamp((-context.nearPlane - first) / slope, -1, 1)
         let near  = Math.clamp(-first / slope, -1, 1)
         let far   = Math.clamp((range - first) / slope, -1, 1)
-        .uniforms.rayCenter    = {start.x + forward.x * first, 0, start.z + forward.z * first, 0}
-        .uniforms.rayStepX     = {stepX.x, 0, stepX.z, 0}
-        .uniforms.rayStepY     = {stepY.x + forward.x * step, 0, stepY.z + forward.z * step, 0}
-        .uniforms.stripEdges   = {from, near, far, slope > 0 ? 1 : -1}
+        .uniforms.rayCenter    = [start.x + forward.x * first, 0, start.z + forward.z * first, 0]
+        .uniforms.rayStepX     = [stepX.x, 0, stepX.z, 0]
+        .uniforms.rayStepY     = [stepY.x + forward.x * step, 0, stepY.z + forward.z * step, 0]
+        .uniforms.stripEdges   = [from, near, far, slope > 0 ? 1 : -1]
         .uniforms.projection.x = first / range
         .uniforms.projection.y = step / range
         .uniforms.projection.w = Math.abs(forward.y)
@@ -167,14 +152,14 @@ impl IRenderOverlay for Grid
 
         if not .pipeline.isValid()
         {
-            .pipeline = try device.createPipeline({shaders: {GridVertexShader, GridFragmentShader, name: "grid.frag"},
+            .pipeline = try device.createPipeline({shaders: {GridVertexShader, GridFragmentShader, swagVertex: PlaceGridSwag, swagFragment: PaintGridSwag, name: "grid.frag"},
                                                    cullMode: .None,
                                                    depthTest: true,
                                                    depthWrite: false,
                                                    depthCompare: .LessEqual,
                                                    blend: .Alpha,
                                                    attachments: context.sceneAttachments,
-                                                   pushConstantBytes: 16})
+                                                   pushConstantBytes: cast(u32, #sizeof(Shading.GridPush))})
         }
 
         let valid        = settings.sanitized()
@@ -205,32 +190,32 @@ impl IRenderOverlay for Grid
         let majorInterval = cast(f32, valid.majorEvery)
         let logInterval   = Math.log2(majorInterval)
         let depthScale    = context.farPlane / (context.farPlane - context.nearPlane)
-        .uniforms.camera     = {context.eye.x, context.eye.y, context.eye.z, planeHeight}
-        .uniforms.rayCenter  = {rayCenter.x, rayCenter.y, rayCenter.z, 0}
-        .uniforms.rayStepX   = {rayStepX.x, 0, rayStepX.z, 0}
-        .uniforms.rayStepY   = {rayStepY.x, slope, rayStepY.z, 0}
-        .uniforms.stripEdges = {horizon, farEdge, nearEdge, towardGround}
-        .uniforms.grid       = {valid.cellSize, majorInterval, context.exposure, logInterval}
-        .uniforms.projection = {depthScale, -context.nearPlane * depthScale, 1 / logInterval, 0}
+        .uniforms.camera     = [context.eye.x, context.eye.y, context.eye.z, planeHeight]
+        .uniforms.rayCenter  = [rayCenter.x, rayCenter.y, rayCenter.z, 0]
+        .uniforms.rayStepX   = [rayStepX.x, 0, rayStepX.z, 0]
+        .uniforms.rayStepY   = [rayStepY.x, slope, rayStepY.z, 0]
+        .uniforms.stripEdges = [horizon, farEdge, nearEdge, towardGround]
+        .uniforms.grid       = [valid.cellSize, majorInterval, context.exposure, logInterval]
+        .uniforms.projection = [depthScale, -context.nearPlane * depthScale, 1 / logInterval, 0]
         if orthographic and not .followParallelRays(context, planeHeight)
         {
             return
         }
 
-        .uniforms.minorColor = valid.minorColor
-        .uniforms.majorColor = valid.majorColor
-        .uniforms.axisXColor = valid.axisXColor
-        .uniforms.axisZColor = valid.axisZColor
+        .uniforms.minorColor = vectorOf(valid.minorColor)
+        .uniforms.majorColor = vectorOf(valid.majorColor)
+        .uniforms.axisXColor = vectorOf(valid.axisXColor)
+        .uniforms.axisZColor = vectorOf(valid.axisZColor)
         let slot = ref .slots[context.frameSlot]
         if not slot.buffer.isValid()
         {
-            slot.buffer = try device.createBuffer(BufferDesc{size: #sizeof(GridUniforms), usage: .Storage, memory: .Upload}, [])
+            slot.buffer = try device.createBuffer(BufferDesc{size: #sizeof(Shading.GridConstants), usage: .Storage, memory: .Upload}, [])
             slot.bytes  = try device.mapBuffer(slot.buffer)
-            slot.entry  = try device.createBufferDescriptor(slot.buffer, 0, #sizeof(GridUniforms))
+            slot.entry  = try device.createBufferDescriptor(slot.buffer, 0, #sizeof(Shading.GridConstants))
         }
 
-        Memory.copy(slot.bytes.buffer, ref .uniforms, #sizeof(GridUniforms))
-        try device.flushBuffer(slot.buffer, 0, #sizeof(GridUniforms))
+        Memory.copy(slot.bytes.buffer, ref .uniforms, #sizeof(Shading.GridConstants))
+        try device.flushBuffer(slot.buffer, 0, #sizeof(Shading.GridConstants))
         .drawer.pipeline = .pipeline
         .drawer.entry    = slot.entry.index
         discard graph.addDraw("infinite grid", ref .drawer)

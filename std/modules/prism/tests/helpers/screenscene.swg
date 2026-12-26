@@ -33,7 +33,7 @@ impl ScreenScene
     const PyramidHeight = 32_u32
 
     // Returns the bytes of a matrix as the shaders have them.
-    private func columnsOf(matrix: Matrix4x4)->Shading.Columns4x4
+    func columnsOf(matrix: Matrix4x4)->Shading.Columns4x4
     {
         var result: #returntype
         Memory.copy(ref result, ref matrix, #sizeof(Matrix4x4))

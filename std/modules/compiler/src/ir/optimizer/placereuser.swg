@@ -16,7 +16,8 @@ using Core
 // this place, and the loads that come after them read the value. No store goes away, so another function or
 // another thread finds the same thing in memory. The only load that is added comes before a loop that always starts by it.
 //
-// A place is a variable, or what a value that did not change since is the address or the index of.
+// A place is a variable, or what a value that did not change since is the address or the index of. A store at an index
+// without a sign leaves what comes before it in the variable alone.
 struct PlaceReuser
 {
     private
@@ -48,6 +49,7 @@ private struct PlaceKey
     offset:  u64
     value:   u32     // What holds the content, or `NoValue`
     count:   u32     // Accesses
+    place:   MemoryPlace
 }
 
 private enum PlaceEventKind: u8
@@ -131,6 +133,16 @@ impl PlaceReuser
             }
         }
 
+        if .leaveCrowds(graph)
+        {
+            // What a loop does not keep any more needs no load before it.
+            .spread(function, graph)
+            while .dropEarly(false)
+            {
+                .spread(function, graph)
+            }
+        }
+
         if not .findKnown(function)
         {
             return false
@@ -207,7 +219,7 @@ private impl PlaceReuser
             {
                 // It only writes to its variable, as a store does.
                 let start = IrInst{op: .Store, a: inst.a}
-                var event = PlaceEvent{kind: .Store, at: at, key: NoValue, value: NoValue}
+                var event = PlaceEvent{kind: .Store, at: at, key: NoValue, value: NoValue, size: cast(u32, inst.imm)}
                 event.place = .finder.placeOf(function, places, ref start)
                 .events.add(event)
             }
@@ -278,7 +290,7 @@ private impl PlaceReuser
     // Returns the number of the place that `inst` accesses, or `NoValue`.
     mtd keyOf(function: *IrFunction, inst: *const IrInst, place: MemoryPlace, first: u32)->u32
     {
-        var key = PlaceKey{object: place.object, type: inst.type, number: place.number, index: NoValue, offset: place.offset, value: NoValue}
+        var key = PlaceKey{object: place.object, type: inst.type, number: place.number, index: NoValue, offset: place.offset, value: NoValue, place: place}
         if not place.isFixed or place.object == .Unknown
         {
             .findIndex(function, inst, first, ref key)
@@ -558,6 +570,31 @@ private impl PlaceReuser
         }
     }
 
+    // Forgets, where a loop starts, the values that its turns would give to each other when there are more of them than
+    // registers: they would go through the stack, next to the variables that have them already. Tells whether there was one.
+    mtd leaveCrowds(graph: *const FlowGraph)->bool
+    {
+        const MaxKept = 14_u32
+        var floats = 0_u64
+        for ref key, i in .keys where isFloat(key.type)
+        {
+            floats |= 1_u64 << cast(u32, i)
+        }
+
+        var result: bool
+        for ref loop in graph.loops
+        {
+            let flow = ref .flows[loop.header]
+            for mask in [floats, ~floats] where Swag.countOnes(flow.known & mask) > MaxKept
+            {
+                flow.asked &= ~mask
+                result     = true
+            }
+        }
+
+        return result
+    }
+
     // Returns the keys that `event` makes unknown.
     mtd lostBy(event: *const PlaceEvent)->u64
     {
@@ -605,13 +642,7 @@ private impl PlaceReuser
             return areFar(written.offset, event.size, key.offset, sizeOf(key.type))
         }
 
-        let place = event.place
-        if place.object == .Unknown or key.object == .Unknown
-        {
-            return false
-        }
-
-        return place.object != key.object or place.number != key.number
+        return areApart(ref event.place, event.size, ref key.place, sizeOf(key.type))
     }
 
     // Finds the loads whose place is known. Returns false when there are none.

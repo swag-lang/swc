@@ -7,7 +7,8 @@ using Core
 //
 // `where ends .target.buffer` says nothing of the other fields of the object: its body can be judged without a caller, so nothing there
 // renews a field that shows the same bytes. Who puts the two views in the object is the one that knows, and answers for it: the caller of
-// the method when it has the object, and else the function that gives the object to somebody.
+// the method when it has the object, and else the function that gives the object to somebody: to its caller, or to a call that takes it, keeps
+// it or returns it, since the object that comes out of the call says nothing of the fields that went in it.
 
 private const MaxShareDepth = 4_u32
 
@@ -24,14 +25,14 @@ impl MemoryChecker
             return
         }
 
-        var known: Array!{u32}
+        var isAsked: bool
+        var known:   Array!{u32}
         for i in .stores.count where not .graph.isOver()
         {
             let store  = .stores[i]
             let region = .graph.find(store.target.region)
             let type   = .graph.regions[region].type
             if not .isWritten(ref store) or
-               .graph.regions[region].flags == .Local or
                type == Native.Invalid or
                Slice.contains(known.toSlice(), region)
             {
@@ -41,6 +42,20 @@ impl MemoryChecker
             known.add(region)
             for ender in enders where program.types.plainOf(program.functions[ender].receiver) == program.types.plainOf(type)
             {
+                if .graph.regions[region].flags == .Local
+                {
+                    if not isAsked
+                    {
+                        .findGiven()
+                    }
+
+                    isAsked = true
+                    if not .laterGiven.contains(region)
+                    {
+                        break
+                    }
+                }
+
                 let info = ref program.functions[ender]
                 for ref clause in .signatures.of(ender).clauses where clause.kind == .Ends
                 {
@@ -62,13 +77,80 @@ impl MemoryChecker
         }
     }
 
+    // Finds the variables that a call takes, or copies in what it keeps or returns.
+    private mtd findGiven()
+    {
+        .laterGiven.start(.graph.regions.count)
+        let program = unwrap .program
+        for ref inst, at in .code!.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        {
+            let callee = .callees[at]
+            if callee == NoValue or .isEnd[at]
+            {
+                continue
+            }
+
+            .graph.steps += 1
+            let info  = ref program.functions[callee]
+            let first = returnsInMemory(program, info.returnType) ? 1_u64 : 0
+            let args  = rangeOf(ref .code.arguments, inst.b, inst.imm)
+            for i in info.paramCount where first + i < args.count and .isAddress(args[first + i])
+            {
+                if .isCopied(callee, cast(u32, i))
+                {
+                    discard .laterGiven.add(.graph.find(.regionOf[args[first + i]]))
+                }
+            }
+        }
+    }
+
+    // Returns whether a call has its own copy of what a parameter receives, which stays after the call.
+    private mtd isCopied(callee, param: u32)->bool
+    {
+        let program = unwrap .program
+        let info    = ref program.functions[callee]
+        let item    = ref program.params[info.firstParam + param]
+        if item.isMove or item.isForward
+        {
+            return true
+        }
+
+        let kind = program.types.kindOf(item.type)
+        if kind != .Struct and kind != .Record
+        {
+            return false
+        }
+
+        let signature = .signatures!.of(callee)
+        for ref clause in signature.clauses where clause.kind == .Keeps or clause.kind == .Result
+        {
+            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount) where written.root == .Param and written.index == param
+            {
+                return true
+            }
+        }
+
+        for ref fact in signature.found
+        {
+            if fact.kind == .Result and fact.place.root == .Param and fact.place.index == param or fact.kind == .Keeps and fact.source.root == .Param and fact.source.index == param
+            {
+                return true
+            }
+        }
+
+        return signature.isInferred and not signature.isFound
+    }
+
     // Refuses the views that such an end leaves in the object, and forgets these ends: nothing does them here.
     private mtd judgeLaterEnds(first: u64)
     {
         for i in first until .events.count
         {
             let event = .events[i]
-            if event.isGiven or event.wayFirst == AnyOffset or event.regionCount == 0 or .isTrusted[event.at]
+            if event.isGiven or
+               event.wayFirst == AnyOffset or
+               event.regionCount == 0 or
+               .isTrusted[event.at]
             {
                 continue
             }

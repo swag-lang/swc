@@ -153,10 +153,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   A number read from a union is no view, whatever another case has at its place (`memory.union_element.swg`).
 - Evidence: `ends .target.buffer` says nothing of the other fields of the object, and its body cannot know whether they show the
   same bytes. Who puts the two views in the object answers for it: the caller of the method when it has the object, and else the
-  function that gives the object to somebody (`memory/share.swg`, `memory.shared_fields.swg`).
-- Refused though right: an address taken before an event, and replaced after it in one branch
-  (`tests/strict/open/memory.address_replaced.swg`), and a union that owns something and gets another case
-  (`tests/strict/open/memory.union_owner.swg`).
+  function that gives the object to somebody (`memory/share.swg`, `memory.shared_fields.swg`). A call that takes the object by `#move`, keeps it
+  or returns it is such a somebody (`memory.shared_given.swg`): until 2026-12-26, `Own.create` or a function that returns what it receives lost
+  the two views. This gives no new error in `core`, `swagvault` and the compiler.
+- Refused though right: a union that owns something and gets another case (`tests/strict/open/memory.union_owner.swg`).
+- Evidence: a variable that has the address of another variable when a call ends the content of a list keeps a good address, though it can have
+  an address of the list at another time (`memory.address_replaced.swg`). This changes no error of `core`, `swagvault` and `gui`.
+- Refused though right: a view of an object made here, taken before a call that ends what a global shows, when the global receives this object
+  only after the call. A parameter does the same, since a place has one region for the old object and the new one. Without such a view the
+  function is accepted.
 - Evidence: an object that a function made, with a view of a parameter, left the function without a clause until 2026-12-25, by a store, an
   `add`, a result, a closure or a method of an interface, and callers forgot what a clause said of the objects of a list. Of 884 wrong
   functions that `StrictWriter` wrote with such objects, the checkers accepted 612, and now none (`memory.made_object.swg`,
@@ -340,7 +345,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `values.writes_new.swg:49` and `values.wrong_callee.swg:10`, where the checker of the values gives another answer.
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
 - Evidence: right code is refused: a variable that can have one of two closures joins what they captured, so that a call of one of them ends
-  what the other captured too (`tests/strict/open/memory.two_closures.swg`).
+  what the other captured too (`tests/strict/open/memory.two_closures.swg`). No source of `std`, `apps`, `examples`
+  or `runtime` gives two closures to one variable on 2026-12-26, so this waits.
+- Evidence: when the signature of a strict function names only numbers or bytes for its result, a view of a struct in this result shows no
+  object of the caller: numbers lead to none (`memory.result_numbers.swg`). A reader with a `writeBuffer`, as the one of `ByteStream.openRead`,
+  is no longer refused after the end of another list.
 - Evidence: `result keeps y` says what a new object shows (`memory.result_keeps.swg`, `memory.result_keeps_made.swg`, `memory.result_owned.swg`).
   It is written in `gui` for `Application.addTimer`, `ListCtrl.createLine` with a parent line, `ListCtrl.setItem`, `MenuCtrl.addWidget`,
   `MenuCtrl.createBar`, `ToolDock.addTool`, `EditBox.create`, `Header.addColumn` and `Tab.addItem`. The other functions of `gui` and

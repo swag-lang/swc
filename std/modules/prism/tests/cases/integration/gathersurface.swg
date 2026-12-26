@@ -77,9 +77,9 @@ func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
         gatherClaim(0u, gatherCell(0u), 9.0, surface);
         gatherClaim(1u, gatherCell(1u), 9.0, surface);
 
-        uint cell;
+        uint cell, key;
         TraceSurface admitted;
-        bool queued = gatherClaimed(GatherClaims - 1u, cell, admitted);
+        bool queued = gatherClaimed(GatherClaims - 1u, cell, key, admitted);
         gatherCell(2u) = floatBitsToUint(vec4(queued && cell == 0u ? 1.0 : 0.0,
         float(gatherCellAge(gatherCell(0u).y)), float(gatherCellAge(gatherCell(1u).y)),
         float(gatherCell(1u).y & 255u)));

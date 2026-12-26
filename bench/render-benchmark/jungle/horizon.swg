@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math, Prism, Pixel
+using Core, Core.Math, Core.Math.Geometry, Prism, Pixel
 
 const FinestLevel = 2
 private const CoarsestLevel    = 5
@@ -8,21 +8,25 @@ const HorizonViews: [3] string = ["approach", "panorama", "horizon"]
 
 struct HorizonNode
 {
-    error: f32
-    visible, registered, wanted: bool
+    error:  f32
+    region: u32
+    visible, registered, wanted, pinned: bool
 }
 
 struct HorizonCut
 {
-    stream:    *WorldStreaming
-    origin:    WorldCell
+    stream:               *WorldStreaming
+    origin:               WorldCell
     side, firstMesh, top: u32
-    offsets:   [CoarsestLevel + 1] u32
-    nodes:     Array!{HorizonNode}
-    requested: Array!{u32}
-    visible:   Array!{u32}
-    covered:   u32
-    fine:      bool
+    offsets:              [CoarsestLevel + 1] u32
+    nodes:                Array!{HorizonNode}
+    requested:            Array!{u32}
+    visible:              Array!{u32}
+    regionPending:        Array!{bool}
+    covered:              u32
+    fine:                 bool
+    nearFrustum:          Frustum3
+    aspect:               f32
 }
 
 impl HorizonCut
@@ -53,12 +57,22 @@ impl HorizonCut
         }
 
         .nodes.resize(count)
-        for ref node, index in .nodes
+        let roots = side >> .top
+        .regionPending.resize(roots * roots)
+        for level in FinestLevel to .top
         {
-            Memory.copy(ref node.error, errors.storage() + index * #sizeof(f32), #sizeof(f32))
-            if not Math.isFinite(node.error) or node.error < 0
+            let width = side >> level
+            let shift = .top - level
+            for local in width * width
             {
-                fail Errors.InvalidFormatError{"the canopy catalog has an invalid level error"}
+                let index = .offsets[level] + local
+                let node  = ref .nodes[index]
+                node.region = cast(u32, ((local / width) >> shift) * roots + ((local % width) >> shift))
+                Memory.copy(ref node.error, errors.storage() + index * #sizeof(f32), #sizeof(f32))
+                if not Math.isFinite(node.error) or node.error < 0
+                {
+                    fail Errors.InvalidFormatError{"the canopy catalog has an invalid level error"}
+                }
             }
         }
     }
@@ -73,7 +87,20 @@ impl HorizonCut
         let nearest    = Vector3{Math.clamp(eye.x, left, left + meters), Math.clamp(eye.y, -5, 25), Math.clamp(eye.z, front, front + meters)}
         let distance   = Math.max(1, (eye - nearest).length())
         let hysteresis = .nodes[index].visible ? 1.15_f32 : 0.85_f32
-        if level > FinestLevel and (.fine or .nodes[index].error * pixels > distance * tolerance * hysteresis)
+
+        // Keep nearby off-screen casters detailed. A remote node outside the view
+        // still covers its region, but need not compete with foreground reads.
+        var refine = true
+        if .aspect > 0 and distance > 192
+        {
+            refine = .nearFrustum.intersects({{left - 8, -8, front - 8},
+                                              {left + meters + 8, 29, front + meters + 8}})
+        }
+
+        if level > FinestLevel and
+           (.fine or
+            .nodes[index].pinned or
+            (refine and .nodes[index].error * pixels > distance * tolerance * hysteresis))
         {
             for i in 2
             {
@@ -88,6 +115,20 @@ impl HorizonCut
 
         .nodes[index].wanted = true
         .requested.add(index)
+    }
+
+    mtd pinFine(index: u32)
+    {
+        var width = .side >> FinestLevel
+        var x     = index / width
+        var z     = index % width
+        for level in FinestLevel until .top
+        {
+            width /= 2
+            x     /= 2
+            z     /= 2
+            .nodes[.offsets[level + 1] + x * width + z].pinned = true
+        }
     }
 
     mtd const nodeLevel(index: u32)->u32
@@ -157,6 +198,11 @@ impl HorizonCut
         }
 
         .requested.clear()
+        if .aspect > 0
+        {
+            .nearFrustum = Frustum3.fromMatrix(camera.viewMatrix().multiplied(camera.projectionMatrix(.aspect)))
+        }
+
         let eye    = camera.position()
         let pixels = cast(f32, height) * 0.5 / camera.halfHeightAt(1)
         for x in .side >> .top
@@ -167,6 +213,7 @@ impl HorizonCut
             }
         }
 
+        .regionPending.fill(false)
         var pending = 0_u32
         for index in .requested
         {
@@ -180,34 +227,46 @@ impl HorizonCut
 
             if not node.registered or not .stream.isReady(key)
             {
+                .regionPending[node.region] = true
                 pending += 1
             }
         }
 
-        // The entire previous cut remains visible until every replacement can draw.
-        if not pending and .requested.toSlice() != .visible.toSlice()
+        // A root region swaps only when its whole replacement can draw. Keep other
+        // regions moving even if a separate atlas or geometry request is still in flight.
+        if not .visible.isEmpty()
         {
-            var covered = 0_u32
-            for index in .requested
+            var kept: u64
+            for index in .visible
+            {
+                let node = ref .nodes[index]
+                if not node.wanted and not .regionPending[node.region]
+                {
+                    Swag.require(.stream.setVisible(cast(u64, index) + 1, false))
+                    node.visible = false
+                }
+                else
+                {
+                    .visible[kept] = index
+                    kept += 1
+                }
+            }
+
+            .visible.resize(kept)
+            for index in .requested where not .nodes[index].visible and not .regionPending[.nodes[index].region]
+            {
+                Swag.require(.stream.setVisible(cast(u64, index) + 1, true))
+                .nodes[index].visible = true
+                .visible.add(index)
+            }
+
+            var covered: u32
+            for index in .visible
             {
                 covered += 1_u32 << (2 * .nodeLevel(index))
             }
 
             Swag.require(covered == .side * .side, "the canopy cut does not cover the forest")
-            for index in .visible where not .nodes[index].wanted
-            {
-                Swag.require(.stream.setVisible(cast(u64, index) + 1, false))
-                .nodes[index].visible = false
-            }
-
-            for index in .requested where not .nodes[index].visible
-            {
-                Swag.require(.stream.setVisible(cast(u64, index) + 1, true))
-                .nodes[index].visible = true
-            }
-
-            .visible.clear()
-            .visible.add(.requested.toSlice())
             .covered = covered
         }
 
@@ -367,8 +426,19 @@ func runHorizon(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld,
         try world.setWind({velocity: {3, 0, 1.65}, gustSpeed: 2.6, gustPeriod: 2.8, gustWavelength: 23})
     }
 
+    var forestPack: WorldPack
+    var forest:     HorizonForest
+    let movingForest = options.horizonForest != 0
+    if movingForest
+    {
+        forestPack = try WorldPack.open(options.horizonDetail.toString())
+        try forest.open(ref cut, ref forestPack, options)
+        cut.aspect = cast(f32, options.width) / cast(f32, options.height)
+        renderer.setMeshLevelError(8)
+    }
+
     var warm   = 0_u32
-    var camera = horizonCamera(side, 0, 0)
+    var camera = movingForest ? forestCamera(side, 0, 0) : horizonCamera(side, 0, 0)
     var warmClock: Time.Stopwatch
     warmClock.start()
     for options.warmFrames + 180
@@ -420,9 +490,22 @@ func runHorizon(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld,
         for frame in frames
         {
             let travel = cast(f32, Math.min(frame, travelFrames - 1)) / (travelFrames - 1)
-            camera = horizonCamera(side, cast(u32, view), travel)
+            let leg    = cast(u32, view)
+            camera = movingForest ? forestCamera(side, leg, travel) : horizonCamera(side, leg, travel)
             timer.restart()
-            let cells = try cut.update(camera, options.height, options.horizonError)
+            if movingForest
+            {
+                let next = Math.min(1_f32, travel + 6.0_f32 / cast(f32, travelFrames - 1))
+                try forest.plan(ref cut, camera, forestCamera(side, leg, next))
+            }
+
+            var cells = try cut.update(camera, options.height, options.horizonError)
+            if movingForest
+            {
+                try forest.advance(ref cut, ref cells, camera)
+                forest.report(ref cut, number, world.instanceCount())
+            }
+
             if options.wind
             {
                 try world.setWindTime(cast(f64, number) * FramePacing.FrameSeconds)
@@ -439,11 +522,11 @@ func runHorizon(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld,
         Console.printf("view_end name=% eye_y=% distance=% cells=%\n", name, camera.position().y, camera.distance, cut.covered)
     }
 
-    if not options.horizonImpostors.isEmpty()
+    if not movingForest and not options.horizonImpostors.isEmpty()
     {
         try showImpostorJunction(device, renderer, world, target, ref cut, output, options)
     }
-    else if not options.horizonDetail.isEmpty()
+    else if not movingForest and not options.horizonDetail.isEmpty()
     {
         try showHorizonJunction(device, renderer, world, target, ref cut, output, options)
     }

@@ -9,7 +9,7 @@ struct TessellatedTestTile
     indices:  Array!{u32}
 }
 
-func tessellatedTestTile(language: ShaderLanguage, amount: f32, materialHeight = false)->TessellatedTestTile
+func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTile
 {
     const Quads = 2_u32
     const Factor = 4_u32
@@ -21,7 +21,7 @@ func tessellatedTestTile(language: ShaderLanguage, amount: f32, materialHeight =
     const PaintBytes = Vertices * #sizeof(Vector4)
     const IndexBytes = Indices * #sizeof(u32)
 
-    let device = expect openCpuTestDevice(language: language)
+    let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 16, brdfTableSamples: 16})
@@ -146,32 +146,24 @@ func tessellatedTestTile(language: ShaderLanguage, amount: f32, materialHeight =
     return result
 }
 
-// The same authored texture drives the generated heights in both shader languages.
+// The same authored texture drives the generated heights.
 #test
 {
-    let base = tessellatedTestTile(.Swag, 0)
-    let swag = tessellatedTestTile(.Swag, 0.2, true)
-    let glsl = tessellatedTestTile(.Glsl, 0.2, true)
+    let base = tessellatedTestTile(0)
+    let raised = tessellatedTestTile(0.2, true)
     let center = 4 * 9 + 4
-    Swag.require(Math.abs(swag.vertices[center].position.y - base.vertices[center].position.y - 0.2 * (128.0 / 255)) < 1e-4)
-    for vertex, index in swag.vertices
-    {
-        let other = glsl.vertices[index]
-        Swag.require((vertex.position - other.position).length() < 1e-5)
-        Swag.require((vertex.normal - other.normal).length() < 1e-5)
-    }
-    Swag.require(swag.vertices[4].position == base.vertices[4].position)
-    Swag.require(swag.vertices[81].position == base.vertices[81].position)
+    Swag.require(Math.abs(raised.vertices[center].position.y - base.vertices[center].position.y - 0.2 * (128.0 / 255)) < 1e-4)
+    Swag.require(raised.vertices[4].position == base.vertices[4].position)
+    Swag.require(raised.vertices[81].position == base.vertices[81].position)
 }
 
 // The generated patch starts on the source triangles, including the saddle's
 // diagonal. The detail changes no border, paint, indices or skirt during a morph.
 #test
 {
-    let base = tessellatedTestTile(.Swag, 0)
-    let swag = tessellatedTestTile(.Swag, 0.15)
-    let glsl = tessellatedTestTile(.Glsl, 0.15)
-    Swag.require(base.indices.toSlice() == swag.indices.toSlice() and glsl.indices.toSlice() == swag.indices.toSlice())
+    let base = tessellatedTestTile(0)
+    let lifted = tessellatedTestTile(0.15)
+    Swag.require(base.indices.toSlice() == lifted.indices.toSlice())
     let first: [6] u32 = [0, 9, 1, 1, 9, 10]
     let skirt: [6] u32 = [0, 4, 81, 4, 82, 81]
     Swag.require(base.indices.toSlice()[0 until 6] == first)
@@ -183,15 +175,13 @@ func tessellatedTestTile(language: ShaderLanguage, amount: f32, materialHeight =
 
     Swag.require(base.vertices[2 * 9 + 2].position == Vector3{0.5, 0, 0.5})
     Swag.require(base.vertices[3 * 9 + 3].position == Vector3{0.75, 0.5, 0.75})
-    Swag.require(swag.paint.toSlice() == base.paint.toSlice() and glsl.paint.toSlice() == base.paint.toSlice())
+    Swag.require(lifted.paint.toSlice() == base.paint.toSlice())
     var maxLift: f32
     for vertex, index in base.vertices
     {
-        let other = swag.vertices[index]
+        let other = lifted.vertices[index]
         let lift  = other.position.y - vertex.position.y
         Swag.require(lift >= 0 and lift <= 0.15 + 1e-6 and other.texCoord == vertex.texCoord)
-        Swag.require((other.position - glsl.vertices[index].position).length() < 1e-6)
-        Swag.require((other.normal - glsl.vertices[index].normal).length() < 1e-6)
         if index >= 81 or index % 9 == 0 or index % 9 == 8 or index < 9 or index >= 72
         {
             Swag.require(other.position == vertex.position and other.normal == vertex.normal)
@@ -216,7 +206,7 @@ func tessellatedTestTile(language: ShaderLanguage, amount: f32, materialHeight =
     scene.materials.add(Material{baseColor: {0.35, 0.6, 0.2, 1}, metallic: 0})
     expect scene.writeTerrain(path, {0, 0}, 0, func||(_, _) fail => TerrainSample{}, {cellSize: 4, quads: 4, material: 0})
     var region = expect TerrainRegion.open(path, 4)
-    let device = expect openCpuTestDevice(language: .Swag)
+    let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 16, brdfTableSamples: 16})

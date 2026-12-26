@@ -290,7 +290,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   mesh workgroup per meshlet of at most 64 triangles; the mesh stage reads vertices and indices
   from storage entries of the page buffers and writes the outputs of `forward.vert`, so the
   fragment stage is unchanged. The records come from the CPU cut. The device gained mesh pipelines
-  (`ShaderSources.glslTask`, `glslMesh`) and `drawMeshTasks`, `drawMeshTasksIndirect`,
+  (`ShaderSources.task`, `mesh`) and `drawMeshTasks`, `drawMeshTasksIndirect`,
   `drawMeshTasksIndirectCount`. On lavapipe the 41,472-triangle waves drawn through the mesh
   stages equal the indexed frame pixel for pixel (`meshshaders.swg`). Measured on lavapipe (a CPU
   implementation; 4 cores shared with other test runs, load about 15, so the times are noisy),
@@ -483,15 +483,12 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.003 — Draw distant scenery through hierarchical proxies and impostors
 
 - Tags: #feature #memory #gpu #rendering #3d #streaming
-- Evidence: the [forest horizon benchmark](../bench/render-benchmark/jungle/README.md#measure-the-forest-horizon)
-  streams an adaptive hierarchy of canopy tiles over a 3,072 m square. Its junction replays
-  canopy, directional impostors and wind-responsive geometry in both directions for one 96 m
-  tile. The surrounding cut stays active and each incoming tier must be drawable before the
-  existing HLOD fade. Trees, rocks and undergrowth use the same placement transforms at both
-  foreground tiers.
-- Next: drive impostor requests across the whole adaptive cut while the camera crosses tile
-  boundaries. Track angular changes without multiplying requests and measure overdraw and
-  shadow cost. Store depth and normals for angular blending, relighting and distant shadows.
+- Evidence: the [forest horizon benchmark](../bench/render-benchmark/jungle/README.md#travel-through-the-full-forest-cut)
+  traverses the 3,072 m adaptive canopy hierarchy. Nearby tiles stream the same scatter placements
+  as impostors or wind-responsive geometry. It checks the complete cut while fading individual
+  tiles, refreshing directions and retiring the foreground at the horizon.
+- Next: store depth and normals for angular blending, relighting and distant shadows. Measure
+  overlap and shader cost on hardware as the number of near tiles and the travel speed change.
 - Done when: the horizon of a streamed world shows its distant cells with no visible hole or
   popping as the camera crosses cell boundaries, within a fixed memory and draw budget.
 - Related: std.prism.geometry.001, std.prism.streaming.001

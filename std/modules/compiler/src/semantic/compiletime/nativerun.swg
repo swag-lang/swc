@@ -22,6 +22,7 @@ struct NativeRun
         gates:     ExecutableMemory     // Notes the calls of the functions that [[Compiler.Semantic.staysInside]] refuses
         gateCount: u64
         functions: HashTable!{u64, u32}     // Functions by address
+        given:     HashSet!{u64}            // Places of the values of the program that it received
         stackTop:  u64
     }
 }
@@ -65,29 +66,52 @@ impl NativeRun
         g_Turn.unlock()
     }
 
-    // Runs the first function of `module`, which has neither parameter nor result, and returns why it stopped.
-    // [[why]] tells that it did not start.
-    mtd run(module: *IrModule)->JitTrap
+    // Writes the machine code of `module`, whose data only has a size. Returns false when that fails, for the reason in [[why]].
+    mtd compile(module: *IrModule)->bool
     {
         if not .findHosts(module)
         {
-            return {}
+            return false
         }
 
-        var program = catch JitProgram.compile(module, {stackSize: StackLimit, workers: .workers})
+        var program = catch JitProgram.compile(module, {stackSize: StackLimit, workers: .workers, skipsData: true})
         {
             .why = NoCodeMemory
-            return {}
+            return false
         }
 
-        // The program has its own data.
-        .code       = #move program
-        module.data = {}
+        .code = #move program
         for i in cast(u32, module.functions.count)
         {
             .functions.add(cast(u64, .code.address(i)), i)
         }
 
+        return true
+    }
+
+    // Gives it a value of the program, at the same place in the data.
+    mtd give(place: u64, bytes: [..] const u8)
+    {
+        .given.add(place)
+        Memory.copy(cast([*] u8, .dataAddress(place)), bytes.buffer, bytes.count)
+    }
+
+    // Writes at `offset` some bytes of an address.
+    mtd link(offset, address: u64, parts: u8)
+    {
+        let word = cast(*u64, .dataAddress(offset))
+        deref word = wordOfParts(parts, address, deref word)
+    }
+
+    // Returns whether it can have changed the value of the program that starts at `place`.
+    mtd const holds(place: u64)->bool => .given.contains(place)
+
+    // Returns the address of a function of the module.
+    mtd const functionAddress(index: u32)->u64 => cast(u64, .code.address(index))
+
+    // Runs the first function of the module, which has neither parameter nor result, and returns why it stopped.
+    mtd run()->JitTrap
+    {
         .runApart(cast(func(), .code.address(0)))
         return .code.trap()
     }
@@ -446,14 +470,15 @@ private func staysInside(library, name: string)->bool
         return true
 
     // Threads
-    case "pthread_attr_init", "pthread_attr_destroy", "pthread_attr_getstacksize", "pthread_attr_setstacksize",
-         "pthread_self", "pthread_create", "pthread_join", "pthread_detach", "pthread_key_create",
-         "pthread_key_delete", "pthread_getspecific", "pthread_setspecific", "pthread_setname_np",
-         "pthread_getschedparam", "pthread_setschedparam", "sched_yield", "nanosleep",
-         "TlsAlloc", "TlsFree", "TlsGetValue", "TlsSetValue", "FlsAlloc", "FlsFree",
-         "FlsGetValue", "FlsSetValue", "CreateThread", "CloseHandle", "GetCurrentThread",
-         "GetCurrentThreadId", "SetThreadPriority", "SetThreadDescription", "SwitchToThread",
-         "Sleep", "WaitForSingleObject", "AcquireSRWLockExclusive", "AcquireSRWLockShared",
+    case "pthread_attr_init", "pthread_attr_destroy", "pthread_attr_getstacksize",
+         "pthread_attr_setstacksize", "pthread_self", "pthread_create", "pthread_join",
+         "pthread_detach", "pthread_key_create", "pthread_key_delete", "pthread_getspecific",
+         "pthread_setspecific", "pthread_setname_np", "pthread_getschedparam",
+         "pthread_setschedparam", "sched_yield", "nanosleep", "TlsAlloc", "TlsFree",
+         "TlsGetValue", "TlsSetValue", "FlsAlloc", "FlsFree", "FlsGetValue", "FlsSetValue",
+         "CreateThread", "CloseHandle", "GetCurrentThread", "GetCurrentThreadId",
+         "SetThreadPriority", "SetThreadDescription", "SwitchToThread", "Sleep",
+         "WaitForSingleObject", "AcquireSRWLockExclusive", "AcquireSRWLockShared",
          "ReleaseSRWLockExclusive", "ReleaseSRWLockShared", "TryAcquireSRWLockExclusive",
          "TryAcquireSRWLockShared", "SleepConditionVariableSRW", "WakeConditionVariable",
          "WakeAllConditionVariable", "WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll":

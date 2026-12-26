@@ -138,7 +138,7 @@ internal struct LightSlot
 //
 // [[Prism.LightGrid.upload]] writes a header, the lights, the shadow views, the cluster table and
 // the index list into one storage buffer of the device, an array of texels of four 32-bit words
-// that shaders index through [[Prism.LightGrid.glslSource]]. Each frame in flight has its own
+// that the shaders of `shaders/lights.swg` index. Each frame in flight has its own
 // buffers in upload memory, so that a frame never writes what the GPU may still read. A renderer
 // can leave the cluster table and the index list to compute passes that build the same lists on
 // the GPU, from the bounds the CPU gives the lights; the CPU build stays as their fallback and
@@ -184,7 +184,7 @@ struct LightGrid
     // Cluster lists built on the GPU.
     clustersOnGpu:    bool                   // The last build left the cluster table and the index list to [[LightGrid.recordClusters]].
     indexCapacity:    u64                    // Most light indices the GPU lists of the last build can hold.
-    buildWords:       Array!{u32}            // Inputs of the GPU build, as `shaders/lightclusters.comp` reads them.
+    buildWords:       Array!{u32}            // Inputs of the GPU build, as `shaders/lightclusters.swg` reads them.
     buildFirst:       u64                    // Word of the uploaded light data where they start.
     clusterPipelines: [3] PipelineHandle     // The passes that count, place and list the lights of each cluster.
 
@@ -250,57 +250,7 @@ impl LightGrid
     // Invocations of a work group of the passes that count and list the lights of each cluster.
     internal const ClusterGroup = 64_u32
 
-    private const LightsSource   = #run shaderText(#include("shaders/lights.glsl"))
-    private const ClustersSource = #run shaderText(#include("shaders/lightclusters.comp"))
-    private const ClustersFile   = #include("shaders/lightclusters.swg")
-
-    // Returns the GLSL functions that read the lights of the grid at a surface point.
-    //
-    // The source does not depend on the pass that includes it: a forward pass, a transparent
-    // pass, or a compute pass resolving a visibility buffer gives each function the world
-    // position and the pixel. Punctual lights follow the Khronos glTF Sample Viewer:
-    // - `lightList(worldPosition, pixel)` lists the lights reaching a point: the directional
-    //   lights, then the lights of its cluster; `lightListLight(list, i)` reads one;
-    // - `lightPointToLight(light, worldPosition)` and `lightIntensity(light, pointToLight)` give
-    //   the direction and the illuminance, with the KHR_lights_punctual range and cone falloff;
-    // - `lightShadow(light, worldPosition, normal, viewDepth, pixel)` is the fraction of the
-    //   light that reaches the point, from the shadow atlas, one without a shadow; a sized light
-    //   casts a contact-hardening soft shadow.
-    //
-    // Sized lights are integrated over their shape: `lightLtcEntry` reads the table of
-    // [[Prism.LtcTable]], `lightLtcTransform` builds the transform of a lobe, and
-    // `lightShapeFormFactor` returns the form factor of the light through it, horizon clipped;
-    // `lightSunDirection` is the representative point of the sun disk. The material functions of
-    // the renderer turn them into the radiance of each layer.
-    //
-    // Insert it after the prelude of a stage that defines `PRISM_LIGHTS`. It reads the light data
-    // from the bindless buffer table, at the index the push constants of [[Prism.LightGrid.bind]]
-    // carry, and its textures through the table entries the header of the data names.
-    func glslSource()->string => LightsSource
-
-    // The surface and volumetric light paths integrate the same height profile.
-    internal func heightIntegralSource()->string
-    {
-        let source = LightsSource
-        let first  = Utf8.indexOf(source, "//@height integral: begin")
-        let last   = Utf8.indexOf(source, "//@height integral: end")
-        Swag.assert(first < last and last != Swag.U64.Max, "the light code lost its height integral")
-        return source[first until last]
-    }
-
-    // Returns the page addressing of the virtual shadow maps within [[LightGrid.glslSource]]: its
-    // constants, the placement of a point on a drawn page, the bilinear visibility of a point, and
-    // with `PRISM_VIRTUAL_MARKS` the marking of the pages a point reads. It reads the light data
-    // through `lightTexel(index)` alone, which a stage that does not insert the light code declares
-    // before it, as the volumetric fog does.
-    internal func virtualPagesSource()->string
-    {
-        let source = LightsSource
-        let first  = Utf8.indexOf(source, "//@virtual pages: begin")
-        let last   = Utf8.indexOf(source, "//@virtual pages: end")
-        Swag.assert(first < last and last != Swag.U64.Max, "the light code lost the markers of its virtual pages")
-        return source[first until last]
-    }
+    private const ClustersFile = #include("shaders/lightclusters.swg")
 
     mtd opDrop()
     {
@@ -666,10 +616,11 @@ internal impl LightGrid
             }
 
             var gpu: GpuLight
+
             // Store the upper half of the floating-point scattering bias above the kind flags.
             // Unit scattering keeps the original zero bits and needs no extra light texel.
             let scattering = bits(light.scatteringScale - 1) & 0xFFFF0000
-            let kind = cast(u32, light.kind) | (light.twoSided ? 0x100 : 0) | scattering
+            let kind       = cast(u32, light.kind) | (light.twoSided ? 0x100 : 0) | scattering
             gpu.words = [bits(light.position.x), bits(light.position.y), bits(light.position.z), bits(light.range),
                          bits(light.direction.x), bits(light.direction.y), bits(light.direction.z), kind,
                          bits(light.radiance.x), bits(light.radiance.y), bits(light.radiance.z), Swag.U32.Max,
@@ -1019,24 +970,13 @@ internal impl LightGrid
     // The passes count the lights of each cluster, give it its first entry, then list them.
     const ClusterPassCount = 3_u32
 
-    // Returns the GLSL text of a pass.
-    func clusterSource(pass: u32)->String
-    {
-        const Names: [ClusterPassCount] string = ["COUNT", "OFFSETS", "LIST"]
-        var result = String.from("#version 450\n#define LIGHT_CLUSTERS_")
-        result += Names[pass]
-        result += "\n"
-        result += ClustersSource
-        return result
-    }
-
-    // Returns the stage of a pass, from its GLSL text.
-    func clusterShaders(pass: u32, glsl: string)->ShaderSources
+    // Returns the stage of a pass.
+    func clusterShaders(pass: u32)->ShaderSources
     {
         const Swags: [ClusterPassCount] string = [#run swagShader("countClusterLights", "lightclusters.swg", ClustersFile),
                                                   #run swagShader("placeClusterLists", "lightclusters.swg", ClustersFile),
                                                   #run swagShader("listClusterLights", "lightclusters.swg", ClustersFile)]
-        return {glslCompute: glsl, swagCompute: Swags[pass], name: "lightclusters.comp"}
+        return {compute: Swags[pass], name: "lightclusters.comp"}
     }
 
     // Creates on `device` the compute pipelines of [[LightGrid.recordClusters]], once.
@@ -1058,8 +998,7 @@ internal impl LightGrid
 
         for pass in ClusterPassCount
         {
-            let source = clusterSource(pass)
-            .clusterPipelines[pass] = try device.createComputePipeline({shaders: clusterShaders(pass, source), pushConstantBytes: cast(u32, #sizeof(Shading.LightClusterPush))})
+            .clusterPipelines[pass] = try device.createComputePipeline({shaders: clusterShaders(pass), pushConstantBytes: cast(u32, #sizeof(Shading.LightClusterPush))})
         }
     }
 
@@ -1070,7 +1009,7 @@ internal impl LightGrid
         where ends commands.barrierData
         where ends commands.commands => LightClusterPass.of(me).recordClusters(commands)
 
-    // Packs the inputs of the GPU build from the clipped slices, as `shaders/lightclusters.comp`
+    // Packs the inputs of the GPU build from the clipped slices, as `shaders/lightclusters.swg`
     // reads them, and the most light indices its lists can take: every tile of every rectangle.
     mtd packClusterInputs()
         where ends .buildWords

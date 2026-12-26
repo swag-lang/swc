@@ -17,145 +17,159 @@ struct RayQueryConstants
     resultIndex: u32
 }
 
-const LightingFullScreen = """
-
-    #version 450
-    void main()
-    {
-    vec2 corner = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
-    }
-
-    """
-
 // Stores a gradient into a 16-bit float storage texture and a count into an integer one.
-const StoreCompute = """
-
-    #version 450
-    layout(local_size_x = 4, local_size_y = 4) in;
-    PRISM_PUSH_CONSTANTS { uint gradientIndex; uint countIndex; uint unused0; uint unused1; };
-    PRISM_IMAGE(rgba16f, image2D, gradients);
-    PRISM_IMAGE(r32ui, uimage2D, counts);
-    void main()
+const StoreCompute = #run testStage("storeTexels", """
+    struct TestPush
     {
-    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-    imageStore(prismImage(gradients, gradientIndex), texel, vec4(float(texel.x) * 0.25, float(texel.y) * 0.25, 0.5, 1.0));
-    imageStore(prismImage(counts, countIndex), texel, uvec4(uint(texel.y * 4 + texel.x) + 100u));
+        first:  u32
+        second: u32
+        third:  u32
+        fourth: u32
     }
 
-    """
+    #[Swag.Shader(.Compute), Swag.Workgroup(4, 4)]
+    func storeTexels(push: TestPush)
+    {
+        let at    = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+        let place = cast(F32x2, at)
+        Swag.Gpu.store(imageAt!{.Rgba16F}(push.first), at, [place.x * 0.25, place.y * 0.25, 0.5, 1])
+        Swag.Gpu.store(imageAt!{.R32F}(push.second), at, splat4(place.y * 4 + place.x + 100))
+    }
+    """)
 
 // Loads one texel of a texture without a sampler.
-const FetchFragment = """
+const FetchFragment = #run testStage("fetchOne", """
+    struct TestPush
+    {
+        first:  u32
+        second: u32
+        third:  u32
+        fourth: u32
+    }
 
-    #version 450
-    PRISM_PUSH_CONSTANTS { uint textureIndex; uint x; uint y; uint unused0; };
-    layout(location = 0) out vec4 fragment;
-    void main() { fragment = texelFetch(prismTextures2D[textureIndex], ivec2(x, y), 0); }
-
-    """
+    #[Swag.Shader(.Fragment)]
+    func fetchOne(push: TestPush)->F32x4 => fetchTexel(push.first, [cast(s32, push.second), cast(s32, push.third)])
+    """)
 
 // Fills a storage texture with one value.
-const FillCompute = """
+const FillCompute = #run testStage("fillImage", """
+    struct TestPush
+    {
+        first:  u32
+        second: u32
+        third:  u32
+        fourth: u32
+    }
 
-    #version 450
-    layout(local_size_x = 8, local_size_y = 8) in;
-    PRISM_PUSH_CONSTANTS { uint imageIndex; uint value; uint unused0; uint unused1; };
-    PRISM_IMAGE(rgba16f, image2D, images);
-    void main() { imageStore(prismImage(images, imageIndex), ivec2(gl_GlobalInvocationID.xy), vec4(float(value))); }
-
-    """
+    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    func fillImage(push: TestPush)
+    {
+        Swag.Gpu.store(imageAt!{.Rgba16F}(push.first), cast(S32x2, Swag.Gpu.globalInvocationId().xy), splat4(cast(f32, push.second)))
+    }
+    """)
 
 // Copies a sampled texture into a storage texture.
-const CopyCompute = """
-
-    #version 450
-    layout(local_size_x = 8, local_size_y = 8) in;
-    PRISM_PUSH_CONSTANTS { uint imageIndex; uint textureIndex; uint unused0; uint unused1; };
-    PRISM_IMAGE(rgba16f, image2D, images);
-    void main()
+const CopyCompute = #run testStage("copyTexture", """
+    struct TestPush
     {
-    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-    imageStore(prismImage(images, imageIndex), texel, texelFetch(prismTextures2D[textureIndex], texel, 0));
+        first:  u32
+        second: u32
+        third:  u32
+        fourth: u32
     }
 
-    """
+    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    func copyTexture(push: TestPush)
+    {
+        let at = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+        Swag.Gpu.store(imageAt!{.Rgba16F}(push.first), at, fetchTexel(push.second, at))
+    }
+    """)
 
 // Writes a color to output zero and a value to output one.
-const TwoOutputsFragment = """
-
-    #version 450
-    layout(location = 0) out vec4 color;
-    layout(location = 1) out vec4 extra;
-    void main()
+const TwoOutputsFragment = #run testStage("paintTwo", """
+    struct TwoColors
     {
-    color = vec4(0.0, 1.0, 0.0, 1.0);
-    extra = vec4(0.25, 0.75, 0.0, 1.0);
+        color: F32x4
+        extra: F32x4
     }
 
-    """
+    #[Swag.Shader(.Fragment)]
+    func paintTwo()->TwoColors => {[0, 1, 0, 1], [0.25, 0.75, 0, 1]}
+    """)
 
 // Reads color image one of a target and its depth image at the center.
-const ResolveFragment = """
-
-    #version 450
-    PRISM_PUSH_CONSTANTS { uint colorIndex; uint depthIndex; uint samplerIndex; uint unused0; };
-    layout(location = 0) out vec4 fragment;
-    void main()
+const ResolveFragment = #run testStage("sampleDepth", """
+    struct TestPush
     {
-    vec2 extra  = textureLod(prismTexture2D(none, colorIndex, samplerIndex), vec2(0.5), 0.0).xy;
-    float depth = textureLod(prismTexture2D(none, depthIndex, samplerIndex), vec2(0.5), 0.0).x;
-    fragment = vec4(extra, depth, 1.0);
+        first:  u32
+        second: u32
+        third:  u32
+        fourth: u32
     }
 
-    """
+    #[Swag.Shader(.Fragment)]
+    func sampleDepth(push: TestPush)->F32x4
+    {
+        let extra = sampleTexture(push.first, push.third, [0.5, 0.5])
+        return [extra.x, extra.y, sampleTexture(push.second, push.third, [0.5, 0.5]).x, 1]
+    }
+    """)
 
 // Samples a slice of a 3D texture, or a layer of a 2D array, by its push constants.
-const VolumeFragment = """
-
-    #version 450
-    PRISM_PUSH_CONSTANTS { uint textureIndex; uint samplerIndex; uint slice; uint array; };
-    layout(location = 0) out vec4 fragment;
-    void main()
+const VolumeFragment = #run testStage("sampleSlice", """
+    struct TestPush
     {
-    if (array != 0u)
-    fragment = textureLod(prismTextureArray(textureIndex, samplerIndex), vec3(0.5, 0.5, float(slice)), 0.0);
-    else
-    fragment = textureLod(prismTexture3D(textureIndex, samplerIndex), vec3(0.5, 0.5, (float(slice) + 0.5) / 4.0), 0.0);
+        first:  u32
+        second: u32
+        third:  u32
+        fourth: u32
     }
 
-    """
+    #[Swag.Shader(.Fragment)]
+    func sampleSlice(push: TestPush)->F32x4
+    {
+        let slice   = cast(f32, push.third)
+        let sampler = samplerAt(push.second)
+        if push.fourth != 0
+        {
+            return Swag.Gpu.sampleLevel(Swag.Gpu.texture2DArray(TableSet, TextureTable, push.first), sampler, cast(F32x3, [0.5, 0.5, slice]), 0)
+        }
+
+        return Swag.Gpu.sampleLevel(Swag.Gpu.texture3D(TableSet, TextureTable, push.first), sampler, cast(F32x3, [0.5, 0.5, (slice + 0.5) / 4]), 0)
+    }
+    """)
 
 // Traces two rays along +z: one through the triangle of the scene, one beside it. Each writes its
 // distance, the custom index of the instance hit and the barycentrics of the hit, or -1.
-const TraceCompute = """
-
-    #version 450
-    #extension GL_EXT_ray_tracing : require
-    layout(local_size_x = 2) in;
-    PRISM_PUSH_CONSTANTS { uvec2 topAddress; uint resultIndex; };
-    PRISM_BUFFER(Results) { vec4 hits[]; } PRISM_BUFFER_INSTANCE(results);
-    void main()
+const TraceCompute = #run testStage("traceTwo", """
+    struct RayPush
     {
-    uint ray = gl_GlobalInvocationID.x;
-    vec3 origin = ray == 0u ? vec3(0.25, 0.25, -1.0) : vec3(5.0, 5.0, -1.0);
-    rayQueryEXT query;
-    rayQueryInitializeEXT(query, accelerationStructureEXT(topAddress), gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, vec3(0.0, 0.0, 1.0), 100.0);
-    while (rayQueryProceedEXT(query))
-    {
+        top:    U32x2
+        result: u32
     }
 
-    vec4 hit = vec4(-1.0);
-    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT)
+    #[Swag.Shader(.Compute), Swag.Workgroup(2)]
+    func traceTwo(push: RayPush)
     {
-    vec2 barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
-    hit = vec4(rayQueryGetIntersectionTEXT(query, true), float(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)), barycentrics);
-    }
+        let ray = Swag.Gpu.globalInvocationId().x
+        let origin: F32x3 = ray == 0 ? [0.25, 0.25, -1] : [5, 5, -1]
+        var query: Swag.Gpu.RayQuery
+        Swag.Gpu.startRay(ref query, cast(u64, push.top.x) | (cast(u64, push.top.y) << 32), .Opaque, 0xFF, origin, 0, [0, 0, 1], 100)
+        while Swag.Gpu.nextCandidate(ref query)
+        {
+        }
 
-    prismBuffer(results, resultIndex).hits[ray] = hit;
-    }
+        var hit = splat4(-1)
+        if Swag.Gpu.hitKind(ref query, .Committed) == .Triangle
+        {
+            let weights = Swag.Gpu.hitWeights(ref query, .Committed)
+            hit = [Swag.Gpu.hitDistance(ref query, .Committed), cast(f32, Swag.Gpu.hitCustomIndex(ref query, .Committed)), weights.x, weights.y]
+        }
 
-    """
+        writableAt!{F32x4}(push.result)[ray] = hit
+    }
+    """)
 
 // Draws a full screen triangle with `pipeline` into a 1 by 1 texture and returns its texel.
 func drawTexel(gpu: IDevice, pipeline: PipelineHandle, constants: LightingConstants)->Vector4
@@ -177,7 +191,7 @@ func drawTexel(gpu: IDevice, pipeline: PipelineHandle, constants: LightingConsta
 // Returns a pipeline drawing `fragment` over a full screen triangle into a 32-bit float texture.
 func texelPipeline(gpu: IDevice, fragment: string)->PipelineHandle
 {
-    return expect gpu.createPipeline({shaders: {LightingFullScreen, fragment, name: "test.LightingFullScreen"},
+    return expect gpu.createPipeline({shaders: {CoverScreenSwag, fragment, name: "test.CoverScreenSwag"},
                                       cullMode: .None,
                                       depthTest: false,
                                       pushConstantBytes: cast(u32, #sizeof(LightingConstants)),
@@ -235,11 +249,11 @@ func requireNear(actual, expected: Vector4)
     }
 
     let gradient      = expect gpu.createTexture({width: 4, height: 4, format: .Rgba16Float, mipmaps: false, storage: true}, [])
-    let counts        = expect gpu.createTexture({width: 4, height: 4, format: .R32Uint, mipmaps: false, storage: true}, [])
+    let counts        = expect gpu.createTexture({width: 4, height: 4, format: .R32Float, mipmaps: false, storage: true}, [])
     let gradientEntry = expect gpu.createStorageTextureDescriptor(gradient, 0)
     let countEntry    = expect gpu.createStorageTextureDescriptor(counts, 0)
     Swag.require(gradientEntry.kind == .StorageTexture and countEntry.index != gradientEntry.index)
-    let store = expect gpu.createComputePipeline({shaders: {glslCompute: StoreCompute, name: "test.StoreCompute"}, pushConstantBytes: cast(u32, #sizeof(LightingConstants))})
+    let store = expect gpu.createComputePipeline({shaders: {compute: StoreCompute, name: "test.StoreCompute"}, pushConstantBytes: cast(u32, #sizeof(LightingConstants))})
 
     var commands: CommandList
     commands.barrier(Barrier.ofTexture(gradient, .ShaderRead, .ShaderWrite))
@@ -296,8 +310,8 @@ func requireNear(actual, expected: Vector4)
     let copyEntry = expect gpu.createStorageTextureDescriptor(copied, 0)
     let sampled   = expect gpu.createTextureDescriptor(filled)
     let pushBytes = cast(u32, #sizeof(LightingConstants))
-    let fill      = expect gpu.createComputePipeline({shaders: {glslCompute: FillCompute, name: "test.FillCompute"}, pushConstantBytes: pushBytes})
-    let copy      = expect gpu.createComputePipeline({shaders: {glslCompute: CopyCompute, name: "test.CopyCompute"}, pushConstantBytes: pushBytes})
+    let fill      = expect gpu.createComputePipeline({shaders: {compute: FillCompute, name: "test.FillCompute"}, pushConstantBytes: pushBytes})
+    let copy      = expect gpu.createComputePipeline({shaders: {compute: CopyCompute, name: "test.CopyCompute"}, pushConstantBytes: pushBytes})
 
     var stale = 0
     for 8
@@ -349,7 +363,7 @@ func requireNear(actual, expected: Vector4)
     }
 
     let extraColors: [3] TextureFormat = [.Rg16Float, .Rgba8, .Rgba8]
-    let twoOutputs = expect gpu.createPipeline({shaders: {LightingFullScreen, TwoOutputsFragment, name: "test.TwoOutputsFragment"},
+    let twoOutputs = expect gpu.createPipeline({shaders: {CoverScreenSwag, TwoOutputsFragment, name: "test.TwoOutputsFragment"},
                                                 cullMode: .None,
                                                 depthTest: false,
                                                 attachments: {color: .Rgba8, samples: 1, depth: false, colorCount: 2, extraColors: extraColors}})
@@ -371,7 +385,7 @@ func requireNear(actual, expected: Vector4)
 
     // A target of two color images and a sampled depth image, drawn at depth one half.
     let target      = expect gpu.createTarget({width: 4, height: 4, format: .Rgba8, sampled: true, colorCount: 2, extraFormats: extraColors, sampledDepth: true})
-    let depthTested = expect gpu.createPipeline({shaders: {LightingFullScreen, TwoOutputsFragment, name: "test.TwoOutputsFragment"},
+    let depthTested = expect gpu.createPipeline({shaders: {CoverScreenSwag, TwoOutputsFragment, name: "test.TwoOutputsFragment"},
                                                  cullMode: .None,
                                                  attachments: {color: .Rgba8, samples: 1, colorCount: 2, extraColors: extraColors}})
     let colorEntry   = expect gpu.createTargetColorDescriptor(target, 1)
@@ -488,7 +502,7 @@ func requireNear(actual, expected: Vector4)
     let results     = expect gpu.createBuffer(BufferDesc{size: 32, usage: .Storage | .CopySource}, Swag.makeSlice(cast([*] const u8, ref initial[0]), 32))
     let readback    = expect gpu.createBuffer(BufferDesc{size: 32, usage: .CopyDest, memory: .Readback}, [])
     let resultEntry = expect gpu.createBufferDescriptor(results, 0, 0)
-    let trace       = expect gpu.createComputePipeline({shaders: {glslCompute: TraceCompute, name: "test.TraceCompute"}, pushConstantBytes: cast(u32, #sizeof(RayQueryConstants))})
+    let trace       = expect gpu.createComputePipeline({shaders: {compute: TraceCompute, name: "test.TraceCompute"}, pushConstantBytes: cast(u32, #sizeof(RayQueryConstants))})
     let tracePush   = RayQueryConstants{[cast(u32, address & 0xFFFFFFFF), cast(u32, address >> 32)], resultEntry.index}
 
     // Submits `commands`, waits for them, and returns the two hits the trace wrote.

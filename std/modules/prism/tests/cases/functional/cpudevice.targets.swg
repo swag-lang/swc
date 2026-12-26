@@ -86,17 +86,22 @@ using Core, Core.Math
     Swag.require(device.stats().passes == 0)
 }
 
-// A graphics pipeline compiles from GLSL and a bad stage fails; a mesh pipeline is refused.
+// A graphics pipeline compiles its stages and a bad one fails; a mesh pipeline is refused.
 #test
 {
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
 
-    let vertex   = "layout(location = 0) in vec3 position;\nvoid main() { gl_Position = vec4(position, 1.0); }\n"
-    let fragment = "layout(location = 0) out vec4 color;\nvoid main() { color = vec4(1.0); }\n"
+    let vertex   = #run testStage("placeCorner", """
+        struct Corner { position: F32x3 }
+
+        #[Swag.Shader(.Vertex)]
+        func placeCorner(#[Swag.StageInput] corner: Corner)->ScreenVertex => {withAlpha(corner.position, 1)}
+        """)
+    let fragment = #run testStage("paintWhite", "#[Swag.Shader(.Fragment)] func paintWhite()->F32x4 => splat4(1)\n")
     let attributes: [1] VertexAttribute = [VertexAttribute{0, .Float3, 0, 0}]
-    let desc     = PipelineDesc{shaders: {glslVertex: vertex, glslFragment: fragment, name: "test.cpudevice.targets"}, attributes: attributes}
+    let desc     = PipelineDesc{shaders: {vertex, fragment, name: "test.cpudevice.targets"}, attributes: attributes}
     let pipeline = expect gpu.createPipeline(desc)
     gpu.destroyPipeline(pipeline)
 
@@ -105,17 +110,17 @@ using Core, Core.Math
     unnamed.shaders.name = ""
     discard catch gpu.createPipeline(unnamed) into error
     Swag.require(failed(error))
-    discard catch gpu.createComputePipeline({shaders: {glslCompute: "layout(local_size_x = 1) in; void main() {}"}}) into error
+    discard catch gpu.createComputePipeline({shaders: {compute: #run testStage("doNothing", "#[Swag.Shader(.Compute), Swag.Workgroup(1)] func doNothing() {}\n")}}) into error
     Swag.require(failed(error))
 
     var bad = desc
-    bad.shaders.glslFragment = "void main() { not glsl }"
+    bad.shaders.fragment = #run testStage("paintWrong", "#[Swag.Shader(.Fragment)] func paintWrong()->F32x4 => missing\n")
     discard catch gpu.createPipeline(bad) into error
     Swag.require(failed(error))
     Swag.require(Utf8.contains(Errors.message(error.value()), "test.cpudevice.targets' (fragment)"))
 
     var mesh = desc
-    mesh.shaders.glslMesh = "void main() {}"
+    mesh.shaders.mesh = vertex
     discard catch gpu.createPipeline(mesh) into error
     Swag.require(failed(error))
 }

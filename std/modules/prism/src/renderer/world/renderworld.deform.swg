@@ -17,7 +17,7 @@ using Core, Core.Math
 // [[Prism.RenderWorld.setJointMatrices]], or its pose, given by
 // [[Prism.RenderWorld.setJointPoses]]: the joint's transform to the space of the node, which the
 // renderer completes with the inverse bind matrix of the joint in the same layout, on the GPU
-// when the device runs compute (`shaders/jointpalette.comp`), or with
+// when the device runs compute (`shaders/jointpalette.swg`), or with
 // `jointMatrixColumns` otherwise.
 impl RenderWorld
 {
@@ -136,7 +136,7 @@ internal func jointColumns(matrix: Matrix4x4)->[3] Vector4
 // pose and its inverse bind matrix in the same three columns: the inverse bind matrix, then the
 // pose, for row vectors.
 //
-// This is the reference of `shaders/jointpalette.comp`, and how the renderer completes the
+// This is the reference of `shaders/jointpalette.swg`, and how the renderer completes the
 // poses on a device without compute.
 internal func jointMatrixColumns(pose, inverseBind: [3] Vector4)->[3] Vector4
 {

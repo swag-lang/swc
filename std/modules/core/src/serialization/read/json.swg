@@ -1201,6 +1201,9 @@ public impl Json
     // With no early stop, validates the whole root and returns whether the array was found.
     // A named property must occur at most once and must be an array.
     mtd visitArray(input: [..] const u8, property: string, visit: func||(*Json)->bool fail)->bool fail
+        where .pendingProperties keeps input
+        where .properties keeps input
+        where .scanIndexes keeps input
         where .source keeps input
         where ends me
     {

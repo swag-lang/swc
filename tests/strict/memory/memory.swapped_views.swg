@@ -20,6 +20,7 @@ public func swapsNumbers(values: [..] u32)
 }
 
 public func swapsTexts(values: [..] string)
+    where values keeps values
 {
     swap(ref values[0], ref values[1])
 }

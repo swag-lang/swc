@@ -1057,8 +1057,14 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   Swag and GLSL evaluate the same deformation on classic and streamed meshes, including the
   visibility resolve, motion vectors and raster shadow passes. Wind samples are prepared in
   double precision for shared sampling in groom and cloth shaders.
+  The [forest scale load test](../bench/render-benchmark/jungle/README.md#forest-scale-load-test)
+  replays ground, canopy and aerial views on packs up to 16,384 cells and 2.77 million placements.
+  In a lavapipe run with wind and without shadows, the wide view had 13,814 active instances.
+  The Vulkan allocator reserved substantially more memory in that view than the geometry and
+  image residency counters charged to their budgets.
 - Next: author independent vertex and joint weights for stiffer trunks and finer branch
-  attachment, connect strand drag, and measure animated shadow and traced proxy costs on hardware.
+  attachment, connect strand drag, and measure animated shadows, traced proxies and allocator
+  pressure from wider forest views on hardware.
 - Done when: a forest scene with dense ground cover moves in the wind without temporal smearing,
   shadows and indirect light follow the motion, and the GPU work scales with the visible cut.
 - Related: std.prism.geometry.001, std.prism.025, std.prism.geometry.002

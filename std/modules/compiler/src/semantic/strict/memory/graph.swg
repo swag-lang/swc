@@ -29,6 +29,7 @@ enum LinkKind: u8
     Keeps      // This part shows it
     Shares     // This part shows what the other one does, and owns something else
     Same       // It is the other one, as each region of this type that keeps its words there
+    Read       // It can be the other one, for what a call reads
 }
 
 // Stands in a link for a part that a store of the function gave, and not a call.
@@ -44,6 +45,13 @@ struct RegionLink
     from:   u64     // For `Shares`, start of the part of the other one. For `Inside`, `StoredPart` when an address of the function was stored
     next:   u32
     told:   u32     // A function of the module made the view: place given to it in [[MemoryChecker.tolds]] plus one, or zero
+}
+
+// Tells that a region that only a call reads can be another one.
+struct ReadTie
+{
+    region: u32
+    place:  u32
 }
 
 // Holds an address that is in a region.
@@ -121,6 +129,7 @@ struct RegionGraph
     aliases:     Array!{RegionAlias}
     regionTypes: Array!{RegionType}
     codes:       Array!{RegionCode}
+    readTies:    Array!{ReadTie}
     steps:       u64     // Work done for the function, which has a limit
     unions:      u64     // Times that two regions became one
     clock:       u32     // Counts what changes in the regions
@@ -274,6 +283,7 @@ impl RegionGraph
         .aliases.clear()
         .regionTypes.clear()
         .codes.clear()
+        .readTies.clear()
         .known.clear()
         .wordsAt.clear()
         .outlines.clear()

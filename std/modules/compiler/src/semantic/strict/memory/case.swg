@@ -9,7 +9,7 @@ using Core
 // something of another type.
 
 // Stands for a value that nothing tells the source of.
-private const NoSource = Swag.U64.Max
+const NoSource = Swag.U64.Max
 
 // Returns the source of the values read from an address in memory, which is no register.
 func wordSource(word: u32)->u64 => cast(u64, word + 1) << 32

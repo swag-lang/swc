@@ -434,8 +434,9 @@ impl IAllocator for HeldMemory
             return
         }
 
+        // A list that gets more room from a closed memory leaves the pages of the file, which each first change copies.
         let room = roomOf(request.oldSize)
-        if request.size <= room and (request.size > room / 2 or not .isOpen)
+        if .isOpen ? request.size <= room and request.size > room / 2 : request.size <= request.oldSize
         {
             return
         }

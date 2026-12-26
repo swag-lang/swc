@@ -70,10 +70,7 @@ impl CatalogCursor
 
     private mtd readGuid()->Guid128 fail
     {
-        let bytes = try .readSlice(#sizeof(Guid128))
-        var value: #returntype
-        Slice.copy(value.bytes, bytes)
-        return value
+        return Guid128.fromBytes(try .readSlice(#sizeof(Guid128)))
     }
 
     private mtd readString()->String fail

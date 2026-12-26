@@ -58,6 +58,7 @@ struct TurnChecker
         accesses: Array!{TurnAccess}
         found:    Array!{ThreadOrigin}
         holders:  Array!{u32}     // Variables of the turn that `addHeld` reads
+        behind:   BehindReader
     }
 }
 
@@ -294,7 +295,7 @@ private impl TurnChecker
                 size *= program.types.sizeOf(program.types.get(type).element)
             }
 
-            .add(at, places.argumentOf(inst, first), 0, size, canWrite(program, type) or writesBehind(program, function.signatures, info, type))
+            .add(at, places.argumentOf(inst, first), 0, size, canWrite(program, type) or .behind.writes(function, callee, i))
             .addShown(at, places.argumentOf(inst, first), true)
             .addHeld(at, places.argumentOf(inst, first), writesBelow(program, type, TypeTable.isAddress(kind) ? 1 : 0))
         }
@@ -353,11 +354,11 @@ private impl TurnChecker
             {
                 if inst.op == .Call
                 {
-                    // A tile that a splitter gave shows a part.
+                    // What a splitter gave shows a part.
                     let info   = ref program.functions[program.owners[inst.a]]
-                    let isTile = isIndexOf(program, info, "Tiles")
-                    let given  = isTile ? .origins.places.placeOf(.origins.places.argumentOf(inst, 0)) : ThreadPlace{}
-                    if isTile and given.root == .Slot and given.index == holder
+                    let isPart = isPartOf(program, info)
+                    let given  = isPart ? .origins.places.placeOf(.origins.places.argumentOf(inst, 0)) : ThreadPlace{}
+                    if isPart and given.root == .Slot and given.index == holder
                     {
                         // Without the part that it is, it can be any one.
                         let holder = .holderOf(.origins.places.argumentOf(inst, 1))
@@ -393,7 +394,12 @@ private impl TurnChecker
 
                 if inst.op == .Store
                 {
-                    .add(at, inst.b, 0, size, canWrite)
+                    // A number that has not the size of an address shows nothing.
+                    if inst.type == .I64
+                    {
+                        .add(at, inst.b, 0, size, canWrite)
+                    }
+
                     continue
                 }
 
@@ -410,7 +416,10 @@ private impl TurnChecker
 
                 .addShown(at, inst.b, canWrite)
                 var form = .formOf(inst.b)
-                if canWrite and form.isStorage and not isSharedCapture(function, form.capture)
+                if canWrite and
+                   form.isStorage and
+                   not isSharedCapture(function, form.capture) and
+                   not isConstCapture(function, form.capture)
                 {
                     form.isShown = true
                     .accesses.add({form: form, at: at, end: form.last + 1, position: positionShown(function, at, function.code.code[at].position), isWrite: true})
@@ -677,6 +686,11 @@ private impl TurnChecker
         let inst = function.code.code.opIndexPtr(from)
         switch inst.op
         {
+        case .Copy:
+
+            // The value that is copied has several ones, as the part or nothing.
+            return .formOf(inst.a, depth + 1)
+
         case .Load:
 
             // The captured values follow each other, and nobody writes them.
@@ -818,7 +832,7 @@ private impl TurnChecker
         let from     = .givenAt(place, depth)
         if from == NoValue
         {
-            return .guess(address)
+            return .isLengthOfPart(place, depth) ? {} : .guess(address)
         }
 
         let inst = function.code.code.opIndexPtr(from)
@@ -846,6 +860,88 @@ private impl TurnChecker
                     isIndexOf(program, info, "Tiles") or
                     isIndexOf(program, info, "Lanes") ? 0_u64 : 1
         return {number: number, capture: holder, field: field, isStorage: true, isKnown: isKnown, isElement: true, isInside: true}
+    }
+
+    // Returns whether a word of a variable of the turn is the number of elements of a part, which leads nowhere.
+    mtd const isLengthOfPart(place: ThreadPlace, depth: u32)->bool
+    {
+        if place.offset < #sizeof(u64)
+        {
+            return false
+        }
+
+        var first = place
+        first.offset -= #sizeof(u64)
+        let program = .function!.program
+        let from    = .givenAt(first, depth)
+        let info    = from != NoValue ? ref program.functions[program.owners[.function.code.code[from].a]] : null
+        return info != null and
+               isPartOf(program, info) and
+               program.types.kindOf(info.returnType) == .Slice
+    }
+
+    // Returns whether a value is the number of elements of a part that a splitter gave.
+    mtd isLoadOfLength(value: IrValue, depth: u32)->bool
+    {
+        let function = unwrap .function
+        let from     = .origins.definitionOf(value)
+        if from == NoValue or function.code.code[from].op != .Load
+        {
+            return false
+        }
+
+        let inst  = function.code.code.opIndexPtr(from)
+        let place = .origins.places.placeOf(inst.a).at(inst.imm)
+        return place.root == .Slot and .isLengthOfPart(place, depth)
+    }
+
+    // Returns whether a value leads to nothing that a turn can write: it is zero, or the address of a constant, as for an empty slice.
+    mtd const isNothing(value: IrValue)->bool
+    {
+        let function = unwrap .function
+        let place    = .origins.places.placeOf(value)
+        var number   = 0_u64
+        return place.root == .Global and
+               function.effects.globalAt(place.offset) == null or
+               .origins.places.isConstant(value, ref number) and
+               number == 0
+    }
+
+    // Returns whether an instruction only writes what leads nowhere.
+    mtd const writesNothing(inst: *const IrInst)->bool => inst.op == .MemZero or inst.op == .Store and .isNothing(inst.b)
+
+    // Returns whether a variable only ever has what leads nowhere.
+    mtd const isEmptyAt(place: ThreadPlace)->bool
+    {
+        let function = unwrap .function
+        let code     = function.code
+        var isEmpty  = false
+        for ref inst in code.code where place.root == .Slot
+        {
+            switch inst.op
+            {
+            case .Store, .MemZero, .MemCopy, .AtomicStore, .AtomicExchange, .Vector where isInSlot(.origins.places.placeOf(inst.a), place):
+                isEmpty = .writesNothing(inst)
+                if not isEmpty
+                {
+                    return false
+                }
+
+            case .Store where isInSlot(.origins.places.placeOf(inst.b), place):
+                return false
+
+            case .Call, .CallIndirect, .CallHost:
+                for k in cast(u32, inst.imm) where isInSlot(.origins.places.placeOf(code.arguments[inst.b + k]), place)
+                {
+                    return false
+                }
+
+            default:
+                break
+            }
+        }
+
+        return isEmpty
     }
 
     // Returns the only call that writes a variable of the turn whose first word is at `place`, or `NoValue`.
@@ -883,6 +979,11 @@ private impl TurnChecker
 
             case .MemCopy where isInSlot(.origins.places.placeOf(inst.a), place):
                 let source = .origins.places.placeOf(inst.b)
+                if .isEmptyAt(source)
+                {
+                    continue
+                }
+
                 if result != NoValue or
                    depth > MaxDepth or
                    source.root != .Slot or
@@ -898,6 +999,13 @@ private impl TurnChecker
                 }
 
             case .Store, .MemZero, .AtomicStore, .AtomicExchange, .Vector where isInSlot(.origins.places.placeOf(inst.a), place):
+
+                // A part that is not there on every path is null, which leads nowhere.
+                if .writesNothing(inst)
+                {
+                    continue
+                }
+
                 return NoValue
 
             case .Store, .CallIndirect, .CallHost:
@@ -924,11 +1032,18 @@ private impl TurnChecker
     {
         let function = unwrap .function
         var result: TurnForm
+        var isLength = false
         for var at = .origins.nextDefinition(value, NoValue); at != NoValue; at = .origins.nextDefinition(value, at)
         {
             let inst = function.code.code.opIndexPtr(at)
-            if .isMoveOf(value, inst)
+            if .isMoveOf(value, inst) or inst.op == .Copy and .isNothing(inst.a)
             {
+                continue
+            }
+
+            if inst.op == .Copy and .isLoadOfLength(inst.a, depth)
+            {
+                isLength = true
                 continue
             }
 
@@ -948,7 +1063,7 @@ private impl TurnChecker
             result = form
         }
 
-        return result.isStorage ? result : .guess(value)
+        return result.isStorage or isLength ? result : .guess(value)
     }
 
     // Returns whether an instruction gives a pointer its own value, at another place.
@@ -1138,6 +1253,16 @@ func isMethodOf(program: *const Program, info: *const FunctionInfo, type: string
 }
 
 private func captureAt(function: *const StrictFunction, offset: u64)->maybe *const ClosureCapture => captureIn(function.program, function.info, offset)
+
+// Returns whether a captured value is only read, and shows nothing that can be written.
+private func isConstCapture(function: *const StrictFunction, offset: u64)->bool
+{
+    let program = function.program
+    let capture = captureAt(function, offset)
+    return capture != null and
+           (capture.isAddress ? not (capture.flags & .Mutable) : isConstView(program, capture.type)) and
+           not leadsToWrites(program, function.signatures, capture.type)
+}
 
 // Returns whether the type of a captured value lets the closure write what it shows.
 private func canWriteCapture(program: *const Program, capture: *const ClosureCapture)->bool

@@ -270,6 +270,8 @@ Write 'with | |' to join with '|' in the last capture.
 # Parts and Orders
 
 'Swag.partsOf' splits a slice into parts of the same size, one for each index.
+Its last part takes what is left, and a third argument gives the first part a
+smaller size of its own.
 'Swag.tilesOf' does the same with tiles or columns of rows, whose rows are
 'tile[y]'. 'Swag.lanesOf' cuts whole rows in a given number of lanes, which the
 tasks of a group can also take one by one. 'Swag.Partition' copies a table of indices and panics when one of them comes

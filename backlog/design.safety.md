@@ -91,11 +91,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   can release at once all that it gave (`memory.installed_allocator.swg`).
 - Next, at the start of step 3: `Arena` in `core`, the allocator of this kind that strict code can install without such a block. What a call in
   its block returns or can write shows the arena (language.design.074). The case stays in `tests/strict/open` (`memory.arena.later.swg`).
-  Two things come with it. A function that lets an owner of the program grow without `useProcessAllocator()` is refused, with a wrong case
-  that is called from the block of an arena. And the runtime gives each task and each thread the default allocator, with a test.
-- Evidence: a task gets the allocator of a block today. On 2026-12-25, 64 tasks started and joined one by one in a block of
-  `Memory.withTemporaryAllocator` all ran with the temporary allocator, because the thread that waits runs them, and so did a thread
-  made in the block, because `Thread.init` copies the context. What they keep there ends with the block.
+  One thing comes with it. A function that lets an owner of the program grow without `useProcessAllocator()` is refused, with a wrong case
+  that is called from the block of an arena.
+- Evidence: a task and a thread start from the default allocator, also in a block that installed another one
+  (`tests/native/runtime/task_allocator.swg`). It costs 24 instructions for each task.
   `Swag.pin` waits for `gui`, in step 5: it needs the runtime to hold back the release of one object (`memory.pin.later.swg`).
 - Evidence: an `Up` field outside `Children` is refused where it is declared or written (`memory.up.swg`).
 - Decided: the operation that needs a trusted block is the access, and not the arithmetic: a `[*] T` can be moved, returned and kept, and its
@@ -474,14 +473,29 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   sources before `partsOf`, the 419 cases of `pixel` have 1.7% fewer instructions in all, and `video` and `core` stay the same.
   The worst are `HdrPlanarView.convertToImage` (1.4%), `convertToLinear` (1.0%), the scalar filters (0.6%) and `aesCtrCrypt` (0.3%). A turn of
   `aesgcm`, `poly1305` or `aesctr` gets its own part of the output, in place as before.
-- Limit: the threads checker follows what is moved without the order. A storage that a function moves to another object after the loop
-  counts as this object during the loop: `outputs` in `jp2writer.swg`, `rows` in `hdrcolor.swg`, `parts` in `encode/exr/channels.swg`.
-- Limit: `never writes` is for the whole function. A function that writes its output cannot say that it only reads a `const` object that
-  has pointers inside: the planes and the segments of `jpg`.
+- Evidence: the task checker takes what a variable shows where a task starts, and not what the code only writes there after the task or the
+  loop: `threads.shown_later.swg`, for `outputs` of `jp2writer.swg` and `rows` of `hdrcolor.swg`. In a loop, the end of the loop counts.
+- Evidence: a value that comes from a `const` parameter and that has storage of its own can write it, when the type of the parameter cannot
+  lead to what is written (`threads.source_type.swg`, for the planes and the blocks of `encode/exr/channels.swg`). The same case showed a
+  wrong program that was accepted, and is refused: a function that receives a `const` source, and gives a value whose field lets write
+  what this source owns.
+- Evidence: the body of a private function of the same source tells that it only reads behind its `const` parameters, although it writes its
+  output, so that `never writes` does not fit (`threads.private_callee.swg`, for the planes of `jpg`). The bodies of the private functions
+  that it calls are read too, each one once. A function that is not private has to say it.
+- Evidence: a captured value that lets write one thing, as an allocator, does not count as a write of what it only shows with a `const`
+  view (`threads.const_beside.swg`, for the plans of `jp2writer.swg`).
+- Evidence: a turn can have an empty view instead of a part, for a plane that is not there (`threads.optional_part.swg`).
+- Evidence: a container whose elements show nothing keeps a copy, which is not what it was copied from (`threads.kept_copies.swg`, for
+  `rewriteReferenceStore` of `core`). The same case showed another wrong program that was accepted: a view that a function reads again from a container.
+- Evidence: a turn can put its part of several slices in a structure and give it to a function (`threads.parts_in_struct.swg`).
+- Decided: the segments of `jpg` (`sequentialsegments`) copy an encoder to give it another output, and would need to say that a function
+  writes nothing behind one of its parameters. There is no word for one loop: it stays refused.
 - Limit: 14 loops of `rendercpu.swg` give the renderer to all the bands, and each band keeps its rows with numbers. The renderer has to be
   cut in what a band reads and a target for each band, which is a change of the whole file.
 - Limit: these loops get their places from the bytes of the file, so that only a test of the program knows that they are apart: the
   chunks of `exr` (3), and the restart rows of `jpg/parallel.swg`.
+- Decided: what is left in `av1/decoder`, `vp9/decoder`, `jpg/scans` and `hevc/stream` (the lanes of pictures) becomes trusted when these
+  sources become strict, in step 5: one function for each, with its reason.
 - Limit: these tasks write rectangles in many ranges, and need decoders that write a `Swag.Tile` row by row: `fits/tiles`, `tiff`,
   `dnglinear`, `dnglosslessblocks`, `sonysensor`, `panasonicc8` and `jxr/low` (2).
 - Limit: these tasks take their work from an atomic counter, or wait for the row above: `jpg/scans`, `lossless.rows` of `webp`,

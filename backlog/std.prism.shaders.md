@@ -292,18 +292,16 @@ Correctness and performance work on the shaders, including material sampling, vi
   measures that rule it out.
 - Related: std.prism.shaders.001, std.prism.shaders.048
 
-### std.prism.shaders.086 — Declare once the structures that Prism still has twice
+### std.prism.shaders.086 — Declare once the records of the traced scene and of the culled slots
 
-- Tags: #architecture #tests #gpu #3d
-- Evidence: the renderer now calls the functions of its shaders for the places and the schedule of the probes, the reach of
-  a light in the clusters, the falloff of a spot, the wind, the joints, the history of the filters, the luminance, sRGB and
-  the hash. The copies had diverged: the tests checked a history of 32 frames where the shader keeps 64, and a rule that
-  moves the probes without the contacts that the shader has. The code of RADV did not get slower.
-- Evidence: 18 pairs of structures are still declared on both sides, with only their size compared by an `#assert`, such as
-  `FrameRecord`, `MaterialRecord`, `DrawRecord`, `ForwardConstants` and `MeshClusterRecord`. Two fields that change
-  places pass that test.
-- Analysis: two pairs stay on purpose. The slice of a depth is a logarithm on the CPU and its scale and bias in the shader,
-  which has no division to do. The penumbra of a shadow, `ShadowMaps.penumbraTexels`, is private in `lightshadows.swg`.
-- Next: write each structure with the type of the shader, as the lights, the shadow views and the probes do, and use the
-  function of `lightshadows.swg` for the penumbra.
-- Done when: no structure is declared twice, or a line here tells why it needs two.
+- Tags: #architecture #gpu #3d
+- Evidence: the renderer fills the types of its shaders for everything else: the frames, the materials, the draws, the
+  clusters, the particles, every push block, and the records of the cut of the clusters, which it wrote word by word with
+  the number of each. What is left has a type on each side: the nodes, triangles, instances, materials and lights of
+  `rayscene.swg`, and the box, mesh and flags of an instance slot, `CullRecord`.
+- Analysis: these ones are read by rows of four numbers, where one access gives a vector with an index or flags in its
+  last float. The CPU has names for these fields, and the shader has the row. A structure of small fields in the shader
+  would be split again by the driver, so the type of the shader must keep the rows.
+- Next: give the rows of the shader type functions that pack and unpack them, such as `TraceNode.of(low, first, high,
+  count)`, call them from the renderer, and compare the code of RADV.
+- Done when: no field of these records has its place written on both sides, and no traced stage got slower.

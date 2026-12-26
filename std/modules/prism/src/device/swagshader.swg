@@ -127,5 +127,35 @@ func matrixOf(columns: Shading.Columns4x4)->Matrix4x4
     return result
 }
 
+// Returns the numbers of a value for a record that starts at any word of a buffer, where a vector cannot be. Those of a matrix go
+// row by row.
+func numbersOf(value: Vector3)->[3] f32 => [value.x, value.y, value.z]
+func numbersOf(value: Vector4)->[4] f32 => [value.x, value.y, value.z, value.w]
+
+func numbersOf(matrix: Matrix4x4)->[16] f32
+{
+    var result: #returntype
+    Memory.copy(ref result, ref matrix, #sizeof(Matrix4x4))
+    return result
+}
+
+// Returns the planes of a frustum as the shaders read them: the normal, then the distance of each.
+func planesOf(frustum: Geometry.Frustum3)->[24] f32
+{
+    var result: #returntype
+    for plane, index in [frustum.left, frustum.right, frustum.bottom, frustum.top, frustum.near, frustum.far]
+    {
+        result[index * 4]     = plane.normal.x
+        result[index * 4 + 1] = plane.normal.y
+        result[index * 4 + 2] = plane.normal.z
+        result[index * 4 + 3] = plane.distance
+    }
+
+    return result
+}
+
+// Returns the words of a record that the shaders read at any word of a buffer.
+func wordsOf!{T}(record: *const T)->[..] const u32 => Swag.makeSlice(cast([*] const u32, record), #sizeof(T) / #sizeof(u32))
+
 // Returns whether a text names the function of a stage first.
 func isSwagStage(text: string)->bool => Utf8.startsWith(text, SwagEntryMark)

@@ -94,9 +94,6 @@ impl ShadowCulling
     // Marks a shadow view the current frame does not cull on the GPU.
     const NoView = Swag.U32.Max
 
-    // Words of the frustum of one view in the culling input: six planes.
-    const FrustumWords = 24_u64
-
     // Returns the casters of shadow view `view` of the current frame culled on the GPU, none when
     // the view is not culled on the GPU.
     mtd const drawsOf(view: u64)->ShadowCulledDraws
@@ -313,7 +310,7 @@ impl Renderer
     // reads into the culling input of the slot, for the first `views` shadow views that are drawn
     // again. Leaves no bucket when the frame's shadow views do not cull on the GPU. The draw table
     // of the frame must be uploaded, and the frame's cut prepared: the primitives whose casters it
-    // seeds ([[ClusterSeedPrimitive.shadow]]) seed it from this pass.
+    // seeds ([[Shading.CutPrimitive.shadow]]) seed it from this pass.
     mtd prepareShadowCulledDraws(world: *const RenderWorld, slot: u32, views: u64) fail
     {
         let culling = ref .viewState.shadowCulling
@@ -330,14 +327,14 @@ impl Renderer
         let cut   = ref .gpuCulling
         let table = .drawTable()
         let slots = world.slotCount()
-        var seeds: [..] const ClusterSeedPrimitive = []
+        var seeds: [..] const Shading.CutPrimitive = []
         if cut.seeded and cut.instanced
         {
             seeds = cut.seeds.toSlice()
         }
 
         var seeding = false
-        for seed in seeds where seed.shadow != ClusterSeedPrimitive.NoBucket
+        for seed in seeds where seed.shadow != Shading.CutNone
         {
             seeding = true
             break
@@ -381,7 +378,7 @@ impl Renderer
         let lists   = blocks * GpuCulling.ArgumentWords
         let map     = lists + blocks
         let frustum = map + .primitives.count * 2
-        let inputs  = frustum + viewCount * ShadowCulling.FrustumWords
+        let inputs  = frustum + viewCount * (#sizeof(Shading.CullPlanes) / #sizeof(u32))
         let scratch = lists + viewCount * entries
         let words   = try GpuCullBuffer.reserve(.device, ref culling.buffers, slot, inputs, scratch + table.tree.scratchWords(viewCount))
         culling.current = slot
@@ -392,7 +389,7 @@ impl Renderer
             words[index] = GpuCulling.NoBucket
         }
 
-        for seed, primitive in seeds where seed.shadow != ClusterSeedPrimitive.NoBucket
+        for seed, primitive in seeds where seed.shadow != Shading.CutNone
         {
             words[map + primitive * 2]     = GpuCulling.Seed
             words[map + primitive * 2 + 1] = GpuCulling.Seed
@@ -417,18 +414,10 @@ impl Renderer
         }
 
         // The planes the CPU culls each view with ([[CullPlanes.from]]).
+        let planes = Swag.makeSlice(cast([*] Shading.CullPlanes, words.buffer + frustum), viewCount)
         for index in views where culling.ordinals[index] != ShadowCulling.NoView
         {
-            let planes = Frustum3.fromMatrix(.shadows.views[index].viewProjection)
-            let base   = frustum + culling.ordinals[index] * ShadowCulling.FrustumWords
-            for plane, side in [planes.left, planes.right, planes.bottom, planes.top, planes.near, planes.far]
-            {
-                let first = base + side * 4
-                words[first]     = cast #bit (u32, plane.normal.x)
-                words[first + 1] = cast #bit (u32, plane.normal.y)
-                words[first + 2] = cast #bit (u32, plane.normal.z)
-                words[first + 3] = cast #bit (u32, plane.distance)
-            }
+            planes[culling.ordinals[index]] = {planesOf(Frustum3.fromMatrix(.shadows.views[index].viewProjection))}
         }
 
         let buffer = ref culling.buffers[slot]

@@ -416,7 +416,7 @@ using Core, Core.Math, Prism.Vulkan
     }
 
     Swag.require(resources.palettes[0].joints != resources.palettes[1].joints)
-    let table = cast([*] const PaletteRecord, cast([*] const void, unwrap device.contents[resources.frameArray().palettes.buffer.id - 1].buffer))
+    let table = cast([*] const Shading.JointPalette, cast([*] const void, unwrap device.contents[resources.frameArray().palettes.buffer.id - 1].buffer))
     Swag.require(table[1].joints == resources.palettes[1].joints)
 
     // The dispatch, one workgroup per record, precedes every deformed draw of the frame.

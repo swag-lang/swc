@@ -782,7 +782,7 @@ private impl Overlay
                     }
                     else
                     {
-                        packing.ranges.add(ShapeRange{})
+                        packing.ranges.add(Shading.ShapeRange{})
                     }
                 }
                 else if not geometry and not .library.ranges[index].isEmpty()
@@ -812,7 +812,7 @@ private impl Overlay
             }
             else
             {
-                packing.ranges.add(ShapeRange{})
+                packing.ranges.add(Shading.ShapeRange{})
             }
         }
 

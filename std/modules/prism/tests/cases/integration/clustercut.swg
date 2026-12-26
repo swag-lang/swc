@@ -51,7 +51,7 @@ func exactMath(device: *const VulkanDevice)->bool
     let projection = Matrix4x4.createPerspective(1.6, 1, 0.01, 200)
     let frustum    = Frustum3.fromMatrix(Matrix4x4.createLookAt(eye, {0, 0, 0}, {0, 1, 0}).multiplied(projection))
     let view       = MeshClusterView{frustum: frustum, transform: Matrix4x4.createIdentity(), eye: eye, pixels: 360, scale: 1, error: 0, resident: true}
-    let records: [1] ClusterCutView = [ClusterCutView.of(view, 0)]
+    let records: [1] Shading.CutView = [Shading.CutView.of(view, 0)]
     expect cut.prepare(gpu, ref tables, 0, records, [])
     let output = readCut(gpu, ref cut, cut.constants.listBase + cut.constants.listCapacity * 2)
 

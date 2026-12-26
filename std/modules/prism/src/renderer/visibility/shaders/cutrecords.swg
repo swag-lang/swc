@@ -36,7 +36,37 @@ struct CutFrame
     cosine:        f32     // Of the widest angle between the direction of view and what the camera sees.
 }
 
+// A view of a hierarchy, as the CPU writes it for an instance that it queues.
+struct CutView
+{
+    planes: [24] f32     // Planes of the frustum in the space of the primitive: normal, then distance.
+    model:  [16] f32     // Rows of the transform.
+    depth:  [4] f32      // Direction of the view, then the cosine of its widest angle, or the clip w of a point for a shadow view.
+    eye:    [3] f32
+    pixels: f32
+    scale:  f32
+    error:  f32
+    mesh:   u32     // Its hierarchy in the tables.
+    flags:  u32
+    values: u32     // Value of each group, whether the resident cut refines it, its stamp, then the list of the visited ones.
+    bucket: u32     // Where it draws: the bucket of its primitive and mirroring for the first chunk of the pool,
+    slot:   u32     // and the instance slot of these draws.
+    demand: u32     // Demand of the clusters of its mesh, `CutNone` when it asks for none.
+}
+
+impl CutView
+{
+    const Shadow   = 1_u32      // Its distances are the clip w, along `depth` rather than from `eye`.
+    const Resident = 2_u32      // It draws the resident cut.
+    const Draw     = 4_u32      // It draws into the buckets rather than into the list,
+    const Measure  = 8_u32      // or only counts its wanted indices.
+    const Cone     = 16_u32     // It leaves out the clusters that face away: its passes cull back faces.
+}
+
 // A seeded shadow view.
+//
+// Nothing of it outlives its frame. A page of a virtual shadow map, whose index among the views changes from frame to frame, is
+// described by this record alone.
 struct CutShadow
 {
     toClip:       [16] f32     // Rows of the transform from world to clip.
@@ -54,14 +84,14 @@ struct CutShadow
 // How the instances of a primitive seed the cut.
 struct CutPrimitive
 {
-    mesh:       u32         // Its hierarchy, `CutNone` when it is not seeded.
-    buckets:    [2] u32     // Its first bucket, unmirrored then mirrored.
-    flags:      u32         // Of its views.
-    demand:     u32         // Demand of its mesh.
-    visibility: u32         // Place of its visibility in that of an instance slot.
-    shadow:     u32         // Its first bucket in those of a shadow view, `CutNone` when it casts no seeded shadow.
-    gates:      [2] u32     // Gate of its casters, then of its views of the camera, `CutNone` when they always draw clusters.
-    classic:    [2] u32     // Bucket of its first classic level, unmirrored then mirrored.
+    mesh:       u32     = CutNone                // Its hierarchy, `CutNone` when it is not seeded.
+    buckets:    [2] u32                          // Its first bucket, unmirrored then mirrored, `CutNone` when it does not draw: its views then only measure.
+    flags:      u32                              // Of its views: [[CutView.Cone]].
+    demand:     u32                              // Demand of its mesh.
+    visibility: u32                              // Place of its visibility in that of an instance slot.
+    shadow:     u32     = CutNone                // Its first bucket in those of a shadow view, `CutNone` when it casts no seeded shadow.
+    gates:      [2] u32 = [CutNone, CutNone]     // Gate of its casters, then of its views of the camera, `CutNone` when they always draw clusters.
+    classic:    [2] u32 = [CutNone, CutNone]     // With a gate of the camera, bucket of its first classic level, unmirrored then mirrored.
     unused:     u32
 }
 

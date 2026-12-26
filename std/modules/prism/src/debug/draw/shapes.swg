@@ -39,17 +39,7 @@ enum ShapeMode: u8
 // Alpha of the faces of a shape drawn as [[Prism.DebugDraw.ShapeMode.Both]], scaling the color's.
 const BothFaceAlpha: f32 = 0.25
 
-// One shape as the shaders read it: two records.
-#[Swag.NoDoc]
-struct Instance
-{
-    rows:  [3] Vector4     // World X, Y and Z of a point of the shape, each from its X, Y, Z and one.
-    color: u32
-    width: f32
-    pad:   [2] u32
-}
-
-#assert(#sizeof(Instance) == 2 * #sizeof(Record))
+#assert(#sizeof(Shading.DebugShape) == 2 * #sizeof(Record))
 
 // Shapes drawn as instances, and shapes drawn with lines.
 impl Writer
@@ -60,10 +50,10 @@ impl Writer
     // Adds `shape`, placed by `transform`; `width` is the width of its edges in pixels.
     mtd shape(shape: Shape, transform: Matrix4x4, color: Vector4, mode: ShapeMode = .Wire, width: f32 = 1, style: Style = {})
     {
-        var instance = Instance{width: width}
+        var instance = Shading.DebugShape{width: width}
         for k in 3
         {
-            instance.rows[k] = {transform.m[0, k], transform.m[1, k], transform.m[2, k], transform.m[3, k]}
+            instance.rows[k] = [transform.m[0, k], transform.m[1, k], transform.m[2, k], transform.m[3, k]]
         }
 
         if mode != .Wire
@@ -260,7 +250,7 @@ private impl Writer
     }
 
     // Appends `instance` to an open block of `kind` and `shape`.
-    mtd addShape(kind: RecordKind, style: Style, shape: u32, instance: Instance)
+    mtd addShape(kind: RecordKind, style: Style, shape: u32, instance: Shading.DebugShape)
     {
         let block = .room(kind, style, shape, 2)
         if not block
@@ -268,7 +258,7 @@ private impl Writer
             return
         }
 
-        Memory.copy(ref block.records[block.used], ref instance, #sizeof(Instance))
+        Memory.copy(ref block.records[block.used], ref instance, #sizeof(Shading.DebugShape))
         block.used += 2
 
         // The shape lies within its radius times the norm of its transform from its origin.

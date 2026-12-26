@@ -29,14 +29,14 @@ private struct BlockBounds
     high:  F32x4     // Highest anchor, then the reach in pixels.
 }
 
-// What it reads for each shape.
-private struct ShapeRange
+// Where the edges and faces of a shape are in the buffers of the shapes.
+struct ShapeRange
 {
     firstEdge:   u32
     edgeCount:   u32
     firstVertex: u32
-    vertexCount: u32
-    radius:      f32
+    vertexCount: u32     // Corners of its faces, three a triangle.
+    radius:      f32     // Farthest point from its origin.
     pad:         [3] f32
 }
 

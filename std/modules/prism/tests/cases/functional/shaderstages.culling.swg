@@ -240,7 +240,7 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
     for primitive in CullScene.Primitives
     {
         let isGated = primitive == 3
-        addWords(ref cut, Shading.CutPrimitive{gates: isGated ? [gateAt, gateAt] : [Shading.CutNone, Shading.CutNone], classic: [0, 3]})
+        addWords(ref cut, Shading.CutPrimitive{mesh: 0, shadow: 0, gates: isGated ? [gateAt, gateAt] : [Shading.CutNone, Shading.CutNone], classic: [0, 3]})
     }
 
     const HeaderWords = 12_u32

@@ -855,7 +855,7 @@ private impl Renderer
 
                     // Measure demand while the classic draw supplies coverage.
                     let cut = .gpuCulling.clusterViews.backPtr()
-                    cut.flags = (cut.flags & ~ClusterCutView.Draw) | ClusterCutView.Measure
+                    cut.flags = (cut.flags & ~Shading.CutView.Draw) | Shading.CutView.Measure
                 }
             }
             else

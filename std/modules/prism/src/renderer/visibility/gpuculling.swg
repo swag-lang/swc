@@ -223,10 +223,6 @@ struct CulledDraws
 }
 
 #assert(#sizeof(Shading.InstanceCullPush) == 128)
-#assert(#sizeof(Shading.CutFrame) == 45 * 4 and
-        #sizeof(Shading.CutShadow) == 28 * 4 and
-        #sizeof(Shading.CutPrimitive) == 12 * 4)
-#assert(#sizeof(Shading.CutGate) == 12 * 4 and #sizeof(Shading.CutWork) == 32 * 4)
 
 // The instances of a world culled on the GPU for the opaque passes of a view (std.prism.012).
 //
@@ -324,9 +320,9 @@ struct GpuCulling
     cut:                GpuClusterCut
     cutPass:            ClusterCutPass
     cutReset:           ClusterCutPass                       // The reset of the cut, before the instance culling, when it seeds views.
-    seeds:              Array!{ClusterSeedPrimitive}         // The seeding of each primitive in the current frame ([[ClusterSeeding]]).
+    seeds:              Array!{Shading.CutPrimitive}         // The seeding of each primitive in the current frame ([[ClusterSeeding]]).
     cutOcclusion:       ClusterOcclusionPass                 // The second phase of the cut, when the frame occludes.
-    clusterViews:       Array!{ClusterCutView}               // The views the current frame cuts,
+    clusterViews:       Array!{Shading.CutView}              // The views the current frame cuts,
     clusterItems:       Array!{ClusterCutItem}               // and the draw of each.
     classicCameraPages: Array!{u8}                           // Mirroring bits for the seeded draws kept classic while their paged passes cook.
     cutsOnGpu:          bool                                 // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
@@ -435,11 +431,6 @@ impl GpuCulling
 
     // Marks a primitive the frame does not draw from the GPU's lists.
     const NoBucket = Swag.U32.Max
-
-    // Words of the frustum in the culling input: six planes, then the transform from world to clip,
-    // then what the streaming demand is measured with: the eye, the pixels one unit covers at a
-    // distance of one, and the pixels of the output.
-    const FrustumWords = 45_u64
 
     // Marks a primitive of the culling input that the pass measures but does not draw: one the GPU
     // culls whose pipelines are not ready.
@@ -1352,7 +1343,7 @@ impl Renderer
         let lists       = blocks * GpuCulling.ArgumentWords
         let map         = lists + blocks
         let frustum     = map + .primitives.count * 2
-        let inputs      = frustum + GpuCulling.FrustumWords
+        let inputs      = frustum + #sizeof(Shading.CullCamera) / #sizeof(u32)
         let demandWords = demands ? .primitives.count * GpuCulling.DemandWords : 0
         let outputWords = lists + demandWords + (occludes ? total + entries : entries)
         let counted     = outputWords + table.tree.scratchWords(1)
@@ -1378,7 +1369,7 @@ impl Renderer
             var mark = demands and primitive < .cullPrimitives.count and .cullPrimitives[primitive] ? GpuCulling.DemandOnly : GpuCulling.NoBucket
             if seeding and
                primitive < culling.seeds.count and
-               culling.seeds[primitive].mesh != ClusterSeedPrimitive.NoMesh
+               culling.seeds[primitive].mesh != Shading.CutNone
             {
                 mark = GpuCulling.Seed
             }
@@ -1423,29 +1414,9 @@ impl Renderer
         // The planes of the camera culling, so that both keep the same instances, then the rows
         // of the transform the passes draw with, which the second phase projects boxes with, then
         // what the demand is measured with, as the streaming measures the camera's draws.
-        let planes = Frustum3.fromMatrix(frame.viewProjection)
-        for plane, index in [planes.left, planes.right, planes.bottom, planes.top, planes.near, planes.far]
-        {
-            let at = frustum + index * 4
-            words[at]     = cast #bit (u32, plane.normal.x)
-            words[at + 1] = cast #bit (u32, plane.normal.y)
-            words[at + 2] = cast #bit (u32, plane.normal.z)
-            words[at + 3] = cast #bit (u32, plane.distance)
-        }
-
-        for row in 4
-        {
-            for column in 4
-            {
-                words[frustum + 24 + row * 4 + column] = cast #bit (u32, frame.viewProjection.m[row, column])
-            }
-        }
-
-        let view: [5] f32 = [.lodEye.x, .lodEye.y, .lodEye.z, .lodPixels, cast(f32, frame.outputWidth) * frame.outputHeight]
-        for value, index in view
-        {
-            words[frustum + 40 + index] = cast #bit (u32, value)
-        }
+        deref cast(*Shading.CullCamera, ref words[frustum]) = {planes: {planesOf(Frustum3.fromMatrix(frame.viewProjection))},
+                                                               toClip: numbersOf(frame.viewProjection), eye: numbersOf(.lodEye), pixels: .lodPixels,
+                                                               area: cast(f32, frame.outputWidth) * frame.outputHeight}
 
         try .device.flushBuffer(buffer.input, 0, inputs * #sizeof(u32))
         try .prepareInstanceCullPipelines(occludes)

@@ -261,16 +261,6 @@ struct SkinVertex
     weights: Vector4     // Weights; with those of the other sets they add up to one.
 }
 
-// One skinned instance of a frame whose joint poses the palette pass completes, as
-// `shaders/jointpalette.swg` reads it.
-struct PaletteRecord
-{
-    joints:      u32     // First element of the instance's joints in the frame array.
-    count:       u32     // Joints the pass completes.
-    inverseBind: u32     // First element of the skin's inverse bind matrices.
-    unused:      u32
-}
-
 // GPU copy of the deformation data of one primitive.
 struct GpuDeformation
 {
@@ -312,12 +302,12 @@ struct DeformationResources
     previous:   u32 = 1                    // Array of the upload before.
 
     // Joint poses the palette pass completes.
-    inverseBinds:    ElementArray              // Inverse bind matrices of every skin of the uploaded scene, three elements each.
-    bindColumns:     Array!{Vector4}           // The same on the CPU.
-    skinFirst:       Array!{u32}               // First element of each skin in `bindColumns`, then their count.
-    palettes:        Array!{PaletteRecord}     // Instances of the last upload whose joints hold poses.
-    completed:       Array!{Vector4}           // The frame array with its poses completed, without compute.
-    palettePipeline: PipelineHandle            // `shaders/jointpalette.swg`, when the device runs compute.
+    inverseBinds:    ElementArray        // Inverse bind matrices of every skin of the uploaded scene, three elements each.
+    bindColumns:     Array!{Vector4}     // The same on the CPU.
+    skinFirst:       Array!{u32}         // First element of each skin in `bindColumns`, then their count.
+    palettes:        Array!{Shading.JointPalette}     // Instances of the last upload whose joints hold poses.
+    completed:       Array!{Vector4}     // The frame array with its poses completed, without compute.
+    palettePipeline: PipelineHandle      // `shaders/jointpalette.swg`, when the device runs compute.
 }
 
 // One frame's joint matrices and morph weights on the GPU, and the joint poses its palette pass
@@ -620,7 +610,7 @@ impl DeformationResources
 
             let first = .skinFirst[skin]
             let count = Math.min(world.jointCounts[slot], (.skinFirst[skin + 1] - first) / 3)
-            .palettes.add(PaletteRecord{world.deformFirst[slot], count, first, 0})
+            .palettes.add(Shading.JointPalette{world.deformFirst[slot], count, first, 0})
         }
     }
 

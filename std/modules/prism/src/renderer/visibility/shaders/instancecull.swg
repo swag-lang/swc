@@ -117,10 +117,26 @@ private const HiddenBit  = 0x80000000_u32
 const DemandWords  = 3_u32
 const CoverageUnit = 65536.0_f32
 
-// Words of the frustum of the planes of a view, of the transform to clip and of the eye.
-private const PlaneWords = 24_u32
-private const ClipWord   = 24_u32
-private const EyeWord    = 40_u32
+// The planes of a view in the input: normal, then distance.
+struct CullPlanes
+{
+    values: [24] f32
+}
+
+// The camera in the input.
+struct CullCamera
+{
+    planes: CullPlanes
+    toClip: [16] f32     // Rows of the transform from world to clip, which the second phase projects the boxes with.
+    eye:    [3] f32      // What the demand is measured with: the eye,
+    pixels: f32          // the pixels that one unit covers at a distance of one,
+    area:   f32          // and the pixels of the output.
+}
+
+private const PlaneWords = cast(u32, #sizeof(CullPlanes) / 4)
+private const ClipWord   = cast(u32, #offsetof(CullCamera.toClip) / 4)
+private const EyeWord    = cast(u32, #offsetof(CullCamera.eye) / 4)
+private const AreaWord   = cast(u32, #offsetof(CullCamera.area) / 4)
 
 // How a box is against the planes of the frustum.
 private enum Containment: u32
@@ -250,7 +266,7 @@ private impl InstanceCullPush
         }
 
         let view           = .frustumVector(EyeWord)
-        let area           = cast #bit (f32, bufferAt!{u32}(.input)[.frustum + EyeWord + 4])
+        let area           = cast #bit (f32, bufferAt!{u32}(.input)[.frustum + AreaWord])
         let pixels         = view.w
         let offset         = box.center - view.xyz
         let radius         = Swag.vecLength(box.extent)

@@ -575,7 +575,7 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     var frame: ClusterCutFrame
     frame.casters.add({primitive: 0, room: 3, camera: true})
     var header: [GpuClusterCut.HeaderWords] u32
-    var report: [ClusterSeedPrimitive.FeedbackWords] u32 = [1, 0, 0, 0, 1, 0, 0]
+    var report: [GpuClusterCut.FeedbackWords] u32 = [1, 0, 0, 0, 1, 0, 0]
     streaming.plans = MeshStreaming.RetainedPlans + 1
     renderer.readSeedFeedback(ref frame, header, report)
     Swag.require(dag.clusters[0].needed == 0 and dag.clusters[2].needed == 0)
@@ -602,7 +602,7 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     var frame: ClusterCutFrame
     frame.casters.add({primitive: 0, room: 8, camera: true, stamp: 8, resident: 2, paged: true})
     var header: [GpuClusterCut.HeaderWords] u32
-    let report: [ClusterSeedPrimitive.FeedbackWords] u32 = [0, 0, 0, 0, 0, 4, 16]
+    let report: [GpuClusterCut.FeedbackWords] u32 = [0, 0, 0, 0, 0, 4, 16]
     renderer.readSeedFeedback(ref frame, header, report)
     Swag.require(not renderer.shadows.virtual.geometry[0].tracked and not renderer.shadows.virtual.geometry[0].dirty)
     frame.casters[0].camera = false
@@ -634,7 +634,7 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     camera[GpuClusterCut.UnseededWord]   = 2
     camera[GpuClusterCut.SeedsWord]      = 10
     camera[GpuClusterCut.CameraPoolWord] = 12
-    let feedback: [ClusterSeedPrimitive.FeedbackWords] u32 = [1, 1, 3, 0, 0, 0, 0]
+    let feedback: [GpuClusterCut.FeedbackWords] u32 = [1, 1, 3, 0, 0, 0, 0]
     renderer.readSeedFeedback(ref frame, camera, feedback)
     with ref renderer.viewState.gpuCulling
     {
@@ -670,7 +670,7 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     frame.casters.add({primitive: 4, room: 2, camera: false})
     shadow[GpuClusterCut.UnseededWord]   = GpuClusterCut.ShadowFallback | 1
     shadow[GpuClusterCut.CasterPoolWord] = 0
-    let unseeded: [ClusterSeedPrimitive.FeedbackWords] u32 = [0, 1, 0, 0, 0, 0, 0]
+    let unseeded: [GpuClusterCut.FeedbackWords] u32 = [0, 1, 0, 0, 0, 0, 0]
     renderer.readSeedFeedback(ref frame, shadow, unseeded)
     Swag.require(renderer.shadows.virtual.fallbackCasters.contains(4))
     Swag.require(not renderer.shadows.virtual.redrawAll)

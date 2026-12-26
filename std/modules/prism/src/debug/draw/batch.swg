@@ -223,7 +223,7 @@ internal func packFrame(frame: *const Frame, layout: *PackedLayout, records, sty
 
 // Writes the indirect arguments of the blocks of `layout` to `args`, the shapes found in
 // `ranges`.
-internal func writeArgs(layout: *const PackedLayout, ranges: [..] const ShapeRange, args: [*] u8)
+internal func writeArgs(layout: *const PackedLayout, ranges: [..] const Shading.ShapeRange, args: [*] u8)
 {
     for block, position in layout.blocks
     {

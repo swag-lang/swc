@@ -649,6 +649,15 @@ Their constants have one declaration too. A test then checks what the GPU runs, 
   the filters are `goldenDisk`, and the 256 values of sRGB that the CPU device reads come from the `decodeSrgb` that a
   shader calls. Nothing has to be computed when the program starts, and no list of digits hides where it comes from.
 
+**A structure has one declaration too, in the shader.** The renderer makes a value of this type and gives its fields by
+name, so a field that moves, or that changes its type, moves on both sides or does not compile. An `#assert` of the size,
+which compared two declarations before, sees neither.
+
+- The host has its own matrices and vectors: `columnsOf`, `vectorOf` and `numbersOf` of `swagshader.swg` convert them.
+- A record that starts at any word of a buffer has arrays of `f32` in place of vectors, and its words are taken by
+  `#offsetof` of the field, never by a number.
+- What the renderer computes about such a record is an `impl Shading.X` in its own files, as `MaterialConstants.from`.
+
 **A fact of the device is a constant of the text.** A shader is compiled on the machine where it runs, so what is known
 there does not have to be tested for each pixel. `vertexpages.swg` holds one constant, which Prism writes again for a
 device whose buffer descriptors are short. The shaders of the others lost a third of their instructions, in the driver of

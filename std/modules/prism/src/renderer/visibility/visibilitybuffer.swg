@@ -328,7 +328,7 @@ impl Renderer
         {
             let index  = key & DrawIndexMask
             let item   = .drawItems[index]
-            let state  = .drawPipelines[index]
+            let state  = ref .drawPipelines[index]
             var draw: VisibilityDraw
             var chunks = 1_u32
             if state.resolve != PipelineCache.Missing
@@ -340,6 +340,7 @@ impl Renderer
 
             if .visibilityRaster.active
             {
+                state.software = state.software and .visibilityRaster.fitsTail(draw.triangles)
                 let masked = (draw.flags & VisibilityDraw.Masked) != 0
                 draw.firstChunk = .visibilityRaster.addChunks(cast(u32, position), chunks, draw.triangles, state.software, masked)
             }

@@ -62,16 +62,18 @@ parallax with the effect enabled and disabled in forward and visibility-buffer r
 The `flight` scene follows one camera down a glacial valley from 259.55 meters above the ground
 to 1.55 meters. The camera crosses the boundary of two independently cooked 1,024-meter terrain
 regions in the same world. Both regions use one palette of meadow, gravel, bedrock and snow,
-with separate color, normal and height-roughness textures. The sampler paints the palette from
+with separate color, normal and height-roughness textures and triplanar projection.
+The sampler paints the palette from
 elevation, slope and drainage. Displaced rocks and grass occupy cell-local placements around the
-landing. The capture checks the terrain cut, geometry and texture budgets, the drawable layer
+landing. The camera brings its near clip plane closer while keeping the same panoramic radius.
+The capture checks the terrain cut, geometry and texture budgets, the drawable layer
 textures, shadows, traced proxies and passage across the region boundary.
 
 ```sh
-"$output/bin/terrainviews" "$output/flight-swag" flight 480 swag 60
-"$output/bin/terrainviews" "$output/flight-glsl" flight 480 glsl 60
+"$output/bin/terrainviews" "$output/flight-swag" flight 400 swag 30
+"$output/bin/terrainviews" "$output/flight-glsl" flight 400 glsl 30
 ffmpeg -framerate 24 -i "$output/flight-swag/frame-%d.png" \
-  -c:v libx264 -pix_fmt yuv420p "$output/flight-swag.mp4"
+  -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -pix_fmt yuv420p "$output/flight-swag.mp4"
 ```
 
 Use a separate output directory per shader language. The flight writes numbered PNGs at 24 steps

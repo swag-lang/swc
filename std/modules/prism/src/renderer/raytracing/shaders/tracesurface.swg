@@ -151,7 +151,7 @@ impl TraceScene
 
         if material.terrainLayers.x != 0
         {
-            normal = .terrainHit(ref result, material, paint, ref at, normal, rows, ref toWorld, isMirrored)
+            normal = .terrainHit(ref result, material, paint, ref at, normal, area, rows, ref toWorld, isMirrored)
         }
 
         result.normal    = result.isFront ? normal : -normal
@@ -177,7 +177,40 @@ impl TraceScene
 
     // Resolves the same terrain palette at the ray's footprint on its proxy triangle.
     private mtd const terrainHit(surface: *TraceSurface, material: *const TraceMaterial, paint: F32x4, at: *const TraceCoordinates,
-                                normal: F32x3, rows: U32x3, toWorld: *const TraceRows, mirrored: bool)->F32x3
+                                normal, area: F32x3, rows: U32x3, toWorld: *const TraceRows, mirrored: bool)->F32x3
+    {
+        let scale = material.terrainParameters.y
+        if scale == 0
+        {
+            let mapped = .terrainHitPlane(surface, material, paint, at)
+            return .mapHitNormal(normal, rows, at, toWorld, mirrored, mapped)
+        }
+
+        let point: F32x3 = [at.uv.x, surface.position.y * scale, at.uv.y]
+        let weights     = terrainAxes(normal)
+        var mapped: F32x3
+        surface.baseColor = splat3(0)
+        surface.roughness = 0
+        surface.metallic  = 0
+        for axis in 3_u32 where weights[axis] > 0
+        {
+            var sample    = deref at
+            sample.uv     = terrainPlanar(point, axis)
+            sample.uvArea = at.footprint * Swag.abs(area[axis]) * scale * scale
+            var shaded: TraceSurface
+            let local  = .terrainHitPlane(ref shaded, material, paint, ref sample)
+            let weight = weights[axis]
+            surface.baseColor += shaded.baseColor * weight
+            surface.roughness += shaded.roughness * shaded.roughness * weight
+            surface.metallic  += shaded.metallic * weight
+            mapped            += terrainProjectedNormal(local, normal, axis) * weight
+        }
+
+        surface.roughness = Swag.sqrt(surface.roughness)
+        return Swag.vecDot(mapped, mapped) > 1e-12 ? normalize(mapped) : normal
+    }
+
+    private mtd const terrainHitPlane(surface: *TraceSurface, material: *const TraceMaterial, paint: F32x4, at: *const TraceCoordinates)->F32x3
     {
         let layers = material.terrainLayers
         let mask   = terrainPaint(paint, layers)
@@ -213,7 +246,7 @@ impl TraceScene
 
         surface.baseColor *= material.base.xyz
         surface.roughness  = Swag.sqrt(surface.roughness)
-        return .mapHitNormal(normal, rows, at, toWorld, mirrored, mixed)
+        return mixed
     }
 
     // Returns the normal that the normal map of a material gives to a point.

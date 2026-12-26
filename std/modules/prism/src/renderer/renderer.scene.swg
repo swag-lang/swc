@@ -835,6 +835,8 @@ private impl Renderer
         }
 
         record.terrainParameters.x = material.terrain.heightBlend
+        let period = material.terrain.triplanarPeriod
+        record.terrainParameters.y = period != 0 ? 1.0 / cast(f32, period) : 0
         if record.terrainLayers[0]
         {
             gpu.key &= ~ShaderKey.DielectricBit

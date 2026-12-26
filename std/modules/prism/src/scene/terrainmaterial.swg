@@ -12,7 +12,8 @@ struct TerrainMaterial
     public
     {
         layers:      [4] u32 = [NoMaterial, NoMaterial, NoMaterial, NoMaterial]     // Material indices in the same scene, followed by unused entries.
-        heightBlend: f32 = 1                                                       // Height influence in [0, 4], with zero for paint weights alone.
+        heightBlend:     f32 = 1         // Height influence in [0, 4], with zero for paint weights alone.
+        triplanarPeriod: u32             // World meters in a triplanar repeat, equal to the terrain cook period. Zero uses UV0 alone.
     }
 }
 

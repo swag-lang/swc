@@ -90,7 +90,7 @@ impl MaterialReader
     mtd const hasTerrain()->bool => .material.terrainLayers.x != 0
 
     // Samples one UV0 map of a layer. Gradients are taken before branching on the paint weights.
-    private mtd const terrainTexel(layer: *const MaterialConstants, map: SurfaceMap, dx, dy: F32x2, fallback: F32x4)->F32x4
+    private mtd const terrainTexel(layer: *const MaterialConstants, map: SurfaceMap, coord, dx, dy: F32x2, fallback: F32x4)->F32x4
     {
         let descriptors = layer.maps[cast(u32, map)]
         if descriptors.x == 0
@@ -101,7 +101,6 @@ impl MaterialReader
         let offset = cast(u32, map) * 2
         let first  = layer.mappings[offset]
         let second = layer.mappings[offset + 1]
-        let coord  = .texCoords[0]
         let at: F32x2 = [Swag.vecDot(first.xy, coord) + first.z, Swag.vecDot(second.xy, coord) + second.z]
         let sx: F32x2 = [Swag.vecDot(first.xy, dx), Swag.vecDot(second.xy, dx)]
         let sy: F32x2 = [Swag.vecDot(first.xy, dy), Swag.vecDot(second.xy, dy)]
@@ -124,13 +123,42 @@ impl MaterialReader
         return result
     }
 
-    mtd const terrainSurface()->TerrainSurfacePoint
+    mtd const terrainSurface(normal, place: F32x3)->TerrainSurfacePoint
+    {
+        let uv    = .texCoords[0]
+        let dx    = .isResolved() ? .quad.texDx[0] : Swag.Gpu.dFdx(uv)
+        let dy    = .isResolved() ? .quad.texDy[0] : Swag.Gpu.dFdy(uv)
+        let scale = .material.terrainParameters.y
+        if scale == 0
+        {
+            return .terrainPlane(uv, dx, dy)
+        }
+
+        let {dx: px, dy: py} = .placeSteps(place)
+        let point: F32x3     = [uv.x, place.y * scale, uv.y]
+        let gx:    F32x3     = [dx.x, px.y * scale, dx.y]
+        let gy:    F32x3     = [dy.x, py.y * scale, dy.y]
+        let weights         = terrainAxes(normal)
+        var result: TerrainSurfacePoint
+        for axis in 3_u32 where weights[axis] > 0
+        {
+            let surface = .terrainPlane(terrainPlanar(point, axis), terrainPlanar(gx, axis), terrainPlanar(gy, axis))
+            let weight  = weights[axis]
+            result.color         += surface.color * weight
+            result.metallic      += surface.metallic * weight
+            result.roughness     += surface.roughness * surface.roughness * weight
+            result.tangentNormal += terrainProjectedNormal(surface.tangentNormal, normal, axis) * weight
+            result.variance      += surface.variance * weight
+        }
+
+        result.roughness = Swag.sqrt(result.roughness)
+        return result
+    }
+
+    private mtd const terrainPlane(uv, dx, dy: F32x2)->TerrainSurfacePoint
     {
         let layers = .material.terrainLayers
         let paint  = terrainPaint(.color, layers)
-        let uv     = .texCoords[0]
-        let dx     = .isResolved() ? .quad.texDx[0] : Swag.Gpu.dFdx(uv)
-        let dy     = .isResolved() ? .quad.texDy[0] : Swag.Gpu.dFdy(uv)
         let scale  = Swag.exp2(.bias)
         let table  = bufferAt!{MaterialConstants}(.table)
         var sr: [4] F32x4
@@ -138,7 +166,7 @@ impl MaterialReader
         for i in 4 where layers[i] != 0 and paint[i] > 0
         {
             let layer  = ref table[layers[i] - 1]
-            sr[i]      = .terrainTexel(layer, .MetallicRoughness, dx, dy, [0.5, 1, 1, 1])
+            sr[i]      = .terrainTexel(layer, .MetallicRoughness, uv, dx, dy, [0.5, 1, 1, 1])
             heights[i] = clamp(sr[i].x, 0_f32, 1_f32)
         }
 
@@ -147,8 +175,8 @@ impl MaterialReader
         for i in 4 where weights[i] > 0
         {
             let layer    = ref table[layers[i] - 1]
-            let color    = .terrainTexel(layer, .BaseColor, dx * scale, dy * scale, splat4(1))
-            let n        = .terrainTexel(layer, .Normal, dx * scale, dy * scale, [0.5, 0.5, 1, 1]).xyz * 2 - 1
+            let color    = .terrainTexel(layer, .BaseColor, uv, dx * scale, dy * scale, splat4(1))
+            let n        = .terrainTexel(layer, .Normal, uv, dx * scale, dy * scale, [0.5, 0.5, 1, 1]).xyz * 2 - 1
             let strength = layer.surface.z
             let r        = clamp(sr[i].y * layer.surface.y, 0_f32, 1_f32)
             let m        = clamp(sr[i].z * layer.surface.x, 0_f32, 1_f32)
@@ -590,15 +618,19 @@ impl MaterialReader
 
         if .hasTerrain()
         {
-            let terrain      = .terrainSurface()
+            let terrain      = .terrainSurface(frame.normal, place)
             result.baseColor = terrain.color
             result.metallic  = terrain.metallic
             result.roughness = terrain.roughness
-            if not isRecorded and frame.isOriented
+            if not isRecorded and (.material.terrainParameters.y != 0 or frame.isOriented)
             {
-                let n      = terrain.tangentNormal
-                let mapped = frame.tangent * n.x + frame.bitangent * n.y + frame.normal * n.z
-                result.normal = Swag.vecDot(mapped, mapped) > 1e-12 ? normalize(mapped) : frame.normal
+                let n = terrain.tangentNormal
+                let world = .material.terrainParameters.y != 0 ? n :
+                            frame.tangent * n.x + frame.bitangent * n.y + frame.normal * n.z
+                if Swag.vecDot(world, world) > 1e-12
+                {
+                    result.normal = normalize(world)
+                }
             }
 
             mapped.variance = terrain.variance

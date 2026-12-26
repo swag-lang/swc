@@ -49,7 +49,7 @@ using Prism
 var scene: Scene
 scene.materials.add(Material{baseColor: {0.19, 0.22, 0.08, 1}, metallic: 0, roughness: 0.92})
 scene.materials.add(Material{baseColor: {0.32, 0.26, 0.23, 1}, metallic: 0, roughness: 0.75})
-scene.materials.add(Material{metallic: 0, terrain: {layers: [0, 1, NoMaterial, NoMaterial]}})
+scene.materials.add(Material{metallic: 0, terrain: {layers: [0, 1, NoMaterial, NoMaterial], triplanarPeriod: 8}})
 
 func paintSlope(x, z: f64)->TerrainSample fail
 {
@@ -63,10 +63,15 @@ try scene.writeTerrain("valley.terrain", {0, 0}, 6, ref paintSlope, {cellSize: 6
 Each layer supplies base color, tangent normal and metallic-roughness factors and maps. To let
 raised grains show through a blend, put normalized linear height in the red channel of the
 metallic-roughness map and raise [[Prism.TerrainMaterial.heightBlend]]. Zero uses the paint
-weights alone. Roughness is blended in GGX alpha space. Terrain layers use UV0. Choose texture
-transforms that repeat by whole periods across the shared lattice so the layer maps join across
-region boundaries. The same palette is sampled by raster and traced lighting, with the
-appropriate texture footprint for each pass.
+weights alone. Roughness is blended in GGX alpha space.
+
+Set [[Prism.TerrainMaterial.triplanarPeriod]] to the same period in meters as
+[[Prism.TerrainCookOptions.texturePeriod]] to project onto XZ, XY and ZY. The surface normal
+weights those projections. Horizontal ground and vertical walls each favor their own plane,
+with a smooth blend on slopes. The horizontal coordinates follow the shared UV lattice to keep
+texture phases continuous through a render-origin shift. Zero uses UV0 alone. Choose transforms
+that repeat by whole periods across that lattice. Raster and traced lighting sample the same
+palette and projections with the appropriate texture footprint for each pass.
 
 The terrain's layers enter streaming together when a tile requests them. Keep the referenced
 materials and their textures in the uploaded scene catalog. Cook the region again when adding
@@ -114,3 +119,7 @@ Convert a camera position to a finest cell using floor division. With very large
 store camera positions in double precision or as absolute cells plus a local offset. Use
 [[Prism.TerrainStreaming.setGridOrigin]] when the render origin changes, and transform the camera,
 lights and other render objects into that same local coordinate system.
+
+To put the camera close to the ground in a large scene, set [[Prism.OrbitCamera.nearClip]]
+independently of [[Prism.OrbitCamera.sceneRadius]]. Keep the near distance above zero to preserve
+depth precision, and keep it in front of the nearest ground the viewer should see.

@@ -405,7 +405,7 @@ void main()
     if (exposure.y > 0.0)
     {
         applyParallax(s);
-        shaded = MATERIAL_RECORD.terrainLayers.x != 0u ? vec4(evaluateTerrain(s).color, 1.0) : evaluateBaseColor(s);
+        shaded = MATERIAL_RECORD.terrainLayers.x != 0u ? vec4(evaluateTerrain(s, normalize(s.normal)).color, 1.0) : evaluateBaseColor(s);
         // Lift dark materials and keep enough camera-facing shading to read the shape.
         vec3 view = normalize(towardCamera(s.position));
         float facing = abs(dot(normalize(s.normal), view));

@@ -35,7 +35,8 @@ internal struct ImageUse
     slot:     u32     // Material slot that reads it.
     texCoord: u32     // Coordinate set it reads.
     scale:    f32     // Scale of its texture transform: texture units per coordinate unit.
-    indirect: bool    // A terrain layer owns the binding. This usage contributes demand only.
+    indirect:   bool     // A terrain layer owns the binding. This usage contributes demand only.
+    projection: f32      // Minimum local density of triplanar coordinates, in texture units per meter.
 }
 
 // One material slot that reads a streamed image.
@@ -678,10 +679,10 @@ internal impl ImageStreaming
         for ref material, index in scene.materials
         {
             .useFirst[materialFirst + index] = cast(u32, .uses.count)
-            .describeMaterialImages(scene, material, imageFirst, false)
+            .describeMaterialImages(scene, material, imageFirst, false, 0)
             for layer in material.terrain.layers where layer != NoMaterial
             {
-                .describeMaterialImages(scene, ref scene.materials[layer], imageFirst, true)
+                .describeMaterialImages(scene, ref scene.materials[layer], imageFirst, true, material.terrain.triplanarPeriod)
             }
 
             // Combine the demand of slots reading one image during each draw.
@@ -725,8 +726,9 @@ internal impl ImageStreaming
         }
     }
 
-    private mtd describeMaterialImages(scene: *const Scene, material: *const Material, imageFirst: u32, indirect: bool)
+    private mtd describeMaterialImages(scene: *const Scene, material: *const Material, imageFirst: u32, indirect: bool, triplanarPeriod: u32)
     {
+        let density = triplanarPeriod != 0 ? 1.0 / cast(f32, triplanarPeriod) : 0
         for reference, slot in material.textures where not indirect or slot <= cast(u32, TextureSlot.Normal)
         {
             let local = scene.imageOf(reference)
@@ -742,7 +744,7 @@ internal impl ImageStreaming
             }
 
             let scale = Math.sqrt(Math.abs(reference.transform.scale.x * reference.transform.scale.y))
-            .uses.add(ImageUse{image, cast(u32, slot), reference.texCoord, scale > 0 ? scale : 1, indirect})
+            .uses.add(ImageUse{image, cast(u32, slot), reference.texCoord, scale > 0 ? scale : 1, indirect, density})
             if not indirect
             {
                 .bindingFirst[image + 1] += 1
@@ -1011,7 +1013,7 @@ internal impl Renderer
                     continue
                 }
 
-                let texels = scales[Math.min(use.texCoord, 1)] * use.scale
+                let texels = Math.max(scales[Math.min(use.texCoord, 1)], use.projection) * use.scale
                 let level  = Math.clamp(Math.log2(scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
                 demand = Math.max(demand, level)
             }

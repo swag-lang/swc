@@ -2082,8 +2082,18 @@ private impl RayScene
                                  (material.flags & (RayCandidateFlags |
                                                     DiffuseTransmissionFlag |
                                                     SpecularTransmissionFlag)) != 0 or
-                                 material.surface.x != 0 or material.terrainLayers[0] != 0 or
                                  .animated[index]
+        if material.terrainLayers[0] == 0
+        {
+            .advancedProbeSurfaces = .advancedProbeSurfaces or material.surface.x != 0
+        }
+        else
+        {
+            for layer in material.terrainLayers where layer != 0
+            {
+                .advancedProbeSurfaces = .advancedProbeSurfaces or .materials[layer - 1].surface.x != 0 or .animated[layer - 1]
+            }
+        }
     }
 
     mtd tracedMaterial(renderer: *const Renderer, index: u32, material: Material)->TracedMaterial

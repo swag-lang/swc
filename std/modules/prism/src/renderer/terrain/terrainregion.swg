@@ -343,6 +343,11 @@ impl Scene
         if layered
         {
             try .validateTerrainMaterials()
+            let period = .materials[options.material].terrain.triplanarPeriod
+            if period != 0 and period != options.texturePeriod
+            {
+                fail Errors.BadParameterError{"terrain triplanar period must match the terrain texture period"}
+            }
         }
 
         var cook = TerrainCook{options: options, sample: sample, layered: layered, rootLevel: level, spool: {destination: path, limit: 8 * 1024 * 1024}}

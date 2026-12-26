@@ -1164,6 +1164,39 @@ vec3 traceTerrain(inout TraceSurface s, uvec4 layers, vec4 vertex, TraceCoordina
     return mapped;
 }
 
+vec3 traceProjectedTerrain(inout TraceSurface s, uvec4 layers, vec4 vertex, TraceCoordinates coords,
+                           vec3 normal, vec3 area, float scale)
+{
+    vec3 square = normal * normal;
+    vec3 axisWeights = clamp(square * square - 0.015, 0.0, 1.0);
+    float total = dot(axisWeights, vec3(1.0));
+    axisWeights = total > 1e-6 ? axisWeights / total : vec3(0.0, 1.0, 0.0);
+    vec3 point = vec3(coords.uv.x, s.position.y * scale, coords.uv.y);
+    vec3 mapped = vec3(0.0);
+    s.baseColor = vec3(0.0);
+    s.roughness = 0.0;
+    s.metallic = 0.0;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        float weight = axisWeights[axis];
+        if (weight <= 0.0)
+            continue;
+        TraceCoordinates sampleAt = coords;
+        sampleAt.uv = axis == 0 ? point.zy : axis == 1 ? point.xz : point.xy;
+        sampleAt.uvArea = coords.footprint * abs(area[axis]) * scale * scale;
+        TraceSurface shaded = s;
+        vec3 local = traceTerrain(shaded, layers, vertex, sampleAt);
+        vec3 tilt = axis == 0 ? vec3(0.0, local.y, local.x) :
+                    axis == 1 ? vec3(local.x, 0.0, local.y) : vec3(local.xy, 0.0);
+        mapped += (normal * (local.z - dot(tilt, normal)) + tilt) * weight;
+        s.baseColor += shaded.baseColor * weight;
+        s.roughness += shaded.roughness * shaded.roughness * weight;
+        s.metallic += shaded.metallic * weight;
+    }
+    s.roughness = sqrt(s.roughness);
+    return dot(mapped, mapped) > 1e-12 ? normalize(mapped) : normal;
+}
+
 TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float footprint)
 {
     TraceSurface s;
@@ -1248,13 +1281,17 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
     }
 
     uvec4 layers = floatBitsToUint(traceMaterial(s.material * TraceMaterialStride + 23u));
+    float periodScale = traceMaterial(s.material * TraceMaterialStride + 24u).y;
+    bool triPlanar = layers.x != 0u && periodScale > 0.0;
     vec3 mapped = vec3(0.0, 0.0, 1.0);
-    if (layers.x != 0u)
+    if (triPlanar)
+        normal = traceProjectedTerrain(s, layers, vertex, coords, normal, areaVector, periodScale);
+    else if (layers.x != 0u)
         mapped = traceTerrain(s, layers, vertex, coords);
     else if (textures.z != 0u)
         mapped = traceNormalTexel(uvec2(textures.z, samplers.z), coords, s.material, flags, surface.z);
 
-    if (textures.z != 0u || layers.x != 0u)
+    if (!triPlanar && (textures.z != 0u || layers.x != 0u))
     {
         vec4 objectTangent = traceVertex(tri.x * 3u + 2u) * weights.x + traceVertex(tri.y * 3u + 2u) * weights.y + traceVertex(tri.z * 3u + 2u) * weights.z;
         if (dot(objectTangent.xyz, objectTangent.xyz) > 0.0)

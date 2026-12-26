@@ -65,7 +65,8 @@ func layeredPlate(files: *DocumentFiles)->Scene
     return scene
 }
 
-func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool)->Pixel.Image
+func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool,
+                          camera: OrbitCamera = {distance: 3.2, sceneRadius: 2}, textures = 4_u32)->Pixel.Image
 {
     var renderer = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false, brdfTableSize: 16, brdfTableSamples: 16})
     renderer.settings = cpuRenderSettings()
@@ -81,15 +82,27 @@ func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool
     stream.setVisible(Cell, true)
     let target = expect device.createTarget({width: 80, height: 64})
     defer device.destroyTarget(target)
-    let camera = OrbitCamera{distance: 3.2, sceneRadius: 2}
-    Threading.waitUntil("the terrain palette has all its texture layers", func|renderer = ref renderer, world = ref world, camera = ref camera, target|()->bool
+    Threading.waitUntil("the terrain palette has all its texture layers", func|renderer = ref renderer, world = ref world, camera = ref camera, target, textures|()->bool
     {
         expect renderer.render(world, deref camera, target, {})
         let stats = renderer.imageStreamingStats()
-        return stats.drawable == 4 and stats.complete == 4
+        return stats.drawable == textures and stats.complete == textures
     })
     discard requireVisibilityPath(ref renderer, false, visibility)
     return expect device.readTarget(target)
+}
+
+// Ground-level framing can keep the panoramic far plane and bring the near plane closer.
+#test
+{
+    var camera = OrbitCamera{distance: 18, sceneRadius: 2300}
+    let wide   = camera.depthRange()
+    Swag.require(wide.nearPlane > 4)
+    camera.nearClip = 0.22
+    let close = camera.depthRange()
+    Swag.require(close.nearPlane == 0.22 and close.farPlane == wide.farPlane)
+    camera.nearClip = 6000
+    Swag.require(camera.depthRange().nearPlane == wide.nearPlane)
 }
 
 #test
@@ -121,4 +134,64 @@ func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool
     scene.materials[0].terrain.layers[0] = 1
     scene.materials[0].terrain.layers[3] = 900
     requireError(try scene.validateTerrainMaterials())
+}
+
+// A striped map follows both a horizontal patch and a wall with collapsed UV0 V coordinates.
+// The wall can only show the stripes when V is projected from the surface elevation.
+#test
+{
+    var files = documentFiles()
+    let path  = Path.combine(files.directory, "terrain-stripes.png")
+    files.names.add("terrain-stripes.png")
+    var pixels: Array!{u8}
+    for y in 4
+    {
+        let color: [4] u8 = y < 2 ? [226, 31, 24, 255] : [25, 77, 222, 255]
+        for 4
+        {
+            pixels.add(color)
+        }
+    }
+
+    expect Pixel.Image.create(4, 4, .RGBA8, pixels.toSlice()).save(path)
+    for horizontal in [false, true]
+    {
+        var scene = texturedSquares(1, {})
+        scene.nodes.clear()
+        scene.roots.clear()
+        addImageFile(ref scene, path)
+        var swatch = Material{metallic: 0}
+        swatch.setTexture(.BaseColor, {texture: 0})
+        scene.materials[0] = Material{metallic: 0, terrain: {layers: [1, NoMaterial, NoMaterial, NoMaterial], triplanarPeriod: 2}}
+        scene.materials.add(swatch)
+        let plate = ref scene.meshes[0].primitives[0]
+        for ref point, i in plate.positions
+        {
+            let x = point.x
+            let y = point.y
+            deref point = horizontal ? Vector3{x, 0, 1 - y} : Vector3{x, y + 1, 0}
+            plate.normals[i] = horizontal ? Vector3.UnitY : Vector3.UnitZ
+            if not horizontal
+            {
+                plate.texCoordSets[0][i].y = 0.25
+            }
+        }
+
+        let camera = horizontal ? OrbitCamera{target: {0, 0, 1}, pitch: Angle.fromDegrees(85), distance: 3.2, sceneRadius: 2} :
+                                  OrbitCamera{target: {0, 1, 0}, distance: 3.2, sceneRadius: 2}
+        var outputs: Array!{Pixel.Image}
+        for language in [ShaderLanguage.Glsl, .Swag]
+        {
+            let device = expect openCpuGoldenDevice(language: language)
+            defer closeCpuTestDevice(device)
+            let image = renderTerrainPalette(device, ref scene, horizontal, camera, textures: 1)
+            let upper = image.pixelColor(40, 20)
+            let lower = image.pixelColor(40, 43)
+            Swag.require((upper.r > upper.b + 24 and lower.b > lower.r + 24) or
+                         (upper.b > upper.r + 24 and lower.r > lower.b + 24))
+            outputs.add(image)
+        }
+
+        Swag.require(countDifferent(outputs[0], outputs[1], 3) <= 8)
+    }
 }

@@ -165,7 +165,8 @@ private func flightCamera(t: f32)->OrbitCamera
     let back   = eye - look
     let length = back.length()
     return {target: look, distance: length, yaw: Angle.fromRadians(Math.atan2(back.x, back.z)),
-            pitch: Angle.fromRadians(Math.asin(back.y / length)), verticalFov: Angle.fromDegrees(52), sceneRadius: 2300}
+            pitch: Angle.fromRadians(Math.asin(back.y / length)), verticalFov: Angle.fromDegrees(52),
+            sceneRadius: 2300, nearClip: blend(3.0, 0.22, near)}
 }
 
 private func flightFocus(camera: OrbitCamera)->WorldCell
@@ -220,9 +221,9 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         try addFlightLayer(ref scene, output, cast(s32, i))
     }
 
-    scene.materials.add(Material{metallic: 0, terrain: {layers: [0, 1, 2, 3], heightBlend: 1.8}})
+    scene.materials.add(Material{metallic: 0, terrain: {layers: [0, 1, 2, 3], heightBlend: 1.8, triplanarPeriod: 8}})
     scene.materials.add(Material{baseColor: {0.28, 0.25, 0.20, 1}, metallic: 0, roughness: 0.84})
-    scene.materials.add(Material{baseColor: {0.19, 0.23, 0.049, 1}, metallic: 0, roughness: 0.92, doubleSided: true, emissive: {0.019, 0.024, 0.003}})
+    scene.materials.add(Material{baseColor: {0.19, 0.23, 0.049, 1}, metallic: 0, roughness: 0.92, doubleSided: true, emissive: {0.019, 0.024, 0.003}, visibleEmissionOnly: true})
     for seed in 3_s32
     {
         scene.meshes.add(try stoneMesh(cast(s32, seed) + 41, gpu, 5))
@@ -233,11 +234,12 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     renderer.settings = renderSettings(.Alpine)
     renderer.settings.solarSky.hour                   = 11.35
     renderer.settings.shadows.atlasSize               = 1024
-    renderer.settings.shadows.cascadeSize             = 512
+    renderer.settings.shadows.cascadeSize             = 256
+    renderer.settings.shadows.cascadeSplit            = 0.99
     renderer.settings.shadows.cascadeDistance         = 1600
     renderer.settings.shadows.normalOffset            = 0.45
     renderer.settings.globalIllumination.probeSpacing = 18
-    renderer.settings.globalIllumination.rayBudget     = 1152
+    renderer.settings.globalIllumination.rayBudget     = 896
     renderer.settings.volumetricFog.density            = 0.000099
     renderer.settings.volumetricFog.baseHeight         = 38
     renderer.settings.volumetricFog.heightFalloff      = 0.0045
@@ -280,6 +282,12 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         let t      = Math.clamp(cast(f32, i) / cast(f32, frames - 7), 0, 1)
         let camera = flightCamera(t)
         let focus  = flightFocus(camera)
+        let eye    = camera.position()
+        if camera.depthRange().nearPlane >= (eye.y - flightHeight(eye.x, eye.z)) * 0.75
+        {
+            fail Errors.BadParameterError{"the flight camera clips the nearby ground"}
+        }
+
         low  = Math.min(low, focus.z >> FlightRoot)
         high = Math.max(high, focus.z >> FlightRoot)
         let cut = try terrain.update(focus, 1.0 / 24)

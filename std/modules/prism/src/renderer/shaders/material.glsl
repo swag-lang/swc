@@ -371,21 +371,13 @@ vec4 terrainTexel(uint layer, int slot, vec2 uv, vec2 dx, vec2 dy, vec4 fallback
     return result;
 }
 
-TerrainSurfacePoint evaluateTerrain(Surface s)
+TerrainSurfacePoint evaluateTerrainPlane(vec4 colorWeights, vec2 uv, vec2 dx, vec2 dy)
 {
     uvec4 layers = MATERIAL_RECORD.terrainLayers;
-    vec4 paint = mix(vec4(0.0), clamp(s.color, 0.0, 1.0), notEqual(layers, uvec4(0u)));
+    vec4 paint = mix(vec4(0.0), clamp(colorWeights, 0.0, 1.0), notEqual(layers, uvec4(0u)));
     if (dot(paint, vec4(1.0)) <= 1e-6)
         paint = vec4(1.0, 0.0, 0.0, 0.0);
 
-    vec2 uv = s.texCoords[0];
-#ifdef PASS_VISIBILITY_RESOLVE
-    vec2 dx = resolveTexCoordDx[0];
-    vec2 dy = resolveTexCoordDy[0];
-#else
-    vec2 dx = dFdx(uv);
-    vec2 dy = dFdy(uv);
-#endif
     vec4 sr[4];
     vec4 heights = vec4(0.0);
     for (int i = 0; i < 4; ++i)
@@ -420,6 +412,60 @@ TerrainSurfacePoint evaluateTerrain(Surface s)
     float meanLength = min(length(result.tangentNormal) + 0.0068, 1.0);
     result.variance = (1.0 - meanLength) / max(meanLength, 1e-4);
     result.color *= matBaseColor.rgb;
+    result.roughness = sqrt(result.roughness);
+    return result;
+}
+
+vec2 terrainPlanar(vec3 value, int axis)
+{
+    return axis == 0 ? value.zy : axis == 1 ? value.xz : value.xy;
+}
+
+vec3 terrainProjectedNormal(vec3 value, vec3 normal, int axis)
+{
+    vec3 tilt = axis == 0 ? vec3(0.0, value.y, value.x) :
+                axis == 1 ? vec3(value.x, 0.0, value.y) : vec3(value.xy, 0.0);
+    return normal * (value.z - dot(tilt, normal)) + tilt;
+}
+
+TerrainSurfacePoint evaluateTerrain(Surface s, vec3 normal)
+{
+    vec2 uv = s.texCoords[0];
+#ifdef PASS_VISIBILITY_RESOLVE
+    vec2 dx = resolveTexCoordDx[0];
+    vec2 dy = resolveTexCoordDy[0];
+    float zx = resolvePositionDx.y;
+    float zy = resolvePositionDy.y;
+#else
+    vec2 dx = dFdx(uv);
+    vec2 dy = dFdy(uv);
+    float zx = dFdx(s.position.y);
+    float zy = dFdy(s.position.y);
+#endif
+    float scale = MATERIAL_RECORD.terrainParameters.y;
+    if (scale == 0.0)
+        return evaluateTerrainPlane(s.color, uv, dx, dy);
+
+    vec3 point = vec3(uv.x, s.position.y * scale, uv.y);
+    vec3 gx = vec3(dx.x, zx * scale, dx.y);
+    vec3 gy = vec3(dy.x, zy * scale, dy.y);
+    vec3 square = normal * normal;
+    vec3 weights = clamp(square * square - 0.015, 0.0, 1.0);
+    float total = dot(weights, vec3(1.0));
+    weights = total > 1e-6 ? weights / total : vec3(0.0, 1.0, 0.0);
+    TerrainSurfacePoint result = TerrainSurfacePoint(vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        float weight = weights[axis];
+        if (weight <= 0.0)
+            continue;
+        TerrainSurfacePoint surface = evaluateTerrainPlane(s.color, terrainPlanar(point, axis), terrainPlanar(gx, axis), terrainPlanar(gy, axis));
+        result.color += surface.color * weight;
+        result.metallic += surface.metallic * weight;
+        result.roughness += surface.roughness * surface.roughness * weight;
+        result.tangentNormal += terrainProjectedNormal(surface.tangentNormal, normal, axis) * weight;
+        result.variance += surface.variance * weight;
+    }
     result.roughness = sqrt(result.roughness);
     return result;
 }
@@ -639,13 +685,14 @@ MaterialInfo evaluateMaterial(inout Surface s)
 #endif
     if (MATERIAL_RECORD.terrainLayers.x != 0u)
     {
-        TerrainSurfacePoint terrain = evaluateTerrain(s);
+        TerrainSurfacePoint terrain = evaluateTerrain(s, m.ng);
         m.baseColor = vec4(terrain.color, 1.0);
         m.metallic = terrain.metallic;
         m.perceptualRoughness = terrain.roughness;
 #ifndef REUSE_GBUFFER_NORMAL
-        vec3 n = mat3(m.t, m.b, m.ng) * terrain.tangentNormal;
-        m.n = hasFrame && dot(n, n) > 1e-12 ? normalize(n) : m.ng;
+        bool projected = MATERIAL_RECORD.terrainParameters.y != 0.0;
+        vec3 n = projected ? terrain.tangentNormal : mat3(m.t, m.b, m.ng) * terrain.tangentNormal;
+        m.n = (projected || hasFrame) && dot(n, n) > 1e-12 ? normalize(n) : m.ng;
         normalVariance = terrain.variance;
 #endif
     }

@@ -15,6 +15,7 @@ namespace Win32Priv
 
 // Reports a native scheduling-registration failure as a Swag error. `TaskName` ends with a zero.
 #[Swag.Trusted("The system reads a text that ends with a zero, writes one number, and keeps no address")]
+#[Swag.NeedsTrust("The text must end with a zero")]
 func AvSetMmThreadCharacteristicsW(TaskName: LPCWSTR, TaskIndex: *DWORD)->HANDLE fail
     where result from nothing
 {

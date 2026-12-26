@@ -9,6 +9,7 @@ private struct ValueRange
     first:   Operand     // First value
     count:   IrValue = NoValue     // Number of values, or `NoValue` for one
     isWrong: bool        // An argument was wrong
+    isOpen:  bool        // No type says that so many values are there
 }
 
 // Finds the values that `what`, and `count` when there is one, name.
@@ -56,11 +57,13 @@ private func rangeOf(body: *Body, what, count, node: NodeId, isWritten: bool)->V
     if count == 0
     {
         completeType(body.program, element)
-        return {first: Operand.place(element, body.scalar(value), 0, .Mutable)}
+        return {first: Operand.place(element, body.scalar(value), 0, .Mutable), isOpen: record.kind != .Pointer}
     }
 
+    var most = record.kind == .Pointer ? 1_u64 : 0_u64
     if isRef and body.kindOf(element) == .Array
     {
+        most    = body.typeOf(element).count
         element = body.typeOf(element).element
     }
 
@@ -71,7 +74,8 @@ private func rangeOf(body: *Body, what, count, node: NodeId, isWritten: bool)->V
            ? {isWrong: true}
            : {
                first: Operand.place(element, address, 0, .Mutable),
-               count: number.kind == .Constant and number.bits == 1 ? NoValue : body.scalar(number)}
+               count: number.kind == .Constant and number.bits == 1 ? NoValue : body.scalar(number),
+               isOpen: number.kind != .Constant or number.bits > most}
 }
 
 // Starts a loop over the values, and returns the current one.
@@ -164,7 +168,9 @@ func lowerHookCall(body: *Body, hook: LifetimeFlags, node: NodeId)
         return
     }
 
+    // The compiler ends each object itself, and copies or moves the ones that it writes: only what has no owner is left to these calls.
     body.locate(node)
+    markRaw(body, .Object, node)
     var loop = RangeLoop.start(body, ref range)
     emitHook(body, hook, loop.value)
     if hook == .Drop
@@ -209,6 +215,11 @@ func lowerInit(body: *Body, node: NodeId)
     }
 
     body.locate(node)
+    if range.isOpen
+    {
+        markRaw(body, .Object, node)
+    }
+
     if list.count == 0
     {
         let type = range.first.type

@@ -313,6 +313,8 @@ These rules make a call safe without its body:
   refused: its caller looks for bytes in the object, finds numbers, and would tie the result to nothing.
 - The result is given once all that the function puts off has run: its `defer` blocks and the ends of its variables. What it shows
   must still be there.
+- The result shows nothing until the function gives it something: a call that fails before that, and ends the storage that the result shows on
+  another way, ends nothing of it.
 - An error that a call raises shows nothing. It has its own copy of its fields `string`, and `fail` refuses any other view of a
   parameter or of a local, such as a slice, a pointer or an `any`.
 - A value moved with `#move` is not read again, whatever its type, unless the language gives it its default value, or its type is
@@ -799,6 +801,12 @@ Only trusted code can turn off a test on which the memory depends, with `Swag.Sa
 decides, and not the tests of the build: each configuration refuses the same sources. The block then answers for the inline functions that
 it calls too, since they lose the same tests.
 
+What the compiler does itself follows the same rule: a function of `Swag` that takes an address without a bound is for trusted code, unless the types prove what is
+there. So are `Swag.vecGather`, an atomic operation on a `[*] T`, a product of vectors in an object with too few bytes of numbers,
+`Swag.init` for more objects than the address shows, and `Swag.setContext`, whose value every later call reads. `Swag.drop`,
+`Swag.postCopy` and `Swag.postMove` are too, when the type has a function to run: the compiler ends, copies and moves each object once by itself.
+`Swag.prefetch` is free, since it reads nothing. A new function of this kind is refused until the compiler says what proves its address.
+
 A field of type `*void` in a strict source shows nothing, and needs no mark: it can stay after the end of what is there. In exchange,
 each way to make something of it again is one of these operations: a cast to another type, a slice, `Swag.makeAny`,
 `Swag.makeInterface`, a copy, a clear or a comparison of bytes, the call of a foreign function, and the call of
@@ -816,6 +824,11 @@ This holds for a structure that something in its module can believe: a source of
 trusted code, or without the rules of strict code, that names the structure and has a function with a body. Any other one, such as `iovec` in the module of the system, is a
 request that strict code fills, and the trusted block that gives it to a foreign function answers for it. The answer comes from the sources of
 the module of the structure alone, so it is the same for each program that uses it.
+
+Nothing tells which field of a union without a tag was written last. Outside of trusted code, only a field that takes any bytes can be used: whole
+numbers and floats, and structures and arrays of them. Any other one could be an address that nobody made, a boolean that is neither true nor false,
+or a number that only its type can write. A tagged union has no such limit, since its case is proven. For the same reason, an address without a type
+is taken for a function in trusted code only.
 
 A function that is dangerous to call for a reason that no clause says has `#[Swag.NeedsTrust("reason")]`. Strict code calls it, or takes its address, only in
 trusted code. A constant, a default value and the first value of a field or of a variable of the program cannot name it, since no code is around

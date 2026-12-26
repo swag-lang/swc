@@ -70,7 +70,7 @@ private func unshuffleTile(output, input: [*] u8, count, planeSamples, bytesPerS
         let fourth = third + planeSamples
         while count - pixel >= 16
         {
-            PackedPixel.storeQuads16(output + pixel * 4, load(input + pixel), load(second + pixel), load(third + pixel), load(fourth + pixel))
+            PackedPixel.storeQuads16(Swag.makeSlice(output + pixel * 4, 64), load(input + pixel), load(second + pixel), load(third + pixel), load(fourth + pixel))
             pixel += 16
         }
     }
@@ -94,9 +94,9 @@ private func unshuffleTile(output, input: [*] u8, count, planeSamples, bytesPerS
             let seventhBytes = load(seventh + pixel)
             let eighthBytes  = load(eighth + pixel)
             let target       = output + pixel * 8
-            PackedPixel.storeQuads!{U16x8, U32x4}(target, interleaveLow(firstBytes, secondBytes), interleaveLow(thirdBytes, fourthBytes),
+            PackedPixel.storeQuads!{U16x8, U32x4}(Swag.makeSlice(target, 64), interleaveLow(firstBytes, secondBytes), interleaveLow(thirdBytes, fourthBytes),
                                                   interleaveLow(fifthBytes, sixthBytes), interleaveLow(seventhBytes, eighthBytes))
-            PackedPixel.storeQuads!{U16x8, U32x4}(target + 64, interleaveHigh(firstBytes, secondBytes), interleaveHigh(thirdBytes, fourthBytes),
+            PackedPixel.storeQuads!{U16x8, U32x4}(Swag.makeSlice(target + 64, 64), interleaveHigh(firstBytes, secondBytes), interleaveHigh(thirdBytes, fourthBytes),
                                                   interleaveHigh(fifthBytes, sixthBytes), interleaveHigh(seventhBytes, eighthBytes))
             pixel += 16
         }

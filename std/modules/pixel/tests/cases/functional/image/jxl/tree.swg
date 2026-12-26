@@ -50,7 +50,7 @@ using Swag, Core
                 properties[0] = channel
                 properties[1] = group
                 let expected = Jxl.predictionFor(ref plan, ref properties)
-                let index    = Jxl.predictionIn(tree.nodes.storage(), ref properties)
+                let index    = Jxl.predictionIn(tree.nodes.toSlice(), ref properties)
                 Swag.require(plan.nodes[index].context == expected.context)
             }
         }

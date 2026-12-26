@@ -130,7 +130,7 @@ internal impl IImageEncoder for Encoder
         }
         else if fullGray
         {
-            compressed = lzwCompressGray(palette.indexes.toSlice(), ref literals[0])
+            compressed = lzwCompressGray(palette.indexes.toSlice(), literals)
         }
         else
         {

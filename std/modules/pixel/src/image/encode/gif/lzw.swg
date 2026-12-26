@@ -3,6 +3,7 @@
 //! Not supported: Interlaced output and partial alpha; animations are written by [[Gif.AnimationWriter]].
 //! Role: This file owns GIF LZW dictionary encoding.
 //
+#global #[Swag.StrictSafety]
 #global namespace Gif
 
 using Swag, Core, Core.Errors
@@ -11,7 +12,8 @@ private
 {
     struct BitWriter
     {
-        bytes:    Array!{u8}
+        bytes:    Array!{u8}     // Room for the output, which has its final size once flushed.
+        used:     u64            // Bytes already written.
         curBits:  u64
         bitCount: u32
     }
@@ -44,14 +46,13 @@ impl BitWriter
 
         if .bitCount >= 32
         {
-            let end = .bytes.count + 4
-            if end > .bytes.capacity
+            if .used + 4 > .bytes.count
             {
-                .bytes.grow(end)
+                .bytes.resizeUninitialized(Math.max(.bytes.count * 2, 64_u64))
             }
 
-            cast([*] u32, .bytes.storage() + .bytes.count)[0] = cast #wrap(u32, .curBits)
-            .bytes.count = end
+            Slice.storeAt(.bytes.toSlice(), .used, cast #wrap(u32, .curBits))
+            .used += 4
             .curBits     >>= 32
             .bitCount    -= 32
         }
@@ -60,7 +61,11 @@ impl BitWriter
     // Reserve for one dictionary interval, including its clear and end codes and the final word store.
     mtd reserveCodes(count: u64)
     {
-        .bytes.grow(.bytes.count + (Math.min(count, 4096_u64) + 4) * 3 / 2 + 4)
+        let end = .used + (Math.min(count, 4096_u64) + 4) * 3 / 2 + 4
+        if end > .bytes.count
+        {
+            .bytes.resizeUninitialized(Math.max(.bytes.count * 2, end))
+        }
     }
 
     // Complete bytes advance the output. The next store replaces any bytes beyond that position.
@@ -70,8 +75,8 @@ impl BitWriter
         .curBits  |= cast(u64, code) << .bitCount
         .bitCount += codeSize
         let count = .bitCount >> 3
-        cast([*] u32, .bytes.storage() + .bytes.count)[0] = cast #wrap(u32, .curBits)
-        .bytes.count += count
+        Slice.storeAt(.bytes.toSlice(), .used, cast #wrap(u32, .curBits))
+        .used        += count
         .curBits     >>= count * 8
         .bitCount    &= 7
     }
@@ -91,12 +96,14 @@ impl BitWriter
 
     mtd flush()
     {
-        let count  = (.bitCount + 7) >> 3
-        let target = .bytes.emplaceAddress(count)
+        let count = (.bitCount + 7) >> 3
+        .bytes.resizeUninitialized(.used + count)
         for i in count
         {
-            target[i] = cast #wrap(u8, .curBits >> (i * 8))
+            .bytes[.used + i] = cast #wrap(u8, .curBits >> (i * 8))
         }
+
+        .used += count
 
         .curBits  = 0
         .bitCount = 0
@@ -189,16 +196,16 @@ impl Encoder
             return lzwCompressRepeat(indexes[0], indexes.count, minCodeSize)
         }
 
-        return lzwCompressSelected!{false}(indexes, minCodeSize, null)
+        return lzwCompressSelected!{false}(indexes, minCodeSize, [])
     }
 
-    func lzwCompressGray(indexes: [..] const u8, literals: [*] const u8)->Array!{u8}
+    func lzwCompressGray(indexes, literals: [..] const u8)->Array!{u8}
     {
         return lzwCompressSelected!{true}(indexes, 8, literals)
     }
 
     // Sample a sequence to see whether most indexes have a consistent successor.
-    func sampleHasConsistentTransitions(source: [*] const u8)->bool
+    func sampleHasConsistentTransitions(source: [..] const u8)->bool
     {
         var successors: [256] u16
         var different:  u32
@@ -227,7 +234,7 @@ impl Encoder
         return true
     }
 
-    func sampleHasMostlyDistinctPairs(source: [*] const u8)->bool
+    func sampleHasMostlyDistinctPairs(source: [..] const u8)->bool
     {
         var seen:     [1024] u64
         var repeated: u32
@@ -257,16 +264,16 @@ impl Encoder
         return true
     }
 
-    func lzwCompressSelected!{RemapLiterals: bool}(indexes: [..] const u8, minCodeSize: u8, literals: maybe [*] const u8)->Array!{u8}
+    func lzwCompressSelected!{RemapLiterals: bool}(indexes: [..] const u8, minCodeSize: u8, literals: [..] const u8)->Array!{u8}
     {
         if indexes.count < 4096
         {
             return lzwCompressStream!{RemapLiterals, LzwTableMode.Hash}(indexes, minCodeSize, literals)
         }
 
-        if sampleHasConsistentTransitions(indexes.buffer) and
-           sampleHasConsistentTransitions(indexes.buffer + indexes.count / 2) and
-           sampleHasConsistentTransitions(indexes.buffer + indexes.count * 3 / 4)
+        if sampleHasConsistentTransitions(indexes) and
+           sampleHasConsistentTransitions(indexes[indexes.count / 2 to]) and
+           sampleHasConsistentTransitions(indexes[indexes.count * 3 / 4 to])
         {
             return lzwCompressStream!{RemapLiterals, LzwTableMode.FirstTransition}(indexes, minCodeSize, literals)
         }
@@ -278,15 +285,15 @@ impl Encoder
                (minCodeSize == 6 and indexes.count >= 65_536) or
                (minCodeSize == 7 and indexes.count >= 262_144)
             {
-                return lzwCompressStream!{false, LzwTableMode.SmallPalette}(indexes, minCodeSize, null)
+                return lzwCompressStream!{false, LzwTableMode.SmallPalette}(indexes, minCodeSize, [])
             }
         }
 
         if minCodeSize == 8 and
            indexes.count >= 65_536 and
-           sampleHasMostlyDistinctPairs(indexes.buffer) and
-           sampleHasMostlyDistinctPairs(indexes.buffer + indexes.count / 2) and
-           sampleHasMostlyDistinctPairs(indexes.buffer + indexes.count * 3 / 4)
+           sampleHasMostlyDistinctPairs(indexes) and
+           sampleHasMostlyDistinctPairs(indexes[indexes.count / 2 to]) and
+           sampleHasMostlyDistinctPairs(indexes[indexes.count * 3 / 4 to])
         {
             return lzwCompressStream!{RemapLiterals, LzwTableMode.LiteralPairs}(indexes, minCodeSize, literals)
         }
@@ -298,7 +305,7 @@ impl Encoder
     //
     // The dictionary maps a known string, as its code, followed by one more index to the code of
     // the longer string. It is reset with a clear code once every 12-bit code is taken.
-    func lzwCompressStream!{RemapLiterals: bool, Mode: LzwTableMode}(indexes: [..] const u8, minCodeSize: u8, literals: maybe [*] const u8)->Array!{u8}
+    func lzwCompressStream!{RemapLiterals: bool, Mode: LzwTableMode}(indexes: [..] const u8, minCodeSize: u8, literals: [..] const u8)->Array!{u8}
     {
         const FirstTransition = Mode == LzwTableMode.FirstTransition
         const DensePairs      = Mode == LzwTableMode.LiteralPairs
@@ -324,7 +331,7 @@ impl Encoder
             table.resize(capacity + (FirstTransition ? MaxLzwCode + 1 : 0))
         }
 
-        let dictionary = table.storage()
+        let dictionary = table.toSlice()
 
         // A small palette permits a direct lookup for every prefix. Dense streams use it only
         // when the prefix is a literal. The high four bits distinguish dictionary epochs.
@@ -403,7 +410,7 @@ impl Encoder
                 }
             }
 
-            enc.bits.writeStreamCode!{DirectTable}(RemapLiterals and prefix < 256 ? cast(u16, (unwrap literals)[prefix]) : cast(u16, prefix), enc.codeSize)
+            enc.bits.writeStreamCode!{DirectTable}(RemapLiterals and prefix < 256 ? cast(u16, literals[prefix]) : cast(u16, prefix), enc.codeSize)
             if nextCode < MaxLzwCode
             {
                 if direct
@@ -428,7 +435,7 @@ impl Encoder
 
                 #static if not SmallPalette
                 {
-                    Memory.clear(dictionary, table.count * #sizeof(u32))
+                    Slice.clear(dictionary)
                 }
 
                 #static if DirectTable
@@ -436,7 +443,7 @@ impl Encoder
                     epoch = epoch + #wrap EpochStep
                     if not epoch
                     {
-                        Memory.clear(directTable.storage(), directTable.count * #sizeof(u16))
+                        Slice.clear(directTable.toSlice())
                         epoch = EpochStep
                     }
                 }
@@ -447,23 +454,24 @@ impl Encoder
             prefix = index
         }
 
-        enc.bits.writeStreamCode!{DirectTable}(RemapLiterals and prefix < 256 ? cast(u16, (unwrap literals)[prefix]) : cast(u16, prefix), enc.codeSize)
+        enc.bits.writeStreamCode!{DirectTable}(RemapLiterals and prefix < 256 ? cast(u16, literals[prefix]) : cast(u16, prefix), enc.codeSize)
         enc.writeCode(enc.endCode)
         enc.bits.flush()
         return enc.bits.bytes
     }
 
     func writeSubBlocks(result: *ConcatBuffer, bytes: [..] const u8)
+        where ends result.firstBucket
     {
         let blocks      = (bytes.count + 254) / 255
-        var destination = result.reserveInPlace(bytes.count + blocks + 1).buffer
+        var destination = result.reserveInPlace(bytes.count + blocks + 1)
         var offset      = 0_u64
         while offset < bytes.count
         {
             let blockSize = Math.min(255_u64, bytes.count - offset)
             destination[0] = cast(u8, blockSize)
-            Memory.copy(destination + 1, bytes.buffer + offset, blockSize)
-            destination += 1 + blockSize
+            Slice.copy(destination[1 until 1 + blockSize], bytes[offset until offset + blockSize])
+            destination = destination[1 + blockSize to]
             offset      += blockSize
         }
 

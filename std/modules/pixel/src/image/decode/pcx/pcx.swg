@@ -160,7 +160,7 @@ private impl Header
             var x: u64
             while width - x >= 16
             {
-                PackedPixel.storeTriplets16(target + x * 3,
+                PackedPixel.storeTriplets16(Swag.makeSlice(target + x * 3, 48),
                                             Simd.load(source + x),
                                             Simd.load(green + x),
                                             Simd.load(blue + x))

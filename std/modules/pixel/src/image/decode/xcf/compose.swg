@@ -1396,7 +1396,7 @@ private func writePlanarRow!{HAS_ALPHA: bool}(tile: *const Tile, pixel, width: u
         let r      = select(absent, zero, load(red + x))
         let g      = select(absent, zero, load(green + x))
         let b      = select(absent, zero, load(blue + x))
-        PackedPixel.storeQuads16(output + x * 4, r, g, b, values)
+        PackedPixel.storeQuads16(Swag.makeSlice(output + x * 4, 64), r, g, b, values)
         x += 16
     }
 

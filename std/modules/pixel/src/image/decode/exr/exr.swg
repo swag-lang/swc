@@ -531,16 +531,16 @@ func writePackedColorRow!{T, ALPHA: bool}(source: [*] const u8, offsets: [4] u64
             let a = loadColorSamples!{T}(source + offsets[3] + offset)
             #static if T == u16
             {
-                PackedPixel.storeQuads!{Simd.U16x8, Simd.U32x4}(dst, r, g, b, a)
+                PackedPixel.storeQuads!{Simd.U16x8, Simd.U32x4}(Swag.makeSlice(dst, 64), r, g, b, a)
             }
             else
             {
-                PackedPixel.storeQuads!{Simd.U32x4, Simd.U64x2}(dst, r, g, b, a)
+                PackedPixel.storeQuads!{Simd.U32x4, Simd.U64x2}(Swag.makeSlice(dst, 64), r, g, b, a)
             }
         }
         else
         {
-            PackedPixel.storeTriplets!{SampleBytes}(dst, r, g, b)
+            PackedPixel.storeTriplets!{SampleBytes}(Swag.makeSlice(dst, 48), r, g, b)
         }
 
         x += BlockPixels
@@ -651,12 +651,12 @@ func writeMixedColorRow!{ALPHA: bool}(source: [*] const u8, offsets, sampleBytes
         #static if ALPHA
         {
             let a = loadMixedColorSamples(alphaInput, alphaBytes)
-            PackedPixel.storeQuads!{Simd.U32x4, Simd.U64x2}(dst, r, g, b, a)
+            PackedPixel.storeQuads!{Simd.U32x4, Simd.U64x2}(Swag.makeSlice(dst, 64), r, g, b, a)
             alphaInput += alphaStep
         }
         else
         {
-            PackedPixel.storeTriplets!{4}(dst, r, g, b)
+            PackedPixel.storeTriplets!{4}(Swag.makeSlice(dst, 48), r, g, b)
         }
 
         redInput   += redStep

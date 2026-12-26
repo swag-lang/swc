@@ -212,6 +212,7 @@ interface IImagePreviewDecoder
     // Returns false without changing `target` when native preview decoding is unavailable.
     mtd decodePreview(target: *Image, buffer: [..] const u8, index: u32, sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
         where target keeps me
+        where ends target
 }
 
 internal func decodedPixelByteCount(width, height: s32, format: PixelFormat)->u64 fail

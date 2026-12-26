@@ -94,11 +94,7 @@ public impl AnimationWriter
             fail UnsupportedFormatError{"PNG animation canvas needs more than 2 GiB of decoded pixel memory"}
         }
 
-        var result: #returntype
-        result.sink    = try ByteSink.createFile(fileName)
-        result.width   = width
-        result.height  = height
-        result.options = options
+        var result = AnimationWriter{sink: try ByteSink.createFile(fileName), width: width, height: height, options: options}
         try result.writeAnimationHeader()
         return result
     }
@@ -182,12 +178,11 @@ public impl AnimationWriter
         var control: [3] u32
         control[0] = Math.nativeToBigEndian(.count)
         control[1] = Math.nativeToBigEndian(.options.loopCount)
-        let payload = cast([*] const u8, ref control[0])
         var crc: Hash.Crc32
         crc.update(TypeAcTl)
-        crc.update(Swag.makeSlice(payload, 8))
+        crc.update(Slice.asBytes(control[until 2]))
         control[2] = Math.nativeToBigEndian(crc.value())
-        try .sink.patch(.controlOffset, Swag.makeSlice(payload, 12))
+        try .sink.patch(.controlOffset, Slice.asBytes(control))
         try writeFramedChunk(ref .sink, TypeIEnd, "")
         try .sink.close()
         .previous = {}
@@ -255,12 +250,12 @@ private impl AnimationWriter
         let pixelBytes  = image.bytesPerPixel
         let start       = (cast(u64, .height - area.y - 1) * cast(u64, .previous.rowStride)) + cast(u64, area.x) * pixelBytes
         let copyBytes   = cast(u64, area.width) * pixelBytes
-        let source      = image.pixels.storage() + start
-        let destination = .previous.pixels.storage() + start
+        let source      = image.pixels.toSlice()
+        let destination = .previous.pixels.toSlice()
         for row in area.height
         {
-            let offset = cast(u64, row) * cast(u64, .previous.rowStride)
-            Memory.copy(destination - offset, source - offset, copyBytes)
+            let first = start - cast(u64, row) * cast(u64, .previous.rowStride)
+            Slice.copy(destination[first until first + copyBytes], source[first until first + copyBytes])
         }
     }
 
@@ -315,11 +310,11 @@ private impl AnimationWriter
         try validateChunkLength(payload.count + (first ? 0 : 4))
 
         var frame: [26] u8
-        Math.writeBigEndian!{u32}(ref frame[0], .sequence)
-        Math.writeBigEndian!{u32}(ref frame[4], cast(u32, area.width))
-        Math.writeBigEndian!{u32}(ref frame[8], cast(u32, area.height))
-        Math.writeBigEndian!{u32}(ref frame[12], cast(u32, area.x))
-        Math.writeBigEndian!{u32}(ref frame[16], cast(u32, area.y))
+        Math.writeBigEndian!{u32}(frame, 0, .sequence)
+        Math.writeBigEndian!{u32}(frame, 4, cast(u32, area.width))
+        Math.writeBigEndian!{u32}(frame, 8, cast(u32, area.height))
+        Math.writeBigEndian!{u32}(frame, 12, cast(u32, area.x))
+        Math.writeBigEndian!{u32}(frame, 16, cast(u32, area.y))
         frame[20] = Math.byteAt(duration, 1)
         frame[21] = Math.byteAt(duration, 0)
         frame[22] = Math.byteAt(ticksPerSecond, 1)
@@ -333,7 +328,7 @@ private impl AnimationWriter
         else
         {
             var prefix: [4] u8
-            Math.writeBigEndian!{u32}(ref prefix[0], .sequence + 1)
+            Math.writeBigEndian!{u32}(prefix, 0, .sequence + 1)
             try writeFramedChunk(ref .sink, TypeFdAt, payload, prefix)
             .sequence += 2
         }

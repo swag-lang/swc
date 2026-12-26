@@ -1,4 +1,5 @@
 //! XCF pixel hierarchies and native raw, RLE, and zlib tiles.
+#global #[Swag.StrictSafety]
 #global namespace Xcf
 
 using Swag, Core, Core.Errors
@@ -85,7 +86,7 @@ internal impl TileLevel
         }
 
         let size = after ? after - offset : Math.min(bytes.count - offset, maxBytes)
-        return Swag.makeSlice(bytes.buffer + offset, size)
+        return bytes[offset until offset + size]
     }
 }
 
@@ -109,14 +110,14 @@ internal func maskHierarchy(bytes: [..] const u8, offset, offsetBytes: u64, widt
     }
 }
 
-private func decodeRle(source: [..] const u8, target: [*] u8, pixels, pixelBytes: u64) fail
+private func decodeRle(source: [..] const u8, target: [..] u8, pixels, pixelBytes: u64) fail
 {
     var offset: u64
 
     // Each byte position in a pixel is a separate RLE plane.
     for component in pixelBytes
     {
-        var output    = target + component * pixels
+        var output    = target[component * pixels until (component + 1) * pixels]
         var remaining = pixels
         while remaining
         {
@@ -151,39 +152,36 @@ private func decodeRle(source: [..] const u8, target: [*] u8, pixels, pixelBytes
                 fail InvalidFormatError{"XCF data ends inside a record"}
             }
 
-            let data = source.buffer + offset
+            let data = source[offset until offset + inputCount]
             if count == 1
             {
                 output[0] = data[0]
             }
             else if literal
             {
-                Memory.copy(output, data, count)
+                Slice.copy(output[until count], data)
             }
             else
             {
                 switch count
                 {
                 case 2:
-                    let pattern = cast(u16, data[0]) * 0x0101_u16
-                    Memory.copy(output, ref pattern, 2)
+                    Slice.storeAt(output, 0, cast(u16, data[0]) * 0x0101_u16)
 
                 case 3:
-                    let pattern = cast(u16, data[0]) * 0x0101_u16
-                    Memory.copy(output, ref pattern, 2)
+                    Slice.storeAt(output, 0, cast(u16, data[0]) * 0x0101_u16)
                     output[2] = data[0]
 
                 case 4:
-                    let pattern = cast(u32, data[0]) * 0x01010101_u32
-                    Memory.copy(output, ref pattern, 4)
+                    Slice.storeAt(output, 0, cast(u32, data[0]) * 0x01010101_u32)
 
                 default:
-                    Memory.set(output, data[0], count)
+                    Slice.fill(output[until count], data[0])
                 }
             }
 
             offset    += inputCount
-            output    += count
+            output    = output[count to]
             remaining -= count
         }
     }
@@ -199,7 +197,7 @@ internal impl Tile
         .planeStride = layout.compression == .Rle ? pixels : 1
         if not level.populated
         {
-            Memory.clear(.data.buffer, size)
+            Slice.clear(.data[until size])
             return
         }
 
@@ -212,10 +210,10 @@ internal impl Tile
                 fail InvalidFormatError{"uncompressed XCF tile is truncated"}
             }
 
-            Memory.copy(.data.buffer, source.buffer, size)
+            Slice.copy(.data[until size], source[until size])
 
         case .Rle:
-            try decodeRle(source, .data.buffer, pixels, pixelBytes)
+            try decodeRle(source, .data[until size], pixels, pixelBytes)
 
         case .Zlib:
             let written = try (unwrap zlib).decompressInto(.data[until size], source)

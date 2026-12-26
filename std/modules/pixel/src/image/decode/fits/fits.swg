@@ -185,7 +185,7 @@ private func decodeNativeFloats(output: [*] u8, input: [*] const u8, count, plan
         let redWords   = load(input + pixel * 4)
         let greenWords = load(green + pixel * 4)
         let blueWords  = load(blue + pixel * 4)
-        PackedPixel.storeTriplets!{4}(output + pixel * 12,
+        PackedPixel.storeTriplets!{4}(Swag.makeSlice(output + pixel * 12, 48),
                                       BIG_ENDIAN ? redWords : shuffle(redWords, Order),
                                       BIG_ENDIAN ? greenWords : shuffle(greenWords, Order),
                                       BIG_ENDIAN ? blueWords : shuffle(blueWords, Order))
@@ -220,7 +220,7 @@ private func decodeRaster(result: *Image, source: [*] const u8, layout: *const L
         var pixel = 0_u64
         while count - pixel >= 16
         {
-            PackedPixel.storeTriplets16(target + pixel * 3,
+            PackedPixel.storeTriplets16(Swag.makeSlice(target + pixel * 3, 48),
                                         Simd.load(source + pixel),
                                         Simd.load(green + pixel),
                                         Simd.load(blue + pixel))

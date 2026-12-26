@@ -358,18 +358,18 @@ private func packRow!{CHANNELS: u64, B: u64}(target: [*] u8, source: [*] const u
                 let blue  = loadBlock!{B}(src + 2 * planeStride)
                 #static if CHANNELS == 3
                 {
-                    PackedPixel.storeTriplets!{B}(dst, red, green, blue)
+                    PackedPixel.storeTriplets!{B}(Swag.makeSlice(dst, 48), red, green, blue)
                 }
                 else
                 {
                     let alpha = loadBlock!{B}(src + 3 * planeStride)
                     #static if B == 1
                     {
-                        PackedPixel.storeQuads16(dst, red, green, blue, alpha)
+                        PackedPixel.storeQuads16(Swag.makeSlice(dst, 64), red, green, blue, alpha)
                     }
                     else
                     {
-                        PackedPixel.storeQuads!{Simd.U16x8, Simd.U32x4}(dst, red, green, blue, alpha)
+                        PackedPixel.storeQuads!{Simd.U16x8, Simd.U32x4}(Swag.makeSlice(dst, 64), red, green, blue, alpha)
                     }
                 }
             }

@@ -77,12 +77,12 @@ private func storeWordRow!{CHANNELS: u64}(destination: [*] u8, first, second, th
             let dst = cast([*] u8, target)
             #static if CHANNELS == 3
             {
-                PackedPixel.storeTriplets!{2}(dst, p0, p1, p2)
+                PackedPixel.storeTriplets!{2}(Swag.makeSlice(dst, 48), p0, p1, p2)
             }
             else
             {
                 let p3 = cast #bit(Simd.U8x16, loadBigEndianWords(fourth + offset))
-                PackedPixel.storeQuads!{Simd.U16x8, Simd.U32x4}(dst, p0, p1, p2, p3)
+                PackedPixel.storeQuads!{Simd.U16x8, Simd.U32x4}(Swag.makeSlice(dst, 64), p0, p1, p2, p3)
             }
         }
 
@@ -124,11 +124,11 @@ private func storeByteRow!{CHANNELS: u64}(destination: [*] u8, first, second, th
         }
         else if CHANNELS == 3
         {
-            PackedPixel.storeTriplets16(target, a, b, Simd.load(third + x))
+            PackedPixel.storeTriplets16(Swag.makeSlice(target, 48), a, b, Simd.load(third + x))
         }
         else
         {
-            PackedPixel.storeQuads16(target, a, b, Simd.load(third + x), Simd.load(fourth + x))
+            PackedPixel.storeQuads16(Swag.makeSlice(target, 64), a, b, Simd.load(third + x), Simd.load(fourth + x))
         }
 
         x += 16

@@ -186,22 +186,22 @@ func writeTga16Pixel(dst: [*] u8, value: u16, writeAlpha, alphaFromBit: bool)
 
 func decodeTga15Row(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
-    PackedPixel.decodeBgr555Row(source, destination, pixelCount)
+    PackedPixel.decodeBgr555Row(Swag.makeSlice(source, pixelCount * 2), Swag.makeSlice(destination, pixelCount * 3), pixelCount)
 }
 
 func decodeTga16Row(source: [*] const u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
 {
-    PackedPixel.decodeBgra5551Row(source, destination, pixelCount, alphaFromBit)
+    PackedPixel.decodeBgra5551Row(Swag.makeSlice(source, pixelCount * 2), Swag.makeSlice(destination, pixelCount * 4), pixelCount, alphaFromBit)
 }
 
 func decodeTga15RowReversed(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
-    PackedPixel.decodeBgr555RowReversed(source, destination, pixelCount)
+    PackedPixel.decodeBgr555RowReversed(Swag.makeSlice(source, pixelCount * 2), Swag.makeSlice(destination, pixelCount * 3), pixelCount)
 }
 
 func decodeTga16RowReversed(source: [*] const u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
 {
-    PackedPixel.decodeBgra5551RowReversed(source, destination, pixelCount, alphaFromBit)
+    PackedPixel.decodeBgra5551RowReversed(Swag.makeSlice(source, pixelCount * 2), Swag.makeSlice(destination, pixelCount * 4), pixelCount, alphaFromBit)
 }
 
 func paletteIndex(src: [*] const u8, bpp: u8)->u32
@@ -696,7 +696,7 @@ internal impl IImageDecoder for Decoder
 
         // Many writers reserve attribute bits and never set them, which must not hide the picture.
         if result.pixelFormat == .BGRA8 and
-           not PackedPixel.hasPacked32Alpha(cast([*] const u32, result.pixels.storage()), pixelCount) and
+           not PackedPixel.hasPacked32Alpha(result.pixels.toSlice()[until pixelCount * 4]) and
            not declaresUsefulAlpha(buffer)
         {
             result.setAlpha(255)

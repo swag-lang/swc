@@ -320,21 +320,21 @@ func packPlanes!{Bytes: u64, Channels: u64}(planes: [*] const u8, out: [*] u8, w
             let dst = out + x * Channels
             #static if Channels == 3
             {
-                PackedPixel.storeTriplets!{Bytes}(dst, a, b, load(third + x))
+                PackedPixel.storeTriplets!{Bytes}(Swag.makeSlice(dst, 48), a, b, load(third + x))
             }
             else if Channels == 4
             {
                 #static if Bytes == 1
                 {
-                    PackedPixel.storeQuads16(dst, a, b, load(third + x), load(fourth + x))
+                    PackedPixel.storeQuads16(Swag.makeSlice(dst, 64), a, b, load(third + x), load(fourth + x))
                 }
                 else if Bytes == 2
                 {
-                    PackedPixel.storeQuads!{U16x8, U32x4}(dst, a, b, load(third + x), load(fourth + x))
+                    PackedPixel.storeQuads!{U16x8, U32x4}(Swag.makeSlice(dst, 64), a, b, load(third + x), load(fourth + x))
                 }
                 else
                 {
-                    PackedPixel.storeQuads!{U32x4, U64x2}(dst, a, b, load(third + x), load(fourth + x))
+                    PackedPixel.storeQuads!{U32x4, U64x2}(Swag.makeSlice(dst, 64), a, b, load(third + x), load(fourth + x))
                 }
             }
             else

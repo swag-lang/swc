@@ -93,11 +93,7 @@ public impl AnimationWriter
             fail BadParameterError{"WebP lossy quality must be between 0 and 100"}
         }
 
-        var result: #returntype
-        result.sink    = try ByteSink.createFile(fileName)
-        result.width   = width
-        result.height  = height
-        result.options = options
+        var result = AnimationWriter{sink: try ByteSink.createFile(fileName), width: width, height: height, options: options}
         let header = result.animationHeader(0)
         try result.sink.write(header)
         return result
@@ -210,7 +206,7 @@ private impl AnimationWriter
         {
             if reuse
             {
-                Memory.copy(.previous.pixels.storage(), image.pixels.storage(), image.byteCount)
+                Slice.copy(.previous.pixels.toSlice(), image.pixels.toSlice()[until image.byteCount])
             }
             else
             {
@@ -275,8 +271,8 @@ private impl AnimationWriter
         try encoder.encode(ref output, image, .options.webp)
 
         let encoded  = output.moveToArray()
-        let bytes    = cast([*] const u8, encoded.storage())
-        let kind     = Math.readLittleEndian!{u32}(bytes + 12)
+        let bytes    = encoded.toSlice()
+        let kind     = Math.readLittleEndian!{u32}(bytes, 12)
         let extended = kind == WEBP_FOURCC_VP8X
 
         // A still file produced by our encoders has only its image chunks after the RIFF
@@ -290,18 +286,17 @@ private impl AnimationWriter
         }
 
         var header: [8 + FrameHeaderBytes] u8
-        let out = cast([*] u8, ref header[0])
-        Math.writeLittleEndian!{u32}(out, WEBP_FOURCC_ANMF)
-        Math.writeLittleEndian!{u32}(out + 4, cast(u32, payload))
-        let frame = out + 8
-        writeAnimationU24(frame, cast(u32, area.x / 2))
-        writeAnimationU24(frame + 3, cast(u32, area.y / 2))
-        writeAnimationU24(frame + 6, cast(u32, area.width - 1))
-        writeAnimationU24(frame + 9, cast(u32, area.height - 1))
-        writeAnimationU24(frame + 12, durationMs)
+        Math.writeLittleEndian!{u32}(header, 0, WEBP_FOURCC_ANMF)
+        Math.writeLittleEndian!{u32}(header, 4, cast(u32, payload))
+        let frame = header[8 to]
+        writeAnimationU24(frame[0 to], cast(u32, area.x / 2))
+        writeAnimationU24(frame[3 to], cast(u32, area.y / 2))
+        writeAnimationU24(frame[6 to], cast(u32, area.width - 1))
+        writeAnimationU24(frame[9 to], cast(u32, area.height - 1))
+        writeAnimationU24(frame[12 to], durationMs)
         frame[15] = 2     // Replace the canvas and retain it until the next frame.
         try .sink.write(header)
-        try .sink.write(Swag.makeSlice(bytes + first, chunks))
+        try .sink.write(bytes[first to])
         .hasFrame = true
 
         // The VP8X feature byte and VP8L's fifth header byte both mark alpha at bit four.
@@ -312,24 +307,23 @@ private impl AnimationWriter
     mtd const animationHeader(riffSize: u32)->[AnimationHeaderBytes] u8
     {
         var header: #returntype
-        let out = cast([*] u8, ref header[0])
-        Math.writeLittleEndian!{u32}(out, WEBP_FOURCC_RIFF)
-        Math.writeLittleEndian!{u32}(out + 4, riffSize)
-        Math.writeLittleEndian!{u32}(out + 8, WEBP_FOURCC_WEBP)
-        Math.writeLittleEndian!{u32}(out + 12, WEBP_FOURCC_VP8X)
-        Math.writeLittleEndian!{u32}(out + 16, 10)
+        Math.writeLittleEndian!{u32}(header, 0, WEBP_FOURCC_RIFF)
+        Math.writeLittleEndian!{u32}(header, 4, riffSize)
+        Math.writeLittleEndian!{u32}(header, 8, WEBP_FOURCC_WEBP)
+        Math.writeLittleEndian!{u32}(header, 12, WEBP_FOURCC_VP8X)
+        Math.writeLittleEndian!{u32}(header, 16, 10)
         header[20] = WEBP_FEATURE_ANIMATION | (.hasAlpha ? WEBP_FEATURE_ALPHA : 0_u8)
-        writeAnimationU24(out + 24, cast(u32, .width - 1))
-        writeAnimationU24(out + 27, cast(u32, .height - 1))
-        Math.writeLittleEndian!{u32}(out + 30, WEBP_FOURCC_ANIM)
-        Math.writeLittleEndian!{u32}(out + 34, 6)
+        writeAnimationU24(header[24 to], cast(u32, .width - 1))
+        writeAnimationU24(header[27 to], cast(u32, .height - 1))
+        Math.writeLittleEndian!{u32}(header, 30, WEBP_FOURCC_ANIM)
+        Math.writeLittleEndian!{u32}(header, 34, 6)
         header[42] = cast(u8, .options.loopCount & 255)
         header[43] = cast(u8, .options.loopCount >> 8)
         return header
     }
 }
 
-private func writeAnimationU24(output: [*] u8, value: u32)
+private func writeAnimationU24(output: [..] u8, value: u32)
 {
     output[0] = cast(u8, value & 255)
     output[1] = cast(u8, (value >> 8) & 255)

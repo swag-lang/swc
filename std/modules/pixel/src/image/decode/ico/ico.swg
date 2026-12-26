@@ -271,8 +271,7 @@ func decodeDib(result: *Image, dib: DibHeader, src, last: [*] const u8) fail
     {
         // A nonzero alpha byte means native alpha. The older all-zero
         // layout takes its transparency from the AND mask.
-        let pixels = cast([*] const u32, xorData)
-        if not hasAndMask or PackedPixel.hasPacked32Alpha(pixels, cast(u64, width) * cast(u64, height))
+        if not hasAndMask or PackedPixel.hasPacked32Alpha(Swag.makeSlice(xorData, cast(u64, width) * cast(u64, height) * 4))
         {
             Memory.copy(result.pixels.storage(), xorData, result.byteCount)
         }

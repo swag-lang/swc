@@ -494,14 +494,17 @@ A partition writes only what no other one can reach:
   checked once. No loop goes over the parts themselves: the form with an index says the same. `Swag.tilesOf(pixels, stride, 64, 64)` gives
   tiles, or columns, whose rows are `tile[y]`. A turn can give its part or its tile to a function, alone or in a structure with others.
   `Swag.partsOf(pixels, width * 64, width * 16)` gives a shorter first part, for rows that are split from the other end.
+  A fifth argument of `Swag.tilesOf` does the same with the first row of tiles.
   `rows.fromEnd(index)` counts the parts from the last one, for rows that are stored in the other order.
+  `tiles.runs(count)` cuts these tiles in `count` ranges, and a turn writes the tiles `run[i]` of its own.
   `Swag.lanesOf(pixels, width, count)` gives `count` ranges of whole rows, for work that is cut by the number of workers;
 - its own part of a reduction, joined at the end: `reduce sum with +`. The variable is an integer and the operator is `+`, `&`, `|` or
   `^`, so that the order of the parts changes nothing. The body only adds to its part, and never reads it;
 - atomic and guarded storage.
 
-The tasks of a group take the lanes of `Swag.lanesOf` one by one: `lanes.take()` never gives the same lane twice, so two tasks whose lanes
-come from two calls, or from the same call that runs again before each start, are apart. The checker sees it when the splitter is
+The tasks of a group take the lanes of `Swag.lanesOf` and the runs of `tiles.runs(count)` one by one: `lanes.take()` never gives the same
+lane twice, so two tasks whose lanes come from two calls, or from the same call that runs again before each start, are apart. The
+checker sees it when a task captures the lane or the run itself, and not its address, and when the splitter is
 a local that is made once, outside a loop, and that only its own methods change. A copy of the splitter, a second splitter of the
 same values, `lanes[index]` or the values themselves can reach what a task has, and are refused until the `join`.
 

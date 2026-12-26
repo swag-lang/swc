@@ -60,6 +60,7 @@ struct ThreadOrigins
         end:      u32     // Last instruction whose writes the question counts
         loops:    Array!{LoopRange}     // Apart from each other, in the order of the code, once `hasLoops`
         hasLoops: bool
+        tests:    Array!{u32}     // Functions that a configuration calls to test the code
         insides:  TypeInsides     // Used by `canHave` alone
     }
 }
@@ -70,6 +71,8 @@ impl ThreadOrigins
     mtd read(code: *const IrFunction, info: *const FunctionInfo, tests: [..] const u32)
     {
         .places.read(code, tests)
+        .tests.clear()
+        .tests.add(tests)
         .captures = info.isClosure and code.paramCount != 0 ? code.paramCount - 1 : NoValue
         .function = code
         .first.clear()
@@ -175,7 +178,17 @@ impl ThreadOrigins
                 // Something at an unknown distance is anywhere in the variable.
                 var place = holder.place
                 place.offset = holder.isExact ? place.offset : 0
+                let first = result.count
                 discard .followSlot(program, signatures, place, Whole, result)
+
+                // What the splitter shows belongs to the lane that it gave, unless the elements show something: it can be the same for two
+                // lanes.
+                let isOfLane = holder.lane != 0 and holder.index == holder.lanes and .givesValues(program, signatures, holder.lane - 1)
+                for ref item in result.toSlice()[first until result.count] where isOfLane
+                {
+                    item.lanes = holder.lanes
+                    item.lane  = holder.lane
+                }
             }
         }
     }
@@ -753,7 +766,33 @@ private impl ThreadOrigins
         }
     }
 
-    // Returns the variable that a call of `Swag.Lanes.take` changes, or `NoValue` when nothing tells that its lanes are apart.
+    // Returns whether the elements of the lane that a `take` gives show nothing.
+    mtd const givesValues(program: *const Program, signatures: *const StrictSignatures, at: u32)->bool
+    {
+        // It is a slice, or it starts with one.
+        const MaxDepth = 4
+        var type = program.functions[program.owners[.function!.code[at].a]].returnType
+        for MaxDepth
+        {
+            let record = program.types.get(program.types.plainOf(type))
+            if record.kind != .Struct
+            {
+                return record.kind == .Slice and not signatures.isView(program, record.element)
+            }
+
+            let layout = ref program.types.structs[record.index]
+            if layout.fieldCount == 0
+            {
+                return false
+            }
+
+            type = program.types.fields[layout.firstField].type
+        }
+
+        return false
+    }
+
+    // Returns the variable that a `take` of a splitter changes, or `NoValue` when nothing tells that its lanes are apart.
     mtd const lanesOf(program: *const Program, inst: *const IrInst)->u32
     {
         const MaxDepth = 2
@@ -766,7 +805,7 @@ private impl ThreadOrigins
         return place.root == .Slot and place.offset == 0 and .isSplitter(program, place) ? place.index : NoValue
     }
 
-    // Returns whether `Swag.lanesOf` makes a variable once, and only its own methods can change it after.
+    // Returns whether a splitter is made once in a variable, and only its own methods can change it after.
     mtd const isSplitter(program: *const Program, place: ThreadPlace)->bool
     {
         let code = unwrap .function
@@ -807,12 +846,12 @@ private impl ThreadOrigins
         {
             switch inst.op
             {
-            case .Call:
+            case .Call where not Slice.contains(.tests.toSlice(), inst.a):
                 let info  = program.functions.opIndexPtr(program.owners[inst.a])
                 let first = returnsInMemory(program, info.returnType) ? 1_u32 : 0
                 for j in first until cast(u32, inst.imm) where isInSlot(.places.placeOf(code.arguments[inst.b + j]), place)
                 {
-                    let isOwn = j == first and isMethodOf(program, info, "Lanes")
+                    let isOwn = j == first and isLaneMethod(program, info)
                     if not isOwn and not readsArgument(program, inst, j)
                     {
                         return true
@@ -1038,18 +1077,24 @@ func isConstView(program: *const Program, type: TypeId)->bool
     return (record.kind == .Pointer or record.kind == .BlockPointer or record.kind == .Slice) and record.flags & .Const != .Zero
 }
 
-// Returns whether a function is `Swag.Lanes.take`.
+// Returns whether a function belongs to a splitter that has a `take`: `Swag.Lanes` or `Swag.TileRuns`.
+func isLaneMethod(program: *const Program, info: *const FunctionInfo)->bool => isMethodOf(program, info, "Lanes") or isMethodOf(program, info, "TileRuns")
+
+// Returns whether a function is the `take` of a splitter.
 func isTakeOf(program: *const Program, info: *const FunctionInfo)->bool
 {
-    return isMethodOf(program, info, "Lanes") and program.names.get(program.symbols[info.symbol].name) == "take"
+    return isLaneMethod(program, info) and program.names.get(program.symbols[info.symbol].name) == "take"
 }
 
+// Returns whether a function gives a new splitter that has a `take`: `Swag.lanesOf` or `Swag.Tiles.runs`.
 private func isLanesOf(program: *const Program, info: *const FunctionInfo)->bool
 {
-    return info.symbol != 0 and
+    let name = info.symbol == 0 ? "" : program.names.get(program.symbols[info.symbol].name)
+    return name == "runs" and
+           isMethodOf(program, info, "Tiles") or
+           name == "lanesOf" and
            info.receiver == Native.Invalid and
-           moduleOf(program, info.unit) == RuntimeModule and
-           program.names.get(program.symbols[info.symbol].name) == "lanesOf"
+           moduleOf(program, info.unit) == RuntimeModule
 }
 
 private func add(result: *Array!{ThreadOrigin}, origin: ThreadOrigin)

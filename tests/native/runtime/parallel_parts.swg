@@ -256,3 +256,111 @@
     })
     Swag.require(isTaken.message() == "every lane was taken")
 }
+
+// The runs cover every tile once, and their numbers of tiles differ by one at most.
+#test
+{
+    var values: [7 * 5] u32
+    let tiles = Swag.tilesOf(values, 7, 2, 2)
+    for count in 1 to 14
+    {
+        let runs = tiles.runs(cast(u64, count))
+        Swag.require(runs.count() == Swag.min(cast(u64, count), tiles.count()))
+        var next = 0_u64
+        for index in runs.count()
+        {
+            let run = runs[index]
+            Swag.require(run.first() == next and (run.count() == tiles.count() / runs.count() or run.count() == tiles.count() / runs.count() + 1))
+            for i in run.count()
+            {
+                Swag.require(run[i][0].buffer == tiles[next + i][0].buffer)
+            }
+
+            next += run.count()
+        }
+
+        Swag.require(next == tiles.count())
+    }
+}
+
+#test
+{
+    var values: [7 * 5] u32
+    var runs = Swag.tilesOf(values, 7, 2, 2).runs(3)
+    scope
+    {
+        var group: Swag.TaskGroup
+        for runs.count()
+        {
+            let run = runs.take()
+            group.spawn(func|run|()
+            {
+                for i in run.count()
+                {
+                    let tile = run[i]
+                    for y in tile.count()
+                    {
+                        for ref value in tile[y]
+                        {
+                            deref value += cast(u32, run.first() + i + 1)
+                        }
+                    }
+                }
+            })
+        }
+    }
+
+    for value, i in values
+    {
+        Swag.require(value == cast(u32, i / 7 / 2 * 4 + i % 7 / 2 + 1))
+    }
+
+    let none: [..] u32 = []
+    Swag.require(Swag.tilesOf(none, 4, 2, 2).runs(3).count() == 0)
+    Swag.require(Swag.tilesOf(none, 4, 2, 2, 1).count() == 0)
+}
+
+// The first row of tiles can have less rows than the others, and the tiles cover each element once.
+#test
+{
+    var values: [7 * 5] u32
+    for first in 0_u32 to 3
+    {
+        for ref value in values { deref value = 0; }
+        let tiles = Swag.tilesOf(values, 7, 4, 3, first)
+        let rows  = first == 0 ? 3_u64 : first
+        Swag.require(tiles.count() == 2 * (1 + (5 - rows + 2) / 3) and tiles[0].count() == rows and tiles[2][0].buffer == ref values[rows * 7])
+        for i in tiles.count()
+        {
+            for y in tiles[i].count()
+            {
+                for ref value in tiles[i][y]
+                {
+                    deref value += 1
+                }
+            }
+        }
+
+        for value in values
+        {
+            Swag.require(value == 1)
+        }
+    }
+
+    // All the rows are in the first tiles.
+    Swag.require(Swag.tilesOf(values, 7, 7, 9, 8).count() == 1 and Swag.tilesOf(values, 7, 7, 9, 8)[0].count() == 5)
+    let isLarger = Swag.catchPanic(func() { var values: [4] u32; discard Swag.tilesOf(values, 2, 1, 1, 2); })
+    Swag.require(isLarger.raised)
+}
+
+#test
+{
+    let isEmpty = Swag.catchPanic(func() { var values: [4] u32; discard Swag.tilesOf(values, 2, 1, 1).runs(0); })
+    Swag.require(isEmpty.raised)
+    let isOutside = Swag.catchPanic(func() { var values: [4] u32; let runs = Swag.tilesOf(values, 2, 1, 1).runs(2); discard runs[2]; })
+    Swag.require(isOutside.raised)
+    let isBeyond = Swag.catchPanic(func() { var values: [4] u32; let run = Swag.tilesOf(values, 2, 1, 1).runs(2)[0]; discard run[2]; })
+    Swag.require(isBeyond.raised)
+    let isTaken = Swag.catchPanic(func() { var values: [4] u32; var runs = Swag.tilesOf(values, 2, 1, 1).runs(1); discard runs.take(); discard runs.take(); })
+    Swag.require(isTaken.raised)
+}

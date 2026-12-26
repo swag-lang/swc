@@ -250,7 +250,8 @@ private impl TurnChecker
            isMethodOf(program, info, "Parts") or
            isMethodOf(program, info, "Tiles") or
            isMethodOf(program, info, "Tile") or
-           (isMethodOf(program, info, "Lanes") and not isTakeOf(program, info)) or
+           isMethodOf(program, info, "TileRun") or
+           (isLaneMethod(program, info) and not isTakeOf(program, info)) or
            isMethodOf(program, info, "Partition")
         {
             // A copy of a splitter gives no part that can be compared.
@@ -837,9 +838,9 @@ private impl TurnChecker
 
         let inst = function.code.code.opIndexPtr(from)
         let info = ref program.functions[program.owners[inst.a]]
-        if isIndexOf(program, info, "Tile")
+        if isIndexOf(program, info, "Tile") or isIndexOf(program, info, "TileRun")
         {
-            // A row of a tile belongs to the same turn.
+            // A row of a tile and a tile of a run belong to the same turn.
             let tile = .origins.places.argumentOf(inst, 1)
             return depth > MaxPartDepth ? .guess(tile) : .partOf(tile, .origins.places.placeOf(tile), depth + 1)
         }
@@ -858,7 +859,8 @@ private impl TurnChecker
         // An index from the end is not compared with one from the start.
         let field = isIndexOf(program, info, "Parts") or
                     isIndexOf(program, info, "Tiles") or
-                    isIndexOf(program, info, "Lanes") ? 0_u64 : 1
+                    isIndexOf(program, info, "Lanes") or
+                    isIndexOf(program, info, "TileRuns") ? 0_u64 : 1
         return {number: number, capture: holder, field: field, isStorage: true, isKnown: isKnown, isElement: true, isInside: true}
     }
 
@@ -1236,6 +1238,7 @@ private func isPartOf(program: *const Program, info: *const FunctionInfo)->bool
     return isIndexOf(program, info, "Parts") or
            isIndexOf(program, info, "Tiles") or
            isIndexOf(program, info, "Lanes") or
+           isIndexOf(program, info, "TileRuns") or
            (isMethodOf(program, info, "Parts") and program.names.get(program.symbols[info.symbol].name) == "fromEnd")
 }
 

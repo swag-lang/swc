@@ -334,11 +334,6 @@ private impl TaskChecker
 
             let first = .loans.count
             .addLoans(at, i, group, isLoop, ref sent)
-            for ref loan in .loans.toSlice()[first until .loans.count] where loan.lane != 0
-            {
-                loan.isRenewed = .isRenewed(at, write, offset, loan.lane - 1)
-            }
-
             if capture.isAddress and isView and not sent.isShared
             {
                 // What the variable shows goes with it, and can be written when the variable is only read.
@@ -370,6 +365,12 @@ private impl TaskChecker
                 sent.size     = Swag.U64.Max
                 sent.value    = NoValue
                 .addLoans(at, i, group, isLoop, ref sent)
+            }
+
+            // What the captured value shows comes from the same call.
+            for ref loan in .loans.toSlice()[first until .loans.count] where loan.lane != 0
+            {
+                loan.isRenewed = .isRenewed(at, write, offset, loan.lane - 1)
             }
         }
     }
@@ -992,7 +993,7 @@ private impl TaskChecker
             }
 
             // The lanes that tasks have are apart from what the next call gives.
-            if i == 0 and isMethodOf(program, info, "Lanes")
+            if i == 0 and isLaneMethod(program, info)
             {
                 .accessLanes(at, .origins.places.argumentOf(inst, first))
                 continue
@@ -1072,7 +1073,7 @@ private func meets(loan: *const Loan, origin: *const ThreadOrigin, offset, size:
         return false
     }
 
-    // Each call of `Swag.Lanes.take` gives another lane.
+    // Each `take` of a splitter gives another lane.
     if loan.lane != 0 and
        origin.lane != 0 and
        loan.lanes == origin.lanes and

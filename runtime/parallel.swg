@@ -569,7 +569,7 @@ struct Tiles!{T}
         width:  u32     // Elements of a row of a tile
         height: u32     // Rows of a tile
         across: u32     // Tiles beside each other
-        down:   u32     // Rows of tiles
+        first:  u32     // Rows of the first row of tiles
     }
 }
 
@@ -588,7 +588,11 @@ struct Tile!{T}
 impl Tiles
 {
     // Returns the number of tiles.
-    mtd const count()->u64 => cast(u64, .across) * .down
+    mtd const count()->u64
+    {
+        let rows = .values.count / .stride
+        return rows == 0 ? 0 : .across * (1 + (rows - .first + .height - 1) / .height)
+    }
 
     // Returns the number of tiles, for `#countof` and a loop.
     mtd const opCount()->u64 => .count()
@@ -602,12 +606,138 @@ impl Tiles
         }
 
         let left   = index % .across * .width
-        let top    = index / .across * .height
+        let down   = index / .across
+        let top    = down == 0 ? 0 : .first + (down - 1) * .height
         let size   = Swag.min(cast(u64, .width), .stride - left)
-        let rows   = Swag.min(cast(u64, .height), .values.count / .stride - top)
+        let rows   = Swag.min(down == 0 ? cast(u64, .first) : .height, .values.count / .stride - top)
         let first  = top * .stride + left
         let length = (rows - 1) * .stride + size
         return {values: Swag.makeSlice(.values.buffer + first, length), stride: .stride, rows: rows, size: size}
+    }
+
+    // Returns at most `count` runs of tiles that follow each other, whose numbers of tiles differ by one at most. There are never more runs
+    // than tiles. A `count` of zero panics.
+    //
+    // It is for work that is cut by the number of workers, when a worker needs a scratch or stops at its first error. In a source with
+    // [[Swag.StrictSafety]], a turn or a task can write the tiles of its run.
+    //
+    // ```swag
+    // var pixels: [64] u32
+    // let tiles = Swag.tilesOf(pixels, 8, 4, 4)
+    // var runs  = tiles.runs(2)
+    // var group: Swag.TaskGroup
+    // for runs.count()
+    // {
+    //     let run = runs.take()
+    //     group.spawn(func|run|()
+    //     {
+    //         for i in run.count()
+    //         {
+    //             run[i][0][0] = cast(u32, run.first() + i)
+    //         }
+    //     })
+    // }
+    //
+    // try group.join()
+    // ```
+    mtd const runs(count: u64)->TileRuns!{T}
+    {
+        if count == 0
+        {
+            Swag.panic("tiles need at least one run", #curlocation)
+        }
+
+        let total = .count()
+        if total > Swag.U32.Max
+        {
+            Swag.panic("there are too many tiles for runs", #curlocation)
+        }
+
+        return {tiles: deref me, total: cast(u32, Swag.min(count, total)), taken: 0}
+    }
+}
+
+// Splits tiles into ranges that follow each other, for a `parallel for` or for the tasks of a group. See [[Swag.Tiles.runs]].
+struct TileRuns!{T}
+{
+    private
+    {
+        tiles: Tiles!{T}
+        total: u32     // Number of runs
+        taken: u32     // Runs that `take` gave
+    }
+}
+
+// Holds tiles that follow each other in the order of [[Swag.Tiles]].
+struct TileRun!{T}
+{
+    private
+    {
+        tiles: Tiles!{T}
+        start: u32
+        size:  u32
+    }
+}
+
+impl TileRuns
+{
+    // Returns the number of runs.
+    mtd const count()->u64 => .total
+
+    // Returns the number of runs, for `#countof` and a loop.
+    mtd const opCount()->u64 => .total
+
+    // Returns the run `index`, which panics when there is none.
+    mtd const opIndex(index: u64)->TileRun!{T}
+    {
+        if index >= .total
+        {
+            Swag.panic("there is no run of tiles with this index", #curlocation)
+        }
+
+        // The first runs have the tiles that are left.
+        let count = .tiles.count()
+        let least = count / .total
+        let more  = count % .total
+        return {tiles: .tiles,
+                start: cast(u32, index * least + Swag.min(index, more)),
+                size: cast(u32, least + (index < more ? 1_u64 : 0_u64))}
+    }
+
+    // Returns the next run, from the first one, for a task that has it alone. Panics when every run was taken.
+    mtd take()->TileRun!{T}
+    {
+        let index = .taken
+        if index >= .total
+        {
+            Swag.panic("every run of tiles was taken", #curlocation)
+        }
+
+        .taken += 1
+        return me[index]
+    }
+}
+
+impl TileRun
+{
+    // Returns the number in [[Swag.Tiles]] of the first tile of the run.
+    mtd const first()->u64 => .start
+
+    // Returns the number of tiles.
+    mtd const count()->u64 => .size
+
+    // Returns the number of tiles, for `#countof` and a loop.
+    mtd const opCount()->u64 => .size
+
+    // Returns the tile `index` of the run, which panics when there is none.
+    mtd const opIndex(index: u64)->Tile!{T}
+    {
+        if index >= .size
+        {
+            Swag.panic("there is no tile with this index in the run", #curlocation)
+        }
+
+        return .tiles[.start + index]
     }
 }
 
@@ -636,23 +766,30 @@ impl Tile
 
 // Returns the tiles of `width` elements by `height` rows of `values`, whose rows have `stride` elements.
 //
-// The last tile of a row and the last row of tiles take what is left. A size of zero, or a last row that is not complete, panics.
-func tilesOf!{T}(values: [..] T, stride: u64, width, height: u32)->Tiles!{T}
+// The last tile of a row and the last row of tiles take what is left. The tiles of the first row have `first` rows when it is not zero,
+// for rows that are kept from the bottom to the top. A size of zero, a `first` larger than `height`, or a last row that is not complete,
+// panics.
+func tilesOf!{T}(values: [..] T, stride: u64, width, height: u32, first = 0_u32)->Tiles!{T}
 {
     if stride == 0 or width == 0 or height == 0
     {
         Swag.panic("a tile needs at least one element", #curlocation)
     }
 
+    if first > height
+    {
+        Swag.panic("the first tiles cannot have more rows than the others", #curlocation)
+    }
+
     let rows   = values.count / stride
     let across = (stride + width - 1) / width
-    let down   = (rows + height - 1) / height
-    if rows * stride != values.count or across > Swag.U32.Max or down > Swag.U32.Max
+    if rows * stride != values.count or across > Swag.U32.Max
     {
         Swag.panic("the rows of tiles need to be complete", #curlocation)
     }
 
-    return {values: values, stride: stride, width: width, height: height, across: cast(u32, across), down: cast(u32, down)}
+    let top = Swag.min(cast(u64, first == 0 ? height : first), rows)
+    return {values: values, stride: stride, width: width, height: height, across: cast(u32, across), first: cast(u32, top)}
 }
 
 // Gives to each turn of a `parallel for` an index of its own, from a table that decides the order.

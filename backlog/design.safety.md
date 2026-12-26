@@ -525,8 +525,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: `rendercpu.swg` is cut in what a band reads and one target for each band, and one loop, `TargetPlanes.drawParts`, runs all the
   bands. The checker accepts this loop. The call that gives it the planes of the target stays refused, since fields of one structure count
   as the same storage: it needs a trusted block when this source becomes strict, in step 5.
+- Evidence: `tiles.runs(count)` cuts tiles in ranges, for a turn or a task that keeps a scratch from one tile to the next
+  (`threads.tile_runs.swg`). The compressed tiles of the DNG and Sony sensors use it. The blocks of TIFF use it with the fifth argument of
+  `Swag.tilesOf`: their rows are stored from the bottom, so that the first row of tiles is the shorter one. The checksums of the 419 cases of
+  `pixel` are the same, and so are the instructions, but for 370 more in each TIFF.
+- Evidence: a structure that holds a lane, and is given to a function while a task has another lane, was refused, because the test of
+  borrows that some configurations add receives its address. `threads.lanes.swg` has the case.
 - Decided: no queue of elements in the runtime. Only `encodeTiles` of `jp2writer.swg` could use one, and a `parallel for` over a batch gives
-  its turns one by one already. `jp2.swg` takes jobs that it only reads, and its problem is the rectangles that they write.
+  its turns one by one already. It does so now: the bytes are the same, and the peak memory of a picture of 6,000 by 4,100 pixels is
+  the same or lower with 8 tiles at the same time instead of 4 (between 469 and 535 MB before and after). `jp2.swg` takes jobs that it only reads, and its problem is the rectangles that they write.
 - Limit: these loops get their places from the bytes of the file, so that only a test of the program knows that they are apart: the
   chunks of `exr` (3), and the restart rows of `jpg/parallel.swg`.
 - Decided: what is left in `av1/decoder`, `vp9/decoder`, `jpg/scans` and `hevc/stream` (the lanes of pictures) becomes trusted when these

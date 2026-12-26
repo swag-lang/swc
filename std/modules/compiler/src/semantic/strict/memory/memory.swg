@@ -258,6 +258,7 @@ struct MemoryChecker
     chain:        Array!{u32}           // Regions that have the one under judgment as a part, itself first
     selfStores:   Array!{SelfStore}     // Of all the functions of the source
     laterObjects: Array!{u32}           // Object of each end that a method can do later
+    laterGiven: RegionVisits     // Regions of the variables that a call takes, or copies in what it keeps or returns
     heldTypes:    Array!{TypeId}        // Types of the objects that a region stands for
     shownBy:      Array!{u64}           // Fields of an object that show the region under judgment
     selfKnown:    MarkTable             // Stores that were looked at for them
@@ -428,6 +429,7 @@ struct MemoryChecker
     levelOf:      Array!{u8}              // By region, during a walk: how far it is
     madeOf:       u32              // Objects that the function called now can have made, or `NoValue`
     namedCount:   u64              // The first places that a result shows, which the signature of the function called names
+    isOnlyNumbers: bool     // The signature of the function called names numbers alone for its result, and its body was judged
     namedParts:   Array!{ShownPart}        // What the `result keeps` clauses of this function name
     madeTypes:    MarkTable                // By type: what the objects that a new one owns have in their turn
     madeCalls:    Array!{u32}              // Calls that made the objects that a result shows, in a function that says `result keeps`

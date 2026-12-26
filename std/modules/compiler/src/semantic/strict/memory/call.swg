@@ -247,7 +247,10 @@ impl MemoryChecker
                     // The clause names what is kept, and not what this leads to.
                     source.isValue = isGenericValue(program, info, ref place)
                     .isNarrow      = true
-                    .isAtField     = program.checksClauses and subject.count != 0 and place.count == 0 and program.types.storageKind(target.type) == .Pointer
+                    .isAtField     = program.checksClauses and
+                                     subject.count != 0 and
+                                     place.count == 0 and
+                                     program.types.storageKind(target.type) == .Pointer
                     .keep(at, target, [source], callee, subject.count != 0 ? KeptAt.Both : KeptAt.Any)
                     .isNarrow  = false
                     .isAtField = false
@@ -651,7 +654,9 @@ impl MemoryChecker
 
         let param  = isWay ? place.index : NoValue
         let holder = isWay ? params[place.index] : MemoryPlace{}
-        let wayAt  = isWay ? shifted(holder.first, way.first) : AnyOffset
+
+        // The place can only be named again when one field leads to it.
+        let wayAt = isWay and place.count == 2 ? shifted(holder.first, way.first) : AnyOffset
         if place.count == 2 and found.type == Native.Invalid
         {
             let shown = ref .graph.regions[.graph.find(found.region)]
@@ -1233,9 +1238,9 @@ impl MemoryChecker
         }
 
         let made = .graph.add(.Zero, 0, Native.Invalid)
-        .madeOf                       = made
+        .madeOf = made
         .newObjects.add({made, .current})
-        .hasMade                      = true
+        .hasMade = true
         .graph.regions[made].isMade   = true
         .graph.regions[made].isVaried = true
         .graph.regions[made].isLoose  = true
@@ -1600,7 +1605,10 @@ impl MemoryChecker
     private mtd itemIn(part: *const ShownPart, type: TypeId)->u32
     {
         let from = .partType(part)
-        if from == Native.Invalid or type == Native.Invalid or isByte(type) or .types.ownsInside(type, type)
+        if from == Native.Invalid or
+           type == Native.Invalid or
+           isByte(type) or
+           .types.ownsInside(type, type)
         {
             return NoValue
         }
@@ -1645,12 +1653,14 @@ impl MemoryChecker
         {
             let holder = .graph.find(given.holder)
             let region = .graph.find(given.region)
-            if region == holder or .graph.find(given.item) == holder or region == .graph.find(given.item)
+            if region == holder or
+               .graph.find(given.item) == holder or
+               region == .graph.find(given.item)
             {
                 continue
             }
 
-            let known = ref .graph.regions[region]
+            let known  = ref .graph.regions[region]
             let isOnly = known.flags == .Zero and
                          known.firstAlias == NoValue and
                          not known.isMixed and
@@ -1820,6 +1830,7 @@ impl MemoryChecker
                              source.type == (type == TextBytes ? Native.U8 : type) and
                              source.size == WholeSize and
                              not .types.ownsInside(source.type, type)
+
                 // A clause names the object itself: another one of its type that it owns or shows has its own name.
                 let isNamed = .isAtField and
                               source.type != Native.Invalid and

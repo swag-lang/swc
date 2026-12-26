@@ -60,7 +60,11 @@ impl MemoryChecker
         .hasLeading = false
         .lentOut.clear()
         .madeOut.clear()
-        if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty() and .graph.codes.isEmpty() and not .canEndHeld()
+        if .events.isEmpty() and
+           .stores.isEmpty() and
+           .items.isEmpty() and
+           .graph.codes.isEmpty() and
+           not .canEndHeld()
         {
             // Nothing ends, and nothing is written: only the reads of what the caller has are left, which ask none of this.
             reset(ref .outside, .graph.regions.count, OnlyLocal)
@@ -821,6 +825,12 @@ impl MemoryChecker
                 // What hangs from a variable of the function without such an object ends with this variable only.
                 if event.isStorage and not .canBeIn(cast(u32, i), held, 0)
                 {
+                    // Nobody releases a variable of the function, but the call can end what such an object owns there.
+                    if .graph.regions[i].flags & .Local and .types.holds(type, held)
+                    {
+                        .pushWords(cast(u32, i), 0, WholeSize, event)
+                    }
+
                     continue
                 }
 
@@ -1217,7 +1227,7 @@ impl MemoryChecker
         {
             let link   = .graph.links[at]
             let holder = .graph.find(link.region)
-            at            = link.next
+            at = link.next
             .graph.steps += 1
             if link.kind == .Shown
             {
@@ -1347,6 +1357,7 @@ impl MemoryChecker
                     if not isFound or isHeld or not isFirstHeld and root.hops == 0
                     {
                         var place = .factOf(root, true)
+
                         // The callers find by themselves what a union of their own object shows.
                         let isKnown = place.root == .Param and place.count == 2 and place.type == Native.Invalid
                         if .program!.checksClauses and not isKnown and .isVague(root)
@@ -1680,7 +1691,7 @@ impl MemoryChecker
         }
 
         var result: StrictOrigin
-        let part = event.origin.part
+        let part  = event.origin.part
         let isAll = part.first == AnyOffset or part.size == WholeSize
         .climb(.regionOf[value], isAll ? .shiftOf[value] : shifted(.shiftOf[value], part.first), part.size, [], value)
         for ref root in .climbed
@@ -1746,7 +1757,7 @@ impl MemoryChecker
         let part  = event.origin.part
         let start = origin != NoValue and part.size != WholeSize ? shifted(.shiftOf[origin], part.first) : AnyOffset
         var isHeld: bool
-        var at = 0_u64
+        var at    = 0_u64
         while at < .queue.count
         {
             let region  = .queue[at]
@@ -2836,7 +2847,8 @@ impl MemoryChecker
                subject.index != goal.index or
                subject.count > place.count or
                not startsPlace(ref subject, place) or
-               goal.shown != NoValue and subject.count == 0
+               goal.shown != NoValue and
+               subject.count == 0
             {
                 continue
             }
@@ -3170,7 +3182,8 @@ impl MemoryChecker
         let types   = ref .program!.types
         let isParam = root.flags & .Param and root.index < .info!.paramCount
         return (root.shown != NoValue ? root.length == WholeSize : root.size == WholeSize) or
-               isParam and types.kindOf(types.plainOf(.program.params[.info!.firstParam + root.index].type)) == .Interface
+               isParam and
+               types.kindOf(types.plainOf(.program.params[.info!.firstParam + root.index].type)) == .Interface
     }
 
     // Names what an event ends by the type that has it, when the way to it is only known by an object further up: the result of a

@@ -42,6 +42,12 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(test_batches.test_files(self.root, windows=False),
                          ['src/a.swg', 'src/f.linux.swg', 'tests/cases/functional/b.swg'])
 
+    def test_a_file_guarded_for_the_other_host_is_left_out(self):
+        self.write('tests/a.swg')
+        self.write('tests/b.swg', '#global if #os == Swag.TargetOs.Linux\n#test\n{\n}\n')
+        self.assertEqual(test_batches.test_files(self.root, windows=True), ['tests/a.swg'])
+        self.assertEqual(test_batches.test_files(self.root, windows=False), ['tests/a.swg', 'tests/b.swg'])
+
     def test_only_files_that_hold_goldens_are_selected_for_goldens(self):
         self.write('tests/a.swg')
         self.write('tests/b.swg', '#[Swag.TestTag("golden")]\n#test\n{\n}\n')

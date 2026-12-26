@@ -1,4 +1,5 @@
 #global public
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Core.Errors
 
@@ -64,7 +65,6 @@ impl Guid128
     mtd const isNull()->bool => .words[0] == 0 and .words[1] == 0
 
     // Writes the canonical lowercase form, `xxxxxxxx-xxxx-Mxxx-Nxxx-xxxxxxxxxxxx`, to the 36 bytes of `result`.
-    #[Swag.Safety(.BoundCheck, false)]
     mtd const toString(result: [..] u8)
     {
         Swag.assert(result.count == 36)
@@ -144,5 +144,5 @@ impl StrConv.IConvert for Guid128
 // Hashes the 16 bytes of a [[Core.Guid128]] with CRC-32, so it can key a hash table or a set.
 impl Hash.IHash32 for Guid128
 {
-    mtd const impl compute()->u32 => Hash.Crc32.compute(Swag.makeSlice(ref .bytes[0], 16))
+    mtd const impl compute()->u32 => Hash.Crc32.compute(.bytes)
 }

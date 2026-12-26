@@ -1,5 +1,6 @@
 #global public
 #global namespace Errors
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 
@@ -127,9 +128,12 @@ func message(err: maybe any)->string
     {
         if type == Swag.BaseError
         {
-            let base = cast(*const Swag.BaseError, err.buffer)
-            let text = base.message orelse ""
-            return text.count ? text : name
+            #[Swag.Trusted("The type of the value, or of what starts it, is 'BaseError'")]
+            {
+                let base = cast(*const Swag.BaseError, err.buffer)
+                let text = base.message orelse ""
+                return text.count ? text : name
+            }
         }
 
         let structType = assume cast(*const Swag.TypeInfoStruct, type)
@@ -162,6 +166,8 @@ func message(err: maybe any)->string
 // A plain view published by an operation that then fails borrows that error's lifetime. Copy
 // it into [[Core.String]] to keep it independently. A null `str` returns null.
 func mkString(str: maybe string)->maybe string
+    where result from nothing
+    where never locks
 {
     if str == null
     {
@@ -181,17 +187,20 @@ func mkString(str: maybe string)->maybe string
         context.errorAllocator.setCapacity(Capacity, unwrap context.allocator)
     }
 
-    let count     = str.count
-    let allocator = Swag.makeInterface(ref context.errorAllocator, Swag.ScratchAllocator, Swag.IAllocator)
-    var request: Swag.AllocatorRequest
-    request.size = count
-    allocator.alloc(ref request)
-    let ptr = cast(maybe [*] u8, request.address)
-    if not ptr
+    #[Swag.Trusted("The allocator gives this count of bytes, which the copy fills. The text lives as the comment of this function says")]
     {
-        return null
-    }
+        let count     = str.count
+        let allocator = Swag.makeInterface(ref context.errorAllocator, Swag.ScratchAllocator, Swag.IAllocator)
+        var request: Swag.AllocatorRequest
+        request.size = count
+        allocator.alloc(ref request)
+        let ptr = cast(maybe [*] u8, request.address)
+        if not ptr
+        {
+            return null
+        }
 
-    Swag.memcpy(ptr, str.buffer, count)
-    return Swag.makeString(ptr, count)
+        Swag.memcpy(ptr, str.buffer, count)
+        return Swag.makeString(ptr, count)
+    }
 }

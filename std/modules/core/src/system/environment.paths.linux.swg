@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Env
+#global #[Swag.StrictSafety]
 
 private func homeDirectory()->String
 {
@@ -15,7 +16,12 @@ private func homeDirectory()->String
     {
         var entry: Linux.passwd
         var found: maybe *Linux.passwd
-        let error = Linux.getpwuid_r(Linux.getuid(), ref entry, buffer.storage(), buffer.count, ref found)
+        var error: s32
+        #[Swag.Trusted("The array has this count of bytes, and the system writes one record and one address")]
+        {
+            error = Linux.getpwuid_r(Linux.getuid(), ref entry, buffer.storage(), buffer.count, ref found)
+        }
+
         if error == Linux.ERANGE
         {
             if buffer.count > Swag.U32.Max / 2
@@ -32,7 +38,12 @@ private func homeDirectory()->String
             return ""
         }
 
-        let result = String.from(cast(string, cast(cstring, entry.pw_dir)))
+        var result: String
+        #[Swag.Trusted("The system put a text that ends with a zero in the array")]
+        {
+            result = cast(string, cast(cstring, entry.pw_dir))
+        }
+
         return Path.isValidPathName(result) and Path.isRooted(result) ? result : String{}
     }
 }

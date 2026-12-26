@@ -10,7 +10,7 @@
 #[Swag.NoCopy]
 struct SessionInstance
 {
-    internal handle: maybe [*] const void
+    internal handle: File.FileHandle
 }
 
 impl SessionInstance

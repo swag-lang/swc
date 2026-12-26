@@ -595,12 +595,15 @@ impl Array
         where ends .buffer
         where drops T
     {
-        let removed = .toSlice()
-        .count = 0
         #static if Reflection.hasDrop(T)
         {
-            Swag.drop(removed.buffer, removed.count)
+            for ref value in .toSlice()
+            {
+                Swag.drop(value)
+            }
         }
+
+        .count = 0
     }
 
     // Assigns a copy of `value` to every element.

@@ -24,12 +24,16 @@ using Core, Core.Math, Core.Errors
     var files = documentFiles()
     let path  = files.write("square.swagpack", [])
     requireError(try Impostor.bake(device, ref source, 0, path.toString(), {azimuths: 0}), BadParameterError)
+    requireError(try Impostor.bake(device, ref source, 0, path.toString(), {environmentIntensity: -1}), BadParameterError)
     expect Impostor.bake(device, ref source, 0, path.toString(), {resolution: 32, azimuths: 4, elevations: 3})
     let impostor = expect Impostor.open(path.toString())
     Swag.require(impostor.viewCount() == 14 and impostor.center() == Vector3.Zero)
     Swag.require(impostor.select({0, 0, 1}) == 4 and impostor.select({1, 0, 0}) == 5)
     Swag.require(impostor.select({0.01, 0, 1}) == impostor.select({-0.01, 0, 1}))
     Swag.require(impostor.select({0, 1, 0}) == 13 and impostor.select({0, -1, 0}) == 12)
+    let pose = Matrix4x4.createScale({-2, 1, 3}).multiplied(Matrix4x4.createTranslation({120, 4, -85}))
+    let eye  = pose.transformPoint({4, 0, 0})
+    Swag.require(impostor.selectEye(eye, pose.inverted()) == 5)
     let layout = ImpostorLayout{azimuths: 8, elevations: 5}
     for view in layout.count()
     {

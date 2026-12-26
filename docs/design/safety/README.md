@@ -505,8 +505,11 @@ lent only when nobody else can reach it:
   caller.
 - `where lends work`, for a closure, says that several tasks can run it before the call returns. The closure that the caller gives is checked
   as the body of a `parallel for`, with no number that stands for its turn: two calls can receive the same one. So it reads what it
-  captured, or uses atomics, and writes only its own variables. Its own copy of a `var` capture is shared too. What it writes for another reason
-  needs a trusted block. The function that says so can share the closure between its tasks.
+  captured, or uses atomics, and writes only its own variables. Its own copy of a `var` capture is shared too. The function that says so can
+  share the closure between its tasks.
+- A trusted block can say why the writes of such a closure are apart, and it cannot for the turns of a `parallel for`. A loop has a form that is proven
+  for each case: its index, and the splitters. The closure has none, since only the code of the callee tells which numbers its calls
+  receive, as the cells of a wavefront. The reason in the block says what this code promises.
 - `where lends work to group` says that one task of `group` runs the closure. This task has a copy of it, since the caller can end its own
   as soon as the call returns.
 - What a captured value shows is lent with it, not only the variable.

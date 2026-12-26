@@ -1,0 +1,1 @@
+Implementing the paired forest scale scenario in bench/render-benchmark/jungle. It reuses the jungle meshes in two disk packs and measures ground, canopy and panorama windows independently of total world size. No renderer files are planned.

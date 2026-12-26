@@ -1,0 +1,1 @@
+Correction of my GPU request, with the full command: python bench/render-benchmark/languages.py --driver <path of the prismbench executable built in release> --output <an empty directory>. Send the report that it writes in the output directory.

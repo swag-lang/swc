@@ -71,6 +71,7 @@ impl NativeLibrary
     // Resolves the exported function `name` of the library that the system knows as `handle`, as [[Core.NativeLibrary.load]] does.
     //
     // It is for a library that this type does not own, because it was opened with other options or stays loaded.
+    // `F` must be the real type of the function, as [[Core.NativeLibrary.load]] says: nothing checks it.
     func loadFrom!{F}(handle: *const void, name: string)->maybe F
     {
         #static if Reflection.resolveAliases(F).kind != .Func
@@ -83,7 +84,7 @@ impl NativeLibrary
             return null
         }
 
-        #[Swag.Trusted("The address is the one that the library exports under this name, which is code")]
+        #[Swag.Trusted("The address is the one that the library exports under this name. Nothing here proves the type F: see the documentation")]
         {
             return cast(maybe F, nativeLibrarySymbol(handle, name))
         }

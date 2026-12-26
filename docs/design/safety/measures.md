@@ -270,6 +270,7 @@ the second judgment would take the regions that each call can reach, which the f
 | 2026-12-25 | Threads: lanes, the part that a call shows, views in a table, and what is below a `const` | 3,659, 3,661 | 9,887, 9,893 | 11,952, 11,953 | 50,304, 50,309 |
 | 2026-12-25 | Threads: the bodies of private callees, the types, the order of the writes, and a first part that is shorter | 3,725, 3,731 | 11,763, 11,773 | 12,269, 12,276 | 37,651, 37,666 |
 | 2026-12-25 | Memory: the object of an `any` that a call gives | 6,754, 6,749 | 22,927, 22,917 | 22,537, 22,531 | 72,747, 72,733 |
+| 2026-12-26 | Memory: closures that a call only stores, and where the code finds a closure | 3,692, 3,698 | 17,458, 15,111 | 12,367, 12,648 | 39,234, 39,735 |
 
 The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
 `clock.swgs`, and leave 2,160 functions out of its program. With the second, `strictwatch` with 25 seeds accepts no fault, and refuses
@@ -278,6 +279,12 @@ The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures
 The third, in `checkStrict` alone: 1,666 to 1,664 in `core`, 11,972 to 11,968 in the compiler, 7,242 to 7,241 in `swagvault` and 46,661 to 46,654 in
 `gui`. It is measured with the four modules compiled as they are in its commit, so its figures do not compare with the lines above. The refusal of
 a slice made from a pointer came after this measure. It adds one mark for each such slice.
+
+The last, in `checkStrict` alone: 1,324 to 1,329 in `core`, 12,297 to 9,961 in the compiler, 7,360 to 7,648 in `swagvault` and
+30,019 to 30,541 in `gui`. The bodies are read once by each thread, for 0.2% of `swagvault`. `strictwatch` with 25 seeds refused
+4,529 right programs before it and accepted 8,239, with the shapes of closures that it adds: now 4,364 and 8,404, and no wrong one. In `gui`, with
+every source strict, 76,918 errors at 8,080 places become 76,471 at 8,005: 83 places are gone and 8 are new. The new ones come from what is now found:
+the end of a value that runs a closure, and a closure behind another name of its place.
 
 **`8f2422a269` was slower, and why.** Before it, a function above a limit of work was refused. All functions are now judged to the
 end. The time went to three things:

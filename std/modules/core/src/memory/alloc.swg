@@ -77,7 +77,7 @@ private func panicAllocationFailure(operation: string, request: *AllocatorReques
 //
 // A null `allocator` selects the context allocator. A null `buffer` performs no check.
 func assertIsAllocated(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
-    where ends buffer
+    where never writes
 {
     if not buffer
     {
@@ -101,6 +101,7 @@ func assertIsAllocated(buffer: maybe [*] void, size: u64, allocator: maybe IAllo
 #[Swag.Inline]
 func free(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
     where ends buffer
+    where never writes
 {
     if not buffer
     {
@@ -144,6 +145,8 @@ func realloc(buffer: maybe [*] void,
              alignment: u32 = 0,
              hint: maybe string = null,
              loc = #callerlocation)->[*] void
+    where result from nothing
+    where ends buffer
 {
     with var req: AllocatorRequest
     {
@@ -177,6 +180,7 @@ func realloc(buffer: maybe [*] void,
 // `size` or an allocation failure raises a panic, so the result is never null.
 #[Swag.Inline]
 func alloc(size: u64, allocator: maybe IAllocator = null, alignment: u32 = 0, hint: maybe string = null, loc = #callerlocation)->[*] void
+    where result from nothing
 {
     var selected = allocator
     if size != 0

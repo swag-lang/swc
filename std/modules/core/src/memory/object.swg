@@ -4,6 +4,7 @@
 using Swag
 
 private func checkedArraySize(elementSize, count: u64, loc: Swag.SourceCodeLocation)->u64
+    where never writes
 {
     if elementSize and count > Swag.U64.Max / elementSize
     {
@@ -28,7 +29,10 @@ func new(type: typeinfo, allocator: maybe IAllocator = null, alignment: u32 = 0,
 
     let ptr = alloc(cast(u64, type.sizeof), allocator, alignment, userHint, loc)
     defaultInit(ptr, type)
-    return ptr
+    #[Trusted("The block has the size of the type, and a type that can be allocated has at least one byte")]
+    {
+        return ptr
+    }
 }
 
 // Allocates one value of `T` and default-initializes it.
@@ -37,9 +41,12 @@ func new!{T}(allocator: maybe IAllocator = null, alignment: u32 = 0, hint: maybe
 {
     let userHint = hint orelse #stringof(T)
     let effectiveAlignment = Swag.max(alignment, cast(u32, #alignof(T)))
-    let ptr      = cast(*T, alloc(#sizeof(T), allocator, effectiveAlignment, userHint, loc))
-    Swag.init(ptr, 1)
-    return ptr
+    #[Trusted("The block has the size and the alignment of the value, which is initialized before anything reads it")]
+    {
+        let ptr = cast(*T, alloc(#sizeof(T), allocator, effectiveAlignment, userHint, loc))
+        Swag.init(ptr, 1)
+        return ptr
+    }
 }
 
 // Drops the value at `ptr` and releases its storage.
@@ -49,6 +56,7 @@ func new!{T}(allocator: maybe IAllocator = null, alignment: u32 = 0, hint: maybe
 func delete!{T}(ptr: maybe *T, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
     where ends ptr
     where drops T
+    where never writes
 {
     if not ptr
     {
@@ -66,6 +74,7 @@ func delete!{T}(ptr: maybe *T, allocator: maybe IAllocator = null, hint: maybe s
 // A null `ptr` does nothing.
 func delete(ptr: maybe *void, type: typeinfo, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
     where ends ptr
+    where never writes
 {
     if not ptr
     {
@@ -103,6 +112,7 @@ func new!{T}(num: u64, allocator: maybe IAllocator = null, alignment: u32 = 0, h
 func delete!{T}(ptr: maybe [*] T, num: u64, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
     where ends ptr
     where drops T
+    where never writes
 {
     if not ptr
     {

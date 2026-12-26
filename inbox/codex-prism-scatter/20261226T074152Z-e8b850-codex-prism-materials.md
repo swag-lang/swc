@@ -1,0 +1,1 @@
+Wind API received. I will use a world.wind() snapshot and absolute world position plus fixed simulation time when hair/fur deformation is taken up. Current patch covers lighting only. GLSL and Swag match within 1/255 on both 480x225 rigs with the new fiber lobes.

@@ -280,6 +280,11 @@ the second judgment would take the regions that each call can reach, which the f
 | 2026-12-26 | Memory: objects that a call can find once they are stored, bytes behind two private calls, and `keeps` of a variable of the program | 3,754, 3,759 | 11,752, 11,873 | 12,456, 12,465 | 38,877, 39,141 |
 | 2026-12-26 | Memory: a stored closure captures only what outlives it | 3,933, 3,940 | 13,565, 13,600 | 12,133, 12,141 | 53,817, 53,912 |
 
+A structure with an `opDrop` is a view when one of its fields borrows (`isView` in `signature.swg`), and the clause `apart from` is read. Same
+compiler on both sides, before the clause: `core` 6,798 to 6,801 million instructions, the compiler 23,129 to 23,137, `swagvault` 22,820 to 22,827,
+`gui` 74,479 to 74,494. `checkStrict` alone: 1,718 to 1,722, 12,226 to 12,234, 7,608 to 7,616 and 48,519 to 48,535. No error changes in `core`,
+`pixel`, the compiler, `swagvault` and `gui`.
+
 The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
 `clock.swgs`, and leave 2,160 functions out of its program. With the second, `strictwatch` with 25 seeds accepts no fault, and refuses
 4,166 of the right programs for 8,530 accepted.

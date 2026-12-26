@@ -119,6 +119,8 @@ struct StrictSignatures
         items:   Array!{StrictSignature}     // By the number of the function in the program
         clauses: Array!{Clause}              // The ones of the program, which adds others when it resolves a signature later
         owners:  Array!{bool}                // Structs that end by themselves what they show, by their number
+        viewing: Array!{bool}                // Structs whose values can show something that they do not own
+        borrowing: Array!{bool}              // Structs whose fields, by their marks, show something that they do not own
         targets: Array!{u32}                 // Function of the program of each one of the code, or `NoValue`
         hosts:   Array!{u32}                 // The same for those of a library
         globals: Array!{StrictGlobal}        // In the order of their places
@@ -312,6 +314,7 @@ impl StrictSignatures
         }
 
         .structs.read(program, ref .owners)
+        .readViewing(program)
     }
 
     // Finds the interface method that each strict one gives a body to.
@@ -417,37 +420,76 @@ impl StrictSignatures
         return found != null ? found.value : NoValue
     }
 
-    // Returns whether a value of a type can show something that it does not own.
-    mtd const isView(program: *const Program, type: TypeId, depth = 0_u32)->bool
+    // Returns whether a value of a type can show something that it does not own. What its own objects show does not count.
+    mtd const isView(program: *const Program, type: TypeId)->bool
         where never writes
     {
-        const MaxDepth = 8
-        let record = ref program.types.records[program.types.plainOf(type)]
+        let types  = ref program.types
+        let item   = types.plainOf(type)
+        let record = ref types.records[item]
         switch record.kind
         {
         case .Pointer, .BlockPointer, .CString, .Slice, .String, .Any, .Interface, .Closure:
             return true
 
         case .Array:
-            return .isView(program, record.element, depth)
+            return .isView(program, record.element)
 
         case .Struct, .Record:
-            let index  = program.types.structIndex(program.types.plainOf(type))
-            let layout = ref program.types.structs[index]
-            for i in layout.fieldCount
-            {
-                // A struct that ends its content owns it: its own code is trusted for that.
-                let field = ref program.types.fields[layout.firstField + i]
-                if depth >= MaxDepth or not .owners[index] and .isView(program, field.type, depth + 1)
-                {
-                    return true
-                }
-            }
-
-            return false
+            let index = types.structIndex(item)
+            return index >= .viewing.count or .viewing[index]
 
         default:
             return false
+        }
+    }
+
+    // Finds the structs whose values can show something that they do not own: one that ends its content says so for each field, and for those of
+    // the values inside it, which it ends too.
+    //
+    // The runtime ends what its groups and tasks have, and the checker of the threads follows these types by their names. A round repeats
+    // while the answer of one struct changes the one of another.
+    private mtd readViewing(program: *const Program)
+    {
+        let types = ref program.types
+        reset(ref .viewing, types.structs.count, false)
+        reset(ref .borrowing, types.structs.count, false)
+
+        var isChanged = true
+        while isChanged
+        {
+            isChanged = false
+            for ref layout, i in types.structs where not .viewing[i] or not .borrowing[i]
+            {
+                let isRuntime = .owners[i] and moduleOf(program, program.symbols[layout.symbol].unit) == RuntimeModule
+                for k in layout.firstField until layout.firstField + layout.fieldCount where not isRuntime
+                {
+                    let borrows = .borrowsBy(types, cast(u32, k))
+                    let isView  = .owners[i] ? borrows : .isView(program, types.fields[k].type)
+                    isChanged     = isChanged or borrows and not .borrowing[i] or isView and not .viewing[i]
+                    .borrowing[i] = .borrowing[i] or borrows
+                    .viewing[i]   = .viewing[i] or isView
+                }
+            }
+        }
+    }
+
+    // Returns whether a field, by its mark or without one, shows something that its struct does not own.
+    private mtd const borrowsBy(types: *const TypeTable, index: u32)->bool
+    {
+        var type = types.plainOf(types.fields[index].type)
+        while types.kindOf(type) == .Array
+        {
+            type = types.plainOf(types.get(type).element)
+        }
+
+        switch types.kindOf(type)
+        {
+        case .Struct, .Record: return .borrowing[types.structIndex(type)]
+        case .Closure:         return true
+        default:
+            let use = .structs.useOf(index)
+            return use != .None and use != .Owned
         }
     }
 }

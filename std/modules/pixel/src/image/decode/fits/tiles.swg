@@ -251,7 +251,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
             }
             else if tiles.compression == .HCompress
             {
-                try decodeHCompress(ref hcompress, integers, w, h, encoded, 4, tiles.hSmooth)
+                try decodeHCompress(ref hcompress, Swag.makeSlice(integers, sampleCount * 4), w, h, encoded, 4, tiles.hSmooth)
             }
             else if tiles.compression == .Plio
             {
@@ -277,7 +277,7 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
         }
         else if tiles.compression == .HCompress and not quantized
         {
-            try decodeHCompress(ref hcompress, decoded, w, h, encoded, bytesPerSample, tiles.hSmooth)
+            try decodeHCompress(ref hcompress, Swag.makeSlice(decoded, w * h * bytesPerSample), w, h, encoded, bytesPerSample, tiles.hSmooth)
         }
         else if tiles.compression == .Plio and not quantized
         {

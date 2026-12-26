@@ -1068,7 +1068,6 @@ impl MemoryChecker
                fact.place.root == .Param and
                fact.source.root == .Param and
                fact.place.index == fact.source.index and
-               not fact.isMade and
                not .program.checksClauses and
                types.storageKind(fact.source.type) != .Closure
     }
@@ -1079,7 +1078,10 @@ impl MemoryChecker
         let found = ref .signatures!.of(callee).found
         let one   = ref found[first]
         var sources: Array!{MemoryPlace}
-        for ref fact, i in found where fact.isBehind == one.isBehind and .isInGroup(fact) and samePlace(ref fact.place, ref one.place)
+        for ref fact, i in found where fact.isBehind == one.isBehind and
+                                   fact.isMade == one.isMade and
+                                   .isInGroup(fact) and
+                                   samePlace(ref fact.place, ref one.place)
         {
             if i < first
             {
@@ -1109,6 +1111,11 @@ impl MemoryChecker
 
         let isClosure = .program!.functions[callee].isClosure
         .keep(at, target, sources.toSlice(), callee, isClosure ? KeptAt.Any : one.isBehind ? KeptAt.Object : one.place.count != 0 ? KeptAt.Place : KeptAt.Any)
+        if one.isMade
+        {
+            .madeOf = NoValue
+            .keepMade(at, target, target.region, target.first, target.type, sources.toSlice(), callee, 0)
+        }
     }
 
     // Leaves in a place of the caller the views that the callee keeps.

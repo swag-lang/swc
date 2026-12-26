@@ -96,7 +96,7 @@ func webpAnimationPath()->String => makeTempImagePath(".webp", prefix: "webp-ani
     let bytes     = expect File.readAllBytes(path)
     let container = expect Webp.parseContainer(bytes.toSlice())
     Swag.require(container.loopCount == 0 and container.expectsAlpha and container.frames.count == 2)
-    Swag.require(not container.frames[0].alpha.data and container.frames[1].alpha.data != null)
+    Swag.require(not container.frames[0].alpha.data.count and container.frames[1].alpha.data.count)
     var reader = expect ImageReader.load(path)
     for i in frames.count
     {

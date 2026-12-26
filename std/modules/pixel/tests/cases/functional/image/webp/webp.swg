@@ -23,8 +23,7 @@ using Swag, Core
             writer.writeBits(19, 5)
             writer.finish()
 
-            let data   = cast([*] const u8, writer.bytes.storage())
-            var reader = Webp.LosslessBitReader{ptr: data, last: data + writer.bytes.count}
+            var reader = Webp.LosslessBitReader{source: writer.bytes.toSlice()}
             reader.refill()
             let decoded = expect group.readLiteral(ref reader, 23)
             let color   = 0xFF001700_u32 | cast(u32, red) | (cast(u32, blue) << 16)
@@ -79,7 +78,7 @@ using Swag, Core
             }
 
             pixels[distance + length] = Guard
-            Webp.losslessCopyRun(ref pixels[distance], distance, length)
+            Webp.losslessCopyRun(pixels, distance, distance, length)
             for i in length
             {
                 Swag.require(pixels[distance + i] == pixels[i % distance])
@@ -96,8 +95,7 @@ using Swag, Core
     const Data   = [0x6B_u8, 0x20, 0x9D, 0xF4, 0x12, 0x34, 0xC7, 0x80, 0x45, 0xBA, 0x0D, 0xE5, 0x60, 0x9F, 0xE0, 0x73]
     const Counts = [3_u32, 11, 32, 14, 32, 26, 10]
     const Fields = [3_u32, 0x40D, 0xD04BD274, 0x31C, 0x50DBA458, 0x209F60E, 0x1CF]
-    let data   = cast([*] const u8, ref Data[0])
-    var reader = Webp.LosslessBitReader{ptr: data, last: data + Data.count}
+    var reader = Webp.LosslessBitReader{source: Data}
     for i in Counts.count
     {
         let value = expect reader.read(Counts[i])
@@ -123,7 +121,7 @@ using Swag, Core
     for checkpoint in Checkpoints
     {
         var partition: Webp.Vp8Partition
-        partition.init(ref Data[0], checkpoint.bytes)
+        partition.init(Data[0 until checkpoint.bytes])
         var bits: s32
         var code: u64
         for i in 256
@@ -147,7 +145,7 @@ using Swag, Core
 // Canonical byte literals must work for every bit alignment and leave the following field unread.
 #test
 {
-    func check!{CHANNELS: u32}(source: [*] const u8, shift, color: u32)
+    func check!{CHANNELS: u32}(source: [..] const u8, shift, color: u32)
     {
         const Count = 23_u32
         const Guard = 0xE2A76D61_u32
@@ -155,11 +153,11 @@ using Swag, Core
         actual[0]         = Guard
         actual[Count + 1] = Guard
 
-        var reader    = Webp.LosslessBitReader{ptr: source, last: source + 112}
+        var reader    = Webp.LosslessBitReader{source: source}
         var reference = reader
         discard expect reader.read(shift)
         discard expect reference.read(shift)
-        let decoded = Webp.losslessDecodeByteLiterals!{CHANNELS}(ref reader, ref actual[1], Count, color)
+        let decoded = Webp.losslessDecodeByteLiterals!{CHANNELS}(ref reader, actual[1 until Count + 1], color)
         Swag.require(decoded)
 
         for i in Count
@@ -185,12 +183,12 @@ using Swag, Core
         let expectedSuffix = expect reference.read(13)
         Swag.require(suffix == expectedSuffix)
 
-        var short = Webp.LosslessBitReader{ptr: source, last: source + Count * CHANNELS - 1}
+        var short = Webp.LosslessBitReader{source: source[0 until Count * CHANNELS - 1]}
         discard expect short.read(shift)
         let saved  = short
-        let danger = Webp.losslessDecodeByteLiterals!{CHANNELS}(ref short, ref actual[1], Count, color)
+        let danger = Webp.losslessDecodeByteLiterals!{CHANNELS}(ref short, actual[1 until Count + 1], color)
         Swag.require(not danger)
-        Swag.require(short.ptr == saved.ptr and short.nBits == saved.nBits and short.bits == saved.bits)
+        Swag.require(short.offset == saved.offset and short.nBits == saved.nBits and short.bits == saved.bits)
     }
 
     var source: [112] u8
@@ -201,9 +199,9 @@ using Swag, Core
 
     for shift in 8_u32
     {
-        check!{1}(ref source[0], shift, 0xA042000F)
-        check!{3}(ref source[0], shift, 0xA0000000)
-        check!{4}(ref source[0], shift, 0)
+        check!{1}(source, shift, 0xA042000F)
+        check!{3}(source, shift, 0xA0000000)
+        check!{4}(source, shift, 0)
     }
 }
 
@@ -216,8 +214,8 @@ using Swag, Core
     for size in [1_u32, 7, 8, 9, 15, 16]
     {
         var reference, faster: Webp.Vp8Partition
-        reference.init(ref Data[0], size)
-        faster.init(ref Data[0], size)
+        reference.init(Data[0 until size])
+        faster.init(Data[0 until size])
         for index in 256
         {
             let magnitudeProbability = cast(u8, ((index * 29) & 0xFF))
@@ -245,7 +243,7 @@ using Swag, Core
 #test
 {
     var input   = [0_u8]
-    var decoder = Webp.Vp8Decoder{source: ref input[0]}
+    var decoder = Webp.Vp8Decoder{source: input}
     for coefficient in [-32768_s32, -2048, -1025, -9, -4, 0, 3, 4, 9, 1024, 2048, 32767]
     {
         decoder.coeff[0] = cast(s16, coefficient)
@@ -317,9 +315,8 @@ func webpMultiplyHigh(value, coefficient: s32)->s32 => (value * coefficient) >> 
                 payload[i + 1] = cast #wrap(u8, (cast(s32, expected[i]) - prediction))
             }
 
-            let container = Webp.Container{alpha: {data: ref payload[0], size: cast(u32, pixels + 1)}}
             var storage: Array!{u8}
-            let decoded   = unwrap (expect Webp.vp8DecodeAlpha(container, width, Height, ref storage))
+            let decoded = expect Webp.vp8DecodeAlpha(payload[0 until pixels + 1], width, Height, ref storage)
             for i in pixels
             {
                 Swag.require(decoded[i] == expected[i])
@@ -350,7 +347,7 @@ func webpMultiplyHigh(value, coefficient: s32)->s32 => (value * coefficient) >> 
 #test
 {
     var input   = [0_u8]
-    var decoder = Webp.Vp8Decoder{source: ref input[0], header: {width: 16, height: 16}, mbWidth: 1, mbHeight: 1}
+    var decoder = Webp.Vp8Decoder{source: input, state: {header: {width: 16, height: 16}, mbWidth: 1, mbHeight: 1}}
     for i in 16
     {
         decoder.coeff[Webp.VP8_WHT_COEFF_BASE + i] = Swag.S16.Max
@@ -371,8 +368,8 @@ func webpMultiplyHigh(value, coefficient: s32)->s32 => (value * coefficient) >> 
     const Width  = 33_s32
     const Height = 3_s32
     var input   = [0_u8]
-    var decoder = Webp.Vp8Decoder{source: ref input[0], header: {width: Width, height: Height}, mbWidth: 3, mbHeight: 1}
-    Webp.vp8AllocatePlanes(ref decoder, 1)
+    var decoder = Webp.Vp8Decoder{source: input, state: {header: {width: Width, height: Height}, mbWidth: 3, mbHeight: 1}}
+    decoder.planes.allocate(decoder.mbWidth, 1)
 
     var alpha: Array!{u8}
     alpha.resize(Width * Height)
@@ -396,9 +393,9 @@ func webpMultiplyHigh(value, coefficient: s32)->s32 => (value * coefficient) >> 
     var rgba: Image
     rgba.init(Width, Height, .RGBA8)
     opaque.allocPixels()
-    Webp.vp8WriteRgbaRow(ref decoder, null, ref opaque, 0, 0)
+    Webp.vp8WriteRgbaRow(ref decoder, [], ref opaque, 0, 0)
     rgba.allocPixels()
-    Webp.vp8WriteRgbaRow(ref decoder, alpha.buffer, ref rgba, 0, 0)
+    Webp.vp8WriteRgbaRow(ref decoder, alpha.toSlice(), ref rgba, 0, 0)
     for row in Height
     {
         for x in Width

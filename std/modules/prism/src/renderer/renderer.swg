@@ -89,6 +89,9 @@ struct Renderer
     pipelines:                           PipelineCache
     meshPipelines:                       PipelineCache     // Mesh-stage permutations of `pipelines`, under the same keys ([[MeshClusterTable]]).
     toneMapPipeline:                     PipelineHandle
+    colorLutTexture:                     TextureHandle
+    colorLutEntry:                       Descriptor
+    colorLutSize:                        u32
     resolvePipeline:                     PipelineHandle     // Tone-mapped resolve of the multisampled scene color.
     backgroundPipeline:                  PipelineHandle
     transparentVisibilityPipeline:       PipelineHandle
@@ -462,6 +465,8 @@ impl Renderer
         .meshPipelines.release(.device)
         .marks.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
+        .device.destroyDescriptor(.colorLutEntry)
+        .device.destroyTexture(.colorLutTexture)
         .device.destroyPipeline(.resolvePipeline)
         .device.destroyPipeline(.backgroundPipeline)
         .device.destroyPipeline(.copyPipeline)

@@ -53,8 +53,30 @@ use the same particle draw as CPU sprites and ribbons.
 
 The pool allocates two simulation lists of 64 bytes per slot, alternating source and destination,
 and reserves 48 bytes of draw records per slot per view. Spawn uploads reuse two staging slots
-sized to the batches they receive. Culling happens on the device, so the alpha clear covers the
-full view.
+sized to the batches they receive.
+
+For effects with a known envelope, pass a render-world box to [[Prism.GpuParticleSystem.setBounds]].
+Include the complete billboards at their widest, with room for their motion for the views about
+to draw. A box beyond the camera skips the effect's drawing work. An on-screen box crops the
+clears and resolves of the alpha layers. Use an empty box for effects with unknown bounds.
+
+Set [[Prism.RenderView.gpuParticleCoveragePixels]] to cap the sum of clipped sprite rectangles
+in internal render pixels. A value of zero leaves the budget unlimited. Overlapping rectangles
+are charged separately, so the estimate accounts for overdraw. The GPU admits a prefix of the
+view's live list that fits the budget after culling and skipping sprites too large to fit alone.
+All pane captures consume this same admitted list. The budget counts each rectangle once, even
+when the sprite crosses a pane.
+
+```swag
+try sparks.setBounds({min: {-2, -0.5, -2}, max: {2, 2.5, 2}})
+request.gpuParticleCoveragePixels = 18_000
+try renderer.renderViews(ref world, [request])
+let stats = try renderer.readGpuParticleStats(request.view)
+```
+
+[[Prism.Renderer.readGpuParticleStats]] reads the last draw's counts on demand. The normal
+render path keeps them on the GPU. Use [[Prism.Renderer.registerGpuParticleViewCommands]] to
+expose them through `prism.particles.viewStats`.
 
 Check [[Prism.GpuParticleSystem.isSupported]] for device capability. The view must use ordered
 alpha capture at one sample and fit its storage budget at the internal resolution. Glass also

@@ -990,13 +990,13 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: a shared parser or a conformance test prevents drift.
 - Evidence: Markdown is parsed twice and Swag is scanned outside the lexer.
 
-### std.compiler.119 — Fold the private hashes of the optimizer
+### std.compiler.119 — Fold the last private hashes of the compiler
 
 - Tags: #refactor #dedup #compiler
-- Evidence: `tailmerger`, `keptcode`, `valuenumbering`, `callevaluator`, `lanepacker`, `functionmerger` and
-  `dataplacer` each write their own mix of a hash, and `strict/values/memory` and `strict/memory/graph` two more.
-- Next: profile each one before a shared mix replaces it, as they run in the innermost loops.
-- Done when: one mix serves the places that lose nothing with it, and the others say why they keep theirs.
+- Evidence: `mixHash` and `hashItems` of `ir/codehash.swg` serve the optimizer and the machine code since 2026-12-26. Three
+  places still write their own mix: `lanepacker`, `strict/values/memory` and `strict/memory/graph`.
+- Next: profile each one before the shared mix replaces it, once no other work changes these files.
+- Done when: the shared mix serves the places that lose nothing with it, and the others say why they keep theirs.
 
 ### std.compiler.110 — Stop a Windows test on a fault of the processor
 

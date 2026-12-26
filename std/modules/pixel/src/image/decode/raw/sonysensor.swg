@@ -436,7 +436,7 @@ internal func unpackSonySensor(bytes: [..] const u8, layout: *const SonySensorLa
     if layout.classic
     {
         let source = bytes[layout.data.offset until layout.data.offset + layout.data.length]
-        try unpackSonyClassic(source, layout.width, layout.height, target)
+        try unpackSonyClassic(source, layout.width, layout.height, Swag.makeSlice(target, cast(u64, layout.width) * layout.height))
         return
     }
 

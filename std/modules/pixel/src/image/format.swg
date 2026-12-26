@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -34,6 +35,7 @@ struct ImageFormat
 
 internal func normalizedImageExtension(fileName: string, storage: *String)->string
     where result from fileName or storage
+    where ends storage.buffer
 {
     // An empty name, as the signature-only decode passes, has no extension.
     let extension = fileName.count ? Path.extension(fileName) : null

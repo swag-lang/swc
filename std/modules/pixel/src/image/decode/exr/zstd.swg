@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Zstandard chunks of OpenEXR files.
 //! The samples of all half channels come first, then the samples of 32-bit channels. Each group
 //! stores the bytes of its samples in separate planes, optionally as differences along each row.
@@ -37,7 +38,7 @@ func listSampleRuns(planes: [..] const ChunkPlane, firstRow, rows: u64, runs: *A
     }
 }
 
-private func restoreRun!{T}(source: [*] const u8, planeBytes: u64, target: [*] u8, count: u64, differences: bool)
+private func restoreRun!{T}(source: [..] const u8, planeBytes: u64, target: [..] u8, count: u64, differences: bool)
 {
     var previous: T
     for index in count
@@ -54,26 +55,26 @@ private func restoreRun!{T}(source: [*] const u8, planeBytes: u64, target: [*] u
         }
 
         previous = value
-        let stored = Math.nativeToLittleEndian(value)
-        Memory.copy(target + index * #sizeof(T), ref stored, #sizeof(T))
+        Math.writeLittleEndian(target, index * #sizeof(T), value)
     }
 }
 
 func decodeZstdSamples(packed: [..] const u8, expected: u64, runs: [..] const SampleRun, output: *Array!{u8}) fail
+    where ends output.buffer
 {
-    if packed.count < ZstdHeaderBytes or Math.readLittleEndian!{u64}(packed.buffer) != ZstdSignature
+    if packed.count < ZstdHeaderBytes or Math.readLittleEndian!{u64}(packed, 0) != ZstdSignature
     {
         fail InvalidFormatError{"OpenEXR Zstandard chunk has no signature"}
     }
 
-    let version = Math.readLittleEndian!{u32}(packed.buffer + 8)
-    let flags   = Math.readLittleEndian!{u32}(packed.buffer + 12)
+    let version = Math.readLittleEndian!{u32}(packed, 8)
+    let flags   = Math.readLittleEndian!{u32}(packed, 12)
     if version < 1 or version > 2 or flags > (version == 2 ? ZstdDifferences : 0)
     {
         fail UnsupportedFormatError{"OpenEXR Zstandard chunk version is not supported"}
     }
 
-    if Math.readLittleEndian!{u64}(packed.buffer + 16) != packed.count - ZstdHeaderBytes
+    if Math.readLittleEndian!{u64}(packed, 16) != packed.count - ZstdHeaderBytes
     {
         fail InvalidFormatError{"OpenEXR Zstandard chunk has an invalid size"}
     }
@@ -97,18 +98,19 @@ func decodeZstdSamples(packed: [..] const u8, expected: u64, runs: [..] const Sa
     for size, group in sizes where size
     {
         if stream.count - start < 8 or
-           Math.readLittleEndian!{u64}(stream.storage() + start) != size or
+           Math.readLittleEndian!{u64}(stream.toSlice(), start) != size or
            stream.count - start - 8 < size
         {
             fail InvalidFormatError{"OpenEXR Zstandard samples are truncated"}
         }
 
         start += 8
-        var source     = stream.storage() + start
+        var column     = start
         let planeBytes = size / (group ? 4 : 2)
         for ref run in runs where run.sampleBytes / 4 == group
         {
-            let target = output.storage() + run.offset
+            let source = stream.toSlice()[column to]
+            let target = output.toSlice()[run.offset to]
             if group
             {
                 restoreRun!{u32}(source, planeBytes, target, run.count, flags != 0)
@@ -118,7 +120,7 @@ func decodeZstdSamples(packed: [..] const u8, expected: u64, runs: [..] const Sa
                 restoreRun!{u16}(source, planeBytes, target, run.count, flags != 0)
             }
 
-            source += run.count
+            column += run.count
         }
 
         start += size

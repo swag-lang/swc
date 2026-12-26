@@ -15,7 +15,7 @@ struct TonemapPush
     source, sampler:                    u32       // Table entries of the resolved scene color.
     shadowRange:                        f32
     grade:                              [8] u32     // Three gain and power pairs per range, then film controls, as pairs of half floats.
-    dither:                             f32         // Quantization step of the display the dither spans, zero for none.
+    effects:                            u32         // Display quantization steps in the low half, optical falloff coefficient as float16 above.
 }
 
 private func saturate(x: F32x3)->F32x3 => clamp(x, splat3(0), splat3(1))
@@ -247,20 +247,31 @@ private func displayDither(p: U32x2)->f32
 #[Swag.Shader(.Fragment)]
 func presentScene(given: TonemapPush)->F32x4
 {
-    let push       = ref given
-    let place      = Swag.Gpu.fragmentPosition().xy
-    let outputSize = cast(F32x2, Swag.Gpu.extent(textureAt(push.source)))
-    let scene      = fetchTexel(push.source, cast(S32x2, place))
-    let covered    = clamp(scene.w, 0.0_f32, 1.0_f32)
-    let scale      = push.exposure != 0 ? bufferAt!{F32x4}(push.exposure)[0].y : 1.0_f32
+    let push         = ref given
+    let place        = Swag.Gpu.fragmentPosition().xy
+    let outputSize   = cast(F32x2, Swag.Gpu.extent(textureAt(push.source)))
+    let scene        = fetchTexel(push.source, cast(S32x2, place))
+    let covered      = clamp(scene.w, 0.0_f32, 1.0_f32)
+    var transmission = 1.0_f32
+    if push.effects > 0xFFFF and (covered > 0 or push.bloom != 0)
+    {
+        // cos^4 falloff of an ideal lens. Measure radius in sensor pixels for any aspect ratio.
+        let vignette      = Swag.Gpu.unpackHalf2x16(push.effects).y
+        let p             = place * 2 - outputSize
+        let radiusSquared = Swag.vecDot(p, p) / Swag.vecDot(outputSize, outputSize)
+        let cosSquared    = 1 / (1 + vignette * radiusSquared)
+        transmission = cosSquared * cosSquared
+    }
+
+    let scale  = push.exposure != 0 ? bufferAt!{F32x4}(push.exposure)[0].y : 1.0_f32
     var glow: F32x3
-    var behind     = push.background.xyz
+    var behind = push.background.xyz
     if push.bloom != 0
     {
         glow = bloomAt(push, place, outputSize) / cast(f32, push.bloomLevels) * push.post.x
         if covered < 1
         {
-            behind = encodeSrgb(saturate(decodeSrgb(behind) + toneMap(push, glow * scale)))
+            behind = encodeSrgb(saturate(decodeSrgb(behind) + toneMap(push, glow * scale * transmission)))
         }
     }
 
@@ -302,7 +313,9 @@ func presentScene(given: TonemapPush)->F32x4
     }
 
     // Edges blend with the background in display space, as the background is a display color.
-    let display = encodeSrgb(saturate(toneMap(push, color * scale * localScale)))
-    let shown   = mix(behind, display, covered) + displayDither(cast(U32x2, place)) * push.dither
+    let display = encodeSrgb(saturate(toneMap(push, color * scale * localScale * transmission)))
+    let steps   = push.effects & 0xFFFF
+    let dither  = steps == 255 ? 1.0_f32 / 255 : (steps == 1023 ? 1.0_f32 / 1023 : 0)
+    let shown   = mix(behind, display, covered) + displayDither(cast(U32x2, place)) * dither
     return withAlpha(saturate(shown), mix(push.background.w, 1.0_f32, covered))
 }

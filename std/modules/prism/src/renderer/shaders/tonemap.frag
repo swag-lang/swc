@@ -12,7 +12,7 @@ PRISM_PUSH_CONSTANTS
     uvec2 sceneColorEntries;     // Texture and sampler table entries of the scene color.
     float shadowRange;
     uint grade[8];               // Three gain/power pairs per range, then film controls.
-    float dither;                // Quantization step of the display the dither spans, zero for none.
+    uint effects;                // Display quantization steps in the low half, optical falloff coefficient as float16 above.
 };
 
 PRISM_BUFFER(BloomChain) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(bloomChains);
@@ -236,6 +236,18 @@ void main()
     vec4 scene    = texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0);
     float covered = clamp(scene.a, 0.0, 1.0);
 
+    float transmission = 1.0;
+    if (effects > 0xFFFFu && (covered > 0.0 || resources.x != 0u))
+    {
+        // cos^4 falloff of an ideal lens. Measure radius in sensor pixels for any aspect ratio.
+        float vignette = unpackHalf2x16(effects).y;
+        vec2 size = vec2(textureSize(sceneColor, 0));
+        vec2 p = 2.0 * gl_FragCoord.xy - size;
+        float radiusSquared = dot(p, p) / dot(size, size);
+        float cosSquared = 1.0 / (1.0 + vignette * radiusSquared);
+        transmission = cosSquared * cosSquared;
+    }
+
     float scale = resources.z != 0u ? prismBuffer(exposureStates, resources.z).state.y : 1.0;
     vec3 glow   = vec3(0.0);
     vec3 behind = background.rgb;
@@ -243,7 +255,7 @@ void main()
     {
         glow = bloomAt(gl_FragCoord.xy) / float(options.y) * post.x;
         if (covered < 1.0)
-            behind = encodeSrgb(clamp(decodeSrgb(behind) + toneMap(glow * scale), 0.0, 1.0));
+            behind = encodeSrgb(clamp(decodeSrgb(behind) + toneMap(glow * scale * transmission), 0.0, 1.0));
     }
 
     // Bloom still lights the background of pixels with no scene coverage.
@@ -283,7 +295,9 @@ void main()
         color = color * (1.0 - post.x) + glow;
 
     // Edges blend with the background in display space, as the background is a display color.
-    vec3 display = encodeSrgb(clamp(toneMap(color * scale * localScale), 0.0, 1.0));
+    vec3 display = encodeSrgb(clamp(toneMap(color * scale * localScale * transmission), 0.0, 1.0));
+    uint steps = effects & 0xFFFFu;
+    float dither = steps == 255u ? 1.0 / 255.0 : (steps == 1023u ? 1.0 / 1023.0 : 0.0);
     vec3 shown = mix(behind, display, covered) + displayDither(uvec2(gl_FragCoord.xy)) * dither;
     fragment = vec4(clamp(shown, 0.0, 1.0), mix(background.a, 1.0, covered));
 }

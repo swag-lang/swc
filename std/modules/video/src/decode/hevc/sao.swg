@@ -661,7 +661,7 @@ impl Decoder
         let sps        = unwrap .activeSps
         let blockWidth = plane.component ? 4 / sps.subWidthC : 4_u32
         let lumaY      = plane.component ? y * sps.subHeightC : y
-        let flags      = .edgeFlags.storage() + cast(u64, lumaY >> MinBlockLog2) * .gridWidth
+        let flags      = .edgeFlags.buffer + cast(u64, lumaY >> MinBlockLog2) * .gridWidth
         for block in cast(u64, .gridWidth) where flags[block] & BlockIsExact
         {
             for column in cast(u64, blockWidth)
@@ -677,7 +677,7 @@ impl Decoder
     private mtd const gatherSaoRuns(runs: [*] SaoRun, plane: *const SaoPlane, row: u32)->u64
     {
         let columns    = cast(u64, .activeSps!.widthInCtbs)
-        let parameters = .sao.storage() + cast(u64, row) * columns
+        let parameters = .sao.buffer + cast(u64, row) * columns
         let component  = plane.component
         let isGuarded  = .sliceParams.count > 1 or not .activePps!.loopFilterAcrossTiles
         var count      = 0_u64

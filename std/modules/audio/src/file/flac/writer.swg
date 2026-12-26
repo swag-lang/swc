@@ -1481,7 +1481,7 @@ private impl Writer
         }
 
         Swag.assert(cursor == wordCount)
-        .frame.count  -= 4
+        .frame.truncate(.frame.count - 4)
         .bitBuffer    = queued
         .bufferedBits = buffered
     }
@@ -1532,7 +1532,7 @@ private impl Writer
         }
 
         Swag.assert(cursor == wordCount)
-        .frame.count  -= 4
+        .frame.truncate(.frame.count - 4)
         .bitBuffer    = queued
         .bufferedBits = buffered
     }
@@ -1596,7 +1596,7 @@ private impl Writer
         }
 
         // The last vector writes four byte slots past its data.
-        .frame.count -= 4
+        .frame.truncate(.frame.count - 4)
         return groups * 8
     }
 

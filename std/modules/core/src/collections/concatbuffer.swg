@@ -419,7 +419,7 @@ impl ConcatBuffer
                 if bytes.buffer >= bucket.data and bytes.buffer < bucket.data + bucket.count
                 {
                     var copy: Array!{u8}
-                    copy.allocator = .allocator
+                    copy.setAllocator(.allocator)
                     copy.add(bytes)
                     .addBytes(copy.toSlice(), contiguous)
                     return
@@ -722,7 +722,7 @@ impl ConcatBuffer
             return result
         }
 
-        result.allocator = alloc
+        result.setAllocator(alloc)
         result.reserve(.count() + 1)
 
         for bucket in me
@@ -740,7 +740,7 @@ impl ConcatBuffer
     mtd const toArray(alloc: maybe Swag.IAllocator = null)->Array!{u8}
     {
         var result: #returntype
-        result.allocator = alloc
+        result.setAllocator(alloc)
         result.reserve(.count())
         for bucket in me
         {
@@ -789,19 +789,7 @@ impl ConcatBuffer
 
         // Take the single heap bucket as the string's storage.
         let storage = .takeLinearStorage()
-        with var result: #returntype
-        {
-            .allocator = me.allocator
-            .buffer    = storage.data
-            .capacity  = storage.capacity
-            .length    = storage.count
-
-            // String identifies inline storage by capacity and requires a trailing zero.
-            .grow(Math.max(storage.count + 1, StringSmallSize + 1))
-            .storage()[.length] = 0
-        }
-
-        return result
+        return String.fromStorage(.allocator, storage.data, storage.count, storage.capacity)
     }
 
     // Returns one owned byte array, transferring a single heap bucket when possible.
@@ -819,7 +807,7 @@ impl ConcatBuffer
         }
 
         let storage = .takeLinearStorage()
-        return {allocator: target, buffer: storage.data, count: storage.count, capacity: storage.capacity}
+        return Array!{u8}.fromStorage(unwrap target, storage.data, storage.count, storage.capacity)
     }
 
     // Merges all buckets into one contiguous bucket.

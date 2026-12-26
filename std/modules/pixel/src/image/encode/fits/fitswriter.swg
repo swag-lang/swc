@@ -581,7 +581,7 @@ impl GzipTileWriter
         if raster.shuffled or raster.nativeBitpix
         {
             .prepared.reserve(source.count)
-            .prepared.count = source.count
+            .prepared.resizeUninitialized(source.count)
             let output = .prepared.storage()
             switch raster.nativeBitpix
             {
@@ -756,7 +756,7 @@ func writeTiled(buffer: *ConcatBuffer, image: *const Image, layout: WriteLayout,
     if not packed and (not gray or (layout.bitpix != 8 and not nativeBitpix))
     {
         prepared.reserve(image.byteCount)
-        prepared.count = image.byteCount
+        prepared.resizeUninitialized(image.byteCount)
         writeRaster(prepared.storage(), image, layout)
         raster = prepared.toSlice()
     }

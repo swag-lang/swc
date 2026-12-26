@@ -35,29 +35,16 @@ impl BitOutput
         .pending += width
         if .pending >= 32
         {
-            let at = .bytes.count
-            if at + 4 > .bytes.capacity
-            {
-                .bytes.grow(at + 4)
-            }
-
-            cast([*] u32, .bytes.storage() + at)[0] = Math.nativeToLittleEndian(cast(u32, .word & 0xFFFFFFFF))
-            .bytes.count += 4
-            .word        >>= 32
-            .pending     -= 32
+            cast([*] u32, .bytes.emplaceSlice(4).buffer)[0] = Math.nativeToLittleEndian(cast(u32, .word & 0xFFFFFFFF))
+            .word    >>= 32
+            .pending -= 32
         }
     }
 
     mtd align()
     {
-        let count = (.pending + 7) >> 3
-        let at    = .bytes.count
-        if at + count > .bytes.capacity
-        {
-            .bytes.grow(at + count)
-        }
-
-        let destination = .bytes.storage() + at
+        let count       = (.pending + 7) >> 3
+        let destination = .bytes.emplaceSlice(count)
         var word        = .word
         for i in count
         {
@@ -65,9 +52,8 @@ impl BitOutput
             word >>= 8
         }
 
-        .bytes.count += count
-        .word        = 0
-        .pending     = 0
+        .word    = 0
+        .pending = 0
     }
 
     internal mtd tier(value: u32, tiers: [..] const Tier) fail

@@ -800,3 +800,40 @@ impl Swag.IAllocator for SelectedAllocator
                  value.buffer == cast([*] u8, ref probe.storage[0]) and
                  probe.allocationCount == 1)
 }
+
+// '+=' with bytes that the string itself holds: the growth moves them, and the result has the bytes from before.
+#test
+{
+    // Inline, then on the heap, then a growth from the heap to the heap.
+    var value = String.from("0123456789")
+    for 4
+    {
+        let before   = String.from(value.toString())
+        let expected = String.join(before.toString(), before.toString())
+        let bytes: [..] const u8 = value.toSlice()
+        value += bytes
+        Swag.require(isExactString(value, expected.toString()))
+    }
+
+    // A part of the string.
+    var part = String.from("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz")
+    let inner: [..] const u8 = part.toSlice()[3 until 6]
+    part += inner
+    Swag.require(part.toString() == "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzdef")
+}
+
+// '+=' with no bytes changes nothing, on a string with and without storage.
+#test
+{
+    let none:  [..] const u8 = []
+    var blank: String
+    blank += none
+    Swag.require(blank.length == 0)
+    Swag.require(blank.toString() == "")
+
+    var value = String.from("abc")
+    value += none
+    value += value.toSlice()[1 until 1]
+    Swag.require(value.toString() == "abc")
+    Swag.require(value.length == 3)
+}

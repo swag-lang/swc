@@ -412,7 +412,7 @@ internal func decodeNikonSensor(bytes: [..] const u8, options: DecodeOptions)->N
         if options.decodePixels
         {
             result.samples.reserve(count)
-            result.samples.count = count
+            result.samples.resizeUninitialized(count)
             if he
             {
                 try decodeNikonHe(result.samples.toSlice(), source, width, height)

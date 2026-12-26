@@ -176,7 +176,7 @@ private func encodeBand(source: *const EncodeSource, first, end: u64, result: *A
         }
     }
 
-    result.count = cast(u64, target - output)
+    result.resizeUninitialized(cast(u64, target - output))
 }
 
 internal impl IImageEncoder for Encoder

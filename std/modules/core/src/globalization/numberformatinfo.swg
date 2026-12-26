@@ -63,12 +63,10 @@ public impl NumberFormatInfo
         where ends result
     {
         var buffer: [20] u8
-        let end    = cast([*] u8, ref buffer[0]) + buffer.count
-        let digits = StrConv.writeAsciiDecimal(end, value, false)
-        let count  = cast(u64, end - digits)
-        for i in count
+        let digits = StrConv.writeAsciiDecimal(buffer, value, false)
+        for i in digits.count
         {
-            if grouped and i and .isGroupBoundary(count - i)
+            if grouped and i and .isGroupBoundary(digits.count - i)
             {
                 result.append(.groupSeparator)
             }

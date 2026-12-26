@@ -91,8 +91,7 @@ impl Encoder
         data.tableBits        = 0
         data.lzwMinCodeSize   = 0
         data.transparentIndex = -1
-        data.indexes.grow(pixelCount)
-        data.indexes.count = pixelCount
+        data.indexes.resizeUninitialized(pixelCount)
         Memory.clear(ref data.colors, #sizeof(data.colors))
     }
 
@@ -248,8 +247,7 @@ impl Encoder
         }
 
         data.count = count
-        data.indexes.grow(image.byteCount)
-        data.indexes.count = image.byteCount
+        data.indexes.resizeUninitialized(image.byteCount)
         var destination = data.indexes.storage()
         for y in image.height
         {

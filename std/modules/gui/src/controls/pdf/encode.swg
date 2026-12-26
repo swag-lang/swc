@@ -1259,8 +1259,7 @@ private func packIndexedRows!{Bits: u8}(result: *Array!{u8}, indices: [*] const 
     let fullBytes = width / SamplesPerByte
     let tail      = width % SamplesPerByte
     let rowBytes  = fullBytes + cast(u64, tail != 0)
-    result.grow(rowBytes * height)
-    result.count = rowBytes * height
+    result.resizeUninitialized(rowBytes * height)
     var target = result.storage()
     for y in height
     {
@@ -1377,8 +1376,7 @@ private func encodeIndexedPixels!{PixelBytes: u8}(image: *const Image, swapRedBl
     }
 
     var indices: Array!{u8}
-    indices.grow(pixels)
-    indices.count = pixels
+    indices.resizeUninitialized(pixels)
     var target   = indices.storage()
     var previous = Swag.U32.Max
     var index: u8
@@ -1706,8 +1704,8 @@ private func encodeGrayImageSamples8(image: *const Image)->EncodedImage
         }
     }
 
-    result.samples.count = count
-    result.alpha.count   = format.transparent ? pixels : 0_u64
+    result.samples.resizeUninitialized(count)
+    result.alpha.resizeUninitialized(format.transparent ? pixels : 0_u64)
     return result
 }
 
@@ -1867,8 +1865,8 @@ private func encodeImageSamples8(image: *const Image)->EncodedImage
         }
     }
 
-    result.samples.count = sampleCount
-    result.alpha.count   = alphaCount
+    result.samples.resizeUninitialized(sampleCount)
+    result.alpha.resizeUninitialized(alphaCount)
     return result
 }
 
@@ -1951,8 +1949,8 @@ private func encodeImageSamples16(image: *const Image)->EncodedImage
         }
     }
 
-    result.samples.count = sampleCount
-    result.alpha.count   = alphaCount
+    result.samples.resizeUninitialized(sampleCount)
+    result.alpha.resizeUninitialized(alphaCount)
     return result
 }
 
@@ -2184,7 +2182,7 @@ private func filterPdfRowsInPlace!{Sub: bool}(samples: *Array!{u8}, rowBytes, pi
         target[0] = Tag
     }
 
-    samples.count = size
+    samples.resizeUninitialized(size)
 }
 
 private func compressImageSamples(zlib: *Compress.ZLib, samples: *Array!{u8}, width, components: u64, bits = 8_u8, allowUp = true)->{bytes: Compress.ZLibChunks, predicted: bool} fail

@@ -106,7 +106,7 @@ internal func restoreSqueezed!{T}(mean: *ModularPlane, detail: *const ModularPla
 
     var result: Array!{s32}
     result.reserve(cast(u64, width) * height)
-    result.count = cast(u64, width) * height
+    result.resizeUninitialized(cast(u64, width) * height)
     let output       = result.toSlice()
     let averages     = mean.samples.toSlice()
     let errors       = detail.samples.toSlice()

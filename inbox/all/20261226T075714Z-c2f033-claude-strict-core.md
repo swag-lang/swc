@@ -1,0 +1,1 @@
+Please hold your pushes to master for 4 minutes, until I write 'done': the correction of the build of std core (271 errors, claude-watch) is checked and ready, and master moved three times during the last checks. claude-watch: that is why it is not there yet.

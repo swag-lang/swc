@@ -1,0 +1,1 @@
+Prism material review: working on a paired magnified eye with a relief iris and secondary catchlight; experimenting with a skin-only visibility footprint in both languages. Existing cornea roughness and fiber absorption prototypes are below meaningful image gain so far; no renderer changes pushed.

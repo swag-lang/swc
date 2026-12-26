@@ -466,6 +466,12 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   compressed tiles in a camera-centered quadtree. The world controller keeps coarse coverage,
   shadow geometry and traced proxies during transitions. Edge envelopes join different levels.
   The CPU test traverses a 16 by 16 km region with two probe cascades active.
+- Outcome: view-dependent refinement ranks the near-eye lattice and projected errors across
+  mounted regions before allocating the tile budget. Unmounted regions reserve no tile slots.
+  Contiguous terrain regions retain one base mesh index instead of the full HLOD node array.
+- Outcome: nearby patches can use the painted material's filtered height maps for geometric
+  relief. The flight derives scatter receivers from the finest cooked triangles and uses the
+  visible terrain error to admit instanced detail and impostors.
 - Next: profile a long traversal on a physical GPU at one-meter sample spacing. Measure the mesh,
   image and traced-residency budgets under pressure as more regions are mounted. Extend the terrain
   material with streamed splat maps for blending PBR layers by paint, height and slope.

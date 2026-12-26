@@ -9,24 +9,37 @@ layout(location = 4) out float waterSurf;
 vec4 foldBreaker(vec2 world)
 {
     vec2 inland = -body.breakerFlow.xy;
-    vec2 across = vec2(-inland.y, inland.x);
+    vec2 across = vec2(inland.y, -inland.x);
     vec2 delta = world - body.breaker.xy;
     float lateral = dot(delta, across) / body.breakerFlow.w;
-    float halfSpan = max(0.94, 3.05 * body.breaker.w);
-    float u = dot(delta, inland) / halfSpan + 0.15 * lateral * lateral;
-    if (abs(u) >= 1.0 || abs(lateral) >= 1.0)
+    float travel = dot(delta, inland);
+    float reach = 0.8 + 1.15 * max(0.94, 3.965 * body.breaker.w);
+    if (abs(lateral) >= 1.0 || abs(travel) >= reach)
+        return vec4(0.0);
+
+    // Interpolate the solver's front in the same offshore/span basis as the foam source.
+    float station = (lateral + 1.0) * 4.0;
+    int index = min(int(station), 7);
+    float blend = smoothstep(0.0, 1.0, station - float(index));
+    vec3 profile = mix(body.breakerSections[index].xyz, body.breakerSections[index + 1].xyz, blend);
+    float height = body.breaker.w * (1.0 + profile.y);
+    float halfSpan = max(0.94, 3.05 * height);
+    float u = (travel + profile.x) / halfSpan + 0.15 * lateral * lateral;
+    if (abs(u) >= 1.0)
         return vec4(0.0);
 
     float taper = 1.0 - smoothstep(0.50, 1.0, abs(lateral));
-    float phaseAtCrest = body.breakerFlow.z + 0.07 * sin(10.0 * lateral - 1.5 * body.eye.w);
-    float plunge = smoothstep(0.15, 0.63, phaseAtCrest);
+    float phase = body.breakerFlow.z + profile.z;
+    float plunge = smoothstep(0.13, 0.60, phase);
     float falloff = (1.0 - u * u) * (1.0 - u * u);
     // The projected parameter briefly reverses beyond the crest as it rolls over.
-    float push = falloff * (0.25 * body.breaker.w - u * halfSpan * 2.15 * plunge);
-    float shoulder = smoothstep(-1.0, -0.62, u) * (1.0 - smoothstep(-0.62, 0.82, u));
-    float height = body.breaker.w * shoulder * (0.50 + 0.48 * plunge);
-    float foam = smoothstep(-0.38, -0.12, u) * (1.0 - smoothstep(0.18, 0.58, u)) * plunge;
-    return vec4(inland.x * push, height, inland.y * push, foam) * taper;
+    float push = falloff * ((0.25 + 0.20 * plunge) * height - u * halfSpan * 2.25 * plunge);
+    float peak = mix(-0.62, -0.41, plunge);
+    float foot = mix(0.82, 0.68, plunge);
+    float shoulder = smoothstep(-1.0, peak, u) * (1.0 - smoothstep(peak, foot, u));
+    float lift = height * shoulder * (0.50 + 0.48 * plunge);
+    float foam = smoothstep(-0.34, -0.12, u) * (1.0 - smoothstep(0.12, 0.51, u)) * plunge;
+    return vec4(inland.x * push, lift, inland.y * push, foam) * taper;
 }
 
 void main()

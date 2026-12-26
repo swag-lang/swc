@@ -76,6 +76,47 @@ using Core, Core.Math
 
 #test
 {
+    const Width  = 40_u32
+    const Height = 25_u32
+    const Cell   = 0.25_f32
+    var bed: [Width * Height] f32
+    for ref level in bed
+    {
+        deref level = -0.8
+    }
+
+    var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: Cell}, bed)
+    for ref cell, i in simulation.cells
+    {
+        let x = i % Width
+        let z = i / Width
+        let front: u64 = z < 12 ? 18 : 20
+        cell.x = x >= front ? 0.78 : 0.33
+        cell.y = -1.5 * cell.x
+    }
+
+    let zone = WaterBreakerZone{center: {4.75, 3.125}, offshore: {1, 0}, halfWidth: 2.7,
+                                 searchRadius: 1.3}
+    let crest = expect simulation.breakingWave(zone)
+    Swag.require(crest.height > 0.3)
+    Swag.require(crest.sections[7].x - crest.sections[1].x > 0.18)
+    expect simulation.entrainBreakerFoam(crest, 0.1)
+
+    var foam: [2] Vector2
+    for cell, i in simulation.cells
+    {
+        let z    = i / Width
+        let side = z < 12 ? 0 : 1
+        let at   = (cast(f32, i % Width) + 0.5) * Cell
+        foam[side] += Vector2{cell.w, at * cell.w}
+    }
+
+    Swag.require(foam[0].x > 0 and foam[1].x > 0)
+    Swag.require(foam[1].y / foam[1].x - foam[0].y / foam[0].x > 0.10)
+}
+
+#test
+{
     const Width  = 88_u32
     const Height = 5_u32
     const Speed  = 1.4_f32

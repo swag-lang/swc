@@ -1217,12 +1217,13 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.018 — Resolve the crest and foam of a plunging breaker
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: the Tern Inlet solver transports foam with the water flux and tracks the
-  front. A folded surface gives the lip a regular silhouette, and dense coverage can
-  look like a sheet in the backwash.
-- Next: use front speed and turning phase to vary the lip's thickness and breakup along
-  its span. Preserve entrained foam in the reflux. Compare the same close-up with
-  and without the change before designing localized spray and bubble emission.
+- Evidence: the Tern Inlet solve fits the position, height and turning phase along
+  the crest. The folded surface and the impact use the same local sections. Impact
+  foam follows the water flux into the backwash. The depth-averaged surface has no
+  representation for detached droplets or bubbles under the surface.
+- Next: drive a localized particle source from the impact sections and measure
+  visible spray lifetimes and cost in the breaker shot. Use river contact to detect
+  aeration outside rapids and obstacles.
 - Done when: a beach sequence shows an irregular plunging lip, separable spray and
   advected foam in the retreating water, and the river contact shot keeps aeration
   confined to rapids and obstacles.

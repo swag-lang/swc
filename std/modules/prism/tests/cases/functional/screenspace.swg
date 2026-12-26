@@ -753,7 +753,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     defer gpu.destroyTarget(target)
 
     // Draws two frames and returns the age after the first.
-    let ageAfterEdit = func|ref renderer, camera, target|(world: *const RenderWorld)->u32
+    let ageAfterEdit = func|ref renderer, ref camera, target|(world: *const RenderWorld)->u32
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         let result = renderer.screenSpace.reflectionAge

@@ -137,6 +137,8 @@ struct TraceMaterial
     transmissionMaps: U32x4          // Factor and its sampler, color and its sampler.
     mappings:         [14] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W.
     absorption:       F32x4
+    terrainLayers:    U32x4
+    terrainParameters: F32x4
 }
 
 // Maps of a material, in the order of their mappings.

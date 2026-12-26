@@ -10,3 +10,6 @@ func two()
         one()
     }
 }
+
+#[Swag.NeedsTrust("")]     // swc-expected-error {{sema_err_trusted_needs_reason}}
+func three() {}

@@ -2,7 +2,7 @@
 
 using Core
 
-// The audit names each trusted block, and counts the rest.
+// The audit names each trusted block and each function that is dangerous to call, and counts the rest.
 #test
 {
     var work: DriverWorkspace
@@ -18,7 +18,7 @@ using Core
             name:   string
             pair:   struct { left: *Node; right: u32 }
         }
-        impl Node { mtd clear() where ends .next where never allocates { .next = null } }
+        impl Node { mtd clear() where ends .next where never allocates { .next = null; opens(); .opens(); one(null) } }
 
         """)
     work.add("b.swg", """
@@ -28,7 +28,9 @@ using Core
         {
             #[Trusted("Short name")] { }
             #[Swag.Safety(.All, false)] { let local: maybe *u8 = null; discard local }
+            opens()
         }
+        #[Swag.NeedsTrust("The number is not written")] #[Swag.Inline] public func opens() {}
 
         """)
     work.require("audit -f a.swg -f b.swg",
@@ -36,7 +38,8 @@ using Core
                      syntax ok: 2 files
                      trusted block: b.swg:1:3: "Nothing else has it"
                      trusted block: b.swg:5:7: "Short name"
-                     audit ok: 2 files, 1 strict, 2 trusted blocks, 2 clauses, 2 marked fields, 4 unmarked pointer fields
+                     needs trust: b.swg:8:3: "The number is not written"
+                     audit ok: 2 files, 1 strict, 2 trusted blocks, 2 clauses, 2 marked fields, 4 unmarked pointer fields, 1 function to call only in trusted code, 2 calls by name in strict sources
                      command ok: audit 2 files
                      exit 0
 

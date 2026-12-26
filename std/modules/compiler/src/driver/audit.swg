@@ -11,6 +11,8 @@ struct SafetyAudit
     files:    u32     // Sources
     strict:   u32     // Those with `Swag.StrictSafety`
     trusted:  u32     // Functions and blocks with `Swag.Trusted`
+    danger:   u32     // Functions with `Swag.NeedsTrust`
+    calls:    u32     // Calls of a name that one of these functions has, in the sources with `Swag.StrictSafety`
     clauses:  u32     // Clauses of the signatures
     marked:   u32     // Fields with `Swag.Owns`, `Swag.View` or `Swag.Up`
     unmarked: u32     // Fields whose type is written as a pointer, without one of these
@@ -18,9 +20,10 @@ struct SafetyAudit
 
 impl SafetyAudit
 {
-    // Writes a line for each trusted block of the sources, and adds everything to the counts.
+    // Writes a line for each trusted block of the sources and for each function that is dangerous to call, and adds everything to the counts.
     mtd read(set: *SourceSet, writer: *RecordWriter)
     {
+        var strict: Array!{bool}
         for ref unit, i in set.units
         {
             .files += 1
@@ -50,7 +53,12 @@ impl SafetyAudit
                     if name == "Trusted"
                     {
                         .trusted += 1
-                        writeTrusted(ref set.files[i], unit, cast(u32, number), writer)
+                        writeReason(ref set.files[i], unit, cast(u32, number), "trusted block", writer)
+                    }
+                    else if name == "NeedsTrust"
+                    {
+                        .danger += 1
+                        writeReason(ref set.files[i], unit, cast(u32, number), "needs trust", writer)
                     }
 
                 default:
@@ -59,6 +67,50 @@ impl SafetyAudit
             }
 
             .strict += isStrict ? 1 : 0
+            strict.add(isStrict)
+        }
+
+        if .danger != 0
+        {
+            .countCalls(set, strict.toSlice())
+        }
+    }
+
+    // Counts the calls of the strict sources by the name that they write: another function can have the same one.
+    private mtd countCalls(set: *const SourceSet, strict: [..] const bool)
+    {
+        var names: HashSet!{String}
+        for ref unit, i in set.units
+        {
+            for ref node, number in unit.tree.nodes where node.kind == .AttributeList
+            {
+                var isNeeded = false
+                var what     = cast(u32, number)
+                while unit.tree.kindOf(what) == .AttributeList or unit.tree.kindOf(what) == .AccessModifier
+                {
+                    for item in unit.tree.kindOf(what) == .AttributeList ? unit.tree.listOf(what, cast(u32, Slot.AttributeList.Children)) : []
+                    {
+                        isNeeded = isNeeded or nameOfAttribute(ref set.files[i], unit, item) == "NeedsTrust"
+                    }
+
+                    let slot = unit.tree.kindOf(what) == .AttributeList ? cast(u32, Slot.AttributeList.Body) : cast(u32, Slot.AccessModifier.What)
+                    what = unit.tree.slot(what, slot)
+                }
+
+                if isNeeded and unit.tree.kindOf(what) == .FunctionDecl
+                {
+                    let token = unit.tree.slot(what, cast(u32, Slot.FunctionDecl.Name))
+                    names.add(String.from(set.files[i].slice(unit.tokens.items[token].start, unit.tokens.lengthOf(token))))
+                }
+            }
+        }
+
+        for ref unit, i in set.units where strict[i]
+        {
+            for ref node, number in unit.tree.nodes where node.kind == .CallExpr
+            {
+                .calls += names.contains(String.from(nameOfAttribute(ref set.files[i], unit, cast(u32, number)))) ? 1 : 0
+            }
         }
     }
 
@@ -72,7 +124,9 @@ impl SafetyAudit
                       countText(.trusted, "trusted block"),
                       countText(.clauses, "clause"),
                       countText(.marked, "marked field"),
-                      countText(.unmarked, "unmarked pointer field")],
+                      countText(.unmarked, "unmarked pointer field"),
+                      Format.toString("% to call only in trusted code", countText(.danger, "function")),
+                      Format.toString("% by name in strict sources", countText(.calls, "call"))],
                      elapsed)
     }
 
@@ -141,17 +195,21 @@ private func nameOfAttribute(file: *const SourceFile, unit: *const SyntaxUnit, n
     {
         name = tree.slot(name, cast(u32, Slot.MemberAccessExpr.Name))
     }
+    else if tree.kindOf(name) == .AutoMemberAccessExpr
+    {
+        name = tree.slot(name, cast(u32, Slot.AutoMemberAccessExpr.Name))
+    }
 
     let token = tree.node(name).token
     return token == NoToken ? "" : file.slice(unit.tokens.items[token].start, unit.tokens.lengthOf(token))
 }
 
-private func writeTrusted(file: *SourceFile, unit: *const SyntaxUnit, node: NodeId, writer: *RecordWriter)
+private func writeReason(file: *SourceFile, unit: *const SyntaxUnit, node: NodeId, what: string, writer: *RecordWriter)
 {
     let tree  = ref unit.tree
     let token = tree.node(node).token
     let place = file.locationOf(unit.tokens.items[token].start)
-    var text  = Format.toString("trusted block: %:%:%: ", displayPath(writer.root.toString(), file.path), place.line, place.column)
+    var text  = Format.toString("%: %:%:%: ", what, displayPath(writer.root.toString(), file.path), place.line, place.column)
     let call  = callOfAttribute(tree, node)
     for argument in call != 0 ? tree.listOf(call, cast(u32, Slot.CallExpr.Arguments)) : [] where tree.kindOf(argument) == .StringLiteral
     {

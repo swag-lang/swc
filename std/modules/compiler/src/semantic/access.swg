@@ -117,7 +117,9 @@ func reportKept(body: *Body, id: DiagnosticId, node: NodeId, type: TypeId, field
 func acceptsFields(body: *Body, source, target: TypeId, node: NodeId)->bool
 {
     let types = ref body.program.types
-    if types.plainOf(source) == types.plainOf(target) or types.kindOf(source) != .Struct or types.kindOf(target) != .Struct
+    if types.plainOf(source) == types.plainOf(target) or
+       types.kindOf(source) != .Struct or
+       types.kindOf(target) != .Struct
     {
         return true
     }

@@ -89,6 +89,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   function no longer has the errors of today's analyses on views, releases and changes.
 - Decided: strict code that makes a `Swag.IAllocator` from an object, to install it or to give it, needs a trusted block, since this allocator
   can release at once all that it gave (`memory.installed_allocator.swg`).
+- Decided: in a structure with a field `[*] T`, strict code writes this field, whole numbers and interfaces only in the source of the type or
+  in trusted code (`memory.block_fields.swg`), and it calls a function with `Swag.NeedsTrust` only in trusted code (`memory.needs_trust.swg`).
+- Open: a structure without `[*] T` whose trusted functions believe a public field, such as a count beside a slice or an index into a table, has
+  the same hole. No rule sees it. The question for the reader of trusted blocks is: a trusted block believes no field that strict code can write.
 - Next, at the start of step 3: `Arena` in `core`, the allocator of this kind that strict code can install without such a block. What a call in
   its block returns or can write shows the arena (language.design.074). The case stays in `tests/strict/open` (`memory.arena.later.swg`).
   One thing comes with it. A function that lets an owner of the program grow without `useProcessAllocator()` is refused, with a wrong case

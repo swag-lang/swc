@@ -51,12 +51,11 @@ private func lowerAlone(body: *Body, node: NodeId)
 
     case .IfVarDecl:
         let tree = body.tree()
-        lowerBinding(
-            body,
-            tree.child(node, Slot.IfVarDecl.Var),
-            tree.child(node, Slot.IfVarDecl.Where),
-            tree.child(node, Slot.IfVarDecl.Then),
-            tree.child(node, Slot.IfVarDecl.Else))
+        lowerBinding(body,
+                     tree.child(node, Slot.IfVarDecl.Var),
+                     tree.child(node, Slot.IfVarDecl.Where),
+                     tree.child(node, Slot.IfVarDecl.Then),
+                     tree.child(node, Slot.IfVarDecl.Else))
 
     case .WhileStmt:
         lowerWhile(body, node)

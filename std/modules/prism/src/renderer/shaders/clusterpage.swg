@@ -85,8 +85,9 @@ impl ClusterPageView
     mtd const vertexOf(corner: u32)->u32
     {
         let words = bufferAt!{u32}(.chunk)
-        let first = .page + .head().indexStart
-        if .head().layout & HasWideIndices != 0
+        let head  = deref .head()
+        let first = .page + head.indexStart
+        if head.layout & HasWideIndices != 0
         {
             return (words[first + corner / 2] >> ((corner & 1) * 16)) & 0xFFFF
         }
@@ -107,7 +108,8 @@ impl ClusterPageView
     // Returns the position of a vertex, and the bit after it.
     mtd const positionOf(vertex: u32)->{place: F32x3, next: u32}
     {
-        let head = .head()
+        // One read of what the axes need, before their branches.
+        let head = deref .head()
         var at   = (.page + head.vertexStart) * 32 + vertex * (head.vertexBits & 0xFFFF)
         var grid: [3] f32
         for axis in 3_u32
@@ -148,6 +150,14 @@ impl ClusterPageView
         return result
     }
 
+    // Returns what reads the second stream of a vertex.
+    mtd const extraOf(vertex: u32)->ClusterPageExtra
+    {
+        let first = .page + .head().extraStart
+        let head  = recordAt!{ClusterPageExtraHead}(bufferAt!{u32}(.chunk), first)
+        return {deref me, head, (first + cast(u32, #sizeof(ClusterPageExtraHead) / 4)) * 32 + vertex * (head.colorBits >> 20)}
+    }
+
     // Returns a float of a vertex of the second stream: a coordinate of a set after the first, or a channel of the color.
     mtd const extra(vertex, index: u32)->f32
     {
@@ -170,6 +180,45 @@ impl ClusterPageView
 
     mtd const extra2(vertex, index: u32)->F32x2 => [.extra(vertex, index), .extra(vertex, index + 1)]
     mtd const extra4(vertex, index: u32)->F32x4 => [.extra(vertex, index), .extra(vertex, index + 1), .extra(vertex, index + 2), .extra(vertex, index + 3)]
+}
+
+// Reads the second stream of a vertex, field after field: the coordinates of the sets that the page has, then the channels of the color.
+struct ClusterPageExtra
+{
+    view: ClusterPageView
+    head: *const ClusterPageExtraHead
+    at:   u32     // Bit where the next field starts.
+}
+
+impl ClusterPageExtra
+{
+    mtd read(field: u32)->f32
+    {
+        let width    = widthOf(.head, field)
+        let exponent = field < ClusterPageView.ColorField ? signedByte(.head.setExponents, field / 2 * 8) : signedByte(.head.colorExponents, (field - ClusterPageView.ColorField) * 8)
+        let grid     = .head.smallest[field] + cast #bit (s32, .view.bits(.at, width))
+        .at += width
+        return cast(f32, grid) * powerOfTwo(exponent)
+    }
+
+    // Returns the coordinates of set `set`, counted from the second one, after those of the sets before it.
+    mtd readSet(set: u32)->F32x2
+    {
+        let u = .read(set * 2)
+        return [u, .read(set * 2 + 1)]
+    }
+
+    // Returns the color, after the sets.
+    mtd readColor()->F32x4
+    {
+        var result: [4] f32
+        for channel in 4_u32
+        {
+            result[channel] = .read(ClusterPageView.ColorField + channel)
+        }
+
+        return [result[0], result[1], result[2], result[3]]
+    }
 }
 
 // Returns the position of a corner of a page of a chunk, counted from the one of a corner address.
@@ -195,7 +244,7 @@ private func signedByte(word, shift: u32)->s32 => cast #bit (s32, word << (24 - 
 private func largestOf(width: u32)->f32 => cast(f32, (1_u32 << (width & 31)) - 1)
 
 // Returns the unit direction of two octahedral coordinates of `count` bits each.
-private func unfoldDirection(u, v, count: u32)->F32x3
+func unfoldDirection(u, v, count: u32)->F32x3
 {
     let scale = cast(f32, (1_u32 << count) - 1)
     let x     = cast(f32, u) / scale * 2 - 1

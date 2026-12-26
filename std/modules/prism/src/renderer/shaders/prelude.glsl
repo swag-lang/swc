@@ -84,6 +84,21 @@ PRISM_PUSH_CONSTANTS
 } prismPush;
 #define PRISM_PUSH_DECLARED 1
 
+// Returns `transform * v`, the same in every pass. Beside stages in Swag, each step rounds once in their order (surface.swg), so that
+// a pass in one language finds the depth of a pass in the other one.
+vec4 strictTransform(mat4 transform, vec4 v)
+{
+#ifdef PRISM_BESIDE_SWAG
+    precise vec4 last   = transform[3] * v.w;
+    precise vec4 first  = fma(transform[2], vec4(v.z), last);
+    precise vec4 second = fma(transform[1], vec4(v.y), first);
+    precise vec4 result = fma(transform[0], vec4(v.x), second);
+#else
+    precise vec4 result = transform * v;
+#endif
+    return result;
+}
+
 // The fields of the frame record, read where they are named.
 #define prismFrame prismBuffer(prismFrameRecords, prismPush.frameRecordIndex).frameRecord
 #define viewProjection prismFrame.viewProjection

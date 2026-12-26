@@ -2,17 +2,6 @@
 
 using Core, Core.Math
 
-// Push constants of the debug views of the probe volume: see `shaders/probedebug.glsl`.
-struct ProbeDebugConstants
-{
-    viewProjection: Matrix4x4
-    volume:         u32
-    view:           u32
-    exposure:       f32
-    radius:         f32
-    bounds:         u32
-}
-
 // Draws the debug view of [[GlobalIlluminationSettings.debugView]] over the opaque scene: the
 // spheres shaded by probe irradiance or state, an atlas stretched over the frame, or the bounds
 // of the software instance hierarchy. Its colors go through the tone mapping of the frame.
@@ -26,22 +15,40 @@ struct ProbeDebug
 {
     pipeline:  PipelineHandle     // Tested against depth: the atlases are drawn at the near plane.
     color:     GraphResource      // The scene color the pass draws into.
-    constants: ProbeDebugConstants
+    constants: Shading.ProbeDebugPush
     vertices:  u32
 }
 
 impl ProbeDebug
 {
-    private const CommonSource   = #run shaderText(#include("shaders/probedebug.glsl"))
-    private const ProbesSource   = #run shaderText(#include("shaders/probes.glsl"))
-    private const VertexSource   = #run shaderText(#include("shaders/probedebug.vert"))
-    private const FragmentSource = #run shaderText(#include("shaders/probedebug.frag"))
-
-    // Vertices of a probe's sphere: ProbeDebugVertices of `shaders/probedebug.glsl`.
-    const SphereVertices = 8_u32 * 6 * 6
+    private const CommonSource = #run shaderText(#include("shaders/probedebug.glsl"))
+    private const ProbesSource = #run shaderText(#include("shaders/probes.glsl"))
+    const VertexSource         = #run shaderText(#include("shaders/probedebug.vert"))
+    const FragmentSource       = #run shaderText(#include("shaders/probedebug.frag"))
+    private const SwagViews    = #run swagFile("probedebug.swg", #include("shaders/probedebug.swg"))
+    private const PlaceSwag    = #run kept(swagStage("placeProbeDebug", [SwagCommon, SwagProbes, SwagViews]))
+    private const PaintSwag    = #run kept(swagStage("paintProbeDebug", [SwagCommon, SwagProbes, SwagViews]))
 
     // Fraction of a cascade's spacing a probe's sphere spans as its radius.
     const SphereRadius = 0.15_f32
+
+    // Returns the source of `stage`, [[VertexSource]] or [[FragmentSource]].
+    func source(stage: string)->String
+    {
+        var result = String.from("#version 450\n")
+        result += CommonSource
+        result += ProbesSource
+        result += stage
+        return result
+    }
+
+    // Returns the description of the pipeline, from the stages that [[source]] returned.
+    func desc(vertex, fragment: string)->PipelineDesc
+    {
+        return {shaders: {vertex, fragment, swagVertex: PlaceSwag, swagFragment: PaintSwag, name: "probedebug.frag"},
+                cullMode: .None,
+                pushConstantBytes: cast(u32, #sizeof(Shading.ProbeDebugPush))}
+    }
 
     // Releases the pipeline.
     mtd release(device: IDevice)
@@ -74,21 +81,17 @@ impl ProbeDebug
 
         if not .pipeline.isValid()
         {
-            var vertex = String.from("#version 450\n")
-            vertex += CommonSource
-            vertex += ProbesSource
-            var fragment = vertex
-            vertex    += VertexSource
-            fragment  += FragmentSource
-            .pipeline = try device.createPipeline({shaders: {vertex, fragment, name: "probedebug.frag"}, cullMode: .None, pushConstantBytes: cast(u32, #sizeof(ProbeDebugConstants))})
+            let vertex   = source(VertexSource)
+            let fragment = source(FragmentSource)
+            .pipeline = try device.createPipeline(desc(vertex, fragment))
         }
 
         .color     = color
-        .constants = {viewProjection: viewProjection, volume: probes.probeVolumeIndex(), view: cast(u32, view), exposure: exposure, radius: SphereRadius}
+        .constants = {viewProjection: deref cast(*const Shading.Columns4x4, ref viewProjection), volume: probes.probeVolumeIndex(), view: cast(u32, view), exposure: exposure, radius: SphereRadius}
         .vertices  = 3
         if view == .Probes or view == .ProbeState
         {
-            .vertices = probes.volume.probeCount() * SphereVertices
+            .vertices = probes.volume.probeCount() * Shading.ProbeDebugPush.Vertices
         }
 
         let pass = graph.addPass("probe debug")

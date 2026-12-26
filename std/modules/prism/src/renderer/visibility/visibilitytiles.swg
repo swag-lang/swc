@@ -80,14 +80,18 @@ impl VisibilityTiles
 
     // Vertex stage of the resolves.
     const VertexSource = #run shaderText(#include("shaders/visibilitytiles.vert"))
+
+    // The same stage in Swag, whose file has the push constants of both stages.
+    const SwagFile      = #run swagFile("visibilitytiles.swg", #include("shaders/visibilitytiles.swg"))
+    const PlaceTileSwag = #run kept(swagStage("placeVisibilityTile", [SwagCommon, SwagFrame, SwagFile]))
+
     private const ClassifySource = #run shaderText(#include("shaders/visibilityclassify.comp"))
 
     // The same three passes in Swag.
-    private const SwagDraws    = #run swagFile("visibilitydraws.swg", #include("shaders/visibilitydraws.swg"))
     private const SwagClassify = #run swagFile("visibilityclassify.swg", #include("shaders/visibilityclassify.swg"))
-    private const ClearSwag    = #run kept(swagStage("clearVisibilityTiles", [SwagCommon, SwagDraws, SwagClassify]))
-    private const ClassifySwag = #run kept(swagStage("classifyVisibilityTile", [SwagCommon, SwagDraws, SwagClassify]))
-    private const ListSwag     = #run kept(swagStage("listVisibilityTiles", [SwagCommon, SwagDraws, SwagClassify]))
+    private const ClearSwag    = #run kept(swagStage("clearVisibilityTiles", [SwagCommon, SwagVisibilityDraws, SwagClassify]))
+    private const ClassifySwag = #run kept(swagStage("classifyVisibilityTile", [SwagCommon, SwagVisibilityDraws, SwagClassify]))
+    private const ListSwag     = #run kept(swagStage("listVisibilityTiles", [SwagCommon, SwagVisibilityDraws, SwagClassify]))
 
     // Returns the source of pipeline `index`: the clear, the classification, then the lists.
     func source(index: u32)->String

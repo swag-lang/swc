@@ -12,25 +12,6 @@ enum DepthPipeline: u8
     Hidden     // Kept where the scene is nearer, dimmed.
 }
 
-// The push constants of the debug draw shaders.
-#[Swag.NoDoc]
-struct DrawPush
-{
-    viewProjection: Matrix4x4
-    eye:            Vector4     // Camera position, view depth where segments are clipped.
-    viewport:       Vector4     // Width, height, alpha scale, color scale for the target.
-    records:        u32         // Buffer descriptor of the records.
-    styles:         u32         // Buffer descriptor of the block styles.
-    edges:          u32         // Buffer descriptor of the edges of the shapes.
-    vertices:       u32         // Buffer descriptor of the faces of the shapes.
-    glyphs:         u32         // Buffer descriptor of the glyph table.
-    atlas:          u32         // Texture descriptor of the font atlas.
-    sampler:        u32         // Sampler descriptor of the font atlas.
-    placement:      u32         // Block style entry where the rows of a batch's transform start, zero for none.
-}
-
-#assert(#sizeof(DrawPush) == 128)
-
 // A run of blocks of one kind and depth mode, drawn by one indirect draw.
 #[Swag.NoDoc]
 struct DrawGroup
@@ -134,7 +115,7 @@ struct DrawRecorder
     sources:    Array!{DrawSource}     // The frame, then the batches drawn.
     buffer:     BufferHandle
     argsOffset: u64
-    push:       DrawPush
+    push:       Shading.DebugPush
 }
 
 impl IOverlayRecorder for DrawRecorder
@@ -208,7 +189,7 @@ private impl DrawRecorder
         push.viewport.z = alpha
         if outputSize.x
         {
-            push.viewport = {outputSize.x, outputSize.y, alpha, 1}
+            push.viewport = [outputSize.x, outputSize.y, alpha, 1]
         }
 
         push.records   = source.records

@@ -17,6 +17,7 @@ struct VisibilityResolveConstants
 }
 
 #assert(#sizeof(VisibilityResolveConstants) <= 128)
+#assert(#sizeof(VisibilityResolveConstants) == #sizeof(Shading.VisibilityResolvePush))
 
 // The storage entries of the vertex streams and indices of one primitive, through which a
 // resolve fetches the triangles it shades. They are made on first use and follow the buffers

@@ -565,7 +565,8 @@ impl VulkanDevice
         // The features also enter every shader key, apart from the text they select.
         // The task and mesh stages declare their extension before the declarations.
         let version = .rayQuery ? "#version 460\n" : "#version 450\n"
-        var body    = String.from(VulkanPrelude)
+        var body    = String.from(ShaderLanguage.chosen(.options.shaderLanguage).defines())
+        body += VulkanPrelude
         if .storageImages
         {
             body += VulkanImagePrelude

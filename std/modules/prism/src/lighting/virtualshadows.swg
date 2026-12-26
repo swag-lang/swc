@@ -452,6 +452,7 @@ impl VirtualShadowMaps
 
     // The same stages in Swag.
     private const SwagState = #run swagFile("virtualstate.swg", #include("shaders/virtualstate.swg"))
+    private const SwagMark  = #run swagMark()
     private const SwagModes: [7] string = #run [swagMode("clearPages"), swagMode("updatePages"), swagMode("requestPages"), swagMode("allocatePages"),
                                                 swagMode("fillSlots"), swagMode("writePageTables"), swagMode("cullSlots")]
     private const SwagPlaces: [2] string = #run [swagCopy("placeCopy", [PageTexels]), swagCopy("placeCopy", [FilterTexels])]
@@ -651,7 +652,19 @@ impl VirtualShadowMaps
     // Returns the pipeline of the marks from their `source`.
     func markDesc(source: string)->ComputePipelineDesc
     {
-        return {shaders: {glslCompute: source, name: "virtualshadows.mark"}, pushConstantBytes: cast(u32, #sizeof(VirtualMarkConstants))}
+        return {shaders: markShaders(source), pushConstantBytes: cast(u32, #sizeof(Shading.VirtualMarkPush))}
+    }
+
+    // Returns the two texts of the marks, whose GLSL is `source`.
+    func markShaders(source: string)->ShaderSources
+    {
+        return {glslCompute: source, swagCompute: SwagMark, name: "virtualshadows.mark"}
+    }
+
+    private func swagMark()->string
+    {
+        let files = [SwagCommon, SwagLightShadows, swagFile("virtualmark.swg", #include("shaders/virtualmark.swg"))]
+        return kept(swagStage("markVisiblePages", files))
     }
 
     // Returns the pipeline of a mode of the pages, by its place in [[PageModes]], from its GLSL `source`.
@@ -2267,17 +2280,6 @@ impl VirtualShadowMaps
     }
 }
 
-// Push constants of the marking pass, as shaders/virtualmark.comp reads them.
-struct VirtualMarkConstants
-{
-    lightData: u32
-    depth:     u32
-    sampler:   u32
-    marks:     u32
-    size:      [4] u32
-    inverseViewProjection: Matrix4x4
-}
-
 // What a recorder of [[VirtualPagePass]] records.
 enum VirtualPageStage
 {
@@ -2341,9 +2343,9 @@ impl IRenderPass for VirtualPagePass
             let depth = graph.depthDescriptor(.depth)
             Swag.assert(depth.isValid(), "the virtual shadow marks need a sampled depth descriptor")
             commands.setPipeline(.markPipeline)
-            commands.setPushConstants(VirtualMarkConstants{lightData: .lightData, depth: depth.index, sampler: .sampler, marks: .marks,
-                                                           size: [.width, .height, VirtualShadowMaps.MarkBits, .samples],
-                                                           inverseViewProjection: .inverseViewProjection})
+            commands.setPushConstants(Shading.VirtualMarkPush{lights: .lightData, depth: depth.index, sampler: .sampler, marks: .marks,
+                                                              size: [.width, .height], samples: .samples,
+                                                              toWorld: deref cast(*const Shading.Columns4x4, ref .inverseViewProjection)})
             commands.dispatch((.width + 7) / 8, (.height + 7) / 8)
 
         case .Allocate:

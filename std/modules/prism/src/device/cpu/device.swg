@@ -476,6 +476,7 @@ internal impl CpuDevice
     mtd createPrelude() fail
     {
         .prelude        = String.from(.caps.rayQuery ? "#version 460\n" : "#version 450\n")
+        .prelude        += .shaderLanguage.defines()
         .prelude        += VulkanPrelude
         .prelude        += VulkanImagePrelude
         .shaderFeatures = Format.toString("storageImages=true rayQuery=%", .caps.rayQuery)

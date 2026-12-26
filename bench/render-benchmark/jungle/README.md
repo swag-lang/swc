@@ -184,7 +184,8 @@ and resident streamed image bytes. Select GLSL with the same environment variabl
 that provide both shader languages.
 
 For a load check, pass two previously baked packs to the grid scenario. It places 16,384
-billboards in 16 groups and switches all of them between two camera headings. The previous
+billboards by default in 16 groups and switches all of them between two camera headings.
+Append a grid side such as `--run-arg 512` for 262,144 billboards. The previous
 views stay present until the new views are ready. Each completed cut requests two images,
 regardless of the number of placements. The log records camera and shadow triangles, image
 residency and frames to readiness.

@@ -167,13 +167,18 @@ func overlap(a, b: *const Pixel.Image)->f32
     return total ? cast(f32, common) / cast(f32, total) : 0
 }
 
-const Grid      = 128_u32
-const CellSide  = 32_u32
-const GridCells = Grid / CellSide
-const CellCount = GridCells * GridCells
-
-func runGrid(device: IDevice, first, second, output: string) fail
+func runGrid(device: IDevice, first, second, output: string, side: u32) fail
 {
+    if side < 32 or side > 512 or side & (side - 1) != 0
+    {
+        fail Errors.BadParameterError{"the impostor grid side needs a power of two from 32 to 512"}
+    }
+
+    let cellSide  = Math.min(64_u32, side / 4)
+    let gridCells = side / cellSide
+    let cellCount = gridCells * gridCells
+    let extent    = cast(f32, side) * 4
+    let scale     = cast(f32, side) / 128
     let primary   = try Impostor.open(first)
     let secondary = try Impostor.open(second)
     let scene     = Scene{}
@@ -193,20 +198,20 @@ func runGrid(device: IDevice, first, second, output: string) fail
 
     for heading in 2
     {
-        let start = heading * CellCount
-        let shot  = OrbitCamera{target: {512, 0, 512}, sceneRadius: 740, distance: 1900, halfHeight: 580,
+        let start = heading * cellCount
+        let shot  = OrbitCamera{target: {extent, 0, extent}, sceneRadius: 740 * scale, distance: 1900 * scale, halfHeight: 580 * scale,
                                 pitch: Angle.fromDegrees(30), yaw: Angle.fromDegrees(cast(f32, heading) * 90)}
         let firstMesh  = firstMount.firstMesh + primary.select(shot.axes().back)
         let secondMesh = secondMount.firstMesh + secondary.select(shot.axes().back)
-        for group in CellCount
+        for group in cellCount
         {
             var placements: Array!{StreamCellPlacement}
-            for object in CellSide * CellSide
+            for object in cellSide * cellSide
             {
-                let x         = cast(f32, (group % GridCells) * CellSide + object % CellSide) * 8
-                let z         = cast(f32, (group / GridCells) * CellSide + object / CellSide) * 8
+                let x         = cast(f32, (group % gridCells) * cellSide + object % cellSide) * 8
+                let z         = cast(f32, (group / gridCells) * cellSide + object / cellSide) * 8
                 let transform = Matrix4x4.createTranslation({x, 0, z})
-                let mesh      = ((object + object / CellSide + group) % 2) ? firstMesh : secondMesh
+                let mesh      = ((object + object / cellSide + group) % 2) ? firstMesh : secondMesh
                 placements.add({mesh, transform})
             }
 
@@ -221,7 +226,7 @@ func runGrid(device: IDevice, first, second, output: string) fail
             frames += 1
         }
 
-        for group in CellCount
+        for group in cellCount
         {
             Swag.require(stream.isReady(start + group))
             stream.setVisible(start + group, true)
@@ -231,7 +236,7 @@ func runGrid(device: IDevice, first, second, output: string) fail
             }
         }
 
-        Swag.require(world.instanceCount() == Grid * Grid)
+        Swag.require(world.instanceCount() == side * side)
         for 4
         {
             try renderer.render(ref world, shot, target, Vector4{0.12, 0.18, 0.23, 1})
@@ -246,7 +251,7 @@ func runGrid(device: IDevice, first, second, output: string) fail
         Console.printf("shot=% instances=% cells=% drawable_images=% image_bytes=% ready_frames=% triangles=% shadow_triangles=%\n",
                        heading,
                        world.instanceCount(),
-                       CellCount,
+                       cellCount,
                        images.drawable,
                        images.resident,
                        frames,
@@ -258,10 +263,10 @@ func runGrid(device: IDevice, first, second, output: string) fail
 #main
 {
     let args = Env.arguments()
-    let grid = args.count == 5 and args[1] == "grid"
+    let grid = (args.count == 5 or args.count == 6) and args[1] == "grid"
     if not grid and args.count != 4
     {
-        Console.println("usage impostor SOURCE MESH OUTPUT_PREFIX or impostor grid FIRST_PACK SECOND_PACK OUTPUT_PREFIX")
+        Console.println("usage impostor SOURCE MESH OUTPUT_PREFIX or impostor grid FIRST_PACK SECOND_PACK OUTPUT_PREFIX [SIDE]")
         Env.exit(2)
     }
 
@@ -271,7 +276,8 @@ func runGrid(device: IDevice, first, second, output: string) fail
     Console.printf("device % shader_request=%\n", device.features().identity, Env.variable("SWAG_PRISM_LANGUAGE"))
     if grid
     {
-        expect runGrid(device, args[2], args[3], args[4])
+        let side = args.count == 6 ? (expect StrConv.toU32(args[5])) : 128_u32
+        expect runGrid(device, args[2], args[3], args[4], side)
     }
     else
     {

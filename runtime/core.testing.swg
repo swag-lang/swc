@@ -1,5 +1,4 @@
 #global if #command == Swag.CompilerCommand.Test
-#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 namespace Swag
 {

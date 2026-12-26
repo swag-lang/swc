@@ -463,6 +463,29 @@ def reference_mesh(mi, mesh):
     return shape
 
 
+def reference_masks(mi, dr, scene, width, height, labels):
+    """Classify primary hits at the center of each comparison pixel."""
+    view = camera()
+    position = np.asarray(view["eye"])
+    front = TARGET - position
+    front /= np.linalg.norm(front)
+    right = np.cross(front, (0, 1, 0))
+    right /= np.linalg.norm(right)
+    up = np.cross(right, front)
+    step = 2 * math.tan(math.radians(FOV / 2)) / height
+    x, y = np.meshgrid(np.arange(width) + 0.5 - width / 2, height / 2 - np.arange(height) - 0.5)
+    directions = front + (x[..., None] * right + y[..., None] * up) * step
+    directions /= np.linalg.norm(directions, axis=-1, keepdims=True)
+    rays = mi.Ray3f(mi.Point3f(*position.tolist()), mi.Vector3f(*directions.reshape(-1, 3).astype(np.float32).T))
+    hits = scene.ray_intersect(rays)
+    groups = {name: dr.full(mi.Bool, False, width * height) for name in ("skin", "fiber", "cornea")}
+    for shape in scene.shapes():
+        category = labels.get(shape.id())
+        if category is not None:
+            groups[category] |= hits.shape == mi.ShapePtr(shape)
+    return np.stack([np.asarray(group).reshape(height, width) for group in groups.values()], axis=-1)
+
+
 def make_reference(args, meshes, groom):
     import drjit as dr
     import mitsuba as mi
@@ -473,14 +496,20 @@ def make_reference(args, meshes, groom):
     dr.set_thread_count(args.threads)
     scene = {"type": "scene", "integrator": {"type": "volpathmis", "max_depth": 24, "rr_depth": 8},
              "sky": {"type": "constant", "radiance": rgb(SKY)}}
+    labels = {}
     for mesh in meshes:
         scene[mesh.name] = reference_mesh(mi, mesh)
+        if mesh.material in ("Skin", "CompanionSkin"):
+            labels[mesh.name] = "skin"
+        elif mesh.material == "Cornea":
+            labels[mesh.name] = "cornea"
     for name, strands in groom.items():
         path = args.output / f"{name}.txt"
         radius = fiber_radius(name)
         path.write_text("\n\n".join("\n".join(" ".join(f"{a:.8f}" for a in (*point, radius))
                                               for point in strand) for strand in strands) + "\n", encoding="ascii")
         color, roughness = LOOKS[name]
+        labels[name] = "fiber"
         scene[name] = {"type": "linearcurve", "filename": str(path),
                        "bsdf": {"type": "hair", "int_ior": 1.5, "ext_ior": 1.0, "scale_tilt": 2.5,
                                 "longitudinal_roughness": roughness, "azimuthal_roughness": roughness,
@@ -488,11 +517,16 @@ def make_reference(args, meshes, groom):
     for number, (position, radius, power) in enumerate(LAMPS):
         scene[f"Lamp{number}"] = {"type": "sphere", "center": position, "radius": radius,
                                   "emitter": {"type": "area", "radiance": rgb(power)}}
-    radiance, even, odd = render_job(mi, mi.load_dict(scene), sensor(mi, camera(), args.width, args.height), args.spp, 16, 73)
-    if args.spp > 16:
-        write_png(args.output / "mitsuba-even.png", display_image(even))
-        write_png(args.output / "mitsuba-odd.png", display_image(odd))
-    return display_image(radiance)
+    scene = mi.load_dict(scene)
+    mask = reference_masks(mi, dr, scene, args.width, args.height, labels)
+    write_png(args.output / "materials.png", mask.astype(float))
+    print(dict(zip(("skin", "fiber", "cornea"), map(int, mask.sum(axis=(0, 1))))), flush=True)
+    if args.reference:
+        radiance, even, odd = render_job(mi, scene, sensor(mi, camera(), args.width, args.height), args.spp, 16, 73)
+        write_png(args.output / "mitsuba.png", display_image(radiance))
+        if args.spp > 16:
+            write_png(args.output / "mitsuba-even.png", display_image(even))
+            write_png(args.output / "mitsuba-odd.png", display_image(odd))
 
 
 def render_prism(args, asset):
@@ -516,6 +550,7 @@ def main():
     parser.add_argument("--driver", type=Path)
     parser.add_argument("--shader-cache", type=Path)
     parser.add_argument("--reference", action="store_true")
+    parser.add_argument("--masks", action="store_true", help="Classify material pixels without path tracing")
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--height", type=int, default=424)
     parser.add_argument("--spp", type=int, default=384)
@@ -538,8 +573,8 @@ def main():
     print(f"{asset} ({sum(len(mesh.faces) for mesh in meshes)} mesh triangles, "
           f"{sum(len(strands) for strands in groom.values())} strands)", flush=True)
     reference = args.output / "mitsuba.png"
-    if args.reference:
-        write_png(reference, make_reference(args, meshes, groom))
+    if args.reference or args.masks:
+        make_reference(args, meshes, groom)
     if args.driver:
         image, profile = render_prism(args, asset)
         write_png(args.output / "prism.png", image)
@@ -554,6 +589,24 @@ def main():
                 results.update(rgb_mae=float(np.abs(target - image).mean()), ssim=ssim(target, image),
                                portrait_rgb_mae=float(np.abs(target[crop] - image[crop]).mean()),
                                portrait_ssim=ssim(target[crop], image[crop]))
+                material_mask = args.output / "materials.png"
+                if material_mask.exists():
+                    masks = read_png(material_mask) > 0.5
+                    if masks.shape == image.shape:
+                        split = [args.output / f"mitsuba-{part}.png" for part in ("even", "odd")]
+                        noise = None
+                        if all(path.exists() for path in split):
+                            even, odd = map(read_png, split)
+                            if even.shape == odd.shape == image.shape:
+                                noise = np.abs(even - odd)
+                        results["materials"] = {
+                            name: {"pixels": int(mask.sum()), "rgb_mae": float(np.abs(target[mask] - image[mask]).mean())}
+                            for name, mask in zip(("skin", "fiber", "cornea"), masks.transpose(2, 0, 1)) if mask.any()
+                        }
+                        if noise is not None:
+                            for name, mask in zip(("skin", "fiber", "cornea"), masks.transpose(2, 0, 1)):
+                                if name in results["materials"]:
+                                    results["materials"][name]["reference_halves_mae"] = float(noise[mask].mean())
         (args.output / "comparison.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
         print(json.dumps({key: value for key, value in results.items() if key != "profile"}), flush=True)
 

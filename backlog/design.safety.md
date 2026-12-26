@@ -741,6 +741,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   makes the next write go out of bounds. First the functions that replace the writes, then each module, `readonly` last. 444 places write them from
   outside: `core` 136, `pixel` 102, `prism` 69, `video` 59, `gui` 29, `truetype` 18, `audio` 18, `compiler` 11. `Array` and `String` wait for this.
 - Decided: a value made from bytes is a number, an array or a struct of them (`Slice.isRecordValue`): `Reflection.isPod` accepts addresses.
+- Decided: a function that forwards an address and a count of its caller to the system is not trusted: a strict caller would pass any count without
+  a word. `win32/src/{kernel32,shell32,user32}.swg`, `win32/src/apis/gdi32.swg` and `linux/src/linux.io_uring.swg` stay out of the strict files until a
+  mark makes a strict caller write a trusted block. `Array.emplaceSlice` and `resizeUninitialized`, whose values nobody wrote, need the same mark.
+- Problem: the strict call of a foreign function without `callconv:` is accepted outside of trusted code, as in
+  `#[Swag.Foreign("libc.so.6")] func rawWrite(fd: s32, data: *const void, count: u64)->s64`. With `callconv: Swag.CallConv.C`, it is refused.
 - Next: the memory functions of `core/src/memory` (`alloc`, `free`, `new`, `delete`) say `never writes` and what they end, since each container calls them
   from its `opDrop`.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.

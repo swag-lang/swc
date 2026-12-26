@@ -221,7 +221,8 @@ namespace Swag
     // Calls `fn` and reports whether it panicked.
     //
     // A panic abandons every frame between it and this call: their 'defer' statements and
-    // destructors do not run, and whatever they held stays as it was. Catch a panic to check
+    // destructors do not run, and whatever they held stays as it was. The context allocator is the one
+    // of before the call again. Catch a panic to check
     // that a test raised it, never to recover from one. Only a panic raised on the current
     // context is caught. In a test, a hardware fault inside the call, such as a read of a freed
     // electric block, is caught the same way and reported as "memory access violation".
@@ -241,6 +242,8 @@ namespace Swag
         frame.errorIndex            = cxt.errorIndex
         frame.traceIndex            = cxt.traceIndex
         frame.hasError              = cxt.hasError
+        frame.allocator             = cxt.allocator
+        frame.cancelScope           = cxt.cancelScope
 
         cxt.panic      = ref catchPanicHook
         cxt.panicCatch = ref frame
@@ -298,6 +301,8 @@ private struct PanicCatchFrame
     errorIndex:            u32
     traceIndex:            u32
     hasError:              u32
+    allocator:             maybe IAllocator
+    cancelScope:           maybe *CancelScope
 }
 
 #[Swag.NoReturn]
@@ -328,6 +333,10 @@ private func catchPanicHook(message: maybe string, loc: SourceCodeLocation)
     cxt.errorIndex = frame.errorIndex
     cxt.traceIndex = frame.traceIndex
     cxt.hasError   = frame.hasError
+
+    // They can also have installed an allocator, or be in a task that this thread ran.
+    cxt.allocator   = frame.allocator
+    cxt.cancelScope = frame.cancelScope
 
     frame.caught.raised = true
     __valueBorrowReset(frame.valueBorrowCheckpoint)

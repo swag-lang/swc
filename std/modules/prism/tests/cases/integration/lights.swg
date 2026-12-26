@@ -723,6 +723,41 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     Swag.require(Math.abs(linearRed(shadowed, litX, litY) - linearRed(open, litX, litY)) < 0.01 * linearRed(open, litX, litY) + 1e-4, "the open ground is darker with shadows")
 }
 
+// A shadowed rectangle followed by a sun exercises both lists in one draw.
+// At x = 0.9 the caster hides the rectangle. At x = 2.7 it hides the sun.
+// The combined linear radiance must still add up on both sides and in the open.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let lights: [2] Light = [
+        Light{kind: .Rect, intensity: 16, width: 0.5, height: 0.5},
+        Light{kind: .Directional, intensity: 1}]
+    let places: [2] Matrix4x4 = [
+        Matrix4x4.createLookAt({0, 1.3, 0}, {0, 0, 0}, {0, 0, 1}).inverted(),
+        Matrix4x4.createLookAt({0, 0, 0}, {2.7, -1, 0}, {0, 1, 0}).inverted()]
+    let camera = overhead({2, 0, 0})
+    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let maps = ShadowSettings{softShadows: false}
+    let local = litGround(lights[0 until 1], places[0 until 1], occluder: true)
+    let sun   = litGround(lights[1 until 2], places[1 until 2], occluder: true)
+    let both  = litGround(lights, places, occluder: true)
+    let a = expect renderLinear(gpu, ref local, camera, maps: maps)
+    let b = expect renderLinear(gpu, ref sun, camera, maps: maps)
+    let c = expect renderLinear(gpu, ref both, camera, maps: maps)
+    for x, i in [0.9_f32, 2.7_f32, 3.8_f32]
+    {
+        let (px, py) = pixelOf(viewProjection, {x, 0, 0}, LitSize)
+        let rect = linearRed(a, px, py)
+        let sky  = linearRed(b, px, py)
+        Swag.require((rect > 0.001) == (i != 0))
+        Swag.require((sky > 0.01) == (i != 1))
+        Swag.require(Math.abs(linearRed(c, px, py) - (rect + sky)) < 0.004)
+    }
+}
+
 // Measures the shadow edge of a long roof across the boundaries of the sun's cascades. The roof,
 // one meter above a ground of 240 meters, spans X from -3 to -1 along the view; a sun at 45
 // degrees along +X casts its edge on the ground at X = 0, a line along the view that the cascades

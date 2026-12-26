@@ -88,7 +88,9 @@ internal func createSuspendedNative(entry: ThreadEntry, param: *void, id: *u64)-
         try Errors.failLinuxError(queried)
     }
 
-    let allocator = unwrap Swag.getContext().allocator
+    // The thread can last longer than the allocator of the block that starts it.
+    let context   = Swag.getContext()
+    let allocator = unwrap (context.defaultAllocator orelse context.allocator)
     let state     = cast(*NativeThread, Memory.alloc(#sizeof(NativeThread), allocator))
     Swag.init(state, 1)
     state.allocator  = allocator

@@ -22,6 +22,7 @@ struct WaterConstants
     vec4 shallowTexel;
     vec4 breaker;
     vec4 breakerFlow;
+    vec4 suspended;
 };
 
 PRISM_BUFFER(WaterBuffer) { WaterConstants value; } PRISM_BUFFER_INSTANCE(waterBuffers);

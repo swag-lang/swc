@@ -52,6 +52,8 @@ struct WaterSurface
         shore:              WaterShore                          // Bathymetric slope and swash of an optional straight beach.
         rippleStrength:     f32     = 1                         // Scale of the capillary slopes, zero for a smooth surface.
         breaker:            WaterBreaker                        // Optional plunging deformation of the simulated surface.
+        turbidity:          f32                                 // Beam attenuation from suspended matter, in inverse meters, nonnegative.
+        turbidityTint:      Vector3 = {0.64, 0.56, 0.40}          // Single-scattering albedo of suspended matter, as linear RGB channels in [0, 1].
     }
 }
 
@@ -64,6 +66,7 @@ internal impl WaterSurface
         let values = [.center.x, .center.y, .halfSize.x, .halfSize.y, .elevation, .wind.x, .wind.y,
                       .current.x, .current.y, .wavelength, .waveHeight, .absorption.x, .absorption.y, .absorption.z,
                       .scattering.x, .scattering.y, .scattering.z, .roughness, .foam, .reflectionDistance, .rippleStrength,
+                      .turbidity, .turbidityTint.x, .turbidityTint.y, .turbidityTint.z,
                       .shore.origin.x, .shore.origin.y, .shore.offshore.x, .shore.offshore.y, .shore.slope, .shore.period, .shore.runup]
         for value in values where not Math.isFinite(value)
         {
@@ -80,6 +83,14 @@ internal impl WaterSurface
            .shore.period <= 0
         {
             fail Errors.BadParameterError{"water needs positive dimensions, wavelength and breaker period"}
+        }
+
+        if .turbidity < 0 or
+           .turbidityTint.x < 0 or .turbidityTint.x > 1 or
+           .turbidityTint.y < 0 or .turbidityTint.y > 1 or
+           .turbidityTint.z < 0 or .turbidityTint.z > 1
+        {
+            fail Errors.BadParameterError{"water needs nonnegative turbidity and turbidity tint channels from 0 to 1"}
         }
 
         if .waveHeight < 0 or

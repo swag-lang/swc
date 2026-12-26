@@ -590,6 +590,12 @@
         "roughness": 0.084,
         "rippleStrength": 0.88,
         "foam": 0.62,
+        "turbidity": 0.9,
+        "turbidityTint": {
+          "x": 0.6,
+          "y": 0.51,
+          "z": 0.32
+        },
         "reflectionDistance": 14
       }
     },

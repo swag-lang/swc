@@ -22,7 +22,7 @@ func waterTestBeach()->Scene
     return result
 }
 
-func waterTestFrames(language: ShaderLanguage)->[8] Pixel.Image
+func waterTestFrames(language: ShaderLanguage)->[9] Pixel.Image
 {
     let device = expect openCpuTestDevice(language: language)
     defer closeCpuTestDevice(device)
@@ -97,6 +97,11 @@ func waterTestFrames(language: ShaderLanguage)->[8] Pixel.Image
     bodies[0].foam = 2.5
     expect renderer.renderViews(ref world, views)
     result[7] = expect gpu.readTarget(target)
+
+    bodies[0].turbidity     = 3.4
+    bodies[0].turbidityTint = {0.31, 0.47, 0.16}
+    expect renderer.renderViews(ref world, views)
+    result[8] = expect gpu.readTarget(target)
     return result
 }
 
@@ -112,6 +117,7 @@ func waterPixelDelta(a, b: Pixel.Color)->s32
     let swag       = waterTestFrames(.Swag)
     var waterPixels, animatedPixels, retainedPost = 0_u32
     var changedOcean, changedSimulation, changedCrest, outsideTolerance = 0_u32
+    var changedTurbidity, retainedTurbidPost = 0_u32
     var totalDelta = 0_u64
     for y in WaterHeight
     {
@@ -128,6 +134,14 @@ func waterPixelDelta(a, b: Pixel.Color)->s32
             changedCrest      += waterPixelDelta(glsl[4].pixelColor(x, y), glsl[5].pixelColor(x, y)) > 8 ? 1 : 0
             Swag.require(waterPixelDelta(glsl[6].pixelColor(x, y), glsl[7].pixelColor(x, y)) <= 1)
             Swag.require(waterPixelDelta(swag[6].pixelColor(x, y), swag[7].pixelColor(x, y)) <= 1)
+            let clear = glsl[7].pixelColor(x, y)
+            let muddy = glsl[8].pixelColor(x, y)
+            changedTurbidity += waterPixelDelta(clear, muddy) > 8 ? 1 : 0
+            if dry.r > 150 and dry.g < 30 and dry.b < 30 and waterPixelDelta(dry, muddy) <= 1
+            {
+                retainedTurbidPost += 1
+            }
+
             if dry.r > 150 and dry.g < 30 and dry.b < 30 and waterPixelDelta(dry, river) <= 1
             {
                 retainedPost += 1
@@ -144,6 +158,7 @@ func waterPixelDelta(a, b: Pixel.Color)->s32
 
     Swag.require(waterPixels > 500 and animatedPixels > 55 and changedOcean > 500 and changedSimulation > 200)
     Swag.require(retainedPost > 30 and changedCrest > 8)
+    Swag.require(changedTurbidity > 100 and retainedTurbidPost > 30)
     Swag.require(outsideTolerance < 64 and totalDelta < 3800)
 }
 
@@ -165,6 +180,12 @@ func waterPixelDelta(a, b: Pixel.Color)->s32
     var views: [1] RenderView   = [{view: renderer.createView(), camera: camera, target: target, waterBodies: water}]
     requireError(try renderer.renderViews(ref world, views), Errors.BadParameterError)
     water[0].halfSize  = {4, 4}
+    water[0].turbidity = -0.5
+    requireError(try renderer.renderViews(ref world, views), Errors.BadParameterError)
+    water[0].turbidity     = 0.5
+    water[0].turbidityTint = {0.3, 1.1, 0.2}
+    requireError(try renderer.renderViews(ref world, views), Errors.BadParameterError)
+    water[0].turbidityTint = {0.3, 0.6, 0.2}
     views[0].waterTime = Swag.F64.Inf
     requireError(try renderer.renderViews(ref world, views), Errors.BadParameterError)
     Swag.require(renderer.frames.frameCount() == 0 and not renderer.water.indexBuffer.isValid())

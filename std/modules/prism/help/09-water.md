@@ -31,8 +31,22 @@ For a river, model the banks and bed as geometry and set a current along the rea
 advects the surface detail and foam in meters per second.
 
 Absorption and scattering are linear RGB coefficients per meter. Raising the red absorption
-coefficient for a clear body makes deeper water more blue-green. Shallow-water caustics
-approximate the focusing of sunlight through the water onto the visible opaque scene.
+coefficient for a clear body makes deeper water more blue-green. Set [[Prism.WaterSurface.turbidity]]
+to control how quickly suspended matter hides submerged detail. This is an extra attenuation
+coefficient in inverse meters, with zero for clear water. At `0.9` the particles alone transmit
+about 41 percent of direct light over one meter. [[Prism.WaterSurface.turbidityTint]] sets the
+linear RGB fraction that the particles scatter back into the water. Use a dark olive tint for
+an organic pond and a warmer tint for mineral silt.
+
+| Water | `turbidity` | `turbidityTint` (linear RGB) |
+| --- | ---: | --- |
+| Clear lake or stream | `0` | Inactive |
+| River carrying silt | `0.9` | `{0.60, 0.51, 0.32}` |
+| Stagnant pond | `3.4` | `{0.31, 0.44, 0.16}` |
+
+For still water, set the current and wave height to zero and keep capillary slopes low.
+Shallow-water caustics approximate the focusing of sunlight onto the visible opaque scene.
+The suspended matter also absorbs and scatters that incident sunlight on its way to the bed.
 The prefiltered environment supplies off-screen reflection. Screen reflection trades a
 bounded number of opaque depth taps for nearby detail. Set
 [[Prism.WaterSurface.reflectionDistance]] to zero to use the environment on its own.

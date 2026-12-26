@@ -16,6 +16,7 @@ struct GpuParticleSystem
         lists:       [2] GpuParticleList
         active:      u32
         capacity:    u32
+        bounds:      Bounds
         initialized: bool
     }
 
@@ -198,6 +199,35 @@ impl GpuParticleSystem
 
         .active      = next
         .initialized = true
+    }
+
+    // Sets a conservative render-world box for this effect. An empty box uses the full view.
+    //
+    // Include the complete sprite billboards, including growth and motion through the next draw.
+    // The box is shared by every camera and is used to cull the effect and crop alpha work.
+    // A nonempty box with unordered or nonfinite corners fails.
+    mtd setBounds(bounds: Bounds) fail
+    {
+        if bounds.isEmpty()
+        {
+            .bounds = {}
+            return
+        }
+
+        for point in [bounds.min, bounds.max]
+        {
+            if not (Math.isFinite(point.x) and Math.isFinite(point.y) and Math.isFinite(point.z))
+            {
+                fail Errors.BadParameterError{"GPU particle bounds need finite corners"}
+            }
+        }
+
+        if bounds.min.y > bounds.max.y or bounds.min.z > bounds.max.z
+        {
+            fail Errors.BadParameterError{"GPU particle bounds need ordered corners"}
+        }
+
+        .bounds = bounds
     }
 
     // Discards the sprites for subsequent draws and steps. Already submitted views can finish.

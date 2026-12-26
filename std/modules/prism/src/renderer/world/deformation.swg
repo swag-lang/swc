@@ -271,7 +271,7 @@ struct DeformUniforms
 }
 
 // One skinned instance of a frame whose joint poses the palette pass completes, as
-// `shaders/jointpalette.comp` reads it.
+// `shaders/jointpalette.swg` reads it.
 struct PaletteRecord
 {
     joints:      u32     // First element of the instance's joints in the frame array.
@@ -326,7 +326,7 @@ struct DeformationResources
     skinFirst:       Array!{u32}               // First element of each skin in `bindColumns`, then their count.
     palettes:        Array!{PaletteRecord}     // Instances of the last upload whose joints hold poses.
     completed:       Array!{Vector4}           // The frame array with its poses completed, without compute.
-    palettePipeline: PipelineHandle            // `shaders/jointpalette.comp`, when the device runs compute.
+    palettePipeline: PipelineHandle            // `shaders/jointpalette.swg`, when the device runs compute.
 }
 
 // One frame's joint matrices and morph weights on the GPU, and the joint poses its palette pass
@@ -392,21 +392,16 @@ struct DeformedPipelineDesc
 
 impl DeformationResources
 {
-    // GLSL declarations and `deformVertex`, inserted before the forward vertex shader of a
-    // pipeline whose key has `ShaderKey.DeformedBit`.
-    const VertexSource = #run shaderText(#include("shaders/forward.deformed.vert"))
-
     // Vertex buffer slot of the joint influences, after the plain and extra streams.
     const SkinSlot = 2_u32
 
     // Source of the palette pass.
     const PaletteShaders = ShaderSources{
-        glslCompute: #run shaderText(#include("shaders/jointpalette.comp")),
-        swagCompute: #run swagShader("completeJoints", "jointpalette.swg", #include("shaders/jointpalette.swg")),
+        compute: #run swagShader("completeJoints", "jointpalette.swg", #include("shaders/jointpalette.swg")),
         name: "jointpalette.comp"}
 
     // Most workgroups, one per instance, in one row of the palette pass's dispatch, as
-    // `shaders/jointpalette.comp` counts them.
+    // `shaders/jointpalette.swg` counts them.
     const PaletteRowSize = 65535_u32
 
     // Returns the description of a deformed forward pipeline built from the plain one, whose

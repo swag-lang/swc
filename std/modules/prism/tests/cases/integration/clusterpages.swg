@@ -10,8 +10,7 @@ func decodePages(gpu: IDevice, pages: [..] const Array!{u8})->Array!{u32}
     var pool:   ClusterPagePool
     defer pool.releaseAll(gpu)
 
-    let source   = pageDecodeSource()
-    let pipeline = expect gpu.createComputePipeline({shaders: pageDecodeShaders(source), pushConstantBytes: cast(u32, #sizeof(PageDecodeConstants))})
+    let pipeline = expect gpu.createComputePipeline({shaders: pageDecodeShaders(), pushConstantBytes: cast(u32, #sizeof(PageDecodeConstants))})
 
     for page in pages
     {

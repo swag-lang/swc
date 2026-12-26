@@ -218,9 +218,9 @@ impl MaterialReader
         if radius > 0
         {
             material.iris = {radius,
-                cast(f32, authored.numberAt(IrisCorneaCenterAttribute, at, 0)),
-                cast(f32, authored.numberAt(IrisApertureAttribute, at, 0)),
-                cast(f32, authored.numberAt(IrisCausticAttribute, at, material.iris.caustic))}
+                             cast(f32, authored.numberAt(IrisCorneaCenterAttribute, at, 0)),
+                             cast(f32, authored.numberAt(IrisApertureAttribute, at, 0)),
+                             cast(f32, authored.numberAt(IrisCausticAttribute, at, material.iris.caustic))}
         }
 
         material.doubleSided = isDoubleSided

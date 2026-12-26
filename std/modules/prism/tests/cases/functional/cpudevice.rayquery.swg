@@ -2,38 +2,43 @@
 
 using Core, Core.Math
 
-// Traces a row of rays along z through the top level of an entry, or of an address, and writes the
-// distance of the closest hit and its custom index.
-const TraceCompute = """
+// Traces a row of rays along z through the top level at an address, and writes the distance of the closest
+// hit and its custom index.
+const TraceSource = """
 
-    #extension GL_EXT_buffer_reference_uvec2 : require
-    layout(local_size_x = 4) in;
-    PRISM_PUSH_CONSTANTS { uvec2 address; uint scene; uint slot; } pc;
-    PRISM_BUFFER(OutWords) { vec2 hits[]; } PRISM_BUFFER_INSTANCE(outBuffers);
-    PRISM_ACCELERATION_STRUCTURES(scenes);
-    void main()
+    struct TracePush
     {
-     uint index = gl_GlobalInvocationID.x;
-     vec3 origin = vec3(float(index) + 0.25, 0.25, -1.0);
-     rayQueryEXT query;
-     if (pc.address != uvec2(0))
-         rayQueryInitializeEXT(query, accelerationStructureEXT(pc.address), 0, 0xFF, origin, 0.0, vec3(0, 0, 1), 100.0);
-     else
-         rayQueryInitializeEXT(query, scenes[pc.scene], 0, 0xFF, origin, 0.0, vec3(0, 0, 1), 100.0);
-     while (rayQueryProceedEXT(query)) {}
-     vec2 hit = vec2(-1.0);
-     if (rayQueryGetIntersectionTypeEXT(query, true) != 0)
-         hit = vec2(rayQueryGetIntersectionTEXT(query, true), rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
-     prismBuffer(outBuffers, pc.slot).hits[index] = hit;
+        address: u64
+        unused:  u32
+        slot:    u32
+    }
+
+    #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+    func traceCells(push: TracePush)
+    {
+        let index = Swag.Gpu.globalInvocationId().x
+        var query: Swag.Gpu.RayQuery
+        Swag.Gpu.startRay(ref query, push.address, .None, 0xFF, [cast(f32, index) + 0.25, 0.25, -1], 0, [0, 0, 1], 100)
+        while Swag.Gpu.nextCandidate(ref query)
+        {
+        }
+
+        var hit: F32x2 = [-1, -1]
+        if Swag.Gpu.hitKind(ref query, .Committed) != .None
+        {
+            hit = [Swag.Gpu.hitDistance(ref query, .Committed), cast(f32, Swag.Gpu.hitCustomIndex(ref query, .Committed))]
+        }
+
+        writableAt!{F32x2}(push.slot)[index] = hit
     }
 
     """
 
-// Push constants of `TraceCompute`.
+// Push constants of `traceCells`.
 struct TracePush
 {
     address: u64
-    scene:   u32
+    unused:  u32
     slot:    u32
 }
 
@@ -58,18 +63,18 @@ impl TraceRig
     {
         let device       = try openCpuTestDevice(rayQuery: true)
         let gpu: IDevice = device
-        let pipeline     = try gpu.createComputePipeline(ComputePipelineDesc{shaders: {glslCompute: TraceCompute, name: "test.TraceCompute"}, pushConstantBytes: 16})
+        let pipeline     = try gpu.createComputePipeline(ComputePipelineDesc{shaders: {compute: #run testStage("traceCells", TraceSource), name: "test.traceCells"}, pushConstantBytes: 16})
         let output       = try gpu.createBuffer(BufferDesc{size: 64, usage: .Storage, memory: .Upload}, [])
         let slot         = (try gpu.createBufferDescriptor(output, 0, 0)).index
         return {device, pipeline, output, slot}
     }
 
     // Traces eight rays and requires their distances and custom indices, -1 for a miss.
-    mtd requireHits(commands: *CommandList, address: u64, scene: u32, expected: [16] f32, loc = #callerlocation)
+    mtd requireHits(commands: *CommandList, address: u64, expected: [16] f32, loc = #callerlocation)
     {
         let gpu: IDevice = .device
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(TracePush{address, scene, .slot})
+        commands.setPushConstants(TracePush{address: address, slot: .slot})
         commands.dispatch(2)
         discard expect submitList(gpu, commands)
         let mapped = expect gpu.mapBuffer(.output)
@@ -89,7 +94,7 @@ impl TraceRig
 }
 
 // Structures are built from vertices of a stride, with 16-bit indices or without, placed by the
-// records of the instances, traced by descriptor and by address, and updated in place.
+// records of the instances, traced and updated in place.
 #test
 {
     let rig = expect TraceRig.open()
@@ -115,16 +120,17 @@ impl TraceRig
     let scene = expect gpu.createAccelerationStructure({level: .Top, instanceBuffer: instanceBuffer, maxInstances: 3, allowUpdate: true})
     let entry = expect gpu.createAccelerationStructureDescriptor(scene)
     Swag.require(entry.kind == .AccelerationStructure and entry.index != 0)
+    let sceneAddress = gpu.accelerationStructureAddress(scene)
 
     var commands: CommandList
     commands.buildAccelerationStructure(mesh)
     commands.barrier(Barrier.ofAccelerationStructure(mesh, .AccelerationWrite, .AccelerationRead))
     commands.buildAccelerationStructure(scene, 2)
-    rig.requireHits(ref commands, 0, entry.index, [1, 5, 2, 5, -1, -1, -1, -1, 3, 16777215, 4, 16777215, -1, -1, -1, -1])
+    rig.requireHits(ref commands, sceneAddress, [1, 5, 2, 5, -1, -1, -1, -1, 3, 16777215, 4, 16777215, -1, -1, -1, -1])
 
     // Zero instances mean every one.
     commands.buildAccelerationStructure(scene)
-    rig.requireHits(ref commands, gpu.accelerationStructureAddress(scene), 0, [1, 5, 2, 5, -1, -1, -1, -1, 3, 16777215, 4, 16777215, 1, 7, 2, 7])
+    rig.requireHits(ref commands, sceneAddress, [1, 5, 2, 5, -1, -1, -1, -1, 3, 16777215, 4, 16777215, 1, 7, 2, 7])
 
     // The vertices moved.
     for index in 3
@@ -135,7 +141,7 @@ impl TraceRig
     expect gpu.writeBuffer(vertexBuffer, 0, Swag.makeSlice(cast(*const u8, ref vertices), #sizeof(vertices)))
     commands.updateAccelerationStructure(mesh)
     commands.updateAccelerationStructure(scene, 2)
-    rig.requireHits(ref commands, 0, entry.index, [1.5, 5, 2, 5, -1, -1, -1, -1, 3.5, 16777215, 4, 16777215, -1, -1, -1, -1])
+    rig.requireHits(ref commands, sceneAddress, [1.5, 5, 2, 5, -1, -1, -1, -1, 3.5, 16777215, 4, 16777215, -1, -1, -1, -1])
     gpu.destroyDescriptor(entry)
     gpu.destroyAccelerationStructure(scene)
     gpu.destroyAccelerationStructure(mesh)
@@ -195,10 +201,9 @@ impl TraceRig
     requireError(try gpu.createAccelerationStructureDescriptor(mesh), message: "rays trace top level acceleration structures only")
 
     // The failed builds left nothing to trace, which the checks of the shader report.
-    let entry = expect gpu.createAccelerationStructureDescriptor(scene)
     var commands: CommandList
     commands.setPipeline(rig.pipeline)
-    commands.setPushConstants(TracePush{0, entry.index, rig.slot})
+    commands.setPushConstants(TracePush{address: gpu.accelerationStructureAddress(scene), slot: rig.slot})
     commands.dispatch(1)
     var outcome: Swag.Error
     discard catch submitList(gpu, ref commands) into outcome

@@ -13,11 +13,11 @@ using Core, Prism.Vulkan
     cache.open({cook: {tiers: tiers}, compile: false})
     Swag.require(not cache.canCompile() and cache.toolchain() == "")
 
-    let text  = expect File.readAllText(testFixturePath("fill.comp"))
-    let found = cache.find({text: text, stage: .Compute})
+    const Text = "the text of a stage"
+    let found = cache.find({text: Text, stage: .Compute})
     Swag.require(found.origin == .Missing and found.words.isEmpty() and found.error.count > 0)
 
-    requireError(try cache.load({text: text, stage: .Compute}))
+    requireError(try cache.load({text: Text, stage: .Compute}))
     Swag.require(cache.stats().missing == 2 and cache.stats().compiled == 0)
     Swag.require(not File.exists(Path.combine(directory, ShaderToolchainFileName)))
 }
@@ -33,16 +33,6 @@ using Core, Prism.Vulkan
     var cache: ShaderCache
     cache.open({cook: {tiers: tiers}, compile: false})
     Swag.require(cache.toolchain() == "first")
-    let found = cache.find({text: "#version 450\nvoid main() {}\n", stage: .Compute})
+    let found = cache.find({text: "the text of a stage", stage: .Compute})
     Swag.require(found.origin == .Missing)
-}
-
-// An include line names a file between quotes, with any spacing around the directive.
-#test
-{
-    Swag.require(ShaderCache.includedName("#include \"common.glsl\"") == "common.glsl")
-    Swag.require(ShaderCache.includedName("  #  include   \"dir/a.glsl\"  ") == "dir/a.glsl")
-    Swag.require(ShaderCache.includedName("#include <system.glsl>") == "")
-    Swag.require(ShaderCache.includedName("#define include \"x\"") == "")
-    Swag.require(ShaderCache.includedName("// #include \"x\"") == "")
 }

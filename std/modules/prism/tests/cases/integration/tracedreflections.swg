@@ -15,21 +15,24 @@ using Core, Core.Math
         return
     }
 
-    var code = String.from("#version 450\n")
-    code += RayScene.ShaderSource
-    code += """
-
-        layout(local_size_x = 4) in;
-        PRISM_IMAGE(rgba32f, image2D, outputImage);
-        void main()
+    const Stage = #run testStage("readRows", """
+        struct RowPush
         {
-        uint item = gl_LocalInvocationID.x;
-        uvec4 indices = passTables.y == 0u ? uvec4(0, 3, 7, 14) : uvec4(15, 16, 31, 34);
-        imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), traceVertex(indices[item]));
+            scene:  TraceScene
+            tables: U32x4
+            params: U32x4
         }
 
-        """
-    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code, name: "test.tracedreflections"},
+        #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+        func readRows(push: RowPush)
+        {
+            const Rows: [2] [4] u32 = [[0, 3, 7, 14], [15, 16, 31, 34]]
+            let lane = Swag.Gpu.localInvocationId().x
+            Swag.Gpu.store(imageAt!{.Rgba32F}(push.tables.x), [cast(s32, lane), 0], push.scene.vertexRow(Rows[push.tables.y][lane]))
+        }
+
+        """, files: [SwagScreenSpace, RayScene.SwagRays])
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: Stage, name: "test.tracedreflections"},
                                                      pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, storage: true}, [])

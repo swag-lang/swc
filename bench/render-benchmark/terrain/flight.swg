@@ -381,7 +381,7 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
     return result
 }
 
-func captureFlight(gpu: IDevice, output: string, width, frames: u32, language: ShaderLanguage) fail
+func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
 {
     if frames < 12 or frames > 360
     {
@@ -456,7 +456,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, language: S
     let eagerGeometry = renderer.meshStreamingStats().residentBytes
     var world: RenderWorld
     world.extract(ref scene)
-    let geomorph = language == .Swag and features.compute and features.storageBuffers and Env.variable("SWAG_PRISM_TERRAIN_GEOMORPH") != "0"
+    let geomorph = features.compute and features.storageBuffers and Env.variable("SWAG_PRISM_TERRAIN_GEOMORPH") != "0"
     let tessellate = Env.variable("SWAG_PRISM_TERRAIN_TESSELLATION") != "0"
     let materialHeight = Env.variable("SWAG_PRISM_TERRAIN_HEIGHT") != "pebbles"
     var terrain = try TerrainStreaming.create(ref renderer, ref world, FlightOrigin, FlightCell, FlightRoot,

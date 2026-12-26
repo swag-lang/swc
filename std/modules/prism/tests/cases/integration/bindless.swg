@@ -11,38 +11,36 @@ struct ExplicitConstants
     fourth: u32
 }
 
-const FullScreenVertex = """
-
-    #version 450
-    void main()
+// Samples the texture and the sampler its push constants index.
+const SampleFragment = #run testStage("sampleCenter", """
+    struct SamplePush
     {
-    vec2 corner = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+        texture: u32
+        sampler: u32
+        unused:  U32x2
     }
 
-    """
-
-// Samples the texture and the sampler its push constants index.
-const SampleFragment = """
-
-    #version 450
-    PRISM_PUSH_CONSTANTS { uint textureIndex; uint samplerIndex; uint unused0; uint unused1; };
-    layout(location = 0) out vec4 fragment;
-    void main() { fragment = texture(prismTexture2D(image, textureIndex, samplerIndex), vec2(0.5)); }
-
-    """
+    #[Swag.Shader(.Fragment)]
+    func sampleCenter(push: SamplePush)->F32x4 => sampleTexture(push.texture, push.sampler, [0.5, 0.5])
+    """)
 
 // Writes the value `base` plus its invocation index into the storage buffer its push constants
 // index.
-const FillCompute = """
+const FillCompute = #run testStage("fillValues", """
+    struct FillPush
+    {
+        values: u32
+        base:   u32
+        unused: U32x2
+    }
 
-    #version 450
-    layout(local_size_x = 4) in;
-    PRISM_PUSH_CONSTANTS { uint valuesIndex; uint base; uint unused0; uint unused1; };
-    PRISM_BUFFER(Values) { uint values[]; } PRISM_BUFFER_INSTANCE(buffers);
-    void main() { prismBuffer(buffers, valuesIndex).values[gl_GlobalInvocationID.x] = base + gl_GlobalInvocationID.x; }
-
-    """
+    #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+    func fillValues(push: FillPush)
+    {
+        let at = Swag.Gpu.globalInvocationId().x
+        writableAt!{u32}(push.values)[at] = push.base + at
+    }
+    """)
 
 // Submits one side of an ownership transfer on its queue.
 func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits: [..] const SubmitTicket = [])->SubmitTicket
@@ -86,7 +84,7 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
     let samplerEntry       = expect gpu.createSamplerDescriptor(sampler)
     let target             = expect gpu.createTarget({width: 8, height: 8})
 
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, SampleFragment, name: "test.SampleFragment"},
+    let pipeline = expect gpu.createPipeline({shaders: {CoverScreenSwag, SampleFragment, name: "test.SampleFragment"},
                                               cullMode: .None,
                                               depthTest: false,
                                               pushConstantBytes: cast(u32, #sizeof(ExplicitConstants)),
@@ -143,7 +141,7 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
     let gpu: IDevice = device
     if not gpu.features().compute
     {
-        requireError(try gpu.createComputePipeline({shaders: {glslCompute: FillCompute, name: "test.FillCompute"}}))
+        requireError(try gpu.createComputePipeline({shaders: {compute: FillCompute, name: "test.FillCompute"}}))
         return
     }
 
@@ -153,7 +151,7 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
     let indirect        = expect gpu.createBuffer(BufferDesc{size: 12, usage: .Indirect}, Swag.makeSlice(cast([*] const u8, ref groups[0]), 12))
     let entry           = expect gpu.createBufferDescriptor(values, 0, 0)
     let timer           = expect gpu.createQueryPool(2)
-    let fill            = expect gpu.createComputePipeline({shaders: {glslCompute: FillCompute, name: "test.FillCompute"}, pushConstantBytes: cast(u32, #sizeof(ExplicitConstants))})
+    let fill            = expect gpu.createComputePipeline({shaders: {compute: FillCompute, name: "test.FillCompute"}, pushConstantBytes: cast(u32, #sizeof(ExplicitConstants))})
 
     with var handover = Barrier.ofBuffer(indirect, .AnyRead, .AnyRead)
     {

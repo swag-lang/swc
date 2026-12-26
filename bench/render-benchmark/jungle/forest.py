@@ -14,7 +14,6 @@ from run import digest, distribution, execute, profile, records
 
 VIEWS = ('ground', 'canopy', 'panorama', 'return')
 RADIUS_SHIFTS = (0, 1, 2, 0)
-LANGUAGES = ('Glsl', 'Swag')
 
 
 def read_views(log, frames, window, mesh_limit, image_limit, prefix):
@@ -126,7 +125,7 @@ def main():
               '-allow-software', str(args.allow_software).lower(), '-validation', str(args.validation).lower())
     expected_frames = args.frames_per_view * len(VIEWS)
     baseline = {}
-    for case_index, side in enumerate(args.sides):
+    for side in args.sides:
         pack = output / f'forest-{side}.swagpack'
         print(f'Cooking forest {side} × {side} cells', flush=True)
         started = time.monotonic()
@@ -138,32 +137,29 @@ def main():
                     pack_sha256=digest(pack), runs=[])
         result['cases'].append(case)
         report.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
-        for language in LANGUAGES[::(-1 if case_index % 2 else 1)]:
-            prefix = output / f'{side}-{language.lower()}'
-            cache = output / 'cache' / language.lower()
-            print(f'Rendering forest {side} {language}', flush=True)
-            warm_assets = (cache / 'geometry').is_dir() and any((cache / 'geometry').iterdir())
-            warm_shaders = (cache / 'shaders').is_dir() and any((cache / 'shaders').iterdir())
-            log = execute(driver, (pack, prefix, '-forest-side', side, '-language', language, *common,
-                                   '-mesh-cache', cache / 'geometry', '-shader-cache', cache / 'shaders'),
-                          prefix.with_suffix('.log'))
-            measured = profile(log, args.allow_software, expected_frames, require_pages=False)
-            if measured['language'] != language:
-                raise ValueError(f'{prefix.name} selected {measured["language"]}')
-            if not args.no_shadows and 'shadow' not in measured['render']['gpu_pass_ms']:
-                raise ValueError(f'{prefix.name} did not record its shadow pass')
-            if case['runs'] and case['runs'][0]['device'] != measured['device']:
-                raise ValueError(f'{prefix.name} selected a different Vulkan device')
-            measured['cache_preexisting'] = {'geometry': warm_assets, 'shaders': warm_shaders}
-            measured['views'] = read_views(log, args.frames_per_view, args.window,
-                                          args.mesh_budget_mib << 20, args.image_budget_mib << 20, prefix)
-            measured['log'] = prefix.with_suffix('.log').name
-            for name, view in measured['views'].items():
-                instances = view['instances_final']
-                if baseline.setdefault(name, instances) != instances:
-                    raise ValueError(f'{prefix.name} ended {name} with a different number of placements')
-            case['runs'].append(measured)
-            report.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+        prefix = output / f'{side}'
+        cache = output / 'cache'
+        print(f'Rendering forest {side}', flush=True)
+        warm_assets = (cache / 'geometry').is_dir() and any((cache / 'geometry').iterdir())
+        warm_shaders = (cache / 'shaders').is_dir() and any((cache / 'shaders').iterdir())
+        log = execute(driver, (pack, prefix, '-forest-side', side, *common,
+                           '-mesh-cache', cache / 'geometry', '-shader-cache', cache / 'shaders'),
+                      prefix.with_suffix('.log'))
+        measured = profile(log, args.allow_software, expected_frames, require_pages=False)
+        if not args.no_shadows and 'shadow' not in measured['render']['gpu_pass_ms']:
+            raise ValueError(f'{prefix.name} did not record its shadow pass')
+        if case['runs'] and case['runs'][0]['device'] != measured['device']:
+            raise ValueError(f'{prefix.name} selected a different Vulkan device')
+        measured['cache_preexisting'] = {'geometry': warm_assets, 'shaders': warm_shaders}
+        measured['views'] = read_views(log, args.frames_per_view, args.window,
+                                      args.mesh_budget_mib << 20, args.image_budget_mib << 20, prefix)
+        measured['log'] = prefix.with_suffix('.log').name
+        for name, view in measured['views'].items():
+            instances = view['instances_final']
+            if baseline.setdefault(name, instances) != instances:
+                raise ValueError(f'{prefix.name} ended {name} with a different number of placements')
+        case['runs'].append(measured)
+        report.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     print(report)
 
 

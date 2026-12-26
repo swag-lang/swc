@@ -3,10 +3,8 @@
 
 using Core, Core.Math
 
-private const GridVertexShader   = #run shaderText(#include("shaders/grid.vert"))
-private const GridFragmentShader = #run shaderText(#include("shaders/grid.frag"))
-private const PlaceGridSwag      = #run swagShader("placeGrid", "grid.swg", #include("shaders/grid.swg"))
-private const PaintGridSwag      = #run swagShader("paintGrid", "grid.swg", #include("shaders/grid.swg"))
+private const PlaceGridSwag = #run swagShader("placeGrid", "grid.swg", #include("shaders/grid.swg"))
+private const PaintGridSwag = #run swagShader("paintGrid", "grid.swg", #include("shaders/grid.swg"))
 
 /*
 How the reference grid of a viewer looks.
@@ -152,7 +150,7 @@ impl IRenderOverlay for Grid
 
         if not .pipeline.isValid()
         {
-            .pipeline = try device.createPipeline({shaders: {GridVertexShader, GridFragmentShader, swagVertex: PlaceGridSwag, swagFragment: PaintGridSwag, name: "grid.frag"},
+            .pipeline = try device.createPipeline({shaders: {vertex: PlaceGridSwag, fragment: PaintGridSwag, name: "grid.frag"},
                                                    cullMode: .None,
                                                    depthTest: true,
                                                    depthWrite: false,

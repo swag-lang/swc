@@ -131,7 +131,7 @@ impl Renderer
             next.terrainLayers     = record.terrainLayers
             next.terrainParameters = record.terrainParameters
             next.wetnessResponse   = record.wetnessResponse
-            next.emissive.w = record.emissive.w
+            next.emissive.w        = record.emissive.w
             for slot in next.textures.count
             {
                 next.textures[slot].row1.w = record.textures[slot].row1.w

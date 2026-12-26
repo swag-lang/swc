@@ -69,7 +69,7 @@ impl ScreenScene
         result.view.jitter                 = [Jitter.x, Jitter.y, -0.003, 0.002]
         result.view.camera                 = [eye.x, eye.y, eye.z, 7]
         result.view.exposure               = [1.2, 1.0, 1.2, 50]
-        result.view.samplers               = [ShaderTwins.SamplerIndex, ShaderTwins.SamplerIndex, 0, 0]
+        result.view.samplers               = [StageTrial.SamplerIndex, StageTrial.SamplerIndex, 0, 0]
         if isOrthographic
         {
             result.view.lens = [0.1, 49.9, 0.1, 49.9]

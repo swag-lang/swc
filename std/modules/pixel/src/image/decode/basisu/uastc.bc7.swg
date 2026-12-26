@@ -12,6 +12,7 @@
 // only the endpoints are requantized, with the BC7 p-bits that land closest to the ASTC endpoints.
 // The partition patterns UASTC allows are those that BC7 shares, possibly with the subsets swapped
 // or, for mode 7, a two-subset pattern written as a three-subset BC7 pattern.
+#global #[Swag.StrictSafety]
 #global namespace Uastc
 
 using Core, Core.Errors
@@ -270,13 +271,13 @@ func fusedAdd(sum: f32, square: f64)->f32
 
 // Picks a p-bit for each endpoint, as the reference `determine_unique_pbits` does, and returns
 // the endpoints without it. The reference sums its squared errors with fused multiply-adds.
-func uniquePBits(block: *Bc7Block, subset, components: u32, codes: [*] const PBitCode, values: SubsetEndpoints)
+func uniquePBits(block: *Bc7Block, subset, components: u32, codes: [..] const PBitCode, values: SubsetEndpoints)
 {
     var lowError0, lowError1, highError0, highError1: f32
     for c in components
     {
-        let low  = codes + values.low[c]
-        let high = codes + values.high[c]
+        let low  = ref codes[values.low[c]]
+        let high = ref codes[values.high[c]]
         lowError0  = fusedAdd(lowError0, low.squares[0])
         lowError1  = fusedAdd(lowError1, low.squares[1])
         highError0 = fusedAdd(highError0, high.squares[0])
@@ -334,7 +335,7 @@ func requantize(value, top: u32)->u8 => cast(u8, (value * top + 127) / 255)
 func endpointValues(unpacked: *const Unpacked, first, components: u32)->SubsetEndpoints
 {
     var result: #returntype
-    let values = unpacked.endpoints.buffer + first
+    let values = unpacked.endpoints[first to]
     for c in 4
     {
         var source = c
@@ -382,13 +383,13 @@ func gather4To2(value: u64)->u64
 }
 
 // Transcodes one UASTC block, checked with [[isValidBlock]], into one BC7 block at `target`.
-#[Swag.Safety(.Overflow | .BoundCheck, false)]
-func transcodeBc7(source: [*] const u8, target: [*] u8)
+#[Swag.Safety(.Overflow, false)]
+func transcodeBc7(source: [..] const u8, target: [..] u8)
 {
     let unpacked   = unpackPacked(source)
     let mode       = unpacked.mode
     let components = cast(u32, ModeComponents[mode])
-    let endpoints  = unpacked.endpoints.buffer
+    let endpoints  = unpacked.endpoints[0 to]
     let weights    = unpacked.packedWeights[0]
 
     var block: Bc7Block
@@ -399,7 +400,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
         // One RGB, RGBA or luminance-alpha subset in BC7 mode 6, whose 4-bit indices hold every
         // weight precision.
         block.mode = 6
-        uniquePBits(ref block, 0, components == 2 ? 4 : components, PBitCodes7.buffer, endpointValues(ref unpacked, 0, components))
+        uniquePBits(ref block, 0, components == 2 ? 4 : components, PBitCodes7, endpointValues(ref unpacked, 0, components))
         if components == 3
         {
             block.low[3], block.high[3] = 127
@@ -436,7 +437,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
 
         // One RGB subset with 2-bit weights, written as BC7 mode 3 with both subsets equal.
         block.mode = 3
-        uniquePBits(ref block, 0, 3, PBitCodes7.buffer, endpointValues(ref unpacked, 0, 3))
+        uniquePBits(ref block, 0, 3, PBitCodes7, endpointValues(ref unpacked, 0, 3))
         for c in 3
         {
             block.low[4 + c]  = block.low[c]
@@ -465,7 +466,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
             }
             else
             {
-                uniquePBits(ref block, slot, 3, PBitCodes7.buffer, values)
+                uniquePBits(ref block, slot, 3, PBitCodes7, values)
                 block.low[slot * 4 + 3], block.high[slot * 4 + 3] = 127
             }
         }
@@ -634,7 +635,7 @@ func transcodeBc7(source: [*] const u8, target: [*] u8)
         for subset in 2
         {
             let slot = invert ? 1 - subset : subset
-            uniquePBits(ref block, slot, 4, PBitCodes5.buffer, endpointValues(ref unpacked, subset * components * 2, components))
+            uniquePBits(ref block, slot, 4, PBitCodes5, endpointValues(ref unpacked, subset * components * 2, components))
         }
 
         block.colorIndices = weights
@@ -710,8 +711,8 @@ func dropAnchorBit(indices: u64, anchor, bits: u32)->u64
 
 // Packs `block` into 16 bytes, as the reference `encode_bc7_block` does: the endpoints of a subset
 // swap, and its indices mirror, when its anchor index has its top bit set, which BC7 drops.
-#[Swag.Safety(.Overflow | .BoundCheck, false)]
-func packBc7(block: *Bc7Block, target: [*] u8)
+#[Swag.Safety(.Overflow, false)]
+func packBc7(block: *Bc7Block, target: [..] u8)
 {
     let mode       = block.mode
     let subsets    = cast(u32, Bc7Subsets[mode])
@@ -831,9 +832,8 @@ func packBc7(block: *Bc7Block, target: [*] u8)
 
     writer.push(1_u64 << mode, mode + 1)
 
-    let words = cast([*] u64, target)
-    words[0] = Core.BIG_ENDIAN ? Swag.byteSwap(writer.low) : writer.low
-    words[1] = Core.BIG_ENDIAN ? Swag.byteSwap(writer.high) : writer.high
+    Math.writeLittleEndian(target, 0, writer.low)
+    Math.writeLittleEndian(target, 8, writer.high)
 }
 
 // Transcodes `count` UASTC blocks of `source` to as many BC7 blocks.
@@ -846,16 +846,16 @@ func transcodeBlocksBc7(source: [..] const u8, count: u64)->Array!{u8} fail
 
     var result: #returntype
     result.resize(count * 16)
-    let target = result.storage()
+    let target = result.toSlice()
     for block in count
     {
-        let blockSource = source.buffer + block * BlockBytes
+        let blockSource = source[block * BlockBytes until (block + 1) * BlockBytes]
         if not isValidBlock(blockSource)
         {
             fail InvalidFormatError{"UASTC block has an undefined mode or partition pattern"}
         }
 
-        transcodeBc7(blockSource, target + block * 16)
+        transcodeBc7(blockSource, target[block * 16 until (block + 1) * 16])
     }
 
     return result

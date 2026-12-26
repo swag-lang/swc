@@ -1,6 +1,5 @@
 #global public
 #global namespace StrConv
-#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Builds text piece by piece in a [[Core.ConcatBuffer]], without moving what was appended before.
 struct StringBuilder

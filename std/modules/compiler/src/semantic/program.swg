@@ -255,6 +255,7 @@ struct Program
     needed:          Array!{u32}                         // Functions that are only written because something calls them
     attributeUses:   Array!{AttributeUse}                // Attributes, in the order they were met
     attributeValues: Array!{AttributeValue}              // Values they give to their parameters
+    rareAttributes:  Array!{RareAttributes}              // What few declarations receive; the first one has nothing
     checkedUses:     u64                                 // Number of attributes already checked
     origins:         Array!{ForeignOrigin}               // Where the functions without a body come from
     foreignHosts:    Array!{ForeignHost}                 // Places of these functions in the hosts, one for each way they are called
@@ -393,6 +394,8 @@ impl Program
         .sharedPlaces.clear()
         .origins.clear()
         .attributeUses.clear()
+        .rareAttributes.clear()
+        .rareAttributes.add(RareAttributes{})
         .attributeValues.clear()
         .checkedUses = 0
         .foreignHosts.clear()
@@ -1412,7 +1415,7 @@ struct DataFunction
     unit:     u32
     position: u32     // As in [[Compiler.IrInst.position]]
     target:   u32
-    isMade:   bool    // Only an instance or an expansion has it
+    isMade:   bool     // Only an instance or an expansion has it
 }
 
 // Holds the value of a `#run` that changed variables of the program.

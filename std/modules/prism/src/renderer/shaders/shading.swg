@@ -154,8 +154,12 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         {
             layers.subsurface      = reader.material.subsurfaceRadius.w
             layers.subsurfaceWidth = reader.subsurfaceWidth(shape.normal, input.place)
-            let color = reader.material.subsurfaceColor
-            layers.subsurfaceColor = color.w > 0 ? color.xyz : core.baseColor
+            let color  = reader.material.subsurfaceColor
+            let albedo = clamp(color.w > 0 ? color.xyz : core.baseColor, splat3(0), splat3(1))
+            let index  = Swag.max(reader.material.dielectric.x, 1)
+
+            // Light outside the escape cone returns into the medium, where it can be absorbed again.
+            layers.subsurfaceColor = albedo / (1 + (index * index - 1) * (1 - albedo))
         }
 
         reader.finish(layers, ref core, sky, surface.view, surface.nv)

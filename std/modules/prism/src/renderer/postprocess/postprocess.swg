@@ -58,26 +58,20 @@ struct PostProcess
 
 impl PostProcess
 {
-    const SourceShader     = #run shaderText(#include("shaders/postsource.frag"))
-    const SourceSwag       = #run swagShader("halveScene", "postsource.swg", #include("shaders/postsource.swg"))
-    const FullScreenShader = #run shaderText(#include("../shaders/fullscreen.vert"))
+    const SourceSwag = #run swagShader("halveScene", "postsource.swg", #include("shaders/postsource.swg"))
 
     // The compute shaders, in both languages.
     const BloomShaders = ShaderSources{
-        glslCompute: #run shaderText(#include("shaders/bloom.comp")),
-        swagCompute: #run swagShader("spreadBloom", "bloom.swg", #include("shaders/bloom.swg")),
+        compute: #run swagShader("spreadBloom", "bloom.swg", #include("shaders/bloom.swg")),
         name: "bloom.comp"}
     const HistogramShaders = ShaderSources{
-        glslCompute: #run shaderText(#include("shaders/exposure.histogram.comp")),
-        swagCompute: #run swagShader("countExposure", "exposure.histogram.swg", #include("shaders/exposure.histogram.swg")),
+        compute: #run swagShader("countExposure", "exposure.histogram.swg", #include("shaders/exposure.histogram.swg")),
         name: "exposure.histogram.comp"}
     const LocalShaders = ShaderSources{
-        glslCompute: #run shaderText(#include("shaders/exposure.local.comp")),
-        swagCompute: #run swagShader("mapLocalExposure", "exposure.local.swg", #include("shaders/exposure.local.swg")),
+        compute: #run swagShader("mapLocalExposure", "exposure.local.swg", #include("shaders/exposure.local.swg")),
         name: "exposure.local.comp"}
     const ResolveShaders = ShaderSources{
-        glslCompute: #run shaderText(#include("shaders/exposure.resolve.comp")),
-        swagCompute: #run swagShader("resolveExposure", "exposure.resolve.swg", #include("shaders/exposure.resolve.swg")),
+        compute: #run swagShader("resolveExposure", "exposure.resolve.swg", #include("shaders/exposure.resolve.swg")),
         name: "exposure.resolve.comp"}
 
     // Level offset that names the source texture instead of a level of the chain.
@@ -106,7 +100,7 @@ impl PostProcess
     // Returns the description of the pass that halves the scene color into the source.
     func sourceDesc()->PipelineDesc
     {
-        return {shaders: {FullScreenShader, SourceShader, swagVertex: CoverScreenSwag, swagFragment: SourceSwag, name: "postsource.frag"},
+        return {shaders: {vertex: CoverScreenSwag, fragment: SourceSwag, name: "postsource.frag"},
                 cullMode: .None,
                 depthTest: false,
                 attachments: {color: .Rgba16Float, samples: 1},
@@ -251,6 +245,8 @@ impl PostProcess
         }
 
         let level  = .levels[0]
+        output.constants.post.y = cast(f32, level.width)
+        output.constants.post.z = cast(f32, level.height)
         let source = graph.createTexture("post source", {width: level.width, height: level.height,
                                                          format: .Rgba16Float, mipmaps: false, renderable: true})
         .sourcePass = {pipeline: .sourcePipeline, sceneColor: sceneColor, source: source, sampler: .samplerEntry.index}
@@ -276,7 +272,7 @@ impl PostProcess
             output.bloom = chain
             output.constants.bloomLevels = cast(s32, .levels.count)
             output.constants.bloomTexel  = .bloomOffset
-            output.constants.post        = [settings.bloom.intensity, cast(f32, .levels[0].width), cast(f32, .levels[0].height), 0]
+            output.constants.post.x      = settings.bloom.intensity
         }
 
         if metering
@@ -312,8 +308,6 @@ impl PostProcess
 
                 output.localExposure          = local
                 output.constants.localGrid    = [cast(s32, width), cast(s32, height)]
-                output.constants.sourceWidth  = cast(f32, level.width)
-                output.constants.sourceHeight = cast(f32, level.height)
                 output.constants.spacing      = cast(f32, LocalMapStep)
                 output.constants.contrast     = auto.localContrast.z > 0 ?
                                                 packPair(auto.localContrast.x, auto.localContrast.y) : packPair(Math.clamp(auto.localStrength, 0, 1), 0)
@@ -335,8 +329,8 @@ impl PostProcess
     }
 
     // Returns the EV100 that `bins`, a histogram of exposed luminance as
-    // `shaders/exposure.histogram.comp` counts it, meters under `settings`, before adaptation,
-    // or `current` for a black frame. The reference of `shaders/exposure.resolve.comp`.
+    // `shaders/exposure.histogram.swg` counts it, meters under `settings`, before adaptation,
+    // or `current` for a black frame. The reference of `shaders/exposure.resolve.swg`.
     func meterEv100(bins: [..] const u32, settings: AutoExposure, manualScale, current: f32)->f32
     {
         Swag.assert(bins.count == HistogramBins, "the histogram has 64 bins")
@@ -367,7 +361,7 @@ impl PostProcess
         return Math.clamp(average - Math.log2(manualScale) + 3, settings.minEv100, settings.maxEv100) - settings.compensation
     }
 
-    // Returns the bin `shaders/exposure.histogram.comp` counts a texel of exposed `luminance` in.
+    // Returns the bin `shaders/exposure.histogram.swg` counts a texel of exposed `luminance` in.
     func histogramBin(luminance: f32)->u32
     {
         if luminance <= 0

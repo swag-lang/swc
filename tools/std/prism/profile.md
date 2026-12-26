@@ -77,7 +77,7 @@ tab for capture counts and paths.
   **Prepare HUD font atlas** shows the CPU preparation that overlaps Vulkan startup.
 - **Queue prepared pipeline**, **Queue base material pipeline** and **Queue exact material pipeline**
   measure time from enqueue to the start of work on the thread shown. **Load pipeline SPIR-V** and
-  **Cook pipeline SPIR-V** include shader cache work. **Compile GLSL to SPIR-V** measures the compiler
+  **Cook pipeline SPIR-V** include shader cache work. **Compile shader to SPIR-V** measures the compiler
   call within a cache miss. **Vulkan create graphics pipeline** and **Vulkan create compute pipeline**
   measure the native driver calls. Pipeline events have their own capacity so frequent streaming
   events cannot crowd them out.

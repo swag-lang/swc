@@ -318,6 +318,7 @@ internal struct StreamedMesh
     resident:         u32                              // Finest level on the GPU, those coarser all are; `levels.count` for none.
     whole:            bool                             // Whether its whole geometry is on the GPU, without levels.
     wholeBytes:       u64                              // GPU bytes of that whole geometry.
+    handoffRefs:      u32                              // Hidden cells waiting for this mesh's first drawable level.
     priority:         f32 = 1                          // Its caller's priority; zero pauses it.
     requested:        f32                              // Priority its whole load or header was last given.
     scale:            f32                              // Maximum screen pixels per local unit in the current view batch.
@@ -605,7 +606,7 @@ internal impl MeshStreaming
         for index in firstStream until .meshes.count
         {
             let streamed = ref .meshes[index]
-            let terrain = streamed.file?.terrain orelse false
+            let terrain  = streamed.file?.terrain orelse false
             streamed.cook.enabled = .cache != null and not terrain and (not streamed.backing or streamed.cook.paged)
             .byPrimitive[streamed.primitive] = cast(u32, index)
             if not active
@@ -644,10 +645,7 @@ internal impl MeshStreaming
         let source: Streaming.ISource = streamed.backing orelse .source
         let resource = streamed.backing ? WorldPack.Resource : ""
         let recipe   = MeshCook.recipe(unwrap streamed.file, streamed.cook.paged)
-        streamed.head = (unwrap .cache).requestLookup(ref .loader, source, recipe,
-                                                      streamed.requested, streamed.profileName, .Mesh,
-                                                      includeDigests: true, stamps: stamps,
-                                                      packedResource: resource)
+        streamed.head = (unwrap .cache).requestLookup(ref .loader, source, recipe, streamed.requested, streamed.profileName, .Mesh, includeDigests: true, stamps: stamps, packedResource: resource)
         .owners.add(streamed.head.id(), index)
     }
 
@@ -1303,9 +1301,15 @@ internal impl MeshStreaming
     mtd const need(streamed: *const StreamedMesh)->f32 => meshNeed!{StreamedMesh}(streamed)
 
     // Urgency of the first data of a primitive.
-    mtd const coarsePriority(streamed: *const StreamedMesh)->f32 => CoarsePriority + .need(streamed)
+    mtd const coarsePriority(streamed: *const StreamedMesh)->f32
+        => CoarsePriority + .need(streamed) + (streamed.handoffRefs ? StreamingUpload.HandoffReadBoost : 0)
 
-    mtd const levelPriority(streamed: *const StreamedMesh, level: u32)->f32 => meshLevelPriority!{StreamedMesh}(streamed, level, .levelError, .shadowError)
+    mtd const levelPriority(streamed: *const StreamedMesh, level: u32)->f32
+    {
+        let first = level + 1 == streamed.levels.count and streamed.handoffRefs
+        return meshLevelPriority!{StreamedMesh}(streamed, level, .levelError, .shadowError) +
+               (first ? StreamingUpload.HandoffReadBoost : 0)
+    }
 
     mtd const wantedLevel(streamed: *const StreamedMesh)->u32 => wantedMeshLevel!{StreamedMesh}(streamed, .levelError, .shadowError)
 

@@ -106,7 +106,7 @@ impl ProbeScene
     }
 
     // Adds the two atlases, of random light and distances. A volume then names them at [[Atlases]], before their sampler and the data.
-    mtd const addAtlases(twins: *ShaderTwins, random: *Random.Generator)
+    mtd const addAtlases(trial: *StageTrial, random: *Random.Generator)
     {
         var light: Array!{Shading.F32x4}
         let small = .volume.atlasSize(ProbeVolume.IrradianceTexels)
@@ -115,7 +115,7 @@ impl ProbeScene
             light.add([random.nextF32(), random.nextF32(0, 3), random.nextF32(), 1])
         }
 
-        twins.addTexture(small.width, small.height, .Rgba32Float, light.toSlice())
+        trial.addTexture(small.width, small.height, .Rgba32Float, light.toSlice())
         let large = .volume.atlasSize(ProbeVolume.VisibilityTexels)
         light.clear()
         for cast(u64, large.width) * large.height
@@ -124,7 +124,7 @@ impl ProbeScene
             light.add([distance, distance * distance + random.nextF32(0, 0.1), 0, 0])
         }
 
-        twins.addTexture(large.width, large.height, .Rgba32Float, light.toSlice())
+        trial.addTexture(large.width, large.height, .Rgba32Float, light.toSlice())
     }
 
     // Lists every third probe for all its rays and others for the fixed ones, then the directions.
@@ -181,14 +181,14 @@ impl ProbeScene
     }
 
     // Gives the buffers of the volume to a comparison: its constants, the rays, the data of the probes and the schedule.
-    mtd const addTo(twins: *ShaderTwins)
+    mtd const addTo(trial: *StageTrial)
     {
         let constants: [1] GpuProbeVolume = [.constant]
-        twins.add(constants)
-        twins.add(.rays.toSlice())
-        twins.add(.data.toSlice())
-        twins.add(.schedule.toSlice())
-        twins.links.add({0, cast(u32, Schedule), 3})
-        twins.links.add({0, cast(u32, Atlases + 3), 2})
+        trial.add(constants)
+        trial.add(.rays.toSlice())
+        trial.add(.data.toSlice())
+        trial.add(.schedule.toSlice())
+        trial.links.add({0, cast(u32, Schedule), 3})
+        trial.links.add({0, cast(u32, Atlases + 3), 2})
     }
 }

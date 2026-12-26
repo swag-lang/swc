@@ -47,8 +47,6 @@ struct CpuDeviceOptions
         // through which a renderer may then draw its mesh clusters.
         meshShaders: bool = false
 
-        shaderLanguage: ShaderLanguage     // Language of the shaders, while Prism has them in GLSL and in Swag.
-
         // Bytes of the one memory heap the device reports ([[Prism.IDevice.memoryStatus]]), which
         // sizes the streaming budgets of a renderer. Resources take the memory of the process
         // whatever this says.
@@ -277,8 +275,7 @@ internal impl CpuSlots
 // on the calling thread and returns a ticket that is complete, barriers do nothing, a texture
 // is bytes, and a draw is the work of a SPIR-V interpreter and a software rasterizer that follow
 // the rules of SoftGpu, so the pixels of a frame are the same on every host. The renderer runs
-// on it unchanged: it draws the shaders of the Vulkan device, compiled with the same prelude, and
-// reads the same bindless tables.
+// on it unchanged: it draws the shaders of the Vulkan device and reads the same bindless tables.
 //
 // The device has ray queries and mesh shaders only when its options ask for them. It runs one queue: the three queue kinds
 // execute in submission order. [[Prism.IDevice.features]] says what it supports. Its timestamps
@@ -316,14 +313,11 @@ struct CpuDevice
         queueValues: [3] u64     // Last ticket value given on each queue.
         clock:       u64         // Nanoseconds of the timestamp clock.
 
-        shaderCache:    ShaderCache
-        identity:       String     // Identity the features report.
-        shaderPath:     String
-        shaderLanguage: ShaderLanguage
-        shaderFeatures: String          // Device features in every shader key.
-        threads:        bool = true     // Whether draws and dispatches share their work between the threads of the pool; the pixels are the same either way.
-        prelude:        String          // Version line and prelude inserted in every stage.
-        checkShaders:   bool            // Whether the modules of the pipelines report what is undefined.
+        shaderCache:  ShaderCache
+        identity:     String     // Identity the features report.
+        shaderPath:   String
+        threads:      bool = true     // Whether draws and dispatches share their work between the threads of the pool; the pixels are the same either way.
+        checkShaders: bool            // Whether the modules of the pipelines report what is undefined.
     }
 }
 
@@ -466,24 +460,7 @@ internal impl CpuDevice
             tiers.add(Cook.Tier{path: options.sharedShaders, shared: true})
         }
 
-        .shaderLanguage = ShaderLanguage.chosen(options.shaderLanguage)
         .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: options.compileShaders})
-        try .createPrelude()
-    }
-
-    // Derives the version line and the prelude of the stages from the features of the device,
-    // which are those of a Vulkan device with storage images, and with or without ray queries.
-    mtd createPrelude() fail
-    {
-        .prelude        = String.from(.caps.rayQuery ? "#version 460\n" : "#version 450\n")
-        .prelude        += .shaderLanguage.defines()
-        .prelude        += VulkanPrelude
-        .prelude        += VulkanImagePrelude
-        .shaderFeatures = Format.toString("storageImages=true rayQuery=%", .caps.rayQuery)
-        if .caps.rayQuery
-        {
-            .prelude += VulkanRayQueryPrelude
-        }
     }
 
     // Creates the null resources behind index zero of the tables.

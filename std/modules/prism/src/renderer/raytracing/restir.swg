@@ -78,8 +78,6 @@ struct EmissiveLighting
 
 impl EmissiveLighting
 {
-    const Shader = #run shaderText(#include("shaders/restir.comp"))
-
     const BufferCount = 9_u64
     const PassCount   = 3_u64
 
@@ -106,23 +104,13 @@ impl EmissiveLighting
 
     private func passShader(entry: string, mode: Shading.TraceMode)->string => kept(swagStage(entry, shaderFiles(), [cast(u64, mode)]))
 
-    // Returns the pipeline of a pass, of which `glsl` is the [[source]].
-    func pipelineDesc(device: IDevice, pass: u32, glsl: string)->ComputePipelineDesc
+    // Returns the pipeline of a pass.
+    func pipelineDesc(device: IDevice, pass: u32)->ComputePipelineDesc
     {
         let variant = device.features().rayQuery ? 1_u32 : 0_u32
         let swag    = pass == 0 ? DrawSwag[variant] : pass == 1 ? ShadeSwag[variant] : FilterSwag
         let names: [PassCount] string = ["restir.draw", "restir.shade", "restir.filter"]
-        return {shaders: {glslCompute: glsl, swagCompute: swag, name: names[pass]}, pushConstantBytes: cast(u32, #sizeof(EmissiveLightingConstants))}
-    }
-
-    // Returns the compute stage of a pass.
-    func source(pass: u32)->String
-    {
-        var result = String.from("#version 450\n#define TRACE_PASS_EXTRA\n#define TRACE_RESTIR_HISTORY\n")
-        result += Format.toString("#define RESTIR_PASS %\n", pass)
-        result += RayScene.ShaderSource
-        result += Shader
-        return result
+        return {shaders: {compute: swag, name: names[pass]}, pushConstantBytes: cast(u32, #sizeof(EmissiveLightingConstants))}
     }
 
     // Compiles the passes on `device`.
@@ -132,8 +120,7 @@ impl EmissiveLighting
         defer #fail result.release(device)
         for ref pipeline, pass in result.pipelines
         {
-            let glsl = source(cast(u32, pass))
-            deref pipeline = try device.createComputePipeline(pipelineDesc(device, cast(u32, pass), glsl))
+            deref pipeline = try device.createComputePipeline(pipelineDesc(device, cast(u32, pass)))
         }
 
         return result

@@ -140,23 +140,21 @@ func idsAt(target: *const MemoryAttachment, x, y: u32)->FragmentIds
     Swag.require(ids.primitive == 2 and ids.layer == 2 and ids.viewport == 3)
 }
 
-const IdVertex = """
+const IdSource = """
 
-    #extension GL_ARB_shader_viewport_layer_array : require
-    layout(location = 0) in vec2 position;
-    void main()
+    struct IdCorner
     {
-     gl_Position      = vec4(position + vec2(gl_InstanceIndex, 0.0), 0.0, 1.0);
-     gl_ViewportIndex = 0;
-     gl_Layer         = 0;
+        position: F32x2
     }
 
-    """
+    #[Swag.Shader(.Vertex)]
+    func placeId(#[Swag.StageInput] corner: IdCorner)->ScreenVertex
+    {
+        return {[corner.position.x + cast(f32, Swag.Gpu.instanceIndex()), corner.position.y, 0, 1]}
+    }
 
-const IdFragment = """
-
-    layout(location = 0) out vec4 fragmentColor;
-    void main() { fragmentColor = vec4(gl_PrimitiveID + 1, gl_Layer, gl_ViewportIndex, 255.0) / 255.0; }
+    #[Swag.Shader(.Fragment)]
+    func paintId()->F32x4 => [cast(f32, Swag.Gpu.primitiveIndex() + 1) / 255, 0, 0, 1]
 
     """
 
@@ -178,7 +176,7 @@ const IdFragment = """
     }
 
     let attributes: [1] VertexAttribute = [VertexAttribute{0, .Float2, 0, 0}]
-    let pipeline = expect gpu.createPipeline({shaders: {glslVertex: IdVertex, glslFragment: IdFragment, name: "test.FragmentIds"},
+    let pipeline = expect gpu.createPipeline({shaders: {#run testStage("placeId", IdSource), #run testStage("paintId", IdSource), name: "test.fragmentIds"},
                                               attributes: attributes, cullMode: .None, depthTest: false})
     let bytes           = Swag.makeSlice(cast([*] const u8, vertices.storage()), vertices.count * 4)
     let buffer          = expect gpu.createBuffer({size: bytes.count, usage: .Vertex}, bytes)

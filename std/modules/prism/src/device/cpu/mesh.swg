@@ -41,17 +41,6 @@ impl CpuDevice
         }
     }
 
-    // Returns one task or mesh stage of Prism GLSL as the device compiles it: the text that a Vulkan
-    // device compiles, so both find it under the same key.
-    mtd meshStageText(text: string)->String fail
-    {
-        var prelude = String.from("#version 450\n#extension GL_EXT_mesh_shader : require\n")
-        prelude += .shaderLanguage.defines()
-        prelude += VulkanPrelude
-        prelude += VulkanImagePrelude
-        return vulkanSource(text, prelude)
-    }
-
     // Compiles the stages of a mesh pipeline and creates it.
     mtd createMesh(desc: PipelineDesc)->PipelineHandle fail
     {
@@ -62,16 +51,16 @@ impl CpuDevice
 
         let name = desc.shaders.name
         var task: Array!{u32}
-        if desc.shaders.glslTask.count
+        if desc.shaders.task.count
         {
-            let taskText = try .meshStageText(desc.shaders.text(.Task, .shaderLanguage))
-            task = try .loadStage(.stageSource(taskText, .Task, "task"), name)
+            let taskText = try stageText(desc.shaders.task)
+            task = try .loadStage(stageSource(taskText, .Task, "task"), name)
         }
 
-        let meshText  = try .meshStageText(desc.shaders.text(.Mesh, .shaderLanguage))
-        let mesh      = try .loadStage(.stageSource(meshText, .Mesh, "mesh"), name)
+        let meshText  = try stageText(desc.shaders.mesh)
+        let mesh      = try .loadStage(stageSource(meshText, .Mesh, "mesh"), name)
         let meshStage = try Vulkan.Shader.Reflection.parse(mesh.toSlice())
-        let fragment  = try .loadFragment(desc, ref meshStage)
+        let fragment  = try .loadFragment(desc)
         var stages: Array!{Vulkan.Shader.Reflection}
         if task.count
         {

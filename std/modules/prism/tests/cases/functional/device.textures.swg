@@ -85,7 +85,7 @@ struct StorageConstants
                  level1.index == 2)
     Swag.require(device.liveEntries(.StorageTexture) == 2)
 
-    let reduce = expect gpu.createComputePipeline({shaders: {glslCompute: "#version 450\nvoid main() {}\n", name: "test.device.textures"},
+    let reduce = expect gpu.createComputePipeline({shaders: {compute: "compute", name: "test.device.textures"},
                                                    pushConstantBytes: cast(u32, #sizeof(StorageConstants))})
     let slots: [1] RecordedSlot = [{kind: .StorageTexture, offset: 0}]
     device.declareSlots(reduce, slots)

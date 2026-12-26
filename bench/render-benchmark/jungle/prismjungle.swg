@@ -44,7 +44,6 @@ internal struct Options
     cook:           bool
     wind:           bool
     still:          bool
-    language:       ShaderLanguage = .Glsl
     meshError:      f32  = 2
     width:          u32  = 1280
     height:         u32  = 720
@@ -58,6 +57,7 @@ internal struct Options
     shaderCache:    String
     meshCache:      String
 
+    horizonForest:    u32
     horizonImpostors: String
     horizonForward:   bool
     cookImpostors:    bool
@@ -389,8 +389,7 @@ internal func reportSample(vulkan: *VulkanDevice, renderer: *Renderer, frame: u3
 #[Swag.Propagate]
 func run(packPath, output: string, options: *const Options) fail
 {
-    let vulkan = VulkanDevice.open({shaderLanguage: options.language, shaderFallbacks: false,
-                                    validation: options.validation, cacheDirectory: options.shaderCache.toString()})
+    let vulkan = VulkanDevice.open({shaderFallbacks: false, validation: options.validation, cacheDirectory: options.shaderCache.toString()})
     let device: IDevice = vulkan
     defer closeDevice(device)
     let adapter  = device.features()
@@ -400,8 +399,7 @@ func run(packPath, output: string, options: *const Options) fail
     Swag.require(adapter.timestamps and adapter.indirectCount and adapter.primitiveIds,
                  "The jungle benchmark needs Vulkan timestamps, indirect count and primitive IDs")
     Console.printf("device %\n", adapter.identity)
-    Console.printf("run language=% software=% width=% height=% shadows=% wind=% capture_every=%\n",
-                   options.language,
+    Console.printf("run software=% width=% height=% shadows=% wind=% capture_every=%\n",
                    software,
                    options.width,
                    options.height,

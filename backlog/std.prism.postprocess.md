@@ -14,10 +14,12 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 - Evidence: at 1280x720 High on Intel Arc, local exposure strength 0.25 costs 0.031 ms median
   and 0.039 ms p95 in Sponza's clear noon atrium. Halo evaluation and afternoon views remain open.
   [Pixel cost report](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
+- Evidence: a display-referred SDR `.cube` look blends with the tone-mapped scene before grain
+  and display dithering. A 3D texture supplies one trilinear sample at texel-centered coordinates
+  in the existing output pass. A cube test covers edge colors, channel order and blend strength.
 - Next: compare local strengths on the noon and afternoon Sponza views with exposure compensation
   fixed; tune the bilateral radius and luminance range to preserve highlight and shadow detail
-  without halos, then measure the pass on GPU. Add a color grading lookup table after AgX once the
-  local operator meets that image and frame-time budget.
+  without halos, then measure the pass on GPU.
 - Done when: the noon atrium keeps detail in the sky, the sunlit floor and the arcades in one
   frame without manual compensation, and the local operator does not halo along the arches.
 - Related: std.prism.gi.001, std.prism.gi.002

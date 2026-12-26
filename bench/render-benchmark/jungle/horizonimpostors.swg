@@ -12,31 +12,32 @@ private func impostorPath(directory: string, mesh: u32)->String
 func cookHorizonImpostors(sourcePath, directory: string, options: *const Options) fail
 {
     let source = try Scene.load(sourcePath)
-    let vulkan = try VulkanDevice.open({shaderLanguage: options.language, shaderFallbacks: false,
+    let vulkan = try VulkanDevice.open({shaderFallbacks: false,
                                         cacheDirectory: options.shaderCache.toString()})
     defer VulkanDevice.close(vulkan)
     let device: IDevice = vulkan
+    let atlas = options.horizonForest != 0
     for mesh in JunctionPrototypes
     {
         let path = impostorPath(directory, mesh)
-        try Impostor.bake(device, ref source, mesh, path.toString(), {resolution: 96, elevations: 3, sunHour: JungleSunHour,
-                                                                      environmentIntensity: JungleEnvironmentIntensity})
+        try Impostor.bake(device, ref source, mesh, path.toString(), {resolution: atlas ? 64_u32 : 96_u32, elevations: 3, sunHour: JungleSunHour,
+                                                                      environmentIntensity: JungleEnvironmentIntensity, atlas: atlas})
     }
 }
 
-private struct JunctionAsset
+struct HorizonAsset
 {
     impostor: Impostor
     first:    u32
 }
 
-private struct JunctionPlacement
+struct HorizonPlacement
 {
     original: StreamCellPlacement
     inverse:  Matrix4x4
 }
 
-private enum JunctionTier
+enum HorizonTier
 {
     Canopy
     Impostors
@@ -45,7 +46,7 @@ private enum JunctionTier
 
 private struct JunctionStop
 {
-    tier:     JunctionTier
+    tier:     HorizonTier
     distance: f32
     yaw:      f32
     name:     string
@@ -58,7 +59,7 @@ private const JunctionRoute: [5] JunctionStop = [
     {.Impostors, 143, 43, "impostors-return"},
     {.Canopy,    265, 48, "canopy-return"}]
 
-private func junctionTier(camera: OrbitCamera, outgoing: JunctionTier)->JunctionTier
+private func junctionTier(camera: OrbitCamera, outgoing: HorizonTier)->HorizonTier
 {
     // Normalize the projected height of one meter by the viewport half-height.
     // Keep a hysteresis band at both boundaries.
@@ -75,7 +76,7 @@ private func junctionCamera(aim: Vector3, sceneRadius: f32, from, destination: J
             sceneRadius: sceneRadius, nearClip: 0.5, verticalFov: Angle.fromDegrees(57)}
 }
 
-private func junctionPlacements(pack: *const WorldPack, origin: WorldCell)->Array!{JunctionPlacement} fail
+private func junctionPlacements(pack: *const WorldPack, origin: WorldCell)->Array!{HorizonPlacement} fail
 {
     var result: #returntype
     for x in Coverage
@@ -96,7 +97,7 @@ private func junctionPlacements(pack: *const WorldPack, origin: WorldCell)->Arra
     return result
 }
 
-private func requestJunctionTier(stream: *WorldStreaming, tier: JunctionTier, key: u64, origin: WorldCell, placements: [..] const JunctionPlacement, assets: [..] const JunctionAsset, firstMesh: u32, eye: Vector3) fail
+func requestHorizonTier(stream: *WorldStreaming, tier: HorizonTier, key: u64, origin: WorldCell, placements: [..] const HorizonPlacement, assets: [..] const HorizonAsset, firstMesh: u32, eye: Vector3) fail
 {
     var instances: Array!{StreamCellPlacement}
     instances.reserve(placements.count)
@@ -124,19 +125,26 @@ private func requestJunctionTier(stream: *WorldStreaming, tier: JunctionTier, ke
     try stream.prefetchCell(key, origin, #move instances)
 }
 
+func openHorizonAssets(stream: *WorldStreaming, directory: string)->[PrototypeCount] HorizonAsset fail
+{
+    var assets: #returntype
+    for mesh in JunctionPrototypes
+    {
+        let path      = impostorPath(directory, mesh)
+        var impostor  = try Impostor.open(path.toString())
+        let viewMount = try impostor.mount(stream)
+        assets[mesh] = {#move impostor, viewMount.firstMesh}
+    }
+
+    return assets
+}
+
 func showImpostorJunction(device: IDevice, renderer: *Renderer, world: *RenderWorld, target: TargetHandle, cut: *HorizonCut, output: string, options: *const Options) fail
 {
     let pack  = try WorldPack.open(options.horizonDetail.toString())
     let mount = try cut.stream.mountPack(ref pack)
     Swag.require(mount.meshCount == ProxyFirst + ProxyCount, "the impostor junction needs the catalog with tree proxies")
-    var assets: [PrototypeCount] JunctionAsset
-    for mesh in JunctionPrototypes
-    {
-        let path      = impostorPath(options.horizonImpostors.toString(), mesh)
-        var impostor  = try Impostor.open(path.toString())
-        let viewMount = try impostor.mount(cut.stream)
-        assets[mesh] = {#move impostor, viewMount.firstMesh}
-    }
+    let assets = try openHorizonAssets(cut.stream, options.horizonImpostors.toString())
 
     let tile      = cut.side / (2 * Coverage)
     let proxy     = cut.offsets[FinestLevel] + tile * (cut.side / Coverage) + tile
@@ -189,14 +197,14 @@ func showImpostorJunction(device: IDevice, renderer: *Renderer, world: *RenderWo
             }
 
             let camera = junctionCamera(aim, radius, stop, stop, 0)
-            try requestJunctionTier(cut.stream,
-                                    stop.tier,
-                                    requestKey,
-                                    origin,
-                                    positions.toSlice(),
-                                    assets,
-                                    mount.firstMesh,
-                                    camera.position() - offset)
+            try requestHorizonTier(cut.stream,
+                                   stop.tier,
+                                   requestKey,
+                                   origin,
+                                   positions.toSlice(),
+                                   assets,
+                                   mount.firstMesh,
+                                   camera.position() - offset)
         }
 
         const TravelFrames = 20

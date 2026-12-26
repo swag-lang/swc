@@ -28,6 +28,8 @@ struct RenderViewState
     occlusion:                  StreamingOcclusion     // GPU depth feedback for streaming priority.
     drawItems:                  Array!{DrawItem}       // Camera draws followed by the casters of each shadow view.
     particleUploads:            Array!{ParticleUpload}
+    gpuParticleArguments:       GpuParticleBuffer
+    gpuParticleStatsAvailable:  bool
     drawSlots:                  DrawSlotTable          // Instance of each position of the sorted draw lists, per frame slot.
     gpuCulling:                 GpuCulling             // Buckets and lists of the instances culled on the GPU, per frame slot.
     meshClusters:               MeshClusterTable       // Clusters drawn through the mesh stages, per frame slot.
@@ -73,6 +75,7 @@ impl RenderViewState
     mtd restart()
     {
         .histories.reset()
+        .gpuParticleStatsAvailable = false
         .temporal.reset()
         .emissiveLighting.restart()
         .post.resetExposure()
@@ -122,6 +125,7 @@ impl RenderViewState
         }
 
         .particleUploads.clear()
+        .gpuParticleArguments.release(device)
         .histories.release(device)
         .screenSpace.release(device)
         .upscaler.release(device)

@@ -22,7 +22,7 @@ impl ImpostorWriter
                       indexView)
     }
 
-    mtd add(quad: [4] Vector3, png: [..] const u8)
+    mtd add(quad: [4] Vector3, imageOrUv: [..] const u8, atlas = false)
     {
         var bounds: Bounds
         for point in quad
@@ -31,7 +31,7 @@ impl ImpostorWriter
         }
 
         let positionView = .writeView(Swag.makeSlice(cast([*] const u8, quad), #sizeof(quad)), 2 + .count * 2)
-        discard .writeView(png, positionView + 1)
+        let payloadView  = .writeView(imageOrUv, positionView + 1)
         Format.append(ref .accessors,
                       """,{"bufferView":%,"componentType":5126,"count":4,"type":"VEC3","min":[%,%,%],"max":[%,%,%]}""",
                       positionView,
@@ -41,6 +41,13 @@ impl ImpostorWriter
                       bounds.max.x,
                       bounds.max.y,
                       bounds.max.z)
+        if atlas
+        {
+            Format.append(ref .accessors,
+                          """,{"bufferView":%,"componentType":5126,"count":4,"type":"VEC2"}""",
+                          payloadView)
+        }
+
         .count += 1
     }
 
@@ -61,8 +68,14 @@ impl ImpostorWriter
         return index
     }
 
-    mtd save(path: string, layout: ImpostorLayout) fail
+    mtd save(path: string, layout: ImpostorLayout, atlas: [..] const u8 = []) fail
     {
+        let atlasView = 2 + .count * 2
+        if atlas.count
+        {
+            discard .writeView(atlas, atlasView)
+        }
+
         var json: ConcatBuffer
         Format.append(ref json,
                       """{"asset":{"version":"2.0"},"extensionsUsed":["KHR_materials_unlit"],"buffers":[{"byteLength":%}],"bufferViews":[""",
@@ -77,7 +90,8 @@ impl ImpostorWriter
         for section in sections
         {
             Format.append(ref json, """],"%":[""", section)
-            for view in .count
+            let entries = atlas.count and section != "meshes" ? 1_u32 : .count
+            for view in entries
             {
                 if view
                 {
@@ -86,7 +100,7 @@ impl ImpostorWriter
 
                 switch section
                 {
-                case "images":   Format.append(ref json, """{"bufferView":%,"mimeType":"image/png"}""", 3 + view * 2)
+                case "images":   Format.append(ref json, """{"bufferView":%,"mimeType":"%"}""", atlas.count ? atlasView : 3 + view * 2, atlas.count ? "image/ktx2" : "image/png")
                 case "textures": Format.append(ref json, """{"sampler":0,"source":%}""", view)
 
                 case "materials": Format.append(ref json,
@@ -94,9 +108,10 @@ impl ImpostorWriter
                                                 view)
 
                 case "meshes": Format.append(ref json,
-                                             """{"primitives":[{"attributes":{"POSITION":%,"TEXCOORD_0":0},"indices":1,"material":%}]}""",
-                                             2 + view,
-                                             view)
+                                             """{"primitives":[{"attributes":{"POSITION":%,"TEXCOORD_0":%},"indices":1,"material":%}]}""",
+                                             2 + view * (atlas.count ? 2 : 1),
+                                             atlas.count ? 3 + view * 2 : 0,
+                                             atlas.count ? 0 : view)
                 }
             }
         }

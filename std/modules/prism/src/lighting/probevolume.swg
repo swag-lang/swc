@@ -179,7 +179,7 @@ internal impl ProbeVolume
 
     // How far beyond its noise the last update of a probe lies, in multiples of it, from which
     // the schedule updates the probe before the others in turn: ProbeChangePriority of
-    // `shaders/probeschedule.comp`.
+    // `shaders/probeschedule.swg`.
     const ChangePriority = 2.0_f32
 
     // Returns whether the volume was set to another layout than `settings` asks for; a volume
@@ -589,7 +589,7 @@ internal impl ProbeVolume
     mtd const rayCapacity()->u32 => Math.min(.rayBudget, .probeCount() * .raysPerProbe)
 
     // Returns the probes a frame updates, in the order of the schedule pass of
-    // `shaders/probeschedule.comp`, from what it reads of every probe and from `cursors`, the
+    // `shaders/probeschedule.swg`, from what it reads of every probe and from `cursors`, the
     // first probe of each sweep; the GPU pass lists the same probes, in another order within each
     // list.
     //
@@ -742,7 +742,7 @@ internal impl ProbeVolume
 }
 
 // The constants the probe shaders read, as texels of four 32-bit words: the layout stated at the
-// top of `shaders/probes.glsl`.
+// top of `shaders/probes.swg`.
 internal struct GpuProbeVolume
 {
     counts:     [4] u32      // Probes along X, Y, Z, then cascades.

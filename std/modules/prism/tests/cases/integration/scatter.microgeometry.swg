@@ -24,9 +24,10 @@ func drawScatteredCut(gpu: IDevice, renderer: *Renderer, world: *const RenderWor
 }
 
 // Draws and retires scattered subpixel triangles through resident cluster pages.
-func testScatterMicrogeometry(language: ShaderLanguage)
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
 {
-    let device = openTestDevice({validation: true, shaderFallbacks: false, shaderLanguage: language})
+    let device = openTestDevice({validation: true, shaderFallbacks: false})
     defer closeTestDevice(device)
     let gpu: IDevice = device
     if not gpu.features().indirectCount or not gpu.features().primitiveIds
@@ -118,17 +119,4 @@ func testScatterMicrogeometry(language: ShaderLanguage)
     Swag.require(stream.setVisible(cell.id(), true))
     Swag.require(drawScatteredCut(gpu, ref renderer, ref world, camera, target) > 0)
     Swag.require(renderer.meshStreamingStats().loadedRegions > stats.loadedRegions)
-}
-
-#[Swag.TestTag("integration.renderer.vulkan")]
-#test
-{
-    testScatterMicrogeometry(.Glsl)
-}
-
-// The software Vulkan driver compiles the Swag visibility renderer on first use.
-#[Swag.TestTag("integration.renderer.vulkan.long")]
-#test
-{
-    testScatterMicrogeometry(.Swag)
 }

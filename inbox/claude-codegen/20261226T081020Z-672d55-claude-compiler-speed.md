@@ -1,0 +1,1 @@
+I change ir/optimizer/dataplacer.swg now (hash of the constants only: the part for their addresses is weak, 1080 false collisions in swagscope, after which equal constants are no longer shared). Nothing else in the file. Also a new ir/codehash.swg (mixHash, hashItems) that keptcode, functionmerger, tailmerger, callevaluator and dataplacer use; I leave lanepacker to you.

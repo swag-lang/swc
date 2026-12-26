@@ -101,7 +101,7 @@ struct CookOptions
         sharedAccess:  Cook.TierAccess = .ReadWrite        // Whether the shared tier is read, written, or both.
         copyShared:    bool   = true                       // Whether a result found in the shared tier is copied to the local one, or read where it lies.
         cookMemoryBudget: u64 = Cook.DefaultMemoryBudget // Estimated CPU cook workspace. Concurrent asset cooks share the smallest of their configured budgets.
-        localBudget:   u64    = 4 * 1024 * 1024 * 1024     // Bytes of packs and manifests in the local tier. Older results make room before a write. Zero removes the bound.
+        localBudget:   u64    = 0                         // Optional ceiling in bytes for packs and manifests. Zero uses the free-space policy alone.
         sharedTimeout: u32    = 2000                       // Milliseconds a lookup waits for the shared tier.
         racyWindow:    u32    = 2000                       // Milliseconds after its last change during which a file is hashed again at each run: file systems, network ones above all, keep coarse modification times.
         onDemand:      bool   = true                       // Whether a result found in no tier is cooked; otherwise the source is used as it is.
@@ -112,6 +112,8 @@ struct CookOptions
         // Opts into the experimental Vulkan BC7 mode 6 encoder for new texture base levels.
         // Existing CPU packs take priority. Unavailable or failed Vulkan work uses the CPU encoder.
         vulkanBc7: bool
+
+        localFreeSpaceReserve: u64 = Cook.DefaultLocalFreeSpaceReserve // Minimum free bytes to leave on the local cache volume. Zero reserves no space.
     }
 }
 

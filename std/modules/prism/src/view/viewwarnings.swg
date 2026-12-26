@@ -33,6 +33,7 @@ internal struct ViewWarnings
     otherLimited: u64
     cacheFull:    u64
     cacheWrites:  u64
+    sharedWrites: u64
     imageEvicted: u64 = Swag.U64.Max     // Image levels evicted at the last check; none before the first.
 }
 
@@ -48,6 +49,7 @@ internal impl ViewWarnings
     const TextureCookKey  = "texture-cook-budget"
     const CookCacheKey    = "cook-cache-space"
     const CookWriteKey    = "cook-cache-write"
+    const SharedCookWriteKey = "shared-cook-cache-write"
     const CookMemoryKey   = "cook-memory-budget"
 
     // Returns whether the warning `key` is shown.
@@ -142,6 +144,10 @@ internal impl ViewWarnings
         if evicting(ref .cacheWrites, writeErrors)
         {
             .raise(CookWriteKey, "Cook cache write failed. See the cooking log.", .Warning, now)
+        }
+        if evicting(ref .sharedWrites, cook.sharedWriteFailures)
+        {
+            .raise(SharedCookWriteKey, "Could not publish results to the shared cook cache.", .Warning, now)
         }
         .expire(now)
     }

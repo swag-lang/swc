@@ -2,6 +2,42 @@
 
 using Core
 
+// Local caches use the volume's live headroom unless an explicit cap is set.
+#test
+{
+    const Reserve = 256 * 1024 * 1024_u64
+    let cache = Cook.CacheOptions{}
+    let renderer = Prism.CookOptions{}
+    Swag.check(cache.localBudget == 0 and cache.localFreeSpaceReserve == Reserve)
+    Swag.check(renderer.localBudget == 0 and renderer.localFreeSpaceReserve == Reserve)
+}
+
+// An impossible reserve cannot evict useful results or replace a retained pack.
+#test
+{
+    const Name = "prism-mesh-retained.swagpack"
+    let directory = CookDirectory.create("local-free-space-reserve")
+    let path = directory.file(Name)
+    let tiers: [1] Cook.Tier = [{path: directory.path.toString()}]
+    var before, underPressure: Cook.Cache
+    before.open({tiers: tiers, localFreeSpaceReserve: 0})
+    Swag.require(before.putLocal(Name, "retained") == .Committed)
+
+    underPressure.open({tiers: tiers, localFreeSpaceReserve: Swag.U64.Max})
+    Swag.check(underPressure.putLocal(Name, "replacement") == .CacheFull)
+    Swag.check(underPressure.putLocal("prism-mesh-new.swagpack", "new") == .CacheFull)
+    Swag.check(underPressure.stats().evicted == 0 and underPressure.stats().localCacheFull == 2)
+
+    var rejected = false
+    catch Cook.writeReplacing(path, "replacement", minimumFreeSpace: Swag.U64.Max) as error
+    {
+        rejected = error is Cook.CacheFreeSpaceError
+    }
+    Swag.check(rejected)
+    Swag.check((expect File.readAllText(path)) == "retained")
+    Swag.check(countCookFiles(directory.path, ".tmp") == 0)
+}
+
 // Assembly must fit alongside the write in flight. One oversized file can still make progress.
 #test
 {
@@ -49,7 +85,12 @@ using Core
     // The ninth pack must reach local storage before it waits for the shared tier.
     Threading.waitUntil("the ninth pack reaches local storage", func|cache = ref cache|()->bool => cache.stats().published >= 9)
 
-    Swag.check(cache.stats().sharedPublished == 8)
+    Swag.check(cache.stats().sharedPublished == 0)
+    scope
+    {
+        Sync.scopedLock(ref tier.mutex)
+        Swag.check(tier.queuedWrites == 8)
+    }
     network.release()
     blocker.wait()
     burst.finish()
@@ -150,4 +191,33 @@ using Core
     Swag.require(second.stats().evictedBytes == Size and third.stats().localCacheFull == 1)
     Swag.require(not File.exists(directory.file(Older)) and File.exists(directory.file(Current)))
     Swag.require(countCookFiles(directory.path, Cook.Cache.PackExtension) == 1)
+}
+
+// A process may have opened its cache before another writer published anything. After a
+// handoff it must count the other writer's results before admitting its own pack.
+#test
+{
+    const Size = 16 * 1024_u64
+    let directory = CookDirectory.create("local-writer-handoff")
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory.path.toString()}], localBudget: Size + Size / 2})
+    const Older = "prism-mesh-first-process.swagpack"
+    const Newer = "prism-mesh-next-process.swagpack"
+    var bytes: Array!{u8}
+    bytes.resize(Size)
+    scope
+    {
+        let path = directory.file(".prism-cook.lock")
+        var writer = expect Cook.tryLockLocalWriter(path)
+        Swag.require(writer.isOpen())
+        let busy = expect Cook.tryLockLocalWriter(path)
+        Swag.require(not busy.isOpen())
+        let owner = Guid128.random()
+        expect writer.writeAll(Slice.asBytes(owner.words))
+        discard expect File.writeAllBytes(directory.file(Older), bytes.toSlice())
+    }
+
+    let committed = cache.putLocal(Newer, bytes.toSlice())
+    Swag.require(committed == .Committed and cache.stats().evictedBytes == Size)
+    Swag.require(not File.exists(directory.file(Older)) and File.exists(directory.file(Newer)))
 }

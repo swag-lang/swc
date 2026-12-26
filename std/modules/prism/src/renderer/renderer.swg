@@ -433,7 +433,8 @@ impl Renderer
                      cookMemoryBudget: options.cookMemoryBudget,
                      sharedTimeout: options.sharedTimeout,
                      copyShared: options.copyShared and not temporary,
-                     racyWindow: options.racyWindow})
+                     racyWindow: options.racyWindow,
+                     localFreeSpaceReserve: options.localFreeSpaceReserve})
         if temporary
         {
             result.temporaryDirectory = #move local

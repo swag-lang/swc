@@ -5,6 +5,7 @@ using Swag, Core
 
 internal const TextureMip0CookerName = "prism-texture-mip0"
 internal const TextureMipsCookerName = "prism-texture-mips"
+internal const DefaultLocalFreeSpaceReserve = 256 * 1024 * 1024_u64
 
 // What a [[Prism.Cook.Cache]] may do with a tier.
 enum TierAccess
@@ -32,12 +33,13 @@ struct CacheOptions
     {
         tiers:         [..] const Tier = []     // Where results are kept, looked up in order; none keeps nothing.
         cookMemoryBudget: u64 = DefaultMemoryBudget // CPU cook workspace. The smallest budget of active asset cooks bounds their aggregate. Zero admits no asset work.
-        localBudget:   u64  = 4 * 1024 * 1024 * 1024     // Bytes of packs and manifests per writable local tier. Older results make room before a write. Zero removes the bound.
+        localBudget:   u64  = 0                 // Optional ceiling in bytes for packs and manifests per writable local tier. Zero uses the free-space policy alone.
         sharedTimeout: u32  = 2000              // Milliseconds a lookup waits for a shared tier before it counts as a miss.
         sharedRetry:   u32  = 30_000            // Milliseconds a shared tier is skipped after it timed out.
         copyShared:    bool = true              // Whether a result found in a shared tier is copied to the first writable local one, rather than read where it is.
         verifySources: bool                     // Whether every input is hashed each time, rather than trusted to the source index while its file is unchanged.
         racyWindow:    u32  = 2000              // Milliseconds a source must be older than for its digest to be remembered (the precision of write times).
+        localFreeSpaceReserve: u64 = DefaultLocalFreeSpaceReserve // Minimum free bytes to leave on the volume when publishing to a local tier. Zero reserves no space.
     }
 
     // Device shader compilation is a prerequisite of asset work. Its own
@@ -64,11 +66,12 @@ struct CacheStats
         textureCookLimited: u64  // Texture cooks that exceeded available CPU memory.
         textureCacheLimited: u64 // Textures delivered at reduced resolution because the full pack cannot fit.
         meshCookLimited:    u64  // Mesh cooks that could not build their requested detail within the CPU budget.
-        sharedPublished: u64     // Results written to a shared tier.
+        sharedPublished: u64     // Results successfully committed to a shared tier.
         sharedTimeouts:  u64     // Shared lookups that did not answer in time.
         evicted:         u64     // Files evicted from local tiers.
         evictedBytes:    u64     // Bytes of them.
         sources:         SourceIndexStats     // Counters of the source index.
+        sharedWriteFailures: u64 // Shared publications refused by the filesystem.
     }
 }
 
@@ -167,9 +170,11 @@ foreign file is a miss and is never copied.
 to every writable shared tier. Each write goes to a temporary file of the same directory renamed
 over the final name, so no reader sees a file partly written, and two machines or threads that
 publish the same key write the same bytes: whichever rename comes last wins, harmlessly. Local
-tiers are bounded by [[Prism.Cook.CacheOptions.localBudget]], evicting the least recently used
-results. The renderer's texture and mesh streaming lookups record every hit in memory and refresh
-its timestamp on disk when it is at least ten minutes old. Shared tiers are never evicted.
+tiers leave [[Prism.Cook.CacheOptions.localFreeSpaceReserve]] bytes free on their volume by
+default. [[Prism.Cook.CacheOptions.localBudget]] can also set a fixed ceiling. A publication
+that needs room may evict older results. The renderer's texture and mesh streaming lookups record
+every hit in memory and refresh its timestamp on disk when it is at least ten minutes old.
+Shared tiers are never evicted.
 
 Cooking is asynchronous through a [[Prism.Streaming.Loader]]: [[Prism.Cook.Cache.requestLookup]]
 computes the key of a recipe and finds its result on loader workers, hashing on those workers the
@@ -240,6 +245,9 @@ struct CacheTier
     offlineUntil: u64     // Ticks of the monotonic clock until which the tier is skipped.
     queuedWrites: u64     // Streaming writes charged to this tier, including its current write.
     queuedBytes:  u64
+    written:      u64
+    writeFailures: u64
+    skippedWrites: u64
 }
 
 // Renderers may open separate caches on the same local directory. Its writers must
@@ -248,10 +256,14 @@ struct CacheTier
 private struct LocalCacheDirectory
 {
     owners:     u64
+    writerId:   Guid128
     writer:     Mutex
     used:       u64                         // Pack and manifest bytes, guarded by `writer`.
     hits:       Mutex
     recentHits: HashTable!{String, Time.DateTime}
+    watcher:   Directory.Watcher
+    watchThread: Executor
+    watchWork:   Work
 }
 
 private var localDirectoriesLock: Mutex
@@ -266,25 +278,157 @@ private func retainLocalDirectory(path: String)->*LocalCacheDirectory
         return found.value
     }
 
-    let result     = Memory.new!{LocalCacheDirectory}()
-    result.owners = 1
+    let result      = Memory.new!{LocalCacheDirectory}()
+    result.owners   = 1
+    result.writerId = Guid128.random()
     localDirectories.add(path, result)
     return result
 }
 
 private func releaseLocalDirectory(path: String, local: *LocalCacheDirectory)
 {
-    Sync.scopedLock(ref localDirectoriesLock)
-    local.owners -= 1
-    if not local.owners
+    scope
     {
+        Sync.scopedLock(ref localDirectoriesLock)
+        local.owners -= 1
+        if local.owners
+        {
+            return
+        }
         localDirectories.remove(path)
-        Memory.delete(local)
     }
+
+    Memory.delete(local)
 }
 
 private impl LocalCacheDirectory
 {
+    mtd opDrop()
+    {
+        .watcher.cancel()
+        .watchWork.wait()
+        .watchThread.close()
+    }
+
+    // Called with `writer` held. Keep the sidecar inode so all processes keep using the same
+    // lock. A different owner must rescan before its first mutation, even after a crash.
+    mtd lockWriter(directory: string)->File.FileStream fail
+    {
+        const WaitMs = 2000_u64
+        try Directory.create(directory, true)
+        .watchPacks(directory)
+        let path = Path.combine(directory, ".prism-cook.lock")
+        let start = monotonicMilliseconds()
+        for
+        {
+            var file = try tryLockLocalWriter(path)
+            if file.isOpen()
+            {
+                try .refreshUsage(directory, ref file)
+                return #move file
+            }
+            if monotonicMilliseconds() - start >= WaitMs
+            {
+                fail Swag.SystemError{"the cook cache writer is busy"}
+            }
+
+            Threading.Thread.sleep(2_ms)
+        }
+    }
+
+    mtd refreshUsage(directory: string, file: *File.FileStream) fail
+    {
+        var previous: [2] u64
+        if (try file.readExact(Slice.asMutableBytes(previous))) and
+           previous[0] == .writerId.words[0] and previous[1] == .writerId.words[1]
+        {
+            return
+        }
+
+        let files = try Directory.enumerateFiles(directory)
+        .used = 0
+        for result in files where Cache.isBudgetedFile(result.fullName)
+        {
+            .used += result.size
+        }
+
+        try file.seek(.Begin, 0)
+        try file.writeAll(Slice.asBytes(.writerId.words))
+    }
+
+    mtd watchPacks(directory: string)
+    {
+        if Swag.jit() or .watchWork.isPending()
+        {
+            return
+        }
+
+        .watcher = catch Directory.watch(directory, {filter: .FileName})
+        {
+            return
+        }
+        if not .watchThread.isStarted()
+        {
+            .watchThread.start("Prism Cook Watch", .Background)
+        }
+
+        let local = me
+        .watchWork.submit(func|local|() { local.watchChanges() }, executor: ref .watchThread)
+    }
+
+    mtd watchChanges()
+    {
+        for
+        {
+            let batch = catch .watcher.next()
+            {
+                return
+            }
+            switch batch.status
+            {
+            case .Cancelled:
+                return
+
+            case .Overflow:
+                .retireRecentPacks()
+
+            case .Changes:
+                for change in batch.changes
+                {
+                    if change.kind == .Renamed and Path.extension(change.oldPath) == Cache.PackExtension
+                    {
+                        Streaming.retireCookFile(change.oldPath)
+                    }
+                    if (change.kind == .Removed or change.kind == .Renamed or change.kind == .Added) and
+                       Path.extension(change.path) == Cache.PackExtension
+                    {
+                        Streaming.retireCookFile(change.path)
+                    }
+                }
+
+            case .TimedOut:
+                break
+            }
+        }
+    }
+
+    mtd retireRecentPacks()
+    {
+        var names: Array!{String}
+        scope
+        {
+            Sync.scopedLock(ref .hits)
+            for name in .recentHits
+            {
+                names.add(name)
+            }
+        }
+        for name in names
+        {
+            Streaming.retireCookFile(Path.combine(.watcher.root, name.toString()))
+        }
+    }
+
     mtd forgetHit(name: string)
     {
         Sync.scopedLock(ref .hits)
@@ -312,6 +456,7 @@ struct TierJob
     bytes:     Array!{u8}     // What a write writes; the file a find read whole.
     charge:    u64            // Bytes reserved for a streaming write in the shared tier.
     found:     bool
+    written:   bool
     mutex:     Mutex
     done:      Condition
     finished:  bool
@@ -331,8 +476,8 @@ impl Cache
 
     // Opens the cache on the tiers of `options`.
     //
-    // It loads the source index of the first writable local tier and evicts what the budget does
-    // not hold.
+    // It loads the source index of the first writable local tier and checks the space available
+    // to the cache.
     mtd open(options: CacheOptions)
         where ends .sources.entries
         where ends .tiers
@@ -350,10 +495,16 @@ impl Cache
             {
                 entry.executor.start("Prism Cook", .Background)
             }
-            else if tier.access != .Read
+            else
             {
                 entry.local = retainLocalDirectory(entry.path)
-                if indexPath.isEmpty()
+                if tier.access == .Read
+                {
+                    let local = entry.local
+                    Sync.scopedLock(ref local.writer)
+                    local.watchPacks(entry.path)
+                }
+                else if indexPath.isEmpty()
                 {
                     indexPath = Path.combine(entry.path, SourceIndexName)
                 }
@@ -489,8 +640,8 @@ impl Cache
 
     // Writes `pack`, the result of `cooker` under `key`, to every writable tier.
     //
-    // The local tiers are written at once and the shared ones in the background. Failures are
-    // ignored: the cache only saves time.
+    // The local tiers are written at once and the shared ones in the background. Read
+    // [[Prism.Cook.Cache.stats]] for completed publications and write failures.
     mtd publish(cooker: Cooker, key: Key, pack: [..] const u8)
     {
         discard .put(fileName(cooker, key), pack)
@@ -613,6 +764,8 @@ impl Cache
         {
             let local = unwrap tier.local
             Sync.scopedLock(ref local.writer)
+            let writer = catch local.lockWriter(tier.path) { continue }
+            discard writer
             let path = Path.combine(tier.path, name)
             let size = (catch File.info(path) orelse File.FileInfo{}).size
             catch File.delete(path)
@@ -703,33 +856,48 @@ impl Cache
         return result
     }
 
-    // Evicts what the budget of the writable local tiers does not hold.
+    // Evicts results that exceed the space available to the writable local tiers.
     //
-    // The least recently used results go first, down to 90% of the budget, with the temporary
-    // files that writes interrupted an hour ago or more.
+    // This restores the free-space reserve when the cache can make room. Quota-only cleanup trims
+    // to 90% of the fixed ceiling. Interrupted writes older than an hour are removed.
     mtd evict()
     {
         for tier in .tiers where not tier.shared and tier.access != .Read
         {
             let local = unwrap tier.local
             Sync.scopedLock(ref local.writer)
-            discard .evictTier(tier, local)
+            let writer = catch local.lockWriter(tier.path) { continue }
+            discard writer
+            let volume = catch Directory.volumeSpace(tier.path) orelse Directory.VolumeSpace{}
+            let reserve = .options.localFreeSpaceReserve
+            let reclaim = reserve <= volume.capacity ? reserve - Math.min(reserve, volume.available) : 0
+            discard .evictTier(tier, local, reclaim: reclaim)
         }
     }
 
     // Saves the source index.
     mtd flush() fail
     {
-        try .sources.save()
+        try .sources.save(.options.localFreeSpaceReserve)
     }
 
     // Returns the counters of the cache.
     mtd stats()->CacheStats
     {
-        .mutex.lock()
-        defer .mutex.unlock()
-        var result = .counters
+        var result: CacheStats
+        scope
+        {
+            Sync.scopedLock(ref .mutex)
+            result = .counters
+        }
         result.sources = .sources.stats()
+        for tier in .tiers where tier.shared
+        {
+            Sync.scopedLock(ref tier.mutex)
+            result.sharedPublished += tier.written
+            result.sharedWriteFailures += tier.writeFailures
+            result.sharedWriteSkipped += tier.skippedWrites
+        }
         return result
     }
 
@@ -966,9 +1134,7 @@ internal impl Cache
                     continue
                 }
 
-                if not coalesceTouch or
-                   not .options.localBudget or
-                   tier.access == .Read or
+                if not coalesceTouch or tier.access == .Read or
                    markLocalHit(unwrap tier.local, name, info.lastWriteTime, profile)
                 {
                     let touching = profile?.now() orelse 0
@@ -1122,12 +1288,23 @@ internal impl Cache
             return .CacheFull
         }
 
-        let volume  = catch Directory.volumeSpace(tier.path) orelse Directory.VolumeSpace{available: Swag.U64.Max}
-        let reclaim = bytes.count - Math.min(bytes.count, volume.available)
+        let writer = catch local.lockWriter(tier.path) as error { return .noteLocalWriteError(error) }
+        discard writer
+        let volume = catch Directory.volumeSpace(tier.path) as error { return .noteLocalWriteError(error) }
+        let reserve = .options.localFreeSpaceReserve
+        if reserve > volume.capacity or bytes.count > volume.capacity - reserve
+        {
+            .noteWriteFailure(.CacheFull)
+            return .CacheFull
+        }
+
+        // The entire staged pack must fit while the old destination is still on disk.
+        let needed = bytes.count + reserve
+        let reclaim = needed - Math.min(needed, volume.available)
         if reclaim or (budget and local.used > budget - bytes.count)
         {
             if not .evictTier(tier, local, bytes.count, name, reclaim) or
-               (reclaim and not waitForReclaimedSpace(tier.path, bytes.count))
+               (reclaim and not waitForReclaimedSpace(tier.path, needed))
             {
                 .noteWriteFailure(.CacheFull)
                 return .CacheFull
@@ -1136,31 +1313,9 @@ internal impl Cache
 
         let path = Path.combine(tier.path, name)
         let old  = catch File.info(path) orelse File.FileInfo{}
-        catch writeReplacing(path, bytes) as error
+        catch writeReplacing(path, bytes, minimumFreeSpace: reserve) as error
         {
-            if error is Swag.SystemError as native
-            {
-                #static if #os == Swag.TargetOs.Linux
-                {
-                    if native.errorID == cast(u64, Linux.ENOSPC)
-                    {
-                        .noteWriteFailure(.CacheFull)
-                        return .CacheFull
-                    }
-                }
-                else
-                {
-                    // ERROR_HANDLE_DISK_FULL and ERROR_DISK_FULL.
-                    if native.errorID == 39 or native.errorID == 112
-                    {
-                        .noteWriteFailure(.CacheFull)
-                        return .CacheFull
-                    }
-                }
-            }
-
-            .noteWriteFailure(.Failed)
-            return .Failed
+            return .noteLocalWriteError(error)
         }
 
         local.used = local.used - Math.min(local.used, old.size) + bytes.count
@@ -1172,6 +1327,42 @@ internal impl Cache
         return .Committed
     }
 
+    mtd noteLocalWriteError(error: any)->PublicationState
+    {
+        var state = PublicationState.Failed
+        if error is CacheFreeSpaceError
+        {
+            state = .CacheFull
+        }
+        else if error is Swag.SystemError as native
+        {
+            #static if #os == Swag.TargetOs.Linux
+            {
+                if native.errorID == cast(u64, Linux.ENOSPC)
+                {
+                    state = .CacheFull
+                }
+            }
+            else
+            {
+                // ERROR_HANDLE_DISK_FULL and ERROR_DISK_FULL.
+                if native.errorID == 39 or native.errorID == 112
+                {
+                    state = .CacheFull
+                }
+            }
+        }
+
+        .noteWriteFailure(state)
+        return state
+    }
+
+    func isBudgetedFile(path: string)->bool
+    {
+        let extension = Path.extension(path) orelse ""
+        return extension == PackExtension or extension == ManifestExtension
+    }
+
     // Let local readers retire their handles before starting the staged write. A read or an
     // external process can keep unlinked files alive longer, so admission stays bounded.
     func waitForReclaimedSpace(path: string, bytes: u64)->bool
@@ -1180,7 +1371,7 @@ internal impl Cache
         let started = monotonicMilliseconds()
         for
         {
-            let volume = catch Directory.volumeSpace(path) { return true }
+            let volume = catch Directory.volumeSpace(path) { return false }
             if volume.available >= bytes
             {
                 return true
@@ -1199,7 +1390,7 @@ internal impl Cache
     func evictMip0First(name: string)->bool
         => Utf8.startsWith(name, "prism-mesh-") or Utf8.startsWith(name, "prism-hlod-")
 
-    func meshEvictionOrder(path: string)->s32
+    func cookEvictionOrder(path: string)->s32
     {
         let name = Path.fileName(path) orelse ""
         if isTextureMip0(name)
@@ -1221,14 +1412,14 @@ internal impl Cache
         }
     }
 
-    // Evicts the least recently used results of a local tier beyond the budget, down to nine
-    // tenths of it, and the temporary files of interrupted writes.
+    // Makes room for a publication and the free-space reserve, and removes stale temporary files.
     mtd evictTier(tier: *CacheTier, local: *LocalCacheDirectory, incoming: u64 = 0, protect: string = "", reclaim: u64 = 0)->bool
     {
-        var files = catch Directory.enumerateFiles(tier.path) orelse Array!{File.FileInfo}{}
+        var files = catch Directory.enumerateFiles(tier.path) { return false }
         let now   = Time.Timestamp.utcNow()
         var kept: Array!{File.FileInfo}
         var used  = 0_u64
+        var protectedBytes = 0_u64
         for file in files
         {
             let extension = Path.extension(file.fullName) orelse ""
@@ -1243,18 +1434,22 @@ internal impl Cache
                 continue
             }
 
-            if extension == PackExtension or extension == ManifestExtension
+            if isBudgetedFile(file.fullName)
             {
                 used += file.size
                 kept.add(deref file)
+                if Path.fileName(file.fullName) == protect
+                {
+                    protectedBytes = file.size
+                }
             }
         }
 
         let budget = .options.localBudget
-        let memoryRoom = budget ? budget - Math.min(budget, incoming) : Swag.U64.Max
+        let quotaRoom = budget ? budget - Math.min(budget, incoming) : Swag.U64.Max
         let diskRoom   = reclaim ? used - Math.min(used, reclaim) : Swag.U64.Max
-        let room       = Math.min(memoryRoom, diskRoom)
-        if reclaim > used
+        let room       = Math.min(quotaRoom, diskRoom)
+        if reclaim > used - protectedBytes or protectedBytes > quotaRoom
         {
             local.used = used
             return false
@@ -1281,12 +1476,12 @@ internal impl Cache
                 }
             }
 
-            let mesh = evictMip0First(protect)
-            kept.sort(func|mesh|(a, b: File.FileInfo)->s32
+            let detailFirst = reclaim != 0 or evictMip0First(protect)
+            kept.sort(func|detailFirst|(a, b: File.FileInfo)->s32
             {
-                if mesh
+                if detailFirst
                 {
-                    let order = meshEvictionOrder(a.fullName) <=> meshEvictionOrder(b.fullName)
+                    let order = cookEvictionOrder(a.fullName) <=> cookEvictionOrder(b.fullName)
                     if order
                     {
                         return order
@@ -1295,11 +1490,10 @@ internal impl Cache
 
                 return a.lastWriteTime <=> b.lastWriteTime
             })
-            let target = budget ? Math.min(room, budget / 10 * 9) : room
+            let target = not detailFirst and used > quotaRoom ? Math.min(room, budget / 10 * 9) : room
             for file in kept
             {
-                // Once optional detail has made enough room, keep the remaining scene data.
-                if used <= (mesh ? room : target)
+                if used <= target
                 {
                     break
                 }
@@ -1399,8 +1593,7 @@ internal impl Cache
                 let spent = monotonicMilliseconds() - start
                 if not waitForSpace or spent >= .options.sharedTimeout or tier.offlineUntil > monotonicMilliseconds()
                 {
-                    Sync.scopedLock(ref .mutex)
-                    .counters.sharedWriteSkipped += 1
+                    tier.skippedWrites += 1
                     return
                 }
                 discard tier.space.waitFor(ref tier.mutex, cast(u32, .options.sharedTimeout - spent))
@@ -1408,6 +1601,7 @@ internal impl Cache
 
             if tier.offlineUntil > monotonicMilliseconds()
             {
+                tier.skippedWrites += 1
                 return
             }
             tier.queuedWrites += 1
@@ -1421,9 +1615,6 @@ internal impl Cache
         job.charge    = bytes.count
         job.bytes.add(bytes)
         tier.post(job)
-        .mutex.lock()
-        .counters.sharedPublished += 1
-        .mutex.unlock()
     }
 }
 
@@ -1498,6 +1689,14 @@ impl CacheTier
                 .mutex.lock()
                 .queuedWrites -= 1
                 .queuedBytes  -= current.charge
+                if current.written
+                {
+                    .written += 1
+                }
+                else
+                {
+                    .writeFailures += 1
+                }
                 .space.wakeAll()
                 .mutex.unlock()
             }
@@ -1525,12 +1724,13 @@ impl TierJob
     {
         if .kind == .Write
         {
-            // Results are named by their content: a file already there holds the same bytes.
-            if not File.exists(.path)
+            // A cook after a shared miss also repairs a damaged result under the same key.
+            catch writeReplacing(.path, .bytes.toSlice())
             {
-                catch writeReplacing(.path, .bytes.toSlice())
+                return
             }
 
+            .written = true
             return
         }
 

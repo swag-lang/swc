@@ -26,9 +26,9 @@ struct EnvironmentCacheStats
 //
 // A write packs, compresses and publishes the payload on a worker of the shared pool, so the
 // thread that baked it does not wait for the disk. The cook cache writes each file to a temporary
-// name renamed over the final one, so a reader never sees a file partly written, and bounds its
-// local tier by [[Prism.Cook.CacheOptions.localBudget]], evicting the least recently written or
-// read files first, those of keys no longer computed included; the first write also removes the
+// name renamed over the final one, so a reader never sees a file partly written. It preserves
+// [[Prism.Cook.CacheOptions.localFreeSpaceReserve]] bytes free on the local volume and applies
+// [[Prism.Cook.CacheOptions.localBudget]] when configured. The first write also removes the
 // files of the format before the cook cache, which nothing reads. A read of a result still being
 // written waits for its write; [[Prism.EnvironmentCache.wait]] and dropping the cache wait for
 // every write.

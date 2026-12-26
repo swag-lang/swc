@@ -111,6 +111,57 @@ func bakerKey(seed: u64)->Cook.Key
     Swag.require(cache.stats().damaged == 1)
 }
 
+// Recomputing a shared miss repairs an existing corrupt payload under the same key.
+#test
+{
+    let directory = CookDirectory.create("shared-repair")
+    let nas = directory.file("nas")
+    let key = bakerKey(9)
+    let name = Cook.Cache.fileName(Baker, key)
+    let path = Path.combine(nas, name)
+    let pack = cookPack(Baker, key, testNoiseBytes(20_000, 9).toSlice())
+    var damaged = pack
+    damaged[damaged.count - 2] ^= 1
+    expect Directory.create(nas, true)
+    discard expect File.writeAllBytes(path, damaged.toSlice())
+
+    var publisher, reader: Cook.Cache
+    publisher.open({tiers: [{path: directory.file("a")}, {path: nas, shared: true}], sharedTimeout: PatientTimeout})
+    reader.open({tiers: [{path: directory.file("b")}, {path: nas, access: .Read, shared: true}], sharedTimeout: PatientTimeout})
+    Swag.require(not publisher.lookup(Baker, key).isHit())
+
+    publisher.publish(Baker, key, pack.toSlice())
+    publisher.tiers[1].work.wait()
+    Swag.require(publisher.stats().sharedPublished == 1 and publisher.stats().sharedWriteFailures == 0)
+    let hit = reader.lookup(Baker, key)
+    Swag.require(hit.tier == 1 and reader.lookupUsesLocalFile(ref hit))
+    let repaired = expect File.readAllBytes(hit.path)
+    Swag.check(repaired.toSlice() == pack.toSlice())
+    Swag.check(countCookFiles(nas, ".tmp") == 0)
+}
+
+// An unavailable share cannot turn a durable local result into a failed cook.
+#test
+{
+    let directory = CookDirectory.create("shared-write-failure")
+    let unavailable = directory.file("file-in-place-of-share")
+    discard expect File.writeAllBytes(unavailable, "not a directory")
+    let key = bakerKey(10)
+    let pack = cookPack(Baker, key, "local result")
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory.file("a")}, {path: unavailable, shared: true}], sharedTimeout: PatientTimeout})
+    cache.publish(Baker, key, pack.toSlice())
+    cache.tiers[1].work.wait()
+
+    let stats = cache.stats()
+    Swag.check(stats.published == 1 and stats.sharedPublished == 0 and stats.sharedWriteFailures == 1)
+    Swag.check(cache.lookup(Baker, key).tier == 0)
+
+    cache.tiers[1].setOffline(PatientTimeout)
+    cache.publish(Baker, key, pack.toSlice())
+    Swag.check(cache.stats().sharedWriteSkipped == 1)
+}
+
 // Publishers of one key at once, as two machines or threads cooking the same inputs, leave one
 // valid file and no temporary one.
 #test

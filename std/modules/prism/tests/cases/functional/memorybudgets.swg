@@ -446,10 +446,11 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     var hud: DebugDraw.Hud
     var state: ViewHudState
     let memory = RendererMemory{device: localMemory(8 * GiB, 4 * GiB, 5 * GiB)}
-    let cooks  = Cook.CacheStats{meshCookLimited: 1, localWriteFailures: 1, localCacheFull: 1}
+    let cooks  = Cook.CacheStats{meshCookLimited: 1, localWriteFailures: 1, localCacheFull: 1, sharedWriteFailures: 1}
     state.updateWarnings(ref hud, memory, 1000, cooks)
-    Swag.require(hud.warningCount() == 3 and state.budgets.has(ViewWarnings.DeviceMemoryKey) and
-                 state.budgets.has(ViewWarnings.CookCacheKey) and state.budgets.has(ViewWarnings.MeshCookKey))
+    Swag.require(hud.warningCount() == 4 and state.budgets.has(ViewWarnings.DeviceMemoryKey) and
+                 state.budgets.has(ViewWarnings.CookCacheKey) and state.budgets.has(ViewWarnings.MeshCookKey) and
+                 state.budgets.has(ViewWarnings.SharedCookWriteKey))
     state.updateWarnings(ref hud, memory, 1000 + ViewWarnings.HoldMs, cooks)
     Swag.require(hud.warningCount() == 1 and hud.warnings[0].key == ViewWarnings.DeviceMemoryKey)
 }

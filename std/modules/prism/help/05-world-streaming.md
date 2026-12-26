@@ -145,12 +145,39 @@ engine IDs even when a parent and child share their origin. Pass those IDs to
 [[Prism.WorldStreaming.advanceDetail]]. Finish a region transition before refining
 its children. Origin changes move all visible levels together.
 
+### Share cooked assets with a team
+
+Give each workstation its own local [[Prism.CookOptions.directory]] and point
+[[Prism.CookOptions.shared]] to the same team directory. Use a mounted filesystem that supports
+atomic rename within a directory, such as a NAS share or a cloud file share. The application
+uses the operating system's credentials for the mount.
+
+```swag
+let cook = Prism.CookOptions{directory: "cache/prism", shared: "/mnt/team/prism-cache"}
+let renderer = try Prism.Renderer.create(device, {cook: cook})
+```
+
+Prism checks the local cache first. On a shared hit it verifies the pack and, by default,
+copies it into the local cache for subsequent loads. Recipes for file assets use the content
+of their source ranges, so workstations can keep their assets in different local directories.
+On a miss Prism cooks locally and publishes to the shared directory in the background. A pack
+becomes visible at its final name only after the complete file has been renamed into place.
+Local eviction and the free-space reserve apply to the local tier.
+
+Use [[Prism.CookOptions.sharedAccess]] to configure a read-only or write-only client. Inspect
+[[Prism.Cook.CacheStats.sharedHits]], [[Prism.Cook.CacheStats.sharedPublished]],
+[[Prism.Cook.CacheStats.sharedWriteFailures]] and [[Prism.Cook.CacheStats.sharedWriteSkipped]]
+through [[Prism.Renderer.cookStats]] to check that the share is serving results and accepting
+publications. A slow or unreachable share can time out and Prism can cook locally.
+
 ### Cook HLOD blocks incrementally
 
 [[Prism.Scene.buildHlod]] and [[Prism.Scene.buildHlodLevel]] use the Prism cook
 cache by default. The `prism-hlod` cooker stores one standard asset pack per
 distinct block. Pass the same [[Prism.CookOptions]] to the builder and renderer
-to share their local and shared cache tiers. Both use the same local budget.
+to share their local and shared cache tiers. The local tier grows with available space on its
+volume and leaves 256 MiB free by default. Change [[Prism.CookOptions.localFreeSpaceReserve]]
+to set that margin, or set [[Prism.CookOptions.localBudget]] to add a fixed ceiling.
 
 ```swag
 let options = Prism.CookOptions{directory: "cache", shared: "team-cache"}

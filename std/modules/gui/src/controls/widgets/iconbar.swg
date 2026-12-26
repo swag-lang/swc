@@ -127,6 +127,8 @@ impl IconBar
     // Appends an icon button with optional command identifier and interaction flags.
     #[Swag.Discardable]
     mtd addButton(icon: Icon, id: maybe WndId = null, flags = IconButtonFlags.None)->*IconButton
+        where result keeps icon.imageList
+        where me keeps icon.imageList
         where ends .children
     {
         var sizedIcon = icon
@@ -154,11 +156,15 @@ impl IconBar
     // Appends a radio-style button that remains checked after its first activation.
     #[Swag.Discardable]
     mtd addRadioButton(icon: Icon, id: maybe WndId = null)->*IconButton
+        where result keeps icon.imageList
+        where me keeps icon.imageList
         where ends .children => .addButton(icon, id, .Radio)
 
     // Appends a toggle button that flips checked state on every activation.
     #[Swag.Discardable]
     mtd addToggleButton(icon: Icon, id: maybe WndId = null)->*IconButton
+        where result keeps icon.imageList
+        where me keeps icon.imageList
         where ends .children => .addButton(icon, id, .Toggle)
 
     // Changes the layout axis and immediately recomputes the bar size.

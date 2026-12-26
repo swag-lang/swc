@@ -110,6 +110,7 @@ impl FileDropHighlight
 
     // Replaces the invitation after a language switch.
     mtd setPrompt(text: string)
+        where ends .prompt.name
     {
         .prompt.setText(text)
         if .isLocallyVisible()

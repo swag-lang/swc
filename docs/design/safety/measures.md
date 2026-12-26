@@ -288,6 +288,7 @@ form was counted there for the whole command, together with the ends in a chain:
 | 2026-12-26 | Threads: rectangles over a buffer, closures that several tasks can run, the wait of a `Task.take` that returns a structure | 3,779, 3,781 | 11,894, 11,896 | 12,597, 12,599 | 39,308, 39,288 |
 | 2026-12-26 | Memory: a stored closure captures only what outlives it | 3,933, 3,940 | 13,565, 13,600 | 12,133, 12,141 | 53,817, 53,912 |
 | 2026-12-26 | Threads: the level of an allocator, containers that never lock whatever their values do at their end, calls that never return | 3,704, 3,712 | 15,407, 15,428 | 12,179, 12,190 | 53,463, 53,464 |
+| 2026-12-26 | Threads: loops whose body can fail, `lends` that says less than the body does, closures that several tasks can run | 3,914, 3,919 | 16,460, 16,462 | 14,718, 14,719 | 74,638, 74,638 |
 
 The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
 `clock.swgs`, and leave 2,160 functions out of its program. With the second, `strictwatch` with 25 seeds accepts no fault, and refuses

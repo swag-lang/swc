@@ -38,6 +38,9 @@ const FogLocalShadows   = 4_u32      // Local lights read theirs too.
 const FogHistory        = 8_u32      // The cells of the frame before are valid.
 const FogVirtualShadows = 16_u32     // Directional lights read their pages of the virtual shadow maps.
 const FogPagesMarked    = 32_u32     // `markCells` ran.
+const FogParticleBins   = 64_u32     // The volume buffer also holds dynamic media and bin masks.
+const FogParticleShadows = 128_u32   // Puffs attenuate the dominant direct source.
+const FogParticleTwoSamples = 1_u32 << 16 // Sample particle media twice along the cell depth.
 
 // A fog volume: the columns that take a point to its space.
 struct FogShape
@@ -79,6 +82,99 @@ struct FogPoint
     depth:  f32
 }
 
+// The strongest visible direct contribution at a fog cell.
+struct DominantFogLight
+{
+    color, toward: F32x3
+    distance:      f32
+    score:         f32
+    runnerUp:      f32
+    enabled:       bool
+}
+
+impl DominantFogLight
+{
+    mtd consider(color, toward: F32x3, distance: f32)
+    {
+        if .enabled and distance > 1e-5
+        {
+            let score = Swag.vecDot(color, cast(F32x3, [0.2126, 0.7152, 0.0722]))
+            if score > .score
+            {
+                .runnerUp = .score
+                .color    = color
+                .toward   = toward
+                .distance = distance
+                .score    = score
+            }
+            else
+            {
+                .runnerUp = Swag.max(.runnerUp, score)
+            }
+        }
+    }
+}
+
+// Integral of the squared spherical falloff along a unit-radius chord.
+private func particlePrimitive(u, height: f32)->f32
+{
+    let square = u * u
+    return u * (height * height - (2.0_f32 / 3.0_f32) * height * square + 0.2 * square * square)
+}
+
+// Broad deformation carries the mass, billows reshape it, and grain erodes its exposed edges.
+private func particleProfile(local: F32x3, parameters: F32x4, footprint, envelope: f32)->f32
+{
+    let frequency = 3.8 * parameters.y
+    let broadWeight = 1 - smoothstep(0.52, 1.18, footprint * 1.85)
+    let billowWeight = 1 - smoothstep(0.40, 1.06, footprint * frequency)
+    let grainWeight = 1 - smoothstep(0.37, 1.02, footprint * frequency * 2.03)
+    if Swag.max(broadWeight, billowWeight) <= 0
+    {
+        return envelope
+    }
+
+    let seed = fraction(cast(F32x3, [parameters.z, parameters.w, parameters.z + parameters.w]) *
+                        cast(F32x3, [0.618034, 0.754878, 0.569840])) * 79
+    let rotated: F32x3 = [Swag.vecDot(local, cast(F32x3, [0.8, -0.6, 0])),
+                          Swag.vecDot(local, cast(F32x3, [0.36, 0.48, -0.8])),
+                          Swag.vecDot(local, cast(F32x3, [0.48, 0.64, 0.6]))]
+    let warp = valueNoise(rotated * 1.39 + seed + 13.7) - 0.5
+    let warped = rotated + cast(F32x3, [0.65, -0.41, 0.52]) * warp
+    let strength = parameters.x
+    var mass = envelope
+    if broadWeight > 0
+    {
+        let broad = valueNoise(rotated * 1.85 + seed)
+        mass += (broad - 0.54) * (1.42 * broadWeight * strength)
+    }
+
+    if billowWeight > 0
+    {
+        let billow = 1 - Swag.abs(valueNoise(warped.zxy * frequency + seed + 8.9) * 2 - 1)
+        let edge = 1 - smoothstep(0.40, 0.96, mass)
+        let porosity = smoothstep(0.30, 0.78, billow)
+        let influence = billowWeight * strength
+        mass += (billow - 0.62) * (1.24 * influence) * (0.42 + 0.58 * edge)
+        mass *= mix(1.0_f32, 0.22 + 1.10 * porosity, influence)
+    }
+
+    if grainWeight > 0
+    {
+        let grain = valueNoise(warped.yzx * (frequency * 2.03) + seed + 23.7)
+        let exposed = 1 - smoothstep(0.33, 0.86, mass)
+        mass -= Swag.max(0.64 - grain, 0) * (1.45 * grainWeight * strength) * exposed
+    }
+
+    return clamp(mass, 0.0_f32, Swag.min(1, envelope * 3.2))
+}
+
+private func particleShadowDetail(local: F32x3, parameters: F32x4, footprint: f32)->f32
+{
+    let envelope = Swag.max(1 - Swag.vecDot(local, local), 0)
+    return particleProfile(local, parameters, footprint, envelope) - envelope
+}
+
 // The segment between a point and a light, in the image.
 struct FogSight
 {
@@ -108,7 +204,7 @@ impl FogLightPush
         let point  = withAlpha(place, 1)
         let shapes = bufferAt!{FogShape}(.volumes)
         var result = 0.0_f32
-        for i in .slices >> 16
+        for i in (.slices >> 16) & 255
         {
             let shape    = shapes[i]
             let at       = Swag.abs(cast(F32x3, [Swag.vecDot(point, shape.axisX), Swag.vecDot(point, shape.axisY), Swag.vecDot(point, shape.axisZ)]))
@@ -120,6 +216,122 @@ impl FogLightPush
         }
 
         return result
+    }
+
+    // Returns the mask of the 8 by 8 by 8 bin that contains the cell.
+    mtd const particleMask(cell: U32x3)->u32
+    {
+        if not .has(FogParticleBins)
+        {
+            return 0
+        }
+
+        let groups = (.gridSize() + 7) / 8
+        let bin    = cell / 8
+        let index  = bin.x + (bin.y + bin.z * groups.y) * groups.x
+        let first = ((.slices >> 16) & 255) * 4 + (.slices >> 24) * 3
+        return bufferAt!{u32}(.volumes)[4 * first + index]
+    }
+
+    // Returns emitted RGB per meter and extinction of the puffs named by the bin.
+    mtd const particleMedium(mask: u32, place: F32x3, footprint: f32)->F32x4
+    {
+        var active = mask & 0xFFFF
+        if not active
+        {
+            return splat4(0)
+        }
+
+        let first = ((.slices >> 16) & 255) * 4
+        let volumes = bufferAt!{F32x4}(.volumes)
+        var result: F32x4
+        while active != 0
+        {
+            let i = Swag.trailingZeros(active)
+            active &= active - 1
+            let at = first + i * 3
+            let sphere = volumes[at]
+            let local = (place - sphere.xyz) / sphere.w
+            let square = Swag.vecDot(local, local)
+            if square >= 1
+            {
+                continue
+            }
+
+            let envelope = 1 - square
+            let parameters = volumes[at + 2]
+            var shaped = envelope
+            if parameters.x > 0
+            {
+                shaped = particleProfile(local, parameters, footprint / sphere.w, envelope)
+            }
+
+            result += volumes[at + 1] * (shaped * shaped)
+        }
+
+        return result
+    }
+
+    // Integrates the smooth extinction envelope of each selected puff along one light ray.
+    mtd const particleTransmittance(place, toward: F32x3, distance: f32)->f32
+    {
+        let first = ((.slices >> 16) & 255) * 4
+        let volumes = bufferAt!{F32x4}(.volumes)
+        var optical, strongest, runnerUp: f32
+        var chordOrigin: F32x3
+        var chordNoise: F32x4
+        var chordLength: f32
+        let refine = .has(FogParticleTwoSamples)
+        for i in .slices >> 24
+        {
+            let at = first + i * 3
+            let sphere = volumes[at]
+            let local = (place - sphere.xyz) / sphere.w
+            let axis = Swag.vecDot(local, toward)
+            let height = 1 - Swag.max(Swag.vecDot(local, local) - axis * axis, 0)
+            if height > 0
+            {
+                let reach = Swag.sqrt(height)
+                let lo = Swag.max(-reach, axis)
+                let hi = Swag.min(reach, axis + distance / sphere.w)
+                if hi > lo
+                {
+                    let parameters = volumes[at + 2]
+                    let density = volumes[at + 1].w * mix(1.0_f32, 0.65_f32, parameters.x)
+                    let depth = Swag.max(particlePrimitive(hi, height) - particlePrimitive(lo, height), 0) * sphere.w * density
+                    optical += depth
+                    if refine
+                    {
+                        if depth > strongest
+                        {
+                            runnerUp = strongest
+                            strongest = depth
+                            chordOrigin = local + toward * (lo - axis)
+                            chordLength = hi - lo
+                            chordNoise = parameters
+                        }
+                        else
+                        {
+                            runnerUp = Swag.max(runnerUp, depth)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Keep the analytic integral and refine at most one chord. Fade its detail at ties.
+        if strongest > runnerUp and chordNoise.x > 0 and optical < 16
+        {
+            let step = toward * chordLength
+            let footprint = chordLength * 0.25
+            let near = particleShadowDetail(chordOrigin + step * 0.22, chordNoise, footprint)
+            let middle = particleShadowDetail(chordOrigin + step * 0.50, chordNoise, footprint)
+            let far = particleShadowDetail(chordOrigin + step * 0.78, chordNoise, footprint)
+            let correction = clamp((near + 2 * middle + far) * 0.75, -0.75_f32, 1.0_f32)
+            optical += (strongest - runnerUp) * correction
+        }
+
+        return Swag.exp(-Swag.min(optical, 16))
     }
 
     // Returns the extinction of the medium at `place`: its profile with the height and the fog volumes, that two octaves of noise shape. The
@@ -292,7 +504,7 @@ impl FogLightPush
     }
 
     // Returns the light of the light data that a point scatters toward the camera, by unit of extinction.
-    mtd const sceneLight(view: *const ScreenView, point: *const FogPoint, jitter: f32)->F32x3
+    mtd const sceneLight(view: *const ScreenView, point: *const FogPoint, jitter: f32, dominant: *DominantFogLight)->F32x3
     {
         let texels  = .texels()
         let header  = bufferAt!{LightDataHeader}(.lights)
@@ -320,11 +532,13 @@ impl FogLightPush
             // The sun crosses the medium as far as the volume goes.
             if visible > 0
             {
-                result += .scattered(light.scatteredIntensity() * visible, point.place, toward, point.ray, .far)
+                let contribution = .scattered(light.scatteredIntensity() * visible, point.place, toward, point.ray, .far)
+                dominant.consider(contribution * .albedo, toward, .far)
+                result += contribution
             }
         }
 
-        let budget = .flags >> 8
+        let budget = (.flags >> 8) & 255
         if budget == 0
         {
             return result
@@ -356,7 +570,9 @@ impl FogLightPush
                 arriving *= .localLight(light, sampler, -toLight)
             }
 
-            result += .scattered(arriving, point.place, toward, point.ray, distance)
+            let contribution = .scattered(arriving, point.place, toward, point.ray, distance)
+            dominant.consider(contribution * .albedo, toward, distance)
+            result += contribution
         }
 
         return result
@@ -569,15 +785,44 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
     }
 
     let point = push.pointAt(ref view, cast(F32x2, cell.xy) + across, slices.depthOf(slice + along))
+    let particleMask = push.particleMask(cell)
+    var particles: F32x4
+    var densityPlace = point.place
+    if (particleMask & 0xFFFF) != 0
+    {
+        let center = push.pointAt(ref view, cast(F32x2, cell.xy) + 0.5, slices.depthOf(slice + 0.5))
+        let spread = view.isOrthographic() ? 1.0_f32 : center.depth
+        let across = (2 * spread) / (Swag.abs(view.projection.xy) * cast(F32x2, size))
+        let pixel = Swag.max(across.x, across.y)
+        let thickness = slices.depthOf(slice + 1) - start
+        densityPlace = center.place
+        if push.has(FogParticleTwoSamples)
+        {
+            let footprint = Swag.max(pixel, thickness * 0.5)
+            let first = push.pointAt(ref view, cast(F32x2, cell.xy) + 0.5, slices.depthOf(slice + 0.25))
+            let second = push.pointAt(ref view, cast(F32x2, cell.xy) + 0.5, slices.depthOf(slice + 0.75))
+            particles = (push.particleMedium(particleMask, first.place, footprint) +
+                         push.particleMedium(particleMask, second.place, footprint)) * 0.5
+        }
+        else
+        {
+            particles = push.particleMedium(particleMask, densityPlace, Swag.max(pixel, thickness))
+        }
+    }
     var extinction: f32
     #static if OnlyMarks
     {
-        extinction = push.extinctionAt(point.place)
-        Swag.Gpu.store(Swag.Gpu.image3D(TableSet, ImageTable, push.history, .R32F), at, splat4(extinction))
+        extinction = push.extinctionAt(point.place) + particles.w
+        if not push.has(FogParticleBins)
+        {
+            Swag.Gpu.store(Swag.Gpu.image3D(TableSet, ImageTable, push.history, .R32F), at, splat4(extinction))
+        }
     }
     else
     {
-        extinction = push.has(FogPagesMarked) ? Swag.Gpu.fetch(Swag.Gpu.texture3D(TableSet, TextureTable, push.volumes), at).x : push.extinctionAt(point.place)
+        extinction = push.has(FogPagesMarked) and not push.has(FogParticleBins)
+            ? Swag.Gpu.fetch(Swag.Gpu.texture3D(TableSet, TextureTable, push.volumes), at).x
+            : push.extinctionAt(point.place) + particles.w
     }
 
     // A cell whose medium is too thin to show, as high over the fog, needs no light.
@@ -593,9 +838,10 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
     else
     {
         var light = splat3(0)
+        var dominant = DominantFogLight{enabled: particles.w > 1e-5 and push.has(FogParticleShadows)}
         if isVisible and push.has(FogLightData) and push.albedo > 0
         {
-            light = push.sceneLight(ref view, ref point, along) * push.albedo
+            light = push.sceneLight(ref view, ref point, along, ref dominant) * push.albedo
         }
 
         if isVisible and push.illuminance.x + push.illuminance.y + push.illuminance.z > 0
@@ -603,13 +849,23 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
             let toward = normalize(push.toward)
             if push.isSeen(ref view, ref point, toward, along)
             {
-                light += push.illuminance * push.phase(Swag.vecDot(point.ray, toward))
+                let contribution = push.illuminance * push.phase(Swag.vecDot(point.ray, toward))
+                dominant.consider(contribution, toward, push.far)
+                light += contribution
             }
         }
 
+        if dominant.score > dominant.runnerUp
+        {
+            // Fade the one-ray shadow as two sources trade places.
+            let weight = smoothstep(0.0_f32, 0.22_f32, 1 - dominant.runnerUp / dominant.score)
+            let through = push.particleTransmittance(densityPlace, dominant.toward, dominant.distance)
+            light -= dominant.color * ((1 - through) * weight)
+        }
+
         light += push.ambientLight(hasProbes ? BlockLight[(local.y >> 1) * 4 + (local.x >> 1)] : splat4(0))
-        var result = Swag.min(withAlpha(light * (extinction / FogScale), extinction), splat4(FogMost))
-        if push.has(FogHistory)
+        var result = Swag.min(withAlpha(light * (extinction / FogScale) + particles.xyz / FogScale, extinction), splat4(FogMost))
+        if push.has(FogHistory) and (particleMask & 0x10000) == 0
         {
             var old: F32x4
             let center = push.pointAt(ref view, cast(F32x2, cell.xy) + 0.5, slices.depthOf(slice + 0.5))

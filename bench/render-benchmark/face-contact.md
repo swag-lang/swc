@@ -94,8 +94,12 @@ every pair, with a range of +2.3 to +4.2 ms from the front and +2.8 to
 
 ## Screen-space contact shadows
 
+This section records the earlier always-refined experiment. Contact shadows
+are now opt-in. The fast and refined modes, with the maps active, are measured
+in the [courtyard, stairs and planter benchmark](contact/README.md).
+
 The contact ray is capped by the world-space limit and the visible view
-height at its receiver. The default `viewFraction` is 0.4. Set it to zero
+height at its receiver. This experiment uses `viewFraction` 0.4. Set it to zero
 to use the world-space limit alone. Perspective views use the receiver's
 depth and orthographic views use the view's constant height. The march
 still uses eight samples at half resolution by default. When a sample

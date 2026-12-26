@@ -6,36 +6,43 @@ using Core, Core.Math
 #[Swag.NoCopy]
 struct ScreenContactShadows
 {
-    pipeline: PipelineHandle
-    prepared: bool
+    pipelines: [2] PipelineHandle
 }
 
 impl ScreenContactShadows
 {
-    const ShadowSwag = #run screenShader("traceContactShadow", "contactshadow.swg", #include("shaders/contactshadow.swg"))
+    private const FastSwag    = #run screenShader("traceContactShadow", "contactshadow.swg", #include("shaders/contactshadow.swg"), [0])
+    private const RefinedSwag = #run screenShader("traceContactShadow", "contactshadow.swg", #include("shaders/contactshadow.swg"), [1])
 
-    // Creates the compute pipeline once, on a device that supports the screen-space passes.
-    mtd prepare(device: IDevice) fail
+    // The fast stage has no refinement code.
+    func shaders(refined: bool = false)->ShaderSources
     {
-        if .prepared
-        {
-            return
-        }
-
-        .pipeline = try device.createComputePipeline({shaders: {compute: ShadowSwag, name: "contactshadow.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
-        .prepared = true
+        return {compute: refined ? RefinedSwag : FastSwag, name: refined ? "contactshadow.refined.comp" : "contactshadow.comp"}
     }
 
-    // Releases the compute pipeline created by `prepare`.
+    mtd const isPrepared()->bool => .pipelines[0].isValid() or .pipelines[1].isValid()
+
+    // Creates the requested pipeline on first use.
+    mtd prepare(device: IDevice, refined: bool) fail
+    {
+        let handle = ref .pipelines[cast(u32, refined)]
+        if not handle.isValid()
+        {
+            deref handle = try device.createComputePipeline({shaders: ScreenContactShadows.shaders(refined), pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        }
+    }
+
+    // Releases every pipeline that was used by this view.
     mtd release(device: IDevice)
     {
-        if not .prepared
+        for ref pipeline in .pipelines
         {
-            return
+            if pipeline.isValid()
+            {
+                device.destroyPipeline(pipeline)
+                deref pipeline = {}
+            }
         }
-
-        device.destroyPipeline(.pipeline)
-        .prepared = false
     }
 
     // Declares a short depth ray toward `direction` and returns its visibility texture.
@@ -44,7 +51,8 @@ impl ScreenContactShadows
         where ends dispatches
         where ends graph
     {
-        if not .prepared or not settings.enabled or settings.strength <= 0 or settings.maxDistance <= 0
+        let pipeline = .pipelines[cast(u32, settings.refineIntersections)]
+        if not pipeline.isValid() or not settings.enabled or settings.strength <= 0 or settings.maxDistance <= 0
         {
             return {}
         }
@@ -62,7 +70,7 @@ impl ScreenContactShadows
                                                    maxDistance: settings.maxDistance,
                                                    thickness: Math.max(settings.thickness, 0.001),
                                                    strength: Math.clamp(settings.strength, 0, 1)}
-        var dispatch = ScreenDispatch.of(.pipeline, constants, size.width, size.height)
+        var dispatch = ScreenDispatch.of(pipeline, constants, size.width, size.height)
         dispatch.bind(#offsetof(Shading.ContactShadowPush.depth), gbuffer, .Depth)
         dispatch.bind(#offsetof(Shading.ContactShadowPush.destination), visibility, .Storage)
         let pass = graph.addPass("contact shadows", .Compute)

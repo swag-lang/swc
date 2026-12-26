@@ -360,7 +360,15 @@ impl ProbeTracer
 {
     func of(push: *const ProbeTracePush)->ProbeTracer!{Mode}
     {
-        return {{scene: push.scene}, {volume: push.volume, data: push.data, hasDirections: true, isWritten: (Mode & .Plain) == .None}, push}
+        // The square root hides the grid in the image. Repeated at each bounce, it would lose the bright samples of small emitters.
+        let field = ProbeField{
+            volume: push.volume,
+            data: push.data,
+            isTransport: true,
+            isLinear: push.scene.frame().counts.x != 0,
+            hasDirections: true,
+            isWritten: (Mode & .Plain) == .None}
+        return {{scene: push.scene}, field, push}
     }
 
     // Adds the light behind a sheet to its cell.

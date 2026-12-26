@@ -310,6 +310,8 @@ architecture whether its registers have lanes and whether it is a device, so a n
   reads. With eight, the opaque variants that have shadows took 192 registers for 108 on `navi31`, and spilled more on Intel.
 - A loop is unrolled when its turns take 512 operations or less. Above that, the driver decides: it unrolls what its
   registers allow. RADV finds the same code, and the compiler of Mesa for Intel spills 5,300 registers instead of 11,300.
+- A branch of 14 operations or less, that chooses 8 lanes or less, runs without a jump and ends in a selection. Each lane
+  counts, and a sine, a logarithm or a length counts for four. On `navi31`, `cullSlots` loses 14% of latency to it.
 - A read of a texture never runs for a choice that does not need it.
 - The terms of a sum change their order: what is not a product comes first, then each product goes with one operation.
 - A product that is only added to something is written as `Fma` when the sum starts with something else than a product,
@@ -659,7 +661,12 @@ A stage in Swag is one text: a line that names the function and the bits of its 
 rest of Prism handles it as one in GLSL. `ShaderCache.find` looks it up in the tiers without ever compiling,
 `ShaderCache.cook` compiles what no tier holds, on a pipeline lane, while a frame draws with the fallback.
 
-- **The key** hashes the text, so the arguments too, and the identity of `swc`. The key of a GLSL stage is what it was.
+- **The key** hashes the text, so the arguments too, and `Driver.ShaderVersion`, the version of the code that `swc`
+  generates for shaders. The key of a GLSL stage is what it was.
+- **`ShaderVersion` is raised by hand** with each change that gives other words to a shader, an optimization too. Every
+  shader is then cooked again. The version of `swc` is not in the key, so the rest of the compiler can change without a
+  cook. A test compiles two frozen stages of Prism, and fails when their words change and the version does not. It does
+  not see a change that leaves those two as they are.
 - **A baked set** is made and shipped as now. A program that has one opens its cache with `compile` off.
 - **Nothing is read from the disk.** The runtime, with the vectors and `Swag.Gpu`, is already inside the compiler.
 - **Lanes compile together.** A compilation only reads the sources, makes everything else for itself, and waits for no

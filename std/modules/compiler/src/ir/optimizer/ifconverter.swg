@@ -45,9 +45,11 @@ private struct Result
     value:    u32
 }
 
-private const MaxComputed = 4_u32
-private const MaxMasked   = 1_u32     // The same, when a float is chosen
-private const MaxResults  = 3_u32
+private const MaxComputed      = 4_u32
+private const MaxMasked        = 1_u32      // The same, when a float is chosen
+private const MaxResults       = 3_u32
+private const MaxDeviceCost    = 14_u32     // Instead of the first two for a device, where each lane counts
+private const MaxDeviceResults = 8_u32      // Lanes that it chooses
 
 impl IfConverter
 {
@@ -225,7 +227,11 @@ private impl IfConverter
                     return .None
                 }
 
-                if inst.op != .Copy and inst.op != .Const
+                if .isForDevice
+                {
+                    computed += costOnDevice(inst)
+                }
+                else if inst.op != .Copy and inst.op != .Const
                 {
                     computed += 1
                 }
@@ -233,6 +239,12 @@ private impl IfConverter
                 if .definitions[inst.dst] > 1
                 {
                     let type = function.values[inst.dst]
+                    if .isForDevice
+                    {
+                        results += hasLanes(type) ? laneCount(type) : 1
+                        continue
+                    }
+
                     if isVector(type) or hasLanes(type)
                     {
                         return .None
@@ -248,10 +260,15 @@ private impl IfConverter
             }
         }
 
+        if .isForDevice
+        {
+            return computed <= MaxDeviceCost and results <= MaxDeviceResults ? kind : .None
+        }
+
         // The machine has no conditional move of floats: only the choice between two values is short, unless
         // a test of floats of the same type makes a mask.
         let limit       = kind == .Both or kind == .Returns ? MaxResults * 2 : MaxResults
-        let maxComputed = not hasFloat or .isForDevice ? MaxComputed : isMasked ? MaxMasked : 0
+        let maxComputed = not hasFloat ? MaxComputed : isMasked ? MaxMasked : 0
         return computed <= maxComputed and results <= limit ? kind : Conversion.None
     }
 
@@ -538,12 +555,13 @@ private impl IfConverter
     // then goes on or returns.
     mtd isSide(function: *IrFunction, graph: *const FlowGraph, block, side: u32, second = NoValue)->bool
     {
-        const MaxSize = 10_u32
+        const MaxSize       = 10_u32
+        const MaxDeviceSize = 24_u32
 
         let it   = function.blocks[side]
         let last = function.terminatorOf(side).op
         if side == block or
-           it.count > MaxSize or
+           it.count > (.isForDevice ? MaxDeviceSize : MaxSize) or
            (last != .Jump and last != .Return) or
            graph.predecessorsOf(side).count != (second == NoValue ? 1_u64 : 2)
         {
@@ -727,5 +745,28 @@ private impl IfConverter
             b: no,
             position: branch.position,
             imm: branch.dst})
+    }
+}
+
+// Returns how many numbers a device computes for `inst`, whose lanes it handles one by one. What only names them costs nothing.
+private func costOnDevice(inst: *const IrInst)->u32
+{
+    const SlowCost = 4_u32     // What a device computes with a part that has few lanes
+
+    switch inst.op
+    {
+    case .Copy, .Const, .Extract, .Insert, .Shuffle, .Spread, .BitCast:
+        return 0
+
+    case .Each:
+        return laneCount(inst.type)
+
+    case .Compute:
+        let call  = deviceCallOf(inst.detail)
+        let count = hasLanes(inst.type) ? laneCount(inst.type) : 1
+        return call >= .Sin and call <= .Log2 or call == .Length or call == .Normalize ? SlowCost * count : count
+
+    default:
+        return 1
     }
 }

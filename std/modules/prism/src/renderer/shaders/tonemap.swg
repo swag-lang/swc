@@ -15,7 +15,7 @@ struct TonemapPush
     source, sampler:                    u32       // Table entries of the resolved scene color.
     shadowRange:                        f32
     grade:                              [8] u32     // Three gain and power pairs per range, then film controls, as pairs of half floats.
-    effects:                            u32         // Display quantization steps in the low half, optical falloff coefficient as float16 above.
+    effects:                            u32         // Dither mode in bits 0–1, dispersion in bits 2–15, vignette coefficient as float16 above.
 }
 
 private func saturate(x: F32x3)->F32x3 => clamp(x, splat3(0), splat3(1))
@@ -306,6 +306,21 @@ func presentScene(given: TonemapPush)->F32x4
         }
     }
 
+    let dispersion = (push.effects & 0xFFFF) >> 2
+    if dispersion != 0
+    {
+        let uv      = place / outputSize
+        let texture = textureAt(push.source)
+        let sampler = samplerAt(push.sampler)
+        // Opposite magnification changes about the optical center give the red and blue positions.
+        let shift = (uv * 2 - 1) * (cast(f32, dispersion) * (1.0 / 256.0) / Swag.sqrt(Swag.vecDot(outputSize, outputSize)))
+        let red   = Swag.Gpu.sampleLevel(texture, sampler, uv - shift, 0)
+        let blue  = Swag.Gpu.sampleLevel(texture, sampler, uv + shift, 0)
+        // A shifted sample can see through the scene. Fill its uncovered portion with the native channel.
+        color.x = Swag.max(0, red.x + color.x * (1 - clamp(red.w, 0.0_f32, 1.0_f32)))
+        color.z = Swag.max(0, blue.z + color.z * (1 - clamp(blue.w, 0.0_f32, 1.0_f32)))
+    }
+
     // Bloom replaces a share of the frame by the average of its blurred levels.
     if push.bloom != 0
     {
@@ -314,8 +329,8 @@ func presentScene(given: TonemapPush)->F32x4
 
     // Edges blend with the background in display space, as the background is a display color.
     let display = encodeSrgb(saturate(toneMap(push, color * scale * localScale * transmission)))
-    let steps   = push.effects & 0xFFFF
-    let dither  = steps == 255 ? 1.0_f32 / 255 : (steps == 1023 ? 1.0_f32 / 1023 : 0)
+    let mode    = push.effects & 3
+    let dither  = mode == 1 ? 1.0_f32 / 255 : (mode == 2 ? 1.0_f32 / 1023 : 0)
     let shown   = mix(behind, display, covered) + displayDither(cast(U32x2, place)) * dither
     return withAlpha(saturate(shown), mix(push.background.w, 1.0_f32, covered))
 }

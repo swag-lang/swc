@@ -157,6 +157,7 @@ impl Array
         where Reflection.canCopy(T)
         where .buffer keeps arr
         where ends .buffer
+        where drops T
     {
         // Preserve an aliased source before clearing the destination.
         if .holds(arr)
@@ -471,6 +472,8 @@ impl Array
     //
     // An array that already holds `newCount` elements or more is unchanged.
     mtd growResize(newCount: u64)
+        where ends .buffer
+        where drops T
     {
         if newCount <= .count
         {
@@ -572,6 +575,7 @@ impl Array
     mtd addOnce(value: #fwd T)
         where .buffer keeps value
         where ends .buffer
+        where drops T
     {
         if .contains(value)
         {
@@ -586,6 +590,7 @@ impl Array
         where Reflection.canCopy(T)
         where .buffer keeps value
         where ends .buffer
+        where drops T
     {
         if .contains(deref value)
         {
@@ -626,6 +631,7 @@ impl Array
         where Reflection.canCopy(T)
         where .buffer keeps value
         where ends .buffer
+        where drops T
     {
         if .count == .capacity
         {
@@ -645,6 +651,7 @@ impl Array
     private mtd appendSlot()->*T
         where result from .buffer
         where ends .buffer
+        where drops T
     {
         .grow(.count + 1)
         let place = ref .slots()[.count]
@@ -743,6 +750,7 @@ impl Array
         where Reflection.canCopy(T)
         where .buffer keeps value
         where ends .buffer
+        where drops T
     {
         Debug.safetyBoundCheck(index <= .count, "index out of range")
         if index == .count
@@ -758,6 +766,7 @@ impl Array
     private mtd openGap(index, num: u64)->[..] T
         where result from .buffer
         where ends .buffer
+        where drops T
     {
         let oldCount = .count
         .grow(oldCount + num)
@@ -800,6 +809,7 @@ impl Array
         where Reflection.canCopy(T)
         where .buffer keeps values
         where ends .buffer
+        where drops T
     {
         let sourceCount = values.count
         if not sourceCount
@@ -824,6 +834,7 @@ impl Array
         where .buffer keeps values
         where ends .buffer
         where ends values
+        where drops T
     {
         let sourceCount = values.count
         if not sourceCount
@@ -929,6 +940,7 @@ impl Array
     #[Inline]
     mtd remove(index, num: u64)
         where ends .buffer
+        where drops T
     {
         .removeAtOrdered(index, num)
     }
@@ -938,6 +950,7 @@ impl Array
     // The order of the remaining elements is not preserved. Does nothing when `value` is absent.
     mtd remove!{V}(value: V)
         where ends .buffer
+        where drops T
     {
         let idx = Slice.findLinear(.toSlice(), value)
         if idx == Swag.U64.Max
@@ -1009,6 +1022,7 @@ impl Array
     // Does nothing when `value` is absent.
     mtd removeOrdered!{V}(value: V)
         where ends .buffer
+        where drops T
     {
         let idx = Slice.findLinear(.toSlice(), value)
         if idx == Swag.U64.Max

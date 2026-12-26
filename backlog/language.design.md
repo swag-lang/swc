@@ -74,7 +74,7 @@ propose language declarations where they can express facts that the compiler can
 
 - Tags: #design #safety #language #compiler
 - Evidence: `.buffer` carries the `maybe` of its value, whether that is a text, an `any` or an interface
-  ([expression.swg](../std/modules/compiler/src/semantic/expression.swg), `bufferOf`).
+  ([sequence.swg](../std/modules/compiler/src/semantic/sequence.swg), `bufferOf`).
   `Swag.makeAny` of a `maybe` pointer gives a `maybe const any`, so its buffer is `maybe` too. An interface
   whose `obj` was never set is the case left: its type does not say it, and its buffer is null.
   `encoder.swg` and `decoder.swg` test the raw `itf.obj` field because `.buffer` cannot ask. A raw

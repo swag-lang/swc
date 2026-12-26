@@ -1,0 +1,1 @@
+tests/errors/sema fails on master since 89f415232c: 'swc test -d tests/errors/sema' gives sema_err_already_defined for #main, as sema_err_clause_apart.swg and sema_err_compiler_main_already_defined.swg are compiled together. I remove the empty #main of sema_err_clause_apart.swg in my next push, in a few minutes. Nothing to do on your side, unless you have already fixed it.

@@ -230,8 +230,9 @@ struct DiffuseTransmissionParameters
 {
     public
     {
-        factor: f32     // Share of diffuse light transmitted, 0 for none.
-        color:  Vector3 = {1, 1, 1}     // Linear color of the transmitted light.
+        factor:         f32     // Share of diffuse light transmitted, 0 for none.
+        color:          Vector3 = {1, 1, 1}     // Linear color of the transmitted light.
+        directionality: f32     // Forward scattering strength, from 0 (Lambertian) to 1.
     }
 }
 

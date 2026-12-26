@@ -6,34 +6,35 @@
 // The layers of a material at a point. Those that it has not keep a zero weight.
 struct SurfaceLayers
 {
-    coatNormal:      F32x3
-    coat:            f32     // Weight of the coat, then with its Fresnel term.
-    coatRoughness:   f32
-    sheenAlbedo:     f32     // What the cloth takes of the light, seen from the viewer.
-    sheenRadius:     f32     // Its perceptual roughness.
-    film:            f32     // Weight of the interferences of the thin film.
-    sheen:           F32x3
-    filmMetal:       F32x3     // What the film reflects over the metal and over the rest.
-    filmInsulator:   F32x3
-    tangent:         F32x3     // Along the fibers.
-    fibers:          f32       // Strength of the anisotropy.
-    transmission:    f32       // Share of the light that crosses the surface.
-    ior:             f32
-    thickness:       f32     // Of the volume behind it.
-    dispersion:      f32
-    medium:          F32x3     // White light after `reach` in the volume.
-    reach:           f32       // Zero for a clear volume.
-    scatter:         f32       // Share of the light that spreads through the sheet.
-    scatterColor:    F32x3
-    subsurface:      f32
-    subsurfaceWidth: F32x3
-    subsurfaceColor: F32x3
-    fiberTilt:       f32     // Cuticle inclination plus one, or zero when there is no fiber axis.
-    fiberAxis:       F32x3
-    fiberView:       F32x2     // View sine and cosine relative to the cross section.
-    fiberViewAngle:  f32
-    fiberWidth:      f32
-    fiberF0:         f32
+    coatNormal:            F32x3
+    coat:                  f32     // Weight of the coat, then with its Fresnel term.
+    coatRoughness:         f32
+    sheenAlbedo:           f32     // What the cloth takes of the light, seen from the viewer.
+    sheenRadius:           f32     // Its perceptual roughness.
+    film:                  f32     // Weight of the interferences of the thin film.
+    sheen:                 F32x3
+    filmMetal:             F32x3     // What the film reflects over the metal and over the rest.
+    filmInsulator:         F32x3
+    tangent:               F32x3     // Along the fibers.
+    fibers:                f32       // Strength of the anisotropy.
+    transmission:          f32       // Share of the light that crosses the surface.
+    ior:                   f32
+    thickness:             f32     // Of the volume behind it.
+    dispersion:            f32
+    medium:                F32x3     // White light after `reach` in the volume.
+    reach:                 f32       // Zero for a clear volume.
+    scatter:               f32       // Share of the light that spreads through the sheet.
+    scatterDirectionality: f32
+    scatterColor:          F32x3
+    subsurface:            f32
+    subsurfaceWidth:       F32x3
+    subsurfaceColor:       F32x3
+    fiberTilt:             f32     // Cuticle inclination plus one, or zero when there is no fiber axis.
+    fiberAxis:             F32x3
+    fiberView:             F32x2     // View sine and cosine relative to the cross section.
+    fiberViewAngle:        f32
+    fiberWidth:            f32
+    fiberF0:               f32
 }
 
 impl SurfaceKey
@@ -113,6 +114,7 @@ impl MaterialReader
         if .key.has(SurfaceKey.DiffuseTransmission)
         {
             result.scatter      = .diffuseTransmission()
+            result.scatterDirectionality = .material.specularColor.w
             result.scatterColor = .material.diffuseTransmission.xyz
             if .key.hasMap(.DiffuseTransmissionColor)
             {

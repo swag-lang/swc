@@ -355,6 +355,15 @@ impl LitSurface
                 // Light from behind spreads through, seen as if the surface mirrored it.
                 let mirrored  = normalize(toward - normal * (2 * facing))
                 var scattered = incidence.intensity * layers.scatterColor * (clamp(-facing, 0.0_f32, 1.0_f32) / Pi)
+                if layers.scatterDirectionality > 0
+                {
+                    // The cosine-weighted hemisphere has mean direction (2/3)N. Centering both
+                    // directions keeps the broad forward lobe reciprocal and its integral at one.
+                    let mean      = normal * (2.0_f32 / 3.0_f32)
+                    let alignment = Swag.vecDot(-toward - mean, .view - mean)
+                    scattered *= Swag.max(0, 1 + layers.scatterDirectionality * alignment)
+                }
+
                 fresnel = f0 + (core.specular - f0) * schlickWeight(clamp(Swag.vecDot(.view, halfDirection(.view, mirrored)), 0.0_f32, 1.0_f32))
                 if .key.has(SurfaceKey.Volume)
                 {

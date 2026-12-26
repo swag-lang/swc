@@ -23,7 +23,7 @@ struct MaterialRecord
     vec4  emissive;               // Emitted radiance, strength applied.
     vec4  surface;                // Metallic, roughness, normal scale, occlusion strength.
     vec4  dielectric;             // Index of refraction, specular factor, alpha cutoff, transmission.
-    vec4  specularColor;          // Specular color at normal incidence.
+    vec4  specularColor;          // Dielectric specular color, diffuse transmission directionality.
     vec4  clearcoat;              // Clearcoat factor, roughness, normal scale.
     vec4  sheen;                  // Sheen color, sheen roughness.
     vec4  volume;                 // Thickness, attenuation distance (zero for none), dispersion.
@@ -189,6 +189,7 @@ struct MaterialInfo
     float diffuseTransmissionFactor;
     vec3  diffuseTransmissionColor;
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    float diffuseTransmissionDirectionality;
     float subsurface;
     vec3  subsurfaceWidth;
     vec3  subsurfaceColor;
@@ -693,6 +694,7 @@ MaterialInfo evaluateMaterial(Surface s)
     m.diffuseTransmissionFactor = 0.0;
     m.diffuseTransmissionColor  = vec3(1.0);
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    m.diffuseTransmissionDirectionality = matSpecularColor.w;
     vec4 radius = matSubsurfaceRadius;
     m.subsurface = radius.w;
     if (m.subsurface > 0.0)
@@ -1874,6 +1876,13 @@ vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
         // Light from behind scatters through, seen as if mirrored on the surface.
         float behind    = clamp(dot(-n, l), 0.0, 1.0);
         vec3  scattered = li.intensity * behind * m.diffuseTransmissionColor / Pi;
+        if (m.diffuseTransmissionDirectionality > 0.0)
+        {
+            // Centering both directions about the cosine-weighted mean preserves total energy.
+            vec3 mean = n * (2.0 / 3.0);
+            float alignment = dot(-l - mean, v - mean);
+            scattered *= max(0.0, 1.0 + m.diffuseTransmissionDirectionality * alignment);
+        }
         vec3  mirrored  = normalize(l + 2.0 * n * dot(-l, n));
         dielectricFresnel = fresnelSchlick(dielectricF0, m.f90Dielectric, clamp(dot(v, halfDirection(v, mirrored)), 0.0, 1.0));
 #ifdef MATERIAL_VOLUME

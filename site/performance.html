@@ -26,23 +26,23 @@
 <main class="container single-page">
 <section class="right"><article class="right-page" id="content">
 <h1 id="Measured__not_claimed">Measured, not claimed</h1>
-<p>Swag is judged here on two things an agent loop depends on: how long the compiler takes to answer, and how fast the program it produces runs. Every figure below was measured on one machine, with the reference compilers installed beside <span class="code-inline">swc</span>, and the programs and the method are given so you can repeat it. Where Swag is slower, the table says so.</p>
+<p>Swag is judged here on two things an agent loop depends on: how long the compiler takes to answer, and how fast the program it produces runs. Every figure below was measured on one machine, with the reference compilers installed beside <span class="code-inline">swc</span>, and the programs and the method are given so you can repeat it. Where Swag is slower, this page says so.</p>
 <h2 id="The_machine_and_the_method">The machine and the method</h2>
 <table class="table-markdown">
 <thead>
 <tr><th>Item</th><th>Value</th></tr>
 </thead>
 <tbody>
-<tr><td>Host</td><td>Intel Xeon at 2.1 GHz, 4 virtual cores, 15 GB, Linux x86-64</td></tr>
+<tr><td>Host</td><td>Intel Xeon at 2.3 GHz, 4 virtual cores, 15 GB, Linux x86-64</td></tr>
 <tr><td>Date</td><td>December 2026</td></tr>
-<tr><td><span class="code-inline">swc</span></td><td>0.1.1200, the published release</td></tr>
+<tr><td><span class="code-inline">swc</span></td><td>0.1.1202 in development, not the published release. The rows come from several commits</td></tr>
 <tr><td>Reference compilers</td><td>gcc 13.3.0, clang 18.1.3, rustc 1.97.0, Go 1.27.5</td></tr>
-<tr><td>Runs</td><td>Best of 3 for compile times, best of 5 for programs, one process at a time</td></tr>
-<tr><td>Correctness</td><td>Each program prints a checksum, the same for every compiler up to the last printed digits of floating-point sums</td></tr>
+<tr><td>Runs</td><td>Best of 3 for compile times. For programs, best of two passes of 5, one process at a time; rows measured again have from 2 to 28 runs</td></tr>
+<tr><td>Correctness</td><td>Each program prints a checksum, which the runner shows beside the one of gcc</td></tr>
 </tbody>
 </table>
-<p>Release 0.1.1200 had a defect that could make some <span class="code-inline">release</span> code wrong, which 0.1.1201 corrects. The kernels here print the expected checksums.</p>
-<p>Kernels are the same algorithm written once per language, with plain loops and fixed-size global data. Swag is built in its <span class="code-inline">release</span> configuration. gcc and clang appear at <span class="code-inline">-O2</span> and at <span class="code-inline">-O3 -march=x86-64-v3</span>, rustc at <span class="code-inline">-C opt-level=3</span>, and Go with its default build.</p>
+<p>Kernels and programs are the same algorithm written once per language, with plain loops and fixed-size global data. Swag is built in its <span class="code-inline">release</span> configuration. <span class="code-inline">swc</span> writes code for x86-64-v3, with 32-byte vectors and fused products. gcc and clang appear at <span class="code-inline">-O2</span>, for any x86-64 processor, and at <span class="code-inline">-O3 -march=x86-64-v3</span>, with the same instructions as <span class="code-inline">swc</span>. rustc is at <span class="code-inline">-C opt-level=3</span>, and Go has its default build.</p>
+<p>The rows were not all measured in one pass. The <a href="https://github.com/swag-lang/swc/blob/master/bench/codegen-benchmark/reports/results.md">full report</a> gives the commit and the runs of each of them.</p>
 <h2 id="Compile_time">Compile time</h2>
 <p>The edit-and-rebuild loop is dominated by how long the compiler takes on a project of ordinary size. This test builds one file of 4,000 independent functions, each a small loop of integer arithmetic, none of them inlined, then links an executable that calls all of them.</p>
 <table class="table-markdown">
@@ -50,56 +50,70 @@
 <tr><th>Compiler</th><th class="align-right">Time</th></tr>
 </thead>
 <tbody>
-<tr><td><b><span class="code-inline">swc</span> release</b></td><td class="align-right"><b>0.15 s</b></td></tr>
-<tr><td><b><span class="code-inline">swc</span> devmode</b></td><td class="align-right"><b>0.21 s</b></td></tr>
-<tr><td>Go <span class="code-inline">go build</span></td><td class="align-right">1.11 s</td></tr>
-<tr><td>rustc <span class="code-inline">-C opt-level=0</span></td><td class="align-right">2.25 s</td></tr>
-<tr><td>gcc <span class="code-inline">-O0</span></td><td class="align-right">3.27 s</td></tr>
-<tr><td>rustc <span class="code-inline">-O</span></td><td class="align-right">4.13 s</td></tr>
-<tr><td>clang <span class="code-inline">-O2</span></td><td class="align-right">6.48 s</td></tr>
-<tr><td>gcc <span class="code-inline">-O2</span></td><td class="align-right">18.62 s</td></tr>
+<tr><td><b><span class="code-inline">swc</span> release, one function changed</b></td><td class="align-right"><b>0.07 s</b></td></tr>
+<tr><td><b><span class="code-inline">swc</span> release</b></td><td class="align-right"><b>0.09 s</b></td></tr>
+<tr><td><b><span class="code-inline">swc</span> devmode</b></td><td class="align-right"><b>0.11 s</b></td></tr>
+<tr><td>Go <span class="code-inline">go build</span></td><td class="align-right">0.81 s</td></tr>
+<tr><td>rustc <span class="code-inline">-C opt-level=0</span></td><td class="align-right">1.50 s</td></tr>
+<tr><td>gcc <span class="code-inline">-O0</span></td><td class="align-right">1.74 s</td></tr>
+<tr><td>rustc <span class="code-inline">-O</span></td><td class="align-right">2.86 s</td></tr>
+<tr><td>clang <span class="code-inline">-O2</span></td><td class="align-right">4.05 s</td></tr>
+<tr><td>gcc <span class="code-inline">-O2</span></td><td class="align-right">10.20 s</td></tr>
 </tbody>
 </table>
-<p><span class="code-inline">swc</span> uses the four cores for this one file. On one thread (<span class="code-inline">-j 1</span>) its <span class="code-inline">release</span> build takes 0.19 s. The Go time does not include the build of the standard library, which was done before.</p>
-<p>Small programs build in about 10 ms: the n-body and Mandelbrot kernels below take that with <span class="code-inline">swc</span>, where gcc needs 40 to 70 ms, clang 70 to 100 ms and rustc 80 to 110 ms. <span class="code-inline">swc</span> keeps no compiled code between two builds, so these are full builds.</p>
-<p>Scripts skip the link step: <span class="code-inline">swc hello.swgs</span> compiles into memory and runs through the JIT in about 50 ms the first time, and a script that imports <span class="code-inline">core</span> in about 100 ms. <span class="code-inline">swc</span> keeps the code of a script that ran, so the next run takes a few milliseconds.</p>
+<p><span class="code-inline">swc</span> uses the four cores for this one file. On one thread (<span class="code-inline">-j 1</span>) its <span class="code-inline">release</span> build takes 0.13 s. The Go time does not include the build of the standard library, which was done before.</p>
+<p><span class="code-inline">swc</span> keeps the code of the functions that it built, and uses it again for those that did not change. The first line measures that. All the other builds start without this code.</p>
+<p>Small programs build in 7 to 10 ms: the n-body and Mandelbrot kernels below take that with <span class="code-inline">swc</span>, where gcc needs 30 to 45 ms, clang 50 to 70 ms and rustc 60 to 80 ms.</p>
+<p>Scripts skip the link step: <span class="code-inline">swc hello.swgs</span> compiles into memory and runs through the JIT in about 30 ms the first time, and a script that imports <span class="code-inline">core</span> in about 60 ms. <span class="code-inline">swc</span> keeps the code of a script that ran, so the next run takes 2 to 3 ms.</p>
 <h2 id="Speed_of_the_generated_code">Speed of the generated code</h2>
-<p>Lower is better. Each cell is the wall time of the whole process, in milliseconds, pinned to one core. The fastest result of each row is in bold.</p>
+<p>Lower is better. Each cell is the wall time of the whole process, in milliseconds, pinned to one core. The fastest result of each row is in bold. Two results less than 4 percent apart are the same one: the passes differ by that much.</p>
 <table class="table-markdown">
 <thead>
 <tr><th>Kernel</th><th class="align-right">Swag</th><th class="align-right">gcc <span class="code-inline">-O2</span></th><th class="align-right">gcc <span class="code-inline">-O3</span> v3</th><th class="align-right">clang <span class="code-inline">-O2</span></th><th class="align-right">clang <span class="code-inline">-O3</span> v3</th><th class="align-right">rustc <span class="code-inline">-O</span></th><th class="align-right">Go</th></tr>
 </thead>
 <tbody>
-<tr><td>N-body, 10M steps</td><td class="align-right">650</td><td class="align-right">579</td><td class="align-right">552</td><td class="align-right">683</td><td class="align-right">546</td><td class="align-right"><b>483</b></td><td class="align-right">993</td></tr>
-<tr><td>Matrix multiply, 1024x1024 f32</td><td class="align-right">161</td><td class="align-right">198</td><td class="align-right"><b>140</b></td><td class="align-right">175</td><td class="align-right">167</td><td class="align-right">192</td><td class="align-right">511</td></tr>
-<tr><td>Matrix multiply, transposed</td><td class="align-right">812</td><td class="align-right">743</td><td class="align-right"><b>729</b></td><td class="align-right">751</td><td class="align-right">1472</td><td class="align-right">754</td><td class="align-right">862</td></tr>
-<tr><td>Matrix multiply, rows as slices</td><td class="align-right">158</td><td class="align-right">184</td><td class="align-right"><b>150</b></td><td class="align-right">194</td><td class="align-right">165</td><td class="align-right">195</td><td class="align-right">518</td></tr>
-<tr><td>Sieve of Eratosthenes, 100M</td><td class="align-right">1553</td><td class="align-right">1600</td><td class="align-right">1548</td><td class="align-right">1549</td><td class="align-right">1485</td><td class="align-right"><b>1474</b></td><td class="align-right">1527</td></tr>
-<tr><td>Collatz, 6M starts</td><td class="align-right"><b>1009</b></td><td class="align-right">1783</td><td class="align-right">1766</td><td class="align-right">1235</td><td class="align-right">1268</td><td class="align-right">1304</td><td class="align-right">2040</td></tr>
-<tr><td>Mandelbrot, 2400x2400</td><td class="align-right">856</td><td class="align-right">741</td><td class="align-right">792</td><td class="align-right">729</td><td class="align-right"><b>693</b></td><td class="align-right">726</td><td class="align-right">745</td></tr>
-<tr><td>Recursive Fibonacci, see below</td><td class="align-right">567</td><td class="align-right"><b>511</b></td><td class="align-right"><b>511</b></td><td class="align-right">935</td><td class="align-right">947</td><td class="align-right">1003</td><td class="align-right">1668</td></tr>
-<tr><td>Spectral norm</td><td class="align-right">550</td><td class="align-right">528</td><td class="align-right"><b>523</b></td><td class="align-right">531</td><td class="align-right">533</td><td class="align-right">528</td><td class="align-right">577</td></tr>
-<tr><td>saxpy</td><td class="align-right">659</td><td class="align-right"><b>651</b></td><td class="align-right">1410</td><td class="align-right">680</td><td class="align-right">681</td><td class="align-right">667</td><td class="align-right">1610</td></tr>
-<tr><td>Complex rotation, split arrays</td><td class="align-right"><b>95</b></td><td class="align-right">136</td><td class="align-right">316</td><td class="align-right">112</td><td class="align-right">102</td><td class="align-right">115</td><td class="align-right">641</td></tr>
-<tr><td>Integer mix over three arrays</td><td class="align-right"><b>52</b></td><td class="align-right">88</td><td class="align-right">60</td><td class="align-right">69</td><td class="align-right">68</td><td class="align-right">69</td><td class="align-right">382</td></tr>
-<tr><td>Quicksort</td><td class="align-right">1181</td><td class="align-right">1153</td><td class="align-right">1110</td><td class="align-right">1114</td><td class="align-right"><b>1109</b></td><td class="align-right">1251</td><td class="align-right">1237</td></tr>
-<tr><td>FNV-1a hash</td><td class="align-right">1205</td><td class="align-right">1217</td><td class="align-right">1212</td><td class="align-right">1201</td><td class="align-right">1209</td><td class="align-right"><b>1046</b></td><td class="align-right">1220</td></tr>
-<tr><td>Vector structs passed by value</td><td class="align-right"><b>10</b></td><td class="align-right">14</td><td class="align-right">115</td><td class="align-right">37</td><td class="align-right">30</td><td class="align-right">51</td><td class="align-right">58</td></tr>
-<tr><td>Trial division</td><td class="align-right">276</td><td class="align-right">442</td><td class="align-right">442</td><td class="align-right">269</td><td class="align-right"><b>265</b></td><td class="align-right">269</td><td class="align-right">445</td></tr>
-<tr><td>Integer reductions</td><td class="align-right"><b>35</b></td><td class="align-right">181</td><td class="align-right">37</td><td class="align-right">165</td><td class="align-right">58</td><td class="align-right">157</td><td class="align-right">319</td></tr>
-<tr><td>Byte arithmetic</td><td class="align-right"><b>15</b></td><td class="align-right">26</td><td class="align-right">19</td><td class="align-right">22</td><td class="align-right">20</td><td class="align-right">25</td><td class="align-right">715</td></tr>
+<tr><td>N-body, 10M steps</td><td class="align-right"><b>308</b></td><td class="align-right">396</td><td class="align-right">391</td><td class="align-right">446</td><td class="align-right">388</td><td class="align-right">345</td><td class="align-right">675</td></tr>
+<tr><td>Matrix multiply, 1024x1024 f32</td><td class="align-right"><b>147</b></td><td class="align-right">151</td><td class="align-right">152</td><td class="align-right">153</td><td class="align-right">154</td><td class="align-right">166</td><td class="align-right">360</td></tr>
+<tr><td>Matrix multiply, transposed</td><td class="align-right"><b>257</b></td><td class="align-right">566</td><td class="align-right">551</td><td class="align-right">560</td><td class="align-right">1079</td><td class="align-right">559</td><td class="align-right">646</td></tr>
+<tr><td>Matrix multiply, rows as slices</td><td class="align-right">147</td><td class="align-right">157</td><td class="align-right">154</td><td class="align-right">153</td><td class="align-right"><b>146</b></td><td class="align-right">160</td><td class="align-right">361</td></tr>
+<tr><td>Sieve of Eratosthenes, 100M</td><td class="align-right"><b>657</b></td><td class="align-right">721</td><td class="align-right">739</td><td class="align-right">761</td><td class="align-right">682</td><td class="align-right">676</td><td class="align-right">686</td></tr>
+<tr><td>Collatz, 6M starts</td><td class="align-right"><b>742</b></td><td class="align-right">1201</td><td class="align-right">1251</td><td class="align-right">904</td><td class="align-right">913</td><td class="align-right">969</td><td class="align-right">1374</td></tr>
+<tr><td>Mandelbrot, 2400x2400</td><td class="align-right"><b>469</b></td><td class="align-right">481</td><td class="align-right">528</td><td class="align-right">477</td><td class="align-right">479</td><td class="align-right">480</td><td class="align-right">493</td></tr>
+<tr><td>Recursive Fibonacci, see below</td><td class="align-right">362</td><td class="align-right"><b>359</b></td><td class="align-right"><b>359</b></td><td class="align-right">545</td><td class="align-right">544</td><td class="align-right">574</td><td class="align-right">1091</td></tr>
+<tr><td>Spectral norm</td><td class="align-right"><b>196</b></td><td class="align-right">378</td><td class="align-right">378</td><td class="align-right">379</td><td class="align-right">378</td><td class="align-right">378</td><td class="align-right">381</td></tr>
+<tr><td>saxpy</td><td class="align-right"><b>47</b></td><td class="align-right">559</td><td class="align-right">1007</td><td class="align-right">552</td><td class="align-right">553</td><td class="align-right">538</td><td class="align-right">1338</td></tr>
+<tr><td>Complex rotation, split arrays</td><td class="align-right"><b>65</b></td><td class="align-right">81</td><td class="align-right">222</td><td class="align-right">75</td><td class="align-right">73</td><td class="align-right">76</td><td class="align-right">404</td></tr>
+<tr><td>Integer mix over three arrays</td><td class="align-right"><b>37</b></td><td class="align-right">58</td><td class="align-right">41</td><td class="align-right">45</td><td class="align-right">45</td><td class="align-right">46</td><td class="align-right">260</td></tr>
+<tr><td>Quicksort</td><td class="align-right"><b>764</b></td><td class="align-right">765</td><td class="align-right">784</td><td class="align-right">786</td><td class="align-right">789</td><td class="align-right">893</td><td class="align-right">875</td></tr>
+<tr><td>FNV-1a hash</td><td class="align-right">781</td><td class="align-right">890</td><td class="align-right">888</td><td class="align-right">886</td><td class="align-right">887</td><td class="align-right"><b>779</b></td><td class="align-right">898</td></tr>
+<tr><td>Vector structs passed by value</td><td class="align-right"><b>6</b></td><td class="align-right">10</td><td class="align-right">73</td><td class="align-right">21</td><td class="align-right">21</td><td class="align-right">35</td><td class="align-right">40</td></tr>
+<tr><td>Trial division</td><td class="align-right"><b>191</b></td><td class="align-right">315</td><td class="align-right">315</td><td class="align-right">194</td><td class="align-right">194</td><td class="align-right">194</td><td class="align-right">321</td></tr>
+<tr><td>Integer reductions</td><td class="align-right"><b>23</b></td><td class="align-right">124</td><td class="align-right">27</td><td class="align-right">111</td><td class="align-right">34</td><td class="align-right">111</td><td class="align-right">226</td></tr>
+<tr><td>Byte arithmetic</td><td class="align-right"><b>10</b></td><td class="align-right">17</td><td class="align-right">11</td><td class="align-right">14</td><td class="align-right">14</td><td class="align-right">16</td><td class="align-right">516</td></tr>
 </tbody>
 </table>
-<p>On most of these kernels Swag is level with the C and Rust compilers or ahead of them. It trails on:</p>
+<p>On these 18 kernels Swag is the fastest, or less than 4 percent from the fastest.</p>
+<p>The argument of the Fibonacci kernel is only known when it runs. With a constant one, <span class="code-inline">swc</span> computes the result while it compiles.</p>
+<h2 id="Programs">Programs</h2>
+<p>Kernels are small. The benchmark also has 57 programs that each do a job from end to end: codecs, hashes, parsers, containers, images, sorts and simulations. As a geometric mean, Swag takes this part of the time of the other compilers, 1.00 being the same time:</p>
+<table class="table-markdown">
+<thead>
+<tr><th>Rows</th><th class="align-right">gcc <span class="code-inline">-O2</span></th><th class="align-right">gcc <span class="code-inline">-O3</span> v3</th><th class="align-right">clang <span class="code-inline">-O2</span></th><th class="align-right">clang <span class="code-inline">-O3</span> v3</th><th class="align-right">rustc <span class="code-inline">-O</span></th><th class="align-right">Go</th></tr>
+</thead>
+<tbody>
+<tr><td>18 kernels</td><td class="align-right">0.61</td><td class="align-right">0.56</td><td class="align-right">0.61</td><td class="align-right">0.64</td><td class="align-right">0.60</td><td class="align-right">0.29</td></tr>
+<tr><td>57 programs</td><td class="align-right">0.63</td><td class="align-right">0.77</td><td class="align-right">0.73</td><td class="align-right">0.80</td><td class="align-right">0.71</td><td class="align-right">0.52</td></tr>
+</tbody>
+</table>
+<p>Of the 75 kernels and programs, Swag has the best time on 56, equal ones included, and is within 3 percent of it on 17 more. It trails on the last two:</p>
 <ul>
-<li><b>Mandelbrot</b>, 1.24 times the time of the best compiler.</li>
-<li><b>N-body</b>, 1.35 times the time of rustc and 12 percent behind gcc <span class="code-inline">-O2</span>.</li>
-<li><b>FNV-1a</b>, 15 percent behind rustc, and <b>transposed matrix multiply</b>, <b>matrix multiply</b> and <b>recursive Fibonacci</b>, 11 to 15 percent behind the best compiler.</li>
+<li><b><span class="code-inline">sparse</span></b>, a sparse matrix solver, 165 ms against 152 ms for clang <span class="code-inline">-O2</span>, 9 percent behind.</li>
+<li><b><span class="code-inline">vm</span></b>, an interpreter, 466 ms against 450 ms for rustc <span class="code-inline">-O</span>, 4 percent behind.</li>
 </ul>
-<p>The Fibonacci kernel asks for a constant argument, and <span class="code-inline">swc</span> computes that result while it compiles: the program of the benchmark runs in 2 ms. The row above gives the same program with an argument that is only known when it runs.</p>
-<p>Kernels are small. On 13 programs written like real ones (codecs, hashes, parsers, containers, images, matrices), <span class="code-inline">swc</span> <span class="code-inline">-bc release</span> took 0.98 times the time of clang <span class="code-inline">-O2</span> as a geometric mean, with larger gaps on a JSON reader, a matrix times vector product and a UTF-8 decoder. That measurement, and what remains to do, is in the <a href="https://github.com/swag-lang/swc/blob/master/backlog/std.compiler.md">compiler backlog</a>, entry 012.</p>
+<p>The place of the code in the executable moves some programs more than the compiler does, so one build does not settle the order of close rows. <span class="code-inline">cloth</span> and <span class="code-inline">bvh</span> also have two speeds with every compiler measured. By its median, <span class="code-inline">bvh</span> takes 268 ms against 261 ms for clang <span class="code-inline">-O2</span>, although its best time is ahead.</p>
+<p>Several of these programs also served to find weaknesses in <span class="code-inline">swc</span> and to correct them, which favors it. The report gives the first times of some of them, where Swag was often behind. What remains to do is in the <a href="https://github.com/swag-lang/swc/blob/master/backlog/std.compiler.md">compiler backlog</a>, entry 012.</p>
 <h2 id="Reproduce_it">Reproduce it</h2>
-<p>The kernels, in C, Rust, Go and Swag, the runner that builds and times them all, and the generator for the compile-time test are in <a href="https://github.com/swag-lang/swc/tree/master/bench/codegen-benchmark">`bench/codegen-benchmark`</a>:</p>
+<p>The kernels and programs, in C, Rust, Go and Swag, the runner that builds and times them all, and the generator for the compile-time test are in <a href="https://github.com/swag-lang/swc/tree/master/bench/codegen-benchmark">`bench/codegen-benchmark`</a>:</p>
 <div class="code-block"><span class="SCde">python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5</span></div>
 <p>The build commands are the ordinary ones:</p>
 <div class="code-block"><span class="SCde">swc build -w bench -m nbody -bc release

@@ -70,8 +70,8 @@ left behind.
 
 | | |
 |---|---|
-| **A compiler that answers fast** | On four cores, `swc` builds a file of 4,000 functions in 0.15 s in release, against 4.1 s for rustc `-O`, 6.5 s for clang `-O2` and 18.6 s for gcc `-O2`. |
-| **Generated code in range, with known gaps** | On a set of small kernels, `swc` is level with gcc, clang and rustc or ahead on most, and behind on others such as Mandelbrot and N-body. The [measurements](reference/modules/web/src/performance.md) show each one. |
+| **A compiler that answers fast** | On four cores, `swc` builds a file of 4,000 functions in 0.09 s in release, against 2.86 s for rustc `-O`, 4.05 s for clang `-O2` and 10.2 s for gcc `-O2`. |
+| **Generated code in range, with known gaps** | On 18 small kernels and 57 programs, `swc` has the best time on 56 of the 75, equal ones included, and is within 3 percent of it on 17 more. It trails by 9 percent on a sparse matrix solver and by 4 percent on an interpreter. The [measurements](reference/modules/web/src/performance.md) show each one. |
 | **One language, two times** | `#run` executes ordinary functions at build time, reflection reads any type, and `#static if` picks the code it needs. There is no second language for metaprogramming. |
 | **Safety you never write** | A view must not outlive the storage it reads, and the compiler infers that rule from your code. No lifetime parameters, no borrow sigils, no ownership annotations. Not every case is proven yet. |
 | **Failure is in the signature** | `fail`, `try`, `catch` and `orelse`. An error cannot be forgotten, and there is no hidden control flow. |

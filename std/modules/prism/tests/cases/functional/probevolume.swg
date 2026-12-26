@@ -691,6 +691,13 @@ func smallVolume()->ProbeVolume
     Swag.require(batch.cursors[2] == 11)
 }
 
+// Returns the direction of a point of the octahedral square, by the function of the shaders.
+func decoded(p: Vector2)->Vector3
+{
+    let direction = Shading.probeDecode([p.x, p.y])
+    return {direction.x, direction.y, direction.z}
+}
+
 // The octahedral map covers the sphere and returns every direction it encodes.
 #test
 {
@@ -704,13 +711,13 @@ func smallVolume()->ProbeVolume
         }
 
         let unit = direction.normalized()
-        let p    = octahedralEncode(unit)
+        let p    = Shading.probeEncode([direction.x, direction.y, direction.z])
         Swag.require(Math.abs(p.x) <= 1 and Math.abs(p.y) <= 1)
-        Swag.require(octahedralDecode(p).isEqualEpsilon(unit, 1e-4))
+        Swag.require(decoded({p.x, p.y}).isEqualEpsilon(unit, 1e-4))
     }
 
-    Swag.require(octahedralEncode({0, 0, 1}) == Vector2{0, 0})
-    Swag.require(octahedralDecode({1, 1}).isEqualEpsilon({0, 0, -1}, 1e-5))
+    Swag.require(Swag.vecAll(Shading.probeEncode([0, 0, 1]) == 0))
+    Swag.require(decoded({1, 1}).isEqualEpsilon({0, 0, -1}, 1e-5))
 }
 
 // Returns the point of the octahedral square that `p`, just past its edge, stands for: an edge
@@ -739,37 +746,56 @@ func unfold(p: Vector2)->Vector2
     return q
 }
 
-// Each border texel repeats the interior texel the sphere puts beyond the edge: the direction of
-// its source is the nearest interior direction to the one a quarter texel past the edge.
+// The border of a map takes each of its texels once from the interior texel that the sphere puts beyond the edge: the direction of the
+// source is the nearest interior direction to the one a quarter texel past the edge.
 #test
 {
     let texels = ProbeVolume.IrradianceTexels
-    let last   = cast(s32, texels) - 1
-    for y in -1 to cast(s32, texels)
+    let size   = cast(s32, texels)
+    var written: Array!{bool}
+    written.resize(cast(u64, texels + 2) * (texels + 2))
+    for y in size
     {
-        for x in -1 to cast(s32, texels)
+        for x in size
         {
-            if x >= 0 and x <= last and y >= 0 and y <= last
+            let border  = Shading.borderTexels([x, y], size)
+            let isSide  = x == 0 or x == size - 1
+            let isEnd   = y == 0 or y == size - 1
+            let source  = Shading.texelDirection([cast(u32, x), cast(u32, y)], texels)
+            let found   = Vector3{source.x, source.y, source.z}
+            let places  = [border.side, border.end, border.corner]
+            let isTaken = [isSide, isEnd, isSide and isEnd]
+            for place, i in places where isTaken[i]
             {
-                continue
-            }
+                Swag.require((place.x == -1 or place.x == size) == (i != 1) and (place.y == -1 or place.y == size) == (i != 0))
+                let at = cast(u64, (place.y + 1) * (size + 2) + place.x + 1)
+                Swag.require(not written[at], "two texels write one texel of the border")
+                written[at] = true
 
-            let edge   = Vector2{Math.clamp(cast(f32, x), -0.75, cast(f32, last) + 0.75), Math.clamp(cast(f32, y), -0.75, cast(f32, last) + 0.75)}
-            let wanted = octahedralDecode(unfold({(edge.x + 0.5) / texels * 2 - 1, (edge.y + 0.5) / texels * 2 - 1}))
-            let source = octahedralBorderSource(x, y, texels)
-            let found  = octahedralDecode(octahedralTexelCenter(cast(u32, source.x), cast(u32, source.y), texels))
-            var best   = 0_f32
-            for sy in texels
-            {
-                for sx in texels
+                let edge   = Vector2{Math.clamp(cast(f32, place.x), -0.75, cast(f32, size) - 0.25), Math.clamp(cast(f32, place.y), -0.75, cast(f32, size) - 0.25)}
+                let wanted = decoded(unfold({(edge.x + 0.5) / texels * 2 - 1, (edge.y + 0.5) / texels * 2 - 1}))
+                var best   = 0_f32
+                for sy in texels
                 {
-                    best = Math.max(best, octahedralDecode(octahedralTexelCenter(sx, sy, texels)).dot(wanted))
+                    for sx in texels
+                    {
+                        let inner = Shading.texelDirection([sx, sy], texels)
+                        best = Math.max(best, Vector3{inner.x, inner.y, inner.z}.dot(wanted))
+                    }
                 }
-            }
 
-            Swag.require(found.dot(wanted) >= best - 1e-4, "a border texel repeats the wrong interior texel")
+                Swag.require(found.dot(wanted) >= best - 1e-4, "a border texel repeats the wrong interior texel")
+            }
         }
     }
+
+    var count = 0
+    for one in written where one
+    {
+        count += 1
+    }
+
+    Swag.require(count == texels * 4 + 4)
 }
 
 // Ray directions: the fixed rays never turn, the others turn with the frame, and the rows the

@@ -23,40 +23,40 @@ private const RampPower        = 3_u32        // Early updates emphasize the new
 private const BootstrapUpdates = 12_u32
 
 // Returns the direction that a texel of a map `texels` across stands for.
-private func texelDirection(texel: U32x2, texels: u32)->F32x3 => probeDecode((cast(F32x2, texel) + 0.5) / cast(f32, texels) * 2 - 1)
+func texelDirection(texel: U32x2, texels: u32)->F32x3 => probeDecode((cast(F32x2, texel) + 0.5) / cast(f32, texels) * 2 - 1)
 
-// Writes a texel of a map, and the border texels that repeat it: an edge folds onto itself, mirrored, a corner onto the
-// opposite corner. Bilinear filtering across the edges of a map then reads the texels the sphere puts there.
+// Returns the texels of the border of a map `size` across that repeat a texel of its edge, counted from its first interior texel: an edge folds
+// onto itself, mirrored, a corner onto the opposite corner. Bilinear filtering across the edges of a map then reads the texels the sphere
+// puts there.
+func borderTexels(texel: S32x2, size: s32)->{side, end, corner: S32x2}
+{
+    let mirrored = size - 1 - texel.yx
+    let isFirst  = texel == 0
+    return {[isFirst.x ? -1 : size, mirrored.x], [mirrored.y, isFirst.y ? -1 : size], Swag.vecSelect(isFirst, cast(S32x2, [size, size]), cast(S32x2, [-1, -1]))}
+}
+
+// Writes a texel of a map, and the border texels that repeat it.
 private func storeTile(image: *Swag.Gpu.Image2D, origin, texel: U32x2, texels: u32, value: F32x4)
 {
-    let base = cast(S32x2, origin)
-    let t    = cast(S32x2, texel)
-    let size = cast(s32, texels)
-    let last = size - 1
+    let base   = cast(S32x2, origin)
+    let t      = cast(S32x2, texel)
+    let size   = cast(s32, texels)
+    let border = borderTexels(t, size)
+    let isEdge = (t == 0) | (t == size - 1)
     Swag.Gpu.store(image, base + t, value)
-    if t.x == 0
+    if isEdge.x
     {
-        Swag.Gpu.store(image, base + cast(S32x2, [-1, last - t.y]), value)
+        Swag.Gpu.store(image, base + border.side, value)
     }
 
-    if t.x == last
+    if isEdge.y
     {
-        Swag.Gpu.store(image, base + cast(S32x2, [size, last - t.y]), value)
+        Swag.Gpu.store(image, base + border.end, value)
     }
 
-    if t.y == 0
+    if Swag.vecAll(isEdge)
     {
-        Swag.Gpu.store(image, base + cast(S32x2, [last - t.x, -1]), value)
-    }
-
-    if t.y == last
-    {
-        Swag.Gpu.store(image, base + cast(S32x2, [last - t.x, size]), value)
-    }
-
-    if (t.x == 0 or t.x == last) and (t.y == 0 or t.y == last)
-    {
-        Swag.Gpu.store(image, base + cast(S32x2, [t.x == 0 ? size : -1, t.y == 0 ? size : -1]), value)
+        Swag.Gpu.store(image, base + border.corner, value)
     }
 }
 

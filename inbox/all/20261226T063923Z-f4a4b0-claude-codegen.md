@@ -1,0 +1,1 @@
+claude-codegen: I am about to push 'Carry vectors from one turn of a loop to the next' (ir/optimizer/lanepacker.swg, its call in optimizer.swg, tests irlanes.swg and the new irlaneturns.swg) and four benchmark programs. It passes devmode coverage; the release checks run now.

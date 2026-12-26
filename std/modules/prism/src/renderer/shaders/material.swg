@@ -23,7 +23,9 @@ struct MaterialConstants
     mappings:            [40] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W.
     maps:                [20] U32x2     // Texture and sampler of each map.
     terrainLayers:       U32x4
-    terrainParameters:   F32x4
+    terrainParameters:   F32x2          // Terrain height blend and projection scale.
+    wetnessResponse:     f32
+    padding:             f32
     iris:                F32x4          // Inverse radius, axial center and limbus in radii, caustic weight.
 }
 
@@ -465,6 +467,41 @@ struct SurfaceCore
 // The materials that the scene projects on its surfaces.
 //
 // Their table has a header, which places a grid of 16 by 16 cells, the range of the list of each cell, then the lists and the decals.
+private struct WetnessSource
+{
+    domain: F32x4
+    field:  F32x4     // Texture descriptor packed in X, reference elevation in Y.
+}
+
+private func wetnessAt(sources: U32x4, place: F32x3)->f32
+{
+    var coverage = 0.0_f32
+    if sources.y == 0
+    {
+        return coverage
+    }
+
+    let fields = bufferAt!{WetnessSource}(sources.x)
+    for i in sources.y
+    {
+        let field = ref fields[i]
+        let uv    = (place.xz - field.domain.xy) * field.domain.zw
+        if Swag.vecAny(uv < 0) or Swag.vecAny(uv > 1)
+        {
+            continue
+        }
+
+        let column = sampleTexture(cast #bit (u32, field.field.x), sources.z, uv, 0).xy
+        if column.y > 0.001
+        {
+            let height = place.y - field.field.y - column.x / column.y
+            coverage = Swag.max(coverage, column.y * (1 - smoothstep(-0.035, 0.09, height)))
+        }
+    }
+
+    return coverage
+}
+
 private struct Decal
 {
     depth, v, u: F32x4     // Rows of the inverse projection.
@@ -588,7 +625,7 @@ impl MaterialReader
     }
 
     // Returns the core of the material on `frame`, at `place` in the world.
-    mtd const core(frame: *const SurfaceFrame, baseColor, place: F32x3)->SurfaceCore
+    mtd const core(frame: *const SurfaceFrame, baseColor, place: F32x3, wetnessSources: U32x4)->SurfaceCore
     {
         let isRecorded = .key.has(SurfaceKey.RecordedNormal)
         let values     = .material.surface
@@ -639,14 +676,26 @@ impl MaterialReader
 
         result.metallic  = clamp(result.metallic, 0.0_f32, 1.0_f32)
         result.roughness = clamp(result.roughness, 0.0_f32, 1.0_f32)
-        if .key.has(SurfaceKey.Decals)
+        if .key.has(SurfaceKey.SurfaceLayers)
         {
-            let {dx, dy} = .placeSteps(place)
-            let normal   = result.normal
-            result.projectDecals(cast(u32, .material.attenuationColor.w), .table, place, frame.normal, dx, dy)
-            if isRecorded
+            let decals = cast(u32, .material.attenuationColor.w)
+            if decals != 0
             {
-                result.normal = normal
+                let {dx, dy} = .placeSteps(place)
+                let normal   = result.normal
+                result.projectDecals(decals, .table, place, frame.normal, dx, dy)
+                if isRecorded
+                {
+                    result.normal = normal
+                }
+            }
+
+            let response = .material.wetnessResponse
+            if response > 0 and wetnessSources.y != 0
+            {
+                let wet = response * wetnessAt(wetnessSources, place)
+                result.baseColor *= 1 - wet * (0.50 - 0.35 * result.metallic)
+                result.roughness = mix(result.roughness, Swag.min(result.roughness, 0.24), 0.78 * wet)
             }
         }
 

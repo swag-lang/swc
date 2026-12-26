@@ -7,6 +7,15 @@ alias FileHandle         = maybe *const void
 internal alias WriteSpan = maybe [..] const u8
 internal const WriteSpanBatchSize = 64
 
+// Returns the bytes that `bucket` holds.
+internal func bucketBytes(bucket: *const ConcatBufferBucket)->[..] const u8
+{
+    #[Swag.Trusted("A bucket has storage for its count of bytes")]
+    {
+        return Swag.makeSlice(bucket.data, bucket.count)
+    }
+}
+
 // Exposes byte-oriented reading, writing, and seeking over a file.
 //
 // Ordinary streams own a native handle. [[Core.File.openReadLive]] instead retains a path and
@@ -38,6 +47,7 @@ impl FileStream
 {
     // Releases the native file handle still owned by this value.
     mtd opDrop()
+        where ends .memoryBytes
     {
         .close()
     }
@@ -64,22 +74,20 @@ impl FileStream
     internal mtd const isMemory()->bool
         where never writes => .memoryOpen
 
-    // Reads at most `length` bytes into `buffer` and returns the number of bytes read.
+    // Reads at most the size of `buffer` and returns the number of bytes read.
     //
     // A short read may mean end of file or a partial read from the host; use `readExact` when
-    // every requested byte is required. `buffer` must be non-null, including when `length` is zero.
-    mtd read(buffer: *void, length: u64)->u64 fail
-    {
-        return try .readImpl(buffer, length, exact: false)
-    }
+    // every requested byte is required.
+    mtd read(buffer: [..] u8)->u64 fail => try .readImpl(buffer, exact: false)
 
     private mtd const reopenLiveReader()->FileStream fail
         => try File.open(.name, .Open, .Read, .ReadWrite | .Delete)
 
-    private mtd readImpl(buffer: *void, length: u64, exact: bool)->u64 fail
+    private mtd readImpl(buffer: [..] u8, exact: bool)->u64 fail
     {
         Swag.assert(.isOpen())
         Swag.assert(.canRead)
+        let length = buffer.count
         if not length
         {
             return 0
@@ -91,7 +99,7 @@ impl FileStream
             let count = Math.min(length, size - Math.min(size, .livePosition))
             if count
             {
-                Memory.copy(buffer, .memoryBytes.toSlice().buffer + .livePosition, count)
+                Slice.copy(buffer[until count], .memoryBytes.toSlice()[.livePosition until .livePosition + count])
                 .livePosition += count
             }
 
@@ -102,17 +110,16 @@ impl FileStream
         {
             var stream = try .reopenLiveReader()
             try stream.seek(.Begin, .livePosition)
-            let count = try stream.readImpl(buffer, length, exact)
+            let count = try stream.readImpl(buffer, exact)
             .livePosition += count
             return count
         }
 
         var total = 0_u64
-        let bytes = cast([*] u8, buffer)
         while total < length
         {
-            let chunk = cast(u32, Math.min(length - total, cast(u64, Swag.U32.Max)))
-            let read  = try .readNative(bytes + total, chunk)
+            let chunk = Math.min(length - total, cast(u64, Swag.U32.Max))
+            let read  = try .readNative(buffer[total until total + chunk])
             total += read
             if not read or (read < chunk and not exact)
             {
@@ -123,25 +130,25 @@ impl FileStream
         return total
     }
 
-    // Writes at most `length` bytes from `buffer` and returns the number of bytes written.
+    // Writes at most the size of `buffer` and returns the number of bytes written.
     //
     // The write is split into host-sized chunks and stops early only when the host accepts no
-    // more bytes. `buffer` must be non-null, including when `length` is zero.
-    mtd write(buffer: *const void, length: u64)->u64 fail
+    // more bytes.
+    mtd write(buffer: [..] const u8)->u64 fail
     {
         Swag.assert(.isOpen())
         Swag.assert(.canWrite)
+        let length = buffer.count
         if not length
         {
             return 0
         }
 
         var total = 0_u64
-        let bytes = cast([*] const u8, buffer)
         while total < length
         {
-            let chunk   = cast(u32, Math.min(length - total, cast(u64, Swag.U32.Max)))
-            let written = try .writeNative(bytes + total, chunk)
+            let chunk   = Math.min(length - total, cast(u64, Swag.U32.Max))
+            let written = try .writeNative(buffer[total until total + chunk])
             total += written
             if not written
             {
@@ -309,10 +316,16 @@ impl FileStream
     }
 
     // Reads one native value and returns whether all of its bytes were available.
-    mtd readValue!{T}(buffer: *T)->bool fail => try .readImpl(buffer, #sizeof(T), exact: true) == #sizeof(T)
-
-    // Reads at most the size of `buffer` and returns the number of bytes read.
-    mtd read(buffer: [..] u8)->u64 fail => try .read(buffer.buffer, buffer.count)
+    //
+    // `T` holds only numbers, whatever the structs and the arrays that they are in.
+    mtd readValue!{T}(value: *T)->bool fail
+        where Slice.isPlainValue(T)
+    {
+        #[Swag.Trusted("The value has the bytes of its type, which holds only numbers")]
+        {
+            return try .readExact(Swag.makeSlice(cast([*] u8, value), #sizeof(T)))
+        }
+    }
 
     // Reads the next bounded UTF-8 segment without splitting an encoded rune.
     //
@@ -356,14 +369,14 @@ impl FileStream
         let target = Math.min(maxBytes, fileSize - start)
         var result: #returntype
         result.reserve(target + 1)
-        let buffer = unwrap result.buffer
-        let count  = try .readImpl(buffer, target, exact: true)
+        let buffer = Slice.reservedBytes(ref result)
+        let count  = try .readImpl(buffer[until target], exact: true)
         if not count
         {
             return {}
         }
 
-        let accepted = Utf8.validPrefixLength(Swag.makeSlice(buffer, count))
+        let accepted = Utf8.validPrefixLength(buffer[until count])
         if not accepted or count - accepted > 3
         {
             try .seek(.Begin, start)
@@ -440,8 +453,8 @@ impl FileStream
         }
 
         var bytes: Array!{u8}
-        bytes.reserve(target)
-        let count         = try .readImpl(bytes.storage(), target, exact: true)
+
+        let count         = try .readImpl(bytes.emplaceSlice(target), exact: true)
         let completeCount = count - count % unit
         if not count
         {
@@ -480,14 +493,11 @@ impl FileStream
         return decoded
     }
 
-    // Writes at most the size of `buffer` and returns the number of bytes written.
-    mtd write(buffer: [..] const u8)->u64 fail => try .write(buffer.buffer, buffer.count)
-
     // Reads `buffer` and returns whether the read supplied every byte it holds.
     //
     // Short reads are retried until the buffer is full or the stream ends. The position
     // advances by the number of bytes read.
-    mtd readExact(buffer: [..] u8)->bool fail => try .readImpl(buffer.buffer, buffer.count, exact: true) == buffer.count
+    mtd readExact(buffer: [..] u8)->bool fail => try .readImpl(buffer, exact: true) == buffer.count
 
     // Moves to `offset`, reads `buffer`, and returns whether the read supplied every byte it holds.
     //
@@ -498,7 +508,7 @@ impl FileStream
         {
             var stream = try .reopenLiveReader()
             .livePosition = try stream.seekNative(.Begin, offset)
-            let count = try stream.readImpl(buffer.buffer, buffer.count, exact: true)
+            let count = try stream.readImpl(buffer, exact: true)
             .livePosition += count
             return count == buffer.count
         }

@@ -77,6 +77,17 @@ impl String
     #[Inline]
     mtd const storage()->[*] u8 => .buffer orelse cast([*] u8, cast(u64, 1))
 
+    // Selects the allocator of the storage, for a string that has no storage yet.
+    //
+    // With null, the first allocation takes the allocator of the current context.
+    #[Swag.Inline]
+    mtd setAllocator(allocator: maybe IAllocator)
+        where .allocator keeps allocator
+    {
+        Swag.assert(.buffer == null, "the string already has a storage")
+        me.allocator = allocator
+    }
+
     // Returns the address of the storage inside the string.
     #[Inline]
     private mtd inlineStorage()->[*] u8 => ref .padding[0]
@@ -513,6 +524,46 @@ impl String
         Memory.copyOverlapping(buffer + byteIndex, buffer + byteIndex + byteCount, .length - (byteIndex + byteCount))
         .length         -= byteCount
         buffer[.length] = 0
+    }
+
+    // Sets the length to `newLength` bytes, without giving a value to the new ones, and writes the terminator.
+    //
+    // The first bytes stay as they are, and a growth follows [[Core.String.grow]]: reserve before to choose the capacity.
+    // A byte that was written through [[Core.String.storage]] below the capacity stays as it was written.
+    #[Swag.Inline]
+    mtd resizeUninitialized(newLength: u64)
+        where ends .buffer
+    {
+        .grow(newLength + 1)
+        .length = newLength
+        let buffer = unwrap .buffer
+        buffer[newLength] = 0
+    }
+
+    // Appends `num` bytes for the caller to write, and returns them.
+    //
+    // They hold anything until then. A later change of the string can move them. Use [[Core.String.truncate]] to give back
+    // those that were not used.
+    mtd emplaceSlice(num: u64)->[..] u8
+        where result from .buffer
+        where ends .buffer
+    {
+        let first = .length
+        .resizeUninitialized(first + num)
+        return .toSlice()[first until]
+    }
+
+    // Removes the bytes past `newLength`, which cannot be more than the length, and keeps the storage.
+    #[Swag.Inline]
+    mtd truncate(newLength: u64)
+    {
+        Debug.safetyBoundCheck(newLength <= .length, "index out of range")
+        .length = newLength
+        let buffer = .buffer
+        if buffer
+        {
+            buffer[newLength] = 0
+        }
     }
 
     // Removes the last `byteCount` bytes.

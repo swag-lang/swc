@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors
@@ -67,18 +68,20 @@ func latestGitHubRelease(releases: GitHubReleases)->Release fail
 func parseGitHubRelease(json: string, tagPrefix: string = "")->Release fail
     where ends any Array!{Serialization.UnknownField}
 {
+    // The prefix can be a text of a document that this one replaces.
+    let prefix = String.from(tagPrefix)
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
-    let found = try decoder.readAll!{GitHubRelease}(cast([..] const u8, json))
+    let found  = try decoder.readAll!{GitHubRelease}(cast([..] const u8, json))
     defer Memory.delete(found)
 
     let tag = found.tag_name.toString()
-    if not Utf8.startsWith(tag, tagPrefix) or tag.count == tagPrefix.count
+    if not Utf8.startsWith(tag, prefix) or tag.count == prefix.count
     {
         fail InvalidFormatError{"the release tag does not start with the expected prefix"}
     }
 
     var result: #returntype
-    result.version = tag[tagPrefix.count to]
+    result.version = tag[prefix.count to]
     result.pageUrl = found.html_url
     result.notes   = found.body
     for ref asset in found.assets

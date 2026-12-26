@@ -19,6 +19,15 @@ struct OutlineBuilder
     open:         bool
 }
 
+// Refuses an outline with more points than a contour can name: it ends with the signed 16-bit index of its last one.
+func checkPointCount(face: *const FaceImpl) fail
+{
+    if face.outlinePoints.count > Swag.S16.Max
+    {
+        try fault(.InvalidOutline)
+    }
+}
+
 impl OutlineBuilder
 {
     func create(face: *FaceImpl, xPpem, yPpem: u32, unitsPerEm: u32)->OutlineBuilder

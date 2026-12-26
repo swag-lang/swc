@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 
 #foreignlib("ws2_32")
@@ -38,10 +39,11 @@ struct WSADATA
 {
     public
     {
-        wVersion:       WORD
-        wHighVersion:   WORD
-        iMaxSockets:    WORD
-        iMaxUdpDg:      WORD
+        wVersion:     WORD
+        wHighVersion: WORD
+        iMaxSockets:  WORD
+        iMaxUdpDg:    WORD
+        #[Swag.View]
         lpVendorInfo:   maybe [*] u8
         szDescription:  [257] u8
         szSystemStatus: [129] u8
@@ -124,14 +126,17 @@ struct ADDRINFOA
 {
     public
     {
-        ai_flags:     s32
-        ai_family:    s32
-        ai_socktype:  s32
-        ai_protocol:  s32
-        ai_addrlen:   u64
+        ai_flags:    s32
+        ai_family:   s32
+        ai_socktype: s32
+        ai_protocol: s32
+        ai_addrlen:  u64
+        #[Swag.View]
         ai_canonname: maybe [*]u8
-        ai_addr:      maybe *SOCKADDR
-        ai_next:      maybe *ADDRINFOA
+        #[Swag.View]
+        ai_addr: maybe *SOCKADDR
+        #[Swag.View]
+        ai_next: maybe *ADDRINFOA
     }
 }
 

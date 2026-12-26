@@ -293,6 +293,30 @@ const PublicApi = #raw """
     Swag.require(left.makePage() == right.makePage())
 }
 
+// A condition is computed when 64 bits hold everything that it comes from. Otherwise neither side is read.
+#test
+{
+    var sample: DocSample
+    sample.input.space = "Doc_numbers_test"
+    sample.add("numbers.swg", #raw """
+        #global public
+        const Highest = 0x7FFF_FFFF_FFFF_FFFF
+        const Real = (Highest - 0x7FFF_FFFF_FFFF_FFF0) * 2 + (1 << 4)
+
+        #static if Real == 46 { func right() {} } else { func wrong() {} }
+        #static if Highest + 2 < 0 { func afterSum() {} }
+        #static if Highest * 2 < 0 { func afterProduct() {} }
+        #static if (Highest << 1) < 0 { func afterShift() {} }
+        #static if 0xFFFF_FFFF_FFFF_FFFF < 0 { func afterLiteral() {} }
+        """)
+    let page = sample.makePage()
+    requirePart(page, "right")
+    for name in ["wrong", "afterSum", "afterProduct", "afterShift", "afterLiteral"]
+    {
+        requireNoPart(page, name)
+    }
+}
+
 // The names of a signature are found from where it is written, whatever its text loses.
 #test
 {

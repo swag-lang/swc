@@ -227,20 +227,8 @@ impl BuildRecord
             return false
         }
 
-        const SumSize = 8_u64
-        if bytes.count < SumSize
-        {
-            return false
-        }
-
-        let content = bytes.toSlice()[0 until bytes.count - SumSize]
-        if deref cast(*const u64, bytes.storage() + content.count) != Hash.xxHash64(content)
-        {
-            return false
-        }
-
-        var reader = CacheReader{bytes: content}
-        if not Slice.equals(reader.take(reader.count()), .key.toSlice())
+        var reader = CacheReader{}
+        if not reader.open(bytes.toSlice()) or not Slice.equals(reader.take(reader.count()), .key.toSlice())
         {
             return false
         }
@@ -318,7 +306,6 @@ impl BuildRecord
             result.value(place.stamp)
         }
 
-        result.value(Hash.xxHash64(result.bytes.toSlice()))
-        writeCached(.path, result.bytes.toSlice())
+        result.save(.path)
     }
 }

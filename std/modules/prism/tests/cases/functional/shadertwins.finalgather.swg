@@ -138,12 +138,13 @@ private func requireNear(left, right: f64, share: f64, what: string, frame: u32)
 // The rays of the gather and the refresh of the cells that they claim, over a few frames: the first has no light in its cells.
 #test
 {
-    for kind in 4_u32
+    for kind in 6_u32
     {
         let hasTop = kind & 1 != 0
         let device = TracedTwins.open(hasTop)
         defer CpuDevice.close(device)
-        var inputs = GatherInputs.create(device, kind < 2 ? .None : .Stacks)
+        const Layers: [3] TwinLayers = [.None, .Stacks, .Signs]
+        var inputs = GatherInputs.create(device, Layers[kind / 2])
         inputs.placeReceivers()
         for frame in 10_u32 to 12
         {
@@ -152,7 +153,7 @@ private func requireNear(left, right: f64, share: f64, what: string, frame: u32)
             inputs.addTo(ref twins)
             twins.addImage(GatherScene.Width, GatherScene.Height, .Rgba32Float)
             twins.tolerance = 2e-3
-            twins.strays    = 24
+            twins.strays    = kind / 2 == 2 ? 4 : 24
             twins.skipped   = 1 << 3     // The claims are in any order.
             let glsl = ScreenSpaceLighting.gatherSource(false, hardware: hasTop)
             twins.compare!{Shading.GatherPush}(ScreenSpaceLighting.gatherShaders(glsl, false, false, hasTop), inputs.push(frame, flags), func(push, tables) => GatherInputs.fill(push, tables), [GatherScene.TilesX, GatherScene.TilesY, 1])
@@ -193,7 +194,7 @@ private func requireNear(left, right: f64, share: f64, what: string, frame: u32)
             requireNear(left.count, right.count, 0.03, "the counts", frame)
 
             // The coverage of a blend is a draw that the last bit of a ray changes, and few cells have light yet.
-            requireNear(left.light, right.light, kind < 2 ? 0.03 : 0.15, "the light", frame)
+            requireNear(left.light, right.light, kind / 2 != 1 ? 0.03 : 0.15, "the light", frame)
             inputs.cells.clear()
             inputs.cells.add(next.glsl[3].toSlice())
         }

@@ -28,6 +28,7 @@ enum TwinLayers
     Lit        // Others, whose coverage is a sample.
     Stacks     // Two lit ones over a part of the floor, a third one over a corner of them, and a metal under a lamp.
     Panels     // None, under large panels that emit light.
+    Signs      // None, and only the image sees the light of the emitters. A sheet is partly a polished metal.
 }
 
 impl TracedTwins
@@ -217,6 +218,7 @@ impl TracedTwins
         result.materials.add(Material{baseColor: {0.2, 0.8, 0.2, 1}, metallic: 0, frontFaceShadow: true})
         var light = Material{baseColor: {0, 0, 0, 1}, metallic: 0, emissive: {1, 0.8, 0.5}, emissiveStrength: 4}
         light.setTexture(.Emissive, {texture: 0})
+        light.visibleEmissionOnly = layers == .Signs
         result.materials.add(light)
 
         result.materials.add(Material{baseColor: {0.9, 0.3, 0.6, 0.4}, metallic: 0, alphaMode: .Blend, unlit: true, doubleSided: true})
@@ -224,6 +226,12 @@ impl TracedTwins
         result.materials.add(glass)
         var curtain = Material{baseColor: {0.8, 0.8, 0.7, 1}, metallic: 0, doubleSided: true, diffuseTransmission: {factor: 0.6, color: {0.9, 0.7, 0.5}}}
         curtain.setTexture(.DiffuseTransmissionColor, {texture: 0})
+        if layers == .Signs
+        {
+            curtain.metallic  = 0.5
+            curtain.roughness = 0.05
+        }
+
         result.materials.add(curtain)
 
         result.materials.add(Material{baseColor: {0.9, 0.8, 0.6, 0.7}, metallic: 1, roughness: 0.4, alphaMode: .Blend, doubleSided: true})
@@ -254,7 +262,7 @@ impl TracedTwins
             placeQuad(ref result, Emissive, {1, 0.7, 2.4}, {1.6, 0, 0}, {0, 0.7, 0.1})
         }
 
-        if layers == .Panels
+        if layers == .Panels or layers == .Signs
         {
             placeQuad(ref result, Emissive, {-3, 3, -1.5}, {2.5, 0, 0}, {0, 0, 2.5})
             placeQuad(ref result, Emissive, {0.5, 2.6, 1.5}, {2, 0, 0}, {0, 0.6, 2})

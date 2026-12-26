@@ -339,7 +339,11 @@ internal func leaveFaultStack()
 internal func runThread(thread: *Thread)
 {
     enterFaultStack()
-    Swag.setContext(thread.context)
+    #[Swag.Trusted("The owner releases this value once the thread has ended")]
+    {
+        Swag.setContext(thread.context)
+    }
+
     let lambda = thread.userLambda
     if lambda
     {

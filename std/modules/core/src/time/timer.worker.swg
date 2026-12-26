@@ -24,9 +24,20 @@ private func runTimerCallback(state: *TimerWorker)
 {
     // Each callback gets fresh mutable runtime state; the stored context contains only settings and user values.
     let previous = Swag.getContext()
-    defer Swag.setContext(previous)
+    defer
+    {
+        #[Swag.Trusted("It is the context that this thread had, and the one of the callback ends only after this")]
+        {
+            Swag.setContext(previous)
+        }
+    }
+
     var context = state.context
-    Swag.setContext(context)
+    #[Swag.Trusted("The context is a variable of this function, which puts the previous one back at its end")]
+    {
+        Swag.setContext(context)
+    }
+
     defer context.tempAllocator.release()
     defer context.releaseErrorStorage()
     var shown: Timer     // What the callback receives, since the timer itself can move.

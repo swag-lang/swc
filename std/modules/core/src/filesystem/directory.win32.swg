@@ -5,12 +5,15 @@
 
 using Win32
 
-// Returns the kind of the drive that `root` names, which ends with a zero.
-private func driveType(root: *const Array!{u16})->u32
+// Returns the kind of the drive whose letter and colon are `drive`.
+private func driveType(drive: string)->u32
 {
-    #[Swag.Trusted("'Utf16.toZeroTerminated' made the text of each caller")]
+    var root = String.from(drive)
+    root += "\\"
+    let winRoot = Utf16.toZeroTerminated(root)
+    #[Swag.Trusted("'Utf16.toZeroTerminated' ended the text with a zero")]
     {
-        return GetDriveTypeW(root.buffer)
+        return GetDriveTypeW(winRoot.buffer)
     }
 }
 
@@ -18,14 +21,20 @@ private func driveType(root: *const Array!{u16})->u32
 internal func createNative(dirName: string) fail
 {
     let winPath = try Path.nativePath(dirName)
-    catch CreateDirectoryW(winPath.buffer, null) as e { try Errors.transformWinErrors(e, dirName) }
+    #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
+    {
+        catch CreateDirectoryW(winPath.buffer, null) as e { try Errors.transformWinErrors(e, dirName) }
+    }
 }
 
 // Removes an empty directory on Windows, failing if it cannot be removed.
 internal func deleteEmptyNative(dirName: string) fail
 {
     let winPath = try Path.nativePath(dirName)
-    catch RemoveDirectoryW(winPath.buffer) as e { try Errors.transformWinErrors(e, dirName) }
+    #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
+    {
+        catch RemoveDirectoryW(winPath.buffer) as e { try Errors.transformWinErrors(e, dirName) }
+    }
 }
 
 // Returns whether `dirName` names an existing directory.
@@ -41,17 +50,19 @@ func exists(dirName: string)->bool
     // Reject an absent drive before querying a path that may stall in a native filesystem call.
     if dirName.count >= 2 and dirName[1] == ':'
     {
-        var root = String.from(dirName[until 2])
-        root += "\\"
-        let winRoot = Utf16.toZeroTerminated(root)
-        if driveType(ref winRoot) == DRIVE_NO_ROOT_DIR
+        if driveType(dirName[until 2]) == DRIVE_NO_ROOT_DIR
         {
             return false
         }
     }
 
-    let winPath    = catch Path.nativePath(dirName) { return false }
-    let attributes = catch GetFileAttributesW(winPath.buffer) { return false }
+    let winPath = catch Path.nativePath(dirName) { return false }
+    var attributes: DWORD
+    #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
+    {
+        attributes = catch GetFileAttributesW(winPath.buffer) { return false }
+    }
+
     if attributes == 0xFFFFFFFF
     {
         return false
@@ -76,12 +87,17 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
     let searchPath = Path.combine(scanPath.toString(), "*")
 
     let winPath = try Path.nativePath(searchPath)
-    let handle  = try FindFirstFileExW(winPath.buffer,
-                                       .FindExInfoBasic,
-                                       ref findData,
-                                       .FindExSearchNameMatch,
-                                       null,
-                                       FIND_FIRST_EX_LARGE_FETCH)
+    var handle: HANDLE
+    #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
+    {
+        handle = try FindFirstFileExW(winPath.buffer,
+                                      .FindExInfoBasic,
+                                      ref findData,
+                                      .FindExSearchNameMatch,
+                                      null,
+                                      FIND_FIRST_EX_LARGE_FETCH)
+    }
+
     if handle == INVALID_HANDLE_VALUE
     {
         let error = WinApi.lastError()
@@ -131,11 +147,24 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
 // Returns the current directory of the process, with normalized separators.
 func currentPath()->String fail
 {
-    let length = try GetCurrentDirectoryW(0, null)
-
     var arr16: Array!{u16}
-    arr16.reserve(cast(u64, length) + 1)
-    arr16.count = try GetCurrentDirectoryW(length + 1, arr16.buffer)
+    arr16.resize(MAX_PATH)
+    for
+    {
+        // The system returns the count that it needs when the text does not fit, which another thread can change at any time.
+        let capacity = cast(DWORD, arr16.count)
+        var length: DWORD
+        #[Swag.Trusted("The array has this count of units")]
+        {
+            length = try GetCurrentDirectoryW(capacity, arr16.buffer)
+        }
+
+        arr16.resize(length)
+        if length < capacity
+        {
+            break
+        }
+    }
 
     var result = Utf8.fromUtf16(arr16.toSlice())
     Path.normalize(ref result)
@@ -146,7 +175,10 @@ func currentPath()->String fail
 func setCurrentPath(dirName: string) fail
 {
     let winPath = try Path.nativePath(dirName)
-    catch SetCurrentDirectoryW(winPath.buffer) as e { try Errors.transformWinErrors(e, dirName) }
+    #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
+    {
+        catch SetCurrentDirectoryW(winPath.buffer) as e { try Errors.transformWinErrors(e, dirName) }
+    }
 }
 
 // Returns the root of every logical drive, such as `C:\`.
@@ -217,10 +249,7 @@ func isRemote(path: string)->bool
         return false
     }
 
-    var root = String.from(normalized[until 2])
-    root += "\\"
-    let winRoot = Utf16.toZeroTerminated(root)
-    return driveType(ref winRoot) == DRIVE_REMOTE
+    return driveType(normalized[until 2]) == DRIVE_REMOTE
 }
 
 // Returns how many bytes the caller may still write on the volume holding the directory `dirName`.
@@ -244,7 +273,11 @@ func freeSpace(dirName: string)->u64 fail
 
     var available: ULARGE_INTEGER
     let winPath = try Path.nativePath(directory)
-    catch GetDiskFreeSpaceExW(winPath.buffer, ref available, null, null) as e { try Errors.transformWinErrors(e, dirName) }
+    #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
+    {
+        catch GetDiskFreeSpaceExW(winPath.buffer, ref available, null, null) as e { try Errors.transformWinErrors(e, dirName) }
+    }
+
     return available
 }
 
@@ -253,9 +286,12 @@ func volumeSpace(dirName: string)->VolumeSpace fail
 {
     let winPath = try Path.nativePath(dirName)
     var available, capacity, free: ULARGE_INTEGER
-    catch GetDiskFreeSpaceExW(winPath.buffer, ref available, ref capacity, ref free) as error
+    #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
     {
-        try Errors.transformWinErrors(error, dirName)
+        catch GetDiskFreeSpaceExW(winPath.buffer, ref available, ref capacity, ref free) as error
+        {
+            try Errors.transformWinErrors(error, dirName)
+        }
     }
 
     return {capacity, free, available}
@@ -328,7 +364,12 @@ func volumes()->Array!{String} fail
 
     var volumeName: [MAX_PATH] u8
 
-    let handle = try FindFirstVolumeA(volumeName, MAX_PATH)
+    var handle: HANDLE
+    #[Swag.Trusted("The name has this count of bytes")]
+    {
+        handle = try FindFirstVolumeA(volumeName, MAX_PATH)
+    }
+
     if handle == INVALID_HANDLE_VALUE
     {
         return result
@@ -348,7 +389,11 @@ func volumes()->Array!{String} fail
         pathNames.resize(MAX_PATH)
         var requiredLength: DWORD
         var errOutcome:     Swag.Error
-        catch GetVolumePathNamesForVolumeNameA(volumeName, unwrap pathNames.buffer, MAX_PATH, ref requiredLength) into errOutcome
+        #[Swag.Trusted("The system ended the name of the volume with a zero, and the array has this count of bytes")]
+        {
+            catch GetVolumePathNamesForVolumeNameA(volumeName, unwrap pathNames.buffer, MAX_PATH, ref requiredLength) into errOutcome
+        }
+
         let err = errOutcome.value()
         var hasPathNames = true
         if err != null
@@ -359,7 +404,11 @@ func volumes()->Array!{String} fail
                 pathNames.resize(requiredLength)
                 let pathCapacity = requiredLength
                 var retryOutcome: Swag.Error
-                catch GetVolumePathNamesForVolumeNameA(volumeName, unwrap pathNames.buffer, pathCapacity, ref requiredLength) into retryOutcome
+                #[Swag.Trusted("The system ended the name of the volume with a zero, and the array has this count of bytes")]
+                {
+                    catch GetVolumePathNamesForVolumeNameA(volumeName, unwrap pathNames.buffer, pathCapacity, ref requiredLength) into retryOutcome
+                }
+
                 hasPathNames = retryOutcome.value() == null
             }
             else

@@ -164,9 +164,13 @@ impl ZLib
     mtd decompressInto(output: [..] u8, buffer: [..] const u8)->u64 fail
         where .decoder.stream.stream keeps buffer
     {
-        var result = Array!{u8}{buffer: output.buffer, capacity: output.count}
-        defer result.buffer = null
-        try .decompress(ref result, buffer, maxOutputSize: output.count)
+        if lzBuffersOverlap(output, buffer)
+        {
+            fail BadParameterError{}
+        }
+
+        var result = FixedOutput{bytes: output}
+        try .readStream(ref result, buffer, try readZLibHeader(buffer), output.count)
         return result.count
     }
 
@@ -191,12 +195,19 @@ impl ZLib
             fail UnsupportedFormatError{"inflate output exceeds the configured limit"}
         }
 
-        defer #fail result.count = start
+        defer #fail result.truncate(start)
         if hintSize
         {
             result.grow(start + hintSize)
         }
 
+        try .readStream(result, buffer, winSize, maxOutputSize)
+    }
+
+    private mtd readStream!{Output}(result: *Output, buffer: [..] const u8, winSize: u32, maxOutputSize: u64) fail
+        where .decoder.stream.stream keeps buffer
+        where ends result
+    {
         try .decoder.decompressBlocks(result, buffer[ZLibHeader.count to], winSize, maxOutputSize, computeAdler: true)
 
         // The Adler-32 trailer follows the Deflate data at the next byte boundary, which inflate
@@ -209,7 +220,7 @@ impl ZLib
             fail InvalidFormatError{"truncated checksum"}
         }
 
-        let checksum = Math.bigEndianToNative(cast([*] const u32, buffer.buffer + trailer)[0])
+        let checksum = Math.readBigEndian!{u32}(buffer, trailer)
         if checksum != .decoder.adler.value()
         {
             fail InvalidFormatError{"invalid checksum"}
@@ -219,7 +230,9 @@ impl ZLib
 
 private func appendZLibTrailer(result: *Array!{u8}, checksum: u32)
 {
-    Math.writeBigEndian!{u32}(result.emplaceAddress(4), checksum)
+    var trailer: [4] u8
+    Math.writeBigEndian!{u32}(trailer, 0, checksum)
+    result.add(trailer)
 }
 
 // Checks the header of a zlib stream and returns the size of its window.

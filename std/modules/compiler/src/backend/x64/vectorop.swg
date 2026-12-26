@@ -31,6 +31,7 @@ enum VectorShape: u8
     Accumulator     // Partial results that `Accumulate` and `Keep` change; starts with `scalar`
     Load            // Reads `from` lanes at address `address`, extended to `type`
     Spread          // Reads one lane at address `address`, which stays the same, into every lane
+    Twice           // Does as `Load` for half as many elements, each of which fills two lanes, extended without a sign
     Fetch           // Reads at address `address` the bytes that several `Pick` share, up to `offset` bytes further
     Pick            // Reads one of `imm` elements of type `from`, extended to `type` without a sign, or takes it from `Fetch` `a`, `offset` bytes further
     Store           // Writes `a` at address `address`, the low `from` of each lane; `b` is the mask of these bits; with `imm`, only the three low bytes

@@ -44,7 +44,7 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
     // The width codes give three significant differences and one padded zero.
     const Predictive: [4] u8 = [0x23, 0x04, 0x01, 0x6D]
     var values: [8] s16
-    let block = expect Raw.unpackKodakBlock(Predictive, 3, values.buffer, false, true, false)
+    let block = expect Raw.unpackKodakBlock(Predictive, 3, values, false, true, false)
     Swag.require(block.bytes == 4 and not block.absolute)
     Swag.require(values[0] == 5 and values[1] == -2 and values[2] == 11 and values[3] == 0)
 
@@ -58,7 +58,7 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
             putTiffNumber(payload, index * 2, 2, word, littleEndian)
         }
 
-        let absolute = expect Raw.unpackKodakBlock(payload, 8, values.buffer, littleEndian, true, true)
+        let absolute = expect Raw.unpackKodakBlock(payload, 8, values, littleEndian, true, true)
         Swag.require(absolute.bytes == 12 and absolute.absolute)
         Swag.require(values[0] == 0x123 and values[1] == 0x456)
         for index in 2 until 8
@@ -67,7 +67,7 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
         }
     }
 
-    requireError(try Raw.unpackKodakBlock(Predictive[until 3], 3, values.buffer, false, true, false), InvalidFormatError)
+    requireError(try Raw.unpackKodakBlock(Predictive[until 3], 3, values, false, true, false), InvalidFormatError)
 }
 
 #test

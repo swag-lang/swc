@@ -25,8 +25,8 @@
             block[index] = cast(u8, (blockIndex * 31 + index * 17 + 5) & 0xFF)
         }
 
-        Crypto.aesGcmGhashBlockScalar(ref scalarState, hashKey, ref block[0])
-        Crypto.aesGcmGhashBlockClmul(ref clmulState, hashKey, ref block[0])
+        Crypto.aesGcmGhashBlockScalar(ref scalarState, hashKey, block)
+        Crypto.aesGcmGhashBlockClmul(ref clmulState, hashKey, block)
     }
 
     Swag.require(Crypto.constantTimeEqual(scalarState, clmulState))

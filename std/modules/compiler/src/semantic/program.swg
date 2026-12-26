@@ -16,7 +16,8 @@ struct SourceUnit
     place:      SymbolId = RootSymbol     // Scope that holds its declarations
     usings:     u32                       // Last of its own scopes in [[Compiler.Semantic.Program.usings]] plus one, or zero
     messages:   maybe *DiagnosticList     // Receives the messages instead of the syntax, or nothing
-    isStrict:   bool                      // Has `Swag.StrictSafety`
+    isStrict:   bool                      // Has `Swag.StrictSafety`, or is read as if it had it, to compare the clauses with the bodies
+    asksStrict: bool                      // Has `Swag.StrictSafety`
     isCalm:     bool                      // Strict, and a function says that it never panics
     neverLocks: bool                      // Has `Swag.NeverLocks`
     isBelow:    bool                      // Stands for a module that the others import, unless it is strict

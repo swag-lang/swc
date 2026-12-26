@@ -45,8 +45,11 @@ an organic pond and a warmer tint for mineral silt.
 | Stagnant pond | `3.4` | `{0.31, 0.44, 0.16}` |
 
 For still water, set the current and wave height to zero and keep capillary slopes low.
-Shallow-water caustics approximate the focusing of sunlight onto the visible opaque scene.
-The suspended matter also absorbs and scatters that incident sunlight on its way to the bed.
+Shallow-water caustics estimate how the refracted sun rays spread from the capillary
+normal map and, where available, the simulated surface. They brighten and darken the
+visible submerged bed inside the water pass. Dry simulation cells do not focus the light.
+The incoming sunlight fades with depth and suspended matter. Calm water with no capillary
+slopes produces no focusing pattern.
 The prefiltered environment supplies off-screen reflection. Screen reflection trades a
 bounded number of opaque depth taps for nearby detail. Set
 [[Prism.WaterSurface.reflectionDistance]] to zero to use the environment on its own.
@@ -94,7 +97,8 @@ tracked front to fold the visible surface locally.
 
 Tern Inlet's `extras.prismShallows` names the world-space meshes used for its bed and holds the
 grid and boundary forcing. To capture a five-second sequence at 24 frames per second, pass
-`surf`, `beach` or `estuary` and a frame count to the preview tool. The example uses Swag shaders.
+`surf`, `beach` or `estuary` and a frame count to the preview tool.
+Use `caustics` for a closer view of the submerged shelf. The example uses Swag shaders.
 
 ```sh
 swc run -f tools/std/prism/water-preview.swgs -bc release \

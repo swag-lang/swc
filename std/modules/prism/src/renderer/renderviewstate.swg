@@ -19,6 +19,8 @@ struct RenderViewState
     solarSun:                   RenderLight
     histories:                  RenderGraphHistories
     upscaler:                   Upscaler               // Upscale and sharpening of the frame to the output size (std.prism.034).
+    depthOfField:               DepthOfField           // Optical defocus of the resolved color.
+    motionBlur:                 MotionBlur             // Shutter blur of the resolved color.
     dynamicResolution:          DynamicResolution      // Render scale of the frames to come.
     measuredFrame:              u64                    // Profiler frame whose time the render scale last took.
     fixedPacing:                bool                   // Whether the time the frames took is ignored ([[Prism.FramePacing]]).
@@ -116,6 +118,8 @@ impl RenderViewState
         .histories.release(device)
         .screenSpace.release(device)
         .upscaler.release(device)
+        .depthOfField.release(device)
+        .motionBlur.release(device)
         .contactShadows.release(device)
         .tracedReflections.release(device)
         .shadows.release(device)

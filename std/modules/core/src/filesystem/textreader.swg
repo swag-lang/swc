@@ -105,7 +105,7 @@ public impl TextReader
     // Line-ending bytes are consumed but not included in the result. Empty lines return true
     // with an empty string. Invalid UTF-8 in the line fails with
     // [[Core.Errors.InvalidFormatError]].
-    #[Swag.Safety(.BoundCheck | .Overflow, false)]
+    #[Swag.Safety(.Overflow, false)]
     mtd readLine(result: *String)->bool fail
         where ends .buffer
         where ends result

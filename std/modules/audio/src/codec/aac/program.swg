@@ -3,6 +3,7 @@
 //! Not supported: Mixdown weights, data and comments, which are skipped, and the matrix mixdown.
 //! Role: This file reads the elements that code the channels of a stream, and places these channels at the positions of WAVE.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global internal
 

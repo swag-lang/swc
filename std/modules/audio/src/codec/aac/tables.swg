@@ -3,6 +3,7 @@
 //! Not supported: Other AAC profiles, 960-sample frames, explicit sample rates, pulse data, gain control, core-coder dependencies, and extension flags.
 //! Role: This file owns normative scalefactor-band, Huffman, quantization, and transform lookup tables.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 
 using Core

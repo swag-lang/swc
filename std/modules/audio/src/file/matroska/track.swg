@@ -3,6 +3,7 @@
 //! Not supported: Other compressions, encrypted sound, and dependent E-AC-3 substreams.
 //! Role: This file maps a Matroska track to a sound, and turns its blocks into a packet index. The video module extends the track with pictures and subtitles, so the type is public and left out of the documentation.
 //
+#global #[Swag.StrictSafety]
 #global namespace Matroska
 #global public
 

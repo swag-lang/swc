@@ -3,6 +3,7 @@
 //! Not supported: The tables of the core, which `tables.swg` has.
 //! Role: This file owns the tables printed in ETSI TS 102 114 V1.6.1. Its values were read from the document.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dts
 
 // Prediction coefficients of the lossless extension with sixteen fractional bits, by quantized magnitude. Clause 8.5.4.

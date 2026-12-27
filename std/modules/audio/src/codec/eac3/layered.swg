@@ -443,8 +443,10 @@ impl IPacketCodec for Eac3PacketCodec
         .dependents.clear()
     }
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(target: [..] u8, packet: [..] const u8)->u64 fail
     {
+        let destination: [*] void = target.buffer
+        let destinationSize = target.count
         var unit    = try AccessUnit.read(packet)
         var written = 0_u64
         while true

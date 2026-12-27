@@ -3,6 +3,8 @@
 //! Not supported: Compressed sound and data inside the AES3 channels, and the validity, user and status bits.
 //! Role: This file owns the layout of these elements, which D-10 recordings keep their sound in.
 //
+#global #[Swag.StrictSafety]
+
 using Core, Core.Errors
 
 private const Aes3HeaderBytes = 4_u64
@@ -70,7 +72,7 @@ impl IPacketCodec for Aes3Codec
     // Every element stands on its own.
     mtd impl reset() {}
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
     {
         let frames = cast(u64, (try aes3Element(packet)).sampleFrames)
         let size   = frames * .count * .base.sampleBytes()
@@ -79,13 +81,15 @@ impl IPacketCodec for Aes3Codec
             fail InvalidFormatError{"AES3 element is truncated"}
         }
 
-        if destinationSize < size
+        if destination.count < size
         {
             fail BadParameterError{"AES3 destination is too small"}
         }
 
         // A word holds the channel number, the start of a block, the 24 bits of the sample from the lowest one
         // on, and four bits about it, figure 2.
+        let output  = samplesOf!{s16}(destination)
+        let precise = samplesOf!{f32}(destination)
         for frame in frames
         {
             let words = packet[Aes3HeaderBytes + frame * Aes3FrameBytes to]
@@ -96,11 +100,11 @@ impl IPacketCodec for Aes3Codec
                 let place  = frame * .count + index
                 if .base.writesFloat32()
                 {
-                    cast([*] f32, destination)[place] = cast(f32, sample) * sampleStep(32)
+                    precise[place] = cast(f32, sample) * sampleStep(32)
                 }
                 else
                 {
-                    cast([*] s16, destination)[place] = cast(s16, sample >> 16)
+                    output[place] = cast(s16, sample >> 16)
                 }
             }
         }

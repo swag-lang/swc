@@ -3,6 +3,8 @@
 //! Not supported: This file does not decode or encode a concrete sound format.
 //! Role: This file owns the common codec contracts and registry used by concrete codec subfolders.
 //
+#global #[Swag.StrictSafety]
+
 using Core, Core.Errors, Swag
 
 var g_Codecs:       SharedList!{CodecDesc}
@@ -11,8 +13,7 @@ var g_PacketCodecs: SharedList!{RegisteredPacketCodec}
 // Converts encoded audio incrementally between sound-file encodings.
 //
 // A codec instance is created per streaming voice. Implementations borrow the
-// input and output buffers only for the duration of each call and must never
-// read or write beyond the supplied byte lengths.
+// input and output buffers only for the duration of each call.
 public interface ICodec
 {
     // Returns whether this codec can produce `encoding`.
@@ -23,15 +24,14 @@ public interface ICodec
 
     // Initializes decoder state and returns the number of input bytes consumed.
     //
-    // `source` contains up to `sourceSize` bytes from the start of the encoded
-    // stream. Implementations may consume headers or initial sample data.
-    mtd initialize(source: [*] const void, sourceSize: u64)->u64 fail
+    // `source` contains bytes from the start of the encoded stream.
+    // Implementations may consume headers or initial sample data.
+    mtd initialize(source: [..] const u8)->u64 fail
 
     // Decodes one chunk and reports produced and consumed byte counts.
     //
-    // At most `destinationSize` bytes may be written to `destination`, and at most
-    // `sourceSize` bytes may be read from `source`.
-    mtd decode(destination: [*] void, destinationSize: u64, source: [*] const void, sourceSize: u64)->CodecProgress fail
+    // `destination` can have more room than the samples of `source` need, or less: the result says how far each one went.
+    mtd decode(destination: [..] u8, source: [..] const u8)->CodecProgress fail
 }
 
 // Decodes independently indexed compressed access units to interleaved PCM16.
@@ -53,8 +53,8 @@ public interface IPacketCodec
     // Restores the state used before the first access unit.
     mtd reset()
 
-    // Decodes one complete access unit to interleaved PCM16 and returns bytes written.
-    mtd decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    // Decodes one complete access unit to interleaved PCM16 at the start of `destination`, and returns bytes written.
+    mtd decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
         where ends me
 }
 
@@ -361,7 +361,7 @@ public func packetFrameCount(encoding: SoundFileEncoding, packet: [..] const u8)
 public struct PacketDurationProbe
 {
     encoding: SoundFileEncoding
-    vorbis:   maybe *void     // The Vorbis stream state, which the module keeps to itself.
+    vorbis:   Own!{Vorbis.DurationProbe}     // The Vorbis stream state, once a stream of Vorbis is configured.
     wavPack:  u32             // Version of the blocks, which a container without it leaves in the packets.
     alac:     Alac.StreamConfig
     aac:      u32     // Sample frames of the coded channels in every AAC packet.
@@ -369,25 +369,11 @@ public struct PacketDurationProbe
 
 public impl PacketDurationProbe
 {
-    // Releases the duration-tracking state owned by this probe.
-    mtd opDrop()
-    {
-        if .vorbis != null
-        {
-            Memory.delete(cast(*Vorbis.DurationProbe, .vorbis))
-        }
-    }
-
     // Prepares the probe for one stream of `encoding`, whose decoder configuration is `config`.
     mtd initialize(encoding: SoundFileEncoding, config: [..] const u8) fail
         where ends .vorbis
     {
-        if .vorbis != null
-        {
-            Memory.delete(cast(*Vorbis.DurationProbe, .vorbis))
-        }
-
-        .vorbis   = null
+        .vorbis   = {}
         .encoding = encoding
         if encoding == .Alac
         {
@@ -407,9 +393,9 @@ public impl PacketDurationProbe
             return
         }
 
-        .vorbis = Memory.new!{Vorbis.DurationProbe}()
-        let probe = cast(*Vorbis.DurationProbe, .vorbis)
+        var probe: Vorbis.DurationProbe
         try probe.initialize(config)
+        .vorbis = Own!{Vorbis.DurationProbe}.create(#move probe)
     }
 
     // Returns the number of sample frames `packet` decodes to.
@@ -421,8 +407,7 @@ public impl PacketDurationProbe
         switch .encoding
         {
         case .Vorbis:
-            let probe = cast(*Vorbis.DurationProbe, unwrap .vorbis)
-            return try probe.frames(packet)
+            return try .vorbis.getMutable().frames(packet)
 
         case .Alac:
             return try Alac.packetFrameCount(.alac, packet)
@@ -538,12 +523,12 @@ public func registerPacketCodecImplementation(type: *const Swag.TypeInfoStruct, 
     g_PacketCodecs.add({type, itf})
 }
 
-// Returns the registered codec that converts `sourceEncoding` to `destinationEncoding`, or null.
-func findCodec(destinationEncoding, sourceEncoding: SoundFileEncoding)->maybe *const CodecDesc
+// Returns the type of the registered codec that converts `sourceEncoding` to `destinationEncoding`, or null.
+func findCodec(destinationEncoding, sourceEncoding: SoundFileEncoding)->maybe *const Swag.TypeInfoStruct
 {
     for codec in g_Codecs where codec.itf.canEncode(destinationEncoding) and codec.itf.canDecode(sourceEncoding)
     {
-        return codec
+        return codec.type
     }
 
     return null
@@ -567,6 +552,54 @@ public struct Codec
         // Concrete codec type used for destruction.
         late type: *const Swag.TypeInfoStruct
         late allocationAllocator: IAllocator
+    }
+}
+
+// Makes an instance of a codec whose type was registered, or described by [[describePacketCodec]].
+//
+// [[destroyCodec]] releases it.
+func newCodec(type: *const Swag.TypeInfoStruct, source, destination: SoundFileEncoding, allocator: IAllocator)->*Codec
+{
+    Swag.assert(startsWithCodecHeader(type))
+    let storage = Memory.new(type, allocator)
+    #[Swag.Trusted("The test above finds a codec header at the start of the new object")]
+    {
+        let codec = cast(*Codec, storage)
+        codec.configure(source, destination, type, allocator)
+        return codec
+    }
+}
+
+// Releases a codec that [[newCodec]] made.
+func destroyCodec(codec: ICodec)
+    where ends codec
+{
+    #[Swag.Trusted("The module only keeps the codecs that 'newCodec' made, which start with this header")]
+    {
+        cast(*Codec, codec.buffer).destroy()
+    }
+}
+
+// Releases a packet codec that [[newCodec]] made.
+func destroyCodec(codec: IPacketCodec)
+    where ends codec
+{
+    #[Swag.Trusted("The module only keeps the codecs that 'newCodec' made, which start with this header")]
+    {
+        cast(*Codec, codec.buffer).destroy()
+    }
+}
+
+// Returns the samples of type `T` that the bytes of a buffer hold, without the rest that is no whole sample.
+#[Swag.Inline]
+func samplesOf!{T}(bytes: [..] u8)->[..] T
+    where T == s16 or T == s32 or T == f32
+    where result from bytes
+    where never writes
+{
+    #[Swag.Trusted("The slice has the bytes of this count of samples, and any bytes make a valid number")]
+    {
+        return Swag.makeSlice(cast([*] T, bytes.buffer), bytes.count / #sizeof(T))
     }
 }
 

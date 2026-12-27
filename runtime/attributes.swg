@@ -752,12 +752,18 @@ namespace Swag
     // Holds the code of a function that [[Swag.Shader]] marks, for the program to give to a device.
     struct ShaderCode
     {
-        name:               string             // Name of the function. The entry point of the module is always `main`.
-        words:              [..] const u32     // SPIR-V module for Vulkan 1.3. It is empty in what runs at compile time.
-        stage:              ShaderStage        // What starts it.
-        workgroup:          [3] u32            // Number of invocations of a workgroup in each direction.
-        constantSize:       u32                // Size of the push constants, in bytes, or zero.
-        specializationSize: u32                // Size of what [[Swag.Specialize]] marks, in bytes, or zero.
+        name:               string                  // Name of the function. The entry point of the module is always `main`.
+        words:              [..] const u32          // SPIR-V module for Vulkan 1.3. It is empty in what runs at compile time.
+        stage:              ShaderStage             // What starts it.
+        workgroup:          [3] u32                 // Number of invocations of a workgroup in each direction.
+        constantSize:       u32                     // Size of the push constants, in bytes, or zero.
+        specializationSize: u32                     // Size of what [[Swag.Specialize]] marks, in bytes, or zero.
+        arguments:          [..] const u64 = []     // Bits of its generic arguments.
+
+        // Structures that the program fills for it: its constants, its specialization and the elements of its buffers. Each
+        // one has a hash of its name in the upper half, and a hash of its layout in the lower half. Another version of the
+        // shader fits the same program when no name comes with another layout.
+        structures: [..] const u64 = []
     }
 
     // Tells how many invocations of a compute [[Swag.Shader]] run together in each direction.

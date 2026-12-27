@@ -20,6 +20,7 @@ struct Index
     resources:   Array!{ResourceEntry}
     parts:       Array!{Range}
     chunks:      Array!{ChunkEntry}
+    compact:     bool           // Local compact files store consecutive chunks without device padding.
     chunkStarts: Array!{u64}     // Offset of each chunk in its resource.
     strings:     Array!{u8}
     byName:      HashTable!{String, u32}
@@ -85,6 +86,7 @@ impl Index
         var result: #returntype
         result.producer = header.producer
         result.key      = header.key
+        result.compact  = header.reserved == CompactPackMarker
         var offset = 0_u64
         for header.sectionCount
         {
@@ -341,8 +343,7 @@ private impl Index
                 let stored = .chunks[chunk]
                 if stored.outputSize == 0 or
                    stored.outputSize > ChunkSize or
-                   stored.fileOffset < nextFile or
-                   stored.fileOffset % Alignment or
+                   (.compact ? stored.fileOffset != nextFile : stored.fileOffset < nextFile or stored.fileOffset % Alignment) or
                    stored.codec > cast(u32, Codec.BcPack)
                 {
                     fail Errors.InvalidFormatError{"a pack chunk is not valid"}

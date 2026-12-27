@@ -414,7 +414,13 @@ internal impl ViewOutput
         }
 
         let memory = renderer.memoryReport()
-        .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds(), renderer.cookStats())
+        let cook = renderer.cookStats()
+        .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds(), cook)
+        scope
+        {
+            Sync.scopedLock(ref view.activity.mutex)
+            view.activity.cache = cook
+        }
         .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.resolution, record.failure.isEmpty())
         view.publishMemory(memory, ref .hudState.budgets)
         reportViewResidency(ref view.activity, memory)

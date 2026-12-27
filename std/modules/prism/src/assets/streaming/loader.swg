@@ -1283,7 +1283,6 @@ private impl Loader
         entry.releaseDestination   = null
         entry.read.decompressed    = false
         entry.read.checkInPlace    = false
-        entry.read.skipChunkHashes = false
         entry.read.failed          = false
         entry.sourceSubmitted      = false
         entry.sourceChanged        = false
@@ -1907,8 +1906,7 @@ private impl Loader
         var profile   = TextureVerificationProfile{enabled: span.capture != null and
                                                             assetType == .Texture and
                                                             entry.read.borrowedDestination and
-                                                            entry.read.chunks.count != 0 and
-                                                            not entry.read.skipChunkHashes}
+                                                            entry.read.chunks.count != 0}
         var inflated: StagingBlock
         var context:  DecodeContext
         context.entry           = entry

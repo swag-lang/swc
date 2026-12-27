@@ -67,8 +67,6 @@ struct ImagePlanGate
     var loader  = Prism.Streaming.Loader.create({submitOnWorker: true})
     let request = loader.request({source: ref source, resource: "payload", size: 4})
     loader.waitFor(request)
-    let held = loader.retainReady(request)
-    Swag.require(held.isValid())
 
     let device = openTestDevice()
     defer closeTestDevice(device)
@@ -76,9 +74,10 @@ struct ImagePlanGate
     device.captureTransfers = true
     let first = expect gpu.createBuffer({size: 4, usage: .Storage}, "data")
     defer gpu.destroyBuffer(first)
-    let firstBatch = unwrap device.streamDraft
-    firstBatch.reads.add({loader: ref loader, request: held})
-    let sequence = firstBatch.sequence
+    expect Prism.keepStreamRead(device, ref loader, request)
+    loader.release(request)
+    Swag.require(loader.stats().ready == 1, "the submitted transfer did not retain the delivery")
+    let sequence = device.streamDraft!.sequence
     device.sealStreamBatch()
 
     var entered = Sync.Event.create()
@@ -123,7 +122,7 @@ struct ImagePlanGate
     release.signal()
     worker.wait()
     device.drainStreamTransfers()
-    loader.release(request)
+    Swag.require(loader.stats().ready == 0, "the retired transfer still holds its delivery")
 }
 
 // Streaming can admit, copy and publish a texture before the first draw of its scene.

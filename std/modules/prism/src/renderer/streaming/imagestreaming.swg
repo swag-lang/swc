@@ -1523,7 +1523,7 @@ internal impl Renderer
             for part in parts
             {
                 let request = image.stage == .Whole ? image.whole : image.requests[part.first]
-                try device.keepStreamRead(ref streaming.loader, request)
+                try keepStreamRead(device, ref streaming.loader, request)
             }
         }
 

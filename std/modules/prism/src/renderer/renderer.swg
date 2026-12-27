@@ -432,6 +432,7 @@ impl Renderer
                      localBudget: options.localBudget,
                      cookMemoryBudget: options.cookMemoryBudget,
                      sharedTimeout: options.sharedTimeout,
+                     adaptiveLocal: options.adaptiveLocal,
                      copyShared: options.copyShared and not temporary,
                      racyWindow: options.racyWindow,
                      localFreeSpaceReserve: options.localFreeSpaceReserve})

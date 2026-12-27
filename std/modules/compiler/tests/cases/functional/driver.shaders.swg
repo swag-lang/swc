@@ -43,6 +43,69 @@ private const Source =
     Swag.require(work.has("out/shaders/S.fillAll.spv"))
 }
 
+// A command compiles some shaders alone, without the rest of the program, and describes each one on a line. They have the
+// words that the program holds.
+#test
+{
+    var work: DriverWorkspace
+    work.add("s.swg", String.join(Source, "\nstruct Cell { value: f32 }\nstruct Wide { cells: u32 }\n#[Swag.Shader(.Compute), Swag.Workgroup(4)]\nfunc fold!{Size: u32}(push: Wide) { Swag.Gpu.buffer!{Cell}(0, 2, push.cells)[Size].value = 1; }\n").toString())
+    discard work.run("sema -f s.swg --shaders-dir all")
+    let actual = work.run("sema -f s.swg --shaders-dir some --shader S.fillAll --shader fold:3")
+    Swag.require(Utf8.contains(actual, "[swag.shader] stage=0 workgroup=8,1,2 constants=8 specialization=0 structures="), actual.toString())
+    Swag.require(Utf8.contains(actual, " name=S.fold!{3}\n") and Utf8.contains(actual, "exit 0"), actual.toString())
+    let words = [expect File.readAllBytes(Path.combine(work.directory, "all/S.fillAll.spv")), expect File.readAllBytes(Path.combine(work.directory, "some/S.fillAll.spv"))]
+    Swag.require(words[0].count > 80 and Slice.equals(words[0].toSlice(), words[1].toSlice()))
+
+    // The program around them is not checked, and a wrong name or list of arguments is refused.
+    work.add("w.swg", "#main { let x: u32 = \"no\"; }\nstruct P { a: u32 }\n#[Swag.Shader(.Compute)]\nfunc one(_: P) {}\n")
+    let whole = work.run("sema -f w.swg --shader one")
+    Swag.require(Utf8.contains(whole, "constants=4") and Utf8.contains(whole, "exit 0"), whole.toString())
+    let wrong = work.run("sema -f w.swg --shader two")
+    Swag.require(Utf8.contains(wrong, "the program has no function 'two' with the attribute 'Swag.Shader'") and not Utf8.contains(wrong, "exit 0"), wrong.toString())
+    let given = work.run("sema -f w.swg --shader one:x")
+    Swag.require(Utf8.contains(given, "argument '--shader' needs an integer for each generic argument, found 'x'"), given.toString())
+}
+
+// The program knows the arguments of a shader, and the layout of the structures that it fills for it: another type or another name
+// of a field gives another number, whose upper half still names the structure.
+#test
+{
+    var work:  DriverWorkspace
+    var found: Array!{String}
+    for field in ["value: f32", "value: u32", "other: f32", "value: f32"]
+    {
+        work.add("l.swg", String.join("struct Cell { ", field, " }\n").toString())
+        work.add("m.swg",
+                 """
+                struct Wide { cells: u32 }
+
+                #[Swag.Shader(.Compute)]
+                func fold!{Size: u32}(push: Wide)
+                {
+                    let cells = Swag.Gpu.buffer!{Cell}(0, 2, push.cells)
+                    cells[Size] = cells[0]
+                }
+
+                #main
+                {
+                    let code = Swag.shaderOf(fold!{3})
+                    Swag.require(code.arguments.count == 1 and code.arguments[0] == 3 and code.structures.count == 2)
+                    Swag.print("wide ", code.structures[0], " cell ", code.structures[1] >> 32, " as ", code.structures[1], ".\\n")
+                }
+                """)
+        let actual = work.run("run -d .")
+        Swag.require(Utf8.contains(actual, "exit 0"), actual.toString())
+        found.add(actual)
+    }
+
+    func upTo(text, mark: string)->string => text[Utf8.indexOf(text, "wide ") until Utf8.indexOf(text, mark)]
+    for i in 1 until found.count
+    {
+        Swag.require(upTo(found[i], " as ") == upTo(found[0], " as "))
+        Swag.require((upTo(found[i], ".\n") == upTo(found[0], ".\n")) == (i == 3))
+    }
+}
+
 // What a file asserts is about the program that names the shader, and what a shader asserts is about the device.
 #test
 {

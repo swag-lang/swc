@@ -216,3 +216,27 @@ func blackImage(width, height: s32)->Pixel.Image
     let result = expect baker.bake(image, options)
     Swag.require(result.radiance.size == 8 and cache.reserveCookMemory(Limit).hasValue())
 }
+
+// Cached lighting and BRDF data are usable below the bake workspace budget.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let image = constantImage({0.7, 0.3, 0.2})
+    let options = EnvironmentOptions{cubeSize: 8, specularSize: 8, sheenSize: 8, irradianceSize: 4}
+    for limit in [4 * 1024 * 1024_u64, 256 * 1024_u64]
+    {
+        var cache: Cook.Cache
+        cache.open({tiers: [{path: directory}], cookMemoryBudget: limit})
+        var baker = expect EnvironmentBaker.create(gpu, {cache: ref cache, brdfTableSize: 8, brdfTableSamples: 4})
+        let result = expect baker.bake(image, options)
+        Swag.require(result.radiance.size == 8)
+        baker.cache.wait()
+        if limit < 1024 * 1024
+        {
+            Swag.check(baker.cache.stats.reads == 2 and cache.stats().otherCookLimited == 0)
+        }
+    }
+}

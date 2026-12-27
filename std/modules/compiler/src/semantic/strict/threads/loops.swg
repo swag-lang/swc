@@ -397,6 +397,11 @@ private impl TurnChecker
                     {
                         form = {capture: splitter, isStorage: true}
                     }
+                    else if not form.isStorage
+                    {
+                        // One of several splitters in an array or in a value, or a copy of one: any part of what it shows.
+                        form = .guess(receiver, true)
+                    }
 
                     // What a part gives leads where the part does.
                     if not isInner or form.isKnown or not .addHolders(receiver)

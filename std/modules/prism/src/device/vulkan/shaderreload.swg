@@ -468,7 +468,7 @@ impl VulkanShaderReload
                 break
             }
 
-            var split  = splitStage(text)
+            var split  = splitStage!{ShaderStageFile}(text)
             var result = ReloadableStage{stage: given.stage, entry: split.entry}
             for piece in split.files
             {

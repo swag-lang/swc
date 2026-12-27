@@ -21,6 +21,16 @@ func rings(frame: Frame, #[Swag.StageInput] at: Canvas.Point)->F32x4
 `examples/scripts/shaders.swgs` shows what this reaches: an ocean, a black hole, a fluid, two galaxies, a coral and a
 path tracer, in one file.
 
+## Change a shader while it runs
+
+Run the script, then save it after each change: the image takes the new shaders at once, where it is. A simulation goes on, and the
+camera stays in place.
+
+- A mistake shows over the image, with its line, and the former shaders go on drawing.
+- The rest of the program goes on as it started. After a change of a structure that it fills for a shader, the canvas asks to start the
+  script again.
+- Only a script that `swc` runs follows its file. A program made by `swc build` holds its shaders and watches nothing.
+
 ## Several steps for one image
 
 Give [[Prism.Canvas.run]] a function to compute before drawing. It receives a [[Prism.Canvas.Context]] and calls its

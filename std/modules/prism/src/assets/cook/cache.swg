@@ -35,9 +35,10 @@ struct CacheOptions
         tiers:         [..] const Tier = []     // Where results are kept, looked up in order; none keeps nothing.
         cookMemoryBudget: u64 = DefaultMemoryBudget // CPU cook workspace. The smallest budget of active asset cooks bounds their aggregate. Zero admits no asset work.
         localBudget:   u64  = 0                 // Optional ceiling in bytes for packs and manifests per writable local tier. Zero uses the free-space policy alone.
-        sharedTimeout: u32  = 2000              // Milliseconds a lookup waits for a shared tier before it counts as a miss.
+        sharedTimeout: u32  = 2000              // Milliseconds a shared operation may wait without progress.
         sharedRetry:   u32  = 30_000            // Milliseconds a shared tier is skipped after it timed out.
         copyShared:    bool = true              // Whether a result found in a shared tier is copied to the first writable local one, rather than read where it is.
+        adaptiveLocal: bool                     // Reclaims confirmed shared copies and compacts cold local packs under disk pressure.
         verifySources: bool                     // Whether every input is hashed each time, rather than trusted to the source index while its file is unchanged.
         racyWindow:    u32  = 2000              // Milliseconds a source must be older than for its digest to be remembered (the precision of write times).
         localFreeSpaceReserve: u64 = DefaultLocalFreeSpaceReserve // Minimum free bytes to leave on the volume when publishing to a local tier. Zero reserves no space.
@@ -68,9 +69,14 @@ struct CacheStats
         textureCacheLimited: u64 // Textures delivered at reduced resolution because the full pack cannot fit.
         meshCookLimited:    u64  // Mesh cooks that could not build their requested detail within the CPU budget.
         sharedPublished: u64     // Results successfully committed to a shared tier.
-        sharedTimeouts:  u64     // Shared lookups that did not answer in time.
+        sharedTimeouts:  u64     // Shared lookups or range reads that did not make progress in time.
+        localPressure:   bool    // Whether maintenance could not reclaim the requested local space.
         evicted:         u64     // Files evicted from local tiers.
         evictedBytes:    u64     // Bytes of them.
+        sharedBackedEvicted: u64 // Local files evicted after confirming a readable shared copy.
+        compacted:      u64      // Cold local packs converted to independent compressed chunks.
+        compactedBytes: u64      // Bytes saved by those conversions.
+        promoted:       u64      // Compact local packs restored for direct streaming.
         sources:         SourceIndexStats     // Counters of the source index.
         sharedWriteFailures: u64 // Shared publications refused by the filesystem.
     }
@@ -223,9 +229,20 @@ struct Cache
     cookMemoryChange: Condition
     cookMemoryRevision: AtomicValue!{u64}
     writes:           PackWrites
+    maintenance:     Work
+    maintenanceClosing: AtomicFlag
+    nextMaintenance: u64
+    promotion: LocalPromotion
     beforeLocalWrite: maybe func||(name: string)     // Test seam for a slow or suspended local tier.
 
     internal temporaryDirectory: String     // Private to this cache, removed once the workers have stopped.
+}
+
+internal struct LocalPromotion
+{
+    tier: maybe *CacheTier
+    target: String
+    source: String
 }
 
 #[Swag.NoDoc]
@@ -245,6 +262,10 @@ struct CacheTier
     space:        Condition
     jobs:         Array!{*TierJob}
     running:      bool
+    readerExecutor: Executor
+    readerWork:   Work
+    readerJobs:   Array!{*TierJob}
+    readerRunning: bool
     offlineUntil: u64     // Ticks of the monotonic clock until which the tier is skipped.
     queuedWrites: u64     // Streaming writes charged to this tier, including its current write.
     queuedBytes:  u64
@@ -252,7 +273,13 @@ struct CacheTier
     writeFailures: u64
     skippedWrites: u64
     wasRemote:     bool    // The worker has seen a remote mount at this path.
+    rememberShared: bool
+    sharedCopies: HashTable!{String, u64}  // Recently verified shared packs, guarded by mutex.
     sharedJournal: String
+    rangeTimeout: u32
+    rangeRetry:   u32
+    rangeTimeouts: u64
+    sharedReader: SharedReaderSession
     closeAt:       u64     // Zero while the cache accepts shared work. Guarded by mutex.
 }
 
@@ -318,7 +345,7 @@ private impl LocalCacheDirectory
 
     // Called with `writer` held. Keep the sidecar inode so all processes keep using the same
     // lock. A different owner must rescan before its first mutation, even after a crash.
-    mtd lockWriter(directory: string)->File.FileStream fail
+    internal mtd lockWriter(directory: string)->File.FileStream fail
     {
         const WaitMs = 2000_u64
         try Directory.create(directory, true)
@@ -435,7 +462,7 @@ private impl LocalCacheDirectory
         }
     }
 
-    mtd forgetHit(name: string)
+    internal mtd forgetHit(name: string)
     {
         Sync.scopedLock(ref .hits)
         .recentHits.remove(name)
@@ -448,6 +475,7 @@ enum TierJobKind
     Find
     Write
     Clean
+    Range
 }
 
 // One operation on a shared tier, owned by its waiter until it gives up, then by the tier.
@@ -460,10 +488,16 @@ struct TierJob
     producer:  u64
     key:       u64
     whole:     bool           // Whether a find reads and checks the whole file, to copy it.
-    bytes:     Array!{u8}     // What a write writes; the file a find read whole.
+    bytes:     Array!{u8}     // The file a find read whole.
+    upload:    Shared!{SharedPackPayload}
+    progress:  u64           // Continued progress of an admitted download, under mutex.
     charge:    u64            // Bytes reserved for a streaming write in the shared tier.
     cache:     maybe *Cache   // Owns the budget for a compressed download.
     downloadMemory: Shared!{MemoryCharge}
+    limited:   bool           // A whole download was refused before receiving its payload.
+    compressed: bool
+    rangeReads: Array!{*Streaming.Read}
+    rangeCompletion: maybe *Streaming.CompletionQueue
     compression: SharedCompression
     found:     bool
     written:   bool
@@ -498,17 +532,25 @@ impl Cache
         for tier in options.tiers
         {
             let entry = Memory.new!{CacheTier}()
-            entry.path   = tier.shared ? String.from(tier.path) : (catch Path.absolute(tier.path) orelse String.from(tier.path))
+            entry.path   = catch Path.absolute(tier.path) orelse String.from(tier.path)
             entry.access = tier.access
             entry.shared = tier.shared
             entry.compression = tier.compression
+            entry.rememberShared = options.adaptiveLocal
             if tier.shared
             {
-                entry.executor.start("Prism Cook", .Background)
+                entry.rangeTimeout = options.sharedTimeout
+                entry.rangeRetry   = options.sharedRetry
+                entry.executor.start("Prism Shared Cook Writer", .Background)
+                entry.readerExecutor.start("Prism Shared Cook Reader", .Background)
             }
             else
             {
                 entry.local = retainLocalDirectory(entry.path)
+                if options.adaptiveLocal and tier.access != .Read
+                {
+                    catch enablePackLeases(entry.path)
+                }
                 if tier.access == .Read
                 {
                     let local = entry.local
@@ -559,13 +601,22 @@ impl Cache
     mtd opDrop()
     {
         .beginSharedClose()
+        discard .maintenanceClosing.raise()
+        .maintenance.wait()
         .writes.close()
         catch .flush()
         for tier in .tiers
         {
             tier.work.wait()
+            tier.readerWork.wait()
+            tier.sharedReader.stop()
             tier.executor.close()
+            tier.readerExecutor.close()
             for job in tier.jobs
+            {
+                Memory.delete(job)
+            }
+            for job in tier.readerJobs
             {
                 Memory.delete(job)
             }
@@ -643,12 +694,12 @@ impl Cache
     mtd lookup(cooker: Cooker, key: Key)->Lookup
         => .lookup(cooker, key, null)
 
-    internal mtd lookup(cooker: Cooker, key: Key, profile: maybe *StreamingPhases, coalesceTouch = false, copyShared = true)->Lookup
+    internal mtd lookup(cooker: Cooker, key: Key, profile: maybe *StreamingPhases, coalesceTouch = false, copyShared = true, allowEncodedShared = false)->Lookup
         where ends profile.entries
     {
         var result = Lookup{key: key}
         let name   = fileName(cooker, key)
-        let found  = .find(name, cooker.producer(), key.value64(), profile, coalesceTouch, copyShared)
+        let found  = .find(name, cooker.producer(), key.value64(), profile, coalesceTouch, copyShared, allowEncodedShared)
         if found.tier != Lookup.NoTier
         {
             result.path = #move found.path
@@ -701,7 +752,7 @@ impl Cache
 
     internal mtd waitPublications() => .writes.wait()
 
-    internal mtd const cookMemoryLimit()->u64 => .options.cookMemoryBudget
+    internal mtd const cookMemoryLimit()->u64 => cookHeadroom(.options.cookMemoryBudget)
 
     internal mtd reserveCookMemory(bytes: u64)->Shared!{MemoryCharge}
     {
@@ -710,7 +761,7 @@ impl Cache
         scope
         {
             Sync.scopedLock(ref .mutex)
-            if not bytes or bytes > limit - .counters.cookMemoryReserved or (shared and not claimProcessCookMemory(bytes, limit))
+            if not bytes or bytes > limit - Math.min(limit, .counters.cookMemoryReserved) or (shared and not claimProcessCookMemory(bytes, limit))
             {
                 return {}
             }
@@ -805,16 +856,16 @@ impl Cache
             Sync.scopedLock(ref local.writer)
             let writer = catch local.lockWriter(tier.path) { continue }
             discard writer
-            let path = Path.combine(tier.path, name)
-            let size = (catch File.info(path) orelse File.FileInfo{}).size
-            catch File.delete(path)
+            let compactName = compactPackName(name)
+            for candidate in [name.toString(), compactName.toString()]
             {
-                continue
+                let path = Path.combine(tier.path, candidate)
+                let info = catch File.info(path) { continue }
+                catch File.delete(path) { continue }
+                Streaming.retireCookFile(path)
+                local.forgetHit(candidate)
+                local.used -= Math.min(local.used, info.size)
             }
-
-            Streaming.retireCookFile(path)
-            local.forgetHit(name)
-            local.used -= Math.min(local.used, size)
         }
 
         .mutex.lock()
@@ -835,7 +886,7 @@ impl Cache
             return result
         }
 
-        let bytes = catch File.readAllBytes(found.path) orelse Array!{u8}{}
+        let bytes = found.data.count ? found.data : (catch File.readAllBytes(found.path) orelse Array!{u8}{})
         result.manifest = catch Manifest.decode(bytes.toSlice()) orelse Manifest{}
         result.found    = result.manifest.sourceKey == sourceKey and result.manifest.cooker == cooker.name
         return result
@@ -877,7 +928,8 @@ impl Cache
         let files = try Directory.enumerateFiles(.tiers[tier].path, PackExtension)
         for file in files
         {
-            let name = Path.fileNameWithoutExtension(file.fullName) orelse ""
+            let fileName = standardPackName(Path.fileName(file.fullName) orelse "")
+            let name = Path.fileNameWithoutExtension(fileName) orelse ""
             if name.count < 34 or name[name.count - 33] != '-'
             {
                 continue
@@ -899,8 +951,11 @@ impl Cache
     //
     // This restores the free-space reserve when the cache can make room. Quota-only cleanup trims
     // to 90% of the fixed ceiling. Interrupted writes older than an hour are removed.
-    mtd evict()
+    mtd evict() => .evictAt(Time.Timestamp.utcNow())
+
+    internal mtd evictAt(now: Time.Timestamp, pressureOnly = false)
     {
+        var pressure = false
         for tier in .tiers where not tier.shared and tier.access != .Read
         {
             let local = unwrap tier.local
@@ -910,8 +965,53 @@ impl Cache
             let volume = catch Directory.volumeSpace(tier.path) orelse Directory.VolumeSpace{}
             let reserve = .options.localFreeSpaceReserve
             let reclaim = reserve <= volume.capacity ? reserve - Math.min(reserve, volume.available) : 0
-            discard .evictTier(tier, local, reclaim: reclaim)
+            if not pressureOnly or reclaim or (.options.localBudget and local.used > .options.localBudget)
+            {
+                let trimmed = .evictTier(tier, local, reclaim: reclaim, now: now)
+                var enough = trimmed
+                if reclaim and trimmed
+                {
+                    let after = catch Directory.volumeSpace(tier.path) orelse Directory.VolumeSpace{}
+                    enough = after.available >= reserve
+                }
+                pressure = pressure or not enough
+            }
         }
+
+        Sync.scopedLock(ref .mutex)
+        .counters.localPressure = pressure
+    }
+
+    // Called between renderer frames. A background pass can also react when
+    // another application uses space without Prism publishing a new pack.
+    internal mtd maintainLocalPressure()
+    {
+        if Swag.jit() or not .copyTargetForMaintenance()
+        {
+            return
+        }
+        let now = monotonicMilliseconds()
+        if now < .nextMaintenance or .maintenance.isPending()
+        {
+            return
+        }
+
+        .nextMaintenance = now + 5000
+        let cache = me
+        .maintenance.submit(func|cache|()
+        {
+            cache.evictAt(Time.Timestamp.utcNow(), pressureOnly: true)
+            cache.serviceLocalPromotion()
+        }, .Background)
+    }
+
+    private mtd copyTargetForMaintenance()->bool
+    {
+        for tier in .tiers where not tier.shared and tier.access != .Read
+        {
+            return true
+        }
+        return false
     }
 
     // Saves the source index.
@@ -933,6 +1033,7 @@ impl Cache
         for tier in .tiers where tier.shared
         {
             Sync.scopedLock(ref tier.mutex)
+            result.sharedTimeouts += tier.rangeTimeouts
             result.sharedPublished += tier.written
             result.sharedWriteFailures += tier.writeFailures
             result.sharedWriteSkipped += tier.skippedWrites
@@ -951,7 +1052,7 @@ impl Cache
         where ends loader
             => .requestLookup(loader, source, recipe, priority, "", .Unspecified, coalesceTouch: false)
 
-    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStamps = null, packedResource: string = "")->Streaming.Request
+    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStamps = null, packedResource: string = "", fileRanges = false, allowEncodedShared = false)->Streaming.Request
         where ends loader
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
@@ -998,20 +1099,54 @@ impl Cache
             identity.add(packedResource)
             identity.add(input.path.toSlice())
 
+            if packed
+            {
+                let resource = packedResource
+                let offset = input.offset
+                let hash = func|cache, source, resource, offset, size|(context: *Streaming.DecodeContext) fail
+                {
+                    let bytes = Math.min(size, SourceIndex.BlockSize)
+                    let charge = cache.reserveCookMemory(bytes)
+                    if bytes and not charge.hasValue()
+                    {
+                        fail MemoryBudgetError{"the source digest could not reserve CPU memory"}
+                    }
+
+                    var buffer: Array!{u8}
+                    buffer.resizeUninitialized(bytes)
+                    var digest: Hash.Md5
+                    var done = 0_u64
+                    while done < size
+                    {
+                        if context.isCancelled()
+                        {
+                            return
+                        }
+
+                        let count = Math.min(bytes, size - done)
+                        let block = buffer.toSlice()[until count]
+                        try readPackRange(source, resource, offset + done, block)
+                        digest.update(block)
+                        done += count
+                    }
+                    context.output.add(digest.finalize())
+                }
+
+                appendValue(ref parameters, cast(u8, 0))
+                appendValue(ref parameters, cast(u32, hashes.count))
+                hashes.add(loader.request({priority: priority, key: Hash.xxHash64(identity.toSlice()), decode: hash,
+                                           profileAsset: asset, profileStage: "Hash asset source", profileType: assetType}))
+                continue
+            }
+
             var job: Array!{u8}
             appendValue(ref job, stamp)
             appendValue(ref job, hashedAt)
             appendValue(ref job, input.offset)
             appendValue(ref job, input.size)
             job.add(input.path.toSlice())
-            let hash = func|cache, packed|(context: *Streaming.DecodeContext) fail
+            let hash = func|cache, fileRanges|(context: *Streaming.DecodeContext) fail
             {
-                if packed
-                {
-                    context.output.add(Hash.Md5.compute(context.input))
-                    return
-                }
-
                 var reader = ByteReader{bytes: context.parameters}
                 let stamp  = try reader.value!{SourceStamp}()
                 let when   = try reader.value!{u64}()
@@ -1019,14 +1154,23 @@ impl Cache
                 input.offset = try reader.value!{u64}()
                 input.size   = try reader.value!{u64}()
                 input.path   = String.from(cast(string, context.parameters[reader.offset to]))
-                let digest = cache.sources.digestRead(input, stamp, context.input, when)
+                let digest = fileRanges ? try cache.sources.digestFile(input, stamp, when) :
+                                           cache.sources.digestRead(input, stamp, context.input, when)
                 context.output.add(digest)
             }
 
             appendValue(ref parameters, cast(u8, 0))
             appendValue(ref parameters, cast(u32, hashes.count))
+            if fileRanges
+            {
+                hashes.add(loader.request({priority: priority, key: Hash.xxHash64(identity.toSlice()),
+                                           decode: hash, parameters: job.toSlice(), profileAsset: asset,
+                                           profileStage: "Hash asset source", profileType: assetType}))
+                continue
+            }
+
             hashes.add(loader.request({source: source,
-                                       resource: packed ? packedResource : input.path.toString(),
+                                       resource: input.path.toString(),
                                        offset: input.offset,
                                        size: Math.max(size, 1),
                                        priority: priority,
@@ -1038,9 +1182,9 @@ impl Cache
                                        profileType: assetType}))
         }
 
-        let find = func|cache, coalesceTouch, includeDigests|(context: *Streaming.DecodeContext) fail
+        let find = func|cache, coalesceTouch, includeDigests, allowEncodedShared|(context: *Streaming.DecodeContext) fail
         {
-            try cache.decodeLookup(context, coalesceTouch, includeDigests)
+            try cache.decodeLookup(context, coalesceTouch, includeDigests, allowEncodedShared)
         }
 
         let result = loader.request({priority: priority, after: hashes.toSlice(), decode: find, parameters: parameters.toSlice(),
@@ -1084,7 +1228,7 @@ internal impl Cache
     }
 
     // Computes the key a lookup request describes and looks it up.
-    mtd decodeLookup(context: *Streaming.DecodeContext, coalesceTouch, includeDigests: bool) fail
+    mtd decodeLookup(context: *Streaming.DecodeContext, coalesceTouch, includeDigests, allowEncodedShared: bool) fail
         where ends context.profile.entries
     {
         let start   = context.profile.now()
@@ -1122,7 +1266,7 @@ internal impl Cache
 
         let key = recipe.sourceKey(digests.toSlice(), [])
         context.profile.finish("Build cooked cache key", start)
-        let found = .lookup(recipe.cooker, key, ref context.profile, coalesceTouch)
+        let found = .lookup(recipe.cooker, key, ref context.profile, coalesceTouch, allowEncodedShared: allowEncodedShared)
         if not includeDigests
         {
             context.output = found.encode()
@@ -1141,7 +1285,7 @@ internal impl Cache
     // Finds the file `name` in the readable tiers, in order; a pack is checked against `producer`
     // and `key` (zero for another kind of file). Copies a file found in a shared tier to the first
     // writable local one when the options ask for it.
-    mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null, coalesceTouch = false, copyShared = true)->{tier: u32, path: String}
+    mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null, coalesceTouch = false, copyShared = true, allowEncodedShared = false)->{tier: u32, path: String, data: Array!{u8}}
         where ends profile.entries
     {
         var result: #returntype
@@ -1153,19 +1297,22 @@ internal impl Cache
             if not tier.shared
             {
                 let probing = profile?.now() orelse 0
-                let info    = catch File.info(path)
+                var location = path
+                var info = catch File.info(location) orelse File.FileInfo{}
+                let standardExists = info.size != 0
+                if not standardExists and producer and hasPackLeases(path)
                 {
-                    profile?.finish("Find cached pack file", probing)
-                    continue
+                    location = Path.combine(tier.path, compactPackName(name))
+                    info = catch File.info(location) orelse File.FileInfo{}
                 }
 
                 profile?.finish("Find cached pack file", probing)
-                if info.isDirectory()
+                if not info.size or info.isDirectory()
                 {
                     continue
                 }
 
-                if producer and not .matchesLocalPack(path, producer, key, info.size, profile)
+                if producer and not .matchesLocalPack(location, producer, key, info.size, profile)
                 {
                     .mutex.lock()
                     .counters.damaged += 1
@@ -1173,22 +1320,40 @@ internal impl Cache
                     continue
                 }
 
+                if producer and location != path and .options.adaptiveLocal and tier.access != .Read
+                {
+                    if coalesceTouch
+                    {
+                        .requestLocalPromotion(tier, path, location)
+                    }
+                    else if .promoteLocal(tier, path, location)
+                    {
+                        location = path
+                    }
+                }
+
+                let hitName = Path.fileName(location) orelse name
                 if not coalesceTouch or tier.access == .Read or
-                   markLocalHit(unwrap tier.local, name, info.lastWriteTime, profile)
+                   markLocalHit(unwrap tier.local, hitName, info.lastWriteTime, profile)
                 {
                     let touching = profile?.now() orelse 0
-                    catch File.touch(path)
+                    catch File.touch(location)
                     profile?.finish("Touch cooked pack", touching)
                 }
 
                 result.tier = cast(u32, index)
-                result.path = path
+                result.path = location
                 return result
             }
 
             let copying = copyTo != null
             let waiting = profile?.now() orelse 0
-            let job     = .askShared(tier, path, producer, key, copying)
+            var job     = .askShared(tier, path, producer, key, copying)
+            if job and job.limited and producer and copying and (allowEncodedShared or not job.compressed)
+            {
+                Memory.delete(job)
+                job = .askShared(tier, path, producer, key, false)
+            }
             profile?.finish("Read shared cooked pack", waiting)
             if not job
             {
@@ -1198,21 +1363,34 @@ internal impl Cache
             defer Memory.delete(job)
             if not job.found
             {
+                if tier.rememberShared
+                {
+                    Sync.scopedLock(ref tier.mutex)
+                    tier.sharedCopies.remove(String.from(name))
+                }
                 continue
             }
 
-            if let target = copyTo where .writeLocal(target, name, job.bytes.toSlice()) == .Committed
+            if producer and job.whole
+            {
+                tier.confirmSharedCopy(name)
+            }
+
+            if let target = copyTo where job.bytes.count and .writeLocal(target, name, job.bytes.toSlice()) == .Committed
             {
                 result.path = Path.combine(target.path, name)
             }
-            else if job.downloadMemory.hasValue()
-            {
-                // A compressed file on the share cannot serve pack ranges in place.
-                continue
-            }
             else
             {
+                if job.compressed and not allowEncodedShared
+                {
+                    continue
+                }
                 result.path = path
+                if not producer
+                {
+                    result.data = #move job.bytes
+                }
             }
 
             result.tier = cast(u32, index)
@@ -1293,8 +1471,36 @@ internal impl Cache
     mtd put(name: string, bytes: [..] const u8)->bool
     {
         let committed = .putLocal(name, bytes)
-        .putShared(name, bytes, false)
+        .putShared(name, bytes)
         return committed == .Committed
+    }
+
+    mtd publishGraph(cooker: Cooker, key: Key, pack: #move Array!{u8}, manifest: Manifest, memory: Shared!{MemoryCharge})
+    {
+        var metadata = manifest.encode()
+        let bytes = addWorkingBytes(pack.capacity, metadata.capacity, 1)
+        if let charge = memory.getMutable() where bytes <= charge.bytes
+        {
+            charge.shrink(bytes)
+            .putOwned(fileName(cooker, key), #move pack, memory)
+            .putOwned(resultName(manifest.cooker, manifest.sourceKey, ManifestExtension), #move metadata, memory)
+        }
+        else
+        {
+            .publish(cooker, key, pack.toSlice())
+            .writeManifest(manifest)
+        }
+    }
+
+    private mtd putOwned(name: string, bytes: #move Array!{u8}, memory: Shared!{MemoryCharge})
+    {
+        discard .putLocal(name, bytes.toSlice())
+        for tier in .tiers where tier.shared and tier.access != .Read
+        {
+            let upload = Shared!{SharedPackPayload}.create({bytes: #move bytes, memory})
+            .putShared(name, upload, false)
+            return
+        }
     }
 
     mtd putLocal(name: string, bytes: [..] const u8)->PublicationState
@@ -1369,6 +1575,25 @@ internal impl Cache
         }
 
         local.used = local.used - Math.min(local.used, old.size) + bytes.count
+        if Utf8.endsWith(name, PackExtension) and packLeasesEnabled(tier.path)
+        {
+            let alternate = Path.combine(tier.path, compactPackName(name))
+            if let compact = catch File.info(alternate) orelse File.FileInfo{} where compact.size
+            {
+                var lease = catch lockPackConversion(path) orelse File.FileStream{}
+                if lease.isOpen()
+                {
+                    var error: Swag.Error
+                    catch File.delete(alternate) into error
+                    if error.isEmpty()
+                    {
+                        Streaming.retireCookFile(alternate)
+                        local.forgetHit(compactPackName(name))
+                        local.used -= Math.min(local.used, compact.size)
+                    }
+                }
+            }
+        }
         if old.size
         {
             // The staged rename can leave the replaced inode open in a reader.
@@ -1410,7 +1635,9 @@ internal impl Cache
     func isBudgetedFile(path: string)->bool
     {
         let extension = Path.extension(path) orelse ""
-        return extension == PackExtension or extension == ManifestExtension
+        let name = Path.fileName(path) orelse ""
+        return extension == PackExtension or extension == ManifestExtension or
+               (extension == ".cache" and Utf8.startsWith(name, "vulkan-"))
     }
 
     // Let local readers retire their handles before starting the staged write. A read or an
@@ -1463,10 +1690,9 @@ internal impl Cache
     }
 
     // Makes room for a publication and the free-space reserve, and removes stale temporary files.
-    mtd evictTier(tier: *CacheTier, local: *LocalCacheDirectory, incoming: u64 = 0, protect: string = "", reclaim: u64 = 0)->bool
+    mtd evictTier(tier: *CacheTier, local: *LocalCacheDirectory, incoming: u64 = 0, protect: string = "", reclaim: u64 = 0, now = Time.Timestamp.utcNow())->bool
     {
         var files = catch Directory.enumerateFiles(tier.path) { return false }
-        let now   = Time.Timestamp.utcNow()
         var kept: Array!{File.FileInfo}
         var used  = 0_u64
         var protectedBytes = 0_u64
@@ -1529,9 +1755,38 @@ internal impl Cache
                 }
             }
 
-            let detailFirst = reclaim != 0 or evictMip0First(protect)
-            kept.sort(func|detailFirst|(a, b: File.FileInfo)->s32
+            var sharedCopies: HashTable!{String, bool}
+            if .options.adaptiveLocal
             {
+                for file in kept
+                {
+                    let name = Path.fileName(file.fullName) orelse ""
+                    if .confirmedSharedCopy(standardPackName(name))
+                    {
+                        sharedCopies.add(String.from(name), true)
+                    }
+                }
+            }
+
+            let detailFirst = reclaim != 0 or evictMip0First(protect)
+            let copies = ref sharedCopies
+            kept.sort(func|detailFirst, copies|(a, b: File.FileInfo)->s32
+            {
+                let aName = Path.fileName(a.fullName) orelse ""
+                let bName = Path.fileName(b.fullName) orelse ""
+                if detailFirst and isTextureMip0(aName) != isTextureMip0(bName)
+                {
+                    return isTextureMip0(aName) ? -1 : 1
+                }
+                if not copies.isEmpty()
+                {
+                    let backedA = copies.contains(String.from(aName))
+                    let backedB = copies.contains(String.from(bName))
+                    if backedA != backedB
+                    {
+                        return backedA ? -1 : 1
+                    }
+                }
                 if detailFirst
                 {
                     let order = cookEvictionOrder(a.fullName) <=> cookEvictionOrder(b.fullName)
@@ -1544,29 +1799,65 @@ internal impl Cache
                 return a.lastWriteTime <=> b.lastWriteTime
             })
             let target = not detailFirst and otherBytes > quotaRoom ? Math.min(room, budget / 10 * 9) : room
+            let adaptive = .options.adaptiveLocal and packLeasesEnabled(tier.path)
+            var attemptedCompaction = false
             for file in kept
             {
-                if otherBytes <= target
+                if otherBytes <= target or (not incoming and .maintenanceClosing.isRaised())
                 {
                     break
                 }
 
-                if Path.fileName(file.fullName) == protect
+                let name = Path.fileName(file.fullName) orelse ""
+                if name == protect
                 {
                     continue
+                }
+
+                let backed = sharedCopies.contains(String.from(name))
+                var lease: File.FileStream
+                if adaptive and Utf8.endsWith(name, PackExtension) and not isTextureMip0(name)
+                {
+                    lease = catch lockPackConversion(file.fullName) { continue }
+                    if not lease.isOpen()
+                    {
+                        continue
+                    }
+
+                    // A tiny result cannot relieve a large deficit. Leave the conversion
+                    // slot for a pack that can make a material difference to this pass.
+                    let minimum = Math.max(256 * 1024_u64, (otherBytes - target) / 2)
+                    if not backed and not attemptedCompaction and file.size >= minimum and not isCompactPack(name) and
+                       file.lastWriteTime.isValid() and
+                       now.ticks > Time.Timestamp.fromDateTime(file.lastWriteTime).ticks + Time.TicksPerMinute
+                    {
+                        attemptedCompaction = true
+                        let saved = .compactLocal(tier, file)
+                        if saved
+                        {
+                            otherBytes -= saved
+                            local.forgetHit(name)
+                            continue
+                        }
+                    }
                 }
                 catch File.delete(file.fullName)
                 {
                     continue
                 }
 
-                let name = Path.fileName(file.fullName) orelse ""
                 Streaming.retireCookFile(Path.combine(tier.path, name))
+                if lease.isOpen()
+                {
+                    lease.close()
+                    retirePackLease(file.fullName)
+                }
                 local.forgetHit(name)
                 otherBytes -= file.size
                 Sync.scopedLock(ref .mutex)
                 .counters.evicted      += 1
                 .counters.evictedBytes += file.size
+                .counters.sharedBackedEvicted += backed ? 1 : 0
             }
         }
 
@@ -1597,7 +1888,7 @@ internal impl Cache
         job.mutex.lock()
         while not job.finished
         {
-            let spent = watch.elapsedMilliseconds()
+            let spent = job.progress ? monotonicMilliseconds() - job.progress : watch.elapsedMilliseconds()
             if spent >= .options.sharedTimeout
             {
                 break
@@ -1622,27 +1913,58 @@ internal impl Cache
         return null
     }
 
-    mtd putShared(name: string, bytes: [..] const u8, waitForSpace: bool)
-    {
-        for tier in .tiers where tier.access != .Read and tier.shared
-        {
-            .postShared(tier, name, bytes, waitForSpace)
-        }
-    }
-
-    // A best-effort shared tier must not hold cooked deliveries and their
-    // memory reservations indefinitely when the network stops making progress.
-    mtd postShared(tier: *CacheTier, name: string, bytes: [..] const u8, waitForSpace: bool)
+    mtd putShared(name: string, bytes: [..] const u8, waitForSpace = false)
     {
         if not bytes.count
         {
             return
         }
+
+        var upload: Shared!{SharedPackPayload}
+        for tier in .tiers where tier.access != .Read and tier.shared
+        {
+            if not upload.hasValue()
+            {
+                let memory = .reserveCookMemory(bytes.count)
+                if memory.hasValue()
+                {
+                    var payload: Array!{u8}
+                    payload.reserve(bytes.count)
+                    payload.add(bytes)
+                    upload = Shared!{SharedPackPayload}.create({bytes: #move payload, memory})
+                }
+            }
+
+            if upload.hasValue()
+            {
+                .postShared(tier, name, upload, waitForSpace)
+            }
+            else
+            {
+                Sync.scopedLock(ref tier.mutex)
+                tier.skippedWrites += 1
+            }
+        }
+    }
+
+    mtd putShared(name: string, upload: Shared!{SharedPackPayload}, waitForSpace: bool)
+    {
+        for tier in .tiers where tier.access != .Read and tier.shared
+        {
+            .postShared(tier, name, upload, waitForSpace)
+        }
+    }
+
+    // A best-effort shared tier must not hold cooked deliveries and their
+    // memory reservations indefinitely when the network stops making progress.
+    mtd postShared(tier: *CacheTier, name: string, upload: Shared!{SharedPackPayload}, waitForSpace: bool)
+    {
+        let bytes = (unwrap upload.get()).bytes.count
         scope
         {
             Sync.scopedLock(ref tier.mutex)
             let start = monotonicMilliseconds()
-            while not canQueuePack(tier.queuedWrites, tier.queuedBytes, bytes.count)
+            while not canQueuePack(tier.queuedWrites, tier.queuedBytes, bytes)
             {
                 let spent = monotonicMilliseconds() - start
                 if not waitForSpace or spent >= .options.sharedTimeout or tier.closeAt or tier.offlineUntil > monotonicMilliseconds()
@@ -1659,20 +1981,20 @@ internal impl Cache
                 return
             }
             tier.queuedWrites += 1
-            tier.queuedBytes  += bytes.count
+            tier.queuedBytes  += bytes
         }
 
         let job = Memory.new!{TierJob}()
         job.kind      = .Write
         job.path      = Path.combine(tier.path, name)
         job.abandoned = true
-        job.charge    = bytes.count
+        job.charge    = bytes
         // Mip zero can be read from the share without consuming any local cache space.
         if Utf8.endsWith(name, PackExtension) and not isTextureMip0(name)
         {
             job.compression = tier.compression
         }
-        job.bytes.add(bytes)
+        job.upload = upload
         tier.post(job)
     }
 }
@@ -1688,66 +2010,102 @@ impl CacheTier
         return .closeAt != 0 or .offlineUntil > monotonicMilliseconds()
     }
 
+    mtd hasSeenSharedMount()->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        return .wasRemote
+    }
+
+    mtd observeSharedMount(remote: bool)
+    {
+        if remote
+        {
+            Sync.scopedLock(ref .mutex)
+            .wasRemote = true
+        }
+    }
+
     // Skips the tier for `milliseconds`.
     mtd setOffline(milliseconds: u32)
     {
         .mutex.lock()
         defer .mutex.unlock()
         .offlineUntil = monotonicMilliseconds() + milliseconds
+        .sharedCopies.clear()
         .space.wakeAll()
     }
 
-    // Queues a job and wakes the thread of the tier when it sleeps.
+    // Demand reads have a lane of their own so an upload cannot delay the
+    // lookup or the first visible pages of a scene.
     mtd post(job: *TierJob)
     {
+        let reading = job.kind == .Find or job.kind == .Range
+        let jobs = reading ? ref .readerJobs : ref .jobs
+        let active = reading ? ref .readerRunning : ref .running
         scope
         {
-            .mutex.lock()
-            defer .mutex.unlock()
-            .jobs.add(job)
-            if .running
+            Sync.scopedLock(ref .mutex)
+            jobs.add(job)
+            if deref active
             {
                 return
             }
 
-            .running = true
+            deref active = true
         }
 
-        // The previous pass ends just after it cleared `running`.
-        .work.wait()
+        let work = reading ? ref .readerWork : ref .work
+        let executor = reading ? ref .readerExecutor : ref .executor
+        // The previous pass ends just after it cleared the active flag.
+        work.wait()
         let tier = me
-        .work.submit(func|tier|() { tier.drain() }, .Background, ref .executor)
+        work.submit(func|tier, reading|() { tier.drain(reading) }, .Background, executor)
     }
 
-    // Runs the queued jobs until there is none.
-    mtd drain()
+    // Runs one lane until it has no queued jobs.
+    mtd drain(reading: bool)
         where ends any TierJob
     {
+        let jobs = reading ? ref .readerJobs : ref .jobs
+        let active = reading ? ref .readerRunning : ref .running
         for
         {
             var job: maybe *TierJob
             scope
             {
-                .mutex.lock()
-                defer .mutex.unlock()
-                if .jobs.isEmpty()
+                Sync.scopedLock(ref .mutex)
+                if jobs.isEmpty()
                 {
-                    .running = false
+                    deref active = false
                     return
                 }
 
-                job = .jobs.front()
-                .jobs.removeAt(0)
+                job = jobs.front()
+                jobs.removeAt(0)
             }
 
             let current = unwrap job
+            if current.kind == .Range
+            {
+                .readRanges(current)
+                Memory.delete(current)
+                continue
+            }
+
+            if current.kind == .Find and .sharedReader.path == current.path
+            {
+                // A new lookup may observe an atomic replacement after a
+                // damaged stream. Open the new inode on the next range.
+                .sharedReader.path = {}
+            }
+
             if Swag.jit()
             {
                 let remote = Directory.isRemote(.path)
-                .wasRemote = .wasRemote or remote
-                if remote or not .wasRemote
+                .observeSharedMount(remote)
+                if remote or not .hasSeenSharedMount()
                 {
-                    current.run(requireRemote: .wasRemote, directory: .path, journal: .sharedJournal)
+                    current.run(requireRemote: remote, directory: .path, journal: .sharedJournal)
                 }
             }
             else
@@ -1756,7 +2114,11 @@ impl CacheTier
             }
             if current.charge
             {
-                current.bytes.free()
+                current.upload = {}
+                if current.written
+                {
+                    .confirmSharedCopy(Path.fileName(current.path) orelse "")
+                }
                 .mutex.lock()
                 .queuedWrites -= 1
                 .queuedBytes  -= current.charge
@@ -1796,27 +2158,29 @@ impl TierJob
         if .kind == .Write
         {
             // A cook after a shared miss also repairs a damaged result under the same key.
+            let bytes = (unwrap .upload.get()).bytes.toSlice()
             if .compression == .None
             {
-                catch writeReplacing(.path, .bytes.toSlice(), requireRemote: requireRemote)
+                catch writeReplacing(.path, bytes, requireRemote: requireRemote)
                 {
                     return
                 }
             }
             else
             {
-                let bytes = .bytes.toSlice()
                 let codec = .compression
                 let write = func|bytes, codec|(file: *File.FileStream) fail
                 {
-                    try writeSharedPackHeader(file, codec, bytes.count)
+                    var writer: SharedPackWriter
+                    try writer.open(file, codec, bytes.count)
                     var offset = 0_u64
                     while offset < bytes.count
                     {
                         let end = offset + Math.min(SharedBlockBytes, bytes.count - offset)
-                        try writeSharedPackBlock(file, codec, bytes[offset until end])
+                        try writer.append(file, bytes[offset until end])
                         offset = end
                     }
+                    try writer.finish(file)
                 }
                 catch publishSharedStage(.path, directory, journal, requireRemote, write)
                 {
@@ -1842,7 +2206,9 @@ impl TierJob
 
         if not .whole
         {
-            .found = Cache.acceptsLocal(.path, .producer, .key)
+            let match = catch matchesSharedPack(.path, .producer, .key) { return; }
+            .found = match.found
+            .compressed = match.compressed
             return
         }
 
@@ -1856,8 +2222,10 @@ impl TierJob
     private mtd readSharedDownload() fail
     {
         var reader = try SharedPackReader.open(.path)
-        if reader.codec != .None and not .reserveSharedDownload(reader.size)
+        .compressed = reader.codec != .None
+        if not .reserveSharedDownload(reader.size)
         {
+            .limited = true
             return
         }
 
@@ -1879,6 +2247,19 @@ impl TierJob
             cache.noteWriteFailure(.CacheFull)
             return false
         }
+        if let local = cache.copyTarget()
+        {
+            // A read can fall back to the share without evicting the current
+            // scene's local data. Check staging headroom before holding a pack.
+            let volume = catch Directory.volumeSpace(local.path) { return false; }
+            let reserve = cache.options.localFreeSpaceReserve
+            if size > volume.available - Math.min(volume.available, reserve)
+            {
+                cache.noteWriteFailure(.CacheFull)
+                return false
+            }
+        }
+
         .downloadMemory = cache.reserveCookMemory(size)
         if not .downloadMemory.hasValue()
         {

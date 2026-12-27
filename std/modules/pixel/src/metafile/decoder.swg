@@ -14,6 +14,7 @@ impl IImageDecoder for Decoder
     mtd impl format()->ImageFormat => {"WMF and EMF - Windows Metafile", ".wmf;.emf"}
 
     mtd impl decode(buf: [..] const u8, opt: DecodeOptions)->Image fail
+        where ends any LinePath.polygon.points
     {
         const Longest = 32_768.0_f32
 

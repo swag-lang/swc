@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Provides named opaque colors packed as `0xAARRGGBB`.
 //
 // Names and component values follow the standard CSS named-color palette.
@@ -153,11 +154,15 @@ public impl Argb
     //
     // The lookup is case-sensitive and returns `Argb.Black` when no name matches.
     func fromName(name: string)->Argb
+        where never locks
     {
         let t = #typeof(Argb)
         for it in t.values where it.name == name
         {
-            return deref cast(*const Argb, unwrap it.value)
+            #[Swag.Trusted("The type information of an enum gives values of its own type")]
+            {
+                return deref cast(*const Argb, unwrap it.value)
+            }
         }
 
         return Argb.Black

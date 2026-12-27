@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Multiple-image Network Graphics.
 //! Supported: Full-canvas PNG and JNG frames with simple MNG-LC framing, delays, looping and PNG palette inheritance.
 //! Role: Indexes the animation envelope and passes embedded datastreams to the native decoders.
@@ -474,6 +475,8 @@ impl IImageDecoder for Decoder
 impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where .index keeps buffer
+        where ends .index
     {
         var index    = try readIndex(buffer, options)
         let count    = index.frames.count

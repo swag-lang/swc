@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Svg
 
@@ -72,12 +73,14 @@ impl Document
     // A reader that cannot see the image is told this instead. Without one, the document
     // declares itself decorative.
     mtd setTitle(title: string)
+        where ends .title
     {
         .title = title
     }
 
     // Appends one filled shape built from every contour of `paths`.
     mtd addPath(paths: LinePathList, color: Color, rule = FillRule.NonZero, quality = PaintQuality.Normal)
+        where ends .body
     {
         var data: ConcatBuffer
         for path in paths.paths
@@ -90,6 +93,7 @@ impl Document
 
     // Appends one filled shape built from a single contour.
     mtd addPath(path: LinePath, color: Color, rule = FillRule.NonZero, quality = PaintQuality.Normal)
+        where ends .body
     {
         var data: ConcatBuffer
         appendContour(ref data, ref path, quality)

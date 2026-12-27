@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Testing
 
@@ -260,10 +261,20 @@ private
 
     func isWithinTolerance(difference: *const ImageDifference, options: ImageGoldenOptions)->bool => difference.sameSize and difference.differentPixels <= options.maxDifferentPixels
 
+    // Returns the bytes of a row of an image, the first one at the top.
+    func rowOf(image: *const Image, y: s32)->[..] const u8
+        where result from image
+    {
+        let stride = cast(u64, image.rowStride)
+        let start  = cast(u64, image.height - y - 1) * stride
+        return image.pixels.toSlice()[start until start + stride]
+    }
+
     // Golden PNGs and rendered surfaces usually use different channel orders. Read their
     // packed bytes directly; only associated translucent pixels need logical conversion.
     struct ComparisonPixels
     {
+        #[Swag.View]
         image:  *const Image
         packed: bool
         red:    u32
@@ -287,14 +298,14 @@ private
         }
 
         #[Swag.Inline]
-        mtd const color(row: [*] const u8, x, y: s32)->Color
+        mtd const color(row: [..] const u8, x, y: s32)->Color
         {
             if not .packed
             {
                 return .image.pixelColor(x, y)
             }
 
-            let pixel = row + cast(u64, x) * .image.bytesPerPixel
+            let pixel = row[cast(u64, x) * .image.bytesPerPixel to]
             let alpha = .image.bytesPerPixel == 4 ? pixel[3] : 255_u8
             if .image.alphaMode == .Premultiplied and alpha != 255
             {
@@ -314,8 +325,7 @@ private
         {
             let px  = Math.clamp(x, 0, .image.width - 1)
             let py  = Math.clamp(y, 0, .image.height - 1)
-            let row = .image.pixels.storage() + cast(u64, .image.height - py - 1) * cast(u64, .image.rowStride)
-            return .color(row, px, py)
+            return .color(rowOf(.image, py), px, py)
         }
     }
 
@@ -507,9 +517,7 @@ private
             var rowsMatch = true
             for y in actual.height
             {
-                let expectedRow = normalizedExpected.pixels.storage() + cast(u64, normalizedExpected.height - y - 1) * cast(u64, normalizedExpected.rowStride)
-                let actualRow   = actual.pixels.storage() + cast(u64, actual.height - y - 1) * cast(u64, actual.rowStride)
-                if Memory.compare(expectedRow, actualRow, rowBytes) != 0
+                if not Slice.equals(rowOf(ref normalizedExpected, y)[until rowBytes], rowOf(actual, y)[until rowBytes])
                 {
                     rowsMatch = false
                     break
@@ -524,9 +532,9 @@ private
 
         for y in actual.height
         {
-            let expectedRow = expected.pixels.storage() + cast(u64, expected.height - y - 1) * cast(u64, expected.rowStride)
-            let actualRow   = actual.pixels.storage() + cast(u64, actual.height - y - 1) * cast(u64, actual.rowStride)
-            if sameStorage and Memory.compare(expectedRow, actualRow, actual.rowStride) == 0
+            let expectedRow = rowOf(expected, y)
+            let actualRow   = rowOf(actual, y)
+            if sameStorage and Slice.equals(expectedRow, actualRow)
             {
                 continue
             }
@@ -662,7 +670,7 @@ private
             }
         }
 
-        catch File.writeAllBytes(path, Swag.makeSlice(text.buffer, text.count))
+        catch File.writeAllBytes(path, cast([..] const u8, text))
         {
             Console.println("[golden] cannot write ", path)
             reportSandboxRefusal(path)

@@ -13,6 +13,7 @@ import tempfile
 import time
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tool import (SOURCE_SUITES, WORKSPACES, COMPILER_SUITES, Stage, tagged_modules,
                   module_names, module_stage, source_stages, workspace_stages, VULKAN_TAG, vulkan_environment)
 
@@ -204,7 +205,7 @@ def main():
     parser.add_argument('--keep-going', action='store_true', help='continue independent stages after an error')
     parser.add_argument('--dry-run', action='store_true', help='stage inputs and write the command plan without executing tests')
     args = parser.parse_args()
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parents[2]
     if args.compiler is None:
         args.compiler = root / 'tools/compiler/swc/.output/release/swc'
     if sys.platform != 'linux' or platform.machine() != 'x86_64':

@@ -576,7 +576,7 @@ centers a stroke on the outline of its shape.
 `ttf/arabic.ttf` and `ttc/arabic.ttc` were subset using FontTools 4.61.1. The input faces are the
 Noto Sans Arabic Regular and Bold TTFs from the Noto project (`NotoSansArabic-Regular.ttf` and
 `NotoSansArabic-Bold.ttf`), distributed under SIL Open Font License 1.1. The subset retains the
-complete basic Arabic block plus characters used by `txt/comprehensive.txt`, keeps layout features
+complete basic Arabic block plus punctuation and digits, keeps layout features
 for Arabic shaping, renames the family to `Swag Scope Arabic Fixture`, and fixes font timestamps
 for reproducible output. The TTC contains the Regular face at index 0 and Bold at index 1.
 
@@ -588,12 +588,12 @@ The full OFL text is in [txt/noto-font-license.txt](fixtures/txt/noto-font-licen
 - `ttf/arabic.ttf` SHA-256: `612831f6faf1e8c712a69bbc321623f75ad3fe5387f7c3ecf2245e0161d9b5fa`.
 - `ttc/arabic.ttc` SHA-256: `0dfa5f0b46c0edf1c6e8e1cfb3ccc344ca84c8ad9e932feb3c17fe96b6ec93e7`.
 
-## Multilingual text fallback fonts
+## Text and font fixtures
 
-The narrow comprehensive-text golden supplies these local faces with system-font lookup off.
-Its Arabic fallback is the generated `ttf/arabic.ttf` fixture; the two small subsets below cover
-the Japanese, Korean, and smiley characters in `txt/comprehensive.txt`.
-The CJK subset also serves as the OpenType reader fixture; its CFF outlines exercise the same
+The shared `txt/comprehensive.txt` sample uses accented Latin and Greek characters covered
+by the embedded UI and fixed-width fonts. Keep it independent of installed fonts so that
+single windows, comparisons and grids render the same text on every host.
+The CJK subset serves as the OpenType reader fixture. Its CFF outlines exercise the same
 font-viewer path as TrueType outlines.
 
 - `otf/cjk.otf`: six characters (U+65E5, U+672C, U+8A9E, U+AD6D, U+C5B4,

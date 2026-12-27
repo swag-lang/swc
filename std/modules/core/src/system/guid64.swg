@@ -169,8 +169,12 @@ impl Guid64
     mtd const toString()->String
     {
         var result: #returntype
-        result.resizeUninitialized(16)
-        .toString(result.toSlice())
+        #[Swag.Trusted("The next call writes the 16 digits")]
+        {
+            result.resizeUninitialized(16)
+            .toString(result.toSlice())
+        }
+
         return result
     }
 

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global namespace Env
 
@@ -31,10 +32,13 @@ impl Window
             fail Errors.BadParameterError{"an XCB drawable needs an open window"}
         }
 
-        let window  = cast(*const LinuxDesktop.WindowState, unwrap .nativeHandle)
-        let context = unwrap window.context
-        try LinuxDesktop.requireUiThread(context)
-        .rebindNative()
-        return window.drawable
+        #[Swag.Trusted("The native handle of an open window of this system is its LinuxDesktop.WindowState")]
+        {
+            let window  = cast(*const LinuxDesktop.WindowState, unwrap .nativeHandle)
+            let context = unwrap window.context
+            try LinuxDesktop.requireUiThread(context)
+            .rebindNative()
+            return window.drawable
+        }
     }
 }

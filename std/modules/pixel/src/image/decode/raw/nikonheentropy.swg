@@ -377,7 +377,7 @@ private func unpackNikonHePacket(input: [..] const u8, layout: *const NikonHeLay
 internal func unpackNikonHeSlice(bytes: [..] const u8, layout: *const NikonHeLayout, firstRow, runRow: u32, planes: Swag.Tile!{s32}) fail
 {
     var storage: Array!{u8}
-    storage.resizeUninitialized(layout.groups)
+    storage.resize(layout.groups)
     var state:  NikonHePrecinct
     let count = Math.min(layout.sliceRows, layout.height / 2 - firstRow)
     var offset: u64

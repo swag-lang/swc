@@ -1019,7 +1019,7 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
     }
 
     var charset: Array!{u32}
-    let sids = charset.emplaceSlice(glyphCount)
+    let sids = charset.emplaceInitSlice(glyphCount)
     sids[0] = 0
 
     if offset == 0

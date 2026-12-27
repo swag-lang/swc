@@ -1,4 +1,4 @@
-# Clauses that public functions do not say, although the check finds them in their bodies: see tools/clauses.py.
+# Clauses that public functions do not say, although the check finds them in their bodies: see tools/repo/clauses.py.
 # module | function | clause | reason
 
 # Moves inside one parameter that the check cannot tell from true ones: design.safety.004.

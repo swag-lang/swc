@@ -2906,7 +2906,9 @@ impl Panel
         let width   = .commands.position.width
         let action  = themeActionButtonSize(.themeMetrics())
         let buttons = 3 * action + .volumeControl.margin.x
-        .timeLabel.show(width >= (.compactTransport ? 440 : buttons + .timeLabel.position.width + .timeLabel.margin.x))
+        // A compact row keeps enough track to seek even with the longest clock.
+        let clock = buttons + .timeLabel.position.width + .timeLabel.margin.x
+        .timeLabel.show(width >= clock + (.compactTransport ? 80.0 : 0.0))
         .stopButton.show(width >= (.compactTransport ? 260 : 520))
         .backwardButton.show(not .compactTransport and width >= 520)
         .forwardButton.show(not .compactTransport and width >= 520)

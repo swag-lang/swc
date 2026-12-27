@@ -21,10 +21,10 @@ internal func reconstructedPlane(stream: *const StreamHeader, plane: *const Plan
     result.height  = cast(u64, stream.rows) * result.rows * 4
 
     // Tile reconstruction initializes every block, with the grid bounded by reconstructFrame.
-    discard result.samples.emplaceAddress(cast(u32, result.width * result.height))
+    discard result.samples.emplaceInitSlice(result.width * result.height)
     if stream.overlap == 2
     {
-        discard result.lowpass.emplaceAddress(cast(u32, result.width * result.height / 16))
+        discard result.lowpass.emplaceInitSlice(result.width * result.height / 16)
     }
 
     return result

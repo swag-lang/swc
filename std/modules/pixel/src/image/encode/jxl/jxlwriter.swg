@@ -36,7 +36,7 @@ impl BitOutput
         .pending += width
         if .pending >= 32
         {
-            Math.writeLittleEndian(.bytes.emplaceSlice(4), 0, cast(u32, .word & 0xFFFFFFFF))
+            Math.writeLittleEndian(.bytes.emplaceInitSlice(4), 0, cast(u32, .word & 0xFFFFFFFF))
             .word    >>= 32
             .pending -= 32
         }
@@ -45,7 +45,7 @@ impl BitOutput
     mtd align()
     {
         let count       = (.pending + 7) >> 3
-        let destination = .bytes.emplaceSlice(count)
+        let destination = .bytes.emplaceInitSlice(count)
         var word        = .word
         for i in count
         {
@@ -557,15 +557,15 @@ func writeGroupSamples!{T, Runs: bool}(output: *BitOutput, models: *const Encode
     let first = cast(u64, left) * channels
     let span  = cast(u64, width) * channels
     var rows: [2] Array!{T}
-    rows[0].resizeUninitialized(span)
-    rows[1].resizeUninitialized(span)
+    rows[0].resize(span)
+    rows[1].resize(span)
     if color
     {
         let area = cast(u64, width) * height
         let red  = swapped ? 2_u32 : 0_u32
         let blue = 2 - red
         var samples: Array!{s32}
-        samples.resizeUninitialized(3 * area)
+        samples.resize(3 * area)
         let planes = samples.toSlice()
         for y in height
         {

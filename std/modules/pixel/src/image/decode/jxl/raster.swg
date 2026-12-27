@@ -53,7 +53,7 @@ internal func makePlane(width, height: u32, paddedWidth = 0_u32, paddedHeight = 
     let rows   = Math.max(height, paddedHeight)
     var result = FloatPlane{width: width, height: height, stride: stride, rows: rows}
     let area   = cast(u64, stride) * rows
-    result.samples.resizeUninitialized(area)
+    result.samples.resize(area)
     return #move result
 }
 
@@ -226,7 +226,7 @@ internal func openRing(lines: [..] const f32, pitch, width, height, start, end, 
     ring.pitch  = pitch
     ring.start  = start
     ring.end    = end
-    ring.rows.resizeUninitialized(cast(u64, ring.slots) * ring.stride)
+    ring.rows.resize(cast(u64, ring.slots) * ring.stride)
     ring.next = start - Math.min(start, border)
     while ring.next < start
     {
@@ -237,7 +237,7 @@ internal func openRing(lines: [..] const f32, pitch, width, height, start, end, 
     let after = Math.min(height - end, border)
     if after
     {
-        ring.tail.resizeUninitialized(cast(u64, after) * ring.stride)
+        ring.tail.resize(cast(u64, after) * ring.stride)
         for i in after
         {
             copyMirrored(lines[cast(u64, end + i) * pitch to], ring.tail.toSlice()[cast(u64, i) * ring.stride until (cast(u64, i) + 1) * ring.stride], width)

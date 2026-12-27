@@ -158,7 +158,7 @@ private func developEpsonReduced(source: [..] const u8, layout: *DngSensorPrevie
     }
 
     var samples: Array!{u16}
-    let target = samples.emplaceSlice(count)
+    let target = samples.emplaceInitSlice(count)
     let pitch  = cast(u64, layout.rawWidth / 10) * 16
     for y in height
     {

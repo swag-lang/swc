@@ -330,6 +330,11 @@ These rules make a call safe without its body:
 - What a call ends with `ends any` is judged where it is known. The body sees as ended the objects that it received, when one of the ended type can have
   them: `emptied(node, shelf)` with `ends any Shelf.all` reads no `node` after the clear. It takes as apart the texts, the slices and what came with
   `#move`, and the caller answers for these: `rename(node, node.name.toString())` with `ends any Node.name` is refused at the call.
+- The caller also answers for the views that are in an object that it gives: the callee can hand this object on without reading them. It knows
+  a view that it put there, and the type of an object says which of its fields can show the object itself. A view that came with a parameter is for
+  the callers of the function, which have the same clause.
+- The same holds for a variable of the module: a call that ends what the variable owns receives no view of it. Nobody answers for the views that such
+  a variable has. They can show anything of the module, so a call after an end receives this variable only when the function gave them a value again.
 - A module that declares a list cannot know the structs that those that import it put there. When a larger struct of another module has such an object
   as a part, the body takes this part as apart, and each call from another module that gives one is refused, also when the call goes through an interface or
   when the part is behind a view that the argument has.
@@ -344,7 +349,8 @@ compiler checks it, for the whole module that declares the struct, in its strict
 - the field is not `public`, the struct is no instance of a public generic, and no public generic, macro or mixin names a field like it;
 - no function shows this storage: by its result, by what it leaves in a parameter, a variable of the program or a task, or by an argument of
   a call that can come back to the module. A private function can, since its source reads its body. The first function that shows it makes
-  each clause about it owed again, and the message is where the clause is missing.
+  each clause about it owed again, and the message is where the clause is missing. A call that receives a part of what a lock guards does not show it,
+  when the callee asks for no lock and receives no code: only a function with the lock can end this storage, and the caller has it.
 
 In exchange, a function that holds a view of such storage loses it at each call that can end it: the module has a function that ends it
 without a clause, and the call can reach an object that has it. A call reaches what its parameters and the variables of the program lead to by

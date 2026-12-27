@@ -1,6 +1,6 @@
 // Renders the Tern Inlet, Alder Run and Alder Lake fixtures.
 // Pass a shot and a frame count to capture a 24 fps shallow-water sequence.
-//   swc run -f tools/std/prism/water-preview.swgs -bc release --run-arg FIXTURE --run-arg OUTPUT
+//   swc run -f bench/render-benchmark/water/water-preview.swgs -bc release --run-arg FIXTURE --run-arg OUTPUT
 #import("core", location: "swag@std")
 #import("pixel", location: "swag@std")
 #import("prism", location: "swag@std")

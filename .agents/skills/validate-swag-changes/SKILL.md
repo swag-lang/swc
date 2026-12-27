@@ -198,7 +198,7 @@ across modules uses the workspace suite.
 
 For Prism frame timing, use `prism.view.profile` to capture CPU jobs and GPU passes. Open its
 `timeline.json` in Perfetto and compare **Frames** with **Prism CPU** and **Prism GPU**.
-See the [Prism profiling guide](../../../tools/std/prism/profile.md#read-the-timeline).
+See the [Prism profiling guide](../../../tools/std/prism/profile/README.md#read-the-timeline).
 
 - Test the owning `std` module. Test an importer only when changing public behavior, ABI,
   exported representation, shared runtime state, or a path the owning module cannot activate.

@@ -707,7 +707,7 @@ private func rsaEncodeNumber(value: [64] u64, context: *RsaMontgomery)->[512] u8
     for index in fullWords
     {
         let offset = context.byteCount - (cast(u32, index + 1) * 8)
-        Math.writeBigEndian!{u64}(ref result[offset], value[index])
+        Math.writeBigEndian!{u64}(result, offset, value[index])
     }
 
     if context.byteCount % 8

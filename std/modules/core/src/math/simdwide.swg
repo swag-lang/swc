@@ -1,5 +1,6 @@
 #global export
 #global namespace Math
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 
@@ -42,32 +43,6 @@ namespace Simd
         func splatWide(value: s64)->S64x4  => Swag.vecSplatWide(value)
         func splatWide(value: f32)->F32x8  => Swag.vecSplatWide(value)
         func splatWide(value: f64)->F64x4  => Swag.vecSplatWide(value)
-
-        // Reads one 32-byte vector from memory; the pointer needs no particular alignment.
-        //
-        // The lane type of the pointer selects the vector shape, as with [[Core.Math.Simd.load]].
-        func loadWide(source: [*] const u8)->U8x32   => cast([*] const U8x32, source)[0]
-        func loadWide(source: [*] const s8)->S8x32   => cast([*] const S8x32, source)[0]
-        func loadWide(source: [*] const u16)->U16x16 => cast([*] const U16x16, source)[0]
-        func loadWide(source: [*] const s16)->S16x16 => cast([*] const S16x16, source)[0]
-        func loadWide(source: [*] const u32)->U32x8  => cast([*] const U32x8, source)[0]
-        func loadWide(source: [*] const s32)->S32x8  => cast([*] const S32x8, source)[0]
-        func loadWide(source: [*] const u64)->U64x4  => cast([*] const U64x4, source)[0]
-        func loadWide(source: [*] const s64)->S64x4  => cast([*] const S64x4, source)[0]
-        func loadWide(source: [*] const f32)->F32x8  => cast([*] const F32x8, source)[0]
-        func loadWide(source: [*] const f64)->F64x4  => cast([*] const F64x4, source)[0]
-
-        // Writes one 32-byte vector to memory; the pointer needs no particular alignment.
-        func store(destination: [*] u8, value: U8x32) { cast([*] U8x32, destination)[0] = value; }
-        func store(destination: [*] s8, value: S8x32) { cast([*] S8x32, destination)[0] = value; }
-        func store(destination: [*] u16, value: U16x16) { cast([*] U16x16, destination)[0] = value; }
-        func store(destination: [*] s16, value: S16x16) { cast([*] S16x16, destination)[0] = value; }
-        func store(destination: [*] u32, value: U32x8) { cast([*] U32x8, destination)[0] = value; }
-        func store(destination: [*] s32, value: S32x8) { cast([*] S32x8, destination)[0] = value; }
-        func store(destination: [*] u64, value: U64x4) { cast([*] U64x4, destination)[0] = value; }
-        func store(destination: [*] s64, value: S64x4) { cast([*] S64x4, destination)[0] = value; }
-        func store(destination: [*] f32, value: F32x8) { cast([*] F32x8, destination)[0] = value; }
-        func store(destination: [*] f64, value: F64x4) { cast([*] F64x4, destination)[0] = value; }
 
         // Returns the low sixteen bytes of a 32-byte vector.
         func lowHalf(value: U8x32)->U8x16  => Swag.vecHalfLo(value)
@@ -300,13 +275,6 @@ namespace Simd
         //
         // A NaN or a value outside the `s32` range becomes `s32.Min`.
         func truncateToS32(value: F32x8)->S32x8 => Swag.vecTruncToS32(value)
-
-        // Reads eight signed 32-bit values through eight unsigned indices.
-        //
-        // Result lane `i` is `base[indices[i]]`. The caller owns the bounds contract:
-        // every index must be at most `s32.Max` and designate a readable element of
-        // `base`. The supported x86-64-v3 baseline uses an AVX2 hardware gather.
-        func gather(base: [*] const s32, indices: U32x8)->S32x8 => Swag.vecGather(base, indices)
 
         // Narrows two vectors into one with unsigned saturation, in each 16-byte half.
         //

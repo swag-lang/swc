@@ -131,7 +131,7 @@ func parsePostGlyphNames(table: FontTable, glyphCount, format: u32)->GlyphNames 
 
         if customCount
         {
-            let offsets = names.offsets.emplaceSlice(customCount)
+            let offsets = names.offsets.emplaceInitSlice(customCount)
             var offset  = customOffset
             var checked = 0_u64
 

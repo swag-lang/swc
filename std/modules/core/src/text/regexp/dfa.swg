@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Parser.Regex
 #global internal
 
@@ -194,7 +195,11 @@ impl Dfa
     // Returns the identifier of the state holding those program counters and flags, creating
     // it when it is new.
     mtd intern(pcs: [..] const u32, flags: u32)->u32
-        where ends me
+        where ends .hashSlots
+        where ends .stateData
+        where ends .stateFlags
+        where ends .stateOffset
+        where ends .trans
     {
         var tags = 0_u32
         if (flags & FlagIsMatch) != 0
@@ -258,7 +263,7 @@ impl Dfa
     // state records none.
     mtd const recordedPcs(offset: u64)->[..] const u32
     {
-        return Swag.makeSlice(unwrap .stateData.buffer + offset + 1, cast(u64, .stateData[offset]))
+        return .stateData.toSlice()[offset + 1 until offset + 1 + .stateData[offset]]
     }
 
     mtd const sameState(stateId: u32, pcs: [..] const u32, flags: u32)->bool
@@ -491,19 +496,18 @@ impl Dfa
         }
 
         // The loop below sees every byte of the subject, so everything it needs is read once
-        // into a local: the tables as raw pointers, and the two settings it tests. Everything
+        // into a local: the tables as slices, and the two settings it tests. Everything
         // that happens rarely is a call, to keep this function — and its stack frame — small.
         let usePrefilter = prefilter.isEnabled()
-        let classes      = cast([*] const u8, ref program.byteClass[0])
-        let data         = hay.buffer
+        let classes      = cast([..] const u8, program.byteClass)
         let quitHigh     = .quitHigh
-        var transitions  = .trans.storage()
+        var transitions  = .trans.toSlice()
         var lastMatch    = NoOffset
         var pos          = start
 
         while pos < limit
         {
-            let byte = data[pos]
+            let byte = hay[pos]
             if quitHigh and byte >= 0x80
             {
                 result.quit = true
@@ -521,7 +525,7 @@ impl Dfa
                     return result
                 }
 
-                transitions       = .trans.storage()
+                transitions       = .trans.toSlice()
                 transitions[slot] = next
             }
 
@@ -552,7 +556,7 @@ impl Dfa
 
                     pos         = jump.at
                     stateId     = jump.state
-                    transitions = .trans.storage()
+                    transitions = .trans.toSlice()
                     continue
                 }
             }
@@ -625,17 +629,16 @@ impl Dfa
             return QuitOffset
         }
 
-        let classes     = cast([*] const u8, ref program.byteClass[0])
-        let data        = hay.buffer
+        let classes     = cast([..] const u8, program.byteClass)
         let quitHigh    = .quitHigh
-        var transitions = .trans.storage()
+        var transitions = .trans.toSlice()
         var lastMatch   = NoOffset
         var pos         = start
         defer .walked += pos - start
 
         while pos < limit
         {
-            let byte = data[pos]
+            let byte = hay[pos]
             if quitHigh and byte >= 0x80
             {
                 return QuitOffset
@@ -651,7 +654,7 @@ impl Dfa
                     return QuitOffset
                 }
 
-                transitions       = .trans.storage()
+                transitions       = .trans.toSlice()
                 transitions[slot] = next
             }
 
@@ -709,10 +712,9 @@ impl Dfa
             return result
         }
 
-        let classes     = cast([*] const u8, ref program.byteClass[0])
-        let data        = hay.buffer
+        let classes     = cast([..] const u8, program.byteClass)
         let quitHigh    = .quitHigh
-        var transitions = .trans.storage()
+        var transitions = .trans.toSlice()
         var lastMatch   = NoOffset
         var alive       = true
         var pos         = end
@@ -723,7 +725,7 @@ impl Dfa
         // search start itself — and only then stop.
         while pos > 0 and pos >= start
         {
-            let byte = data[pos - 1]
+            let byte = hay[pos - 1]
             if quitHigh and byte >= 0x80
             {
                 result.quit = true
@@ -742,7 +744,7 @@ impl Dfa
                     return result
                 }
 
-                transitions       = .trans.storage()
+                transitions       = .trans.toSlice()
                 transitions[slot] = next
             }
 

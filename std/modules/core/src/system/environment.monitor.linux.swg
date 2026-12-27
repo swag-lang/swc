@@ -1,35 +1,35 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global namespace Env
 
 private func x11Cardinals(context: *LinuxDesktop.Context, name: string)->Array!{u32}
 {
-    let property   = catch LinuxDesktop.atom(context, name) { return {} }
-    let connection = unwrap context.connection
-    let reply      = context.xcb_get_property_reply(connection,
-                                                    context.xcb_get_property(connection, 0, context.screen.root, property, Linux.XCB_ATOM_CARDINAL, 0, 4096),
-                                                    null)
-    if not reply
-    {
-        return {}
-    }
-
-    defer Linux.free(reply)
+    let property = catch LinuxDesktop.atom(context, name) { return {} }
     var result: #returntype
-    if reply.type != Linux.XCB_ATOM_CARDINAL or reply.format != 32
+    #[Swag.Trusted("The connection is open, the size was compared with the count of values, and the reply lives until its end here")]
     {
-        return result
-    }
+        let connection = unwrap context.connection
+        let reply      = context.xcb_get_property_reply(connection,
+                                                        context.xcb_get_property(connection, 0, context.screen.root, property, Linux.XCB_ATOM_CARDINAL, 0, 4096),
+                                                        null)
+        if not reply
+        {
+            return result
+        }
 
-    let size = context.xcb_get_property_value_length(reply)
-    if size < 0 or cast(u32, size) / 4 < reply.value_len
-    {
-        return result
-    }
+        defer Linux.free(reply)
+        if reply.type != Linux.XCB_ATOM_CARDINAL or reply.format != 32
+        {
+            return result
+        }
 
-    let values = cast([*]u32, context.xcb_get_property_value(reply))
-    for i in 0 until reply.value_len
-    {
-        result.add(values[i])
+        let size = context.xcb_get_property_value_length(reply)
+        if size < 0 or cast(u32, size) / 4 < reply.value_len
+        {
+            return result
+        }
+
+        result.add(Swag.makeSlice(cast([*] const u32, context.xcb_get_property_value(reply)), reply.value_len))
     }
 
     return result
@@ -55,48 +55,51 @@ private func x11RandrMonitors(context: *LinuxDesktop.Context, workArea: maybe *c
         fail Swag.SystemError{"RandR library is unavailable"}
     }
 
-    if not LinuxDesktop.hasExtension(context, library, "xcb_randr_id")
-    {
-        fail Swag.SystemError{"RandR extension is unavailable"}
-    }
-
-    let query         = try LinuxDesktop.symbol!{Linux.xcb_randr_query_version_fn}(library, "xcb_randr_query_version")
-    let versionReply  = try LinuxDesktop.symbol!{Linux.xcb_randr_query_version_reply_fn}(library, "xcb_randr_query_version_reply")
-    let monitors      = try LinuxDesktop.symbol!{Linux.xcb_randr_get_monitors_fn}(library, "xcb_randr_get_monitors")
-    let monitorsReply = try LinuxDesktop.symbol!{Linux.xcb_randr_get_monitors_reply_fn}(library, "xcb_randr_get_monitors_reply")
-    let iterator      = try LinuxDesktop.symbol!{Linux.xcb_randr_get_monitors_monitors_iterator_fn}(library, "xcb_randr_get_monitors_monitors_iterator")
-    let next          = try LinuxDesktop.symbol!{Linux.xcb_randr_monitor_info_next_fn}(library, "xcb_randr_monitor_info_next")
-    let connection    = unwrap context.connection
-    let version       = versionReply(connection, query(connection, 1, 5), null)
-    if not version
-    {
-        fail Swag.SystemError{"RandR extension is unavailable"}
-    }
-
-    defer Linux.free(version)
-    if version.major_version < 1 or (version.major_version == 1 and version.minor_version < 5)
-    {
-        fail Swag.SystemError{"RandR 1.5 is unavailable"}
-    }
-
-    let reply = monitorsReply(connection, monitors(connection, context.screen.root, 1), null)
-    if not reply
-    {
-        fail Swag.SystemError{"cannot query RandR monitors"}
-    }
-
-    defer Linux.free(reply)
     var result: #returntype
-    var current = iterator(reply)
-    while current.rem > 0 and current.data
+    #[Swag.Trusted("The library has these functions with these types, the connection is open, and each reply lives until its end here")]
     {
-        let info = current.data
-        if info.width and info.height
+        if not LinuxDesktop.hasExtension(context, library, "xcb_randr_id")
         {
-            result.add(x11Monitor({cast(f32, info.x), cast(f32, info.y), cast(f32, info.width), cast(f32, info.height)}, workArea))
+            fail Swag.SystemError{"RandR extension is unavailable"}
         }
 
-        next(ref current)
+        let query         = try LinuxDesktop.symbol!{Linux.xcb_randr_query_version_fn}(library, "xcb_randr_query_version")
+        let versionReply  = try LinuxDesktop.symbol!{Linux.xcb_randr_query_version_reply_fn}(library, "xcb_randr_query_version_reply")
+        let monitors      = try LinuxDesktop.symbol!{Linux.xcb_randr_get_monitors_fn}(library, "xcb_randr_get_monitors")
+        let monitorsReply = try LinuxDesktop.symbol!{Linux.xcb_randr_get_monitors_reply_fn}(library, "xcb_randr_get_monitors_reply")
+        let iterator      = try LinuxDesktop.symbol!{Linux.xcb_randr_get_monitors_monitors_iterator_fn}(library, "xcb_randr_get_monitors_monitors_iterator")
+        let next          = try LinuxDesktop.symbol!{Linux.xcb_randr_monitor_info_next_fn}(library, "xcb_randr_monitor_info_next")
+        let connection    = unwrap context.connection
+        let version       = versionReply(connection, query(connection, 1, 5), null)
+        if not version
+        {
+            fail Swag.SystemError{"RandR extension is unavailable"}
+        }
+
+        defer Linux.free(version)
+        if version.major_version < 1 or (version.major_version == 1 and version.minor_version < 5)
+        {
+            fail Swag.SystemError{"RandR 1.5 is unavailable"}
+        }
+
+        let reply = monitorsReply(connection, monitors(connection, context.screen.root, 1), null)
+        if not reply
+        {
+            fail Swag.SystemError{"cannot query RandR monitors"}
+        }
+
+        defer Linux.free(reply)
+        var current = iterator(reply)
+        while current.rem > 0 and current.data
+        {
+            let info = current.data
+            if info.width and info.height
+            {
+                result.add(x11Monitor({cast(f32, info.x), cast(f32, info.y), cast(f32, info.width), cast(f32, info.height)}, workArea))
+            }
+
+            next(ref current)
+        }
     }
 
     return result
@@ -131,14 +134,17 @@ public func getMonitors()->Array!{Monitor}
         return result
     }
 
-    let connection = unwrap context.connection
-    let geometry   = context.xcb_get_geometry_reply(connection,
-                                                    context.xcb_get_geometry(connection, context.screen.root),
-                                                    null)
-    if geometry
+    #[Swag.Trusted("The connection is open, and the reply lives until its end here")]
     {
-        defer Linux.free(geometry)
-        result.add(x11Monitor({0, 0, cast(f32, geometry.width), cast(f32, geometry.height)}, workArea))
+        let connection = unwrap context.connection
+        let geometry   = context.xcb_get_geometry_reply(connection,
+                                                        context.xcb_get_geometry(connection, context.screen.root),
+                                                        null)
+        if geometry
+        {
+            defer Linux.free(geometry)
+            result.add(x11Monitor({0, 0, cast(f32, geometry.width), cast(f32, geometry.height)}, workArea))
+        }
     }
 
     return result

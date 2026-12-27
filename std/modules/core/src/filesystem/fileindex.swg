@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace FileIndex
 
@@ -207,7 +208,7 @@ private impl SnapshotReader
     mtd readValue!{T}()->T fail
     {
         let bytes = try .readBytes(#sizeof(T))
-        return Math.readLittleEndian!{T}(bytes.buffer)
+        return Math.readLittleEndian!{T}(bytes, 0)
     }
 }
 

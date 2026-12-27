@@ -28,7 +28,7 @@ products.
 ### platform.portability.001 — Complete the Linux repository test gate
 
 - Tags: #test #linux #build #tooling
-- Evidence: `tools/linux-tests.py all` covers compiler suites, workspace fixtures, standard
+- Evidence: `tools/host/linux-tests.py all` covers compiler suites, workspace fixtures, standard
   modules, examples, applications and reference through shared Windows/Linux command builders.
   Remaining recorded GUI leads include strict Mesa contour differences at floating-sheet edges
   and property-menu separators, plus platform-dependent fixture paths and unavailable application
@@ -476,7 +476,7 @@ products.
 ### platform.portability.057 — Validate Linux GUI packaging on a clean target
 
 - Tags: #test #validate #ui #linux #build
-- Evidence: `tools/package-linux.py` stages Capture or Scope ELF files, sibling libraries,
+- Evidence: `tools/host/package-linux.py` stages Capture or Scope ELF files, sibling libraries,
   desktop launchers and shipped icons under an install prefix. Required desktop dependencies
   and behavior on a clean target still need validation.
 - Next: audit required EGL/OpenGL, X11 and font dependencies, then exercise installed archives on
@@ -731,7 +731,7 @@ products.
 
 - Tags: #design #validate #linux #windows #build
 - Evidence: `python tools/tool.py setup` registers the current user's compiler path and `SWAG_PATH`, but
-  does not claim a file association. `tools/setup.sh` maintains a marked Bash/Zsh profile block
+  does not claim a file association. `tools/host/setup.sh` maintains a marked Bash/Zsh profile block
   and reports bare `.swgs` execution as unsupported, with an explicit compiler command.
   Fresh Windows shells and desktop-launch behavior still need a verified contract.
 - Next: validate Windows bare-script behavior in fresh shells and define desktop-launch behavior

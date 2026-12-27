@@ -79,7 +79,7 @@ func makePrefix(lengths: [..] const u8)->PrefixTable fail
     }
 
     var result = PrefixTable{width: width}
-    let table = result.lookup.emplaceSlice(entries)
+    let table = result.lookup.emplaceInitSlice(entries)
     for length, symbol in lengths where length
     {
         let first = cast(u32, Math.reverse(cast(u16, next[length]))) >> (16 - length)

@@ -3,7 +3,7 @@
 Usage: tool.py clauses [module...]
 
 Without a module, the check takes those whose clauses are complete. The findings that the repository accepts are in
-`tools/clauses.txt`, one on each line: module | function | clause | reason.
+`tools/repo/clauses.txt`, one on each line: module | function | clause | reason.
 """
 
 import os
@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 FINDING = re.compile(r"^(?P<place>.*?): error\[(?P<id>\w+)\]: (?P<text>.*)$")
 SIGNATURE = re.compile(r"^the signature of '(?P<name>.+?)' does not say '(?P<clauses>.+)', which its body does$")
 INTERFACE = re.compile(r"^'(?P<name>.+?)' does not say '(?P<clauses>.+)', which '.+?' does$")
@@ -83,7 +83,7 @@ def compare(module, findings, accepted):
         print(line)
     old = [(number, key) for key, number in accepted.items() if key[0] == module and key not in findings]
     for number, key in old:
-        print(f"tools/clauses.txt:{number}: '{key[1]}' says '{key[2]}' now, or does it no more; remove this line")
+        print(f"tools/repo/clauses.txt:{number}: '{key[1]}' says '{key[2]}' now, or does it no more; remove this line")
     print(f'clauses {module}: {len(findings) - len(new)} accepted, {len(new)} missing, {len(old)} to remove')
     return bool(new or old)
 
@@ -102,7 +102,7 @@ def main(arguments):
         if not (ROOT / 'std/modules' / module / 'module.swg').is_file():
             print(f"error: unknown module '{module}'", file=sys.stderr)
             return 1
-    accepted = read_exceptions(ROOT / 'tools/clauses.txt')
+    accepted = read_exceptions(ROOT / 'tools/repo/clauses.txt')
     has_error = False
     for module in modules:
         findings = check(compiler, ROOT, module)

@@ -1073,3 +1073,13 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   fields lose their common column around a field that carries an attribute. A second pass changes nothing.
 - Next: reduce to a struct with one attributed field and see how `src/format/align.swg` cuts the run of lines.
 - Done when: the trailing comments of one block of fields stay in one column, with an attribute on one of them.
+
+### std.compiler.128 — Keep the names of a program out of the runtime
+
+- Tags: #bug #compiler #semantic
+- Evidence: on 2026-12-27, release 0.1.1202, a script that declares `struct Pair` and calls `Swag.atan` on an `f64` is refused by `sema`: `math:725:23: ambiguous
+  name 'Pair': a 'using' lends 'Swag.math.__Math.Pair', and 'Pair' is declared around this code`. The same happens to a script that
+  imports Prism, without a call of its own. Another name for the structure avoids it.
+- Analysis: the runtime sees the global names of the program that it joins, so any declaration of a program can break a name that the runtime takes from a `using`.
+- Next: make the lookup of a runtime source stop at the runtime.
+- Done when: the script compiles, and a test declares a structure with the name of one of the runtime.

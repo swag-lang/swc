@@ -711,8 +711,8 @@ impl Decoder
             let frontBytes  = rowBytes - packedBytes
             let targetStep  = cast(u64, Adam7SpacingX[p]) * pixelBytes
             let targetStart = cast(u64, Adam7OrigX[p]) * pixelBytes
-            batch.resizeUninitialized(rowBytes * Math.min(BatchRows, passHeight))
-            prior.resizeUninitialized(packedBytes)
+            batch.resize(rowBytes * Math.min(BatchRows, passHeight))
+            prior.resize(packedBytes)
             var first = 0_u32
             while first < passHeight
             {

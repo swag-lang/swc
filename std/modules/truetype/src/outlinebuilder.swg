@@ -106,14 +106,8 @@ impl OutlineBuilder
             return
         }
 
-        let points = .work.points.emplaceSlice(3)
-        let tags   = .work.tags.emplaceSlice(3)
-        points[0] = .scaledPoint(c1x, c1y)
-        points[1] = .scaledPoint(c2x, c2y)
-        points[2] = .scaledPoint(x, y)
-        tags[0]   = CURVE_TAG_CUBIC
-        tags[1]   = CURVE_TAG_CUBIC
-        tags[2]   = CURVE_TAG_ON
+        .work.points.add([.scaledPoint(c1x, c1y), .scaledPoint(c2x, c2y), .scaledPoint(x, y)])
+        .work.tags.add([CURVE_TAG_CUBIC, CURVE_TAG_CUBIC, CURVE_TAG_ON])
     }
 
     // Ends the contour under construction.

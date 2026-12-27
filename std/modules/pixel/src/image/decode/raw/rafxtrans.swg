@@ -224,7 +224,7 @@ private func readRafXTransSamples(bytes: [..] const u8, layout: *const RafXTrans
     }
     else
     {
-        result.resizeUninitialized(area)
+        result.resize(area)
         unpackRafSamples(result.toSlice(), data, layout.bits)
     }
 

@@ -364,7 +364,7 @@ func writeHPlanes(codec: *HCompressTileWriter, writer: *TileBitWriter, input: [.
         cells += ladder[level].width * ladder[level].height
     }
 
-    codec.maps.resizeUninitialized(cells)
+    codec.maps.resize(cells)
     let maps       = codec.maps.toSlice()
     let leaves     = ladder[0].width * ladder[0].height
     let directBits = leaves * 4
@@ -581,7 +581,7 @@ func encodeHConstant(codec: *HCompressTileWriter, width, height: u64, dc: s64)
     where ends codec.packet
 {
     const EmptyDepths: [3] u32 = [0, 0, 0]
-    codec.packet.resizeUninitialized(HPacketHeader + 1)
+    codec.packet.resize(HPacketHeader + 1)
     writeHHeader(codec.packet.toSlice(), width, height, dc, EmptyDepths)
     codec.packet[HPacketHeader] = 0
 }
@@ -626,10 +626,10 @@ func transformHTile(codec: *HCompressTileWriter, signs: *TileBitWriter, input: [
     let stageCount = ((width + 1) / 2) * ((height + 1) / 2)
     let lowWidth   = (width + 1) / 2
     let lowHeight  = (height + 1) / 2
-    codec.narrow.resizeUninitialized(count)
+    codec.narrow.resize(count)
     if not useWide
     {
-        codec.narrowStage.resizeUninitialized(stageCount)
+        codec.narrowStage.resize(stageCount)
         let coefficients = codec.narrow.toSlice()
         forwardHSamples!{s32}(input, coefficients, codec.narrowStage.toSlice(), width, height, planes, bytes)
         let dc = cast(s64, coefficients[0])
@@ -645,8 +645,8 @@ func transformHTile(codec: *HCompressTileWriter, signs: *TileBitWriter, input: [
         return dc
     }
 
-    codec.wide.resizeUninitialized(count)
-    codec.wideStage.resizeUninitialized(stageCount)
+    codec.wide.resize(count)
+    codec.wideStage.resize(stageCount)
     let coefficients = codec.wide.toSlice()
     forwardHSamples!{s64}(input, coefficients, codec.wideStage.toSlice(), width, height, planes, bytes)
     let dc = coefficients[0]
@@ -693,7 +693,7 @@ func encodeHCompressWords(codec: *HCompressTileWriter, input: [..] const u8, wid
     let count     = width * height
     let lowWidth  = (width + 1) / 2
     let lowHeight = (height + 1) / 2
-    codec.signs.resizeUninitialized((count + 7) / 8)
+    codec.signs.resize((count + 7) / 8)
     var signs = TileBitWriter{codec.signs.toSlice()}
     var maxima: [3] s64
     let dc    = try transformHTile(codec, ref signs, input, width, height, planes, bytes, useWide, maxima)
@@ -717,7 +717,7 @@ func encodeHCompressWords(codec: *HCompressTileWriter, input: [..] const u8, wid
     let maxBits = hPlaneBitBudget(ll, depths[0]) + hPlaneBitBudget(hl, depths[1]) +
                   hPlaneBitBudget(lh, depths[1]) + hPlaneBitBudget(hh, depths[2]) + 4
     let packetBytes = HPacketHeader + (maxBits + 7) / 8 + signBytes
-    codec.packet.resizeUninitialized(packetBytes)
+    codec.packet.resize(packetBytes)
     let packet = codec.packet.toSlice()
     writeHHeader(packet, width, height, dc, depths)
     var writer     = TileBitWriter{packet[HPacketHeader to]}

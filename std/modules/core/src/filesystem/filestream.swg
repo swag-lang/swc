@@ -467,7 +467,12 @@ impl FileStream
 
         var bytes: Array!{u8}
 
-        let count         = try .readImpl(bytes.emplaceSlice(target), exact: true)
+        var count: u64
+        #[Swag.Trusted("'readImpl' writes the 'count' first bytes, and the others are given back below")]
+        {
+            count = try .readImpl(bytes.emplaceSlice(target), exact: true)
+        }
+
         let completeCount = count - count % unit
         if not count
         {
@@ -475,7 +480,7 @@ impl FileStream
         }
 
         // Only complete units from the bytes actually read are passed to the decoder.
-        bytes.resizeUninitialized(completeCount)
+        bytes.truncate(completeCount)
 
         // A high surrogate at the very end spells a character whose second half is in the next
         // segment. Leaving it there costs two bytes and keeps every segment self-contained. When
@@ -486,7 +491,7 @@ impl FileStream
             let lastUnit     = cast(u32, encoding == .Utf16Le ? littleEndian : Math.byteSwap(littleEndian))
             if lastUnit >= Utf16.Surr1 and lastUnit < Utf16.Surr2 and bytes.count > 2
             {
-                bytes.resizeUninitialized(bytes.count - 2)
+                bytes.truncate(bytes.count - 2)
             }
         }
 

@@ -86,7 +86,7 @@ func decodeNameRecord(nameTable: [..] const u8, stringOffset, recordOffset: u64)
 
         var chars: Array!{u16}
         let count = cast(u32, raw.count / 2)
-        let words = chars.emplaceSlice(count)
+        let words = chars.emplaceInitSlice(count)
         for ref word, index in words
         {
             deref word = Math.readBigEndian!{u16}(raw, cast(u64, index) * 2)

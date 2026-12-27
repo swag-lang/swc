@@ -8,10 +8,17 @@ private const MeshObject   = 1_u64
 private const LightObject  = 10_u64
 private const CameraObject = 11_u64
 
+private struct PendingSkin
+{
+    node, rig: u32
+    ownJoint:  bool
+}
+
 struct Builder
 {
     document:              *const Document
     materialStore:         MaterialStore
+    animation:             AnimationStore
     views:                 ViewObjects
     options:               ImportOptions
     scene:                 Scene
@@ -20,6 +27,9 @@ struct Builder
     private activeObjects: Array!{u64}
     private selected:      HashTable!{u64, bool}
     private meshes:        HashTable!{String, u32}
+    private rigs:          Array!{ArmatureRig}
+    private armatures:     HashTable!{u64, u32}
+    private pendingSkins:  Array!{PendingSkin}
     private usedVertices, usedIndices, usedMorphOffsets: u64
 }
 
@@ -48,6 +58,7 @@ impl Builder
             }
 
             try .views.sceneAspect(record)
+            try .animation.setTime(record)
             let collection = try .document.pointer(record, try .document.field(record, "master_collection"))
             if collection
             {
@@ -74,9 +85,22 @@ impl Builder
             }
         }
 
-        if .scene.meshes.isEmpty() and .scene.cameras.isEmpty() and .scene.lights.isEmpty()
+        if not .pendingSkins.isEmpty()
         {
-            fail UnsupportedFormatError{"Blender scene contains no supported meshes, cameras, or lights"}
+            let worlds = .scene.worldTransforms()
+            for binding in .pendingSkins
+            {
+                let skin = try .rigs[binding.rig].skin(ref .scene, worlds.toSlice(), binding.node, binding.ownJoint)
+                .scene.nodes[binding.node].skin = cast(u32, .scene.skins.count)
+                .scene.skins.add(#move skin)
+            }
+        }
+
+        try .animation.publish(ref .scene)
+        if .scene.meshes.isEmpty() and .scene.cameras.isEmpty() and .scene.lights.isEmpty() and
+           .scene.animations.isEmpty() and .rigs.isEmpty()
+        {
+            fail UnsupportedFormatError{"Blender scene contains no supported meshes, cameras, lights or animation"}
         }
     }
 
@@ -176,7 +200,9 @@ impl Builder
 
         let object = try .document.record(block, "Object")
         let kind   = try .document.numberIf(object, "type")
-        if kind == MeshObject or kind == CameraObject or kind == LightObject
+        let animatedEmpty = kind == 0 and (try .document.pointerIf(object, "adt")) != 0 and
+                            ((try .document.numberIf(object, "partype")) & 15) == 0
+        if kind == MeshObject or kind == CameraObject or kind == LightObject or kind == ArmatureObject or animatedEmpty
         {
             .selected.add(address, true)
             .activeObjects.add(address)
@@ -218,11 +244,6 @@ impl Builder
             }
         }
 
-        if .scene.nodes.count >= Math.min(.options.maxNodes, cast(u64, Swag.U32.Max))
-        {
-            fail limitError("Blender scene exceeds the output node limit")
-        }
-
         var node = Node{name: try .document.idName(object), hasMatrix: true}
         node.matrix = try .document.objectTransform(object, parent != pending)
         if parent == pending
@@ -230,15 +251,27 @@ impl Builder
             node.matrix = node.matrix.multiplied(.axisTransform)
         }
 
+        let data = try .document.pointerIf(object, "data")
+        let kind = try .document.numberIf(object, "type")
+        var skin = PendingSkin{rig: pending}
         if .selected.contains(address)
         {
-            let data = try .document.pointer(object, try .document.field(object, "data"))
             if data
             {
-                switch try .document.numberIf(object, "type")
+                switch kind
                 {
                 case MeshObject:
-                    node.mesh = try .addMesh(data, object)
+                    let armature = try .document.armatureModifier(object, ref .scene)
+                    if armature
+                    {
+                        discard try .addObject(armature, depth + 1)
+                        if let entry = .armatures.tryFind(armature)
+                        {
+                            skin.rig = entry.value
+                        }
+                    }
+
+                    node.mesh = try .addMesh(data, object, ref skin)
                     if node.mesh != NoMesh
                     {
                         node.weights = .scene.meshes[node.mesh].weights
@@ -253,6 +286,11 @@ impl Builder
             }
         }
 
+        if .scene.nodes.count >= Math.min(.options.maxNodes, cast(u64, Swag.U32.Max))
+        {
+            fail limitError("Blender scene exceeds the output node limit")
+        }
+
         let index = cast(u32, .scene.nodes.count)
         .scene.nodes.add(#move node)
         if parent != pending
@@ -265,15 +303,40 @@ impl Builder
         }
 
         .objects.add(address, index)
+        try .animation.addObject(address, index, object, parent != pending, .axisTransform)
+        if kind == ArmatureObject and data
+        {
+            var rig = ArmatureRig{node: index}
+            try rig.read(.document, object, data, .options.maxNodes, ref .scene)
+            if not rig.joints.isEmpty()
+            {
+                for pose in rig.poses
+                {
+                    try .animation.addBone(address, pose.node, pose.channel, pose.restLocal, pose.connected)
+                }
+
+                rig.poses.clear()
+                .armatures.add(address, cast(u32, .rigs.count))
+                .rigs.add(#move rig)
+            }
+        }
+
+        if skin.rig != pending
+        {
+            skin.node = index
+            .pendingSkins.add(skin)
+        }
+
         return index
     }
 
-    private mtd addMesh(address: u64, object: Record)->u32 fail
+    private mtd addMesh(address: u64, object: Record, skin: *PendingSkin)->u32 fail
     {
         let block = try .document.requireBlock(address)
         if block.code == #run blockCode("ID")
         {
             .scene.noteIgnored("Blender linked libraries")
+            skin.rig = Swag.U32.Max
             return NoMesh
         }
 
@@ -285,12 +348,24 @@ impl Builder
             key += Format.toString(":%", binding)
         }
 
-        if let mesh = .meshes.tryFind(key)
+        var source = try MeshSource.read(.document, record)
+        var weights: JointInfluences
+        if skin.rig != Swag.U32.Max
         {
-            return mesh.value
+            weights = try .document.rigWeights(record, object, source.vertexCount, ref .rigs[skin.rig])
+            if weights.influences.isEmpty()
+            {
+                skin.rig = Swag.U32.Max
+            }
         }
 
-        var source = try MeshSource.read(.document, record)
+        if skin.rig == Swag.U32.Max
+        {
+            if let mesh = .meshes.tryFind(key)
+            {
+                return mesh.value
+            }
+        }
         let shapes = try ShapeKeys.read(.document, record, source.vertexCount, ref .scene)
         if shapes.basis.offset
         {
@@ -300,10 +375,11 @@ impl Builder
         let maxVertices  = Math.min(.options.maxVertices, cast(u64, Swag.U32.Max))
         let remaining    = maxVertices - .usedVertices
         var assigned, shapeVertices: Array!{u32}
-        let shapeSources = shapes.targetCount ? ref shapeVertices : null
+        let shapeSources = (shapes.targetCount or skin.rig != Swag.U32.Max) ? ref shapeVertices : null
         var primitive    = try source.build(.document, remaining, .options.maxIndices - .usedIndices, slots.count, ref assigned, shapeSources)
         if primitive.indices.isEmpty()
         {
+            skin.rig = Swag.U32.Max
             .meshes.add(key, NoMesh)
             return NoMesh
         }
@@ -313,6 +389,12 @@ impl Builder
         mesh.name = try .document.idName(record)
         let morphBudget = MaxMorphOffsets - .usedMorphOffsets
         try shapes.apply(.document, ref primitive, shapeVertices.toSlice(), ref mesh.weights, morphBudget)
+        if skin.rig != Swag.U32.Max
+        {
+            let ownJoint = cast(u32, .rigs[skin.rig].joints.count)
+            skin.ownJoint = weights.apply(ref primitive, shapeVertices.toSlice(), ownJoint)
+        }
+
         if slots.count <= 1
         {
             if not slots.isEmpty()
@@ -340,7 +422,11 @@ impl Builder
 
         let index = cast(u32, .scene.meshes.count)
         .scene.meshes.add(#move mesh)
-        .meshes.add(key, index)
+        if skin.rig == Swag.U32.Max
+        {
+            .meshes.add(key, index)
+        }
+
         return index
     }
 }

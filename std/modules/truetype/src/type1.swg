@@ -90,7 +90,7 @@ impl Type1Font
         }
         else
         {
-            eexecDecryptInto(.codeBytes.emplaceSlice(length), data, EexecCharstringKey, skip)
+            eexecDecryptInto(.codeBytes.emplaceInitSlice(length), data, EexecCharstringKey, skip)
         }
 
         return {offset, length}
@@ -107,7 +107,7 @@ func eexecDecrypt(data: [..] const u8, key: u16, skip: u64)->Array!{u8}
     }
 
     let size = data.count - skip
-    eexecDecryptInto(result.emplaceSlice(size), data, key, skip)
+    eexecDecryptInto(result.emplaceInitSlice(size), data, key, skip)
     return result
 }
 
@@ -370,7 +370,7 @@ private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: A
         return result
     }
 
-    let output = result.bytes.emplaceSlice(data.count / 2)
+    let output = result.bytes.emplaceInitSlice(data.count / 2)
     var high   = 0_u8
     var have   = false
     var state  = cast(u32, EexecPrivateKey)

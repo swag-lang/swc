@@ -62,6 +62,9 @@ impl PaneSelector
     const Forms      = [PaneForm.Tree, .Folder, .File]
     const FoldWidth  = 440.0     // A narrower pane, such as a cell of a grid, keeps one button.
 
+    const DividerSpace = 12.0
+    const MenuWidth    = 40.0
+
     func create(parent: *Wnd, window: *ViewerWindow, id: WndId = "scope.pane.selector")->*PaneSelector
     {
         let selector = Wnd.create!{PaneSelector}(parent, id)
@@ -140,27 +143,39 @@ impl PaneSelector
 
             button.setIcon(.window.paneFormIcon(target, size))
             button.toolTip = names[index]
+            button.setArrowPosition(folded ? .RightDownward : .None)
+            button.setCheckIndicator(folded ? .Ink : .Frame)
             button.setChecked(form == target)
             button.enable(folded or (.window.workspace?.canSetPaneForm(.window, target) orelse (form == target)))
-            button.setPosition({x, 0, button.position.width, Explorer.ControlSize})
+            button.setPosition({x, 0, folded ? MenuWidth : Explorer.ControlSize, Explorer.ControlSize})
             x += button.position.width + Explorer.ControlGap
         }
 
-        .resize(x - Explorer.ControlGap, Explorer.ControlSize)
+        .resize(x - Explorer.ControlGap + DividerSpace, Explorer.ControlSize)
     }
 
     mtd fit(width, available: f32)
     {
         let group = 3 * Explorer.ControlSize + 2 * Explorer.ControlGap
-        .refresh(width < FoldWidth or available < group)
+        .refresh(width < FoldWidth or available < group + DividerSpace)
     }
 
     mtd width()->f32 => .position.width
 }
 
+impl IWnd for PaneSelector
+{
+    mtd impl onPaint(evt: *PaintEvent)
+    {
+        .wnd.IWnd.onPaint(evt)
+        let area = .clientRect()
+        let x    = area.right() - PaneSelector.DividerSpace * 0.5
+        evt.paintContext.painter.fillRect({x, area.vertCenter() - 8, 1, 16}, .themeColors().line)
+    }
+}
+
 // Below this width a pane bar keeps the viewer choice in the menu of the pane.
 const PaneChipMinWidth = 340.0
-const PaneViewerNameWidth = 1000.0
 
 // The bar across the top of a pane that reads a file: its form, its place, and what applies to
 // it.
@@ -324,7 +339,7 @@ impl PaneBar
         .choices.enable(not (workspace?.focusOnGrid orelse false))
         if chip
         {
-            .refreshChip(path, width >= PaneViewerNameWidth)
+            .refreshChip(path)
             let reserved = 2 * Explorer.PageMargin + 2 * Explorer.HeaderGap + Explorer.CrumbMinimum +
                            2 * (Explorer.ControlSize + Explorer.ControlGap) +
                            (.back.isLocallyVisible() ? Explorer.ControlSize + Explorer.ControlGap : 0)
@@ -340,13 +355,13 @@ impl PaneBar
         {
             icon = window.directoryGlyph(path, size)
         }
-        else
+        else if not .choices.isLocallyVisible()
         {
-            // The glyph the listing draws for the same name, in the hue of its kind.
+            // Keep one file glyph when the viewer choice moves into the pane menu.
             icon       = window.fileNameIcon(name, size)
             icon.color = .theme().fileGlyph(path, false, size).color
         }
-        let key   = Format.toString("%\n%\n%", path, label, icon.color.argb)
+        let key   = Format.toString("%\n%\n%\n%", path, label, icon.color.argb, .choices.isLocallyVisible())
         if .shown != key
         {
             .shown = key
@@ -358,7 +373,7 @@ impl PaneBar
 
     // Names the viewer on the chip, in the hue of the file kind; the signature ink says the file
     // is read by another viewer than its own.
-    private mtd refreshChip(path: string, named: bool)
+    private mtd refreshChip(path: string)
     {
         let window = .window
         let plugin = ref window.index.plugins[window.choices[window.activeChoiceIndex].pluginIndex]
@@ -369,7 +384,7 @@ impl PaneBar
         .choices.setIcon(icon)
         .choices.setIconColor(window.activeChoiceIndex != 0 ? .themeColors().signature : Color{})
         .choices.toolTip = Format.toString("% · %", appStrings().lens_ViewAs, plugin.displayName())
-        .choices.setQuietText(named ? plugin.displayName() : "")
+        .choices.setQuietText("")
     }
 
     // Fills the path of the file, its glyph before its name.

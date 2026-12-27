@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Parser.Regex
 #global internal
 
@@ -129,13 +130,12 @@ impl Backtracker
         where ends .trail
     {
         // The program and the capture slots are read once per instruction, so they are read
-        // through pointers: an indexed container access is a call, and this loop turns once per
+        // through slices: an indexed container access is a call, and this loop turns once per
         // instruction of the pattern for every byte of the span.
-        let instructions = program.insts.storage()
-        let byteSets     = program.byteSets.buffer
-        let slots        = .slots.buffer
-        let slotCount    = .slots.count
-        let data         = hay.buffer
+        let instructions = program.insts.toSlice()
+        let byteSets     = program.byteSets.toSlice()
+        let slots        = .slots.toSlice()
+        let slotCount    = slots.count
 
         var pc  = startPc
         var pos = startPos
@@ -147,12 +147,12 @@ impl Backtracker
                 return false
             }
 
-            let instruction = instructions + pc
+            let instruction = ref instructions[pc]
             var failed      = false
             switch instruction.kind
             {
             case .ByteRange:
-                if pos >= .limit or data[pos] < instruction.lo or data[pos] > instruction.hi
+                if pos >= .limit or hay[pos] < instruction.lo or hay[pos] > instruction.hi
                 {
                     failed = true
                 }
@@ -163,7 +163,7 @@ impl Backtracker
                 }
 
             case .ByteSet:
-                if pos >= .limit or not byteSets![instruction.slot].contains(data[pos])
+                if pos >= .limit or not byteSets[instruction.slot].contains(hay[pos])
                 {
                     failed = true
                 }
@@ -188,9 +188,9 @@ impl Backtracker
                         me.growTrail()
                     }
 
-                    let entry = .trail.storage() + .trailTop
+                    let entry = ref .trail[.trailTop]
                     entry.slot  = slot
-                    entry.value = slots![slot]
+                    entry.value = slots[slot]
                     .trailTop   += 1
                     slots[slot] = pos
                 }
@@ -219,7 +219,7 @@ impl Backtracker
                     me.growChoices()
                 }
 
-                let choice = .choices.storage() + .choicesTop
+                let choice = ref .choices[.choicesTop]
                 choice.pc   = instruction.alt
                 choice.pos  = pos
                 choice.mark = .trailTop
@@ -233,7 +233,7 @@ impl Backtracker
                 {
                     failed = true
                 }
-                else if slots![opening] == NoSlot or slots[closing] == NoSlot
+                else if slots[opening] == NoSlot or slots[closing] == NoSlot
                 {
                     // A group that did not take part in the match stands for the empty string,
                     // so a reference to a group behind a `{0}` or an unused branch still matches.
@@ -241,7 +241,7 @@ impl Backtracker
                 }
                 else
                 {
-                    let referenced   = Swag.makeSlice(data + slots[opening], slots[closing] - slots[opening])
+                    let referenced   = hay[slots[opening] until slots[closing]]
                     let matchedBytes = .matchReference(hay, referenced, pos)
                     if matchedBytes == NoSlot
                     {
@@ -271,7 +271,7 @@ impl Backtracker
                 }
 
                 .choicesTop -= 1
-                let choice = .choices.storage() + .choicesTop
+                let choice = ref .choices[.choicesTop]
                 if not .unwind(choice.mark)
                 {
                     return false
@@ -340,7 +340,7 @@ impl Backtracker
             }
 
             .trailTop -= 1
-            let entry = .trail.storage() + .trailTop
+            let entry = ref .trail[.trailTop]
             .slots[entry.slot] = entry.value
         }
 
@@ -396,10 +396,8 @@ impl Backtracker
                 return NoSlot
             }
 
-            let subjectRune = Utf8.decodeRune(Swag.makeSlice(hay.buffer + subjectOffset,
-                                                             .limit - subjectOffset))
-            let referenceRune = Utf8.decodeRune(Swag.makeSlice(referenced.buffer + referenceOffset,
-                                                               referenceBytes - referenceOffset))
+            let subjectRune = Utf8.decodeRune(hay[subjectOffset until .limit])
+            let referenceRune = Utf8.decodeRune(referenced[referenceOffset to])
             if Unicode.toUpper(subjectRune.c) != Unicode.toUpper(referenceRune.c)
             {
                 return NoSlot

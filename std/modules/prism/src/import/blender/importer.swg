@@ -44,6 +44,7 @@ private func decode(bytes: [..] const u8, sourceBytes: u64, baseDirectory: maybe
     var document = Document{reader: {bytes: bytes}}
     try document.read()
     var builder = Builder{document: ref document, options: options, views: {document: ref document},
+                          animation: {document: ref document, options: options},
                           materialStore: {document: ref document, directory: baseDirectory,
                                           externalImages: {options: options, loadedBytes: sourceBytes}}}
     try builder.build()

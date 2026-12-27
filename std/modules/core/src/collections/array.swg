@@ -427,6 +427,7 @@ impl Array
     //
     // The pointer is mutable whatever the receiver, exactly like reading the field was: a
     // container that hands out its storage hands out the storage itself.
+    #[Swag.NeedsTrust("nothing says how many elements this address has, nor when it ends")]
     #[Inline]
     mtd const storage()->[*] T
         where never writes => .buffer orelse cast([*] T, cast(u64, #alignof(T)))
@@ -518,6 +519,7 @@ impl Array
     // elements: a boolean, a rune or an enumeration has bytes that are none of its values, and needs [[Core.Array.resize]]. The first elements
     // stay as they are, and a growth follows [[Core.Array.grow]]: reserve before to choose the capacity. A place that was
     // written through [[Core.Array.storage]] below the capacity keeps what was written there.
+    #[Swag.NeedsTrust("nothing wrote the new elements")]
     #[Swag.Inline]
     mtd resizeUninitialized(newCount: u64)
         where Slice.isRecordValue(T)
@@ -664,6 +666,7 @@ impl Array
     // Appends `num` uninitialized elements and returns the address of the first one.
     //
     // The caller must initialize every new element before the array reads, copies, or drops it.
+    #[Swag.NeedsTrust("nothing says how many elements this address has, nor when it ends")]
     mtd emplaceAddress(num: u32 = 1)->[*] T
         where ends .buffer
         where drops T
@@ -681,7 +684,8 @@ impl Array
     // Appends `num` uninitialized elements and returns them.
     //
     // `T` is a number, or a struct or an array of numbers, so that any bytes are a valid value until the caller writes the elements.
-    // A later change of the array can move them. Use [[Core.Array.emplaceInitAddress]] for other types.
+    // A later change of the array can move them. Use [[Core.Array.emplaceInitSlice]] for other types.
+    #[Swag.NeedsTrust("nothing wrote the new elements")]
     mtd emplaceSlice(num: u64)->[..] T
         where Slice.isRecordValue(T)
         where result from .buffer
@@ -693,7 +697,20 @@ impl Array
         return .toSlice()[first until]
     }
 
+    // Appends `num` default-initialized elements and returns them.
+    //
+    // A later change of the array can move them.
+    mtd emplaceInitSlice(num: u64)->[..] T
+        where result from .buffer
+        where ends .buffer
+    {
+        let first = .count
+        .growResize(first + num)
+        return .toSlice()[first until]
+    }
+
     // Appends `num` default-initialized elements and returns the address of the first one.
+    #[Swag.NeedsTrust("nothing says how many elements this address has, nor when it ends")]
     mtd emplaceInitAddress(num: u32 = 1)->[*] T
         where ends .buffer
         where drops T

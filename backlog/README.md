@@ -70,6 +70,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [app.scope.xlsx.md](app.scope.xlsx.md) | Swag Scope XLSX viewer |
 | [app.scope.xml.md](app.scope.xml.md) | Swag Scope XML viewer |
 | [app.vault.md](app.vault.md) | Swag Vault |
+| [design.gpu.md](design.gpu.md) | One GPU layer under Pixel and Prism, shared by GUI, and the end of OpenGL |
 | [design.multiview.md](design.multiview.md) | Swag Scope tabs, split views, comparison and synchronized grids |
 | [design.safety.md](design.safety.md) | Strict safety: the guarantee, its checkers and the migration of the workspaces |
 | [design.silence.md](design.silence.md) | Silence charter migration: themes, controls, dialogs and applications in the Swag workspaces |

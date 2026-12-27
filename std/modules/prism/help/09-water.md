@@ -78,7 +78,7 @@ a timber pier and a winding river channel. Its `extras.prismWater` object record
 From the repository root, render the fixture's camera views.
 
 ```sh
-swc run -f tools/std/prism/water-preview.swgs -bc release \
+swc run -f bench/render-benchmark/water/water-preview.swgs -bc release \
   --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
   --run-arg path/to/captures
 ```
@@ -89,7 +89,7 @@ moving waterline. The timed captures log the scene copy, water surface, camera
 medium, full GPU frame and waterline mask, in milliseconds.
 
 ```sh
-swc run -f tools/std/prism/water-preview.swgs -bc release \
+swc run -f bench/render-benchmark/water/water-preview.swgs -bc release \
   --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
   --run-arg path/to/captures --run-arg waterline \
   --run-arg 960 --run-arg 1 --run-arg 96
@@ -130,7 +130,7 @@ prints per-frame water-pass times. The shoreline shots also report time to advan
 upload the field. The example uses Swag shaders.
 
 ```sh
-swc run -f tools/std/prism/water-preview.swgs -bc release \
+swc run -f bench/render-benchmark/water/water-preview.swgs -bc release \
   --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
   --run-arg path/to/captures --run-arg surf \
   --run-arg 1280 --run-arg 0 --run-arg 120
@@ -205,7 +205,7 @@ run uses the same held simulation state. The baseline draws the height field, an
 the local deformation with the same camera and target.
 
 ```sh
-swc run -f tools/std/prism/water-preview.swgs -bc release \
+swc run -f bench/render-benchmark/water/water-preview.swgs -bc release \
   --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
   --run-arg path/to/captures --run-arg breaker \
   --run-arg 1280 --run-arg 32 --run-arg 1

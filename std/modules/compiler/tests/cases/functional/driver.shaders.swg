@@ -43,6 +43,16 @@ private const Source =
     Swag.require(work.has("out/shaders/S.fillAll.spv"))
 }
 
+// What a file asserts is about the program that names the shader, and what a shader asserts is about the device.
+#test
+{
+    var work: DriverWorkspace
+    work.add("s.swg", Source)
+    work.add("t.swg", "#assert(#arch != .SpirV)\n#static if #arch == .SpirV { #error(\"a file for the host\"); }\n")
+    let actual = work.run("run -d . -e jit")
+    Swag.require(Utf8.contains(actual, "fillAll 8 1 2 8\n") and Utf8.contains(actual, "exit 0"), actual.toString())
+}
+
 // What a device refuses is reported where the source asks for it.
 #test
 {
@@ -127,4 +137,23 @@ private const Source =
             """)
     let actual = work.run("run -f k.swg")
     Swag.require(Utf8.contains(actual, "true true"), actual.toString())
+}
+
+// The host judges what a file says outside of its functions, once: its shaders do not judge it for their own machine.
+#test
+{
+    var work: DriverWorkspace
+    work.add("m.swg",
+             """
+            struct Push { target: u32 }
+            #assert(#arch == Swag.TargetArch.X86_64)
+            #print("said once\\n")
+
+            #[Swag.Shader(.Compute)]
+            func one(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = 1; }
+
+            #main { Swag.print(Swag.shaderOf(one).words[0] == 0x0723_0203) }
+            """)
+    let actual = work.run("run -f m.swg")
+    Swag.require(Utf8.contains(actual, "true") and Utf8.indexOf(actual, "said once") == Utf8.lastIndexOf(actual, "said once"), actual.toString())
 }

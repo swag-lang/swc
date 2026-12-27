@@ -21,7 +21,7 @@ struct Layout
 
 internal struct Decoder {}
 
-func coordinate(value: [*] const u8)->s32 => cast(s32, cast #bit(s16, Math.readBigEndian!{u16}(value)))
+func coordinate(header: [..] const u8, offset: u64)->s32 => cast(s32, cast #bit(s16, Math.readBigEndian!{u16}(header, offset)))
 
 func sampleDepth(kind, bits: u16)->u8 fail
 {
@@ -46,33 +46,32 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
         fail InvalidFormatError{"RLA header is truncated"}
     }
 
-    let header   = bytes.buffer
-    let revision = Math.readBigEndian!{u16}(header + 26)
+    let revision = Math.readBigEndian!{u16}(bytes, 26)
     if revision != 0xFFFE and revision != 0
     {
         fail UnsupportedFormatError{"unsupported RLA revision"}
     }
 
-    let width  = coordinate(header + 10) - coordinate(header + 8) + 1
-    let height = coordinate(header + 14) - coordinate(header + 12) + 1
+    let width  = coordinate(bytes, 10) - coordinate(bytes, 8) + 1
+    let height = coordinate(bytes, 14) - coordinate(bytes, 12) + 1
     if width <= 0 or height <= 0
     {
         fail InvalidFormatError{"RLA active window is invalid"}
     }
 
-    let colors = cast(u64, Math.readBigEndian!{u16}(header + 20))
-    let matte  = cast(u64, Math.readBigEndian!{u16}(header + 22))
-    if (colors != 1 and colors != 3) or matte > 1 or Math.readBigEndian!{u16}(header + 612)
+    let colors = cast(u64, Math.readBigEndian!{u16}(bytes, 20))
+    let matte  = cast(u64, Math.readBigEndian!{u16}(bytes, 22))
+    if (colors != 1 and colors != 3) or matte > 1 or Math.readBigEndian!{u16}(bytes, 612)
     {
         fail UnsupportedFormatError{"unsupported RLA channel layout or field-rendered image"}
     }
 
-    let colorBits  = Math.readBigEndian!{u16}(header + 658)
-    let colorDepth = try sampleDepth(Math.readBigEndian!{u16}(header + 18), colorBits ? colorBits : 8)
+    let colorBits  = Math.readBigEndian!{u16}(bytes, 658)
+    let colorDepth = try sampleDepth(Math.readBigEndian!{u16}(bytes, 18), colorBits ? colorBits : 8)
     var matteDepth: u8
     if matte
     {
-        matteDepth = try sampleDepth(Math.readBigEndian!{u16}(header + 660), Math.readBigEndian!{u16}(header + 662))
+        matteDepth = try sampleDepth(Math.readBigEndian!{u16}(bytes, 660), Math.readBigEndian!{u16}(bytes, 662))
     }
 
     let depth       = Math.max(colorDepth, matteDepth)
@@ -89,7 +88,7 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
     }
 
     let tableEnd = HeaderSize + cast(u64, height) * 4
-    let next     = cast(u64, Math.readBigEndian!{u32}(header + 736))
+    let next     = cast(u64, Math.readBigEndian!{u32}(bytes, 736))
     let end      = next ? next : bytes.count
     if end > bytes.count or end <= tableEnd or (next and bytes.count - next < HeaderSize)
     {

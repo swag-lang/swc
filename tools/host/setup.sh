@@ -4,7 +4,7 @@ set -euo pipefail
 
 usage() {
     cat <<'USAGE'
-Usage: tools/setup.sh [--status | --install | --remove] [--compiler ABSOLUTE_PATH] [--profile ABSOLUTE_PATH]
+Usage: tools/host/setup.sh [--status | --install | --remove] [--compiler ABSOLUTE_PATH] [--profile ABSOLUTE_PATH]
 
 The default is --status. --install configures Bash (~/.bashrc) or Zsh (~/.zshrc).
 Bare .swgs execution is unsupported by these shells; use the printed compiler command.
@@ -26,7 +26,7 @@ while (($#)); do
     esac
 done
 
-checkout=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+checkout=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 library=$checkout
 shell_name=${SHELL:-}
 shell_name=${shell_name##*/}

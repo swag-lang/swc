@@ -119,7 +119,7 @@ python3 tools/tool.py linux-tests std --compiler <swc> --build-cfg release --mod
 ```
 
 They need a Vulkan 1.3 loader and driver, the Khronos validation layer
-(`vulkan-validationlayers`), whose errors fail the test. `tools/linux-tests.py` selects the Mesa CPU driver, lavapipe,
+(`vulkan-validationlayers`), whose errors fail the test. `tools/host/linux-tests.py` selects the Mesa CPU driver, lavapipe,
 through `VK_DRIVER_FILES` when the caller sets neither `VK_DRIVER_FILES` nor
 `VK_ICD_FILENAMES`.
 

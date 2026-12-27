@@ -165,7 +165,10 @@ private func spawnProgram(pid: *s32, arguments: [..] String, environment: [..] S
         table.reserve(texts.count + 1)
         for ref text in texts
         {
-            table.add(text.storage())
+            #[Swag.Trusted("The system reads each text up to its zero")]
+            {
+                table.add(text.storage())
+            }
         }
 
         table.add(cast(maybe [*] u8, null))

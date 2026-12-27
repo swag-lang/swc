@@ -213,21 +213,14 @@ acting on an entry that proposes a boundary change.
 ### std.assets.004 — Preserve a shared cache hit when the local copy cannot be kept
 
 - Tags: #bug #robustness #streaming
-- Evidence: a standard shared pack can be read in place when the local copy fails.
-  A shared pack with the compression envelope needs a complete local copy before it
-  can serve a range. A client with no writable local tier or with a tighter local
-  quota treats this valid result as a miss. File reads after a successful in-place
-  lookup also bypass the mount worker that gives lookups bounded shutdown.
-  The lookup deadline includes the whole transfer, so a large healthy read can
-  mark the tier offline.
-- Next: add a range-readable shared representation and route shared range reads
-  through the cancellable mount worker. Budget the stored and decoded buffers, and
-  distinguish the lookup deadline from the time a progressing transfer may take.
-  Exercise one compressed pack with a writable local tier, an undersized local
-  tier and no local tier, then disconnect during a range read.
-- Done when: a shared hit can serve mesh pages and texture levels with no permanent
-  local copy, a mount outage does not block shutdown, and reopening a successfully
-  installed standard pack still uses its direct read path.
+- Result: Prism's renderer, environment and HLOD readers can use compressed packs by range
+  without installing a local copy. New compressed publications index their block offsets and
+  readers still accept the original envelope. Native range I/O uses a cancellable supervisor.
+  A whole download needs memory admission before accumulating its blocks. Standard local packs
+  keep the direct-read path.
+- Validation: the official cook-tier tests exercise standard, LZ4 and Zstandard ranges,
+  including a range crossing two blocks, a full local tier and a closing cache.
+  A 10-million-triangle pack on SSHFS closes while its range reply is still held.
 - Related: std.assets.001, std.assets.003
 
 ### std.assets.005 — Skip shared cache lookups abandoned before they start
@@ -335,19 +328,40 @@ acting on an entry that proposes a boundary change.
   source currently assemble reads around host byte slices and unpack chunks on the CPU.
 - Related: std.assets.002, std.prism.streaming.154
 
-### std.assets.014 — Compact cold local cook packs under disk pressure
+### std.assets.014 — Reuse confirmed shared availability across cache sessions
 
 - Tags: #feature #robustness #streaming
-- Evidence: evicting a local pack can discard the only available cooked copy.
-  A shared copy can replace the local copy only while the result remains available
-  and readable. The shared transfer envelope has no random-access index.
-- Next: first test eviction of idle packs whose shared publication has been
-  confirmed. Prototype independently compressed pack chunks for idle packs that
-  are worth keeping locally. Use distinct immutable files for each representation
-  so a reader can keep using the pack index it opened. Charge staging to actual
-  free space and keep the readable copy until conversion commits.
-- Done when: under disk pressure, an offline client can load a compacted pack by
-  range within its CPU budget. When space returns, a pack that is requested again
-  can be restored to the direct read path. Test concurrent readers, a killed
-  conversion and repeated crossings of the disk thresholds using a mixed scene.
+- Evidence: adaptive local eviction prefers recent, verified packs on a
+  reachable share. Those confirmations live in the cache instance. The next
+  process can compact a cold result without knowing that it could retrieve the
+  same result from the share.
+- Next: carry per-key confirmations across cache sessions with a bounded lifetime.
+  Keep the share's retention and reachability in the decision, and validate both
+  representations when a key can be served by range. Compare the resulting
+  eviction order on a mixed scene whose share becomes unavailable and returns.
+- Done when: an eviction pass can prefer recoverable results after reopening a
+  cache while preserving independent local copies if the evidence expires.
 - Related: std.assets.004, std.assets.013
+
+### std.assets.015 — Coordinate cold cooks across a shared tier
+
+- Tags: #optim #robustness #streaming
+- Evidence: two processes on an empty share may both build the same result. Atomic publication
+  protects readers but allows the extra CPU work and peak memory of both cooks.
+- Next: add a renewable per-key claim that is atomic across clients and can be abandoned on
+  shutdown or recovered after a crash. Coalesce only on shares that support the claim reliably.
+  Keep a bounded fallback when the share stops responding or the producer cannot finish.
+- Done when: tests run separate producers against the same key, kill the chosen producer,
+  and verify that the replacement publishes exactly one complete pack without blocking shutdown.
+
+### std.assets.016 — Bound import and index work across formats
+
+- Tags: #feature #robustness #streaming
+- Evidence: source digests are now incremental for deferred files and world-pack ranges.
+  The coarse fallback is available for deferred, uncompressed glTF triangles. Eager importers
+  and whole-buffer codecs can still allocate substantial memory before a cook starts.
+  The source index now merges concurrent writers and bounds its retained metadata by recency.
+- Next: put eager importer buffers under admission and add block-based input paths for imported
+  geometry currently decoded as a whole.
+- Done when: loading raw data on a small machine reaches a visible result and recovers full
+  detail after relief, with coverage for each supported import class.

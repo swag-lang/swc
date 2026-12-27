@@ -573,6 +573,34 @@ internal impl HlodBuild
         let memory   = Cook.reserveProcessCookMemory(bytes, cook.cookMemoryBudget)
         if not memory.hasValue()
         {
+            if cache and not disk
+            {
+                let bookkeeping = Cook.reserveProcessCookMemory(Cook.addWorkingBytes(64 * 1024, .groups, 512), cook.cookMemoryBudget)
+                if bookkeeping.hasValue()
+                {
+                    var restored: Array!{HlodOutput}
+                    restored.resize(.groups)
+                    var charges: Array!{Shared!{Cook.MemoryCharge}}
+                    try session.restore(scene, .batches.toSlice(), restored.toSlice(), ratio, maxError,
+                                        disk, repair, ref charges)
+                    var complete = true
+                    for ref output in restored where not output.cached
+                    {
+                        complete = false
+                        break
+                    }
+
+                    if complete
+                    {
+                        if cookStats
+                        {
+                            deref cookStats = cache.stats()
+                        }
+                        return restored
+                    }
+                }
+            }
+
             if cache
             {
                 cache.noteLimitedCook()

@@ -25,16 +25,39 @@ private struct ProcessCookMemory
     revision: AtomicValue!{u64}
     used:     u64
     limits:   Array!{u64}
+    nextSample: u64
+    available: u64 = Swag.U64.Max
 }
 
 private var processMemory: ProcessCookMemory
+
+// Sample only at admission, at most a few times a second. Leave part of the
+// host's free memory to the renderer, the import and unrelated processes.
+private func updateCookHeadroom()
+{
+    let now = monotonicMilliseconds()
+    if now >= processMemory.nextSample
+    {
+        let sample = Swag.availablePhysicalMemory()
+        processMemory.available = sample.valid ? sample.bytes - sample.bytes / 4 : Swag.U64.Max
+        processMemory.nextSample = now + 250
+    }
+}
+
+func cookHeadroom(configured: u64)->u64
+{
+    Sync.scopedLock(ref processMemory.mutex)
+    updateCookHeadroom()
+    return Math.min(configured, processMemory.available)
+}
 
 // The smallest budget of the participating cooks applies to their aggregate.
 // This also covers a synchronous cook that only borrows a scene, without a cache.
 func claimProcessCookMemory(bytes, limit: u64)->bool
 {
     Sync.scopedLock(ref processMemory.mutex)
-    var room = limit
+    updateCookHeadroom()
+    var room = Math.min(limit, processMemory.available)
     for active in processMemory.limits
     {
         room = Math.min(room, active)

@@ -32,6 +32,8 @@ internal struct ViewWarnings
     textureLimited: u64
     otherLimited: u64
     cacheFull:    u64
+    localPressure: bool
+    sharedTimeouts: u64
     cacheWrites:  u64
     sharedWrites: u64
     imageEvicted: u64 = Swag.U64.Max     // Image levels evicted at the last check; none before the first.
@@ -49,6 +51,7 @@ internal impl ViewWarnings
     const TextureCookKey  = "texture-cook-budget"
     const CookCacheKey    = "cook-cache-space"
     const CookWriteKey    = "cook-cache-write"
+    const SharedCookReadKey = "shared-cook-cache-read"
     const SharedCookWriteKey = "shared-cook-cache-write"
     const CookMemoryKey   = "cook-memory-budget"
 
@@ -136,16 +139,23 @@ internal impl ViewWarnings
         {
             .raise(CookMemoryKey, "CPU memory budget limited asset cooking", .Warning, now)
         }
-        if evicting(ref .cacheFull, cook.localCacheFull + cook.textureCacheLimited)
+        let full = evicting(ref .cacheFull, cook.localCacheFull + cook.textureCacheLimited)
+        if full or cook.localPressure and not .localPressure
         {
             .raise(CookCacheKey, "Cook cache is full. Some assets have temporary detail.", .Warning, now)
         }
+        .localPressure = cook.localPressure
         let writeErrors = cook.localWriteFailures - Math.min(cook.localWriteFailures, cook.localCacheFull)
         if evicting(ref .cacheWrites, writeErrors)
         {
             .raise(CookWriteKey, "Cook cache write failed. See the cooking log.", .Warning, now)
         }
-        if evicting(ref .sharedWrites, cook.sharedWriteFailures)
+        if evicting(ref .sharedTimeouts, cook.sharedTimeouts)
+        {
+            .raise(SharedCookReadKey, "The shared cook cache stopped responding.", .Warning, now)
+        }
+
+        if evicting(ref .sharedWrites, cook.sharedWriteFailures + cook.sharedWriteSkipped)
         {
             .raise(SharedCookWriteKey, "Could not publish results to the shared cook cache.", .Warning, now)
         }

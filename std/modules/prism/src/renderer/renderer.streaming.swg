@@ -614,6 +614,7 @@ internal impl Renderer
     // device step with it before building the next graph.
     mtd advanceStreaming(profiler: *FrameProfiler, viewDemandOnly: bool, onlyPending = false)->bool fail
     {
+        .cookCache?.maintainLocalPressure()
         if let executor = .deviceThread
         {
             var publishing: Swag.Work

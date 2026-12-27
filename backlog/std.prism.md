@@ -814,12 +814,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   [Pixel cost report](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
   The cube background control kept the output pass near 0.11 ms when switching from a clear
   color to the procedural sky. [Sky measurement](../bench/render-benchmark/reports/intel-arc-shader-experiments.md#procedural-sky-in-the-background)
-- Evidence: Treatment Station's sky material also stores a sun color and brightness.
-  `Environment.daylightImage` gives the importer a dome aimed at the authored sun, and the
-  directional light keeps its own illuminance. The panorama has no visible solar disc to
-  carry the authored appearance.
-- Next: let the background show a disc with scene-authored direction, color and angular size.
-  Test that changing its visible brightness preserves the imported light's direct illuminance.
 - Evidence: Treatment Station supplies separate fog inscattering and directional inscattering
   colors. Prism can carry its reference height and density falloff while the fog color comes
   from the renderer's sky and lights.
@@ -833,25 +827,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: Sponza shows haze over distance and light shafts through the arcades at noon and in
   the afternoon, with the same atmosphere lighting opaque and transparent surfaces.
 - Related: std.prism.shadows.001, std.prism.gi.001, std.prism.gi.002
-
-### std.prism.039 — Draw volumetric clouds
-
-- Tags: #feature #gpu #rendering #3d
-- Evidence: a physical sky (std.prism.032) still shows an empty sky; outdoor scenes of current
-  engines raymarch clouds that shade the sun and the sky.
-- Evidence: the serialized sky material in the Treatment Station demo supplies cloud tint,
-  opacity and scroll speed. The importer can reconstruct the horizon and zenith colors, while
-  the viewport's owned panorama has no animated texture layer.
-- Next: allow scene-authored sky layers with a texture, tint, opacity and time-varying UVs.
-  Test their ordering against the dome and solar disc while retaining the imported directional
-  light and the separately configured sky contribution to scene lighting.
-- Next: raymarch a cloud layer from weather and detail noise textures (after Schneider's Nubis
-  and Hillaire's cloud model), lit by the sun with multiple-scattering approximation and by the
-  sky, reprojected over frames at a quarter of the pixels; cast the clouds' shadow onto the scene
-  and the fog through a shadow texture.
-- Done when: a sunlit scene shows clouds that move, light and shadow the ground consistently, at
-  a cost a mid-range GPU affords.
-- Related: std.prism.032
 
 ### std.prism.044 — Overlap compute with graphics and alias transient memory
 

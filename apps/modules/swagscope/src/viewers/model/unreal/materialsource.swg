@@ -202,7 +202,7 @@ private func readSurfaceObject(root: string, package: *const Package, object: Ob
         }
 
         let parentPath = package.importPath(parent)
-        if Utf8.startsWith(parentPath, "/Game/")
+        if isContentReference(parentPath)
         {
             let loaded = catch Package.load(try projectAsset(root, parentPath)) { return fallbackSurface(parameters); }
             for item in loaded.exports where isSurfaceClass(loaded.className(item))
@@ -817,7 +817,7 @@ private func readSignal(package: *const Package, bytes: [..] const u8, parameter
             texture = override.value.texture
         }
 
-        if not Utf8.startsWith(texture, "/Game/")
+        if not isContentReference(texture)
         {
             return {}
         }
@@ -1321,7 +1321,7 @@ private func fallbackSurface(parameters: *const MaterialParameters)->SurfaceSour
 
 private func samplePriority(slot: u32, name, path: string)->u32
 {
-    if not Utf8.startsWith(path, "/Game/")
+    if not isContentReference(path)
     {
         return 0
     }

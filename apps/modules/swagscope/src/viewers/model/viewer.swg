@@ -574,6 +574,7 @@ private struct LoadedModel
     sunlight:      f32
     importedAt:    u64
     missingUnrealMeshes: u32
+    substituteUnrealMeshes: u32
     missingUnrealMaterials: u32
     approximateUnrealMaterials: u32
     unrealSkyIntensity: f32 = -1
@@ -713,6 +714,7 @@ struct ModelView
     lineCount:       u64
     skippedCount:    u64     // Curves and surfaces left out of the scene.
     missingUnrealMeshes: u32
+    substituteUnrealMeshes: u32
     missingUnrealMaterials: u32
     approximateUnrealMaterials: u32
     unrealSkyIntensity: f32 = -1
@@ -923,6 +925,7 @@ impl ModelView
         .lineCount      = model.summary.counts.lines
         .skippedCount   = model.summary.counts.skippedPrimitives
         .missingUnrealMeshes = model.missingUnrealMeshes
+        .substituteUnrealMeshes = model.substituteUnrealMeshes
         .missingUnrealMaterials = model.missingUnrealMaterials
         .approximateUnrealMaterials = model.approximateUnrealMaterials
         .unrealSkyIntensity = model.unrealSkyIntensity
@@ -977,10 +980,11 @@ impl ModelView
     mtd identity()->String
     {
         var result = Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
-        let parts: [6] {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
+        let parts: [7] {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
                                                      {.lineCount, texts().ui_LineCount},
                                                      {.skippedCount, texts().ui_SkippedPrimitives},
                                                      {.missingUnrealMeshes, texts().ui_MissingUnrealMeshes},
+                                                     {.substituteUnrealMeshes, texts().ui_SubstituteUnrealMeshes},
                                                      {.missingUnrealMaterials, texts().ui_MissingUnrealMaterials},
                                                      {.approximateUnrealMaterials, texts().ui_ApproximateUnrealMaterials}]
         for part in parts where part.count
@@ -2767,6 +2771,7 @@ private func loadModel(fileName: string)->LoadedModel fail
         var unreal = try Unreal.load(fileName)
         result.scene = #move unreal.scene
         result.missingUnrealMeshes = unreal.missing
+        result.substituteUnrealMeshes = unreal.substituteMeshes
         result.missingUnrealMaterials = unreal.missingMaterials
         result.approximateUnrealMaterials = unreal.approximateMaterials
         result.unrealSkyIntensity = unreal.skyIntensity

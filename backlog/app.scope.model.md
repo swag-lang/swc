@@ -222,18 +222,17 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.015 — Resolve and report Unreal editor package dependencies
 
 - Tags: #feature #conformance #3d
-- Evidence: Obstacle Assault's Lvl_TestLevel only references engine meshes, including
-  `/Engine/BasicShapes/Cube`. Scope resolves only `/Game/`. Lvl_ObstacleAssault references the
-  separately acquired Lower Sector Modular pack. Lvl_ThirdPerson opens when its external actor
-  packages and the native Oodle-compatible decoder are present. These cases share a generic
-  decode error in Scope even though the reader can distinguish their causes.
+- Evidence: Scope resolves `/Game/`, an explicitly supplied `/Engine/` content directory and
+  named project plugin folders. Generic cubes, planes and template floors keep an engine-only
+  blockout viewable when the packages are absent. The viewer reports the standard substitutes
+  separately from unresolved references. Lvl_ObstacleAssault still needs the separately acquired
+  Lower Sector Modular pack, and Lvl_ThirdPerson needs its actor packages and the native decoder.
   [Obstacle Assault package notes](https://github.com/Prasham-Desai/ObstacleAssault/blob/2446f986095ca1e571365ee6d36bceb9d55e6bed/README.md#-required-fab-marketplace-assets)
-- Next: resolve permitted local engine and plugin mounts and provide built-in geometry for simple
-  stock primitives when feasible. Collect unresolved package paths and native decoder requirements
-  without dropping the supported placements. Present those diagnostics through the model viewer.
-- Done when: an engine-only blockout can show its cubes, a missing pack names its unresolved mount
-  and an absent Oodle decoder identifies the required capability. The remaining placements stay
-  navigable when the map contains supported local geometry.
+- Next: carry unresolved package paths, decoder requirements and incompatible package versions
+  into the viewer's import report. Check plugin descriptors in nested folders when a real fixture
+  needs one. Keep supported placements visible alongside the diagnostics.
+- Done when: a missing pack names its unresolved mount and an absent Oodle decoder identifies
+  the required capability. A partial scene remains navigable and identifies its substitutions.
 - Related: std.prism.import.001, std.prism.validation.017.
 
 ### app.scope.model.016 — Extend coverage of Unreal terrain, foliage and authored surfaces

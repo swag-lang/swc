@@ -57,7 +57,7 @@ impl LightingReader
         {
             let actor = package.exports[cast(u64, object.outer - 1)]
             let path  = package.importPath(actor.classIndex)
-            if Utf8.startsWith(path, "/Game/")
+            if isContentReference(path)
             {
                 let name = package.name(object.nameIndex)
                 let key  = Format.toString("%#%", path, name)

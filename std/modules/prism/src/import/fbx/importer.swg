@@ -31,7 +31,7 @@ light of the same intensity.
 
 [[Prism.Scene.ignoredExtensions]] names what the scene cannot hold: volume lights, patches, the
 textures laid over a first one, and those that feed a property no texture of a scene stands for,
-such as `FBX ReflectionColor map`.
+such as `FBX DisplacementColor map`.
 
 The scene is converted to meters and to a right-handed space with Y up by a root node, present
 when the file uses another unit or other axes.

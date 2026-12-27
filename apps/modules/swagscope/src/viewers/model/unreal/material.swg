@@ -78,7 +78,7 @@ impl MaterialLibrary
     {
         let input    = try readSurface(root, package, object)
         var material = Prism.Material{name: String.from(package.name(object.nameIndex)), metallic: 0, roughness: 0.5,
-                                      alphaMode: input.alphaMode, alphaCutoff: input.cutoff, doubleSided: input.doubleSided, unlit: input.unlit}
+                                      vertexColorChannels: .None, alphaMode: input.alphaMode, alphaCutoff: input.cutoff, doubleSided: input.doubleSided, unlit: input.unlit}
         var approximate = input.approximate
         let albedo      = ref input.values[cast(u32, SurfaceInput.BaseColor)]
         let normal      = ref input.values[cast(u32, SurfaceInput.Normal)]
@@ -87,6 +87,18 @@ impl MaterialLibrary
         let mask        = ref input.values[cast(u32, SurfaceInput.OpacityMask)]
         let coverage    = material.alphaMode == .Mask and mask.present ? mask : opacity
         let ao          = ref input.values[cast(u32, SurfaceInput.Occlusion)]
+        if albedo.vertexColor
+        {
+            if albedo.singleChannel
+            {
+                approximate = true
+            }
+            else
+            {
+                material.vertexColorChannels |= .Rgb
+            }
+        }
+
         if albedo.present
         {
             material.baseColor = {albedo.factor.x, albedo.factor.y, albedo.factor.z, 1}
@@ -107,6 +119,18 @@ impl MaterialLibrary
 
         if material.alphaMode != .Opaque and coverage.present
         {
+            if coverage.vertexColor
+            {
+                if coverage.singleChannel and coverage.channel == 3
+                {
+                    material.vertexColorChannels |= .Alpha
+                }
+                else
+                {
+                    approximate = true
+                }
+            }
+
             material.baseColor.w = Math.saturate(channelFactor(coverage))
             material.setTexture(.Opacity, try .redChannel(scene, root, coverage))
         }

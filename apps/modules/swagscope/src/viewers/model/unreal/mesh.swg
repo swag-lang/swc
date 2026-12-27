@@ -10,6 +10,7 @@ private struct MeshDescription
 {
     positions: Array!{Vector3}
     normals:   Array!{Vector3}
+    colors:    Array!{Vector4}
     uv:        Array!{Array!{Vector2}}
     vertices:  Array!{u32}
     triangles: Array!{u32}
@@ -182,6 +183,34 @@ private impl MeshDescription
                             .normals.add(try readMeshVector(ref source, 1))
                         }
                     }
+                    else if element == "VertexInstances" and name == "Color" and kind == 0 and extent == 1
+                    {
+                        for i in size
+                        {
+                            let color = Vector4{try source.float32(), try source.float32(), try source.float32(), try source.float32()}
+                            if not Math.isFinite(color.x) or not Math.isFinite(color.y) or not Math.isFinite(color.z) or not Math.isFinite(color.w)
+                            {
+                                fail InvalidFormatError{"An Unreal mesh has a non-finite vertex attribute."}
+                            }
+
+                            if .colors.isEmpty()
+                            {
+                                if color == Vector4{1, 1, 1, 1}
+                                {
+                                    continue
+                                }
+
+                                .colors.reserve(size)
+                                .colors.resize(i)
+                                for ref prior in .colors
+                                {
+                                    deref prior = {1, 1, 1, 1}
+                                }
+                            }
+
+                            .colors.add(color)
+                        }
+                    }
                     else if element == "VertexInstances" and
                             name == "VertexIndex" and
                             kind == 4 and
@@ -236,6 +265,7 @@ private impl MeshDescription
            not count or
            .triangles.count % 3 or
            (not .normals.isEmpty() and .normals.count != .vertices.count) or
+           (not .colors.isEmpty() and .colors.count != .vertices.count) or
            (not .groups.isEmpty() and .groups.count != count)
         {
             fail InvalidFormatError{"Incomplete Unreal static mesh geometry."}
@@ -292,6 +322,11 @@ private impl MeshDescription
                     if not .normals.isEmpty()
                     {
                         part.primitive.normals.add(.normals[index])
+                    }
+
+                    if not .colors.isEmpty()
+                    {
+                        part.primitive.colors.add(.colors[index])
                     }
 
                     for coordinates, channel in .uv

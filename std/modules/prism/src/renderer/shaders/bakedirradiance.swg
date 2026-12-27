@@ -1,0 +1,53 @@
+#global internal
+#global namespace Shading
+
+const BakedIrradianceStride = 3_u32
+
+struct IrradianceSample
+{
+    u, v:             F32x3
+    texture, sampler: u32
+    set:              u32
+    strength:         f32
+}
+
+func irradianceSample(table, index: u32)->IrradianceSample
+{
+    let rows = bufferAt!{F32x4}(table)
+    let first = (index - 1) * BakedIrradianceStride
+    let binding = rows[first + 2]
+    let entries = cast #bit(U32x3, binding.xyz)
+    return {rows[first].xyz, rows[first + 1].xyz, cast #bit(u32, rows[entries.x].x), entries.y, entries.z, binding.w}
+}
+
+impl IrradianceSample
+{
+    mtd const position(at: F32x2)->F32x2 => [Swag.vecDot(.u.xy, at) + .u.z, Swag.vecDot(.v.xy, at) + .v.z]
+    mtd const direction(by: F32x2)->F32x2 => [Swag.vecDot(.u.xy, by), Swag.vecDot(.v.xy, by)]
+}
+
+// The direction of a panorama agrees with the environment baker. A mirror ball puts +Z at
+// its center and folds the opposite direction around its edge.
+func mappedReflection(direction: F32x3, roughness, strength: f32, from: U32x2, first, second: F32x3)->F32x4
+{
+    if from.x == 0 or strength == 0
+    {
+        return splat4(0)
+    }
+
+    var uv: F32x2
+    if strength < 0
+    {
+        let diameter = 2 * Swag.sqrt(Swag.max(2 * (1 + direction.z), 1e-8))
+        uv = 0.5 + cast(F32x2, [direction.x, -direction.y]) / diameter
+    }
+    else
+    {
+        uv = [0.5 + Swag.atan2(direction.z, direction.x) / (2 * Pi), Swag.acos(clamp(direction.y, -1.0_f32, 1.0_f32)) / Pi]
+    }
+
+    let at: F32x2 = [Swag.vecDot(first.xy, uv) + first.z, Swag.vecDot(second.xy, uv) + second.z]
+    let size       = Swag.Gpu.extent(textureAt(from.x))
+    let level      = roughness * Swag.log2(cast(f32, Swag.max(size.x, size.y)))
+    return withAlpha(sampleTexture(from.x, from.y, at, level).xyz, Swag.abs(strength))
+}

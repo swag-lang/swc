@@ -365,15 +365,3 @@ acting on an entry that proposes a boundary change.
   geometry currently decoded as a whole.
 - Done when: loading raw data on a small machine reaches a visible result and recovers full
   detail after relief, with coverage for each supported import class.
-
-### std.assets.017 — Keep startup lighting available under cook pressure
-
-- Tags: #robustness #streaming
-- Evidence: a cold renderer with a 64 KiB cook budget refuses even an 8 × 8 BRDF table and
-  fails before upload. The default studio and the transient solar sky can also propagate a cook
-  memory refusal out of frame preparation when their filter workspace is unavailable.
-- Next: use a bounded lighting fallback for the first frame and keep the last usable lighting
-  after a later refusal. Retry the full table and environment at a subsequent load, and expose
-  the temporary fallback in the cook activity.
-- Done when: tests cover cold startup, rendering under a competing reservation and automatic
-  recovery after the reservation is released.

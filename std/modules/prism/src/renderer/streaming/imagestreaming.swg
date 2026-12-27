@@ -1319,10 +1319,25 @@ internal impl Renderer
 
     // Returns the entry a material reads in `slot` for an image bound to `entry`: the neutral
     // texture of that slot while the image is absent, whatever its other slots read.
-    mtd const slotEntry(entry: Descriptor, slot: u64)->u32
+    mtd const isImagePlaceholder(entry: Descriptor)->bool
     {
         for placeholder in .imagePlaceholders where placeholder.texture.isValid() and placeholder.entry.index == entry.index
         {
+            return true
+        }
+
+        return false
+    }
+
+    mtd const slotEntry(entry: Descriptor, slot: u64)->u32
+    {
+        if .isImagePlaceholder(entry)
+        {
+            if slot == cast(u64, TextureSlot.Reflection)
+            {
+                return 0
+            }
+
             let neutral = ref .imagePlaceholders[cast(u32, slotPlaceholder(slot))]
             return neutral.texture.isValid() ? neutral.entry.index : entry.index
         }
@@ -1709,7 +1724,10 @@ internal impl Renderer
             .materialTable[material].maps[slot].x = entry
             .materialTable[material].mappings[slot * 2 + 1].w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
             .markMaterial(material)
-            .retextureCaster(material, slot)
+            if slot != cast(u32, TextureSlot.Reflection)
+            {
+                .retextureCaster(material, slot)
+            }
 
             if .rayScene.uploaded
             {
@@ -1722,6 +1740,11 @@ internal impl Renderer
             .releaseImageTexture(.colorTextures[index], .colorEntries[index])
             .colorTextures[index] = replacements[0].texture
             .colorEntries[index]  = replacements[0].entry
+            if not .bakedIrradianceTable.atlas.isEmpty()
+            {
+                let entry = replacements[0].entry
+                .bakedIrradianceTable.publish(index, .isImagePlaceholder(entry) ? 0 : entry.index)
+            }
         }
 
         if replacements[1].texture.isValid()

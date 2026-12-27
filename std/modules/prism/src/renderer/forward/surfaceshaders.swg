@@ -7,6 +7,8 @@ using Core
 #assert(Shading.SurfaceKey.Fiber == ShaderKey.FiberBit)
 #assert(Shading.SurfaceKey.CapturesVisibility == ShaderKey.VisibilityBit)
 #assert(cast(u32, Shading.SurfaceMap.Opacity) == cast(u32, TextureSlot.Opacity))
+#assert(Shading.ReflectionMapIndex == cast(u32, TextureSlot.Reflection))
+#assert(Shading.ReflectionMapIndex + 1 == TextureSlotCount)
 #assert(cast(u64, Shading.SurfacePass.VisibilityResolve) == cast(u64, ShadingPass.VisibilityResolve))
 #assert(cast(u32, Shading.SurfaceAlpha.Blend) == cast(u32, AlphaMode.Blend))
 #assert(Shading.TaskClusters == MeshClusterTable.TaskClusters)
@@ -20,6 +22,7 @@ private func surfaceFiles()->string
     result += SwagCommon
     result += SwagBrdf
     result += SwagIbl
+    result += SwagAuthoredLighting
     result += SwagFrame
     result += swagFile("surface.swg", #include("../shaders/surface.swg"))
     result += swagFile("windvertex.swg", #include("../shaders/windvertex.swg"))

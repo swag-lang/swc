@@ -49,8 +49,12 @@ impl Renderer
     internal mtd uploadScene(scene: *const Scene, viewSettings: [..] const RenderSettings = []) fail
     {
         try scene.validateTerrainMaterials()
+        try scene.validateBakedIrradiance()
         .releaseScene()
         defer #fail .releaseScene()
+        .brdfRetryAt   = 0
+        .studioRetryAt = 0
+        .solarRetryAt  = 0
         .post.resetExposure()
         try .globalIllumination.cache.clear(.device)
 
@@ -128,6 +132,7 @@ impl Renderer
 
         // Images the importer left in their files stream in over the following frames.
         try .startStreaming(scene, uses.toSlice())
+        .bakedIrradianceTable.describe(me, scene)
 
         // Scene materials keep their index; the default material moves after them.
         try .uploadDecals(scene)
@@ -644,6 +649,7 @@ internal impl Renderer
         }
 
         .decalGrid.release(.device)
+        .bakedIrradianceTable.release(.device)
         .wetnessFields.release(.device)
         .wetnessLayout.clear()
         .wetnessScratch.clear()
@@ -787,6 +793,7 @@ internal impl Renderer
     // when it may still be drawn.
     mtd uploadMaterialTable() fail
     {
+        try .bakedIrradianceTable.upload(.device)
         let slot = .drawTableSlot
         try .materialsDirty[slot].write(.device, ref .materialBuffers[slot], elementsOf(.materialTable.toSlice()), #sizeof(Shading.MaterialConstants) / #sizeof(Vector4))
     }
@@ -967,7 +974,8 @@ internal func isColorSlot(slot: u64)->bool
                        (1_u64 << cast(u64, TextureSlot.Emissive)) |
                        (1_u64 << cast(u64, TextureSlot.SheenColor)) |
                        (1_u64 << cast(u64, TextureSlot.SpecularColor)) |
-                       (1_u64 << cast(u64, TextureSlot.DiffuseTransmissionColor))
+                       (1_u64 << cast(u64, TextureSlot.DiffuseTransmissionColor)) |
+                       (1_u64 << cast(u64, TextureSlot.Reflection))
     return (ColorSlots & (1_u64 << slot)) != 0
 }
 
@@ -998,6 +1006,16 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
                 usage.data      = true
                 usage.nonNormal = usage.nonNormal or not isNormalSlot(slot)
             }
+        }
+    }
+
+    for ref binding in scene.bakedIrradiance
+    {
+        let image = scene.imageOf(binding.map)
+        if image < scene.images.count
+        {
+            result[image].color  = true
+            result[image].nonRed = true
         }
     }
 

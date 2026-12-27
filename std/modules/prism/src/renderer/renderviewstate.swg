@@ -13,6 +13,7 @@ struct RenderViewSlot
 struct RenderViewState
 {
     solarEnvironment:           maybe *Environment
+    solarRetryAt:               u64
     solarHour:                  f32
     solarAtmosphere:            SolarAtmosphere
     solarColor:                 Vector3

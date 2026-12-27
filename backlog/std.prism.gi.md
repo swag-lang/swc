@@ -3350,15 +3350,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the test passes on this GPU in ten runs, with the same bounds.
 - Related: std.prism.gi.150
 
-### std.prism.gi.156 — Bind baked irradiance to individual mesh placements
+### std.prism.gi.156 — Preserve directionality in imported baked irradiance
 
 - Tags: #feature #rendering #3d #import
-- Evidence: the original Treatment Station demo supplies lightmap atlases with per-placement
-  UV regions. Prism’s scene has direct lights and dynamic diffuse GI, but no per-placement
-  irradiance binding for an importer to attach those atlases to.
-- Next: define an indirect irradiance binding with its UV set and atlas transform. Establish
-  the decoded linear format, including directional coefficients if the source carries them.
-  Check that raster and traced shading combine the baked term with dynamic direct light
-  while each receiver draws its indirect light from the chosen source.
-- Done when: two placements of the same mesh can use separate regions of a shared lightmap
-  and keep their authored indirect lighting when a dynamic light moves.
+- Evidence: Treatment Station supplies lightmap atlases with per-placement UV regions. The
+  `BakedIrradiance` binding reads RGB irradiance, without directional coefficients.
+- Next: identify the irradiance coefficients stored in the built data. Connect the decoded
+  atlases and UV transforms to their placements and preserve the directional response where the
+  file supplies it.
+- Done when: Treatment Station uses its authored atlas regions and a directional fixture agrees
+  in raster and traced views when its normal varies.

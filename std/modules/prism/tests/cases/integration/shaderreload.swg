@@ -164,7 +164,7 @@ impl ReloadTrial
 
         commands.endPass()
         discard expect submitList(gpu, ref commands)
-        return (expect gpu.readTarget(target)).pixelColor(4, 4).argb
+        return (expect Prism.readTarget(gpu, target)).pixelColor(4, 4).argb
     }
 
     // Returns the second value that a compute pipeline writes.

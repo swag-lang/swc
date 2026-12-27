@@ -2,6 +2,27 @@
 
 using Core
 
+/*
+A stage of a pipeline is one text in Swag. It starts with a line that names the function
+and the bits of its generic arguments, then has the texts of its files, each after a line with its name:
+
+```text
+//@swag shadeMaterial 281474976710656 1
+//@file common.swg
+...
+//@file material.swg
+...
+```
+
+So the variant of a shader is a text like any other: it can wait for a pipeline lane, and its content is its key in the
+tiers of cooked shaders.
+*/
+const SwagEntryMark = "//@swag "
+const SwagFileMark  = "//@file "
+
+// Returns whether a text names the function of a stage first.
+func isSwagStage(text: string)->bool => Utf8.startsWith(text, SwagEntryMark)
+
 // One file in the text of a shader stage. The strings refer to the stage's source.
 struct ShaderStageFile
 {

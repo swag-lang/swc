@@ -5,8 +5,9 @@ using Core, Core.Math, Core.Errors
 
 const EditorPackages = Prism.SceneFormat{name: "Unreal editor packages", extensions: ".umap;.uasset;.uproject"}
 
-private const MaximumSceneNodes    = 65536_u64
-private const MaximumSceneVertices = 3_000_000_u64
+private const MaximumSceneNodes     = 65536_u64
+private const MaximumSceneVertices  = 3_000_000_u64
+private const MaximumSceneInstances = 1_000_000_u32
 
 struct OpenedScene
 {
@@ -25,9 +26,11 @@ private struct SceneReader
     variants:        HashTable!{String, u32}
     materialLibrary: MaterialLibrary
     lighting:        LightingReader
+    surfaces:        MapSurfaces
     meshSlots:       Array!{Array!{u32}}
     unresolved:      HashSet!{String}
     vertices:        u64
+    instances:       u32
     galleryX:        f32
     lastAssetError:  String
 }
@@ -75,14 +78,15 @@ func load(fileName: string)->OpenedScene fail
     }
 
     try checkCancellation()
-    if reader.result.scene.meshes.isEmpty()
+    reader.surfaces.finish(ref reader.result.scene)
+    if reader.result.scene.meshes.isEmpty() and reader.result.scene.waterSurfaces.isEmpty()
     {
         if not reader.lastAssetError.isEmpty()
         {
             fail UnsupportedFormatError{Errors.mkString(reader.lastAssetError)}
         }
 
-        fail UnsupportedFormatError{"The Unreal package has no supported placed static meshes."}
+        fail UnsupportedFormatError{"The Unreal package has no supported placed geometry."}
     }
 
     reader.result.missing              = cast(u32, reader.unresolved.count)
@@ -206,13 +210,21 @@ private impl SceneReader
         var nodeIndices: Array!{s32}
         nodeIndices.resize(package.exports.count)
         Slice.fill(nodeIndices.toSlice(), -1)
+        var landscape: LandscapeReader
         for object, index in package.exports where not (object.flags & 0x30)
         {
             try checkCancellation()
             let kind = package.className(object)
             if kind == "StaticMeshComponent" or lightComponentKind(kind) != .None
             {
-                discard try .addComponent(package, ref nodeIndices, index, 0)
+                let node = try .addComponent(package, ref nodeIndices, index, 0)
+                if kind == "StaticMeshComponent" and isWaterPlane(package, object)
+                {
+                    catch .placeWaterPlane(package, object, cast(u32, node)) as error
+                    {
+                        .lastAssetError = String.from(Errors.message(error))
+                    }
+                }
             }
             else if kind == "SkyLightComponent" or
                     kind == "ExponentialHeightFogComponent" or
@@ -221,6 +233,129 @@ private impl SceneReader
             {
                 try .lighting.readSceneLighting(ref .result.scene, package, object, kind)
             }
+            else if kind == "LandscapeComponent" or
+                    kind == "DecalComponent" or
+                    kind == "WaterBodyOceanComponent" or
+                    isInstancedMesh(kind)
+            {
+                catch
+                {
+                    let node = cast(u32, try .addComponent(package, ref nodeIndices, index, 0))
+                    try .placeMapComponent(package, object, kind, node, ref landscape)
+                } as error
+                {
+                    .lastAssetError = String.from(Errors.message(error))
+                    .result.scene.skippedPrimitives += 1
+                }
+            }
+        }
+    }
+
+    mtd placeMapComponent(package: *const Package, object: ObjectExport, kind: string, node: u32, landscape: *LandscapeReader) fail
+    {
+        switch kind
+        {
+        case "LandscapeComponent":
+            let material = .materialLibrary.material(ref .result.scene, .root, package, try landscapeMaterialReference(package, object))
+            var mesh     = try landscape.readMesh(package, object, .root, material)
+            .result.scene.nodes[node].mesh = try .recordMesh(#move mesh, [0_u32])
+
+        case "DecalComponent":
+            try .placeDecal(package, object, node)
+
+        case "WaterBodyOceanComponent":
+            .surfaces.addWater(node, {}, true)
+
+        default:
+            let target = ref .result.scene.nodes[node]
+            let mesh   = target.mesh
+            target.mesh = Prism.NoMesh
+            if mesh == Prism.NoMesh
+            {
+                return
+            }
+
+            var instances = try readMeshInstances(package, object, MaximumSceneInstances - .instances)
+            if not instances.isEmpty()
+            {
+                .instances       += cast(u32, instances.count)
+                target.mesh      = mesh
+                target.instances = #move instances
+            }
+        }
+    }
+
+    mtd placeDecal(package: *const Package, object: ObjectExport, node: u32) fail
+    {
+        var source:    DecalSource
+        var placement: Component
+        var material = Prism.NoMaterial
+        let path     = blueprintPath(package, object)
+        if not path.isEmpty()
+        {
+            catch
+            {
+                let blueprint = try Package.load(try projectAsset(.root, path))
+                let template  = blueprintComponent(ref blueprint, package.name(object.nameIndex), "DecalComponent")
+                if template >= 0
+                {
+                    let defaults = blueprint.exports[cast(u64, template)]
+                    try readComponent(ref blueprint, defaults, ref placement)
+                    try readDecal(ref blueprint, defaults, ref source)
+                    material = .materialLibrary.material(ref .result.scene, .root, ref blueprint, source.material)
+                    source.materialSet = false
+                }
+            }
+        }
+
+        try readDecal(package, object, ref source)
+        if source.materialSet
+        {
+            material = .materialLibrary.material(ref .result.scene, .root, package, source.material)
+        }
+
+        if material != Prism.NoMaterial
+        {
+            try readComponent(package, object, ref placement)
+            let target = ref .result.scene.nodes[node]
+            target.translation = placement.translation
+            target.rotation    = unrealRotation(placement.rotation)
+            target.scale       = placement.scale
+            target.visible     = placement.visible
+            .surfaces.addDecal(node, material, source)
+        }
+        else if .result.scene.nodes[node].visible
+        {
+            .result.scene.skippedPrimitives += 1
+        }
+    }
+
+    mtd placeWaterPlane(package: *const Package, object: ObjectExport, node: u32) fail
+    {
+        var mesh = .result.scene.nodes[node].mesh
+        if mesh == Prism.NoMesh
+        {
+            let blueprint = try Package.load(try projectAsset(.root, blueprintPath(package, object)))
+            let template  = blueprintComponent(ref blueprint, package.name(object.nameIndex), "StaticMeshComponent")
+            if template < 0
+            {
+                return
+            }
+
+            let reference = try blueprint.objectReference(blueprint.exports[cast(u64, template)], "StaticMesh")
+            if blueprint.importPath(reference) == "/Engine/BasicShapes/Plane"
+            {
+                .surfaces.addWater(node, {{-0.5, 0, -0.5}, {0.5, 0, 0.5}}, false)
+                return
+            }
+
+            mesh = try .componentMesh(ref blueprint, reference)
+        }
+
+        if mesh != Prism.NoMesh
+        {
+            .result.scene.nodes[node].mesh = mesh
+            .surfaces.addWater(node, .result.scene.meshes[mesh].bounds(), false)
         }
     }
 
@@ -245,6 +380,7 @@ private impl SceneReader
         }
 
         nodeIndices[index] = -2
+        defer #fail nodeIndices[index] = -1
         let object    = package.exports[index]
         let kind      = lightComponentKind(package.className(object))
         var source    = LightSource{}

@@ -259,12 +259,12 @@ impl ViewerWindow
         if .searchFilterMode
         {
             .searchToolTip = #move presentation.filterToolTip
-            .searchBox.setPlaceholder(presentation.filterPlaceholder)
+            .searchPlaceholder = #move presentation.filterPlaceholder
         }
         else
         {
             .searchToolTip = #move presentation.toolTip
-            .searchBox.setPlaceholder(presentation.placeholder)
+            .searchPlaceholder = #move presentation.placeholder
         }
 
         .searchBox.toolTip = .searchToolTip
@@ -987,7 +987,15 @@ impl ViewerWindow
             return
         }
 
-        if not .traceSearchNavigation()
+        // In a shallow cell the second overlay would leave no readable sheet.
+        // Trace embeds its field in the very header a floating sheet covers.
+        let inlineTrace = .traceSearchNavigation() != null
+        if .infoSheet.isLocallyVisible() and not .infoSheet.docked and (inlineTrace or .clientRect().height < 280)
+        {
+            .closeInformation()
+        }
+
+        if not inlineTrace
         {
             .searchShown = true
             .searchBar.show()

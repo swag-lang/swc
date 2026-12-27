@@ -50,7 +50,7 @@ func drawSettledClusters(gpu: IDevice, renderer: *Renderer, world: *const Render
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
 
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // What the last cut of a renderer drew, read back from its cut buffer: the draws of the first
@@ -189,10 +189,10 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         // The hidden sheet moves above the other: its clusters, hidden the frame before, show.
         world.setTransform(under, Matrix4x4.createTranslation({0, 0.2, 0}))
         expect plain.render(ref world, camera, target, {0, 0, 0, 1})
-        let movedExpected = expect gpu.readTarget(target)
+        let movedExpected = expect Prism.readTarget(gpu, target)
         let movedAll      = readCutDraws(gpu, ref plain)
         expect occluding.render(ref world, camera, target, {0, 0, 0, 1})
-        let moved     = expect gpu.readTarget(target)
+        let moved     = expect Prism.readTarget(gpu, target)
         let uncovered = readCutDraws(gpu, ref occluding)
         Swag.require(moved.pixels.toSlice() == movedExpected.pixels.toSlice(), Format.toString("%: the clusters the move uncovers are missing", label))
         Swag.require(uncovered.second > 0, Format.toString("%: the second phase draws none of the clusters the move uncovers", label))
@@ -434,10 +434,10 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         // The wide sheet moves away: what the hidden groups held shows.
         world.setTransform(wide, away)
         expect plain.render(ref world, camera, target, {0, 0, 0, 1})
-        let movedExpected = expect gpu.readTarget(target)
+        let movedExpected = expect Prism.readTarget(gpu, target)
         let movedPlain    = readCutDraws(gpu, ref plain)
         expect groups.render(ref world, camera, target, {0, 0, 0, 1})
-        let moved     = expect gpu.readTarget(target)
+        let moved     = expect Prism.readTarget(gpu, target)
         let uncovered = readCutDraws(gpu, ref groups)
         Swag.require(moved.pixels.toSlice() == movedExpected.pixels.toSlice(), Format.toString("%: the move uncovers fewer pixels", label))
         Swag.require(uncovered.classic == movedPlain.classic, Format.toString("%: the gates of the uncovered waves choose otherwise", label))

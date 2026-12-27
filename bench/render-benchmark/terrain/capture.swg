@@ -209,7 +209,7 @@ func capture(gpu: IDevice, dir: string, field: *const HeightField, renderer: *Re
         try renderer.render(world, camera, target, {})
     }
 
-    let image = try gpu.readTarget(target)
+    let image = try Prism.readTarget(gpu, target)
     let path  = Path.combine(dir, Format.toString("%.png", shot.name))
     try image.save(path)
     let meshes = renderer.meshStreamingStats()

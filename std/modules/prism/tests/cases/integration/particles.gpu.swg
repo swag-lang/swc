@@ -75,8 +75,8 @@ using Core, Core.Math
     }
 
     expect renderer.renderViews(ref world, requests)
-    let computedA = expect gpu.readTarget(targetA)
-    let computedB = expect gpu.readTarget(targetB)
+    let computedA = expect Prism.readTarget(gpu, targetA)
+    let computedB = expect Prism.readTarget(gpu, targetB)
 
     let counts = expect renderer.readGpuParticleStats(viewA)
     Swag.require(counts.available and counts.live == 4 and counts.visible == 3 and counts.rejected == 1)
@@ -89,8 +89,8 @@ using Core, Core.Math
     }
 
     expect renderer.renderViews(ref world, requests)
-    let referenceA = expect gpu.readTarget(targetA)
-    let referenceB = expect gpu.readTarget(targetB)
+    let referenceA = expect Prism.readTarget(gpu, targetA)
+    let referenceB = expect Prism.readTarget(gpu, targetB)
     for y in 129_s32
     {
         for x in 129_s32
@@ -105,7 +105,7 @@ using Core, Core.Math
     requests[0].particles = []
     requests[0].gpuParticles = ref system
     expect renderer.renderViews(ref world, requests[0 until 1])
-    let expired = expect gpu.readTarget(targetA)
+    let expired = expect Prism.readTarget(gpu, targetA)
     Swag.require(changedParticlePixels(ref computedA, ref expired, 38, 57) > 8, "expected a sprite behind both panes")
     Swag.require(changedParticlePixels(ref computedA, ref expired, 58, 73) > 8, "expected a sprite between the panes")
     Swag.require(changedParticlePixels(ref computedA, ref expired, 74, 94) > 8, "expected a sprite in front of both panes")
@@ -121,7 +121,7 @@ using Core, Core.Math
     expect catalog.run("gpu", "prism.particles.clear")
     expect system.advance(0, wind, 0, {}, spawns[2 until 3])
     expect renderer.renderViews(ref world, requests[0 until 1])
-    let restarted = expect gpu.readTarget(targetA)
+    let restarted = expect Prism.readTarget(gpu, targetA)
     Swag.require(changedParticlePixels(ref restarted, ref expired, 74, 94) > 8, "expected a sprite in front of both panes")
     Swag.require(changedParticlePixels(ref restarted, ref expired, 38, 57) == 0)
 
@@ -131,7 +131,7 @@ using Core, Core.Math
     expect system.advance(0, wind, 0, {}, spawns[0 until 3])
     requests[0].gpuParticleCoveragePixels = Swag.U32.Max
     expect renderer.renderViews(ref world, requests[0 until 1])
-    let boundedReference = expect gpu.readTarget(targetA)
+    let boundedReference = expect Prism.readTarget(gpu, targetA)
     let coverage = expect renderer.readGpuParticleStats(viewA)
     Swag.require(coverage.visible == 3 and coverage.coveragePixels > 0)
 
@@ -140,7 +140,7 @@ using Core, Core.Math
     expect system.advance(0, wind, 0, {}, spawns[0 until 3])
     requests[0].gpuParticleCoveragePixels = coverage.coveragePixels
     expect renderer.renderViews(ref world, requests[0 until 1])
-    let bounded = expect gpu.readTarget(targetA)
+    let bounded = expect Prism.readTarget(gpu, targetA)
     for y in 129_s32
     {
         for x in 129_s32
@@ -159,7 +159,7 @@ using Core, Core.Math
     requests[1].gpuParticleCoveragePixels = coverage.coveragePixels
     requests[1].camera.target.x = 24
     expect renderer.renderViews(ref world, requests)
-    let budgeted = expect gpu.readTarget(targetA)
+    let budgeted = expect Prism.readTarget(gpu, targetA)
     for y in 129_s32
     {
         for x in 129_s32
@@ -261,7 +261,7 @@ func changedParticlePixels(a, b: *const Pixel.Image, left, right: s32)->u32
     let request = Prism.RenderView{view: view, target: target, camera: frontCamera(), settings: renderer.settings,
                                    gpuParticles: ref system}
     expect renderer.renderViews(ref world, [request])
-    let filled = expect gpu.readTarget(target)
+    let filled = expect Prism.readTarget(gpu, target)
     Swag.require(filled.pixelColor(46, 64).r > 140 and filled.pixelColor(64, 64).g > 140)
 
     let burst: [3] Prism.ParticleSpawn = [
@@ -270,7 +270,7 @@ func changedParticlePixels(a, b: *const Pixel.Image, left, right: s32)->u32
         {sprite: {position: {0.29, 0, 0.52}, radius: 0.14, color: {0, 1, 0, 1}, emission: 4}}]
     expect system.advance(0.2, {}, 0, {}, burst)
     expect renderer.renderViews(ref world, [request])
-    let recycled = expect gpu.readTarget(target)
+    let recycled = expect Prism.readTarget(gpu, target)
     let center   = recycled.pixelColor(64, 64)
     Swag.require(recycled.pixelColor(46, 64).r > 140, "the overflow must preserve resident sprites")
     Swag.require(center.b > 140 and center.g < 30, "the first eligible spawn must replace the expired sprite")

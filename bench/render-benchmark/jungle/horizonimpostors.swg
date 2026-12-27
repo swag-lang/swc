@@ -248,7 +248,7 @@ func showImpostorJunction(device: IDevice, renderer: *Renderer, world: *RenderWo
         Swag.require(complete, "the forest did not complete its impostor transition")
         Swag.require(world.instanceCount() == backdrop + (destination.tier == .Canopy ? 1 : positions.count))
         previousKey = key
-        let image = try device.readTarget(target)
+        let image = try Prism.readTarget(device, target)
         try image.save(Format.toString("%-impostor-junction-%.png", output, destination.name))
         let stats = renderer.meshStreamingStats()
         Console.printf("impostor_junction name=% distance_m=% placements=% pending_frames=% triangles=% shadow_triangles=% image_bytes=% peak_image_bytes=%\n",

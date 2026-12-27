@@ -439,7 +439,7 @@ func captureGround(gpu: IDevice, output: string, kind: Landscape, width: u32) fa
         try renderer.render(ref world, camera, target, {})
     }
 
-    let image = try gpu.readTarget(target)
+    let image = try Prism.readTarget(gpu, target)
     let stats = renderer.meshStreamingStats()
     if not stats.drawnTriangles or not stats.shadowTriangles or not stats.proxies
     {

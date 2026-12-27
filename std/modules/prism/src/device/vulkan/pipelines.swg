@@ -95,7 +95,7 @@ impl VulkanDevice
 
         let source    = request.source
         var stageWork = .beginPipelineWork("Load pipeline SPIR-V")
-        var cooked    = .shaderCache.cook(source)
+        var cooked    = .shaderCache?.cookStage(source) orelse missingShaderStore()
         if cooked.origin == .Cooked
         {
             stageWork.name = "Cook pipeline SPIR-V"
@@ -131,7 +131,7 @@ impl VulkanDevice
             return result
         }
 
-        var cooked = .shaderCache.find(request.source)
+        var cooked = .shaderCache?.findStage(request.source) orelse CookedShader{}
         result.found       = cooked.origin != .Missing
         result.words.owned = #move cooked.words
         return result

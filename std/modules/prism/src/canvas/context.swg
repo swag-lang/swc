@@ -171,7 +171,11 @@ impl Context
         {
             catch
             {
-                let opened = try VulkanDevice.openObserved({validation: options.validation, shaderFallbacks: false}, null, null)
+                let directory = defaultCacheDirectory()
+                let opened    = try VulkanDevice.openObserved({validation: options.validation, shaderFallbacks: false},
+                                                              null,
+                                                              directory,
+                                                              pipelineStore: openPipelineStore(directory))
                 .vulkan = opened
                 .device = opened
             }
@@ -456,7 +460,7 @@ impl Context
             return try .presentShared()
         }
 
-        let image    = try device.readTarget(.target)
+        let image    = try Prism.readTarget(device, .target)
         let renderer = unwrap .renderer
         renderer.removeTexture(ref .copy)
         .copy = renderer.addImage(image)
@@ -654,7 +658,7 @@ private impl Context
 
             // The window takes the image before anything is drawn in it: a window that another graphics device
             // draws refuses it, and the canvas then copies. The import takes the handles, even when it fails.
-            let image = try vulkan.exportSharedTarget(ref slot.shared)
+            let image = try exportPainterImage(vulkan, ref slot.shared)
             slot.texture = try .renderer.importExternalImage(image)
         }
         else if slot.returned

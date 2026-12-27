@@ -64,7 +64,7 @@ func compare(device: IDevice, source, output: string, mesh: u32) fail
 
         let instance = world.add(mesh, identity)
         try renderer.render(ref world, camera, target, Vector4.Zero)
-        let reference = try device.readTarget(target)
+        let reference = try Prism.readTarget(device, target)
         world.remove(instance)
         if previous != Swag.U64.Max
         {
@@ -112,7 +112,7 @@ func compare(device: IDevice, source, output: string, mesh: u32) fail
 
         previous = id
         try renderer.render(ref world, camera, target, Vector4.Zero)
-        let image = try device.readTarget(target)
+        let image = try Prism.readTarget(device, target)
         let score = overlap(ref reference, ref image)
         try reference.save(Format.toString("%-%-mesh.png", output, index))
         try image.save(Format.toString("%-%-impostor.png", output, index))
@@ -242,7 +242,7 @@ func runGrid(device: IDevice, first, second, output: string, side: u32) fail
             try renderer.render(ref world, shot, target, Vector4{0.12, 0.18, 0.23, 1})
         }
 
-        let image = try device.readTarget(target)
+        let image = try Prism.readTarget(device, target)
         try image.save(Format.toString("%-grid-%.png", output, heading))
         let meshes = renderer.meshStreamingStats()
         let images = renderer.imageStreamingStats()

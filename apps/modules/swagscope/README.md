@@ -133,6 +133,9 @@ Swag Scope opens editor Unreal packages directly in the Prism model viewer. Keep
 
 - Open a `.umap` to see the static meshes placed in the map. Scope also reads static mesh
   components in the matching `__ExternalActors__` directory when present.
+- The map reader also places Landscape heightmap patches, serialized instanced meshes including
+  foliage, decal projections and water surfaces. Bounded water uses horizontal static planes from
+  water Blueprints. An Unreal Water Body Ocean supplies a camera-centered ocean at its elevation.
 - Open a static-mesh `.uasset` to inspect that mesh on its own.
 - Open a `.uproject` to see its sole map or, for a project with no map, see its static meshes
   arranged side by side. For a project with several maps, open the desired `.umap` file.
@@ -149,9 +152,11 @@ and materials that required approximation.
 Scope reads directional, point, spot and rectangle lights, including Blueprint component defaults
 and visibility. It maps skylight intensity, height fog and unbound exposure settings to Prism.
 When the map supplies a skylight and a sun, the daylight panorama follows the imported sun
-direction and uses serialized sky colors where available. Blueprint scripts, built lighting atlases, reflection captures, custom shaders,
-world-dependent material layers, terrain, foliage instances and cooked archives are outside the
-current coverage. The reader resolves `/Game/` assets under `Content`.
+direction and uses serialized sky colors where available. The heightmap path uses the landscape's
+base material when available. Painted terrain layers, terrain holes, vegetation generated at
+runtime, water splines, built lighting atlases, reflection captures, custom shaders, Blueprint
+execution and cooked archives are outside the current coverage. The reader resolves `/Game/`
+assets under `Content`.
 
 Uncompressed and LZ4 UE5 editor payloads work with the Swag Scope executable alone. For Oodle
 payloads, Scope calls a native Oodle-compatible library in the same process. A build distributed
@@ -701,10 +706,13 @@ the viewer's controls share a persistent, centered panel in a reserved area abov
 Search (`Ctrl+F`) opens a padded floating card above the content. Its subtle surface ground
 groups a generous query field with the result count, previous/next, options and Close (`Esc`).
 At narrow widths, navigation moves below the query while Close stays beside it.
+The count yields to the query if it cannot fit in full. In shallow panes, opening Search
+dismisses a floating Information sheet and vice versa, preserving the query. In those panes
+the search field takes the place of the file header until you close it.
 The information sheet stands to the right of the document, which keeps the rest of the width. Its
 edge can be dragged, and the sheet stays open from one document to the next until `I` closes it. It
 takes a light tint from the kind of file. In full screen, or in a window too narrow for it, the
-sheet floats over the document and `Esc` closes it. The analysis of the hexadecimal viewer uses the
+sheet floats over the document and `Esc` closes it. Both layouts have a Close button. The analysis of the hexadecimal viewer uses the
 same place, so opening either one closes the other.
 The viewer's outline or inspector can stand beside the document when requested. Recent files,
 neighboring files and folder history are available in the lens (`Ctrl+Space`, then `/`);
@@ -913,6 +921,10 @@ Run the optional viewer control sweep with a Vulkan device or software driver:
 `python tools/tool.py apps test swagscope -bc release --test-tag integration.controls --run-timeout 900`.
 It opens each registered fixture in single, side-by-side and grid layouts at 780 and 1440 pixels,
 checks pointer targets and opens menus. Window close is intercepted to keep the test host alive.
+
+Run `python tools/tool.py apps test swagscope -bc release --test-tag integration.panes --run-timeout 900`
+to check document clearance, Information and Find in the same three layouts. The test resizes each
+viewer through 600, 780, 900, 1440 and 1920 pixels and checks the live control bounds.
 
 Realistic user journeys follow the shared plan in
 [`docs/testing/application-scenarios.md`](../../../docs/testing/application-scenarios.md): one named plan and

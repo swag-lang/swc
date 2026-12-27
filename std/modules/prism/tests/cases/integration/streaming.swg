@@ -10,7 +10,7 @@ func drawFrame(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pris
     var camera: Prism.OrbitCamera
     camera.fit(scene.bounds())
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // Draws frames of the uploaded `scene` until `done` holds of the streaming counters, and returns
@@ -28,7 +28,7 @@ func drawUntil(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pris
     }
 
     Threading.waitUntil("the streamed images arrive", draw)
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // Returns the largest channel distance between the center pixel of `image` and `color`.
@@ -349,7 +349,7 @@ func requireLevels(gpu: Prism.IDevice, renderer: *Prism.Renderer, image, first, 
     let texture = renderer.colorTextures[image]
     for level in LevelsFileLevels - first
     {
-        let read = expect gpu.readTexture({texture, level})
+        let read = expect Prism.readTexture(gpu, {texture, level})
         Swag.require(read.width == cast(s32, LevelsFileSide >> (first + level)))
         let color = levelColor(first + level, tint)
         requireTexel(read, 0, 0, {color[0] / 255.0, color[1] / 255.0, color[2] / 255.0, 1}, 0.002)
@@ -391,20 +391,20 @@ func requireLevels(gpu: Prism.IDevice, renderer: *Prism.Renderer, image, first, 
     var camera: Prism.OrbitCamera
     camera.fit(squareBounds(0))
     drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Prism.Renderer)->bool => streamed(renderer, 0).stage == .Complete and streamed(renderer, 1).resident == 1)
-    Swag.require(centerDistance(expect gpu.readTarget(target), levelColor(0, 0)) <= 2)
+    Swag.require(centerDistance(expect Prism.readTarget(gpu, target), levelColor(0, 0)) <= 2)
     requireLevels(gpu, ref renderer, 0, 0, 0)
     requireLevels(gpu, ref renderer, 1, 1, 1)
 
     camera.fit(squareBounds(1))
     drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Prism.Renderer)->bool => streamed(renderer, 1).stage == .Complete)
-    Swag.require(centerDistance(expect gpu.readTarget(target), levelColor(0, 1)) <= 2)
+    Swag.require(centerDistance(expect Prism.readTarget(gpu, target), levelColor(0, 1)) <= 2)
     Swag.require(renderer.imageStreamingStats().evicted == 1)
     requireLevels(gpu, ref renderer, 0, 1, 0)
     requireLevels(gpu, ref renderer, 1, 0, 1)
 
     camera.fit(squareBounds(0))
     drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Prism.Renderer)->bool => streamed(renderer, 0).stage == .Complete)
-    Swag.require(centerDistance(expect gpu.readTarget(target), levelColor(0, 0)) <= 2)
+    Swag.require(centerDistance(expect Prism.readTarget(gpu, target), levelColor(0, 0)) <= 2)
     Swag.require(renderer.imageStreamingStats().evicted == 2)
     requireLevels(gpu, ref renderer, 0, 0, 0)
     requireLevels(gpu, ref renderer, 1, 1, 1)
@@ -604,8 +604,8 @@ func streamedSquare(path: string)->Prism.Scene
     discard drawFrame(gpu, ref reference, ref uploaded, target)
     for level in 9_u32
     {
-        let actual   = expect gpu.readTexture({renderer.colorTextures[0], level})
-        let expected = expect gpu.readTexture({reference.colorTextures[0], level})
+        let actual   = expect Prism.readTexture(gpu, {renderer.colorTextures[0], level})
+        let expected = expect Prism.readTexture(gpu, {reference.colorTextures[0], level})
         Swag.require(actual.width == Math.max(300 >> level, 1) and
                      actual.width == expected.width and
                      actual.height == expected.height)

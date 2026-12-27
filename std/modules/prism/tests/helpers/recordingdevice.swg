@@ -1269,15 +1269,18 @@ impl Prism.IDevice for RecordingDevice
         }
     }
 
-    mtd impl readTexture(view: Prism.TextureView)->Pixel.Image fail
+    mtd impl readTextureTexels(view: Prism.TextureView)->Prism.TexelReadback fail
     {
-        if .texture(view.texture.id).format.isCompressed()
+        let format = .texture(view.texture.id).format
+        if format.isCompressed()
         {
             fail Errors.BadParameterError{"a block-compressed texture cannot be read back"}
         }
 
         let (width, height) = .viewSize(view)
-        return Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBAF32)
+        var result: #returntype = {width: width, height: height, format: format}
+        result.bytes.resize(cast(u64, width) * height * format.bytesPerTexel())
+        return result
     }
 
     mtd impl readTextureBytes(view: Prism.TextureView, bytes: *Array!{u8}) fail
@@ -1448,10 +1451,12 @@ impl Prism.IDevice for RecordingDevice
         .remove(pipeline.id, .Pipeline)
     }
 
-    mtd impl readTarget(target: Prism.TargetHandle)->Pixel.Image fail
+    mtd impl readTargetTexels(target: Prism.TargetHandle)->Prism.TexelReadback fail
     {
         Swag.require(.owns(target.id, .Target), "an unknown target is read")
-        var result: #returntype
+        let desc = .targetDescs[target.id - 1]
+        var result: #returntype = {width: desc.width, height: desc.height, format: desc.format}
+        result.bytes.resize(cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel())
         return result
     }
 

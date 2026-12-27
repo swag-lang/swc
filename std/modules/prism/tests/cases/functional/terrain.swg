@@ -335,7 +335,7 @@ func terrainPlateau(x: f64, z: f64)->TerrainSample fail
     {
         let stats = expect terrain.update({6, 6}, 0.125)
         expect renderer.render(ref world, camera, target, background)
-        let image  = expect gpu.readTarget(target)
+        let image  = expect Prism.readTarget(gpu, target)
         let center = image.pixelColor(4, 4)
         Swag.require(center.r < 225 and stats.requested <= 21 and world.instanceCount() > 0)
     }

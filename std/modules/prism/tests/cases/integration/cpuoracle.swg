@@ -51,7 +51,7 @@ using Core, Core.Math, Prism.Vulkan
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        var image = expect gpu.readTarget(target)
+        var image = expect Prism.readTarget(gpu, target)
         gpu.destroyTarget(target)
         Pixel.Testing.assertImageGolden(ref image, Format.toString("scratch/vulkan.%", name), {maxChannelDelta: 255, maxDifferentPixels: 100000})
     }

@@ -163,7 +163,7 @@ func drawFence(gpu: IDevice, renderer: *Renderer, fence: *const Fence, frames: u
         expect renderer.render(ref fence.world, fence.camera, target, {0, 0, 0, 1})
     }
 
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // Uploads the fence of bars `share` of their spacing wide, leaning `slant` of their height, to
@@ -527,7 +527,7 @@ func renderMonitor(gpu: IDevice, renderer: *Renderer, settings: RenderSettings, 
         expect renderer.renderViews(ref monitor.world, views)
     }
 
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // A screen whose feed changes without motion keeps little history of it: the G-buffer pass marks a

@@ -255,6 +255,23 @@ impl Package
         return {bytes: try reader.read(object.size)}
     }
 
+    mtd const objectReference(object: ObjectExport, propertyName: string)->s32 fail
+    {
+        var reader = try .objectData(object)
+        try .beginObjectProperties(ref reader)
+        var property: Property
+        while try .readProperty(ref reader, ref property)
+        {
+            if .name(property.nameIndex) == propertyName and .name(property.typeIndex) == "ObjectProperty"
+            {
+                var field = Archive{bytes: property.data}
+                return try field.number!{s32}()
+            }
+        }
+
+        return 0
+    }
+
     mtd const readNumberedName(reader: *Archive)->String fail
     {
         let index  = try .readNameIndex(reader)

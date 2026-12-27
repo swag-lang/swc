@@ -9,7 +9,7 @@ alias ArcadeGiReading = [ArcadeGiColumns * ArcadeGiRows] Vector3
 // Measure the diffuse diagnostic in blocks so a subpixel edge cannot dominate the error.
 func arcadeGiReading(gpu: IDevice, target: TargetHandle)->ArcadeGiReading
 {
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     var result: ArcadeGiReading
     for row in ArcadeGiRows
     {
@@ -139,7 +139,7 @@ func accumulatedScreenShare(gpu: IDevice, graph: *const RenderGraph, name: strin
 {
     for resource in graph.resources where resource.name == name and not resource.previous and resource.texture.isValid()
     {
-        let state       = expect gpu.readTexture({resource.texture})
+        let state       = expect Prism.readTexture(gpu, {resource.texture})
         var accumulated = 0_u64
         for y in state.height
         {

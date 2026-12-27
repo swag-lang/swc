@@ -91,7 +91,7 @@ func accumulatedEmissivePixels(gpu: IDevice, history: *const EmissiveHistory)->u
         Swag.check(accumulatedEmissivePixels(gpu, current) > cast(u64, current.size[0]) * current.size[1] / 4,
                    "changing render scale restarted the filtered emissive light")
 
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         var holes = 0
         for y in 10
         {

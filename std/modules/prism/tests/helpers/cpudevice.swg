@@ -75,7 +75,7 @@ func renderScene(gpu: Prism.IDevice, scene: *const Prism.Scene, size: u32, frame
         var frameClock: Time.Stopwatch
         frameClock.start()
         try renderer.render(ref world, camera, target, frame == 1 ? Vector4{0.5, 0, 0, 1} : Vector4{0, 0, 0, 1})
-        frames.add(try gpu.readTarget(target))
+        frames.add(try Prism.readTarget(gpu, target))
         Console.println(Format.toString("frame % % ms", frame, frameClock.elapsedMicroseconds() / 1000))
         printStats(gpu)
     }

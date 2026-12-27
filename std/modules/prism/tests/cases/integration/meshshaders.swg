@@ -139,7 +139,7 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, co
     record(ref commands)
     commands.endPass()
     discard expect submitList(gpu, ref commands)
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     return {image.pixelColor(4, 8).argb, image.pixelColor(12, 8).argb}
 }
 
@@ -253,7 +253,7 @@ func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const Rend
     let before       = device.stats().draws
     expect renderer.render(world, camera, target, {0, 0, 0, 1})
     let draws = device.stats().draws - before
-    return {expect gpu.readTarget(target), draws}
+    return {expect Prism.readTarget(gpu, target), draws}
 }
 
 // The clusters of the waves drawn through the task and mesh stages cover the pixels of their

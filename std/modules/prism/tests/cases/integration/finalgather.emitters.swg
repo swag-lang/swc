@@ -41,7 +41,7 @@ using Core, Core.Math, Pixel, Prism.Vulkan
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     var sum, squares, light: f32
     const Left   = 242
     const Top    = 248

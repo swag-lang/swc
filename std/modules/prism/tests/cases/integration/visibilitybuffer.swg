@@ -66,7 +66,7 @@ func compareVisibility(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *Pr
     {
         renderer.settings.visibilityBuffer = visibility
         expect renderer.render(world, camera, target, background)
-        let result = expect gpu.readTarget(target)
+        let result = expect Prism.readTarget(gpu, target)
         let output = testCapturePath(path)
         expect result.save(output.toString())
         return result
@@ -233,7 +233,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
                 expect renderer.render(ref world, camera, target, clear)
             }
 
-            let forward = expect gpu.readTarget(target)
+            let forward = expect Prism.readTarget(gpu, target)
             Swag.require(forward.pixelColor(48, 32).argb != forward.pixelColor(0, 0).argb)
             Swag.require((livePasses(ref renderer, "instance culling") == 1) == onGpu)
 
@@ -253,7 +253,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
 
                 let before = device.stats()
                 expect renderer.render(ref world, camera, target, clear)
-                let pending = expect gpu.readTarget(target)
+                let pending = expect Prism.readTarget(gpu, target)
                 Swag.require(pending.pixels.toSlice() == forward.pixels.toSlice(), "pending visibility changed forward coverage or shading")
                 Swag.require(not renderer.visibilityFrame)
                 Swag.require(livePasses(ref renderer, screenSpace ? "depth copy" : "depth prepass") == 1)
@@ -262,7 +262,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
             }
 
             expect renderer.render(ref world, camera, target, clear)
-            let captured = expect gpu.readTarget(target)
+            let captured = expect Prism.readTarget(gpu, target)
             Swag.require(renderer.visibilityFrame and renderer.visibilityInGBuffer == screenSpace)
             Swag.require(captured.pixelColor(48, 32).argb != captured.pixelColor(0, 0).argb)
         }
@@ -301,7 +301,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     let clear = Vector4{0.025, 0.025, 0.03, 1}
 
     expect renderer.render(ref world, camera, small, clear)
-    let hardware = expect gpu.readTarget(small)
+    let hardware = expect Prism.readTarget(gpu, small)
     renderer.settings.softwareRaster = true
     expect renderer.render(ref world, camera, small, clear)
     Swag.require(livePasses(ref renderer, "visibility raster") == 1, "the wave mesh must be eligible for software rasterization")
@@ -311,17 +311,17 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     Swag.require(not VisibilityTiles.fits(96, 64, 257, Limit))
     device.caps.maxStorageBufferBytes = Limit
     expect renderer.render(ref world, camera, small, clear)
-    let bounded = expect gpu.readTarget(small)
+    let bounded = expect Prism.readTarget(gpu, small)
     Swag.require(livePasses(ref renderer, "visibility raster") == 0 and livePasses(ref renderer, "visibility classify") == 1)
     Swag.require(bounded.pixels.toSlice() == hardware.pixels.toSlice(), "the oversized software tail changed coverage")
 
     renderer.settings.visibilityBuffer = false
     expect renderer.render(ref world, camera, large, clear)
-    let forward = expect gpu.readTarget(large)
+    let forward = expect Prism.readTarget(gpu, large)
     Swag.require(forward.pixelColor(56, 32).argb != forward.pixelColor(0, 0).argb, "the forward reference is empty")
     renderer.settings.visibilityBuffer = true
     expect renderer.render(ref world, camera, large, clear)
-    let resized = expect gpu.readTarget(large)
+    let resized = expect Prism.readTarget(gpu, large)
     Swag.require(livePasses(ref renderer, "visibility") == 0 and livePasses(ref renderer, "visibility classify") == 0)
     Swag.require(resized.pixels.toSlice() == forward.pixels.toSlice(), "the oversized decoded pixels changed forward coverage")
 
@@ -376,7 +376,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     Swag.require(not (expect renderer.materialPipelineReady(resolve, ref renderer.pipelines, optional: true)))
     camera.yaw = Angle.fromDegrees(5)
     expect renderer.render(ref world, camera, target, clear)
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     Swag.require(not renderer.frameSlots[renderer.frameSlot].pipelines.isEmpty())
     Swag.require(renderer.frameSlots[renderer.frameSlot].pipelines[0].resolve == Prism.PipelineCache.Missing)
     Swag.require(image.pixelColor(48, 32).r != image.pixelColor(0, 0).r)
@@ -393,7 +393,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
         }
 
         expect renderer.render(ref world, camera, target, clear)
-        let forward = expect gpu.readTarget(target)
+        let forward = expect Prism.readTarget(gpu, target)
         Swag.require(renderer.frameSlots[renderer.frameSlot].pipelines[0].resolve == Prism.PipelineCache.Missing)
         Swag.require(forward.pixels.toSlice() == image.pixels.toSlice(), "memory refusal changed forward coverage")
     }
@@ -418,7 +418,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
 
     camera.yaw = Angle.fromDegrees(15)
     expect renderer.render(ref world, camera, target, clear)
-    let neutral = expect gpu.readTarget(target)
+    let neutral = expect Prism.readTarget(gpu, target)
     Swag.require(renderer.frameSlots[renderer.frameSlot].pipelines[0].shading != shading)
     Swag.require(neutral.pixelColor(48, 32).r != neutral.pixelColor(0, 0).r)
     requireError(try device.materialPipelineReady(material))
@@ -605,7 +605,7 @@ func levelRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: str
     let drawn   = func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0
     var forward = levelRenderer(gpu, ref scene, directory.toString(), false, false)
     drawMeshesUntil(ref forward, ref world, camera, target, drawn)
-    let expected = expect gpu.readTarget(target)
+    let expected = expect Prism.readTarget(gpu, target)
     for software in [false, true]
     {
         if software and (not features.fragmentInt64Atomics or not features.compute or not features.indirect)
@@ -616,7 +616,7 @@ func levelRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: str
         var renderer = levelRenderer(gpu, ref scene, directory.toString(), true, software)
         expect renderer.visibilityTiles.setCounting(gpu, true)
         drawMeshesUntil(ref renderer, ref world, camera, target, drawn)
-        let image  = expect gpu.readTarget(target)
+        let image  = expect Prism.readTarget(gpu, target)
         let pixels = expect renderer.visibilityTiles.readCounters(gpu)
 
         // The draws of a classic level, and those the compute pass rasterizes.

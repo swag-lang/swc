@@ -10,6 +10,14 @@ using Core, Core.Math, Core.Math.Geometry, Core.Threading
         return
     }
 
+    let threads = Env.variable("SWAG_RUNTIME_THREADS")
+    if not threads.isEmpty()
+    {
+        let requested = expect StrConv.toU32(threads)
+        Swag.setWorkerCount(requested)
+        Swag.require(not requested or Swag.workerCount() == requested, "the current CPU affinity cannot supply the requested cook workers")
+    }
+
     let directory = Env.variable("PRISM_COOK_BENCH_CACHE")
     Swag.require(not directory.isEmpty())
     var recorded: RecordingDevice

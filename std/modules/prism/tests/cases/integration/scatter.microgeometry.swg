@@ -89,7 +89,7 @@ func drawScatteredCut(gpu: IDevice, renderer: *Renderer, world: *const RenderWor
 
     Console.printf("scatter clusters: % resident, % drawn, % uploads awaiting publication\n", stats.residentRegions, draws, uploading)
     Swag.require(livePasses(ref renderer, "visibility") == 1)
-    let image   = expect gpu.readTarget(target)
+    let image   = expect Prism.readTarget(gpu, target)
     var covered = 0_u64
     for y in cast(s32, image.height)
     {

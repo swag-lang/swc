@@ -47,7 +47,7 @@ func drawCover(gpu: IDevice, pipeline: PipelineHandle)->Pixel.Color fail
     commands.draw(3)
     commands.endPass()
     discard try submitList(gpu, ref commands)
-    return (try gpu.readTarget(target)).pixelColor(2, 2)
+    return (try Prism.readTarget(gpu, target)).pixelColor(2, 2)
 }
 
 // Creates the cover pipeline drawing `fragment`, with `fallback` as its fallback fragment.
@@ -236,7 +236,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
         device.swapCooked()
     }
 
-    discard expect gpu.readTarget(target)
+    discard expect Prism.readTarget(gpu, target)
 }
 
 // Hold the compute worker while the same device continues to present.
@@ -408,7 +408,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
 
     gpu.swapCooked()
     expect renderer.render(ref world, camera, target, {0, 0, 1, 1})
-    let image  = expect device.readTarget(target)
+    let image  = expect Prism.readTarget(device, target)
     let center = image.pixelColor(48, 32)
     let corner = image.pixelColor(0, 0)
     Swag.require(center.r != corner.r or center.g != corner.g or center.b != corner.b)

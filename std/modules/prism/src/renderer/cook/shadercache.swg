@@ -1,6 +1,6 @@
 #global public
 
-using Core, Vulkan, Vulkan.Shader
+using Core
 
 // The cooker of compiled shaders: one SPIR-V module per pack, resource `spirv`.
 const ShaderCooker = Cook.Cooker{name: "shader", version: 3}
@@ -16,25 +16,6 @@ struct ShaderCacheOptions
     {
         cook:    Cook.CacheOptions     // Tiers of the cooked shaders: a local one, a baked set read-only, a shared one.
         compile: bool = true           // Whether to cook what no tier holds.
-    }
-}
-
-// Where [[Prism.ShaderCache.find]] or [[Prism.ShaderCache.load]] got a shader.
-enum ShaderOrigin
-{
-    Missing     // No tier holds it and it was not cooked.
-    Found       // A tier held it.
-    Cooked      // It was compiled by this call.
-}
-
-// The SPIR-V of a shader and where it came from.
-struct CookedShader
-{
-    public
-    {
-        origin: ShaderOrigin
-        words:  Array!{u32}     // The SPIR-V words; empty when missing.
-        error:  String          // Why it is missing or could not be cooked.
     }
 }
 
@@ -97,7 +78,7 @@ struct ShaderCache
 struct ShaderAsset
 {
     text:       String
-    stage:      Stage
+    stage:      ShaderTextStage
     fileName:   String
     parameters: Array!{u8}     // The recipe parameters, which hold everything the key hashes.
     name:       String         // Name of the asset.
@@ -172,7 +153,7 @@ impl ShaderCache
     //
     // Runs on the calling thread and runs no other work there: the cost is a few small reads per
     // compiler the keys may name.
-    mtd find(source: Source)->CookedShader
+    mtd find(source: ShaderTextSource)->CookedShader
     {
         var result: #returntype
         for index in .toolchains.count
@@ -196,7 +177,7 @@ impl ShaderCache
     // Returns the SPIR-V of `source`: found in a tier, else compiled with the compiler of the
     // cache and published to its writable tiers; missing, with the reason, when no tier holds it
     // and the cache does not compile, or when the source is invalid.
-    mtd cook(source: Source)->CookedShader
+    mtd cook(source: ShaderTextSource)->CookedShader
     {
         var result = .find(source)
         if result.origin != .Missing
@@ -217,7 +198,7 @@ impl ShaderCache
     //
     // Fails with the compiler's diagnostics when the source does not compile, and when no tier
     // holds the shader and the cache does not compile.
-    mtd load(source: Source)->Array!{u32} fail
+    mtd load(source: ShaderTextSource)->Array!{u32} fail
     {
         var result = .cook(source)
         if result.origin == .Missing
@@ -227,7 +208,7 @@ impl ShaderCache
                 fail Errors.FileNotFoundError{Errors.mkString(result.error)}
             }
 
-            fail CompileError{Errors.mkString(result.error)}
+            fail ShaderCompilationError{Errors.mkString(result.error)}
         }
 
         return #move result.words
@@ -237,7 +218,7 @@ impl ShaderCache
 internal impl ShaderCache
 {
     // Looks `source` up, or cooks it, under the compiler `toolchain` of the list.
-    mtd run(source: Source, toolchain: u64, cook: bool)->CookedShader
+    mtd run(source: ShaderTextSource, toolchain: u64, cook: bool)->CookedShader
     {
         var result: #returntype
         let name = .register(source, toolchain)
@@ -268,7 +249,7 @@ internal impl ShaderCache
     }
 
     // Registers `source` keyed under compiler `toolchain` and returns the name of its asset.
-    mtd register(source: Source, toolchain: u64)->String
+    mtd register(source: ShaderTextSource, toolchain: u64)->String
     {
         var asset: ShaderAsset
         asset.text = source.text
@@ -346,7 +327,7 @@ internal impl ShaderCache
     }
 
     // Compiles `source`; compilations on different threads run in parallel.
-    mtd compile(source: Source)->Array!{u32} fail
+    mtd compile(source: ShaderTextSource)->Array!{u32} fail
         where ends any DebugDraw.Hud.groups
         where ends any ProfileSnapshot.pipelineSpans
         where ends any ProfileSnapshot.streaming
@@ -426,7 +407,7 @@ internal impl ShaderCache
     func readWords(path: string)->Array!{u32} fail
     {
         let bytes = try readResource(path, ShaderCooker, "spirv")
-        return try wordsFromBytes(bytes.toSlice())
+        return try decodeShaderWords(bytes.toSlice())
     }
 
     // Returns resource `name` of the pack `path` written by `cooker`.
@@ -472,5 +453,37 @@ impl Cook.ICooker for ShaderAssetCooker
         let parts: [1] [..] const u8 = [bytes]
         context.pack.add(1, "spirv", parts)
         cache.count(ref cache.counters.compiled)
+    }
+}
+
+impl IShaderStore for ShaderCache
+{
+    mtd impl findStage(source: ShaderTextSource)->CookedShader        => .find(source)
+    mtd impl cookStage(source: ShaderTextSource)->CookedShader        => .cook(source)
+    mtd impl compileStage(source: ShaderTextSource)->Array!{u32} fail => try .compile(source)
+
+    mtd const impl specializeCompute(text: string, storageBytes: u64, reloaded: bool)->String
+    {
+        var result = RayVertexStorage.stageOf(text, storageBytes)
+        if reloaded and RayVertexStorage.hasPages(storageBytes)
+        {
+            result.replace("const HasVertexPages = false", "const HasVertexPages = true")
+        }
+
+        return result
+    }
+
+    mtd const impl canCookStage()->bool => .canCompile()
+
+    mtd impl counts()->{compiled: u64, found: u64}
+    {
+        .countersLock.lock()
+        defer .countersLock.unlock()
+        return {.counters.compiled, .counters.found}
+    }
+
+    mtd impl release()
+    {
+        Memory.delete(me)
     }
 }

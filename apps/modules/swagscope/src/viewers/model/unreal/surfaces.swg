@@ -1,0 +1,161 @@
+#global internal
+#global namespace Viewers.Model.Unreal
+
+using Core, Core.Math, Core.Errors
+
+struct DecalSource
+{
+    material:    s32
+    materialSet: bool
+    size:        Vector3 = {1.28, 2.56, 2.56}
+    order:       s32
+}
+
+private struct PlacedDecal
+{
+    node, material: u32
+    order: s32
+    size:  Vector3
+}
+
+private struct PlacedWater
+{
+    node:  u32
+    local: Prism.Bounds
+    ocean: bool
+}
+
+struct MapSurfaces
+{
+    decals: Array!{PlacedDecal}
+    water:  Array!{PlacedWater}
+}
+
+impl MapSurfaces
+{
+    mtd addDecal(node, material: u32, source: DecalSource)
+    {
+        .decals.add({node, material, source.order, source.size})
+    }
+
+    mtd addWater(node: u32, local: Prism.Bounds, ocean: bool)
+    {
+        .water.add({node, local, ocean})
+    }
+
+    mtd finish(scene: *Prism.Scene)
+    {
+        if .decals.isEmpty() and .water.isEmpty()
+        {
+            return
+        }
+
+        let transforms = scene.worldTransforms()
+        .decals.sort(func(a, b) => a.order != b.order ? a.order <=> b.order : a.node <=> b.node)
+        for ref decal in .decals where scene.nodes[decal.node].visible
+        {
+            let box = Matrix4x4.createScale(decal.size).multiplied(transforms[decal.node])
+            if Math.abs(box.determinant()) > 1e-12
+            {
+                scene.decals.add({box, decal.material, 0})
+            }
+        }
+
+        for ref water in .water where scene.nodes[water.node].visible
+        {
+            let world = transforms[water.node]
+            let point = world.transformPoint(Vector3.Zero)
+            if water.ocean
+            {
+                scene.waterSurfaces.add({geometry: .Ocean, elevation: point.y})
+                continue
+            }
+
+            let bounds = water.local.transformed(world)
+            let size   = bounds.size()
+            if size.x <= 0.02 or size.z <= 0.02 or size.y > 0.03
+            {
+                // The native water pass draws a horizontal rectangle. Keep non-horizontal
+                // geometry on its original mesh path.
+                continue
+            }
+
+            let pivot = bounds.center()
+            let span  = Math.min(size.x, size.z)
+            scene.waterSurfaces.add({center: {pivot.x, pivot.z}, halfSize: {size.x * 0.5, size.z * 0.5}, elevation: pivot.y,
+                                     wavelength: Math.clamp(span * 0.5, 0.25, 14), waveHeight: Math.min(span * 0.012, 0.09), foam: 0.35})
+            scene.nodes[water.node].mesh = Prism.NoMesh
+        }
+    }
+}
+
+func readDecal(package: *const Package, object: ObjectExport, result: *DecalSource) fail
+{
+    var reader = try package.objectData(object)
+    try package.beginObjectProperties(ref reader)
+    var property: Property
+    while try package.readProperty(ref reader, ref property)
+    {
+        var field = Archive{bytes: property.data}
+        switch package.name(property.nameIndex)
+        {
+        case "DecalMaterial":
+            result.material    = try field.number!{s32}()
+            result.materialSet = true
+
+        case "DecalSize":
+            let size = try readVector(ref field)
+            result.size = {size.x * 0.01, size.z * 0.01, size.y * 0.01}
+
+        case "SortOrder":
+            result.order = try field.number!{s32}()
+
+        default:
+            break
+        }
+    }
+}
+
+func blueprintPath(package: *const Package, object: ObjectExport)->String
+{
+    if object.outer > 0 and cast(u64, object.outer) <= package.exports.count
+    {
+        let owner = package.exports[cast(u64, object.outer - 1)]
+        let kind  = package.className(owner)
+        if Utf8.endsWith(kind, "_C")
+        {
+            return package.importPath(owner.classIndex)
+        }
+    }
+
+    return {}
+}
+
+func blueprintComponent(package: *const Package, name: string, kind: string)->s32
+{
+    let generated = Format.toString("%_GEN_VARIABLE", name)
+    for object, index in package.exports where package.className(object) == kind
+    {
+        let candidate = package.name(object.nameIndex)
+        if candidate == generated or candidate == name
+        {
+            return cast(s32, index)
+        }
+    }
+
+    return -1
+}
+
+func isWaterPlane(package: *const Package, object: ObjectExport)->bool
+{
+    // These are static plane components used by water Blueprints. An ordinary mesh
+    // named for water by itself is not a reliable signal of a water surface.
+    let name = package.name(object.nameIndex)
+    if name != "WaterPlane" and name != "WaterMesh" and name != "WaterSurface"
+    {
+        return false
+    }
+
+    let owner = String.toLower(blueprintPath(package, object), .Unicode)
+    return Utf8.contains(owner, "water") or Utf8.contains(owner, "ocean")
+}

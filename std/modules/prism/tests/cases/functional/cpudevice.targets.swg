@@ -15,7 +15,7 @@ using Core, Core.Math
     list.endPass()
     discard expect submitList(gpu, ref list)
 
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     Swag.require(image.width == 4 and image.height == 3 and image.pixelFormat == .RGBA8)
     let pixels = image.pixels.toSlice()
     Swag.require(pixels[0] == 255 and pixels[1] == 128 and pixels[2] == 0 and pixels[3] == 255)
@@ -23,7 +23,7 @@ using Core, Core.Math
     gpu.destroyTarget(target)
 
     var error: Swag.Error
-    discard catch gpu.readTarget(target) into error
+    discard catch Prism.readTarget(gpu, target) into error
     Swag.require(failed(error))
 }
 
@@ -39,7 +39,7 @@ using Core, Core.Math
     list.beginPass(target, {0, 0, 1, 1})
     list.endPass()
     discard expect submitList(gpu, ref list)
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     Swag.require(image.pixels[0] == 0 and image.pixels[2] == 255)
     gpu.destroyTarget(target)
 }
@@ -57,17 +57,14 @@ using Core, Core.Math
     list.endPass()
     discard expect submitList(gpu, ref list)
 
-    var texels: Array!{u8}
-    if gpu is ITargetTexelReadback as readback
-    {
-        texels = expect readback.readTargetTexels(target)
-    }
-
-    Swag.require(texels.count == 2 * 2 * 8)
+    let readback = expect gpu.readTargetTexels(target)
+    gpu.destroyTarget(target)
+    Swag.require(readback.width == 2 and readback.height == 2 and readback.format == .Rgba16Float)
+    Swag.require(readback.bytes.count == 2 * 2 * 8)
 
     // Half floats: 0.5 is 0x3800, 2 is 0x4000.
-    Swag.require(texels[0] == 0x00 and texels[1] == 0x38 and texels[2] == 0x00 and texels[3] == 0x40)
-    gpu.destroyTarget(target)
+    let bytes = readback.bytes.toSlice()
+    Swag.require(bytes[0] == 0x00 and bytes[1] == 0x38 and bytes[2] == 0x00 and bytes[3] == 0x40)
 }
 
 // A submission naming a dead handle runs nothing.

@@ -140,8 +140,8 @@ struct TraceMaterial
     absorption:        F32x4
     terrainLayers:     U32x4
     terrainParameters: F32x4
-    reflectionU:       F32x4          // First row of the transform, then the texture descriptor bits.
-    reflectionV:       F32x4          // Second row, then the sampler descriptor bits.
+    reflectionU:       F32x4     // First row of the transform, then the texture descriptor bits.
+    reflectionV:       F32x4     // Second row, then the sampler descriptor bits.
 }
 
 // Maps of a material, in the order of their mappings.
@@ -350,7 +350,7 @@ impl TraceScene
             return sampleTexture(texture, sampler, place.uv)
         }
 
-        let size = cast(F32x2, textureExtent(texture))
+        let size = cast(F32x2, Sampled{texture}.extent())
         return sampleTexture(texture, sampler, place.uv, 0.5 * Swag.log2(Swag.max(1, place.area * size.x * size.y)))
     }
 
@@ -379,14 +379,15 @@ impl TraceScene
     {
         let record   = .material(material)
         let w: F32x3 = [1 - weights.x - weights.y, weights.x, weights.y]
-        var alpha = record.base.w
+        var alpha    = record.base.w
         if (flags & MaterialIgnoresVertexAlpha) == 0
         {
             alpha *= .vertexColor(vertices, extra, w).w
         }
-        let color    = record.textures.x
-        let opacity  = record.coverage
-        let map      = cast #bit (u32, opacity.y)
+
+        let color   = record.textures.x
+        let opacity = record.coverage
+        let map     = cast #bit (u32, opacity.y)
         if color == 0 and map == 0
         {
             return [alpha, opacity.x]

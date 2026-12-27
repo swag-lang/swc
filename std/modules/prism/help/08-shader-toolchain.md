@@ -33,8 +33,9 @@ Every Vulkan device of the program then follows the files `src/**/shaders/*.swg`
 - A save compiles the pipelines that hold the file, all the variants of a shader together, on the threads that build pipelines.
   Frames go on with the former ones, and each new one replaces them at the start of a submission. A program that draws
   only on demand shows them with the next frames that it draws.
-- A mistake changes nothing on the screen. The console prints the message of the compiler, with the path, the line and the
-  column, once per save, after `prism shader reload:`.
+- A mistake leaves the image as it was. The next frame of a [[Prism.View]] shows its message over the image, among the
+  warnings, until a save corrects it. The console prints it whole, with the path, the line and the column, once per save,
+  after `prism shader reload:`.
 - The files win over the program: one that was edited since the program was built is used from the start.
 - The program keeps what it was built with. Another size of the push constants or of the groups, another vertex attribute, or a
   resource that is not a table is refused, with a message that asks to rebuild the program. A structure whose fields changed is

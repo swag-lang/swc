@@ -415,7 +415,7 @@ internal impl ViewOutput
 
         let memory = renderer.memoryReport()
         let cook   = renderer.cookStats()
-        .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds(), cook)
+        .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds(), cook, view.shaderReload().message)
         scope
         {
             Sync.scopedLock(ref view.activity.mutex)

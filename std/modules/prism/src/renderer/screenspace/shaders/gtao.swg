@@ -4,17 +4,17 @@
 // The push constants of the ambient occlusion.
 struct GtaoPush
 {
-    view:        u32       // Record of the view buffer.
-    depth:       u32       // Depth of the G-buffer.
-    normals:     u32       // Normals and roughness of the G-buffer.
-    destination: u32       // Image of the output.
-    size:        U32x2     // Texels of the output.
-    scale:       u32       // Full-resolution texels per output texel along each axis: 1 or 2.
-    slices:      u32       // Slices per texel.
-    steps:       u32       // Steps per side of a slice.
-    radius:      f32       // World radius searched for occluders.
-    falloff:     f32       // Part of the radius over which occluders fade out.
-    power:       f32       // Exponent applied to the visibility, one for none.
+    view:        ConstElements!{ScreenView}     // Record of the view buffer.
+    depth:       Sampled     // Depth of the G-buffer.
+    normals:     Sampled     // Normals and roughness of the G-buffer.
+    destination: Texels!{.Rgba16F}     // Image of the output.
+    size:        U32x2       // Texels of the output.
+    scale:       u32         // Full-resolution texels per output texel along each axis: 1 or 2.
+    slices:      u32         // Slices per texel.
+    steps:       u32         // Steps per side of a slice.
+    radius:      f32         // World radius searched for occluders.
+    falloff:     f32         // Part of the radius over which occluders fade out.
+    power:       f32         // Exponent applied to the visibility, one for none.
 }
 
 private const HalfPi = 1.5707963268_f32
@@ -96,7 +96,7 @@ func traceAmbientOcclusion(push: GtaoPush)
         return
     }
 
-    let output = imageAt!{.Rgba16F}(push.destination)
+    let output = push.destination.image()
     let cell   = cast(S32x2, id)
     let view   = screenView(push.view)
     let frame  = cast(u32, view.camera.w)
@@ -104,7 +104,7 @@ func traceAmbientOcclusion(push: GtaoPush)
 
     // A half-resolution output takes each frame another texel of its two by two block.
     let p      = view.signalPixel(cell, push.scale, view.signalOffset(push.scale))
-    let stored = fetchTexel(push.depth, p).x
+    let stored = push.depth.fetch(p).x
     if stored >= 1
     {
         Swag.Gpu.store(output, cell, [0, 0, 0, 1])
@@ -172,7 +172,7 @@ func traceAmbientOcclusion(push: GtaoPush)
                     continue
                 }
 
-                let sampleDepth = fetchTexel(push.depth, q).x
+                let sampleDepth = push.depth.fetch(q).x
                 if sampleDepth >= 1
                 {
                     continuity[i] *= gapWeight

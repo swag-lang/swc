@@ -6,18 +6,18 @@
 // The push constants of the tail.
 struct VisibilityTailPush
 {
-    frame:         u32     // Buffer table entry of the frame record,
-    drawTable:     u32     // of the draw records,
-    draws:         u32     // of the draws of the visibility pass,
-    chunks:        u32     // of the draw position of each chunk
-    tail:          u32     // and of the tail.
-    culledIds:     u32     // CPU draws, after which come the bucket records.
-    culled:        u32     // Buffer table entry of the culled buffer.
-    buckets:       u32     // Bucket records.
-    bucketChunk:   u32     // First chunk of the buckets.
-    entries:       u32     // Entries of the first lists.
-    materialTable: u32     // Buffer table entry of the material records, whose alpha the masked triangles test.
-    capacity:      u32     // Triangles that the tail holds, the masked ones from the last entry down.
+    frame:         ConstElements!{FrameConstants}     // Buffer table entry of the frame record,
+    drawTable:     ConstElements!{DrawConstants}      // of the draw records,
+    draws:         u32                                // of the draws of the visibility pass,
+    chunks:        u32                                // of the draw position of each chunk
+    tail:          ConstElements!{u32}                // and of the tail.
+    culledIds:     u32                                // CPU draws, after which come the bucket records.
+    culled:        u32                                // Buffer table entry of the culled buffer.
+    buckets:       u32                                // Bucket records.
+    bucketChunk:   u32                                // First chunk of the buckets.
+    entries:       u32                                // Entries of the first lists.
+    materialTable: u32                                // Buffer table entry of the material records, whose alpha the masked triangles test.
+    capacity:      u32                                // Triangles that the tail holds, the masked ones from the last entry down.
 }
 
 #assert(#sizeof(VisibilityTailPush) == 48)
@@ -49,7 +49,7 @@ func placeTail!{IsMasked: bool}(given: VisibilityTailPush)->VisibilityTailVertex
     let vertex = Swag.Gpu.vertexIndex()
     let place  = vertex / 3
     let slot   = IsMasked ? push.capacity - 1 - place : place
-    let tailed = bufferAt!{u32}(push.tail)[VisibilityTailHeader + slot]
+    let tailed = push.tail[VisibilityTailHeader + slot]
     let chunk  = tailed / VisibilityChunkTriangles
     let local  = tailed % VisibilityChunkTriangles
     let chunks = VisibilityChunks{push.chunks, push.draws, push.culledIds, push.bucketChunk, push.buckets, push.entries}
@@ -82,8 +82,8 @@ func placeTail!{IsMasked: bool}(given: VisibilityTailPush)->VisibilityTailVertex
         result.texCoord = corner.texCoord
     }
 
-    let record = bufferAt!{DrawConstants}(push.drawTable)[entry.instance]
-    let frame  = frameAt(push.frame)
+    let record = push.drawTable[entry.instance]
+    let frame  = ref push.frame[0]
     let wind   = frame.wind
     #[Swag.StrictFloat]
     {
@@ -113,7 +113,7 @@ func identifyTail!{IsMasked: bool}(input: VisibilityTailVertex!{IsMasked}, given
     {
         let material = ref bufferAt!{MaterialConstants}(push.materialTable)[input.material]
         let at       = input.texCoord
-        let reader   = MaterialReader{{0}, {SurfaceOptions.Fallback}, material, push.materialTable, frameAt(push.frame).viewport.w, [at, at, at, at], splat4(1)}
+        let reader   = MaterialReader{{0}, {SurfaceOptions.Fallback}, material, push.materialTable, push.frame[0].viewport.w, [at, at, at, at], splat4(1)}
         if reader.baseColor().w < reader.alphaCutoff()
         {
             Swag.Gpu.discardFragment()

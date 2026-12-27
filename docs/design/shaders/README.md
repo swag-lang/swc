@@ -683,6 +683,24 @@ there does not have to be tested for each pixel. `vertexpages.swg` holds one con
 device whose buffer descriptors are short. The shaders of the others lost a third of their instructions, in the driver of
 AMD, when the traced passes stopped testing it at each vertex.
 
+### Resources with a type
+
+**The type of a push constant says what its descriptor is.** `shaders/common.swg` declares one structure of a single number for
+each kind, so the block keeps its size and the module its instructions.
+
+| Type | Resource | In the shader |
+|---|---|---|
+| `Sampled`, `SampledCube`, `SampledVolume` | An image that is read | `push.color.fetch(at)`, `push.color.sample(push.sampler, uv)` |
+| `Texels!{.Rgba16F}`, `VolumeTexels!{.Rgba16F}` | An image that is written, with its format | `push.output.image()` |
+| `SamplerSlot` | A sampler | Given to `sample` |
+| `ConstElements!{T}`, `Elements!{T}` | A buffer of `T`, read or written | `push.cells[index]` |
+
+- The descriptor zero is no resource, which `exists()` tells.
+- A sampler given in place of an image, a buffer of another structure or an image of another format is an error of the build.
+- A screen pass binds its resources by field, and `ScreenDispatch.bind` checks that the kind of each is the one that the field has.
+- A number stays a `u32` where one field serves several kinds, and in the records packed by four numbers. The shader then
+  names the kind where it reads: `Sampled{push.pass.z}`.
+
 ### Reading memory
 
 An access costs more than a few computations, on every GPU. Where the descriptor differs between the invocations, the

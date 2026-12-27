@@ -6,14 +6,14 @@ struct MotionBlurPush
     size:          S32x4     // Output and render sizes.
     mapping:       F32x4     // Reciprocal output size and the offset onto the jittered G-buffer.
     halfShutter:   f32
-    view:          u32
-    color:         u32
-    depth:         u32
-    motion:        u32
+    view:          ConstElements!{ScreenView}
+    color:         Sampled
+    depth:         Sampled
+    motion:        Sampled
     tiles:         u32
-    destination:   u32
-    linearSampler: u32
-    cut:           u32
+    destination:   Texels!{.Rgba16F}
+    linearSampler: SamplerSlot
+    cut:           Sampled
 }
 
 private const MaxMotionRadius = 20.0_f32
@@ -31,7 +31,7 @@ private func motionSurface(push: *const MotionBlurPush, pixel: F32x2)->MotionSur
 {
     let uv = pixel * push.mapping.xy + push.mapping.zw
     let at = Swag.min(Swag.max(cast(S32x2, Swag.floor(uv * cast(F32x2, push.size.zw))), 0), push.size.zw - 1)
-    return {uv, at, fetchTexel(push.depth, at).x}
+    return {uv, at, push.depth.fetch(at).x}
 }
 
 private func shutterTravel(push: *const MotionBlurPush, view: *const ScreenView, surface: MotionSurface)->F32x2
@@ -39,7 +39,7 @@ private func shutterTravel(push: *const MotionBlurPush, view: *const ScreenView,
     var velocity: F32x2
     if surface.stored < 1
     {
-        velocity = fetchTexel(push.motion, surface.at).xy
+        velocity = push.motion.fetch(surface.at).xy
     }
     else
     {
@@ -76,7 +76,7 @@ func boundMotion(push: MotionBlurPush)
 {
     let tile = cast(S32x2, Swag.Gpu.workgroupId().xy)
     let lane = Swag.Gpu.localInvocationIndex()
-    if push.cut != 0 and fetchTexel(push.cut, [0, 0]).x > 0
+    if push.cut.exists() and push.cut.fetch([0, 0]).x > 0
     {
         if lane == 0
         {
@@ -187,7 +187,7 @@ func resolveMotion(push: MotionBlurPush)
         return
     }
 
-    let source = Swag.min(fetchTexel(push.color, cell), 65504)
+    let source = Swag.min(push.color.fetch(cell), 65504)
     var result = source
     if NeighborhoodMotionWinner != 0
     {
@@ -234,7 +234,7 @@ func resolveMotion(push: MotionBlurPush)
 
             if weight > 0
             {
-                let tap = Swag.min(sampleTexture(push.color, push.linearSampler, (pixel + offset) * push.mapping.xy), 65504)
+                let tap = Swag.min(push.color.sample(push.linearSampler, (pixel + offset) * push.mapping.xy), 65504)
                 change += (tap - source) * weight
             }
         }
@@ -244,5 +244,5 @@ func resolveMotion(push: MotionBlurPush)
         result += change * (inverse * strength)
     }
 
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.destination), cell, result)
+    Swag.Gpu.store(push.destination.image(), cell, result)
 }

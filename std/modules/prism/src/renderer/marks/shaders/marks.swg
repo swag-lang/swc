@@ -9,7 +9,7 @@ struct MarkPush
     emission:  F32x4          // Exposed emission; in W, the alpha below which a masked mark is cut.
     view:      F32x4          // Width and height in pixels, view depth where segments are clipped, depth added toward the camera.
     size:      f32            // Size in pixels, or its product by the view depth.
-    vertices:  u32            // Buffer table entry of the vertices.
+    vertices:  ConstElements!{U32x4}     // Buffer table entry of the vertices.
     flags:     u32
     instance:  u32     // Slot of the instance, for the picking pass.
 }
@@ -86,7 +86,7 @@ func placeMark(given: MarkPush)->MarkCorner
     let isRight  = ((Right >> corner) & 1) != 0
     let side     = ((Top >> corner) & 1) != 0 ? 1.0_f32 : -1.0
     let half     = push.view.xy * 0.5
-    let vertices = bufferAt!{U32x4}(push.vertices)
+    let vertices = push.vertices.items()
 
     // Clip W is the view depth, or one for an orthographic camera.
     if not push.has(MarkPush.Lines)

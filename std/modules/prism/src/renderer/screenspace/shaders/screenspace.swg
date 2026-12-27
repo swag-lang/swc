@@ -29,7 +29,14 @@ struct ScreenView
 // Returns the record of a view.
 //
 // It is a value: a device then reads it once, before the branches that use it.
-func screenView(descriptor: u32)->ScreenView => bufferAt!{ScreenView}(descriptor)[0]
+func screenView(view: ConstElements!{ScreenView})->ScreenView => view[0]
+
+impl ScreenView
+{
+    // Return the samplers that read the nearest texel of an image, and between its texels. Both stop at its edges.
+    mtd const nearest()->SamplerSlot => {.samplers.x}
+    mtd const linear()->SamplerSlot => {.samplers.y}
+}
 
 // Returns the most a color changes after a Reinhard curve, evaluated as a single fraction.
 //
@@ -72,16 +79,16 @@ impl NearestDepth
     //
     // Four overlapping gathers cover them. Their lanes are bottom left, bottom right, top right, top left. The sampler clamps
     // the depth reads, so the address of the motion is clamped too.
-    mtd considerNeighbors(view: *const ScreenView, texture: u32, center: S32x2)
+    mtd considerNeighbors(view: *const ScreenView, depths: Sampled, center: S32x2)
     {
-        let nearest = view.samplers.x
+        let sampler = view.nearest().sampler()
         let texels  = view.viewport.zw
         let low     = cast(F32x2, center) * texels
         let high    = cast(F32x2, center + 1) * texels
-        let a       = Swag.Gpu.gather(textureAt(texture), samplerAt(nearest), low)
-        let b       = Swag.Gpu.gather(textureAt(texture), samplerAt(nearest), [high.x, low.y])
-        let c       = Swag.Gpu.gather(textureAt(texture), samplerAt(nearest), [low.x, high.y])
-        let d       = Swag.Gpu.gather(textureAt(texture), samplerAt(nearest), high)
+        let a       = Swag.Gpu.gather(depths.texture(), sampler, low)
+        let b       = Swag.Gpu.gather(depths.texture(), sampler, [high.x, low.y])
+        let c       = Swag.Gpu.gather(depths.texture(), sampler, [low.x, high.y])
+        let d       = Swag.Gpu.gather(depths.texture(), sampler, high)
         .consider(a.w, center + cast(S32x2, [-1, -1]))
         .consider(a.z, center + cast(S32x2, [0, -1]))
         .consider(b.z, center + cast(S32x2, [1, -1]))
@@ -97,7 +104,7 @@ impl NearestDepth
 // Samples a history at `uv` with five bilinear taps (Jimenez 2016).
 //
 // The corners of the four by four footprint, whose weights are smallest, are left out. A slope of 0.5 gives Catmull-Rom.
-func sampleCubicHistory(history, sampler: u32, uv, size: F32x2, slope: f32)->F32x4
+func sampleCubicHistory(history: Sampled, sampler: SamplerSlot, uv, size: F32x2, slope: f32)->F32x4
 {
     let position = uv * size
     let center   = Swag.floor(position - 0.5) + 0.5
@@ -111,12 +118,12 @@ func sampleCubicHistory(history, sampler: u32, uv, size: F32x2, slope: f32)->F32
     let t3       = (center + 2) / size
     let t12      = (center + w2 / w12) / size
 
-    var result = sampleTexture(history, sampler, [t12.x, t0.y]) * (w12.x * w0.y)
-    result += sampleTexture(history, sampler, [t0.x, t12.y]) * (w0.x * w12.y)
-    let core = sampleTexture(history, sampler, t12)
+    var result = history.sample(sampler, [t12.x, t0.y]) * (w12.x * w0.y)
+    result += history.sample(sampler, [t0.x, t12.y]) * (w0.x * w12.y)
+    let core = history.sample(sampler, t12)
     result += core * (w12.x * w12.y)
-    result += sampleTexture(history, sampler, [t3.x, t12.y]) * (w3.x * w12.y)
-    result += sampleTexture(history, sampler, [t12.x, t3.y]) * (w12.x * w3.y)
+    result += history.sample(sampler, [t3.x, t12.y]) * (w3.x * w12.y)
+    result += history.sample(sampler, [t12.x, t3.y]) * (w12.x * w3.y)
 
     // Only the four omitted corners are missing from the unit sum.
     result /= 1 - outer.x * outer.y
@@ -126,9 +133,6 @@ func sampleCubicHistory(history, sampler: u32, uv, size: F32x2, slope: f32)->F32
     let kept = Swag.max(result.xyz, 0.65 * core.xyz)
     return [kept.x, kept.y, kept.z, result.w]
 }
-
-// Returns the size of level `level` of a texture.
-func textureExtent(texture: u32, level = 0_s32)->S32x2 => Swag.Gpu.extent(textureAt(texture), level)
 
 // Returns the texture coordinates of the center of texel `p` of an image of `size` texels.
 func texelCenter(p: S32x2, size: F32x2)->F32x2 => (cast(F32x2, p) + 0.5) / size
@@ -268,11 +272,11 @@ impl ScreenView
     // History textures are stored on the rasterized grid. The jitter alone moves the pixels along the border of a still view
     // up to a pixel out of the previous raster, which held their surface on its border: they stay on it. Without this, these
     // pixels lose their history on the frames whose jitter points outward, and the border flickers.
-    mtd const previousRasterCoordinates(uv, motion: F32x2, depthTexture: u32)->F32x2
+    mtd const previousRasterCoordinates(uv, motion: F32x2, depths: Sampled)->F32x2
     {
         let jitter   = .jitter
         let previous = uv - motion + (jitter.zw - jitter.xy) * 0.5
-        let edge     = depthTexture != 0 ? 0.5 / cast(F32x2, textureExtent(depthTexture)) : 0.5 * .viewport.zw
+        let edge     = depths.exists() ? 0.5 / cast(F32x2, depths.extent()) : 0.5 * .viewport.zw
         let inside   = clamp(previous, edge, 1 - edge)
         return Swag.vecAll(Swag.abs(previous - inside) <= 2 * edge) ? inside : previous
     }
@@ -281,10 +285,10 @@ impl ScreenView
     //
     // A single previous depth tap alternates between foreground and background along a moving silhouette. The previous render
     // grid serves even after a resize.
-    mtd const visibleSupport(depthTexture: u32, uv, motion: F32x2, expected, tolerance: f32)->f32
+    mtd const visibleSupport(depths: Sampled, uv, motion: F32x2, expected, tolerance: f32)->f32
     {
-        let depths  = Swag.Gpu.gather(textureAt(depthTexture), samplerAt(.samplers.x), uv).wzxy
-        var visible = Swag.vecSelect(depths >= expected * (1 - tolerance), splat4(1), splat4(0))
+        let near    = Swag.Gpu.gather(depths.texture(), .nearest().sampler(), uv).wzxy
+        var visible = Swag.vecSelect(near >= expected * (1 - tolerance), splat4(1), splat4(0))
         if Swag.vecAll(visible == 1)
         {
             return 1
@@ -296,10 +300,10 @@ impl ScreenView
         let ray        = .previousRay(previous + motion + 0.5 * .jitter.xy)
         let residual   = (ray.base + ray.baseline * .previousParallax(expected) - previous) * .viewport.xy
         let stationary = 1 - smoothstep(0.0625, 0.5625, Swag.vecDot(residual, residual))
-        let apart      = .isOrthographic() ? depths - expected : 1 / Swag.max(depths, 1e-5) - 1 / expected
+        let apart      = .isOrthographic() ? near - expected : 1 / Swag.max(near, 1e-5) - 1 / expected
         let separation = Swag.vecLength(ray.baseline * .viewport.xy) * Swag.abs(apart)
         visible = Swag.max(visible, stationary * (1 - smoothstep(0.15, 0.8, separation)))
-        let f    = fraction(uv * cast(F32x2, textureExtent(depthTexture)) - 0.5)
+        let f    = fraction(uv * cast(F32x2, depths.extent()) - 0.5)
         let rows = mix(visible.xz, visible.yw, f.x)
         return mix(rows.x, rows.y, f.y)
     }
@@ -385,9 +389,9 @@ struct GBufferSample
     metallic:  f32
 }
 
-func readGBuffer(normals: u32, p: S32x2)->GBufferSample
+func readGBuffer(normals: Sampled, p: S32x2)->GBufferSample
 {
-    let texel = fetchTexel(normals, p)
+    let texel = normals.fetch(p)
     return {decodeOctahedral(texel.xy), texel.z, texel.w}
 }
 
@@ -420,9 +424,9 @@ struct SignalGuide
     roughness: f32
 }
 
-func readGuide(guide: u32, cell: S32x2)->SignalGuide
+func readGuide(guide: Sampled, cell: S32x2)->SignalGuide
 {
-    let texel = fetchTexel(guide, cell)
+    let texel = guide.fetch(cell)
     return {texel.x, decodeOctahedral(texel.yz), texel.w}
 }
 
@@ -597,9 +601,9 @@ func cellExit(origin, direction, cell, cellSize: F32x2)->f32
 // The images that a hierarchical depth ray reads.
 struct DepthImages
 {
-    pyramid: u32     // Nearest and farthest stored depth of the texels that each one covers.
-    depth:   u32
-    normals: u32     // Zero to accept a hit on the back of a surface.
+    pyramid: Sampled     // Nearest and farthest stored depth of the texels that each one covers.
+    depth:   Sampled
+    normals: Sampled     // None to accept a hit on the back of a surface.
     levels:  s32
 }
 
@@ -646,7 +650,7 @@ func traceHierarchicalDepth(view: *const ScreenView, images: DepthImages, ray: S
 
         let cellSize = texelUv * cast(f32, 2_s32 << cast(u32, level))
         let cell     = Swag.floor(position.xy / cellSize)
-        let nearest  = fetchTexel(images.pyramid, cast(S32x2, cell), level).x
+        let nearest  = images.pyramid.fetch(cast(S32x2, cell), level).x
         let exitT    = cellExit(origin.xy, direction.xy, cell, cellSize)
         if position.z < nearest
         {
@@ -688,7 +692,7 @@ func traceHierarchicalDepth(view: *const ScreenView, images: DepthImages, ray: S
             }
 
             let texel      = cast(S32x2, pixel)
-            let stored     = fetchTexel(images.depth, texel).x
+            let stored     = images.depth.fetch(texel).x
             let sceneDepth = view.linearDepth(stored)
             let rayDepth   = view.linearDepth(position.z)
             let reach      = view.reach(sceneDepth)
@@ -697,12 +701,12 @@ func traceHierarchicalDepth(view: *const ScreenView, images: DepthImages, ray: S
                 // The history shows the camera-facing side of this surface. A ray reaching its back cannot reuse that light; keep
                 // marching within the same step budget.
                 var surface = GBufferSample{roughness: 1}
-                if images.normals != 0
+                if images.normals.exists()
                 {
                     surface = readGBuffer(images.normals, texel)
                 }
 
-                if images.normals == 0 or Swag.vecDot(surface.normal, worldDirection) < 0
+                if not images.normals.exists() or Swag.vecDot(surface.normal, worldDirection) < 0
                 {
                     return {true, position, texel, stored, surface.roughness, surface.metallic}
                 }

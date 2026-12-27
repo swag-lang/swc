@@ -1,7 +1,7 @@
 #global internal
 #global namespace Shading
 
-struct DepthCopyPush { depth: u32 }     // Depth of the G-buffer.
+struct DepthCopyPush { depth: Sampled }     // Depth of the G-buffer.
 
 struct FragmentDepth
 {
@@ -16,5 +16,5 @@ struct FragmentDepth
 #[Swag.Shader(.Fragment)]
 func copyDepth(push: DepthCopyPush)->FragmentDepth
 {
-    return {depth: fetchTexel(push.depth, cast(S32x2, Swag.Gpu.fragmentPosition().xy)).x}
+    return {depth: push.depth.fetch(cast(S32x2, Swag.Gpu.fragmentPosition().xy)).x}
 }

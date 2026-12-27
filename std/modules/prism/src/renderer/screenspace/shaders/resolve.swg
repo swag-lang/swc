@@ -4,21 +4,21 @@
 // The push constants of [[resolveScreenRays]].
 struct ScreenResolvePush
 {
-    view:           u32       // Record of the view buffer.
-    guide:          u32       // Guide of the rays' resolution.
-    motion:         u32       // Motion of the G-buffer.
-    rays:           u32       // Rays of the trace pass, sampled.
-    lit:            u32       // Lit scene of the previous frame, pre-exposed, with its mips.
-    destination:    u32       // Image of the result, at the resolution of the rays.
-    scale:          u32       // Full-resolution texels per ray texel along each axis: 1 or 2.
-    samples:        u32       // Rays reused per texel, at most 8.
-    raySize:        U32x2     // Texels of the rays.
-    spread:         f32       // Ray texels between the reused rays.
-    previousDepth:  u32       // Depth of the previous image of the lit scene.
+    view:           ConstElements!{ScreenView}     // Record of the view buffer.
+    guide:          Sampled     // Guide of the rays' resolution.
+    motion:         Sampled     // Motion of the G-buffer.
+    rays:           Sampled     // Rays of the trace pass, sampled.
+    lit:            Sampled     // Lit scene of the previous frame, pre-exposed, with its mips.
+    destination:    Texels!{.Rgba16F}     // Image of the result, at the resolution of the rays.
+    scale:          u32         // Full-resolution texels per ray texel along each axis: 1 or 2.
+    samples:        u32         // Rays reused per texel, at most 8.
+    raySize:        U32x2       // Texels of the rays.
+    spread:         f32         // Ray texels between the reused rays.
+    previousDepth:  Sampled     // Depth of the previous image of the lit scene.
     depthTolerance: f32
-    hitLight:       u32     // Reflected irradiance and coverage stored with each diffuse hit, zero without probes.
-    hitDistance:    u32     // Image of the weighted mean distance to the accepted hits.
-    cut:            u32     // Camera cut flag of this frame.
+    hitLight:       Sampled            // Reflected irradiance and coverage stored with each diffuse hit, zero without probes.
+    hitDistance:    Texels!{.R32F}     // Image of the weighted mean distance to the accepted hits.
+    cut:            Sampled            // Camera cut flag of this frame.
 }
 
 private const LobeMinAlpha = 0.005_f32
@@ -44,19 +44,19 @@ private func hitHistory(push: *const ScreenResolvePush, view: *const ScreenView,
     let tolerance = push.depthTolerance * expected
     if level >= 1
     {
-        if Swag.abs(sampleTexture(push.previousDepth, view.samplers.x, uv).x - expected) > tolerance
+        if Swag.abs(push.previousDepth.sample(view.nearest(), uv).x - expected) > tolerance
         {
             return {}
         }
 
-        let lit = sampleTexture(push.lit, view.samplers.y, uv, level)
+        let lit = push.lit.sample(view.linear(), uv, level)
         return {[lit.x, lit.y, lit.z, 1], lit.w}
     }
 
-    let errors = Swag.abs(Swag.Gpu.gather(textureAt(push.previousDepth), samplerAt(view.samplers.x), uv).wzxy - expected)
+    let errors = Swag.abs(Swag.Gpu.gather(push.previousDepth.texture(), view.nearest().sampler(), uv).wzxy - expected)
     if Swag.vecAll(errors <= tolerance)
     {
-        let lit = sampleTexture(push.lit, view.samplers.y, uv, level)
+        let lit = push.lit.sample(view.linear(), uv, level)
         return {[lit.x, lit.y, lit.z, 1], lit.w}
     }
 
@@ -65,7 +65,7 @@ private func hitHistory(push: *const ScreenResolvePush, view: *const ScreenView,
         return {}
     }
 
-    let size  = textureExtent(push.previousDepth)
+    let size  = push.previousDepth.extent()
     let pixel = uv * cast(F32x2, size) - 0.5
     let base  = cast(S32x2, Swag.floor(pixel))
     let f     = fraction(pixel)
@@ -81,7 +81,7 @@ private func hitHistory(push: *const ScreenResolvePush, view: *const ScreenView,
         let weights       = Swag.vecSelect(offset == 1, f, 1 - f)
         let share         = weights.x * weights.y
         let tap           = Swag.min(Swag.max(base + offset, 0), size - 1)
-        let lit           = fetchTexel(push.lit, tap)
+        let lit           = push.lit.fetch(tap)
         result.changing += lit.w * share
         result.light    += cast(F32x4, [lit.x, lit.y, lit.z, 1]) * share
     }
@@ -92,7 +92,7 @@ private func hitHistory(push: *const ScreenResolvePush, view: *const ScreenView,
     var coarse: F32x4
     if nearest <= tolerance
     {
-        coarse = sampleTexture(push.lit, view.samplers.y, uv, 1)
+        coarse = push.lit.sample(view.linear(), uv, 1)
     }
 
     return {mix(result.light, [coarse.x, coarse.y, coarse.z, nearest <= tolerance ? 1.0_f32 : 0.0_f32], level), mix(result.changing, coarse.w, level)}
@@ -132,12 +132,12 @@ func resolveScreenRays!{IsDiffuse: bool}(push: ScreenResolvePush)
     //
     // The trace marks ineligible materials separately from rays that left the screen. A rough panel next to polished trim must not
     // acquire the trim's reflection whenever a rotating reuse tap happens to land on it.
-    let destination = imageAt!{.Rgba16F}(push.destination)
-    let distances   = imageAt!{.R32F}(push.hitDistance)
-    let isCut       = fetchTexel(push.cut, [0, 0]).x > 0.5
+    let destination = push.destination.image()
+    let distances   = push.hitDistance.image()
+    let isCut       = push.cut.fetch([0, 0]).x > 0.5
     let surface     = readGuide(push.guide, cell)
-    let centerRay   = fetchTexel(push.rays, cell)
-    let isEligible  = surface.depth > 0 and (not isCut or push.hitLight != 0) and (IsDiffuse or centerRay.w >= 0)
+    let centerRay   = push.rays.fetch(cell)
+    let isEligible  = surface.depth > 0 and (not isCut or push.hitLight.exists()) and (IsDiffuse or centerRay.w >= 0)
     if not isEligible
     {
         Swag.Gpu.store(destination, cell, [0, 0, 0, not IsDiffuse and surface.depth > 0 and centerRay.w < 0 ? -1.0_f32 : 0.0_f32])
@@ -160,7 +160,7 @@ func resolveScreenRays!{IsDiffuse: bool}(push: ScreenResolvePush)
     // The lit color was drawn with the focal length of the previous frame.
     let past         = view.previousViewProjection
     let focal        = Swag.vecLength(cast(F32x3, [past[0].y, past[1].y, past[2].y]))
-    let focalPixels  = focal * cast(f32, textureExtent(push.lit).y) * 0.5
+    let focalPixels  = focal * cast(f32, push.lit.extent().y) * 0.5
     let angle        = push.samples > 1 ? interleavedGradientNoise(cast(F32x2, cell), cast(u32, view.camera.w)) * 2 * Pi : 0.0_f32
     let turnX: F32x2 = [Swag.cos(angle), Swag.sin(angle)]
     let turnY: F32x2 = [-turnX.y, turnX.x]
@@ -187,7 +187,7 @@ func resolveScreenRays!{IsDiffuse: bool}(push: ScreenResolvePush)
         var ray      = centerRay
         if not isCenter
         {
-            ray = fetchTexel(push.rays, other)
+            ray = push.rays.fetch(other)
         }
 
         if ray.w < 0
@@ -263,9 +263,9 @@ func resolveScreenRays!{IsDiffuse: bool}(push: ScreenResolvePush)
         }
 
         var probes: F32x4
-        if IsDiffuse and push.hitLight != 0
+        if IsDiffuse and push.hitLight.exists()
         {
-            probes = fetchTexel(push.hitLight, other)
+            probes = push.hitLight.fetch(other)
         }
 
         var reactive      = 0.0_f32
@@ -276,7 +276,7 @@ func resolveScreenRays!{IsDiffuse: bool}(push: ScreenResolvePush)
         if not isCut and support < 1
         {
             let hitTexel  = Swag.min(Swag.max(cast(S32x2, ray.xy * size), 0), last)
-            let hitMotion = fetchTexel(push.motion, hitTexel)
+            let hitMotion = push.motion.fetch(hitTexel)
             let previous  = view.previousRasterCoordinates(ray.xy, hitMotion.xy, push.previousDepth)
             let expected  = Swag.exp2(hitMotion.z)
             let share     = (1 - support) * borderFade(previous, 0.05)

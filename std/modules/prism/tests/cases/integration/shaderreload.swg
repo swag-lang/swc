@@ -406,7 +406,26 @@ impl ReloadTrial
         read([])
     }
 
+    // A mistake is shown over the image, which goes on with the former shaders.
+    let mended = String.from(text)
+    text.replace("return [1, 0, 1, 1]", "return missingColor")
+    expect File.writeAllText(edited, text)
+    read(["rescan: true"])
+    while status.failed == 0
+    {
+        discard expect view.render(camera, 32, 32, {0, 0, 0, 1})
+        read([])
+    }
+
+    discard expect view.render(camera, 32, 32, {0, 0, 0, 1})
+    let warnings = view.warnings()
+    Swag.require(warnings.count == 1 and
+                 warnings[0].key == ViewWarnings.ShaderReloadKey and
+                 warnings[0].message.contains("missingColor"))
+    expect File.writeAllText(edited, mended)
+    read(["rescan: true"])
     let after = expect view.render(camera, 32, 32, {0, 0, 0, 1})
+    Swag.require(view.warnings().isEmpty())
     Swag.require(after.pixelColor(0, 0).argb == Pixel.Argb.Magenta)
     let middle = after.pixelColor(16, 16)
     Swag.require(middle.g > 0 and middle.argb != Pixel.Argb.Magenta)

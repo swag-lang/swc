@@ -33,24 +33,24 @@
 
 struct UpscalePush
 {
-    view:              u32     // Record of the view, at the size of the render.
-    color:             u32     // Lit scene color of the render.
-    depth:             u32     // Depth of the G-buffer.
-    motion:            u32     // Motion of the G-buffer, previous depth and reactive mask.
-    history:           u32     // Previous color of the output.
-    weights:           u32     // Previous weights and locks.
-    destination:       u32     // Color that the pass writes,
-    weightDestination: u32     // then its weights and locks.
-    hasHistory:        u32     // Whether the previous images hold the last frame.
-    width, height:     u32     // Size of the output.
-    clipGamma:         f32     // Deviations of the neighborhood that the history can be from its mean.
-    maxWeight:         f32     // Most weight that the history accumulates, in frames of full confidence.
-    lockDecay:         f32     // Lifetime that a lock loses in a frame: the inverse of the frames of the jitter sequence.
-    previousDepth:     u32     // Linear depth of the previous render, on its jittered grid.
-    depthTolerance:    f32     // Relative difference of depth past which the history is dropped.
-    cut:               u32     // Flag of a camera cut, zero for none.
-    opaque:            u32     // Scene before the transparent draws, zero for none.
-    response:          f32     // Gain of the reactive mask, zero for no mask.
+    view:              ConstElements!{ScreenView}     // Record of the view, at the size of the render.
+    color:             Sampled               // Lit scene color of the render.
+    depth:             Sampled               // Depth of the G-buffer.
+    motion:            Sampled               // Motion of the G-buffer, previous depth and reactive mask.
+    history:           Sampled               // Previous color of the output.
+    weights:           Sampled               // Previous weights and locks.
+    destination:       Texels!{.Rgba16F}     // Color that the pass writes,
+    weightDestination: Texels!{.Rgba16F}     // then its weights and locks.
+    hasHistory:        u32                   // Whether the previous images hold the last frame.
+    width, height:     u32                   // Size of the output.
+    clipGamma:         f32                   // Deviations of the neighborhood that the history can be from its mean.
+    maxWeight:         f32                   // Most weight that the history accumulates, in frames of full confidence.
+    lockDecay:         f32                   // Lifetime that a lock loses in a frame: the inverse of the frames of the jitter sequence.
+    previousDepth:     Sampled               // Linear depth of the previous render, on its jittered grid.
+    depthTolerance:    f32                   // Relative difference of depth past which the history is dropped.
+    cut:               Sampled               // Flag of a camera cut, zero for none.
+    opaque:            Sampled               // Scene before the transparent draws, zero for none.
+    response:          f32                   // Gain of the reactive mask, zero for no mask.
 }
 
 // Returns the weights of the four taps of a Lanczos-2 filter.
@@ -87,17 +87,17 @@ func upscaleFrame(push: UpscalePush)
 
     let color    = push.color
     let p        = cast(S32x2, id)
-    let output   = imageAt!{.Rgba16F}(push.destination)
-    let source   = textureExtent(color)
+    let output   = push.destination.image()
+    let source   = color.extent()
     let last     = source - 1
     let position = (cast(F32x2, p) + 0.5) / cast(F32x2, size) * cast(F32x2, source) - 0.5
     let base     = cast(S32x2, Swag.floor(position))
     let x: S32x4 = clamp(base.x + cast(S32x4, [-1, 0, 1, 2]), splat4s(0), splat4s(last.x))
     let y: S32x4 = clamp(base.y + cast(S32x4, [-1, 0, 1, 2]), splat4s(0), splat4s(last.y))
-    let a        = fetchTexel(color, [x.y, y.y])
-    let b        = fetchTexel(color, [x.z, y.y])
-    let c        = fetchTexel(color, [x.y, y.z])
-    let d        = fetchTexel(color, [x.z, y.z])
+    let a        = color.fetch([x.y, y.y])
+    let b        = color.fetch([x.z, y.y])
+    let c        = color.fetch([x.y, y.z])
+    let d        = color.fetch([x.z, y.z])
     let low      = Swag.min(Swag.min(a, b), Swag.min(c, d))
     let high     = Swag.max(Swag.max(a, b), Swag.max(c, d))
     if Swag.vecAll(low == high)
@@ -110,10 +110,10 @@ func upscaleFrame(push: UpscalePush)
     let part = position - Swag.floor(position)
     let wx   = spatialWeights(part.x)
     let wy   = spatialWeights(part.y)
-    var sum  = (fetchTexel(color, [x.x, y.x]) * wx.x + fetchTexel(color, [x.y, y.x]) * wx.y + fetchTexel(color, [x.z, y.x]) * wx.z + fetchTexel(color, [x.w, y.x]) * wx.w) * wy.x
-    sum += (fetchTexel(color, [x.x, y.y]) * wx.x + a * wx.y + b * wx.z + fetchTexel(color, [x.w, y.y]) * wx.w) * wy.y
-    sum += (fetchTexel(color, [x.x, y.z]) * wx.x + c * wx.y + d * wx.z + fetchTexel(color, [x.w, y.z]) * wx.w) * wy.z
-    sum += (fetchTexel(color, [x.x, y.w]) * wx.x + fetchTexel(color, [x.y, y.w]) * wx.y + fetchTexel(color, [x.z, y.w]) * wx.z + fetchTexel(color, [x.w, y.w]) * wx.w) * wy.w
+    var sum  = (color.fetch([x.x, y.x]) * wx.x + color.fetch([x.y, y.x]) * wx.y + color.fetch([x.z, y.x]) * wx.z + color.fetch([x.w, y.x]) * wx.w) * wy.x
+    sum += (color.fetch([x.x, y.y]) * wx.x + a * wx.y + b * wx.z + color.fetch([x.w, y.y]) * wx.w) * wy.y
+    sum += (color.fetch([x.x, y.z]) * wx.x + c * wx.y + d * wx.z + color.fetch([x.w, y.z]) * wx.w) * wy.z
+    sum += (color.fetch([x.x, y.w]) * wx.x + color.fetch([x.y, y.w]) * wx.y + color.fetch([x.z, y.w]) * wx.z + color.fetch([x.w, y.w]) * wx.w) * wy.w
     Swag.Gpu.store(output, p, clamp(sum, low, high))
 }
 
@@ -180,12 +180,12 @@ private impl Neighborhood
         let l   = clampTexel(start - cast(S32x2, [1, 0]), last)
         let m   = clampTexel(start, last)
         let r   = clampTexel(start + cast(S32x2, [1, 0]), last)
-        let row = ColorRow{fetchTexel(push.color, l), fetchTexel(push.color, m), fetchTexel(push.color, r)}
-        if push.opaque != 0
+        let row = ColorRow{push.color.fetch(l), push.color.fetch(m), push.color.fetch(r)}
+        if push.opaque.exists()
         {
-            let a = transparencyChange(row.left, fetchTexel(push.opaque, l))
-            let b = transparencyChange(row.middle, fetchTexel(push.opaque, m))
-            let c = transparencyChange(row.right, fetchTexel(push.opaque, r))
+            let a = transparencyChange(row.left, push.opaque.fetch(l))
+            let b = transparencyChange(row.middle, push.opaque.fetch(m))
+            let c = transparencyChange(row.right, push.opaque.fetch(r))
             .change = Swag.max(.change, Swag.max(a, Swag.max(b, c)))
         }
 
@@ -262,7 +262,7 @@ impl UpscalePush
     // frame can miss, keep their history. Only the texels beside a nearer surface search their neighborhood.
     private mtd const isUncovered(view: *const ScreenView, center: S32x2, depth: f32, uv: F32x2, expected: f32)->bool
     {
-        let stored = Swag.Gpu.gather(textureAt(.previousDepth), samplerAt(view.samplers.x), uv)
+        let stored = Swag.Gpu.gather(.previousDepth.texture(), view.nearest().sampler(), uv)
         if Swag.vecAll(stored >= expected * (1 - .depthTolerance))
         {
             return false
@@ -275,7 +275,7 @@ impl UpscalePush
             return false
         }
 
-        let motion = fetchTexel(.motion, nearest.at).xy * view.viewport.xy
+        let motion = .motion.fetch(nearest.at).xy * view.viewport.xy
         return Swag.vecAny(Swag.abs(motion) > 0.25)
     }
 
@@ -287,7 +287,7 @@ impl UpscalePush
         var result: UpscaleMotion
         if depth < 1
         {
-            let stored = fetchTexel(.motion, texel)
+            let stored = .motion.fetch(texel)
             result.motion = stored.xy
             result.depth  = Swag.exp2(stored.z)
             result.mask   = stored.w
@@ -338,9 +338,9 @@ impl UpscalePush
         // the texels around the place of the center: one visible tap keeps a gap thinner than a pixel over the steps of the jitter.
         if m.isRotating or (m.isMoving and depth >= 1)
         {
-            let half      = 0.5 / cast(F32x2, textureExtent(.previousDepth))
+            let half      = 0.5 / cast(F32x2, .previousDepth.extent())
             let raster    = clamp(m.previous + 0.5 * view.jitter.zw, half, 1 - half)
-            let depths    = Swag.Gpu.gather(textureAt(.previousDepth), samplerAt(view.samplers.x), raster)
+            let depths    = Swag.Gpu.gather(.previousDepth.texture(), view.nearest().sampler(), raster)
             let tolerance = depth >= 1 ? 1e-6_f32 : .depthTolerance
             return Swag.vecAny(depths >= m.depth * (1 - tolerance)) ? 1.0_f32 : 0.0_f32
         }
@@ -399,11 +399,11 @@ func upscaleTemporal(push: UpscalePush)
     let away       = offset * output / size
     var confidence = Swag.exp(-7 * Swag.vecDot(away, away))
     let texel      = clampTexel(center, last)
-    let depth      = fetchTexel(push.depth, texel).x
+    let depth      = push.depth.fetch(texel).x
     let m          = push.motionOf(ref view, texel, depth, uv, jittered)
     let reactive   = Swag.max(clamp(n.change * push.response, 0.0_f32, 1.0_f32), m.mask)
     let depthUv    = view.previousRasterCoordinates(texelCenter(texel, size), m.motion, push.previousDepth)
-    let isCut      = push.cut != 0 and fetchTexel(push.cut, [0, 0]).x > 0.5
+    let isCut      = push.cut.exists() and push.cut.fetch([0, 0]).x > 0.5
     var isValid    = push.hasHistory != 0 and not isCut and m.depth > 0
 
     // In a pan or a translation, a lock of a nearer surface can leave its light in the sky, and move the exposure. Only the four taps
@@ -431,7 +431,7 @@ func upscaleTemporal(push: UpscalePush)
         // luminance shortens it twice as fast: the samples of many frames miss a feature finer than a texel, but one that has moved
         // away, or whose light has changed, frees its texels within half a sequence. Move the confidence with the color, so that the
         // length of the history does not jump at each half pixel. The neighbors weigh by their remaining lifetime.
-        let lock       = sampleTexture(push.weights, view.samplers.y, m.previous)
+        let lock       = push.weights.sample(view.linear(), m.previous)
         let locked     = lock.z * 16 * view.exposure.z / Swag.max(lock.y, 1e-5)
         var compressed = compressLuma(locked)
         let lowLuma    = compressLuma(lumas.low)
@@ -467,7 +467,7 @@ func upscaleTemporal(push: UpscalePush)
         let fast      = smoothstep(4.0, 16.0, pace)
         let contrast  = (lumas.high - lumas.low) / Swag.max(lumas.high, 1e-4)
         let sharpness = (m.isRotating ? mix(0.61_f32, 0.565_f32, fast) : 0.61_f32) + 0.09 * m.stationary * keep * smoothstep(0.5, 0.9, contrast)
-        history = Swag.vecAll(m.motion == 0) ? fetchTexel(push.history, p) : sampleCubicHistory(push.history, view.samplers.y, m.previous, output, sharpness)
+        history = Swag.vecAll(m.motion == 0) ? push.history.fetch(p) : sampleCubicHistory(push.history, view.linear(), m.previous, output, sharpness)
         history = Swag.max(history, 0)
         let exposed = history.xyz * view.exposure.z
         history = [exposed.x, exposed.y, exposed.z, Swag.min(history.w, 1)]
@@ -620,6 +620,6 @@ func upscaleTemporal(push: UpscalePush)
 
     // Leave four stops above, and keep the interpolation linear, by the lifetime.
     let packed = lifetime > 0 ? Swag.min(lifetime * (lockedAt / 16), 65504) : 0.0_f32
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.destination), p, Swag.min(result, 65504))
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.weightDestination), p, [weight, lifetime, packed, reactive])
+    Swag.Gpu.store(push.destination.image(), p, Swag.min(result, 65504))
+    Swag.Gpu.store(push.weightDestination.image(), p, [weight, lifetime, packed, reactive])
 }

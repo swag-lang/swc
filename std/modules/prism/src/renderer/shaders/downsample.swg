@@ -4,10 +4,10 @@
 // The push constants of the shader of the levels of the transmission source.
 struct DownsamplePush
 {
-    source:      u32     // Image of the level above.
-    destination: u32     // Image of the level written.
-    second:      u32     // Images of the two next levels, or zero.
-    third:       u32
+    source:      Texels!{.Rgba16F}     // Image of the level above.
+    destination: Texels!{.Rgba16F}     // Image of the level written.
+    second:      Texels!{.Rgba16F}     // Images of the two next levels, or zero.
+    third:       Texels!{.Rgba16F}
     region:      U32x4     // First texel, then the one after the last.
 }
 
@@ -39,8 +39,8 @@ private func overlap(index: s32, low, high: f32)->f32
 #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
 func downsampleLevel(push: DownsamplePush)
 {
-    let source      = imageAt!{.Rgba16F}(push.source)
-    let destination = imageAt!{.Rgba16F}(push.destination)
+    let source      = push.source.image()
+    let destination = push.destination.image()
     let size        = Swag.Gpu.extent(destination)
     let id          = Swag.Gpu.globalInvocationId().xy + push.region.xy
     let texel       = cast(S32x2, id)
@@ -61,13 +61,13 @@ func downsampleLevel(push: DownsamplePush)
             sum += Swag.Gpu.load(source, first + cast(S32x2, [0, 1]))
             sum += Swag.Gpu.load(source, first + 1)
             Swag.Gpu.store(destination, texel, sum * 0.25)
-            if push.second != 0
+            if push.second.exists()
             {
                 ReducedTile[lane] = roundedColor(sum * 0.25)
             }
         }
 
-        if push.second == 0
+        if not push.second.exists()
         {
             return
         }
@@ -76,11 +76,11 @@ func downsampleLevel(push: DownsamplePush)
         if isInside and (place & 1) == 0
         {
             let sum = tileColor(lane) + tileColor(lane + 1) + tileColor(lane + 8) + tileColor(lane + 9)
-            Swag.Gpu.store(imageAt!{.Rgba16F}(push.second), texel >> 1, sum * 0.25)
+            Swag.Gpu.store(push.second.image(), texel >> 1, sum * 0.25)
             ReducedTile[lane] = roundedColor(sum * 0.25)
         }
 
-        if push.third == 0
+        if not push.third.exists()
         {
             return
         }
@@ -89,7 +89,7 @@ func downsampleLevel(push: DownsamplePush)
         if isInside and (place & 3) == 0
         {
             let sum = tileColor(lane) + tileColor(lane + 2) + tileColor(lane + 16) + tileColor(lane + 18)
-            Swag.Gpu.store(imageAt!{.Rgba16F}(push.third), texel >> 2, sum * 0.25)
+            Swag.Gpu.store(push.third.image(), texel >> 2, sum * 0.25)
         }
 
         return

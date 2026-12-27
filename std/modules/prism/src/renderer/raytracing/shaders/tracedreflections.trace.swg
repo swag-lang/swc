@@ -5,12 +5,12 @@
 struct ReflectionTracePush
 {
     scene:       TraceScene
-    view:        u32
-    depth:       u32
-    normals:     u32
-    parameters:  u32
-    rays:        u32
-    radiance:    u32
+    view:        ConstElements!{ScreenView}
+    depth:       Sampled
+    normals:     Sampled
+    parameters:  ConstElements!{ReflectionParameters}
+    rays:        Texels!{.Rgba32F}
+    radiance:    Texels!{.Rgba16F}
     probeVolume: u32     // Zero for none.
     cache:       u32     // The radiance cache of the probes, `NoCache` for none.
     misses:      u32
@@ -41,11 +41,11 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
     let cell       = cast(S32x2, cast(U32x2, [miss.cell % parameters.raySize.x, miss.cell / parameters.raySize.x]))
     let view       = screenView(push.view)
     let p          = view.signalPixel(cell, parameters.scale, view.signalOffset(parameters.scale))
-    let d          = fetchTexel(push.depth, p).x
+    let d          = push.depth.fetch(p).x
     let surface    = readGBuffer(push.normals, p)
     let position   = view.worldPosition(texelCenter(p, view.viewport.xy), d)
-    let rays       = imageAt!{.Rgba32F}(push.rays)
-    let radiance   = imageAt!{.Rgba16F}(push.radiance)
+    let rays       = push.rays.image()
+    let radiance   = push.radiance.image()
 
     // The shading replaces the traced light of a broad lobe with that of the probes where they cover the surface. Trace no ray
     // there, unless the cache learns from it. The stored metalness has four levels: count the highest one that it can stand for.

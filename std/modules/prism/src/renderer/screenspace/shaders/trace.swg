@@ -4,22 +4,22 @@
 // The push constants of [[traceScreenRays]].
 struct ScreenTracePush
 {
-    view:         u32       // Record of the view buffer.
-    depth:        u32       // Depth of the G-buffer.
-    normals:      u32       // Normals and roughness of the G-buffer.
-    hzb:          u32       // Hierarchical depth, sampled.
-    destination:  u32       // Image of the rays.
-    levels:       u32       // Levels of the hierarchical depth.
-    scale:        u32       // Full-resolution texels per ray texel along each axis: 1 or 2.
-    iterations:   u32       // Most steps of one trace.
-    size:         U32x2     // Texels of the rays.
-    maxRoughness: f32       // Roughest surface that traces reflections.
-    thickness:    f32       // Depth behind a surface still counted as a hit, relative to its depth.
-    distance:     f32       // Longest ray, in world units.
+    view:         ConstElements!{ScreenView}     // Record of the view buffer.
+    depth:        Sampled     // Depth of the G-buffer.
+    normals:      Sampled     // Normals and roughness of the G-buffer.
+    hzb:          Sampled     // Hierarchical depth, sampled.
+    destination:  Texels!{.Rgba32F}     // Image of the rays.
+    levels:       u32         // Levels of the hierarchical depth.
+    scale:        u32         // Full-resolution texels per ray texel along each axis: 1 or 2.
+    iterations:   u32         // Most steps of one trace.
+    size:         U32x2       // Texels of the rays.
+    maxRoughness: f32         // Roughest surface that traces reflections.
+    thickness:    f32         // Depth behind a surface still counted as a hit, relative to its depth.
+    distance:     f32         // Longest ray, in world units.
     probeVolume:  u32
     probeData:    u32
-    hitLight:     u32     // Reflected irradiance and probe coverage of an accepted diffuse hit.
-    reflectance:  u32     // Diffuse reflectance and eligibility for probe shading.
+    hitLight:     Texels!{.Rgba16F}     // Reflected irradiance and probe coverage of an accepted diffuse hit.
+    reflectance:  Sampled     // Diffuse reflectance and eligibility for probe shading.
 }
 
 // Smallest GGX alpha traced, so that densities stay within half floats in the resolve.
@@ -43,9 +43,9 @@ func traceScreenRays!{IsDiffuse: bool}(push: ScreenTracePush)
     }
 
     let view   = screenView(push.view)
-    let output = imageAt!{.Rgba32F}(push.destination)
+    let output = push.destination.image()
     let p      = view.signalPixel(cell, push.scale, view.signalOffset(push.scale))
-    let d      = fetchTexel(push.depth, p).x
+    let d      = push.depth.fetch(p).x
     if d >= 1
     {
         Swag.Gpu.store(output, cell, [0, 0, 0, -1])
@@ -82,7 +82,7 @@ func traceScreenRays!{IsDiffuse: bool}(push: ScreenTracePush)
     // Start a little off the surface, in proportion to its depth.
     let reach  = view.reach(view.linearDepth(d))
     let ray    = view.projectRay(position + n * (0.002 * reach), l, push.distance)
-    let images = DepthImages{push.hzb, push.depth, IsDiffuse ? 0 : push.normals, cast(s32, push.levels)}
+    let images = DepthImages{push.hzb, push.depth, IsDiffuse ? Sampled{} : push.normals, cast(s32, push.levels)}
     let hit    = traceHierarchicalDepth(view, images, ray, l, push.thickness, cast(s32, push.iterations))
     if hit.hit
     {
@@ -109,10 +109,10 @@ func traceScreenRays!{IsDiffuse: bool}(push: ScreenTracePush)
 
                 if push.probeVolume != 0
                 {
-                    let albedo = fetchTexel(push.reflectance, hit.texel)
+                    let albedo = push.reflectance.fetch(hit.texel)
                     let probes = ProbeField{volume: push.probeVolume, data: push.probeData}.irradiance(hitPosition, hitNormal, hitNormal)
                     let light  = probes.xyz * albedo.xyz
-                    Swag.Gpu.store(imageAt!{.Rgba16F}(push.hitLight), cell, [light.x, light.y, light.z, albedo.w >= 0.5 ? probes.w : 0.0_f32])
+                    Swag.Gpu.store(push.hitLight.image(), cell, [light.x, light.y, light.z, albedo.w >= 0.5 ? probes.w : 0.0_f32])
                 }
             }
             else

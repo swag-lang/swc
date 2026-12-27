@@ -225,7 +225,7 @@ impl GlassReflectionPass
         }
 
         graph.write(pass, .output)
-        if .constants.view
+        if .constants.view.exists()
         {
             .motion = graph.createTexture("glass reflection motion", {width: .extent[0], height: .extent[1], format: .Rgba32Float, mipmaps: false, storage: true})
             graph.write(pass, .motion)

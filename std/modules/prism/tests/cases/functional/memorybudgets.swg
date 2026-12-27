@@ -234,7 +234,7 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     for size in [0_u64, 1 * MiB, 64 * MiB, 192 * MiB]
     {
         let budgets = StreamingBudgets.fromDevice(localMemory(size, size, 0), 0)
-        let share = size - size / 8
+        let share   = size - size / 8
         Swag.require(budgets.mesh == share / 3 and budgets.image == share - share / 3)
     }
 
@@ -442,17 +442,34 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     }
 }
 
+// The HUD shows the first mistake of a watched shader file, by the name of the file, until a save corrects it.
+#test
+{
+    var hud:    DebugDraw.Hud
+    var state:  ViewHudState
+    let memory: RendererMemory
+    state.updateWarnings(ref hud, memory, 1000, shaders: "/src/shaders/fog.swg:22:12: error: unknown symbol 'depht'\n/src/shaders/sky.swg:4:1: error: x")
+    Swag.require(hud.warningCount() == 1 and hud.warnings[0].severity == .Error)
+    Swag.require(hud.warnings[0].text == "fog.swg:22:12: error: unknown symbol 'depht' (and 1 more)", hud.warnings[0].text)
+    state.updateWarnings(ref hud, memory, 1001, shaders: "C:\\src\\fog.swg:1:2: a/b")
+    Swag.require(hud.warningCount() == 1 and hud.warnings[0].text == "fog.swg:1:2: a/b", hud.warnings[0].text)
+    state.updateWarnings(ref hud, memory, 1002)
+    Swag.require(hud.warningCount() == 0)
+}
+
 // Cook pressure shares the top-right warning panel with device memory and
 // expires once the scene stops recording new refusals.
 #test
 {
-    var hud: DebugDraw.Hud
+    var hud:   DebugDraw.Hud
     var state: ViewHudState
     let memory = RendererMemory{device: localMemory(8 * GiB, 4 * GiB, 5 * GiB)}
     let cooks  = Cook.CacheStats{meshCookLimited: 1, localWriteFailures: 1, localCacheFull: 1, sharedWriteFailures: 1}
     state.updateWarnings(ref hud, memory, 1000, cooks)
-    Swag.require(hud.warningCount() == 4 and state.budgets.has(ViewWarnings.DeviceMemoryKey) and
-                 state.budgets.has(ViewWarnings.CookCacheKey) and state.budgets.has(ViewWarnings.MeshCookKey) and
+    Swag.require(hud.warningCount() == 4 and
+                 state.budgets.has(ViewWarnings.DeviceMemoryKey) and
+                 state.budgets.has(ViewWarnings.CookCacheKey) and
+                 state.budgets.has(ViewWarnings.MeshCookKey) and
                  state.budgets.has(ViewWarnings.SharedCookWriteKey))
     state.updateWarnings(ref hud, memory, 1000 + ViewWarnings.HoldMs, cooks)
     Swag.require(hud.warningCount() == 1 and hud.warnings[0].key == ViewWarnings.DeviceMemoryKey)

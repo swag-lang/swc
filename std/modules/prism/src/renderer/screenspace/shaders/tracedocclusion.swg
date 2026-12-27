@@ -7,11 +7,11 @@
 struct TracedOcclusionPush
 {
     scene:       TraceScene
-    view:        u32
-    depth:       u32
-    normals:     u32
+    view:        ConstElements!{ScreenView}
+    depth:       Sampled
+    normals:     Sampled
     radius:      f32
-    destination: u32
+    destination: Texels!{.Rgba16F}
     size:        u32     // Of the image: the width in the low half, the height in the high one.
     falloff:     f32     // Part of the radius over which occluders fade.
     rays:        u32     // Rays per texel in the low byte, then the scale.
@@ -36,8 +36,8 @@ func traceOcclusion!{Mode: TraceMode}(push: TracedOcclusionPush)
     let rays        = Swag.max(push.rays & 0xFF, 1)
     let scale       = Swag.max((push.rays >> 8) & 0xFF, 1)
     let pixel       = view.signalPixel(cell, scale, view.signalOffset(scale))
-    let depth       = fetchTexel(push.depth, pixel).x
-    let destination = imageAt!{.Rgba16F}(push.destination)
+    let depth       = push.depth.fetch(pixel).x
+    let destination = push.destination.image()
     if depth >= 1
     {
         Swag.Gpu.store(destination, cell, [0, 0, 0, 1])

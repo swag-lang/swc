@@ -813,7 +813,7 @@ func recordVisibilityTail(renderer: *const Renderer,
         push.forward.material       = gpu.material
         push.forward.draw           = cast(u32, first + VisibilityRaster.MeshTailHeader + cast(u64, bucket.capacity) * 5)
         push.forward.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
-        push.clusters               = [constants.tail, cast(u32, first + VisibilityRaster.MeshTailHeader), bucket.capacity, cast(u32, first + VisibilityRaster.MeshTailCount)]
+        push.clusters               = [constants.tail.descriptor, cast(u32, first + VisibilityRaster.MeshTailHeader), bucket.capacity, cast(u32, first + VisibilityRaster.MeshTailCount)]
         push.cut                    = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
         renderer.meshPipelines.bind(commands, bucket.meshVisibility)
         commands.setPushConstants(push)

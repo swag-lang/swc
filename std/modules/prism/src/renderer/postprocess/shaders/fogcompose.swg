@@ -5,8 +5,8 @@
 struct FogComposePush
 {
     fog:           u32     // The integrated volume.
-    depth:         u32
-    view:          u32
+    depth:         Sampled
+    view:          ConstElements!{ScreenView}
     slices:        u32
     size:          S32x2
     far:           f32
@@ -28,14 +28,14 @@ func composeFog(push: FogComposePush)->F32x4
     let view    = screenView(push.view)
     let slices  = FogSlices.of(ref view, push.slices, push.far)
     let count   = cast(f32, push.slices)
-    let surface = fetchTexel(push.depth, pixel).x
+    let surface = push.depth.fetch(pixel).x
     let depth   = surface < 1 ? view.linearDepth(surface) : push.far
     let slice   = Swag.min(slices.at(depth), count)
     let uv      = texelCenter(pixel, cast(F32x2, push.size))
 
     // A slice holds the medium up to its far end. In the first one, the medium appears from the camera on.
     let volume = Swag.Gpu.texture3D(TableSet, TextureTable, push.fog)
-    var medium = Swag.Gpu.sampleLevel(volume, samplerAt(view.samplers.y), [uv.x, uv.y, (Swag.max(slice, 1) - 0.5) / count], 0)
+    var medium = Swag.Gpu.sampleLevel(volume, view.linear().sampler(), [uv.x, uv.y, (Swag.max(slice, 1) - 0.5) / count], 0)
     if slice < 1
     {
         medium = mix(cast(F32x4, [0, 0, 0, 1]), medium, slice)

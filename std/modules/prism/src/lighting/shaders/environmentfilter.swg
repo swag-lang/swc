@@ -6,20 +6,21 @@
 // The push constants of a filter pass.
 struct FilterPush
 {
-    face:            s32     // Cube face drawn.
-    samples:         s32
-    sourceSize:      s32     // Size of a face of the source.
-    output:          u32     // Image that the projection of a cube writes.
-    roughness:       f32
-    level:           f32     // Level of the source that a mirror or the projection reads.
-    size:            f32     // Size of the level or of the table drawn.
-    largest:         f32     // Largest value written.
-    source, sampler: u32     // Table entries of the image read.
+    face:       s32     // Cube face drawn.
+    samples:    s32
+    sourceSize: s32     // Size of a face of the source.
+    output:     Texels!{.Rgba32F}     // Image that the projection of a cube writes.
+    roughness:  f32
+    level:      f32             // Level of the source that a mirror or the projection reads.
+    size:       f32             // Size of the level or of the table drawn.
+    largest:    f32             // Largest value written.
+    source:     u32             // Table entry of the image read, a cube or not,
+    sampler:    SamplerSlot     // and its sampler.
 }
 
 private func sampleSource(push: *const FilterPush, direction: F32x3, level: f32)->F32x3
 {
-    return sampleCube(push.source, push.sampler, direction, level).xyz
+    return SampledCube{push.source}.sample(push.sampler, direction, level).xyz
 }
 
 // Returns the direction through point `uv` of cube face `face`, with `uv` from -1 to 1 along the coordinates of the face: the face
@@ -103,7 +104,7 @@ func projectPanorama(given: FilterPush)->F32x4
     let uv: F32x2 = [0.5 + Swag.atan2(d.z, d.x) / (2 * Pi), Swag.acos(clamp(d.y, -1.0_f32, 1.0_f32)) / Pi]
 
     // Values beyond the range of the format of the cube would become infinite.
-    return withAlpha(Swag.min(sampleTexture(push.source, push.sampler, uv).xyz, splat3(push.largest)), 1)
+    return withAlpha(Swag.min(Sampled{push.source}.sample(push.sampler, uv).xyz, splat3(push.largest)), 1)
 }
 
 // Prefilters one face of one level of a specular cube: the radiance of the source cube, mipmapped, convolved with the GGX lobe of the
@@ -281,7 +282,7 @@ func projectIrradianceCube(given: FilterPush)
     Swag.Gpu.workgroupBarrier()
     if lane < 9
     {
-        Swag.Gpu.store(imageAt!{.Rgba32F}(push.output), [cast(s32, lane), 0], withAlpha(PartialSums[lane * 64] * bandShare(lane), 1))
+        Swag.Gpu.store(push.output.image(), [cast(s32, lane), 0], withAlpha(PartialSums[lane * 64] * bandShare(lane), 1))
     }
 }
 

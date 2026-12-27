@@ -4,11 +4,11 @@
 // The push constants of [[filterGather]].
 struct GatherFilterPush
 {
-    view:        u32
-    depth:       u32
-    normals:     u32
-    atlas:       u32
-    destination: u32
+    view:        ConstElements!{ScreenView}
+    depth:       Sampled
+    normals:     Sampled
+    atlas:       Sampled
+    destination: Texels!{.Rgba16F}
     scale:       u32
 }
 
@@ -39,13 +39,13 @@ private func closestProbe(push: *const GatherFilterPush, place: *const GatherPla
     for slot in GatherTileProbes
     {
         let cell     = atlasCell(q, cast(u32, slot))
-        let position = fetchTexel(push.atlas, cell)
+        let position = push.atlas.fetch(cell)
         if position.w <= 0
         {
             break
         }
 
-        let surface = fetchTexel(push.atlas, atlasRow(cell, GatherRowSurface))
+        let surface = push.atlas.fetch(atlasRow(cell, GatherRowSurface))
         var weight  = 0.0_f32
         if shares < 1 and isClose
         {
@@ -73,12 +73,12 @@ private func filteredSector(push: *const GatherFilterPush, cell: S32x2, slot, se
     // The cone axes lie at the centroids in cosine-squared space.
     let hits      = GatherRowHits + cast(s32, sector >> 2)
     let row       = GatherRowSectors + cast(s32, sector)
-    let hit       = fetchTexel(push.atlas, atlasRow(cell, hits))[sector & 3]
+    let hit       = push.atlas.fetch(atlasRow(cell, hits))[sector & 3]
     let z2        = sector < 4 ? 2.0_f32 / 3 : 1.0_f32 / 3
     let across    = Swag.sqrt((1 - z2) * 0.5)
     let frame     = TangentFrame.of(FilterSurfaces[slot].xyz)
     let direction = frame.toWorld([(sector & 1) == 0 ? across : -across, (sector & 2) == 0 ? across : -across, Swag.sqrt(z2)])
-    var sum       = fetchTexel(push.atlas, atlasRow(cell, row))
+    var sum       = push.atlas.fetch(atlasRow(cell, row))
     var total     = 1.0_f32
     for i in slot * 8 until slot * 8 + 8
     {
@@ -89,9 +89,9 @@ private func filteredSector(push: *const GatherFilterPush, cell: S32x2, slot, se
         }
 
         let other    = FilterNeighbors[i]
-        let otherHit = fetchTexel(push.atlas, atlasRow(other, hits))[sector & 3]
+        let otherHit = push.atlas.fetch(atlasRow(other, hits))[sector & 3]
         let weight   = support.w * sectorSupport(direction, support.xyz, hit, otherHit)
-        sum   += fetchTexel(push.atlas, atlasRow(other, row)) * weight
+        sum   += push.atlas.fetch(atlasRow(other, row)) * weight
         total += weight
     }
 
@@ -104,7 +104,7 @@ private func filteredSector(push: *const GatherFilterPush, cell: S32x2, slot, se
 // the world volume. The temporal pass performs the cross-tile filter and premultiplication.
 private func resolvePixel(push: *const GatherFilterPush, view: *const ScreenView, pixel: S32x2)->F32x4
 {
-    let depth = fetchTexel(push.depth, pixel).x
+    let depth = push.depth.fetch(pixel).x
     if depth >= 1
     {
         return splat4(0)
@@ -155,7 +155,7 @@ func filterGather(push: GatherFilterPush)
     let slot     = lane / 8
     let sector   = lane & 7
     let cell     = atlasCell(tile, slot)
-    let position = fetchTexel(push.atlas, cell)
+    let position = push.atlas.fetch(cell)
     if sector == 0
     {
         FilterPositions[slot] = position
@@ -163,8 +163,8 @@ func filterGather(push: GatherFilterPush)
 
     if position.w > 0
     {
-        let surface  = fetchTexel(push.atlas, atlasRow(cell, GatherRowSurface))
-        let receiver = fetchTexel(push.atlas, atlasRow(cell, GatherRowReceiver))
+        let surface  = push.atlas.fetch(atlasRow(cell, GatherRowSurface))
+        let receiver = push.atlas.fetch(atlasRow(cell, GatherRowReceiver))
         if sector == 0
         {
             FilterSurfaces[slot]  = surface
@@ -210,7 +210,7 @@ func filterGather(push: GatherFilterPush)
     }
 
     Swag.Gpu.workgroupBarrier()
-    let destination = imageAt!{.Rgba16F}(push.destination)
+    let destination = push.destination.image()
     var i = cast(s32, lane)
     while i < span * span
     {

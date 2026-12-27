@@ -32,16 +32,16 @@
 // sum of the share of the screen of its instances.
 struct InstanceCullPush
 {
-    drawTable:    u32     // Descriptors of the draw records,
-    cullTable:    u32     // of the box, the mesh and the flags of each slot,
-    boxes:        u32     // of the local box of each primitive,
-    meshes:       u32     // of the first primitive of each mesh, then their count,
-    input:        u32     // of the culling input of the frame,
-    output:       u32     // and of its culled buffer.
-    slotCount:    u32     // Slots to cull, or words that the reset copies.
+    drawTable:    u32                     // Descriptors of the draw records,
+    cullTable:    u32                     // of the box, the mesh and the flags of each slot,
+    boxes:        u32                     // of the local box of each primitive,
+    meshes:       u32                     // of the first primitive of each mesh, then their count,
+    input:        ConstElements!{u32}     // of the culling input of the frame,
+    output:       Elements!{u32}          // and of its culled buffer.
+    slotCount:    u32                     // Slots to cull, or words that the reset copies.
     bucketCount:  u32
     frustum:      u32     // Word of the input of the planes of the frustum, then of the transform to clip and of the eye.
-    visibility:   u32     // Descriptor of the visibility of each slot, with occlusion.
+    visibility:   Elements!{u32}     // Descriptor of the visibility of each slot, with occlusion.
     phase:        InstanceCullPhase
     history:      u32     // Whether the visibility is that of the frame before. Without it, the first phase keeps everything.
     pyramid:      u32     // Depth pyramid, for the second phase,
@@ -162,7 +162,7 @@ private struct IndexedDraw
 func resetInstances(push: InstanceCullPush)
 {
     let word   = Swag.Gpu.globalInvocationId().x
-    let output = writableAt!{u32}(push.output)
+    let output = push.output.items()
     if push.step >= FoldLevel
     {
         if word == 0
@@ -179,7 +179,7 @@ func resetInstances(push: InstanceCullPush)
 
     if word < push.slotCount
     {
-        output[push.base + word] = bufferAt!{u32}(push.input)[word]
+        output[push.base + word] = push.input[word]
     }
     else if push.demand != NoCullDemand and word < push.slotCount + push.demandWords
     {
@@ -204,7 +204,7 @@ func resetInstances(push: InstanceCullPush)
 
 private impl InstanceCullPush
 {
-    mtd const frustumVector(word: u32)->F32x4 => vectorAt(bufferAt!{u32}(.input), .frustum + word)
+    mtd const frustumVector(word: u32)->F32x4 => vectorAt(.input.items(), .frustum + word)
 
     // Tells how a box is against the planes of a view.
     #[Swag.StrictFloat]
@@ -266,7 +266,7 @@ private impl InstanceCullPush
         }
 
         let view           = .frustumVector(EyeWord)
-        let area           = cast #bit (f32, bufferAt!{u32}(.input)[.frustum + AreaWord])
+        let area           = cast #bit (f32, .input[.frustum + AreaWord])
         let pixels         = view.w
         let offset         = box.center - view.xyz
         let radius         = Swag.vecLength(box.extent)
@@ -275,7 +275,7 @@ private impl InstanceCullPush
         let span           = pixels * radius / Swag.max(Swag.vecLength(offset), radius)
         let scale          = pixels * lodStretch(model[0].xyz, model[1].xyz, model[2].xyz) / nearest
         let coverage       = Swag.min(Pi * span * span / area, 1)
-        let output         = writableAt!{u32}(.output)
+        let output         = .output.items()
         let word           = .demand + primitive * DemandWords
         discard Swag.Gpu.atomicMax(ref output[word], cast #bit (u32, scale))
 
@@ -395,8 +395,8 @@ private impl InstanceCullPush
     // `isLate` also appends them to the second lists. An instance that is not drawn, in the first phase, only seeds the cut.
     mtd const append(view, slot, mesh, flags: u32, containment: Containment, isLate, isDrawn: bool)
     {
-        let input     = bufferAt!{u32}(.input)
-        let output    = writableAt!{u32}(.output)
+        let input     = .input.items()
+        let output    = .output.items()
         let first     = bufferAt!{u32}(.meshes)[mesh]
         let end       = bufferAt!{u32}(.meshes)[mesh + 1]
         let hasTests  = containment == .Partial and end - first > 1
@@ -480,7 +480,7 @@ private impl InstanceCullPush
 
         if .scratch != NoCullCounter
         {
-            discard Swag.Gpu.atomicAdd(ref writableAt!{u32}(.output)[.scratch], 1)
+            discard Swag.Gpu.atomicAdd(ref .output[.scratch], 1)
         }
 
         let box         = bufferAt!{F32x4}(.cullTable)[slot * 2]
@@ -496,11 +496,11 @@ private impl InstanceCullPush
         let isFirst = .phase == .FrustumOnly or
                       isShadow or
                       .history == 0 or
-                      (writableAt!{u32}(.visibility)[slot] == key and not wasHidden)
+                      (.visibility[slot] == key and not wasHidden)
         if .phase == .Second
         {
             let isVisible = containment != .Outside and not .isHidden(box.xyz, extent.xyz)
-            writableAt!{u32}(.visibility)[slot] = isVisible ? key : 0
+            .visibility[slot] = isVisible ? key : 0
             if isVisible and not isFirst
             {
                 .append(view, slot, mesh, flags, containment, true, true)
@@ -524,7 +524,7 @@ func cullInstances(push: InstanceCullPush)
     }
 
     // The workgroup has the children of one node: the root, or the next node that the level above kept.
-    let output    = writableAt!{u32}(push.output)
+    let output    = push.output.items()
     let words     = bufferAt!{u32}(push.tree)
     let nodes     = bufferAt!{F32x4}(push.tree)
     let group     = Swag.Gpu.workgroupId()
@@ -576,7 +576,7 @@ func cullInstances(push: InstanceCullPush)
     if push.phase == .First or push.phase == .Second
     {
         // The words of the nodes keep their place while a few slots come and go.
-        let visibility = writableAt!{u32}(push.visibility)
+        let visibility = push.visibility.items()
         let word       = ((push.slotCount + 1023) & ~1023_u32) + tested
         let generation = words[2] * 2
         wasHidden = wasHidden or visibility[word] == generation

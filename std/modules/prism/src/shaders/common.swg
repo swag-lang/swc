@@ -276,3 +276,163 @@ func terrainProjectedNormal(value, normal: F32x3, axis: u32)->F32x3
                axis == 1 ? cast(F32x3, [value.x, 0, value.y]) : cast(F32x3, [value.x, value.y, 0])
     return normal * (value.z - Swag.vecDot(tilt, normal)) + tilt
 }
+
+// The images and the buffers of a shader, in its push constants and in the records that it reads. Each type says what they hold
+// and what the shader does with them, so that the compiler refuses to read an image as a buffer, to give another type to its
+// elements, or to write what is only read. Each one is the descriptor of a table, in four bytes. Zero stands for nothing.
+
+// Image that a shader reads by texel, or between texels through a sampler.
+struct Sampled
+{
+    descriptor: u32
+}
+
+// Six images around a point, that a shader reads by direction.
+struct SampledCube
+{
+    descriptor: u32
+}
+
+// Image with a depth, that a shader reads between its texels.
+struct SampledVolume
+{
+    descriptor: u32
+}
+
+// Image with a depth, that a shader writes by texel.
+struct VolumeTexels!{Format: Swag.Gpu.ImageFormat}
+{
+    descriptor: u32
+}
+
+// Way to read between the texels of an image.
+struct SamplerSlot
+{
+    descriptor: u32
+}
+
+// Image that a shader writes, and can read back, by texel.
+struct Texels!{Format: Swag.Gpu.ImageFormat}
+{
+    descriptor: u32
+}
+
+// Buffer of `T` that a shader only reads.
+struct ConstElements!{T}
+{
+    descriptor: u32
+}
+
+// Buffer of `T` that a shader reads and writes.
+struct Elements!{T}
+{
+    descriptor: u32
+}
+
+impl Sampled
+{
+    // Returns whether there is an image.
+    #[Swag.Inline]
+    mtd const exists()->bool => .descriptor != 0
+
+    // Returns the image, for the functions of [[Swag.Gpu]].
+    #[Swag.Inline]
+    mtd const texture()->*const Swag.Gpu.Texture2D => textureAt(.descriptor)
+
+    // Returns a texel of level `level`.
+    #[Swag.Inline]
+    mtd const fetch(at: S32x2, level = 0_s32)->F32x4 => Swag.Gpu.fetch(.texture(), at, level)
+
+    // Returns level `level` between its texels, seen through a sampler.
+    #[Swag.Inline]
+    mtd const sample(sampler: SamplerSlot, at: F32x2, level = 0.0_f32)->F32x4 => Swag.Gpu.sampleLevel(.texture(), sampler.sampler(), at, level)
+
+    // Returns the size of level `level`, in texels.
+    #[Swag.Inline]
+    mtd const extent(level = 0_s32)->S32x2 => Swag.Gpu.extent(.texture(), level)
+}
+
+impl SampledCube
+{
+    // Returns whether there are images.
+    #[Swag.Inline]
+    mtd const exists()->bool => .descriptor != 0
+
+    // Returns the images, for the functions of [[Swag.Gpu]].
+    #[Swag.Inline]
+    mtd const texture()->*const Swag.Gpu.TextureCube => Swag.Gpu.textureCube(TableSet, TextureTable, .descriptor)
+
+    // Returns level `level` along `direction`, seen from the center through a sampler.
+    #[Swag.Inline]
+    mtd const sample(sampler: SamplerSlot, direction: F32x3, level = 0.0_f32)->F32x4 => Swag.Gpu.sampleLevel(.texture(), sampler.sampler(), direction, level)
+}
+
+impl SampledVolume
+{
+    // Returns the image, for the functions of [[Swag.Gpu]].
+    #[Swag.Inline]
+    mtd const texture()->*const Swag.Gpu.Texture3D => Swag.Gpu.texture3D(TableSet, TextureTable, .descriptor)
+}
+
+impl VolumeTexels
+{
+    // Returns the image, for the functions of [[Swag.Gpu]].
+    #[Swag.Inline]
+    mtd const image()->*Swag.Gpu.Image3D => Swag.Gpu.image3D(TableSet, ImageTable, .descriptor, Format)
+}
+
+impl SamplerSlot
+{
+    // Returns the sampler, for the functions of [[Swag.Gpu]].
+    #[Swag.Inline]
+    mtd const sampler()->*const Swag.Gpu.Sampler => samplerAt(.descriptor)
+}
+
+impl Texels
+{
+    // Returns whether there is an image.
+    #[Swag.Inline]
+    mtd const exists()->bool => .descriptor != 0
+
+    // Returns the image, for the functions of [[Swag.Gpu]].
+    #[Swag.Inline]
+    mtd const image()->*Swag.Gpu.Image2D => imageAt!{Format}(.descriptor)
+}
+
+impl ConstElements
+{
+    // Returns whether there is a buffer.
+    #[Swag.Inline]
+    mtd const exists()->bool => .descriptor != 0
+
+    // Returns the first of all the elements.
+    #[Swag.Inline]
+    mtd const items()->[*] const T => bufferAt!{T}(.descriptor)
+
+    // Returns the element at `at`, which must be in the buffer.
+    #[Swag.Inline]
+    mtd const opIndex(at: u32)->T => .items()[at]
+
+    // Returns the place of the element at `at`, to read a part of it.
+    #[Swag.Inline]
+    mtd const opIndexPtr(at: u32)->*const T => .items() + at
+}
+
+impl Elements
+{
+    // Returns whether there is a buffer.
+    #[Swag.Inline]
+    mtd const exists()->bool => .descriptor != 0
+
+    // Returns the first of all the elements.
+    #[Swag.Inline]
+    mtd const items()->[*] T => writableAt!{T}(.descriptor)
+
+    // Returns the element at `at`, which must be in the buffer.
+    #[Swag.Inline]
+    mtd const opIndex(at: u32)->T => .items()[at]
+
+    // Returns the place of the element at `at`, to change it.
+    #[Swag.Inline]
+    mtd const opIndexPtr(at: u32)->*T => .items() + at
+}

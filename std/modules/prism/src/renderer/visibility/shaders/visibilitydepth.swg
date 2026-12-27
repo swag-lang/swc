@@ -3,7 +3,7 @@
 
 struct VisibilityDepthPush
 {
-    texels: u32     // Buffer table entry of the 64-bit visibility buffer.
+    texels: ConstElements!{U32x2}     // Buffer table entry of the 64-bit visibility buffer.
     width:  u32
 }
 
@@ -14,6 +14,6 @@ struct VisibilityDepthPush
 func copyVisibilityDepth(push: VisibilityDepthPush)->FragmentDepth
 {
     let pixel  = cast(U32x2, cast(S32x2, Swag.Gpu.fragmentPosition().xy))
-    let stored = bufferAt!{U32x2}(push.texels)[pixel.y * push.width + pixel.x].y
+    let stored = push.texels[pixel.y * push.width + pixel.x].y
     return {depth: stored == VisibilityEmpty ? 1 : cast #bit (f32, stored)}
 }

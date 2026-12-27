@@ -132,7 +132,7 @@ func verifyProbes!{Mode: TraceMode}(push: GatherPush)
 {
     const CheckedView = 3_u32
     let pixel = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
-    let view  = screenView(push.pass.x)
+    let view  = screenView({push.pass.x})
     if Swag.vecAny(pixel >= cast(S32x2, view.viewport.xy))
     {
         return
@@ -144,7 +144,7 @@ func verifyProbes!{Mode: TraceMode}(push: GatherPush)
     {
         let field    = ProbeField{volume: push.pass.w, data: push.params.x}
         let position = view.worldPosition(texelCenter(pixel, view.viewport.xy), depth)
-        let normal   = readGBuffer(push.pass.z, pixel).normal
+        let normal   = readGBuffer({push.pass.z}, pixel).normal
         if push.params.z == CheckedView
         {
             var tracer = Tracer!{Mode}{scene: push.traceScene()}

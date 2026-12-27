@@ -4,9 +4,9 @@
 // The push constants of the refresh of the transmission image.
 struct TransmissionRefreshPush
 {
-    source:      u32     // Texture of the scene color.
-    destination: u32     // Image written.
-    sampler:     u32     // Not read.
+    source:      Sampled     // Texture of the scene color.
+    destination: Texels!{.Rgba16F}     // Image written.
+    sampler:     u32         // Not read.
     pad:         u32
     region:      U32x4     // First texel, then the one after the last.
     background:  F32x4     // Light behind what the scene does not cover.
@@ -23,9 +23,9 @@ func refreshTransmission(push: TransmissionRefreshPush)
     }
 
     let at       = cast(S32x2, pixel)
-    let scene    = fetchTexel(push.source, at)
+    let scene    = push.source.fetch(at)
     let coverage = clamp(scene.w, 0.0_f32, 1.0_f32)
     var light    = scene + push.background * (1 - coverage)
     light.w = coverage
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.destination), at, light)
+    Swag.Gpu.store(push.destination.image(), at, light)
 }

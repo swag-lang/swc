@@ -27,7 +27,9 @@ impl Renderer
     // views and Draco primitives on workers, and each frame writes the primitives ready within the
     // budget of [[Prism.Renderer.setMeshUploadBudget]] ([[Prism.Renderer.meshStreamingStats]],
     // [[Prism.Renderer.setMeshPriority]]). Ray-traced passes only see the primitives resident at
-    // upload.
+    // upload. Eligible meshes that are already decoded are drawable at upload. When mesh cooking
+    // is enabled, their cluster hierarchies arrive in the background. Their uploaded geometry
+    // remains available if the cook cannot run within the cache or CPU memory budgets.
     mtd upload(scene: *const Scene)->void fail => try .upload(scene, [])
 
     // Uploads the scene once for the supplied view settings, including their traced passes.
@@ -169,8 +171,10 @@ impl Renderer
                 .primitives.backPtr().pipelines = Unresolved
                 if primitive.deferred.isEmpty()
                 {
-                    let streams = GeometryStreams.build(primitive)
-                    try .writeGeometry(cast(u32, .primitives.count - 1), streams.view(primitive.indices.toSlice()))
+                    var streams = GeometryStreams.build(primitive)
+                    let index = cast(u32, .primitives.count - 1)
+                    try .writeGeometry(index, streams.view(primitive.indices.toSlice()))
+                    .queueEagerMesh(mesh, primitive, index, ref streams)
                 }
                 else
                 {
@@ -258,6 +262,16 @@ impl Renderer
         .startMeshStreaming(scene, proxyBound)
         if traced
         {
+            var deferred = false
+            if let streaming = .meshStreaming
+            {
+                for mesh in streaming.meshes where mesh.file
+                {
+                    deferred = true
+                    break
+                }
+            }
+
             try .rayScene.upload(.device, scene, me)
             if hardware and RayTracingScene.isSupported(.device)
             {
@@ -270,7 +284,7 @@ impl Renderer
                     let fastBuild = .rayScene.triangles.count <= RayTracingScene.FastBuildTriangleLimit
                     try .rayStructures.build(.device, ref .rayScene, fastBuild)
                     if let cache = .cookCache where fastBuild and
-                                                    not .meshStreaming and
+                                                    not deferred and
                                                     scene.skins.isEmpty() and
                                                     scene.animations.isEmpty()
                     {
@@ -281,7 +295,7 @@ impl Renderer
                     {
                         // The streaming worker records real bottom levels. The first top level
                         // still needs to be safe to record on the frame thread.
-                        let topOnly = .meshStreaming and .rayStructures.building.isEmpty()
+                        let topOnly = deferred and .rayStructures.building.isEmpty()
                         catch vulkan.prepareAccelerationWarmup(viewPipelineObserver(.activity), fastBuild, topOnly: topOnly)
                     }
                 }

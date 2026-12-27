@@ -322,18 +322,13 @@ impl MeshCook
 
 // Returns the head of the streamed geometry of `primitive`, built as `streams`.
 func geometryHead(primitive: *const Primitive, streams: GeometryStreams)->StreamedGeometry
-{
-    var result: #returntype
-    result.vertexCount = streams.vertices.count
-    result.extraCount  = streams.extras.count
-    result.indexCount  = primitive.indices.count
-    result.extraSets   = streams.extraSets
-    result.hasColors   = streams.hasColors
-    result.flatNormals = streams.flatNormals
-    result.center      = primitive.bounds().center()
-    result.texelScales = [coordinateScale(primitive, 0), coordinateScale(primitive, 1)]
-    return result
-}
+    => geometryHead(streams.view(primitive.indices.toSlice()), primitive.bounds().center(),
+                    [coordinateScale(primitive, 0), coordinateScale(primitive, 1)])
+
+func geometryHead(geometry: GeometryView, center: Vector3, texelScales: [2] f32)->StreamedGeometry
+    => {vertexCount: geometry.vertices.count, extraCount: geometry.extras.count, indexCount: geometry.indices.count,
+        extraSets: geometry.extraSets, hasColors: geometry.hasColors, flatNormals: geometry.flatNormals,
+        center, texelScales}
 
 // Only vertices sharing a position can match in every attribute. Reuse
 // the simplifier's position groups and skip welding on unique geometry.

@@ -55,6 +55,48 @@ impl BinaryMayaFixture
         .chunk("DBL3", attribute.bytes.toSlice())
     }
 
+    mtd scalar(name: string, value: f64)
+    {
+        var attribute: BinaryMayaFixture
+        attribute.bytes.add(name)
+        attribute.bytes.add([0_u8, 0x24])
+        attribute.word(cast #bit(u64, value))
+        .chunk("DBLE", attribute.bytes.toSlice())
+    }
+
+    func cylinder(wide: bool, uvMode: f64)->BinaryMayaFixture
+    {
+        var transform = BinaryMayaFixture{wide: wide}
+        transform.chunk("CREA", "\x0CRoot\0")
+
+        var mesh = BinaryMayaFixture{wide: wide}
+        mesh.chunk("CREA", "\x04CylinderShape\0Root\0")
+
+        var source = BinaryMayaFixture{wide: wide}
+        source.chunk("CREA", "\x08Constructor\0")
+        source.scalar("r", 200)
+        source.scalar("h", 400)
+        source.scalar("sa", 4)
+        source.scalar("sh", 2)
+        source.scalar("sc", 1)
+        source.scalar("cuv", uvMode)
+
+        var link = BinaryMayaFixture{wide: wide}
+        link.chunk("CWFL", "\0Constructor.out\0CylinderShape.i\0")
+        var connections = BinaryMayaFixture{wide: wide}
+        connections.container("CONN", link.bytes.toSlice())
+
+        var scene = BinaryMayaFixture{wide: wide}
+        scene.container("XFRM", transform.bytes.toSlice())
+        scene.container("DMSH", mesh.bytes.toSlice())
+        scene.container("PCYL", source.bytes.toSlice())
+        scene.chunk(wide ? "LIS8" : "LIS4", connections.bytes.toSlice(), form: "CONS")
+
+        var file = BinaryMayaFixture{wide: wide}
+        file.container("Maya", scene.bytes.toSlice())
+        return file
+    }
+
     func quad(wide: bool, lastEdge = 0xE000_0003_u32, styled = false)->BinaryMayaFixture
     {
         var transform = BinaryMayaFixture{wide: wide}
@@ -235,4 +277,33 @@ impl BinaryMayaFixture
     let material = ref scene.materials[parts[0].material]
     Swag.require(material.name == "Paint" and material.roughness == 1)
     Swag.require(material.baseColor == Vector4{0.8, 0.2, 0, 1})
+}
+
+#test
+{
+    for wide in [false, true]
+    {
+        let fixture = BinaryMayaFixture.cylinder(wide, 3)
+        let bytes   = fixture.bytes.toSlice()
+        let scene   = expect Scene.decode(bytes, "", options: {maxVertices: 56, maxIndices: 72})
+        requireCounts(scene, 2, 1, 0, 0, 24)
+
+        let part   = ref scene.meshes[0].primitives[0]
+        let bounds = part.bounds()
+        Swag.require(part.positions.count == 56 and part.texCoords().count == 56)
+        Swag.require(bounds.min.isEqualEpsilon({-2, -2, -2}, 1e-5))
+        Swag.require(bounds.max.isEqualEpsilon({2, 2, 2}, 1e-5))
+        Swag.require(part.positions[0].isEqualEpsilon({0, -2, -2}, 1e-5))
+        Swag.require(part.normals[0].isEqualEpsilon(-Vector3.UnitZ, 1e-5))
+        Swag.require(part.normals[32] == -Vector3.UnitY and part.normals[44] == Vector3.UnitY)
+        Swag.require(part.texCoords()[0] == Vector2{0.375, 0.6875})
+        Swag.require(part.texCoords()[13] == Vector2{0.625, 0.6875})
+
+        requireError(try Scene.decode(bytes, "cylinder.mb", options: {maxVertices: 55}), Errors.OverflowError)
+        requireError(try Scene.decode(bytes, "cylinder.mb", options: {maxIndices: 71}), Errors.OverflowError)
+    }
+
+    let fixture = BinaryMayaFixture.cylinder(true, 0)
+    let scene   = expect Scene.decode(fixture.bytes.toSlice(), "cylinder.mb")
+    Swag.require(scene.meshes[0].primitives[0].texCoords().count == 0)
 }

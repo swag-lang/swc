@@ -137,7 +137,8 @@ out.
 ZBrush GoZ imports one transferred sculpt mesh with its per-corner texture coordinates and
 polypaint. Each polygroup becomes a primitive with a material that names the group. The importer
 reads neighboring color and normal maps and uses scalar displacement maps for parallax relief.
-Export a tool or subtool through GoZ to read it in Prism.
+Unavailable transfers of those maps are listed with their slot and path in
+[[Prism.Scene.ignoredExtensions]]. Export a tool or subtool through GoZ to read it in Prism.
 
 Maya imports polygon geometry, transforms, joints, cameras, and punctual and area lights from
 ASCII (`.ma`) and binary (`.mb`) scenes. Binary scenes use the `FOR4` or `FOR8` container. Mesh
@@ -145,15 +146,19 @@ surfaces retain their first UV set, along with ASCII vertex colors, supported ma
 and texture maps. Linear skin clusters retain joint weights and bind matrices and can use the
 stored original mesh in the deformer's history. Time-driven AnimCurves connected to transforms,
 joints, visibility and supported camera and light properties become a clip on the scene timeline.
-Direct polygon cube and plane generators can supply geometry to an otherwise uncached mesh. Bake
-IK, constraints, procedural animation and unsupported deformers, construction history and external
-references into the keys or geometry used at import.
+Direct polygon cubes, planes and cylinders with single-segment triangle-fan caps can supply
+geometry to an otherwise uncached mesh. Bake IK, constraints, procedural animation and
+unsupported deformers, construction history and external references into the keys or geometry
+used at import.
 
 Blender imports polygon meshes, shared mesh data, the object hierarchy, vertex colors, smoothing,
 render UVs, per-face material assignments and relative shape keys from `.blend` files. It also
 imports perspective and orthographic cameras, point, spot, sun and area lights, directly linked
-Principled shader parameters and supported packed or external image textures. Armature modifiers
-that use vertex groups bind meshes to their pose bones. Legacy and slotted Actions provide clips
+Principled shader parameters and supported packed or external image textures. Normal maps
+generate a tangent frame on the imported UVs. The saved view
+layer's default viewport visibility selects the visible objects. Hidden parents still transform
+their visible children. Objects parented to bones follow their poses. Armature modifiers that use
+vertex groups bind meshes to their pose bones. Legacy and slotted Actions provide clips
 for object transforms, pose bone transforms and relative shape key weights, timed by the scene's
 frame rate. The source Actions of NLA strips import as separate clips. Bake constraints, drivers
 and NLA timeline effects into Actions for playback outside Blender. Apply procedural geometry

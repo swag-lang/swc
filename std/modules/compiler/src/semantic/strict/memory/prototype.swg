@@ -19,7 +19,7 @@ impl MemoryChecker
         let info = unwrap .info
         for ref clause in .signatures.of(.index).clauses where not .isClauseSaid(method, clause)
         {
-            .reportPrototype(clause.kind == .Ends ? "ends" : clause.kind == .Keeps ? "keeps" : clause.kind == .Drops ? "drops" : clause.isNew ? "result keeps" : "result from")
+            .reportPrototype(clause.kind == .Ends ? "ends" : clause.kind == .Keeps ? "keeps" : clause.kind == .Drops ? "drops" : clause.kind == .Apart ? "apart from" : clause.isNew ? "result keeps" : "result from")
             return
         }
 
@@ -70,6 +70,14 @@ impl MemoryChecker
 
             return false
 
+        case .Apart:
+            for ref written in places where not .isApartSaid(method, ref clause.subject, written.index)
+            {
+                return false
+            }
+
+            return true
+
         case .Keeps:
             let subject = placeOf(program, info, ref clause.subject)
             for ref written in places
@@ -98,6 +106,22 @@ impl MemoryChecker
         default:
             return true
         }
+    }
+
+    private mtd const isApartSaid(method: u32, subject: *const ClausePlace, param: u32)->bool
+    {
+        let program = unwrap .program
+        let place   = placeOf(program, unwrap .info, subject)
+        for ref clause in .signatures!.of(method).clauses where clause.kind == .Apart and namesParam(program, clause, param)
+        {
+            let goal = placeOf(program, ref program.functions[method], ref clause.subject)
+            if isAround(ref goal, ref place)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     private mtd isKeptSaid(method: u32, subject, place: *const StrictPlace)->bool

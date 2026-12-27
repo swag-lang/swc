@@ -566,6 +566,7 @@ impl Document
         }
 
         try sizeAreaLights(ref scene, areaNodes.toSlice(), .meters)
+        .generators.publish(ref scene)
         try .skinStore.publish(ref scene, output.toSlice())
         try .animationStore.publish(me, ref scene, output.toSlice(), .zUp)
         return scene

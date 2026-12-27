@@ -294,6 +294,10 @@ internal struct StreamedMesh
     profileName:      String
     primitive:        u32                         // Index in `Renderer.primitives`.
     file:             maybe *PrimitiveFile        // Stable storage borrowed by loader workers.
+    eager:            maybe *EagerMeshCook        // Admitted input, transferred to the cold cook request.
+    eagerIndices:     u32                         // Original index count for an already uploaded primitive.
+    eagerBytes:       u64                         // Conventional buffers held until a streamed level can replace them.
+    eagerBudgetLimited: bool                     // The original geometry fit, but the cook workspace did not.
     backing:          maybe Streaming.ISource     // Mounted world pack, when the ranges are relative to its GLB.
     cook:             MeshCook                    // How it is cooked into a pack of levels of detail.
     cookDigests:      Array!{Hash.Md5.Digest}     // Source generation of each range in the cook lookup.
@@ -569,6 +573,7 @@ internal impl MeshStreaming
 
             Memory.delete(streamed.pack)
             Memory.delete(streamed.file)
+            Memory.delete(streamed.eager)
         }
 
         .meshes.clear()
@@ -618,7 +623,7 @@ internal impl MeshStreaming
             let terrain  = streamed.file?.terrain orelse false
             streamed.cook.enabled = .cache != null and not terrain and (not streamed.backing or streamed.cook.paged)
             .byPrimitive[streamed.primitive] = cast(u32, index)
-            if not active
+            if not active and not streamed.eagerIndices
             {
                 streamed.stage = .Dormant
                 continue
@@ -657,6 +662,12 @@ internal impl MeshStreaming
             return
         }
 
+        if streamed.eagerIndices
+        {
+            .lookupEagerMesh(index)
+            return
+        }
+
         // Hashes the ranges unless the source index knows them, then finds the key in the tiers.
         streamed.stage     = .Header
         streamed.looking   = true
@@ -675,9 +686,22 @@ internal impl MeshStreaming
     {
         let streamed = ref .meshes[index]
         streamed.looking = false
-        var result = catch Cook.StreamedLookup.decode(.loader.data(streamed.head)) orelse Cook.StreamedLookup{}
+        var result: Cook.StreamedLookup
+        let data = .loader.data(streamed.head)
+        if streamed.eagerIndices
+        {
+            result.lookup = catch Cook.Lookup.decode(data) orelse Cook.Lookup{}
+        }
+        else
+        {
+            result = catch Cook.StreamedLookup.decode(data) orelse Cook.StreamedLookup{}
+        }
+
         let lookup = ref result.lookup
-        streamed.cook.key    = lookup.key
+        if not lookup.key.isEmpty()
+        {
+            streamed.cook.key = lookup.key
+        }
         streamed.cookDigests = #move result.digests
         if lookup.isHit()
         {
@@ -742,6 +766,12 @@ internal impl MeshStreaming
         streamed.requested    = .coarsePriority(streamed)
         streamed.wholeCooking = cooking
         streamed.retriedRead  = retry
+        if streamed.eagerIndices
+        {
+            .loadEagerMesh(index, cooking)
+            return
+        }
+
         let file    = unwrap streamed.file
         let files: Streaming.ISource = .source
         let backing = streamed.backing
@@ -1143,6 +1173,7 @@ internal impl MeshStreaming
     mtd readHeader(index: u32)
     {
         let mesh = ref .meshes[index]
+        let indices = mesh.eagerIndices ? mesh.eagerIndices : cast(u32, mesh.file!.indexCount)
         if let planner = .planner
         {
             let request = mesh.head
@@ -1150,13 +1181,13 @@ internal impl MeshStreaming
             mesh.head = {}
             mesh.preparingHead = request
             planner.headers.waiting.add({mesh: index, request: request, path: mesh.cookPath, localCook: mesh.localCook,
-                                         cook: mesh.cook, indexCount: cast(u32, mesh.file!.indexCount)})
+                                         cook: mesh.cook, indexCount: indices})
             return
         }
 
         let request = mesh.head
         var header  = MeshPackHeader{mesh: index, request: request, path: mesh.cookPath, localCook: mesh.localCook,
-                                     cook: mesh.cook, indexCount: cast(u32, mesh.file!.indexCount)}
+                                     cook: mesh.cook, indexCount: indices}
         header.prepare(ref .loader, (unwrap .cache).packFiles(header.path, .source))
         .forget(request)
         mesh.head = {}
@@ -1178,6 +1209,9 @@ internal impl MeshStreaming
             .rejectPack(index)
             return
         }
+
+        Memory.delete(mesh.eager)
+        mesh.eager = null
 
         // The layout can change when a warm pack replaces an earlier cooked fallback.
         if header.levels.count != mesh.levels.count
@@ -1319,6 +1353,12 @@ internal impl MeshStreaming
 
         if request == streamed.request
         {
+            if streamed.eagerIndices
+            {
+                .finishEagerMesh(index, request, ready)
+                return
+            }
+
             if ready
             {
                 .ready.add(MeshDelivery{index, Whole, request})
@@ -2013,6 +2053,11 @@ impl Renderer
         for index in .streamedPrimitivesOf(mesh) where index != MeshStreaming.NotStreamed
         {
             let streamed = ref streaming.meshes[index]
+            if streamed.eagerIndices
+            {
+                continue
+            }
+
             if active and streamed.stage == .Dormant
             {
                 streaming.active.add(index)
@@ -2211,7 +2256,9 @@ internal impl Renderer
             return result
         }
 
-        let first = .meshStreaming ? .meshStreaming.meshes.count : 0
+        // The base upload already added its eager candidates. Appended catalogs
+        // only add the file-backed primitives described by this call.
+        let first = primitiveFirst != 0 and .meshStreaming ? .meshStreaming.meshes.count : 0
         var scales: Array!{f32}
         var index = primitiveFirst
         for ref mesh, meshIndex in scene.meshes
@@ -2496,9 +2543,23 @@ internal impl Renderer
         let count = cast(u32, streamed.levels.count)
         let error = streamed.levels[level].error
         let gpu   = ref .primitives[streamed.primitive]
+        if streamed.eagerBytes
+        {
+            gpu.visibility.release(.device)
+            var original = GeometryBuffers{vertices: gpu.vertices, extras: gpu.extras, indices: gpu.indices}
+            original.release(.device)
+            gpu.vertices = {}
+            gpu.extras = {}
+            gpu.indices = {}
+            gpu.occluder = {}
+            .eagerMeshBytes -= streamed.eagerBytes
+            streamed.eagerBytes = 0
+            streamed.whole = false
+        }
+
         if gpu.levelCount != count
         {
-            .releaseLevels(streamed.primitive)
+            .releaseLevels(streamed.primitive, keepTraced: streamed.eagerIndices != 0)
             if gpu.levelCapacity < count
             {
                 gpu.levelFirst    = cast(u32, .meshLevels.count)
@@ -2661,10 +2722,10 @@ internal impl Renderer
 
     // Releases the classic levels of the primitive and withdraws it from the traced scene.
     // The packed pages have their own residency.
-    mtd releaseLevels(primitive: u32)
+    mtd releaseLevels(primitive: u32, keepTraced = false)
         where ends .rayScene
     {
-        if .rayScene.uploaded and primitive < .rayScene.spans.count
+        if not keepTraced and .rayScene.uploaded and primitive < .rayScene.spans.count
         {
             .rayScene.withdraw(primitive)
         }

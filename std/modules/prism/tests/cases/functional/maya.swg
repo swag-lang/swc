@@ -100,3 +100,34 @@ func errorOf(text: string, options: ImportOptions = {})->Swag.Error
     let up = scene.nodes[0].localTransform().transformDirection(Vector3.UnitZ)
     Swag.require(Math.abs(up.y - 1) < 1e-5 and Math.abs(up.z) < 1e-5)
 }
+
+// Disabling transform inheritance keeps local pivots and inherited visibility.
+#test
+{
+    const source = #raw """
+        //Maya ASCII 2024 scene
+        currentUnit -l m;
+        createNode transform -n "hidden";
+            setAttr ".tx" 10;
+            setAttr ".v" no;
+        createNode transform -n "panel" -p "hidden";
+            setAttr ".it" no;
+            setAttr ".ty" 3;
+            setAttr ".sx" 2;
+            setAttr ".rz" 90;
+            setAttr ".sp" -type "double3" 1 0 0;
+            setAttr ".rp" -type "double3" 1 0 0;
+        createNode mesh -n "panelShape" -p "panel";
+            setAttr ".vt[0:2]" 0 0 0 1 0 0 0 1 0;
+            setAttr ".ed[0:2]" 0 1 0 1 2 0 2 0 0;
+            setAttr ".fc[0]" -type "polyFaces" f 3 0 1 2;
+        """
+    let scene = expect decode(source)
+    Swag.require(scene.roots.toSlice() == [0_u32, 1])
+    Swag.require(scene.nodes[0].children.isEmpty())
+    Swag.require(not scene.nodes[1].visible and scene.nodes[1].children.toSlice() == [2_u32])
+
+    let transforms = scene.worldTransforms()
+    Swag.require(transforms[2].transformPoint({}).isEqualEpsilon({1, 1, 0}, 1e-5))
+    Swag.require(transforms[2].transformPoint({1, 0, 0}).isEqualEpsilon({1, 3, 0}, 1e-5))
+}

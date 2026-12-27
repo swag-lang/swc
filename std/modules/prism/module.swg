@@ -58,7 +58,7 @@ no longer needs the answer.
 [[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
 (`.gltf`, `.glb`), Universal Scene Description (`.usd`, `.usda`, `.usdc`, `.usdz`), Wavefront OBJ
 (`.obj`), STL (`.stl`), PLY (`.ply`), 3MF (`.3mf`), Autodesk FBX (`.fbx`), COLLADA (`.dae`, `.zae`),
-3D Studio (`.3ds`), ZBrush GoZ (`.goz`), Autodesk Maya ASCII (`.ma`) and Blender (`.blend`) are
+3D Studio (`.3ds`), ZBrush GoZ (`.goz`), Autodesk Maya (`.ma`, `.mb`) and Blender (`.blend`) are
 built in. [[Prism.Scene.registerImporter]] adds a format the same way `std/pixel` adds an image codec.
 
 USD imports the composed stage: sublayers, references, payloads, variants and instances, then
@@ -134,17 +134,24 @@ common materials with their textures, skins, morph targets, cameras, lights and 
 hierarchy with its pivots, cameras, lights and keyframes. [[Prism.ThreeDs.Importer]] lists what is left
 out.
 
-ZBrush GoZ imports the polygon mesh of a transferred tool with its per-corner texture coordinates,
-per-vertex polypaint and neighboring color and normal maps. Export a tool or subtool through GoZ to
-read it in Prism.
+ZBrush GoZ imports one transferred sculpt mesh with its per-corner texture coordinates and
+polypaint. Each polygroup becomes a primitive with a material that names the group. The importer
+reads neighboring color and normal maps and uses scalar displacement maps for parallax relief.
+Export a tool or subtool through GoZ to read it in Prism.
 
-Maya ASCII imports stored polygon geometry, the first UV and color sets, and the transform hierarchy
-from scene files saved as `.ma`. Geometry driven by construction history or external references needs
-to be baked into the file before import.
+Maya imports stored polygon geometry, the transform hierarchy, cameras, and punctual and area lights
+from ASCII (`.ma`) and binary (`.mb`) scenes. Binary scenes use the `FOR4` or `FOR8` container.
+Mesh surfaces retain their first UV set, along with ASCII vertex colors, supported material
+assignments and texture maps. Direct polygon cube and plane generators can supply geometry to an
+otherwise uncached mesh. Bake more complex construction history, deformers and external references
+into the source geometry before import.
 
-Blender imports static polygon meshes, shared mesh data, the object hierarchy and the render UV map
-from `.blend` files, including files compressed with Zstandard or gzip. Apply procedural geometry
-and modifiers in Blender if their result needs to be part of the imported mesh.
+Blender imports polygon meshes, shared mesh data, the object hierarchy, vertex colors, smoothing,
+render UVs, per-face material assignments and relative shape keys from `.blend` files. It also
+imports perspective and orthographic cameras, point, spot, sun and area lights, directly linked
+Principled shader parameters and supported packed or external image textures. Files can be raw or
+compressed with Zstandard or gzip. Apply procedural geometry and modifiers in Blender if their
+result needs to be part of the imported mesh.
 
 Points and lines sit beside the triangles of a mesh, in [[Prism.Mesh.marks]]. Each
 [[Prism.MarkSet]] is drawn with one material and optional colors, at a size in pixels or in scene

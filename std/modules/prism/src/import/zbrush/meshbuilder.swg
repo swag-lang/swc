@@ -18,11 +18,12 @@ struct MeshBuilder
 
     private
     {
-        primitive:   Primitive
-        cutter:      PolygonCutter
-        uvVertices:  HashTable!{VertexKey, u32}
-        hasUv:       Array!{bool}     // Whether each source vertex already owns a texture coordinate.
-        seamSources: Array!{u32}      // The source vertex of each vertex added at a UV seam.
+        primitive:      Primitive
+        cutter:         PolygonCutter
+        uvVertices:     HashTable!{VertexKey, u32}
+        hasUv:          Array!{bool}     // Whether each source vertex already owns a texture coordinate.
+        seamSources:    Array!{u32}      // The source vertex of each vertex added at a UV seam.
+        triangleGroups: Array!{u16}      // The source polygroup of every triangle, when present.
     }
 }
 
@@ -48,11 +49,21 @@ impl MeshBuilder
 
         try .finishNormals()
         var scene: Scene
-        .addMaterial(ref scene, baseDirectory, inputBytes)
+        .document.noteSculptData(ref scene)
+        let material = loadMaterial(.document, ref scene, baseDirectory, inputBytes, .options)
+        if material.readsTangentFrame() or material.parallaxDepthUv > 0
+        {
+            discard .primitive.generateTangents()
+            if .primitive.positions.count > .options.maxVertices
+            {
+                fail limitError("GoZ tangents exceed the limit of % output vertices", .options.maxVertices)
+            }
+        }
+
         try checkImportCancellation("GoZ")
 
         var mesh = Mesh{name: .document.name}
-        mesh.primitives.add(#move .primitive)
+        try .addParts(ref mesh, ref scene, material)
         scene.nodes.add(Node{name: .document.name, mesh: 0})
         scene.meshes.add(#move mesh)
         scene.roots.add(0)
@@ -178,6 +189,16 @@ impl MeshBuilder
             .primitive.indices.add(vertices[b])
             .primitive.indices.add(vertices[c])
         }
+
+        if .document.groups.count
+        {
+            let offset = face * GroupBytes
+            let group  = Math.make16(.document.groups[offset + 1], .document.groups[offset])
+            for triangles.count / 3
+            {
+                .triangleGroups.add(group)
+            }
+        }
     }
 
     // The first UV at a position uses the source vertex. Another UV makes a seam vertex.
@@ -244,29 +265,105 @@ impl MeshBuilder
         }
     }
 
-    private mtd addMaterial(scene: *Scene, baseDirectory: maybe string, inputBytes: u64)
+    // Keep a single primitive when all triangles are in one group. Otherwise, each distinct
+    // group becomes a material primitive bearing its authored ID, with the same surface.
+    private mtd addParts(mesh: *Mesh, scene: *Scene, material: Material) fail
     {
-        var material = Material{metallic: 0}
-        if baseDirectory and .document.uvs.count
+        for group in .triangleGroups where group != .triangleGroups[0]
         {
-            var loader  = Ply.TextureLoader{options: .options, loadedBytes: inputBytes}
-            let diffuse = loadMap(ref loader, scene, baseDirectory, .document.diffuse)
-            if diffuse != NoTexture
-            {
-                material.setTexture(.BaseColor, {texture: diffuse})
-            }
+            try .splitGroups(mesh, scene, material)
+            return
+        }
 
-            let normal = loadMap(ref loader, scene, baseDirectory, .document.normal)
-            if normal != NoTexture
-            {
-                material.setTexture(.Normal, {texture: normal})
-            }
+        var surface = material
+        if not .triangleGroups.isEmpty()
+        {
+            surface.name = groupName(surface.name, .triangleGroups[0])
         }
 
         .primitive.material = 0
-        scene.materials.add(#move material)
+        scene.materials.add(#move surface)
+        mesh.primitives.add(#move .primitive)
+    }
+
+    // Vertex normals and tangents are evaluated before partitioning, so neighboring groups stay
+    // smooth at their common edges. Each part copies only the vertices its triangles need.
+    private mtd const splitGroups(mesh: *Mesh, scene: *Scene, material: Material) fail
+    {
+        var groups:   HashTable!{u16, u32}
+        var vertices: HashTable!{u64, u32}
+        let hasUvs = .primitive.texCoordSets.count != 0
+        var count  = 0_u64
+        for group, triangle in .triangleGroups
+        {
+            if triangle % CancellationFaces == 0
+            {
+                try checkImportCancellation("GoZ")
+            }
+
+            var partIndex = cast(u32, mesh.primitives.count)
+            if let existing = groups.tryFind(group)
+            {
+                partIndex = existing.value
+            }
+            else
+            {
+                groups.add(group, partIndex)
+                var surface = material
+                surface.name = groupName(surface.name, group)
+                var part = Primitive{material: cast(u32, scene.materials.count)}
+                if hasUvs
+                {
+                    part.texCoordSets.resize(1)
+                }
+
+                scene.materials.add(#move surface)
+                mesh.primitives.add(#move part)
+            }
+
+            let part = ref mesh.primitives[partIndex]
+            for source in .primitive.indices[triangle * 3 until (triangle + 1) * 3]
+            {
+                let key = Math.make64(partIndex, source)
+                if let mapped = vertices.tryFind(key)
+                {
+                    part.indices.add(mapped.value)
+                    continue
+                }
+
+                if count >= .options.maxVertices
+                {
+                    fail limitError("GoZ polygroups exceed the limit of % output vertices", .options.maxVertices)
+                }
+
+                let vertex = cast(u32, part.positions.count)
+                vertices.add(key, vertex)
+                part.indices.add(vertex)
+                part.positions.add(.primitive.positions[source])
+                part.normals.add(.primitive.normals[source])
+                if hasUvs
+                {
+                    part.texCoordSets[0].add(.primitive.texCoordSets[0][source])
+                }
+
+                if not .primitive.colors.isEmpty()
+                {
+                    part.colors.add(.primitive.colors[source])
+                }
+
+                if not .primitive.tangents.isEmpty()
+                {
+                    part.tangents.add(.primitive.tangents[source])
+                }
+
+                count += 1
+            }
+        }
     }
 }
+
+private func groupName(material: string, group: u16)->String
+    => material.count ? Format.toString("% Polygroup %", material, group) : Format.toString("Polygroup %", group)
 
 // Unit face normal evaluated in double precision for the full input range of GoZ coordinates.
 private func faceNormal(a, b, c: Vector3)->Vector3
@@ -287,28 +384,4 @@ private func faceNormal(a, b, c: Vector3)->Vector3
     }
 
     return {cast(f32, x / length), cast(f32, y / length), cast(f32, z / length)}
-}
-
-// GoZ can give the exporter machine's absolute path. Only the name of a co-located image is
-// used in that case. Relative paths still pass the texture loader's containment check.
-private func loadMap(loader: *Ply.TextureLoader, scene: *Scene, directory: string, bytes: [..] const u8)->u32
-{
-    let text = textBytes(bytes)
-    if not text.count
-    {
-        return NoTexture
-    }
-
-    let name = Utf8.isValid(text) ? String.from(cast(string, text)) : Text.decode(text, .Windows1252)
-    var path = name.toString()
-    if path[0] == '/' or path[0] == '\\' or (path.count >= 2 and path[1] == ':')
-    {
-        for index in reversed(path.count) where path[index] == '/' or path[index] == '\\' or path[index] == ':'
-        {
-            path = path[index + 1 until]
-            break
-        }
-    }
-
-    return loader.load(scene, directory, path)
 }

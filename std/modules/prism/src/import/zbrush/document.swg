@@ -6,19 +6,26 @@ const VertexBytes = 12_u64
 const FaceBytes   = 16_u64
 const UvBytes     = 32_u64
 const PaintBytes  = 4_u64
+const GroupBytes  = 2_u64
 
 private const ChunkHeaderBytes = 16_u64
 
 private enum Tag: u32
 {
-    End      = 0
-    Name     = 1
-    Vertices = 10001
-    Faces    = 20001
-    Uvs      = 25001
-    Paint    = 35001
-    Diffuse  = 45001
-    Normal   = 50001
+    End          = 0
+    Name         = 1
+    Material     = 2
+    Subdivision  = 5002
+    Vertices     = 10001
+    Faces        = 20001
+    Uvs          = 25001
+    Mask         = 30002
+    Paint        = 35001
+    Polygroups   = 40001
+    Creases      = 40002
+    Diffuse      = 45001
+    Normal       = 50001
+    Displacement = 55001
 }
 
 // A length-delimited GoZ chunk covers its tag, length, count, and payload.
@@ -45,18 +52,35 @@ private impl Chunk
             fail invalidError("GoZ text chunk has an invalid element count or length")
         }
     }
+
+    mtd const taggedName(prefix: string)->String fail
+    {
+        try .requireText()
+        let text = textBytes(.bytes)
+        if text.count <= prefix.count or text[until prefix.count] != cast([..] const u8, prefix)
+        {
+            fail invalidError("GoZ name record needs the prefix % and a name", prefix)
+        }
+
+        let name = text[prefix.count until]
+        return Utf8.isValid(name) ? String.from(cast(string, name)) : Text.decode(name, .Windows1252)
+    }
 }
 
-// Borrows the payloads of a GoZ sculpt mesh. Each recognized payload appears at most once.
+// Borrows the payloads of a GoZ sculpt mesh. Each populated payload appears at most once.
 struct Document
 {
-    name:      String
-    positions: [..] const u8 = []
-    faces:     [..] const u8 = []
-    uvs:       [..] const u8 = []
-    paint:     [..] const u8 = []
-    diffuse:   [..] const u8 = []
-    normal:    [..] const u8 = []
+    name:         String
+    material:     String
+    positions:    [..] const u8 = []
+    faces:        [..] const u8 = []
+    uvs:          [..] const u8 = []
+    paint:        [..] const u8 = []
+    groups:       [..] const u8 = []
+    diffuse:      [..] const u8 = []
+    normal:       [..] const u8 = []
+    displacement: [..] const u8 = []
+    hasMask, hasCreases, hasSubdivision: bool
 }
 
 impl Document
@@ -98,16 +122,15 @@ impl Document
                     fail invalidError("GoZ file has more than one object name")
                 }
 
-                try chunk.requireText()
-                let prefix = "GoZMesh_"
-                let text   = textBytes(chunk.bytes)
-                if text.count <= prefix.count or text[until prefix.count] != cast([..] const u8, prefix)
+                result.name = try chunk.taggedName("GoZMesh_")
+
+            case cast(u32, Tag.Material):
+                if not result.material.isEmpty()
                 {
-                    fail invalidError("GoZ object name has an invalid prefix or no name")
+                    fail invalidError("GoZ file has more than one material name")
                 }
 
-                let name = text[prefix.count until]
-                result.name = Utf8.isValid(name) ? String.from(cast(string, name)) : Text.decode(name, .Windows1252)
+                result.material = try chunk.taggedName("GoZMat_")
 
             case cast(u32, Tag.Vertices):
                 try chunk.requireLength(VertexBytes)
@@ -119,11 +142,26 @@ impl Document
 
             case cast(u32, Tag.Uvs):
                 try chunk.requireLength(UvBytes)
-                result.uvs = try takePayload(result.uvs, chunk)
+
+                // Some exporters write an empty block for every optional vertex attribute.
+                if chunk.count
+                {
+                    result.uvs = try takePayload(result.uvs, chunk)
+                }
 
             case cast(u32, Tag.Paint):
                 try chunk.requireLength(PaintBytes)
-                result.paint = try takePayload(result.paint, chunk)
+                if chunk.count
+                {
+                    result.paint = try takePayload(result.paint, chunk)
+                }
+
+            case cast(u32, Tag.Polygroups):
+                try chunk.requireLength(GroupBytes)
+                if chunk.count
+                {
+                    result.groups = try takePayload(result.groups, chunk)
+                }
 
             case cast(u32, Tag.Diffuse):
                 try chunk.requireText()
@@ -132,12 +170,43 @@ impl Document
             case cast(u32, Tag.Normal):
                 try chunk.requireText()
                 result.normal = try takePayload(result.normal, chunk)
+
+            case cast(u32, Tag.Displacement):
+                try chunk.requireText()
+                result.displacement = try takePayload(result.displacement, chunk)
+
+            case cast(u32, Tag.Mask):
+                result.hasMask = result.hasMask or chunk.bytes.count != 0
+
+            case cast(u32, Tag.Creases):
+                result.hasCreases = result.hasCreases or chunk.bytes.count != 0
+
+            case cast(u32, Tag.Subdivision):
+                result.hasSubdivision = result.hasSubdivision or chunk.bytes.count != 0
             }
 
             offset += length
         }
 
         fail invalidError("GoZ file ends before its end marker")
+    }
+
+    mtd const noteSculptData(scene: *Scene)
+    {
+        if .hasMask
+        {
+            scene.noteIgnored("GoZ sculpt mask")
+        }
+
+        if .hasCreases
+        {
+            scene.noteIgnored("GoZ edge creases")
+        }
+
+        if .hasSubdivision
+        {
+            scene.noteIgnored("GoZ subdivision levels")
+        }
     }
 
     private mtd const checkGeometry() fail
@@ -155,6 +224,11 @@ impl Document
         if .paint.count and .paint.count / PaintBytes != .positions.count / VertexBytes
         {
             fail invalidError("GoZ polypaint color count differs from the vertex count")
+        }
+
+        if .groups.count and .groups.count / GroupBytes != .faces.count / FaceBytes
+        {
+            fail invalidError("GoZ polygroup count differs from the face count")
         }
     }
 }

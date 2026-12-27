@@ -80,8 +80,8 @@ struct View
     activity:          ViewActivityLog
     snapshot:          ProfileSnapshot
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
-    reloadMutex:       Swag.Mutex                     // Guards `reloading`.
-    reloading:         maybe *VulkanDevice            // The device of the worker while it watches shader files.
+    shaderMutex:       Swag.Mutex                     // Guards `shaderDevice`.
+    shaderDevice:      maybe *VulkanDevice            // The device that draws the view, while it is open.
     firstPresentation: Swag.AtomicFlag                // The presenter has drawn a frame from this device.
     handoffMutex:      Swag.Mutex                     // Guards `handoff`; the worker holds it while it receives.
     handoff:           maybe *WorldHandoff            // Where frames take their world from; null to extract it from the scene.
@@ -138,7 +138,6 @@ struct View
 
 impl View
 {
-
     // Returns and clears the kinds of work that started since the last call.
     //
     // Several jobs of the same kind are reported together. Poll independently of frame
@@ -183,7 +182,7 @@ impl View
     {
         let result = Memory.new!{View}()
         defer #fail Memory.delete(result)
-        result.fallbacks    = shaderFallbacks
+        result.fallbacks = shaderFallbacks
         result.wake.init()
         result.ready.init()
         result.pickReady.init()
@@ -204,6 +203,7 @@ impl View
         view.snapshot.wait()
         if let borrowed = view.borrowed
         {
+            view.setShaderDevice(null)
             borrowed.close()
             Memory.delete(borrowed)
         }
@@ -637,14 +637,44 @@ impl View
                 bc1: .activity.bc1, bc5: .activity.bc5, cache: .activity.cache}
     }
 
-    // Returns what the device of the view did of the shader files it watches ([[Prism.VulkanDeviceOptions.shaderSources]]).
+    // Draws with the shader files of Prism as soon as they are saved, in place of those of the program, which goes on.
+    //
+    // `folder` is the one of the module, `std/modules/prism`. An empty one is the folder that the program was built from. Every
+    // view of the same device follows the files. A mistake is shown over the image, which keeps the former shaders. Fails when
+    // the folder has no shader file, when the view has no device yet, or when its device does not compile shaders.
+    mtd watchShaders(folder: string = "") fail
+    {
+        Sync.scopedLock(ref .shaderMutex)
+        let device = .shaderDevice
+        if not device
+        {
+            fail Errors.BadParameterError{"the view has no graphics device yet"}
+        }
+
+        if folder.count
+        {
+            try device.watchShaders(folder)
+            return
+        }
+
+        try device.watchShaders(moduleFolder())
+    }
+
+    // Stops to follow the shader files ([[Prism.View.watchShaders]]). The view keeps the shaders that it has.
+    mtd unwatchShaders()
+    {
+        Sync.scopedLock(ref .shaderMutex)
+        .shaderDevice?.unwatchShaders()
+    }
+
+    // Returns what the device of the view did of the shader files that it watches ([[Prism.View.watchShaders]]).
     //
     // With `rescan`, reads the files first, for a folder whose changes the system does not report. The next frame drawn starts
     // to build the pipelines of the changed ones.
     mtd shaderReload(rescan: bool = false)->ShaderReloadStatus
     {
-        Sync.scopedLock(ref .reloadMutex)
-        if let device = .reloading
+        Sync.scopedLock(ref .shaderMutex)
+        if let device = .shaderDevice
         {
             if rescan
             {
@@ -828,17 +858,8 @@ internal impl View
 
         shadersOf(vulkan).viewActivity = activity
         vulkan.observePipelines(viewPipelineObserver(activity))
-        if vulkan.isReloadingShaders()
-        {
-            Sync.scopedLock(ref view.reloadMutex)
-            view.reloading = vulkan
-        }
-
-        defer
-        {
-            Sync.scopedLock(ref view.reloadMutex)
-            view.reloading = null
-        }
+        view.setShaderDevice(vulkan)
+        defer view.setShaderDevice(null)
 
         let rendererStart = snapshotNow()
         var renderer      = catch Renderer.create(device, {deferMaterialPipelines: view.fallbacks}) as error
@@ -1303,7 +1324,7 @@ internal impl View
 
             // The world job of the frame has run: it applied what the hand-off carried.
             frame.worldHandoffs = worlds.received
-            servicing           = renderer.streamScheduler != null
+            servicing = renderer.streamScheduler != null
             if not overlapped
             {
                 // The frames before complete first, in order.
@@ -1316,6 +1337,30 @@ internal impl View
 
 // Reports whether the shader cooks of `vulkan` may have replaced a fallback pipeline since the
 // last call, which keeps the count of pipelines it swapped in `swapped`.
+internal impl View
+{
+    // Remembers the device whose shaders the view can follow, or forgets it before it closes.
+    mtd setShaderDevice(device: maybe *VulkanDevice)
+        where .shaderDevice keeps device
+        where ends .shaderDevice
+    {
+        Sync.scopedLock(ref .shaderMutex)
+        .shaderDevice = device
+    }
+}
+
+// Returns the folder of the module that the program was built from.
+private func moduleFolder()->String
+{
+    var folder = String.from(Path.directoryName(#curlocation.fileName) orelse "")
+    while folder.length and (Path.fileName(folder) orelse "") != "src"
+    {
+        folder = String.from(Path.directoryName(folder) orelse "")
+    }
+
+    return folder
+}
+
 internal func fallbacksChanged(vulkan: *VulkanDevice, swapped: *u32)->bool
 {
     let shaders = vulkan.stats()

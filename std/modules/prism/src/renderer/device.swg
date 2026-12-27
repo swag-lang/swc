@@ -21,9 +21,6 @@ struct DeviceOptions
 // With the environment variable `SWAG_PRISM_VALIDATION=1`, the device runs under the validation
 // layer, and [[Prism.closeDevice]] stops the program when the layer reported anything: tests of
 // code that opens its own device, such as [[Prism.View]], run validated this way.
-//
-// With `SWAG_PRISM_SHADER_SOURCES`, the folder of the module Prism, the device draws with the shader files of this folder and
-// follows their changes ([[Prism.VulkanDeviceOptions.shaderSources]]).
 func openDevice(options: DeviceOptions = {})->IDevice fail => try openObservedDevice(options, null)
 
 internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null)->IDevice fail

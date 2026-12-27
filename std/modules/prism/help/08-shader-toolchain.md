@@ -20,15 +20,23 @@ Compilation and parsing report malformed input through `fail`; the message of a
 
 ## Edit the shaders of Prism while a program runs
 
-A program embeds the text of its shaders. While you write them, name the folder of the module, and the program draws with
-each file as soon as you save it, without a build or a restart:
+A program embeds the text of its shaders. While you write them, ask a view to follow their files, and it draws with each
+one as soon as you save it, without a build or a restart:
 
 ```text
-SWAG_PRISM_SHADER_SOURCES=std/modules/prism swagscope model.glb
+prism.view.shaderReload.start
 ```
 
-Every Vulkan device of the program then follows the files `src/**/shaders/*.swg` of this folder.
-[[Prism.VulkanDeviceOptions.shaderSources]] does the same for one device. Without either, nothing is watched or remembered.
+This command of [[Prism.ViewCommands]] works in the Lens, from a tool, and in a program as [[Prism.View.watchShaders]]. It follows
+the files `src/**/shaders/*.swg` of the module that the program was built from. For other sources, such as those of
+another checkout, name the folder of the module:
+
+```text
+prism.view.shaderReload.start folder: std/modules/prism
+```
+
+`prism.view.shaderReload.stop` ends it, and the view keeps the shaders that it has. All the views of one device follow the
+files together. [[Prism.VulkanDevice.watchShaders]] does the same for a device without a view.
 
 - A save compiles the pipelines that hold the file, all the variants of a shader together, on the threads that build pipelines.
   Frames go on with the former ones, and each new one replaces them at the start of a submission. A program that draws

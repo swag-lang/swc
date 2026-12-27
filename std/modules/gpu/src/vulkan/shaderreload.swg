@@ -3,15 +3,13 @@
 using Core, Core.Threading, Vulkan
 
 /*
-Hot reload of the shaders, a tool of who writes them: with [[Gpu.VulkanDeviceOptions.shaderSources]], a device watches the shader
-files of the sources of Prism, and draws with the text that was saved last, without a restart.
+Live editing of the shaders: a device that watches the folder of its shader files draws with the text that was saved last, without a
+restart ([[Gpu.VulkanDevice.watchShaders]]).
 
-A stage is one text that the program embeds ([[SwagEntryMark]]), so the device remembers which files each live pipeline is made of.
-A thread waits for a change of the folder and reads the files again. The next submission makes the texts of the pipelines that hold
-a changed file, and gives them to the pipeline lanes. Each pipeline then replaces the former one under its handle, as a cooked
-pipeline replaces its fallback. A text that does not compile leaves the former pipeline.
-
-Without the option the device has none of this: a null pointer, tested once per submission and once per pipeline created or destroyed.
+A stage is one text that the program embeds ([[SwagEntryMark]]), so a device that has the compiler remembers which files each live
+pipeline is made of, each file once. A thread waits for a change of the folder and reads the files again. The next submission makes
+the texts of the pipelines that hold a changed file, and gives them to the pipeline lanes. Each pipeline then replaces the former one
+under its handle, as a cooked pipeline replaces its fallback. A text that does not compile leaves the former pipeline.
 */
 
 // What a device did of the shader files that it watches, from [[Gpu.VulkanDevice.shaderReload]].
@@ -38,6 +36,8 @@ struct ShaderFile
 }
 
 // A file that the stages of the program hold, as it was embedded.
+//
+// `file` is only right for the folder of [[VulkanShaderReload.placed]].
 struct EmbeddedShaderFile
 {
     name: String     // Name after [[SwagFileMark]], which can differ from the one on the disk.
@@ -58,7 +58,7 @@ struct ReloadablePipeline
 {
     name:    String
     stages:  Array!{ReloadableStage}     // Empty for a handle without such a pipeline.
-    built:   u64      // Hash of the texts last given to the lanes, or of those that the pipeline was created from.
+    built:   u64      // Hash of the texts last given to the lanes, or zero when the pipeline still has those of the program.
     waiting: bool     // A file changed since.
 }
 
@@ -70,9 +70,9 @@ struct ReloadedStage
     host:  String     // The text that the program embeds, whose interface it fills.
 }
 
-// The watched folder of a device, and what its pipelines hold of it.
+// The files that the pipelines of a device hold, and the folder that it watches for them, if there is one.
 //
-// The device thread owns `embedded` and `pipelines`. `lock` guards the files and the status.
+// The device thread owns `embedded` and `pipelines`. `lock` guards the files, the status and `folder`, which any thread changes.
 #[Swag.NoCopy]
 struct VulkanShaderReload
 {
@@ -83,10 +83,13 @@ struct VulkanShaderReload
     hasChanged: Swag.AtomicFlag     // A file has another text, which no submission has looked at.
     hasWaiting: bool                // A pipeline waits for the end of the cook before.
     ended:      [2] u32             // Pipelines reloaded, then kept as they were, that the console does not tell yet.
+    folder:     u32                 // Changes each time that the device starts or stops to watch a folder.
+    placed:     u32                 // The `folder` that `embedded` tells the files of.
 
     embedded:  Array!{EmbeddedShaderFile}
     pipelines: Array!{ReloadablePipeline}     // By handle.
 
+    startLock: Swag.Mutex     // One start or stop at a time.
     scanLock:  Swag.Mutex     // One reading of the folder at a time, so that an older text never replaces a newer one.
     watchLock: Swag.Mutex     // Guards `watcher` when the thread opens it again while the device closes.
     watcher:   Directory.Watcher
@@ -266,39 +269,67 @@ impl VulkanShaderReload
     // Readings of a save after which a file that stays unreadable is left alone.
     const MaxReadings = 20_u32
 
-    // Reads the files of `folder` and starts to watch them.
-    mtd open(folder: string) fail
+    // Starts to watch the files of `folder`, in place of the former one. After a failure, the device watches nothing.
+    mtd start(folder: string) fail
+        where ends .watcher
+        where ends .thread
     {
+        Sync.scopedLock(ref .startLock)
+        .close()
+
         // Tests and fixtures have shaders too: the sources of a module are under `src`.
         let sources = Path.combine(folder, "src")
-        .status.folder = try Path.absolute(Directory.exists(sources) ? sources : String.from(folder))
+        let root    = try Path.absolute(Directory.exists(sources) ? sources : String.from(folder))
 
         // A run at compile time has no thread: it reads the folder again when it is asked to. The others watch before they read, so
         // that no change is lost in between.
         if not Swag.jit()
         {
-            try .watch()
+            .watcher = try Directory.watch(root, {recurse: true})
         }
 
-        .files = try readShaderFiles(.status.folder)
-        if .files.isEmpty()
+        defer #fail .watcher.close()
+        var files = try readShaderFiles(root)
+        if files.isEmpty()
         {
             fail Errors.FileNotFoundError{"the folder has no shader file"}
         }
 
-        .status.files = cast(u32, .files.count)
+        scope
+        {
+            Sync.scopedLock(ref .lock)
+            .status = {folder: root, files: cast(u32, files.count)}
+            .files  = #move files
+            .folder += 1
+            .hasChanged.raise()
+        }
+
         if Swag.jit()
         {
             return
         }
 
-        .saved.init()
+        defer #fail .forgetFolder()
+        if not .saved.isValid()
+        {
+            .saved.init()
+        }
+
         try .thread.init(ref watchShaderFiles, me)
         try .thread.start()
         .isWatched = true
     }
 
-    mtd close()
+    // Stops to watch the folder. The pipelines go on with the shaders that they have.
+    mtd stop()
+        where ends .watcher
+        where ends .thread
+    {
+        Sync.scopedLock(ref .startLock)
+        .close()
+    }
+
+    private mtd close()
         where ends .watcher
         where ends .thread
     {
@@ -314,6 +345,59 @@ impl VulkanShaderReload
             .thread.wait()
             .isWatched = false
         }
+
+        .forgetFolder()
+    }
+
+    private mtd forgetFolder()
+        where ends .files
+    {
+        Sync.scopedLock(ref .lock)
+        if not .files.isEmpty()
+        {
+            .files.clear()
+            .reported.clear()
+            .status = {}
+            .ended  = [0, 0]
+            .folder += 1
+            .hasChanged.raise()
+        }
+    }
+
+    // Finds the files of the program again in a folder that was watched since. The caller holds `lock`, on the device thread.
+    mtd place()
+    {
+        if .placed == .folder
+        {
+            return
+        }
+
+        .placed = .folder
+        for ref embedded in .embedded
+        {
+            embedded.file = shaderFileOf(.files.toSlice(), embedded.name, embedded.text)
+        }
+
+        // The program can be older than the folder: its pipelines then take the texts of the folder at once.
+        for ref pipeline in .pipelines
+        {
+            // One that has the shaders of a former folder takes those of this one too.
+            pipeline.waiting = pipeline.built != 0 and not .files.isEmpty()
+            for stage in pipeline.stages
+            {
+                for index in stage.files
+                {
+                    pipeline.waiting = pipeline.waiting or .isEdited(index)
+                }
+            }
+        }
+    }
+
+    // Returns whether a file of the program has another text in the folder.
+    private mtd isEdited(index: u32)->bool
+    {
+        let embedded = ref .embedded[index]
+        return embedded.file != Swag.U32.Max and .files[embedded.file].text != embedded.text
     }
 
     private mtd watch() fail
@@ -371,12 +455,31 @@ impl VulkanShaderReload
     mtd scan()->bool
     {
         Sync.scopedLock(ref .scanLock)
-        var found   = catch readShaderFiles(.status.folder) orelse Array!{ShaderFile}{}
+        var root:   String
+        var folder: u32
+        scope
+        {
+            Sync.scopedLock(ref .lock)
+            root   = .status.folder
+            folder = .folder
+        }
+
+        if root.isEmpty()
+        {
+            return true
+        }
+
+        var found   = catch readShaderFiles(root) orelse Array!{ShaderFile}{}
         var known   = 0_u64
         var isSaved = false
         scope
         {
             Sync.scopedLock(ref .lock)
+            if folder != .folder
+            {
+                return true
+            }
+
             for ref next in found
             {
                 var isKnown = false
@@ -455,10 +558,11 @@ impl VulkanShaderReload
     // Remembers the files of a new pipeline, whose stages are `shaders`. One with a stage that is no text, as a function of the program, is left alone.
     mtd track(id: u32, shaders: ShaderSources)
     {
-        var pipeline = ReloadablePipeline{name: shaders.name, built: HashSeed}
+        var pipeline = ReloadablePipeline{name: shaders.name}
         let stages: [5] {stage: Vulkan.Shader.Stage, source: StageSource} = [{.Task, shaders.task}, {.Mesh, shaders.mesh}, {.Vertex, shaders.vertex}, {.Fragment, shaders.fragment}, {.Compute, shaders.compute}]
 
         Sync.scopedLock(ref .lock)
+        .place()
         for given in stages where not given.source.isEmpty()
         {
             let text = given.source.text
@@ -473,15 +577,11 @@ impl VulkanShaderReload
             for piece in split.files
             {
                 let index = .embed(piece.name, piece.text)
-                let file  = .embedded[index].file
                 result.files.add(index)
-
-                // The program can be older than the folder: the pipeline then takes the text of the folder at once.
-                pipeline.waiting = pipeline.waiting or (file != Swag.U32.Max and .files[file].text != piece.text)
+                pipeline.waiting = pipeline.waiting or .isEdited(index)
             }
 
             pipeline.stages.add(#move result)
-            pipeline.built = Hash.xxHash64(text, pipeline.built)
         }
 
         while .pipelines.count < id
@@ -492,9 +592,6 @@ impl VulkanShaderReload
         .hasWaiting        = .hasWaiting or pipeline.waiting
         .pipelines[id - 1] = #move pipeline
     }
-
-    // Hash of a pipeline before its first stage.
-    const HashSeed = 0_u64
 
     mtd forget(id: u32)
     {
@@ -523,6 +620,7 @@ impl VulkanShaderReload
     // Marks the pipelines that hold a changed file. The caller holds `lock`.
     mtd takeChanges()
     {
+        .place()
         for ref pipeline in .pipelines
         {
             for stage in pipeline.stages
@@ -631,88 +729,62 @@ private func watchShaderFiles(thread: *const Threading.Thread)
 
 public impl VulkanDevice
 {
-    // Returns what the device did of the shader files it watches ([[Gpu.VulkanDeviceOptions.shaderSources]]).
-    mtd shaderReload()->ShaderReloadStatus
+    // Draws with the shader files under `folder` as soon as they are saved, in place of those of the program.
+    //
+    // The folder is the one of the module that has the shaders, such as `std/modules/prism`. The files win over the program: one
+    // that was edited since the build is used from the next submission. Fails when the folder has no shader file or when the
+    // device does not compile shaders, and then watches nothing. Any thread can call it, at any time.
+    mtd watchShaders(folder: string) fail
     {
-        if let reload = .reload
+        if not .compilesShaders()
         {
-            Sync.scopedLock(ref reload.lock)
-            return reload.status
+            fail Errors.BadParameterError{"the device does not compile shaders"}
         }
 
-        return {}
+        try .reload.start(folder)
+    }
+
+    // Stops to follow the shader files. The pipelines go on with the shaders that they have. Any thread can call it.
+    mtd unwatchShaders()
+    {
+        .reload.stop()
+    }
+
+    // Returns what the device did of the shader files that it watches ([[Gpu.VulkanDevice.watchShaders]]).
+    mtd shaderReload()->ShaderReloadStatus
+    {
+        Sync.scopedLock(ref .reload.lock)
+        return .reload.status
     }
 
     // Reads the watched shader files now, for a folder whose changes the system does not report, such as one on a network volume.
     //
-    // The next submission starts to build the pipelines that hold a changed one. Does nothing without [[Gpu.VulkanDeviceOptions.shaderSources]].
+    // The next submission starts to build the pipelines that hold a changed one. Does nothing when no folder is watched.
     mtd rescanShaders()
     {
-        if let reload = .reload
-        {
-            discard reload.scan()
-        }
+        discard .reload.scan()
     }
 }
 
 impl VulkanDevice
 {
-    // Watches the folder of the options or of `SWAG_PRISM_SHADER_SOURCES`, if there is one. The device runs without it when it cannot.
-    mtd openShaderReload()
-    {
-        var folder = String.from(.options.shaderSources)
-        if folder.isEmpty()
-        {
-            folder = Env.variable("SWAG_PRISM_SHADER_SOURCES")
-        }
+    private mtd const compilesShaders()->bool => .shaderCache?.canCookStage() orelse false
 
-        if folder.isEmpty()
-        {
-            return
-        }
-
-        if not (.shaderCache?.canCookStage() orelse false)
-        {
-            Console.printf("prism shader reload: '%' is not watched: the device does not compile shaders\n", folder)
-            return
-        }
-
-        let reload = Memory.new!{VulkanShaderReload}()
-        catch reload.open(folder) as error
-        {
-            Console.printf("prism shader reload: '%' is not watched: %\n", folder, Errors.message(error))
-            reload.close()
-            Memory.delete(reload)
-            return
-        }
-
-        .reload = reload
-    }
-
-    mtd closeShaderReload()
-    {
-        if let reload = .reload
-        {
-            reload.close()
-            Memory.delete(reload)
-            .reload = null
-        }
-    }
-
-    // Remembers the files of a new pipeline when the device watches them, and returns its handle.
+    // Remembers the files of a new pipeline, when the device has the compiler, and returns its handle.
     mtd trackShaders(pipeline: PipelineHandle, shaders: ShaderSources)->PipelineHandle
     {
-        if let reload = .reload where pipeline.isValid()
+        if pipeline.isValid() and .compilesShaders()
         {
-            reload.track(pipeline.id, shaders)
+            .reload.track(pipeline.id, shaders)
         }
 
         return pipeline
     }
 
     // Gives the pipelines whose files changed to the lanes, at the start of a submission.
-    mtd pollShaderReload(reload: *VulkanShaderReload)
+    mtd pollShaderReload()
     {
+        let reload = ref .reload
         if not reload.hasChanged.isRaised() and not reload.hasWaiting
         {
             return
@@ -758,15 +830,18 @@ impl VulkanDevice
         }
 
         var stages: Array!{ReloadedStage}
-        var built = VulkanShaderReload.HashSeed
+        var built = 0_u64
+        var host  = 0_u64
         for stage in pipeline.stages
         {
-            var text = reload.textOf(stage, fromFolder: true)
+            let text  = reload.textOf(stage, fromFolder: true)
+            let given = reload.textOf(stage, fromFolder: false)
             built = Hash.xxHash64(text, built)
-            stages.add({stage.stage, .stageOfDevice(stage.stage, text), .stageOfDevice(stage.stage, reload.textOf(stage, fromFolder: false))})
+            host  = Hash.xxHash64(given, host)
+            stages.add({stage.stage, .stageOfDevice(stage.stage, text), .stageOfDevice(stage.stage, given)})
         }
 
-        if built == pipeline.built
+        if built == (pipeline.built ? pipeline.built : host)
         {
             return
         }
@@ -777,6 +852,7 @@ impl VulkanDevice
         job.device   = me
         job.pipeline = id
         job.reloaded = #move stages
+        job.folder   = reload.folder
         with ref job.state
         {
             .name             = pipeline.name
@@ -869,8 +945,13 @@ impl VulkanDevice
     // Counts a reload that ended, before its pipeline takes the place of the former one, and reports why it does not.
     mtd endReload(job: *VulkanCookJob)
     {
-        let reload = unwrap .reload
+        let reload = ref .reload
         Sync.scopedLock(ref reload.lock)
+        if job.folder != reload.folder
+        {
+            return
+        }
+
         reload.status.pending -= 1
         if job.cancelled
         {

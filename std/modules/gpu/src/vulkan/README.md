@@ -74,11 +74,11 @@ The portable contract is described in `../../help/01-device-contract.md`.
   frames that are read back and must be exact: the test devices and views turn it off. The renderer gives each material permutation the neutral permutation of
   its pass as fallback (`ShaderKey.fallback`). It samples base colors and alpha coverage from the
   same material and vertex data as the specialized pipeline.
-- `VulkanDeviceOptions.shaderSources`, else the `SWAG_PRISM_SHADER_SOURCES` variable, makes a device follow
-  the shader files of the application. It then remembers the files of each live pipeline. A thread reads the
-  folder after a change, `submit` gives the pipelines that hold a changed file to the lanes, and the result takes
-  the place of the former pipeline as a cooked one does. What is compiled this way is published to no tier.
-  Without the option, `reload` is null and nothing is remembered.
+- `VulkanDevice.watchShaders` makes a device follow the shader files of a folder, at any time, until
+  `unwatchShaders`. A device that has the compiler remembers which files each live pipeline is made of, each
+  file once. A thread reads the folder after a change, `submit` gives the pipelines that hold a changed file to
+  the lanes, and the result takes the place of the former pipeline as a cooked one does. What is compiled this
+  way is published to no tier.
 - `VulkanDevice.preparePipeline` and `prepareComputePipeline` build a pipeline on a pipeline lane
   ahead of its creation: its stages are found or compiled (compilations on different
   threads run in parallel), then the driver builds it.

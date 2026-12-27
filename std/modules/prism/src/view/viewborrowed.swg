@@ -25,6 +25,8 @@ internal struct BorrowedView
     graphicsCompleted: Swag.AtomicValue!{u64}
     lastWrite:         u64
     overlays:          Array!{IRenderOverlay}
+    drawn:             Array!{IRenderOverlay}     // `overlays`, then the text of the view when it shows.
+    hudOverlay:        IRenderOverlay
     variant:           u32 = NoVariant
     sceneNeedsUpload:  bool
 }
@@ -58,7 +60,8 @@ public impl View
         let borrowed         = cast(*BorrowedView, Memory.alloc(#sizeof(BorrowedView), alignment: #alignof(BorrowedView)))
         defer #fail Memory.free(borrowed, #sizeof(BorrowedView))
         deref borrowed = #nodrop BorrowedView{backend: device, owner: Env.Process.currentThreadId(),
-                                              renderer: try Renderer.create(gpu, {deferMaterialPipelines: result.fallbacks})}
+                                              renderer: try Renderer.create(gpu, {deferMaterialPipelines: result.fallbacks}),
+                                              hudOverlay: ref result.hudOverlay}
         result.borrowed = borrowed
         borrowed.renderer.activity          = ref result.activity
         borrowed.renderer.profileCapture    = ref result.snapshot
@@ -71,6 +74,11 @@ public impl View
             result.screenSpaceLightingSupported.raise()
         }
 
+        // The text of the view draws after the overlays of the owner.
+        result.activity.hud = ref result.hud
+        result.hudOverlay.addEmitter(ref result.hud)
+        result.hudOverlay.clear()
+        result.setShaderDevice(device)
         result.snapshot.recordStartup(.RendererReady)
         result.ready.signal()
         return result
@@ -132,6 +140,8 @@ internal impl BorrowedView
         {
             overlay.release(gpu)
         }
+
+        .hudOverlay.release(gpu)
     }
 
     mtd drawRequest(view: *View)->bool fail
@@ -183,8 +193,14 @@ internal impl BorrowedView
             Sync.scopedLock(ref view.mutex)
             request        = view.wanted
             view.requested = false
-            profiling      = view.profiling
             statistics     = view.pipelineStatistics
+            profiling      = view.profiling or (view.hudSettings.visible and view.hudSettings.frameRate)
+            .output.hudState.settings = view.hudSettings
+            if .output.hudState.ownerRevision != view.badgesRevision
+            {
+                .output.hudState.owner         = view.badges
+                .output.hudState.ownerRevision = view.badgesRevision
+            }
 
             if let scene = view.scene
             {
@@ -273,6 +289,14 @@ internal impl BorrowedView
             work.environment = Environment.studioImage()
         }
 
+        .drawn.clear()
+        .drawn.add(.overlays.toSlice())
+        if .output.hudState.settings.visible or view.snapshot.isActive()
+        {
+            .drawn.add(.hudOverlay)
+        }
+
+        .output.hudState.updateModes(ref view.hud, request.settings)
         let slot  = ref .targets[lease.slot - 1]
         let frame = .output.hold(request, .worlds.players.toSlice(), slot.target)
         var failure: String
@@ -300,7 +324,7 @@ internal impl BorrowedView
                 slot.shaderRead = false
             }
 
-            try renderViewRequest(ref .renderer, ref .worlds, mirrored, view, slot.target, request, .scene.waterSurfaces.toSlice(), .overlays.toSlice(), ref frame.picking, null, ref work, .backend, ref .output)
+            try renderViewRequest(ref .renderer, ref .worlds, mirrored, view, slot.target, request, .scene.waterSurfaces.toSlice(), .drawn.toSlice(), ref frame.picking, null, ref work, .backend, ref .output)
             .sceneNeedsUpload = false
             if work.shown
             {

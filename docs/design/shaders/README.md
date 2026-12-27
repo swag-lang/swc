@@ -733,8 +733,8 @@ A stage in Swag is one text: a line that names the function and the bits of its 
 
 ### Reload
 
-With `VulkanDeviceOptions.shaderSources`, or `SWAG_PRISM_SHADER_SOURCES`, a device draws with the shader files of a folder as
-soon as they are saved. A stage is already a text cut into named files, compiled on a lane, so a reload only makes this text again
+`VulkanDevice.watchShaders` makes a device draw with the shader files of a folder as soon as they are saved. It is a command of the
+view, `prism.view.shaderReload.start`, given while the program runs: no option, no variable and no restart. A stage is already a text cut into named files, compiled on a lane, so a reload only makes this text again
 and gives it to a lane.
 
 - **The text finds the file.** The names in a stage are not always those on the disk. The file is the one whose text, once
@@ -746,8 +746,8 @@ and gives it to a lane.
   pointed out.
 - **No tier gets the result.** The words found in a tier are used, such as when an edit is undone, but those of an edit stay in
   the process.
-- **It costs nothing when it is off.** The device then has a null pointer, tested once per submission and once per pipeline
-  created or destroyed.
+- **The device always knows its files.** One that has the compiler keeps the texts of the files of its pipelines, each once, so
+  that it can follow a folder at any time. One that only reads baked shaders keeps nothing.
 
 ### The cost of a cook
 

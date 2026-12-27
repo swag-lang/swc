@@ -98,7 +98,8 @@ impl ReloadTrial
         result.path = Path.combine(shaders, "reload.paint.swg")
         expect File.writeAllText(result.path, source)
         expect File.writeAllText(Path.combine(shaders, "other.paint.swg"), "#global internal\n#global namespace Shading\n")
-        result.device = openTestDevice({validation: true, shaderFallbacks: false, shaderSources: result.folder})
+        result.device = openTestDevice({validation: true, shaderFallbacks: false})
+        expect result.device.watchShaders(result.folder)
         return result
     }
 
@@ -335,7 +336,7 @@ impl ReloadTrial
     gpu.destroyPipeline(fill)
 }
 
-// A view follows the shaders of Prism named by the environment: every file that its pipelines hold is found from the text of the
+// A view follows the shaders of Prism from a command, between two frames: every file that its pipelines hold is found from the text of the
 // program, none differs before an edit, and the next frame after one shows it.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -350,8 +351,6 @@ impl ReloadTrial
         expect File.duplicate(place, file.toString())
     }
 
-    expect Env.setVariable("SWAG_PRISM_SHADER_SOURCES", copy)
-    defer catch Env.removeVariable("SWAG_PRISM_SHADER_SOURCES")
     let view = expect View.open(shaderFallbacks: false)
     defer View.close(view)
     var camera: OrbitCamera
@@ -380,10 +379,13 @@ impl ReloadTrial
     }
 
     read([])
+    Swag.require(status.folder.isEmpty() and status.files == 0)
+    expect catalog.run("main", ViewCommands.StartShaderReload.name, [Format.toString("folder: %", copy).toString()], receive: null)
+    read([])
     Swag.require(status.files > 100 and status.saves == 0 and status.pending == 0 and status.reloaded == 0)
     scope
     {
-        let watched = Gpu.Diagnostics.checkEmbeddedSources(unwrap view.reloading)
+        let watched = Gpu.Diagnostics.checkEmbeddedSources(unwrap view.shaderDevice)
         Swag.require(watched.tracked > 20)
         for file in watched.mismatches
         {
@@ -429,4 +431,32 @@ impl ReloadTrial
     Swag.require(after.pixelColor(0, 0).argb == Pixel.Argb.Magenta)
     let middle = after.pixelColor(16, 16)
     Swag.require(middle.g > 0 and middle.argb != Pixel.Argb.Magenta)
+
+    // Once stopped, a save changes nothing, and the view keeps what it draws.
+    expect catalog.run("main", ViewCommands.StopShaderReload.name, [], receive: null)
+    text = String.from(mended)
+    text.replace("return [1, 0, 1, 1]", "return [0, 1, 0, 1]")
+    expect File.writeAllText(edited, text)
+    read(["rescan: true"])
+    Swag.require(status.folder.isEmpty() and status.files == 0)
+    for 3
+    {
+        let kept = expect view.render(camera, 32, 32, {0, 0, 0, 1})
+        Swag.require(kept.pixelColor(0, 0).argb == Pixel.Argb.Magenta)
+    }
+
+    // Without a folder, the view follows the sources that the program was built from, whose files take the place of the edited ones.
+    expect catalog.run("main", ViewCommands.StartShaderReload.name, [], receive: null)
+    read([])
+    Swag.require(status.files > 100 and (Path.fileName(status.folder) orelse "") == "src", status.folder)
+    var color = after.pixelColor(0, 0)
+    while color.argb == Pixel.Argb.Magenta
+    {
+        let restored = expect view.render(camera, 32, 32, {0, 0, 0, 1})
+        color = restored.pixelColor(0, 0)
+        read([])
+        Swag.require(status.failed == 0, status.message)
+    }
+
+    Swag.require(color.argb == Pixel.Argb.Black)
 }

@@ -505,7 +505,7 @@ impl IDevice for VulkanDevice
     {
         let owned = catch .pipeline(pipeline) { return; }
         .cancelCook(pipeline.id)
-        .reload?.forget(pipeline.id)
+        .reload.forget(pipeline.id)
         .discardPipeline(owned)
         deref owned = {}
     }
@@ -1682,10 +1682,7 @@ internal impl VulkanDevice
 {
     mtd submitForPresentation(desc: SubmitDesc, acquire, present: VkSemaphore, presentTimeline: bool = false)->SubmitTicket fail
     {
-        if let reload = .reload
-        {
-            .pollShaderReload(reload)
-        }
+        .pollShaderReload()
 
         // Pipelines whose shaders cooked take the place of their fallback before any list reads them.
         .publishCompletedPipelines()

@@ -83,7 +83,7 @@ public func startGatedCompute(device: *VulkanDevice, desc: ComputePipelineDesc, 
 {
     let lanes = device.pipelineConcurrency()
     device.setPipelineConcurrency(0)
-    let job = unwrap device.queueComputePipeline(desc)
+    let job    = unwrap device.queueComputePipeline(desc)
     let result = PreparedCompute{job}
     setComputeStarted(device, result, true)
     device.setPipelineConcurrency(lanes)
@@ -91,7 +91,8 @@ public func startGatedCompute(device: *VulkanDevice, desc: ComputePipelineDesc, 
     {
         gate.wait()
         job.run()
-    }, .Background)
+    },
+                    .Background)
     return result
 }
 
@@ -217,17 +218,18 @@ public func shaderSourcePaths(folder: string)->Array!{String} fail
 #[Swag.NoDoc]
 public func waitForShaderSave(device: *VulkanDevice, timeout: Time.Duration)->bool fail
 {
-    return try (unwrap device.reload).saved.waitFor(timeout)
+    return try device.reload.saved.waitFor(timeout)
 }
 
 #[Swag.NoDoc]
-public func hasWaitingShaderReload(device: *VulkanDevice)->bool => (unwrap device.reload).hasWaiting
+public func hasWaitingShaderReload(device: *VulkanDevice)->bool => device.reload.hasWaiting
 
 #[Swag.NoDoc]
 public func checkEmbeddedSources(device: *VulkanDevice)->{tracked: u64, mismatches: Array!{String}}
 {
-    let reload = unwrap device.reload
+    let reload = ref device.reload
     Sync.scopedLock(ref reload.lock)
+    reload.place()
     var result: #returntype
     result.tracked = reload.embedded.count
     for file in reload.embedded where file.file == Swag.U32.Max or reload.files[file.file].text != file.text

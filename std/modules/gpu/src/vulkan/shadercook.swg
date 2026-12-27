@@ -56,6 +56,7 @@ struct VulkanCookJob
     work:       Swag.Work      // Runs the cook on a pipeline lane.
     queuedNs:   u64
     reloaded:   Array!{ReloadedStage}     // The stages of a pipeline whose shader files changed, in place of those above.
+    folder:     u32     // The [[VulkanShaderReload.folder]] that they come from.
 }
 
 struct VulkanShaderText

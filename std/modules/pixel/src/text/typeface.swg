@@ -523,7 +523,6 @@ private func loadGlyphOutline(face: *Face, glyphIndex, size, strength: u32, isSl
 impl FaceWork
 {
     mtd opDrop()
-        where ends .face
         where locks TypeFace
     {
         Sync.scopedLock(ref .mutex)

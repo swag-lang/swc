@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Swag, Core
 
 // Larger fonts can contain megabytes of tables outside the selected face or instance.
@@ -26,6 +27,7 @@ private struct FontInput
 impl FontInput
 {
     mtd readAt(offset: u64, buffer: [..] u8) fail
+        where waits
     {
         if offset > .length or buffer.count > .length - offset
         {
@@ -49,6 +51,7 @@ impl FontInput
 
 // Copies one SFNT into an owned buffer and adjusts the original directory offsets.
 private func compactSfnt(source: *FontInput, memberOffset: u64, header: [..] const u8, collection: bool)->Array!{u8} fail
+    where waits
 {
     let trueType      = isTrueTypeSfnt(try readU32(header, 0))
     let tableCount    = try readU16(header, 4)
@@ -127,6 +130,7 @@ private func compactSfnt(source: *FontInput, memberOffset: u64, header: [..] con
 }
 
 private func readCollectionMember(source: *FontInput, faceIndex, faceCount: u32)->Array!{u8} fail
+    where waits
 {
     if faceIndex >= faceCount
     {
@@ -144,6 +148,7 @@ private func readCollectionMember(source: *FontInput, faceIndex, faceCount: u32)
 }
 
 func readFontFile(path: string, faceIndex: u32)->{ bytes: Array!{u8}, faceIndex: u32 } fail
+    where waits
 {
     var stream = try File.openRead(path)
     let length = try stream.size()
@@ -190,6 +195,7 @@ private const MetadataTables: [4] MetadataTable = [{TAG_NAME, Swag.U32.Max}, {TA
 //
 // Listing the fonts of a machine opens hundreds of files, whose largest hold tens of megabytes.
 func readFileMetadataIn(path: string)->Array!{FaceMetadata} fail
+    where waits
 {
     var stream = try File.openRead(path)
     let length = try stream.size()
@@ -294,12 +300,14 @@ private func readMetadataTables(source: *FontInput, faceOffset: u64)->Array!{u8}
 }
 
 func readFontSnapshot(path: string)->Array!{u8} fail
+    where waits
 {
     var stream = try File.openRead(path)
     return try readCompleteFont(ref stream, try stream.size())
 }
 
 private func readCompleteFont(stream: *File.FileStream, length: u64)->Array!{u8} fail
+    where waits
 {
     var result: #returntype
     if not length
@@ -314,6 +322,7 @@ private func readCompleteFont(stream: *File.FileStream, length: u64)->Array!{u8}
 
 // Compacts a member when the caller already holds the collection bytes.
 func copyFontMember(bytes: [..] const u8, faceIndex: u32)->Array!{u8} fail
+    where waits
 {
     if bytes.count < MinFontCompactionSize
     {
@@ -336,6 +345,7 @@ func copyFontMember(bytes: [..] const u8, faceIndex: u32)->Array!{u8} fail
 }
 
 private func readFontRange(stream: *File.FileStream, offset: u64, buffer: [..] u8, cursorAtOffset = false)->u64 fail
+    where waits
 {
     #static if #os == Swag.TargetOs.Linux
     {

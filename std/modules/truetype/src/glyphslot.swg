@@ -1,4 +1,5 @@
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Identifies which representation is active in a [[TrueType.GlyphSlot]].
@@ -64,8 +65,6 @@ public struct GlyphSlot
 
     public readonly
     {
-        #[Swag.View]
-        late face:  *Face            // Borrowed pointer to the owning face.
         index:      u32              // Glyph index represented by this slot.
         metrics:    GlyphMetrics     // Scaled measurements for the glyph.
         advance:    Vector           // Pen displacement after drawing this glyph.
@@ -89,7 +88,7 @@ public impl GlyphSlot
             return
         }
 
-        for ref point in .outline.points
+        for ref point in .outline.mutablePoints()
         {
             point.x += cast(s32, Math.round(point.y * 0.21256))
         }
@@ -97,10 +96,9 @@ public impl GlyphSlot
         updateSlotMetrics(me)
     }
 
-    internal mtd initialize(face: *Face)
-        where .face keeps face
+    internal mtd initialize()
+        where ends .bitmap.buffer
     {
-        .face   = face
         .format = .None
         .bitmap.reset()
     }
@@ -125,14 +123,16 @@ public impl GlyphSlot
     }
 
     internal mtd resetBitmap()
+        where ends .bitmap.buffer
     {
         .bitmap.reset()
         .bitmapLeft = 0
         .bitmapTop  = 0
     }
 
-    internal mtd setBitmap(rows, width: u32, pitch: s32, buffer: [..] u8, pixelMode: PixelMode, left, top: s32)
-        where .bitmap.buffer keeps buffer
+    internal mtd setBitmap(rows, width: u32, pitch: s32, buffer: *Array!{u8}, pixelMode: PixelMode, left, top: s32)
+        where ends .bitmap.buffer
+        where ends buffer.buffer
     {
         .bitmap.set(rows, width, pitch, buffer, pixelMode)
         .bitmapLeft = left
@@ -140,10 +140,13 @@ public impl GlyphSlot
     }
 }
 
-func computeOutlineBounds(outline: *const Outline)->{ minX: s32, minY: s32, maxX: s32, maxY: s32 }
+func computeOutlineBounds(outline: *const Outline)->{ minX: s32, minY: s32, maxX: s32, maxY: s32 } =>
+    computePointBounds(outline.points.toSlice())
+
+func computePointBounds(points: [..] const Vector)->{ minX: s32, minY: s32, maxX: s32, maxY: s32 }
 {
     var result: #returntype
-    if not outline.points.count
+    if not points.count
     {
         return result
     }
@@ -153,7 +156,6 @@ func computeOutlineBounds(outline: *const Outline)->{ minX: s32, minY: s32, maxX
     result.maxX = Swag.S32.Min
     result.maxY = Swag.S32.Min
 
-    let points: [..] const Vector = outline.points
     let count = cast(u32, points.count)
     var index: u32
     if count >= 8

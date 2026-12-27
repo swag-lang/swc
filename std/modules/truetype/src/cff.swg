@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Top DICT and Private DICT operators this module reads. The two-byte forms carry
@@ -62,14 +64,14 @@ const CffExpertEncoding: [256] u16 = [
     347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362,
     363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378]
 
-// A CFF INDEX borrows its validated packed offsets and item bytes from the font.
+// The places of the packed offsets and of the items of a CFF INDEX, in the bytes of the program.
 struct CffIndex
 {
-    late offsets: [..] const u8
-    late data:    [..] const u8
-    itemCount:    u32
-    offsetSize:   u8
-    end:          u64     // First byte after the whole structure.
+    offsets:    u64
+    data:       u64
+    itemCount:  u32
+    offsetSize: u8
+    end:        u64     // First byte after the whole structure.
 }
 
 impl CffIndex
@@ -77,17 +79,22 @@ impl CffIndex
     mtd const count()->u32 => .itemCount
 
     // Returns one item of the index, or an empty slice for a position it does not hold.
-    mtd const item(index: u32)->[..] const u8
+    #[Swag.Inline]
+    mtd const item(block: [..] const u8, index: u32)->[..] const u8
+        where result from block => .rangeOf(block, index).of(block)
+
+    // Returns the place of one item in the bytes of the program, or an empty one for a position it does not hold.
+    mtd const rangeOf(block: [..] const u8, index: u32)->FontRange
     {
         if index >= .itemCount
         {
-            return ""
+            return {}
         }
 
-        let entry = cast(u64, index) * .offsetSize
-        let from  = readPackedOffset(.offsets, entry, .offsetSize)
-        let stop  = readPackedOffset(.offsets, entry + .offsetSize, .offsetSize)
-        return .data[from - 1 until stop - 1]
+        let entry = .offsets + cast(u64, index) * .offsetSize
+        let from  = readPackedOffset(block, entry, .offsetSize)
+        let stop  = readPackedOffset(block, entry + .offsetSize, .offsetSize)
+        return {.data + from - 1, stop - from}
     }
 }
 
@@ -117,7 +124,7 @@ impl CffDict
         try .decodeEntries!{false}(data)
     }
 
-    mtd decodeEntries!{cff2: bool}(data: [..] const u8, variations: maybe *const Cff2VariationStore = null) fail
+    mtd decodeEntries!{cff2: bool}(data: [..] const u8, variations: maybe *const Cff2VariationStore = null, block: [..] const u8 = "") fail
         where ends .operands
         where ends .ops
     {
@@ -140,7 +147,7 @@ impl CffDict
                         try fault(.BrokenTable)
                     }
 
-                    let depth = try blendCff2Operands(unwrap variations, vsIndex, .operands.toSlice()[first to])
+                    let depth = try blendCff2Operands(block, unwrap variations, vsIndex, .operands.toSlice()[first to])
                     .operands.resize(first + depth)
                     sawBlend = true
                     pos      += 1
@@ -302,31 +309,30 @@ struct CffPrivate
 // tables needed to address a glyph — by index, by name, by code, or by CID — are expanded.
 struct CffFont
 {
-    late block: [..] const u8     // Borrowed CFF program; the face owns the bytes.
+    table: FontTable     // Bytes of the whole program.
 
     charStrings: CffIndex
     globalSubrs: CffIndex
     strings:     CffIndex
 
-    glyphNames:    GlyphNames
+    sids: Array!{u32}     // String identifier of the name of each glyph.
+    #[Swag.Level("FontPart")]
+    nameIndex:     Swag.Once!{NameIndex}
     encoding:      CffEncoding
     codeToGid:     HashTable!{u32, u32}
     cidIsIdentity: bool
-    cidCharset:    maybe [..] const u8
+    cidCharset:    FontRange
     cidFormat:     u8
     largestCid:    u32
-    cidAllocator:  maybe IAllocator
-    denseCidToGid: Array!{u16}
-    cidToGid:      HashTable!{u32, u32}
-    cidIndexReady: Swag.AtomicFlag
-    cidIndexLock:  Swag.Mutex
+    #[Swag.Level("FontPart")]
+    cidIndex: Swag.Once!{CidIndex}
 
     // A CID-keyed font splits its private data across font dictionaries, one selected
     // per glyph, so the subroutines and width defaults are per dictionary rather than
     // per font.
     isCid:          bool
     isCff2:         bool
-    fdSelect:       [..] const u8 = []
+    fdSelect:       FontRange
     fdPrivate:      Array!{CffPrivate}
     defaultPrivate: CffPrivate
     charstringType: u32 = 2
@@ -338,10 +344,119 @@ struct CffFont
     using header: ProgramHeader
 }
 
+// Glyphs of the character identifiers of a CID-keyed font.
+struct CidIndex
+{
+    dense:  Array!{u16}
+    sparse: HashTable!{u32, u32}
+}
+
+private impl CidIndex
+{
+    #[Swag.Inline]
+    mtd storeRun(first, count, glyph: u32)
+    {
+        if .dense.isEmpty()
+        {
+            for index in count
+            {
+                .sparse[first + index] = glyph + index
+            }
+
+            return
+        }
+
+        // Short ranges predominate in regional CID fonts. Long ranges
+        // can store successive glyph indices a vector at a time.
+        let output = .dense.toSlice()[first until first + count]
+        var done   = 0_u32
+        if count >= 8
+        {
+            const Consecutive = cast(Math.Simd.U16x8, [0_u16, 1, 2, 3, 4, 5, 6, 7])
+            var indices = Consecutive + cast(u16, glyph)
+            while count - done >= 8
+            {
+                Slice.storeAt(output, done, indices)
+                indices += 8_u16
+                done    += 8
+            }
+        }
+
+        for index in done until count
+        {
+            output[index] = cast(u16, glyph + index)
+        }
+    }
+
+    func build(font: *const CffFont)->CidIndex
+    {
+        var result: #returntype
+        let charset    = font.cidCharset.of(font.block())
+        let glyphCount = font.charStrings.count()
+
+        // Use a dense index when it needs at most eight bytes per glyph.
+        if font.largestCid < glyphCount * 4
+        {
+            result.dense.resize(font.largestCid + 1)
+        }
+
+        var entry = 0_u64
+        if font.cidFormat == 0
+        {
+            for glyph in 1_u32 until glyphCount
+            {
+                result.storeRun(readPackedOffset(charset, entry, 2), 1, glyph)
+                entry += 2
+            }
+
+            return result
+        }
+
+        let shortRange = font.cidFormat == 1
+        let recordSize = shortRange ? 3_u32 : 4_u32
+        var glyph      = 1_u32
+        while glyph < glyphCount
+        {
+            let left  = shortRange ? cast(u32, charset[entry + 2]) : readPackedOffset(charset, entry + 2, 2)
+            let count = left + 1
+            result.storeRun(readPackedOffset(charset, entry, 2), count, glyph)
+            glyph += count
+            entry += recordSize
+        }
+
+        return result
+    }
+}
+
 impl CffFont
 {
+    // Returns the bytes of the whole program.
+    #[Swag.Inline]
+    mtd const block()->[..] const u8
+        where result from me => .table.view()
+
+    // Returns the instructions that draw a glyph.
+    #[Swag.Inline]
+    mtd const charstring(gid: u32)->[..] const u8
+        where result from me => .charStrings.item(.block(), gid)
+
+    mtd const nameCount()->u32 => cast(u32, .sids.count)
+
+    // Returns the name of a glyph, or null when it has none.
+    mtd const nameOf(gid: u32)->maybe string
+        where result from me => gid < .nameCount() ? cast(maybe string, .nameBytes(.sids[gid])) : null
+
+    mtd glyphIndexByName(name: string)->u32
+        where locks FontPart
+    {
+        let index = .nameIndex.get(func|me|()->NameIndex => NameIndex.build(me.nameCount(), func|me|(gid: u32)->maybe string => me.nameOf(gid)))
+        let glyph = index.find(name, func|me|(gid: u32)->maybe string => me.nameOf(gid))
+        return glyph == NameIndex.None ? 0 : glyph
+    }
+
     // Returns the local subroutines and width defaults that apply to one glyph.
     mtd const privateFor(gid: u32)->*const CffPrivate
+        where result from me
     {
         if .fdPrivate.isEmpty()
         {
@@ -354,12 +469,12 @@ impl CffFont
     // Format 0 indexes directly. The others list the glyph each range starts at.
     mtd const dictionaryIndex(gid: u32)->u32
     {
-        if not .fdSelect.count or gid >= .charStrings.count()
+        if .fdSelect.isEmpty() or gid >= .charStrings.count()
         {
             return 0
         }
 
-        let table = .fdSelect
+        let table = .fdSelect.of(.block())
         switch table[0]
         {
         case 0:  return table[1 + gid]
@@ -369,6 +484,7 @@ impl CffFont
     }
 
     mtd glyphIndexByCode(code: u32)->u32
+        where locks FontPart
     {
         if code > Swag.U8.Max
         {
@@ -382,165 +498,53 @@ impl CffFont
 
         case .Standard:
             let name = standardEncodingName(cast(u8, code))
-            return .glyphNames.glyphIndex(name)
+            return .glyphIndexByName(name)
 
         case .Expert:
             let sid = CffExpertEncoding[code]
-            return sid ? .glyphNames.glyphIndex(standardString(sid)) : 0
+            return sid ? .glyphIndexByName(standardString(sid)) : 0
         }
-    }
-
-    #[Swag.Inline]
-    private mtd storeCidRun!{dense: bool}(target: [..] u16, first, count, glyph: u32)
-    {
-        #static if dense
-        {
-            // Short ranges predominate in regional CID fonts. Long ranges
-            // can store successive glyph indices a vector at a time.
-            let output = target[first until first + count]
-            var done   = 0_u32
-            if count >= 8
-            {
-                const Consecutive = cast(Math.Simd.U16x8, [0_u16, 1, 2, 3, 4, 5, 6, 7])
-                var indices = Consecutive + cast(u16, glyph)
-                while count - done >= 8
-                {
-                    Slice.storeAt(output, done, indices)
-                    indices += 8_u16
-                    done    += 8
-                }
-            }
-
-            for index in done until count
-            {
-                output[index] = cast(u16, glyph + index)
-            }
-        }
-        else
-        {
-            for index in count
-            {
-                .cidToGid[first + index] = glyph + index
-            }
-        }
-    }
-
-    private mtd buildCidIndex!{dense: bool}()
-    {
-        let charset = unwrap .cidCharset
-        #static if dense
-        {
-            .denseCidToGid.resize(.largestCid + 1)
-        }
-
-        let target     = .denseCidToGid.toSlice()
-        let glyphCount = .charStrings.count()
-        var entry      = 0_u64
-        if .cidFormat == 0
-        {
-            for glyph in 1_u32 until glyphCount
-            {
-                let cid = readPackedOffset(charset, entry, 2)
-                #static if dense
-                {
-                    target[cid] = cast(u16, glyph)
-                }
-                else
-                {
-                    .cidToGid[cid] = glyph
-                }
-
-                entry += 2
-            }
-        }
-        else
-        {
-            let shortRange = .cidFormat == 1
-            let recordSize = shortRange ? 3_u32 : 4_u32
-            var glyph      = 1_u32
-            while glyph < glyphCount
-            {
-                let first = readPackedOffset(charset, entry, 2)
-                let left  = shortRange ? cast(u32, charset[entry + 2]) : readPackedOffset(charset, entry + 2, 2)
-                let count = left + 1
-                #static if dense
-                {
-                    if not left
-                    {
-                        target[first] = cast(u16, glyph)
-                    }
-                    else
-                    {
-                        .storeCidRun!{true}(target, first, count, glyph)
-                    }
-                }
-                else
-                {
-                    .storeCidRun!{false}(target, first, count, glyph)
-                }
-
-                glyph += count
-                entry += recordSize
-            }
-        }
-
-        .cidIndexReady.raise()
     }
 
     mtd glyphIndexByCid(cid: u32)->u32
-        where ends .denseCidToGid
+        where locks FontPart
     {
         if .cidIsIdentity
         {
             return cid < .charStrings.count() ? cid : 0
         }
 
-        if cid > .largestCid or not .cidCharset
+        if cid > .largestCid or .cidCharset.isEmpty()
         {
             return 0
         }
 
-        if not .cidIndexReady.isRaised()
-        {
-            Sync.scopedLock(ref .cidIndexLock)
-            if not .cidIndexReady.isRaised()
-            {
-                // Use a dense index when it needs at most eight bytes per glyph.
-                Memory.withAllocator(.cidAllocator orelse Swag.getContext().allocator)
-                {
-                    if .largestCid < .charStrings.count() * 4
-                    {
-                        .buildCidIndex!{true}()
-                    }
-                    else
-                    {
-                        .buildCidIndex!{false}()
-                    }
-                }
-            }
-        }
+        let index = .cidIndex.get(func|me|()->CidIndex => CidIndex.build(me))
+        return index.dense.isEmpty() ? index.sparse.getOrDefault(cid, 0) : index.dense[cid]
+    }
 
-        return .denseCidToGid.count ? .denseCidToGid[cid] : .cidToGid.getOrDefault(cid, 0)
+    private mtd const nameBytes(sid: u32)->[..] const u8
+        where result from me
+    {
+        let standard = standardString(sid)
+        return standard.count ? standard : .strings.item(.block(), sid - cast(u32, StandardStrings.count))
+    }
+
+    private mtd const checkSid(sid: u32) fail
+    {
+        if not standardString(sid).count and sid - cast(u32, StandardStrings.count) >= .strings.count()
+        {
+            try fault(.BrokenTable)
+        }
     }
 
     // Returns the name a string identifier selects, from the standard vocabulary or the
     // font's own string INDEX.
     mtd const stringOf(sid: u32)->string fail
+        where result from me
     {
-        let standard = standardString(sid)
-        if standard.count
-        {
-            return standard
-        }
-
-        let customSid = sid - cast(u32, StandardStrings.count)
-        if customSid >= .strings.count()
-        {
-            try fault(.BrokenTable)
-        }
-
-        let custom = .strings.item(customSid)
-        return cast(maybe string, custom) orelse ""
+        try .checkSid(sid)
+        return cast(maybe string, .nameBytes(sid)) orelse ""
     }
 }
 
@@ -580,7 +584,7 @@ private impl FdSelectRanges
     }
 
     // Requires ranges that cover every glyph in order and name an existing dictionary.
-    func validate(block: [..] const u8, offset: u64, glyphCount: u32, dictionaryCount: u64)->[..] const u8 fail
+    func validate(block: [..] const u8, offset: u64, glyphCount: u32, dictionaryCount: u64)->FontRange fail
     {
         let head  = try getSlice(block, offset, 1_u64 + glyphBytes)
         let count = readPackedOffset(head, 1, glyphBytes)
@@ -615,7 +619,7 @@ private impl FdSelectRanges
             try fault(.BrokenTable)
         }
 
-        return table
+        return {offset, table.count}
     }
 }
 
@@ -703,8 +707,8 @@ func readCffIndexWithCount!{countSize: u64}(block: [..] const u8, offset: u64)->
         try fault(.BrokenTable)
     }
 
-    result.offsets    = offsets
-    result.data       = block[dataStart until dataStart + dataLength]
+    result.offsets    = table
+    result.data       = dataStart
     result.itemCount  = count
     result.offsetSize = offSize
     result.end        = dataStart + dataLength
@@ -864,7 +868,7 @@ func parseCffDict(data: [..] const u8)->CffDict fail
 }
 
 // Reads the private DICT one font dictionary points at, and the local subroutines it owns.
-private func readCffPrivate(font: *CffFont, dict: *const CffDict, privateDict: *CffDict)->CffPrivate fail
+private func readCffPrivate(block: [..] const u8, dict: *const CffDict, privateDict: *CffDict)->CffPrivate fail
 {
     var result: #returntype
     let size   = try dict.unsigned(CFF_OP_PRIVATE)
@@ -874,7 +878,7 @@ private func readCffPrivate(font: *CffFont, dict: *const CffDict, privateDict: *
         return result
     }
 
-    try privateDict.decode(try getSlice(font.block, offset, size))
+    try privateDict.decode(try getSlice(block, offset, size))
     result.defaultWidth = privateDict.value(CFF_OP_DEFAULT_WIDTH, 0, 0)
     result.nominalWidth = privateDict.value(CFF_OP_NOMINAL_WIDTH, 0, 0)
 
@@ -882,7 +886,7 @@ private func readCffPrivate(font: *CffFont, dict: *const CffDict, privateDict: *
     let subrs = try privateDict.unsigned(CFF_OP_SUBRS)
     if subrs
     {
-        result.subrs = try readCffIndex(font.block, offset + subrs)
+        result.subrs = try readCffIndex(block, offset + subrs)
     }
 
     return result
@@ -892,13 +896,14 @@ private func readCffPrivate(font: *CffFont, dict: *const CffDict, privateDict: *
 // index never needs the reverse CID map, so build it only on the first CID lookup.
 func readCidCharset(font: *CffFont, offset: u64, glyphCount: u32) fail
 {
+    let block = font.block()
     if offset <= 2
     {
         font.cidIsIdentity = true
         return
     }
 
-    let format = try readU8(font.block, offset)
+    let format = try readU8(block, offset)
     let start  = offset + 1
     var pos    = start
     var largest, differences: u32
@@ -906,7 +911,7 @@ func readCidCharset(font: *CffFont, offset: u64, glyphCount: u32) fail
     if format == 0
     {
         let byteCount = cast(u64, glyphCount - 1) * 2
-        let records   = try getSlice(font.block, start, byteCount)
+        let records   = try getSlice(block, start, byteCount)
         var entry     = 0_u64
         for glyph in 1_u32 until glyphCount
         {
@@ -931,9 +936,9 @@ func readCidCharset(font: *CffFont, offset: u64, glyphCount: u32) fail
                 const Rest     = cast(Math.Simd.U8x16, [2_u8, 128, 128, 128, 5, 128, 128, 128, 8, 128, 128, 128, 11, 128, 128, 128])
                 let zero = Math.Simd.splat(0_u32)
                 var maxima, different: Math.Simd.U32x4
-                while glyphCount - glyph >= 4 and font.block.count - pos >= 16
+                while glyphCount - glyph >= 4 and block.count - pos >= 16
                 {
-                    let bytes = Slice.loadAt!{Math.Simd.U8x16}(font.block, pos)
+                    let bytes = Slice.loadAt!{Math.Simd.U8x16}(block, pos)
                     let cids  = cast #bit(Math.Simd.U32x4, Math.Simd.shuffle(bytes, FirstIds))
                     let left  = cast #bit(Math.Simd.U32x4, Math.Simd.shuffle(bytes, Rest))
                     let sizes = left + 1_u32
@@ -958,13 +963,13 @@ func readCidCharset(font: *CffFont, offset: u64, glyphCount: u32) fail
 
         while glyph < glyphCount
         {
-            if recordSize > font.block.count - pos
+            if recordSize > block.count - pos
             {
                 try fault(.BrokenFile)
             }
 
-            let first = readPackedOffset(font.block, pos, 2)
-            let left  = shortRange ? cast(u32, font.block[pos + 2]) : readPackedOffset(font.block, pos + 2, 2)
+            let first = readPackedOffset(block, pos, 2)
+            let left  = shortRange ? cast(u32, block[pos + 2]) : readPackedOffset(block, pos + 2, 2)
             let count = left + 1
             if count > glyphCount - glyph
             {
@@ -991,15 +996,15 @@ func readCidCharset(font: *CffFont, offset: u64, glyphCount: u32) fail
     font.cidIsIdentity = differences == 0
     if not font.cidIsIdentity
     {
-        font.cidCharset   = font.block[start until pos]
-        font.cidFormat    = format
-        font.largestCid   = largest
-        font.cidAllocator = Swag.getContext().allocator
+        font.cidCharset = {start, pos - start}
+        font.cidFormat  = format
+        font.largestCid = largest
     }
 }
 
 private func readCffCharset(font: *CffFont, offset: u64) fail
 {
+    let block      = font.block()
     let glyphCount = font.charStrings.count()
     if not glyphCount
     {
@@ -1045,11 +1050,11 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
     }
     else
     {
-        let format = try readU8(font.block, offset)
+        let format = try readU8(block, offset)
         var pos    = offset + 1
         if format == 0
         {
-            let values = try getSlice(font.block, pos, cast(u64, glyphCount - 1) * 2)
+            let values = try getSlice(block, pos, cast(u64, glyphCount - 1) * 2)
             var entry  = 0_u64
             for gid in 1_u32 until glyphCount
             {
@@ -1060,7 +1065,7 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
         else if format == 1 or format == 2
         {
             let rangeSize = format == 1 ? 3_u64 : 4_u64
-            let source    = font.block
+            let source    = block
             var gid       = 1_u32
             while gid < glyphCount
             {
@@ -1093,15 +1098,17 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
         }
     }
 
-    font.glyphNames.entries.reserve(glyphCount)
-    for gid in glyphCount
+    for sid in sids
     {
-        font.glyphNames.entries.add(try font.stringOf(sids[gid]))
+        try font.checkSid(sid)
     }
+
+    font.sids = #move charset
 }
 
 private func readCffEncoding(font: *CffFont, offset: u64) fail
 {
+    let block = font.block()
     if font.isCid
     {
         return
@@ -1114,11 +1121,11 @@ private func readCffEncoding(font: *CffFont, offset: u64) fail
         return
     }
 
-    let format = try readU8(font.block, offset)
+    let format = try readU8(block, offset)
     var pos    = offset + 1
     if (format & 0x7F) == 0
     {
-        let count = try readU8(font.block, pos)
+        let count = try readU8(block, pos)
         pos += 1
         if cast(u32, count) + 1 > font.charStrings.count()
         {
@@ -1127,19 +1134,19 @@ private func readCffEncoding(font: *CffFont, offset: u64) fail
 
         for i in count
         {
-            font.codeToGid[try readU8(font.block, pos)] = cast(u32, i) + 1
+            font.codeToGid[try readU8(block, pos)] = cast(u32, i) + 1
             pos += 1
         }
     }
     else if (format & 0x7F) == 1
     {
-        let ranges = try readU8(font.block, pos)
+        let ranges = try readU8(block, pos)
         pos += 1
         var gid = 1_u32
         for ranges
         {
-            let first = cast(u32, try readU8(font.block, pos))
-            let left  = cast(u32, try readU8(font.block, pos + 1))
+            let first = cast(u32, try readU8(block, pos))
+            let left  = cast(u32, try readU8(block, pos + 1))
             if first + left > Swag.U8.Max
             {
                 try fault(.BrokenTable)
@@ -1165,47 +1172,46 @@ private func readCffEncoding(font: *CffFont, offset: u64) fail
 
     if (format & 0x80) != 0
     {
-        let supplements = try readU8(font.block, pos)
-        if supplements
-        {
-            font.glyphNames.buildIndex()
-        }
-
+        let supplements = try readU8(block, pos)
+        let source: *const CffFont = font
+        let nameOf: func||(u32)->maybe string = func|source|(gid: u32)->maybe string => source.nameOf(gid)
+        let names       = NameIndex.build(supplements ? font.nameCount() : 0, nameOf)
         pos += 1
         for supplements
         {
-            let code = cast(u32, try readU8(font.block, pos))
-            let sid  = cast(u32, try readU16(font.block, pos + 1))
+            let code = cast(u32, try readU8(block, pos))
+            let sid  = cast(u32, try readU16(block, pos + 1))
             pos += 3
-            let found = font.glyphNames.byName.tryFind(try font.stringOf(sid))
-            if found
+            let found = names.find(try font.stringOf(sid), nameOf)
+            if found != NameIndex.None
             {
-                font.codeToGid[code] = found.value
+                font.codeToGid[code] = found
             }
         }
     }
 }
 
-// Keeps the validated FDSelect table in the owned font buffer.
-func readCffFdSelect(font: *const CffFont, offset: u64)->[..] const u8 fail
+// Returns the place of the validated FDSelect table.
+func readCffFdSelect(font: *const CffFont, offset: u64)->FontRange fail
 {
+    let block      = font.block()
     let glyphCount = font.charStrings.count()
     let fdCount    = font.fdPrivate.count
-    let format     = try readU8(font.block, offset)
+    let format     = try readU8(block, offset)
     if format == 0
     {
-        let table = try getSlice(font.block, offset, 1_u64 + glyphCount)
+        let table = try getSlice(block, offset, 1_u64 + glyphCount)
         for fd in table[1 to] where fd >= fdCount
         {
             try fault(.BrokenTable)
         }
 
-        return table
+        return {offset, table.count}
     }
 
     if format == 4 and font.isCff2
     {
-        return try WideFdSelect.validate(font.block, offset, glyphCount, fdCount)
+        return try WideFdSelect.validate(block, offset, glyphCount, fdCount)
     }
 
     if format != 3
@@ -1213,27 +1219,35 @@ func readCffFdSelect(font: *const CffFont, offset: u64)->[..] const u8 fail
         try fault(.BrokenTable)
     }
 
-    return try NarrowFdSelect.validate(font.block, offset, glyphCount, fdCount)
+    return try NarrowFdSelect.validate(block, offset, glyphCount, fdCount)
 }
 
 private func readCffFdArray(font: *CffFont, offset: u64, privateDict: *CffDict) fail
+    where ends font.fdPrivate
+    where ends privateDict.operands
+    where ends privateDict.ops
 {
-    let fdArray = try readCffIndex(font.block, offset)
-    font.fdPrivate.reserve(fdArray.count())
+    let block   = font.block()
+    let fdArray = try readCffIndex(block, offset)
+    var parts: Array!{CffPrivate}
+    parts.reserve(fdArray.count())
 
     var dict: CffDict
     for index in fdArray.count()
     {
-        try dict.decode(fdArray.item(index))
-        font.fdPrivate.add(try readCffPrivate(font, ref dict, privateDict))
+        try dict.decode(fdArray.item(block, index))
+        parts.add(try readCffPrivate(block, ref dict, privateDict))
     }
+
+    font.fdPrivate = #move parts
 }
 
 // Reads a complete CFF program into the form the charstring interpreter addresses.
-func parseCffFont(block: [..] const u8)->CffFont fail
+func parseCffFont(table: FontTable)->CffFont fail
 {
     var result: #returntype
-    result.block = block
+    result.table = table
+    let block = table.view()
 
     let headerSize = cast(u64, peekU8(block, 2))
     if headerSize < 4
@@ -1250,7 +1264,7 @@ func parseCffFont(block: [..] const u8)->CffFont fail
         try fault(.BrokenTable)
     }
 
-    let top = try parseCffDict(topDict.item(0))
+    let top = try parseCffDict(topDict.item(block, 0))
     result.isCid = top.has(CFF_OP_ROS)
     result.charstringType = try top.unsigned(CFF_OP_CHARSTRING_TYPE, fallback: 2)
     if result.charstringType != 2
@@ -1267,7 +1281,7 @@ func parseCffFont(block: [..] const u8)->CffFont fail
 
     result.charStrings = try readCffIndex(block, charStrings)
 
-    result.fontName = String.from(cast(maybe string, names.item(0)))
+    result.fontName = String.from(cast(maybe string, names.item(block, 0)))
     result.xMin     = clampToS16(top.value(CFF_OP_FONT_BBOX, 0, 0))
     result.yMin     = clampToS16(top.value(CFF_OP_FONT_BBOX, 1, 0))
     result.xMax     = clampToS16(top.value(CFF_OP_FONT_BBOX, 2, cast(f64, result.unitsPerEm)))
@@ -1276,7 +1290,7 @@ func parseCffFont(block: [..] const u8)->CffFont fail
     result.bold     = isBoldWeightName(try result.stringOf(try top.unsigned(CFF_OP_WEIGHT)))
 
     var privateDict: CffDict
-    result.defaultPrivate = try readCffPrivate(ref result, ref top, ref privateDict)
+    result.defaultPrivate = try readCffPrivate(block, ref top, ref privateDict)
 
     if result.isCid
     {
@@ -1298,5 +1312,5 @@ func parseCffFont(block: [..] const u8)->CffFont fail
     return result
 }
 
-func parseCffProgram(block: [..] const u8, cff2: bool)->CffFont fail =>
-    cff2 ? try parseCff2Font(block) : try parseCffFont(block)
+func parseCffProgram(table: FontTable, cff2: bool)->CffFont fail =>
+    cff2 ? try parseCff2Font(table) : try parseCffFont(table)

@@ -1,7 +1,10 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
-private func keepOrderedKernPairs(faceData: *FaceImpl, pairs: [..] const u8)->bool
+private func keepOrderedKernPairs(face: *Face, range: FontRange)->bool
 {
+    let pairs    = range.of(face.fontBytes())
     var previous = -1_s64
     var values   = 0_u16
     var pair     = 0_u64
@@ -56,16 +59,17 @@ private func keepOrderedKernPairs(faceData: *FaceImpl, pairs: [..] const u8)->bo
 
     if values
     {
-        faceData.kernData = pairs
+        face.kernData = range
     }
 
     return true
 }
 
-private func addKernPairs(faceData: *FaceImpl, pairs: [..] const u8)
+private func addKernPairs(face: *Face, range: FontRange)
 {
+    let pairs = range.of(face.fontBytes())
     let count = pairs.count / 6
-    faceData.kernPairs.reserve((faceData.kernPairs.count + count) * 2)
+    face.kernPairs.reserve((face.kernPairs.count + count) * 2)
     var pair = 0_u64
     for count
     {
@@ -73,36 +77,38 @@ private func addKernPairs(faceData: *FaceImpl, pairs: [..] const u8)
         if value
         {
             let key = Math.readBigEndian!{u32}(pairs, pair)
-            faceData.kernPairs.add(key, value)
+            face.kernPairs.add(key, value)
         }
 
         pair += 6
     }
 }
 
-private func storeKernPairs(faceData: *FaceImpl, pairs: [..] const u8)
+private func storeKernPairs(face: *Face, pairs: FontRange)
 {
-    if not faceData.kernData and faceData.kernPairs.isEmpty() and keepOrderedKernPairs(faceData, pairs)
+    if face.kernData.isEmpty() and face.kernPairs.isEmpty() and keepOrderedKernPairs(face, pairs)
     {
         return
     }
 
     // Preserve the last nonzero value when several records state the same pair.
-    if let previous = faceData.kernData
+    if not face.kernData.isEmpty()
     {
-        addKernPairs(faceData, previous)
-        faceData.kernData = null
+        addKernPairs(face, face.kernData)
+        face.kernData = {}
     }
 
-    addKernPairs(faceData, pairs)
+    addKernPairs(face, pairs)
 }
 
 // Parse the legacy 'kern' table, keeping horizontal format-0 subtables only.
 // Missing or unsupported tables simply leave the kerning map empty.
-func parseKern(faceData: *FaceImpl) fail
+func parseKern(face: *Face) fail
+    where ends face.kernPairs
 {
-    let table = try findTableBytes(faceData, TAG_KERN)
-    if not table or table.count < 4
+    let place = try findTableRange(face, TAG_KERN)
+    let table = place.of(face.fontBytes())
+    if table.count < 4
     {
         return
     }
@@ -136,7 +142,7 @@ func parseKern(faceData: *FaceImpl) fail
             let pairCount     = Math.min(declaredCount, (length - 14) / 6)
             if pairCount
             {
-                storeKernPairs(faceData, try getSlice(table, offset + 14, cast(u64, pairCount) * 6))
+                storeKernPairs(face, (try FontRange.inside(table, offset + 14, cast(u64, pairCount) * 6)).from(place))
             }
         }
 
@@ -144,10 +150,11 @@ func parseKern(faceData: *FaceImpl) fail
     }
 }
 
-func lookupLegacyKerning(faceData: *const FaceImpl, key: u32)->s16
+func lookupLegacyKerning(face: *const Face, key: u32)->s16
 {
-    if let pairs = faceData.kernData
+    if not face.kernData.isEmpty()
     {
+        let pairs = face.kernData.of(face.fontBytes())
         var first = 0_u64
         var end   = pairs.count / 6
         while first < end
@@ -173,5 +180,5 @@ func lookupLegacyKerning(faceData: *const FaceImpl, key: u32)->s16
         return 0
     }
 
-    return faceData.kernPairs.getOrDefault(key, 0)
+    return face.kernPairs.getOrDefault(key, 0)
 }

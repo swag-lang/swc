@@ -106,8 +106,8 @@ func hasNoVerticalMetrics(face: *Face)->bool fail => (try face.getVerticalMetric
     let face  = expect Face.load(bytes.toSlice())
     defer face.destroy()
 
-    let metrics = unwrap getFaceData(face).verticalMetrics
-    Swag.require(not metrics.ready.isRaised())
+    let metrics = unwrap face.verticalMetrics.get()
+    Swag.require(metrics.values.tryGet() == null)
     expect face.setPixelSize(32, 32)
     expect face.loadGlyph(0)
     Swag.require(face.glyph.metrics.horizontalAdvance == expect scale26_6(600, 32, face.unitsPerEm))
@@ -116,7 +116,7 @@ func hasNoVerticalMetrics(face: *Face)->bool fail => (try face.getVerticalMetric
     expect face.loadGlyph(3)
     Swag.require(face.glyph.metrics.verticalAdvance == expect scale26_6(900, 32, face.unitsPerEm))
     Swag.require(face.glyph.metrics.verticalTopSideBearing == expect scale26_6(400, 32, face.unitsPerEm))
-    Swag.require(not metrics.ready.isRaised())
+    Swag.require(metrics.values.tryGet() == null)
 
     let first  = unwrap (expect face.getVerticalMetrics(0))
     let second = unwrap (expect face.getVerticalMetrics(1))
@@ -127,7 +127,7 @@ func hasNoVerticalMetrics(face: *Face)->bool fail => (try face.getVerticalMetric
     Swag.require(third.advanceHeight == 900 and third.topSideBearing == 300)
     Swag.require(fourth.advanceHeight == 900 and fourth.topSideBearing == 400)
 
-    Swag.require(metrics.ready.isRaised())
+    Swag.require(metrics.values.tryGet() != null)
     Swag.require(first == expect face.getVerticalMetrics(0))
 }
 
@@ -158,34 +158,36 @@ func hasNoVerticalMetrics(face: *Face)->bool fail => (try face.getVerticalMetric
         0x02, 0xBC, 0x00, 0x21,
         0x02, 0x58, 0xFF, 0x38]
     const ShortBearings: [9] s16 = [-23, 0, 8192, -8192, Swag.S16.Min, Swag.S16.Max, 17, -37, 53]
-    var faceData: FaceImpl
-    faceData.face.setGlyphCount(5 + ShortBearings.count)
-    faceData.fontData.add(VerticalHeaderFixture)
-    writeTestU16(ref faceData.fontData, 34, 5)
-    faceData.fontData.add(VerticalLongMetricsFixture)
-    faceData.fontData.add(ExtraMetrics)
+    var face: Face
+    face.setGlyphCount(5 + ShortBearings.count)
+    var bytes: Array!{u8}
+    bytes.add(VerticalHeaderFixture)
+    writeTestU16(ref bytes, 34, 5)
+    bytes.add(VerticalLongMetricsFixture)
+    bytes.add(ExtraMetrics)
     for bearing in ShortBearings
     {
-        let offset = faceData.fontData.count
-        faceData.fontData.resize(offset + 2)
-        writeTestU16(ref faceData.fontData, offset, cast #bit(u16, bearing))
+        let offset = bytes.count
+        bytes.resize(offset + 2)
+        writeTestU16(ref bytes, offset, cast #bit(u16, bearing))
     }
 
-    faceData.tables.add({tag: TAG_VHEA, offset: 0, length: VerticalHeaderFixture.count})
-    faceData.tables.add({tag: TAG_VMTX, offset: VerticalHeaderFixture.count, length: VerticalLongMetricsFixture.count + ExtraMetrics.count + ShortBearings.count * 2})
-    expect buildVerticalGlyphMetrics(ref faceData)
+    giveTestBytes(ref face, bytes.toSlice())
+    face.tables.add({tag: TAG_VHEA, offset: 0, length: VerticalHeaderFixture.count})
+    face.tables.add({tag: TAG_VMTX, offset: VerticalHeaderFixture.count, length: VerticalLongMetricsFixture.count + ExtraMetrics.count + ShortBearings.count * 2})
+    expect buildVerticalGlyphMetrics(ref face)
 
     const Advances: [5] u16 = [1000, 900, 800, 700, 600]
     const Bearings: [5] s16 = [100, 200, -100, 33, -200]
     for index in Advances.count
     {
-        let metrics = unwrap (expect faceData.face.getVerticalMetrics(cast(u32, index)))
+        let metrics = unwrap (expect face.getVerticalMetrics(cast(u32, index)))
         Swag.require(metrics.advanceHeight == Advances[index] and metrics.topSideBearing == Bearings[index])
     }
 
     for bearing, index in ShortBearings
     {
-        let metrics = unwrap (expect faceData.face.getVerticalMetrics(cast(u32, Advances.count + index)))
+        let metrics = unwrap (expect face.getVerticalMetrics(cast(u32, Advances.count + index)))
         Swag.require(metrics.advanceHeight == 600 and metrics.topSideBearing == bearing)
     }
 }

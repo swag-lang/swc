@@ -60,18 +60,18 @@ using Swag, Core
 #test
 {
     const SinglePoint = [0_u8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x37, 5, 7]
-    var faceData: FaceImpl
-    faceData.unitsPerEm = 64
+    var face: Face
+    face.setHeader(64, 0, 0, 0, 0)
     for width in [10_u16, 20, 10]
     {
         let height = cast(u16, 30 - width)
-        faceData.outlinePoints.clear()
-        faceData.outlineTags.clear()
-        faceData.outlineContours.clear()
-        expect appendSimpleGlyph(ref faceData, SinglePoint, width, height)
-        Swag.require(faceData.outlinePoints.count == 1)
-        Swag.require(faceData.outlinePoints[0].x == cast(s32, width) * 5)
-        Swag.require(faceData.outlinePoints[0].y == cast(s32, height) * 7)
+        face.work.points.clear()
+        face.work.tags.clear()
+        face.work.contours.clear()
+        expect appendSimpleGlyph(ref face, SinglePoint, width, height)
+        Swag.require(face.work.points.count == 1)
+        Swag.require(face.work.points[0].x == cast(s32, width) * 5)
+        Swag.require(face.work.points[0].y == cast(s32, height) * 7)
     }
 }
 

@@ -1,4 +1,5 @@
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Rejects an offset table this module cannot read, naming the container it found
@@ -100,6 +101,7 @@ func findTableAt(data: [..] const u8, faceOffset: u64, tag: u32)->maybe [..] con
 
 // Returns the sfnt form of a font file: its own bytes, or a WOFF1 file rebuilt into `expanded`.
 func sfntBytes(data: [..] const u8, expanded: *Array!{u8})->[..] const u8 fail
+    where waits
     where ends expanded
     where result from data or expanded
 {

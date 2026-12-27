@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 const OVERSAMPLE = 4_u32
@@ -232,6 +234,19 @@ func accumulateSpan(cells: [..] RasterCell, width: s32, xa, ya, xb, yb, s: f64)
     }
 }
 
+// What the drawing of a glyph needs. The arrays keep their capacity from one glyph to the next.
+struct RasterWork
+{
+    commands:       Array!{OutlineCommand}
+    edges:          Array!{Edge}
+    rowEdgeIndices: Array!{u64}
+    rowOffsets:     Array!{u64}
+    rowCursors:     Array!{u64}
+    cells:          Array!{RasterCell}
+    pixels:         Array!{u8}
+    colorPixels:    Array!{u8}     // The layers of a color glyph are drawn in 'pixels' meanwhile.
+}
+
 // The pixel rectangle a rendering covers, whose rows run down from `top`.
 struct PixelFrame
 {
@@ -251,6 +266,7 @@ impl PixelFrame
 //
 // The frame is empty when the glyph has nothing to draw.
 func beginOutlineRender(slot: *GlyphSlot, padding: s32)->PixelFrame fail
+    where ends slot.bitmap.buffer
 {
     slot.resetBitmap()
     if slot.format != .Outline
@@ -271,47 +287,49 @@ func beginOutlineRender(slot: *GlyphSlot, padding: s32)->PixelFrame fail
     return {left: left, top: top, width: right - left, rows: top - bottom}
 }
 
-func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
+func renderCurrentOutline(face: *Face, allowEmbeddedBitmap = false) fail
+    where ends face.raster
+    where ends face.glyph
 {
-    let faceData = faceImpl(slot.face)
-    let frame    = try beginOutlineRender(slot, 0)
+    let slot  = ref face.glyph
+    let frame = try beginOutlineRender(ref face.glyph, 0)
     if frame.isEmpty()
     {
         let acceptsBitmap = allowEmbeddedBitmap and not slot.outline.points.count
         if acceptsBitmap and
-           not faceData.embeddedBitmapTables.disabled and
-           faceData.outlineSource == .Glyf
+           not face.embeddedBitmapTables.disabled and
+           face.outlineSource == .Glyf
         {
-            renderEmbeddedBitmap(faceData, slot)
+            renderEmbeddedBitmap(face)
         }
 
         return
     }
 
     let {left, top, width, rows} = frame
-    buildEdgesInto(ref slot.outline, ref faceData.rasterCommands, ref faceData.rasterEdges)
-    let edges = faceData.rasterEdges.toSlice()
+    buildEdgesInto(ref face.glyph.outline, ref face.raster.commands, ref face.raster.edges)
+    let edges = face.raster.edges.toSlice()
     if not edges.count
     {
         return
     }
 
-    faceData.bitmapPixels.resize(frame.pixelCount())
-    let pixels = faceData.bitmapPixels.toSlice()
+    face.raster.pixels.resize(frame.pixelCount())
+    let pixels = face.raster.pixels.toSlice()
 
     // Per-row signed-area accumulation buffers (analytic anti-aliasing).
-    faceData.rasterCells.resize(cast(u64, width))
-    let cells = faceData.rasterCells.toSlice()
+    face.raster.cells.resize(cast(u64, width))
+    let cells = face.raster.cells.toSlice()
 
     let leftF = cast(f64, left)
     let topF  = cast(f64, top)
 
     // Bucket edge indices by scanline in contour order. This avoids rescanning
     // every edge for every row while retaining the original accumulation order.
-    faceData.rasterRowOffsets.resize(cast(u64, rows) + 1)
-    faceData.rasterRowCursors.resize(cast(u64, rows))
-    let rowOffsets = faceData.rasterRowOffsets.toSlice()
-    let rowCursors = faceData.rasterRowCursors.toSlice()
+    face.raster.rowOffsets.resize(cast(u64, rows) + 1)
+    face.raster.rowCursors.resize(cast(u64, rows))
+    let rowOffsets = face.raster.rowOffsets.toSlice()
+    let rowCursors = face.raster.rowCursors.toSlice()
     Slice.clear(rowOffsets)
 
     for ref edge in edges where edge.y0 != edge.y1
@@ -330,8 +348,8 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
         rowCursors[py]     = rowOffsets[py]
     }
 
-    faceData.rasterRowEdgeIndices.resize(rowOffsets[rows])
-    let rowEdgeIndices = faceData.rasterRowEdgeIndices.toSlice()
+    face.raster.rowEdgeIndices.resize(rowOffsets[rows])
+    let rowEdgeIndices = face.raster.rowEdgeIndices.toSlice()
     for ref edge, edgeIndex in edges where edge.y0 != edge.y1
     {
         for py in edge.firstRow until edge.lastRow
@@ -360,7 +378,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
             accumulateSpan(cells, width, xAtLo - leftF, elo, xAtHi - leftF, ehi, s)
         }
 
-        let row          = cast(u64, py) * cast(u64, width)
+        let row = cast(u64, py) * cast(u64, width)
         var running: f64 = 0.0
         for px in width
         {
@@ -370,5 +388,5 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
         }
     }
 
-    slot.setBitmap(rows, width, cast(s32, width), pixels, .Gray, left, top)
+    slot.setBitmap(rows, width, cast(s32, width), ref face.raster.pixels, .Gray, left, top)
 }

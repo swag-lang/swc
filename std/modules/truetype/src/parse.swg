@@ -1,14 +1,19 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
-func parsePost(faceData: *FaceImpl, allowMissing: bool) fail
-    where ends faceData
+func parsePost(face: *Face, allowMissing: bool) fail
+    where ends face.postNames
+    where locks FontSource
+    where ends face.fontSource
 {
-    if allowMissing and not findTable(faceData, TAG_POST).tag
+    if allowMissing and not findTable(face, TAG_POST).tag
     {
         return
     }
 
-    let postTable = try getTableSlice(faceData, TAG_POST, .MissingPost)
+    let place     = try getTableRange(face, TAG_POST, .MissingPost)
+    let postTable = place.of(face.fontBytes())
     if postTable.count < 32
     {
         try fault(.InvalidPost)
@@ -20,33 +25,26 @@ func parsePost(faceData: *FaceImpl, allowMissing: bool) fail
         try fault(.PostFormat)
     }
 
-    faceData.face.setUnderline(try readS16(postTable, 8), try readS16(postTable, 10))
-    faceData.face.setItalicAngle(try readS32(postTable, 4))
-    faceData.face.setFixedPitch(try readU32(postTable, 12) != 0)
+    face.setUnderline(try readS16(postTable, 8), try readS16(postTable, 10))
+    face.setItalicAngle(try readS32(postTable, 4))
+    face.setFixedPitch(try readU32(postTable, 12) != 0)
     if format != 0x00030000
     {
-        let glyphCount = faceData.face.glyphCount
-        faceData.sharedPostNames = try faceData.fontSource.cachedPostNames(postTable, glyphCount, format)
-        if not faceData.sharedPostNames
-        {
-            try parsePostGlyphNames(ref faceData.postNames, glyphCount, postTable, format)
-        }
+        face.postNames = try face.fontSource.cachedPostNames({face.fontData, place}, face.glyphCount, format)
     }
 }
 
 // Parse x-height / cap-height from OS/2 (version >= 2). Missing or older tables
 // leave them at 0, which disables vertical hinting for that face.
-func parseOS2(faceData: *FaceImpl) fail
+func parseOS2(face: *Face) fail
 {
-    let table = try findTableBytes(faceData, TAG_OS2)
+    let table = try findTableBytes(face, TAG_OS2)
     if not table or table.count < 90 or peekU16(table, 0) < 2
     {
         return
     }
 
-    faceData.xHeight   = peekS16(table, 86)
-    faceData.capHeight = peekS16(table, 88)
-    faceData.face.setVerticalZones(faceData.xHeight, faceData.capHeight)
+    face.setVerticalZones(peekS16(table, 86), peekS16(table, 88))
 }
 
 func validateGlyphEnd(locations: [..] const u8, glyphCount: u32, longFormat: bool)->u64 fail
@@ -59,28 +57,34 @@ func validateGlyphEnd(locations: [..] const u8, glyphCount: u32, longFormat: boo
     return cast(u64, try validatePackedOffsets!{2}(locations, glyphCount)) * 2
 }
 
-func buildGlyphLocations(faceData: *FaceImpl) fail
+func buildGlyphLocations(face: *Face) fail
+    where locks FontSource
+    where ends face.fontSource
 {
-    if faceData.indexToLocFormat != 0 and faceData.indexToLocFormat != 1
+    if face.indexToLocFormat != 0 and face.indexToLocFormat != 1
     {
         try fault(.BrokenTable)
     }
 
-    let loca       = try getTableSlice(faceData, TAG_LOCA, .MissingLoca)
-    let glyf       = try getTableSlice(faceData, TAG_GLYF, .MissingTable)
-    let glyphCount = faceData.face.glyphCount
-    let longFormat = faceData.indexToLocFormat == 1
+    let loca       = try getTableRange(face, TAG_LOCA, .MissingLoca)
+    let glyf       = try getTableRange(face, TAG_GLYF, .MissingTable)
+    let glyphCount = face.glyphCount
+    let longFormat = face.indexToLocFormat == 1
     let width      = longFormat ? 4_u64 : 2_u64
-    let locations  = try getSlice(loca, 0, (cast(u64, glyphCount) + 1) * width)
+    let locations  = FontRange{loca.offset, (cast(u64, glyphCount) + 1) * width}
+    if locations.count > loca.count
+    {
+        try fault(.BrokenFile)
+    }
 
-    let end = try faceData.fontSource.validatedGlyphEnd(locations, glyphCount, longFormat)
+    let end = try face.fontSource.validatedGlyphEnd(face.fontBytes(), locations, glyphCount, longFormat)
     if end > glyf.count
     {
         try fault(.BrokenTable)
     }
 
-    faceData.glyphLocations = locations
-    faceData.glyphOutlines  = glyf
+    face.glyphLocations = locations
+    face.glyphOutlines  = glyf
 }
 
 func styleOf(bold, italic: bool)->StyleFlag
@@ -104,18 +108,21 @@ func styleOf(bold, italic: bool)->StyleFlag
 // A bare CFF or Type 1 program ships no `hmtx`, and the advance of a charstring glyph is
 // stated inside the charstring itself. Resolving it stops at the first stack-clearing
 // operator, so this costs a fraction of interpreting the outline.
-func buildCharstringMetrics(faceData: *FaceImpl, advances: *Array!{u16}) fail
-    where ends advances
+func buildCharstringMetrics(face: *Face)->Array!{u16} fail
+    where locks FontPart
 {
-    let glyphCount = faceData.face.glyphCount
+    let glyphCount = face.glyphCount
+    var advances: #returntype
     advances.resize(glyphCount)
 
     for gid in glyphCount
     {
-        let width = faceData.outlineSource == .Cff ? try type2CharstringWidth(faceData.cffFont(), gid) :
-                    try type1CharstringWidth(faceData.type1Font(), gid)
+        let width = face.outlineSource == .Cff ? try type2CharstringWidth(face.cffFont(), gid) :
+                    try type1CharstringWidth(face.type1Font(), gid)
         advances[gid] = cast(u16, Math.clamp(Math.round(width), 0.0, cast(f64, Swag.U16.Max)))
     }
+
+    return advances
 }
 
 // Builds a Unicode map for a font program that ships none of its own.
@@ -123,11 +130,13 @@ func buildCharstringMetrics(faceData: *FaceImpl, advances: *Array!{u16}) fail
 // The font's built-in encoding says which glyph each code selects, and StandardEncoding
 // says which character that code stands for; together they answer a character lookup
 // without inventing a mapping the font never declared.
-func buildSyntheticCMap(faceData: *FaceImpl, cmap: *HashTable!{u32, u32})
+func buildSyntheticCMap(face: *Face)->HashTable!{u32, u32}
+    where locks FontPart
 {
+    var cmap: #returntype
     for code in 256_u32
     {
-        let gid = faceData.glyphIndexByCode(code)
+        let gid = face.findGlyphByCode(code)
         if not gid
         {
             continue
@@ -142,78 +151,85 @@ func buildSyntheticCMap(faceData: *FaceImpl, cmap: *HashTable!{u32, u32})
 
     // A subset that names its glyphs by code point still resolves, which is the convention
     // a document writer falls back to when no standard name fits.
-    let names = faceData.outlineSource == .Cff ? faceData.cffFont().glyphNames.entries.toSlice() :
-                faceData.type1Font().glyphNames.toSlice()
-    for name, gid in names
+    let count = face.outlineSource == .Cff ? face.cffFont().nameCount() : face.type1Font().nameCount()
+    for gid in count
     {
-        let value = glyphNameRune(name)
+        let name  = face.outlineSource == .Cff ? face.cffFont().nameOf(gid) : face.type1Font().nameOf(gid)
+        let value = glyphNameRune(name orelse "")
         if value
         {
-            cmap.add(cast(u32, value), cast(u32, gid), updateValue: false)
+            cmap.add(cast(u32, value), gid, updateValue: false)
         }
     }
+
+    return cmap
 }
 
 // Builds a face around a font program that carries no sfnt wrapper.
 //
 // PDF hands a bare CFF or Type 1 program straight from the file, so every metric an
 // OpenType face would read from a table has to come from the program's own header.
-func parseProgramFace(faceData: *FaceImpl, fallbackFamilyName: string) fail
+func parseProgramFace(face: *Face, fallbackFamilyName: string) fail
+    where locks FontSource
+    where ends face.cff
+    where ends face.type1
+    where ends face.programTables
+    where ends face.familyName
+    where ends face.fontSource
+    where ends face.styleName
+    where ends face.glyph
 {
-    let data = faceData.fontBytes()
-    var program:    *const ProgramHeader
+    let data = face.fontBytes()
+    var program:    ProgramHeader
     var glyphCount: u32
-    if faceData.outlineSource == .Cff
+    if face.outlineSource == .Cff
     {
-        try faceData.loadCff(data)
-        let font = faceData.cffFont()
-        program    = ref font.header
+        face.cff = try face.fontSource.cachedCff(FontTable.whole(face.fontData), false)
+        let font = face.cffFont()
+        program    = font.header
         glyphCount = font.charStrings.count()
     }
     else
     {
-        try faceData.loadType1(data)
-        let font = faceData.type1Font()
-        program    = ref font.header
+        face.type1 = try face.fontSource.cachedType1(data)
+        let font = face.type1Font()
+        program    = font.header
         glyphCount = cast(u32, font.charstrings.count)
     }
 
-    faceData.unitsPerEm = program.unitsPerEm
-    faceData.face.setGlyphCount(glyphCount)
-    faceData.face.setHeader(program.unitsPerEm, program.xMin, program.yMin, program.xMax, program.yMax)
-    if not faceData.face.glyphCount
+    face.setGlyphCount(glyphCount)
+    face.setHeader(program.unitsPerEm, program.xMin, program.yMin, program.xMax, program.yMax)
+    if not face.glyphCount
     {
         try fault(.CorruptGlyphs)
     }
 
     // The design bounding box is the only vertical information such a program states, and
     // it is what a renderer needs a line height for.
-    faceData.face.setHorizontalMetrics(program.yMax, program.yMin, 0, program.xMax)
+    face.setHorizontalMetrics(program.yMax, program.yMin, 0, program.xMax)
 
     let familyName = program.fontName.length ? program.fontName :
                      String.from(fallbackFamilyName.count ? fallbackFamilyName : DEFAULT_FAMILY_NAME)
-    faceData.face.setNames(familyName, DEFAULT_STYLE_NAME)
-    faceData.face.setUnderline(cast(s16, -(cast(s32, program.unitsPerEm) / 10)), cast(s16, program.unitsPerEm / 20))
-    faceData.face.setStyle(styleOf(program.bold, program.italic))
+    face.setNames(familyName, DEFAULT_STYLE_NAME)
+    face.setUnderline(cast(s16, -(cast(s32, program.unitsPerEm) / 10)), cast(s16, program.unitsPerEm / 20))
+    face.setStyle(styleOf(program.bold, program.italic))
 
-    faceData.sharedProgramTables = try faceData.fontSource.cachedProgramTables(faceData)
-    if not faceData.sharedProgramTables
-    {
-        try buildCharstringMetrics(faceData, ref faceData.programTables.advances)
-        buildSyntheticCMap(faceData, ref faceData.programTables.cmap)
-    }
-
-    faceData.face.initializeRecords()
+    var source = face.fontSource
+    face.programTables = try source.cachedProgramTables(face)
+    face.initializeRecords()
 }
 
 #[Swag.Propagate]
-func parseFace(faceData: *FaceImpl, faceIndex: u32, fallbackFamilyName: string = "") fail
+func parseFace(face: *Face, faceIndex: u32, fallbackFamilyName: string = "") fail
+    where ends face
+    where locks FontSource
 {
-    let data       = faceData.fontBytes()
+    let data       = face.fontBytes()
     let faceOffset = findFaceOffset(data, faceIndex)
 
     let numTables = readU16(data, faceOffset + 4)
-    let directory = getSlice(data, faceOffset + 12, cast(u64, numTables) * 16)
+    let place     = FontRange.inside(data, faceOffset + 12, cast(u64, numTables) * 16)
+    let directory = place.of(data)
     var entry     = 0_u64
 
     // Widen the packed offsets and lengths before adding the extents.
@@ -243,37 +259,37 @@ func parseFace(faceData: *FaceImpl, faceIndex: u32, fallbackFamilyName: string =
         }
     }
 
-    faceData.sfntDirectory = directory
+    face.sfntDirectory = place
 
-    var cffTable = findTable(faceData, TAG_CFF)
+    var cffTable = findTable(face, TAG_CFF)
     if not cffTable.tag and peekU32(data, faceOffset) == TAG_OTTO
     {
-        cffTable = findTable(faceData, TAG_CFF2)
+        cffTable = findTable(face, TAG_CFF2)
     }
 
     let cff2 = cffTable.tag == TAG_CFF2
     if cffTable.tag
     {
-        faceData.outlineSource = .Cff
+        face.outlineSource = .Cff
     }
 
-    let head = getTableSlice(faceData, TAG_HEAD, .MissingTable)
+    let head = getTableSlice(face, TAG_HEAD, .MissingTable)
     if head.count < 54
     {
         fault(.CorruptHeader)
     }
 
-    faceData.unitsPerEm = readU16(head, 18)
-    if faceData.unitsPerEm < 16 or faceData.unitsPerEm > 16_384
+    let unitsPerEm = readU16(head, 18)
+    if unitsPerEm < 16 or unitsPerEm > 16_384
     {
         fault(.BrokenTable)
     }
 
-    faceData.face.setHeader(faceData.unitsPerEm, readS16(head, 36), readS16(head, 38), readS16(head, 40), readS16(head, 42))
-    faceData.macStyle         = readU16(head, 44)
-    faceData.indexToLocFormat = readS16(head, 50)
+    face.setHeader(unitsPerEm, readS16(head, 36), readS16(head, 38), readS16(head, 40), readS16(head, 42))
+    face.macStyle         = readU16(head, 44)
+    face.indexToLocFormat = readS16(head, 50)
 
-    let hhea = getTableSlice(faceData, TAG_HHEA, .MissingHhea)
+    let hhea = getTableSlice(face, TAG_HHEA, .MissingHhea)
     if hhea.count < 36
     {
         fault(.MissingHhea)
@@ -281,35 +297,36 @@ func parseFace(faceData: *FaceImpl, faceIndex: u32, fallbackFamilyName: string =
 
     let ascender  = readS16(hhea, 4)
     let descender = readS16(hhea, 6)
-    faceData.lineGap = readS16(hhea, 8)
-    faceData.face.setHorizontalMetrics(ascender, descender, faceData.lineGap, readS16(hhea, 10))
-    faceData.numLongMetrics = readU16(hhea, 34)
+    face.lineGap = readS16(hhea, 8)
+    face.setHorizontalMetrics(ascender, descender, face.lineGap, readS16(hhea, 10))
+    face.numLongMetrics = readU16(hhea, 34)
 
-    let maxp = getTableSlice(faceData, TAG_MAXP, .MissingTable)
+    let maxp = getTableSlice(face, TAG_MAXP, .MissingTable)
     if maxp.count < 6
     {
         fault(.MissingTable)
     }
 
-    faceData.face.setGlyphCount(readU16(maxp, 4))
+    face.setGlyphCount(readU16(maxp, 4))
 
-    parseHorizontalMetrics(faceData)
-    buildVerticalGlyphMetrics(faceData)
+    parseHorizontalMetrics(face)
+    buildVerticalGlyphMetrics(face)
 
     // A CFF-flavoured OpenType file keeps its outlines in charstrings, so it has neither
     // `glyf` nor the `loca` index into it; everything else it declares is unchanged.
-    if faceData.outlineSource == .Cff
+    if face.outlineSource == .Cff
     {
-        faceData.loadCff(getSlice(data, cffTable.offset, cffTable.length), cff2)
+        let program = FontRange.inside(data, cffTable.offset, cffTable.length)
+        face.cff = face.fontSource.cachedCff({face.fontData, program}, cff2)
         if cff2
         {
-            let font = faceData.cffFont()
-            if font.charStrings.count() != faceData.face.glyphCount
+            let font = face.cffFont()
+            if font.charStrings.count() != face.glyphCount
             {
                 fault(.BrokenTable)
             }
 
-            if font.matrixScale and Math.abs(font.matrixScale * faceData.unitsPerEm - 1.0) > 1e-10
+            if font.matrixScale and Math.abs(font.matrixScale * face.unitsPerEm - 1.0) > 1e-10
             {
                 fault(.Unimplemented)
             }
@@ -317,24 +334,24 @@ func parseFace(faceData: *FaceImpl, faceIndex: u32, fallbackFamilyName: string =
     }
     else
     {
-        buildGlyphLocations(faceData)
+        buildGlyphLocations(face)
     }
 
     let isSubset = fallbackFamilyName.count != 0
-    parseCMap(faceData, isSubset)
-    if not faceData.hasCMap and faceData.outlineSource == .Cff and not cff2
+    parseCMap(face, isSubset)
+    if not face.hasCMap and face.outlineSource == .Cff and not cff2
     {
-        buildSyntheticCMap(faceData, ref faceData.programTables.cmap)
+        face.programTables = Shared!{ProgramTables}.create(#move ProgramTables{cmap: buildSyntheticCMap(face)})
     }
 
-    parseNames(faceData, fallbackFamilyName)
-    parsePost(faceData, isSubset or faceData.outlineSource == .Cff)
-    parseKern(faceData)
-    parseGpos(faceData)
-    parseOS2(faceData)
+    parseNames(face, fallbackFamilyName)
+    parsePost(face, isSubset or face.outlineSource == .Cff)
+    parseKern(face)
+    parseGpos(face)
+    parseOS2(face)
 
-    let bold   = (faceData.macStyle & 0x0001) != 0 or faceData.face.styleName.contains("Bold")
-    let italic = (faceData.macStyle & 0x0002) != 0 or faceData.face.styleName.contains("Italic")
-    faceData.face.setStyle(styleOf(bold, italic))
-    faceData.face.initializeRecords()
+    let bold   = (face.macStyle & 0x0001) != 0 or face.styleName.contains("Bold")
+    let italic = (face.macStyle & 0x0002) != 0 or face.styleName.contains("Italic")
+    face.setStyle(styleOf(bold, italic))
+    face.initializeRecords()
 }

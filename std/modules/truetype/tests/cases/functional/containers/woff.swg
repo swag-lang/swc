@@ -113,8 +113,8 @@ using Swag, Core
     let first  = expect source.loadFace()
     let second = expect source.loadFace()
     Swag.require((expect readU32(source.bytes(), 0)) == TAG_WOFF)
-    let firstImpl  = faceImpl(first)
-    let secondImpl = faceImpl(second)
+    let firstImpl  = first
+    let secondImpl = second
     Swag.require(firstImpl.fontBytes().buffer == secondImpl.fontBytes().buffer)
 
     requireError(try source.loadFace(1))

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Operators that follow the escape byte of a Type 1 charstring.
@@ -14,10 +16,15 @@ namespace Type1Escape
 // Everything one run of a Type 1 charstring carries between its operators.
 struct Type1State
 {
+    #[Swag.View]
     late font: *const Type1Font
-    builder:   maybe *OutlineBuilder
-    stack:     [MaxCharstringStack] f64
-    depth:     u32
+
+    // What the operators draw, unless the width alone is asked.
+    builder: OutlineBuilder
+    draws:   bool
+
+    stack: [MaxCharstringStack] f64
+    depth: u32
 
     // Values the interpreter hands back to the charstring through `pop`, which is how the
     // format returns a result from the callable subroutines the language reserves.
@@ -81,21 +88,30 @@ private impl Type1State
             return
         }
 
-        .builder?.moveTo(x, y)
+        if .draws
+        {
+            .builder.moveTo(x, y)
+        }
     }
 
     mtd lineTo(x, y: f64)
     {
         .x = x
         .y = y
-        .builder?.lineTo(x, y)
+        if .draws
+        {
+            .builder.lineTo(x, y)
+        }
     }
 
     mtd curveTo(c1x, c1y, c2x, c2y, x, y: f64)
     {
         .x = x
         .y = y
-        .builder?.curveTo(c1x, c1y, c2x, c2y, x, y)
+        if .draws
+        {
+            .builder.curveTo(c1x, c1y, c2x, c2y, x, y)
+        }
     }
 
     // Draws a curve from the displacement each of its points adds to the previous one.
@@ -116,7 +132,7 @@ private impl Type1State
     mtd emitFlex()
     {
         .flexing = false
-        if .flexCount < 7 or not .builder
+        if .flexCount < 7 or not .draws
         {
             return
         }
@@ -150,6 +166,7 @@ private func readType1Number(code: [..] const u8, first: u8, pos: *u64)->s32 fai
 }
 
 private func execType1(state: *Type1State, code: [..] const u8, depth: u32) fail
+    where ends state.builder.work
 {
     if depth >= MaxCharstringDepth
     {
@@ -158,7 +175,7 @@ private func execType1(state: *Type1State, code: [..] const u8, depth: u32) fail
 
     using CharstringOp
     let stack: [..] const f64 = state.stack
-    var pos   = 0_u64
+    var pos = 0_u64
     while pos < code.count
     {
         let b0 = peekU8(code, pos)
@@ -190,7 +207,11 @@ private func execType1(state: *Type1State, code: [..] const u8, depth: u32) fail
             }
 
         case ClosePath:
-            state.builder?.closeContour()
+            if state.draws
+            {
+                state.builder.closeContour()
+            }
+
             state.depth = 0
 
         case RMoveTo:
@@ -304,14 +325,15 @@ private func execType1(state: *Type1State, code: [..] const u8, depth: u32) fail
             state.depth = 0
         }
 
-        if let builder = state.builder
+        if state.draws
         {
-            try checkPointCount(builder.face)
+            try checkPointCount(ref state.builder.work)
         }
     }
 }
 
 private func execType1Escape(state: *Type1State, op: u8) fail
+    where ends state.builder.work
 {
     using Type1Escape
     switch op
@@ -381,6 +403,7 @@ private func execType1Escape(state: *Type1State, op: u8) fail
 
 // Runs the reserved subroutines the language routes flex and hint replacement through.
 private func execType1OtherSubr(state: *Type1State)
+    where ends state.builder.work
 {
     if state.depth < 2
     {
@@ -459,8 +482,7 @@ func type1CharstringWidth(font: *const Type1Font, gid: u32)->f64 fail
 // Pass a null `builder` to resolve the width alone, which stops at the sidebearing operator
 // every charstring opens with. `depth` counts the composed glyphs around this one.
 func runType1Charstring(font: *const Type1Font, gid: u32, builder: maybe *OutlineBuilder, depth: u32 = 0)->f64 fail
-    where ends any FaceImpl.outlineContours
-    where ends any FaceImpl.outlinePoints
+    where ends builder.work
 {
     if gid >= font.charstrings.count
     {
@@ -469,11 +491,21 @@ func runType1Charstring(font: *const Type1Font, gid: u32, builder: maybe *Outlin
 
     var state: Type1State
     state.font      = font
-    state.builder   = builder
+    state.draws     = builder != null
     state.widthOnly = builder == null
 
+    // The state has the builder while it draws, and gives it back for the parts of a composed glyph.
+    if builder
+    {
+        swap(ref state.builder, builder)
+    }
+
     try execType1(ref state, font.codeOf(font.charstrings[gid]), 0)
-    builder?.closeContour()
+    if builder
+    {
+        swap(ref state.builder, builder)
+        builder.closeContour()
+    }
 
     if builder and state.composed.isDeclared()
     {
@@ -494,7 +526,7 @@ func runType1Charstring(font: *const Type1Font, gid: u32, builder: maybe *Outlin
         // keeps a composed glyph aligned when the two parts were drawn with different ones.
         if accentGid
         {
-            let first = builder.face.outlinePoints.count
+            let first = builder.work.points.count
             discard try runType1Charstring(font, accentGid, builder, depth + 1)
             builder.translateFrom(first, state.composed.adx - state.accentSideBearing + state.sideBearingX, state.composed.ady)
         }
@@ -503,8 +535,5 @@ func runType1Charstring(font: *const Type1Font, gid: u32, builder: maybe *Outlin
     return state.width
 }
 
-func type1GlyphForStandardCode(font: *const Type1Font, code: u8)->u32
-{
-    let name = standardEncodingName(code)
-    return name.count ? font.nameToGid.getOrDefault(name, 0) : 0
-}
+func type1GlyphForStandardCode(font: *const Type1Font, code: u8)->u32 =>
+    font.glyphIndexByName(standardEncodingName(code))

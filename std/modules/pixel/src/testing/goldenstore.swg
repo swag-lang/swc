@@ -323,8 +323,8 @@ private
         // Reads the pixel at `(x, y)`, clamped to the image the way a border is extended.
         mtd const at(x, y: s32)->Color
         {
-            let px  = Math.clamp(x, 0, .image.width - 1)
-            let py  = Math.clamp(y, 0, .image.height - 1)
+            let px = Math.clamp(x, 0, .image.width - 1)
+            let py = Math.clamp(y, 0, .image.height - 1)
             return .color(rowOf(.image, py), px, py)
         }
     }

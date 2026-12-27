@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Draws one color of an RGBA pixel over what it already holds, through a coverage mask.
@@ -23,11 +25,13 @@ func compositeColorGlyphPixel(dst: [..] u8, color: u32, coverage: u8)
 }
 
 func renderColorGlyph(face: *Face, baseGlyph: u32, paletteIndex: u16, foregroundArgb: u32) fail
+    where locks FontPart
     where ends face.familyName
-    where ends face.glyph.bitmap.pitch
+    where ends face.glyph
+    where ends face.raster
+    where ends face.work
 {
-    let faceData = faceImpl(face)
-    let layers   = try readColorGlyphLayers(faceData, baseGlyph, paletteIndex)
+    let layers = try readColorGlyphLayers(face, baseGlyph, paletteIndex)
     if layers.isEmpty()
     {
         try fault(.GlyphFormat)
@@ -44,8 +48,8 @@ func renderColorGlyph(face: *Face, baseGlyph: u32, paletteIndex: u16, foreground
     for layer in layers
     {
         try loadGlyphInternal(face, layer.glyphIndex)
-        try renderCurrentOutline(ref face.glyph)
-        let bitmap = face.glyph.bitmap
+        try renderCurrentOutline(face)
+        let bitmap = ref face.glyph.bitmap
         if not bitmap.width or not bitmap.rows
         {
             continue
@@ -75,7 +79,8 @@ func renderColorGlyph(face: *Face, baseGlyph: u32, paletteIndex: u16, foreground
     try loadGlyphInternal(face, baseGlyph)
     if not hasBounds
     {
-        face.glyph.setBitmap(0, 0, 0, [], .ColorRgba, 0, 0)
+        face.raster.colorPixels.clear()
+        face.glyph.setBitmap(0, 0, 0, ref face.raster.colorPixels, .ColorRgba, 0, 0)
         return
     }
 
@@ -88,15 +93,20 @@ func renderColorGlyph(face: *Face, baseGlyph: u32, paletteIndex: u16, foreground
     }
 
     let byteCount = cast(u64, width) * rows * 4
-    faceData.colorBitmapPixels.resize(byteCount)
-    let output = faceData.colorBitmapPixels.toSlice()
+
+    // The layers are drawn by the face, so that the composite image is out of it meanwhile.
+    var pixels: Array!{u8}
+    swap(ref pixels, ref face.raster.colorPixels)
+    defer #fail swap(ref pixels, ref face.raster.colorPixels)
+    pixels.resize(byteCount)
+    let output = pixels.toSlice()
     Slice.clear(output)
 
     for layer in layers
     {
         try loadGlyphInternal(face, layer.glyphIndex)
-        try renderCurrentOutline(ref face.glyph)
-        let bitmap = face.glyph.bitmap
+        try renderCurrentOutline(face)
+        let bitmap = ref face.glyph.bitmap
         if not bitmap.width or not bitmap.rows
         {
             continue
@@ -118,7 +128,8 @@ func renderColorGlyph(face: *Face, baseGlyph: u32, paletteIndex: u16, foreground
     }
 
     // Leave the base glyph's outline, index, and metrics active while publishing the
-    // composite bitmap from its separate face-owned buffer.
+    // composite bitmap from its separate buffer.
     try loadGlyphInternal(face, baseGlyph)
-    face.glyph.setBitmap(rows, width, cast(s32, width * 4), output, .ColorRgba, left, top)
+    face.glyph.setBitmap(rows, width, cast(s32, width * 4), ref pixels, .ColorRgba, left, top)
+    swap(ref pixels, ref face.raster.colorPixels)
 }

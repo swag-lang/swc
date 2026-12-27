@@ -128,8 +128,8 @@ func buildTwoGlyphCffWithFdSelectPrefix()->Array!{u8}
                                  0xBB]
     let index = expect readCffIndex(IndexBytes, 1)
     Swag.require(index.count() == 2 and index.end == IndexBytes.count)
-    Swag.require(index.item(0).count == 0 and index.item(2).count == 0)
-    let item = index.item(1)
+    Swag.require(index.item(IndexBytes, 0).count == 0 and index.item(IndexBytes, 2).count == 0)
+    let item = index.item(IndexBytes, 1)
     Swag.require(item.count == 1 and item[0] == 0xBB)
 
     var invalidEnd = IndexBytes
@@ -154,7 +154,9 @@ func buildTwoGlyphCffWithFdSelectPrefix()->Array!{u8}
 
         let index = expect readCffIndex(bytes.toSlice(), 0)
         Swag.require(index.count() == Offsets.count - 1)
-        Swag.require(index.end == bytes.count and index.item(0).count == 0 and index.item(3).count == 2)
+        Swag.require(index.end == bytes.count and
+                     index.item(bytes.toSlice(), 0).count == 0 and
+                     index.item(bytes.toSlice(), 3).count == 2)
 
         for position in [2_u64, 5, 10]
         {
@@ -171,18 +173,18 @@ func buildTwoGlyphCffWithFdSelectPrefix()->Array!{u8}
 {
     // The predefined Expert charsets map glyph IDs through their canonical SIDs.
     var expertBytes = buildPredefinedCffCharset(1)
-    let expert      = expect parseCffFont(expertBytes.toSlice())
-    Swag.require(expert.glyphNames.entries[2] == "exclamsmall")
+    let expert      = expect parseCffFont(FontTable.copy(expertBytes.toSlice()))
+    Swag.require(unwrap expert.nameOf(2) == "exclamsmall")
 
     let expertSubsetBytes = buildPredefinedCffCharset(2)
-    let expertSubset      = expect parseCffFont(expertSubsetBytes.toSlice())
-    Swag.require(expertSubset.glyphNames.entries[2] == "dollaroldstyle")
+    let expertSubset      = expect parseCffFont(FontTable.copy(expertSubsetBytes.toSlice()))
+    Swag.require(unwrap expertSubset.nameOf(2) == "dollaroldstyle")
 
     let encodingBytes  = buildCffExpertEncoding()
-    var expertEncoding = expect parseCffFont(encodingBytes.toSlice())
-    Swag.require(not expertEncoding.glyphNames.ready.isRaised())
+    var expertEncoding = expect parseCffFont(FontTable.copy(encodingBytes.toSlice()))
+    Swag.require(expertEncoding.nameIndex.tryGet() == null)
     Swag.require(expertEncoding.glyphIndexByCode(33) == 2)
-    Swag.require(expertEncoding.glyphNames.ready.isRaised())
+    Swag.require(expertEncoding.nameIndex.tryGet() != null)
     Swag.require(expertEncoding.glyphIndexByCode(0) == 0)
     Swag.require(expertEncoding.glyphIndexByCode(256) == 0)
 }
@@ -198,7 +200,7 @@ private func lookupCffName(thread: *const Threading.Thread)
 {
     let lookup = cast(*CffNameLookup, unwrap thread.userParam)
     lookup.start.acquire()
-    lookup.glyph = lookup.font.glyphNames.glyphIndex("exclamsmall")
+    lookup.glyph = lookup.font.glyphIndexByName("exclamsmall")
 }
 
 #test
@@ -206,7 +208,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     let bytes = buildCffExpertEncoding()
     for 16
     {
-        var font   = expect parseCffFont(bytes.toSlice())
+        var font   = expect parseCffFont(FontTable.copy(bytes.toSlice()))
         var start:   Swag.Semaphore
         var first  = CffNameLookup{font: ref font, start: ref start}
         var second = CffNameLookup{font: ref font, start: ref start}
@@ -218,7 +220,7 @@ private func lookupCffName(thread: *const Threading.Thread)
         start.release(2)
         threads[0].wait()
         threads[1].wait()
-        Swag.require(first.glyph == 2 and second.glyph == 2 and font.glyphNames.ready.isRaised())
+        Swag.require(first.glyph == 2 and second.glyph == 2 and font.nameIndex.tryGet() != null)
     }
 }
 
@@ -251,13 +253,13 @@ private func lookupCffName(thread: *const Threading.Thread)
     // A custom format-1 charset range must fit the remaining CharStrings.
     var completeCharset = buildPredefinedCffCharset(33)
     completeCharset.add([0x01, 0x00, 0x02, 0x01])
-    let parsed = expect parseCffFont(completeCharset.toSlice())
-    Swag.require(parsed.glyphNames.entries[2] == "quotedbl")
+    let parsed = expect parseCffFont(FontTable.copy(completeCharset.toSlice()))
+    Swag.require(unwrap parsed.nameOf(2) == "quotedbl")
 
     var overlongCharset = buildPredefinedCffCharset(33)
     overlongCharset.add([0x01, 0x00, 0x02, 0x02])
 
-    requireError(try parseCffFont(overlongCharset.toSlice()))
+    requireError(try parseCffFont(FontTable.copy(overlongCharset.toSlice())))
 }
 
 #test
@@ -266,7 +268,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     var completeEncoding = buildCffExpertEncoding()
     completeEncoding[17] = 0xAE
     completeEncoding.add([0x01, 0x01, 0xFE, 0x01])
-    let parsed  = expect parseCffFont(completeEncoding.toSlice())
+    let parsed  = expect parseCffFont(FontTable.copy(completeEncoding.toSlice()))
     let code255 = parsed.codeToGid.tryFind(255)
     Swag.require(code255 != null and code255.value == 2)
 
@@ -274,7 +276,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     overlongEncoding[17] = 0xAE
     overlongEncoding.add([0x01, 0x01, 0xFF, 0x01])
 
-    requireError(try parseCffFont(overlongEncoding.toSlice()))
+    requireError(try parseCffFont(FontTable.copy(overlongEncoding.toSlice())))
 }
 
 #test
@@ -288,7 +290,7 @@ private func lookupCffName(thread: *const Threading.Thread)
         0x00, 0x02, 0x01, 0x01, 0x02, 0x03, 0x0E, 0x0E,           // CharStrings INDEX
         0x00     // Charset format 0, missing glyph SID
         ]
-    requireError(try parseCffFont(TruncatedCharset))
+    requireError(try parseCffFont(FontTable.copy(TruncatedCharset)))
 
     // A format-0 encoding's declared code count must fit its table extent.
     const TruncatedEncoding: [33] u8 = [
@@ -299,7 +301,7 @@ private func lookupCffName(thread: *const Threading.Thread)
         0x00, 0x02, 0x01, 0x01, 0x02, 0x03, 0x0E, 0x0E,           // CharStrings INDEX
         0x00, 0x01     // Encoding format 0, count 1, missing code
         ]
-    requireError(try parseCffFont(TruncatedEncoding))
+    requireError(try parseCffFont(FontTable.copy(TruncatedEncoding)))
 }
 
 #test
@@ -308,7 +310,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     var invalidSidBytes = buildPredefinedCffCharset(34)
     invalidSidBytes.add([0x00, 0x01, 0x87, 0x01, 0x87])
 
-    requireError(try parseCffFont(invalidSidBytes.toSlice()))
+    requireError(try parseCffFont(FontTable.copy(invalidSidBytes.toSlice())))
 }
 
 #test
@@ -317,7 +319,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     var truncated = buildCffWithFdSelectPrefix()
     truncated.add([0x00])
 
-    requireError(try parseCffFont(truncated.toSlice()))
+    requireError(try parseCffFont(FontTable.copy(truncated.toSlice())))
 }
 
 #test
@@ -326,15 +328,15 @@ private func lookupCffName(thread: *const Threading.Thread)
     var missingCount = buildCffWithFdSelectPrefix()
     missingCount.add([0x03])
 
-    requireError(try parseCffFont(missingCount.toSlice()))
+    requireError(try parseCffFont(FontTable.copy(missingCount.toSlice())))
 
     var missingRange = buildCffWithFdSelectPrefix()
     missingRange.add([0x03, 0x00, 0x01])
-    requireError(try parseCffFont(missingRange.toSlice()))
+    requireError(try parseCffFont(FontTable.copy(missingRange.toSlice())))
 
     var missingSentinel = buildCffWithFdSelectPrefix()
     missingSentinel.add([0x03, 0x00, 0x01, 0x00, 0x00, 0x00])
-    requireError(try parseCffFont(missingSentinel.toSlice()))
+    requireError(try parseCffFont(FontTable.copy(missingSentinel.toSlice())))
 }
 
 #test
@@ -343,11 +345,11 @@ private func lookupCffName(thread: *const Threading.Thread)
     var invalidFormat0 = buildCffWithFdSelectPrefix()
     invalidFormat0.add([0x00, 0x01])
 
-    requireError(try parseCffFont(invalidFormat0.toSlice()))
+    requireError(try parseCffFont(FontTable.copy(invalidFormat0.toSlice())))
 
     var invalidFormat3 = buildCffWithFdSelectPrefix()
     invalidFormat3.add([0x03, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01])
-    requireError(try parseCffFont(invalidFormat3.toSlice()))
+    requireError(try parseCffFont(FontTable.copy(invalidFormat3.toSlice())))
 }
 
 #test
@@ -382,17 +384,17 @@ private func lookupCffName(thread: *const Threading.Thread)
     {
         bytes[57] = format
         let limit = format == 1 ? 60 : 61
-        requireError(try parseCffFont(bytes[until limit]))
+        requireError(try parseCffFont(FontTable.copy(bytes[until limit])))
     }
 
     bytes[57] = 0
 
     // Nonidentity maps keep the final glyph index for a repeated CID.
     bytes[59], bytes[61] = 7
-    var dense = expect parseCffFont(bytes.toSlice())
-    Swag.require(dense.denseCidToGid.isEmpty())
+    var dense = expect parseCffFont(FontTable.copy(bytes.toSlice()))
+    Swag.require(dense.cidIndex.tryGet() == null)
     Swag.require(dense.glyphIndexByCid(1) == 0 and dense.glyphIndexByCid(7) == 2)
-    Swag.require(dense.denseCidToGid.count == 8)
+    Swag.require((unwrap dense.cidIndex.tryGet()).dense.count == 8)
 
     // Separate faces of the same source may request its first CID lookup concurrently.
     let source = FontSource.copy(bytes.toSlice())
@@ -430,16 +432,15 @@ private func lookupCffName(thread: *const Threading.Thread)
         0x01, 0xF4, 0]       // CID 500 again
     var font: CffFont
     font.charStrings.itemCount = 300
-    font.block = Ranges
+    font.table = FontTable.copy(Ranges)
     expect readCidCharset(ref font, 3, font.charStrings.count())
-    Swag.require(font.denseCidToGid.isEmpty())
     Swag.require(font.glyphIndexByCid(700) == 1)
     Swag.require(font.glyphIndexByCid(3) == 2 and font.glyphIndexByCid(4) == 3)
     Swag.require(font.glyphIndexByCid(419) == 220 and font.glyphIndexByCid(498) == 218)
     Swag.require(font.glyphIndexByCid(500) == 299 and font.glyphIndexByCid(701) == 0)
 
     var truncated: CffFont
-    truncated.block = Ranges[0 until Ranges.count - 1]
+    truncated.table = FontTable.copy(Ranges[0 until Ranges.count - 1])
     requireError(try readCidCharset(ref truncated, 3, 300))
 }
 
@@ -448,13 +449,13 @@ private func lookupCffName(thread: *const Threading.Thread)
     // A format-3 FDSelect sentinel must equal the number of glyphs in the face.
     var completeCoverage = buildCffWithFdSelectPrefix()
     completeCoverage.add([0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01])
-    let parsed = expect parseCffFont(completeCoverage.toSlice())
+    let parsed = expect parseCffFont(FontTable.copy(completeCoverage.toSlice()))
     Swag.require(parsed.fdSelect.count and parsed.dictionaryIndex(0) == 0)
 
     var outOfRangeSentinel = buildCffWithFdSelectPrefix()
     outOfRangeSentinel.add([0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x02])
 
-    requireError(try parseCffFont(outOfRangeSentinel.toSlice()))
+    requireError(try parseCffFont(FontTable.copy(outOfRangeSentinel.toSlice())))
 }
 
 #test
@@ -462,13 +463,13 @@ private func lookupCffName(thread: *const Threading.Thread)
     // A format-3 FDSelect must start its first range at GID 0.
     var completeCoverage = buildTwoGlyphCffWithFdSelectPrefix()
     completeCoverage.add([0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x02])
-    let parsed = expect parseCffFont(completeCoverage.toSlice())
+    let parsed = expect parseCffFont(FontTable.copy(completeCoverage.toSlice()))
     Swag.require(parsed.fdSelect.count and parsed.dictionaryIndex(1) == 0)
 
     var missingGlyphZero = buildTwoGlyphCffWithFdSelectPrefix()
     missingGlyphZero.add([0x03, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02])
 
-    requireError(try parseCffFont(missingGlyphZero.toSlice()))
+    requireError(try parseCffFont(FontTable.copy(missingGlyphZero.toSlice())))
 }
 
 #test
@@ -476,19 +477,19 @@ private func lookupCffName(thread: *const Threading.Thread)
     // Format-3 FDSelect range starts must increase strictly.
     var orderedRanges = buildTwoGlyphCffWithFdSelectPrefix()
     orderedRanges.add([0x03, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x02])
-    let parsed = expect parseCffFont(orderedRanges.toSlice())
+    let parsed = expect parseCffFont(FontTable.copy(orderedRanges.toSlice()))
     Swag.require(parsed.dictionaryIndex(0) == 0 and parsed.dictionaryIndex(1) == 1)
     Swag.require(parsed.dictionaryIndex(2) == 0)
 
     var direct = buildTwoGlyphCffWithFdSelectPrefix()
     direct.add([0x00, 0x01, 0x00])
-    let directParsed = expect parseCffFont(direct.toSlice())
+    let directParsed = expect parseCffFont(FontTable.copy(direct.toSlice()))
     Swag.require(directParsed.dictionaryIndex(0) == 1 and directParsed.dictionaryIndex(1) == 0)
 
     var duplicateRangeStart = buildTwoGlyphCffWithFdSelectPrefix()
     duplicateRangeStart.add([0x03, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02])
 
-    requireError(try parseCffFont(duplicateRangeStart.toSlice()))
+    requireError(try parseCffFont(FontTable.copy(duplicateRangeStart.toSlice())))
 }
 
 #test
@@ -502,7 +503,7 @@ private func lookupCffName(thread: *const Threading.Thread)
         0x00, 0x02, 0x01, 0x01, 0x02, 0x03, 0x0E, 0x0E,           // CharStrings INDEX
         0x01, 0x01, 0x41, 0x01                                    // Format-1 range: two GIDs, only one non-.notdef glyph
         ]
-    requireError(try parseCffFont(OverlongRange))
+    requireError(try parseCffFont(FontTable.copy(OverlongRange)))
 
     // Format 0 has the same bound when its explicit code count exceeds the glyphs.
     const OverlongCodes: [35] u8 = [
@@ -513,46 +514,50 @@ private func lookupCffName(thread: *const Threading.Thread)
         0x00, 0x02, 0x01, 0x01, 0x02, 0x03, 0x0E, 0x0E,           // CharStrings INDEX
         0x00, 0x02, 0x41, 0x42                                    // Format-0 encoding: two codes, one available GID
         ]
-    requireError(try parseCffFont(OverlongCodes))
+    requireError(try parseCffFont(FontTable.copy(OverlongCodes)))
 }
 
 #test
 {
-    var faceData: FaceImpl
-    faceData.face.setGlyphCount(1)
-    faceData.indexToLocFormat = 2
+    var face: Face
+    face.setGlyphCount(1)
+    face.indexToLocFormat = 2
 
-    requireError(try buildGlyphLocations(ref faceData))
+    requireError(try buildGlyphLocations(ref face))
 }
 
 #test
 {
     // Short loca offsets must be non-decreasing across the glyph array.
     const Loca: [4] u8 = [0x00, 0x02, 0x00, 0x00]
-    var faceData: FaceImpl
-    faceData.face.setGlyphCount(1)
-    faceData.indexToLocFormat = 0
-    faceData.fontData.add(Loca)
-    faceData.fontData.add([0x00, 0x00, 0x00, 0x00])
-    faceData.tables.add({tag: TAG_LOCA, offset: 0, length: 4})
-    faceData.tables.add({tag: TAG_GLYF, offset: 4, length: 4})
+    var face: Face
+    face.setGlyphCount(1)
+    face.indexToLocFormat = 0
+    var bytes: Array!{u8}
+    bytes.add(Loca)
+    bytes.add([0x00, 0x00, 0x00, 0x00])
+    giveTestBytes(ref face, bytes.toSlice())
+    face.tables.add({tag: TAG_LOCA, offset: 0, length: 4})
+    face.tables.add({tag: TAG_GLYF, offset: 4, length: 4})
 
-    requireError(try buildGlyphLocations(ref faceData))
+    requireError(try buildGlyphLocations(ref face))
 }
 
 #test
 {
     // The final loca entry cannot extend past the glyf table.
     const Loca: [4] u8 = [0x00, 0x00, 0x00, 0x03]
-    var faceData: FaceImpl
-    faceData.face.setGlyphCount(1)
-    faceData.indexToLocFormat = 0
-    faceData.fontData.add(Loca)
-    faceData.fontData.add([0x00, 0x00, 0x00, 0x00])
-    faceData.tables.add({tag: TAG_LOCA, offset: 0, length: 4})
-    faceData.tables.add({tag: TAG_GLYF, offset: 4, length: 4})
+    var face: Face
+    face.setGlyphCount(1)
+    face.indexToLocFormat = 0
+    var bytes: Array!{u8}
+    bytes.add(Loca)
+    bytes.add([0x00, 0x00, 0x00, 0x00])
+    giveTestBytes(ref face, bytes.toSlice())
+    face.tables.add({tag: TAG_LOCA, offset: 0, length: 4})
+    face.tables.add({tag: TAG_GLYF, offset: 4, length: 4})
 
-    requireError(try buildGlyphLocations(ref faceData))
+    requireError(try buildGlyphLocations(ref face))
 }
 
 #test
@@ -813,8 +818,8 @@ private func lookupCffName(thread: *const Threading.Thread)
     let second = unwrap (expect tasks[1].take())
     source = {}
 
-    let firstImpl  = faceImpl(first)
-    let secondImpl = faceImpl(second)
+    let firstImpl  = first
+    let secondImpl = second
     Swag.require(firstImpl.cffFont() == secondImpl.cffFont())
     Swag.require(firstImpl.cffFont().charStrings.count() == first.glyphCount)
     Swag.require(first.size.metrics.xPpem == second.size.metrics.xPpem)
@@ -860,17 +865,19 @@ func checkPackedOffsetBoundaries!{width: u8}()
 {
     const Bytes: [8] u8 = [0, 0, 0, 2, 0, 0, 0, 0]
     let source = FontSource.copy(Bytes)
-    var whole: FaceImpl
+    var whole: Face
     whole.fontSource = source
-    whole.face.setGlyphCount(1)
+    whole.fontData   = source.faceBytes()
+    whole.setGlyphCount(1)
     whole.tables.add({tag: TAG_LOCA, offset: 0, length: 4})
     whole.tables.add({tag: TAG_GLYF, offset: 4, length: 4})
     expect buildGlyphLocations(ref whole)
     Swag.require(whole.glyphLocations.count == 4)
 
-    var truncated: FaceImpl
+    var truncated: Face
     truncated.fontSource = source
-    truncated.face.setGlyphCount(1)
+    truncated.fontData   = source.faceBytes()
+    truncated.setGlyphCount(1)
     truncated.tables.add({tag: TAG_LOCA, offset: 0, length: 4})
     truncated.tables.add({tag: TAG_GLYF, offset: 4, length: 2})
     requireError(try buildGlyphLocations(ref truncated))

@@ -1,4 +1,5 @@
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Describes the Unicode character map selected for a [[TrueType.Face]].
@@ -12,22 +13,14 @@ public struct CharMap
 
     public readonly
     {
-        #[Swag.View]
-        late face:  *Face     // Borrowed pointer to the owning face.
-        encoding:   u32       // Reserved four-byte encoding tag; currently zero.
-        platformID: u16       // TrueType platform identifier.
-        encodingID: u16       // Platform-specific encoding identifier.
+        encoding:   u32     // Reserved four-byte encoding tag; currently zero.
+        platformID: u16     // TrueType platform identifier.
+        encodingID: u16     // Platform-specific encoding identifier.
     }
 }
 
 impl CharMap
 {
-    mtd initialize(face: *Face)
-        where .face keeps face
-    {
-        .face = face
-    }
-
     mtd select(platformID, encodingID: u16)
     {
         .platformID = platformID

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Encryption constants Type 1 uses for both its private section and its charstrings.
@@ -27,16 +29,39 @@ struct Type1Font
     subrs:       Array!{Type1Code}
     codeBytes:   Array!{u8}
 
-    // Names point into this immutable decrypted dictionary.
+    // The names of the glyphs are in this immutable decrypted dictionary.
     privateSection: Array!{u8}
-    glyphNames:     Array!{string}
-    nameToGid:      HashTable!{string, u32}
+    glyphNames:     Array!{FontRange}     // Place of the name of each glyph in the private section.
+    nameToGid:      NameIndex
     codeToGid:      HashTable!{u32, u32}
     using header:   ProgramHeader
 }
 
 impl Type1Font
 {
+    mtd const nameCount()->u32 => cast(u32, .glyphNames.count)
+
+    // Returns the name of a glyph, or null when it has none. The first one is always `.notdef`.
+    mtd const nameOf(gid: u32)->maybe string
+        where result from me
+    {
+        if not gid or gid >= .nameCount()
+        {
+            return gid ? null : NotDefName
+        }
+
+        return cast(maybe string, .glyphNames[gid].of(.privateSection.toSlice()))
+    }
+
+    // Returns the first glyph that has a name, or [[NameIndex.None]].
+    mtd const findName(name: string)->u32 => .nameToGid.find(name, func|me|(gid: u32)->maybe string => me.nameOf(gid))
+
+    mtd const glyphIndexByName(name: string)->u32
+    {
+        let glyph = .findName(name)
+        return glyph == NameIndex.None ? 0 : glyph
+    }
+
     #[Swag.Inline]
     mtd const codeOf(code: Type1Code)->[..] const u8
     {
@@ -49,6 +74,7 @@ impl Type1Font
     }
 
     mtd storeCode(data: [..] const u8, lenIV: s32)->Type1Code
+        where ends .codeBytes
     {
         let skip = lenIV >= 0 ? cast(u64, lenIV) : 0
         if data.count <= skip
@@ -485,15 +511,13 @@ private func parseType1CharStrings(font: *Type1Font, data: [..] const u8, lenIV:
         let capacity = cast(u64, declaredCount)
         font.charstrings.reserve(capacity)
         font.glyphNames.reserve(capacity)
-        font.nameToGid.reserve(capacity * 2)
     }
 
     // A Type 1 dictionary is unordered, so the first glyph it happens to spell out would
     // otherwise take index zero — the index every caller reads as "no such glyph". Holding
     // that index for `.notdef` is what makes an index answer mean what it says.
-    font.glyphNames.add(NotDefName)
+    font.glyphNames.add({})
     font.charstrings.add(Type1Code{})
-    font.nameToGid.add(NotDefName, 0)
 
     // The dictionary body is a run of `/name <length> RD <bytes> ND` entries; `end` closes
     // it. Names are read in file order, which is the order glyph indices follow.
@@ -544,8 +568,7 @@ private func parseType1CharStrings(font: *Type1Font, data: [..] const u8, lenIV:
             continue
         }
 
-        font.nameToGid.add(name.text, cast(u32, font.charstrings.count), updateValue: false)
-        font.glyphNames.add(name.text)
+        font.glyphNames.add({name.next - name.text.count, name.text.count})
         font.charstrings.add(code)
         pos = entry.next
     }
@@ -554,6 +577,9 @@ private func parseType1CharStrings(font: *Type1Font, data: [..] const u8, lenIV:
     {
         try fault(.CorruptGlyphs)
     }
+
+    let source: *const Type1Font = font
+    font.nameToGid = NameIndex.build(font.nameCount(), func|source|(gid: u32)->maybe string => source.nameOf(gid))
 }
 
 private func parseType1Encoding(font: *Type1Font, clear: [..] const u8) fail
@@ -569,10 +595,10 @@ private func parseType1Encoding(font: *Type1Font, clear: [..] const u8) fail
                 continue
             }
 
-            let found = font.nameToGid.tryFind(name)
-            if found
+            let found = font.findName(name)
+            if found != NameIndex.None
             {
-                font.codeToGid[code] = found.value
+                font.codeToGid[code] = found
             }
         }
 
@@ -605,10 +631,10 @@ private func parseType1Encoding(font: *Type1Font, clear: [..] const u8) fail
         }
 
         let name  = readPostScriptToken(clear, namePos + 1)
-        let found = font.nameToGid.tryFind(name.text)
-        if found
+        let found = font.findName(name.text)
+        if found != NameIndex.None
         {
-            font.codeToGid[cast(u32, code.value)] = found.value
+            font.codeToGid[cast(u32, code.value)] = found
         }
 
         pos = name.next

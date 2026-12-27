@@ -8,6 +8,7 @@ impl MainWindow
     // when the operation ends. A spinner is the honest report for work whose remaining time is
     // unknown; creation and growth have their own page, which says how far they are.
     mtd showBusy(busy: bool)
+        where waits
     {
         .list.notice.setBusy(busy)
         .refreshStatus()
@@ -15,6 +16,7 @@ impl MainWindow
 
     // Reports the outcome of the latest step on the notice line under the title of the list.
     mtd setStatus(message: StatusMessage)
+        where waits
     {
         .statusMessage = message
         if not .statusHeadline.isEmpty() and .statusTone() != .Stopped
@@ -31,6 +33,7 @@ impl MainWindow
     // A window that is ready has nothing to report, so the line is not there: it appears with the
     // first step that leaves something to say, and stays while work runs.
     mtd refreshStatus()
+        where waits
     {
         let notice = .list.notice
         let failed = not .statusHeadline.isEmpty()

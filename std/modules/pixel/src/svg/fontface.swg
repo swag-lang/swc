@@ -82,6 +82,7 @@ impl FontFaces
 
     // Chooses the closest face of a family that can spell `letter`: by style, then by weight.
     mtd choose(family: string, weight: u32, italic: bool, letter: rune)->FontChoice
+        where waits
     {
         var best: maybe *FontFace
         var bestCost = Swag.U32.Max

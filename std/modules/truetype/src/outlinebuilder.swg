@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // How deep a charstring may call subroutines before the font is treated as malformed.
@@ -6,24 +8,44 @@ const MaxCharstringDepth = 10_u32
 // Largest operand stack a Type 2 charstring may use, as the format defines it.
 const MaxCharstringStack = 48_u32
 
-// Accumulates a PostScript outline into the face's reusable point arrays.
+// The points of a glyph under construction.
+struct OutlineWork
+{
+    points:   Array!{Vector}
+    tags:     Array!{u8}
+    contours: Array!{s16}
+}
+
+impl OutlineWork
+{
+    mtd clear()
+        where ends .contours
+        where ends .points
+        where ends .tags
+    {
+        .points.clear()
+        .tags.clear()
+        .contours.clear()
+    }
+}
+
+// Accumulates a PostScript outline.
 //
 // Charstring coordinates are design units; the builder scales them to the 26.6 pixels the
 // rest of the module works in, so a PostScript glyph reaches the rasterizer in exactly the
 // shape a `glyf` glyph does.
 struct OutlineBuilder
 {
-    #[Swag.View]
-    late face:    *FaceImpl
+    work:         OutlineWork
     scale:        Math.Simd.F64x2
     contourStart: u32
     open:         bool
 }
 
 // Refuses an outline with more points than a contour can name: it ends with the signed 16-bit index of its last one.
-func checkPointCount(face: *const FaceImpl) fail
+func checkPointCount(work: *const OutlineWork) fail
 {
-    if face.outlinePoints.count > Swag.S16.Max
+    if work.points.count > Swag.S16.Max
     {
         try fault(.InvalidOutline)
     }
@@ -31,10 +53,9 @@ func checkPointCount(face: *const FaceImpl) fail
 
 impl OutlineBuilder
 {
-    func create(face: *FaceImpl, xPpem, yPpem: u32, unitsPerEm: u32)->OutlineBuilder
+    func create(xPpem, yPpem: u32, unitsPerEm: u32)->OutlineBuilder
     {
         var result: #returntype
-        result.face = face
         let divisor = cast(f64, Math.max(1_u32, unitsPerEm))
         let xScale  = cast(f64, xPpem) * 64.0 / divisor
         let yScale  = cast(f64, yPpem) * 64.0 / divisor
@@ -51,22 +72,24 @@ impl OutlineBuilder
 
     private mtd addPoint(x, y: f64, tag: u8)
     {
-        .face.outlinePoints.add(.scaledPoint(x, y))
-        .face.outlineTags.add(tag)
+        .work.points.add(.scaledPoint(x, y))
+        .work.tags.add(tag)
     }
 
     mtd moveTo(x, y: f64)
-        where ends any FaceImpl.outlineContours
-        where ends any FaceImpl.outlinePoints
+        where ends .work.contours
+        where ends .work.points
+        where ends .work.tags
     {
         .closeContour()
-        .contourStart = cast(u32, .face.outlinePoints.count)
+        .contourStart = cast(u32, .work.points.count)
         .addPoint(x, y, CURVE_TAG_ON)
         .open = true
     }
 
     mtd lineTo(x, y: f64)
-        where ends any FaceImpl.outlinePoints
+        where ends .work.points
+        where ends .work.tags
     {
         if .open
         {
@@ -75,15 +98,16 @@ impl OutlineBuilder
     }
 
     mtd curveTo(c1x, c1y, c2x, c2y, x, y: f64)
-        where ends any FaceImpl.outlinePoints
+        where ends .work.points
+        where ends .work.tags
     {
         if not .open
         {
             return
         }
 
-        let points = .face.outlinePoints.emplaceSlice(3)
-        let tags   = .face.outlineTags.emplaceSlice(3)
+        let points = .work.points.emplaceSlice(3)
+        let tags   = .work.tags.emplaceSlice(3)
         points[0] = .scaledPoint(c1x, c1y)
         points[1] = .scaledPoint(c2x, c2y)
         points[2] = .scaledPoint(x, y)
@@ -98,8 +122,9 @@ impl OutlineBuilder
     // the point it started from. That duplicate is dropped so the decomposer sees the final
     // curve wrap onto the contour start instead of an extra zero-length segment.
     mtd closeContour()
-        where ends any FaceImpl.outlineContours
-        where ends any FaceImpl.outlinePoints
+        where ends .work.contours
+        where ends .work.points
+        where ends .work.tags
     {
         if not .open
         {
@@ -108,8 +133,8 @@ impl OutlineBuilder
 
         .open = false
 
-        let points = ref .face.outlinePoints
-        let tags   = ref .face.outlineTags
+        let points = ref .work.points
+        let tags   = ref .work.tags
         var last   = cast(u32, points.count)
         if last > .contourStart + 1
         {
@@ -126,7 +151,7 @@ impl OutlineBuilder
         // move that would confuse the winding computation.
         if last > .contourStart + 1
         {
-            .face.outlineContours.add(cast(s16, (last - 1)))
+            .work.contours.add(cast(s16, (last - 1)))
             return
         }
 
@@ -138,7 +163,7 @@ impl OutlineBuilder
     mtd translateFrom(first: u64, x, y: f64)
     {
         let delta  = .scaledPoint(x, y)
-        let points = .face.outlinePoints.toSlice()
+        let points = .work.points.toSlice()
         for ref point in points[first to]
         {
             point.x += delta.x

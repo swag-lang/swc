@@ -131,7 +131,7 @@ impl Context
         {
             catch
             {
-                let opened = try VulkanDevice.open({validation: options.validation, shaderFallbacks: false})
+                let opened = try VulkanDevice.openObserved({validation: options.validation, shaderFallbacks: false}, null, null)
                 .vulkan = opened
                 .device = opened
             }
@@ -139,7 +139,7 @@ impl Context
 
         if .device == null
         {
-            let opened = try CpuDevice.open({compileShaders: false})
+            let opened = try CpuDevice.open({}, null)
             .cpu    = opened
             .device = opened
         }

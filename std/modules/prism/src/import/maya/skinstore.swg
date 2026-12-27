@@ -196,7 +196,7 @@ impl Document
                     let source = ref .generators.items[generator]
                     if source.usesCanonicalVertices()
                     {
-                        discard try source.fill(original, .meters, options.maxVertices, options.maxIndices)
+                        try .generators.fill(generator, original, .meters, options)
                     }
                 }
             }

@@ -65,12 +65,11 @@ impl AnimationStore
         }
     }
 
-    mtd addObject(address: u64, node: u32, object: Record, parented: bool, rootAdjustment: Matrix4x4) fail
+    mtd addObject(address: u64, node: u32, object: Record, adjustment: Matrix4x4) fail
     {
         .objects.add({address, object, node})
         if try .document.pointerIf(object, "adt")
         {
-            let adjustment = parented ? try .document.objectAdjustment(object, true) : rootAdjustment
             .transforms.add(node, {basis: try .document.objectValues(object), adjustment: adjustment})
         }
     }

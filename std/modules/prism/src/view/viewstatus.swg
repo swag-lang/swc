@@ -50,6 +50,7 @@ struct ViewCookStats
         accelerationRestored: bool              // Whether the initial static ray structures came from the local cook cache.
         bc1:                  u32               // Successful image cooks that selected BC1, excluding cache hits.
         bc5:                  u32               // Successful image cooks that selected BC5, excluding cache hits.
+        cache:                Cook.CacheStats   // Cook-cache counters from the last published frame.
     }
 }
 
@@ -84,6 +85,7 @@ private struct ViewPipelineWork
 
 internal struct ViewActivityLog
 {
+    cache: Cook.CacheStats
     mutex:                Swag.Mutex
     pending:              ViewActivity
     hud:                  maybe *DebugDraw.Hud     // Where the cooking is logged, while `logs` is set.

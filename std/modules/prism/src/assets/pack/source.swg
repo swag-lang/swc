@@ -9,9 +9,9 @@ using Swag, Core, Prism.Streaming
 // The resource of a read is the name of a resource of the pack, its range counts bytes of that
 // resource once decompressed, and its codec is `None`. Each batch becomes one batch of reads of
 // the inner source, one read per range of consecutive chunks, into page-aligned staging memory the
-// source keeps from one read to the next. Chunks start on [[Prism.Streaming.Pack.Alignment]]
-// boundaries, so an inner source that reads past the page cache can read them (see
-// [[Prism.Streaming.FileSourceOptions.direct]]). Whole uncompressed chunks that are contiguous in
+// source keeps from one read to the next. Standard packs align chunks to [[Prism.Streaming.Pack.Alignment]]
+// for sources that can read them past the page cache (see [[Prism.Streaming.FileSourceOptions.direct]]).
+// Compact local packs store consecutive chunks for buffered reads. Whole uncompressed chunks that are contiguous in
 // the file can be read straight into caller-owned memory and checked there. Otherwise, the stored
 // chunks are copied to the read (`Read.stored` and `Read.chunks`) and its loader checks
 // each chunk against its hash and decompresses it on a decode worker: the thread that completes
@@ -30,9 +30,11 @@ struct Source
     inner:           maybe ISource
     queue:           CompletionQueue
     inFlight:        AtomicValue!{u32}     // Reads given to the inner source and not yet completed.
-    localCook:       bool     // Regenerable local cooked payloads are read without chunk hashes.
+    localCook:       bool     // Upload-ready local packs can use borrowed device-mapped destinations.
     directLocalRead: bool     // Upload-ready ranges can be read in place without a caller-owned buffer.
     transientFile:   bool     // File handles to evictable detail must close after each read.
+    packLease:       Cook.PackLease
+    leasing:         bool    // A compacting local cache requires a lease before handing out ranges.
 
     private callbackReady: AtomicFlag
 
@@ -76,8 +78,15 @@ impl Source
         .borrowedIndex   = null
         .path            = String.from(path)
         .inner           = inner
-        .localCook       = localCook
+        let compact      = Cook.isCompactPack(path)
+        .localCook       = localCook and not compact
+        .packLease       = {}
         .directLocalRead = localCook and directLocalRead
+        .leasing        = (localCook or compact) and Cook.hasPackLeases(path)
+        if .leasing
+        {
+            .packLease = catch Cook.PackLease.pin(path) orelse Cook.PackLease{}
+        }
     }
 
     // Serves a stationary index whose owner outlives this source and all of its reads.
@@ -90,7 +99,9 @@ impl Source
         .path            = String.from(path)
         .inner           = inner
         .localCook       = false
+        .packLease       = {}
         .directLocalRead = false
+        .leasing = false
     }
 
     // Waits for the reads given to the inner source.
@@ -162,6 +173,12 @@ impl ISource for Source
         var batch:  Array!{*Read}
         for read in reads
         {
+            if .leasing and not .packLease.slot
+            {
+                read.setFailed("the cache pack is changing storage representation")
+                failed.add(read)
+                continue
+            }
             let resource = index.find(read.resource)
             if resource == NoResource
             {
@@ -308,7 +325,7 @@ private impl Source
             {
                 outer.setFailed(read.error)
             }
-            else if not (job.inPlace and .localCook)
+            else if not (job.inPlace and .localCook and outer.borrowedDestination)
             {
                 .describeChunks(job)
             }
@@ -350,8 +367,7 @@ private impl Source
                               used: high - low})
         }
 
-        outer.checkInPlace    = job.inPlace
-        outer.skipChunkHashes = .localCook
+        outer.checkInPlace = job.inPlace
         if not job.inPlace
         {
             outer.stored.add(job.block.bytes(job.stored.size))

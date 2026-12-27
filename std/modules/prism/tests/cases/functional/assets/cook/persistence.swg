@@ -250,3 +250,19 @@ using Core
     Swag.require(committed == .Committed and cache.stats().evictedBytes == Size)
     Swag.require(not File.exists(directory.file(Older)) and File.exists(directory.file(Newer)))
 }
+
+// Driver pipeline data contributes to the same directory quota as shader packs.
+#test
+{
+    let directory = CookDirectory.create("cook-pipeline-quota")
+    let name = "vulkan-1-2-3.cache"
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory.path.toString()}], localBudget: 8, localFreeSpaceReserve: 0})
+    let first = cache.putLocal(name, "abcd")
+    let second = cache.putLocal(name, "uvwxyz")
+    Swag.require(first == .Committed and second == .Committed)
+    Swag.require(cache.putLocal(name, "too large") == .CacheFull)
+    let data = expect File.readAllBytes(directory.file(name))
+    Swag.require(data.toSlice() == cast([..] const u8, "uvwxyz"))
+    Swag.check(cache.tiers[0].local!.used == 6)
+}

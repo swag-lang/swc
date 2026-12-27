@@ -5,9 +5,10 @@ using Core, Swag
 
 private const SharedOwnerArgument = "--prism-shared-cook-owner"
 private const SharedWorkerArgument = "--prism-shared-cook-worker"
-private const SharedCancel = "cancel"
+const SharedCancel = "cancel"
 private const SharedRemote = "remote"
 private const SharedComplete = "complete"
+private const SharedCompressed = "compressed"
 
 // One process writes the block while it is empty, the other reads it while it is ready.
 // The acquire and release on each handoff also protect the size and contents.
@@ -15,8 +16,9 @@ struct SharedTransferBlock
 {
     ready: Swag.AtomicValue!{u32}
     count: u64
+    offset: u64      // Offset requested by a range reader.
+    compressed: bool
     total: u64       // Size of a download, published with its first block.
-    compressed: bool // Whether the download was expanded from the shared representation.
     bytes: [SharedBlockBytes] u8
 }
 
@@ -52,18 +54,9 @@ internal impl CacheTier
             return
         }
 
-        let control = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString(".prism-cook-io-%", Guid128.random()))
-        try Directory.create(control)
+        let control = try createSharedControl()
         defer catch Directory.delete(control, true)
-        #static if #os == Swag.TargetOs.Linux
-        {
-            // Temporary storage can be shared by multiple accounts.
-            if Linux.chmod(control.storage(), 0x1C0) != 0
-            {
-                try Errors.failLinuxError(Linux.errno(), control)
-            }
-        }
-        defer .wasRemote = .wasRemote or File.exists(Path.combine(control, SharedRemote))
+        defer .observeSharedMount(File.exists(Path.combine(control, SharedRemote)))
         let sends = job.kind == .Write
         let receives = job.kind == .Find and (job.whole or not job.producer)
         var transfer: SharedTransfer
@@ -76,26 +69,22 @@ internal impl CacheTier
             return
         }
 
-        let kind = job.kind == .Find ? "find" : job.kind == .Write ? "write" : "clean"
+        let kind = job.kind == .Find ? "find" : job.kind == .Write ? "write" :
+                   "clean"
         let producer = Format.toString("%", job.producer)
         let key = Format.toString("%", job.key)
-        let length = Format.toString("%", sends ? job.bytes.count : 0)
+        let payload = sends ? (unwrap job.upload.get()).bytes.toSlice() : []
+        let length = Format.toString("%", payload.count)
         let target = job.kind == .Clean ? .path.toString() : job.path.toString()
         let codec = Format.toString("%", cast(u32, job.compression))
         let args: [15] string = [SharedOwnerArgument, control, .path, target, .sharedJournal,
-                                 kind, producer, key, job.whole ? "1" : "0", .wasRemote ? "1" : "0",
+                                 kind, producer, key, job.whole ? "1" : "0", .hasSeenSharedMount() ? "1" : "0",
                                  .access != .Read ? "1" : "0", length, Env.sandboxRoot(), Env.corpusRoot(), codec]
         var owner = try startSharedProcess(args)
-        defer if owner.isRunning()
-        {
-            discard catch File.writeAllBytes(Path.combine(control, SharedCancel), "")
-            if not (catch owner.tryWaitForExit(250_ms) orelse false)
-            {
-                catch owner.kill()
-            }
-        }
+        defer stopSharedProcess(ref owner, control)
 
         var supplied = 0_u64
+        var sentAt = monotonicMilliseconds()
         while true
         {
             if .sharedCancelled(job)
@@ -106,11 +95,17 @@ internal impl CacheTier
             if let block = transfer.block
             {
                 let ready = block.ready.loadAcquire()
-                if sends and not ready and supplied < job.bytes.count
+                if sends and monotonicMilliseconds() - sentAt >= .rangeTimeout
                 {
-                    let count = Math.min(SharedBlockBytes, job.bytes.count - supplied)
-                    sendSharedBlock(block, job.bytes.toSlice()[supplied until supplied + count])
+                    .setOffline(.rangeRetry)
+                    return
+                }
+                if sends and not ready and supplied < payload.count
+                {
+                    let count = Math.min(SharedBlockBytes, payload.count - supplied)
+                    sendSharedBlock(block, payload[supplied until supplied + count])
                     supplied += count
+                    sentAt = monotonicMilliseconds()
                 }
                 else if receives and ready
                 {
@@ -119,12 +114,25 @@ internal impl CacheTier
                     {
                         return
                     }
-                    if block.compressed and not job.bytes.count and not job.reserveSharedDownload(block.total)
+                    if not job.bytes.count
                     {
-                        return
+                        job.compressed = block.compressed
+                        if job.producer and not job.reserveSharedDownload(block.total)
+                        {
+                            job.limited = true
+                            return
+                        }
+
+                        if not job.producer and block.total > MaxSharedIndexBytes
+                        {
+                            return
+                        }
                     }
                     job.bytes.add(block.bytes[until block.count])
                     block.ready.storeRelease(0)
+                    Sync.scopedLock(ref job.mutex)
+                    job.progress = monotonicMilliseconds()
+                    job.done.wakeAll()
                 }
             }
 
@@ -156,9 +164,107 @@ internal impl CacheTier
                     return
                 }
             }
+            job.compressed = File.exists(Path.combine(control, SharedCompressed))
             job.found = true
-        case .Clean: break
+        case .Clean, .Range: break
         }
+    }
+
+    mtd runRanges(job: *TierJob) fail
+    {
+        if .sharedReader.control.isEmpty()
+        {
+            try .startRangeWorker()
+        }
+
+        let session = ref .sharedReader
+        defer if not job.found
+        {
+            .observeSharedMount(File.exists(Path.combine(session.control, SharedRemote)))
+            session.stop()
+        }
+
+        let block = unwrap session.transfer.block
+        if session.path != job.path
+        {
+            if job.path.count > block.bytes.count
+            {
+                return
+            }
+            block.count = job.path.count
+            Slice.copy(block.bytes[until block.count], job.path.toSlice())
+            session.transfer.signal(4)
+            if not try .waitRangeReply(job, block, 0)
+            {
+                return
+            }
+            session.path = job.path
+            .observeSharedMount(File.exists(Path.combine(session.control, SharedRemote)))
+        }
+
+        for read in job.rangeReads
+        {
+            var done = 0_u64
+            while done < read.size
+            {
+                if .sharedCancelled(job)
+                {
+                    return
+                }
+
+                let count = Math.min(SharedBlockBytes, read.size - done)
+                block.offset = read.offset + done
+                block.count = count
+                session.transfer.signal(2)
+                if not try .waitRangeReply(job, block, 1)
+                {
+                    return
+                }
+
+                Slice.copy(read.destination[done until done + count], block.bytes[until count])
+                done += count
+            }
+        }
+
+        job.found = true
+    }
+
+    private mtd waitRangeReply(job: *TierJob, block: *SharedTransferBlock, ready: u32)->bool fail
+    {
+        let start = monotonicMilliseconds()
+        var state = block.ready.loadAcquire()
+        while state != ready
+        {
+            if .sharedCancelled(job) or try .sharedReader.owner.tryWaitForExit(0_ms)
+            {
+                return false
+            }
+
+            if monotonicMilliseconds() - start >= .rangeTimeout
+            {
+                .setOffline(.rangeRetry)
+                Sync.scopedLock(ref .mutex)
+                .rangeTimeouts += 1
+                return false
+            }
+
+            .sharedReader.transfer.waitForChange(state, 20)
+            state = block.ready.loadAcquire()
+        }
+
+        return true
+    }
+
+    private mtd startRangeWorker() fail
+    {
+        let session = ref .sharedReader
+        session.control = try createSharedControl()
+        defer #fail session.stop()
+        session.transfer = try SharedTransfer.open(Path.fileName(session.control) orelse "", create: true)
+        let args: [15] string = [SharedOwnerArgument, session.control, .path, "", .sharedJournal,
+                                 "range", "0", "0", "0", .hasSeenSharedMount() ? "1" : "0",
+                                 "0", "0", Env.sandboxRoot(), Env.corpusRoot(), "0"]
+        session.owner = try startSharedProcess(args)
     }
 
     private mtd sharedCancelled(job: *TierJob)->bool
@@ -166,7 +272,7 @@ internal impl CacheTier
         scope
         {
             Sync.scopedLock(ref .mutex)
-            if .closeAt and monotonicMilliseconds() >= .closeAt
+            if .closeAt and (job.kind == .Range or monotonicMilliseconds() >= .closeAt)
             {
                 return true
             }
@@ -174,6 +280,62 @@ internal impl CacheTier
 
         Sync.scopedLock(ref job.mutex)
         return job.kind == .Find and job.abandoned
+    }
+}
+
+#[Swag.NoCopy]
+struct SharedReaderSession
+{
+    control:  String
+    path:     String
+    owner:    Env.Process
+    transfer: SharedTransfer
+}
+
+impl SharedReaderSession
+{
+    mtd stop()
+    {
+        if .control.isEmpty()
+        {
+            return
+        }
+
+        stopSharedProcess(ref .owner, .control)
+        .owner = {}
+        .transfer = {}
+        catch Directory.delete(.control, true)
+        .control = {}
+        .path = {}
+    }
+}
+
+private func createSharedControl()->String fail
+{
+    let control = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString(".prism-cook-io-%", Guid128.random()))
+    try Directory.create(control)
+    defer #fail catch Directory.delete(control, true)
+    #static if #os == Swag.TargetOs.Linux
+    {
+        // Temporary storage can be shared by multiple accounts.
+        if Linux.chmod(control.storage(), 0x1C0) != 0
+        {
+            try Errors.failLinuxError(Linux.errno(), control)
+        }
+    }
+
+    return control
+}
+
+private func stopSharedProcess(owner: *Env.Process, control: string)
+{
+    if owner.isRunning()
+    {
+        discard catch File.writeAllBytes(Path.combine(control, SharedCancel), "")
+        if not (catch owner.tryWaitForExit(250_ms) orelse false)
+        {
+            catch owner.kill()
+        }
     }
 }
 
@@ -196,11 +358,16 @@ private func superviseSharedJob(args: [..] const string)->s32 fail
     var childArgs: Array!{string}
     childArgs.add(SharedWorkerArgument)
     childArgs.add(args[2 to])
-    let cancel = Path.combine(args[2], SharedCancel)
-    var child = try startSharedProcess(childArgs.toSlice())
+    return try superviseSharedProcess(args[2], childArgs.toSlice())
+}
+
+internal func superviseSharedProcess(control: string, args: [..] const string)->s32 fail
+{
+    let cancel = Path.combine(control, SharedCancel)
+    var child = try startSharedProcess(args)
     while not try child.tryWaitForExit(20_ms)
     {
-        if File.exists(cancel) or not Directory.exists(args[2])
+        if File.exists(cancel) or not Directory.exists(control)
         {
             catch child.kill()
             discard catch child.tryWaitForExit(150_ms)
@@ -239,7 +406,7 @@ private func executeSharedJob(args: [..] const string)->s32 fail
         discard try File.writeAllBytes(Path.combine(control, SharedRemote), "")
     }
 
-    if args[11] == "1"
+    if args[11] == "1" and args[6] != "range"
     {
         if args[6] == "clean"
         {
@@ -261,6 +428,10 @@ private func executeSharedJob(args: [..] const string)->s32 fail
     {
     case "clean":
         return 0
+    case "range":
+        var transfer = try SharedTransfer.open(transferId, create: false)
+        try serveRanges(directory, ref transfer, control, remote)
+        return 0
     case "write":
         let size = try StrConv.toU64(args[12])
         if not size
@@ -272,7 +443,8 @@ private func executeSharedJob(args: [..] const string)->s32 fail
         let block = unwrap transfer.block
         let write = func|block, size, control, codec|(file: *File.FileStream) fail
         {
-            try writeSharedPackHeader(file, codec, size)
+            var writer: SharedPackWriter
+            try writer.open(file, codec, size)
             var remaining = size
             while remaining
             {
@@ -282,10 +454,11 @@ private func executeSharedJob(args: [..] const string)->s32 fail
                 {
                     fail Errors.InvalidFormatError{}
                 }
-                try writeSharedPackBlock(file, codec, block.bytes[until count])
+                try writer.append(file, block.bytes[until count])
                 block.ready.storeRelease(0)
                 remaining -= count
             }
+            try writer.finish(file)
         }
         try publishSharedStage(path, directory, journal, remote, write)
         return 0
@@ -304,6 +477,10 @@ private func executeSharedJob(args: [..] const string)->s32 fail
             {
                 return 1
             }
+            if job.compressed
+            {
+                discard try File.writeAllBytes(Path.combine(control, SharedCompressed), "")
+            }
         }
         if remote and not Directory.isRemote(directory)
         {
@@ -312,6 +489,49 @@ private func executeSharedJob(args: [..] const string)->s32 fail
         return 0
     }
     return 1
+}
+
+private func serveRanges(directory: string, transfer: *SharedTransfer, control: string, remote: bool) fail
+{
+    let block = unwrap transfer.block
+    var reader: SharedPackReader
+    let cancel = Path.combine(control, SharedCancel)
+    for
+    {
+        var ready = block.ready.loadAcquire()
+        while ready != 2 and ready != 4
+        {
+            if File.exists(cancel) or not Directory.exists(control)
+            {
+                fail Swag.SystemError{"the shared cook transfer was cancelled"}
+            }
+
+            transfer.waitForChange(ready, 20)
+            ready = block.ready.loadAcquire()
+        }
+
+        let count = block.count
+        if not count or count > SharedBlockBytes
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        if ready == 4
+        {
+            let path = cast(string, block.bytes[until count])
+            if (Path.directoryName(path) orelse "") != directory or remote and not Directory.isRemote(directory)
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            reader = try SharedPackReader.open(path)
+            transfer.signal(0)
+            continue
+        }
+
+        try reader.readRange(block.offset, block.bytes[until count])
+        transfer.signal(1)
+    }
 }
 
 private func waitSharedBlock(block: *SharedTransferBlock, ready: u32, control: string) fail

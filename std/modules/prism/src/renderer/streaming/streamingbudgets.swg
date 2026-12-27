@@ -30,16 +30,28 @@ impl StreamingBudgets
     // it goes back to the share, so that what streams in does not shrink the budgets that let it
     // in. An eighth of the budget stays free for render targets, transient resources and the
     // margin of the driver. The geometry takes a third of the rest, the images the other two,
-    // each rounded down to [[Prism.StreamingBudgets.Granule]] and never below its minimum. A
-    // device that cannot measure its memory reports its heap size as the budget.
+    // rounded down to [[Prism.StreamingBudgets.Granule]] when both preferred minimums fit.
+    // Below that threshold, the budgets still fit within the available share.
+    // With no device memory information, the preferred minimums serve as defaults.
     func fromDevice(memory: DeviceMemory, streamedBytes: u64)->StreamingBudgets
     {
         let budget  = memory.localBudget()
         let usage   = memory.localUsage()
         let fixed   = usage - Math.min(usage, streamedBytes)
         let reserve = budget / 8
-        let share   = budget > fixed + reserve ? budget - fixed - reserve : 0
-        let mesh    = share / 3
+        if not memory.heapCount
+        {
+            return {MinMesh, MinImage}
+        }
+
+        let afterFixed = budget - Math.min(budget, fixed)
+        let share      = afterFixed - Math.min(afterFixed, reserve)
+        let mesh       = share / 3
+        if share < MinMesh + MinImage
+        {
+            return {mesh, share - mesh}
+        }
+
         return {Math.max(MinMesh, mesh - mesh % Granule), Math.max(MinImage, (share - mesh) - (share - mesh) % Granule)}
     }
 
@@ -152,12 +164,12 @@ internal impl Renderer
         let followed = settle ? current.follow(derived) : derived
         if not .meshBudgetSet
         {
-            .meshMemoryBudget = followed.mesh
+            .meshMemoryBudget = Math.min(followed.mesh, derived.mesh)
         }
 
         if not .imageBudgetSet
         {
-            .imageMemoryBudget = followed.image
+            .imageMemoryBudget = Math.min(followed.image, derived.image)
         }
     }
 }

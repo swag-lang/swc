@@ -665,7 +665,7 @@ internal impl MeshStreaming
         let source: Streaming.ISource = streamed.backing orelse .source
         let resource = streamed.backing ? WorldPack.Resource : ""
         let recipe   = MeshCook.recipe(unwrap streamed.file, streamed.cook.paged)
-        streamed.head = (unwrap .cache).requestLookup(ref .loader, source, recipe, streamed.requested, streamed.profileName, .Mesh, includeDigests: true, stamps: stamps, packedResource: resource)
+        streamed.head = (unwrap .cache).requestLookup(ref .loader, source, recipe, streamed.requested, streamed.profileName, .Mesh, includeDigests: true, stamps: stamps, packedResource: resource, fileRanges: not streamed.backing, allowEncodedShared: true)
         .owners.add(streamed.head.id(), index)
     }
 
@@ -725,7 +725,8 @@ internal impl MeshStreaming
         let streamed = ref .meshes[index]
         .forget(streamed.head)
         streamed.requested = .coarsePriority(streamed)
-        streamed.head      = .loader.request({source: .source,
+        let files = (unwrap .cache).packFiles(streamed.cookPath, .source)
+        streamed.head      = .loader.request({source: files,
                                               resource: streamed.cookPath.toString(),
                                               size: size,
                                               priority: streamed.requested,
@@ -768,6 +769,11 @@ internal impl MeshStreaming
             }
             if bytes > limit
             {
+                if not backing and .loadPreview(index, file, limit)
+                {
+                    return
+                }
+
                 .waitForCook(streamed, false)
                 streamed.stage = .Failed
                 .cache.noteLimitedMeshCook()
@@ -900,6 +906,50 @@ internal impl MeshStreaming
         {
             .loader.release(request)
         }
+    }
+
+    // Schedules temporary geometry without filling the whole-source loader
+    // or publishing a degraded result under the key of the full mesh.
+    mtd loadPreview(index: u32, file: *const PrimitiveFile, limit: u64)->bool
+    {
+        let bytes = meshPreviewBytes(file)
+        if not bytes or bytes > limit
+        {
+            return false
+        }
+
+        let streamed = ref .meshes[index]
+        let cache = unwrap .cache
+        let memory = cache.reserveCookMemory(bytes)
+        .waitForCook(streamed, not memory.hasValue())
+        if streamed.waitingCook
+        {
+            streamed.stage = .Whole
+            return true
+        }
+
+        .forget(streamed.request)
+        streamed.stage = .Whole
+        streamed.limitedCook = true
+        streamed.wholeCooking = true
+        let activity = .activity
+        let asset = streamed.profileName.toString()
+        cache.noteLimitedMeshCook()
+        var desc = Streaming.RequestDesc{priority: streamed.requested, cookMemory: memory,
+                                         profileAsset: asset, profileType: .Mesh}
+        trackViewCook(ref desc, activity, .Meshes, false)
+        desc.decode = func|file, activity, asset|(context: *Streaming.DecodeContext) fail
+        {
+            reportViewActivity(activity, .Meshes)
+            reportViewCook(activity, .Meshes, .Started)
+            defer #fail reportViewCook(activity, .Meshes, context.isCancelled() ? .Cancelled : .Failed)
+            try decodeMeshPreview(context, file)
+            reportViewCook(activity, .Meshes, .Failed)
+            reportViewMeshLoadFailure(activity, asset, "CPU memory budget allows temporary coarse geometry. The full mesh will be retried on the next load.")
+        }
+        streamed.request = .loader.request(desc)
+        .owners.add(streamed.request.id(), index)
+        return true
     }
 
     // Releases a request a primitive holds, and forgets its owner.
@@ -1040,6 +1090,19 @@ internal impl MeshStreaming
     // whose pack cannot be read again is not repeated without end.
     mtd rejectPack(index: u32)
     {
+        let streamed = ref .meshes[index]
+        if streamed.localCook
+        {
+            let promoted = Cook.promotedPackPath(streamed.cookPath)
+            if not promoted.isEmpty()
+            {
+                streamed.cookPath = promoted
+                .source.reopen(streamed.cookPath)
+                .requestHead(index, Streaming.Pack.Alignment)
+                return
+            }
+        }
+
         if .keepEvictedLevels(index)
         {
             return
@@ -1094,7 +1157,7 @@ internal impl MeshStreaming
         let request = mesh.head
         var header  = MeshPackHeader{mesh: index, request: request, path: mesh.cookPath, localCook: mesh.localCook,
                                      cook: mesh.cook, indexCount: cast(u32, mesh.file!.indexCount)}
-        header.prepare(ref .loader, .source)
+        header.prepare(ref .loader, (unwrap .cache).packFiles(header.path, .source))
         .forget(request)
         mesh.head = {}
         .installHeader(ref header)

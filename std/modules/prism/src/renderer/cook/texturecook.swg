@@ -874,7 +874,7 @@ internal impl ImageStreaming
         image.looking = true
         .loader.release(image.head)
         let recipe = image.cook.recipe(image.path, image.size, image.offset, vulkanBc7)
-        image.head = (unwrap .cache).requestLookup(ref .loader, .source, recipe, .headPriority(image), image.profileName, .Texture, stamps: stamps)
+        image.head = (unwrap .cache).requestLookup(ref .loader, .source, recipe, .headPriority(image), image.profileName, .Texture, stamps: stamps, fileRanges: true, allowEncodedShared: true)
     }
 
     // A CPU pack can serve either mode. A Vulkan cook uses a separate key because its base
@@ -922,7 +922,8 @@ internal impl ImageStreaming
         where ends .loader
     {
         .loader.release(image.head)
-        image.head = .loader.request({source: .source, resource: image.cookPath.toString(), size: size, priority: .headPriority(image), profileAsset: image.profileName, profileType: .Texture})
+        let files = (unwrap .cache).packFiles(image.cookPath, .source)
+        image.head = .loader.request({source: files, resource: image.cookPath.toString(), size: size, priority: .headPriority(image), profileAsset: image.profileName, profileType: .Texture})
     }
 
     // Reads the whole file of an image and cooks it again, when its pack is missing or is not the
@@ -941,6 +942,18 @@ internal impl ImageStreaming
     mtd headerFailed(image: *StreamedImage)
         where ends .loader
     {
+        if image.localCook and not image.looking
+        {
+            let promoted = Cook.promotedPackPath(image.cookPath)
+            if not promoted.isEmpty()
+            {
+                image.cookPath = promoted
+                .source.reopen(image.cookPath)
+                .requestCookedHead(image, Streaming.Pack.Alignment)
+                return
+            }
+        }
+
         if image.cook.enabled
         {
             // A lookup that failed has no key to publish under.
@@ -1052,7 +1065,7 @@ internal impl ImageStreaming
 
         image.packFormat = format
         image.pack       = Memory.new!{Streaming.Pack.Source}()
-        image.pack.open(index, image.cookPath, .source, localCook: image.localCook)
+        image.pack.open(index, image.cookPath, (unwrap .cache).packFiles(image.cookPath, .source), localCook: image.localCook)
         .startLevels(image, levels)
         .loader.release(image.head)
         image.head = {}
@@ -1077,13 +1090,13 @@ internal impl ImageStreaming
                                              profileStage: "Look up texture mip zero",
                                              decode: func|cache, key, indexLimit|(context: *Streaming.DecodeContext) fail
                                              {
-                                                 let lookup = cache.lookup(TextureCook.mip0Cooker(), key, null, coalesceTouch: true, copyShared: false)
+                                                 let lookup = cache.lookup(TextureCook.mip0Cooker(), key, null, coalesceTouch: true, copyShared: false, allowEncodedShared: true)
                                                  if not lookup.isHit()
                                                  {
                                                      return
                                                  }
 
-                                                 let prefix = try Streaming.Pack.Index.readPrefix(lookup.path, indexLimit)
+                                                 let prefix = try cache.readPackPrefix(lookup.path, indexLimit)
                                                  Cook.appendValue(ref context.output, prefix.count)
                                                  context.output.add(prefix.toSlice())
                                                  let metadata = lookup.encode()
@@ -1120,7 +1133,8 @@ internal impl ImageStreaming
         image.levels.ranges[0] = {part.offset, part.size}
         image.mip0Pack = Memory.new!{Streaming.Pack.Source}()
         image.mip0Pack.transientFile = true
-        image.mip0Pack.open(index, lookup.path, .source, localCook: (unwrap .cache).lookupUsesLocalFile(ref lookup))
+        let cache = unwrap .cache
+        image.mip0Pack.open(index, lookup.path, cache.packFiles(lookup.path, .source), localCook: cache.lookupUsesLocalFile(ref lookup))
     }
 
     mtd finishMip0Request(image: *StreamedImage)

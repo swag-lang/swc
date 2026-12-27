@@ -158,7 +158,7 @@ impl HlodCook
 
     // Follow the same order as geometry emission. A change to one source
     // invalidates only the groups containing it.
-    mtd restore(scene: *const Scene, batches: [..] const HlodBatch, outputs: [..] HlodOutput, ratio, maxError: f32, disk: bool, repair: [..] const bool) fail
+    mtd restore(scene: *const Scene, batches: [..] const HlodBatch, outputs: [..] HlodOutput, ratio, maxError: f32, disk: bool, repair: [..] const bool, charges: maybe *Array!{Shared!{Cook.MemoryCharge}} = null) fail
     {
         let cache = unwrap .cache
         cache.register(cooker())
@@ -190,16 +190,31 @@ impl HlodCook
         for ref output, index in outputs
         {
             output.key = builders[index].finish()
-            let found = cache.lookup(cooker(), output.key)
+            let found = cache.lookup(cooker(), output.key, null, copyShared: not charges, allowEncodedShared: true)
             if not found.isHit()
             {
                 continue
             }
 
+            var charge: Shared!{Cook.MemoryCharge}
+            if charges
+            {
+                let index = catch parseCookedIndex(found.path, cache) { continue; }
+                catch checkIndex(ref index, output.key) { continue; }
+                let resource = index.find(Resource)
+                let bytes = Cook.addWorkingBytes(Cook.addWorkingBytes(16 * 1024, index.fileSize(), 2),
+                                                 index.resourceSize(resource), 4)
+                charge = cache.reserveCookMemory(bytes)
+                if not charge.hasValue()
+                {
+                    continue
+                }
+            }
+
             // The regional index precedes geometry. Count the parts without
             // expanding every block. Older packs have no descriptor and use
             // the regular restore path, as do blocks that failed verification.
-            if disk and not (.spool and .spool.standalone) and (not repair.count or not repair[index])
+            if disk and not cache.packTier(found.path) and not (.spool and .spool.standalone) and (not repair.count or not repair[index])
             {
                 let count = catch countParts(found.path.toString(), output.key) orelse 0_u64
                 if count
@@ -216,7 +231,7 @@ impl HlodCook
                 // Validate before staging so damaged hits become ordinary
                 // misses. Temporary file errors must propagate to the caller.
                 var bytes: Array!{u8}
-                output.partCount = catch readChecked(found.path.toString(), output.key, ref bytes)
+                output.partCount = catch readChecked(found.path.toString(), output.key, ref bytes, cache)
                 {
                     cache.remove(cooker(), output.key)
                     continue
@@ -226,7 +241,7 @@ impl HlodCook
             }
             else
             {
-                output.mesh = catch read(found.path.toString(), output.key)
+                output.mesh = catch read(found.path.toString(), output.key, cache)
                 {
                     cache.remove(cooker(), output.key)
                     continue
@@ -234,6 +249,10 @@ impl HlodCook
             }
 
             output.cached = true
+            if charges
+            {
+                charges.add(charge)
+            }
         }
     }
 
@@ -264,8 +283,18 @@ impl HlodCook
         return count <= index.resourceSize(resource) / #sizeof(HlodPart) ? count : 0
     }
 
-    func readPayload(path: string, key: Cook.Key)->Array!{u8} fail
+    func readPayload(path: string, key: Cook.Key, cache: maybe *Cook.Cache = null)->Array!{u8} fail
     {
+        if cache and cache.packTier(path)
+        {
+            let index = try parseCookedIndex(path, cache)
+            try checkIndex(ref index, key)
+            let files: Streaming.ISource = unwrap cache.packTier(path)
+            var source: Streaming.Pack.Source
+            source.open(index, path, files)
+            return try source.readResource(Resource)
+        }
+
         // One pack holds exactly one block. Read it synchronously in one pass
         // and use the normal pack reader for integrity checks and decompression.
         var stream = try File.open(path, .Open, .Read, .Read | .Delete)
@@ -291,9 +320,9 @@ impl HlodCook
         return try source.readResource(Resource)
     }
 
-    func read(path: string, key: Cook.Key)->Mesh fail
+    func read(path: string, key: Cook.Key, cache: maybe *Cook.Cache = null)->Mesh fail
     {
-        let payload = try readPayload(path, key)
+        let payload = try readPayload(path, key, cache)
         return try decode(payload.toSlice())
     }
 
@@ -344,9 +373,9 @@ impl HlodCook
         return geometry
     }
 
-    private func readChecked(path: string, key: Cook.Key, bytes: *Array!{u8})->u64 fail
+    private func readChecked(path: string, key: Cook.Key, bytes: *Array!{u8}, cache: *Cook.Cache)->u64 fail
     {
-        deref bytes = try readPayload(path, key)
+        deref bytes = try readPayload(path, key, cache)
         if not bytes.count
         {
             fail Errors.InvalidFormatError{"empty HLOD cook pack"}

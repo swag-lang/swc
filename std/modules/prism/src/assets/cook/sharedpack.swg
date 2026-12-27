@@ -4,8 +4,8 @@ using Core, Swag
 
 // Compression used when publishing asset packs to a shared cook tier.
 //
-// Readers detect the stored codec independently of the writer setting. A compressed
-// hit needs a writable local tier and a successful copy there before it can be streamed.
+// Readers detect the stored codec independently of the writer setting. They can
+// read ranges through the shared tier, or install a standard pack locally.
 public enum SharedCompression: u32
 {
     None = 0    // Publishes a standard pack that can be read in place.
@@ -14,12 +14,13 @@ public enum SharedCompression: u32
 }
 
 internal const SharedBlockBytes = 4 * 1024 * 1024
-private const SharedPackMagic = "PRSMCK01"
+private const LegacySharedPackMagic = "PRSMCK01"
+private const SharedPackMagic = "PRSMCK02"
 private const SharedPackHeaderBytes = SharedPackMagic.count + #sizeof(u32) + #sizeof(u64)
 private const SharedBlockHeaderBytes = #sizeof(u32)
 
 // The versioned envelope stores the codec and decoded size in little-endian order.
-// Each block gives its stored size. A size equal to the expected decoded size
+// The footer stores a byte offset for each block. Each block gives its stored size. A size equal to the expected decoded size
 // means the block is raw. Leave existing wire identifiers assigned to their codecs.
 internal func sharedCompression(id: u32)->SharedCompression fail
 {
@@ -32,7 +33,7 @@ internal func sharedCompression(id: u32)->SharedCompression fail
     fail Errors.UnsupportedFormatError{}
 }
 
-internal func writeSharedPackHeader(file: *File.FileStream, codec: SharedCompression, size: u64) fail
+private func writeSharedPackHeader(file: *File.FileStream, codec: SharedCompression, size: u64) fail
 {
     if codec == .None
     {
@@ -45,7 +46,7 @@ internal func writeSharedPackHeader(file: *File.FileStream, codec: SharedCompres
     try file.writeAll(header)
 }
 
-internal func writeSharedPackBlock(file: *File.FileStream, codec: SharedCompression, bytes: [..] const u8) fail
+private func writeSharedPackBlock(file: *File.FileStream, codec: SharedCompression, bytes: [..] const u8) fail
 {
     var encoded: Array!{u8}
     switch codec
@@ -64,6 +65,42 @@ internal func writeSharedPackBlock(file: *File.FileStream, codec: SharedCompress
     try file.writeAll(stored)
 }
 
+internal struct SharedPackWriter
+{
+    codec: SharedCompression
+    offsets: Array!{u8}
+}
+
+internal impl SharedPackWriter
+{
+    mtd open(file: *File.FileStream, codec: SharedCompression, size: u64) fail
+    {
+        .codec = codec
+        try writeSharedPackHeader(file, codec, size)
+    }
+
+    mtd append(file: *File.FileStream, bytes: [..] const u8) fail
+    {
+        if .codec != .None
+        {
+            let at = .offsets.count
+            let offset = try file.position()
+            .offsets.resizeUninitialized(at + #sizeof(u64))
+            Math.writeLittleEndian(.offsets.toSlice(), at, offset)
+        }
+
+        try writeSharedPackBlock(file, .codec, bytes)
+    }
+
+    mtd finish(file: *File.FileStream) fail
+    {
+        if .offsets.count
+        {
+            try file.writeAll(.offsets.toSlice())
+        }
+    }
+}
+
 #[Swag.NoCopy]
 internal struct SharedPackReader
 {
@@ -73,6 +110,11 @@ internal struct SharedPackReader
     remaining: u64
     storedRemaining: u64
     encoded: Array!{u8}
+    decoded: Array!{u8}
+    decodedBlock: u64 = Swag.U64.Max
+    offsets: Array!{u64}
+    length: u64
+    footer: u64
 }
 
 internal impl SharedPackReader
@@ -87,13 +129,16 @@ internal impl SharedPackReader
             fail Errors.InvalidFormatError{}
         }
 
+        result.length = length
         result.size = length
         result.storedRemaining = length
         var header: [SharedPackHeaderBytes] u8
         if length >= SharedPackMagic.count
         {
             try readSharedBytes(ref result.file, header[until SharedPackMagic.count])
-            if header[until SharedPackMagic.count] == cast([..] const u8, SharedPackMagic)
+            let magic = header[until SharedPackMagic.count]
+            let indexed = magic == cast([..] const u8, SharedPackMagic)
+            if indexed or magic == cast([..] const u8, LegacySharedPackMagic)
             {
                 if length < SharedPackHeaderBytes
                 {
@@ -109,7 +154,18 @@ internal impl SharedPackReader
 
                 result.storedRemaining -= SharedPackHeaderBytes
                 let blocks = (result.size - 1) / SharedBlockBytes + 1
-                if blocks > result.storedRemaining / (SharedBlockHeaderBytes + 1)
+                if indexed
+                {
+                    if blocks > result.storedRemaining / (#sizeof(u64) + SharedBlockHeaderBytes + 1)
+                    {
+                        fail Errors.InvalidFormatError{}
+                    }
+
+                    result.length -= blocks * #sizeof(u64)
+                    result.footer = result.length
+                    result.storedRemaining = result.length - SharedPackHeaderBytes
+                }
+                else if blocks > result.storedRemaining / (SharedBlockHeaderBytes + 1)
                 {
                     fail Errors.InvalidFormatError{}
                 }
@@ -121,6 +177,93 @@ internal impl SharedPackReader
         }
         result.remaining = result.size
         return #move result
+    }
+
+    // Existing envelopes have independently compressed blocks. Discover their
+    // offsets by reading the length fields, without reading skipped payloads.
+    mtd readRange(offset: u64, output: [..] u8) fail
+    {
+        if offset > .size or output.count > .size - offset
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        if .codec == .None
+        {
+            if not try .file.readExactAt(offset, output)
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            return
+        }
+
+        var done = 0_u64
+        while done < output.count
+        {
+            let at = offset + done
+            let block = at / SharedBlockBytes
+            let skip = at % SharedBlockBytes
+            if block != .decodedBlock
+            {
+                let position = try .blockOffset(block)
+                .remaining = .size - block * SharedBlockBytes
+                .storedRemaining = .length - position
+                .decoded.resizeUninitialized(Math.min(.remaining, SharedBlockBytes))
+                try .file.seek(.Begin, position)
+                try .readBlock(.decoded.toSlice())
+                .decodedBlock = block
+            }
+
+            let count = Math.min(.decoded.count - skip, output.count - done)
+            Slice.copy(output[done until done + count], .decoded.toSlice()[skip until skip + count])
+            done += count
+        }
+    }
+
+    private mtd blockOffset(block: u64)->u64 fail
+    {
+        if .footer
+        {
+            var entry: [#sizeof(u64)] u8
+            if not try .file.readExactAt(.footer + block * entry.count, entry)
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            let offset = Math.readLittleEndian!{u64}(entry, 0)
+            if offset < SharedPackHeaderBytes or offset >= .length
+            {
+                fail Errors.InvalidFormatError{}
+            }
+            return offset
+        }
+
+        if .offsets.isEmpty()
+        {
+            .offsets.add(SharedPackHeaderBytes)
+        }
+
+        while block >= .offsets.count
+        {
+            let prior = .offsets.back()
+            var header: [SharedBlockHeaderBytes] u8
+            if prior > .length or .length - prior < header.count or
+               not try .file.readExactAt(prior, header)
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            let size = cast(u64, Math.readLittleEndian!{u32}(header, 0))
+            if not size or size > SharedBlockBytes or size > .length - prior - header.count
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            .offsets.add(prior + header.count + size)
+        }
+
+        return .offsets[block]
     }
 
     mtd readBlock(output: [..] u8) fail

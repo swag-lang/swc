@@ -39,7 +39,7 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     let shared = StreamingBudgets.fromDevice(localMemory(24 * GiB, 4 * GiB, 0), 0)
     let full   = StreamingBudgets.fromDevice(localMemory(4 * GiB, 4 * GiB, 4 * GiB), 0)
     Swag.require(shared.mesh == small.mesh and shared.image == small.image)
-    Swag.require(full.mesh == StreamingBudgets.MinMesh and full.image == StreamingBudgets.MinImage)
+    Swag.require(full.mesh == 0 and full.image == 0)
 }
 
 // A budget moves only when the device gives it a sixteenth more or less.
@@ -227,26 +227,29 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     Swag.require(hud.warningCount() == 0 and hud.lineCount(.TopRight) == 4)
 }
 
-// A device too small, or without device-local memory, or already over its budget, gives the
-// floors; above them, the budgets stay within the share and in granules, the images twice the
-// geometry.
+// Even below the preferred minimums or after allocations from other users, both
+// streaming budgets fit in the measured share.
 #test
 {
     for size in [0_u64, 1 * MiB, 64 * MiB, 192 * MiB]
     {
         let budgets = StreamingBudgets.fromDevice(localMemory(size, size, 0), 0)
-        Swag.require(budgets.mesh == StreamingBudgets.MinMesh and budgets.image == StreamingBudgets.MinImage)
+        let share = size - size / 8
+        Swag.require(budgets.mesh == share / 3 and budgets.image == share - share / 3)
     }
 
     // Only a heap of the host: nothing local to share.
     var host = DeviceMemory{heapCount: 1, measured: true}
     host.heaps[0] = {size: 16 * GiB, budget: 12 * GiB, usage: 0}
     let hostOnly = StreamingBudgets.fromDevice(host, 0)
-    Swag.require(hostOnly.mesh == StreamingBudgets.MinMesh and hostOnly.image == StreamingBudgets.MinImage)
+    Swag.require(hostOnly.mesh == 0 and hostOnly.image == 0)
+
+    let underPressure = StreamingBudgets.fromDevice(localMemory(128 * MiB, 96 * MiB, 64 * MiB), 0)
+    Swag.require(underPressure.mesh + underPressure.image == 20 * MiB)
 
     // Used past its budget, by other resources or by more than what streams: no wrap-around.
     let over = StreamingBudgets.fromDevice(localMemory(4 * GiB, 4 * GiB, 6 * GiB), 0)
-    Swag.require(over.mesh == StreamingBudgets.MinMesh and over.image == StreamingBudgets.MinImage)
+    Swag.require(over.mesh == 0 and over.image == 0)
     let streamedPast = StreamingBudgets.fromDevice(localMemory(4 * GiB, 4 * GiB, 1 * GiB), 3 * GiB)
     let empty        = StreamingBudgets.fromDevice(localMemory(4 * GiB, 4 * GiB, 0), 0)
     Swag.require(streamedPast.mesh == empty.mesh and streamedPast.image == empty.image)

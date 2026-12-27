@@ -876,9 +876,9 @@ internal impl Graph
         node.key         = node.recipe.finalKey(node.sourceKey, keys.toSlice())
         manifest.key     = node.key
         context.pack.key = node.key.value64()
-        let bytes = context.pack.finish()
-        .cache.publish(node.recipe.cooker, node.key, bytes.toSlice())
-        .cache.writeManifest(manifest)
+        var bytes = context.pack.finish()
+        context.pack = {}
+        .cache.publishGraph(node.recipe.cooker, node.key, #move bytes, manifest, memory)
         let found = .cache.lookup(node.recipe.cooker, node.key)
         if not found.isHit()
         {

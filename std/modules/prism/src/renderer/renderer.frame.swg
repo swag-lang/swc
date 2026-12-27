@@ -460,7 +460,10 @@ internal impl Renderer
             .rayStructures.submitted()
             if let vulkan = .deferredPipelines where .rayStructures.cook.save
             {
-                catch .rayStructures.publishAccelerationCook(vulkan, ref .rayScene)
+                if let cache = .cookCache
+                {
+                    catch .rayStructures.publishAccelerationCook(vulkan, ref .rayScene, cache)
+                }
             }
         }
 

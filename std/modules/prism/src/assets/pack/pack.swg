@@ -12,7 +12,7 @@ const Version = 1_u32
 // Most bytes of a resource one chunk holds once decompressed.
 const ChunkSize = 64 * 1024_u32
 
-// Boundary every chunk starts on, in bytes from the start of the file.
+// Boundary chunks of a standard pack start on, in bytes from the start of the file.
 const Alignment = 4096_u64
 
 // Bytes of the header, at the start of the file, that give the size of the index.
@@ -36,7 +36,7 @@ struct Chunk
 {
     public
     {
-        fileOffset: u64       // First byte of the chunk in the file, a multiple of [[Prism.Streaming.Pack.Alignment]].
+        fileOffset: u64       // First byte of the chunk in the file. Standard packs use [[Prism.Streaming.Pack.Alignment]].
         storedSize: u32       // Bytes of the chunk in the file.
         outputSize: u32       // Bytes of the chunk once decompressed, at most [[Prism.Streaming.Pack.ChunkSize]].
         codec:      Codec     // Storage of the chunk.

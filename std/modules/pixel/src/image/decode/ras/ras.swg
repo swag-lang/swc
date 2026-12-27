@@ -2,6 +2,7 @@
 //! Supported: Monochrome, indexed, grayscale, and true-color images, uncompressed or byte encoded.
 //! Role: Validates the raster layout and converts top-down rows to packed Pixel images.
 //
+#global #[Swag.StrictSafety]
 #global namespace Ras
 
 using Core, Core.Errors
@@ -39,19 +40,18 @@ private impl Layout
             fail InvalidFormatError{"Sun Rasterfile header is truncated"}
         }
 
-        let fields = cast([*] const u32, bytes.buffer)
-        if Math.bigEndianToNative(fields[0]) != Magic
+        if Math.readBigEndian!{u32}(bytes, 0) != Magic
         {
             fail InvalidFormatError{"Sun Rasterfile signature is invalid"}
         }
 
-        let width     = Math.bigEndianToNative(fields[1])
-        let height    = Math.bigEndianToNative(fields[2])
-        let depth     = Math.bigEndianToNative(fields[3])
-        let length    = cast(u64, Math.bigEndianToNative(fields[4]))
-        let kind      = Math.bigEndianToNative(fields[5])
-        let mapKind   = Math.bigEndianToNative(fields[6])
-        let mapLength = cast(u64, Math.bigEndianToNative(fields[7]))
+        let width     = Math.readBigEndian!{u32}(bytes, 4)
+        let height    = Math.readBigEndian!{u32}(bytes, 8)
+        let depth     = Math.readBigEndian!{u32}(bytes, 12)
+        let length    = cast(u64, Math.readBigEndian!{u32}(bytes, 16))
+        let kind      = Math.readBigEndian!{u32}(bytes, 20)
+        let mapKind   = Math.readBigEndian!{u32}(bytes, 24)
+        let mapLength = cast(u64, Math.readBigEndian!{u32}(bytes, 28))
         if not width or not height
         {
             fail InvalidFormatError{"Sun Rasterfile dimensions must be positive"}
@@ -144,7 +144,7 @@ private impl Layout
             encoded: bytes[dataOffset until dataOffset + dataLength]}
     }
 
-    mtd const writeIndexedRow!{D: u32}(source: [*] const u8, target: [*] u8) fail
+    mtd const writeIndexedRow!{D: u32}(source: [..] const u8, target: [..] u8) fail
     {
         let colorCount = .palette.count / 3
         const Mask = (1_u32 << D) - 1
@@ -158,14 +158,14 @@ private impl Layout
                 fail InvalidFormatError{"Sun Rasterfile color map index is out of range"}
             }
 
-            let pixel = target + x * 3
+            let pixel = target[x * 3 to][until 3]
             pixel[0] = .palette[index]
             pixel[1] = .palette[index + colorCount]
             pixel[2] = .palette[index + colorCount * 2]
         }
     }
 
-    mtd const writeRow(source: [*] const u8, target: [*] u8, rowBytes: u64) fail
+    mtd const writeRow(source: [..] const u8, target: [..] u8) fail
     {
         if .palette.count
         {
@@ -194,8 +194,8 @@ private impl Layout
             // [X]RGB and [X]BGR store an unused leading byte per pixel.
             for x in width
             {
-                let src = source + x * 4 + 1
-                let dst = target + x * 3
+                let src = source[x * 4 + 1 to][until 3]
+                let dst = target[x * 3 to][until 3]
                 dst[0] = src[0]
                 dst[1] = src[1]
                 dst[2] = src[2]
@@ -203,7 +203,7 @@ private impl Layout
         }
         else
         {
-            Memory.copy(target, source, rowBytes)
+            Slice.copy(target, source[until target.count])
         }
     }
 }
@@ -230,12 +230,12 @@ private impl RleReader
             {
                 if .source.count - .cursor >= 16 and row.count - offset >= 16
                 {
-                    let source = .source.buffer + .cursor
-                    let block  = load(source)
+                    let source = .source[.cursor to]
+                    let block  = Slice.loadAt!{U8x16}(source, 0)
                     let mask   = bitmask(block == escape)
                     if not mask
                     {
-                        store(row.buffer + offset, block)
+                        Slice.storeAt(row, offset, block)
                         .cursor += 16
                         offset  += 16
                         continue
@@ -244,7 +244,7 @@ private impl RleReader
                     let prefix = cast(u64, Math.trailingZeros(mask))
                     if prefix
                     {
-                        Memory.copy(row.buffer + offset, source, prefix)
+                        Slice.copy(row[offset to][until prefix], source[until prefix])
                         .cursor += prefix
                         offset  += prefix
                     }
@@ -289,7 +289,7 @@ private impl RleReader
             }
 
             let count = Math.min(row.count - offset, .remaining)
-            Memory.set(row.buffer + offset, .value, count)
+            Slice.fill(row[offset to][until count], .value)
             offset     += count
             .remaining -= count
         }
@@ -315,7 +315,7 @@ internal impl IImageDecoder for Decoder
         image.allocPixels()
         let rowBytes = cast(u64, image.rowStride)
         let height   = cast(u64, layout.height)
-        let pixels   = image.pixels.storage()
+        let pixels   = image.pixels.toSlice()
 
         if layout.compressed
         {
@@ -324,8 +324,7 @@ internal impl IImageDecoder for Decoder
             {
                 for y in height
                 {
-                    let target = pixels + (height - y - 1) * rowBytes
-                    try reader.readRow(Swag.makeSlice(target, rowBytes))
+                    try reader.readRow(pixels[(height - y - 1) * rowBytes to][until rowBytes])
                 }
             }
             else
@@ -335,7 +334,7 @@ internal impl IImageDecoder for Decoder
                 for y in height
                 {
                     try reader.readRow(row.toSlice())
-                    try layout.writeRow(row.storage(), pixels + (height - y - 1) * rowBytes, rowBytes)
+                    try layout.writeRow(row.toSlice(), pixels[(height - y - 1) * rowBytes to][until rowBytes])
                 }
             }
 
@@ -348,8 +347,8 @@ internal impl IImageDecoder for Decoder
         {
             for y in height
             {
-                let source = layout.encoded.buffer + y * layout.sourceStride
-                try layout.writeRow(source, pixels + (height - y - 1) * rowBytes, rowBytes)
+                let source = layout.encoded[y * layout.sourceStride to][until layout.sourceStride]
+                try layout.writeRow(source, pixels[(height - y - 1) * rowBytes to][until rowBytes])
             }
         }
 

@@ -1,6 +1,7 @@
 //! Reads deep OpenEXR parts, whose pixels hold any number of samples.
 //! Each chunk stores a table of sample counts, then its samples by row and channel.
 //
+#global #[Swag.StrictSafety]
 #global namespace Exr
 
 using Core, Core.Errors, Core.Math

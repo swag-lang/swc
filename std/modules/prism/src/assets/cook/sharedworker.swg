@@ -5,10 +5,20 @@ using Core, Swag
 
 private const SharedOwnerArgument = "--prism-shared-cook-owner"
 private const SharedWorkerArgument = "--prism-shared-cook-worker"
-private const SharedPayload = "payload"
 private const SharedCancel = "cancel"
 private const SharedRemote = "remote"
 private const SharedComplete = "complete"
+private const SharedBlockBytes = 4 * 1024 * 1024
+
+// One process writes the block while it is empty, the other reads it while it is ready.
+// The acquire and release on each handoff also protect the size and contents.
+struct SharedTransferBlock
+{
+    ready: Swag.AtomicValue!{u32}
+    count: u64
+    total: u64       // Size of a download, published with its first block.
+    bytes: [SharedBlockBytes] u8
+}
 
 #init
 {
@@ -54,11 +64,12 @@ internal impl CacheTier
             }
         }
         defer .wasRemote = .wasRemote or File.exists(Path.combine(control, SharedRemote))
-        let payload = Path.combine(control, SharedPayload)
-        if job.kind == .Write
+        let sends = job.kind == .Write
+        let receives = job.kind == .Find and (job.whole or not job.producer)
+        var transfer: SharedTransfer
+        if sends or receives
         {
-            try requireSharedSpace(control, job.bytes.count, .sharedReserve)
-            discard try File.writeAllBytes(payload, job.bytes.toSlice())
+            transfer = try SharedTransfer.open(Path.fileName(control) orelse "", create: true)
         }
         if .sharedCancelled(job)
         {
@@ -68,22 +79,53 @@ internal impl CacheTier
         let kind = job.kind == .Find ? "find" : job.kind == .Write ? "write" : "clean"
         let producer = Format.toString("%", job.producer)
         let key = Format.toString("%", job.key)
-        let reserve = Format.toString("%", .sharedReserve)
+        let length = Format.toString("%", sends ? job.bytes.count : 0)
         let target = job.kind == .Clean ? .path.toString() : job.path.toString()
         let args: [14] string = [SharedOwnerArgument, control, .path, target, .sharedJournal,
                                  kind, producer, key, job.whole ? "1" : "0", .wasRemote ? "1" : "0",
-                                 .access != .Read ? "1" : "0", reserve, Env.sandboxRoot(), Env.corpusRoot()]
+                                 .access != .Read ? "1" : "0", length, Env.sandboxRoot(), Env.corpusRoot()]
         var owner = try startSharedProcess(args)
-        while not try owner.tryWaitForExit(20_ms)
+        defer if owner.isRunning()
+        {
+            discard catch File.writeAllBytes(Path.combine(control, SharedCancel), "")
+            if not (catch owner.tryWaitForExit(250_ms) orelse false)
+            {
+                catch owner.kill()
+            }
+        }
+
+        var supplied = 0_u64
+        while true
         {
             if .sharedCancelled(job)
             {
-                discard catch File.writeAllBytes(Path.combine(control, SharedCancel), "")
-                if not (catch owner.tryWaitForExit(250_ms) orelse false)
-                {
-                    catch owner.kill()
-                }
                 return
+            }
+
+            if let block = transfer.block
+            {
+                let ready = block.ready.loadAcquire()
+                if sends and not ready and supplied < job.bytes.count
+                {
+                    let count = Math.min(SharedBlockBytes, job.bytes.count - supplied)
+                    sendSharedBlock(block, job.bytes.toSlice()[supplied until supplied + count])
+                    supplied += count
+                }
+                else if receives and ready
+                {
+                    if not block.count or block.count > SharedBlockBytes or
+                       job.bytes.count > block.total or block.count > block.total - job.bytes.count
+                    {
+                        return
+                    }
+                    job.bytes.add(block.bytes[until block.count])
+                    block.ready.storeRelease(0)
+                }
+            }
+
+            if try owner.tryWaitForExit(1_ms)
+            {
+                break
             }
         }
 
@@ -96,9 +138,18 @@ internal impl CacheTier
         {
         case .Write: job.written = true
         case .Find:
-            if job.whole or not job.producer
+            if receives
             {
-                job.bytes = try File.readAllBytes(payload)
+                let block = unwrap transfer.block
+                if not job.bytes.count or job.bytes.count != block.total
+                {
+                    return
+                }
+                if job.producer
+                {
+                    job.verifyPack()
+                    return
+                }
             }
             job.found = true
         case .Clean: break
@@ -119,6 +170,13 @@ internal impl CacheTier
         Sync.scopedLock(ref job.mutex)
         return job.kind == .Find and job.abandoned
     }
+}
+
+private func sendSharedBlock(block: *SharedTransferBlock, bytes: [..] const u8)
+{
+    Slice.copy(block.bytes[until bytes.count], bytes)
+    block.count = bytes.count
+    block.ready.storeRelease(1)
 }
 
 private func startSharedProcess(args: [..] const string)->Env.Process fail
@@ -193,48 +251,86 @@ private func executeSharedJob(args: [..] const string)->s32 fail
             discard cleanSharedStages(directory, journal, remote)
         }
     }
-    let payload = Path.combine(control, SharedPayload)
+    let transferId = Path.fileName(control) orelse ""
     switch args[6]
     {
     case "clean":
         return 0
     case "write":
-        var input = try File.MappedFile.open(payload)
-        let bytes = try input.mapAll()
-        try publishSharedStage(path, bytes.bytes(), directory, journal, remote)
+        let size = try StrConv.toU64(args[12])
+        if not size
+        {
+            return 1
+        }
+        let transfer = try SharedTransfer.open(transferId, create: false)
+        try publishSharedStage(path, unwrap transfer.block, size, control, directory, journal, remote)
         return 0
     case "find":
         var job = TierJob{kind: .Find, path: path, producer: try StrConv.toU64(args[7]),
                           key: try StrConv.toU64(args[8]), whole: args[9] == "1"}
-        if job.whole
+        if job.whole or not job.producer
         {
-            let info = try File.info(path)
-            try requireSharedSpace(control, info.size, try StrConv.toU64(args[12]))
+            let transfer = try SharedTransfer.open(transferId, create: false)
+            try downloadSharedPack(path, unwrap transfer.block, control)
         }
-        job.run(requireRemote: remote)
-        if not job.found or (remote and not Directory.isRemote(directory))
+        else
+        {
+            job.run(requireRemote: remote)
+            if not job.found
+            {
+                return 1
+            }
+        }
+        if remote and not Directory.isRemote(directory)
         {
             return 1
-        }
-        if job.bytes.count
-        {
-            discard try File.writeAllBytes(payload, job.bytes.toSlice())
         }
         return 0
     }
     return 1
 }
 
-private func requireSharedSpace(directory: string, size, reserve: u64) fail
+private func waitSharedBlock(block: *SharedTransferBlock, ready: u32, control: string) fail
 {
-    let volume = try Directory.volumeSpace(directory)
-    if volume.available < reserve or size > volume.available - reserve
+    let cancel = Path.combine(control, SharedCancel)
+    while block.ready.loadAcquire() != ready
     {
-        fail CacheFreeSpaceError{"the shared cook transfer does not fit in temporary storage"}
+        if File.exists(cancel) or not Directory.exists(control)
+        {
+            fail Swag.SystemError{"the shared cook transfer was cancelled"}
+        }
+        Threading.Thread.sleep(1_ms)
     }
 }
 
-private func publishSharedStage(path: string, bytes: [..] const u8, directory, journal: string, remote: bool) fail
+private func downloadSharedPack(path: string, block: *SharedTransferBlock, control: string) fail
+{
+    var file = try File.open(path, .Open, .Read, .Read | .Delete)
+    let size = try file.size()
+    if not size
+    {
+        fail Errors.InvalidFormatError{}
+    }
+    block.total = size
+    var remaining = size
+    while remaining
+    {
+        try waitSharedBlock(block, 0, control)
+        let count = Math.min(SharedBlockBytes, remaining)
+        if not try file.readExact(block.bytes[until count])
+        {
+            fail Errors.InvalidFormatError{}
+        }
+        block.count = count
+        block.ready.storeRelease(1)
+        remaining -= count
+    }
+
+    // Completion implies that the receiver has consumed the last block.
+    try waitSharedBlock(block, 0, control)
+}
+
+private func publishSharedStage(path: string, block: *SharedTransferBlock, size: u64, control, directory, journal: string, remote: bool) fail
 {
     try Directory.create(journal, true)
     if remote
@@ -250,7 +346,35 @@ private func publishSharedStage(path: string, bytes: [..] const u8, directory, j
         fail Swag.SystemError{"the shared cook staging record is busy"}
     }
 
-    try commitCookFile(ref staged, bytes, directory, requireRemote: remote)
+    scope
+    {
+        var file = try File.open(staged.path, .Create, .Write, .Zero)
+        var remaining = size
+        while remaining
+        {
+            try waitSharedBlock(block, 1, control)
+            let count = block.count
+            if not count or count > SharedBlockBytes or count > remaining
+            {
+                fail Errors.InvalidFormatError{}
+            }
+            try file.writeAll(block.bytes[until count])
+            block.ready.storeRelease(0)
+            remaining -= count
+        }
+        try file.flush()
+    }
+
+    if remote and not Directory.isRemote(directory)
+    {
+        fail Swag.SystemError{"the shared cook cache mount is unavailable"}
+    }
+    let info = try File.info(staged.path)
+    if info.size != size
+    {
+        fail Errors.InvalidFormatError{"the file was not written whole"}
+    }
+    try staged.commit(durable: false)
     lease.close()
     catch File.delete(record)
 }

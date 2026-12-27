@@ -607,8 +607,9 @@ impl ViewerHome
             .hide()
         }
 
-        with result.closePane = IconButton.createQuiet(result, menu: false, id: ViewerCommands.Close)
+        with result.closePane = IconButton.createQuiet(result, menu: false, id: "scope.pane.close")
         {
+            .sigPressed += func|home = result|(_) { home.window.workspace?.closeDocument(home.window, removePane: true) }
             .setIcon(result.theme().icon(.WndClose, themeRowIconSize(metrics)))
             .updateFlags(add: .IconOnly)
             .hide()
@@ -974,7 +975,7 @@ impl ViewerHome
     mtd isVacant()->bool
     {
         let workspace = .window.workspace
-        return workspace and workspace.isTiled() and (workspace.vacancy == .window or .linkedExplorer())
+        return workspace and workspace.isTiled() and (workspace.vacancy == .window or workspace.scene()!.viewIndex(.window) != Swag.U64.Max)
     }
 
     private mtd vacantInvitation()->string
@@ -1395,14 +1396,16 @@ impl ViewerHome
             .openButton.fitWidthToLabel(120)
             .exploreButton.fitWidthToLabel(120)
             let client = .clientRect()
-            let room   = Math.max(client.width - 2 * VacantMargin, 0)
+            let size   = Explorer.ControlSize
+            let x      = client.right() - Explorer.PageMargin - size
+            let top    = Math.round((Explorer.HeaderHeight - size) * 0.5)
+            let close  = x >= 0 and (.window.workspace!.vacancy != .window or .window.workspace.scene()!.canReduce())
+            // In a short cell keep the actions clear of the cross, even without an invitation.
+            let inset  = close and top + size > place.column.y ? Explorer.PageMargin + size + Explorer.ControlGap : VacantMargin
+            let room   = Math.max(client.width - 2 * inset, 0)
             let width  = Math.min(Math.max(.openButton.position.width, .exploreButton.position.width), room)
             let left   = Math.round(client.horzCenter() - width * 0.5)
-            let size = Explorer.ControlSize
-            let x = client.right() - Explorer.PageMargin - size
-            let top = Math.round((Explorer.HeaderHeight - size) * 0.5)
-            let clear = top + size <= place.column.y or left + width <= x
-            if clear and x >= 0 and (.linkedExplorer() or (.window.workspace?.scene()?.canReduce() orelse false))
+            if close
             {
                 .closePane.toolTip = appStrings().scene_CloseView
                 .closePane.setPosition({x, top, size, size})

@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Core
 
 public impl Image
@@ -8,6 +9,7 @@ public impl Image
     // `factor` is clamped to [-1, 1]: zero leaves the image unchanged, -1 flattens it to mid
     // gray, and positive values increase contrast. Alpha is unchanged.
     mtd contrast(factor: f32 = 0.5)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {
@@ -35,7 +37,6 @@ public impl Image
             channelLut[i] = cast(u8, Math.clamp(((cast(f32, i) - 128.0) * level) + 128.0, 0.0, 255.0))
         }
 
-        let table = cast([*] const u8, ref channelLut[0])
-        .applyColorLuts(table, table, table)
+        .applyColorLuts(ref channelLut, ref channelLut, ref channelLut)
     }
 }

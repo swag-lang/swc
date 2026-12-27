@@ -11,6 +11,7 @@ struct BreadcrumbItem
         icon:     Icon       // Optional leading icon.
         userData: u64        // Application-defined numeric payload.
         tag:      String     // Application-defined string payload, such as a folder path.
+        menuOnly: bool       // Keep this level and its ancestors in the persistent menu.
         hasArrow = true      // Whether the level exposes a child menu.
 
         bodyRect:  Math.Rectangle     // Body bounds in control-local coordinates.
@@ -33,6 +34,7 @@ struct BreadcrumbCtrl
         quiet:           bool                   // Whether the path reads as a page names its place: faint words parted by slashes, a slash still opening its menu.
         maxVisibleItems: u32                    // Maximum trailing levels with [[Gui.BreadcrumbCtrl.fitToWidth]]; zero leaves the count unlimited.
         fitToWidth:      bool                   // Keeps complete trailing levels in view and gathers hidden ancestors in an overflow menu.
+        ancestorReserve: f32                    // Extra trailing space required to show ancestors. The last level may use it when alone.
         overflowIcon:    ThemeIcons = .More     // Glyph for the menu that gathers hidden levels.
 
         // With fit-to-width layout, keeps the menu button visible and adds this command after
@@ -112,7 +114,7 @@ impl BreadcrumbCtrl
 
     // Appends a level and returns its index.
     #[Swag.Discardable]
-    mtd addItem(name: string, icon: Icon = {}, userData: u64 = 0, hasArrow = true, tag: maybe string = null)->u64
+    mtd addItem(name: string, icon: Icon = {}, userData: u64 = 0, hasArrow = true, tag: maybe string = null, menuOnly = false)->u64
         where .items keeps icon.imageList
         where ends .items
     {
@@ -124,6 +126,7 @@ impl BreadcrumbCtrl
             .userData = userData
             .tag      = tag
             .hasArrow = hasArrow
+            .menuOnly = menuOnly
         }
 
         .items.add(#move it)
@@ -203,19 +206,24 @@ impl BreadcrumbCtrl
         .firstVisible = 0
         let persistent = .overflowCommand != null and .overflowAlways
         let limited    = .maxVisibleItems != 0 and .items.count > .maxVisibleItems
-        if not .fitToWidth or (not persistent and (x <= client.right() and not limited))
+        if not .fitToWidth or (not persistent and (x + .ancestorReserve <= client.right() and not limited))
         {
             return
         }
 
         // Keep whole ancestors, never the trailing letters of one. The leaf always stays.
         let overflowWidth = Math.min(.themeMetrics().control_DialogHeight, client.width)
-        let available     = Math.max(client.width - overflowWidth, 0)
+        let available     = Math.max(client.width - overflowWidth - .ancestorReserve, 0)
         .firstVisible = .items.count
         var used: f32
         while .firstVisible > 0 and (.maxVisibleItems == 0 or .items.count - .firstVisible < .maxVisibleItems)
         {
             let previous = .items[.firstVisible - 1]
+            if persistent and previous.menuOnly
+            {
+                break
+            }
+
             let width    = previous.bodyRect.width + previous.arrowRect.width
             if .firstVisible < .items.count and used + width > available
             {
@@ -394,6 +402,12 @@ impl IWnd for BreadcrumbCtrl
         var width: f32
         for ref it in .items
         {
+            if .fitToWidth and .overflowCommand and .overflowAlways and it.menuOnly
+            {
+                width = 0
+                continue
+            }
+
             width += .bodyWidth(it)
             if it.hasArrow
             {

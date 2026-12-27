@@ -164,21 +164,10 @@ impl Explorer
         .sortButton.resize(Math.ceil(.sortButton.itf.measureContent({}).x), ControlSize)
         .searchButton.show(listing)
 
-        // Among several panes, only the one the keys act on, or under the pointer, offers its
-        // actions; an open search keeps its own.
-        let acting = .window.paneActsShown() or open
-        if not acting
-        {
-            .extractAll.hide()
-            .modeMenu.hide()
-            .sortButton.hide()
-            .searchButton.hide()
-        }
-
         .moreButton.toolTip  = texts.scene_PaneMenu
         .closeButton.toolTip = texts.scene_CloseView
-        .moreButton.show(acting and (.window.workspace != null or space >= 420))
-        .closeButton.show(acting and (.window.workspace?.scene()?.views.count orelse 0) > 1)
+        .moreButton.show(.window.workspace != null or space >= 420)
+        .closeButton.show((.window.workspace?.isTiled() orelse false) or (.window.workspace?.documentCount() orelse 0) > 1)
 
         .paneForm.show()
         let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
@@ -221,7 +210,6 @@ impl Explorer
         }
 
         .searchButton.show(listing and
-                           acting and
                            (open or space - .navigationWidth() - 2 * HeaderGap - toolsWidth >= wanted))
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
@@ -236,7 +224,7 @@ impl Explorer
             room = right - HeaderGap - .navigationWidth()
         }
 
-        for button in [.searchButton, .moreButton, .closeButton] where open and room < fieldMinimum
+        for button in [.searchButton, .moreButton] where open and room < fieldMinimum
         {
             button.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
@@ -245,10 +233,6 @@ impl Explorer
             right = toolsWidth > 0 ? .tools.position.x - HeaderGap : space
             room  = right - .navigationWidth()
         }
-
-        // The overflow button of the path stands on a whole path only where the menu of the pane
-        // does not fit.
-        .address.breadcrumb.overflowAlways = acting and not .moreButton.isLocallyVisible()
 
         var x = 0.0
         if .paneForm.isLocallyVisible()
@@ -259,10 +243,13 @@ impl Explorer
 
         let leftEdge   = x
         var fieldWidth = 0.0
+        var fieldGap   = HeaderGap
         if open
         {
-            fieldWidth = room - CrumbMinimum >= 120 ? Math.min(room - CrumbMinimum, 300) : Math.clamp(room - 40, Math.min(room, fieldMinimum), 300)
-            fieldWidth = Math.max(fieldWidth, 0)
+            // The root menu must remain reachable even alongside a narrow filter.
+            let free = right - leftEdge - metrics.control_DialogHeight
+            fieldGap = Math.clamp(free - 60, 0, HeaderGap)
+            fieldWidth = room - CrumbMinimum >= 120 ? Math.min(room - CrumbMinimum, 300) : Math.max(free - fieldGap, 0)
         }
 
         if exploring
@@ -277,13 +264,14 @@ impl Explorer
                 .window.searchCloseButton.hide()
                 .window.searchNavigation.hide()
 
-                // Keep match options next to the query, even when its placeholder gets shorter.
+                // Keep the cross and a usable query. View also offers the search options.
                 let compact = fieldWidth < 200
-                let options = Math.min(themeActionButtonSize(metrics), fieldWidth)
+                let side    = themeActionButtonSize(metrics)
+                let options = fieldWidth >= 60 + side + ViewerWindow.SearchGroupSpacing ? side : 0.0
                 .window.searchOptionsButton.show(options > 0)
                 .window.searchOptionsButton.setPosition({fieldWidth - options, 0, options, FieldHeight})
                 let field = .window.searchBox
-                field.setPosition({0, 0, Math.max(fieldWidth - options - ViewerWindow.SearchGroupSpacing, 0), FieldHeight})
+                field.setPosition({0, 0, options > 0 ? fieldWidth - options - ViewerWindow.SearchGroupSpacing : fieldWidth, FieldHeight})
                 let full        = appStrings().ui_FilterFiles
                 let font        = field.font().regular orelse .theme().createDefaultFont(metrics.defaultFontSize)
                 let textWidth   = Painter.measureStringSnapped(full, font, deviceScale: .deviceScale())
@@ -294,7 +282,7 @@ impl Explorer
                     field.setPlaceholder(placeholder)
                 }
 
-                right -= 8
+                right -= fieldGap
             }
         }
 

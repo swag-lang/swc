@@ -230,6 +230,87 @@ using Core, Gui, Pixel
     Swag.require(selector.buttons[2].isChecked)
 }
 
+// Even a bare file has a root menu, independent of the width and viewer label.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, width: 900)
+    defer host.shutdown()
+    workspace.openScene([scopeTestFixturePath("cpp/sample.cpp")], .Single)
+    openViews(ref host, workspace)
+    let bar = workspace.activeDocument().paneBar
+    let path = bar.address.breadcrumb
+    path.clear()
+    path.addItem("sample.cpp", hasArrow: false)
+    bar.address.refreshPath()
+    for width in [260, 320, 400, 480, 640, 800, 999, 1000, 1280, 1920, 320]
+    {
+        host.surfaceWnd.resize(cast(f32, width), 640)
+        host.surfaceWnd.applyLayout()
+        host.finishAnimations()
+        path.layout()
+        Swag.require(path.overflowAlways and path.overflowIcon == .PathRoot)
+        Swag.require(path.items[0].bodyRect.x >= path.themeMetrics().control_DialogHeight)
+        let rect = path.surfaceRect()
+        var point = Math.Point{rect.x + path.themeMetrics().control_DialogHeight * 0.5, rect.vertCenter()}
+        Swag.require(host.surfaceWnd.windowAt(point.x, point.y) == path)
+        var inspected: bool
+        host.app.sigFrame += func|host = ref host, ref inspected|(_)
+        {
+            if let menu = host.capturedPopupMenu() where not inspected
+            {
+                Swag.require(menu.items.count == 2)
+                Swag.require(menu.items[0]!.id == ViewerCommands.Locate)
+                Swag.require(menu.items[1]!.id == ViewerCommands.CopyPath)
+                inspected = true
+                Swag.require(host.dismissPopupMenu())
+            }
+        }
+
+        host.surface.surfaceToScreen(ref point)
+        host.click(point)
+        host.app.sigFrame.clear()
+        Swag.require(inspected)
+    }
+}
+
+// A parent that would fit only by using the space beside the actions stays in overflow.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, width: 900)
+    defer host.shutdown()
+    workspace.openScene([scopeTestFixturePath("cpp/sample.cpp")], .Single)
+    openViews(ref host, workspace)
+    let bar = workspace.activeDocument().paneBar
+    let path = bar.address.breadcrumb
+    let icon = path.items.back().icon
+    path.clear()
+    path.addItem("Illustrations and typography")
+    path.addItem("sample.cpp", icon, hasArrow: false)
+    path.layout()
+    let full = path.items.back().bodyRect.right()
+    let leaf = path.items.back().bodyRect.width
+    let arrow = path.items[0].arrowRect
+    Swag.require(arrow.width == 16 and path.padX == 2)
+    let point = path.localToSurface(arrow.center())
+    Swag.require(host.surfaceWnd.windowAt(point.x, point.y) == path)
+
+    // Keep the three form buttons and the icon-only viewer at both widths.
+    let tight = 900 - bar.address.position.width + full + 20
+    for width in [tight, 900.0_f32, tight]
+    {
+        host.surfaceWnd.resize(width, 640)
+        host.surfaceWnd.applyLayout()
+        host.finishAnimations()
+        path.layout()
+        Swag.require(path.items[0].bodyRect.isEmpty() == (width == tight))
+        Swag.require(path.items.back().bodyRect.width == leaf)
+        let end = path.localToSurface(path.items.back().bodyRect.center()).x + leaf * 0.5
+        Swag.require(bar.choices.surfaceRect().x - end >= 72)
+    }
+}
+
 // Sweep both directions through the transitions with a translated viewer name.
 #test
 {
@@ -245,7 +326,7 @@ using Core, Gui, Pixel
     {
         expect host.app.setLanguage(language)
         host.notify(.LanguageChanged)
-        for width in [1440, 1280, 1278, 880, 878, 680, 678, 560, 400, 320, 960, 1600]
+        for width in [2100, 2000, 1998, 1440, 1280, 1278, 880, 878, 680, 678, 560, 400, 320, 960, 1600]
         {
             host.surfaceWnd.resize(cast(f32, width), 640)
             host.surfaceWnd.applyLayout()
@@ -270,7 +351,8 @@ using Core, Gui, Pixel
                 let chip = window.paneBar.choices
                 if chip.isLocallyVisible()
                 {
-                    Swag.require(chip.text() == plugin.displayName())
+                    Swag.require(chip.text() == (window.paneBar.clientRect().width >= 1000 ? plugin.displayName() : ""))
+                    Swag.require(chip.toolTip == Format.toString("% · %", appStrings().lens_ViewAs, plugin.displayName()))
                     Swag.require(window.paneBar.address.position.width >= Explorer.CrumbMinimum)
                 }
             }

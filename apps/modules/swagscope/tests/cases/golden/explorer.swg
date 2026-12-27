@@ -7,7 +7,7 @@ internal func archiveSheetPage(host: *Testing.HeadlessHost, light: bool)->*Viewe
 {
     let window   = archivePage(host, light)
     let explorer = unwrap window.explorer
-    Swag.require(explorer.extractAll.isLocallyVisible() and explorer.extractAll.name.text == appStrings().cmd_ExtractAll)
+    Swag.require(explorer.extractAll.isLocallyVisible() and explorer.extractAll.flags.has(.IconOnly) and explorer.extractAll.toolTip == appStrings().cmd_ExtractAll)
     for ref entry in explorer.entries
     {
         Swag.require(entry.directory and entry.modified.length == 16)

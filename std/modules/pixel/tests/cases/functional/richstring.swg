@@ -20,7 +20,7 @@ using Swag, Core
 
     text.compute()
     Swag.require(text.chunks.count == 2)
-    Swag.require(text.chunks[0].slice == "<i>x</i>")
+    Swag.require(text.chunkText(ref text.chunks[0]) == "<i>x</i>")
     Swag.require(text.chunks[0].fontStyle == .Bold)
     Swag.require(not text.chunks[1].hasFontStyle)
     Swag.require(text.chunks[1].under == .None)
@@ -145,14 +145,14 @@ using Swag, Core
     var text: RichString = "a \nb"
     text.compute()
     Swag.require(text.chunks.count == 4)
-    Swag.require(text.chunks[1].isSpace and text.chunks[1].slice == " ")
+    Swag.require(text.chunks[1].isSpace and text.chunkText(ref text.chunks[1]) == " ")
     Swag.require(text.chunks[2].isEol)
-    Swag.require(text.chunks[3].slice == "b")
+    Swag.require(text.chunkText(ref text.chunks[3]) == "b")
 
     text.setMarkup("<b>a \r\nb</b>")
     text.compute()
     Swag.require(text.chunks.count == 4)
-    Swag.require(text.chunks[2].isEol and text.chunks[2].slice == "\r\n")
+    Swag.require(text.chunks[2].isEol and text.chunkText(ref text.chunks[2]) == "\r\n")
     Swag.require(text.chunks[3].fontStyle == .Bold)
 }
 

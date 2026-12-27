@@ -1310,7 +1310,7 @@ impl Painter
             // Measure. The width uses the same resolved draw font and device-snapped
             // advances the chunk is drawn with (see the function comment); vertical
             // metrics stay nominal, they position lines, not glyph runs.
-            c.shaped = shapeRun(c.slice, c.font, format.tabSize, format.letterSpacing)
+            c.shaped = shapeRun(text.chunkText(c), c.font, format.tabSize, format.letterSpacing)
             let lineMetrics = c.shaped.lineMetrics()
             var ms = c.shaped.metrics
             ms.width    = measureStringSnapped(ref c.shaped, deviceScale: deviceScale)
@@ -1584,7 +1584,8 @@ impl Painter
                 let leadSpacing = chunkSpacing(cut, l.start, format.letterSpacing)
                 let fitBytes    = fitShapedPrefix(ref c.shaped, Math.max(room - leadSpacing, 0), deviceScale)
 
-                var trimmed = String.from(fitBytes == Swag.U64.Max ? c.slice : Swag.makeString(c.slice.buffer, fitBytes))
+                let whole   = text.chunkText(c)
+                var trimmed = String.from(whole[until Math.min(fitBytes, whole.count)])
                 trimmed += mark
 
                 // A shaped run copies the glyphs it needs and borrows nothing from its source

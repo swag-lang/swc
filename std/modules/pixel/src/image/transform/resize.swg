@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // Resolves one aspect-preserving dimension, keeping a positive request at least one pixel.
@@ -35,6 +37,7 @@ public impl Image
     // A derived dimension rounds down and is at least one pixel.
     mtd resize(newWidth, newHeight: s32, mode = ResizeMode.Nearest)
         where ends .pixels
+        where ends .workingBuffer
     {
         Swag.assert(newWidth >= 0 and newHeight >= 0 and (newWidth > 0 or newHeight > 0))
         let nw = newWidth != 0 ? newWidth : resizeAspectDimension(.width, .height, newHeight)
@@ -45,9 +48,9 @@ public impl Image
             return
         }
 
-        .allocWorkingBuffer(nw, nh, .pixelFormat)
-        ResizeTools.doResize(.safeWorkingBuffer(), me, mode)
-        .applyWorkingBuffer()
+        var result = .takeWorkingImage(nw, nh, .pixelFormat)
+        ResizeTools.doResize(ref result, me, mode)
+        .applyWorkingImage(ref result)
     }
 
     // Returns a resized copy, preserving aspect ratio when one dimension is zero.
@@ -83,6 +86,7 @@ public impl Image
     mtd const resizedInto(target: *Image, newWidth, newHeight: s32, mode = ResizeMode.Nearest)
         where target.metadata keeps me
         where ends target
+        where lends target
     {
         Swag.assert(target != me, "resize an image in place with Image.resize")
         Swag.assert(newWidth >= 0 and newHeight >= 0 and (newWidth > 0 or newHeight > 0))
@@ -103,7 +107,7 @@ public impl Image
 
         if nw == .width and nh == .height
         {
-            Memory.copy(target.pixels.storage(), .pixels.storage(), .byteCount)
+            Slice.copy(target.pixels.toSlice()[until .byteCount], .pixels.toSlice()[until .byteCount])
             return
         }
 
@@ -120,6 +124,13 @@ namespace ResizeTools
     {
         weights:     Array!{f64}
         left, right: s64
+    }
+
+    impl Contribution
+    {
+        // Returns the weights of the source samples from `left` to `right`.
+        #[Swag.Inline]
+        mtd const used()->[..] const f64 => .weights.toSlice()[until .right + 1 - .left]
     }
 
     struct LineContrib
@@ -412,63 +423,48 @@ namespace ResizeTools
         return res
     }
 
-    #[Swag.Safety(.All, false)]
-    func scaleRow(target: [..] u8, imgDst, imgSrc: *const Image, row: s64, contrib: *const LineContrib)
+    // Returns the row `row` of an image, from its bottom.
+    #[Swag.Inline]
+    func rowOf(image: *const Image, row: u64)->[..] const u8
+        where result from image
     {
-        let bpp8   = imgDst.bytesPerPixel
-        var dstRow = target.buffer
-        let srcRow = imgSrc.pixels.storage() + row * bpp8 * imgSrc.width
+        return image.pixels.toSlice()[row * cast(u64, image.rowStride) to][until image.rowStride]
+    }
 
-        #[Swag.Mixin]
-        func doIt!{BPP: u8}()
-        {
-            let crow0 = contrib.row.storage()
-            for x in imgDst.width
-            {
-                let crow  = crow0 + x
-                let left  = crow.left
-                let right = crow.right
-
-                #static if BPP == 32
-                {
-                    var da: f64
-                }
-
-                var dr, dg, db: f64
-                var pw  = crow.weights.storage()
-                var ptr = srcRow + left * bpp8
-                for (right - left) + 1
-                {
-                    let f = deref pw
-                    db += f * ptr[0]
-                    dg += f * ptr[1]
-                    dr += f * ptr[2]
-                    #static if BPP == 32
-                    {
-                        da += f * ptr[3]
-                    }
-
-                    pw  += 1
-                    ptr += bpp8
-                }
-
-                dstRow[0] = cast(u8, Math.round(db))
-                dstRow[1] = cast(u8, Math.round(dg))
-                dstRow[2] = cast(u8, Math.round(dr))
-                #static if BPP == 32
-                {
-                    dstRow[3] = cast(u8, Math.round(da))
-                }
-
-                dstRow += bpp8
-            }
-        }
-
+    func scaleRow(target: [..] u8, imgSrc: *const Image, row: u64, contrib: *const LineContrib)
+    {
         switch imgSrc.bitsPerPixel
         {
-        case 24: doIt!{24}()
-        case 32: doIt!{32}()
+        case 24: scaleRowBytes!{3}(target, rowOf(imgSrc, row), contrib)
+        case 32: scaleRowBytes!{4}(target, rowOf(imgSrc, row), contrib)
         default: unreachable
+        }
+    }
+
+    func scaleRowBytes!{Size: u64}(target: [..] u8, source: [..] const u8, contrib: *const LineContrib)
+    {
+        for ref crow, x in contrib.row
+        {
+            var sums: [Size] f64
+            let weights = crow.used()
+            let pixels  = source[crow.left * cast(s64, Size) to][until weights.count * Size]
+            for f, i in weights
+            {
+                let pixel = pixels[i * Size to][until Size]
+                sums[0] += f * pixel[0]
+                sums[1] += f * pixel[1]
+                sums[2] += f * pixel[2]
+                #static if Size == 4
+                {
+                    sums[3] += f * pixel[3]
+                }
+            }
+
+            let output = target[x * Size to][until Size]
+            for i in Size
+            {
+                output[i] = cast(u8, Math.round(sums[i]))
+            }
         }
     }
 
@@ -477,154 +473,132 @@ namespace ResizeTools
     // Walking a picture down its columns touches another cache line at every sample. A run is
     // summed over all the source rows it needs before the next one, so each line is read once.
     // The products are fused, so that a tie rounds the same way whatever the code around them.
-    #[Swag.Safety(.All, false)]
-    func scaleColRow(output: [..] u8, imgDst, imgSrc: *const Image, row: s64, contrib: *const LineContrib)
+    func scaleColRow(target: [..] u8, imgSrc: *const Image, row: u64, contrib: *const LineContrib)
     {
-        let crow     = contrib.row.storage() + row
-        let source   = imgSrc.pixels.storage() + cast(u64, crow.left) * cast(u64, imgSrc.rowStride)
-        let target   = output.buffer
-        let rowBytes = cast(u64, imgDst.width) * imgDst.bytesPerPixel
+        let crow = ref contrib.row[row]
         var start: u64
-        while start < rowBytes
+        while start < target.count
         {
-            let count  = Math.min(rowBytes - start, ColumnRun)
-            var sums: [ColumnRun] f64
-            var weight = crow.weights.storage()
-            var line   = source + start
-            for (crow.right - crow.left) + 1
+            var storage: [ColumnRun] f64
+            let run  = target[start to][until Math.min(target.count - start, ColumnRun)]
+            let sums = storage[until run.count]
+            for f, i in crow.used()
             {
-                let f = deref weight
-                for i in count
+                let line = rowOf(imgSrc, cast(u64, crow.left) + i)[start to][until sums.count]
+                for k in sums.count
                 {
-                    sums[i] = Math.mulAdd(f, line[i], sums[i])
+                    sums[k] = Math.mulAdd(f, line[k], sums[k])
                 }
-
-                weight += 1
-                line   += cast(u64, imgSrc.rowStride)
             }
 
-            for i in count
+            for k in run.count
             {
-                target[start + i] = cast(u8, Math.round(sums[i]))
+                run[k] = cast(u8, Math.round(sums[k]))
             }
 
-            start += count
+            start += run.count
         }
     }
 
-    #[Swag.Safety(.All, false)]
-    func scaleRowGeneric(target: [..] u8, imgDst, imgSrc: *const Image, row: s64, contrib: *const LineContrib)
+    func scaleRowGeneric(target: [..] u8, imgSrc: *const Image, row: u64, contrib: *const LineContrib)
     {
-        let srcRow = imgSrc.pixels.storage() + cast(u64, row) * cast(u64, imgSrc.rowStride)
-        let dstRow = target.buffer
-        if imgSrc.pixelFormat == .RGBAF32 and imgDst.pixelFormat == .RGBAF32
+        using Math.Simd
+        let format = imgSrc.pixelFormat
+        let source = rowOf(imgSrc, row)
+        if format == .RGBAF32
         {
-            for x in imgDst.width
+            for ref contribution, x in contrib.row
             {
-                let contribution = contrib.row[x]
-                var sum          = PixelValue{0, 0, 0, 0}
-                var weight       = contribution.weights.storage()
-                for var sourceX = contribution.left; sourceX <= contribution.right; sourceX += 1
+                var sum     = splat(0_f32)
+                let weights = contribution.used()
+                let pixels  = source[contribution.left * 16 to][until weights.count * 16]
+                for weight, i in weights
                 {
-                    let value  = cast([*] const f32, srcRow + cast(u64, sourceX) * imgSrc.bytesPerPixel)
-                    let factor = cast(f32, deref weight)
-                    sum.r  += value[0] * factor
-                    sum.g  += value[1] * factor
-                    sum.b  += value[2] * factor
-                    sum.a  += value[3] * factor
-                    weight += 1
+                    sum += Slice.loadAt!{F32x4}(pixels, i * 16) * splat(cast(f32, weight))
                 }
 
-                let destination = cast([*] f32, dstRow + cast(u64, x) * imgDst.bytesPerPixel)
-                destination[0] = sum.r
-                destination[1] = sum.g
-                destination[2] = sum.b
-                destination[3] = sum.a
+                Slice.storeAt(target, x * 16, sum)
             }
 
             return
         }
 
-        for x in imgDst.width
+        let size = cast(u64, imgSrc.bytesPerPixel)
+        for ref contribution, x in contrib.row
         {
-            let contribution = contrib.row[x]
-            var sum          = PixelValue{0, 0, 0, 0}
-            var weight       = contribution.weights.storage()
-            for var sourceX = contribution.left; sourceX <= contribution.right; sourceX += 1
+            var sum = PixelValue{0, 0, 0, 0}
+            for weight, i in contribution.used()
             {
-                let value  = readPixelValue(srcRow + cast(u64, sourceX) * imgSrc.bytesPerPixel, imgSrc.pixelFormat)
-                let factor = cast(f32, deref weight)
-                sum.r  += value.r * factor
-                sum.g  += value.g * factor
-                sum.b  += value.b * factor
-                sum.a  += value.a * factor
-                weight += 1
+                let value  = readPixelValue(source[(cast(u64, contribution.left) + i) * size to][until size], format)
+                let factor = cast(f32, weight)
+                sum.r += value.r * factor
+                sum.g += value.g * factor
+                sum.b += value.b * factor
+                sum.a += value.a * factor
             }
 
-            writePixelValue(dstRow + cast(u64, x) * imgDst.bytesPerPixel, imgDst.pixelFormat, sum)
+            writePixelValue(target[x * size to][until size], format, sum)
         }
     }
 
-    // Sums `count` premultiplied float pixels of the column pass from `source`, the first row that
-    // contributes, into `sums`.
-    #[Swag.Safety(.All, false)]
-    func sumColFloats(sums: [*] Math.Simd.F32x4, source: [*] const u8, stride: u64, count: u64, crow: *const Contribution)
+    // Sums the premultiplied float pixels of the column pass that start at the byte `start` of each contributing row.
+    func sumColFloats(sums: [..] Math.Simd.F32x4, imgSrc: *const Image, start: u64, crow: *const Contribution)
     {
-        for i in count
+        for ref sum in sums
         {
-            sums[i] = Math.Simd.splat(0_f32)
+            deref sum = Math.Simd.splat(0_f32)
         }
 
-        var weight = crow.weights.storage()
-        var line   = source
-        for (crow.right - crow.left) + 1
+        for weight, row in crow.used()
         {
-            let factor = Math.Simd.splat(cast(f32, deref weight))
-            let pixels = cast([*] const f32, line)
-            for i in count
+            let factor = Math.Simd.splat(cast(f32, weight))
+            let line   = rowOf(imgSrc, cast(u64, crow.left) + row)[start to][until sums.count * 16]
+            for i in sums.count
             {
-                sums[i] += Math.Simd.load(pixels + i * 4) * factor
+                sums[i] += Slice.loadAt!{Math.Simd.F32x4}(line, i * 16) * factor
             }
-
-            weight += 1
-            line   += stride
         }
     }
 
     // Computes one row of the column pass between two float pictures.
-    func scaleColRowFloats(target: [..] u8, imgSrc: *const Image, row: s64, contrib: *const LineContrib)
+    func scaleColRowFloats(target: [..] u8, imgSrc: *const Image, row: u64, contrib: *const LineContrib)
     {
-        let crow   = contrib.row.storage() + row
-        let stride = cast(u64, imgSrc.rowStride)
-        let source = imgSrc.pixels.storage() + cast(u64, crow.left) * stride
-        sumColFloats(cast([*] Math.Simd.F32x4, target.buffer), source, stride, target.count / 16, crow)
+        const Run = 32_u64
+        var storage: [Run] Math.Simd.F32x4
+        for var start = 0_u64; start < target.count; start += Run * 16
+        {
+            let run  = target[start to][until Math.min(target.count - start, Run * 16)]
+            let sums = storage[until run.count / 16]
+            sumColFloats(sums, imgSrc, start, ref contrib.row[row])
+            for sum, i in sums
+            {
+                Slice.storeAt(run, i * 16, sum)
+            }
+        }
     }
 
-    #[Swag.Safety(.All, false)]
-    func scaleColGeneric(target: Swag.Tile!{u8}, imgDst, imgSrc: *const Image, col: s64, contrib: *const LineContrib)
+    func scaleColGeneric(target: Swag.Tile!{u8}, imgSrc: *const Image, col: u64, contrib: *const LineContrib)
     {
-        let srcCol = imgSrc.pixels.storage() + cast(u64, col) * imgSrc.bytesPerPixel
-        for y in imgDst.height
+        let size = cast(u64, imgSrc.bytesPerPixel)
+        for ref contribution, y in contrib.row
         {
-            let contribution = contrib.row[y]
-            var sum          = PixelValue{0, 0, 0, 0}
-            var weight       = contribution.weights.storage()
-            for var sourceY = contribution.left; sourceY <= contribution.right; sourceY += 1
+            var sum = PixelValue{0, 0, 0, 0}
+            for weight, i in contribution.used()
             {
-                let value  = readPixelValue(srcCol + cast(u64, sourceY) * cast(u64, imgSrc.rowStride), imgSrc.pixelFormat)
-                let factor = cast(f32, deref weight)
-                sum.r  += value.r * factor
-                sum.g  += value.g * factor
-                sum.b  += value.b * factor
-                sum.a  += value.a * factor
-                weight += 1
+                let value  = readPixelValue(rowOf(imgSrc, cast(u64, contribution.left) + i)[col * size to][until size], imgSrc.pixelFormat)
+                let factor = cast(f32, weight)
+                sum.r += value.r * factor
+                sum.g += value.g * factor
+                sum.b += value.b * factor
+                sum.a += value.a * factor
             }
 
-            writePixelValue(target[cast(u64, y)].buffer, imgDst.pixelFormat, sum)
+            writePixelValue(target[y], imgSrc.pixelFormat, sum)
         }
     }
 
     func scaleCol(imgDst: *Image, imgSrc: *const Image, rmode: Image.ResizeMode)
+        where lends imgDst
     {
         let sh      = cast(s64, imgSrc.height)
         let dh      = cast(s64, imgDst.height)
@@ -635,19 +609,18 @@ namespace ResizeTools
         // Each row, or column, owns disjoint destination pixels. The join keeps the shared
         // weights alive.
         let weights = ref contrib
-        let target  = imgDst.geometry()
         if legacy or format == .RGBAF32
         {
             let rows = imgDst.storedRows()
-            parallel for |rows, const target, imgSrc, weights, legacy| index in rows.count()
+            parallel for |rows, imgSrc, weights, legacy| index in rows.count()
             {
                 if legacy
                 {
-                    scaleColRow(rows[index], ref target, imgSrc, cast(s64, index), weights)
+                    scaleColRow(rows[index], imgSrc, index, weights)
                 }
                 else
                 {
-                    scaleColRowFloats(rows[index], imgSrc, cast(s64, index), weights)
+                    scaleColRowFloats(rows[index], imgSrc, index, weights)
                 }
             }
 
@@ -655,13 +628,14 @@ namespace ResizeTools
         }
 
         let columns = Swag.tilesOf(imgDst.pixels.toSlice(), cast(u64, imgDst.rowStride), imgDst.bytesPerPixel, cast(u32, imgDst.height))
-        parallel for |columns, const target, imgSrc, weights| index in columns.count()
+        parallel for |columns, imgSrc, weights| index in columns.count()
         {
-            scaleColGeneric(columns[index], ref target, imgSrc, cast(s64, index), weights)
+            scaleColGeneric(columns[index], imgSrc, index, weights)
         }
     }
 
     func scaleRow(imgDst: *Image, imgSrc: *const Image, rmode: Image.ResizeMode)
+        where lends imgDst
     {
         let sw      = cast(s64, imgSrc.width)
         let dw      = cast(s64, imgDst.width)
@@ -671,17 +645,16 @@ namespace ResizeTools
 
         // Rows share only the source and weights; the next pass starts after this join.
         let weights = ref contrib
-        let target  = imgDst.geometry()
         let rows    = imgDst.storedRows()
-        parallel for |rows, const target, imgSrc, weights, legacy| index in rows.count()
+        parallel for |rows, imgSrc, weights, legacy| index in rows.count()
         {
             if legacy
             {
-                scaleRow(rows[index], ref target, imgSrc, cast(s64, index), weights)
+                scaleRow(rows[index], imgSrc, index, weights)
             }
             else
             {
-                scaleRowGeneric(rows[index], ref target, imgSrc, cast(s64, index), weights)
+                scaleRowGeneric(rows[index], imgSrc, index, weights)
             }
         }
     }
@@ -691,6 +664,7 @@ namespace ResizeTools
     // The source is widened a row at a time and the result narrowed a run at a time: only the
     // picture between the two passes exists in float, not the four times larger copies of both.
     func resizeStraightBytes!{BLUEFIRST: bool}(dstImage: *Image, srcImage: *const Image, mode: Image.ResizeMode)
+        where lends dstImage
     {
         let sw         = cast(s64, srcImage.width)
         let sh         = cast(s64, srcImage.height)
@@ -706,84 +680,61 @@ namespace ResizeTools
         let wide    = between.storedRows()
         parallel for |srcImage, wide, columns| row in wide.count()
         {
-            widenRow!{BLUEFIRST}(wide[row], srcImage, cast(s64, row), columns)
+            widenRow!{BLUEFIRST}(wide[row], srcImage, row, columns)
         }
 
         let narrow = dstImage.storedRows()
         parallel for |narrow, middle, lines| row in narrow.count()
         {
-            narrowRow!{BLUEFIRST}(narrow[row], middle, cast(s64, row), lines)
+            narrowRow!{BLUEFIRST}(narrow[row], middle, row, lines)
         }
     }
 
     // Premultiplies row `row` of the source as floats and filters it along the row.
-    #[Swag.Safety(.All, false)]
-    func widenRow!{BLUEFIRST: bool}(output: [..] u8, imgSrc: *const Image, row: s64, contrib: *const LineContrib)
+    func widenRow!{BLUEFIRST: bool}(output: [..] u8, imgSrc: *const Image, row: u64, contrib: *const LineContrib)
     {
-        let width  = cast(u64, imgSrc.width)
-        let source = imgSrc.pixels.storage() + cast(u64, row) * cast(u64, imgSrc.rowStride)
-        let target = cast([*] Math.Simd.F32x4, output.buffer)
-        var line: Array!{f32}
-        line.reserve(width * 4)
-        let values = line.storage()
-        for x in width
+        using Math.Simd
+        const Red  = BLUEFIRST ? 2 : 0
+        const Blue = 2 - Red
+        let source = rowOf(imgSrc, row)
+        var line: Array!{F32x4}
+        line.resizeUninitialized(cast(u64, imgSrc.width))
+        for ref value, x in line
         {
-            let pixel = source + x * 4
-            let value = values + x * 4
+            let pixel = source[x * 4 to][until 4]
             let alpha = cast(f32, pixel[3]) / 255.0
-            #static if BLUEFIRST
-            {
-                value[0] = cast(f32, pixel[2]) / 255.0 * alpha
-                value[1] = cast(f32, pixel[1]) / 255.0 * alpha
-                value[2] = cast(f32, pixel[0]) / 255.0 * alpha
-            }
-            else
-            {
-                value[0] = cast(f32, pixel[0]) / 255.0 * alpha
-                value[1] = cast(f32, pixel[1]) / 255.0 * alpha
-                value[2] = cast(f32, pixel[2]) / 255.0 * alpha
-            }
-
-            value[3] = alpha
+            deref value = cast(F32x4, [cast(f32, pixel[Red]) / 255.0 * alpha, cast(f32, pixel[1]) / 255.0 * alpha, cast(f32, pixel[Blue]) / 255.0 * alpha, alpha])
         }
 
-        let crow0 = contrib.row.storage()
-        for x in output.count / 16
+        for ref crow, x in contrib.row
         {
-            let crow   = crow0 + x
-            var sum    = Math.Simd.splat(0_f32)
-            var weight = crow.weights.storage()
-            var value  = values + cast(u64, crow.left) * 4
-            for (crow.right - crow.left) + 1
+            var sum     = splat(0_f32)
+            let weights = crow.used()
+            let values  = line.toSlice()[crow.left to][until weights.count]
+            for i in weights.count
             {
-                sum    += Math.Simd.load(value) * Math.Simd.splat(cast(f32, deref weight))
-                weight += 1
-                value  += 4
+                sum += values[i] * splat(cast(f32, weights[i]))
             }
 
-            target[x] = sum
+            Slice.storeAt(output, x * 16, sum)
         }
     }
 
     // Filters row `row` of the destination down the columns and stores it as straight bytes.
-    #[Swag.Safety(.All, false)]
-    func narrowRow!{BLUEFIRST: bool}(output: [..] u8, imgSrc: *const Image, row: s64, contrib: *const LineContrib)
+    func narrowRow!{BLUEFIRST: bool}(output: [..] u8, imgSrc: *const Image, row: u64, contrib: *const LineContrib)
     {
-        const Run = 32_u64
-        let crow   = contrib.row.storage() + row
-        let stride = cast(u64, imgSrc.rowStride)
-        let source = imgSrc.pixels.storage() + cast(u64, crow.left) * stride
-        let target = output.buffer
-        let width  = output.count / 4
-        var sums: [Run] Math.Simd.F32x4
-        for var start = 0_u64; start < width; start += Run
+        const Red  = BLUEFIRST ? 2 : 0
+        const Blue = 2 - Red
+        const Run  = 32_u64
+        var storage: [Run] Math.Simd.F32x4
+        for var start = 0_u64; start < output.count; start += Run * 4
         {
-            let count = Math.min(width - start, Run)
-            sumColFloats(ref sums[0], source + start * 16, stride, count, crow)
-            for i in count
+            let run  = output[start to][until Math.min(output.count - start, Run * 4)]
+            let sums = storage[until run.count / 4]
+            sumColFloats(sums, imgSrc, start * 4, ref contrib.row[row])
+            for value, i in sums
             {
-                let value = cast([*] const f32, ref sums[i])
-                let pixel = target + (start + i) * 4
+                let pixel = run[i * 4 to][until 4]
                 let alpha = value[3]
                 var red, green, blue: f32 = 0
                 if alpha > 0
@@ -793,24 +744,16 @@ namespace ResizeTools
                     blue  = value[2] / alpha
                 }
 
-                #static if BLUEFIRST
-                {
-                    pixel[0] = normalizedToU8(blue)
-                    pixel[2] = normalizedToU8(red)
-                }
-                else
-                {
-                    pixel[0] = normalizedToU8(red)
-                    pixel[2] = normalizedToU8(blue)
-                }
-
-                pixel[1] = normalizedToU8(green)
-                pixel[3] = normalizedToU8(alpha)
+                pixel[Red]  = normalizedToU8(red)
+                pixel[1]    = normalizedToU8(green)
+                pixel[Blue] = normalizedToU8(blue)
+                pixel[3]    = normalizedToU8(alpha)
             }
         }
     }
 
     func doResizeFilter(dstImage: *Image, srcImage: *const Image, mode: Image.ResizeMode)
+        where lends dstImage
     {
         if srcImage.pixelFormat.hasAlpha() and srcImage.alphaMode == .Straight
         {
@@ -851,6 +794,7 @@ namespace ResizeTools
     }
 
     func doResizeRaw(dstImage: *Image, srcImage: *const Image)
+        where lends dstImage
     {
         // Every row reads the same source columns, so their place in a row is worked out once.
         let bpp8 = cast(u64, srcImage.bytesPerPixel)
@@ -861,61 +805,52 @@ namespace ResizeTools
             offsets.add(nearestSourceCoordinate(x, srcImage.width, dstImage.width) * bpp8)
         }
 
-        let columns = offsets.storage()
-        let target  = dstImage.geometry()
+        let columns = offsets.toSlice()
+        let height  = dstImage.height
         let rows    = dstImage.storedRows()
-        parallel for |rows, const target, srcImage, columns| row in rows.count()
+        parallel for |rows, height, srcImage, columns| row in rows.count()
         {
-            copyNearestRow(rows[row], ref target, srcImage, cast(s32, row), columns)
+            let line = nearestSourceCoordinate(cast(s32, row), srcImage.height, height)
+            copyNearestRow(rows[row], rowOf(srcImage, line), srcImage.bytesPerPixel, columns)
         }
     }
 
-    // Fills row `row` with the source pixels found at the byte offsets `columns` of its nearest row.
-    #[Swag.Safety(.All, false)]
-    func copyNearestRow(output: [..] u8, dstImage, srcImage: *const Image, row: s32, columns: [*] const u64)
+    // Fills a row with the pixels of `source` found at the byte offsets `columns`.
+    func copyNearestRow(target: [..] u8, source: [..] const u8, size: u64, columns: [..] const u64)
     {
-        let line   = nearestSourceCoordinate(row, srcImage.height, dstImage.height)
-        let source = srcImage.pixels.storage() + line * cast(u64, srcImage.rowStride)
-        let target = output.buffer
-        let width  = cast(u64, dstImage.width)
-        if srcImage.bitsPerPixel == 32
-        {
-            for x in width
-            {
-                cast([*] u32, target)[x] = deref cast(*const u32, source + columns[x])
-            }
-
-            return
-        }
-
         // The compiler writes a copy of a constant size in place.
-        let bpp8 = cast(u64, dstImage.bytesPerPixel)
-        switch bpp8
+        switch size
         {
         case 3:
-            copyNearestPixels!{3}(target, source, width, columns)
+            copyNearestPixels!{3}(target, source, columns)
+
+        case 4:
+            for column, x in columns
+            {
+                Slice.storeAt(target, x * 4, Slice.loadAt!{u32}(source, column))
+            }
 
         case 16:
-            copyNearestPixels!{16}(target, source, width, columns)
+            copyNearestPixels!{16}(target, source, columns)
 
         default:
-            for x in width
+            for column, x in columns
             {
-                Memory.copy(target + x * bpp8, source + columns[x], bpp8)
+                Slice.copy(target[x * size to][until size], source[column to][until size])
             }
         }
     }
 
-    #[Swag.Safety(.All, false)]
-    func copyNearestPixels!{SIZE: u64}(target: [*] u8, source: [*] const u8, width: u64, columns: [*] const u64)
+    func copyNearestPixels!{SIZE: u64}(target: [..] u8, source: [..] const u8, columns: [..] const u64)
     {
-        for x in width
+        for column, x in columns
         {
-            Memory.copy(target + x * SIZE, source + columns[x], SIZE)
+            Slice.copy(target[x * SIZE to][until SIZE], source[column to][until SIZE])
         }
     }
 
     func doResize(dstImage: *Image, srcImage: *const Image, mode: Image.ResizeMode)
+        where lends dstImage
     {
         switch mode
         {

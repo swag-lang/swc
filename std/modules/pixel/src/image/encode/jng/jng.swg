@@ -29,6 +29,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"JNG - JPEG Network Graphics", ".jng"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result
     {
         var settings: EncodeOptions
         if options.buffer != null
@@ -38,7 +39,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"JNG encoder options must be Jng.EncodeOptions"}
             }
 
-            settings = deref cast(*const EncodeOptions, unwrap options.buffer)
+            settings = assume cast(EncodeOptions, options)
         }
 
         let grayscale = image.pixelFormat == .Gray8 or image.pixelFormat == .GrayAlpha8
@@ -60,13 +61,13 @@ internal impl IImageEncoder for Encoder
         try sink.write(Signature)
         let colorType = cast(u8, (grayscale ? 8 : 10) + (hasAlpha ? 4 : 0))
         var header: [16] u8
-        cast([*] u32, ref header[0])[0] = Math.nativeToBigEndian(cast(u32, image.width))
-        cast([*] u32, ref header[4])[0] = Math.nativeToBigEndian(cast(u32, image.height))
-        header[8]                       = colorType
-        header[9]                       = 8
-        header[10]                      = 8
-        header[11]                      = settings.jpeg.progressive ? 8 : 0
-        header[12]                      = hasAlpha ? 8 : 0
+        Math.writeBigEndian(header, 0, cast(u32, image.width))
+        Math.writeBigEndian(header, 4, cast(u32, image.height))
+        header[8]  = colorType
+        header[9]  = 8
+        header[10] = 8
+        header[11] = settings.jpeg.progressive ? 8 : 0
+        header[12] = hasAlpha ? 8 : 0
         try Png.writeFramedChunk(ref sink, TypeHeader, header)
 
         var crc: Hash.Crc32
@@ -77,7 +78,7 @@ internal impl IImageEncoder for Encoder
         {
             if bucket.count
             {
-                let bytes = Swag.makeSlice(unwrap bucket.data, bucket.count)
+                let bytes = bucket.bytes()
                 crc.update(bytes)
                 try sink.write(bytes)
             }
@@ -96,13 +97,16 @@ internal impl IImageEncoder for Encoder
 }
 
 private func writeAlpha(sink: *ByteSink, image: Image, options: EncodeOptions) fail
+    where ends sink.buffer.firstBucket
+    where ends sink.pending
+    where ends sink.stream
 {
     var alpha  = Image.create(image.width, image.height, .Gray8)
-    let source = image.pixels.storage() + image.bytesPerPixel - 1
-    let output = alpha.pixels.storage()
-    for i in alpha.pixels.count
+    let source = image.pixels.toSlice()
+    let output = alpha.pixels.toSlice()
+    for i in output.count
     {
-        output[i] = source[i * image.bytesPerPixel]
+        output[i] = source[(i + 1) * image.bytesPerPixel - 1]
     }
 
     let png = Png.EncodeOptions{compressionLevel: options.alphaCompressionLevel, filtering: options.alphaFiltering}

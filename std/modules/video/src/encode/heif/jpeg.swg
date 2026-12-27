@@ -171,7 +171,7 @@ internal impl IImageEncoder for Encoder
         try writeHeader(ref sink, cast(u32, image.width), cast(u32, image.height), channels, cast(u32, size), JpegId)
         for bucket in jpeg where bucket.count
         {
-            try sink.write(Swag.makeSlice(unwrap bucket.data, bucket.count))
+            try sink.write(bucket.bytes())
         }
 
         try sink.close()
@@ -321,7 +321,7 @@ private func buildStoredItemHeader(channels: u8, profile: u32, depth: u8, yuv: m
     var offset = 0_u64
     for bucket in buffer where bucket.count
     {
-        Memory.copy(result.bytes.buffer + offset, unwrap bucket.data, bucket.count)
+        Slice.copy(result.bytes[offset until offset + bucket.count], bucket.bytes())
         offset += bucket.count
     }
 

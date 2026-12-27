@@ -250,7 +250,6 @@ struct CacheTier
     skippedWrites: u64
     wasRemote:     bool    // The worker has seen a remote mount at this path.
     sharedJournal: String
-    sharedReserve: u64
     closeAt:       u64     // Zero while the cache accepts shared work. Guarded by mutex.
 }
 
@@ -524,7 +523,6 @@ impl Cache
         {
             let local = Path.directoryName(indexPath) orelse temporary.toString()
             tier.sharedJournal = Path.combine(local, Format.toString(".prism-shared-%", Hash.xxHash64(tier.path)))
-            tier.sharedReserve = options.localFreeSpaceReserve
             if not Swag.jit() and tier.access != .Read and Directory.exists(tier.sharedJournal)
             {
                 let job = Memory.new!{TierJob}()
@@ -1799,6 +1797,11 @@ impl TierJob
         }
 
         .bytes = catch File.readAllBytes(.path) orelse Array!{u8}{}
+        .verifyPack()
+    }
+
+    internal mtd verifyPack()
+    {
         let index = catch Streaming.Pack.Index.parse(.bytes.toSlice()) orelse Streaming.Pack.Index{}
         if index.producer != .producer or index.key != .key
         {

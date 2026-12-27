@@ -316,6 +316,7 @@ impl Writer
     mtd addFrames(samples: [..] const s16) fail
         where ends .pending
         where ends .widePending
+        where ends any ConcatBuffer.firstBucket
     {
         try .checkFrames(samples.count)
         if .sampleBytes == 3
@@ -339,6 +340,7 @@ impl Writer
     mtd addFloat32Frames(samples: [..] const f32) fail
         where ends .pending
         where ends .widePending
+        where ends any ConcatBuffer.firstBucket
     {
         try .checkFrames(samples.count)
         if .sampleBytes == 3
@@ -370,6 +372,7 @@ impl Writer
     // The current sample count and PCM checksum are written into STREAMINFO. A subsequent
     // `addFrames` starts a new independent frame and can therefore resume after this prefix.
     mtd flush() fail
+        where ends any ConcatBuffer.firstBucket
     {
         if .isEnded
         {
@@ -383,6 +386,7 @@ impl Writer
 
     // Finishes the file and closes its sink; repeated calls do nothing.
     mtd end() fail
+        where ends any ConcatBuffer.firstBucket
     {
         if .isEnded
         {

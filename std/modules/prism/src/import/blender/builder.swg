@@ -1,0 +1,283 @@
+#global namespace Blender
+
+using Core, Core.Math, Core.Errors
+
+private const MaxObjectDepth = 1024_u64
+
+struct Builder
+{
+    document:              *const Document
+    options:               ImportOptions
+    scene:                 Scene
+    private axisTransform: Matrix4x4
+    private objects:       HashTable!{u64, u32}
+    private activeObjects: Array!{u64}
+    private selected:      HashTable!{u64, bool}
+    private meshes:        HashTable!{u64, u32}
+    private usedVertices, usedIndices: u64
+}
+
+impl Builder
+{
+    mtd build() fail
+    {
+        let sceneBlock = try .currentScene()
+        var unit       = 1_f32
+        if let block = sceneBlock
+        {
+            let record = try .document.record(deref block, "Scene")
+            if let field = .document.schema.find(record.structure, "unit")
+            {
+                let settings = try .document.embedded(record, deref field)
+                let system   = try .document.fieldOffset(settings, try .document.field(settings, "system"), 1)
+                if .document.reader.number(system, 1)
+                {
+                    let scale = try .document.fieldOffset(settings, try .document.field(settings, "scale_length"), 4)
+                    unit = .document.reader.floatAt(scale)
+                    if unit <= 0 or not Math.isFinite(unit)
+                    {
+                        fail invalidError("Blender scene has an invalid unit scale")
+                    }
+                }
+            }
+
+            let collection = try .document.pointer(record, try .document.field(record, "master_collection"))
+            if collection
+            {
+                try .selectCollection(collection, record.owner)
+            }
+        }
+        else
+        {
+            for block in .document.blocks where block.code == #run blockCode("OB")
+            {
+                try .selectObject(block.address)
+            }
+        }
+
+        let up = Quaternion.fromAxisAngle(Vector3.UnitX, -Math.ConstF32.Pi / 2)
+        .axisTransform = Matrix4x4.createTRS({}, up, {unit, unit, unit})
+        for address, index in .activeObjects
+        {
+            discard try .addObject(address, 0)
+            if index % 256 == 0
+            {
+                try checkImportCancellation("Blender")
+            }
+        }
+
+        if .scene.meshes.isEmpty()
+        {
+            fail UnsupportedFormatError{"Blender scene contains no supported mesh surfaces"}
+        }
+    }
+
+    private mtd const currentScene()->maybe *const Block fail
+        where result from .document
+    {
+        for block in .document.blocks where block.code == #run blockCode("GLOB")
+        {
+            let fileGlobal = try .document.record(block, "FileGlobal")
+            let address    = try .document.pointer(fileGlobal, try .document.field(fileGlobal, "curscene"))
+            if address
+            {
+                if let block = .document.blockAt(address)
+                {
+                    return block
+                }
+
+                fail invalidError("Blender current scene does not name a stored block")
+            }
+        }
+
+        for ref block in .document.blocks where block.code == #run blockCode("SC")
+        {
+            return block
+        }
+
+        return null
+    }
+
+    private mtd selectCollection(address, owner: u64) fail
+    {
+        var pending:     Array!{Block}
+        var collections: HashTable!{u64, bool}
+        var links:       HashTable!{u64, bool}
+        pending.add(try .document.requireBlock(address, owner))
+        while not pending.isEmpty()
+        {
+            let block = pending.popBack()
+            if collections.contains(block.address)
+            {
+                continue
+            }
+
+            collections.add(block.address, true)
+            let group = try .document.record(block, "Collection")
+            var link  = try .collectionList(group, "gobject")
+            while link and not links.contains(link)
+            {
+                links.add(link, true)
+                let item = try .document.record(try .document.requireBlock(link, group.owner), "CollectionObject")
+                let objectAddress = try .document.pointer(item, try .document.field(item, "ob"))
+                if objectAddress
+                {
+                    try .selectObject(objectAddress)
+                }
+
+                link = try .document.pointer(item, try .document.field(item, "next"))
+            }
+
+            link = try .collectionList(group, "children")
+            while link and not links.contains(link)
+            {
+                links.add(link, true)
+                let child        = try .document.record(try .document.requireBlock(link, group.owner), "CollectionChild")
+                let childAddress = try .document.pointer(child, try .document.field(child, "collection"))
+                if childAddress
+                {
+                    pending.add(try .document.requireBlock(childAddress, group.owner))
+                }
+
+                link = try .document.pointer(child, try .document.field(child, "next"))
+            }
+
+            try checkImportCancellation("Blender")
+        }
+    }
+
+    private mtd const collectionList(group: Record, name: string)->u64 fail
+    {
+        let list = try .document.embedded(group, try .document.field(group, name))
+        return try .document.pointer(list, try .document.field(list, "first"))
+    }
+
+    private mtd selectObject(address: u64) fail
+    {
+        if .selected.contains(address)
+        {
+            return
+        }
+
+        let block = try .document.requireBlock(address)
+        if block.code == #run blockCode("ID")
+        {
+            .scene.noteIgnored("Blender linked libraries")
+            return
+        }
+
+        let object = try .document.record(block, "Object")
+        let type   = try .document.fieldOffset(object, try .document.field(object, "type"), 2)
+        if .document.reader.number(type, 2) == 1
+        {
+            .selected.add(address, true)
+            .activeObjects.add(address)
+        }
+    }
+
+    private mtd addObject(address, depth: u64)->u32 fail
+    {
+        let pending = Swag.U32.Max
+        if let entry = .objects.tryFind(address)
+        {
+            if entry.value == pending
+            {
+                fail invalidError("Blender object hierarchy contains a cycle")
+            }
+
+            return entry.value
+        }
+
+        if depth >= MaxObjectDepth
+        {
+            fail UnsupportedFormatError{"Blender object hierarchy is too deep"}
+        }
+
+        .objects.add(address, pending)
+        let object        = try .document.record(try .document.requireBlock(address), "Object")
+        let parentAddress = try .document.pointer(object, try .document.field(object, "parent"))
+        var parent        = pending
+        if parentAddress
+        {
+            let block = try .document.requireBlock(parentAddress)
+            if block.code == #run blockCode("OB")
+            {
+                parent = try .addObject(parentAddress, depth + 1)
+            }
+            else
+            {
+                .scene.noteIgnored("Blender linked libraries")
+            }
+        }
+
+        if .scene.nodes.count >= Math.min(.options.maxNodes, cast(u64, Swag.U32.Max))
+        {
+            fail limitError("Blender scene exceeds the output node limit")
+        }
+
+        var node = Node{name: try .document.idName(object), hasMatrix: true}
+        node.matrix = try .document.objectTransform(object, parent != pending)
+        if parent == pending
+        {
+            node.matrix = node.matrix.multiplied(.axisTransform)
+        }
+
+        if .selected.contains(address)
+        {
+            let meshAddress = try .document.pointer(object, try .document.field(object, "data"))
+            if meshAddress
+            {
+                node.mesh = try .addMesh(meshAddress)
+            }
+        }
+
+        let index = cast(u32, .scene.nodes.count)
+        .scene.nodes.add(#move node)
+        if parent != pending
+        {
+            .scene.nodes[parent].children.add(index)
+        }
+        else
+        {
+            .scene.roots.add(index)
+        }
+
+        .objects.add(address, index)
+        return index
+    }
+
+    private mtd addMesh(address: u64)->u32 fail
+    {
+        if let mesh = .meshes.tryFind(address)
+        {
+            return mesh.value
+        }
+
+        let block = try .document.requireBlock(address)
+        if block.code == #run blockCode("ID")
+        {
+            .scene.noteIgnored("Blender linked libraries")
+            return NoMesh
+        }
+
+        let record      = try .document.record(block, "Mesh")
+        let source      = try MeshSource.read(.document, record)
+        let maxVertices = Math.min(.options.maxVertices, cast(u64, Swag.U32.Max))
+        let primitive   = try source.build(.document, maxVertices - .usedVertices, .options.maxIndices - .usedIndices)
+        if primitive.indices.isEmpty()
+        {
+            .meshes.add(address, NoMesh)
+            return NoMesh
+        }
+
+        .usedVertices += primitive.positions.count
+        .usedIndices  += primitive.indices.count
+        var mesh: Mesh
+        mesh.name = try .document.idName(record)
+        mesh.primitives.add(#move primitive)
+        let index = cast(u32, .scene.meshes.count)
+        .scene.meshes.add(#move mesh)
+        .meshes.add(address, index)
+        return index
+    }
+}

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // Fonts that represent the regular, bold, italic, and bold-italic faces of one family.
@@ -8,12 +9,18 @@ struct FontFamily
 {
     public
     {
-        regular:    maybe *Font     // Regular face, when available.
-        bold:       maybe *Font     // Bold face, when available.
-        italic:     maybe *Font     // Italic face, when available.
+        #[Swag.View]
+        regular: maybe *Font     // Regular face, when available.
+        #[Swag.View]
+        bold: maybe *Font     // Bold face, when available.
+        #[Swag.View]
+        italic: maybe *Font     // Italic face, when available.
+        #[Swag.View]
         boldItalic: maybe *Font     // Combined bold and italic face, when available.
-        light:      maybe *Font     // Light face, for a large figure read at a glance, when available.
-        semiBold:   maybe *Font     // Semibold face, for a name that leads a row, when available.
+        #[Swag.View]
+        light: maybe *Font     // Light face, for a large figure read at a glance, when available.
+        #[Swag.View]
+        semiBold: maybe *Font     // Semibold face, for a name that leads a row, when available.
     }
 }
 

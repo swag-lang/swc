@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Core
 
 public impl Image
@@ -8,6 +9,7 @@ public impl Image
     // Each normalized channel is raised to `1 / level`, with `level` clamped to (0, 5]; values
     // above one brighten the image. Alpha is unchanged.
     mtd gamma(level: f32 = 2.2)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {
@@ -35,7 +37,6 @@ public impl Image
             channelLut[i] = cast(u8, (Math.pow(i / 255.0, inverseGamma) * 255))
         }
 
-        let table = cast([*] const u8, ref channelLut[0])
-        .applyColorLuts(table, table, table)
+        .applyColorLuts(ref channelLut, ref channelLut, ref channelLut)
     }
 }

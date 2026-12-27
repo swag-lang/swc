@@ -48,8 +48,8 @@ private func requireSameSamples(actual, expected: Image)
     Swag.require(actual.width == expected.width and actual.height == expected.height)
     for i in cast(u64, Width * Height)
     {
-        let left  = readPixelValue(actual.pixels.storage() + i * actual.bytesPerPixel, actual.pixelFormat)
-        let right = readPixelValue(expected.pixels.storage() + i * expected.bytesPerPixel, expected.pixelFormat)
+        let left  = readPixelValue(actual.pixels.toSlice()[i * actual.bytesPerPixel to], actual.pixelFormat)
+        let right = readPixelValue(expected.pixels.toSlice()[i * expected.bytesPerPixel to], expected.pixelFormat)
         Swag.require(left.r == right.r and left.g == right.g and left.b == right.b and left.a == right.a)
     }
 }

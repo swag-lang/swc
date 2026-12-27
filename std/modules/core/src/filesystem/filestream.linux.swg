@@ -107,7 +107,7 @@ internal impl FileStream
         var count = 0_u64
         for chunk in buffer where chunk.count
         {
-            vectors[count] = vectorOf(bucketBytes(chunk))
+            vectors[count] = vectorOf(chunk.bytes())
             count += 1
             if count == vectors.count
             {

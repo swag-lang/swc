@@ -203,7 +203,7 @@ func addShades(view: *LibraryView, count: u64)
 #test
 {
     var stopped: Thread
-    stopped.requestEnd.raise()
+    stopped.safeForceEnd()
     let blank = ImageStatistics.HaarFeatures{}
     var features: Array!{*const ImageStatistics.HaarFeatures}
     features.add(ref blank)

@@ -2,6 +2,7 @@
 //! Supported: PEC stitch programs, the built-in Brother thread chart, and PES 5–10 custom thread charts.
 //! Role: Rasterizes contiguous stitches at one pixel per 0.1 mm, with transparent unstitched areas.
 //
+#global #[Swag.StrictSafety]
 #global namespace Pes
 
 using Swag, Core, Core.Errors
@@ -30,7 +31,8 @@ private struct Bounds
 
 private struct Raster
 {
-    pixels: [*] u32
+    #[Swag.View]
+    pixels: [..] u8
     width:  s32
     height: s32
     minX:   s64
@@ -52,7 +54,7 @@ private struct StitchReader
 }
 
 #[Swag.Inline]
-private func little24(bytes: [*] const u8)->u32 => cast(u32, bytes[0]) | (cast(u32, bytes[1]) << 8) | (cast(u32, bytes[2]) << 16)
+private func little24(bytes: [..] const u8)->u32 => cast(u32, bytes[0]) | (cast(u32, bytes[1]) << 8) | (cast(u32, bytes[2]) << 16)
 
 private func skipString(source: *ByteSource) fail
 {
@@ -145,7 +147,7 @@ private func readPattern(bytes: [..] const u8)->Pattern fail
         }
 
         version = cast(string, bytes[4 until 8])
-        offset  = little24(bytes.buffer + 8) | (cast(u32, bytes[11]) << 24)
+        offset  = little24(bytes[8 to ]) | (cast(u32, bytes[11]) << 24)
         if offset < 12 or offset > bytes.count
         {
             fail InvalidFormatError{"PES offset to the PEC block is invalid"}
@@ -159,7 +161,7 @@ private func readPattern(bytes: [..] const u8)->Pattern fail
     }
 
     let block     = offset + PecHeaderSize
-    let blockSize = little24(bytes.buffer + block + 2)
+    let blockSize = little24(bytes[block + 2 to])
     if blockSize <= StitchHeaderSize or blockSize > bytes.count - block
     {
         fail InvalidFormatError{"PEC stitch block length is invalid"}
@@ -287,7 +289,8 @@ private func drawStitch(raster: *const Raster, x, y: s64, dx, dy: s32, color: u3
     let stride    = raster.width
     let column    = cast(s32, x - raster.minX) + Border
     let row       = raster.height - 1 - (cast(s32, y - raster.minY) + Border)
-    var pixel     = raster.pixels + cast(u64, row) * cast(u64, stride) + cast(u64, column)
+    let pixels    = raster.pixels
+    var pixel     = cast(s64, row) * stride + column
     let stepX     = dx < 0 ? -1 : 1
     let stepY     = dy < 0 ? stride : -stride
     let adx       = Math.abs(dx)
@@ -302,9 +305,9 @@ private func drawStitch(raster: *const Raster, x, y: s64, dx, dy: s32, color: u3
 
     for length
     {
-        pixel[-span] = color
-        pixel[0]     = color
-        pixel[span]  = color
+        Slice.storeAt(pixels, cast(u64, pixel - span) * 4, color)
+        Slice.storeAt(pixels, cast(u64, pixel) * 4, color)
+        Slice.storeAt(pixels, cast(u64, pixel + span) * 4, color)
         if error >= 0
         {
             pixel += minorStep
@@ -315,9 +318,9 @@ private func drawStitch(raster: *const Raster, x, y: s64, dx, dy: s32, color: u3
         error += 2 * minor
     }
 
-    pixel[-span] = color
-    pixel[0]     = color
-    pixel[span]  = color
+    Slice.storeAt(pixels, cast(u64, pixel - span) * 4, color)
+    Slice.storeAt(pixels, cast(u64, pixel) * 4, color)
+    Slice.storeAt(pixels, cast(u64, pixel + span) * 4, color)
 }
 
 private func walkStitches!{Draw: bool}(pattern: *const Pattern, bounds: *Bounds, raster: maybe *const Raster = null) fail
@@ -418,9 +421,9 @@ internal impl IImageDecoder for Decoder
         }
 
         var image  = Image.create(imageWidth, imageHeight, .RGBA8)
-        let pixels = image.pixels.storage()
-        Memory.set(pixels, 0, image.byteCount)
-        let raster = Raster{cast([*] u32, pixels), imageWidth, imageHeight, bounds.minX, bounds.minY}
+        let pixels = image.pixels.toSlice()
+        Slice.clear(pixels)
+        let raster = Raster{pixels, imageWidth, imageHeight, bounds.minX, bounds.minY}
         try walkStitches!{true}(ref pattern, ref bounds, ref raster)
         return #move image
     }

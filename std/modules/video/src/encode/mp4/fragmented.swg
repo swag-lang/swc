@@ -349,6 +349,7 @@ impl FragmentedWriter
     // until its fragment is flushed; a packet larger than `maxBufferedBytes` is written alone.
     mtd addPacket(packet: EncodedPacket) fail
         where ends .pendingPackets
+        where ends any ConcatBuffer.firstBucket
     {
         try .raiseOutputFailure()
         if .isEnded
@@ -453,6 +454,7 @@ impl FragmentedWriter
     // Grouped payload is copied until the count or byte limit, or an explicit flush. An oversized
     // packet is written alone.
     mtd addAudioPacket(packet: EncodedPacket, trackIndex: u32 = 0) fail
+        where ends any ConcatBuffer.firstBucket
     {
         try .raiseOutputFailure()
         if .isEnded or trackIndex >= .audioTracks.count
@@ -524,6 +526,7 @@ impl FragmentedWriter
 
     // Writes and flushes pending video and audio groups, making their packets recoverable.
     mtd flush() fail
+        where ends any ConcatBuffer.firstBucket
     {
         try .raiseOutputFailure()
         if .isEnded
@@ -553,6 +556,7 @@ impl FragmentedWriter
     // pending fragments and patches edit lists in place before [[Video.Mp4.FragmentedWriter.end]].
     // Invalid counts fail without changing the presentation ranges.
     mtd setPresentationEdits(videoMediaStart: u64, audioFrameCounts: [..] const u64) fail
+        where ends any ConcatBuffer.firstBucket
     {
         try .raiseOutputFailure()
         if .isEnded or
@@ -605,6 +609,7 @@ impl FragmentedWriter
     // and patches edits before `end`; packet bytes
     // stay unchanged. Use this overload for packet-copy cuts that retain AAC transform history.
     mtd setPresentationEdits(videoMediaStart: u64, audioRanges: [..] const AudioPresentationRange) fail
+        where ends any ConcatBuffer.firstBucket
     {
         try .raiseOutputFailure()
         if .isEnded or
@@ -674,6 +679,7 @@ impl FragmentedWriter
 
     // Flushes, optionally appends the random-access index, and closes the stream; repeated calls do nothing.
     mtd end() fail
+        where ends any ConcatBuffer.firstBucket
     {
         try .raiseOutputFailure()
         if .isEnded

@@ -229,8 +229,28 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
                  kept.cell(kept.row(1_000), 1) == "19000")
 
     // A stopped export leaves nothing at its destination.
+    // Its worker holds until the stop, which would otherwise reach some exports after their end.
     expect File.delete(written)
-    view.sendCommandEvent("scope.table.exportRows", ["path:", written.toString()])
+    with view.exportRequest
+    {
+        .path     = written
+        .format   = .Csv
+        .columns  = view.layout.shown()
+        .rows     = view.order
+        .indexed  = view.indexed
+        .document = view.document
+        .fileName = view.load.fileName
+    }
+
+    view.exportLoad.start(func|view|()->u64 fail
+    {
+        while not Swag.isCancelled()
+        {
+            Threading.Thread.yield()
+        }
+
+        return try Table.exportRows(ref view.exportRequest)
+    }, view)
     view.sendCommandEvent("scope.table.stopExport")
     let stopped = view.exportLoad.task.isCancelled()
     view.exportLoad.task.wait()

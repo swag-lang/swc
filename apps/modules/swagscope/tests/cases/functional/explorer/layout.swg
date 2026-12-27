@@ -97,6 +97,7 @@ using Core, Gui, Pixel
     Swag.require(host.surfaceWnd.titleHidden and host.surfaceWnd.name == workspace.sceneName(unwrap workspace.scene()))
 
     let crumb = address.breadcrumb
+    Swag.require(crumb.padX == 2 and crumb.arrowPad == 2)
     let point = crumb.localToSurface(crumb.items.backPtr().bodyRect.center())
     Swag.require(host.surfaceWnd.windowAt(point.x, point.y) == crumb)
     var screen = point
@@ -176,7 +177,11 @@ using Core, Gui, Pixel
     Swag.require(document.searchGroup.isVisible() and
                  document.searchBox.hasFocus() and
                  document.searchBox.position.width >= 60)
+    Swag.require(explorer.closeButton.isVisible())
     Swag.require(document.searchGroup.surfaceRect().right() <= explorer.tools.surfaceRect().x)
+    let path = explorer.address.breadcrumb
+    Swag.require(path.surfaceRect().width >= path.themeMetrics().control_DialogHeight)
+    Swag.require(path.surfaceRect().right() <= document.searchGroup.surfaceRect().x)
     explorer.closeFilter()
     explorer.setMode(.Details)
     explorer.list.setColumnWidth(0, 284)

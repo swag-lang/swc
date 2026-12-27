@@ -89,7 +89,7 @@ using Core, Core.Errors
             let red   = samples(y, 0)
             let green = samples(y, 1)
             let blue  = samples(y, 2)
-            color.storeRow(ref expected, cast(s32, y), red.buffer, green.buffer, blue.buffer)
+            color.storeRow(ref expected, cast(s32, y), red[0 to], green[0 to], blue[0 to])
         }
 
         parallel for |rows, const layout, const color| y in rows.count()
@@ -97,7 +97,7 @@ using Core, Core.Errors
             let red   = samples(y, 0)
             let green = samples(y, 1)
             let blue  = samples(y, 2)
-            color.writeRow(rows.fromEnd(y), ref layout, red.buffer, green.buffer, blue.buffer)
+            color.writeRow(rows.fromEnd(y), ref layout, red[0 to], green[0 to], blue[0 to])
         }
 
         Swag.require(Memory.compare(written.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)

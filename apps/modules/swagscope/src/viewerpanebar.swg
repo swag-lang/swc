@@ -33,20 +33,27 @@ func paintAddPaneArt(menu: *Wnd, painter: *Painter, rect: Math.Rectangle, left: 
     painter.drawLine(center.x, center.y - 3, center.x, center.y + 4, Pen.createSolid(colors.arc))
 }
 
+// Keep a path together. Each chevron still owns a separate 16 px menu target.
+func configurePanePath(path: *BreadcrumbCtrl)
+{
+    path.maxVisibleItems = 3
+    path.overflowIcon    = .PathRoot
+    path.overflowAlways  = true
+    path.setLayoutMetrics(2, 5, 2)
+}
+
 // The Tree, Folder and File choice that starts the top bar of every pane.
 struct PaneSelector
 {
     using wnd:   Wnd
     late window: *ViewerWindow
     buttons:     Array!{*IconButton}
-    compact:     bool
     folded:      bool     // One button for the current form, the others in its menu.
 }
 
 impl PaneSelector
 {
     const Forms      = [PaneForm.Tree, .Folder, .File]
-    const LabelWidth = 640.0
     const FoldWidth  = 440.0     // A narrower pane, such as a cell of a grid, keeps one button.
 
     func create(parent: *Wnd, window: *ViewerWindow, id: WndId = "scope.pane.selector")->*PaneSelector
@@ -86,7 +93,7 @@ impl PaneSelector
     private mtd choose(form: PaneForm)
     {
         .window.sendCommand!{PaneKindOptions}(PaneCommands.SetKind, {kind: form})
-        .refresh(.compact, .folded)
+        .refresh(.folded)
     }
 
     // Offers the three forms under the folded button.
@@ -103,16 +110,14 @@ impl PaneSelector
             setMenuArguments!{PaneKindOptions}(item, {kind: form})
         }
 
-        .refresh(.compact, .folded)
+        .refresh(.folded)
         discard menu.doModal(anchor.localToSurface(Math.Point{0, anchor.position.height}), autoDestroy: true)
     }
 
-    // Draws each form with its glyph and name, or its glyph alone when the pane is narrow, and marks
-    // the current one. A narrower pane still keeps only the current one.
-    mtd refresh(compact = false, folded = false)
+    // Keep the glyphs stable as the path changes. Names live in tooltips and the menu.
+    mtd refresh(folded = false)
     {
-        .compact = compact
-        .folded  = folded
+        .folded = folded
         let text  = appStrings()
         let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
         let size  = themeRowIconSize(.themeMetrics())
@@ -129,16 +134,6 @@ impl PaneSelector
 
             button.setIcon(.window.paneFormIcon(target, size))
             button.toolTip = names[index]
-            if compact
-            {
-                button.setQuietText("")
-                button.resize(Explorer.ControlSize, Explorer.ControlSize)
-            }
-            else
-            {
-                button.setQuietText(names[index])
-            }
-
             button.setChecked(form == target)
             button.enable(folded or (.window.workspace?.canSetPaneForm(.window, target) orelse (form == target)))
             button.setPosition({x, 0, button.position.width, Explorer.ControlSize})
@@ -148,20 +143,10 @@ impl PaneSelector
         .resize(x - Explorer.ControlGap, Explorer.ControlSize)
     }
 
-    // Compare the entire pane with the thresholds. A translated group gives up all its
-    // names together before it takes space reserved for the path and the actions.
     mtd fit(width, available: f32)
     {
-        .refresh(width < LabelWidth, width < FoldWidth)
-        if .width() > available and not .compact
-        {
-            .refresh(true)
-        }
-
-        if .width() > available and not .folded
-        {
-            .refresh(true, true)
-        }
+        let group = 3 * Explorer.ControlSize + 2 * Explorer.ControlGap
+        .refresh(width < FoldWidth or available < group)
     }
 
     mtd width()->f32 => .position.width
@@ -169,6 +154,7 @@ impl PaneSelector
 
 // Below this width a pane bar keeps the viewer choice in the menu of the pane.
 const PaneChipMinWidth = 340.0
+const PaneViewerNameWidth = 1000.0
 
 // The bar across the top of a pane that reads a file: its form, its place, and what applies to
 // it.
@@ -213,7 +199,14 @@ impl PaneBar
         with bar.address = PathBar.create(bar, "scope.pane.address")
         {
             .focusPolicy     = .Click
-            .breadcrumb.maxVisibleItems = 3
+            configurePanePath(.breadcrumb)
+            .breadcrumb.ancestorReserve = 36
+            .breadcrumb.overflowCommand = ViewerCommands.Locate
+            .breadcrumb.sigFillOverflowMenu += func(_, menu)
+            {
+                menu.addItem(ViewerCommands.CopyPath)
+            }
+
             .position.height = Explorer.ControlSize
             .sigNavigate     += func|window|(_, path)
             {
@@ -246,7 +239,7 @@ impl PaneBar
             let window = bar.window
             if window.workspace
             {
-                window.workspace.closeDocument(window)
+                window.workspace.closeDocument(window, removePane: true)
             }
             else
             {
@@ -282,7 +275,8 @@ impl PaneBar
 
         // Over a film, a picture that takes the whole window, and in full screen, the bar floats
         // and comes and goes with the viewer's commands. Elsewhere it holds its place.
-        let overlay = window.fullScreen or window.isEdgeToEdge() or window.currentView is Viewers.Film.Panel
+        let tiled = window.workspace?.isTiled() orelse false
+        let overlay = not tiled and (window.fullScreen or window.isEdgeToEdge() or window.currentView is Viewers.Film.Panel)
         let below   = visibleViewerCommands(window.currentCommands) != null
         let resting = overlay and (not below or window.concealsViewerBar() and not window.viewerBarShown)
         let shown   = not window.isExploring() and path.count != 0 and not resting
@@ -310,26 +304,21 @@ impl PaneBar
         let width = .clientRect().width
         let workspace = window.workspace
 
-        // Among several panes, only the one the keys act on, or the one under the pointer, offers
-        // its actions. A narrow pane folds the chip into the menu.
-        let acting = window.paneActsShown()
-        let chip   = acting and
-                     width >= PaneChipMinWidth and
+        let chip = width >= PaneChipMinWidth and
                      not card and
                      window.activeChoiceIndex < window.choices.count
         .choices.show(chip)
         .more.toolTip    = appStrings().scene_PaneMenu
         .close.toolTip   = workspace ? appStrings().scene_CloseView : appStrings().ui_CloseFile
-        .choices.toolTip = appStrings().lens_ViewAs
-        .more.show(acting)
-        .close.show(acting)
+        .more.show()
+        .close.show()
         .back.toolTip = appStrings().cmd_ReturnToExplorer
         .back.show(window.canReturnToExplorer())
         .back.enable(window.acceptsViewCommands())
         .choices.enable(not (workspace?.focusOnGrid orelse false))
         if chip
         {
-            .refreshChip(path)
+            .refreshChip(path, width >= PaneViewerNameWidth)
             let reserved = 2 * Explorer.PageMargin + 2 * Explorer.HeaderGap + Explorer.CrumbMinimum +
                            2 * (Explorer.ControlSize + Explorer.ControlGap) +
                            (.back.isLocallyVisible() ? Explorer.ControlSize + Explorer.ControlGap : 0)
@@ -363,7 +352,7 @@ impl PaneBar
 
     // Names the viewer on the chip, in the hue of the file kind; the signature ink says the file
     // is read by another viewer than its own.
-    private mtd refreshChip(path: string)
+    private mtd refreshChip(path: string, named: bool)
     {
         let window = .window
         let plugin = ref window.index.plugins[window.choices[window.activeChoiceIndex].pluginIndex]
@@ -373,7 +362,8 @@ impl PaneBar
         icon.color = .theme().fileGlyph(path, false, size).color
         .choices.setIcon(icon)
         .choices.setIconColor(window.activeChoiceIndex != 0 ? .themeColors().signature : Color{})
-        .choices.setQuietText(plugin.displayName())
+        .choices.toolTip = Format.toString("% · %", appStrings().lens_ViewAs, plugin.displayName())
+        .choices.setQuietText(named ? plugin.displayName() : "")
     }
 
     // Fills the path of the file, its glyph before its name.
@@ -400,7 +390,7 @@ impl PaneBar
         {
             left -= 1
             let name = left != 0 ? (Path.fileName(part.toString()) orelse part.toString()) : leaf
-            breadcrumb.addItem(name, left != 0 ? Icon{} : leafIcon, hasArrow: left != 0, tag: part.toString())
+            breadcrumb.addItem(name, left != 0 ? Icon{} : leafIcon, hasArrow: left != 0, tag: part.toString(), menuOnly: part == "/")
         }
 
         .address.setText(path)
@@ -443,8 +433,12 @@ impl PaneBar
             x += back
         }
 
-        .address.show(right > x)
-        .address.setPosition({x, top, Math.max(right - x, 0), Explorer.ControlSize})
+        // Keep 36 px beside the file, including HeaderGap. Ancestors need another
+        // 36 px, which the leaf can reclaim once the last parent folds.
+        let room = Math.max(right - x, 0)
+        let gap  = Math.clamp(room - Explorer.CrumbMinimum, 0, 36 - Explorer.HeaderGap)
+        .address.show(room > 0)
+        .address.setPosition({x, top, room - gap, Explorer.ControlSize})
     }
 }
 
@@ -471,23 +465,6 @@ impl ViewerWindow
                (.isLocationViewer() or
                 not .cardFolder.isEmpty() or
                 (.currentFile.isEmpty() ? .desiredFile() : .logicalFile()).count != 0)
-    }
-
-    // Reports whether the pane shows its actions: alone, or the one the keys act on, or the one
-    // under the pointer.
-    mtd paneActsShown()->bool
-    {
-        let workspace = .workspace
-        if not workspace
-        {
-            return true
-        }
-
-        let scene = workspace.scene()
-        return not scene or
-               scene.cellCount() <= 1 or
-               workspace.activeDocument() == me or
-               workspace.isHoveredDocument(me)
     }
 
     // Marks keyboard focus in the leading margin, clear of the mode buttons.

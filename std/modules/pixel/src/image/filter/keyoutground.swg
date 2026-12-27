@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 public impl Image
@@ -17,6 +19,7 @@ public impl Image
     //
     // A format without an alpha channel has nowhere to put the result and is left as is.
     mtd keyOutGround(ground, foreground: Color)
+        where lends me
     {
         if not .pixelFormat.hasAlpha() or not .pixelFormat.isPacked()
         {

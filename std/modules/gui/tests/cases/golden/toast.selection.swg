@@ -42,8 +42,8 @@ using Core
     {
         Swag.require(part.pos.x >= 0 and part.pos.x + part.boundRect.width <= body.right())
         Swag.require(part.pos.y >= 0 and part.pos.y + part.boundRect.height <= body.bottom())
-        firstVisible = firstVisible or part.slice == FirstOffset
-        lastVisible  = lastVisible or part.slice == LastOffset
+        firstVisible = firstVisible or toast.wrappedDetail.chunkText(part) == FirstOffset
+        lastVisible  = lastVisible or toast.wrappedDetail.chunkText(part) == LastOffset
     }
 
     Swag.require(firstVisible and lastVisible)

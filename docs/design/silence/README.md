@@ -794,17 +794,17 @@ the screen to its work.
   the full outline on demand. It remains a scrollable list beside the page, without an
   information card.
 - Panes: every Scope pane, Explorer or viewer, carries one top bar, 40 high: the **Tree · Folder ·
-  File** selector with its icons, the pane's path, the file's kind glyph before its name, then the viewer chip (View As:
+  File** selector with icons only, the pane's path, the file's kind glyph before its name, then the viewer chip (View As:
   the kind's glyph in its hue, signature ink when it is not the default), the pane menu and close.
-  It alone names the file and carries its cross: no title-strip duplicate. In a tab of several
-  panes, only the focused or hovered pane shows the chip, the menu and the cross, and the focused
+  View As adds the viewer name from 1000 px of pane width. The bar
+  alone names the file and carries its cross: no title-strip duplicate. In a tab of several
+  panes, each header stays in place, with its menu and cross visible even at rest. The focused
   pane carries a 3 × 16 px Arc mark in the leading margin of its header. A single pane draws no mark. One quiet glyph starts the bottom line of a pane that follows another, or
   could, and cuts or restores that link; the edge two panes share carries no mark. A
   drag over a pane names, zone by zone, what releasing does. The bottom line keeps the state and
   the viewer's own actions. A pane narrower
   than 440 folds the selector into one button, at rest too, and drops readings before it cuts the
-  name. Over a film,
-  and in full screen, the bar floats and comes and goes with the viewer's commands. The
+  name. In a single pane over a film or in full screen, the bar floats and comes and goes with the viewer's commands. The
   [pane design](../multiview/panes.md) holds the rest.
 - Explorer: every cell carries its own header line and its own foot line; the window strip
   holds its tabs and none of the explorer's navigation. The page keeps 12 px of air at each side at every
@@ -812,8 +812,8 @@ the screen to its work.
   the form selector; the breadcrumb on the same line, without a folder icon, which keeps the
   last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`); the filter
   as a search glyph; the pane menu and close. Back, Forward, Parent Folder and pinning are in the
-  pane menu, and keep their keys. The overflow glyph shows only when levels are hidden, or where the
-  pane menu does not fit. Counts and sizes start the foot line, and its right end holds the sort and
+  pane menu, and keep their keys. The house glyph always opens the root menu, with hidden levels
+  before the location commands. Counts and sizes start the foot line, and its right end holds the sort and
   the **View** button with its fixed sliders glyph. The folder name appears only in the breadcrumb, as its last
   and strongest level. A chosen item is selected as a cell (see Pointing, focus and selection),
   its details belonging to the sheet.
@@ -1011,7 +1011,7 @@ renders them from `golden/charter.swg` in `apps/modules/swagscope/tests/cases/go
 ![Archive](imgs/scope.archive.png) ![Archive on Papier](imgs/scope.archive.paper.png)
 
 - Archive: the explorer's page grammar inside the archive — the cell header with the path in
-  the archive as a breadcrumb and the search glyph, where "Extract All…" stands
+  the archive as a breadcrumb and the search glyph, where the Extract All glyph stands
   beside it until the cell is narrow and then moves into the View sheet, and a foot line of counts
   and sizes (compressed, extracted, method) that the View button ends; rows with a glyph, the name, a thin Arc bar for the
   compression ratio, mono size and date. The chosen entry is described on a floating card: a

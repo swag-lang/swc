@@ -55,15 +55,14 @@ information sheet.
 ## Explore folders and archives
 
 Opening a folder, or choosing Explore Folder (`Ctrl+E`), shows one header line in the cell: its
-own Back, Forward and Parent Folder buttons, the breadcrumb, a search glyph, a chip for each
-filter in force, and one View button that names the way the listing is shown: names, sortable
-details, or small, medium and large thumbnails. The View button opens a sheet with the view mode,
+Tree, Folder and File icons, the breadcrumb, a search glyph, the pane menu and, in a split view, a close button.
+The pane menu offers Back, Forward and Parent Folder. The View button in the footer opens a sheet with the view mode,
 sort order, filter by type, search options, and, depending on the mode, Extract All for an archive,
 Organization, Framing, Artwork and Captions for thumbnails, the Columns of Details, and Refresh.
 ZIP files use the same navigation.
 Click the breadcrumb or press Ctrl+L to edit the location. Enter opens the
 typed path and Escape restores the breadcrumbs. A missing location leaves the field open for
-correction. The folder button at the start of the breadcrumbs lists any hidden ancestors and
+correction. The permanent house button at the start of the breadcrumbs lists any hidden ancestors and
 offers **Select Folder…** to open the folder picker at the current location. From inside an
 archive, the picker starts in the folder that contains the archive.
 Right-click a breadcrumb, row or thumbnail to copy its path or use the system file
@@ -235,13 +234,11 @@ encoding, and number the lines, counted in the units of the file's encoding acro
 the numbering follows the reader to the next file.
 Binary content directs the reader to the hexadecimal alternative instead of guessing an encoding.
 
-Subtle dividers separate grid cells below the title bar. A thin outline marks the cell receiving
-keyboard commands, including an empty cell. The close button is at the far right of the reading
-line at the foot of the cell, including in Explorer and in comparisons. Files in the grid have
-their name in the reading line; a right click on that name offers the actions of the file, as the
-tab of a single file does, and closes the cell. Explorer shows its location in the breadcrumb.
-Closing the penultimate file moves the remaining name into the window title. With several scenes
-open, each scene has its own tab.
+Subtle dividers separate grid cells below the title bar. A short vertical mark in the header
+identifies the active pane. The cross on the right of a cell's header removes that pane and
+reduces the layout when the remaining panes fit. Ctrl+W closes the active document,
+keeping a linked reader available for the next selection. The header shows the file name or Explorer path. Hover the viewer icon
+to read its name, or click it to choose another viewer. Each scene has its own tab.
 
 ## Shipped viewers
 

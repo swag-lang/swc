@@ -24,7 +24,7 @@ func requireTexels(actual, expected: [16] u32)
 func decodeEtc2(block: [..] const u8)->[16] u32
 {
     var result: #returntype
-    TextureBlocks.decodeEtc2Block(block.buffer, ref result)
+    TextureBlocks.decodeEtc2Block(block, ref result)
     return result
 }
 
@@ -181,7 +181,7 @@ func astcVoidExtent(red, green, blue, alpha: u32)->AstcBlock
             result[index] = 0x00123456
         }
 
-        TextureBlocks.decodeEacAlpha(block.buffer, ref result)
+        TextureBlocks.decodeEacAlpha(block, ref result)
         return result
     }
 
@@ -502,13 +502,13 @@ func astcVoidExtent(red, green, blue, alpha: u32)->AstcBlock
         TextureBlocks.decodeAstcBlock!{false}(Slice.asBytes(block[0 to]), Slice.asMutableBytes(texels[0 to]), {})
 
         var etc: [16] u32
-        TextureBlocks.decodeEtc2Block(cast([*] const u8, ref block), ref etc)
+        TextureBlocks.decodeEtc2Block(Slice.asBytes(block[0 to]), ref etc)
         for texel in etc
         {
             Swag.require((texel >> 24) == 255)
         }
 
-        TextureBlocks.decodeEacAlpha(cast([*] const u8, ref block) + 8, ref etc)
+        TextureBlocks.decodeEacAlpha(Slice.asBytes(block[0 to])[8 to], ref etc)
     }
 
     // Partial blocks at the right and bottom edges, through the shared block decoder.
@@ -567,7 +567,7 @@ func blocksKtx2(vkFormat: u32, blocks: [..] const u8)->ConcatBuffer
     var etcAlpha: [16] u8 = [128, 0x3D, 0x05, 0x39, 0x77, 0x05, 0x39, 0x77,
                              0x8F, 0x40, 0x2C, 0x38, 0xF0, 0xF0, 0xCC, 0xCC]
     var etcAlphaTexels = etcTexels
-    TextureBlocks.decodeEacAlpha(cast([*] const u8, ref etcAlpha), ref etcAlphaTexels)
+    TextureBlocks.decodeEacAlpha(etcAlpha, ref etcAlphaTexels)
 
     const VkFormats: [4] u32 = [157, 158, 147, 152]
     const Formats:   [4] CompressedTextureFormat = [.ASTC4x4, .ASTC4x4, .ETC2RGB, .ETC2RGBA]

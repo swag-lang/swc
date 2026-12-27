@@ -45,6 +45,7 @@ private func blockId(bytes: [16] u8)->Guid128
 // same codec and hold at most 16 MiB of decoded bytes each. The image is borrowed for this call.
 // Failure can leave some pixel blocks staged in the writer.
 public func add(writer: *Scc.Writer, image: *const Image, options: Scc.ChunkOptions)->Guid128 fail
+    where ends any ConcatBuffer.firstBucket
     where ends writer
 {
     if not image.isValid() or image.byteCount > MaxImageBytes

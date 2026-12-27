@@ -917,15 +917,16 @@ func decodeAstcBlock!{HDR: bool}(source: [..] const u8, pixels: [..] u8, footpri
     }
 }
 
-func decodeAstcRange!{HDR: bool}(image: *Image, source: [..] const u8, columns, first, end: u64, sourceTopDown: bool, footprint: Footprint)
+func decodeAstcRange!{HDR: bool}(pixels: [..] u8, shape: *const BlockShape, source: [..] const u8)
 {
     const TexelBytes = HDR ? 8_u64 : 4_u64
-    let width  = cast(u64, image.width)
-    let height = cast(u64, image.height)
-    let stride = cast(u64, image.rowStride)
-    let pixels = image.pixels.toSlice()
+    let width     = shape.width
+    let columns   = shape.columns
+    let stride    = shape.stride
+    let footprint = shape.footprint
+    let height    = pixels.count / stride
     var texels: [12 * 12 * 8] u8
-    for blockY in first until end
+    for blockY in (height + footprint.height - 1) / footprint.height
     {
         let firstY    = blockY * footprint.height
         let countY    = Math.min(cast(u64, footprint.height), height - firstY)
@@ -937,7 +938,7 @@ func decodeAstcRange!{HDR: bool}(image: *Image, source: [..] const u8, columns, 
             decodeAstcBlock!{HDR}(sourceRow[blockX * 16 until (blockX + 1) * 16], texels, footprint)
             for row in countY
             {
-                let y    = sourceTopDown ? height - 1 - firstY - row : firstY + row
+                let y    = shape.topDown ? height - 1 - firstY - row : firstY + row
                 let into = y * stride + firstX * TexelBytes
                 let from = row * footprint.width * TexelBytes
                 Slice.copy(pixels[into until into + rowBytes], texels[from until from + rowBytes])

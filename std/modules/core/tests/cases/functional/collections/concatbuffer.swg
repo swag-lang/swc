@@ -107,7 +107,7 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     Swag.require(bytes.count == 8)
     Swag.require(Memory.compare(bytes.storage(), "abcdefgh".buffer, 8) == 0)
     Swag.require(buffer.position().bucket == saved.bucket)
-    Swag.require(buffer.position().pointer == saved.pointer)
+    Swag.require(buffer.position().offset == saved.offset)
     Swag.require(buffer.toSlice() == null)
     buffer.release()
     Swag.require(Memory.compare(bytes.storage(), "abcdefgh".buffer, 8) == 0)
@@ -158,13 +158,13 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     Swag.require(allocator.headerCount == 1 and allocator.freedHeaders == 0)
     Swag.require(buffer.count() == 4 and
                  buffer.position().bucket == position.bucket and
-                 buffer.position().pointer == position.pointer)
+                 buffer.position().offset == position.offset)
 
     let retryFailed = Swag.catchPanic(func|ref buffer|() { buffer.addBytes("f") })
     Swag.require(retryFailed.raised)
     Swag.require(buffer.count() == 4 and
                  buffer.position().bucket == position.bucket and
-                 buffer.position().pointer == position.pointer and
+                 buffer.position().offset == position.offset and
                  allocator.data[4] == 0 and
                  Memory.compare(allocator.data.buffer, "abcd".buffer, 4) == 0)
 }
@@ -301,7 +301,7 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
 
     let restored = buffer.position()
     Swag.require(restored.bucket == saved.bucket)
-    Swag.require(restored.pointer == saved.pointer)
+    Swag.require(restored.offset == saved.offset)
     Swag.require(ConcatBuffer.offsetOf(restored) == 2)
     buffer.addNative('X'_u8)
     Swag.require(ConcatBuffer.offsetOf(buffer.position()) == 3)
@@ -314,7 +314,7 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     buffer.addNative(0xAA_u8)
     let value = 0x12345678_u32
     let unalignedPosition = buffer.position()
-    Swag.require(cast(u64, unwrap unalignedPosition.pointer) % #alignof(u32) != 0)
+    Swag.require((cast(u64, unwrap unalignedPosition.bucket!.data) + unalignedPosition.offset) % #alignof(u32) != 0)
     buffer.addNative(value)
 
     var expected: [5] u8
@@ -566,7 +566,7 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     let saved = buffer.position()
     discard buffer.reserveInPlace(0)
     Swag.require(buffer.position().bucket == saved.bucket)
-    Swag.require(buffer.position().pointer == saved.pointer)
+    Swag.require(buffer.position().offset == saved.offset)
 }
 
 // Moving a linear buffer keeps its allocation when the requested allocator matches.
@@ -660,4 +660,33 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
 
     buffer.addNative(9_u8)
     Swag.require(buffer.count() == 41 and buffer.toArray()[40] == 9)
+}
+
+// A position is looked for in the buckets of the buffer, the spare ones included, and one of another buffer panics.
+#test
+{
+    var buffer, other: ConcatBuffer
+    buffer.setBucketSize(4)
+    buffer.addBytes("abcd")
+    buffer.addBytes("efgh")
+    let last = buffer.position()
+    other.addBytes("other")
+    let foreign = other.position()
+
+    let moved = Swag.catchPanic(func|ref buffer, foreign|() { buffer.setPosition(foreign) })
+    Swag.require(moved.raised)
+    let truncated = Swag.catchPanic(func|ref buffer, foreign|() { buffer.truncate(foreign) })
+    Swag.require(truncated.raised)
+    Swag.require(buffer.toString() == "abcdefgh")
+    Swag.require(buffer.position().bucket == last.bucket and buffer.position().offset == last.offset)
+
+    // The written bytes of each bucket, without the room that is left.
+    buffer.addBytes("ij")
+    var text: String
+    for bucket in buffer
+    {
+        text.append(cast(string, bucket.bytes()))
+    }
+
+    Swag.require(text.toString() == "abcdefghij")
 }

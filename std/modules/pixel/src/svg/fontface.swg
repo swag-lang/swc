@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Svg
 
@@ -13,12 +14,14 @@ struct FontFace
     weightLast:  u32    = 400
     italic:      bool
     wasTried:    bool
-    typeFace:    maybe *TypeFace
+    #[Swag.View]
+    typeFace: maybe *TypeFace
 }
 
 // The face that answers one style, and what the painter must add to it.
 struct FontChoice
 {
+    #[Swag.View]
     typeFace: maybe *TypeFace
     bold:     bool
     italic:   bool
@@ -39,6 +42,7 @@ impl FontFaces
     // Reads the descriptors of an `@font-face` block.
     mtd add(body: string)
         where ends .faces
+        where .faces keeps body
     {
         const FaceLimit = 64_u64
         if .faces.count >= FaceLimit

@@ -27,10 +27,8 @@ private struct LightmapChart
     area:         f32
 }
 
-// The editor rebuilds each polygon's triangle list in triangle ID order. It then
-// sorts triangles by chart without preserving the order of equal keys. Retain
-// that permutation for the f32 area and density sums of a single chart.
-func singleChartTriangleOrder(triangles: [..] const u32, polygons: [..] const u32)->Array!{u32}
+// The editor rebuilds each polygon's triangle list in triangle ID order.
+func lightmapPolygonTriangles(triangles: [..] const u32, polygons: [..] const u32)->Array!{u32}
 {
     if polygons.count > MaximumChartTriangles or polygons.count * 3 != triangles.count
     {
@@ -45,33 +43,33 @@ func singleChartTriangleOrder(triangles: [..] const u32, polygons: [..] const u3
     }
 
     ids.sort()
-    var count = ids.count
-    if count > 1
-    {
-        let depth = cast(u32, Math.log(cast(f32, count)) * 2)
-        for depth where count > 8
-        {
-            swap(ref ids[0], ref ids[count / 2])
-            swap(ref ids[0], ref ids[count - 1])
-            count -= 1
-        }
-
-        // Both tail selection and the heap fallback rotate equal keys left by one.
-        let first = ids[0]
-        for i in count - 1
-        {
-            ids[i] = ids[i + 1]
-        }
-
-        ids[count - 1] = first
-    }
-
     var result: Array!{u32}
     result.reserve(triangles.count)
     for id in ids
     {
         let triangle = (id & 0xFFFF_FFFF) * 3
         result.add(triangles[triangle until triangle + 3])
+    }
+
+    return #move result
+}
+
+func singleChartTriangleOrder(triangles: [..] const u32, polygons: [..] const u32)->Array!{u32}
+{
+    let ordered = lightmapPolygonTriangles(triangles, polygons)
+    var keys: Array!{u64}
+    for id in ordered.count / 3
+    {
+        keys.add(id)
+    }
+
+    orderLightmapKeys(keys.toSlice())
+    var result: Array!{u32}
+    result.reserve(ordered.count)
+    for id in keys
+    {
+        let triangle = id * 3
+        result.add(ordered.toSlice()[triangle until triangle + 3])
     }
 
     return #move result
@@ -377,8 +375,7 @@ private func chartCoverage(mesh: LightmapChartInput, chart: LightmapChart, scale
     let bias = Vector2{0.5, 0.5} - chart.min * scale
     for triangle in mesh.triangles.count / 3
     {
-        var points: [3] ChartPixel
-        var uv:     [3] Vector2
+        var uv: [3] Vector2
         for corner in 3
         {
             uv[corner] = mesh.coordinates[mesh.triangles[triangle * 3 + corner]] * scale + bias - Vector2{0.5, 0.5}
@@ -393,56 +390,9 @@ private func chartCoverage(mesh: LightmapChartInput, chart: LightmapChart, scale
             }
         }
 
-        let ab = uv[1] - uv[0]
-        let ac = uv[2] - uv[0]
-        if ab.x * ac.y - ab.y * ac.x > 0
-        {
-            swap(ref uv[0], ref uv[2])
-        }
-
-        for corner in 3
-        {
-            points[corner] = {cast(s32, uv[corner].x * PixelSubdivisions + 0.5), cast(s32, uv[corner].y * PixelSubdivisions + 0.5)}
-        }
-
-        var edges: [3] ChartEdge
-        for corner in 3
-        {
-            let start     = points[corner]
-            let end       = points[(corner + 1) % 3]
-            let dx        = start.x - end.x
-            let dy        = start.y - end.y
-            let exclusive = dy > 0 or (dy == 0 and dx <= 0)
-            let padding   = (Math.abs(dx) + Math.abs(dy)) * PixelSubdivisions
-            edges[corner] = {dx, dy, dy * start.x - dx * start.y + padding - cast(s32, exclusive)}
-        }
-
-        let loX   = Math.max(0, (Math.min(points[0].x, Math.min(points[1].x, points[2].x)) - 1) / 16)
-        let loY   = Math.max(0, (Math.min(points[0].y, Math.min(points[1].y, points[2].y)) - 1) / 16)
-        let hiX   = Math.min(maxX, (Math.max(points[0].x, Math.max(points[1].x, points[2].x)) + 31) / 16)
-        let hiY   = Math.min(maxY, (Math.max(points[0].y, Math.max(points[1].y, points[2].y)) + 31) / 16)
-        let cells = cast(u64, Math.max(0, hiX - loX)) * cast(u64, Math.max(0, hiY - loY))
-        if cells > deref budget
+        if not rasterizeLightmapTriangle(uv, maxX, maxY, width, raster, budget)
         {
             return -1
-        }
-
-        deref budget -= cells
-        for y in loY until hiY
-        {
-            for x in loX until hiX
-            {
-                var inside = true
-                for edge in edges
-                {
-                    inside = inside and edge.constant + PixelSubdivisions * (edge.dx * y - edge.dy * x) >= 0
-                }
-
-                if inside
-                {
-                    raster[cast(u64, y) * width + cast(u32, x)] = 1
-                }
-            }
         }
     }
 
@@ -453,4 +403,64 @@ private func chartCoverage(mesh: LightmapChartInput, chart: LightmapChart, scale
     }
 
     return cells
+}
+
+#[Swag.StrictFloat]
+func rasterizeLightmapTriangle(vertices: [3] Vector2, maxX, maxY: s32, width: u32, raster: [..] u8, budget: *u64)->bool
+{
+    var uv = vertices
+    var points: [3] ChartPixel
+    let ab = uv[1] - uv[0]
+    let ac = uv[2] - uv[0]
+    if ab.x * ac.y - ab.y * ac.x > 0
+    {
+        swap(ref uv[0], ref uv[2])
+    }
+
+    for corner in 3
+    {
+        points[corner] = {cast(s32, uv[corner].x * PixelSubdivisions + 0.5), cast(s32, uv[corner].y * PixelSubdivisions + 0.5)}
+    }
+
+    var edges: [3] ChartEdge
+    for corner in 3
+    {
+        let start     = points[corner]
+        let end       = points[(corner + 1) % 3]
+        let dx        = start.x - end.x
+        let dy        = start.y - end.y
+        let exclusive = dy > 0 or (dy == 0 and dx <= 0)
+        let padding   = (Math.abs(dx) + Math.abs(dy)) * PixelSubdivisions
+        edges[corner] = {dx, dy, dy * start.x - dx * start.y + padding - cast(s32, exclusive)}
+    }
+
+    let loX   = Math.max(0, (Math.min(points[0].x, Math.min(points[1].x, points[2].x)) - 1) / 16)
+    let loY   = Math.max(0, (Math.min(points[0].y, Math.min(points[1].y, points[2].y)) - 1) / 16)
+    let hiX   = Math.min(maxX, (Math.max(points[0].x, Math.max(points[1].x, points[2].x)) + 31) / 16)
+    let hiY   = Math.min(maxY, (Math.max(points[0].y, Math.max(points[1].y, points[2].y)) + 31) / 16)
+    let cells = cast(u64, Math.max(0, hiX - loX)) * cast(u64, Math.max(0, hiY - loY))
+    if cells > deref budget
+    {
+        return false
+    }
+
+    deref budget -= cells
+    for y in loY until hiY
+    {
+        for x in loX until hiX
+        {
+            var inside = true
+            for edge in edges
+            {
+                inside = inside and edge.constant + PixelSubdivisions * (edge.dx * y - edge.dy * x) >= 0
+            }
+
+            if inside
+            {
+                raster[cast(u64, y) * width + cast(u32, x)] = 1
+            }
+        }
+    }
+
+    return true
 }

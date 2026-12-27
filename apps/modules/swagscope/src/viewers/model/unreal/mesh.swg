@@ -148,6 +148,24 @@ private impl MeshDescription
                                                settings)
         if packed.isEmpty()
         {
+            if settings.lods != 1 or settings.savedDensity <= 0
+            {
+                return -1
+            }
+
+            let ordered = lightmapPolygonTriangles(.triangles.toSlice(), .polygons.toSlice())
+            var input   = LightmapChartInput{positions: .positions.toSlice(), vertices: .vertices.toSlice(), triangles: ordered.toSlice(),
+                                             coordinates: .uv[source].toSlice()}
+            packed = repackLightmapIslands(input, .normals.toSlice(), settings)
+            input.triangles = .triangles.toSlice()
+            if not verifyLightmapDensity(input, .groups.toSlice(), packed.toSlice(), settings)
+            {
+                return -1
+            }
+        }
+
+        if packed.isEmpty()
+        {
             return -1
         }
 

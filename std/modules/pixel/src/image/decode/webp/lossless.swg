@@ -2177,7 +2177,10 @@ func losslessInverseColorIndexing(transform: *LosslessTransform, pixels: *Array!
     let bitsPerPixel = 8_u32 >> transform.bits
     let valueMask    = (1_u32 << bitsPerPixel) - 1
     var decoded: Array!{u8}
-    decoded.resize(4 * width * rows)
+    #[Swag.Trusted("The loop below writes each pixel of each row")]
+    {
+        decoded.resizeUninitialized(4 * width * rows)
+    }
 
     let usePairs = transform.bits < 3 and width >= 8 and decoded.count >= 32768
     var pairs: [256] u64

@@ -53,7 +53,11 @@ struct CompressScratch
 func applyZipPredictor(source: [..] const u8, output: *Array!{u8})
     where ends output
 {
-    output.resize(source.count)
+    #[Swag.Trusted("The two loops below write each pair of bytes, and the last byte alone")]
+    {
+        output.resizeUninitialized(source.count)
+    }
+
     let low   = output.toSlice()
     let high  = low[(source.count + 1) / 2 to]
     let pairs = source.count / 2

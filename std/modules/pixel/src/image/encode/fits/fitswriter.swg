@@ -789,8 +789,12 @@ func writeTiled(buffer: *ConcatBuffer, image: *const Image, layout: WriteLayout,
     let packed             = plio or hcompress
     if not packed and (not gray or (layout.bitpix != 8 and not nativeBitpix))
     {
-        prepared.resize(image.byteCount)
-        writeRaster(prepared.toSlice(), image, layout)
+        #[Swag.Trusted("'writeRaster' writes each sample of the image")]
+        {
+            prepared.resizeUninitialized(image.byteCount)
+            writeRaster(prepared.toSlice(), image, layout)
+        }
+
         raster = prepared.toSlice()
     }
 

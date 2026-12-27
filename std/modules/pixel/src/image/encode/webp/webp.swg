@@ -2036,7 +2036,11 @@ impl Encoder
         }
 
         pixels.clear()
-        packPixels!{u32, true}(image, pixels.emplaceInitSlice(cast(u64, image.width) * cast(u64, image.height)))
+        #[Swag.Trusted("'packPixels' writes each pixel of the image")]
+        {
+            packPixels!{u32, true}(image, pixels.emplaceSlice(cast(u64, image.width) * cast(u64, image.height)))
+        }
+
         return true
     }
 
@@ -2562,7 +2566,11 @@ impl Encoder
 
         var pixels: Array!{u8}
         var writer: EncodeBitWriter
-        packPixels!{u8, true}(image, pixels.emplaceInitSlice(cast(u64, image.width) * cast(u64, image.height)))
+        #[Swag.Trusted("'packPixels' writes each pixel of the image")]
+        {
+            packPixels!{u8, true}(image, pixels.emplaceSlice(cast(u64, image.width) * cast(u64, image.height)))
+        }
+
         writeImageHeader(ref writer, image.width, image.height, false)
         writePredictorHeaders(ref writer, false)
         writeResidualTree(ref writer, WEBP_ENCODE_RESIDUAL_GREEN_CODES)
@@ -2811,7 +2819,10 @@ impl Encoder
 
         var pixels:   Array!{u32}
         var channels: EncodeChannels
-        packPixels!{u32}(image, pixels.emplaceInitSlice(cast(u64, image.width) * cast(u64, image.height)), solid.rows, solid.color)
+        #[Swag.Trusted("'packPixels' writes each pixel of the image")]
+        {
+            packPixels!{u32}(image, pixels.emplaceSlice(cast(u64, image.width) * cast(u64, image.height)), solid.rows, solid.color)
+        }
 
         var palette: EncodePalette
         let indexed = pixels.count >= 1024 and

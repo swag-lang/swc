@@ -293,7 +293,11 @@ private impl BlockJob
         let firstRow = block * .blockRows
         let rows     = Math.min(.blockRows, .height - firstRow)
         var bytes: Array!{u8}
-        bytes.resize(rows * .rowBytes)
+        #[Swag.Trusted("The loop below writes each row")]
+        {
+            bytes.resizeUninitialized(rows * .rowBytes)
+        }
+
         for row in rows
         {
             let start = .height * 8 + (firstRow + row) * (.rowBytes + 8) + 8
